@@ -39,11 +39,16 @@ pub struct Vars {
 /// `sub_80E08C4`.
 pub fn spawn(b: &mut Battle, owner: ObjectRef, pos: Vec3, look: SparkHandle) -> Option<ObjectRef> {
     let r = crate::kinds::spawn_engine(b, crate::kinds::EngineKind::Spark, pos, [0; 4])?;
-    let alliance = b.objects.get(owner).alliance;
+    let owner_obj = b.objects.get(owner);
+    let alliance = owner_obj.alliance;
+    let dimmed = owner_obj.flags & flags::RUN_WHILE_DIMMED != 0;
     let o = b.objects.get_mut(r);
     o.vars = crate::kinds::Vars::Spark(Vars { look: Some(look) });
     o.related[0] = Some(owner);
     o.alliance = alliance;
+    if dimmed {
+        o.flags |= flags::RUN_WHILE_DIMMED;
+    }
     Some(r)
 }
 

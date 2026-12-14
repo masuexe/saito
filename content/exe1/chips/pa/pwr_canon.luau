@@ -64,7 +64,18 @@ local controller = new.kind {
                 local x, y = me.panel_x + (me.timer - 81) * me.facing, me.panel_y
                 if field.valid(x, y) and strike.occupied(x, y) then
                     me.state.hit = true
-                    battle.region_effects(x, y, regions.square, me.alliance, BEAM, 0)
+                    for dx = -1, 1 do
+                        for dy = -1, 1 do
+                            local px, py = x + dx, y + dy
+                            if field.valid(px, py) then
+                                local cx, cy = field.center(px, py)
+                                local fx = battle.effect(Vec3.new(cx, cy, 0), BEAM, me.alliance)
+                                if fx then
+                                    fx.run_while_dimmed = true
+                                end
+                            end
+                        end
+                    end
                     hitbox.spawn(me, {
                         panel_x = x, panel_y = y, z = 0, region = regions.square,
                         element = 0, hit_effect = sparks.plain,

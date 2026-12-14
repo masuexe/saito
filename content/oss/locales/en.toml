@@ -313,17 +313,17 @@ description = "Custom gauge speeds up"
 [chips.invis1]
 name = "Invis1"
 long_name = "Invisible 1"
-description = "Evade attacks for 6s"
+description = "Evade attacks for 3s"
 
 [chips.invis2]
 name = "Invis2"
 long_name = "Invisible 2"
-description = "Evade attacks for 8s"
+description = "Evade attacks for 5s"
 
 [chips.invis3]
 name = "Invis3"
 long_name = "Invisible 3"
-description = "Evade attacks for 10s"
+description = "Evade attacks for 7s"
 
 [chips.barrier]
 name = "Barrier"
@@ -547,7 +547,7 @@ description = "Charges up and hits a 3x3 area on contact"
 
 [abilities]
 "charge_shot.star" = "Auto-charge"
-"shield" = "Shield"
+"shield" = "Shield (Y)"
 "lock_on" = "Lock-on (X)"
 "charge_shot.buster" = "Charge Shot"
 
@@ -1174,4 +1174,4 @@ description = "Both MegaMen bombard the enemy area."
 [chips.dblhero2]
 name = "Double Hero 2"
 long_name = "Double Hero 2"
-description = "ProtoMan and Rogue slash through the enemy area."
+description = "SF MegaMan and Rogue slash through the enemy area."

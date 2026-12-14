@@ -4,6 +4,7 @@ local strike = require("../../lib/strike")
 local stealth = require("../../lib/stealth")
 local visuals = require("./visuals")
 local BODY = asset.sprite("megaman")
+local SS_BODY = asset.sprite("ssrockman")
 local BEAM = asset.sprite("warp-beam")
 local OUT = new.effect { id = "pa/out", sprite = BEAM, anim = 0, steps = 4 }
 local IN = new.effect { id = "pa/in", sprite = BEAM, anim = 1, steps = 4 }
@@ -31,9 +32,11 @@ local ball = new.kind {
     pool = "attack",
     update = function(me: Object)
         if me.lifecycle == "init" then
-            me.sprite:load(BODY)
+            -- B6XJ OV9 0x021C6834 -> OV0 0x0206F3C0: swap EXE vs SS MegaMan sprite by active form.
+            local is_exe = battle.navi(me.alliance).form.base
+            me.sprite:load(if is_exe then BODY else SS_BODY)
             me.sprite.shadow = "ground"
-            me.sprite.palette = me.alliance * 4
+            me.sprite.palette = if is_exe then me.alliance * 4 else 0
             me.sprite:set_flip(me.alliance)
             me.sprite:set_animation(1)
             me.visible = true
@@ -97,8 +100,8 @@ local GLOW = new.effect { id = "pa/life-glow", sprite = LOVE, anim = 1, steps = 
 local RECOVER = new.effect { id = "pa/heal", sprite = asset.sprite("heal"), anim = 0, steps = 16 }
 local HEAL = asset.sound("sfx-recover")
 
--- Act4D heals to max. Dim30 gives 1800 ticks of ordinary timed
--- Invis on exit. Neither shield in this recipe is equipped.
+-- Act4D heals to max. OSS Dim_LifeSavr (OV9 0x021B76B8) grants 480 ticks (8s) of Invis + SFX 145
+-- (stealth.invis plays SFX 145).
 local life = scene.actor {
     id = "pa/lifesavr", sprite = asset.sprite("roll"), duration = 253,
     wait = 0, keep_user = true, silent_exit = true,
@@ -126,7 +129,7 @@ local life = scene.actor {
         elseif t == 231 then
             me.visible = false
         elseif t == 252 then
-            stealth.invis(user, 1800)
+            stealth.invis(user, 480)
         end
     end,
 }
@@ -218,9 +221,10 @@ local heroes = scene.actor {
         elseif t == 362 then
             me.sprite:set_animation(3)
         elseif t == 367 then
-            for x = 1, 6 do
+            -- B6XJ OV9 0x021CCB2A -> OV0 0x0205F894 (`ListOccupiedPanelsAhead`): strictly ahead of user.
+            for x = me.panel_x + me.facing, if me.facing > 0 then 6 else 1, me.facing do
                 for y = 1, 3 do
-                    if scene.target_at(me, x, y) then
+                    if field.valid(x, y) and scene.target_at(me, x, y) then
                         strike.panel(me, x, y, me.damage, 0, 2)
                     end
                 end

@@ -110,7 +110,7 @@ local cursor = new.kind {
             hop(me, s)
             me.timer = period
         end
-        if me.panel_x == target.panel_x and me.panel_y == target.panel_y then
+        if me.action ~= 0 and me.panel_x == target.panel_x and me.panel_y == target.panel_y then
             me.sprite:set_animation(2)
             me:set_action(8)
             battle.play_sound(LOCK)

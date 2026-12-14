@@ -8,6 +8,7 @@ local sparks = require("../../lib/sparks")
 local strike = require("../../lib/strike")
 
 local BODY = asset.sprite("megaman")
+local SS_BODY = asset.sprite("ssrockman")
 local ARM = new.effect { sprite = asset.sprite("pwr-canon"), anim = 0, palette = 0, steps = 134 }
 local CHARGE = asset.sound("pwr-canon-charge")
 local FIRE = asset.sound("cannon")
@@ -29,9 +30,11 @@ local controller = new.kind {
             if me.phase_init == 0 then
                 dimming.hide_user(user)
                 me.pos = user.pos
-                me.sprite:load(BODY)
+                -- B6XJ OV9 0x021BABAC -> OV0 0x0206F3C0: swap EXE vs SS MegaMan sprite by active form.
+                local is_exe = battle.navi(me.alliance).form.base
+                me.sprite:load(if is_exe then BODY else SS_BODY)
                 me.sprite.shadow = "ground"
-                me.sprite.palette = me.alliance * 4
+                me.sprite.palette = if is_exe then me.alliance * 4 else 0
                 me.sprite:set_flip(me.alliance)
                 me.sprite:set_animation(16)
                 me.visible = true
@@ -62,8 +65,19 @@ local controller = new.kind {
                 local x, y = me.panel_x + (me.timer - 81) * me.facing, me.panel_y
                 if field.valid(x, y) and strike.occupied(x, y) then
                     me.state.hit = true
-                    battle.region_effects(x, y, regions.square, me.alliance, BEAM, 0)
-                    hitbox.spawn(me, {
+                    for dx = -1, 1 do
+                        for dy = -1, 1 do
+                            local px, py = x + dx, y + dy
+                            if field.valid(px, py) then
+                                local cx, cy = field.center(px, py)
+                                local fx = battle.effect(Vec3.new(cx, cy, 0), BEAM, me.alliance)
+                                if fx then
+                                    fx.run_while_dimmed = true
+                                end
+                            end
+                        end
+                    end
+                    hitbox.dim(me, {
                         panel_x = x, panel_y = y, z = 0, region = regions.square,
                         element = 0, hit_effect = sparks.plain,
                         target = collision.ally_and_obstacle, self_type = collision.attack,

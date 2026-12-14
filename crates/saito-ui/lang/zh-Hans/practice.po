@@ -106,6 +106,9 @@ msgstr "正常"
 msgid "Refills"
 msgstr "回满"
 
+msgid "Infinite"
+msgstr "无限"
+
 # Each side's navi held in one of the game's emotions (their words the content's), or as the game goes (Normal,
 # the HP row's word).
 msgid "Emotion"

@@ -127,6 +127,7 @@ local shuriken = new.kind {
     pool = "attack",
     update = function(me: Object)
         if me.lifecycle == "init" then
+            scene.height(me, 0)
             me.sprite:load(STAR)
             me.sprite.shadow = "ground"
             me.sprite:set_flip(1 - me.alliance)

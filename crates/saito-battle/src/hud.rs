@@ -67,6 +67,15 @@ pub struct TelopChip {
     pub centered: bool,
 }
 
+/// NumberMan DieBomb 2-line formula banner (`AREJ 0x08017DF8` / `B6XJ 0x0206AB38`).
+/// Presentation only; shown for 90 ticks after the die lands.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct DieBombBanner {
+    pub mult: u16,
+    pub roll: u8,
+    pub total: u16,
+}
+
 /// What a telop says (`sub_801E792`'s arguments for banners 0x4C and
 /// 0x50): the chip's name and, for a chip whose damage shows, the damage
 /// and the bonus. Presentation only; what each player is shown is

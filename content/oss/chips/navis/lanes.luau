@@ -163,7 +163,12 @@ local color = scene.actor {
 local FIN = asset.sprite("sharkman")
 local DIVE = asset.sound("burst")
 local SPLASH = new.effect { id = "navis/splash", sprite = asset.sprite("splash"), anim = 0, palette = 0, steps = 10 }
-local SPEED = { 5, 7, 9 }
+-- B6XJ OV9 0x021D3D90 (`SharkMan_SpeedTable`): [3, 5, 7] px/f (diff vs EXE1 [5, 7, 9]).
+local SPEED = { 3, 5, 7 }
+
+local function fin_blocked(x: number, y: number): boolean
+    return not field.valid(x, y) or not field.solid(x, y) or bit32.btest(field.flags(x, y), 0x0080_0000)
+end
 
 local fin = new.kind {
     id = "navis/fin",
@@ -183,6 +188,17 @@ local fin = new.kind {
             me.visible = primary
             me:set_lifecycle("update")
             me.timer = 0
+            if primary then
+                scene.fx(me, SPLASH, me.panel_x, me.panel_y)
+            end
+            if fin_blocked(me.panel_x, me.panel_y) then
+                me.sprite:set_animation(7)
+                scene.fx(me, SPLASH, me.panel_x, me.panel_y)
+                me:set_action(4)
+                me.timer = 8
+            elseif scene.enemy_at(me, me.panel_x, me.panel_y) then
+                strike.panel(me, me.panel_x, me.panel_y, me.damage, 2, 2)
+            end
         end
         if me.action == 4 then
             me.timer -= 1
@@ -192,20 +208,22 @@ local fin = new.kind {
                 return
             end
         else
-            if me.timer == 5 and primary then
-                me.sprite:set_animation(0)
-            elseif me.timer == 65 then
+            if me.timer == 65 and primary then
+                me.sprite:set_animation(6)
+                scene.fx(me, SPLASH, me.panel_x, me.panel_y)
+            elseif me.timer == 71 then
                 me.visible = true
                 me.sprite:set_animation(9)
+            elseif me.timer == 83 then
+                me.sprite:set_animation(3)
                 battle.play_sound(DIVE)
             end
-            if me.timer >= 65 then
+            if me.timer >= 83 then
                 local vx = SPEED[group.state.tier] * me.facing * 0x10000
                 me.pos = Vec3.new(me.pos.x + vx, me.pos.y, 0)
                 local x = field.panel_at(me.pos.x, me.pos.y, me.alliance)
                 if x ~= me.panel_x then
-                    if not field.valid(x, me.panel_y) or not field.solid(x, me.panel_y)
-                        or bit32.btest(field.flags(x, me.panel_y), 0x0080_0000) then
+                    if fin_blocked(x, me.panel_y) then
                         me.sprite:set_animation(7)
                         scene.fx(me, SPLASH, me.panel_x, me.panel_y)
                         me:set_action(4)
@@ -227,12 +245,12 @@ local fin = new.kind {
 }
 
 local shark = scene.actor {
-    id = "navis/sharkman", sprite = FIN, duration = 160,
+    id = "navis/sharkman", sprite = FIN, duration = 220,
     tick = function(me: Object, _user: Object, t: number, _tier: number)
         if t == 0 then
             me.visible = false
             for y = 3, 1, -1 do
-                if y == me.panel_y or field.solid(me.panel_x, y) then
+                if y == me.panel_y or not fin_blocked(me.panel_x, y) then
                     local o = scene.spawn(fin, me, me.panel_x, y)
                     if o then
                         o.related1 = me

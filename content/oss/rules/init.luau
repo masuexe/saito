@@ -94,6 +94,9 @@ local oss_rules: Rules = {
                 end
             end
         end,
+        custom_closed = function(side: number)
+            pa.clear(side)
+        end,
         -- B6XJ OV0 0x0206CFA4: clear buffs, stealth, IronBody, Drain, PA queues,
         -- B-overrides, SS lock-on, per-side summons, and 4-slot placed field objects.
         max_mode_activated = function(side: number)
@@ -131,7 +134,7 @@ local oss_rules: Rules = {
             local out: SetupOverview = { abilities = {}, bugs = {}, lists = {}, charge_shot = { name = "charge_shot.buster" } }
             if rules.setup_of(side).character == "star" then
                 out.charge_shot = { name = "charge_shot.star" }
-                out.back_special = { name = "shield" }
+                table.insert(out.abilities, { name = "shield" } :: SetupSource)
                 table.insert(out.abilities, { name = "lock_on" } :: SetupSource)
             end
             return out

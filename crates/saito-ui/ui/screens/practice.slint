@@ -279,7 +279,7 @@ export global PracticeView {
             return value == 0 ? @tr("level" => "Easy") : (value == 1 ? @tr("level" => "Normal") : @tr("level" => "Hard"));
         }
         if option == PracticeOption.hp {
-            return value == 0 ? @tr("Normal") : @tr("Refills");
+            return value == 0 ? @tr("Normal") : value == 1 ? @tr("Refills") : @tr("Infinite");
         }
         if option == PracticeOption.custom-gauge {
             return value == 0 ? @tr("Normal") : @tr("Always full");

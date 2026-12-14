@@ -4,6 +4,7 @@
 local dim = require("../../lib/dim")
 local strike = require("../../lib/strike")
 local BODY = asset.sprite("megaman")
+local SS_BODY = asset.sprite("ssrockman")
 local SUCK = asset.sound("burst")
 local WINGS = asset.sprite("mosquito")
 local START = new.effect { id = "field/mosquito-start", sprite = WINGS, anim = 0, palette = 0, steps = 36 }
@@ -25,9 +26,11 @@ return dim.sequence("field/mosquito", 144, function(me: Object, user: Object, t:
     if t == 0 then
         dimming.hide_user(user)
         me.pos = user.pos
-        me.sprite:load(BODY)
+        -- B6XJ OV9 0x021C77D2 -> OV0 0x0206F3C0: Act[0x38] uses SS MegaMan's sprite when in Star form.
+        local is_exe = battle.navi(me.alliance).form.base
+        me.sprite:load(if is_exe then BODY else SS_BODY)
         me.sprite:set_flip(me.alliance)
-        me.sprite.palette = 4 * me.alliance
+        me.sprite.palette = if is_exe then 4 * me.alliance else 0
         me.sprite.shadow = "ground"
         me.sprite:set_animation(21)
         me.visible = true

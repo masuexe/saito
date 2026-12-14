@@ -154,4 +154,17 @@ function pa.tick(side: number, navi: Object)
     end
 end
 
+function pa.clear(side: number)
+    local s = api.state(side)
+    local stats = battle.navi(side)
+    s.pa_queue = nil
+    s.timed_chip = nil
+    s.pa_pressed = false
+    stats.pa_chip = nil
+    stats.pa_countdown = nil
+    stats.pa_ticks = 0
+    stats.pa_duration = 0
+    stats.pa_uses = 0
+end
+
 return pa

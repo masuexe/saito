@@ -12,8 +12,11 @@ local dimming_chips = require("@exelib/dimming")
 
 local ESCAPE_SOUND = asset.sound("escape-vanish")
 local MEGAMAN = asset.sprite("megaman")
+local SS_MEGAMAN = asset.sprite("ssrockman")
 local WARP_OUT = new.effect { id = "support/escape-out", sprite = MEGAMAN, anim = 3, palette = 0, steps = 4 }
 local WARP_IN = new.effect { id = "support/escape-in", sprite = MEGAMAN, anim = 2, palette = 0, steps = 4 }
+local SS_WARP_OUT = new.effect { id = "support/ss-escape-out", sprite = SS_MEGAMAN, anim = 3, palette = 0, steps = 4 }
+local SS_WARP_IN = new.effect { id = "support/ss-escape-in", sprite = SS_MEGAMAN, anim = 2, palette = 0, steps = 4 }
 local RECOVERIES = 5
 local RECOV_HOLD_TICKS = 60
 
@@ -67,7 +70,9 @@ local escape_controller = new.kind {
             if me.phase_init == 0 then
                 if user and user.active then
                     dimming.hide_user(user)
-                    local fx = battle.effect(user.pos, WARP_OUT, me.alliance, 4 * me.alliance)
+                    -- B6XJ OV9 0x021B48A8: Eff00[0x16] for EXE MegaMan, Eff00[0x33] for SS MegaMan.
+                    local is_exe = battle.navi(me.alliance).form.base
+                    local fx = battle.effect(user.pos, if is_exe then WARP_OUT else SS_WARP_OUT, me.alliance, if is_exe then 4 * me.alliance else 0)
                     if fx then
                         fx.run_while_dimmed = true
                     end
@@ -82,7 +87,9 @@ local escape_controller = new.kind {
             if t == 0 then
                 if user and user.active then
                     dimming.show_user(user)
-                    local fx = battle.effect(user.pos, WARP_IN, me.alliance, 4 * me.alliance)
+                    -- B6XJ OV9 0x021B48C6: Eff00[0x17] for EXE MegaMan, Eff00[0x34] for SS MegaMan.
+                    local is_exe = battle.navi(me.alliance).form.base
+                    local fx = battle.effect(user.pos, if is_exe then WARP_IN else SS_WARP_IN, me.alliance, if is_exe then 4 * me.alliance else 0)
                     if fx then
                         fx.run_while_dimmed = true
                     end

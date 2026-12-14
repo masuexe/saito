@@ -30,6 +30,10 @@ return {
         mode = "max_index_table",
         -- B6XJ OV0 0x0206EB72..0x0206EB88: final_damage < 10 skips both flinch and 78f mercy flash.
         flinch_min_damage = 10,
+        -- B6XJ OV0 0x0206E92C: dimmed hits settle live and queue flinch/mercy while dimmed.
+        dimmed_reactions = true,
+        -- B6XJ OV0 0x0206EBB0: damaging hits break an existing freeze silently.
+        damage_breaks_freeze = true,
         table = {
             {},
             { flinch = true },

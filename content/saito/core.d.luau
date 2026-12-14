@@ -306,6 +306,8 @@ declare extern type Sprite with
     mosaic: number?
     -- Priority against the background layers (0 = frontmost).
     priority: number
+    -- Clockwise 2D rotation in 1/256ths of a full turn (0 = unrotated).
+    rotation: number
     -- Parts not drawn: bit 31 - i hides part i.
     hidden_parts: number
     -- The animation playing (read-only).
@@ -1254,6 +1256,8 @@ declare battle: {
     late_turns: () -> boolean,
     -- A screen fade runs (`IsScreenFadeActive`).
     screen_fading: () -> boolean,
+    -- EXE1 / OSS MAX MODE (turn 16 FINAL MATCH) is active.
+    max_mode: () -> boolean,
     -- `SetScreenFade`: the screen fades out (to full) or back in (to clear)
     -- from where it is, `speed` a step.
     screen_fade: (fade: ScreenFade, speed: number) -> (),
@@ -1274,6 +1278,9 @@ declare battle: {
     show_hp: (object: Object, spec: HpNumberSpec) -> (),
     -- `sub_801DD34`: the object's HP number goes.
     hide_hp: (object: Object) -> (),
+    -- NumberMan DieBomb 2-line formula banner (`AREJ 0x080177F8` / `B6XJ 0x0206A740`, drawn only).
+    show_die_bomb: (side: number, mult: number, roll: number) -> (),
+    hide_die_bomb: (side: number) -> (),
     -- `camera_initShakeEffect_80302a8`: the camera shakes for `ticks` ticks
     -- at `magnitude` (0-3). Drawn only, but each shaking tick draws from
     -- the consoles' own RNGs, which ChpShufl's re-deal reads.

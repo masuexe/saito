@@ -212,6 +212,9 @@ pub fn subtract_hp(b: &mut Battle, r: ObjectRef, amount: u16) -> bool {
     if b.game_rules().intake.hp_loss == crate::content::HpLoss::Gauge {
         return player::lose_hp_and_gauge(b, r, amount);
     }
+    if b.absorb_infinite_hp_damage(r, amount) {
+        return true;
+    }
     let o = b.objects.get_mut(r);
     o.hp = o.hp.saturating_sub(amount);
     o.hp != 0

@@ -28,6 +28,8 @@ return {
     },
     hit_modifier = {
         mode = "max_index_table",
+        -- AREE 0x08057000: damaging hits break an existing freeze silently.
+        damage_breaks_freeze = true,
         table = {
             {},
             { flinch = true },

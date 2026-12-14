@@ -6,7 +6,7 @@ local BODY = asset.sprite("megaman")
 
 local function cast(id: string, duration: number, tick: (Object, Object, number, number) -> ()): DimHook
     return scene.hook(scene.actor {
-        id = "pa/" .. id, sprite = BODY, player = true,
+        id = "pa/" .. id, sprite = BODY, player = true, follow_form = true,
         wait = 0, duration = duration, silent_entry = true, silent_exit = true,
         tick = tick,
     }, 1)
@@ -77,8 +77,9 @@ local punch = cast("bgstrait", 96, function(me: Object, user: Object, t: number,
         me.visible = false
         dimming.show_user(user)
     end
-    if t >= 10 and (t - 10) % 5 == 0 then
-        local x = me.panel_x + (2 + (t - 10) // 5) * me.facing
+    -- Atk[0x41] (OV9 0x021AFE92): timer=5 ticks immediately on init -> spawns every 4f (t=10,14,18,22).
+    if t >= 10 and (t - 10) % 4 == 0 then
+        local x = me.panel_x + (2 + (t - 10) // 4) * me.facing
         if field.valid(x, me.panel_y) then
             scene.fx(me, EXTEND, x, me.panel_y)
             if scene.target_at(me, x, me.panel_y) then
@@ -174,9 +175,10 @@ local storm = cast("storm", 192, function(me: Object, user: Object, t: number, _
         me.sprite:set_animation(34)
         visuals.arm(me, LOWER)
     elseif t == 156 then
-        for x = 1, 6 do
+        -- B6XJ OV9 0x021C725A -> OV0 0x0205F894 (`ListOccupiedPanelsAhead`): strictly ahead of user.
+        for x = me.panel_x + me.facing, if me.facing > 0 then 6 else 1, me.facing do
             for y = 1, 3 do
-                if scene.target_at(me, x, y) then
+                if field.valid(x, y) and scene.target_at(me, x, y) then
                     strike.panel(me, x, y, me.damage, 0, 2)
                 end
             end

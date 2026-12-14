@@ -36,6 +36,7 @@ local die = new.kind {
                     me.sprite:set_animation(s.face)
                     me:set_action(8)
                     me.timer = 90
+                    battle.show_die_bomb(me.alliance, 10 * s.tier, s.face)
                 else
                     s.rebounds += 1
                     s.vz = -s.vz // 2
@@ -52,6 +53,7 @@ local die = new.kind {
             me.sprite:set_animation(7)
             me:set_action(4)
         elseif me.action == 8 then
+            battle.hide_die_bomb(me.alliance)
             me.sprite:set_animation(8)
             me.timer = 36
             me:set_action(12)

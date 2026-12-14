@@ -121,11 +121,14 @@ local pharo = scene.actor {
 local SHADOW, STAR = asset.sprite("shadoman"), asset.sprite("shuriken")
 local APPEAR = asset.sound("navi-appear")
 local THROW, HIT = asset.sound("shuriken"), asset.sound("panel-crack")
+local HIT_SPARK = new.effect { id = "navis/shuriken-spark", sprite = asset.sprite("hit-spark"), anim = 0, palette = 0, steps = 10 }
 local shuriken = new.kind {
     id = "navis/shuriken",
     pool = "attack",
+    state = { index = "u8" },
     update = function(me: Object)
         if me.lifecycle == "init" then
+            scene.height(me, 0)
             me.sprite:load(STAR)
             me.sprite.shadow = "ground"
             me.sprite:set_flip(1 - me.alliance)
@@ -133,13 +136,29 @@ local shuriken = new.kind {
             me.visible = true
             me.timer = 0
             me:set_lifecycle("update")
-        elseif me.timer == 15 then
+        elseif me.timer == 8 then
+            -- B6XJ OV9 0x021B2F1A..0x021B2FE2: 8f timer; shurikens 1..2 record hits & visual
+            -- reaction, shuriken 3 submits combined `damage * count` live during dimming.
             battle.play_sound(HIT)
-            strike.panel(me, me.panel_x, me.panel_y, me.damage, 0, 2)
-        elseif me.timer >= 105 then
+            local owner = me.related1
+            if scene.target_at(me, me.panel_x, me.panel_y) then
+                if owner and owner.active then
+                    owner.state.count += 1
+                end
+                if me.state.index < 2 then
+                    scene.fx(me, HIT_SPARK, me.panel_x, me.panel_y, 0x10_0000, 0)
+                end
+            end
+            if me.state.index == 2 then
+                local hits = if owner and owner.active then owner.state.count else 1
+                if hits > 0 then
+                    strike.panel(me, me.panel_x, me.panel_y, me.damage * hits, 0, 2)
+                end
+            end
+        elseif me.timer >= 98 then
             me:free()
             return
-        elseif me.timer >= 45 then
+        elseif me.timer >= 38 then
             me.visible = bit32.btest(me.timer, 2)
         end
         me.sprite:step()
@@ -150,7 +169,7 @@ local shuriken = new.kind {
 local clone = new.kind {
     id = "navis/shadow",
     pool = "effect",
-    state = { tx = "u8", ty = "u8" },
+    state = { tx = "u8", ty = "u8", index = "u8" },
     update = function(me: Object)
         local fire = 6 + (me.panel_y + 1) * 10
         if me.lifecycle == "init" then
@@ -168,7 +187,11 @@ local clone = new.kind {
         elseif me.timer == fire then
             me.sprite:set_animation(3)
             battle.play_sound(THROW)
-            scene.spawn(shuriken, me, me.state.tx, me.state.ty)
+            local s = scene.spawn(shuriken, me, me.state.tx, me.state.ty)
+            if s then
+                s.related1 = me.related1
+                s.state.index = me.state.index
+            end
         elseif me.timer == fire + 20 then
             me.sprite:set_animation(1)
         elseif me.timer == fire + 26 then
@@ -189,12 +212,15 @@ local shadow = scene.actor {
             return
         end
         me.visible = false
+        me.state.count = 0
         local victim = battle.player(1 - me.alliance)
         if victim and victim.active then
             for y = 1, 3 do
                 local o = scene.spawn(clone, me, if me.facing == 1 then 1 else 6, y)
                 if o then
+                    o.related1 = me
                     o.state.tx, o.state.ty = victim.panel_x, victim.panel_y
+                    o.state.index = y - 1
                 end
             end
         end

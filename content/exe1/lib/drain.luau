@@ -3,6 +3,7 @@
 -- refreshes one timer, so a completed step only ever costs 10 HP.
 local api = require("../rules/api")
 local AURA = asset.sprite("drain")
+local HIT = asset.sound("damage")
 
 local aura = new.kind {
     id = "drain",
@@ -28,7 +29,17 @@ local aura = new.kind {
         local s = me.state :: { moved: boolean }
         local moved = target:status("move_complete")
         if moved and not s.moved then
+            -- AREE 0x08056B0C / 0x08056E0C / 0x08056F7E: step-drain adds 10 direct damage
+            -- and routes through Act00_DamageNormal (flinch unless IronBody/MAX MODE + damage SFX + 78f mercy).
             target:subtract_hp(10)
+            target.sprite.white = true
+            battle.play_sound(HIT)
+            if target.hp > 0 then
+                if not battle.max_mode() and not target:status("iron_body") then
+                    target:set_request("flinch", true)
+                end
+                target:set_request("mercy_flash", true)
+            end
         end
         s.moved = moved
         state.drain_ticks = (state.drain_ticks :: number) - 1

@@ -211,7 +211,7 @@ fn crossover_actions_hit_once_with_their_full_power_from_both_sides() {
             chip_battle::inject_chip(&mut b, &c, side, ids::chip(&c, "oss", key).unwrap());
             let target = b.player(1 - side as u8).unwrap();
             let hp = b.objects.get(target).hp;
-            for tick in 0..550 {
+            for tick in 0..600 {
                 fight_tick_on_side(&mut b, side, if tick == 0 { keys::A } else { 0 });
             }
             let damage = hp - b.objects.get(target).hp;
@@ -700,7 +700,7 @@ fn oss_dimming_attacks_damage_obstacles_except_sharkman_magicman_and_bloodsuk() 
     for (chip, expected_rocks, expected_p1_hp) in [
         ("fireman", vec![(3, 2, 390), (4, 2, 390)], 890),
         ("woodman", vec![(3, 2, 500), (4, 2, 430)], 930),
-        ("iceman", vec![(3, 2, 500), (4, 2, 420)], 920),
+        ("iceman", vec![(3, 2, 420), (4, 2, 420)], 920),
         ("gutsman", vec![(3, 2, 500), (4, 2, 460)], 960),
         ("pharoman", vec![(3, 2, 380), (4, 2, 380)], 880),
         ("bombman", vec![(3, 2, 500), (4, 2, 380)], 880),
@@ -1402,4 +1402,298 @@ fn gen1_cut_in_flashes_above_the_interrupted_navi_then_replaces_the_older_chip()
             assert_eq!(b.digest(), digest);
         }
     }
+}
+
+#[test]
+fn oss_dimming_damage_settles_live_before_undim() {
+    let mut b = oss_retail_fight("waterworks-comp");
+    let p1 = b.player(1).unwrap();
+    give(&mut b, 0, "fireman");
+    let mut hit_while_dimmed = false;
+    let mut cube_damaged_while_dimmed = false;
+    let mut saw_flinch_after_undim = false;
+    let mut saw_mercy_after_undim = false;
+    for t in 0..600 {
+        fight_tick_on_side(&mut b, 0, if t == 0 { keys::A } else { 0 });
+        if b.is_dimmed() {
+            if b.objects.get(p1).hp < 1000 {
+                hit_while_dimmed = true;
+            }
+            if oss_rocks(&b).iter().any(|&(_, _, hp)| hp < 500) {
+                cube_damaged_while_dimmed = true;
+            }
+        } else if hit_while_dimmed {
+            if saito_battle::kinds::player::navi_action(&b, p1) == saito_battle::kinds::player::NaviAction::Flinch {
+                saw_flinch_after_undim = true;
+            }
+            if let Some(cid) = b.objects.get(p1).collision
+                && b.collision.get(cid).f1 & saito_battle::collision::f1::FLASHING != 0
+            {
+                saw_mercy_after_undim = true;
+            }
+        }
+    }
+    assert!(hit_while_dimmed, "OSS FireMan must deduct HP live during dimming");
+    assert!(cube_damaged_while_dimmed, "OSS FireMan must damage cubes live during dimming");
+    assert!(saw_flinch_after_undim, "OSS FireMan must preserve pending flinch until undim");
+    assert!(saw_mercy_after_undim, "OSS FireMan must preserve pending mercy flash until undim");
+    assert!(!b.is_dimmed());
+}
+
+#[test]
+fn allied_summons_ignore_owner_attacks_while_timebomb_stays_neutral() {
+    let c = oss();
+    // Allied Anubis & Candle ignore owner's Cannon; neutral TimeBom takes owner's Cannon.
+    for (summon, owner_hits) in [("anubis", false), ("candle3", false), ("timebom3", true)] {
+        let mut b = chip_battle::ready_battle(&c, "oss");
+        chip_battle::inject_chip(&mut b, &c, 0, ids::chip(&c, "oss", summon).unwrap());
+        for t in 0..140 {
+            fight_tick_on_side(&mut b, 0, if t == 0 { keys::A } else { 0 });
+        }
+        let sprite_name = if summon.starts_with("candle") {
+            "candle"
+        } else if summon.starts_with("timebom") {
+            "time-bomb"
+        } else {
+            "anubis"
+        };
+        let obj = visible_sprites(&b, sprite_name)
+            .into_iter()
+            .find(|&r| b.objects.get(r).collision.is_some())
+            .expect(summon);
+        let obj_y = b.objects.get(obj).panel.y;
+        let p0 = b.player(0).unwrap();
+        while b.objects.get(p0).panel.y != obj_y {
+            let key = if b.objects.get(p0).panel.y < obj_y { keys::DOWN } else { keys::UP };
+            for _ in 0..8 {
+                fight_tick_on_side(&mut b, 0, key);
+            }
+            for _ in 0..8 {
+                fight_tick_on_side(&mut b, 0, 0);
+            }
+        }
+        let hp_before = b.objects.get(obj).hp;
+        chip_battle::inject_chip(&mut b, &c, 0, ids::chip(&c, "oss", "cannon").unwrap());
+        for t in 0..45 {
+            fight_tick_on_side(&mut b, 0, if t == 0 { keys::A } else { 0 });
+        }
+        let hp_after = if b.objects.get(obj).flags & saito_battle::object::flags::ACTIVE != 0 {
+            b.objects.get(obj).hp
+        } else {
+            0
+        };
+        if owner_hits {
+            assert!(hp_after < hp_before, "{summon} should be hit by owner's cannon");
+        } else {
+            assert_eq!(hp_after, hp_before, "{summon} must ignore owner's cannon");
+        }
+    }
+}
+
+#[test]
+fn frozen_player_hit_again_thaws_cleanly_without_ice_shatter() {
+    let c = oss();
+    let mut b = chip_battle::ready_battle(&c, "oss");
+    let p1 = b.player(1).unwrap();
+    // Freeze P1 with IceMan, verify P1 actually enters FROZEN, then hit with Cannon before natural thaw.
+    let hp_start = b.objects.get(p1).hp;
+    chip_battle::inject_chip(&mut b, &c, 0, ids::chip(&c, "oss", "iceman").unwrap());
+    for t in 0..550 {
+        fight_tick_on_side(&mut b, 0, if t == 0 { keys::A } else { 0 });
+    }
+    assert!(b.objects.get(p1).hp < hp_start, "IceMan should damage P1 (was {hp_start}, now {})", b.objects.get(p1).hp);
+    let cid = b.objects.get(p1).collision.unwrap();
+    assert_ne!(
+        b.collision.get(cid).f1 & saito_battle::collision::f1::FROZEN,
+        0,
+        "OSS IceMan must actually freeze P1 after undim"
+    );
+    // Hit P1 with Cannon while frozen (after mercy ends):
+    for _ in 0..85 {
+        fight_tick_on_side(&mut b, 0, 0);
+    }
+    assert_ne!(
+        b.collision.get(cid).f1 & saito_battle::collision::f1::FROZEN,
+        0,
+        "P1 should still be frozen when Cannon fires"
+    );
+    chip_battle::inject_chip(&mut b, &c, 0, ids::chip(&c, "oss", "cannon").unwrap());
+    let mut saw_shatter = false;
+    for t in 0..50 {
+        fight_tick_on_side(&mut b, 0, if t == 0 { keys::A } else { 0 });
+        if played(&b, "rock-break") {
+            saw_shatter = true;
+        }
+    }
+    assert_eq!(
+        b.collision.get(cid).f1 & saito_battle::collision::f1::FROZEN,
+        0,
+        "Cannon hit must thaw frozen P1"
+    );
+    assert!(!saw_shatter, "breaking freeze with a damaging hit must not play ice shatter");
+    assert!(visible_sprites(&b, "ice-spike").is_empty());
+}
+
+#[test]
+fn oss_invis_and_lifesavr_durations_and_custom_clears_pa() {
+    let c = oss();
+    // OSS Invis1 = 180f, LifeSavr = 480f + SFX.
+    let mut b = chip_battle::ready_battle(&c, "oss");
+    let p0 = b.player(0).unwrap();
+    chip_battle::inject_chip(&mut b, &c, 0, ids::chip(&c, "oss", "invis1").unwrap());
+    let mut invis_ticks = 0usize;
+    for t in 0..450 {
+        fight_tick_on_side(&mut b, 0, if t == 0 { keys::A } else { 0 });
+        if !b.is_dimmed() && b.objects.get(p0).collision.is_some() {
+            let cid = b.objects.get(p0).collision.unwrap();
+            if b.collision.get(cid).f1 & saito_battle::collision::f1::INVISIBLE != 0 {
+                invis_ticks += 1;
+            }
+        }
+    }
+    assert!((175..=185).contains(&invis_ticks), "OSS Invis1 expected ~180f, got {invis_ticks}");
+
+    let mut b2 = chip_battle::ready_battle(&c, "oss");
+    let p0_2 = b2.player(0).unwrap();
+    chip_battle::inject_chip(&mut b2, &c, 0, ids::chip(&c, "oss", "lifesavr").unwrap());
+    let mut ls_invis = 0usize;
+    let mut invis_cue_count = 0usize;
+    for t in 0..900 {
+        fight_tick_on_side(&mut b2, 0, if t == 0 { keys::A } else { 0 });
+        invis_cue_count += b2
+            .sound_cues()
+            .iter()
+            .filter(|cue| matches!(cue, saito_battle::sound::SoundCue::Effect(id) if b2.content.assets.sounds[id.0 as usize] == "invisible"))
+            .count();
+        if !b2.is_dimmed() && b2.objects.get(p0_2).collision.is_some() {
+            let cid = b2.objects.get(p0_2).collision.unwrap();
+            if b2.collision.get(cid).f1 & saito_battle::collision::f1::INVISIBLE != 0 {
+                ls_invis += 1;
+            }
+        }
+    }
+    assert_eq!(invis_cue_count, 1, "OSS LifeSavr must play invisible SFX exactly once");
+    assert!((475..=485).contains(&ls_invis), "OSS LifeSavr expected ~480f invis, got {ls_invis}");
+
+    // Custom confirm clears active timed PA.
+    let mut b3 = setup(&c, [deck(&c), deck(&c)]);
+    confirm_picks(&mut b3, 0, &[]);
+    chip_battle::inject_chip(&mut b3, &c, 0, ids::chip(&c, "oss", "z-canon1").unwrap());
+    for t in 0..200 {
+        fight_tick_on_side(&mut b3, 0, if t == 0 { keys::A } else { 0 });
+    }
+    let pa_ticks = |battle: &Battle| match battle.stat(0, saito_battle::content::StatRole::PaTicks) {
+        Some(saito_content_api::FieldValue::U16(v)) => v,
+        _ => 0,
+    };
+    assert!(pa_ticks(&b3) > 0, "Z-Canon1 should be active");
+    open_next_custom_turn(&mut b3);
+    confirm_picks(&mut b3, 0, &[]);
+    assert_eq!(pa_ticks(&b3), 0, "confirming Custom must clear active PA countdown");
+}
+
+#[test]
+fn numbrman_shows_die_bomb_banner_and_sf_megaman_never_floats_after_undim() {
+    let c = oss();
+    // 1. NumberMan DieBomb banner appears during 90f pause and clears before detonation.
+    let mut b = chip_battle::ready_battle(&c, "oss");
+    chip_battle::inject_chip(&mut b, &c, 0, ids::chip(&c, "oss", "numbrman").unwrap());
+    let mut saw_banner = None;
+    for t in 0..600 {
+        fight_tick_on_side(&mut b, 0, if t == 0 { keys::A } else { 0 });
+        if let Some(db) = b.die_bomb[0] {
+            saw_banner = Some(db);
+        }
+    }
+    let db = saw_banner.expect("NumberMan must populate die_bomb banner");
+    assert_eq!(db.mult, 10);
+    assert!((1..=6).contains(&db.roll));
+    assert_eq!(db.total, db.mult * db.roll as u16);
+    assert!(b.die_bomb[0].is_none(), "die_bomb banner must clear after detonation");
+
+    // 2. SF MegaMan taking multiple dimmed hits restores pos.z == 0 upon undim (no floating).
+    let mut b2 = star_battle(1, 0);
+    let sf = b2.player(1).unwrap();
+    for _ in 0..3 {
+        chip_battle::inject_chip(&mut b2, &c, 0, ids::chip(&c, "oss", "fireman").unwrap());
+        for t in 0..500 {
+            fight_tick_on_side(&mut b2, 0, if t == 0 { keys::A } else { 0 });
+        }
+        assert_eq!(b2.objects.get(sf).pos.z, 0, "SF MegaMan pos.z must return to 0 after undim");
+    }
+}
+
+#[test]
+fn infinite_hp_mode_absorbs_lethal_damage_and_resets_combo_after_idle() {
+    let c = oss();
+    let mut b = chip_battle::ready_battle(&c, "oss");
+    b.infinite_hp[1].enabled = true;
+    let p1 = b.player(1).unwrap();
+    let max_hp = b.objects.get(p1).hp;
+
+    // 3× Double Rockman (1500 total damage > 1000 HP) must never delete P1.
+    // Wait 80 live ticks after each undim (> 78f mercy flash, < 90f combo reset) so the combo chains.
+    for expected in [500u32, 1000, 1500] {
+        chip_battle::inject_chip(&mut b, &c, 0, ids::chip(&c, "oss", "dblrock").unwrap());
+        let mut saw_dim = false;
+        for t in 0..600 {
+            fight_tick_on_side(&mut b, 0, if t == 0 { keys::A } else { 0 });
+            if b.is_dimmed() {
+                saw_dim = true;
+            } else if saw_dim {
+                break;
+            }
+        }
+        assert!(!b.is_battle_over(), "infinite HP player must not die");
+        assert_eq!(b.objects.get(p1).hp, max_hp);
+        assert_eq!(b.infinite_hp[1].damage, expected);
+        for _ in 0..80 {
+            fight_tick_on_side(&mut b, 0, 0);
+        }
+    }
+
+    // 89 damage-free fighting ticks must NOT arm reset yet; tick 90 arms reset.
+    let mut b_edge = chip_battle::ready_battle(&c, "oss");
+    b_edge.infinite_hp[1].enabled = true;
+    chip_battle::inject_chip(&mut b_edge, &c, 0, ids::chip(&c, "oss", "cannon").unwrap());
+    for t in 0..40 {
+        fight_tick_on_side(&mut b_edge, 0, if t == 0 { keys::A } else { 0 });
+        if b_edge.infinite_hp[1].damage == 40 {
+            break;
+        }
+    }
+    assert_eq!(b_edge.infinite_hp[1].damage, 40);
+    assert_eq!(b_edge.infinite_hp[1].idle_ticks, 0, "damaging tick itself must not count as idle");
+    for _ in 0..89 {
+        fight_tick_on_side(&mut b_edge, 0, 0);
+    }
+    assert!(!b_edge.infinite_hp[1].pending_reset, "89 idle ticks must not arm reset yet");
+    fight_tick_on_side(&mut b_edge, 0, 0);
+    assert!(b_edge.infinite_hp[1].pending_reset, "90th idle tick must arm reset");
+
+    // OSS Thunder3 step-drain must trigger both flinch and mercy flash despite flinch_min_damage=10.
+    let mut b_drain = chip_battle::ready_battle(&c, "oss");
+    let v_drain = b_drain.player(1).unwrap();
+    chip_battle::inject_chip(&mut b_drain, &c, 0, ids::chip(&c, "oss", "thunder3").unwrap());
+    for t in 0..220 {
+        fight_tick_on_side(&mut b_drain, 0, if t == 0 { keys::A } else { 0 });
+    }
+    assert_eq!(visible_sprites(&b_drain, "drain").len(), 1);
+    let hp_before_step = b_drain.objects.get(v_drain).hp;
+    let mut drain_flinch = false;
+    let mut drain_mercy = false;
+    for t in 0..30 {
+        fight_tick_on_side(&mut b_drain, 1, if t < 16 { keys::DOWN } else { 0 });
+        if saito_battle::kinds::player::navi_action(&b_drain, v_drain) == saito_battle::kinds::player::NaviAction::Flinch {
+            drain_flinch = true;
+        }
+        if let Some(cid) = b_drain.objects.get(v_drain).collision
+            && b_drain.collision.get(cid).f1 & saito_battle::collision::f1::FLASHING != 0
+        {
+            drain_mercy = true;
+        }
+    }
+    assert_eq!(b_drain.objects.get(v_drain).hp, hp_before_step - 10, "step-drain must deal 10 damage");
+    assert!(drain_flinch, "OSS step-drain must trigger flinch");
+    assert!(drain_mercy, "OSS step-drain must trigger mercy flash");
 }

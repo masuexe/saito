@@ -147,7 +147,10 @@ local snake = new.kind {
             me.visible = true
             me.hp, me.max_hp = 30, 30
             me.pos = Vec3.new(me.pos.x, me.pos.y, 0xA0_0000)
+            -- B6XJ OV9 0x021B203A: OSS Atk4E clears run_while_dimmed on init so the egg drops AFTER dimming ends.
+            me.run_while_dimmed = false
             me:set_lifecycle("update")
+            return
         end
         me.sprite:step()
         if not me.has_collision then

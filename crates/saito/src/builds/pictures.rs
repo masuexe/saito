@@ -26,6 +26,7 @@ pub struct Pictures {
     faces: RefCell<HashMap<FormHandle, slint::Image>>,
     navis: RefCell<HashMap<NaviHandle, slint::Image>>,
     shown: RefCell<HashMap<Face, slint::Image>>,
+    preview_height: Cell<Option<usize>>,
 }
 
 /// An RGBA picture as the window shows one (none: an empty image).
@@ -61,7 +62,28 @@ impl Pictures {
             faces: Default::default(),
             navis: Default::default(),
             shown: Default::default(),
+            preview_height: Cell::new(None),
         }
+    }
+
+    /// Tallest cropped battle-sprite height across all forms in this game, so
+    /// sprite-based character previews (e.g. OSS EXE MegaMan vs SF MegaMan)
+    /// share a ground-anchored height and render at identical pixel scale.
+    fn sprite_preview_height(&self) -> Option<usize> {
+        if let Some(h) = self.preview_height.get() {
+            return (h > 0).then_some(h);
+        }
+        let content = self.ready.content();
+        let graphics = self.graphics.view();
+        let mut max_h = 0usize;
+        for f in &content.defs.forms {
+            let f = &f.record;
+            if let Some(img) = pictures::sprite_frame(&graphics, content, f.sprite, f.idle_anim, f.palette) {
+                max_h = max_h.max(img.height as usize);
+            }
+        }
+        self.preview_height.set(Some(max_h));
+        (max_h > 0).then_some(max_h)
     }
 
     /// A chip's 16x16 icon.
@@ -130,7 +152,7 @@ impl Pictures {
                 let form_handle = saito_match::Side::fresh_stats(content, navi).starting_form;
                 pictures::form_face(&graphics, content, form_handle).or_else(|| {
                     let form = content.form(form_handle);
-                    pictures::sprite_frame(&graphics, content, form.sprite, form.idle_anim, form.palette)
+                    pictures::sprite_frame_anchored(&graphics, content, form.sprite, form.idle_anim, form.palette, self.sprite_preview_height())
                 })
             })
         })
@@ -142,7 +164,9 @@ impl Pictures {
         match face {
             Face::Navi(n) => self.navi(*n),
             Face::Form(form, emotion, variant) => kept(&self.shown, face.clone(), || pictures::face(&self.graphics.view(), self.ready.content(), *form, emotion, *variant)),
-            Face::Sprite(sprite, anim, palette) => kept(&self.shown, face.clone(), || pictures::sprite_frame(&self.graphics.view(), self.ready.content(), *sprite, *anim, *palette)),
+            Face::Sprite(sprite, anim, palette) => kept(&self.shown, face.clone(), || {
+                pictures::sprite_frame_anchored(&self.graphics.view(), self.ready.content(), *sprite, *anim, *palette, self.sprite_preview_height())
+            }),
         }
     }
 }

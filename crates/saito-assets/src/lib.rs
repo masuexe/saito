@@ -630,6 +630,9 @@ pub struct HudLayout {
     /// rather than from a banner record of its table (EXE4's 0x0801650C);
     /// none: the telop banners' places, in the HP box's palette (EXE6's).
     pub telop: Option<TelopLook>,
+    /// Vertical screen Y for timed/queued PA countdowns (`AREE 0x08018094` = 24,
+    /// `B6XJ OV0 0x0206AD48` = 32); none uses the layout's default (24 classic / 32 modern).
+    pub pa_countdown_y: Option<u8>,
 }
 
 impl Default for HudLayout {
@@ -646,6 +649,7 @@ impl Default for HudLayout {
             chatbox_text: (0x33, 0x6C),
             chatbox_arrows: [(0xE2, 0x8D), (0xCA, 0x8D)],
             telop: None,
+            pa_countdown_y: None,
         }
     }
 }

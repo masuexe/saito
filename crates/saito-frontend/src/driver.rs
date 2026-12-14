@@ -517,12 +517,41 @@ impl OnCustomScreen {
 /// rule of the simulation: a battle with all of them off (the default) is
 /// the set's as ever, and one with any on is no match's (it isn't
 /// recorded). Each acts at once, and in a battle paused or not.
+/// Practice HP behavior for one side.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum HpMode {
+    /// Normal HP depletion and deletion.
+    #[default]
+    Normal,
+    /// HP returns to full [`REFILL_REST`] ticks after the last hit (a lethal combo still deletes).
+    Refills,
+    /// Never dies (absorbs all damage); HUD displays accumulated combo damage dealt
+    /// (resetting on the first hit after [`REFILL_REST`] live idle ticks).
+    Infinite,
+}
+
+impl HpMode {
+    pub fn from_index(i: usize) -> Self {
+        match i {
+            1 => Self::Refills,
+            2 => Self::Infinite,
+            _ => Self::Normal,
+        }
+    }
+
+    pub fn as_index(self) -> usize {
+        match self {
+            Self::Normal => 0,
+            Self::Refills => 1,
+            Self::Infinite => 2,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Training {
-    /// By side: its navi's HP returns to its full value once a hit is over,
-    /// [`REFILL_REST`] ticks after it last lost any. (A hit, or hits that
-    /// close together, of its whole HP still delete it.)
-    pub refills: [bool; 2],
+    /// By side: normal HP, refills after [`REFILL_REST`] ticks, or infinite HP with damage counter.
+    pub hp_mode: [HpMode; 2],
     /// The custom gauge is full whenever it runs: L or R opens the custom
     /// screen at any time in the fight. The engine sets the gauge's full
     /// flag and plays its sound as it fills to it, on the next tick that
@@ -843,8 +872,11 @@ impl LivePlayer {
     pub fn set_training(&mut self, training: Training, b: &mut Battle) {
         let was = std::mem::replace(&mut self.training, training);
         for side in 0..2 {
-            if training.refills[side] && !was.refills[side] {
+            if training.hp_mode[side] == HpMode::Refills && was.hp_mode[side] != HpMode::Refills {
                 self.refill[side].rest = REFILL_REST;
+            }
+            if training.hp_mode[side] != HpMode::Infinite && was.hp_mode[side] == HpMode::Infinite {
+                b.infinite_hp[side] = Default::default();
             }
         }
         self.apply_training(b);
@@ -856,14 +888,28 @@ impl LivePlayer {
         let over = b.is_battle_over();
         for side in 0..2 {
             let Some(r) = b.player(side as u8) else { continue };
-            let navi = b.objects.get_mut(r);
-            // (A navi at 0 is being deleted, and a round that is over is
-            // decided: those go on.)
-            if self.training.refills[side] && self.refill[side].rest >= REFILL_REST && navi.hp > 0 && navi.hp < navi.max_hp && !over {
-                navi.hp = navi.max_hp;
+            match self.training.hp_mode[side] {
+                HpMode::Normal => {
+                    b.infinite_hp[side] = Default::default();
+                }
+                HpMode::Refills => {
+                    b.infinite_hp[side] = Default::default();
+                    let navi = b.objects.get_mut(r);
+                    if self.refill[side].rest >= REFILL_REST && navi.hp > 0 && navi.hp < navi.max_hp && !over {
+                        navi.hp = navi.max_hp;
+                    }
+                }
+                HpMode::Infinite => {
+                    b.infinite_hp[side].enabled = true;
+                    let navi = b.objects.get_mut(r);
+                    if navi.hp > 0 && navi.hp < navi.max_hp && !over {
+                        navi.hp = navi.max_hp;
+                    }
+                }
             }
-            self.refill[side].hp = Some(navi.hp);
-            if let Some(e) = self.training.emotions[side].filter(|_| !over && navi.hp > 0) {
+            let navi_hp = b.objects.get(r).hp;
+            self.refill[side].hp = Some(navi_hp);
+            if let Some(e) = self.training.emotions[side].filter(|_| !over && navi_hp > 0) {
                 saito_battle::kinds::player::hold_emotion(b, side as u8, e);
             }
         }
@@ -1635,7 +1681,7 @@ mod tests {
     fn hp_refills_once_a_hit_is_over() {
         let content = saito_match::testing::exe6_content();
         let m = long_match(&content);
-        let refills = Training { refills: [false, true], ..Training::default() };
+        let refills = Training { hp_mode: [HpMode::Normal, HpMode::Refills], ..Training::default() };
         let mut live = LivePlayer::against(Set::of(&content, &m, 5), Opponent { in_fight: InFight::StandsStill, on_custom_screen: OnCustomScreen::PicksFirst }, 9).with_training(refills);
         assert!(!live.record(), "a set with the options isn't recorded");
         let mut s = crate::session::Session::new(Box::new(live));
@@ -1667,7 +1713,7 @@ mod tests {
         }
         assert_eq!(hp(&s.battle, 0).0 + 100, hp(&s.battle, 0).1, "no refills: as it goes");
         // Refills turned on with HP missing: at once.
-        let both = Training { refills: [true, true], ..Training::default() };
+        let both = Training { hp_mode: [HpMode::Refills, HpMode::Refills], ..Training::default() };
         s.driver.live_mut().unwrap().set_training(both, &mut s.battle);
         assert_eq!(hp(&s.battle, 0).0, hp(&s.battle, 0).1);
     }
@@ -1860,7 +1906,7 @@ mod tests {
         // The game's pause: START, and no buttons.
         keys_in_turn(&mut live, &mut b, &[keys::START, 0]);
         assert_eq!(b.paused_by(), Some(0));
-        let options = Training { refills: [true, true], full_gauge: true, chip_draw: ChipDraw::FolderOrder, ..Training::default() };
+        let options = Training { hp_mode: [HpMode::Refills, HpMode::Refills], full_gauge: true, chip_draw: ChipDraw::FolderOrder, ..Training::default() };
         live.set_training(options, &mut b);
         for tick in 0..300u32 {
             let step = live.next(&b, PlayerTick::default()).unwrap();
@@ -2504,7 +2550,7 @@ mod tests {
             m.abd_mode = mode;
             let opponent = Opponent { in_fight: InFight::DarkInvs, on_custom_screen: OnCustomScreen::PicksNothing };
             let mut live = LivePlayer::against(Set::of(&content, &m, 7), opponent, 7)
-                .with_training(Training { refills: [true, true], ..Training::default() });
+                .with_training(Training { hp_mode: [HpMode::Refills, HpMode::Refills], ..Training::default() });
             let mut b = live.start();
             // Advance past the first custom screen into fighting.
             for tick in 0..3000u32 {
@@ -2605,7 +2651,7 @@ mod tests {
 
         let opponent = Opponent { in_fight: InFight::AbdInspect, on_custom_screen: OnCustomScreen::PicksNothing };
         let mut live = LivePlayer::against(Set::of(&content, &m, 7), opponent, 7)
-            .with_training(Training { refills: [true, true], ..Training::default() });
+            .with_training(Training { hp_mode: [HpMode::Refills, HpMode::Refills], ..Training::default() });
         let mut b = live.start();
 
         // Advance past the first custom screen into fighting.
@@ -2706,7 +2752,7 @@ mod tests {
 
         let opponent = Opponent { in_fight: InFight::AbdInspect, on_custom_screen: OnCustomScreen::PicksNothing };
         let mut live = LivePlayer::against(Set::of(&content, &m, 7), opponent, 7)
-            .with_training(Training { refills: [true, true], ..Training::default() });
+            .with_training(Training { hp_mode: [HpMode::Refills, HpMode::Refills], ..Training::default() });
         let mut b = live.start();
 
         // Advance past the first custom screen into fighting.

@@ -216,6 +216,8 @@ return function(memory: BattleImage, names: AssetNames): CustomScreen
         window_patches = patches(),
         -- 0x0207CF08: the right edge has its own shading and highlights.
         column_cells = gba.join({ gba.tiles(ui, aux + 36 * 32, 0x80), gba.tiles(ui, aux + 78 * 32, 0x80) }),
+        -- B6XJ OV210 0x022B2174: 8 base strip tiles ("あと  ターン") + 10 digits (0..9).
+        remaining_turns = gba.tiles(ui, 0x022B_2174 - memory.ui_base, 18 * 32),
         frame_palettes = { raw_frame_pal },
         icon_palette = icon_pal,
         gray_palette = gray_pal,

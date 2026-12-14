@@ -53,6 +53,15 @@ fn apply(b: &mut Battle, r: ObjectRef) -> Flow {
     if navi_action(b, r) == NaviAction::Bubble && coll(b, r).acc.final_damage != 0 {
         clear_bubble(b, r);
     }
+    // EXE1/OSS (`AREE 0x08057000`, `B6XJ 0x0206EBB0`): any damaging hit breaks an
+    // existing freeze silently without replaying the ice visual or shatter burst.
+    if b.game_rules().hit_modifier.damage_breaks_freeze()
+        && flag1(b, r) & f1::FROZEN != 0
+        && coll(b, r).acc.final_damage != 0
+    {
+        clear_freeze(b, r);
+        coll_mut(b, r).links[link::FREEZE] = None;
+    }
     if flag1(b, r) & f1::DEAD != 0 {
         return Flow::Tail;
     }
@@ -87,7 +96,15 @@ fn apply(b: &mut Battle, r: ObjectRef) -> Flow {
     if b.is_dimmed() {
         return Flow::Tail;
     }
-    b.objects.get_mut(r).prevent_anim = 0;
+    let o = b.objects.get_mut(r);
+    if o.prevent_anim != 0 {
+        if o.shake_timer != 0 {
+            o.pos.x = (o.pos.x & 0xFFFF) | ((o.shake_origin_x as i32) << 16);
+            o.pos.z = (o.pos.z & 0xFFFF) | ((o.shake_origin_z as i32) << 16);
+            o.shake_timer = 0;
+        }
+        o.prevent_anim = 0;
+    }
     if let Some(flow) = unpaused_form_change(b, r) {
         return flow;
     }
@@ -147,6 +164,10 @@ fn flash_timer_first_reactions(b: &mut Battle, r: ObjectRef) -> Flow {
         // counter just made it; the drag from its start.
         clear_flag2(b, r, 0x100);
         save_state_word(b, r);
+        if b.game_rules().hit_modifier.damage_breaks_freeze() && flag1(b, r) & f1::FROZEN != 0 {
+            clear_freeze(b, r);
+            coll_mut(b, r).links[link::FREEZE] = None;
+        }
         if flag2(b, r) & 0x4000 == 0 {
             clear_paralysis(b, r);
         }
@@ -164,8 +185,12 @@ fn flash_timer_first_reactions(b: &mut Battle, r: ObjectRef) -> Flow {
     b.objects.get_mut(r).drag_step = DragStep::Start;
     if flag2(b, r) & 4 != 0 {
         // 0x08017D58: a paralysis ended unless a counter just made it;
-        // the flinch.
+        // EXE1/OSS (`AREE 0x08057000`, `B6XJ 0x0206EBB0`) also thaw freeze on hit.
         clear_flag2(b, r, 4);
+        if b.game_rules().hit_modifier.damage_breaks_freeze() && flag1(b, r) & f1::FROZEN != 0 {
+            clear_freeze(b, r);
+            coll_mut(b, r).links[link::FREEZE] = None;
+        }
         if flag2(b, r) & 0x4000 == 0 {
             clear_paralysis(b, r);
         }
@@ -423,8 +448,9 @@ fn apply_damage(b: &mut Battle, r: ObjectRef) {
     if d != 0 {
         let a = ai_mut(b, r);
         a.total_damage_taken = (a.total_damage_taken as u32 + d as u32).min(0xFFFF) as u16;
+        let side = b.objects.get(r).alliance as usize & 1;
         let hp = b.objects.get(r).hp;
-        if hp > 1 && flag1(b, r) & f1::UNDERSHIRT != 0 && hp <= d {
+        if !b.infinite_hp[side].enabled && hp > 1 && flag1(b, r) & f1::UNDERSHIRT != 0 && hp <= d {
             d = hp - 1;
         }
         crate::kinds::subtract_hp(b, r, d);
@@ -465,8 +491,9 @@ fn apply_damage_shown_by_hp(b: &mut Battle, r: ObjectRef) {
     if d != 0 {
         let a = ai_mut(b, r);
         a.total_damage_taken = (a.total_damage_taken as u32 + d as u32).min(0xFFFF) as u16;
+        let side = b.objects.get(r).alliance as usize & 1;
         let hp = b.objects.get(r).hp;
-        if hp > 1 && flag1(b, r) & f1::UNDERSHIRT != 0 && hp <= d {
+        if !b.infinite_hp[side].enabled && hp > 1 && flag1(b, r) & f1::UNDERSHIRT != 0 && hp <= d {
             d = hp - 1;
         }
         if crate::kinds::subtract_hp(b, r, d) {
@@ -507,16 +534,21 @@ fn apply_damage_asking_at_zero(b: &mut Battle, r: ObjectRef) {
     if d != 0 {
         let a = ai_mut(b, r);
         a.total_damage_taken = (a.total_damage_taken as u32 + d as u32).min(0xFFFF) as u16;
+        let side = b.objects.get(r).alliance as usize & 1;
         let hp = b.objects.get(r).hp;
-        if hp > 1 && flag1(b, r) & f1::UNDERSHIRT != 0 && hp <= d {
+        if !b.infinite_hp[side].enabled && hp > 1 && flag1(b, r) & f1::UNDERSHIRT != 0 && hp <= d {
             d = hp - 1;
         }
-        let side = b.objects.get(r).alliance as usize & 1;
         let s = &mut b.sides[side];
         s.gauge = (s.gauge as u32).saturating_sub((d as u32) << 7) as u16;
-        let o = b.objects.get_mut(r);
-        o.hp = o.hp.saturating_sub(d);
-        if o.hp != 0 {
+        let alive = if b.absorb_infinite_hp_damage(r, d) {
+            true
+        } else {
+            let o = b.objects.get_mut(r);
+            o.hp = o.hp.saturating_sub(d);
+            o.hp != 0
+        };
+        if alive {
             b.objects.sprite_mut(r).look.white = true;
             hit_sounds(b, r);
         } else {
@@ -529,9 +561,13 @@ fn apply_damage_asking_at_zero(b: &mut Battle, r: ObjectRef) {
             let a = ai_mut(b, r);
             a.total_damage_taken = (a.total_damage_taken as u32 + d5 as u32).min(0xFFFF) as u16;
         }
-        let o = b.objects.get_mut(r);
-        o.hp = o.hp.saturating_sub(d5);
-        left = o.hp != 0;
+        left = if b.absorb_infinite_hp_damage(r, d5) {
+            true
+        } else {
+            let o = b.objects.get_mut(r);
+            o.hp = o.hp.saturating_sub(d5);
+            o.hp != 0
+        };
     }
     if !left && !super::hp_emptied(b, r) {
         fall(b, r);

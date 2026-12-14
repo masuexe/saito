@@ -53,6 +53,7 @@ pub(super) fn collect_hits(b: &mut Battle, r: ObjectRef) {
     if !bugs_first {
         bug_navicust(b, r);
     }
+    let prev_flinch_flash = flag2(b, r) & 0x6;
     hit_modifier_requests(b, r);
     counter_paralysis(b, r);
     navicust_hit_bug(b, r);
@@ -68,7 +69,7 @@ pub(super) fn collect_hits(b: &mut Battle, r: ObjectRef) {
     lose_chip(b, r);
     drain_heal(b, r);
     armor_halve_non_weak(b, r);
-    final_damage(b, r);
+    final_damage(b, r, prev_flinch_flash);
     tick_counter_window(b, r);
     count_stun_ticks(b, r);
     anger_trigger(b, r);
@@ -135,7 +136,7 @@ pub(super) fn collect_hits_navi(b: &mut Battle, r: ObjectRef) {
     apply_status(b, r);
     lose_chip(b, r);
     drain_credit(b, r);
-    final_damage(b, r);
+    final_damage(b, r, 0);
     tick_counter_window(b, r);
     hit_ends_submerged(b, r);
     pierce_ends_flash(b, r);
@@ -636,10 +637,11 @@ fn hit_modifier_requests(b: &mut Battle, r: ObjectRef) {
             }
             true
         }
-        crate::content::HitModifierMode::MaxIndexTable { table, read_pushes, .. } => {
+        crate::content::HitModifierMode::MaxIndexTable { table, read_pushes, dimmed_reactions, .. } => {
             // Gen-1 (AE2E `0x08085BE8`, A6BE `0x080B4D1A`): dimmed hits skip flinch and mercy flash.
+            // OSS (`B6XJ OV0 0x0206E92C`, `dimmed_reactions = true`) queues them while dimmed (applied on undim).
             // EXE1 `MAX MODE` (`AREE 0x080566EC`: `navi[+0x0B] == 5`) skips flinch animation while keeping 78f mercy flash.
-            if !b.is_dimmed()
+            if (!b.is_dimmed() || dimmed_reactions)
                 && let Some(&entry) = table.get(hm as usize)
             {
                 if !b.round.max_mode
@@ -661,6 +663,9 @@ fn hit_modifier_requests(b: &mut Battle, r: ObjectRef) {
                 }
                 if entry.requests != 0 {
                     set_flag2(b, r, entry.requests);
+                }
+                if dimmed_reactions && b.is_dimmed() && hm != 0 {
+                    coll_mut(b, r).hit_mod_final = 0;
                 }
             }
             read_pushes
@@ -905,7 +910,7 @@ fn armor_halve_non_weak(b: &mut Battle, r: ObjectRef) {
 /// `object_calculateFinalDamage1`: sum the element damage (divided,
 /// rounding up, per element by the shift of the panel's type under the
 /// object: holy's halving), through the side's damage-carry record.
-fn final_damage(b: &mut Battle, r: ObjectRef) {
+fn final_damage(b: &mut Battle, r: ObjectRef, prev_flinch_flash: u32) {
     let k = b.game_rules().panels.rule(panel_kind(b, b.objects.get(r).panel)).damage_shift as u32;
     let c = coll_mut(b, r);
     let mut sum = 0u32;
@@ -946,8 +951,9 @@ fn final_damage(b: &mut Battle, r: ObjectRef) {
         && flag2(b, r) & (0x100 | 0x8 | 0x20 | 0x40 | 0x80 | 0x10000 | 0x20000) == 0
     {
         // B6XJ OV0 0x0206EB72..0x0206EB88: hits dealing < 10 final damage
-        // (without status/knockback/IronBody) skip both flinch and 78f mercy flash.
-        clear_flag2(b, r, 0x6);
+        // (without status/knockback/IronBody) skip both flinch and 78f mercy flash,
+        // without erasing previously qualified dimmed or step-drain requests.
+        clear_flag2(b, r, 0x6 & !prev_flinch_flash);
     }
 }
 
@@ -1253,7 +1259,7 @@ mod tests {
         ];
         let run = |hm: u8, super_armor: bool| {
             let (mut b, r) = fight_with(|rules| {
-                rules.hit_modifier = HitModifierMode::MaxIndexTable { table: table.clone(), read_pushes: false, flinch_min_damage: 0 };
+                rules.hit_modifier = HitModifierMode::MaxIndexTable { table: table.clone(), read_pushes: false, flinch_min_damage: 0, dimmed_reactions: false, damage_breaks_freeze: false };
             });
             if super_armor {
                 super::super::set_flag1(&mut b, r, f1::SUPERARMOR);
@@ -1417,6 +1423,8 @@ mod tests {
                 table: vec![Default::default(); 6],
                 read_pushes: false,
                 flinch_min_damage: 0,
+                dimmed_reactions: false,
+                damage_breaks_freeze: false,
             };
             rules.push_reading.collision_pushes = Some(crate::content::CollisionPushBits { right: 0x0400, left: 0x0800, actor_right: 0, actor_left: 0, obstacles_only: false });
         });

@@ -710,6 +710,9 @@ pub(crate) fn lose_hp_and_gauge(b: &mut Battle, r: ObjectRef, amount: u16) -> bo
         let s = &mut b.sides[side];
         s.gauge = (s.gauge as u32).saturating_sub(drain) as u16;
     }
+    if b.absorb_infinite_hp_damage(r, amount) {
+        return true;
+    }
     let o = b.objects.get_mut(r);
     o.hp = o.hp.saturating_sub(amount);
     if o.hp != 0 {

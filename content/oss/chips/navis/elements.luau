@@ -158,8 +158,6 @@ local ice = scene.actor {
             scene.fx(me, HAND, me.panel_x, me.panel_y, 0, 1 - me.alliance)
         elseif t == 178 then
             me.sprite:set_animation(5)
-        elseif t == 182 then
-            me.sprite:set_animation(0)
         elseif t == 242 then
             me.sprite:set_animation(1)
         elseif t == 248 then
@@ -174,7 +172,8 @@ local ice = scene.actor {
                 if p and field.solid(x, y) then
                     scene.fx(me, ICE, x, y)
                     battle.play_sound(SPIKE)
-                    if p.alliance ~= me.alliance and scene.target_at(me, x, y) then
+                    -- B6XJ OV9 0x021D150C = [0x8A0, 0x850]: hits opposing actors/obstacles regardless of panel ownership.
+                    if scene.target_at(me, x, y) then
                         strike.panel(me, x, y, me.damage, 2, 2, nil, nil, status.freeze)
                     end
                 end

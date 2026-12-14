@@ -44,14 +44,18 @@ function slot.spawn(kind: Kind, me: Object, x: number, y: number, tier: number):
     return o
 end
 
-function slot.arm(o: Object, hp: number): boolean
+function slot.arm(o: Object, hp: number, neutral: boolean?): boolean
     if not o:create_collision() then
         slot.release(o)
         return false
     end
     o.hp, o.max_hp = hp, hp
     o.run_while_dimmed = false
-    o:setup_collision(collision.obstacle_self, collision.rock_target, 0)
+    if neutral then
+        o:setup_collision(collision.obstacle_self, collision.rock_target, 0)
+    else
+        o:setup_collision(collision.summon_self, collision.summon_target, 0)
+    end
     o.collision.self_damage = 0
     o.collision:present()
     return true
