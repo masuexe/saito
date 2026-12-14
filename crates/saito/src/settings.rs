@@ -564,6 +564,11 @@ pub struct Settings {
     pub ui_theme: String,
     /// Optional UI accent color override (`""` = follow active game, preset ID like `"cyan"`, `"hue:<deg>"`, or `"#RRGGBB"`; S-279, S-302).
     pub ui_color: String,
+    /// Secondary highlights share the primary color's scope, with independent values.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub ui_secondary_color: String,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub ui_secondary_colors_by_game: BTreeMap<String, String>,
     /// When true, each game generation (`exe2`..`exe6`) uses its own color from [`Settings::ui_colors_by_game`] (`S-302`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub ui_color_per_game: bool,
@@ -799,6 +804,8 @@ impl Default for Settings {
             language: None,
             ui_theme: crate::themes::DEFAULT_THEME.into(),
             ui_color: String::new(),
+            ui_secondary_color: String::new(),
+            ui_secondary_colors_by_game: BTreeMap::new(),
             ui_color_per_game: false,
             ui_colors_by_game: BTreeMap::new(),
             ui_surface_tone: UiSurfaceTone::Dark,
@@ -890,6 +897,8 @@ impl Settings {
             global: self.ui_color.clone(),
             per_game: self.ui_color_per_game,
             by_game: self.ui_colors_by_game.clone(),
+            secondary: self.ui_secondary_color.clone(),
+            secondary_by_game: self.ui_secondary_colors_by_game.clone(),
             light: self.ui_surface_tone.is_light(),
             shift: self.ui_surface_shift.clamp(UI_SURFACE_SHIFT_MIN, UI_SURFACE_SHIFT_MAX),
         }
@@ -1830,6 +1839,9 @@ mod tests {
         assert!(!default_toml.contains("tournament_intro_color_slots"));
 
         s.ui_color_per_game = true;
+        assert!(!default_toml.contains("ui_secondary"));
+        s.ui_secondary_color = "#EFDA55".into();
+        s.ui_secondary_colors_by_game.insert("exe2".into(), "#223344".into());
         s.ui_colors_by_game.insert("exe2".into(), "#3AE4C2".into());
         s.ui_colors_by_game.insert("exe6".into(), "#FF5C7A".into());
         s.ui_surface_tone = UiSurfaceTone::Light;
@@ -1841,6 +1853,10 @@ mod tests {
         let encoded = toml::to_string(&s).unwrap();
         let decoded: Settings = toml::from_str(&encoded).unwrap();
         assert!(decoded.ui_color_per_game);
+        assert_eq!(decoded.ui_secondary_color, "#EFDA55");
+        let config = decoded.ui_color_config();
+        assert_eq!(config.secondary_for(Some("exe2")), "#223344");
+        assert_eq!(config.secondary_for(Some("exe6")), "");
         assert_eq!(decoded.ui_color_for_game(Some("exe2")), "#3AE4C2");
         assert_eq!(decoded.ui_color_for_game(Some("exe6")), "#FF5C7A");
         assert_eq!(decoded.ui_color_for_game(Some("exe4")), "");

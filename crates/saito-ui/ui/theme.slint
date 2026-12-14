@@ -20,7 +20,7 @@ export enum PatternKind {
     // Three layers of dots, white and the pattern's color, with a streak across them from the pattern's color
     // into the main action's.
     starfield,
-    // Clean 45-degree diagonal PET cyber grid (default for `pet-hd`).
+    // Mirrored PET circuit traces (default for `pet-hd`).
     pet-grid,
 }
 
@@ -63,6 +63,12 @@ export struct Look {
 }
 
 export global Theme {
+    // Play highlights are independent of the primary palette and video tint.
+    in property <color> secondary: #ffda79;
+    in property <color> secondary-ink: #0c192c;
+    in property <color> secondary-text: #ffda79;
+    in property <color> warning-text: #ffb84d;
+    in property <color> detail: #5af4ff;
     // Optional custom backdrop image provided by a `.saitotheme` plugin.
     in property <image> backdrop-image;
     in property <float> backdrop-image-opacity: 0;

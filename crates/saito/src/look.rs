@@ -5,7 +5,7 @@
 //! plugin). Switching themes updates `Theme` immediately without restarting; switching games sweeps the new
 //! game's ground across the window and cross-fades the colors over `Theme.settle`.
 
-use saito_ui::{AppWindow, Ground, Look, PatternPaths, Theme};
+use saito_ui::{AppWindow, CircuitSegment, Ground, Look, PatternPaths, Theme};
 use slint::{Color, ComponentHandle, Image, Model, ModelRc, VecModel};
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -17,13 +17,57 @@ use web_time::Instant;
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct UiColorConfig {
     pub global: String,
+    pub secondary: String,
+    pub secondary_by_game: BTreeMap<String, String>,
     pub per_game: bool,
     pub by_game: BTreeMap<String, String>,
     pub light: bool,
     pub shift: i8,
 }
 
+pub fn default_secondary() -> Color {
+    Color::from_rgb_u8(255, 218, 121)
+}
+
+fn luminance(c: Color) -> f32 {
+    let linear = |v: u8| {
+        let x = f32::from(v) / 255.0;
+        if x <= 0.04045 { x / 12.92 } else { ((x + 0.055) / 1.055).powf(2.4) }
+    };
+    0.2126 * linear(c.red()) + 0.7152 * linear(c.green()) + 0.0722 * linear(c.blue())
+}
+
+fn contrast(a: Color, b: Color) -> f32 {
+    let (a, b) = (luminance(a), luminance(b));
+    (a.max(b) + 0.05) / (a.min(b) + 0.05)
+}
+
+// Preserve the swatch on fills. Only adjust foreground colors if they would disappear.
+fn legible(fg: Color, bg: Color) -> Color {
+    let ink = if luminance(bg) > 0.179 { Color::from_rgb_u8(0, 0, 0) } else { Color::from_rgb_u8(255, 255, 255) };
+    (0..=10).map(|i| fg.mix(&ink, 1.0 - i as f32 / 10.0)).find(|&c| contrast(c, bg) >= 4.5).unwrap_or(ink)
+}
+
 impl UiColorConfig {
+    pub fn secondary_for(&self, game: Option<&str>) -> &str {
+        if self.per_game {
+            game.and_then(|g| self.secondary_by_game.get(g)).map(String::as_str).unwrap_or("")
+        } else {
+            &self.secondary
+        }
+    }
+
+    fn apply_secondary(&self, theme: &Theme, game: Option<&str>, look: &Look) {
+        let fill = crate::themes::ui_color_swatch(self.secondary_for(game), default_secondary());
+        theme.set_secondary(fill);
+        let dark = Color::from_rgb_u8(12, 25, 44);
+        let white = Color::from_rgb_u8(255, 255, 255);
+        theme.set_secondary_ink(if contrast(white, fill) >= 4.5 { white } else { legible(dark, fill) });
+        theme.set_warning_text(legible(Color::from_rgb_u8(255, 184, 77), look.panel));
+        theme.set_secondary_text(legible(fill, look.panel));
+        theme.set_detail(legible(look.cursor, look.panel));
+    }
+
     pub fn spec_for(&self, game: Option<&str>) -> &str {
         if self.per_game {
             game.and_then(|g| self.by_game.get(g))
@@ -83,6 +127,7 @@ impl Looks {
             ui_color.shift,
         );
         let theme = ui.global::<Theme>();
+        ui_color.apply_secondary(&theme, None, &plain);
         theme.set_was(plain.clone());
         theme.set_look(plain.clone());
         theme.set_fade(1.0);
@@ -201,6 +246,7 @@ impl Looks {
     fn apply_immediate(&mut self, ui: &AppWindow, current_game: Option<&str>) {
         let look = self.look_of_opt(current_game);
         let theme = ui.global::<Theme>();
+        self.ui_color.apply_secondary(&theme, current_game, &look);
         theme.set_was(look.clone());
         theme.set_look(look.clone());
         theme.set_fade(1.0);
@@ -229,6 +275,7 @@ impl Looks {
     pub fn show(&mut self, ui: &AppWindow, game: Option<&str>, from: i32) {
         let look = self.look_of_opt(game);
         let theme = ui.global::<Theme>();
+        self.ui_color.apply_secondary(&theme, game, &look);
         let at_once = from == 0 || theme.get_settle() <= 0;
         if should_skip_show(at_once, &look, &self.target) {
             return;
@@ -357,34 +404,93 @@ fn blend(new: &Look, old: &Look, fade: f32) -> Look {
 const HEXAGON_TILE: (f32, f32) = (42.0, 72.75);
 const GRID_TILE: (f32, f32) = (92.0, 53.116);
 const STAR_TILE: (f32, f32) = (292.0, 244.0);
-/// Clean 45-degree PET diagonal grid tile (44×44 logical units).
-const PET_GRID_TILE: (f32, f32) = (44.0, 44.0);
 
-/// Every pattern's paths over a window of `width` by `height` units and a tile more each way.
+/// Paths are rebuilt on resize. Only the repeating patterns need an extra tile.
 pub fn patterns(width: i32, height: i32) -> PatternPaths {
     let [stars, far_stars, bright_stars] = starfield(width, height);
+    let (pet_grid, pulses) = circuits(width, height);
     PatternPaths {
         hexagons: hexagons(width, height).into(),
         isometric_grid: isometric_grid(width, height).into(),
-        pet_grid: pet_grid(width, height).into(),
+        pet_grid: pet_grid.into(),
+        pulses: ModelRc::new(VecModel::from(pulses)),
         stars: stars.into(),
         far_stars: far_stars.into(),
         bright_stars: bright_stars.into(),
     }
 }
 
-/// Crisp 45-degree diagonal PET grid: repeats seamlessly on `PET_GRID_TILE` (44×44).
-fn pet_grid(width: i32, height: i32) -> String {
-    let (w, h) = (width as f32 + PET_GRID_TILE.0, height as f32 + PET_GRID_TILE.1);
-    let step = PET_GRID_TILE.0;
-    let lines = ((w + h) / step).ceil() as i32;
+/// Mirror the board around an empty center. Scale uniformly to preserve the diagonal bends.
+/// Each lit trace uses a single clock, with the duration of each leg proportional to its length.
+fn circuits(width: i32, height: i32) -> (String, Vec<CircuitSegment>) {
+    let (cx, cy) = (width as f32 / 2.0, height as f32 / 2.0);
+    let scale = (cx / 720.0).min((cy - 54.0) / 400.0).max(0.01);
     let mut path = String::new();
-    for k in 0..=lines {
-        let d = k as f32 * step;
-        // Falling 45° (x - y = const) and rising 45° (x + y = const) across the bounding box.
-        let _ = write!(path, "M0 {:.1}L{w:.1} {:.1}M0 {:.1}L{w:.1} {:.1}", d - w, d, d, d - w);
+    let mut pulses = Vec::new();
+    for quadrant in 0..4 {
+        let sx = if quadrant % 2 == 0 { scale } else { -scale };
+        let sy = if quadrant < 2 { scale } else { -scale };
+        let point = |(x, y): (i32, i32)| (cx + sx * x as f32, cy + sy * y as f32);
+        let mut trace = |i: i32, points: &[(i32, i32)]| {
+            let (x, y) = point(points[0]);
+            let _ = write!(path, "M{x:.2} {y:.2}");
+            let length = |seg: &[(i32, i32)]| {
+                let (x, y) = point(seg[0]);
+                let (u, v) = point(seg[1]);
+                (u - x).hypot(v - y)
+            };
+            let total: f32 = points.windows(2).map(length).sum();
+            let mut distance = 0.0;
+            for seg in points.windows(2) {
+                let (x, y) = point(seg[0]);
+                let (u, v) = point(seg[1]);
+                let _ = write!(path, "L{u:.2} {v:.2}");
+                if (i + quadrant) % 3 == 0 {
+                    let start = distance / total;
+                    distance += length(seg);
+                    let seed = i + 7 * quadrant;
+                    pulses.push(CircuitSegment {
+                        x,
+                        y,
+                        dx: u - x,
+                        dy: v - y,
+                        start,
+                        end: distance / total,
+                        phase: (seed as f32 * 0.387 + 0.08).fract(),
+                        seconds: 5.0 + (seed % 5) as f32 * 1.35,
+                    });
+                }
+            }
+        };
+        for j in 0..4 {
+            let u = j * 9;
+            trace(j, &[(68, 11 + u), (241 - u, 11 + u), (286 - u, 56 + u), (498 - u, 56 + u), (577 - u, 135 + u), (654 - u, 135 + u)]);
+        }
+        trace(4, &[(0, 90), (112, 90), (164, 142), (394, 142), (509, 257), (649, 257)]);
+        trace(5, &[(0, 100), (108, 100), (160, 152), (389, 152), (504, 267), (621, 267)]);
+        trace(6, &[(0, 110), (104, 110), (156, 162), (300, 162), (352, 214), (415, 214)]);
+        trace(7, &[(78, 227), (240, 227), (319, 306), (420, 306), (475, 361), (642, 361)]);
+        trace(8, &[(78, 238), (235, 238), (313, 316), (413, 316), (468, 371), (612, 371)]);
+        trace(9, &[(78, 250), (230, 250), (306, 326), (376, 326)]);
+        trace(10, &[(78, 264), (224, 264), (298, 338), (422, 338), (466, 382), (580, 382)]);
+        trace(11, &[(0, 164), (78, 164), (119, 205), (293, 205)]);
+        trace(12, &[(0, 175), (74, 175), (114, 215), (273, 215)]);
+        trace(13, &[(0, 288), (110, 288), (145, 323), (246, 323)]);
+        trace(14, &[(295, 11), (530, 11), (618, 99), (667, 99)]);
+        trace(15, &[(312, 22), (525, 22), (614, 111), (641, 111)]);
+        trace(16, &[(354, 33), (515, 33), (561, 79), (568, 79)]);
+        for pin in [(415, 214), (273, 215)] {
+            let (x, y) = point(pin);
+            let _ = write!(path, "M{:.2} {y:.2}a2 2 0 1 0 4 0a2 2 0 1 0 -4 0", x - 2.0);
+        }
     }
-    path
+    for side in [-1.0, 1.0] {
+        let x = cx + side * (cx - 14.0);
+        let d = -side * 8.0;
+        let _ =
+            write!(path, "M{x} {}V{}l{d} 8V{}l{} 8V{}", cy - 355.0 * scale, cy - 151.0 * scale, cy + 127.0 * scale, -d, cy + 355.0 * scale);
+    }
+    (path, pulses)
 }
 
 /// The field of hexagons: each tile holds one hexagon and the stem to the one under it, and draws the edges its
@@ -464,14 +570,30 @@ mod tests {
     use saito_ui::PatternKind;
 
     #[test]
+    fn highlights_keep_contrast_on_dark_and_light_panels() {
+        for v in 0..=255 {
+            let surface = Color::from_rgb_u8(v, v, v);
+            for color in [default_secondary(), surface, Color::from_rgb_u8(12,25,44)] {
+                assert!(contrast(legible(color, surface), surface) >= 4.5);
+            }
+        }
+        assert_eq!(legible(default_secondary(), Color::from_rgb_u8(12,25,44)), default_secondary());
+    }
+
+    #[test]
     fn the_patterns_cover_the_window_and_repeat_on_their_tiles() {
         assert!((GRID_TILE.0 * 30f32.to_radians().tan() - GRID_TILE.1).abs() < 0.01);
         assert!((GRID_TILE.1 * 30f32.to_radians().cos() - 46.0).abs() < 0.01, "the lines are 46 apart");
         let grid = isometric_grid(1280, 800);
         let moves = grid.matches('M').count();
         assert!(moves >= 2 * ((800.0 + 53.116 + 1372.0 * 0.5774) / 53.116) as usize, "{moves} lines");
-        let pet = pet_grid(1280, 800);
-        assert!(pet.matches('M').count() >= 80);
+        let (_, pulses) = circuits(1280, 800);
+        assert!(!pulses.is_empty());
+        for leg in pulses {
+            assert!(leg.start < leg.end && leg.end <= 1.001);
+            assert!(leg.dy == 0.0 || (leg.dx.abs() - leg.dy.abs()).abs() < 0.001);
+            assert!(leg.x >= 0.0 && leg.x <= 1280.0 && leg.y > 44.0 && leg.y < 756.0);
+        }
         let [stars, far, bright] = starfield(1280, 800);
         for (layer, per_tile) in [(&stars, 4.0), (&far, 3.0), (&bright, 2.0)] {
             let step = STAR_TILE.0 / per_tile;

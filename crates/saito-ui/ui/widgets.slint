@@ -27,7 +27,7 @@ export component Cut inherits Path {
     in property <length> cut: 12px;
     in property <brush> background: Theme.panel;
     in property <brush> line: Theme.line;
-    property <length> sw: 2px;
+    in property <length> sw: 2px;
     // (The path is drawn inside the line's half width: its box is the element's less the line.)
     property <float> w: max(1, (self.width - self.sw) / 1px);
     property <float> h: max(1, (self.height - self.sw) / 1px);
@@ -332,7 +332,35 @@ export enum ButtonKind {
 // A button, 40 tall, as wide as its text and at least 120 (give it a `width` where it should be another: its
 // text is cut to it). `enabled` off is the unavailable look, and the focus passes it by. A press flashes its
 // fill and dips it 1; the main action has a slow sheen.
+export component Fracture inherits Rectangle {
+    width: self.height * 24 / 34;
+    Path {
+        viewbox-width: 24;
+        viewbox-height: 34;
+        fill: #130e1a;
+        commands: "M14 0H20L10 9 16 8 4 21 10 11 5 12ZM24 6V10L11 14ZM11 13L17 17 15 22 24 27V30L13 23 15 18ZM16 20L10 29 14 27 10 34H8L12 29 8 31Z";
+    }
+    Path {
+        viewbox-width: 24;
+        viewbox-height: 34;
+        fill: #ff9387;
+        commands: "M13 0H16.5L8.4 9.4 15 7 3 21 11 9.6 5 11.5ZM24 5.7V7.7L10.8 13.5ZM10.9 12L17 16.5 15.8 21.5 24 25.5V27L14.5 22 15.8 17.3ZM15.2 20.3L10.9 27 15 25.5 11 34H9L13.3 27 9 29Z";
+    }
+    Path {
+        viewbox-width: 24;
+        viewbox-height: 34;
+        fill: #ffccc1;
+        commands: "M17.5 3L14 8 20 5ZM5 17L9.6 12 8.5 14.5ZM18 18L20 16 20.5 19.5ZM8 15L4 14.8 0 12 4.5 14 9 14ZM15 21L10 21 6 24 9.7 20Z";
+    }
+}
+
 export component Button inherits Rectangle {
+    in property <bool> secondary;
+    in property <bool> fractured;
+    in property <string> glyph;
+    property <length> leading: root.glyph == "" || Theme.handheld ? 0px : 20px;
+    property <length> trailing: root.fractured ? 14px : 0px;
+    property <bool> outlined: root.leading > 0px && root.kind == ButtonKind.normal;
     in property <string> text;
     in property <string> nav;
     in property <int> nav-index;
@@ -356,7 +384,7 @@ export component Button inherits Rectangle {
     out property <bool> focused: hit.focused;
     // As wide as its text asks (what it is where no `width` is given it: a layout that gives it another on a
     // phone alone reads this for the desktop's).
-    out property <length> natural-width: root.small || root.tight ? max(32px, label.preferred-width + 2 * root.inset) : max(120px, label.preferred-width + 32px);
+    out property <length> natural-width: max(root.small || root.tight ? 32px : 120px, label.preferred-width + 2 * root.inset + root.leading + root.trailing);
     property <bool> over: Theme.audit && label.preferred-width > label.width + 0.5px;
     property <bool> hover-lit: hit.has-hover && !Theme.handheld;
     property <brush> fill-main: root.hover-lit ? @linear-gradient(180deg, Theme.active-top.brighter(8%) 0%, Theme.active-bot.brighter(8%) 100%) : @linear-gradient(180deg, Theme.active-top 0%, Theme.active-bot 100%);
@@ -391,8 +419,11 @@ export component Button inherits Rectangle {
     Cut {
         y: root.dip;
         cut: root.notch;
-        background: root.bare ? root.fill-flat : (root.kind == ButtonKind.main ? root.fill-main : root.fill-normal);
-        line: root.kind == ButtonKind.text ? transparent : !root.enabled ? Theme.dim : (root.kind == ButtonKind.main ? Theme.active-border : Theme.line);
+        sw: root.outlined ? 1px : 2px;
+        background: root.fractured ? (root.hover-lit ? #792e3e : #391d29)
+            : root.secondary ? (root.hover-lit ? Theme.secondary.brighter(8%) : Theme.secondary)
+            : root.bare ? root.fill-flat : (root.kind == ButtonKind.main ? root.fill-main : root.fill-normal);
+        line: root.fractured ? #c57670 : root.secondary ? Theme.secondary : root.outlined && root.enabled && !root.hover-lit ? Theme.detail.with-alpha(0.55) : root.kind == ButtonKind.text ? transparent : !root.enabled ? Theme.dim : (root.kind == ButtonKind.main ? Theme.active-border : Theme.line);
     }
 
     // (The sheen is kept off the cut corner, where it fades to nothing anyway.)
@@ -418,13 +449,28 @@ export component Button inherits Rectangle {
         opacity: press.v * 0.16;
     }
 
-    label := Text {
-        x: root.inset;
+    if root.fractured: Fracture {
+        x: parent.width - self.width;
         y: root.dip;
-        width: parent.width - 2 * root.inset;
+    }
+    if root.leading > 0px && label.width >= label.preferred-width: Path {
+        x: label.x + (label.width - label.preferred-width) / 2 - root.leading;
+        y: (parent.height - self.height) / 2 + root.dip;
+        width: 15px;
+        height: 15px;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        commands: root.glyph;
+        stroke: label.color;
+        stroke-width: 1.3px;
+    }
+    label := Text {
+        x: root.inset + root.leading;
+        y: root.dip;
+        width: max(0px, parent.width - 2 * root.inset - root.leading - root.trailing);
         height: parent.height;
         text: root.text;
-        color: !root.enabled ? Theme.dim : root.kind == ButtonKind.main ? Theme.action-ink : root.danger ? Theme.bad : root.kind == ButtonKind.text && !hit.has-hover && !hit.focused ? Theme.muted : Theme.text;
+        color: !root.enabled ? Theme.dim : root.fractured ? #ffb9b0 : root.secondary ? Theme.secondary-ink : root.kind == ButtonKind.main ? Theme.action-ink : root.danger ? Theme.bad : root.kind == ButtonKind.text && !hit.has-hover && !hit.focused ? Theme.muted : Theme.text;
         font-family: Theme.display;
         font-size: root.big ? 16px : root.small ? 12px : 13px;
         font-weight: root.kind == ButtonKind.main ? Theme.display-bold : Theme.display-semibold;
@@ -1854,6 +1900,7 @@ export component TabBar inherits Rectangle {
 // A panel's back: the cut corner, the line, and the short cyan accent at its top left, which draws from the
 // left as the panel arrives. `side` gives it a player's color along its top in place of the accent (1 or 2).
 export component PanelBack inherits Rectangle {
+    in property <bool> quiet;
     in property <length> cut: 12px;
     in property <bool> accent: true;
     in property <int> side;
@@ -1865,6 +1912,8 @@ export component PanelBack inherits Rectangle {
 
     Cut {
         cut: root.cut;
+        sw: root.quiet ? 1px : 2px;
+        line: root.quiet ? Theme.detail.with-alpha(0.54) : Theme.line;
         background: root.fill;
     }
 

@@ -984,3 +984,9 @@ msgstr "原作"
 msgctxt "opponent colors"
 msgid "Same"
 msgstr "同じ色"
+
+msgid "Primary"
+msgstr "メイン色"
+
+msgid "Secondary"
+msgstr "サブ色"

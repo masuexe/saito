@@ -667,6 +667,13 @@ export global BuildWords {
 // pink), REG or TAG1 or TAG2, its element, its code. The overview's rows, and the folder editor's. `chosen` marks
 // it (the slot a folder editor is filling).
 export component ChipRow inherits Rectangle {
+    in property <bool> overview;
+    background: !root.overview ? transparent : root.chip.there ? Theme.detail.with-alpha(0.14) : mod(root.number, 2) == 1 ? Theme.detail.with-alpha(0.045) : transparent;
+    if root.overview: Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        background: Theme.detail.with-alpha(0.14);
+    }
     in property <ChipCell> chip;
     // Its number, from 1; 0: no number (a player's panel in a match).
     in property <int> number;
@@ -692,7 +699,7 @@ export component ChipRow inherits Rectangle {
     property <length> element-x: root.code-x - root.gap - 16px;
     property <bool> compact-mb: self.width < 280px;
     property <bool> has-mb: root.chip.there && root.chip.megabytes != "";
-    property <length> mb-width: root.has-mb ? (root.compact-mb ? 36px : 42px) : 0px;
+    property <length> mb-width: root.has-mb ? (root.overview ? 42px : root.compact-mb ? 36px : 42px) : 0px;
     property <length> mb-gap: root.has-mb ? (root.compact-mb ? 4px : root.gap) : 0px;
     property <length> mb-x: root.element-x - root.mb-gap - root.mb-width;
     property <length> align-right-x: root.has-mb ? root.mb-x : root.element-x;
@@ -716,10 +723,10 @@ export component ChipRow inherits Rectangle {
         x: root.pad;
         width: 22px;
         text: root.badge != "" ? root.badge : (!root.trailing-number && root.number > 0 ? (root.number < 10 ? "0\{root.number}" : "\{root.number}") : "");
-        color: root.badge == "4×" ? Theme.cursor : root.badge == "2×" ? Theme.text : Theme.dim;
+        color: root.overview ? Theme.muted.mix(Theme.text, 0.55) : root.badge == "4×" ? Theme.cursor : root.badge == "2×" ? Theme.text : Theme.dim;
         opacity: root.locked ? 0.5 : 1;
         font-family: Theme.mono;
-        font-size: 11px;
+        font-size: root.overview ? 13px : 11px;
         font-weight: root.badge == "4×" || root.badge == "2×" ? 700 : 500;
         vertical-alignment: center;
     }
@@ -731,9 +738,9 @@ export component ChipRow inherits Rectangle {
         width: 16px;
         height: 16px;
         opacity: root.locked ? 0.45 : 1;
-        background: !root.chip.there ? Theme.slot-bg : transparent;
+        background: !root.chip.there ? (root.overview ? Theme.detail.with-alpha(0.04) : Theme.slot-bg) : transparent;
         border-width: root.chip.there ? 0px : 1px;
-        border-color: root.chip.flagged ? Theme.bad : Theme.slot-border;
+        border-color: root.chip.flagged ? Theme.bad : root.overview ? Theme.detail.with-alpha(0.38) : Theme.slot-border;
         Image {
             source: root.chip.icon;
             image-rendering: pixelated;
@@ -752,7 +759,7 @@ export component ChipRow inherits Rectangle {
         color: root.chip.flagged ? Theme.bad : root.chip.kind == ChipKind.mega ? Theme.mega : root.chip.kind == ChipKind.giga ? Theme.giga : Theme.text;
         opacity: root.locked ? 0.48 : 1;
         font-family: Theme.body;
-        font-size: root.big ? 14px : 12px;
+        font-size: root.big ? 14px : root.overview ? 13px : 12px;
         font-weight: 600;
         vertical-alignment: center;
         overflow: elide;
@@ -836,10 +843,10 @@ export component ChipRow inherits Rectangle {
         width: root.mb-width;
         visible: root.has-mb;
         text: root.chip.megabytes;
-        color: Theme.muted;
+        color: root.overview ? Theme.text : Theme.muted;
         opacity: root.locked ? 0.45 : 1;
         font-family: Theme.mono;
-        font-size: root.compact-mb ? 10px : 11px;
+        font-size: root.overview ? 12px : root.compact-mb ? 10px : 11px;
         font-weight: 500;
         horizontal-alignment: right;
         vertical-alignment: center;
@@ -859,10 +866,10 @@ export component ChipRow inherits Rectangle {
         x: root.code-x;
         width: 18px;
         text: root.chip.code != "" ? root.chip.code : (root.trailing-number && root.number > 0 ? "\{root.number}" : "");
-        color: root.chip.code != "" ? Theme.code : Theme.dim;
+        color: root.chip.code != "" ? (root.overview ? Theme.secondary-text : Theme.code) : Theme.dim;
         opacity: root.locked ? 0.5 : 1;
         font-family: Theme.mono;
-        font-size: root.chip.code != "" ? 13px : 11px;
+        font-size: root.chip.code != "" ? (root.overview ? 15px : 13px) : 11px;
         font-weight: root.chip.code != "" ? 700 : 500;
         horizontal-alignment: root.chip.code != "" ? center : right;
         vertical-alignment: center;
@@ -879,9 +886,32 @@ export component BuildRow inherits Rectangle {
     in property <int> nav-index;
     // A right click on it opens the build's menu (Play's list).
     in property <bool> menu;
+    in property <bool> selected;
+    property <bool> desktop: root.menu && !Theme.handheld;
+    property <color> meta: root.selected ? Theme.secondary-ink : root.desktop ? Theme.muted.mix(Theme.text, 0.48) : Theme.muted;
+    property <color> status-color: root.selected ? Theme.secondary-ink : root.build.bad ? (root.desktop ? Theme.warning-text : Theme.bad) : root.meta;
     height: 52px;
+    background: root.selected ? Theme.secondary : root.desktop && mod(root.nav-index, 2) == 1 ? Theme.detail.with-alpha(0.055) : transparent;
+    if root.desktop: Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        background: Theme.detail.with-alpha(0.18);
+    }
+    if root.selected: Rectangle {
+        x: 0;
+        width: 7px;
+        clip: true;
+        for i in 6: Rectangle {
+            x: -6px;
+            y: i * 10px;
+            width: 19px;
+            height: 3px;
+            transform-rotation: -45deg;
+            background: Theme.secondary-ink.with-alpha(0.38);
+        }
+    }
     Rectangle {
-        background: !Theme.handheld && touch.has-hover ? @linear-gradient(90deg, Theme.tint-hover 0%, Theme.clear 85%) : transparent;
+        background: !root.selected && !Theme.handheld && touch.has-hover ? @linear-gradient(90deg, Theme.tint-hover 0%, Theme.clear 85%) : transparent;
     }
 
     Text {
@@ -890,7 +920,7 @@ export component BuildRow inherits Rectangle {
         width: max(0px, parent.width - 24px - (source-badge.width > 0 ? source-badge.width + 8px : 0px));
         height: 20px;
         text: root.build.name;
-        color: Theme.text;
+        color: root.selected ? Theme.secondary-ink : Theme.text;
         font-family: Theme.body;
         font-size: 14px;
         font-weight: 600;
@@ -899,7 +929,7 @@ export component BuildRow inherits Rectangle {
     }
 
     source-badge := Rectangle {
-        property <color> tone: root.build.source-kind == 1 ? Theme.good : Theme.cursor;
+        property <color> tone: root.desktop ? root.meta : root.build.source-kind == 1 ? Theme.good : Theme.cursor;
         x: parent.width - 12px - self.width;
         y: 10px;
         width: root.build.source-kind != 0 ? badge-label.preferred-width + 10px : 0px;
@@ -915,7 +945,7 @@ export component BuildRow inherits Rectangle {
             text: root.build.source-kind == 1 ? "SAV" : I18n.upper(@tr("Ext"));
             color: parent.tone;
             font-family: Theme.mono;
-            font-size: 9px;
+            font-size: root.desktop ? 11px : 9px;
             font-weight: 700;
             horizontal-alignment: center;
             vertical-alignment: center;
@@ -926,17 +956,28 @@ export component BuildRow inherits Rectangle {
     ProblemMark {
         x: 12px;
         y: 28px + 5.5px;
-        visible: root.build.bad;
+        visible: !root.desktop && root.build.bad;
+    }
+    if root.desktop: Path {
+        x: 12px;
+        y: 29px;
+        width: 13px;
+        height: 13px;
+        viewbox-width: 16;
+        viewbox-height: 16;
+        commands: root.build.bad ? "M8 1L15 14H1ZM8 5V9M8 10.5V12" : "M2 8L6 12L14 4";
+        stroke: root.build.bad || root.selected ? root.status-color : Theme.detail;
+        stroke-width: 1.4px;
     }
 
     property <length> meta-w: root.build.source-subpath != "" ? subpath-note.width : made-for.width;
     Text {
-        x: root.build.bad ? 21px : 12px;
+        x: root.desktop ? 30px : root.build.bad ? 21px : 12px;
         y: 28px;
-        width: max(0px, parent.width - 24px - (root.build.bad ? 9px : 0px) - (root.meta-w > 0 ? root.meta-w + 12px : 0px));
+        width: max(0px, parent.width - self.x - 12px - (root.meta-w > 0 ? root.meta-w + 12px : 0px));
         height: 16px;
         text: root.build.status;
-        color: root.build.bad ? Theme.bad : Theme.muted;
+        color: root.status-color;
         font-family: Theme.body;
         font-size: 12px;
         vertical-alignment: center;
@@ -944,6 +985,7 @@ export component BuildRow inherits Rectangle {
     }
 
     made-for := RulesetNote {
+        color: root.meta;
         x: parent.width - 12px - self.width;
         y: 28px;
         visible: root.build.source-subpath == "";
@@ -951,19 +993,38 @@ export component BuildRow inherits Rectangle {
         room: parent.width - 24px;
     }
 
-    subpath-note := Text {
+    // Keep the differentiating end of a long save path visible.
+    subpath-note := Rectangle {
         x: parent.width - 12px - self.width;
         y: 28px;
-        width: root.build.source-subpath == "" ? 0px : min(self.preferred-width, (parent.width - 24px) / 2);
+        width: root.build.source-subpath == "" ? 0px : min(path-text.preferred-width + 18px, (parent.width - 24px) / 2);
         height: 16px;
         visible: root.build.source-subpath != "";
-        text: root.build.source-subpath;
-        color: Theme.dim;
-        font-family: Theme.mono;
-        font-size: 11px;
-        horizontal-alignment: right;
-        vertical-alignment: center;
-        overflow: elide;
+        Path {
+            x: 0;
+            y: 2px;
+            width: 13px;
+            height: 12px;
+            viewbox-width: 16;
+            viewbox-height: 14;
+            commands: "M1 2H6L8 4H15V12H1ZM1 6H15";
+            stroke: root.meta;
+            stroke-width: 1px;
+        }
+        Rectangle {
+            x: 18px;
+            width: max(0px, parent.width - self.x);
+            clip: true;
+            path-text := Text {
+                x: parent.width - self.width;
+                width: self.preferred-width;
+                text: root.build.source-subpath;
+                color: root.meta;
+                font-family: Theme.body;
+                font-size: 12px;
+                vertical-alignment: center;
+            }
+        }
     }
 
     touch := RowTouch {
@@ -977,15 +1038,38 @@ export component BuildRow inherits Rectangle {
 component StatRow inherits Rectangle {
     in property <string> label;
     in property <StatLine> stat;
+    in property <bool> overview;
+    in property <bool> hp;
+    in property <bool> meter;
+    property <int> points: root.meter && root.stat.value.is-float() ? clamp(round(root.stat.value.to-float()), 0, 10) : 0;
+    // Keep a two-digit gutter and size all ten positions alike, even for a single point.
+    property <length> meter-end: value.x + value.width - 32px;
+    property <length> pitch: min(11px, max(0px, (root.meter-end - name.preferred-width - 10px) / 10));
+    if root.overview: Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        background: Theme.detail.with-alpha(0.18);
+    }
+    for j in root.points: Path {
+        x: root.meter-end - (j + 1) * root.pitch - (j >= 5 ? 2px : 0px);
+        y: (parent.height - self.height) / 2;
+        width: max(0px, root.pitch - 2px);
+        height: 8px;
+        visible: root.pitch >= 4px;
+        viewbox-width: 10;
+        viewbox-height: 8;
+        commands: "M2 0H10L8 8H0Z";
+        fill: Theme.detail;
+    }
     // The narrow sheet: the value straight after the label's column.
     in property <bool> narrow;
     property <bool> over: Theme.audit && name.preferred-width > name.width + 0.5px;
     height: 16px;
     name := Text {
         x: 0;
-        width: root.narrow ? 108px : parent.width - 96px;
+        width: root.narrow ? 108px : value.x - 4px;
         text: root.label;
-        color: Theme.muted;
+        color: root.overview ? Theme.text.mix(Theme.muted, 0.7) : Theme.muted;
         font-family: Theme.body;
         font-size: 13px;
         vertical-alignment: center;
@@ -993,12 +1077,12 @@ component StatRow inherits Rectangle {
     }
 
     value := Text {
-        x: root.narrow ? 112px : parent.width - 92px;
-        width: root.narrow ? self.preferred-width : 44px;
+        x: root.narrow ? 112px : parent.width - self.width - 48px;
+        width: root.narrow ? self.preferred-width : root.overview ? max(44px, self.preferred-width) : 44px;
         text: root.stat.value;
-        color: Theme.text;
-        font-family: Theme.mono;
-        font-size: 13px;
+        color: root.hp ? Theme.secondary-text : Theme.text;
+        font-family: root.overview ? Theme.display : Theme.mono;
+        font-size: root.hp ? 20px : root.overview ? 16px : 13px;
         font-weight: 700;
         horizontal-alignment: root.narrow ? left : right;
         vertical-alignment: center;
@@ -1008,7 +1092,7 @@ component StatRow inherits Rectangle {
         x: value.x + value.width + 8px;
         width: 40px;
         text: root.stat.added;
-        color: Theme.cursor;
+        color: root.overview ? Theme.detail : Theme.cursor;
         font-family: Theme.mono;
         font-size: 11px;
         font-weight: 500;
@@ -1019,6 +1103,37 @@ component StatRow inherits Rectangle {
         if over {
             Audit.clipped(root.label);
         }
+    }
+}
+
+component SectionTitle inherits Rectangle {
+    in property <image> icon;
+    in property <string> label;
+    height: 20px;
+    Image {
+        x: 0;
+        width: 19px;
+        source: root.icon;
+        image-fit: contain;
+        colorize: Theme.detail;
+    }
+    caption := Text {
+        x: 26px;
+        width: min(self.preferred-width, parent.width - self.x);
+        text: I18n.upper(root.label);
+        color: Theme.text;
+        font-size: 15px;
+        font-family: Theme.display;
+        font-weight: Theme.display-bold;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    Rectangle {
+        x: caption.x + caption.width + 12px;
+        y: parent.height / 2;
+        width: max(0px, parent.width - self.x);
+        height: 1px;
+        background: Theme.detail.with-alpha(0.36);
     }
 }
 
@@ -1045,7 +1160,7 @@ component PartWords inherits Text {
     in property <color> tone: Theme.text;
     height: max(16px, self.preferred-height);
     text: root.items.length == 0 ? @tr("None") : I18n.join(root.items);
-    color: root.items.length == 0 ? Theme.dim : root.tone;
+    color: root.items.length == 0 ? Theme.muted : root.tone;
     font-family: Theme.body;
     font-size: 13px;
     font-weight: 600;
@@ -1078,6 +1193,10 @@ component PartWords inherits Text {
 // chips, unnumbered. Narrower than 400, a phone's, the stats and the folder are one column (eight rows, thirty) and
 // the forms as many to a row as the width takes. `side` gives it a player's color along its top (1 or 2).
 export component BuildOverview inherits Rectangle {
+    in property <bool> play;
+    property <bool> desktop: root.play && !root.narrow && !Theme.handheld;
+    property <length> stat-height: root.desktop ? 31px : 22px;
+    property <length> chip-pitch: root.desktop ? (root.height - root.pad - root.chips-y) / 15 : Theme.chip-row + 2px;
     in property <BuildSheet> build;
     in property <int> side;
     // Room the wide sheet's header leaves at its right for the buttons a screen puts there (Play's EDIT and ⋯).
@@ -1111,7 +1230,7 @@ export component BuildOverview inherits Rectangle {
     property <length> words-x: root.narrow ? 112px : 0px;
     property <length> words-dy: root.narrow ? 0px : 30px;
     property <length> label-dy: root.narrow ? 0px : 10px;
-    property <length> abilities-top: root.stats-top + root.stat-rows * 22px;
+    property <length> abilities-top: root.stats-top + root.stat-rows * root.stat-height;
     property <length> bugs-top: root.abilities-top + root.part-height(abilities.height);
     property <length> navicust-top: root.bugs-top + root.part-height(bugs.height);
     property <length> cards-top: root.navicust-top + (root.build.navicust ? root.part-height(root.build.programs.length == 0 ? 16px : programs.height) : 0px);
@@ -1146,6 +1265,45 @@ export component BuildOverview inherits Rectangle {
     }
     PanelBack {
         side: root.side;
+        accent: !root.desktop;
+        quiet: root.desktop;
+    }
+    if root.desktop: Rectangle {
+        x: 1px;
+        y: 1px;
+        width: root.width - 2px;
+        height: 70px;
+        background: @linear-gradient(100deg, Theme.detail.with-alpha(0.13), Theme.detail.with-alpha(0.035));
+        Rectangle { y: parent.height; height: 1px; background: Theme.detail.with-alpha(0.32); }
+        Rectangle { x: 0; y: 0; width: 104px; height: 3px; background: Theme.secondary; }
+        Rectangle {
+            x: root.pad - 1px;
+            y: 14px;
+            width: 64px;
+            height: 44px;
+            background: Theme.inset;
+            border-color: Theme.detail.with-alpha(0.5);
+            border-width: 1px;
+        }
+        Path {
+            x: name.x + max(name.width, navi.preferred-width) + 16px;
+            y: 21px;
+            width: min(108px, max(0px, parent.width - root.room - root.pad - self.x - 16px));
+            height: 26px;
+            visible: self.width >= 70px;
+            viewbox-width: 108;
+            viewbox-height: 26;
+            commands: "M0 20H34L52 2H94M14 25H40L57 8H108";
+            stroke: Theme.detail.with-alpha(0.38);
+            stroke-width: 1px;
+        }
+    }
+    if root.desktop: Rectangle {
+        x: root.chips-x - 12px;
+        y: 72px;
+        width: 1px;
+        height: parent.height - self.y;
+        background: Theme.detail.with-alpha(0.3);
     }
 
     // The face, the name over the navi.
@@ -1291,7 +1449,14 @@ export component BuildOverview inherits Rectangle {
 
             // The stats: a column of eight; on the narrow sheet two of four; on a phone's a column again. Any after
             // the eight follow: under them, or on the narrow sheet two to a row under the columns.
+            if root.desktop: SectionTitle {
+                x: 0;
+                y: root.forms-height + 5px;
+                icon: @image-url("../../../docs/icons/status.svg");
+                label: @tr("Stats");
+            }
             Label {
+                visible: !root.desktop;
                 x: 0;
                 y: root.forms-height + 10px;
                 width: 200px;
@@ -1301,7 +1466,11 @@ export component BuildOverview inherits Rectangle {
 
             for stat[i] in root.build.stats: StatRow {
                 x: root.narrow && !root.single ? (i < 8 ? floor(i / 4) : mod(i - 8, 2)) * (root.inner / 2) : 0px;
-                y: root.stats-top + (root.narrow && !root.single ? (i < 8 ? mod(i, 4) : 4 + floor((i - 8) / 2)) : i) * 22px;
+                y: root.stats-top + (root.narrow && !root.single ? (i < 8 ? mod(i, 4) : 4 + floor((i - 8) / 2)) : i) * root.stat-height;
+                height: root.desktop ? root.stat-height : 16px;
+                overview: root.desktop;
+                hp: root.desktop && i == 0;
+                meter: root.desktop && i >= 1 && i <= 4;
                 width: root.single ? root.inner : root.narrow ? root.inner / 2 - 8px : 240px;
                 narrow: root.narrow && !root.single;
                 label: stat.label != "" ? stat.label : root.narrow && !root.single ? root.narrow-labels[i] : root.stat-labels[i];
@@ -1309,7 +1478,14 @@ export component BuildOverview inherits Rectangle {
             }
 
             // The parts: each its name and its words.
+            if root.desktop: SectionTitle {
+                x: 0;
+                y: root.abilities-top + 6px;
+                icon: @image-url("../../../docs/icons/abilities.svg");
+                label: @tr("Abilities");
+            }
             PartLabel {
+                visible: !root.desktop;
                 x: 0;
                 y: root.abilities-top + root.label-dy;
                 width: root.narrow ? 108px : root.column-width;
@@ -1324,7 +1500,14 @@ export component BuildOverview inherits Rectangle {
                 items: root.build.abilities;
             }
 
+            if root.desktop: SectionTitle {
+                x: 0;
+                y: root.bugs-top + 6px;
+                icon: @image-url("../../../docs/icons/bug.svg");
+                label: @tr("Bugs");
+            }
             PartLabel {
+                visible: !root.desktop;
                 x: 0;
                 y: root.bugs-top + root.label-dy;
                 width: root.narrow ? 108px : root.column-width;
@@ -1486,7 +1669,30 @@ export component BuildOverview inherits Rectangle {
     }
 
     // The folder: two columns of fifteen.
+    if root.desktop: Rectangle {
+        x: root.chips-x;
+        y: 79px;
+        width: 2 * root.chip-width + 12px;
+        height: 20px;
+        SectionTitle {
+            x: 0;
+            width: parent.width - count.width - 10px;
+            icon: @image-url("../../../docs/icons/folder.svg");
+            label: @tr("Folder");
+        }
+        count := Text {
+            x: parent.width - self.width;
+            width: self.preferred-width;
+            text: "\{root.build.count} / \{root.column * 2}";
+            color: Theme.secondary-text;
+            font-family: Theme.display;
+            font-weight: 700;
+            font-size: 15px;
+            vertical-alignment: center;
+        }
+    }
     Label {
+        visible: !root.desktop;
         x: root.chips-x;
         y: root.pad + 56px + 12px;
         width: root.single ? root.chip-width : 2 * root.chip-width + 12px;
@@ -1496,7 +1702,9 @@ export component BuildOverview inherits Rectangle {
 
     for chip[i] in root.build.chips: ChipRow {
         x: root.chips-x + floor(i / root.column) * (root.chip-width + 12px);
-        y: root.chips-y + mod(i, root.column) * (Theme.chip-row + 2px);
+        y: root.chips-y + mod(i, root.column) * root.chip-pitch;
+        overview: root.desktop;
+        height: root.desktop ? root.chip-pitch : Theme.chip-row;
         width: root.chip-width;
         chip: chip;
         number: root.narrow && !root.single ? 0 : i + 1;
