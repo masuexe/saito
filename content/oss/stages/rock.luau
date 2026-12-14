@@ -42,12 +42,22 @@ kind = new.kind {
                 return
             end
             me.run_while_paused = false
+            -- B6XJ OV9 0x021AC26C: Atk25 obstacles set obj+0x26=1 so dimmed attacks damage/shatter them live.
+            me.run_while_dimmed = true
             me.sprite:set_animation(if me.max_hp == 1 then 4 else 6)
             me:setup_collision(collision.obstacle_self, collision.rock_target, 0)
             me.collision.self_damage = 0
             me.timer = LIFETIME
         else
             me.collision:remove()
+            if battle.dimmed() then
+                if bit32.btest(me.collision.hit_flags, 2) or me:take_damage(2) < 0 then
+                    shatter(me, false, if me.max_hp == 1 then 3 else 4, true)
+                    return
+                end
+                me.collision:present()
+                return
+            end
             me.timer -= 1
             if me.timer == 0 or not field.solid(me.panel_x, me.panel_y)
                 or bit32.btest(me.collision.hit_flags, 2) or me:take_damage(2) < 0 then

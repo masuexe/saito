@@ -34,7 +34,8 @@ local function cube(me: Object, s: State)
             me:free()
             return
         end
-        me.run_while_dimmed = false
+        -- B6XJ OV9 0x021AC26C: Atk25 obstacles set obj+0x26=1 so dimmed attacks shatter them live.
+        me.run_while_dimmed = true
         me.hp, me.max_hp = 100, 100
         me.element = if s.ice then 2 else 0
         me.sprite:set_animation(1)
@@ -44,6 +45,14 @@ local function cube(me: Object, s: State)
     else
         local c = me.collision
         c:remove()
+        if battle.dimmed() then
+            if bit32.btest(c.hit_flags, 2) or me:take_damage(2) < 0 then
+                shatter(me, s.ice, nil, true)
+                return
+            end
+            me.collision:present()
+            return
+        end
         me.timer -= 1
         slide.push(me, s)
         if me.timer == 0 or not field.solid(me.panel_x, me.panel_y)
@@ -85,7 +94,8 @@ local function mine(me: Object, s: State)
         me.timer -= 1
         if me.timer == 0 then
             strike.panel(me, me.panel_x, me.panel_y, me.damage, 0, 2)
-            battle.effect(me.pos, if s.tier == 1 then BURST else LARGE, me.alliance)
+            -- OV9 0x021AE468: normal detonation spawns Fx00[36] (gaia-wave) at z=0 for all 3 tiers.
+            battle.effect(Vec3.new(me.pos.x, me.pos.y, 0), BURST, me.alliance)
             battle.play_sound(BOOM)
             me:free()
         end
@@ -116,10 +126,16 @@ local function place(me: Object, x: number, y: number, ice: boolean, tier: numbe
             oldest.collision:remove()
             shatter(oldest, (oldest.state :: State).ice)
         else
+            -- Evicting a placed mine spawns Fx00[37] (mine-blast).
+            if (oldest.state :: State).tier > 0 then
+                battle.effect(Vec3.new(oldest.pos.x, oldest.pos.y, 0), LARGE, oldest.alliance)
+                battle.play_sound(BOOM)
+            end
             oldest:free()
         end
     end
-    local o = battle.spawn_at_end(placed, me.pos)
+    local cx, cy = field.center(x, y)
+    local o = battle.spawn_at_end(placed, Vec3.new(cx, cy, 0))
     if o then
         o.panel_x, o.panel_y = x, y
         o.alliance, o.flip = me.alliance, me.flip
@@ -138,11 +154,11 @@ local function shuffle_mine(tier: number): DimHook
             me.sprite:set_flip(1 - me.alliance)
             me.sprite.palette = tier - 1
             me.sprite:set_animation(0)
-            me.visible = true
-            me.pos = Vec3.new(user.pos.x, user.pos.y, 24 * 0x10000)
-            battle.play_sound(ARM)
+            -- OV9 Dim21_Mine (0x021B5B68): waits 60f hidden, then shuffles on enemy panels at z=0.
+            me.visible = false
+            me.pos = Vec3.new(user.pos.x, user.pos.y, 0)
         elseif t < 60 then
-            me.sprite:step()
+            -- hidden pre-shuffle wait
         elseif t < 120 then
             if t % 4 == 0 then
                 local free = panels.candidates(me.alliance, true)
@@ -152,7 +168,8 @@ local function shuffle_mine(tier: number): DimHook
                 end
                 local p = free[1 + battle.rng_positive() % #free]
                 me.panel_x, me.panel_y = p.x, p.y
-                me:set_coordinates_from_panel()
+                local cx, cy = field.center(p.x, p.y)
+                me.pos = Vec3.new(cx, cy, 0)
                 battle.play_sound(ARM)
             end
             me.visible = (t % 4) < 2

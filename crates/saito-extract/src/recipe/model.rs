@@ -659,6 +659,7 @@ fn hud_layout(v: &Value, path: &str) -> R<HudLayout> {
         f.set("font_outlined", &mut l.font_outlined, boolean)?;
         f.set("chatbox_text", &mut l.chatbox_text, place)?;
         f.set("chatbox_arrows", &mut l.chatbox_arrows, |v, p| array(v, p, place))?;
+        f.opt("pa_countdown_y", &mut l.pa_countdown_y, int)?;
         f.opt("telop", &mut l.telop, |v, p| {
             record(v, p, |f, t: &mut TelopLook| {
                 f.set("places", &mut t.places, |v, p| array(v, p, place))?;
@@ -834,6 +835,7 @@ fn custom(v: &Value, path: &str) -> R<CustomScreen> {
         f.set("window_tiles", &mut c.window_tiles, tiles)?;
         f.set("column_cells", &mut c.column_cells, tiles)?;
         f.set("turn_limit", &mut c.turn_limit, tiles)?;
+        f.set("remaining_turns", &mut c.remaining_turns, tiles)?;
         f.set("name_bar", &mut c.name_bar, tiles)?;
         f.set("window_maps", &mut c.window_maps, |v, p| list(v, p, map))?;
         f.set("window_patches", &mut c.window_patches, patch_list)?;

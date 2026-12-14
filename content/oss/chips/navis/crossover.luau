@@ -6,14 +6,14 @@ local strike = require("../../lib/strike")
 local CUT = asset.sound("sword")
 local WARP = asset.sound("warp")
 local CLOCK = asset.sprite("clock-face")
-local FACE = new.effect { id = "clock/face", sprite = CLOCK, anim = 0, steps = 329 }
-local HAND = new.effect { id = "clock/hand", sprite = CLOCK, anim = 1, steps = 120 }
-local HOUR = new.effect { id = "clock/hour", sprite = CLOCK, anim = 2, steps = 120 }
 local FLASH = asset.sprite("clock-flash")
-local OPEN = new.effect { id = "clock/open", sprite = FLASH, anim = 0, steps = 12 }
-local HOLD = new.effect { id = "clock/hold", sprite = FLASH, anim = 1, steps = 90 }
-local END = new.effect { id = "clock/end", sprite = FLASH, anim = 2, steps = 12 }
+local CHIME_FX = new.effect { id = "clock/chime", sprite = asset.sprite("clock-chime"), anim = 1, steps = 30 }
+local HIT_SPARK = new.effect { id = "navis/crossover-spark", sprite = asset.sprite("hit-spark"), anim = 0, palette = 0, steps = 10 }
 local TICK, CHIME, BEAM = asset.sound("clock-tick"), asset.sound("clock-chime"), asset.sound("clock-beam")
+
+-- B6XJ OV9 0x021D4770 / 0x021D4778: ClockMan actor spawn column indexed by target edge `tx`.
+local CLOCK_COL_SIDE0 = { 1, 1, 1, 2, 2, 2 }
+local CLOCK_COL_SIDE1 = { 5, 5, 5, 5, 6, 6 }
 
 -- The first column containing even one enemy panel. The two-column
 -- attack must remain on the grid even when the last column stands alone.
@@ -30,107 +30,284 @@ local function clock_edge(me: Object): number
     return if me.alliance == 0 then 5 else 2
 end
 
-local function clock_fx(me: Object, effect: Effect, height: number)
-    local fx = scene.fx(me, effect, me.state.tx, 2, height * 0x10000)
-    if fx then
-        fx.pos = Vec3.new(fx.pos.x + me.facing * 0x14_0000, fx.pos.y, fx.pos.z)
-    end
-end
+-- Eff55 (hour hand, anim 2) & Eff56 (minute hand, anim 1): follow Eff57 at (x, y+2, z+2)
+-- with affine rotation from 9:00 -> 12:00 across the 120f descent, then hold at 12:00.
+local clock_hand = new.kind {
+    id = "navis/clock-hand",
+    pool = "effect",
+    state = { minute = "bool" },
+    update = function(me: Object)
+        local orb = me.related1
+        if not orb or not orb.active then
+            me:free()
+            return
+        end
+        if me.lifecycle == "init" then
+            me.sprite:load(CLOCK)
+            me.sprite.shadow = "with_sprite"
+            me.sprite:set_flip(0)
+            me.sprite:set_animation(if me.state.minute then 1 else 2)
+            me.visible = true
+            me:set_lifecycle("update")
+        end
+        local p = orb.pos
+        me.pos = Vec3.new(p.x, p.y + 0x2_0000, p.z + 0x2_0000)
+        local e = orb.timer
+        if e < 120 then
+            if me.state.minute then
+                me.sprite.rotation = ((e % 40) * 256 // 40) % 256
+            else
+                me.sprite.rotation = (192 + e * 64 // 120) % 256
+            end
+        else
+            me.sprite.rotation = 0
+        end
+        me.sprite:step()
+    end,
+}
 
--- Act84, Eff57 and Eff53. Count down for 120, ring for 30, then hold
--- the beam for 90 ticks. Eff53 submits both columns six ticks after spawn.
+-- Eff53 (OV9 0x021A7BA4): spawns at Eff57 + (0, +56px, 0) = (mid_x, +11px, +3px), flip=0.
+local clock_beam = new.kind {
+    id = "navis/clock-beam",
+    pool = "effect",
+    state = { tx = "u8" },
+    update = function(me: Object)
+        if me.lifecycle == "init" then
+            me.sprite:load(FLASH)
+            me.sprite.shadow = "with_sprite"
+            me.sprite:set_flip(0)
+            me.sprite:set_animation(0)
+            me.visible = true
+            me.timer = 0
+            battle.play_sound(BEAM)
+            me:set_lifecycle("update")
+        end
+        local t = me.timer
+        if t == 6 then
+            for i = 0, 1 do
+                for y = 1, 3 do
+                    strike.panel(me, me.state.tx + i * me.facing, y, me.damage, 0, 2)
+                end
+            end
+        elseif t == 12 then
+            me.sprite:set_animation(1)
+        elseif t == 102 then
+            me.sprite:set_animation(2)
+        elseif t >= 114 then
+            me:free()
+            return
+        end
+        me.sprite:step()
+        me.timer += 1
+    end,
+}
+
+-- Eff57 (OV9 0x021A810C): spawns at (mid_x, -45px, +93px), descends 0xC000/f for 120f
+-- to (mid_x, -45px, +3px), rings chime VFX (01-40 anim 1), then spawns Eff53 at +30f.
+local clock_orb = new.kind {
+    id = "navis/clock-orb",
+    pool = "effect",
+    state = { tx = "u8" },
+    update = function(me: Object)
+        if me.lifecycle == "init" then
+            local cx, _ = field.center(me.state.tx, 2)
+            me.pos = Vec3.new(cx + me.facing * 0x14_0000, -45 * 0x10000, 93 * 0x10000)
+            me.sprite:load(CLOCK)
+            me.sprite.shadow = "with_sprite"
+            me.sprite:set_flip(0)
+            me.sprite:set_animation(0)
+            me.visible = true
+            me.timer = 0
+            me:set_lifecycle("update")
+            for _, is_minute in { false, true } do
+                local h = battle.spawn(clock_hand, Vec3.new(me.pos.x, me.pos.y + 0x2_0000, me.pos.z + 0x2_0000))
+                if h then
+                    h.alliance, h.flip = me.alliance, me.flip
+                    h.related1 = me
+                    h.run_while_dimmed = true
+                    h.state.minute = is_minute
+                end
+            end
+        end
+        local t = me.timer
+        if t < 120 then
+            me.pos = Vec3.new(me.pos.x, me.pos.y, me.pos.z - 0xC000)
+        end
+        if t >= 1 and t < 120 and (t - 1) % 20 == 0 then
+            battle.play_sound(TICK)
+        elseif t == 120 then
+            local fx = battle.effect(Vec3.new(me.pos.x, me.pos.y + 0x1_0000, me.pos.z + 0x1_0000), CHIME_FX, 0)
+            if fx then
+                fx.run_while_dimmed = true
+            end
+            battle.play_sound(CHIME)
+        elseif t == 150 then
+            local beam = battle.spawn(clock_beam, Vec3.new(me.pos.x, me.pos.y + 56 * 0x10000, me.pos.z))
+            if beam then
+                beam.alliance, beam.flip = me.alliance, me.flip
+                beam:set_damage_word(me.damage)
+                beam.run_while_dimmed = true
+                beam.state.tx = me.state.tx
+            end
+        elseif t >= 329 then
+            me:free()
+            return
+        end
+        me.sprite:step()
+        me.timer += 1
+    end,
+}
+
+-- DimSetup[52] (wait=60, hold=10) + Act84 (OV9 0x021CE228).
 local clock = scene.actor {
-    id = "navis/clockman", sprite = asset.sprite("clockman"), duration = 393, hold = 15,
+    id = "navis/clockman", sprite = asset.sprite("clockman"), wait = 60, hold = 10, duration = 408,
     tick = function(me: Object, _user: Object, t: number, _tier: number)
         if t == 0 then
             me.state.tx = clock_edge(me)
-            local back = math.min(2, math.max(1, (if me.alliance == 0 then me.state.tx else 7 - me.state.tx) - 3))
-            scene.place(me, if me.alliance == 0 then back else 7 - back, 2)
+            local col = if me.alliance == 0 then CLOCK_COL_SIDE0[me.state.tx] else CLOCK_COL_SIDE1[me.state.tx]
+            scene.place(me, col, 2)
             me.sprite:set_animation(2)
         elseif t == 5 then
             me.sprite:set_animation(0)
         elseif t == 35 then
             me.sprite:set_animation(7)
         elseif t == 59 then
-            clock_fx(me, FACE, 28)
-            clock_fx(me, HAND, 28)
-            clock_fx(me, HOUR, 28)
-        elseif t < 179 and t > 59 and (t - 60) % 20 == 0 then
-            battle.play_sound(TICK)
-        elseif t == 179 then
-            battle.play_sound(CHIME)
-        elseif t == 209 then
-            clock_fx(me, OPEN, 0)
-            battle.play_sound(BEAM)
-        elseif t == 215 then
-            for i = 0, 1 do
-                for y = 1, 3 do
-                    strike.panel(me, me.state.tx + i * me.facing, y, me.damage, 0, 2)
-                end
+            local orb = scene.spawn(clock_orb, me, me.state.tx, 2)
+            if orb then
+                orb.state.tx = me.state.tx
             end
-        elseif t == 221 then
-            clock_fx(me, HOLD, 0)
-        elseif t == 311 then
-            clock_fx(me, END, 0)
         elseif t == 388 then
             me.sprite:set_animation(1)
+        elseif t == 393 then
+            me.visible = false
         end
     end,
 }
 
-local SLASH = new.effect { id = "rogue/slash", sprite = asset.sprite("rogue-slash"), anim = 0, steps = 12 }
-local function rogue_column(me: Object, x: number, multiplier: number)
-    if field.valid(x, me.panel_y) then
-        scene.fx(me, SLASH, x, me.panel_y, 0x18_0000)
-        for y = me.panel_y - 1, me.panel_y + 1 do
+local ROGUE_SLASH = asset.sprite("rogue-slash")
+
+local function rogue_flinch(me: Object, x: number)
+    for y = me.panel_y - 1, me.panel_y + 1 do
+        if scene.target_at(me, x, y) then
+            scene.fx(me, HIT_SPARK, x, y, 0x10_0000, 0)
+        end
+    end
+end
+
+local function rogue_strike(me: Object, x: number, multiplier: number)
+    for y = me.panel_y - 1, me.panel_y + 1 do
+        if field.valid(x, y) then
             strike.panel(me, x, y, me.damage * multiplier, 0, 2)
         end
     end
 end
 
--- Act115 selects the nearest target ahead. Atk61 triples the initial
--- column's power, then travels at eight pixels per tick at base power.
+-- Atk61 (OV9 0x021B46C4): anim 1 (5f opening burst) -> anim 0 (2x15f flinch + 3x col hit)
+-- -> glides smoothly forward at 8 px/f striking 1x damage per new column until OOB.
+local rogue_wave = new.kind {
+    id = "navis/rogue-wave",
+    pool = "attack",
+    state = { hit_col = "u8" },
+    update = function(me: Object)
+        if me.lifecycle == "init" then
+            scene.height(me, 0)
+            me.sprite:load(ROGUE_SLASH)
+            me.sprite.shadow = "ground"
+            me.sprite:set_flip(me.alliance)
+            me.sprite:set_animation(1)
+            me.visible = true
+            me.timer = 0
+            me:set_lifecycle("update")
+        end
+        local t = me.timer
+        if t == 5 then
+            me.sprite:set_animation(0)
+            battle.play_sound(CUT)
+            rogue_flinch(me, me.panel_x)
+        elseif t == 20 then
+            battle.play_sound(CUT)
+            rogue_flinch(me, me.panel_x)
+        elseif t == 35 then
+            battle.play_sound(CUT)
+            rogue_strike(me, me.panel_x, 3)
+            me.state.hit_col = me.panel_x
+        elseif t > 35 then
+            me.pos = Vec3.new(me.pos.x + me.facing * 8 * 0x10000, me.pos.y, 0)
+            local x = field.panel_at(me.pos.x, me.pos.y, me.alliance)
+            if not field.valid(x, me.panel_y) then
+                me:free()
+                return
+            end
+            if x ~= me.state.hit_col then
+                me.state.hit_col = x
+                me.panel_x = x
+                rogue_strike(me, x, 1)
+            end
+        end
+        me.sprite:step()
+        me.timer += 1
+    end,
+}
+
+-- DimSetup[56] (wait=60, hold=10) + Act115 (OV9 0x021CFBB4): skips warp if already at (tx, ty).
 local rogue = scene.actor {
-    id = "navis/rogue", sprite = asset.sprite("rogue"), duration = 184, hold = 15,
+    id = "navis/rogue", sprite = asset.sprite("rogue"), wait = 60, hold = 10, duration = 204,
     tick = function(me: Object, _user: Object, t: number, _tier: number)
         if t == 0 then
             me.sprite:set_animation(1)
-            local victim = battle.player(1 - me.alliance)
-            if victim and victim.active and (victim.panel_x - me.panel_x) * me.facing > 0 then
-                me.state.tx, me.state.ty = victim.panel_x - me.facing, victim.panel_y
-            else
-                me.state.tx, me.state.ty = me.panel_x, me.panel_y
+            me.state.tx, me.state.ty = me.panel_x, me.panel_y
+            local found = false
+            for x = me.panel_x + me.facing, if me.facing > 0 then 6 else 1, me.facing do
+                for y = 1, 3 do
+                    if scene.target_at(me, x, y) then
+                        me.state.tx, me.state.ty = x - me.facing, y
+                        found = true
+                        break
+                    end
+                end
+                if found then
+                    break
+                end
             end
         elseif t == 5 then
             me.sprite:set_animation(0)
         elseif t == 35 then
-            battle.play_sound(WARP)
-            me.sprite:set_animation(4)
-        elseif t == 40 then
+            if me.state.tx == me.panel_x and me.state.ty == me.panel_y then
+                me.state.count = 10
+                me.state.finish = 194
+            else
+                me.state.count = 0
+                battle.play_sound(WARP)
+                me.sprite:set_animation(4)
+            end
+        elseif t == 40 and me.state.count == 0 then
             scene.place(me, me.state.tx, me.state.ty)
             me.sprite:set_animation(1)
-        elseif t == 45 then
+        elseif t == 45 and me.state.count == 0 then
             me.sprite:set_animation(0)
-        elseif t == 75 then
+        end
+        local f = t + me.state.count
+        if f == 75 then
             me.sprite:set_animation(3)
-        elseif t == 83 or t == 98 then
-            battle.play_sound(CUT)
-            scene.fx(me, SLASH, me.panel_x + me.facing, me.panel_y, 0x18_0000)
-        elseif t == 113 then
-            battle.play_sound(CUT)
-            rogue_column(me, me.panel_x + me.facing, 3)
-        elseif t >= 116 and t <= 136 and (t - 116) % 5 == 0 then
-            rogue_column(me, me.panel_x + (2 + (t - 116) // 5) * me.facing, 1)
-        elseif t == 179 then
+        elseif f == 83 then
+            local x = me.panel_x + me.facing
+            if field.valid(x, me.panel_y) then
+                scene.spawn(rogue_wave, me, x, me.panel_y)
+            end
+        elseif f == 184 then
             me.sprite:set_animation(2)
+        elseif f == 189 then
+            me.visible = false
         end
     end,
 }
 
-local BLADE = new.effect { id = "ss/cut", sprite = asset.sprite("wide-slash"), anim = 0, steps = 15 }
-local CHARGE = new.effect { id = "ss/charge", sprite = asset.sprite("sword"), anim = 0, steps = 15 }
-local WAVE = new.effect { id = "ss/wave", sprite = asset.sprite("sword-spark"), anim = 0, steps = 9 }
-local STEP = asset.sound("ss-step")
+local WAR_ROCK = asset.sprite("war-rock")
+local WAR_ROCK_SLASH = new.effect { id = "ss/war-rock-slash", sprite = asset.sprite("war-rock-slash"), anim = 0, steps = 30 }
+local SS_RETICLE = asset.sprite("ss-reticle")
+local SS_SWORD = new.effect { id = "ss/sword", sprite = asset.sprite("sword"), anim = 0, steps = 22 }
+local SS_WIDE = new.effect { id = "ss/wide-slash", sprite = asset.sprite("wide-slash"), anim = 3, palette = 0, steps = 15 }
+local SS_SEARCH, SS_LOCK, STEP = asset.sound("ss-search"), asset.sound("ss-lock"), asset.sound("ss-step")
 
 local function front_center(me: Object): number
     for i = 6, 1, -1 do
@@ -143,16 +320,86 @@ local function front_center(me: Object): number
     return me.panel_x
 end
 
--- Act86 collects both hit patterns before testing barriers. A panel shared
--- by the opening slash and the follow-up receives one combined hit.
-local function submit(me: Object)
+-- Atk5D (OV9 0x021B3E88): War-Rock / Omega-Xis companion hovering at z=+20px.
+local war_rock_act = new.kind {
+    id = "navis/ss-war-rock",
+    pool = "effect",
+    update = function(me: Object)
+        if me.lifecycle == "init" then
+            me.sprite:load(WAR_ROCK)
+            me.sprite.shadow = "with_sprite"
+            me.sprite:set_flip(me.alliance)
+            me.sprite:set_animation(1)
+            scene.height(me, 20 * 0x10000)
+            me.visible = true
+            me.timer = 0
+            me:set_lifecycle("update")
+        end
+        local t = me.timer
+        if t == 5 then
+            me.sprite:set_animation(0)
+        elseif t == 35 then
+            me.sprite:set_animation(3)
+            battle.play_sound(CUT)
+            local slash = battle.effect(Vec3.new(me.pos.x, me.pos.y, 0), WAR_ROCK_SLASH, me.alliance)
+            if slash then
+                slash.run_while_dimmed = true
+            end
+        elseif t == 65 then
+            me.sprite:set_animation(0)
+        elseif t == 95 then
+            me.sprite:set_animation(2)
+        elseif t >= 100 then
+            me:free()
+            return
+        end
+        me.sprite:step()
+        me.timer += 1
+    end,
+}
+
+-- Eff54 (OV9 0x021A7D3C): mode 0 = scan arrows (anim 0, 40f, SFX 252 / 19f),
+-- mode 1 = target lock-on crosshair (anim 1, 40f, SFX 253).
+local ss_reticle = new.kind {
+    id = "navis/ss-reticle",
+    pool = "effect",
+    state = { mode = "u8" },
+    update = function(me: Object)
+        if me.lifecycle == "init" then
+            me.sprite:load(SS_RETICLE)
+            me.sprite.shadow = "with_sprite"
+            me.sprite:set_flip(me.alliance)
+            me.sprite:set_animation(me.state.mode)
+            me.visible = true
+            me.timer = 0
+            if me.state.mode == 0 then
+                battle.play_sound(SS_SEARCH)
+            else
+                battle.play_sound(SS_LOCK)
+            end
+            me:set_lifecycle("update")
+        end
+        if me.state.mode == 0 and (me.timer == 19 or me.timer == 38) then
+            battle.play_sound(SS_SEARCH)
+        elseif me.timer >= 40 then
+            me:free()
+            return
+        end
+        me.sprite:step()
+        me.timer += 1
+    end,
+}
+
+-- Act86 (OV9 0x021CF898): accumulates War-Rock's 2x3 slash and SF MegaMan's 1x3 Lock-On
+-- wide slash so a target caught by both takes 2x combined damage.
+local function submit_ss(me: Object)
     for i = 1, 6 do
         local x = if me.alliance == 0 then i else 7 - i
         local cut = (x - me.state.count) * me.facing
-        local shot = (x - me.panel_x) * me.facing
+        local wide = (x - me.panel_x) * me.facing
         for y = 1, 3 do
             local hits = if cut == 1 or cut == 2 then 1 else 0
-            if y == me.panel_y and shot >= 1 and shot <= 3 then
+            if wide == 1 and math.abs(y - me.panel_y) <= 1 then
                 hits += 1
             end
             if hits > 0 then
@@ -162,8 +409,10 @@ local function submit(me: Object)
     end
 end
 
+-- DimSetup[53] (wait=60, hold=10) + Act86 (OV9 0x021CF3A0).
 local star = scene.actor {
-    id = "navis/ssrockman", sprite = asset.sprite("ssrockman"), duration = 257, player = true, hold = 15,
+    id = "navis/ssrockman", sprite = asset.sprite("ssrockman"), player = true, palette = 0,
+    wait = 60, hold = 10, duration = 338,
     tick = function(me: Object, _user: Object, t: number, _tier: number)
         if t == 0 then
             me.state.count = front_center(me)
@@ -172,53 +421,69 @@ local star = scene.actor {
         elseif t == 4 then
             me.sprite:set_animation(1)
         elseif t == 34 then
-            me.sprite:set_animation(0)
-        elseif t == 64 then
-            battle.play_sound(CUT)
-            for i = 1, 2 do
-                local x = me.panel_x + me.facing * i
-                if field.valid(x, 2) then
-                    scene.fx(me, BLADE, x, 2, 0x18_0000)
+            scene.spawn(war_rock_act, me, me.panel_x, me.panel_y)
+        elseif t == 79 then
+            for d = 1, 2 do
+                local x = me.panel_x + d * me.facing
+                for y = 1, 3 do
+                    if scene.target_at(me, x, y) then
+                        scene.fx(me, HIT_SPARK, x, y, 0x10_0000, 0)
+                    end
                 end
             end
-        elseif t == 104 then
-            me.sprite:set_animation(2)
-        elseif t == 138 then
-            me.sprite:set_animation(1)
-        elseif t == 178 then
-            local victim = battle.player(1 - me.alliance)
+        elseif t == 164 then
+            local r = scene.spawn(ss_reticle, me, me.panel_x, me.panel_y)
+            if r then
+                r.state.mode = 0
+            end
+        elseif t == 204 then
             me.state.tx, me.state.ty = me.panel_x, me.panel_y
-            if victim and victim.active and (victim.panel_x - me.panel_x) * me.facing > 0 then
-                me.state.tx, me.state.ty = victim.panel_x - me.facing, victim.panel_y
+            local found = false
+            for x = me.panel_x + me.facing, if me.facing > 0 then 6 else 1, me.facing do
+                for _, y in { 2, 1, 3 } do
+                    if scene.target_at(me, x, y) then
+                        me.state.tx, me.state.ty = x - me.facing, y
+                        local r = scene.spawn(ss_reticle, me, x, y)
+                        if r then
+                            r.state.mode = 1
+                        end
+                        found = true
+                        break
+                    end
+                end
+                if found then
+                    break
+                end
             end
-            if me.state.tx == me.panel_x and me.state.ty == me.panel_y then
-                me.timer += 8
-                me.sprite:set_animation(39)
-            else
-                battle.play_sound(STEP)
-                me.sprite:set_animation(3)
-            end
-        elseif t == 182 then
+        elseif t == 244 then
+            battle.play_sound(STEP)
+            me.sprite:set_animation(3)
+        elseif t == 248 then
             scene.place(me, me.state.tx, me.state.ty)
             me.sprite:set_animation(2)
-        elseif t == 186 then
+        elseif t == 252 then
             me.sprite:set_animation(39)
-        elseif t == 201 then
+        elseif t == 267 then
             battle.play_sound(CUT)
-            scene.fx(me, CHARGE, me.panel_x, me.panel_y, 0x18_0000)
             me.sprite:set_animation(6)
-        elseif t == 207 then
-            submit(me)
-            for i = 1, 3 do
-                local x = me.panel_x + i * me.facing
-                if field.valid(x, me.panel_y) then
-                    scene.fx(me, WAVE, x, me.panel_y, 0x18_0000)
-                end
+            local p = me.pos
+            local arm = battle.effect(Vec3.new(p.x, p.y + 0x1_0000, p.z + 0x1_0000), SS_SWORD, me.alliance)
+            if arm then
+                arm.run_while_dimmed = true
             end
-        elseif t == 223 then
+        elseif t == 273 then
+            local p = me.pos
+            local slash = battle.effect(Vec3.new(p.x + me.facing * 40 * 0x10000, p.y, p.z + 8 * 0x10000), SS_WIDE, me.alliance)
+            if slash then
+                slash.run_while_dimmed = true
+            end
+            submit_ss(me)
+        elseif t == 289 then
             me.sprite:set_animation(1)
-        elseif t == 253 then
+        elseif t == 319 then
             me.sprite:set_animation(3)
+        elseif t == 323 then
+            me.visible = false
         end
     end,
 }

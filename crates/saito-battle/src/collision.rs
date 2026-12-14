@@ -1193,6 +1193,8 @@ mod tests {
             ],
             read_pushes: false,
             flinch_min_damage: 0,
+            dimmed_reactions: false,
+            damage_breaks_freeze: false,
         };
         b.content = Arc::new(c);
 

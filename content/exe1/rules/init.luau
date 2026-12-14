@@ -79,6 +79,9 @@ local exe1_rules: Rules = {
                 end
             end
         end,
+        custom_closed = function(side: number)
+            pa.clear(side)
+        end,
         round_setup = function(side: number)
             save.round_setup(side)
             armors.round_setup(side)

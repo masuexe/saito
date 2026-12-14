@@ -186,7 +186,7 @@ local roll_ctrl = new.kind {
                 if st.slap_count >= 100 then
                     local hit_x = me.panel_x + facing
                     if hit_x >= 1 and hit_x <= 6 then
-                        hitbox.spawn(me, {
+                        hitbox.dim(me, {
                             panel_x = hit_x,
                             panel_y = me.panel_y,
                             element = 0,

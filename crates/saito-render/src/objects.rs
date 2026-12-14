@@ -712,21 +712,35 @@ pub fn queue_objects<'a>(
                 let dx = if hflip { -(part.x as i32) - w } else { part.x as i32 };
                 let dy = if vflip { -(part.y as i32) - h } else { part.y as i32 };
                 let base_y = if as_shadow && !under { p.ground } else { p.y };
+                let eff_hflip = part.hflip ^ hflip;
+                let eff_vflip = part.vflip ^ vflip;
+                let affine = (!as_shadow && look.rotation != 0).then(|| {
+                    let theta = (look.rotation as f32) * std::f32::consts::TAU / 256.0;
+                    let (sin, cos) = theta.sin_cos();
+                    let c = (cos * 256.0).round() as i32;
+                    let s = (sin * 256.0).round() as i32;
+                    // `draw_affine` samples directly without applying `SpritePart::hflip`/`vflip`,
+                    // so fold effective flips into the inverse matrix rows.
+                    let (pa, pb) = if eff_hflip { (-c, -s) } else { (c, s) };
+                    let (pc, pd) = if eff_vflip { (s, -c) } else { (-s, c) };
+                    crate::compose::Affine { pa, pb, pc, pd, double: true }
+                });
+                let (ax, ay) = if affine.is_some() { (p.x + dx - w / 2, base_y + dy - h / 2) } else { (p.x + dx, base_y + dy) };
                 let sprite = SpritePart {
-                    x: p.x + dx,
-                    y: base_y + dy,
+                    x: ax,
+                    y: ay,
                     width: part.width,
                     height: part.height,
                     tiles,
                     first_tile: part.tile as usize,
-                    hflip: part.hflip ^ hflip,
-                    vflip: part.vflip ^ vflip,
+                    hflip: eff_hflip,
+                    vflip: eff_vflip,
                     palette,
                     priority: look.priority,
                     alpha: look.alpha,
                     mosaic: look.mosaic,
                     vscale: None,
-                    affine: None,
+                    affine,
                     fade: None,
                     clip: None,
                     anchor: if look.screen_space && p.y < 80 {

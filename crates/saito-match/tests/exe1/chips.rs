@@ -176,9 +176,11 @@ fn electric_orbs_apply_drain_once_per_completed_step_then_expire() {
             assert_eq!(visible_sprites(&b, "drain").len(), 1, "{chip} side {side}");
             advance(&mut b, 1 - side, keys::DOWN, 24);
             assert_eq!(b.objects.get(victim).hp, 990 - damage, "{chip} side {side}");
+            // Step-drain triggers flinch + mercy; let flinch recover before the second step.
+            advance(&mut b, 1 - side, 0, 30);
             advance(&mut b, 1 - side, keys::UP, 24);
             assert_eq!(b.objects.get(victim).hp, 980 - damage, "{chip} side {side}");
-            advance(&mut b, side, 0, 545);
+            advance(&mut b, side, 0, 515);
             assert!(visible_sprites(&b, "drain").is_empty());
             advance(&mut b, 1 - side, keys::DOWN, 24);
             assert_eq!(b.objects.get(victim).hp, 980 - damage, "{chip} side {side}");
@@ -645,7 +647,8 @@ fn cloud_sweeps_the_locked_column_until_it_expires_or_is_replaced() {
         for (chip, damage) in [("cloud", 30), ("cloudier", 50), ("cloudest", 100)] {
             let mut b = deal(chip, side);
             let victim = b.player(1 - side as u8).unwrap();
-            advance(&mut b, side, keys::A, 205);
+            // Atk24 clears run_while_dimmed on init, so cloud enters collision after dimming ends (~260 ticks).
+            advance(&mut b, side, keys::A, 260);
             let cloud = physical(&b, "cloud")[0];
             assert_eq!(b.objects.get(cloud).panel.x, b.objects.get(victim).panel.x);
             let mut replaced = b.clone();

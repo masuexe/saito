@@ -71,6 +71,8 @@ pub struct Look {
     /// Hardware priority against the background layers (0 = frontmost;
     /// the field is 2).
     pub priority: u8,
+    /// Clockwise 2D affine rotation in 1/256ths of a full turn (0 = unrotated).
+    pub rotation: u8,
     /// Parts not drawn: bit 31 - i hides part i (`sprite_setUnk0x2c`).
     pub hidden_parts: u32,
     /// Where the animation was whose frame's first part's palette offset
@@ -120,6 +122,7 @@ impl Default for Look {
             alpha: None,
             mosaic: None,
             priority: 2,
+            rotation: 0,
             hidden_parts: 0,
             part_palette: None,
             attach: None,

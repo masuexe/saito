@@ -100,24 +100,26 @@ fn follow(b: &mut Battle, r: ObjectRef) {
         o.pos.z = p.z.wrapping_add(dz << 16).wrapping_add(OFFSET);
     }
     crate::kinds::common::set_panels_from_coordinates(b, r);
-    if encase {
-        let owner_vis = b.objects.get(owner).flags & flags::VISIBLE != 0;
-        let valid = crate::field::is_valid(b.objects.get(r).panel.x, b.objects.get(r).panel.y);
-        b.objects.get_mut(r).set_visible(valid && !owner_vis);
-        b.hide_from_blind(r);
-    } else {
-        b.copy_visibility(owner, r);
-        let o = b.objects.get_mut(r);
-        if !crate::field::is_valid(o.panel.x, o.panel.y) {
-            o.set_visible(false);
-        }
-    }
     let c = b.objects.get(owner).collision.expect("an ice block on an object without collision data");
-    if b.collision.get(c).links[link::FREEZE].is_some() && b.collision.get(c).f1 & f1::FROZEN != 0 {
+    let link_alive = b.collision.get(c).links[link::FREEZE].is_some();
+    if link_alive && b.collision.get(c).f1 & f1::FROZEN != 0 {
+        if encase {
+            let owner_vis = b.objects.get(owner).flags & flags::VISIBLE != 0;
+            let valid = crate::field::is_valid(b.objects.get(r).panel.x, b.objects.get(r).panel.y);
+            b.objects.get_mut(r).set_visible(valid && !owner_vis);
+            b.hide_from_blind(r);
+        } else {
+            b.copy_visibility(owner, r);
+            let o = b.objects.get_mut(r);
+            if !crate::field::is_valid(o.panel.x, o.panel.y) {
+                o.set_visible(false);
+            }
+        }
         return;
     }
     b.collision.get_mut(c).links[link::FREEZE] = None;
-    if encase {
+    b.objects.get_mut(r).set_visible(false);
+    if encase && link_alive {
         let look = b.roles().effect(crate::content::EffectRole::Burst);
         crate::kinds::effect::spawn(b, p, look, 0, 0, 0);
         b.sound(crate::content::SoundRole::IceShatter);

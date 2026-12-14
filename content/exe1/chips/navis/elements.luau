@@ -158,8 +158,6 @@ local ice = scene.actor {
             scene.fx(me, HAND, me.panel_x, me.panel_y, 0, 1 - me.alliance)
         elseif t == 178 then
             me.sprite:set_animation(5)
-        elseif t == 182 then
-            me.sprite:set_animation(0)
         elseif t == 242 then
             me.sprite:set_animation(1)
         elseif t == 248 then

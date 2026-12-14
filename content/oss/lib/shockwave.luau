@@ -47,7 +47,7 @@ kind = new.kind {
             if s.guts then
                 -- OSS Atk0E (OV9 0x021D106C): [0x08A0, 0x0850] hits both opposing actors and obstacles.
                 if bit32.btest(field.flags(me.panel_x, me.panel_y), if me.alliance == 0 then 0x0480_0000 else 0x0880_0000) then
-                    hitbox.spawn(me, {
+                    hitbox.dim(me, {
                         panel_x = me.panel_x, panel_y = me.panel_y, z = 0,
                         region = regions.single, element = 0, hit_effect = sparks.plain,
                         target = collision.ally_and_obstacle, self_type = collision.attack,

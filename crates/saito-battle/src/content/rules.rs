@@ -1450,6 +1450,15 @@ pub enum HitModifierMode {
         /// uncharged buster skip both flinch and 78f mercy flash). `0` disables.
         #[serde(default)]
         flinch_min_damage: u16,
+        /// When true (`B6XJ OV0 0x0206E92C`), dimmed hits still queue flinch
+        /// and mercy-flash requests while dimmed (processed on undim), matching
+        /// OSS live-dimming settlement; EXE1–3 leave this false.
+        #[serde(default)]
+        dimmed_reactions: bool,
+        /// When true (`AREE 0x08057000`, `B6XJ 0x0206EBB0`), any damaging hit
+        /// silently breaks an existing freeze without replaying ice shatter.
+        #[serde(default)]
+        damage_breaks_freeze: bool,
     },
 }
 
@@ -1459,6 +1468,14 @@ impl HitModifierMode {
         match self {
             HitModifierMode::Bitfield => true,
             HitModifierMode::MaxIndexTable { read_pushes, .. } => *read_pushes,
+        }
+    }
+
+    /// Whether damaging hits silently thaw an existing freeze (EXE1/OSS).
+    pub fn damage_breaks_freeze(&self) -> bool {
+        match self {
+            HitModifierMode::Bitfield => false,
+            HitModifierMode::MaxIndexTable { damage_breaks_freeze, .. } => *damage_breaks_freeze,
         }
     }
 }

@@ -1,6 +1,10 @@
 --!strict
 -- Atk39. Each leg ends at a panel center. The strike checks ownership,
 local strike = require("../../lib/strike")
+local collision = require("../../rules/collision")
+local sparks = require("../../lib/sparks")
+local drain = require("../../lib/drain")
+local regions = require("@exelib/regions")
 local SPRITE = asset.sprite("remobit")
 local ZAP = asset.sound("remobit")
 local CRACK = asset.sound("panel-crack")
@@ -59,12 +63,25 @@ local function next_tile(me: Object, s: State)
     s.tx, s.ty = x, y
 end
 
+-- Atk39_CanStrike (`OV9 0x021AEF94`): solid enemy-owned panel with neither own player nor any obstacle.
+local function can_strike(side: number, x: number, y: number): boolean
+    local panel = field.panel(x, y)
+    if not panel or panel.alliance == side or not field.solid(x, y) then
+        return false
+    end
+    local owner = battle.player(side)
+    if owner and owner.active and owner.panel_x == x and owner.panel_y == y then
+        return false
+    end
+    return not bit32.btest(field.flags(x, y), 0x3080_0000)
+end
+
 local zap = new.kind {
     id = "field/bolt",
     pool = "effect",
     update = function(me: Object)
         if battle.over() then
-            me:free()
+            me:destroy()
             return
         end
         if me.lifecycle == "init" then
@@ -84,16 +101,28 @@ local zap = new.kind {
             elseif me.timer == 4 then
                 me.sprite:set_animation(3)
                 local x, y = me.panel_x, me.panel_y
-                local panel = field.panel(x, y)
-                if panel and panel.alliance ~= me.alliance and field.solid(x, y) then
+                if can_strike(me.alliance, x, y) then
                     if strike.occupied(x, y) then
-                        strike.panel(me, x, y, me.damage, 3, 2)
+                        if me:create_collision() then
+                            me.element = 3
+                            me:setup_collision(collision.attack, collision.enemy_only, 2)
+                            me.collision:set_region(regions.single)
+                            me.collision:set_hit_effect(sparks.elec)
+                            me.collision.panel_x, me.collision.panel_y = x, y
+                            me.collision:present()
+                        end
                     elseif field.break_empty(x, y) then
                         battle.play_sound(CRACK)
                     end
                 end
+            elseif me.timer == 5 then
+                if me.has_collision then
+                    me.collision:remove()
+                    drain(me)
+                    me:hit_spark()
+                end
             elseif me.timer >= 6 then
-                me:free()
+                me:destroy()
             end
         end
     end,
@@ -101,8 +130,7 @@ local zap = new.kind {
 
 local function lightning(me: Object, _s: State)
     local x, y = me.panel_x, me.panel_y
-    local panel = field.panel(x, y)
-    if not panel or panel.alliance == me.alliance or not field.solid(x, y) then
+    if not can_strike(me.alliance, x, y) then
         return
     end
     local o = battle.spawn(zap, me.pos)

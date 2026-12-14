@@ -91,7 +91,8 @@ return {
     repair = controller("repair", function(user: Object)
         mend(user.alliance)
     end),
-    invis1 = invis("invis1", 360),
-    invis2 = invis("invis2", 480),
-    invis3 = invis("invis3", 600),
+    -- B6XJ OV9 0x021D2074: OSS Invis1/2/3 durations are 180/300/420f (nerfed from EXE1 360/480/600f).
+    invis1 = invis("invis1", 180),
+    invis2 = invis("invis2", 300),
+    invis3 = invis("invis3", 420),
 }

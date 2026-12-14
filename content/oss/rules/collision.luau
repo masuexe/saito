@@ -99,6 +99,20 @@ return {
         side1 = 0xff800002,
         row_offset = 0x80,
     },
+    -- Allied summons (Anubis, Candle, Remobit tower, Dynamyt, Lockon turret: ColAttr[28]/[10]):
+    -- hit by opposing attacks and thrown obstacles, immune to owner's own attacks.
+    summon_self = new.collision {
+        id = "summon-self",
+        side0 = 0x2001000a,
+        side1 = 0x1001000a,
+        row_offset = 0x98,
+    },
+    summon_target = new.collision {
+        id = "summon-target",
+        side0 = 0x55800002,
+        side1 = 0xaa800002,
+        row_offset = 0xa0,
+    },
     piercing = new.collision {
         id = "piercing",
         side0 = 0x80000004,

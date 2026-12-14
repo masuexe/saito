@@ -4,6 +4,8 @@
 local dim = require("@exelib/dimming")
 local APPEAR = asset.sound("navi-appear")
 local RESTORE = asset.sound("appear")
+local EXE_BODY = asset.sprite("megaman")
+local SS_BODY = asset.sprite("ssrockman")
 local scene = {}
 
 type Actor = {
@@ -16,6 +18,8 @@ type Actor = {
     silent_entry: boolean?,
     silent_exit: boolean?,
     player: boolean?,
+    follow_form: boolean?,
+    palette: number?,
     keep_user: boolean?,
 }
 
@@ -45,14 +49,21 @@ function scene.actor(spec: Actor): Kind
                 local t = me.timer - wait
                 if t == 0 then
                     me:set_coordinates_from_panel()
-                    me.sprite:load(spec.sprite)
-                    me.sprite.shadow = "ground"
-                    if spec.player then
-                        me.sprite.palette = me.alliance * 4
+                    if spec.follow_form then
+                        -- B6XJ OV0 0x0206F3C0 (`GetPlayerSpriteId`): swap EXE vs SS MegaMan by active form.
+                        local is_exe = battle.navi(me.alliance).form.base
+                        me.sprite:load(if is_exe then EXE_BODY else SS_BODY)
+                        me.sprite.palette = if is_exe then me.alliance * 4 else 0
+                        me.sprite:set_flip(me.alliance)
+                    elseif spec.player then
+                        me.sprite:load(spec.sprite)
+                        me.sprite.palette = if spec.palette ~= nil then spec.palette else me.alliance * 4
                         me.sprite:set_flip(me.alliance)
                     else
+                        me.sprite:load(spec.sprite)
                         me.sprite:set_flip(1 - me.alliance)
                     end
+                    me.sprite.shadow = "ground"
                     me.visible = true
                     if not spec.silent_entry then
                         battle.play_sound(APPEAR)

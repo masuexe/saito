@@ -602,12 +602,31 @@ impl HudState {
         // The local navi's HP box (the window navi's, if the side has one).
         if let Some(r) = b.player(local) {
             let o = b.objects.get(r);
-            let (h, m) = match window.map(|n| window_stats(b, i, n)) {
-                Some(s) => (s.hp, s.max_hp),
-                None => (o.hp, o.max_hp),
+            let inf = infinite_damage_for(b, r);
+            let (h, m) = match (inf, window.map(|n| window_stats(b, i, n))) {
+                (Some(dmg), _) => (dmg, u16::MAX),
+                (None, Some(s)) => (s.hp, s.max_hp),
+                (None, None) => (o.hp, o.max_hp),
             };
             let s = self.hp.get_or_insert(RollingHp { shown: h, color: 0, hold: 0 });
-            if h > s.shown {
+            if inf.is_some() {
+                if h > s.shown {
+                    s.color = 2;
+                    s.shown = roll(s.shown, h, 4);
+                    s.hold = 15;
+                } else if h < s.shown {
+                    s.shown = h;
+                    s.color = 0;
+                    s.hold = 0;
+                } else {
+                    if s.hold > 0 {
+                        s.hold -= 1;
+                    }
+                    if s.hold == 0 {
+                        s.color = 0;
+                    }
+                }
+            } else if h > s.shown {
                 s.color = 1;
                 s.shown = roll(s.shown, h, 4);
                 s.hold = 15;
@@ -631,10 +650,28 @@ impl HudState {
                 *shown = None;
                 continue;
             };
+            let inf = infinite_damage_for(b, number.object);
             let e = match shown {
                 Some(e) if e.number == number => e,
-                _ => shown.insert(HpNumberShown { number, shown: number.hp, color: 0, timer: 0 }),
+                _ => shown.insert(HpNumberShown { number, shown: inf.unwrap_or(number.hp), color: 0, timer: 0 }),
             };
+            if let Some(dmg) = inf {
+                if e.shown < dmg {
+                    e.color = 1;
+                    e.timer = 10;
+                    e.shown = roll(e.shown, dmg, 4);
+                } else if e.shown > dmg {
+                    e.shown = dmg;
+                    e.color = 0;
+                    e.timer = 0;
+                } else if e.timer > 0 {
+                    e.timer -= 1;
+                    if e.timer == 0 {
+                        e.color = 0;
+                    }
+                }
+                continue;
+            }
             let o = b.objects.get(number.object);
             let poisoned = o.collision.is_some_and(|c| b.collision.get(c).standing_count != 0);
             if e.shown < o.hp {
@@ -656,6 +693,14 @@ impl HudState {
             }
         }
     }
+}
+
+/// If `r` is a player with practice infinite-HP enabled, return its accumulated
+/// combo damage (clamped to the 4-digit HUD maximum 9999).
+fn infinite_damage_for(b: &Battle, r: ObjectRef) -> Option<u16> {
+    (0..2u8)
+        .find(|&s| b.player(s) == Some(r) && b.infinite_hp[s as usize].enabled)
+        .map(|s| b.infinite_hp[s as usize].damage.min(9999) as u16)
 }
 
 /// Decimal digits right-aligned in four places (10 = blank).
@@ -812,7 +857,7 @@ pub fn draw<'a>(
     keep_to(seat, Anchor::TOP_LEFT, (&mut *layer, &mut *scratch), list, text);
     let shift = crate::custom::hud_shift_for(b, screen_layer, local, custom_peek, &assets.custom, layer.height);
     if let Some(r) = player.filter(|_| !hide_boxes && !b.hud_hidden.hp_box) {
-        let shown = state.hp.map(|h| h.shown).unwrap_or(b.objects.get(r).hp);
+        let shown = state.hp.map(|h| h.shown).unwrap_or_else(|| infinite_damage_for(b, r).unwrap_or(b.objects.get(r).hp));
         let pal = hud_hp_palette(hud, version, color.min(2));
         let digits_x = seat.x(shift + 8, 32);
         // With the sharp HUD the HP in the numbers' font over the cells
@@ -840,6 +885,35 @@ pub fn draw<'a>(
         }
         for item in lettered.into_iter().flatten() {
             text.push(Plane::Hud, item);
+        }
+    }
+
+    // OSS NetBattle remaining-turns strip (`B6XJ OV0 0x020682D8`): 8x1 tiles
+    // directly beneath the shifted HP box (`col = 1, row = 2`) while Custom Screen is open.
+    if open
+        && !hide_boxes
+        && !b.hud_hidden.hp_box
+        && assets.custom.remaining_turns.len() >= 18
+        && b.setup.settings.effects & saito_battle::setup::effects::LINK != 0
+        && !b.round.max_mode
+    {
+        let max_turn = b.game_rules().flow.max_mode_turn.unwrap_or(16);
+        let rem = max_turn.saturating_sub(b.round.turn);
+        if rem > 0 {
+            let pal = assets.custom.frame_palettes.first().unwrap_or(&hud.hp_palettes[0]);
+            let base_x = seat.x(shift + 8, 64);
+            let tens = (rem / 10) as usize;
+            let ones = (rem % 10) as usize;
+            for col in 0..8usize {
+                let tile_idx = match col {
+                    2 if tens > 0 => 8 + tens,
+                    3 => 8 + ones,
+                    _ => col,
+                };
+                if let Some(tile) = assets.custom.remaining_turns.get(tile_idx) {
+                    layer.draw_tile(tile, pal, base_x + 8 * col as i32, 16, false, false);
+                }
+            }
         }
     }
 
@@ -1046,15 +1120,41 @@ pub fn draw<'a>(
     }
 
     // Timed or finite-use PAs with a separate countdown keep the hand window intact.
-    if !open && !hide_boxes && !b.is_dimmed() && !state.was_over && !result_started(b)
-        && let Some(countdown) = pa_countdown(b, local)
-    {
-        keep_to(seat, Anchor::TOP_LEFT, (&mut *layer, &mut *scratch), list, text);
+    // Both sides render in their own 120px half (`AREE 0x08018094`, `B6XJ OV0 0x0206AD48`).
+    let (local_at, local_anchor, other_at, other_anchor) = if seat.at == At::Right {
+        (At::Right, Anchor::TOP_RIGHT, At::Left, Anchor::TOP_LEFT)
+    } else {
+        (At::Left, Anchor::TOP_LEFT, At::Right, Anchor::TOP_RIGHT)
+    };
+    if !open && !hide_boxes && !b.is_dimmed() && !state.was_over && !result_started(b) {
         let pal = hud_hp_palette(hud, version, 0);
-        let chip = countdown.chip();
-        let words = text.strings.chip_name(&b.content, chip);
-        let name = name_glyphs(b, hud, words, chip, problems);
-        draw_pa_countdown(seat, layer, hud, pal, text, (words, &name), countdown, classic_hud_layout(b));
+        let classic = classic_hud_layout(b);
+        for (side, anchor, side_at) in [(local, local_anchor, local_at), (local ^ 1, other_anchor, other_at)] {
+            if side != local && !seat.draws_other() {
+                continue;
+            }
+            if let Some(countdown) = pa_countdown(b, side) {
+                keep_to(seat, anchor, (&mut *layer, &mut *scratch), list, text);
+                let chip = countdown.chip();
+                let words = text.strings.chip_name(&b.content, chip);
+                let name = name_glyphs(b, hud, words, chip, problems);
+                draw_pa_countdown(side_at, layer, hud, pal, text, (words, &name), countdown, classic);
+            }
+        }
+    }
+
+    // NumberMan DieBomb 2-line formula banner (`AREJ 0x08017DF8`, `B6XJ OV0 0x0206AB38`).
+    if !open && !hide_boxes && !state.was_over && !result_started(b) {
+        let pal = hud_hp_palette(hud, version, 0);
+        for (side, anchor, side_at) in [(local, local_anchor, local_at), (local ^ 1, other_anchor, other_at)] {
+            if side != local && !seat.draws_other() {
+                continue;
+            }
+            if let Some(banner) = b.die_bomb[side as usize & 1] {
+                keep_to(seat, anchor, (&mut *layer, &mut *scratch), list, text);
+                draw_die_bomb_banner(side_at, layer, hud, pal, text, banner);
+            }
+        }
     }
 
     // The judge's numbers under its banner: the damage each side dealt,
@@ -1687,8 +1787,9 @@ fn pa_countdown(b: &Battle, side: u8) -> Option<PaCountdown> {
     (ticks > 0).then_some(PaCountdown::Timed(chip, ticks))
 }
 
+#[allow(clippy::too_many_arguments)]
 fn draw_pa_countdown(
-    seat: Seat,
+    side_at: At,
     layer: &mut Layer,
     hud: &Hud,
     pal: &Palette,
@@ -1697,40 +1798,99 @@ fn draw_pa_countdown(
     countdown: PaCountdown,
     exe1_layout: bool,
 ) {
-    let cells = fonts::box_cells(text, words, name.len(), Role::FittedCell).max(8);
+    let sharp_name = text.takes(words, Role::FittedCell);
+    let cells = if sharp_name { fonts::box_cells(text, words, name.len(), Role::FittedCell) } else { name.len() };
+    let name_w = if sharp_name {
+        text.fitted_width(words, Role::FittedCell, 8 * cells as i32).map_or(8 * cells as i32, |w| w.ceil() as i32)
+    } else {
+        8 * cells as i32
+    };
     let mut digits = [0usize; 5];
-    let count = match countdown {
+    let (count, clock_str) = match countdown {
         PaCountdown::Timed(_, ticks) => {
             digits = pa_clock_glyphs(ticks);
-            5
+            let secs = (ticks as usize / 60).min(99);
+            let frac = (ticks as usize % 60 * 0x1AAAA) >> 16;
+            (5, format!("{secs:02}:{frac:02}"))
         }
         PaCountdown::Uses(_, uses) => {
             let n = usize::from(uses.min(99));
             if n >= 10 {
                 digits[0] = DAMAGE_DIGIT + n / 10;
                 digits[1] = DAMAGE_DIGIT + n % 10;
-                2
+                (2, format!("{n}"))
             } else {
                 digits[0] = DAMAGE_DIGIT + n;
-                1
+                (1, format!("{n}"))
             }
         }
     };
-    let width = (cells as i32 + 1 + count as i32) * 8;
-    let (x, y) = if exe1_layout {
-        // EXE1 / OSS (`AREE 0x08018094`): row y = 24 (`0x18`), centered in the player's 120px half.
-        let half_x = if seat.at == At::Left { 0 } else { 120 };
-        (half_x + ((120 - width) / 2).max(0), 24)
+    let sharp_clock = sharp_name && text.takes(&clock_str, Role::FittedCell);
+    let clock_w = if sharp_clock {
+        text.fitted_width(&clock_str, Role::FittedCell, i32::MAX).map_or(count as i32 * 8, |w| w.ceil() as i32)
     } else {
-        (seat.x(0, width), 32)
+        count as i32 * 8
+    };
+    let gap = if sharp_name { 4 } else { 8 };
+    let total_w = name_w + gap + clock_w;
+    let y = hud.layout.pa_countdown_y.map(i32::from).unwrap_or(if exe1_layout { 24 } else { 32 });
+    let is_right = side_at == At::Right;
+    let x = if exe1_layout {
+        // EXE1 (`AREE 0x08018094`, y=24) / OSS (`B6XJ OV0 0x0206AD48`, y=32):
+        // centered in the caster's 120px half, clamped to the 240px viewport.
+        let half_x = if is_right { 120 } else { 0 };
+        (half_x + (120 - total_w) / 2).clamp(0, (crate::compose::WIDTH as i32 - total_w).max(0))
+    } else if !is_right {
+        0
+    } else {
+        (crate::compose::WIDTH as i32 - total_w).max(0)
     };
     fonts::layer_text(text, Plane::Hud, layer, hud, words, name, cells, pal, (x, y), (Role::FittedCell, Align::Left));
-    let clock_x = x + (cells as i32 + 1) * 8;
+    let clock_x = x + name_w + gap;
+    if sharp_clock {
+        let clock_cells = fonts::box_cells(text, &clock_str, count, Role::FittedCell);
+        let item = fonts::cell_item(hud, clock_str, Role::FittedCell, Rect::new(clock_x, y, 8 * clock_cells as i32, 16), pal[1], pal[2]);
+        text.push(Plane::Hud, item);
+        return;
+    }
     for (i, &glyph) in digits[..count].iter().enumerate() {
         for half in 0..2 {
             let tile = hud.first_tile + (2 * glyph + half) as u16;
             let entry = MapEntry { tile, hflip: false, vflip: false, palette: 13 };
             put_px(layer, hud, pal, entry, clock_x + i as i32 * 8, y + half as i32 * 8);
+        }
+    }
+}
+
+fn draw_die_bomb_banner(
+    side_at: At,
+    layer: &mut Layer,
+    hud: &Hud,
+    pal: &Palette,
+    text: &mut TextSink,
+    banner: saito_battle::hud::DieBombBanner,
+) {
+    let lang = text.strings.language().unwrap_or(hud.language.as_str());
+    let title = match lang {
+        "zh-Hans" | "zh-Hant" if text.takes("骰子炸弹", Role::Cell) => "骰子炸弹",
+        "ja" => "ダイボム",
+        _ => "DieBomb",
+    };
+    let times = if text.takes("×", Role::Cell) || hud.font_chars.iter().any(|c| c == "×") { "×" } else { "x" };
+    let formula = format!("{} {} {} = {}", banner.mult, times, banner.roll, banner.total);
+    let half_x = if side_at == At::Right { 120 } else { 0 };
+    for (line, y) in [(title, 16i32), (formula.as_str(), 32i32)] {
+        if text.takes(line, Role::Cell) {
+            let w = text.fitted_width(line, Role::Cell, i32::MAX).map_or(line.chars().count() as i32 * 8, |w| w.ceil() as i32);
+            let cells = fonts::box_cells(text, line, line.chars().count(), Role::Cell);
+            let x = (half_x + (120 - w) / 2).clamp(0, (crate::compose::WIDTH as i32 - w).max(0));
+            let item = fonts::cell_item(hud, line, Role::Cell, Rect::new(x, y, 8 * cells as i32, 16), pal[1], pal[2]);
+            text.push(Plane::Hud, item);
+        } else {
+            let (glyphs, _) = fonts::cell_glyphs(hud, line);
+            let w = glyphs.len() as i32 * 8;
+            let x = (half_x + (120 - w) / 2).clamp(0, (crate::compose::WIDTH as i32 - w).max(0));
+            fonts::draw_cell_text(layer, hud, &glyphs, glyphs.len(), pal, x, y);
         }
     }
 }
@@ -3285,31 +3445,41 @@ mod tests {
             let start = (DAMAGE_DIGIT + glyph) * 2 * Tiles::TILE;
             h.tiles.pixels[start..start + 2 * Tiles::TILE].fill(glyph as u8 + 2);
         }
-        for (at, x) in [(At::Left, 0), (At::Right, 128)] {
-            let seat = Seat { side: u8::from(at == At::Right), at, shows: Shows::Own };
+        for at in [At::Alone, At::Left, At::Right] {
+            let is_right = at == At::Right;
             let mut layer = Layer::new(1, 3);
-            draw_pa_countdown(seat, &mut layer, &h, &palette, &mut TextSink::original(), ("Z", &[1]), PaCountdown::Timed(ChipHandle(0), 299), false);
+            draw_pa_countdown(at, &mut layer, &h, &palette, &mut TextSink::original(), ("Z", &[1]), PaCountdown::Timed(ChipHandle(0), 299), false);
+            let x = if is_right { 240 - 7 * 8 } else { 0 };
             for y in [32, 40] {
                 let pixel = |column: usize| layer.pixels[y * crate::compose::WIDTH + x + column * 8];
                 assert_eq!(pixel(0), 1);
-                assert_eq!([9, 10, 11, 12, 13].map(pixel), [2, 6, 14, 11, 10]);
+                assert_eq!([2, 3, 4, 5, 6].map(pixel), [2, 6, 14, 11, 10]);
             }
             let mut uses_layer = Layer::new(1, 3);
-            draw_pa_countdown(seat, &mut uses_layer, &h, &palette, &mut TextSink::original(), ("B", &[1]), PaCountdown::Uses(ChipHandle(0), 6), false);
-            let ux = if at == At::Left { 0 } else { 160 };
+            draw_pa_countdown(at, &mut uses_layer, &h, &palette, &mut TextSink::original(), ("B", &[1]), PaCountdown::Uses(ChipHandle(0), 6), false);
+            let ux = if is_right { 240 - 3 * 8 } else { 0 };
             for y in [32, 40] {
                 let pixel = |column: usize| uses_layer.pixels[y * crate::compose::WIDTH + ux + column * 8];
                 assert_eq!(pixel(0), 1);
-                assert_eq!(pixel(9), 8);
+                assert_eq!(pixel(2), 8);
             }
-            // EXE1 / OSS layout centers within the player's 120px half at y = 24.
+            // EXE1 layout centers within the player's 120px half at y = 24; OSS sets pa_countdown_y = Some(32).
             let mut e1_layer = Layer::new(1, 3);
-            draw_pa_countdown(seat, &mut e1_layer, &h, &palette, &mut TextSink::original(), ("B", &[1]), PaCountdown::Uses(ChipHandle(0), 6), true);
-            let ex = if at == At::Left { 20 } else { 140 };
+            draw_pa_countdown(at, &mut e1_layer, &h, &palette, &mut TextSink::original(), ("B", &[1]), PaCountdown::Uses(ChipHandle(0), 6), true);
+            let ex = if is_right { 168 } else { 48 };
             for y in [24, 32] {
                 let pixel = |column: usize| e1_layer.pixels[y * crate::compose::WIDTH + ex + column * 8];
                 assert_eq!(pixel(0), 1);
-                assert_eq!(pixel(9), 8);
+                assert_eq!(pixel(2), 8);
+            }
+            let mut oss_h = h.clone();
+            oss_h.layout.pa_countdown_y = Some(32);
+            let mut oss_layer = Layer::new(1, 3);
+            draw_pa_countdown(at, &mut oss_layer, &oss_h, &palette, &mut TextSink::original(), ("B", &[1]), PaCountdown::Uses(ChipHandle(0), 6), true);
+            for y in [32, 40] {
+                let pixel = |column: usize| oss_layer.pixels[y * crate::compose::WIDTH + ex + column * 8];
+                assert_eq!(pixel(0), 1);
+                assert_eq!(pixel(2), 8);
             }
         }
     }

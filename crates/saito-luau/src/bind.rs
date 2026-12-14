@@ -2410,6 +2410,14 @@ fn battle_lib(lua: &Lua) -> mlua::Result<mlua::Table> {
         with(|api, _| Ok(api.show_hp(o.0, dx, dy, damage, console)))
     });
     lib_fn!(lua, t, "hide_hp", |_, o: mlua::UserDataRef<Object>| with(|api, _| Ok(api.hide_hp(o.0))));
+    lib_fn!(lua, t, "show_die_bomb", |_, (side, mult, roll): (LuaValue, LuaValue, LuaValue)| {
+        let (side, mult, roll) = (u8_arg(side, "side")? & 1, u16_arg(mult, "mult")?, u8_arg(roll, "roll")?);
+        with(|api, _| Ok(api.show_die_bomb(side, mult, roll)))
+    });
+    lib_fn!(lua, t, "hide_die_bomb", |_, side: LuaValue| {
+        let side = u8_arg(side, "side")? & 1;
+        with(|api, _| Ok(api.hide_die_bomb(side)))
+    });
     lib_fn!(lua, t, "shake_camera", |_, (magnitude, ticks): (LuaValue, LuaValue)| {
         let (magnitude, ticks) = (u16_arg(magnitude, "magnitude")?, u16_arg(ticks, "ticks")?);
         if magnitude > 3 {

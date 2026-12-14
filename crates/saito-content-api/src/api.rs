@@ -408,6 +408,8 @@ named_fields! {
         Mosaic = "mosaic", OptionalU8, rw;
         /// Priority against the background layers (0 = frontmost).
         Priority = "priority", U8, rw;
+        /// Clockwise 2D rotation in 1/256ths of a full turn (0 = identity / unrotated).
+        Rotation = "rotation", U8, rw;
         /// Parts not drawn: bit 31 - i hides part i.
         HiddenParts = "hidden_parts", U32, rw;
         /// The animation the sprite plays.
@@ -710,6 +712,8 @@ named_fields! {
         LateTurns = "late_turns", Bool, ro;
         /// A screen fade runs (`IsScreenFadeActive`).
         ScreenFading = "screen_fading", Bool, ro;
+        /// EXE1 / OSS MAX MODE (turn 16 FINAL MATCH) is active.
+        MaxMode = "max_mode", Bool, ro;
     }
 }
 
@@ -1528,6 +1532,10 @@ pub trait CoreApi {
     fn show_hp(&mut self, o: ObjectRef, dx: i8, dy: i8, damage: bool, console: Option<u8>);
     /// `sub_801DD34`: `o`'s HP number goes.
     fn hide_hp(&mut self, o: ObjectRef);
+    /// NumberMan DieBomb 2-line formula banner (`AREJ 0x080177F8` / `B6XJ 0x0206A740`, presentation only).
+    fn show_die_bomb(&mut self, side: u8, mult: u16, roll: u8);
+    /// Dismiss NumberMan DieBomb formula banner for `side` (presentation only).
+    fn hide_die_bomb(&mut self, side: u8);
     /// `camera_initShakeEffect_80302a8`: both consoles' cameras shake for
     /// `ticks` ticks at `magnitude` (0-3). Each shaking tick draws from
     /// the consoles' own RNGs, which ChpShufl's re-deal reads.

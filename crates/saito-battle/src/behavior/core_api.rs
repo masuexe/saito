@@ -517,6 +517,7 @@ impl CoreApi for Battle {
             BattleInfo::GaugeFull => Value::Bool(self.round.flags & crate::battle::battle_flags::GAUGE_FULL != 0),
             BattleInfo::LateTurns => Value::Bool(self.late_turns()),
             BattleInfo::ScreenFading => Value::Bool(self.fade.active()),
+            BattleInfo::MaxMode => Value::Bool(self.round.max_mode),
         }
     }
 
@@ -647,6 +648,15 @@ impl CoreApi for Battle {
 
     fn hide_hp(&mut self, o: ObjectRef) {
         Battle::hide_hp(self, o);
+    }
+
+    fn show_die_bomb(&mut self, side: u8, mult: u16, roll: u8) {
+        let total = mult.saturating_mul(u16::from(roll));
+        self.die_bomb[side as usize & 1] = Some(crate::hud::DieBombBanner { mult, roll, total });
+    }
+
+    fn hide_die_bomb(&mut self, side: u8) {
+        self.die_bomb[side as usize & 1] = None;
     }
 
     fn navi_stat(&self, of: StatsOf, stat: NaviStat) -> Value {
@@ -2722,6 +2732,7 @@ impl CoreApi for Battle {
             SpriteField::Alpha => look.alpha.map_or(Value::Nil, |a| Value::Int(a as i64)),
             SpriteField::Mosaic => look.mosaic.map_or(Value::Nil, |a| Value::Int(a as i64)),
             SpriteField::Priority => Value::Int(look.priority as i64),
+            SpriteField::Rotation => Value::Int(look.rotation as i64),
             SpriteField::HiddenParts => Value::Int(look.hidden_parts as i64),
             SpriteField::Animation => Value::Int(s.anim as i64),
             SpriteField::Steps => Value::Int(s.steps as i64),
@@ -2749,6 +2760,7 @@ impl CoreApi for Battle {
             (SpriteField::Alpha, FieldValue::OptionalU8(x)) => look.set_alpha(x),
             (SpriteField::Mosaic, FieldValue::OptionalU8(x)) => look.set_mosaic(x),
             (SpriteField::Priority, FieldValue::U8(x)) => look.priority = x,
+            (SpriteField::Rotation, FieldValue::U8(x)) => look.rotation = x,
             (SpriteField::HiddenParts, FieldValue::U32(x)) => look.set_hidden_parts(x),
             (f, v) => unreachable!("{f:?} stored as {v:?}"),
         }

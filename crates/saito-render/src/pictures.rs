@@ -323,6 +323,21 @@ pub fn sprite_frame(
     anim: u8,
     palette_index: u8,
 ) -> Option<Image> {
+    sprite_frame_anchored(graphics, c, sprite, anim, palette_index, None)
+}
+
+/// Like [`sprite_frame`], optionally bottom-anchoring the cropped sprite inside
+/// a canvas of at least `min_height` pixels (padding transparent rows at the top).
+/// Used when comparing multiple playable navis/forms in the same UI slot so taller
+/// silhouettes (e.g. SF MegaMan's antenna) do not scale down relative to shorter ones.
+pub fn sprite_frame_anchored(
+    graphics: &Graphics,
+    c: &Content,
+    sprite: saito_battle::content::SpriteId,
+    anim: u8,
+    palette_index: u8,
+    min_height: Option<usize>,
+) -> Option<Image> {
     let sheet = crate::lookups::sprite(graphics, c, sprite, &|| "for a preview".into(), &mut Problems::default())?;
     let frame = sheet.animations.get(anim as usize)?.first()?;
     let (parts, tiles, palette_set) = crate::lookups::frame_parts(sheet, frame)?;
@@ -386,12 +401,15 @@ pub fn sprite_frame(
         return None;
     }
     let (cw, ch) = (right - left, bottom - top);
-    let mut cropped = Vec::with_capacity(cw * ch * 4);
-    for y in top..bottom {
-        let start = (y * w + left) * 4;
-        cropped.extend_from_slice(&rgba[start..start + cw * 4]);
+    let out_h = min_height.map_or(ch, |m| m.max(ch));
+    let pad_top = out_h - ch;
+    let mut cropped = vec![0u8; cw * out_h * 4];
+    for y in 0..ch {
+        let src = ((top + y) * w + left) * 4;
+        let dst = (pad_top + y) * cw * 4;
+        cropped[dst..dst + cw * 4].copy_from_slice(&rgba[src..src + cw * 4]);
     }
-    Some(Image { width: cw as u32, height: ch as u32, rgba: cropped })
+    Some(Image { width: cw as u32, height: out_h as u32, rgba: cropped })
 }
 
 #[cfg(test)]

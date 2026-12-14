@@ -313,17 +313,17 @@ description = "ゲージが はやくなる"
 [chips.invis1]
 name = "インビジブル1"
 long_name = "インビジブル1"
-description = "6びょう こうげきをうけない"
+description = "3びょう こうげきをうけない"
 
 [chips.invis2]
 name = "インビジブル2"
 long_name = "インビジブル2"
-description = "8びょう こうげきをうけない"
+description = "5びょう こうげきをうけない"
 
 [chips.invis3]
 name = "インビジブル3"
 long_name = "インビジブル3"
-description = "10びょう こうげきをうけない"
+description = "7びょう こうげきをうけない"
 
 [chips.barrier]
 name = "バリア"
@@ -547,7 +547,7 @@ description = "チャージして まわり8マスに ゆうばく"
 
 [abilities]
 "charge_shot.star" = "オートチャージ"
-"shield" = "シールド"
+"shield" = "シールド（Y）"
 "lock_on" = "ロックオン（X）"
 "charge_shot.buster" = "チャージショット"
 
@@ -1134,7 +1134,7 @@ description = "ガッツマンが ロックマンを なげつける"
 [chips.lifesavr]
 name = "ライフセーバー"
 long_name = "ライフセーバー"
-description = "HPをぜんかいふくして 30びょう むてき"
+description = "HPをぜんかいふくして 8びょう むてき"
 
 [chips.2xhero]
 name = "ダブルヒーロー"
@@ -1174,4 +1174,4 @@ description = "ふたりのロックマンで てきエリアを こうげき"
 [chips.dblhero2]
 name = "ダブルヒーロー2"
 long_name = "ダブルヒーロー2"
-description = "ブルースとブライが てきエリアを きりさく"
+description = "りゅうせいロックマンとブライが てきエリアを きりさく"

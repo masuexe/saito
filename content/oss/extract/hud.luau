@@ -343,6 +343,7 @@ function hud.hud(memory: BattleImage, names: AssetNames): Hud
         font_outlined = true,
         chatbox_text = { 0x33, 0x6C },
         chatbox_arrows = { { 0xE0, 0x90 }, { 0xE0, 0x90 } },
+        pa_countdown_y = 32,
         telop = {
             places = { { 0, 24 }, { 120, 24 } },
             glyphs = gba.join({

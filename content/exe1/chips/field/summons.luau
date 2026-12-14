@@ -42,7 +42,9 @@ local fumes = new.kind {
         if me.lifecycle == "init" then
             me.sprite:load(PUFF)
             me.sprite.shadow = "with_sprite"
-            me.sprite:set_animation(0)
+            -- Eff2C_AnubisMist (`AREE 0x0807FAA0`): palette 1 (purple) + anim 1 (16f).
+            me.sprite.palette = 1
+            me.sprite:set_animation(1)
             me.visible = true
             me.timer = 16
             me:set_lifecycle("update")
@@ -58,12 +60,23 @@ local fumes = new.kind {
 
 local function poison(me: Object, t: number)
     local enemy = battle.player(1 - me.alliance)
-    if enemy and enemy.active and enemy.hp > 0 then
-        if t % 2 == 1 then
-            enemy:subtract_hp(1)
+    if enemy and enemy.active and enemy.hp > 0 and t % 2 == 1 then
+        enemy:subtract_hp(1)
+    end
+    if t % 16 == 0 then
+        local targets: { { x: number, y: number } } = {}
+        for x = 1, 6 do
+            for y = 1, 3 do
+                local p = field.panel(x, y)
+                if p and p.alliance ~= me.alliance and field.solid(x, y) then
+                    table.insert(targets, { x = x, y = y })
+                end
+            end
         end
-        if t % 16 == 0 then
-            battle.spawn(fumes, enemy.pos)
+        if #targets > 0 then
+            local pick = targets[1 + battle.rng_positive() % #targets]
+            local cx, cy = field.center(pick.x, pick.y)
+            battle.spawn(fumes, Vec3.new(cx, cy, 0))
         end
     end
 end
@@ -84,16 +97,16 @@ end
 
 type State = SlideState & { which: number, tier: number, healing: boolean }
 local function land(me: Object, s: State)
-    if not slot.arm(me, HP[s.which][s.tier]) then
+    if not slot.arm(me, HP[s.which][s.tier], s.which == BOMB) then
         return
     end
     me.timer = 0
     if s.which == BOMB then
+        me.sprite:set_animation(1)
         if overlaps_actor(me) then
             -- Wait for the first live tick so SMALL blast and punch fire together after dimming.
             return
         end
-        me.sprite:set_animation(1)
         battle.play_sound(COUNT)
     elseif s.which == RELAY or s.which == IDOL then
         battle.play_sound(LAND)
@@ -119,7 +132,8 @@ local summon = new.kind {
             me:set_coordinates_from_panel()
             me.sprite:load(SHEETS[s.which])
             me.sprite.shadow = "ground"
-            me.sprite:set_flip(if s.which == RELAY or s.which == IDOL then 1 - me.alliance elseif s.which == CANDLE then 0 else me.alliance)
+            -- Atk1E_TimeBom never sets HFlip (keeps warp-in and 3/2/1/0 digits upright for both sides).
+            me.sprite:set_flip(if s.which == RELAY or s.which == IDOL then 1 - me.alliance else 0)
             me.sprite:set_animation(if s.which == RELAY then 4 else 0)
             me.visible = true
             if s.which == RELAY or s.which == IDOL then

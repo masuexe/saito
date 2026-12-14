@@ -86,7 +86,8 @@ local function mine(me: Object, s: State)
         me.timer -= 1
         if me.timer == 0 then
             strike.panel(me, me.panel_x, me.panel_y, me.damage, 0, 2)
-            battle.effect(me.pos, if s.tier == 1 then BURST else LARGE, me.alliance)
+            -- AREE 0x080759C0: normal detonation spawns Fx00[36] (gaia-wave) at z=0 for all 3 tiers.
+            battle.effect(Vec3.new(me.pos.x, me.pos.y, 0), BURST, me.alliance)
             battle.play_sound(BOOM)
             me:free()
         end
@@ -117,10 +118,16 @@ local function place(me: Object, x: number, y: number, ice: boolean, tier: numbe
             oldest.collision:remove()
             shatter(oldest, (oldest.state :: State).ice)
         else
+            -- Evicting a placed mine spawns Fx00[37] (mine-blast).
+            if (oldest.state :: State).tier > 0 then
+                battle.effect(Vec3.new(oldest.pos.x, oldest.pos.y, 0), LARGE, oldest.alliance)
+                battle.play_sound(BOOM)
+            end
             oldest:free()
         end
     end
-    local o = battle.spawn_at_end(placed, me.pos)
+    local cx, cy = field.center(x, y)
+    local o = battle.spawn_at_end(placed, Vec3.new(cx, cy, 0))
     if o then
         o.panel_x, o.panel_y = x, y
         o.alliance, o.flip = me.alliance, me.flip
@@ -139,11 +146,11 @@ local function shuffle_mine(tier: number): DimHook
             me.sprite:set_flip(1 - me.alliance)
             me.sprite.palette = tier - 1
             me.sprite:set_animation(0)
-            me.visible = true
-            me.pos = Vec3.new(user.pos.x, user.pos.y, 24 * 0x10000)
-            battle.play_sound(ARM)
+            -- AREE Dim15_Mine (0x08099930): waits 60f hidden, then shuffles on enemy panels at z=0.
+            me.visible = false
+            me.pos = Vec3.new(user.pos.x, user.pos.y, 0)
         elseif t < 60 then
-            me.sprite:step()
+            -- hidden pre-shuffle wait
         elseif t < 120 then
             if t % 4 == 0 then
                 local free = panels.candidates(me.alliance, true)
@@ -153,7 +160,8 @@ local function shuffle_mine(tier: number): DimHook
                 end
                 local p = free[1 + battle.rng_positive() % #free]
                 me.panel_x, me.panel_y = p.x, p.y
-                me:set_coordinates_from_panel()
+                local cx, cy = field.center(p.x, p.y)
+                me.pos = Vec3.new(cx, cy, 0)
                 battle.play_sound(ARM)
             end
             me.visible = (t % 4) < 2

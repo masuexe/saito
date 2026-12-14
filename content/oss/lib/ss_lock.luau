@@ -95,6 +95,7 @@ local function restore(user: Object, s: State)
     user.future_panel_x, user.future_panel_y = s.warp_home, s.warp_row
     user:snap_to_future_panel()
     user:set_status("moving", false)
+    user.wrapped = 0
     s.warp_home, s.warp_dest, s.warp_timer = 0, 0, 0
 end
 

@@ -185,6 +185,7 @@ export type HudLayout = {
     font_outlined: boolean?,
     chatbox_text: { number }?,
     chatbox_arrows: { { number } }?,
+    pa_countdown_y: number?,
     telop: TelopLook?,
 }
 
@@ -339,6 +340,7 @@ export type CustomScreen = {
     window_tiles: Tiles?,
     column_cells: Tiles?,
     turn_limit: Tiles?,
+    remaining_turns: Tiles?,
     name_bar: Tiles?,
     window_maps: { Map }?,
     window_patches: PatchList?,

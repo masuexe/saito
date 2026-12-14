@@ -1339,6 +1339,8 @@ mod tests {
                 table: vec![Default::default(); 6],
                 read_pushes: false,
                 flinch_min_damage: 0,
+                dimmed_reactions: false,
+                damage_breaks_freeze: false,
             };
             r.push_reading.collision_pushes = Some(crate::content::CollisionPushBits { right: 0x0400, left: 0x0800, actor_right: 0x0008_0000, actor_left: 0x0000_0080, obstacles_only: false });
         }

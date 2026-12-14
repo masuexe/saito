@@ -31,6 +31,7 @@ local function tick(me: Object)
     end
     me.anim = math.clamp(navi.charge_level - 1, 0, 2)
     me.pos = navi.pos
+    me.sprite:set_flip(bit32.bxor(navi.alliance, navi.flip))
     me:update_sprite()
 end
 
@@ -45,6 +46,7 @@ local function init(me: Object)
     local sprite = me.sprite
     sprite:load(B_GLOW)
     sprite.shadow = "with_sprite"
+    sprite:set_flip(bit32.bxor(navi.alliance, navi.flip))
     me.anim, me.anim_loaded = 0, 0
     sprite:set_animation(0)
     me.visible = true

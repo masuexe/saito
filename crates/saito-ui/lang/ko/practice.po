@@ -104,6 +104,9 @@ msgstr "일반"
 msgid "Refills"
 msgstr "자동 회복"
 
+msgid "Infinite"
+msgstr "무한"
+
 # Each side's navi held in one of the game's emotions, or as the game goes (Normal).
 msgid "Emotion"
 msgstr "감정"

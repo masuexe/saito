@@ -313,17 +313,17 @@ description = "加快自定义槽充能速度"
 [chips.invis1]
 name = "隐身1"
 long_name = "隐身1"
-description = "隐身6秒，可跨回合持续"
+description = "隐身3秒，可跨回合持续"
 
 [chips.invis2]
 name = "隐身2"
 long_name = "隐身2"
-description = "隐身8秒，可跨回合持续"
+description = "隐身5秒，可跨回合持续"
 
 [chips.invis3]
 name = "隐身3"
 long_name = "隐身3"
-description = "隐身10秒，可跨回合持续"
+description = "隐身7秒，可跨回合持续"
 
 [chips.barrier]
 name = "防护罩"
@@ -547,7 +547,7 @@ description = "蓄力后发射加农炮，命中后攻击3×3范围"
 
 [abilities]
 "charge_shot.star" = "自动蓄力"
-"shield" = "护盾"
+"shield" = "护盾（Y）"
 "lock_on" = "锁定（X）"
 "charge_shot.buster" = "蓄力射击"
 
@@ -1134,7 +1134,7 @@ description = "气力人将你向正前方掷出，撞击对手。"
 [chips.lifesavr]
 name = "千钧一发"
 long_name = "千钧一发"
-description = "完全回复HP，并隐身30秒。"
+description = "完全回复HP，并隐身8秒。"
 
 [chips.2xhero]
 name = "双人英雄"
@@ -1174,4 +1174,4 @@ description = "两位洛克人合力轰击敌方区域。"
 [chips.dblhero2]
 name = "双重英雄2"
 long_name = "双重英雄2"
-description = "布鲁斯和孤胆联手斩击敌方区域。"
+description = "流星洛克人和孤胆联手斩击敌方区域。"

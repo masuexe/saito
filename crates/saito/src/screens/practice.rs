@@ -37,7 +37,7 @@ use crate::screens::{Screen, ScreenId};
 use crate::settings::MAX_INPUT_DELAY;
 use crate::shell::Shell;
 use crate::sound::Cue;
-use saito_frontend::driver::{CatalogAdvance, ChipCatalog, ChipDraw, InFight, LivePlayer, OnCustomScreen, Opponent, Training as Options};
+use saito_frontend::driver::{CatalogAdvance, ChipCatalog, ChipDraw, HpMode, InFight, LivePlayer, OnCustomScreen, Opponent, Training as Options};
 use saito_match::build::Builds;
 use saito_battle::Content;
 use saito_battle::content::{ActorEntry, ChipClass, ChipFlags, Emotion, EmotionWhen, StageData};
@@ -256,7 +256,7 @@ pub struct Visit {
 struct MenuChoices {
     action: Option<InFight>,
     level: Option<usize>,
-    refills: [bool; 2],
+    hp_mode: [HpMode; 2],
     /// Each side's emotion held, by its name in the game's rules (none: Normal); a game without it, Normal.
     emotions: [Option<String>; 2],
     full_gauge: bool,
@@ -517,7 +517,8 @@ fn values(option: PracticeOption, places: &Places, emotions: usize, abd_modes: u
         PracticeOption::Music | PracticeOption::DummysBuild | PracticeOption::ModernPreset | PracticeOption::ChipStart | PracticeOption::PanelStyle => 1,
         PracticeOption::Action => actions,
         PracticeOption::Level => LEVEL_COUNT,
-        PracticeOption::Hp | PracticeOption::CustomGauge | PracticeOption::ChipDraw | PracticeOption::AllChips | PracticeOption::ChipAdvance | PracticeOption::Sunlight | PracticeOption::DsRules | PracticeOption::DsShoutMode | PracticeOption::SeaStepCry | PracticeOption::ModernMode | PracticeOption::InputDisplay => 2,
+        PracticeOption::Hp => 3,
+        PracticeOption::CustomGauge | PracticeOption::ChipDraw | PracticeOption::AllChips | PracticeOption::ChipAdvance | PracticeOption::Sunlight | PracticeOption::DsRules | PracticeOption::DsShoutMode | PracticeOption::SeaStepCry | PracticeOption::ModernMode | PracticeOption::InputDisplay => 2,
         PracticeOption::ChipCategory => chip_categories.max(1),
         PracticeOption::TournamentIntro => 3,
         PracticeOption::RandomBattle => 4,
@@ -554,7 +555,7 @@ fn value(
 ) -> [usize; 2] {
     let held = |side: usize| options.emotions[side].and_then(|e| emotions.iter().position(|(h, _)| *h == e)).map_or(0, |at| at + 1);
     let one = match option {
-        PracticeOption::Hp => return options.refills.map(usize::from),
+        PracticeOption::Hp => return options.hp_mode.map(HpMode::as_index),
         PracticeOption::Emotion => return [0, 1].map(held),
         PracticeOption::Level => level,
         PracticeOption::WeightClass => arena_weight_filter as usize,
@@ -823,7 +824,7 @@ fn kept_options(shell: &Shell) -> Options {
     let menu = &shell.practice.visit.menu;
     let chip_draw = if menu.folder_order { ChipDraw::FolderOrder } else { ChipDraw::Shuffled };
     // (The emotions it holds, by name, are the game's: `start` finds them in it.)
-    Options { refills: menu.refills, full_gauge: menu.full_gauge, chip_draw, ..Options::default() }
+    Options { hp_mode: menu.hp_mode, full_gauge: menu.full_gauge, chip_draw, ..Options::default() }
 }
 
 /// Start a practice session: the two cards while it is made ready (if it has them), then the battle, with the
@@ -2347,9 +2348,10 @@ impl Practice {
                     }
                 }
                 PracticeOption::Hp => {
-                    session.options.refills[side] = next == 1;
+                    let mode = HpMode::from_index(next);
+                    session.options.hp_mode[side] = mode;
                     if keep {
-                        shell.practice.visit.menu.refills[side] = next == 1;
+                        shell.practice.visit.menu.hp_mode[side] = mode;
                     }
                 }
                 PracticeOption::Emotion => {
@@ -2863,7 +2865,7 @@ mod tests {
         assert_eq!(value(PracticeOption::Action, dummy(InFight::AttacksAtRandom), NORMAL, options, None, saito_match::AbdMode::Original, None, true, false, false, false, false, [0; 2]), [2, 0]);
         assert_eq!(value(PracticeOption::Action, dummy(InFight::SecondPad), NORMAL, options, None, saito_match::AbdMode::Original, None, true, false, false, false, false, [0; 2]), [ACTIONS.len() - 1, 0]);
         assert_eq!(value(PracticeOption::Level, opponent, NORMAL, options, None, saito_match::AbdMode::Original, None, true, false, false, false, false, [0; 2]), [1, 0], "Normal at first");
-        assert_eq!(value(PracticeOption::Hp, opponent, NORMAL, Options { refills: [false, true], ..options }, None, saito_match::AbdMode::Original, None, true, false, false, false, false, [0; 2]), [0, 1]);
+        assert_eq!(value(PracticeOption::Hp, opponent, NORMAL, Options { hp_mode: [HpMode::Normal, HpMode::Refills], ..options }, None, saito_match::AbdMode::Original, None, true, false, false, false, false, [0; 2]), [0, 1]);
         assert_eq!(value(PracticeOption::RandomBattle, opponent, NORMAL, options, Some(saito_match::RandomRank::Rank3), saito_match::AbdMode::Original, None, true, false, false, false, false, [0; 2]), [3, 0]);
         assert_eq!(value(PracticeOption::AbdMode, opponent, NORMAL, options, None, saito_match::AbdMode::DoubleTeamDs, None, true, false, false, false, false, [0; 2]), [2, 0]);
         assert_eq!(value(PracticeOption::AbdCap, opponent, NORMAL, options, None, saito_match::AbdMode::Original, Some(5), true, false, false, false, false, [0; 2]), [5, 0]);
@@ -3149,7 +3151,7 @@ mod tests {
         visit.leave();
         assert!(visit.arrive(), "from elsewhere, a visit starts");
         assert_eq!(visit.build("exe6", 0), None, "Play's remembered build");
-        let menu = MenuChoices { action: Some(InFight::Ai), level: Some(2), refills: [true, false], emotions: [None, Some("angry".into())], full_gauge: true, folder_order: true, all_chips: true, chip_category: 1, chip_start: 12, chip_advance: CatalogAdvance::Keep, random_battle: Some(saito_match::RandomRank::Rank2), abd_mode: Some(saito_match::AbdMode::LegacyCollection), abd_chip_cap: Some(5), cs_prob_fix: saito_match::CsProbFix::NONE, indoor: true, ds_rules: Some(true), ds_shout_max_only: true, ds_sea_step_cry: true, tournament_intro: saito_battle::setup::TournamentIntroMode::Auto, arena_weight_filter: 2, inputs: true };
+        let menu = MenuChoices { action: Some(InFight::Ai), level: Some(2), hp_mode: [HpMode::Refills, HpMode::Normal], emotions: [None, Some("angry".into())], full_gauge: true, folder_order: true, all_chips: true, chip_category: 1, chip_start: 12, chip_advance: CatalogAdvance::Keep, random_battle: Some(saito_match::RandomRank::Rank2), abd_mode: Some(saito_match::AbdMode::LegacyCollection), abd_chip_cap: Some(5), cs_prob_fix: saito_match::CsProbFix::NONE, indoor: true, ds_rules: Some(true), ds_shout_max_only: true, ds_sea_step_cry: true, tournament_intro: saito_battle::setup::TournamentIntroMode::Auto, arena_weight_filter: 2, inputs: true };
         visit.set_place("exe6", [3, 5]);
         visit.music = theme.clone();
         visit.menu = menu.clone();

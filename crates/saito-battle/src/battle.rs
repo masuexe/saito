@@ -580,6 +580,25 @@ pub struct Battle {
     /// hashed into `Battle::digest()` only when active so non-tournament
     /// matches keep identical digests.
     pub tournament_intro: Option<crate::kinds::intro::TournamentIntro>,
+    /// NumberMan DieBomb 2-line formula banner per side (presentation only).
+    pub die_bomb: [Option<crate::hud::DieBombBanner>; 2],
+    /// Practice-only infinite-HP & damage-counter state per side (not hashed into digest).
+    pub infinite_hp: [InfiniteHpState; 2],
+}
+
+/// Practice-only infinite-HP & combo-damage counter state for one side.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct InfiniteHpState {
+    pub enabled: bool,
+    /// Accumulated damage dealt since the last idle reset.
+    pub damage: u32,
+    /// Live fighting ticks elapsed without taking damage.
+    pub idle_ticks: u16,
+    /// Armed once idle for `REFILL_REST` ticks; next hit resets `damage` to 0
+    /// before accumulating so the previous combo total stays readable.
+    pub pending_reset: bool,
+    /// Set when damage was absorbed during the current tick so the same tick does not count as idle.
+    pub hit_this_tick: bool,
 }
 
 /// Per-side EXE3 Timing Guard state (`A6BE 0x080B089C` / `0x080B0932` / `0x080B095E`):
@@ -940,6 +959,8 @@ impl Battle {
             abd_chip_uses: [Vec::new(), Vec::new()],
             timing_guard: [TimingGuardState::default(); 2],
             tournament_intro: None,
+            die_bomb: [None; 2],
+            infinite_hp: [InfiniteHpState::default(); 2],
             setup,
         };
         // The navi's stats of its game's own are of the rules' `stats`: a
@@ -1314,6 +1335,7 @@ impl Battle {
         }
         self.keep_panel_looks();
         self.end_console_frames();
+        self.tick_infinite_hp();
         self.round.frames = self.round.frames.wrapping_add(1);
         self.fade.step(self.content.rules().effects.fade_clear);
         if let Some(ti) = self.tournament_intro.as_mut()
@@ -2932,6 +2954,50 @@ impl Battle {
         for places in &mut self.hp_numbers {
             if let Some(place) = places.iter_mut().find(|p| p.is_some_and(|n| n.object == r)) {
                 *place = None;
+            }
+        }
+    }
+
+    /// If `r` is a player with practice infinite-HP enabled, record `amount`
+    /// damage without reducing `o.hp` (preventing KO/UnderShirt) and return true.
+    pub fn absorb_infinite_hp_damage(&mut self, r: ObjectRef, amount: u16) -> bool {
+        let Some(side) = (0..2u8).find(|&s| self.player(s) == Some(r)) else {
+            return false;
+        };
+        let st = &mut self.infinite_hp[side as usize];
+        if !st.enabled {
+            return false;
+        }
+        if amount > 0 {
+            if st.pending_reset {
+                st.damage = 0;
+                st.pending_reset = false;
+            }
+            st.damage = st.damage.saturating_add(u32::from(amount));
+            st.idle_ticks = 0;
+            st.hit_this_tick = true;
+        }
+        let o = self.objects.get_mut(r);
+        if o.hp == 0 {
+            o.hp = o.max_hp.max(1);
+        }
+        true
+    }
+
+    /// Advance practice infinite-HP combo-reset timers on live fighting frames.
+    fn tick_infinite_hp(&mut self) {
+        const COMBO_IDLE_RESET_TICKS: u16 = 90;
+        let active = self.round.mode == mode::FIGHTING && !self.is_dimmed() && !self.paused && !self.is_battle_over();
+        for st in &mut self.infinite_hp {
+            let hit = std::mem::take(&mut st.hit_this_tick);
+            if !active || hit {
+                continue;
+            }
+            if st.enabled && st.damage > 0 && !st.pending_reset {
+                st.idle_ticks = st.idle_ticks.saturating_add(1);
+                if st.idle_ticks >= COMBO_IDLE_RESET_TICKS {
+                    st.pending_reset = true;
+                }
             }
         }
     }

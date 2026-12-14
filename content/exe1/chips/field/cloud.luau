@@ -58,9 +58,12 @@ local cloud = new.kind {
             me.sprite:set_flip(1 - me.alliance)
             me.pos = Vec3.new(me.pos.x + me.facing * SPAWN_X_OFF, me.pos.y, CLOUD_Z)
             me.visible = true
+            -- Atk24_Cloud (`AREE 0x080733DA`): clears run_while_dimmed immediately on Phase 0.
+            me.run_while_dimmed = false
             me:set_lifecycle("update")
             me.timer = 23
             battle.play_sound(SPAWN)
+            return
         end
         me.sprite:step()
         if me.action == 0 then
@@ -104,7 +107,10 @@ local cloud = new.kind {
             local c = me.collision
             c:remove()
             if not s.hit and c.hit_flags ~= 0 then
+                -- AREE 0x0807336E: hit spark spawns at target body height (z = 16px), not CLOUD_Z.
+                me.pos = Vec3.new(me.pos.x, me.pos.y, 0x10_0000)
                 me:hit_spark()
+                me.pos = Vec3.new(me.pos.x, me.pos.y, CLOUD_Z)
                 s.hit = true
             end
             me.timer -= 1

@@ -384,6 +384,9 @@ pub struct CustomScreen {
     pub column_cells: Tiles,
     /// The late turns' block (7x2), from tile 0x8D.
     pub turn_limit: Tiles,
+    /// OSS NetBattle remaining-turns strip (`B6XJ OV210 0x022B2174`: 8 base
+    /// strip tiles + 10 digit tiles `0..9`, drawn at BG3 `(1, 2)` under the HP box).
+    pub remaining_turns: Tiles,
     /// The bar behind the enemy names (its slanted end, then the bar; 1x2
     /// each), from tile 0x1D6.
     pub name_bar: Tiles,

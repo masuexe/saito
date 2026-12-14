@@ -224,6 +224,8 @@ impl Hash for Battle {
             abd_chip_uses,
             timing_guard,
             tournament_intro,
+            die_bomb: _,
+            infinite_hp: _,
         } = self;
         setup.hash(h);
         stats.hash(h);
