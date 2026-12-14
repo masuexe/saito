@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="zh-Hans">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>构筑总览 · Saito</title>
+<style>
+@font-face{font-family:Chakra;src:url("../../crates/saito-ui/fonts/chakra-petch/ChakraPetch-Bold.ttf");font-weight:700}
+@font-face{font-family:SC;src:url("../../crates/saito-render/fonts/noto-sans-cjk/NotoSansSC[wght].woff2");font-weight:100 900}
+:root{--accent:#5fd0d7;--size:30px;--panel:#082726;--active:#0b3432;--line:#195150;--ink:#f7f8f8;--sub:#b2c1c0;color-scheme:dark}
+:root.light{--panel:#fff;--active:#eff8f7;--line:#c4e3df;--ink:#122d2f;--sub:#456261;color-scheme:light}
+body{margin:0;background:var(--panel);font:16px SC,"Noto Sans CJK SC",sans-serif;color:var(--ink)}
+main,footer{max-width:824px;margin:auto}
+svg{width:var(--size);height:var(--size);color:var(--accent);flex-shrink:0}
+section,header,footer,article,label,figure{display:flex;align-items:center}
+section{display:grid;grid-template-columns:1fr 1fr;background:var(--line);gap:2px;border-bottom:2px solid var(--line)}
+header{height:72px;gap:14px;padding:0 20px;background:var(--active);font-weight:900;font-size:28px;white-space:nowrap}
+header:nth-child(even){background:var(--panel)}
+header:after{content:"";height:2px;flex:1;background:linear-gradient(90deg,var(--accent),var(--line));opacity:.45;margin-left:6px}
+small,figcaption,output{font:700 18px Chakra,sans-serif;letter-spacing:2px;color:var(--sub)}
+article{padding:36px 0 28px;background:var(--panel)}
+figure{margin:0;flex:1;flex-direction:column;gap:15px}
+figure+figure{border-left:1px solid var(--line)}
+figure svg{width:clamp(52px,10vw,84px);height:auto}
+figcaption{font:700 17px SC,"Noto Sans CJK SC",sans-serif;letter-spacing:1px}
+footer{border-top:1px solid var(--line);padding:20px 0;justify-content:space-around;flex-wrap:wrap;gap:14px}
+label{gap:10px}
+input{accent-color:var(--accent);cursor:pointer}
+output{font-size:16px;width:56px;letter-spacing:1px}
+button{font:inherit;color:inherit;background:var(--active);padding:5px 14px;border:1px solid var(--line);border-radius:6px;cursor:pointer}
+@media(max-width:760px){section{grid-template-columns:1fr}header{font-size:22px;padding:0 12px;gap:9px;height:62px}small{font-size:14px;letter-spacing:1px}footer{padding:16px}figcaption{font-size:14px}}
+</style>
+<svg style="position:absolute;width:0;height:0" aria-hidden="true"><defs>
+<g id="status" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round">
+  <path d="M9 2h6l4 4v6l-3 3H8l-3-3V6Z"/>
+  <path d="M9.5 7v4m5-4v4M9 15v2l-4 2v3h14v-3l-4-2v-2"/>
+</g>
+<g id="folder" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round">
+  <path d="M4.5 3.5 7.5 1.5h12v21h-15Z"/>
+  <path d="M7.5 1.5V14h9V1.5"/>
+  <path stroke-width="1.6" d="M7.5 17.5v5m3-5v5m3-5v5m3-5v5"/>
+</g>
+<g id="abilities" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round">
+  <circle cx="12" cy="4" r="2.5"/>
+  <path d="M8 9h8l2.5 1.5 3 5.5-3 1-3.5-4.5 1.5 9.5h-3L12 16l-1.5 6h-3L9 12.5 5.5 17l-3-1 3-5.5Z"/>
+</g>
+<g id="bug" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round">
+  <path d="m3 10 8-8 7 1 3 6-2 5-4 1-1 4-6 2-5-3Z"/>
+  <path d="m7 13.5 5.5-7.5 3.5 2.5-5.5 7.5Z"/>
+  <path fill="currentColor" stroke="none" d="M18 18h4v4h-4zM2 2h3v3H2z"/>
+</g>
+</defs></svg>
+<main>
+<section>
+  <header><svg aria-hidden="true" viewBox="0 0 24 24"><use href="#status"/></svg>数值<small>STATUS</small></header>
+  <header><svg aria-hidden="true" viewBox="0 0 24 24"><use href="#folder"/></svg>文件夹<small>BATTLE CHIPS</small></header>
+  <header><svg aria-hidden="true" viewBox="0 0 24 24"><use href="#abilities"/></svg>能力<small>ABILITIES</small></header>
+  <header><svg aria-hidden="true" viewBox="0 0 24 24"><use href="#bug"/></svg>BUG</header>
+</section>
+<article>
+  <figure><svg aria-hidden="true" viewBox="0 0 24 24"><use href="#status"/></svg><figcaption>数值</figcaption></figure>
+  <figure><svg aria-hidden="true" viewBox="0 0 24 24"><use href="#abilities"/></svg><figcaption>能力</figcaption></figure>
+  <figure><svg aria-hidden="true" viewBox="0 0 24 24"><use href="#bug"/></svg><figcaption>BUG</figcaption></figure>
+  <figure><svg aria-hidden="true" viewBox="0 0 24 24"><use href="#folder"/></svg><figcaption>文件夹</figcaption></figure>
+</article>
+</main>
+<footer>
+  <label>标题图标<input type="range" min="16" max="48" value="30" id="size"><output for="size">30 px</output></label>
+  <label>图标颜色<input type="color" id="color" value="#5fd0d7"></label>
+  <button id="theme">浅色背景</button>
+  <button id="reset">重置</button>
+</footer>
+<script>
+const root = document.documentElement;
+const size = document.querySelector('#size');
+const color = document.querySelector('#color');
+const theme = document.querySelector('#theme');
+function refresh() {
+  root.style.setProperty('--size', size.value + 'px');
+  root.style.setProperty('--accent', color.value);
+  document.querySelector('output').value = size.value + ' px';
+  theme.textContent = root.classList.contains('light') ? '深色背景' : '浅色背景';
+}
+size.oninput = color.oninput = refresh;
+theme.onclick = () => {
+  const light = root.classList.toggle('light');
+  if (light && color.value === '#5fd0d7') color.value = '#087579';
+  if (!light && color.value === '#087579') color.value = '#5fd0d7';
+  refresh();
+};
+document.querySelector('#reset').onclick = () => {
+  root.classList.remove('light');
+  size.value = size.defaultValue;
+  color.value = color.defaultValue;
+  refresh();
+};
+refresh();
+</script>
+</html>
