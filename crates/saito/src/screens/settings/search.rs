@@ -6,7 +6,7 @@ use crate::builds::search::{Query, SearchOptions};
 pub const GROUP_COUNT: usize = 9;
 
 /// Total number of searchable row slots in `SettingsPage` (`0..ROW_COUNT`).
-pub const ROW_COUNT: usize = 63;
+pub const ROW_COUNT: usize = 64;
 
 /// Runtime visibility flags matching the conditional `if ...:` blocks in `settings.slint`.
 #[derive(Clone, Copy, Debug, Default)]
@@ -158,6 +158,7 @@ const ROWS: [RowMeta; ROW_COUNT] = [
     RowMeta { group: 2, nav: "set.animated-backdrop-in-battle", top_room: 72.0, cond: Cond::Always, en: "Animated backdrop in battle keep playing pause", keywords: "界面外观 动态背景 对战动态背景 对战中不暂停 暂停 背景 视频 バトル中動的背景 배틀 중 동적 배경" },
     RowMeta { group: 7, nav: "set.oss-rom", top_room: 72.0, cond: Cond::ShowOss, en: "OSS Operate Shooting Star NDS ROM B6XJ", keywords: "游戏资源 流星洛克人 镜像 ロックマン エグゼ オペレート シューティングスター 록맨 에그제" },
     RowMeta { group: 3, nav: "set.classic-deletion-firework", top_room: 72.0, cond: Cond::ShowExe1Oss, en: "Deletion firework EXE1 OSS spiral classic radial orbs", keywords: "玩家击破烟花 死亡烟花 烟花 特效 螺旋 元祖 直线 EXE1 OSS デリート演出 渦巻き 初代風 삭제 폭죽 나선 클래식" },
+    RowMeta { group: 4, nav: "set.oss-voices", top_room: 72.0, cond: Cond::ShowExe1Oss, en: "OSS battle voices EXE1 Lan MegaMan Shooting Star", keywords: "各作音频 OSS对战语音 EXE1语音 流星洛克人 DS语音 语音 ボイス 음성" },
 ];
 
 /// Evaluated visibility & counts for the current settings search query.
@@ -315,6 +316,13 @@ mod tests {
         let res_shown = evaluate("firework", &desktop);
         assert!(res_shown.row_visible[62]);
         assert_eq!(res_shown.total, 1);
+
+        let voices_hidden = evaluate("OSS对战语音", &no_exe1_oss);
+        assert!(!voices_hidden.row_visible[63]);
+        assert_eq!(voices_hidden.total, 0);
+        let voices_shown = evaluate("OSS对战语音", &desktop);
+        assert!(voices_shown.row_visible[63]);
+        assert_eq!(voices_shown.total, 1);
     }
 
     #[test]

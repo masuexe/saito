@@ -444,6 +444,8 @@ export type Sound = {
     extra_m4a: { from: Rom?, song: number, fallback: number }?,
     -- Named music IDs from first up to ssar_from use sequence (id - first) in this archive.
     extra_sdat: { path: string, first: number }?,
+    -- Optional DS SSAR voice bank extracted from a NitroFS SDAT archive.
+    ds_voices: { from: Rom?, sdat: string, min_bank: number? }?,
     ssar_from: number?,
     base_version: string?,
     versions: { { name: string, from: Rom } }?,

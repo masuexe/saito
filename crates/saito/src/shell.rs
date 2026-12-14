@@ -1564,7 +1564,7 @@ impl App {
         let bindings = settings.bindings();
         // (The screenshot pass leaves the player's data folder as it is.)
         let mut sources = settings.legacy_collection_paths();
-        if crate::contents::oss_enabled() {
+        if crate::contents::oss_enabled() || crate::contents::exe1_enabled() {
             sources.extend(settings.oss_rom.iter().cloned());
         }
         let games = Games::find(&sources, !still);

@@ -110,7 +110,7 @@ fn group_of(id: &str) -> Option<i32> {
         "set.search-fuzzy" | "set.search-desc" | "set.folder-merge-codes" => 1,
         "set.ui-theme" | "set.ui-theme-import" | "set.ui-color" | "set.animated-backdrop" | "set.animated-backdrop-in-battle" | "set.motion" | "set.picture" | "set.fullscreen" | "set.orientation" | "set.status-bar" | "set.performance-mode" | "set.reduce-flashes" | "set.text" | "set.hud" | "set.smooth" | "set.fill" | "set.hd-chip-art" => 2,
         "set.opponent-hp-position" | "set.opponent-name-display" | "set.tournament-intro-color" | "set.exe3-hud-style" | "set.hide-aura-number" | "set.sync-dark-buster-arm" | "set.classic-deletion-firework" => 3,
-        "set.music" | "set.music-mute" | "set.effects" | "set.effects-mute" | "set.music-library" | "set.favorite-bgm" | "set.menu-bgm" | "set.exe4-cut-in-sfx" | "set.exe5ds-music" | "set.exe5ds-voices" | "set.mic-shout" | "set.mic-sensitivity" | "set.mic-test" | "set.quick-shout-tier" => 4,
+        "set.music" | "set.music-mute" | "set.effects" | "set.effects-mute" | "set.music-library" | "set.favorite-bgm" | "set.menu-bgm" | "set.exe4-cut-in-sfx" | "set.exe5ds-music" | "set.exe5ds-voices" | "set.oss-voices" | "set.mic-shout" | "set.mic-sensitivity" | "set.mic-test" | "set.quick-shout-tier" => 4,
         "set.key" | "set.button" | "set.reset" | "set.keyboard-only" | "set.input-display" | "set.modern-mode" | "set.modern-preset" | "set.landscape-pad" | "set.touch-layout" => 5,
         "set.delay" | "set.server" | "set.auto-upload" => 6,
         "set.collection" | "set.oss-rom" | "set.hd-chip-art-import" | "set.exe5ds-rom" | "set.exe5ds-rom-clear" | "set.nearby" | "set.nearby.send" | "set.folder" | "set.folder-move" | "set.install-folder" | "set.install-move" | "set.abd-format" | "set.abd-export" => 7,
@@ -1025,10 +1025,12 @@ pub fn show_values(shell: &Shell, binding: &Binding) {
     view.set_fill_window(s.fill_window);
     view.set_hd_chip_art(s.hd_chip_art);
     view.set_has_hd_art(shell.games.has_all_hd_art());
-    view.set_oss_loaded(shell.games.get(oss_compat::ROOT).is_some_and(|game| {
-        use crate::games::State;
-        matches!(game.state, State::NotLoaded | State::Loading(_) | State::Ready(_))
-    }));
+    view.set_oss_loaded(
+        shell.games.get(oss_compat::ROOT).is_some_and(|game| {
+            use crate::games::State;
+            matches!(game.state, State::NotLoaded | State::Loading(_) | State::Ready(_))
+        }) || shell.games.ready(exe1_compat::ROOT).is_some_and(|ready| ready.loaded.has_ds_voices()),
+    );
     let display_name = |p: &std::path::Path| {
         let base = p
             .file_name()
@@ -1051,6 +1053,7 @@ pub fn show_values(shell: &Shell, binding: &Binding) {
     view.set_exe4_cut_in_sfx(s.exe4_cut_in_sfx);
     view.set_exe5ds_music(s.exe5ds_music);
     view.set_exe5ds_voices(s.exe5ds_voices);
+    view.set_oss_voices(s.oss_voices);
     view.set_music(s.music as i32);
     view.set_effects(s.effects as i32);
     view.set_music_muted(s.music_muted);
@@ -1400,7 +1403,9 @@ impl Settings {
             is_android: cfg!(target_os = "android"),
             show_exe1_oss_settings: crate::contents::exe1_enabled() || crate::contents::oss_enabled(),
             show_exe3_settings: crate::contents::exe3_enabled(),
-            show_oss: shell.games.get(oss_compat::ROOT).is_some(),
+            show_oss: shell.games.get(oss_compat::ROOT).is_some()
+                || crate::contents::exe1_enabled()
+                || crate::contents::oss_enabled(),
             is_phone_app: theme.get_phone_app(),
             is_phone: theme.get_phone(),
             has_hd_art: shell.games.has_all_hd_art(),
@@ -2057,6 +2062,12 @@ impl Screen for Settings {
                 shell.save_settings();
                 self.show(shell);
             }
+            "set.oss-voices" => {
+                shell.settings.oss_voices = !shell.settings.oss_voices;
+                saito_frontend::ds_voices::set_oss_enabled(shell.settings.oss_voices);
+                shell.save_settings();
+                self.show(shell);
+            }
             "set.music-library" => self.music.open(shell),
             "set.favorite-bgm" => {
                 let next = FavoriteBgmMode::from_index(shell.settings.favorite_battle_bgm.as_index() as i32 + 1);
@@ -2211,6 +2222,12 @@ impl Screen for Settings {
                 shell.save_settings();
                 self.show(shell);
             }
+            "set.oss-voices" => {
+                shell.settings.oss_voices = by > 0;
+                saito_frontend::ds_voices::set_oss_enabled(shell.settings.oss_voices);
+                shell.save_settings();
+                self.show(shell);
+            }
             "set.favorite-bgm" => {
                 let next = FavoriteBgmMode::from_index(shell.settings.favorite_battle_bgm.as_index() as i32 + by);
                 self.set_favorite_battle_bgm(shell, next);
@@ -2348,6 +2365,12 @@ impl Screen for Settings {
             "set.exe5ds-voices" => {
                 shell.settings.exe5ds_voices = choice == 1;
                 saito_frontend::ds_voices::set_enabled(shell.settings.exe5ds_voices);
+                shell.save_settings();
+                self.show(shell);
+            }
+            "set.oss-voices" => {
+                shell.settings.oss_voices = choice == 1;
+                saito_frontend::ds_voices::set_oss_enabled(shell.settings.oss_voices);
                 shell.save_settings();
                 self.show(shell);
             }

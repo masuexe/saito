@@ -143,6 +143,12 @@ impl Recipe {
         &self.roms
     }
 
+    /// Optional ROM header codes declared by the recipe (`optional_roms`),
+    /// such as cross-game sound/voice donors (`AE2E`, `AE2J`, `B6XJ`).
+    pub fn optional_roms(&self) -> &[String] {
+        &self.optional_roms
+    }
+
     /// An empty set of the game's ROMs, to give [`Recipe::extract`]: it takes the codes the recipe states.
     pub fn rom_set(&self) -> RomSet {
         let mut set = RomSet::new(&self.game, &self.roms);
@@ -294,6 +300,38 @@ impl Recipe {
             sound_bank.validate().map_err(|e| Error(e.to_string()))?;
             crate::SoundBank::M4a(sound_bank)
         };
+        if ds_voices.is_none()
+            && let Some(voices) = &sound.ds_voices
+        {
+            let (code, rom) = voices.from.as_ref().unwrap_or(&sound.from);
+            let optional = voices.from.is_some() && self.optional_roms.iter().any(|c| c == code);
+            let extract_voices = || -> Result<sdat::VoiceBank, Error> {
+                let fs = crate::nds::NitroFs::for_recipe(&rom.0)
+                    .ok_or_else(|| Error(format!("{code}: invalid NitroFS")))?;
+                let sdat_bytes = fs
+                    .read_file(&voices.sdat)
+                    .ok_or_else(|| Error(format!("{code}: missing NitroFS sound archive {}", voices.sdat)))?;
+                sdat::parse::extract_ssar_voices_from(sdat_bytes, voices.min_bank)
+                    .map_err(|e| Error(format!("{code}: reading {} voices: {e}", voices.sdat)))
+            };
+            let result = if optional {
+                std::panic::catch_unwind(std::panic::AssertUnwindSafe(extract_voices)).map_err(|panic| {
+                    let detail = panic
+                        .downcast_ref::<String>()
+                        .map(String::as_str)
+                        .or_else(|| panic.downcast_ref::<&str>().copied())
+                        .unwrap_or("invalid voice data");
+                    Error(format!("{code}: reading {} voices panicked: {detail}", voices.sdat))
+                })?
+            } else {
+                extract_voices()
+            };
+            match result {
+                Ok(extracted) => ds_voices = (!extracted.is_empty()).then_some(extracted),
+                Err(e) if optional => warnings.push(format!("skipping optional DS voices: {e}")),
+                Err(e) => return Err(e),
+            }
+        }
         progress(0.95);
         let index = names.index(&graphics, &sound_bank.song_ids());
         progress(1.0);

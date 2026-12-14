@@ -203,6 +203,8 @@ export global SettingsView {
     in property <bool> exe5ds-music: true;
     // Whether EXE5 battles play EXE5DS battle voices (Lan, MegaMan, ProtoMan, Colonel) when a DS ROM is loaded.
     in property <bool> exe5ds-voices: true;
+    // Whether EXE1 and OSS battles play OSS battle voices (Lan, MegaMan, Shooting Star MegaMan) when an OSS ROM is loaded.
+    in property <bool> oss-voices: true;
     in property <int> music;
     in property <int> effects;
     in property <bool> music-muted;
@@ -1463,7 +1465,7 @@ component SettingsPage inherits Page {
                     }
                 }
 
-                if root.row-shown(34) || root.row-shown(35) || root.row-shown(36): SubTitle {
+                if root.row-shown(34) || root.row-shown(35) || root.row-shown(36) || (SettingsView.show-exe1-oss-settings && root.row-shown(63)): SubTitle {
                     text: @tr("Game audio");
                 }
 
@@ -1523,6 +1525,26 @@ component SettingsPage inherits Page {
                         first: I18n.upper(@tr("Off"));
                         second: I18n.upper(@tr("On"));
                         chosen: SettingsView.exe5ds-voices ? 1 : 0;
+                    }
+                }
+
+                if SettingsView.show-exe1-oss-settings && root.row-shown(63): Rectangle {
+                    height: oss-voices-row.height;
+                    oss-voices-row := SettingLabel {
+                        label: @tr("OSS battle voices (EXE1 / OSS)");
+                        note: @tr("Play OSS battle voices in EXE1 and OSS (requires OSS ROM).");
+                        control-x: root.control-x;
+                        control-width: root.control-width;
+                    }
+
+                    Seg {
+                        x: root.control-x;
+                        y: 6px;
+                        nav: "set.oss-voices";
+                        enabled: SettingsView.oss-loaded;
+                        first: I18n.upper(@tr("Off"));
+                        second: I18n.upper(@tr("On"));
+                        chosen: SettingsView.oss-voices ? 1 : 0;
                     }
                 }
                 }
@@ -1970,7 +1992,7 @@ component SettingsPage inherits Page {
                     spacing: 4px;
                     alignment: start;
 
-                if root.row-shown(51) || (Shell.oss-enabled && root.row-shown(61)) || (!SettingsView.has-hd-art && root.row-shown(52)) || root.row-shown(53) || (SettingsView.can-send-nearby && root.row-shown(54)): SubTitle {
+                if root.row-shown(51) || ((Shell.oss-enabled || SettingsView.show-exe1-oss-settings) && root.row-shown(61)) || (!SettingsView.has-hd-art && root.row-shown(52)) || root.row-shown(53) || (SettingsView.can-send-nearby && root.row-shown(54)): SubTitle {
                     text: @tr("Game assets");
                 }
 
@@ -1992,7 +2014,7 @@ component SettingsPage inherits Page {
                     }
                 }
 
-                if Shell.oss-enabled && root.row-shown(61): Rectangle {
+                if (Shell.oss-enabled || SettingsView.show-exe1-oss-settings) && root.row-shown(61): Rectangle {
                     height: oss-row.height;
                     oss-row := SettingLabel {
                         label: "OSS (.nds)";

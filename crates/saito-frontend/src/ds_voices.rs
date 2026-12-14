@@ -1,9 +1,10 @@
-//! Presentation-only Mega Man Battle Network 5: Double Team DS (EXE5DS)
-//! battle voice observer.
+//! Presentation-only Nintendo DS battle voice observer for EXE5DS and
+//! Operate Shooting Star (OSS / EXE1).
 //!
 //! Observes read-only [`Battle`] state transitions each fresh tick on the
-//! local viewer's side and triggers authentic EXE5DS `SSAR` voice clips on
-//! [`BattleAudio`] (Lan, MegaMan, ProtoMan, and Colonel).
+//! local viewer's side and triggers authentic `SSAR` voice clips on
+//! [`BattleAudio`] (EXE5DS: Lan, MegaMan, ProtoMan, Colonel; OSS / EXE1:
+//! Lan, EXE MegaMan, Shooting Star MegaMan).
 //!
 //! Strictly isolated from battle simulation: never mutates [`Battle`], never
 //! touches simulation RNG, and produces zero digest or wire-protocol changes.
@@ -11,21 +12,25 @@
 use saito_audio::BattleAudio;
 use saito_battle::battle::{battle_flags, fight, mode};
 use saito_battle::collision::f1;
-use saito_battle::content::{ChipClass, ChipFlags};
+use saito_battle::content::{ChipClass, ChipFlags, StatRole};
 use saito_battle::custom::screen::{Phase as CustomPhase, ProgramAdvanceStep};
 use saito_battle::setup::effects;
 use saito_battle::transform::{SequencerState, TransformPhase};
 use saito_battle::Battle;
-use saito_content_api::{keys, ChipHandle, FormHandle};
+use saito_content_api::{keys, ChipHandle, FieldValue, FormHandle};
+use saito_match::capabilities::{self, DsVoiceProfile};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 /// Voice mixer channel for operator (Lan) callouts.
 pub const CH_LAN: usize = 0;
-/// Voice mixer channel for active Navi cries (MegaMan / ProtoMan / Colonel).
+/// Voice mixer channel for active Navi cries (MegaMan / SS MegaMan / ProtoMan / Colonel).
 pub const CH_NAVI: usize = 1;
 
 /// Global presentation toggle controlled by the host's Settings (`exe5ds_voices`).
 static ENABLED: AtomicBool = AtomicBool::new(true);
+
+/// Global presentation toggle controlled by the host's Settings (`oss_voices`).
+static OSS_ENABLED: AtomicBool = AtomicBool::new(true);
 
 /// Whether EXE5DS battle voices are currently enabled.
 pub fn enabled() -> bool {
@@ -35,6 +40,16 @@ pub fn enabled() -> bool {
 /// Enable or disable EXE5DS battle voices globally.
 pub fn set_enabled(on: bool) {
     ENABLED.store(on, Ordering::Relaxed);
+}
+
+/// Whether OSS / EXE1 battle voices are currently enabled.
+pub fn oss_enabled() -> bool {
+    OSS_ENABLED.load(Ordering::Relaxed)
+}
+
+/// Enable or disable OSS / EXE1 battle voices globally.
+pub fn set_oss_enabled(on: bool) {
+    OSS_ENABLED.store(on, Ordering::Relaxed);
 }
 
 /// Deterministic presentation-only hash (splitmix64) so random clip variant
@@ -220,8 +235,139 @@ pub fn result_voice(won: bool, hp: u16, max_hp: u16, speaker_offset: u16, varian
     }
 }
 
-/// Presentation-only state tracker that observes one console side of an EXE5
-/// battle and fires EXE5DS voice clips on [`BattleAudio`].
+// ---- Rockman EXE Operate Shooting Star (B6XJ) voice tables (shared by OSS & EXE1) ----
+
+/// Turn 1 Battle Start callout from OSS OV0 `0x0206D400` / tables `0x02085508` (EXE)
+/// and `0x02085510` (Shooting Star):
+/// - EXE MegaMan: `0x1C8..=0x1CB` (`V_ROCK_BT_01..04`, 4 clips)
+/// - SS MegaMan (`form == "star"`): `0x1FE..=0x201` (`V_SSR_BT_01..04`, 4 clips).
+pub fn oss_battle_start_voice(is_ss: bool, variant: u32) -> u16 {
+    let base = if is_ss { 0x1FE } else { 0x1C8 };
+    base + (variant & 3) as u16
+}
+
+/// Lan's Program Advance banner callout (`V_NET_PA_000` = `0x132`, OV9 `0x021A4ACE`),
+/// played when the Program Advance banner first appears.
+pub const OSS_PA_BANNER_VOICE: u16 = 0x132;
+
+/// Lan's Program Advance name callout (`V_NET_PA_001..030` = `0x133..=0x150`) from
+/// OSS OV9 `0x021A4FF0` / table `0x021D00A8` (indexed by `chip_id - 202`), covering
+/// all 38 OSS / EXE1 Program Advances.
+pub fn oss_pa_voice(chip_local_key: &str) -> Option<u16> {
+    Some(match chip_local_key {
+        "z-canon1" | "z-canon2" | "z-canon3" => 0x133,
+        "z-spread" => 0x134,
+        "z-raton1" | "z-raton2" | "z-raton3" => 0x135,
+        "z-arrow" => 0x136,
+        "z-spear" => 0x137,
+        "z-lance" => 0x138,
+        "o-canon1" | "o-canon2" | "o-canon3" => 0x139,
+        "o-spread" => 0x13A,
+        "o-raton1" | "o-raton2" | "o-raton3" => 0x13B,
+        "o-arrow" => 0x13C,
+        "o-spear" => 0x13D,
+        "o-lance" => 0x13E,
+        "b-bomb" => 0x13F,
+        "b-sword" => 0x140,
+        "b-wave" => 0x141,
+        "b-quake" => 0x142,
+        "s-bomb" => 0x143,
+        "s-sword" => 0x144,
+        "s-wave" => 0x145,
+        "s-quake" => 0x146,
+        "pwr-canon" => 0x147,
+        "hvystamp" => 0x148,
+        "bgstrait" => 0x149,
+        "bloodsuk" => 0x14A,
+        "storm" => 0x14B,
+        "gtsshoot" => 0x14C,
+        "lifesavr" => 0x14D,
+        "2xhero" => 0x14E,
+        "dblrock" => 0x14F,
+        "dblhero2" => 0x150,
+        _ => return None,
+    })
+}
+
+/// Chip attack cry from OSS OV0 `0x020709C0` (all 17 callers across `Act00` chip actions
+/// in `0x020859F0`): maps each voiced chip key to its exact `(EXE, SS)` voice ID
+/// (`V_ROCK_BT_05..07` = `0x1CC..=0x1D1`, `V_SSR_BT_05..07` = `0x202..=0x207`).
+pub fn oss_chip_cry_voice(chip_local_key: &str, is_ss: bool) -> Option<u16> {
+    let exe_id: u16 = match chip_local_key {
+        // Act[3] swords -> BT_05 (0x1CC / 0x202)
+        "sword" | "wideswrd" | "longswrd" | "fireswrd" | "elecswrd" | "aquaswrd"
+        | "ftrsword" | "kngtswrd" | "heroswrd" | "muramasa" => 0x1CC,
+        // Act[5] spreaders, Act[25] thunders, Act[23] sub>=3 rattons -> BT_06 (0x1CD / 0x203)
+        "spreader" | "bubbler" | "heater" | "shotgun" | "crossgun"
+        | "thunder1" | "thunder2" | "thunder3"
+        | "ratton1" | "ratton2" | "ratton3" => 0x1CD,
+        // Act[2] cannons, Act[8] shockwaves, Act[17] tri-arrows, Act[26] ringzaps, Act[23] sub<3 waves -> BT_06A (0x1CE / 0x204)
+        "cannon" | "hicannon" | "m-cannon"
+        | "shokwave" | "soniwave" | "dynawave"
+        | "triarrow" | "trispear" | "trilance"
+        | "ringzap1" | "ringzap2" | "ringzap3"
+        | "wave" | "redwave" | "bigwave" => 0x1CE,
+        // Act[9] sub<3 towers, Act[19] dash, Act[28] wind -> BT_06B (0x1CF / 0x205)
+        "firetowr" | "aquatowr" | "woodtowr" | "dash" | "typhoon" | "huricane" | "cyclone" => 0x1CF,
+        // Act[4] bombs/quakes/howitzer, Act[9] sub>=3 punches -> BT_06C (0x1D0 / 0x206)
+        "lilbomb" | "crosbomb" | "bigbomb" | "minibomb"
+        | "quake1" | "quake2" | "quake3" | "howitzer"
+        | "gutspnch" | "icepunch" => 0x1D0,
+        // Act[18] hammer, Act[27] bodyburn, Act[29] gaia -> BT_07 (0x1D1 / 0x207)
+        "hammer" | "bodyburn" | "gaia1" | "gaia2" | "gaia3" => 0x1D1,
+        _ => return None,
+    };
+    Some(if is_ss { exe_id + (0x202 - 0x1CC) } else { exe_id })
+}
+
+/// Hurt/damage cry from OSS OV0 `Act00_PlayHurtSfx` (`0x0206E548`) / tables `0x02085868`
+/// (EXE) and `0x0208586E` (SS): 3 damage tiers (`<70`, `<140`, `>=140`):
+/// - EXE MegaMan: `[0x1D2, 0x1D3, 0x1D4]` (`V_ROCK_BT_08..10`)
+/// - SS MegaMan: `[0x208, 0x209, 0x20A]` (`V_SSR_BT_08..10`).
+pub fn oss_hurt_cry_voice(damage_taken: u16, is_ss: bool) -> u16 {
+    let tier: u16 = if damage_taken < 70 {
+        0
+    } else if damage_taken < 140 {
+        1
+    } else {
+        2
+    };
+    (if is_ss { 0x208 } else { 0x1D2 }) + tier
+}
+
+/// Deletion cry from OSS OV0 `Act00_PlayDeathSfx` (`0x0206E524`):
+/// - EXE MegaMan: `0x1D5` (`V_ROCK_BT_11`)
+/// - SS MegaMan: `0x20B` (`V_SSR_BT_11`).
+pub fn oss_deletion_voice(is_ss: bool) -> u16 {
+    if is_ss { 0x20B } else { 0x1D5 }
+}
+
+/// Round Win (`OV9 0x021A5E68` / tables `0x021D0364` & `0x021D0394`) or Lose
+/// (`OV10 0x021A82EC`) result voice for OSS / EXE1:
+/// - Win: 3 HP/rank tiers (`>=75%`: `0x1D6..=0x1D7`, `>=25%`: `0x1D8..=0x1D9`,
+///   `<25%`: `0x1DA..=0x1DB` for EXE; `0x20C..=0x211` for SS).
+/// - Lose: NetBattle defeat lines (`0x1DF..=0x1E0` EXE; `0x1FC..=0x1FD` SS).
+pub fn oss_result_voice(won: bool, hp: u16, max_hp: u16, is_ss: bool, variant: u32) -> u16 {
+    if won {
+        let max_hp = max_hp.max(1) as u32;
+        let hp = hp as u32;
+        let offset: u16 = if hp * 4 >= max_hp * 3 {
+            0 // Rank 8..=11 tier (BT_12..13)
+        } else if hp * 4 >= max_hp {
+            2 // Rank 4..=7 tier (BT_14..15)
+        } else {
+            4 // Rank 0..=3 tier (BT_16..17)
+        };
+        let base = if is_ss { 0x20C } else { 0x1D6 };
+        base + offset + (variant & 1) as u16
+    } else {
+        let base = if is_ss { 0x1FC } else { 0x1DF };
+        base + (variant & 1) as u16
+    }
+}
+
+/// Presentation-only state tracker that observes one console side of a DS-voiced
+/// battle (EXE5DS or OSS/EXE1) and fires voice clips on [`BattleAudio`].
 #[derive(Clone, Debug, Default)]
 pub struct DsVoiceObserver {
     initialized: bool,
@@ -233,8 +379,14 @@ pub struct DsVoiceObserver {
     prev_form: Option<FormHandle>,
     announced_form: Option<FormHandle>,
     prev_used_chip: Option<(ChipHandle, u8)>,
+    prev_pa_active: bool,
+    /// `(chip, kind, step, step_init, anim, open_anim)` for an active PA shot
+    /// (`kind == 2`, `pa_ticks > 0` or `pa_uses > 0`) or buster chip override
+    /// (`kind == 1`, `BstrSwrd`/`BstrBomb`/`BstrPnch`).
+    prev_special_attack: Option<(ChipHandle, u8, u8, u8, u8, Option<u8>)>,
     prev_telop: Option<(u8, Option<ChipHandle>)>,
     prev_pa_step: Option<ProgramAdvanceStep>,
+    pa_result_announced: bool,
     prev_danger: bool,
     prev_drag: bool,
     prev_sea_cry: bool,
@@ -276,10 +428,23 @@ impl DsVoiceObserver {
 
     /// Observe `battle` from `side`'s console and pass each triggered
     /// `(ssar_clip_id, channel)` to `emit`.
-    pub(crate) fn observe_with(&mut self, battle: &Battle, side: u8, mut emit: impl FnMut(u16, usize)) {
-        if !enabled() || battle.content.game() != "exe5" {
-            return;
+    pub(crate) fn observe_with(&mut self, battle: &Battle, side: u8, emit: impl FnMut(u16, usize)) {
+        match capabilities::for_game(battle.content.game()).ds_voice_profile {
+            DsVoiceProfile::Exe5Ds => {
+                if enabled() {
+                    self.observe_exe5(battle, side, emit);
+                }
+            }
+            DsVoiceProfile::Oss => {
+                if oss_enabled() {
+                    self.observe_oss(battle, side, emit);
+                }
+            }
+            DsVoiceProfile::None => {}
         }
+    }
+
+    fn observe_exe5(&mut self, battle: &Battle, side: u8, mut emit: impl FnMut(u16, usize)) {
         let s = side as usize & 1;
 
         let ticks = battle.round.ticks;
@@ -559,6 +724,210 @@ impl DsVoiceObserver {
         self.prev_drag = cur_drag;
         self.prev_sea_cry = cur_sea_cry;
         self.prev_transform_fade = in_transform_fade;
+    }
+
+    fn observe_oss(&mut self, battle: &Battle, side: u8, mut emit: impl FnMut(u16, usize)) {
+        let s = side as usize & 1;
+
+        let ticks = battle.round.ticks;
+        if self.initialized && ticks < self.last_ticks {
+            self.reset();
+        }
+
+        let cur_form = battle.stats[s].form;
+        let is_ss = battle
+            .content
+            .defs
+            .forms
+            .get(cur_form.0 as usize)
+            .is_some_and(|d| keys::local(&d.key) == "star");
+        let player_ref = battle.player(side);
+        let cur_hp = player_ref.map(|r| battle.objects.get(r).hp);
+        let cur_total_damage = player_ref
+            .and_then(|r| battle.objects.get(r).actor)
+            .map(|a| battle.actors.get(a).total_damage_taken);
+        let cur_used = battle.used_chips[s].map(|u| (u.chip, u.ticks));
+        let cur_pa_active = matches!(battle.stat(side, StatRole::PaTicks), Some(FieldValue::U16(t)) if t > 0)
+            || matches!(battle.stat(side, StatRole::PaUses), Some(FieldValue::U8(u)) if u > 0);
+        let cur_special_attack = player_ref.and_then(|r| {
+            let obj = battle.objects.get(r);
+            let actor = battle.actors.get(obj.actor?);
+            if !actor.navi_action.is_attack() {
+                return None;
+            }
+            let chip = actor.attack.chip?;
+            let is_pa_shot = actor.attack.kind == 2 && (cur_pa_active || self.prev_pa_active);
+            let is_buster_override = actor.attack.kind == 1
+                && matches!(
+                    actor.navi_action,
+                    saito_battle::kinds::player::NaviAction::Content(h)
+                        if matches!(
+                            battle.content.defs.chip(chip).usage,
+                            saito_battle::content::ChipUsage::Action(action) if action == h
+                        )
+                );
+            (is_pa_shot || is_buster_override).then_some((
+                chip,
+                actor.attack.kind,
+                actor.attack.step,
+                actor.attack.step_init,
+                obj.anim,
+            ))
+        });
+        let cur_pa = battle.custom.sides[s].screen.as_ref().and_then(|scr| match scr.phase {
+            CustomPhase::ProgramAdvance { anim } => scr.program_advance.map(|pa| (anim.step, anim.timer, pa.chip)),
+            _ => None,
+        });
+        let cur_pa_step = cur_pa.map(|(step, _, _)| step);
+
+        if !self.initialized {
+            self.initialized = true;
+            self.last_ticks = ticks;
+            self.prev_hp = cur_hp;
+            self.prev_total_damage = cur_total_damage;
+            self.prev_form = Some(cur_form);
+            self.prev_used_chip = cur_used;
+            self.prev_pa_active = cur_pa_active;
+            self.prev_special_attack = cur_special_attack
+                .map(|(c, kind, step, step_init, anim)| (c, kind, step, step_init, anim, (step_init != 0).then_some(anim)));
+            self.prev_pa_step = cur_pa_step;
+            self.pa_result_announced = false;
+            return;
+        }
+        self.last_ticks = ticks;
+
+        // 1. Battle Start (Turn 1 START_BANNER, OV0 `0x0206D400` / `0x02085508` & `0x02085510`):
+        if !self.started_round && battle.round.mode == mode::FIGHTING && battle.fight.state == fight::START_BANNER {
+            self.started_round = true;
+            let h = voice_hash(ticks, side, 0x11);
+            emit(oss_battle_start_voice(is_ss, h), CH_NAVI);
+        }
+
+        // 2. Program Advance Formation (Custom Screen, OV9 `0x021A4AB4` & `0x021A4C78 -> 0x021A4FF0`):
+        //    - `BannerIn` entry: Lan calls "Program Advance!" (`0x132`).
+        //    - `Result` at `timer >= 0x10` (exact frame the PA name appears on screen):
+        //      Lan calls the specific PA name (`0x133..=0x150`).
+        match cur_pa {
+            Some((ProgramAdvanceStep::BannerIn, _, _)) => {
+                if self.prev_pa_step != Some(ProgramAdvanceStep::BannerIn) {
+                    self.pa_result_announced = false;
+                    emit(OSS_PA_BANNER_VOICE, CH_LAN);
+                }
+            }
+            Some((ProgramAdvanceStep::Result, timer, pa_chip)) => {
+                if !self.pa_result_announced
+                    && timer >= 0x10
+                    && let Some(chip_def) = battle.content.defs.chips.get(pa_chip.0 as usize)
+                    && let Some(pa_clip) = oss_pa_voice(keys::local(&chip_def.key))
+                {
+                    self.pa_result_announced = true;
+                    emit(pa_clip, CH_LAN);
+                }
+            }
+            None => {
+                self.pa_result_announced = false;
+            }
+            _ => {}
+        }
+
+        // 3. Chip Attack Cry (`OV0 0x020709C0`, all 17 callers across Act00 chip actions):
+        //    Covers both normal chip launches (`used_chips[s]`) and timed/queued PA shots
+        //    (`Z-Canon`, `B-Sword`, `B-Bomb`, etc., launched via `start_chip_attack(..., 2)`).
+        let mut newly_used_chip: Option<ChipHandle> = None;
+        if let Some(used) = battle.used_chips[s] {
+            let is_new = match self.prev_used_chip {
+                None => true,
+                Some((prev_chip, prev_ticks)) => prev_chip != used.chip || used.ticks > prev_ticks,
+            };
+            if is_new {
+                newly_used_chip = Some(used.chip);
+            }
+        }
+        let next_special_attack = if let Some((chip, kind, step, step_init, anim)) = cur_special_attack {
+            let (is_new, open_anim) = match self.prev_special_attack {
+                None => (true, (step_init != 0).then_some(anim)),
+                Some((prev_chip, prev_kind, prev_step, prev_step_init, prev_anim, prev_open_anim)) => {
+                    if prev_chip != chip || prev_kind != kind {
+                        (true, (step_init != 0).then_some(anim))
+                    } else if step < prev_step
+                        || step_init < prev_step_init
+                        || (prev_open_anim == Some(anim) && anim != prev_anim)
+                    {
+                        (true, (step_init != 0).then_some(anim))
+                    } else {
+                        (false, prev_open_anim.or_else(|| (step_init != 0).then_some(anim)))
+                    }
+                }
+            };
+            if newly_used_chip.is_none() && is_new {
+                newly_used_chip = Some(chip);
+            }
+            Some((chip, kind, step, step_init, anim, open_anim))
+        } else {
+            None
+        };
+        if let Some(chip) = newly_used_chip
+            && let Some(chip_def) = battle.content.defs.chips.get(chip.0 as usize)
+            && let Some(clip) = oss_chip_cry_voice(keys::local(&chip_def.key), is_ss)
+        {
+            emit(clip, CH_NAVI);
+        }
+
+        // 4. Hurt cry (`OV0 0x0206E548`, 50% on direct hit, 3 damage tiers) &
+        //    Deletion cry (`OV0 0x0206E524`, HP -> 0).
+        let mut deleted_this_tick = false;
+        if let (Some(prev), Some(cur)) = (self.prev_hp, cur_hp)
+            && cur < prev
+        {
+            if cur == 0 && !self.deleted_played {
+                self.deleted_played = true;
+                deleted_this_tick = true;
+                emit(oss_deletion_voice(is_ss), CH_NAVI);
+            } else if cur > 0
+                && let (Some(prev_dmg), Some(cur_dmg)) = (self.prev_total_damage, cur_total_damage)
+                && cur_dmg > prev_dmg
+            {
+                let hit_dmg = cur_dmg - prev_dmg;
+                // OV0 `0x0206E558`: `(rng & 0xFF) < 0x80` (50% chance) on direct hit.
+                let h = voice_hash(ticks, side, ((cur as u32) << 16) | hit_dmg as u32);
+                if (h & 1) == 0 {
+                    emit(oss_hurt_cry_voice(hit_dmg, is_ss), CH_NAVI);
+                }
+            }
+        }
+
+        // 5. Round Win (`OV9 0x021A5E68`) & Lose (`OV10 0x021A82EC`) Result voices.
+        let side_won = if battle.round.mode == mode::FIGHTING {
+            match battle.fight.state {
+                fight::WIN => Some((side & 1) == (battle.round.local_side & 1)),
+                fight::LOSE => Some((side & 1) != (battle.round.local_side & 1)),
+                _ => None,
+            }
+        } else {
+            None
+        };
+        if !self.result_played
+            && let Some(won) = side_won
+        {
+            self.result_played = true;
+            if won {
+                let h = voice_hash(ticks, side, 0x91);
+                let clip = oss_result_voice(true, cur_hp.unwrap_or(0), battle.stats[s].max_hp, is_ss, h);
+                emit(clip, CH_NAVI);
+            } else if !deleted_this_tick {
+                let h = voice_hash(ticks, side, 0x92);
+                let clip = oss_result_voice(false, cur_hp.unwrap_or(0), battle.stats[s].max_hp, is_ss, h);
+                emit(clip, CH_NAVI);
+            }
+        }
+
+        self.prev_hp = cur_hp;
+        self.prev_total_damage = cur_total_damage;
+        self.prev_form = Some(cur_form);
+        self.prev_used_chip = cur_used;
+        self.prev_pa_active = cur_pa_active;
+        self.prev_special_attack = next_special_attack;
+        self.prev_pa_step = cur_pa_step;
     }
 }
 
@@ -1020,5 +1389,547 @@ mod tests {
             drag_clips.iter().copied().any(is_drag_cry),
             "f1::DRAG must always play ARM9 0x02098AE0 cry: {drag_clips:#x?}"
         );
+    }
+
+    #[test]
+    fn oss_tables_match_b6xj_ov0_ov9_ov10() {
+        // Battle Start: OV0 0x02085508 (EXE) / 0x02085510 (SS)
+        for v in 0..4u32 {
+            assert_eq!(oss_battle_start_voice(false, v), 0x1C8 + v as u16);
+            assert_eq!(oss_battle_start_voice(true, v), 0x1FE + v as u16);
+        }
+        assert_eq!(oss_battle_start_voice(false, 4), 0x1C8);
+        assert_eq!(oss_battle_start_voice(true, 4), 0x1FE);
+
+        // Chip cries: OV0 0x020709C0 (all 6 cry groups, EXE and SS)
+        for (chip, exe, ss) in [
+            ("sword", 0x1CC, 0x202),
+            ("muramasa", 0x1CC, 0x202),
+            ("spreader", 0x1CD, 0x203),
+            ("thunder3", 0x1CD, 0x203),
+            ("ratton1", 0x1CD, 0x203),
+            ("cannon", 0x1CE, 0x204),
+            ("shokwave", 0x1CE, 0x204),
+            ("triarrow", 0x1CE, 0x204),
+            ("ringzap2", 0x1CE, 0x204),
+            ("bigwave", 0x1CE, 0x204),
+            ("firetowr", 0x1CF, 0x205),
+            ("dash", 0x1CF, 0x205),
+            ("cyclone", 0x1CF, 0x205),
+            ("lilbomb", 0x1D0, 0x206),
+            ("quake3", 0x1D0, 0x206),
+            ("gutspnch", 0x1D0, 0x206),
+            ("howitzer", 0x1D0, 0x206),
+            ("hammer", 0x1D1, 0x207),
+            ("bodyburn", 0x1D1, 0x207),
+            ("gaia3", 0x1D1, 0x207),
+        ] {
+            assert_eq!(oss_chip_cry_voice(chip, false), Some(exe), "EXE {chip}");
+            assert_eq!(oss_chip_cry_voice(chip, true), Some(ss), "SS {chip}");
+        }
+        assert_eq!(oss_chip_cry_voice("recov10", false), None);
+        assert_eq!(oss_chip_cry_voice("barrier", true), None);
+
+        // PA voices: OV9 0x021D00A8 (all 38 PAs)
+        assert_eq!(OSS_PA_BANNER_VOICE, 0x132);
+        for (pa, expected) in [
+            ("z-canon1", 0x133),
+            ("z-canon3", 0x133),
+            ("z-spread", 0x134),
+            ("z-raton2", 0x135),
+            ("z-arrow", 0x136),
+            ("z-spear", 0x137),
+            ("z-lance", 0x138),
+            ("o-canon1", 0x139),
+            ("o-spread", 0x13A),
+            ("o-raton3", 0x13B),
+            ("o-arrow", 0x13C),
+            ("o-spear", 0x13D),
+            ("o-lance", 0x13E),
+            ("b-bomb", 0x13F),
+            ("b-sword", 0x140),
+            ("b-wave", 0x141),
+            ("b-quake", 0x142),
+            ("s-bomb", 0x143),
+            ("s-sword", 0x144),
+            ("s-wave", 0x145),
+            ("s-quake", 0x146),
+            ("pwr-canon", 0x147),
+            ("hvystamp", 0x148),
+            ("bgstrait", 0x149),
+            ("bloodsuk", 0x14A),
+            ("storm", 0x14B),
+            ("gtsshoot", 0x14C),
+            ("lifesavr", 0x14D),
+            ("2xhero", 0x14E),
+            ("dblrock", 0x14F),
+            ("dblhero2", 0x150),
+        ] {
+            assert_eq!(oss_pa_voice(pa), Some(expected), "PA {pa}");
+        }
+        assert_eq!(oss_pa_voice("cannon"), None);
+
+        // Hurt cries: OV0 0x02085868 / 0x0208586E (<70, <140, >=140)
+        assert_eq!(oss_hurt_cry_voice(69, false), 0x1D2);
+        assert_eq!(oss_hurt_cry_voice(70, false), 0x1D3);
+        assert_eq!(oss_hurt_cry_voice(139, false), 0x1D3);
+        assert_eq!(oss_hurt_cry_voice(140, false), 0x1D4);
+        assert_eq!(oss_hurt_cry_voice(69, true), 0x208);
+        assert_eq!(oss_hurt_cry_voice(70, true), 0x209);
+        assert_eq!(oss_hurt_cry_voice(140, true), 0x20A);
+
+        // Deletion cry: OV0 0x0206E524
+        assert_eq!(oss_deletion_voice(false), 0x1D5);
+        assert_eq!(oss_deletion_voice(true), 0x20B);
+
+        // Win (OV9 0x021D0364/0x021D0394) & Lose (OV10 0x021A82EC)
+        assert_eq!(oss_result_voice(true, 1000, 1000, false, 0), 0x1D6);
+        assert_eq!(oss_result_voice(true, 750, 1000, false, 1), 0x1D7);
+        assert_eq!(oss_result_voice(true, 500, 1000, false, 0), 0x1D8);
+        assert_eq!(oss_result_voice(true, 100, 1000, false, 1), 0x1DB);
+        assert_eq!(oss_result_voice(false, 0, 1000, false, 0), 0x1DF);
+        assert_eq!(oss_result_voice(false, 0, 1000, false, 1), 0x1E0);
+
+        assert_eq!(oss_result_voice(true, 1000, 1000, true, 0), 0x20C);
+        assert_eq!(oss_result_voice(true, 500, 1000, true, 1), 0x20F);
+        assert_eq!(oss_result_voice(true, 100, 1000, true, 0), 0x210);
+        assert_eq!(oss_result_voice(false, 0, 1000, true, 0), 0x1FC);
+        assert_eq!(oss_result_voice(false, 0, 1000, true, 1), 0x1FD);
+    }
+
+    #[test]
+    fn oss_voice_observer_triggers_on_exe1_and_oss_without_affecting_digest() {
+        use crate::driver::{InFight, LivePlayer, Opponent};
+        use crate::player::Player;
+        use saito_audio::{BattleAudio, Songs};
+        use saito_battle::battle::mode;
+        use saito_match::Set;
+        use std::collections::BTreeMap;
+        use std::sync::Arc;
+
+        let wave = sdat::Wave {
+            samples: (0..2048).map(|i| if (i / 12) % 2 == 0 { 14000 } else { -14000 }).collect(),
+            sample_rate: 12_000,
+            looped: false,
+            loop_start: 0,
+            loop_end: 2048,
+        };
+        let mut clips = BTreeMap::new();
+        for id in (0x132u16..=0x150)
+            .chain(0x1C8..=0x1E0)
+            .chain(0x1F9..=0x211)
+        {
+            clips.insert(id, sdat::VoiceClip { volume: 127, steps: vec![sdat::VoiceStep { wave: 0, delay_samples: 0 }] });
+        }
+        let voice_bank = Arc::new(sdat::VoiceBank { waves: vec![wave], clips });
+
+        for (game, content) in [
+            ("exe1", saito_match::testing::exe1_content()),
+            ("oss", saito_match::testing::oss_content()),
+        ] {
+            let m = saito_match::pick::live(&content, game, 11, None).expect("live match");
+            let set_a = Set::of(&content, &m, 11);
+            let set_b = Set::of(&content, &m, 11);
+
+            let m4a_bank = Arc::new(m4a::SoundBank {
+                mixer: m4a::bank::MixerConfig {
+                    mix_rate: 13_379,
+                    ds_channels: 4,
+                    master_volume: 15,
+                    reverb: 0,
+                    dac_resolution: 1,
+                },
+                players: Vec::new(),
+                songs: Vec::new(),
+                voicegroups: Vec::new(),
+                key_maps: Vec::new(),
+                samples: Vec::new(),
+                waves: Vec::new(),
+            });
+            let songs = Songs::numbers(content.assets.sounds.len().max(1));
+            let audio_silent = BattleAudio::new(m4a_bank.clone(), songs.clone());
+            let mut audio_voiced = BattleAudio::new(m4a_bank, songs);
+            audio_voiced.set_voice_bank(Some(voice_bank.clone()));
+
+            set_oss_enabled(true);
+            let opp = Opponent { in_fight: InFight::AttacksAtRandom, ..Opponent::default() };
+            let mut p_silent = Player::with(
+                crate::testing::graphics(&content, 0x7FFF).renderer(crate::game::Enhancements::NONE, None),
+                None,
+                Some(audio_silent),
+                Box::new(LivePlayer::against(set_a, opp.clone(), 5)),
+            );
+            let mut p_voiced = Player::with(
+                crate::testing::graphics(&content, 0x7FFF).renderer(crate::game::Enhancements::NONE, None),
+                None,
+                Some(audio_voiced),
+                Box::new(LivePlayer::against(set_b, opp, 5)),
+            );
+
+            let (mut samples_silent, mut samples_voiced) = (Vec::new(), Vec::new());
+            let mut custom_step = 0u8;
+            for tick in 0..350u32 {
+                let choosing = p_silent
+                    .battle()
+                    .presented(0)
+                    .is_some_and(|p| p.screen.phase == saito_battle::custom::Phase::Choosing);
+                if choosing {
+                    if custom_step == 0 {
+                        p_silent.choose(saito_battle::ScreenChoice::Pick(0));
+                        p_voiced.choose(saito_battle::ScreenChoice::Pick(0));
+                        custom_step = 1;
+                    } else if custom_step == 1 {
+                        p_silent.choose(saito_battle::ScreenChoice::Ok);
+                        p_voiced.choose(saito_battle::ScreenChoice::Ok);
+                        custom_step = 2;
+                    }
+                } else {
+                    custom_step = 0;
+                }
+                let btn = if p_silent.battle().round.mode == mode::FIGHTING && tick % 10 == 0 {
+                    saito_battle::input::keys::A
+                } else {
+                    0
+                };
+                assert!(p_silent.tick(btn));
+                assert!(p_voiced.tick(btn));
+                p_silent.take_samples(&mut samples_silent);
+                p_voiced.take_samples(&mut samples_voiced);
+            }
+
+            assert!(p_voiced.battle().round.turn >= 1, "{game}: fight must have started");
+            assert_eq!(p_silent.battle().digest(), p_voiced.battle().digest(), "{game}: OSS voices must never alter Battle digest");
+            let peak_silent = samples_silent.iter().flat_map(|s| *s).map(f32::abs).fold(0.0_f32, f32::max);
+            let peak_voiced = samples_voiced.iter().flat_map(|s| *s).map(f32::abs).fold(0.0_f32, f32::max);
+            assert_eq!(peak_silent, 0.0, "{game}: silent bank without voices stays silent");
+            assert!(peak_voiced > 0.1, "{game}: battle must trigger audible OSS voices, peak={peak_voiced}");
+        }
+    }
+
+    #[test]
+    fn oss_result_and_star_form_voices_follow_observed_side() {
+        use saito_battle::input::PlayerTick;
+        use saito_battle::ScreenChoice;
+
+        set_oss_enabled(true);
+        let content = saito_match::testing::oss_content();
+        let builds = saito_match::build::Builds::of(&content, "oss").unwrap();
+
+        for is_ss in [false, true] {
+            let mut m = saito_match::pick::live(&content, "oss", 11, None).expect("oss live match");
+            if is_ss {
+                builds.take_preset(&content, &mut m.sides[0], "character", "star").unwrap();
+                builds.take_preset(&content, &mut m.sides[1], "character", "star").unwrap();
+            }
+            let mut setup = m.round(&content, 0x5EED);
+            setup.local_side = 0;
+            let mut b = Battle::new(setup, content.clone());
+            let mut obs = [DsVoiceObserver::new(), DsVoiceObserver::new()];
+            let mut fired: [Vec<u16>; 2] = [Vec::new(), Vec::new()];
+            let mut ko_triggered = false;
+
+            for t in 0..1200u32 {
+                let mut input = [PlayerTick::default(); 2];
+                for s in 0..2 {
+                    if b.presented(s as u8).is_some_and(|p| p.screen.phase == saito_battle::custom::Phase::Choosing) && t % 2 == 0 {
+                        input[s] = PlayerTick::default().with_choice(Some(ScreenChoice::Ok));
+                    }
+                }
+                b.tick(&input, Default::default());
+
+                if !ko_triggered && b.round.mode == mode::FIGHTING && b.fight.state == fight::FIGHTING {
+                    if let Some(r) = b.player(1) {
+                        b.objects.get_mut(r).hp = 0;
+                        ko_triggered = true;
+                    }
+                }
+
+                for side in 0..2u8 {
+                    obs[side as usize].observe_with(&b, side, |clip, _| fired[side as usize].push(clip));
+                }
+
+                if b.round_end().is_some() {
+                    break;
+                }
+            }
+            assert!(ko_triggered, "is_ss={is_ss}: fight never started");
+
+            let start_range = if is_ss { 0x1FE..=0x201 } else { 0x1C8..=0x1CB };
+            let win_range = if is_ss { 0x20C..=0x211 } else { 0x1D6..=0x1DB };
+            let lose_range = if is_ss { 0x1FC..=0x1FD } else { 0x1DF..=0x1E0 };
+            let del_id = oss_deletion_voice(is_ss);
+
+            assert!(fired[0].iter().any(|c| start_range.contains(c)), "is_ss={is_ss}: side 0 battle start missing: {:x?}", fired[0]);
+            assert!(fired[0].iter().any(|c| win_range.contains(c)), "is_ss={is_ss}: side 0 win missing: {:x?}", fired[0]);
+            assert!(!fired[0].iter().any(|c| lose_range.contains(c)), "is_ss={is_ss}: side 0 must not play lose: {:x?}", fired[0]);
+
+            assert!(fired[1].contains(&del_id), "is_ss={is_ss}: side 1 deletion cry missing: {:x?}", fired[1]);
+            assert!(fired[1].iter().any(|c| lose_range.contains(c)), "is_ss={is_ss}: side 1 defeat line missing: {:x?}", fired[1]);
+            assert!(!fired[1].iter().any(|c| win_range.contains(c)), "is_ss={is_ss}: side 1 must not play win: {:x?}", fired[1]);
+        }
+    }
+
+    #[test]
+    fn oss_sword_plays_attack_cry_exactly_once_per_swing() {
+        use saito_battle::input::{keys as input_keys, PlayerTick};
+        use saito_battle::ScreenChoice;
+
+        set_oss_enabled(true);
+        for (game, content) in [
+            ("oss", saito_match::testing::oss_content()),
+            ("exe1", saito_match::testing::exe1_content()),
+        ] {
+            let sword_chip = content
+                .defs
+                .chips
+                .iter()
+                .enumerate()
+                .find_map(|(i, c)| (keys::local(&c.key) == "sword").then_some(ChipHandle(i as u16)))
+                .expect("sword chip");
+            let mut m = saito_match::pick::live(&content, game, 11, None).expect("live match");
+            let code = content.chip(sword_chip).codes[0];
+            let mut folder = m.sides[0].folder(&content);
+            for slot in &mut folder.chips {
+                *slot = Some(saito_battle::custom::FolderChip::new(sword_chip, code));
+            }
+            m.sides[0].set_folder(&content, &folder).expect("set sword folder");
+            let mut setup = m.round(&content, 0x5EED);
+            setup.local_side = 0;
+            let mut b = Battle::new(setup, content.clone());
+            let mut obs = DsVoiceObserver::new();
+            let mut fired = Vec::new();
+            let mut picked = false;
+            let mut swung = false;
+            let mut ticks_after_swing = 0u32;
+
+            for t in 0..400u32 {
+                let mut input = [PlayerTick::default(); 2];
+                for s in 0..2 {
+                    if b.presented(s as u8).is_some_and(|p| p.screen.phase == saito_battle::custom::Phase::Choosing) && t % 2 == 0 {
+                        if s == 0 && !picked {
+                            input[0] = PlayerTick::default().with_choice(Some(ScreenChoice::Pick(0)));
+                            picked = true;
+                        } else {
+                            input[s] = PlayerTick::default().with_choice(Some(ScreenChoice::Ok));
+                        }
+                    }
+                }
+                if b.round.mode == mode::FIGHTING && b.fight.state == fight::FIGHTING && !swung {
+                    input[0].held = input_keys::A;
+                    swung = true;
+                }
+                b.tick(&input, Default::default());
+                obs.observe_with(&b, 0, |clip, _| fired.push(clip));
+                if swung {
+                    ticks_after_swing += 1;
+                    if ticks_after_swing >= 60 {
+                        break;
+                    }
+                }
+            }
+
+            assert!(swung, "{game}: never reached FIGHTING state");
+            let sword_cries: Vec<u16> = fired.iter().copied().filter(|&c| c == 0x1CC).collect();
+            assert_eq!(
+                sword_cries.len(),
+                1,
+                "{game}: single Sword swing must trigger 0x1CC exactly once (not again on anim 6->7), got {fired:#x?}"
+            );
+        }
+    }
+
+    #[test]
+    fn oss_pa_rapid_shots_and_buster_overrides_play_one_cry_per_attack() {
+        use saito_battle::input::{keys as input_keys, PlayerTick};
+        use saito_battle::ScreenChoice;
+
+        set_oss_enabled(true);
+        let find_chip = |content: &saito_battle::Content, name: &str| {
+            content
+                .defs
+                .chips
+                .iter()
+                .enumerate()
+                .find_map(|(i, c)| (keys::local(&c.key) == name).then_some(ChipHandle(i as u16)))
+                .unwrap_or_else(|| panic!("missing chip {name}"))
+        };
+        let start_fight = |game: &str, content: &std::sync::Arc<saito_battle::Content>| {
+            let m = saito_match::pick::live(content, game, 11, None).expect("live match");
+            let mut setup = m.round(content, 0x5EED);
+            setup.local_side = 0;
+            let mut b = Battle::new(setup, content.clone());
+            let mut obs = DsVoiceObserver::new();
+            for t in 0..400u32 {
+                let mut input = [PlayerTick::default(); 2];
+                for s in 0..2 {
+                    if b.presented(s as u8).is_some_and(|p| p.screen.phase == saito_battle::custom::Phase::Choosing) && t % 2 == 0 {
+                        input[s] = PlayerTick::default().with_choice(Some(ScreenChoice::Ok));
+                    }
+                }
+                b.tick(&input, Default::default());
+                obs.observe_with(&b, 0, |_, _| {});
+                if b.round.mode == mode::FIGHTING && b.fight.state == fight::FIGHTING {
+                    break;
+                }
+            }
+            assert_eq!(b.fight.state, fight::FIGHTING, "{game}: never reached FIGHTING");
+            (b, obs)
+        };
+
+        let set_single_chip = |b: &mut Battle, chip: ChipHandle| {
+            b.hands[0].cursor = 0;
+            b.hands[0].ids = [None; 6];
+            b.hands[0].damage = [0; 6];
+            b.hands[0].attack_bonus = [0; 6];
+            b.hands[0].ids[0] = Some(chip);
+            b.hands[0].damage[0] = b.content.chip(chip).damage;
+        };
+
+        for (game, content) in [
+            ("oss", saito_match::testing::oss_content()),
+            ("exe1", saito_match::testing::exe1_content()),
+        ] {
+            // 1. Z-Canon1 rapid buffered shots: every Cannon shot fired must emit 0x1CE.
+            {
+                let (mut b, mut obs) = start_fight(game, &content);
+                if let Some(opp) = b.player(1) {
+                    b.objects.get_mut(opp).hp = 5000;
+                }
+                let z_canon = find_chip(&content, "z-canon1");
+                let cannon_cue = saito_battle::sound::SoundCue::Effect(saito_battle::sound::SoundId(
+                    content
+                        .assets
+                        .sounds
+                        .iter()
+                        .enumerate()
+                        .find_map(|(i, s)| (keys::local(s) == "cannon").then_some(i as u16))
+                        .expect("cannon sound"),
+                ));
+                set_single_chip(&mut b, z_canon);
+
+                let mut cries = 0usize;
+                let mut cannon_shots = 0usize;
+                let mut cry_ticks = Vec::new();
+                let mut shot_ticks = Vec::new();
+                let mut activated = false;
+                for t in 0..560u32 {
+                    let mut input = [PlayerTick::default(); 2];
+                    if !activated {
+                        input[0].held = input_keys::A;
+                        activated = true;
+                    } else if t % 2 == 0 {
+                        input[0].held = input_keys::A;
+                    }
+                    b.tick(&input, Default::default());
+                    for cue in b.sound_cues_for(0) {
+                        if *cue == cannon_cue {
+                            cannon_shots += 1;
+                            shot_ticks.push(t);
+                        }
+                    }
+                    obs.observe_with(&b, 0, |clip, _| {
+                        if clip == 0x1CE {
+                            cries += 1;
+                            cry_ticks.push(t);
+                        }
+                    });
+                }
+                assert!(cannon_shots >= 5, "{game}: Z-Canon1 expected multiple rapid shots, got {cannon_shots}");
+                assert_eq!(
+                    cries, cannon_shots,
+                    "{game}: Z-Canon1 must emit one 0x1CE cry per shot (shots={cannon_shots} @{shot_ticks:?}, cries={cries} @{cry_ticks:?})"
+                );
+            }
+
+            // 2. B-Sword queued PA: all 6 consecutive swings must emit 0x1CC exactly 6 times.
+            {
+                let (mut b, mut obs) = start_fight(game, &content);
+                let b_sword = find_chip(&content, "b-sword");
+                set_single_chip(&mut b, b_sword);
+
+                let mut cries = 0usize;
+                let mut activated = false;
+                for t in 0..320u32 {
+                    let mut input = [PlayerTick::default(); 2];
+                    if !activated {
+                        input[0].held = input_keys::A;
+                        activated = true;
+                    } else if t % 2 == 0 {
+                        input[0].held = input_keys::A;
+                    }
+                    b.tick(&input, Default::default());
+                    obs.observe_with(&b, 0, |clip, _| {
+                        if clip == 0x1CC {
+                            cries += 1;
+                        }
+                    });
+                }
+                assert_eq!(cries, 6, "{game}: B-Sword 6 queued swings must emit 0x1CC exactly 6 times");
+            }
+
+            // 3. Buster overrides (BstrSwrd -> 0x1CC, BstrPnch -> 0x1D0) emit one cry per B attack,
+            //    while ordinary Buster after using Sword stays silent.
+            for (override_name, expected_cry) in [("bstrswrd", 0x1CCu16), ("bstrpnch", 0x1D0u16)] {
+                let (mut b, mut obs) = start_fight(game, &content);
+                let chip = find_chip(&content, override_name);
+                set_single_chip(&mut b, chip);
+
+                let mut cries = 0usize;
+                let mut activated = false;
+                let mut attacks_started = 0u32;
+                let mut cooldown = 0u32;
+                for _ in 0..260u32 {
+                    let mut input = [PlayerTick::default(); 2];
+                    if !activated {
+                        input[0].held = input_keys::A;
+                        activated = true;
+                        cooldown = 1;
+                    } else if !b.is_dimmed() && attacks_started < 2 {
+                        if cooldown == 0 {
+                            input[0].held = input_keys::B;
+                            attacks_started += 1;
+                            cooldown = 50;
+                        } else {
+                            cooldown -= 1;
+                        }
+                    }
+                    b.tick(&input, Default::default());
+                    obs.observe_with(&b, 0, |clip, _| {
+                        if clip == expected_cry {
+                            cries += 1;
+                        }
+                    });
+                }
+                assert_eq!(attacks_started, 2, "{game} {override_name}: expected 2 B attacks");
+                assert_eq!(
+                    cries, 2,
+                    "{game} {override_name}: 2 buster-override attacks must emit {expected_cry:#x} twice"
+                );
+            }
+
+            // 4. Ordinary Buster fired after normal Sword must stay silent (no stale `attack.chip` cry).
+            {
+                let (mut b, mut obs) = start_fight(game, &content);
+                let sword = find_chip(&content, "sword");
+                set_single_chip(&mut b, sword);
+
+                let mut cries = 0usize;
+                for t in 0..140u32 {
+                    let mut input = [PlayerTick::default(); 2];
+                    if t == 0 {
+                        input[0].held = input_keys::A;
+                    } else if t == 50 || t == 80 {
+                        input[0].held = input_keys::B;
+                    }
+                    b.tick(&input, Default::default());
+                    obs.observe_with(&b, 0, |clip, _| {
+                        if clip == 0x1CC {
+                            cries += 1;
+                        }
+                    });
+                }
+                assert_eq!(cries, 1, "{game}: ordinary Buster after Sword must not replay Sword cry");
+            }
+        }
     }
 }

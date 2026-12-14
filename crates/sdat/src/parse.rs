@@ -260,6 +260,16 @@ fn read_vlq(buf: &[u8], pos: &mut usize) -> Option<u32> {
 /// an NDS `SDAT` archive, decoding and deduplicating their referenced `SWAV`
 /// waveforms into a compact [`VoiceBank`].
 pub fn extract_ssar_voices(sdat: &[u8]) -> Result<VoiceBank, Error> {
+    extract_ssar_voices_from(sdat, 1)
+}
+
+/// Extract voice entries with `bank_id >= min_bank_id` from `SEQARC[0]` (`SSAR`)
+/// inside an NDS `SDAT` archive, decoding and deduplicating their referenced
+/// `SWAV` waveforms into a compact [`VoiceBank`].
+///
+/// Games with multiple sound-effect banks before their voice banks (e.g. OSS,
+/// where `BANK[0..=2]` are SE and `BANK[3..=106]` are voices) pass `min_bank_id = 3`.
+pub fn extract_ssar_voices_from(sdat: &[u8], min_bank_id: u16) -> Result<VoiceBank, Error> {
     if sdat.len() < 0x30 || &sdat[0..4] != b"SDAT" {
         return Err(err("not an SDAT archive"));
     }
@@ -316,7 +326,7 @@ pub fn extract_ssar_voices(sdat: &[u8]) -> Result<VoiceBank, Error> {
     let data_off = rd32(ssar, 0x18)? as usize;
     let entry_count = rd32(ssar, 0x1C)? as usize;
 
-    // Collect voice entries (bank_id >= 1) and the SBNKs they reference.
+    // Collect voice entries (`bank_id >= min_bank_id`) and the SBNKs they reference.
     let mut entries = Vec::new();
     let mut needed_banks = BTreeSet::new();
     for i in 0..entry_count {
@@ -327,7 +337,7 @@ pub fn extract_ssar_voices(sdat: &[u8]) -> Result<VoiceBank, Error> {
         let seq_off = rd32(ssar, off)? as usize;
         let bank_id = rd16(ssar, off + 4)?;
         let vol = ssar[off + 6];
-        if bank_id >= 1 && vol > 0 {
+        if bank_id >= min_bank_id && vol > 0 {
             entries.push((i as u16, seq_off, bank_id, vol));
             needed_banks.insert(bank_id);
         }
@@ -475,6 +485,21 @@ pub fn extract_ssar_voices(sdat: &[u8]) -> Result<VoiceBank, Error> {
                         break;
                     }
                     pos += 3;
+                }
+                // `alloc_track` (2-byte track bitmask) — used by OSS double-tracked voices
+                0xFE => {
+                    if pos + 2 > ssar.len() {
+                        break;
+                    }
+                    pos += 2;
+                }
+                // `open_track` (1-byte track index + 3-byte offset) — skip secondary track
+                // (OSS opens track 1 solely to layer the same sample at lower velocity)
+                0x93 => {
+                    if pos + 4 > ssar.len() {
+                        break;
+                    }
+                    pos += 4;
                 }
                 _ => break,
             }
@@ -852,6 +877,46 @@ mod tests {
             eprintln!("VOICE[{id:#05x}] rms={rms:.4} peak={peak:.4}");
             assert!(rms > 0.01, "voice {id:#x} too quiet: rms={rms}");
             assert!(peak <= 1.0, "voice {id:#x} invalid peak: {peak}");
+        }
+    }
+
+    #[test]
+    fn parses_and_renders_real_oss_voices() {
+        let Some(path) = std::env::var_os("SAITO_OSS_ROM") else {
+            return;
+        };
+        let rom = std::fs::read(&path).expect("read exe1oss.nds");
+        let sdat_bytes = extract_nitrofs_file(&rom, "sound_data.sdat").expect("sound_data.sdat");
+        let voices = Arc::new(extract_ssar_voices_from(sdat_bytes, 3).expect("extract oss ssar voices"));
+        assert_eq!(voices.len(), 104, "expected all 104 OSS voice clips, got {}", voices.len());
+        assert!(voices.clip(110).is_none(), "SE bank entries (<3) must be excluded");
+        assert_eq!(voices.clip(302).expect("V_NET_FIELD_1").steps.len(), 1, "BANK_V_NET_FIELD_1 has 1 instrument");
+
+        let sample_ids: [u16; 12] = [
+            0x132, // Lan "Program Advance!"
+            0x133, // Lan "Z-Canon"
+            0x14F, // Lan "Double Rockman"
+            0x1C8, // EXE MegaMan Battle Start
+            0x1CC, // EXE MegaMan Sword cry
+            0x1D2, // EXE MegaMan Hurt cry
+            0x1D5, // EXE MegaMan Deletion cry
+            0x1D6, // EXE MegaMan Victory
+            0x1DF, // EXE MegaMan Defeat
+            0x1FE, // SS MegaMan Battle Start
+            0x202, // SS MegaMan Sword cry
+            0x20B, // SS MegaMan Deletion cry
+        ];
+        let mut player = crate::VoicePlayer::new(voices);
+        for id in sample_ids {
+            player.play(id, 0);
+            assert!(player.is_playing(), "OSS voice {id:#x} should start");
+            let mut buf = vec![[0.0f32; 2]; crate::OUT_RATE as usize * 2];
+            player.mix_into(&mut buf);
+            let peak = buf.iter().flat_map(|s| *s).map(f32::abs).fold(0.0_f32, f32::max);
+            let rms = (buf.iter().map(|s| s[0] * s[0] + s[1] * s[1]).sum::<f32>() / (2.0 * buf.len() as f32)).sqrt();
+            eprintln!("OSS_VOICE[{id:#05x}] rms={rms:.4} peak={peak:.4}");
+            assert!(rms > 0.005, "OSS voice {id:#x} too quiet: rms={rms}");
+            assert!(peak <= 1.0, "OSS voice {id:#x} invalid peak: {peak}");
         }
     }
 }

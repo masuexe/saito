@@ -40,8 +40,7 @@ const ALLOWLIST: &[(&str, usize)] = &[
     ("crates/saito-extract/src/extra_bg.rs", 11),
     ("crates/saito-extract/src/hd_art.rs", 9),
     ("crates/saito-extract/src/lib.rs", 1),
-    // Frontend game/DS-voice/modern-mode tables
-    ("crates/saito-frontend/src/ds_voices.rs", 1),
+    // Frontend game/modern-mode tables
     ("crates/saito-frontend/src/game.rs", 3),
     ("crates/saito-frontend/src/modern.rs", 41),
     // Renderer HUD/overlay policies

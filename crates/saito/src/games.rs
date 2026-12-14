@@ -111,6 +111,9 @@ pub struct Entry {
     recipe: Option<Arc<Recipe>>,
     /// Its content as it was read to learn its recipe ([`State::Reading`]), kept for its first load to go on from.
     read: Option<Box<ContentLoaded>>,
+    /// Set when a reload was requested while this entry was in `State::Loading(_)`:
+    /// its in-flight completion is discarded and replaced with a fresh `State::NotLoaded`.
+    reload_pending: bool,
 }
 
 /// What the player is to be told of the games, once (each is given by [`Games::take_notice`]).
@@ -210,11 +213,11 @@ impl Games {
         for id in ids {
             // (A game the store has no content of yet: it is downloaded, `Games::download`.)
             let Some(content) = crate::contents::dir(&id) else {
-                games.list.push(Entry { id, state: State::Downloading(0.0), content: PathBuf::new(), recipe: None, read: None });
+                games.list.push(Entry { id, state: State::Downloading(0.0), content: PathBuf::new(), recipe: None, read: None, reload_pending: false });
                 continue;
             };
             spawn_read(&id, &content, false);
-            games.list.push(Entry { id, state: State::Reading, content, recipe: None, read: None });
+            games.list.push(Entry { id, state: State::Reading, content, recipe: None, read: None, reload_pending: false });
         }
         games.seek_source();
         games
@@ -304,7 +307,7 @@ impl Games {
     }
 
     fn ds_images(path: &Path) -> Vec<PathBuf> {
-        if !crate::contents::oss_enabled() {
+        if !crate::contents::oss_enabled() && !crate::contents::exe1_enabled() {
             return Vec::new();
         }
         RomSource::ds_files(path, |code| code == oss_compat::GAME_CODE)
@@ -356,6 +359,7 @@ impl Games {
         {
             entry.state = State::NoRoms;
         }
+        self.reload_where(|id| id == exe1_compat::ROOT);
         self.check_roms();
         Ok(())
     }
@@ -445,24 +449,35 @@ impl Games {
         self.reload_where(|_| true);
     }
 
-    /// Mark every currently loaded game whose id satisfies `predicate` for reload.
+    /// Mark every currently loaded (or loading) game whose id satisfies `predicate` for reload.
     pub fn reload_where(&mut self, mut predicate: impl FnMut(&str) -> bool) {
         for entry in &mut self.list {
-            if predicate(&entry.id) && matches!(entry.state, State::Ready(_)) {
-                entry.state = State::NotLoaded;
+            if !predicate(&entry.id) {
+                continue;
+            }
+            match entry.state {
+                State::Ready(_) => {
+                    entry.state = State::NotLoaded;
+                    entry.reload_pending = false;
+                }
+                State::Loading(_) => {
+                    entry.reload_pending = true;
+                }
+                _ => {}
             }
         }
     }
 
-    /// The game codes of every ROM the games' recipes declare (plus optional audio-only titles such as EXE1/EXE2),
-    /// sorted: what is kept of a collection, and sent of one.
+    /// The game codes of every ROM the games' recipes declare (including optional cross-game
+    /// donors and optional audio-only titles such as EXE1/EXE2), sorted: what is kept of a
+    /// collection, and sent of one.
     pub fn rom_codes(&self) -> Vec<String> {
         let mut codes: Vec<String> = self
             .list
             .iter()
             .chain(&self.others)
             .filter_map(|e| e.recipe.as_ref())
-            .flat_map(|r| r.roms().iter().cloned())
+            .flat_map(|r| r.roms().iter().chain(r.optional_roms()).cloned())
             .chain(saito_extract::EXTRA_BGM_GAMES.iter().flat_map(|&(_, roms)| roms.iter().map(|c| (*c).to_string())))
             .collect();
         codes.sort();
@@ -534,6 +549,15 @@ impl Games {
     pub fn import_source(&mut self, incoming: RomSource, folder: &Path, keep_copies: bool) -> bool {
         let had_art = (self.has_vol1_dat(), self.has_vol2_dat(), self.has_hd_cross_art());
         let had_backdrop = self.backdrop_source().is_some();
+        let has_oss = |src: Option<&RomSource>| {
+            src.is_some_and(|s| s.find(&[oss_compat::GAME_CODE.to_string()]).is_ok())
+        };
+        let wants_oss = self.list.iter().any(|e| {
+            e.recipe
+                .as_ref()
+                .is_some_and(|r| r.roms().iter().chain(r.optional_roms()).any(|c| c == oss_compat::GAME_CODE))
+        });
+        let had_oss = has_oss(self.source.as_ref());
         if keep_copies {
             let codes = self.rom_codes();
             let has_roms = incoming.find(&codes).map_or_else(|(_, found)| !found.is_empty(), |found| !found.is_empty());
@@ -575,13 +599,16 @@ impl Games {
             let now_art = (self.has_vol1_dat(), self.has_vol2_dat(), self.has_hd_cross_art());
             let gained_art = now_art != had_art;
             let gained_backdrop = !had_backdrop && self.backdrop_source().is_some();
+            let gained_oss = wants_oss && !had_oss && has_oss(self.source.as_ref());
             if gained_art {
                 self.reload_all();
+            } else if gained_oss {
+                self.reload_where(|id| id == exe1_compat::ROOT);
             }
             let any_playable = unlocked > 0 || !self.playable().is_empty();
-            if any_playable || gained_art || gained_backdrop {
+            if any_playable || gained_art || gained_backdrop || gained_oss {
                 self.load_extra_sound();
-                return unlocked > 0 || gained_art || gained_backdrop || prev.is_some();
+                return unlocked > 0 || gained_art || gained_backdrop || gained_oss || prev.is_some();
             }
             self.source = prev;
             return false;
@@ -599,7 +626,8 @@ impl Games {
         let now_art = (self.has_vol1_dat(), self.has_vol2_dat(), self.has_hd_cross_art());
         let gained_art = now_art != had_art;
         let gained_backdrop = !had_backdrop && self.backdrop_source().is_some();
-        let useful = unlocked > 0 || (before.is_some() && (grew_archives || gained_art || gained_backdrop));
+        let gained_oss = wants_oss && !had_oss && has_oss(self.source.as_ref());
+        let useful = unlocked > 0 || (before.is_some() && (grew_archives || gained_art || gained_backdrop || gained_oss));
         if !useful {
             self.source = before;
             return false;
@@ -611,6 +639,8 @@ impl Games {
         self.load_extra_sound();
         if gained_art {
             self.reload_all();
+        } else if gained_oss {
+            self.reload_where(|id| id == exe1_compat::ROOT);
         }
         true
     }
@@ -762,6 +792,7 @@ impl Games {
                 state: State::Ready(Rc::new(Ready { loaded, tracks: Default::default(), graphics: Default::default(), runtime: false.into() })),
                 recipe: None,
                 read: None,
+                reload_pending: false,
             })
             .collect();
         Games {
@@ -812,6 +843,7 @@ impl Games {
             return;
         }
         entry.state = State::Loading(0.0);
+        entry.reload_pending = false;
         let read = entry.read.take();
         let told = Arc::new(told);
         let named = id.to_string();
@@ -836,7 +868,7 @@ impl Games {
             }
             // (Its content read first, for the ROMs its recipe states: `Games::other_read`.)
             spawn_read(id, dir, true);
-            self.others.push(Entry { id: id.to_string(), state: State::Reading, content: dir.to_path_buf(), recipe: None, read: None });
+            self.others.push(Entry { id: id.to_string(), state: State::Reading, content: dir.to_path_buf(), recipe: None, read: None, reload_pending: false });
         }
         let at = self.others.iter().position(|e| e.content == dir).expect("made above");
         match &self.others[at].state {
@@ -1040,7 +1072,15 @@ impl Games {
             .as_ref()
             .and_then(|s| s.vol_dat_for_game(id))
             .or_else(|| Some(copies().join(vol_file)));
-        game::Options { roms: self.roms_for(id), content, pool, hd_art_fallback, ..game::Options::default() }
+        let roms = self.source.as_ref().map(|source| match entry.and_then(|e| e.recipe.as_ref()) {
+            Some(recipe) => {
+                let mut codes = recipe.roms().to_vec();
+                codes.extend(recipe.optional_roms().iter().cloned());
+                source.for_codes(&codes)
+            }
+            None => source.clone(),
+        });
+        game::Options { roms, content, pool, hd_art_fallback, ..game::Options::default() }
     }
 
     /// A part of `id`'s loading ended: how far it is now, or the game (or why there is none: to the log).
@@ -1048,6 +1088,10 @@ impl Games {
         let Some(entry) = self.list.iter_mut().find(|e| e.id == id) else { return };
         entry.state = match step {
             Step::Progress(p) => State::Loading(p),
+            Step::Done(_) if entry.reload_pending => {
+                entry.reload_pending = false;
+                State::NotLoaded
+            }
             Step::Done(Ok(done)) => {
                 let (loaded, other) = *done;
                 State::Ready(Rc::new(Ready { loaded, tracks: Default::default(), graphics: std::cell::RefCell::new(other.into_iter().collect()), runtime: false.into() }))
@@ -1075,7 +1119,7 @@ impl Games {
             return false;
         }
         spawn_read(id, &content, false);
-        let entry = Entry { id: id.to_string(), state: State::Reading, content, recipe: None, read: None };
+        let entry = Entry { id: id.to_string(), state: State::Reading, content, recipe: None, read: None, reload_pending: false };
         match self.list.iter_mut().find(|e| e.id == id) {
             Some(old) => *old = entry,
             None => {
@@ -1095,11 +1139,7 @@ impl Games {
         if self.retarget(id) {
             return;
         }
-        if let Some(entry) = self.list.iter_mut().find(|e| e.id == id)
-            && matches!(entry.state, State::Ready(_))
-        {
-            entry.state = State::NotLoaded;
-        }
+        self.reload_where(|entry_id| entry_id == id);
     }
 
     /// Newer content of game `id` arrived in the store: a game that isn't loaded or loading plays from it at once
@@ -1250,7 +1290,7 @@ impl Games {
                         continue;
                     }
                     if !self.retarget(&id) {
-                        self.list.push(Entry { id, state: State::Downloading(0.0), content: PathBuf::new(), recipe: None, read: None });
+                        self.list.push(Entry { id, state: State::Downloading(0.0), content: PathBuf::new(), recipe: None, read: None, reload_pending: false });
                         self.list.sort_by(|a, b| a.id.cmp(&b.id));
                     }
                 }
@@ -1499,7 +1539,7 @@ mod tests {
     impl Entry {
         /// Game `id` in `state`, with no content or recipe of its own.
         fn of(id: &str, state: State) -> Entry {
-            Entry { id: id.to_string(), state, content: PathBuf::new(), recipe: None, read: None }
+            Entry { id: id.to_string(), state, content: PathBuf::new(), recipe: None, read: None, reload_pending: false }
         }
     }
 
@@ -1732,7 +1772,7 @@ mod tests {
         assert!(newer.exists());
         games.chosen.push(path.clone());
         assert_eq!(games.chosen_images(), [path.clone()]);
-        assert_eq!(games.options("exe1", None).roms, Some(source));
+        assert_eq!(games.options("exe1", None).roms, Some(source.with_files(vec![path.clone()])));
         assert_eq!(games.options("oss", None).roms, Some(files.clone()));
         let loaded = game::load("oss", &games.options("oss", None)).unwrap_or_else(|e| panic!("{e}"));
         check_oss_music(&loaded, &path);
@@ -1848,5 +1888,57 @@ mod tests {
         assert_eq!(games.playable(), vec!["exe1".to_string()]);
         assert_eq!(games.incomplete(), None, "absent OSS DS ROM must not mark Vol. 1 incomplete");
         assert_eq!(games.options("oss", None).hd_art_fallback, Some(vol1_dat));
+    }
+
+    #[test]
+    fn exe1_only_accepts_oss_voice_donor_and_invalidates_in_flight_load() {
+        use saito_extract::source::testing::{archive, fake_rom};
+        let content = saito_content::index::content();
+        let mut games = Games::of(Vec::new());
+        let recipe = games.recipe_of("exe1", &read("exe1").unwrap());
+        games.list.push(Entry { recipe, content, ..Entry::of("exe1", State::NoRoms) });
+
+        // Sandboxed copy list must include optional cross-game donors (e.g. B6XJ for EXE1 voices).
+        assert!(
+            games.rom_codes().iter().any(|c| c == oss_compat::GAME_CODE),
+            "rom_codes() must retain declared optional voice donor B6XJ when EXE1 is present"
+        );
+
+        let vol1 = tempfile::tempdir().unwrap();
+        archive(
+            &vol1.path().join("exe/data/exe1.dat"),
+            &[("us.srl", &fake_rom("AREE", 0x100)), ("jp.srl", &fake_rom("AREJ", 0x100))],
+        );
+        let inst = Install::at(vol1.path()).unwrap();
+        assert!(games.import_source(RomSource::Collection(inst), vol1.path(), false));
+        assert_eq!(games.playable(), vec!["exe1".to_string()]);
+
+        // Simulate EXE1 currently loading in the background when a B6XJ-only folder is imported.
+        games.list[0].state = State::Loading(0.4);
+        let ds_dir = tempfile::tempdir().unwrap();
+        let ds_path = ds_dir.path().join("oss.nds");
+        let mut fake_ds = vec![0u8; 0x400];
+        fake_ds[0x0C..0x10].copy_from_slice(b"B6XJ");
+        fake_ds[0x20..0x24].copy_from_slice(&0x200u32.to_le_bytes());
+        fake_ds[0x2C..0x30].copy_from_slice(&0x10u32.to_le_bytes());
+        fake_ds[0x40..0x44].copy_from_slice(&0x220u32.to_le_bytes());
+        fake_ds[0x44..0x48].copy_from_slice(&0x10u32.to_le_bytes());
+        fake_ds[0x48..0x4C].copy_from_slice(&0x240u32.to_le_bytes());
+        fake_ds[0x4C..0x50].copy_from_slice(&0x08u32.to_le_bytes());
+        std::fs::write(&ds_path, &fake_ds).unwrap();
+
+        assert!(
+            games.import_source(RomSource::Files(vec![ds_path]), ds_dir.path(), false),
+            "importing a B6XJ-only voice donor for EXE1 must be accepted as useful"
+        );
+        // Progress ticks keep the entry loading, but stale completion is discarded back to NotLoaded.
+        games.step("exe1", Step::Progress(0.7));
+        assert!(matches!(games.list[0].state, State::Loading(_)));
+        games.step("exe1", Step::Done(Err("stale load".into())));
+        assert!(
+            matches!(games.list[0].state, State::NotLoaded),
+            "stale in-flight EXE1 load must transition to NotLoaded for a fresh voiced reload"
+        );
+        assert_eq!(games.take_notice(), None, "discarded stale load must not emit LoadFailed notice");
     }
 }

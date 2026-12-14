@@ -24,6 +24,7 @@ local recipe: Recipe = {
                 from = memory.rom,
                 sdat = "sound_data.sdat",
                 extra_sdat = { path = "com/sound_data_dl.sdat", first = 60 },
+                ds_voices = { sdat = "sound_data.sdat", min_bank = 3 },
                 ssar_from = 100,
             },
         }
