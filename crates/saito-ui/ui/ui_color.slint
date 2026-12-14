@@ -34,6 +34,10 @@ export component UiColorDialog inherits DialogFrame {
     property <bool> compact-layout: Theme.sideways;
     property <length> row-gap: self.compact-layout || self.phone-portrait ? 6px : 10px;
 
+    // Landscape has 372px of safe height. Keep the scope across the top and
+    // put the custom picker and footer beside the presets and saved colors.
+    property <length> controls-w: self.compact-layout ? self.inner-width - 216px : self.inner-width;
+
     // 1. Scope row (Global / Per-game + optional EXE2–EXE6 tabs).
     property <length> scope-y: 0px;
     property <length> scope-h: SettingsView.ui-color-per-game
@@ -53,28 +57,28 @@ export component UiColorDialog inherits DialogFrame {
     property <length> presets-h: self.phone-portrait ? self.preset-h * 4 + 15px : self.preset-h * 2 + 5px;
 
     // 4. 2D SV Palette + Hue Bar + Hex input.
-    property <length> picker-y: self.presets-y + self.presets-h + self.row-gap;
+    property <length> picker-y: self.compact-layout ? self.tone-y + 24px : self.presets-y + self.presets-h + self.row-gap;
     property <length> left-w: self.phone-portrait ? self.inner-width : (self.inner-width - 14px) * 0.56;
-    property <length> right-x: self.left-w + 14px;
+    property <length> right-x: self.compact-layout ? self.controls-w + 14px : self.left-w + 14px;
     property <length> right-w: self.inner-width - self.right-x;
-    property <length> sv-h: self.phone-portrait ? 96px : self.compact-layout ? 86px : 104px;
+    property <length> sv-h: self.phone-portrait ? 96px : self.compact-layout ? 76px : 104px;
     property <length> hue-y: self.picker-y + self.sv-h + 6px;
     property <length> hue-h: self.compact-layout ? 22px : 24px;
-    property <length> hex-y: self.phone-portrait ? self.hue-y + self.hue-h + 8px : self.picker-y + 24px;
+    property <length> hex-y: self.phone-portrait || self.compact-layout ? self.hue-y + self.hue-h + 8px : self.picker-y + 24px;
     property <length> picker-bottom: self.phone-portrait ? self.hex-y + 40px : self.hue-y + self.hue-h;
 
     // 5. Saved custom color slots (`S-303`: 6 slots + Save / Clear).
-    property <length> slots-y: self.picker-bottom + self.row-gap;
+    property <length> slots-y: (self.compact-layout ? self.presets-y + self.presets-h : self.picker-bottom) + self.row-gap;
     property <length> slot-h: self.compact-layout ? 30px : 36px;
     property <length> slots-h: self.phone-portrait ? self.slot-h * 2 + 6px + 34px : self.slot-h + 22px;
 
     // 6. Footer.
-    property <length> footer-y: self.slots-y + self.slots-h + self.row-gap;
+    property <length> footer-y: self.compact-layout ? self.hex-y + 52px : self.slots-y + self.slots-h + self.row-gap;
     property <length> footer-h: self.compact-layout ? 34px : 38px;
 
     title: @tr("UI color");
     wide: true;
-    panel-width: 580px;
+    panel-width: self.compact-layout ? 700px : 580px;
     content-height: self.footer-y + self.footer-h;
 
     // ---- 1. Scope: Global vs Per-game + EXE2–EXE6 tabs -----------------------------------------
@@ -161,7 +165,7 @@ export component UiColorDialog inherits DialogFrame {
     Rectangle {
         x: 0px;
         y: root.tone-y;
-        width: root.inner-width;
+        width: root.controls-w;
         height: root.tone-h;
 
         tone-seg := Seg {
@@ -230,10 +234,10 @@ export component UiColorDialog inherits DialogFrame {
     // ---- 3. Built-in presets (Follow game + 9 colors) ------------------------------------------
     Rectangle {
         property <length> gap: 5px;
-        property <length> cell-w: (root.inner-width - (root.preset-cols - 1) * self.gap) / root.preset-cols;
+        property <length> cell-w: (self.width - (root.preset-cols - 1) * self.gap) / root.preset-cols;
         x: 0px;
         y: root.presets-y;
-        width: root.inner-width;
+        width: root.controls-w;
         height: root.presets-h;
 
         for item[i] in root.presets: Focusable {
@@ -290,9 +294,9 @@ export component UiColorDialog inherits DialogFrame {
 
     // ---- 4. 2D SV Palette + Hue Bar + Hex Input ------------------------------------------------
     sv-box := Rectangle {
-        x: 0px;
+        x: root.compact-layout ? root.right-x : 0px;
         y: root.picker-y;
-        width: root.left-w;
+        width: root.compact-layout ? root.right-w : root.left-w;
         height: root.sv-h;
         background: @linear-gradient(90deg, #ffffff 0%, SettingsView.ui-color-hue-color 100%);
         border-width: 1px;
@@ -341,9 +345,9 @@ export component UiColorDialog inherits DialogFrame {
     }
 
     hue-bar := Rectangle {
-        x: 0px;
+        x: root.compact-layout ? root.right-x : 0px;
         y: root.hue-y;
-        width: root.left-w;
+        width: root.compact-layout ? root.right-w : root.left-w;
         height: root.hue-h;
         border-width: 1px;
         border-color: hue-focus.focused ? Theme.cursor : Theme.line;
@@ -393,7 +397,7 @@ export component UiColorDialog inherits DialogFrame {
 
     if !root.phone-portrait: Label {
         x: root.right-x;
-        y: root.picker-y;
+        y: root.compact-layout ? root.tone-y : root.picker-y;
         width: root.right-w;
         height: 20px;
         text: I18n.upper(@tr("Custom color"));
@@ -428,7 +432,7 @@ export component UiColorDialog inherits DialogFrame {
         }
     }
 
-    if !root.phone-portrait: Text {
+    if !root.phone-portrait && !root.compact-layout: Text {
         x: root.right-x;
         y: root.hex-y + 46px;
         width: root.right-w;
@@ -449,11 +453,11 @@ export component UiColorDialog inherits DialogFrame {
         property <length> header-h: 18px;
         property <length> slots-top: root.phone-portrait ? 0px : self.header-h + 4px;
         property <length> action-w: root.phone-portrait ? 0px : 144px;
-        property <length> grid-w: max(120px, root.inner-width - self.action-w - (root.phone-portrait ? 0px : 8px));
+        property <length> grid-w: max(120px, self.width - self.action-w - (root.phone-portrait ? 0px : 8px));
         property <length> cell-w: (self.grid-w - (self.cols - 1) * self.gap) / self.cols;
         x: 0px;
         y: root.slots-y;
-        width: root.inner-width;
+        width: root.controls-w;
         height: root.slots-h;
 
         if !root.phone-portrait: Label {
@@ -543,7 +547,7 @@ export component UiColorDialog inherits DialogFrame {
 
     // ---- 6. Footer: Reset + Done ---------------------------------------------------------------
     Button {
-        x: 0px;
+        x: root.compact-layout ? root.right-x : 0px;
         y: root.footer-y;
         height: root.footer-h;
         compact: root.compact-layout;
