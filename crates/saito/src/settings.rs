@@ -710,6 +710,9 @@ pub struct Settings {
     /// A separately chosen OSS image. Mobile keeps a private copy instead.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub oss_rom: Option<std::path::PathBuf>,
+    /// Optional presentation-only GBA images by cartridge code.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub extra_gba_roms: BTreeMap<String, std::path::PathBuf>,
     /// Optional external folder scanned recursively for GBA and DS saves and `.saitotactic` builds (S-161).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub saves_folder: Option<std::path::PathBuf>,
@@ -858,6 +861,7 @@ impl Default for Settings {
             legacy_collection: None,
             legacy_collections: Vec::new(),
             oss_rom: None,
+            extra_gba_roms: BTreeMap::new(),
             saves_folder: None,
             exe5ds_rom: None,
             exe5ds_music: true,

@@ -789,6 +789,50 @@ mod tests {
     }
 
     #[test]
+    fn extra_gba_music_is_distinct_and_usable_in_battles() {
+        use saito_audio::{BankId, BattleAudio, MUSIC_PLAYER, SoundCue};
+        let mut all = games(&["exe6"]);
+        let ready = all.read("exe6").unwrap();
+        let battle = ready.content().defs.roles().link_battle_music(true);
+        for (game, count) in [("exe45", 39), ("exegp", 16)] {
+            assert!(!catalog(&all).iter().any(|e| e.game == game));
+            let tracks = saito_extract::gba_bgm_tracks(game);
+            assert_eq!(tracks.len(), count);
+            assert!(tracks.iter().all(|t| t.song_id != saito_audio::NO_MUSIC.0));
+            if game == "exe45" {
+                assert!(tracks.iter().all(|t| !matches!(t.song_id, 9 | 14 | 24..=27 | 30 | 31 | 68)));
+            }
+            let Some(source) = crate::games::Games::test_extra_gba_source() else { continue };
+            let Some(bank) = saito_extract::extract_extra_bgm_bank(&source, game) else { continue };
+            all.insert_extra_sound(game, Arc::new(bank));
+            let entries: Vec<_> = catalog(&all).into_iter().filter(|e| e.game == game).collect();
+            assert_eq!(entries.len(), count);
+            assert_eq!(entries.iter().filter(|e| e.is_battle_theme).count(), 3);
+            let rounds = round_music(&all, &ready, &Music::Background).unwrap();
+            for spec in saito_extract::extra_backgrounds(game) {
+                let id = ready.content().background_handle(game, spec.key).unwrap();
+                let (banks, songs) = rounds.parts(id).clone();
+                let expected = saito_extract::gba_bgm_track(game, spec.music).unwrap().song_id;
+                let mut audio = BattleAudio::with_banks(banks, songs);
+                audio.set_levels(1.0, 0.0);
+                audio.handle(&[SoundCue::Music(battle)]);
+                let mut out = Vec::new();
+                for _ in 0..90 {
+                    audio.tick(&mut out);
+                }
+                assert_eq!(audio.playing_music_of(BankId(1)), Some(expected), "{game}:{}", spec.key);
+                assert!(out.iter().flatten().any(|v| v.abs() > 0.001));
+                audio.set_levels(0.0, 1.0);
+                assert_eq!(audio.driver_of(BankId(1)).unwrap().level(MUSIC_PLAYER), 0);
+            }
+            for entry in entries {
+                assert!(resolve_preview(&all, &entry.key).is_some());
+                assert_eq!(resolve_menu_bgm(&all, &entry.key).is_some(), entry.looping);
+            }
+        }
+    }
+
+    #[test]
     fn music_catalog_is_reused_until_the_game_is_reloaded() {
         let all = games(&["exe6"]);
         let first = all.read("exe6").unwrap();
@@ -1258,7 +1302,7 @@ mod tests {
             crate::shell::Shell::read_game_names(&["exe3", "exe4", "exe5", "exe6"], lang);
             assert_eq!(game_badge("exe1", false), if lang == "en" { "BN1" } else { "EXE1" });
             assert_eq!(game_badge("exe2", false), if lang == "en" { "BN2" } else { "EXE2" });
-            for game in ["exe1", "exe2", "exe3", "exe4", "exe5", "exe6"] {
+            for game in ["exe1", "exe2", "exe3", "exe4", "exe5", "exe6", "exe45", "exegp"] {
                 for track in saito_extract::gba_bgm_tracks(game) {
                     let title = track_title(game, track.key);
                     assert!(!title.is_empty(), "{lang} {game}/{} empty", track.key);

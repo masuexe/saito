@@ -512,3 +512,12 @@ msgstr "稍后"
 
 msgid "OSS (.nds)"
 msgstr "OSS (.nds)"
+
+msgid "Choose a Japanese {} ROM for music and battle backgrounds."
+msgstr "选择日版 {} ROM，添加音乐和对战背景。"
+
+msgid "Loaded"
+msgstr "已加载"
+
+msgid "Unavailable"
+msgstr "不可用"

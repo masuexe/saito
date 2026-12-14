@@ -1,5 +1,4 @@
-//! Optional battle background catalogs and ROM extractors for non-playable
-//! Legacy Collection Vol. 1 titles (`exe1` and `exe2`).
+//! Optional battle backgrounds from Vol. 1, EXE4.5 and Battle Chip GP.
 //!
 //! Both EXE1 (`AREE`/`AREJ`, 17 battle backgrounds) and EXE2 (`AE2E`/`AE2J`,
 //! 33 battle backgrounds) share the same Area `0xF0` 12-byte background table
@@ -24,13 +23,13 @@ use crate::bgm::EXTRA_BGM_GAMES;
 use crate::gfx::gfx_anim;
 use crate::rom::Rom;
 use crate::source::RomSource;
-use saito_assets::{AnimTarget, Background, GfxAnim, MapEntry, Palette, Tiles};
+use saito_assets::{AnimTarget, Background, GfxAnim, GfxAnimFrame, MapEntry, Palette, Tiles};
 use std::collections::BTreeMap;
 
 /// One battle background entry for an optional non-playable title.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ExtraBackgroundSpec {
-    /// Area `0xF0` background ID in the original ROM.
+    /// Background ID in the original ROM.
     pub id: u8,
     /// Stable canonical background key (used as `<game>:<key>` in `BackgroundPool`).
     pub key: &'static str,
@@ -44,6 +43,28 @@ pub const EXTRA_BG_GAMES: &[(&str, &[ExtraBackgroundSpec])] = &[
     ("exe1", EXE1_BACKGROUNDS),
     ("exe2", EXE2_BACKGROUNDS),
     ("exe3", EXE3_BACKGROUNDS),
+    ("exe45", EXE45_BACKGROUNDS),
+    ("exegp", EXEGP_BACKGROUNDS),
+];
+
+// A89J has 57 descriptors for 51 banks. Exclude EXE1–3 motifs even
+// when GP changes their colors, cadence, tile order or direction.
+pub const EXEGP_BACKGROUNDS: &[ExtraBackgroundSpec] = &[
+    ExtraBackgroundSpec { id: 16, key: "bears", music: "navi-battle" },
+    ExtraBackgroundSpec { id: 31, key: "waves", music: "rival-battle" },
+    ExtraBackgroundSpec { id: 56, key: "battle-grid", music: "navi-battle" },
+];
+
+// IDs 0..=26 reprise EXE4. 31 has the same picture, scroll and
+// animation as 30. The three tournaments have distinct palettes.
+pub const EXE45_BACKGROUNDS: &[ExtraBackgroundSpec] = &[
+    ExtraBackgroundSpec { id: 27, key: "internet-1", music: "virus-battle" },
+    ExtraBackgroundSpec { id: 28, key: "internet-2", music: "virus-battle" },
+    ExtraBackgroundSpec { id: 29, key: "internet-3", music: "virus-battle" },
+    ExtraBackgroundSpec { id: 30, key: "undernet", music: "boss-battle" },
+    ExtraBackgroundSpec { id: 32, key: "tournament-green", music: "tournament-battle" },
+    ExtraBackgroundSpec { id: 33, key: "tournament-blue", music: "tournament-battle" },
+    ExtraBackgroundSpec { id: 34, key: "tournament-gold", music: "tournament-battle" },
 ];
 
 /// Complete EXE1 (BN1) battle background catalog (17 entries, Area `0xF0` IDs `0..=16`).
@@ -138,7 +159,7 @@ pub const EXE3_BACKGROUNDS: &[ExtraBackgroundSpec] = &[
     ExtraBackgroundSpec { id: 29, key: "alpha-core-fast", music: "final-battle" },
 ];
 
-/// Built-in optional background catalog for `game` (`"exe1"` / `"exe2"`).
+/// Built-in optional background catalog for `game`.
 pub fn extra_backgrounds(game: &str) -> &'static [ExtraBackgroundSpec] {
     EXTRA_BG_GAMES
         .iter()
@@ -164,7 +185,7 @@ pub fn has_extra_bg_rom(source: &RomSource, game: &str) -> bool {
     found.iter().any(|r| supports_rom_code(game, &r.code))
 }
 
-/// Extract all battle backgrounds for optional title `game` (`"exe1"`, `"exe2"`, or `"exe3"`)
+/// Extract all battle backgrounds for optional title `game`
 /// from `source`. Returns an error if no matching ROM is found or extraction fails.
 pub fn extract_extra_backgrounds(source: &RomSource, game: &str) -> Result<BTreeMap<String, Background>, String> {
     let specs = extra_backgrounds(game);
@@ -193,6 +214,12 @@ pub fn extract_extra_backgrounds(source: &RomSource, game: &str) -> Result<BTree
             }
         };
         let rom = Rom(bytes);
+        if matches!(game, "exe45" | "exegp") {
+            return specs.iter().map(|spec| {
+                let bg = if game == "exe45" { exe45_background(&rom, spec.id) } else { gp_background(&rom, spec.id) };
+                bg.map(|bg| (spec.key.to_owned(), bg)).ok_or_else(|| format!("invalid {game} background {}", spec.key))
+            }).collect();
+        }
         let Some(layout) = resolve_rom_layout(&rom, game, &found.code) else {
             last_err = format!("invalid {game} ROM table pointers in {}", found.code);
             continue;
@@ -244,6 +271,8 @@ fn supports_rom_code(game: &str, code: &str) -> bool {
     matches!(
         (game, code),
         ("exe1", "AREE" | "AREJ")
+            | ("exe45", "BR4J")
+            | ("exegp", "A89J")
             | ("exe2", "AE2E" | "AE2J")
             | ("exe3", "A6BE" | "A3XE" | "A6BJ" | "A3XJ")
     )
@@ -328,6 +357,122 @@ fn read_palette(rom: &Rom, addr: u32) -> Option<Palette> {
     Some(std::array::from_fn(|i| {
         u16::from_le_bytes([bytes[2 * i], bytes[2 * i + 1]]) & 0x7FFF
     }))
+}
+
+// BR4J uses the EXE4 descriptor format. Decode the first BG screenblock
+// and keep the original tile numbers for the animation destinations.
+fn exe45_background(rom: &Rom, id: u8) -> Option<Background> {
+    let i = u32::from(id);
+    let d = read_ptr(rom, 0x0806_4D7C + 4 * i)?;
+    if !rom.has(d, 36) {
+        return None;
+    }
+    let gfx = read_ptr(rom, d)?;
+    let map = read_ptr(rom, d + 12)?;
+    let palette = read_palette(rom, read_ptr(rom, d + 24)? + 4)?;
+    if !rom.has(gfx, 8) || !rom.has(map, 16) || rom.u16(map) != 0x2020 {
+        return None;
+    }
+    let raw = rom.lz77(gfx.checked_add(rom.u32(gfx + 4))?)?;
+    let size = (rom.u32(gfx) as usize).checked_mul(4)?;
+    let tiles = Tiles::from_4bpp(raw.get(..size)?);
+    let raw_map = rom.lz77(map + 12)?;
+    let map = raw_map.get(..2048)?.chunks_exact(2)
+        .map(|e| MapEntry::from_gba(u16::from_le_bytes([e[0], e[1]]))).collect();
+    let scroll = match read_ptr(rom, 0x0806_4B48 + 16 * i + 4)? {
+        0x0800_17E5 => (0, 0),
+        0x0800_17E7 => (-8, -4),
+        0x0800_1879 => (-8, 0),
+        _ => return None,
+    };
+    let list = read_ptr(rom, 0x0806_52D0 + 4 * i)?;
+    let anims = crate::gfx::gfx_anims(rom, list, 0x0300_2A50);
+    Some(Background {
+        tiles, first_tile: ((rom.u32(d + 8) & 0xFFFF) / 32) as u16,
+        map, map_width: 32, map_height: 32, palette: Some(palette),
+        scroll, anims, ..Default::default()
+    })
+}
+
+// A89J uses slot-relative offsets for both maps and graphics. Its renderer
+// subtracts the signed scroll steps in half pixels and advances the frame
+// sequence on the tick *after* the countdown reaches zero.
+fn gp_background(rom: &Rom, id: u8) -> Option<Background> {
+    // Keep the GP BG2 tiles clear of the field's GBA tile numbers.
+    const FIRST: u16 = 0x400;
+    let relative = |slot: u32| {
+        rom.has(slot, 4).then(|| rom.u32(slot))
+            .and_then(|offset| slot.checked_add(offset))
+            .filter(|&addr| rom.contains(addr))
+    };
+    let row = 0x081C_C4DC + u32::from(id) * 8;
+    if !rom.has(row, 8) {
+        return None;
+    }
+    let index = u32::from(rom.u8(row)) * 4;
+    let sequence = 0x081C_C748 + u32::from(rom.u8(row + 1)) * 8;
+    if !rom.has(sequence, 8) {
+        return None;
+    }
+    let order = read_ptr(rom, sequence)?;
+    let len = rom.u32(sequence + 4) as usize;
+    if !(1..=32).contains(&len) || !rom.has(order, len) {
+        return None;
+    }
+    let delay = 1 + u16::from(rom.u8(row + 2));
+    let scroll = |offset| -8 * i32::from(rom.u8(row + offset) as i8);
+    let bank = relative(0x0875_E318 + index)?;
+    let mut frames = Vec::with_capacity(len);
+    for &number in rom.bytes(order, len) {
+        let frame = bank + 20 * u32::from(number);
+        if !rom.has(frame, 20) {
+            return None;
+        }
+        let data = relative(frame)?;
+        let size = rom.u32(frame + 4) as usize;
+        if !(32..=1024 * 32).contains(&size) || !size.is_multiple_of(32) || !rom.has(data, size) {
+            return None;
+        }
+        frames.push(GfxAnimFrame { tiles: Tiles::from_4bpp(rom.bytes(data, size)), delay, ..Default::default() });
+    }
+    let palette = read_palette(rom, relative(bank + 12)?)?;
+    let tiles = frames.first()?.tiles.clone();
+    let count = tiles.len() as u16;
+    if frames.iter().any(|f| f.tiles.len() != tiles.len()) {
+        return None;
+    }
+    let mut anims = Vec::new();
+    if len > 1 {
+        anims.push(GfxAnim { target: AnimTarget::Tiles { first: FIRST, count }, frames, repeat_from: Some(0) });
+    }
+
+    let layout = relative(0x0875_66EC + index)?;
+    if !rom.has(layout, 8) {
+        return None;
+    }
+    let map_width = rom.u16(layout + 4);
+    let map_height = rom.u16(layout + 6);
+    if !(1..=32).contains(&map_width) || !(1..=32).contains(&map_height) {
+        return None;
+    }
+    let size = usize::from(map_width * map_height) * 2;
+    if !rom.has(layout + 8, size) {
+        return None;
+    }
+    let mut map = Vec::with_capacity(size / 2);
+    for word in rom.bytes(layout + 8, size).chunks_exact(2) {
+        let mut entry = MapEntry::from_gba(u16::from_le_bytes([word[0], word[1]]));
+        if entry.tile >= count {
+            return None;
+        }
+        entry.tile += FIRST;
+        entry.palette = 0;
+        map.push(entry);
+    }
+    Some(Background {
+        tiles, first_tile: FIRST, map, map_width, map_height, palette: Some(palette),
+        scroll: (scroll(6), scroll(7)), anims, ..Default::default()
+    })
 }
 
 fn parse_handler(rom: &Rom, handler: u32, layout: RomLayout) -> (Vec<GfxAnim>, (i32, i32)) {
@@ -532,9 +677,11 @@ mod tests {
                 );
             }
         }
+        assert_eq!(EXEGP_BACKGROUNDS.iter().map(|b| b.id).collect::<Vec<_>>(), [16, 31, 56]);
         assert_eq!(EXE1_BACKGROUNDS.len(), 17);
         assert_eq!(EXE2_BACKGROUNDS.len(), 33);
         assert_eq!(EXE3_BACKGROUNDS.len(), 30);
+        assert_eq!(EXE45_BACKGROUNDS.iter().map(|b| b.id).collect::<Vec<_>>(), [27, 28, 29, 30, 32, 33, 34]);
     }
 
     #[test]
@@ -551,7 +698,7 @@ mod tests {
     }
 
     #[test]
-    fn extracts_real_exe1_and_exe2_backgrounds_when_available() {
+    fn extracts_real_extra_backgrounds_when_available() {
         let Ok(src) = RomSource::from_env() else { return };
         for &(game, specs) in EXTRA_BG_GAMES {
             if !has_extra_bg_rom(&src, game) {
@@ -562,8 +709,14 @@ mod tests {
             for spec in specs {
                 let bg = bgs.get(spec.key).unwrap_or_else(|| panic!("{game}: missing {}", spec.key));
                 assert!(!bg.tiles.is_empty(), "{game}/{}: empty tiles", spec.key);
-                assert_eq!((bg.map_width, bg.map_height), (32, 32), "{game}/{}: expected 32x32 map", spec.key);
-                assert_eq!(bg.map.len(), 32 * 32, "{game}/{}: map len mismatch", spec.key);
+                let dimensions = match (game, spec.key) {
+                    ("exegp", "bears") => (8, 8),
+                    ("exegp", "waves") => (30, 2),
+                    ("exegp", "battle-grid") => (32, 16),
+                    _ => (32, 32),
+                };
+                assert_eq!((bg.map_width, bg.map_height), dimensions, "{game}/{}", spec.key);
+                assert_eq!(bg.map.len(), usize::from(bg.map_width * bg.map_height), "{game}/{}: map len mismatch", spec.key);
                 assert!(bg.palette.is_some(), "{game}/{}: missing palette", spec.key);
                 assert!(
                     bg.map.iter().all(|e| e.palette == 0),
@@ -582,6 +735,26 @@ mod tests {
                 assert_eq!(bgs["under-square"].scroll, (0, -4));
                 assert_eq!(bgs["gospel-core"].scroll, (0, 32));
                 assert_eq!(bgs["gospel-core"].anims.len(), 3);
+            } else if game == "exe45" {
+                assert_eq!(bgs["internet-1"].anims.len(), 2);
+                assert_eq!(bgs["internet-2"].scroll, (-8, 0));
+                assert_eq!(bgs["undernet"].scroll, (0, 0));
+                for (name, bg) in &bgs {
+                    assert!(!bg.anims.is_empty());
+                    assert!(!bgs.iter().any(|(other, b)| name != other && b == bg), "{name}");
+                }
+            } else if game == "exegp" {
+                assert_eq!(bgs["battle-grid"].scroll, (8, 0));
+                assert!(bgs["battle-grid"].anims.is_empty());
+                for (key, scroll, frames) in [("bears", (-8, -8), 8), ("waves", (0, -8), 2)] {
+                    let bg = &bgs[key];
+                    assert_eq!(bg.scroll, scroll);
+                    let anim = &bg.anims[0];
+                    assert_eq!(anim.frames.len(), frames);
+                    assert_eq!(anim.repeat_from, Some(0));
+                    assert!(anim.frames.iter().all(|f| f.delay == 9));
+                    assert_ne!(anim.frames[0].tiles, anim.frames[1].tiles);
+                }
             }
         }
     }

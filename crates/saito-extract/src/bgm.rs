@@ -1,4 +1,4 @@
-//! Complete GBA BGM track catalogs for EXE1, EXE2, EXE3, EXE4, EXE5, and EXE6 (`S-135`).
+//! GBA music catalogs for EXE1–6 and optional EXE4.5 and Battle Chip GP images.
 //!
 //! Every track in each ROM's M4A music player (`PlayerId(31)`) is extracted into
 //! `m4a::SoundBank` when the game loads (or on-demand from `RomSource` for
@@ -8,7 +8,7 @@
 //! variants, and BN4's unused alternate battle track) appended at the end of
 //! each game's list.
 
-/// One GBA ROM BGM entry.
+/// One GBA BGM entry. The song index addresses the extracted bank.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct GbaBgmTrack {
     pub key: &'static str,
@@ -21,6 +21,8 @@ pub struct GbaBgmTrack {
 /// playable battle content pack. Candidate ROM codes are listed in preference
 /// order (US → JP → EU).
 pub const EXTRA_BGM_GAMES: &[(&str, &[&str])] = &[
+    ("exe45", &["BR4J"]),
+    ("exegp", &["A89J"]),
     ("exe1", &["AREE", "AREJ", "AREP"]),
     ("exe2", &["AE2E", "AE2J", "AE2P"]),
     ("exe3", &["A6BE", "A3XE", "A6BJ", "A3XJ", "A6BP", "A3XP"]),
@@ -246,6 +248,73 @@ pub const EXE6_BGM_TRACKS: &[GbaBgmTrack] = &[
     GbaBgmTrack { key: "winner-1", song_id: 0x01F, looping: false },
 ];
 
+// Native song 99 is the engine's stop-music sentinel. Slot zero is
+// empty in BR4J and holds the boss theme in our in-memory bank.
+const EXE45_BOSS_SLOT: u16 = 0;
+
+/// EXE4.5 omits the eight EXE4 reprises and the intro sound (68).
+pub const EXE45_BGM_TRACKS: &[GbaBgmTrack] = &[
+    GbaBgmTrack { key: "title-screen", song_id: 55, looping: true },
+    GbaBgmTrack { key: "navi-select", song_id: 56, looping: true },
+    GbaBgmTrack { key: "internet", song_id: 64, looping: true },
+    GbaBgmTrack { key: "undernet", song_id: 65, looping: true },
+    GbaBgmTrack { key: "chaos-area", song_id: 66, looping: true },
+    GbaBgmTrack { key: "virus-battle", song_id: 98, looping: true },
+    GbaBgmTrack { key: "boss-battle", song_id: EXE45_BOSS_SLOT, looping: true },
+    GbaBgmTrack { key: "tournament-battle", song_id: 89, looping: true },
+    GbaBgmTrack { key: "advancement", song_id: 60, looping: true },
+    GbaBgmTrack { key: "champion", song_id: 63, looping: true },
+    GbaBgmTrack { key: "instructions", song_id: 58, looping: true },
+    GbaBgmTrack { key: "metalman-game", song_id: 57, looping: true },
+    GbaBgmTrack { key: "windman-game", song_id: 59, looping: true },
+    GbaBgmTrack { key: "napalmman-game", song_id: 61, looping: true },
+    GbaBgmTrack { key: "iceman-game", song_id: 62, looping: true },
+    GbaBgmTrack { key: "math-drill", song_id: 96, looping: true },
+    GbaBgmTrack { key: "searchman-game", song_id: 97, looping: true },
+    GbaBgmTrack { key: "credits", song_id: 67, looping: true },
+    GbaBgmTrack { key: "megaman-theme", song_id: 90, looping: true },
+    GbaBgmTrack { key: "roll-theme", song_id: 93, looping: true },
+    GbaBgmTrack { key: "gutsman-theme", song_id: 41, looping: true },
+    GbaBgmTrack { key: "numberman-theme", song_id: 94, looping: true },
+    GbaBgmTrack { key: "fireman-theme", song_id: 42, looping: true },
+    GbaBgmTrack { key: "woodman-theme", song_id: 45, looping: true },
+    GbaBgmTrack { key: "elecman-theme", song_id: 43, looping: true },
+    GbaBgmTrack { key: "aquaman-theme", song_id: 91, looping: true },
+    GbaBgmTrack { key: "thunderman-theme", song_id: 95, looping: true },
+    GbaBgmTrack { key: "windman-theme", song_id: 40, looping: true },
+    GbaBgmTrack { key: "searchman-theme", song_id: 92, looping: true },
+    GbaBgmTrack { key: "metalman-theme", song_id: 44, looping: true },
+    GbaBgmTrack { key: "junkman-theme", song_id: 52, looping: true },
+    GbaBgmTrack { key: "protoman-theme", song_id: 54, looping: true },
+    GbaBgmTrack { key: "starman-theme", song_id: 48, looping: true },
+    GbaBgmTrack { key: "napalmman-theme", song_id: 49, looping: true },
+    GbaBgmTrack { key: "iceman-theme", song_id: 46, looping: true },
+    GbaBgmTrack { key: "knightman-theme", song_id: 50, looping: true },
+    GbaBgmTrack { key: "shadowman-theme", song_id: 47, looping: true },
+    GbaBgmTrack { key: "plantman-theme", song_id: 51, looping: true },
+    GbaBgmTrack { key: "bass-theme", song_id: 53, looping: true },
+];
+
+/// Battle Chip GP. Only the title ends without looping.
+pub const EXEGP_BGM_TRACKS: &[GbaBgmTrack] = &[
+    GbaBgmTrack { key: "title-screen", song_id: 1, looping: false },
+    GbaBgmTrack { key: "announcement", song_id: 3, looping: true },
+    GbaBgmTrack { key: "tender-moments", song_id: 4, looping: true },
+    GbaBgmTrack { key: "player-select", song_id: 5, looping: true },
+    GbaBgmTrack { key: "story", song_id: 6, looping: true },
+    GbaBgmTrack { key: "chip-shop", song_id: 7, looping: true },
+    GbaBgmTrack { key: "program-deck", song_id: 8, looping: true },
+    GbaBgmTrack { key: "tournament-select", song_id: 9, looping: true },
+    GbaBgmTrack { key: "suspense", song_id: 10, looping: true },
+    GbaBgmTrack { key: "pet", song_id: 11, looping: true },
+    GbaBgmTrack { key: "navi-battle", song_id: 12, looping: true },
+    GbaBgmTrack { key: "rival-battle", song_id: 13, looping: true },
+    GbaBgmTrack { key: "final-battle", song_id: 14, looping: true },
+    GbaBgmTrack { key: "victory", song_id: 15, looping: true },
+    GbaBgmTrack { key: "celebration", song_id: 16, looping: true },
+    GbaBgmTrack { key: "credits", song_id: 17, looping: true },
+];
+
 /// Built-in GBA BGM catalog for `game` (`"exe1"`..=`"exe6"`).
 pub fn gba_bgm_tracks(game: &str) -> &'static [GbaBgmTrack] {
     match game {
@@ -254,6 +323,8 @@ pub fn gba_bgm_tracks(game: &str) -> &'static [GbaBgmTrack] {
         "exe3" => EXE3_BGM_TRACKS,
         "exe4" => EXE4_BGM_TRACKS,
         "exe5" => EXE5_BGM_TRACKS,
+        "exe45" => EXE45_BGM_TRACKS,
+        "exegp" => EXEGP_BGM_TRACKS,
         "exe6" => EXE6_BGM_TRACKS,
         _ => &[],
     }
@@ -268,6 +339,8 @@ pub fn gba_bgm_track(game: &str, key: &str) -> Option<GbaBgmTrack> {
 /// "Favorite all battle themes" action).
 pub fn gba_bgm_is_battle_theme(game: &str, key: &str) -> bool {
     match game {
+        "exe45" => matches!(key, "virus-battle" | "boss-battle" | "tournament-battle"),
+        "exegp" => matches!(key, "navi-battle" | "rival-battle" | "final-battle"),
         "exe1" => matches!(key, "operation" | "net-battle" | "final-battle"),
         "exe2" => matches!(key, "virus-battle" | "boss-battle" | "final-battle"),
         "exe3" => matches!(key, "virus-battle" | "boss-battle" | "final-battle" | "tournament-battle"),
@@ -287,7 +360,29 @@ pub fn extract_extra_bgm_bank(source: &crate::RomSource, game: &str) -> Option<m
     for rom in roms {
         let Ok(bytes) = rom.read() else { continue };
         match m4a::rom::extract(&bytes) {
-            Ok((bank, _)) => return Some(bank),
+            Ok((mut bank, _)) => {
+                if game == "exe45" {
+                    let boss = bank.songs.get_mut(99)?.take()?;
+                    bank.songs[usize::from(EXE45_BOSS_SLOT)] = Some(boss);
+                }
+                // GP plays music on 0. Move that player and its songs together
+                // so the music fader, pitch and tempo use the usual GBA slot.
+                if game == "exegp" {
+                    if bank.players.len() != 7 {
+                        return None;
+                    }
+                    let music = bank.players[0];
+                    let empty = m4a::bank::PlayerConfig { max_tracks: 0, ..music };
+                    bank.players.resize(32, empty);
+                    bank.players.swap(0, 31);
+                    for song in bank.songs.iter_mut().flatten() {
+                        if song.player == m4a::PlayerId(0) {
+                            song.player = m4a::PlayerId(31);
+                        }
+                    }
+                }
+                return Some(bank);
+            }
             Err(e) => log::warn!("extracting {game} BGM from {}: {e}", rom.at),
         }
     }
@@ -301,7 +396,7 @@ mod tests {
 
     #[test]
     fn catalogs_have_unique_keys_and_song_ids() {
-        for game in ["exe1", "exe2", "exe3", "exe4", "exe5", "exe6"] {
+        for game in ["exe1", "exe2", "exe3", "exe4", "exe5", "exe6", "exe45", "exegp"] {
             let tracks = gba_bgm_tracks(game);
             assert!(!tracks.is_empty(), "{game} catalog empty");
             let mut keys = HashSet::new();
@@ -323,14 +418,19 @@ mod tests {
     }
 
     #[test]
-    fn extracts_real_exe1_and_exe2_roms_when_available() {
+    fn extracts_real_extra_music_when_available() {
         let Ok(src) = crate::RomSource::from_env() else { return };
-        for game in ["exe1", "exe2"] {
-            let Some(bank) = extract_extra_bgm_bank(&src, game) else { continue };
+        for game in ["exe1", "exe2", "exe45", "exegp"] {
+            let Some(bank) = extract_extra_bgm_bank(&src, game) else {
+                assert!(!crate::has_extra_bg_rom(&src, game), "{game}: present but unreadable");
+                continue;
+            };
+            bank.validate().unwrap();
             for track in gba_bgm_tracks(game) {
                 let song = bank
                     .song(m4a::SongId(track.song_id))
                     .unwrap_or_else(|| panic!("{game}/{}: missing song_id 0x{:03X}", track.key, track.song_id));
+                assert_eq!(song.player, m4a::PlayerId(31));
                 assert_eq!(
                     song.is_looping(),
                     track.looping,

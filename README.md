@@ -35,6 +35,8 @@
 2. Download a build from [masuexe/saito Releases](https://github.com/masuexe/saito/releases), or build from source below.
 3. Point **saito** to your `exe` folder or select the OSS `.nds` file. You can keep both sources configured.
 
+For extra music and battle backgrounds, open **Settings → Game assets** and select an original Japanese cartridge dump in each game’s row. Both can be loaded at once. EXE4.5 (`BR4J`) adds 39 tracks and 7 backgrounds. Battle Chip GP (`A89J`) adds 16 tracks and 3 backgrounds. The GP title track is preview-only. These imports leave the playable game list unchanged.
+
 ### EXE1 on Canary
 
 Both players should install the same [Canary build](https://releases.saito.exessrhub.top/canary/index.html) and select the `exe` folder from Legacy Collection Vol. 1. The client uses both the US and Japanese versions. Create an EXE1 build to start with a ready-to-play 30-chip folder, then host a room and share the room code.
@@ -82,6 +84,13 @@ On Linux, install development packages for ALSA, fontconfig, udev, Wayland and x
 ```sh
 export SAITO_ROMS=~/path/to/roms
 cargo run --release -p saito-content -- check exe6
+```
+
+The app also accepts two optional file paths alongside `SAITO_ROMS`. Each file selected in Settings takes priority over its environment variable. **Clear** restores that fallback and leaves the file intact.
+
+```sh
+export SAITO_EXE45_ROM=~/path/to/exe45.gba
+export SAITO_EXEGP_ROM=~/path/to/exegp.gba
 ```
 
 ### Tests & CLI Tools

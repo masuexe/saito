@@ -12,6 +12,7 @@ mod music;
 mod search;
 
 use crate::errors::UserError;
+use crate::games::{EXE45, EXEGP, ExtraGba};
 use crate::input::{Action, Bindings, KeyPress, Scroll, bind_cap, key_name, mouse_name, pad_cap, pad_name};
 use crate::screens::{Screen, ScreenId};
 use crate::settings::{COLOR_SLOT_COUNT, DEFAULT_SIGNAL_SERVER, Exe3HudStylePref, FavoriteBgmMode, OpponentHpPositionPref, OpponentNameDisplayPref, ScreenOrientation, UI_SURFACE_SHIFT_MAX, UI_SURFACE_SHIFT_MIN, UiSurfaceTone, clean_name, clean_signaling_server, clean_signaling_server_draft};
@@ -113,7 +114,7 @@ fn group_of(id: &str) -> Option<i32> {
         "set.music" | "set.music-mute" | "set.effects" | "set.effects-mute" | "set.music-library" | "set.favorite-bgm" | "set.menu-bgm" | "set.exe4-cut-in-sfx" | "set.exe5ds-music" | "set.exe5ds-voices" | "set.oss-voices" | "set.mic-shout" | "set.mic-sensitivity" | "set.mic-test" | "set.quick-shout-tier" => 4,
         "set.key" | "set.button" | "set.reset" | "set.keyboard-only" | "set.input-display" | "set.modern-mode" | "set.modern-preset" | "set.landscape-pad" | "set.touch-layout" => 5,
         "set.delay" | "set.server" | "set.auto-upload" => 6,
-        "set.collection" | "set.oss-rom" | "set.hd-chip-art-import" | "set.exe5ds-rom" | "set.exe5ds-rom-clear" | "set.nearby" | "set.nearby.send" | "set.folder" | "set.folder-move" | "set.install-folder" | "set.install-move" | "set.abd-format" | "set.abd-export" => 7,
+        "set.collection" | "set.exe45-rom" | "set.exe45-rom-clear" | "set.exegp-rom" | "set.exegp-rom-clear" | "set.oss-rom" | "set.hd-chip-art-import" | "set.exe5ds-rom" | "set.exe5ds-rom-clear" | "set.nearby" | "set.nearby.send" | "set.folder" | "set.folder-move" | "set.install-folder" | "set.install-move" | "set.abd-format" | "set.abd-export" => 7,
         "set.about" => 8,
         _ => return None,
     })
@@ -968,6 +969,33 @@ fn show_menu_bgm(shell: &Shell) {
     );
 }
 
+pub(crate) fn show_extra_gba(shell: &Shell) {
+    let ui = shell.ui();
+    let view = ui.global::<SettingsView>();
+    let images = &shell.settings.extra_gba_roms;
+    let describe = |title: ExtraGba| -> slint::SharedString {
+        let saved = images.get(title.code);
+        let configured = shell.games.extra_gba_file(title);
+        let loaded = shell.games.extra_sound(title.game).is_some();
+        let env = std::env::var_os(title.env).map(std::path::PathBuf::from);
+        let status = if loaded { view.get_gba_loaded() } else { view.get_gba_unavailable() };
+        if let Some(path) = saved.or(env.as_ref()) {
+            let file = path.file_name().unwrap_or_default().to_string_lossy();
+            let origin = if saved.is_none() { format!(" ({})", title.env) } else { String::new() };
+            let status = if configured.is_some() { status } else { view.get_gba_unavailable() };
+            format!("{status} · {file}{origin}").into()
+        } else if loaded {
+            format!("{status} · {}", title.code).into()
+        } else {
+            Default::default()
+        }
+    };
+    view.set_exe45_rom(describe(EXE45));
+    view.set_exegp_rom(describe(EXEGP));
+    view.set_exe45_rom_clearable(images.contains_key(EXE45.code));
+    view.set_exegp_rom_clearable(images.contains_key(EXEGP.code));
+}
+
 /// What the settings' controls show of the settings (`SettingsView`), and the bindings as `binding` asks.
 pub fn show_values(shell: &Shell, binding: &Binding) {
     let ui = shell.ui();
@@ -1027,6 +1055,7 @@ pub fn show_values(shell: &Shell, binding: &Binding) {
     view.set_fill_window(s.fill_window);
     view.set_hd_chip_art(s.hd_chip_art);
     view.set_has_hd_art(shell.games.has_all_hd_art());
+    show_extra_gba(shell);
     view.set_oss_loaded(
         shell.games.get(oss_compat::ROOT).is_some_and(|game| {
             use crate::games::State;
@@ -2030,6 +2059,17 @@ impl Screen for Settings {
                     shell.choose_files("vol1.dat / vol2.dat / exe6.dat / exe6f.dat", &["dat"], "hd-art");
                 }
             }
+            "set.exe45-rom" => shell.choose_files(EXE45.label, &["gba"], "exe45-rom"),
+            "set.exegp-rom" => shell.choose_files(EXEGP.label, &["gba"], "exegp-rom"),
+            "set.exe45-rom-clear" | "set.exegp-rom-clear" => {
+                let title = if id == "set.exe45-rom-clear" { EXE45 } else { EXEGP };
+                if shell.settings.extra_gba_roms.remove(title.code).is_some() {
+                    shell.games.clear_extra_gba(title);
+                    shell.save_settings();
+                    shell.sync_menu_bgm();
+                    self.show(shell);
+                }
+            }
             "set.exe5ds-rom" => {
                 shell.choose_files("EXE5DS / BN5DS ROM (*.nds)", &["nds"], "exe5ds-rom");
             }
@@ -2597,6 +2637,28 @@ impl Screen for Settings {
     }
 
     fn chosen(&mut self, shell: &mut Shell, purpose: &str, paths: &[std::path::PathBuf]) {
+        if matches!(purpose, "exe45-rom" | "exegp-rom") {
+            let title = if purpose == "exe45-rom" { EXE45 } else { EXEGP };
+            let result = match paths {
+                [path] => shell.games.choose_extra_gba(title, path),
+                [] => return,
+                _ => Err(format!("choose one {} image", title.code)),
+            };
+            match result {
+                Ok(path) => {
+                    shell.settings.extra_gba_roms.insert(title.code.to_owned(), path);
+                    shell.save_settings();
+                    shell.sync_menu_bgm();
+                    shell.sound.play(Cue::Pick);
+                    self.show(shell);
+                }
+                Err(why) => {
+                    crate::errors::log("selecting a GBA image", &why);
+                    shell.fail(UserError::LoadFailed { game: title.label.into() });
+                }
+            }
+            return;
+        }
         if purpose == "exe5ds-rom" {
             let Some(path) = paths.first().cloned() else { return };
             let cleanup_picked = !saito_dialogs::FOLDERS_READ_AGAIN;

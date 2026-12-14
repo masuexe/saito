@@ -538,3 +538,12 @@ msgstr "나중에"
 
 msgid "OSS (.nds)"
 msgstr "OSS (.nds)"
+
+msgid "Choose a Japanese {} ROM for music and battle backgrounds."
+msgstr "일본판 {} ROM에서 음악과 배틀 배경을 추가합니다."
+
+msgid "Loaded"
+msgstr "불러옴"
+
+msgid "Unavailable"
+msgstr "사용 불가"
