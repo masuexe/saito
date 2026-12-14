@@ -156,7 +156,17 @@ impl Downloads {
 
 /// Display order shared by the practice pickers and the music library.
 pub(crate) fn media_order(game: &str) -> usize {
-    const GAMES: [&str; 9] = ["exe1", "exe2", "exe3", "exe4", "exe45", "exegp", "exe5", "exe6", "oss"];
+    const GAMES: &[&str] = &[
+        exe1_compat::ROOT,
+        exe2_compat::ROOT,
+        exe3_compat::ROOT,
+        exe4_compat::ROOT,
+        EXE45.game,
+        EXEGP.game,
+        exe5_compat::ROOT,
+        exe6_compat::ROOT,
+        oss_compat::ROOT,
+    ];
     GAMES.iter().position(|&id| id == game).unwrap_or(GAMES.len())
 }
 
@@ -1886,6 +1896,14 @@ mod tests {
         games.poll_downloads();
         assert_eq!(games.no_content(), Some(false));
         assert!(games.list.is_empty());
+    }
+
+    #[test]
+    fn media_order_keeps_optional_titles_between_four_and_five() {
+        let order = ["exe1", "exe2", "exe3", "exe4", "exe45", "exegp", "exe5", "exe6", "oss", "unknown"];
+        for (index, id) in order.into_iter().enumerate() {
+            assert_eq!(media_order(id), index, "{id}");
+        }
     }
 
     /// The game opened on is the one remembered if it can be played, else BN6, else the first that can; one whose
