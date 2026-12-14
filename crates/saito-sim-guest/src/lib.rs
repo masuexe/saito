@@ -114,6 +114,7 @@ fn enhancements_of(cfg: EnhancementsConfig) -> Enhancements {
         hide_aura_number: cfg.hide_aura_number,
         sync_dark_buster_arm: cfg.sync_dark_buster_arm,
         classic_deletion_firework: cfg.classic_deletion_firework,
+        same_opponent_colors: cfg.same_opponent_colors,
         hd_chip_art: cfg.hd_chip_art,
         exe3_hud_style: match cfg.exe3_hud_style {
             saito_sim_abi::Exe3HudStyleConfig::Auto => saito_frontend::game::Exe3HudStyle::Auto,
@@ -179,7 +180,7 @@ fn load_game(
         game.to_string(),
         content_dir.to_string(),
         format!(
-            "{roms_key}|{lang}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{want_sound}",
+            "{roms_key}|{lang}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{want_sound}",
             enhancements.text,
             enhancements.hud,
             enhancements.motion,
@@ -188,6 +189,7 @@ fn load_game(
             enhancements.hide_aura_number,
             enhancements.sync_dark_buster_arm,
             enhancements.classic_deletion_firework,
+            enhancements.same_opponent_colors,
             enhancements.exe3_hud_style.as_str(),
             enhancements.opponent_hp_position.as_str(),
             enhancements.opponent_name_display.as_str(),

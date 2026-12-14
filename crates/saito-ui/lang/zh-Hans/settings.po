@@ -969,3 +969,17 @@ msgstr "Y · 护盾 / 切换领航员（左）"
 
 msgid "X · Lock on / Navi right"
 msgstr "X · 锁定 / 切换领航员（右）"
+
+msgid "Opponent colors (EXE1 / OSS)"
+msgstr "对手配色（EXE1 / OSS）"
+
+msgid "Use the original opponent colors or show both players in the same colors."
+msgstr "使用原版的对手配色，或让对手与自己同色。"
+
+msgctxt "opponent colors"
+msgid "Original"
+msgstr "原版"
+
+msgctxt "opponent colors"
+msgid "Same"
+msgstr "同色"

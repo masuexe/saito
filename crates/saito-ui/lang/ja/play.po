@@ -728,3 +728,14 @@ msgstr "あり (アドコレ)"
 
 msgid "Balloon 999: {}"
 msgstr "バルーン999：{}"
+
+msgid "Opponent colors (EXE1 / OSS)"
+msgstr "相手の色（EXE1 / OSS）"
+
+msgctxt "opponent colors"
+msgid "Original"
+msgstr "原作"
+
+msgctxt "opponent colors"
+msgid "Same"
+msgstr "同じ色"

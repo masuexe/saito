@@ -728,3 +728,14 @@ msgstr "开启（合集）"
 
 msgid "Balloon 999: {}"
 msgstr "气球叠999：{}"
+
+msgid "Opponent colors (EXE1 / OSS)"
+msgstr "对手配色（EXE1 / OSS）"
+
+msgctxt "opponent colors"
+msgid "Original"
+msgstr "原版"
+
+msgctxt "opponent colors"
+msgid "Same"
+msgstr "同色"

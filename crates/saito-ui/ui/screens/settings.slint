@@ -127,7 +127,8 @@ export global SettingsView {
     in property <bool> hide-aura-number;
     in property <bool> sync-dark-buster-arm;
     in property <bool> classic-deletion-firework;
-    // Whether EXE1/OSS-specific settings (Deletion firework) are shown.
+    in property <bool> same-opponent-colors;
+    // Whether EXE1/OSS-specific settings are shown.
     in property <bool> show-exe1-oss-settings: true;
     // Whether EXE3-specific settings (HUD & Custom style) are shown.
     in property <bool> show-exe3-settings: true;
@@ -1275,7 +1276,7 @@ component SettingsPage inherits Page {
                     }
                 }
 
-                if (SettingsView.show-exe3-settings && root.row-shown(26)) || root.row-shown(27) || root.row-shown(28) || (SettingsView.show-exe1-oss-settings && root.row-shown(62)): SubTitle {
+                if (SettingsView.show-exe3-settings && root.row-shown(26)) || root.row-shown(27) || root.row-shown(28) || (SettingsView.show-exe1-oss-settings && (root.row-shown(62) || root.row-shown(64))): SubTitle {
                     text: @tr("Game-specific");
                 }
 
@@ -1295,6 +1296,25 @@ component SettingsPage inherits Page {
                         first: I18n.upper(@tr("deletion firework" => "Original"));
                         second: I18n.upper(@tr("deletion firework" => "Classic"));
                         chosen: SettingsView.classic-deletion-firework ? 1 : 0;
+                    }
+                }
+
+                if SettingsView.show-exe1-oss-settings && root.row-shown(64): Rectangle {
+                    height: opponent-colors-row.height;
+                    opponent-colors-row := SettingLabel {
+                        label: @tr("Opponent colors (EXE1 / OSS)");
+                        note: @tr("Use the original opponent colors or show both players in the same colors.");
+                        control-x: root.control-x;
+                        control-width: root.control-width;
+                    }
+
+                    Seg {
+                        x: root.control-x;
+                        y: 6px;
+                        nav: "set.same-opponent-colors";
+                        first: I18n.upper(@tr("opponent colors" => "Original"));
+                        second: I18n.upper(@tr("opponent colors" => "Same"));
+                        chosen: SettingsView.same-opponent-colors ? 1 : 0;
                     }
                 }
 

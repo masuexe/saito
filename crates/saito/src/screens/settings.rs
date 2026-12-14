@@ -109,7 +109,7 @@ fn group_of(id: &str) -> Option<i32> {
         "set.name" | "set.language" | "set.updates" | "set.check-now" => 0,
         "set.search-fuzzy" | "set.search-desc" | "set.folder-merge-codes" => 1,
         "set.ui-theme" | "set.ui-theme-import" | "set.ui-color" | "set.animated-backdrop" | "set.animated-backdrop-in-battle" | "set.motion" | "set.picture" | "set.fullscreen" | "set.orientation" | "set.status-bar" | "set.performance-mode" | "set.reduce-flashes" | "set.text" | "set.hud" | "set.smooth" | "set.fill" | "set.hd-chip-art" => 2,
-        "set.opponent-hp-position" | "set.opponent-name-display" | "set.tournament-intro-color" | "set.exe3-hud-style" | "set.hide-aura-number" | "set.sync-dark-buster-arm" | "set.classic-deletion-firework" => 3,
+        "set.opponent-hp-position" | "set.opponent-name-display" | "set.tournament-intro-color" | "set.exe3-hud-style" | "set.hide-aura-number" | "set.sync-dark-buster-arm" | "set.classic-deletion-firework" | "set.same-opponent-colors" => 3,
         "set.music" | "set.music-mute" | "set.effects" | "set.effects-mute" | "set.music-library" | "set.favorite-bgm" | "set.menu-bgm" | "set.exe4-cut-in-sfx" | "set.exe5ds-music" | "set.exe5ds-voices" | "set.oss-voices" | "set.mic-shout" | "set.mic-sensitivity" | "set.mic-test" | "set.quick-shout-tier" => 4,
         "set.key" | "set.button" | "set.reset" | "set.keyboard-only" | "set.input-display" | "set.modern-mode" | "set.modern-preset" | "set.landscape-pad" | "set.touch-layout" => 5,
         "set.delay" | "set.server" | "set.auto-upload" => 6,
@@ -130,6 +130,7 @@ fn enhancement<'a>(e: &'a mut Enhancements, id: &str) -> Option<&'a mut bool> {
         "hide-aura-number" => &mut e.hide_aura_number,
         "sync-dark-buster-arm" => &mut e.sync_dark_buster_arm,
         "classic-deletion-firework" => &mut e.classic_deletion_firework,
+        "same-opponent-colors" => &mut e.same_opponent_colors,
         "hd-chip-art" => &mut e.hd_chip_art,
         _ => return None,
     })
@@ -991,6 +992,7 @@ pub fn show_values(shell: &Shell, binding: &Binding) {
     view.set_hide_aura_number(s.hide_aura_number);
     view.set_sync_dark_buster_arm(s.sync_dark_buster_arm);
     view.set_classic_deletion_firework(s.classic_deletion_firework);
+    view.set_same_opponent_colors(s.same_opponent_colors);
     view.set_show_exe1_oss_settings(crate::contents::exe1_enabled() || crate::contents::oss_enabled());
     view.set_show_exe3_settings(crate::contents::exe3_enabled());
     view.set_exe3_hud_style(s.exe3_hud_style.as_index() as i32);
@@ -2006,7 +2008,7 @@ impl Screen for Settings {
                 shell.games.download(true);
                 shell.check_updates_now(true);
             }
-            "set.reduce-flashes" | "set.hide-aura-number" | "set.sync-dark-buster-arm" | "set.classic-deletion-firework" | "set.text" | "set.hud" | "set.smooth" | "set.fill" | "set.hd-chip-art" => self.set_enhancement(shell, id, None),
+            "set.reduce-flashes" | "set.hide-aura-number" | "set.sync-dark-buster-arm" | "set.classic-deletion-firework" | "set.same-opponent-colors" | "set.text" | "set.hud" | "set.smooth" | "set.fill" | "set.hd-chip-art" => self.set_enhancement(shell, id, None),
             "set.exe3-hud-style" => {
                 let next = Exe3HudStylePref::from_index(shell.settings.exe3_hud_style.as_index() as i32 + 1);
                 set_exe3_hud_style(shell, next);
@@ -2183,7 +2185,7 @@ impl Screen for Settings {
                 shell.save_settings();
                 self.show(shell);
             }
-            "set.reduce-flashes" | "set.hide-aura-number" | "set.sync-dark-buster-arm" | "set.classic-deletion-firework" | "set.text" | "set.hud" | "set.smooth" | "set.fill" | "set.hd-chip-art" => self.set_enhancement(shell, id, Some(by > 0)),
+            "set.reduce-flashes" | "set.hide-aura-number" | "set.sync-dark-buster-arm" | "set.classic-deletion-firework" | "set.same-opponent-colors" | "set.text" | "set.hud" | "set.smooth" | "set.fill" | "set.hd-chip-art" => self.set_enhancement(shell, id, Some(by > 0)),
             "set.exe3-hud-style" => {
                 let next = Exe3HudStylePref::from_index(shell.settings.exe3_hud_style.as_index() as i32 + by);
                 set_exe3_hud_style(shell, next);
@@ -2335,7 +2337,7 @@ impl Screen for Settings {
                 shell.save_settings();
                 self.show(shell);
             }
-            "set.reduce-flashes" | "set.hide-aura-number" | "set.sync-dark-buster-arm" | "set.classic-deletion-firework" | "set.text" | "set.hud" | "set.smooth" | "set.fill" | "set.hd-chip-art" => self.set_enhancement(shell, id, Some(choice == 1)),
+            "set.reduce-flashes" | "set.hide-aura-number" | "set.sync-dark-buster-arm" | "set.classic-deletion-firework" | "set.same-opponent-colors" | "set.text" | "set.hud" | "set.smooth" | "set.fill" | "set.hd-chip-art" => self.set_enhancement(shell, id, Some(choice == 1)),
             "set.exe3-hud-style" => {
                 set_exe3_hud_style(shell, Exe3HudStylePref::from_index(choice));
                 self.show(shell);

@@ -6,7 +6,7 @@ use crate::builds::search::{Query, SearchOptions};
 pub const GROUP_COUNT: usize = 9;
 
 /// Total number of searchable row slots in `SettingsPage` (`0..ROW_COUNT`).
-pub const ROW_COUNT: usize = 64;
+pub const ROW_COUNT: usize = 65;
 
 /// Runtime visibility flags matching the conditional `if ...:` blocks in `settings.slint`.
 #[derive(Clone, Copy, Debug, Default)]
@@ -159,6 +159,7 @@ const ROWS: [RowMeta; ROW_COUNT] = [
     RowMeta { group: 7, nav: "set.oss-rom", top_room: 72.0, cond: Cond::ShowOss, en: "OSS Operate Shooting Star NDS ROM B6XJ", keywords: "游戏资源 流星洛克人 镜像 ロックマン エグゼ オペレート シューティングスター 록맨 에그제" },
     RowMeta { group: 3, nav: "set.classic-deletion-firework", top_room: 72.0, cond: Cond::ShowExe1Oss, en: "Deletion firework EXE1 OSS spiral classic radial orbs", keywords: "玩家击破烟花 死亡烟花 烟花 特效 螺旋 元祖 直线 EXE1 OSS デリート演出 渦巻き 初代風 삭제 폭죽 나선 클래식" },
     RowMeta { group: 4, nav: "set.oss-voices", top_room: 72.0, cond: Cond::ShowExe1Oss, en: "OSS battle voices EXE1 Lan MegaMan Shooting Star", keywords: "各作音频 OSS对战语音 EXE1语音 流星洛克人 DS语音 语音 ボイス 음성" },
+    RowMeta { group: 3, nav: "set.same-opponent-colors", top_room: 72.0, cond: Cond::ShowExe1Oss, en: "Opponent colors EXE1 OSS original same palette", keywords: "对手配色 对手颜色 同色 原版 相手の色 同じ色 상대 색상 같은 색" },
 ];
 
 /// Evaluated visibility & counts for the current settings search query.
@@ -323,6 +324,8 @@ mod tests {
         let voices_shown = evaluate("OSS对战语音", &desktop);
         assert!(voices_shown.row_visible[63]);
         assert_eq!(voices_shown.total, 1);
+        assert!(evaluate("对手配色", &desktop).row_visible[64]);
+        assert!(!evaluate("对手配色", &no_exe1_oss).row_visible[64]);
     }
 
     #[test]
