@@ -57,4 +57,5 @@ return {
     -- Normal/knockback flinch = 5 (`23`f, `0x080566F8`); Heat/Aqua/Wood Armors override to anim 14 (`19`f, `0x08056704`).
     player_anims = { flinch = 5, flinch_ticks = 23, reaction = 5, move_arrive = 2, move_depart = 3 },
     classic_hud_layout = true,
+    opponent_body_palettes = true,
 }
