@@ -2901,7 +2901,7 @@ mod combos;
 #[path = "support/gen1_field.rs"]
 mod gen1_field;
 
-const DRAIN_TICKS: [u16; 4] = [2, 4, 6, 8];
+const DRAIN_TICKS: [u16; 4] = [1, 3, 5, 7];
 
 fn field_battle(chip: &str, side: usize) -> Battle {
     let c = exe1();

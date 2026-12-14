@@ -81,8 +81,8 @@ local fumes = new.kind {
 
 local function poison(me: Object, t: number)
     local enemy = battle.player(1 - me.alliance)
-    -- AREE 080562BC increments the counter before testing bit zero.
-    if enemy and enemy.active and enemy.hp > 0 and t % 2 == 0 then
+    -- AREE 080562BC raises the poison flag only when the incremented counter is odd.
+    if enemy and enemy.active and enemy.hp > 0 and t % 2 == 1 then
         enemy:subtract_hp(1)
     end
     if t % 16 == 0 then
