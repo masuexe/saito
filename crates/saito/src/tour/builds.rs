@@ -140,6 +140,125 @@ pub(super) fn motion(add: &mut dyn FnMut(u64, Step), burst: &dyn Fn(&mut dyn FnM
     );
 }
 
+/// Offline pass for the Play sheet, its point meters and the secondary color picker.
+/// Only the displayed model is given boundary values. No save or build is edited for them.
+pub(super) fn overview(add: &mut dyn FnMut(u64, Step), shot: &dyn Fn(&mut dyn FnMut(u64, Step), &'static str, Pair), size: &'static str) {
+    use crate::screens::settings;
+    use saito_ui::PlayView;
+
+    add(SETTLE, fresh());
+    add(SETTLE, choose_first());
+    shot(add, "play-build", Pair::None);
+    if size == "desktop" {
+        add(
+            SETTLE,
+            Box::new(|ui, _, _| {
+                let view = ui.global::<PlayView>();
+                let mut sheet = view.get_sheet();
+                assert!(sheet.stats.row_count() >= 5, "missing build overview");
+                for (i, value) in ["10", "2", "5", "10"].iter().enumerate() {
+                    let mut stat = sheet.stats.row_data(i + 1).unwrap();
+                    stat.value = (*value).into();
+                    sheet.stats.set_row_data(i + 1, stat);
+                }
+                for i in 2..sheet.chips.row_count() {
+                    sheet.chips.set_row_data(i, Default::default());
+                }
+                sheet.count = 2;
+                view.set_sheet(sheet);
+                let mut rows = view.get_builds().iter().collect::<Vec<_>>();
+                let mut external = rows[0].clone();
+                external.source_kind = 1;
+                external.source_subpath = "Tournament/Archive/Regional/Finals".into();
+                rows.push(external);
+                view.set_total_builds(rows.len() as i32);
+                view.set_builds(slint::ModelRc::new(slint::VecModel::from(rows)));
+                view.set_saves_folder("Tournament".into());
+                view.set_saves_folder_count(1);
+                view.set_saves_folder_path("Archive/Tournament".into());
+            }),
+        );
+        shot(add, "play-points", Pair::None);
+        // An optional local test clip exercises the normal decoder below the moving traces.
+        if let Some(path) = std::env::var_os("SAITO_TOUR_BACKDROP") {
+            add(SETTLE, Box::new(move |ui, app, _| {
+                let shell = &mut app.borrow_mut().shell;
+                shell.probe_motion = true;
+                shell.apply_motion();
+                shell.looks.set_animated_backdrop(ui, true, Some(saito_extract::BackdropSource::Mp4(path.clone().into())));
+            }));
+            shot(add, "play-video", Pair::None);
+            add(SETTLE, Box::new(|ui, app, _| {
+                let theme = ui.global::<saito_ui::Theme>();
+                assert!(theme.get_animated_backdrop_opacity() > 0.0);
+                app.borrow_mut().shell.looks.set_animated_backdrop(ui, false, None);
+                assert_eq!(theme.get_animated_backdrop_opacity(), 0.0);
+            }));
+            shot(add, "play-circuits", Pair::None);
+            add(SETTLE, Box::new(|_, app, _| {
+                let shell = &mut app.borrow_mut().shell;
+                shell.probe_motion = false;
+                shell.apply_motion();
+            }));
+        }
+    }
+    add(
+        SETTLE,
+        Box::new(|_, app, _| {
+            let shell = &mut app.borrow_mut().shell;
+            settings::open_ui_color_dialog(shell);
+            settings::choose_ui_color_dialog(shell, "ucolor.role", 0, 1);
+            settings::edit_ui_color(shell, "ucolor.hex", "#254481", true);
+            assert!(shell.settings.ui_color.is_empty());
+            assert_eq!(shell.settings.ui_secondary_color, "#254481");
+        }),
+    );
+    shot(add, "play-colors", Pair::None);
+    add(
+        SETTLE,
+        Box::new(|_, app, _| {
+            let shell = &mut app.borrow_mut().shell;
+            settings::close_ui_color_dialog(shell);
+        }),
+    );
+    shot(add, "play-secondary", Pair::None);
+    add(
+        SETTLE,
+        Box::new(|_, app, _| {
+            let shell = &mut app.borrow_mut().shell;
+            settings::open_ui_color_dialog(shell);
+            settings::choose_ui_color_dialog(shell, "ucolor.scope", 0, 1);
+            settings::choose_ui_color_dialog(shell, "ucolor.role", 0, 1);
+            settings::activate_ui_color(shell, "ucolor.gen", 0);
+            settings::edit_ui_color(shell, "ucolor.hex", "#FFE891", true);
+            assert_eq!(shell.settings.ui_secondary_colors_by_game.len(), 1);
+            assert!(shell.settings.ui_colors_by_game.is_empty());
+        }),
+    );
+    shot(add, "play-per-game", Pair::None);
+    add(
+        SETTLE,
+        Box::new(|_, app, _| {
+            let shell = &mut app.borrow_mut().shell;
+            settings::activate_ui_color(shell, "ucolor.reset", 0);
+            assert!(shell.settings.ui_secondary_colors_by_game.is_empty());
+            settings::choose_ui_color_dialog(shell, "ucolor.scope", 0, 0);
+            assert_eq!(shell.settings.ui_secondary_color, "#254481");
+            // A hidden tone selector must not be reachable through keyboard or direct actions.
+            if !crate::settings::UiSurfaceTone::LIGHT_ENABLED {
+                let saved = shell.settings.ui_surface_tone;
+                settings::choose_ui_color_dialog(shell, "ucolor.tone", 0, 1);
+                settings::activate_ui_color(shell, "ucolor.tone", 0);
+                settings::step_ui_color_dialog(shell, "ucolor.tone", 1);
+                assert_eq!(shell.settings.ui_surface_tone, saved);
+                assert!(!shell.settings.ui_color_config().light);
+            }
+            settings::activate_ui_color(shell, "ucolor.reset", 0);
+            settings::close_ui_color_dialog(shell);
+        }),
+    );
+}
+
 /// The builds' steps (Play's and the editor's) in language `lang` at size `size`. `shot` takes a picture under a name (and
 /// compares the two of a pair).
 pub(super) fn steps(add: &mut dyn FnMut(u64, Step), shot: &dyn Fn(&mut dyn FnMut(u64, Step), &'static str, Pair), lang: &'static str, _size: &'static str) {
