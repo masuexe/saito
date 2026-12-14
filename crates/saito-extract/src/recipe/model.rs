@@ -42,10 +42,17 @@ pub(crate) struct SoundPlan {
     pub sdat: Option<String>,
     pub extra_sdat: Option<ExtraSdat>,
     pub extra_m4a: Option<ExtraM4a>,
+    pub ds_voices: Option<DsVoicesSdat>,
     pub ssar_from: Option<u16>,
     pub from: (String, Arc<Rom>),
     pub base_version: String,
     pub versions: Vec<(String, (String, Arc<Rom>))>,
+}
+
+pub(crate) struct DsVoicesSdat {
+    pub from: Option<(String, Arc<Rom>)>,
+    pub sdat: String,
+    pub min_bank: u16,
 }
 
 pub(crate) struct ExtraM4a {
@@ -459,6 +466,16 @@ fn sound_plan(v: &Value, path: &str) -> R<SoundPlan> {
         }
         Ok(ExtraSdat { path: string(&file, &file_path)?, first })
     })?;
+    let mut ds_voices = None;
+    f.opt("ds_voices", &mut ds_voices, |v, p| {
+        let mut fields = Fields::new(v, p)?;
+        let from = fields.take("from")?.map(|(v, p)| rom(&v, &p)).transpose()?;
+        let (file, file_path) = fields.take("sdat")?.ok_or_else(|| format!("{p}.sdat: missing"))?;
+        let mut min_bank = 1u16;
+        fields.set("min_bank", &mut min_bank, int)?;
+        fields.finish()?;
+        Ok(DsVoicesSdat { from, sdat: string(&file, &file_path)?, min_bank })
+    })?;
     let mut base_version = String::new();
     f.set("base_version", &mut base_version, string)?;
     let mut versions = Vec::new();
@@ -481,7 +498,7 @@ fn sound_plan(v: &Value, path: &str) -> R<SoundPlan> {
     if ssar_from.is_some() && sdat.is_none() {
         return Err(format!("{path}.ssar_from: needs an SDAT path"));
     }
-    Ok(SoundPlan { from, base_version, versions, sdat, extra_sdat, extra_m4a, ssar_from })
+    Ok(SoundPlan { from, base_version, versions, sdat, extra_sdat, extra_m4a, ds_voices, ssar_from })
 }
 
 /// The graphics.

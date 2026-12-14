@@ -717,6 +717,8 @@ pub struct Settings {
     pub exe5ds_music: bool,
     /// Whether EXE5 battles play EXE5DS battle voices (Lan, MegaMan, ProtoMan, Colonel) when a DS ROM is loaded.
     pub exe5ds_voices: bool,
+    /// Whether EXE1 and OSS battles play OSS battle voices (Lan, MegaMan, Shooting Star MegaMan) when an OSS ROM is loaded.
+    pub oss_voices: bool,
     /// Opt-in privacy-first EXE5DS Danger microphone shout detection (default `false`).
     pub mic_shout_enabled: bool,
     /// Microphone sensitivity multiplier for EXE5DS Crisis Shout (`0.25..=4.0`, default `1.0`).
@@ -857,6 +859,7 @@ impl Default for Settings {
             exe5ds_rom: None,
             exe5ds_music: true,
             exe5ds_voices: true,
+            oss_voices: true,
             mic_shout_enabled: false,
             mic_sensitivity: 1.0,
             quick_shout_tier: 3,
@@ -1254,6 +1257,7 @@ impl Settings {
         saito_extract::nds::set_exe5ds_rom_path(s.exe5ds_rom.clone());
         crate::music::set_prefer_ds_music(s.exe5ds_music);
         saito_frontend::ds_voices::set_enabled(s.exe5ds_voices);
+        saito_frontend::ds_voices::set_oss_enabled(s.oss_voices);
         saito_frontend::session::set_exe4_cut_in_sfx(s.exe4_cut_in_sfx);
         s
     }
@@ -1485,6 +1489,7 @@ mod tests {
         assert_eq!(legacy.exe5ds_rom, None);
         assert!(legacy.exe5ds_music);
         assert!(legacy.exe5ds_voices);
+        assert!(legacy.oss_voices);
         assert!(!legacy.mic_shout_enabled, "microphone shout must be opt-in by default");
         assert_eq!(legacy.mic_sensitivity, 1.0);
         assert_eq!(legacy.quick_shout_tier, 3);
@@ -1494,6 +1499,7 @@ mod tests {
             exe5ds_rom: Some("/roms/exe5ds.nds".into()),
             exe5ds_music: false,
             exe5ds_voices: false,
+            oss_voices: false,
             mic_shout_enabled: true,
             mic_sensitivity: 1.75,
             quick_shout_tier: 2,

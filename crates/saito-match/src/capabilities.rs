@@ -4,6 +4,18 @@
 //! lobby wire codecs, and UI screens query capabilities instead of branching
 //! on literal game ID strings.
 
+/// Which Nintendo DS battle-voice table (if any) a game uses.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum DsVoiceProfile {
+    /// No DS battle voices.
+    #[default]
+    None,
+    /// Mega Man Battle Network 5: Double Team DS (`A5TJ`/`A5TE`/`A5TP`).
+    Exe5Ds,
+    /// Rockman EXE Operate Shooting Star (`B6XJ`), shared by EXE1 and OSS.
+    Oss,
+}
+
 /// Capabilities declared for a game pack.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct GameCapabilities {
@@ -56,6 +68,8 @@ pub struct GameCapabilities {
     pub ds_sun_toggle: bool,
     /// Supports EXE5DS Danger HUD and microphone Shout (`ds_shout_enabled` / `ds_shout_max_only`).
     pub ds_shout_toggle: bool,
+    /// Which DS SSAR battle-voice observer profile applies to this game.
+    pub ds_voice_profile: DsVoiceProfile,
 }
 
 impl Default for GameCapabilities {
@@ -89,6 +103,7 @@ const EXE1: GameCapabilities = GameCapabilities {
     practice_dark_invs: false,
     ds_sun_toggle: false,
     ds_shout_toggle: false,
+    ds_voice_profile: DsVoiceProfile::Oss,
 };
 
 const OSS: GameCapabilities = GameCapabilities {
@@ -96,6 +111,7 @@ const OSS: GameCapabilities = GameCapabilities {
     default_standard_copies: 5,
     default_mega_copies: 1,
     default_giga_copies: 0,
+    ds_voice_profile: DsVoiceProfile::Oss,
     ..UNKNOWN
 };
 
@@ -124,6 +140,7 @@ const EXE2: GameCapabilities = GameCapabilities {
     practice_dark_invs: false,
     ds_sun_toggle: false,
     ds_shout_toggle: false,
+    ds_voice_profile: DsVoiceProfile::None,
 };
 
 const EXE3: GameCapabilities = GameCapabilities {
@@ -151,6 +168,7 @@ const EXE3: GameCapabilities = GameCapabilities {
     practice_dark_invs: false,
     ds_sun_toggle: false,
     ds_shout_toggle: false,
+    ds_voice_profile: DsVoiceProfile::None,
 };
 
 const EXE4: GameCapabilities = GameCapabilities {
@@ -178,6 +196,7 @@ const EXE4: GameCapabilities = GameCapabilities {
     practice_dark_invs: false,
     ds_sun_toggle: false,
     ds_shout_toggle: false,
+    ds_voice_profile: DsVoiceProfile::None,
 };
 
 const EXE5: GameCapabilities = GameCapabilities {
@@ -205,6 +224,7 @@ const EXE5: GameCapabilities = GameCapabilities {
     practice_dark_invs: true,
     ds_sun_toggle: true,
     ds_shout_toggle: true,
+    ds_voice_profile: DsVoiceProfile::Exe5Ds,
 };
 
 const EXE6: GameCapabilities = GameCapabilities {
@@ -232,6 +252,7 @@ const EXE6: GameCapabilities = GameCapabilities {
     practice_dark_invs: false,
     ds_sun_toggle: false,
     ds_shout_toggle: false,
+    ds_voice_profile: DsVoiceProfile::None,
 };
 
 const UNKNOWN: GameCapabilities = GameCapabilities {
@@ -259,6 +280,7 @@ const UNKNOWN: GameCapabilities = GameCapabilities {
     practice_dark_invs: false,
     ds_sun_toggle: false,
     ds_shout_toggle: false,
+    ds_voice_profile: DsVoiceProfile::None,
 };
 
 /// Historical simulation-compatibility epochs for replay playback across

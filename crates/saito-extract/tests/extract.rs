@@ -260,3 +260,59 @@ fn exe1_cut_in_uses_the_installed_exe2_effect_or_the_standalone_fallback() {
         assert_ne!(bank.songs[0x127], bank.songs[0xe3]);
     }
 }
+
+#[test]
+#[ignore = "requires EXE1 GBA and OSS NDS ROMs"]
+fn exe1_and_oss_extract_oss_battle_voices_when_b6xj_is_available() {
+    let source = roms();
+    let oss_recipe = recipe("oss");
+    let oss = oss_recipe.extract(&source.read(&oss_recipe).unwrap()).unwrap();
+    let oss_voices = oss.ds_voices.as_ref().expect("OSS must extract 104 SSAR battle voices");
+    assert_eq!(oss_voices.len(), 104);
+    assert!(oss_voices.clip(0x132).is_some(), "missing Lan PA banner voice");
+    assert!(oss_voices.clip(0x14F).is_some(), "missing Lan Double Rockman PA voice");
+    assert!(oss_voices.clip(0x1C8).is_some(), "missing EXE MegaMan battle start");
+    assert!(oss_voices.clip(0x1D5).is_some(), "missing EXE MegaMan deletion");
+    assert!(oss_voices.clip(0x1FE).is_some(), "missing SS MegaMan battle start");
+    assert!(oss_voices.clip(0x20B).is_some(), "missing SS MegaMan deletion");
+
+    // EXE1 without B6XJ succeeds cleanly with no DS voice bank.
+    let exe1_recipe = recipe("exe1");
+    let mut base_set = exe1_recipe.rom_set();
+    for image in source.find(exe1_recipe.roms()).unwrap() {
+        base_set.insert(image.read().unwrap()).unwrap();
+    }
+    let standalone = exe1_recipe.extract(&base_set).unwrap();
+    assert!(standalone.ds_voices.is_none(), "standalone EXE1 without B6XJ must not have ds_voices");
+
+    // EXE1 with optional B6XJ extracts the full 104-clip OSS voice bank.
+    let with_oss = exe1_recipe.extract(&source.read(&exe1_recipe).unwrap()).unwrap();
+    let exe1_voices = with_oss.ds_voices.as_ref().expect("EXE1 with B6XJ must extract OSS voices");
+    assert_eq!(exe1_voices.len(), 104);
+    assert_eq!(exe1_voices, oss_voices);
+
+    // A damaged optional B6XJ donor must skip voices without discarding valid optional EXE2 assets.
+    let exe2_recipe = recipe("exe2");
+    if let Ok(exe2_images) = source.find(exe2_recipe.roms()) {
+        let mut mixed = exe1_recipe.rom_set();
+        for image in source.find(exe1_recipe.roms()).unwrap() {
+            mixed.insert(image.read().unwrap()).unwrap();
+        }
+        for image in exe2_images {
+            mixed.insert(image.read().unwrap()).unwrap();
+        }
+        let mut bad_oss = vec![0u8; 0x400];
+        bad_oss[0x0C..0x10].copy_from_slice(b"B6XJ");
+        bad_oss[0x20..0x24].copy_from_slice(&0x200u32.to_le_bytes());
+        bad_oss[0x2C..0x30].copy_from_slice(&0x10u32.to_le_bytes());
+        bad_oss[0x40..0x44].copy_from_slice(&0x220u32.to_le_bytes());
+        bad_oss[0x44..0x48].copy_from_slice(&0x10u32.to_le_bytes());
+        bad_oss[0x48..0x4C].copy_from_slice(&0x240u32.to_le_bytes());
+        bad_oss[0x4C..0x50].copy_from_slice(&0x08u32.to_le_bytes());
+        mixed.insert(bad_oss).unwrap();
+        let extracted = exe1_recipe.extract(&mixed).unwrap();
+        assert!(extracted.ds_voices.is_none(), "corrupted optional B6XJ must be skipped cleanly");
+        let saito_extract::SoundBank::M4a(bank) = extracted.sound else { panic!() };
+        assert_ne!(bank.songs[0x127], bank.songs[0xe3], "valid EXE2 optional cut-in chime must be preserved");
+    }
+}

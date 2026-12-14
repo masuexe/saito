@@ -478,6 +478,12 @@ msgstr "EXE5DS 배틀 보이스"
 msgid "Play DS battle voices in EXE5 (requires EXE5DS ROM)."
 msgstr "EXE5 대전 중 5DS 배틀 보이스를 재생합니다 (EXE5DS ROM 필요)."
 
+msgid "OSS battle voices (EXE1 / OSS)"
+msgstr "OSS 배틀 보이스 (EXE1 / OSS)"
+
+msgid "Play OSS battle voices in EXE1 and OSS (requires OSS ROM)."
+msgstr "EXE1 및 OSS 대전 중 OSS 배틀 보이스를 재생합니다 (OSS ROM 필요)."
+
 msgid "EXE5DS Crisis Microphone"
 msgstr "EXE5DS 위기 마이크"
 
