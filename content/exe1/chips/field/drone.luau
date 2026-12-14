@@ -1,6 +1,5 @@
 --!strict
--- Atk39. Each leg ends at a panel center. The strike checks ownership,
--- solidity and occupancy again after the 30f windup (AREE 08076632).
+-- Atk39. Each leg ends at a panel center.
 local strike = require("../../lib/strike")
 local collision = require("../../rules/collision")
 local sparks = require("../../lib/sparks")
@@ -9,6 +8,8 @@ local regions = require("@exelib/regions")
 local SPRITE = asset.sprite("remobit")
 local ZAP = asset.sound("remobit")
 local CRACK = asset.sound("panel-crack")
+-- One setup tick loads the 30-frame windup.
+local WINDUP = 1 + 30
 local SPEED = { 0x4CCC, 0x8000, 0xB333 }
 local SWEEP = { { 1, 0 }, { 0, 1 }, { -1, 0 }, { 0, 1 }, { 1, 0 }, { 0, -1 }, { -1, 0 }, { 0, -1 } }
 local PERIMETER = { { 0, 1 }, { -1, 0 }, { 0, -1 }, { 1, 0 } }
@@ -49,19 +50,19 @@ local function next_tile(me: Object, s: State)
         return
     end
     local path = if s.tier == 1 then SWEEP else PERIMETER
-    for _ = 1, #path do
-        local dir = path[1 + s.leg]
-        local nx, ny = x + dir[1] * me.facing, y + dir[2]
-        local valid = allowed(me.alliance, nx, ny)
-        if not valid or (s.tier == 1 and dir[2] ~= 0) then
-            s.leg = (s.leg + 1) % #path
-        end
-        if valid then
-            s.tx, s.ty = nx, ny
-            return
-        end
+    -- Tiers 1 and 3 dispatch one route entry per tick, including a
+    -- blocked direction at a corner (AREE 0807624C / 080764AC).
+    local dir = path[1 + s.leg]
+    local nx, ny = x + dir[1] * me.facing, y + dir[2]
+    local valid = allowed(me.alliance, nx, ny)
+    if not valid or (s.tier == 1 and dir[2] ~= 0) then
+        s.leg = (s.leg + 1) % #path
     end
-    s.tx, s.ty = x, y
+    if valid then
+        s.tx, s.ty = nx, ny
+    else
+        s.tx, s.ty = x, y
+    end
 end
 
 -- Atk39_CanStrike (`AREE 0x08076632`): solid enemy-owned panel with neither own player nor any obstacle.
@@ -166,15 +167,22 @@ local drone = new.kind {
             me.pos = Vec3.new(me.pos.x, me.pos.y, 0x28_0000)
             me:set_lifecycle("update")
             s.dx, s.dy = -me.facing, 1
+            -- Atk39 displays the initial height before the first 1px descent.
+            return
         end
         me.sprite:step()
         if me.action == 0 then
             me.pos = Vec3.new(me.pos.x, me.pos.y, me.pos.z - 0x10000)
             if me.pos.z == 0 then
                 me:set_action(8)
-                me.timer = 30
+                me.timer = WINDUP
             end
         elseif me.action == 4 then
+            next_tile(me, s)
+            if s.tx ~= me.panel_x or s.ty ~= me.panel_y then
+                me:set_action(16)
+            end
+        elseif me.action == 16 then
             local tx, ty = field.center(s.tx, s.ty)
             local speed = SPEED[s.tier]
             local x = me.pos.x + math.clamp(tx - me.pos.x, -speed, speed)
@@ -183,7 +191,7 @@ local drone = new.kind {
             if x == tx and y == ty then
                 me.panel_x, me.panel_y = s.tx, s.ty
                 me:set_action(8)
-                me.timer = 30
+                me.timer = WINDUP
             end
         else
             me.timer -= 1
@@ -194,7 +202,6 @@ local drone = new.kind {
                     me.timer = 30
                 else
                     me:set_action(4)
-                    next_tile(me, s)
                 end
             end
         end

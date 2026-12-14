@@ -13,8 +13,8 @@ local shatter = require("../../lib/shatter")
 local ARM, BOOM = asset.sound("mine"), asset.sound("hit-bomb")
 local BURST = new.effect { id = "field/mine-burst", sprite = asset.sprite("gaia-wave"), anim = 0, palette = 0, steps = 22 }
 local LARGE = new.effect { id = "field/mine-large", sprite = asset.sprite("mine-blast"), anim = 0, palette = 0, steps = 12 }
-local states = { tier = "u8", ice = "bool", direction = "i8", distance = "u8" }
-type State = SlideState & { tier: number, ice: boolean }
+local states = { tier = "u8", ice = "bool", direction = "i8", distance = "u8", route = schema.list({ x = "u8", y = "u8" }, 18) }
+type State = SlideState & { tier: number, ice: boolean, route: { { x: number, y: number } } }
 
 local function cube(me: Object, s: State)
     if me.lifecycle == "init" then
@@ -65,14 +65,24 @@ local function mine(me: Object, s: State)
         me.sprite:set_flip(1 - me.alliance)
         me.sprite.palette = s.tier - 1
         me.sprite:set_animation(0)
-        me.visible = true
-        me.timer = 30
+        me.timer = 0
         me:set_lifecycle("update")
     end
     if me.action == 0 then
-        me.timer -= 1
-        if me.timer == 0 then
-            me.visible = false
+        -- Atk35 (AREE 08075874, B6XJ 021AE318) cycles through one shuffled
+        -- list. Each stop flashes for two ticks, then stays dark for two.
+        local t = me.timer
+        if t % 4 == 0 then
+            local p = s.route[1 + (t // 4) % #s.route]
+            me.panel_x, me.panel_y = p.x, p.y
+            me:set_coordinates_from_panel()
+            if t > 0 then
+                battle.play_sound(ARM)
+            end
+        end
+        me.visible = t % 4 < 2
+        me.timer += 1
+        if me.timer == 60 then
             me.run_while_dimmed = false
             me:set_action(4)
         end
@@ -110,7 +120,7 @@ local placed = new.kind {
     end,
 }
 
-local function place(me: Object, x: number, y: number, ice: boolean, tier: number)
+local function place(me: Object, x: number, y: number, ice: boolean, tier: number): Object?
     local slots = battle.objects_of(placed)
     if #slots >= 4 then
         local oldest = slots[1]
@@ -136,43 +146,23 @@ local function place(me: Object, x: number, y: number, ice: boolean, tier: numbe
         local s = o.state :: State
         s.ice, s.tier = ice, tier
     end
+    return o
 end
 
 local function shuffle_mine(tier: number): DimHook
-    return dim.sequence("field/mine" .. tier, 150, function(me: Object, user: Object, t: number)
-        if t == 0 then
-            me.sprite:load(MINE)
-            me.sprite.shadow = "with_sprite"
-            me.sprite:set_flip(1 - me.alliance)
-            me.sprite.palette = tier - 1
-            me.sprite:set_animation(0)
-            -- AREE Dim15_Mine (0x08099930): waits 60f hidden, then shuffles on enemy panels at z=0.
-            me.visible = false
-            me.pos = Vec3.new(user.pos.x, user.pos.y, 0)
-        elseif t < 60 then
-            -- hidden pre-shuffle wait
-        elseif t < 120 then
-            if t % 4 == 0 then
-                local free = panels.candidates(me.alliance, true)
-                if #free == 0 then
-                    me.visible = false
-                    return
-                end
-                local p = free[1 + battle.rng_positive() % #free]
-                me.panel_x, me.panel_y = p.x, p.y
-                local cx, cy = field.center(p.x, p.y)
-                me.pos = Vec3.new(cx, cy, 0)
-                battle.play_sound(ARM)
-            end
-            me.visible = (t % 4) < 2
-        elseif t == 120 then
-            local free = panels.candidates(me.alliance, true)
-            if me.panel_x ~= 0 and #free > 0 then
-                me.visible = false
-                place(me, me.panel_x, me.panel_y, false, tier)
-            else
-                me.visible = false
-            end
+    return dim.sequence("field/mine" .. tier, 150, function(me: Object, _user: Object, t: number)
+        if t ~= 60 then
+            return
+        end
+        local free = panels.enemy_shuffle(me.alliance, true, 20)
+        if #free == 0 then
+            return
+        end
+        local first = free[1]
+        local o = place(me, first.x, first.y, false, tier)
+        if o then
+            local s = o.state :: State
+            s.route = free
         end
     end)
 end

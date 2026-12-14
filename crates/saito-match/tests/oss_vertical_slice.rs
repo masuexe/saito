@@ -1795,3 +1795,73 @@ fn oss_deletion_uses_0x73_sfx_distinct_obstacle_explosion_and_spiral_orbs() {
     assert!(saw_spiral_x_drift, "OSS deletion orbs must spiral off their initial cardinal axis");
     assert!(ended, "OSS player KO must complete cleanly into RoundEnd");
 }
+
+#[test]
+fn rogue_and_ss_seek_the_player_past_earth_and_steel() {
+    use saito_battle::object::{Pool, sprite::Shadow};
+    for (stage, ss_damage) in [("comp", 100), ("waterworks-comp", 200)] {
+        for side in 0..2 {
+            let mut b = oss_retail_fight(stage);
+            let victim = b.player(1 - side as u8).unwrap();
+            let target = b.objects.get(victim).panel;
+            cast_oss_chip(&mut b, side, "rogue", 500);
+            assert_eq!(b.objects.get(victim).hp, 820, "{stage} side {side}");
+            give(&mut b, side, "ssrockman");
+            let mut swing = 0;
+            let mut companion = 0;
+            for t in 0..550 {
+                fight_tick_on_side(&mut b, side, if t == 0 { keys::A } else { 0 });
+                for r in visible_sprites(&b, "war-rock") {
+                    assert_eq!(r.pool, Pool::Attack);
+                    assert_eq!(b.objects.sprite(r).look.shadow, Shadow::Ground);
+                    companion += 1;
+                }
+                for r in visible_sprites(&b, "ssrockman") {
+                    if b.objects.sprite(r).anim == 6 {
+                        let p = b.objects.get(r).panel;
+                        assert_eq!((p.x.abs_diff(target.x), p.y), (1, target.y));
+                        assert_eq!(visible_sprites(&b, "sword").len(), usize::from(swing < 22));
+                        assert_eq!(visible_sprites(&b, "wide-slash").len(), usize::from((6..21).contains(&swing)));
+                        swing += 1;
+                    }
+                }
+            }
+            assert_eq!((companion, swing), (100, 52));
+            assert_eq!(b.objects.get(victim).hp, 820 - ss_damage);
+            assert!(oss_rocks(&b).iter().any(|&(_, _, hp)| hp == 400), "opening cut must still hit blocks");
+        }
+    }
+}
+
+#[path = "support/gen1_field.rs"]
+mod gen1_field;
+
+const DRAIN_TICKS: [u16; 4] = [7, 15, 23, 31];
+
+fn field_battle(chip: &str, side: usize) -> Battle {
+    let c = oss();
+    let mut b = chip_battle::ready_battle(&c, "oss");
+    chip_battle::inject_chip(&mut b, &c, side, ids::chip(&c, "oss", chip).unwrap());
+    b
+}
+
+#[test]
+fn ss_skips_the_warp_when_already_in_sword_range() {
+    let mut b = field_battle("ssrockman", 0);
+    for t in 0..20 {
+        fight_tick_on_side(&mut b, 1, if t == 0 { keys::RIGHT } else { 0 });
+    }
+    let victim = b.player(1).unwrap();
+    assert_eq!(b.objects.get(victim).panel.x, 4);
+    let mut exits = 0;
+    for t in 0..550 {
+        fight_tick_on_side(&mut b, 0, if t == 0 { keys::A } else { 0 });
+        assert!(!played(&b, "ss-step"));
+        for r in visible_sprites(&b, "ssrockman") {
+            if b.objects.sprite(r).anim == 3 {
+                exits += 1;
+            }
+        }
+    }
+    assert_eq!(exits, 4);
+}
