@@ -692,7 +692,7 @@ pub fn queue_objects<'a>(
                     .map_or(0, |p| p.palette)
             });
             let palette_index = look.palette.wrapping_add(first_palette) as usize;
-            let palette_index = if matches!(game_id, Some("exe1" | "oss"))
+            let palette_index = if b.game_rules().opponent_body_palettes()
                 && palette_index < 8
                 && set.len() >= 8
                 && matches!(crate::graphics::name(&b.content, saito_content_api::AssetKind::Sprite, id.0), Some("megaman" | "ssrockman"))

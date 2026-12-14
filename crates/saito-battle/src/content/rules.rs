@@ -501,6 +501,9 @@ pub struct EffectsRules {
     /// Gen-1 PA countdown positioning. Presentation: the renderer's.
     #[serde(default)]
     pub classic_hud_layout: bool,
+    /// Navi sheets store the opponent's four body palettes after the local four.
+    #[serde(default)]
+    opponent_body_palettes: RuleExtension<bool>,
 }
 
 /// Engine-driven animation indices on a player navi's sprite sheet.
@@ -2573,6 +2576,10 @@ impl Rules {
 
     pub fn delayed_cut_in(&self) -> bool {
         self.effects.delayed_cut_in.0
+    }
+
+    pub fn opponent_body_palettes(&self) -> bool {
+        self.effects.opponent_body_palettes.0
     }
 
     pub(crate) fn panel_hit_shake(&self) -> bool {
