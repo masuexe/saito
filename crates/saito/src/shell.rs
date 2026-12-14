@@ -3187,6 +3187,8 @@ impl App {
                 shell.set_loading_progress(self.shell.games.progress(&id));
             }
             Some(State::Ready(_)) if self.shell.games.ready(&id).is_none() => {
+                // Importing a volume can reload the selected game under the same id.
+                self.shell.announced = None;
                 // Its parts are read: the bar says so for two frames, then its runtime is loaded here, on the
                 // thread that runs the battles (about a second, the window still).
                 shell.set_loading(true);
@@ -3212,11 +3214,16 @@ impl App {
                     // revision of it, may state another (the same look changes nothing).
                     self.shell.looks.show(&ui, Some(&id), 0);
                     self.shell.refresh();
-                    // The others' parts, behind it.
-                    for other in self.shell.games.playable() {
-                        self.shell.load(&other);
-                    }
                     self.settle();
+                }
+                // A newly imported game or a discarded in-flight load can become
+                // available after the selected game was already shown.
+                let pending: Vec<_> = self.shell.games.list.iter()
+                    .filter(|e| matches!(e.state, State::NotLoaded))
+                    .map(|e| e.id.clone())
+                    .collect();
+                for other in pending {
+                    self.shell.load(&other);
                 }
             }
             state @ (Some(State::Failed) | Some(State::NoRoms) | Some(State::NoContent { .. }) | None) => {

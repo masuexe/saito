@@ -379,6 +379,7 @@ struct Session {
     arena_weight_filter: u8,
     /// The battle's music, as its row says it (`crate::music::shown`: the player's one pick).
     music: String,
+    music_revision: u64,
     /// Display label for the Practice Favorites combo selector row (`S-146`).
     favorite_combo: String,
     /// Its picture fills the window.
@@ -1022,6 +1023,7 @@ pub fn start(shell: &mut Shell, mut start: Start) -> Result<(), UserError> {
         place,
         arena_weight_filter,
         music: crate::music::shown(shell),
+        music_revision: shell.games.music_revision,
         favorite_combo: if crate::music::available_favorites(&shell.games, &shell.settings.favorite_music).is_empty() {
             view.get_favorite_combo_empty().to_string()
         } else {
@@ -2726,6 +2728,17 @@ impl Screen for Practice {
         if shell.practice.session.is_some() && (!live || left) {
             // (A battle of another's is left alone: `end` ends a practice session's.)
             end(shell);
+        }
+        // The background list can be ready before other games' sound banks. Refresh
+        // the round music once those arrive, including loads during the versus cards.
+        if ours(shell)
+            && let Some(session) = &mut shell.practice.session
+            && session.music_revision != shell.games.music_revision
+        {
+            session.music_revision = shell.games.music_revision;
+            if shell.practice.visit.music == crate::music::Music::Background {
+                crate::music::retheme(shell);
+            }
         }
         // With its Action "a second pad", the second pad used is the dummy's (none of the player's or the menus'):
         // what it holds is the dummy's buttons this frame, none while the battle hasn't the keys.
