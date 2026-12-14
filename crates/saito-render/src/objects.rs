@@ -293,6 +293,17 @@ pub fn project(pos: (i32, i32, i32), view: &View) -> Projected {
     Projected { x, ground, y }
 }
 
+/// B6XJ ITCM 0x01FF972C adds the sprite's pixel offsets after mirroring.
+/// The original ground position still determines draw order.
+fn project_sprite(pos: (i32, i32, i32), view: &View, (dx, dy): (i8, i8)) -> (Projected, i32) {
+    let mut p = project(pos, view);
+    let depth = p.ground;
+    p.x += i32::from(dx);
+    p.y += i32::from(dy);
+    p.ground += i32::from(dy);
+    (p, depth)
+}
+
 /// What [`project`] rounds off a position: its true place less the
 /// projected one, in 16.16 pixels right and down, at its anchor (`x`, `y`)
 /// and at its ground (`ground`). The projection takes the whole pixels of
@@ -710,7 +721,7 @@ pub fn queue_objects<'a>(
             }
             let pos = classic_orb.map_or_else(|| drawn_at(b, graphics, r), |(_, pos)| pos);
             let proj_view = if look.screen_space { View { camera: (0, 0, 0), ..*view } } else { *view };
-            let p = project((pos.x, pos.y, pos.z), &proj_view);
+            let (p, depth) = project_sprite((pos.x, pos.y, pos.z), &proj_view, look.shake_offset);
             let fine = project_fine((pos.x, pos.y, pos.z), &proj_view);
             let hflip = look.hflip ^ view.mirror;
             let vflip = look.vflip;
@@ -826,7 +837,7 @@ pub fn queue_objects<'a>(
                     (true, true) => look.priority as i32,
                     (true, false) => 2,
                 };
-                let (layer, bucket) = if as_shadow { (3, bias) } else { (2, p.ground + 0x40 + bias) };
+                let (layer, bucket) = if as_shadow { (3, bias) } else { (2, depth + 0x40 + bias) };
                 let fine = (fine.x, if as_shadow && !under { fine.ground } else { fine.y });
                 group.push((layer, bucket, sprite, fine));
             }
@@ -924,6 +935,18 @@ mod tests {
                     assert_eq!((got(h.x, fh.x), got(h.y, fh.y)), (hud_x, y), "{pos:?} {camera:?} {mirror}: the HUD's");
                 }
             }
+        }
+    }
+
+    #[test]
+    fn sprite_shake_moves_the_shadow_but_leaves_depth_and_hud_in_place() {
+        let pos = (-60 << 16, 28 << 16, 16 << 16);
+        for (mirror, x) in [(false, 60), (true, 180)] {
+            let view = View { mirror, ..View::default() };
+            let (p, depth) = project_sprite(pos, &view, (-4, 3));
+            assert_eq!(p, Projected { x: x - 4, ground: 111, y: 95 });
+            assert_eq!(depth, 108);
+            assert_eq!(project_hud(pos, &view), Projected { x, ground: 108, y: 92 });
         }
     }
 

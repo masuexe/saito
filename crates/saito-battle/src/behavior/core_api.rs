@@ -2293,6 +2293,7 @@ impl CoreApi for Battle {
             ActorField::InAutoBattle => Value::Bool(a.in_auto_battle),
             ActorField::AngerTicks => i(a.anger as i64),
             ActorField::StunTicks => i(a.stun_ticks as i64),
+            ActorField::HitShakeTicks => i(self.objects.get(o).shake_timer as i64),
         })
     }
 
@@ -2368,6 +2369,7 @@ impl CoreApi for Battle {
             (ActorField::InAutoBattle, FieldValue::Bool(x)) => a.in_auto_battle = x,
             (ActorField::AngerTicks, FieldValue::U16(x)) => a.anger = x,
             (ActorField::StunTicks, FieldValue::U32(x)) => a.stun_ticks = x,
+            (ActorField::HitShakeTicks, FieldValue::U8(x)) => self.objects.get_mut(o).shake_timer = x,
             (f, v) => unreachable!("{f:?} stored as {v:?}"),
         }
         Ok(())

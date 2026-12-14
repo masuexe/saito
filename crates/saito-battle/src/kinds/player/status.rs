@@ -96,9 +96,10 @@ fn apply(b: &mut Battle, r: ObjectRef) -> Flow {
     if b.is_dimmed() {
         return Flow::Tail;
     }
+    let panel_shake = b.game_rules().panel_hit_shake();
     let o = b.objects.get_mut(r);
     if o.prevent_anim != 0 {
-        if o.shake_timer != 0 {
+        if !panel_shake && o.shake_timer != 0 {
             o.pos.x = (o.pos.x & 0xFFFF) | ((o.shake_origin_x as i32) << 16);
             o.pos.z = (o.pos.z & 0xFFFF) | ((o.shake_origin_z as i32) << 16);
             o.shake_timer = 0;
@@ -1688,6 +1689,10 @@ fn while_dimmed(b: &mut Battle, r: ObjectRef) {
         } else if tg.timer < 0 {
             tg.timer += 1;
         }
+    }
+    if b.game_rules().panel_hit_shake() {
+        b.objects.get_mut(r).prevent_anim = 4;
+        return;
     }
     let o = b.objects.get_mut(r);
     if o.prevent_anim == 0 {

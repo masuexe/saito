@@ -86,7 +86,7 @@ local clock_beam = new.kind {
         if t == 6 then
             for i = 0, 1 do
                 for y = 1, 3 do
-                    strike.panel(me, me.state.tx + i * me.facing, y, me.damage, 0, 2)
+                    strike.settle(me, me.state.tx + i * me.facing, y, me.damage, 0, 2)
                 end
             end
         elseif t == 12 then
@@ -189,6 +189,7 @@ local ROGUE_SLASH = asset.sprite("rogue-slash")
 local function rogue_flinch(me: Object, x: number)
     for y = me.panel_y - 1, me.panel_y + 1 do
         if scene.target_at(me, x, y) then
+            strike.shake(me, x, y)
             scene.fx(me, HIT_SPARK, x, y, 0x10_0000, 0)
         end
     end
@@ -402,10 +403,11 @@ local function submit_ss(me: Object)
         for y = 1, 3 do
             local hits = if cut == 1 or cut == 2 then 1 else 0
             if wide == 1 and math.abs(y - me.panel_y) <= 1 then
+                strike.shake(me, x, y)
                 hits += 1
             end
             if hits > 0 then
-                strike.panel(me, x, y, me.damage * hits, 0, 2)
+                strike.settle(me, x, y, me.damage * hits, 0, 2)
             end
         end
     end
@@ -429,6 +431,7 @@ local star = scene.actor {
                 local x = me.panel_x + d * me.facing
                 for y = 1, 3 do
                     if scene.target_at(me, x, y) then
+                        strike.shake(me, x, y)
                         scene.fx(me, HIT_SPARK, x, y, 0x10_0000, 0)
                     end
                 end

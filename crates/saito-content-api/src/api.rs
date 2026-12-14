@@ -383,6 +383,8 @@ named_fields! {
         /// make MegaMan angry): what anger's end zeroes (`sub_80143A6`).
         AngerTicks = "anger_ticks", U16, rw;
         StunTicks = "stun_ticks", U32, rw;
+        /// Remaining sprite shake on a navi in games using panel_hit_shake.
+        HitShakeTicks = "hit_shake_ticks", U8, rw;
     }
 }
 

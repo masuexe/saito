@@ -138,6 +138,7 @@ local boulder = new.kind {
             me.sprite:step()
             return
         end
+        strike.shake(me, me.panel_x, me.panel_y)
         for _, v in DEBRIS do
             local o = scene.spawn(fragment, me, me.panel_x, me.panel_y)
             if o then
@@ -185,7 +186,7 @@ local stone = scene.actor {
             end
         end
         if t == 485 and me.state.count > 0 then
-            strike.panel(me, me.state.tx, me.state.ty, me.damage * me.state.count, 0, 2)
+            strike.settle(me, me.state.tx, me.state.ty, me.damage * me.state.count, 0, 2)
         end
         if t >= 484 then
             return

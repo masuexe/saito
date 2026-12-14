@@ -140,6 +140,7 @@ local shuriken = new.kind {
             -- B6XJ OV9 0x021B2F1A..0x021B2FE2: 8f timer; shurikens 1..2 record hits & visual
             -- reaction, shuriken 3 submits combined `damage * count` live during dimming.
             battle.play_sound(HIT)
+            strike.shake(me, me.panel_x, me.panel_y)
             local owner = me.related1
             if scene.target_at(me, me.panel_x, me.panel_y) then
                 if owner and owner.active then
@@ -152,7 +153,7 @@ local shuriken = new.kind {
             if me.state.index == 2 then
                 local hits = if owner and owner.active then owner.state.count else 1
                 if hits > 0 then
-                    strike.panel(me, me.panel_x, me.panel_y, me.damage * hits, 0, 2)
+                    strike.settle(me, me.panel_x, me.panel_y, me.damage * hits, 0, 2)
                 end
             end
         elseif me.timer >= 98 then

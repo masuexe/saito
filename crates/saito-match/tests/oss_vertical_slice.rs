@@ -1536,6 +1536,92 @@ fn gen1_cut_in_flashes_above_the_interrupted_navi_then_replaces_the_older_chip()
 }
 
 #[test]
+fn bass_shakes_on_each_contact_before_combined_damage() {
+    let c = oss();
+    for side in 0..2 {
+        let mut b = setup(&c, [deck(&c), deck(&c)]);
+        confirm_picks(&mut b, side, &[]);
+        let owner = b.player(side as u8).unwrap();
+        let target = b.player(1 - side as u8).unwrap();
+        let pos = b.objects.get(target).pos;
+        let hp = b.objects.get(target).hp;
+        give(&mut b, side, "bass");
+        let mut contacts = 0;
+        let mut moved = false;
+        for t in 0..600 {
+            fight_tick_on_side(&mut b, side, if t == 0 { keys::A } else { 0 });
+            let o = b.objects.get(target);
+            let (x, y) = b.objects.sprite(target).look.shake_offset;
+            assert_eq!(b.objects.get(owner).shake_timer, 0);
+            if b.is_dimmed() {
+                assert_eq!(o.pos, pos, "shake must not move the hitbox or the HP label");
+            }
+            if o.hp == hp {
+                // The actor consumes the first of 40 ticks in the contact frame.
+                contacts += usize::from(o.shake_timer == 39);
+                moved |= (x, y) != (0, 0);
+            } else {
+                assert_eq!((o.shake_timer, x, y), (0, 0, 0), "settlement must not restart shake");
+            }
+        }
+        // Every row pattern sends four or five shots through the middle row.
+        assert!((4..=5).contains(&contacts), "side {side}, contacts {contacts}");
+        assert!(moved);
+        assert_eq!(b.objects.get(target).hp, hp - 200);
+    }
+}
+
+#[test]
+fn oss_shake_follows_contacts_even_when_damage_is_delayed_or_has_no_shake() {
+    // Roll's twelve slaps precede one damage submission. ClockMan uses
+    // the damage-only entry. FireMan submits the hit and shake together.
+    for (chip, damage, contacts) in [("roll", 60, 12), ("clockman", 120, 0), ("fireman", 110, 1)] {
+        let mut b = oss_retail_fight("waterworks-comp");
+        let target = b.player(1).unwrap();
+        give(&mut b, 0, chip);
+        let mut refreshes = 0;
+        for t in 0..750 {
+            let previous = b.objects.get(target).shake_timer;
+            fight_tick_on_side(&mut b, 0, if t == 0 { keys::A } else { 0 });
+            let actor = b.objects.get(target);
+            if actor.shake_timer > previous {
+                assert!(b.is_dimmed());
+                refreshes += 1;
+            }
+        }
+        assert_eq!(refreshes, contacts, "{chip}");
+        assert_eq!(b.objects.get(target).hp, 1000 - damage, "{chip}");
+    }
+}
+
+#[test]
+fn oss_sprite_shake_runs_for_forty_ticks_even_outside_dimming() {
+    let c = oss();
+    let mut b = setup(&c, [deck(&c), deck(&c)]);
+    confirm_picks(&mut b, 0, &[]);
+    let target = b.player(1).unwrap();
+    b.objects.get_mut(target).shake_timer = 40;
+    // B6XJ OV0 0x0205F914 with the same seed draws X, then Y.
+    b.rng.state = 0xA338_244F;
+    for remaining in (0..40).rev() {
+        fight_tick_on_side(&mut b, 0, 0);
+        let offset = b.objects.sprite(target).look.shake_offset;
+        assert_eq!(b.objects.get(target).shake_timer, remaining);
+        assert!((-4..=3).contains(&offset.0) && (-4..=3).contains(&offset.1));
+        match remaining {
+            39 => assert_eq!(offset, (1, -3)),
+            38 => assert_eq!(offset, (2, -1)),
+            0 => assert_eq!(offset, (3, 1)),
+            _ => {}
+        }
+    }
+    assert_eq!(b.rng.state, 0xC584_4EE5);
+    fight_tick_on_side(&mut b, 0, 0);
+    assert_eq!(b.objects.sprite(target).look.shake_offset, (0, 0));
+    assert_eq!(b.rng.state, 0xC584_4EE5);
+}
+
+#[test]
 fn oss_dimming_damage_settles_live_before_undim() {
     let mut b = oss_retail_fight("waterworks-comp");
     let p1 = b.player(1).unwrap();

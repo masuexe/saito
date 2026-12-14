@@ -153,6 +153,19 @@ pub fn update(b: &mut Battle, r: ObjectRef) {
         _ => destroy(b, r),
     }
     update_sprite(b, r);
+    // B6XJ OV0 0x0205F914 runs after the actor, even when the hit's
+    // dimming has ended. Draw X and Y separately from the battle RNG.
+    if b.game_rules().panel_hit_shake() && !b.paused && b.objects.get(r).flags & flags::ACTIVE != 0 {
+        let ticks = b.objects.get(r).shake_timer;
+        let offset = if ticks > 0 {
+            b.objects.get_mut(r).shake_timer = ticks - 1;
+            let mut axis = || (b.rng.next() & 7) as i8 - 4;
+            (axis(), axis())
+        } else {
+            (0, 0)
+        };
+        b.objects.sprite_mut(r).look.shake_offset = offset;
+    }
 }
 
 // ---- Accessors -------------------------------------------------------------

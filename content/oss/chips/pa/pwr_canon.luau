@@ -69,6 +69,7 @@ local controller = new.kind {
                         for dy = -1, 1 do
                             local px, py = x + dx, y + dy
                             if field.valid(px, py) then
+                                strike.shake(me, px, py)
                                 local cx, cy = field.center(px, py)
                                 local fx = battle.effect(Vec3.new(cx, cy, 0), BEAM, me.alliance)
                                 if fx then

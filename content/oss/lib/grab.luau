@@ -3,6 +3,7 @@
 
 local api = require("../rules/api")
 local dimming_chips = require("@exelib/dimming")
+local strike = require("./strike")
 local hitbox = require("./hitbox")
 local collision = require("../rules/collision")
 local sparks = require("./sparks")
@@ -62,6 +63,7 @@ local pod_kind = new.kind {
             if pan and pan.alliance ~= me.alliance then
                 local flags = field.flags(x, y)
                 if bit32.btest(flags, panels.OCCUPIED) then
+                    strike.shake(me, x, y)
                     hitbox.spawn(me, {
                         panel_x = x,
                         panel_y = y,

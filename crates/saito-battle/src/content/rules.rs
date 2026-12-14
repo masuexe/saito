@@ -352,6 +352,10 @@ pub struct EffectsRules {
     extra_buttons: RuleExtension<bool>,
     /// What the camera shake draws its jitter from.
     pub shake: ShakeRule,
+    /// Dimming attacks start sprite shake on panel contact, independently
+    /// of the damage accumulator. Other games shake around the actor's position.
+    #[serde(default)]
+    panel_hit_shake: RuleExtension<bool>,
     /// A hit spark steps its sprite once as it starts (EXE6's
     /// `sub_80E0864`); EXE5's (0x080E0870) doesn't, so it lasts a tick
     /// longer.
@@ -2569,6 +2573,10 @@ impl Rules {
 
     pub fn delayed_cut_in(&self) -> bool {
         self.effects.delayed_cut_in.0
+    }
+
+    pub(crate) fn panel_hit_shake(&self) -> bool {
+        self.effects.panel_hit_shake.0
     }
 
     pub(crate) fn iron_body_divisor(&self) -> u8 {
