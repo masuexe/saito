@@ -35,6 +35,9 @@ local magic = scene.actor {
             if valid then
                 scene.fx(me, CIRCLE, x, y, 0x10_0000, 1 - me.alliance)
                 if scene.enemy_at(me, x, y) then
+                    -- Atk56 0x021B30DA starts the shake when the circle
+                    -- finds its target. 0x021B328E submits only damage.
+                    strike.shake(me, x, y)
                     me.state.tx = x
                 end
             end
@@ -45,7 +48,7 @@ local magic = scene.actor {
         end
         local remaining = me.state.finish - t
         if remaining == 78 and me.state.tx ~= 0 then
-            strike.panel(me, me.state.tx, me.panel_y, me.damage, 0, 2)
+            strike.settle(me, me.state.tx, me.panel_y, me.damage, 0, 2)
         elseif remaining == 66 then
             me.sprite:set_animation(1)
         elseif remaining == 60 then
