@@ -37,6 +37,8 @@
 
 For extra music and battle backgrounds, open **Settings → Game assets** and select an original Japanese cartridge dump in each game’s row. Both can be loaded at once. EXE4.5 (`BR4J`) adds 39 tracks and 7 backgrounds. Battle Chip GP (`A89J`) adds 16 tracks and 3 backgrounds. The GP title track is preview-only. These imports leave the playable game list unchanged.
 
+In **Practice**, choose a background and let the music follow it, or pick one of the three battle themes from each game. To use another looping track in Practice, star it in the **Music Library**. Each imported game has its own tab there.
+
 ### EXE1 on Canary
 
 Both players should install the same [Canary build](https://releases.saito.exessrhub.top/canary/index.html) and select the `exe` folder from Legacy Collection Vol. 1. The client uses both the US and Japanese versions. Create an EXE1 build to start with a ready-to-play 30-chip folder, then host a room and share the room code.
