@@ -88,6 +88,7 @@ pub struct MusicLibrary {
     menu_target_game: String,
     /// Filtered entries currently displayed in `MusicView.rows`.
     entries: Vec<CatalogEntry>,
+    bound_backgrounds: Vec<String>,
     /// Last preview key seen on screen, so UI refreshes automatically when a short jingle finishes.
     last_preview: Option<String>,
     /// Tracks both playable games and optional ROMs, including replacements.
@@ -628,7 +629,6 @@ impl MusicLibrary {
             shell.sound.play(Cue::Refused);
             return;
         };
-        crate::screens::practice::want_background_thumbs(shell, &game);
         let list = crate::screens::practice::background_list(&ready, &game);
         let at = shell
             .settings
@@ -642,6 +642,7 @@ impl MusicLibrary {
                 )
             })
             .unwrap_or(0);
+        self.bound_backgrounds = list;
         let none_label = shell.ui().global::<MusicView>().get_bound_bg_none().to_string();
         crate::screens::practice::open_background_grid_with_first(shell, "music.panel.bound-bg", 0, &game, at, none_label);
     }
@@ -652,8 +653,7 @@ impl MusicLibrary {
             return;
         }
         let Some((game, ready)) = Self::bg_picker_game(shell) else { return };
-        let list = crate::screens::practice::background_list(&ready, &game);
-        let bg = match crate::screens::play::stage::round_bg_from_list_index(ready.content(), &game, &list, choice) {
+        let bg = match crate::screens::play::stage::round_bg_from_list_index(ready.content(), &game, &self.bound_backgrounds, choice) {
             crate::screens::play::stage::RoundBg::Named(canonical) => Some(canonical),
             _ => None,
         };
@@ -684,6 +684,7 @@ impl MusicLibrary {
             })
             .unwrap_or(0);
         let next = (now as i32 + by).rem_euclid(count as i32) as usize;
+        self.bound_backgrounds = list;
         self.set_bound_bg_choice(shell, next);
     }
 
@@ -849,7 +850,8 @@ impl MusicLibrary {
             self.show(shell);
             if let Some(key) = focus {
                 match key.id.as_str() {
-                    "music.list" | "music.star" if !self.entries.is_empty() => shell.nav.focus(&key.id, self.chosen as i32),
+                    // Stars only exist for visible looping rows. The list can reveal any track.
+                    "music.list" | "music.star" if !self.entries.is_empty() => shell.nav.focus("music.list", self.chosen as i32),
                     "music.tab" | "music.list" | "music.star" => {
                         let index = tab.and_then(|old| self.filters.iter().position(|&f| f == old));
                         shell.nav.focus("music.tab", index.map_or_else(|| self.filter_index(), |i| i as i32));

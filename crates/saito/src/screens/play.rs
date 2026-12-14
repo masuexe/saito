@@ -465,6 +465,10 @@ pub struct Play {
     stage_config: stage::StageConfig,
     stage_loaded: bool,
     stage_dialog: bool,
+    // Preserve the rows displayed when a picker opened, even as optional ROMs finish loading.
+    stage_backgrounds: Vec<String>,
+    stage_tracks: Vec<stage::RoundBgm>,
+    stage_favorites: Vec<(String, String)>,
     /// Per-effect ChargeShot Addition probability fix dialog state (EXE5 / EXE6).
     cs_prob_dialog: bool,
     /// Dark Soul AI (ABD) version mechanics reference dialog state (EXE4 / EXE5).
@@ -548,6 +552,9 @@ impl Default for Play {
             stage_config: stage::StageConfig::default(),
             stage_loaded: false,
             stage_dialog: false,
+            stage_backgrounds: Vec::new(),
+            stage_tracks: Vec::new(),
+            stage_favorites: Vec::new(),
             cs_prob_dialog: false,
             abd_guide_dialog: false,
             prep: RandomPrepUi::default(),
@@ -2421,6 +2428,7 @@ impl Play {
         }
         let list = practice::background_list(&ready, &game);
         let at = stage::list_index_for_round_bg(ready.content(), &game, &list, self.stage_config.round_bg(row));
+        self.stage_backgrounds = list;
         practice::open_background_grid(shell, "stage.list.bg", row as i32, &game, at);
     }
 
@@ -2431,8 +2439,7 @@ impl Play {
         if row >= max_rounds || choice < 0 {
             return;
         }
-        let list = practice::background_list(&ready, &game);
-        let bg = stage::round_bg_from_list_index(ready.content(), &game, &list, choice as usize);
+        let bg = stage::round_bg_from_list_index(ready.content(), &game, &self.stage_backgrounds, choice as usize);
         self.stage_config.set_round_bg(row, bg);
         self.save_stage_config(shell);
         self.show_stage(shell);
@@ -2467,6 +2474,7 @@ impl Play {
         let random_label = ui.global::<PlayView>().get_stage_random().to_string();
         let by_bg_label = ui.global::<saito_ui::Shell>().get_background_music().to_string();
         let labels: Vec<String> = choices.iter().map(|c| stage::round_bgm_label(c, &by_bg_label, &random_label)).collect();
+        self.stage_tracks = choices;
         shell.pick("stage.list.bgm", row as i32, labels, at);
     }
 
@@ -2476,8 +2484,7 @@ impl Play {
         if row >= max_rounds || choice < 0 {
             return;
         }
-        let choices = stage::bgm_choices_with_favorites(&shell.games, &shell.settings.favorite_music);
-        if let Some(bgm) = choices.get(choice as usize).cloned() {
+        if let Some(bgm) = self.stage_tracks.get(choice as usize).cloned() {
             self.stage_config.set_round_bgm(row, bgm);
             self.save_stage_config(shell);
             self.show_stage(shell);
@@ -2507,23 +2514,8 @@ impl Play {
         if row >= max_rounds {
             return;
         }
-        let favs = crate::music::available_favorites(&shell.games, &shell.settings.favorite_music);
-        if favs.is_empty() {
-            shell.sound.play(Cue::Refused);
-            return;
-        }
-        let random_label = shell.ui().global::<PlayView>().get_stage_fav_random().to_string();
-        let mut labels = vec![random_label];
-        for (g, s) in &favs {
-            let track = crate::music::track_full_name(g, s);
-            let key = crate::music::track_key(g, s);
-            let label = match shell.settings.bound_background(&key).and_then(|c| c.split_once(':')) {
-                Some((bg_g, bg_n)) => format!("{track} · {}", crate::backgrounds::name(bg_g, bg_n)),
-                None => track,
-            };
-            labels.push(label);
-        }
-        shell.pick("stage.list.fav", row as i32, labels, 0);
+        let random = shell.ui().global::<PlayView>().get_stage_fav_random().to_string();
+        self.stage_favorites = crate::music::open_favorites(shell, "stage.list.fav", row as i32, random);
     }
 
     fn choose_stage_fav(&mut self, shell: &mut Shell, row: i32, choice: i32) {
@@ -2532,7 +2524,7 @@ impl Play {
         if row >= max_rounds || choice < 0 {
             return;
         }
-        let favs = crate::music::available_favorites(&shell.games, &shell.settings.favorite_music);
+        let favs = &self.stage_favorites;
         if favs.is_empty() {
             return;
         }
