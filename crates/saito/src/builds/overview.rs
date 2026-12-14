@@ -270,12 +270,14 @@ fn sheet_random(words: &Words, label: &str, name: &str, side: &Side, rank: saito
         .map(|entry| names.entry(entry))
         .collect();
     let chips: Vec<ChipCell> = (0..folder.chips.len()).map(|i| chip_cell(kit, names, &say, &folder, i, false, hd)).collect();
+    let face = kit.pictures.navi(navi);
     BuildSheet {
         label: label.into(),
         name: name.into(),
         navi: names.navi(navi).into(),
         presets: Default::default(),
-        face: kit.pictures.navi(navi),
+        face_offset: mugshot_offset(&face),
+        face,
         forms: ModelRc::new(VecModel::default()),
         party: ModelRc::new(VecModel::default()),
         stats: ModelRc::new(VecModel::from(stats)),
@@ -289,6 +291,25 @@ fn sheet_random(words: &Words, label: &str, name: &str, side: &Side, rank: saito
         count: folder.chips().count() as i32,
         chips: ModelRc::new(VecModel::from(chips)),
     }
+}
+
+/// Some 32×16 emotion tiles have transparent columns on just one side. Center
+/// their visible pixels without cropping the shared image or shifting sprites.
+fn mugshot_offset(face: &slint::Image) -> f32 {
+    let size = face.size();
+    if (size.width, size.height) != (32, 16) {
+        return 0.0;
+    }
+    let Some(pixels) = face.to_rgba8() else {
+        return 0.0;
+    };
+    let mut columns =
+        (0usize..32).filter(|&x| pixels.as_slice().chunks_exact(32).any(|row| row[x].a != 0));
+    let Some(left) = columns.next() else {
+        return 0.0;
+    };
+    let right = columns.next_back().unwrap_or(left);
+    ((31 - right) as f32 - left as f32) / 2.0
 }
 
 /// The early games put Navi chips in the second count and have neither
@@ -398,6 +419,7 @@ pub fn sheet_of(words: &Words, label: &str, name: &str, side: &Side, checked: &m
         name: name.into(),
         navi: names.navi(navi).into(),
         presets: presets.join(" · ").into(),
+        face_offset: mugshot_offset(&face),
         face,
         forms: ModelRc::new(VecModel::from(forms)),
         party: ModelRc::new(VecModel::from(party)),
@@ -416,7 +438,25 @@ pub fn sheet_of(words: &Words, label: &str, name: &str, side: &Side, checked: &m
 
 #[cfg(test)]
 mod tests {
-    use super::{chip_mb_text, expand_entry_abilities};
+    use super::{chip_mb_text, expand_entry_abilities, mugshot_offset};
+
+    #[test]
+    fn only_mugshots_shift_to_balance_transparent_columns() {
+        let mut tile = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::new(32, 16);
+        assert_eq!(mugshot_offset(&slint::Image::from_rgba8(tile.clone())), 0.0);
+        tile.make_mut_slice()[2].a = 255;
+        tile.make_mut_slice()[32 * 16 - 1].a = 255;
+        assert_eq!(
+            mugshot_offset(&slint::Image::from_rgba8(tile.clone())),
+            -1.0
+        );
+        tile.make_mut_slice()[0].a = 255;
+        assert_eq!(mugshot_offset(&slint::Image::from_rgba8(tile)), 0.0);
+
+        let mut sprite = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::new(34, 42);
+        sprite.make_mut_slice()[2].a = 255;
+        assert_eq!(mugshot_offset(&slint::Image::from_rgba8(sprite)), 0.0);
+    }
 
     #[test]
     fn chip_mb_text_formats_positive_mb_and_hides_zero() {

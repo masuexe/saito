@@ -296,6 +296,8 @@ export struct BuildSheet {
     presets: string,
     // The face the round starts the navi with.
     face: image,
+    // Horizontal centering correction, in source pixels, for a padded mugshot.
+    face-offset: float,
     // The forms it has, in its facts' order and each fact's own (EXE6's Beast form, then its Crosses; EXE4's and
     // EXE5's souls); none for a navi that doesn't change form.
     forms: [SheetForm],
@@ -1168,6 +1170,48 @@ component PartWords inherits Text {
     wrap: word-wrap;
 }
 
+// The Play header's portrait sits between the top accent and the divider. Keep the
+// full sprite canvas (including any top padding shared by the game's forms).
+component PortraitPlate inherits Rectangle {
+    in property <image> face;
+    in property <float> offset;
+    width: 88px;
+    height: 67px;
+    Path {
+        viewbox-width: 88;
+        viewbox-height: 67;
+        commands: "M0 0H88V52L73 67H0Z";
+        fill: @linear-gradient(105deg, Theme.inset, Theme.inset.with-alpha(0.16));
+    }
+    Path {
+        viewbox-width: 88;
+        viewbox-height: 67;
+        commands: "M87.5 0V51.5L72.5 66.5";
+        stroke: Theme.detail.with-alpha(0.48);
+        stroke-width: 1px;
+    }
+    portrait := Image {
+        property <bool> tall: self.source.height * 2 > self.source.width;
+        x: (parent.width - self.width) / 2 + root.offset * 2px;
+        y: floor((parent.height - self.height) / 2px) * 1px;
+        width: 64px;
+        height: self.tall ? min(46px, self.source.height * 1px) : 32px;
+        source: root.face;
+        image-fit: contain;
+        image-rendering: pixelated;
+    }
+    Path {
+        x: (parent.width - self.width) / 2;
+        y: portrait.y + portrait.height + 4px;
+        width: 22px;
+        height: 2px;
+        viewbox-width: 22;
+        viewbox-height: 2;
+        commands: "M1.25 0H22L20.75 2H0Z";
+        fill: Theme.secondary;
+    }
+}
+
 // The build overview (docs/design/app-ui.md §6, "The build overview"): the build's name, its navi with its choices'
 // presets ("MegaMan · Light"), and its face; its forms, a row of their faces each with its version's mark under it (a
 // bar in its color); its partners (EXE5's party), each its face and name over its PartyCust programs' names; its stats,
@@ -1276,14 +1320,11 @@ export component BuildOverview inherits Rectangle {
         background: @linear-gradient(100deg, Theme.detail.with-alpha(0.13), Theme.detail.with-alpha(0.035));
         Rectangle { y: parent.height; height: 1px; background: Theme.detail.with-alpha(0.32); }
         Rectangle { x: 0; y: 0; width: 104px; height: 3px; background: Theme.secondary; }
-        Rectangle {
-            x: root.pad - 1px;
-            y: 14px;
-            width: 64px;
-            height: 44px;
-            background: Theme.inset;
-            border-color: Theme.detail.with-alpha(0.5);
-            border-width: 1px;
+        PortraitPlate {
+            x: 0;
+            y: 3px;
+            face: root.build.face;
+            offset: root.build.face-offset;
         }
         Path {
             x: name.x + max(name.width, navi.preferred-width) + 16px;
@@ -1306,8 +1347,8 @@ export component BuildOverview inherits Rectangle {
         background: Theme.detail.with-alpha(0.3);
     }
 
-    // The face, the name over the navi.
-    Image {
+    // Outside Play the face stays in the original compact slot.
+    if !root.desktop: Image {
         x: root.pad;
         y: root.pad + 12px;
         width: root.narrow ? 0px : 64px;
