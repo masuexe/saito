@@ -748,6 +748,35 @@ fn oss_steal_expires_on_the_third_turn_change_for_either_side() {
 }
 
 #[test]
+fn oss_steal_keeps_a_step_destination_reserved_across_custom() {
+    use saito_battle::field::pflags;
+
+    let c = oss();
+    let mut b = setup(&c, [deck(&c), deck(&c)]);
+    confirm_picks(&mut b, 0, &[]);
+    cast_oss_chip(&mut b, 0, "steal", 200);
+    for _ in 0..2 {
+        open_next_custom_turn(&mut b);
+        confirm_picks(&mut b, 0, &[]);
+    }
+    let player = b.player(0).unwrap();
+    for _ in 0..40 {
+        fight_tick_on_side(&mut b, 0, keys::RIGHT);
+        if b.field.panel(4, 2).unwrap().flags & pflags::RESERVED != 0 {
+            break;
+        }
+    }
+    assert_eq!(b.objects.get(player).panel.x, 3);
+    assert_eq!(b.field.panel(4, 2).unwrap().reserver, Some(player));
+    b.gauge.value = saito_battle::hud::CustomGauge::FULL;
+    b.round.flags |= saito_battle::battle::battle_flags::GAUGE_FULL;
+    open_next_custom_turn(&mut b);
+    confirm_picks(&mut b, 0, &[]);
+    assert_eq!(b.objects.get(player).panel.x, 4);
+    assert_eq!(b.field.panel(4, 2).unwrap().alliance, 0);
+}
+
+#[test]
 fn oss_steal_refreshes_both_columns_and_retries_blocked_returns() {
     let c = oss();
     let mut b = setup(&c, [deck(&c), deck(&c)]);

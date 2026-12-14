@@ -6,6 +6,7 @@ local dimming_chips = require("@exelib/dimming")
 local hitbox = require("./hitbox")
 local collision = require("../rules/collision")
 local sparks = require("./sparks")
+local panels = require("@exelib/panels")
 local regions = require("@exelib/regions")
 
 local grab = {}
@@ -17,7 +18,6 @@ local FALL_SOUND = asset.sound("steal-fall")
 local START_Z, FALL_SPEED = 0x100_0000, 0x8_0000
 local HOLD_TICKS, WAIT = 20, 60
 local OCCUPATION_DAMAGE = 10
-local OCCUPIED = 0x3F80_0000
 
 type PodState = { timer: number, bonus: number }
 type CtrlState = { bonus: number }
@@ -61,7 +61,7 @@ local pod_kind = new.kind {
             local pan = field.panel(x, y)
             if pan and pan.alliance ~= me.alliance then
                 local flags = field.flags(x, y)
-                if bit32.btest(flags, OCCUPIED) then
+                if bit32.btest(flags, panels.OCCUPIED) then
                     hitbox.spawn(me, {
                         panel_x = x,
                         panel_y = y,
@@ -148,7 +148,7 @@ grab.controller = new.kind {
 local function return_column(x: number): boolean
     for y = 1, 3 do
         local p = field.panel(x, y)
-        if p and p.alliance ~= p.home and bit32.btest(field.flags(x, y), OCCUPIED) then
+        if p and p.alliance ~= p.home and bit32.btest(field.flags(x, y), panels.OCCUPIED) then
             return false
         end
     end
