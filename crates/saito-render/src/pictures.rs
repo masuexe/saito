@@ -558,6 +558,13 @@ mod tests {
         c.rules.as_mut().unwrap().effects.load_sets_part_palette = true;
         let shifted_img = sprite_frame(&bug_graphics, &c, sprite, 0, 1).expect("renders shifted palette");
         assert_eq!(shifted_img.rgba, [0, 0, 0xFF, 0xFF]);
+
+        // Bottom-anchoring a shorter sprite inside a taller shared preview height pads transparent rows on top
+        // so both sprites render at identical pixel scale and share a ground baseline (`S-345`).
+        let anchored = sprite_frame_anchored(&graphics, &c, sprite, 0, 1, Some(6)).expect("renders anchored sprite");
+        assert_eq!((anchored.width, anchored.height), (1, 6));
+        assert!(anchored.rgba[..5 * 4].iter().all(|&b| b == 0), "top padding rows must stay transparent");
+        assert_eq!(&anchored.rgba[5 * 4..], &[0, 0xFF, 0, 0xFF], "sprite body must sit on the bottom baseline");
     }
 
     #[test]

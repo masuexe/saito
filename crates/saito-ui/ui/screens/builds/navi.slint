@@ -38,8 +38,9 @@ export struct NaviCard {
 
 // One of the build's choices the build's navi has: an optional heading ("STYLE", "ELEMENT"), its presets by name, in
 // capitals ("LIGHT", "DARK"), the one the build is on, the choice's place among the game's (its focus key's index),
-// the number of grid columns (0: single auto-sized row), and an optional split count separating the left and right
-// grid boxes (e.g. EXE2's 2×2 elemental Styles on the left + 1×2 Normal/HubStyle on the right).
+// the number of grid columns (0: single auto-sized row), an optional split count separating the left and right grid
+// boxes (e.g. EXE2's 2×2 elemental Styles on the left + 1×2 Normal/HubStyle on the right), and whether a single-row
+// switcher centers its heading and segmented box horizontally (OSS character switcher, `S-345`).
 export struct NaviChoice {
     label: string,
     presets: [string],
@@ -47,6 +48,7 @@ export struct NaviChoice {
     index: int,
     columns: int,
     split: int,
+    centered: bool,
 }
 
 // One of the forms the selector offers: its face, its name, whether the build has it, whether the build's problems are
@@ -329,6 +331,7 @@ component ChoiceSeg inherits Rectangle {
         font-size: 11px;
         font-weight: 700;
         letter-spacing: 1px;
+        horizontal-alignment: root.choice.centered ? center : left;
         vertical-alignment: center;
         overflow: elide;
     }
@@ -338,7 +341,7 @@ component ChoiceSeg inherits Rectangle {
     property <color> active-frame: Theme.active-border;
 
     if !root.grid: Rectangle {
-        x: 0;
+        x: root.choice.centered ? max(0px, (parent.width - self.width) / 2) : 0px;
         y: root.label-h;
         width: min(parent.width, segments.preferred-width);
         height: root.row-h;
