@@ -1575,11 +1575,18 @@ fn bass_shakes_on_each_contact_before_combined_damage() {
 fn oss_shake_follows_contacts_even_when_damage_is_delayed_or_has_no_shake() {
     // Roll's twelve slaps precede one damage submission. ClockMan uses
     // the damage-only entry. FireMan submits the hit and shake together.
-    for (chip, damage, contacts) in [("roll", 60, 12), ("clockman", 120, 0), ("fireman", 110, 1)] {
+    for (chip, damage, contacts, delay) in [
+        ("roll", 60, 12, 0),
+        ("clockman", 120, 0, 0),
+        ("fireman", 110, 1, 0),
+        ("woodman", 70, 1, 30),
+        ("magicman", 100, 1, 36),
+    ] {
         let mut b = oss_retail_fight("waterworks-comp");
         let target = b.player(1).unwrap();
         give(&mut b, 0, chip);
         let mut refreshes = 0;
+        let mut before_damage = 0;
         for t in 0..750 {
             let previous = b.objects.get(target).shake_timer;
             fight_tick_on_side(&mut b, 0, if t == 0 { keys::A } else { 0 });
@@ -1588,7 +1595,11 @@ fn oss_shake_follows_contacts_even_when_damage_is_delayed_or_has_no_shake() {
                 assert!(b.is_dimmed());
                 refreshes += 1;
             }
+            if actor.hp == 1000 && actor.shake_timer > 0 {
+                before_damage += 1;
+            }
         }
+        assert!(before_damage >= delay, "{chip} shook for {before_damage} ticks before damage");
         assert_eq!(refreshes, contacts, "{chip}");
         assert_eq!(b.objects.get(target).hp, 1000 - damage, "{chip}");
     }

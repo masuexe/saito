@@ -23,9 +23,12 @@ local function wood_column(me: Object, n: number, hit: boolean)
         if p and p.alliance ~= me.alliance and field.solid(x, y) then
             if hit then
                 if scene.target_at(me, x, y) then
-                    strike.panel(me, x, y, me.damage, 4, 2)
+                    strike.settle(me, x, y, me.damage, 4, 2)
                 end
             else
+                -- Atk02 shakes on emergence (0x021A88D4), then submits
+                -- damage alone at 0x021A89BE when the spike expires.
+                strike.shake(me, x, y)
                 scene.fx(me, WOOD, x, y)
                 battle.play_sound(SPIKE)
             end
