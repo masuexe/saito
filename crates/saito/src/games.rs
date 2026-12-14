@@ -182,6 +182,8 @@ pub struct Games {
     extra_sound: HashMap<String, Arc<saito_audio::m4a::SoundBank>>,
     /// The `RomSource` for which optional extra sound loading was already kicked off.
     extra_sound_source: Option<RomSource>,
+    /// Changes when another game's music becomes available, even during a practice battle.
+    pub music_revision: u64,
 }
 
 /// Where a browser or a phone keeps its copies of the Legacy Collection's ROMs ([`Games::keep_copies`]), and any device
@@ -498,6 +500,7 @@ impl Games {
     /// Record audio-only sound banks extracted on a background thread.
     pub fn set_extra_sound(&mut self, banks: Vec<(String, Arc<saito_audio::m4a::SoundBank>)>) {
         self.extra_sound.extend(banks);
+        self.music_revision += 1;
     }
 
     #[cfg(test)]
@@ -600,10 +603,9 @@ impl Games {
             let gained_art = now_art != had_art;
             let gained_backdrop = !had_backdrop && self.backdrop_source().is_some();
             let gained_oss = wants_oss && !had_oss && has_oss(self.source.as_ref());
-            if gained_art {
+            // A loaded game's background pool records which other ROMs were available at extraction.
+            if gained_art || has_roms {
                 self.reload_all();
-            } else if gained_oss {
-                self.reload_where(|id| id == exe1_compat::ROOT);
             }
             let any_playable = unlocked > 0 || !self.playable().is_empty();
             if any_playable || gained_art || gained_backdrop || gained_oss {
@@ -637,7 +639,7 @@ impl Games {
         }
         self.extra_sound_source = None;
         self.load_extra_sound();
-        if gained_art {
+        if gained_art || grew_archives || unlocked > 0 {
             self.reload_all();
         } else if gained_oss {
             self.reload_where(|id| id == exe1_compat::ROOT);
@@ -808,6 +810,7 @@ impl Games {
             others: Vec::new(),
             extra_sound: HashMap::new(),
             extra_sound_source: None,
+            music_revision: 0,
         }
     }
 
@@ -1072,14 +1075,10 @@ impl Games {
             .as_ref()
             .and_then(|s| s.vol_dat_for_game(id))
             .or_else(|| Some(copies().join(vol_file)));
-        let roms = self.source.as_ref().map(|source| match entry.and_then(|e| e.recipe.as_ref()) {
-            Some(recipe) => {
-                let mut codes = recipe.roms().to_vec();
-                codes.extend(recipe.optional_roms().iter().cloned());
-                source.for_codes(&codes)
-            }
-            None => source.clone(),
-        });
+        // Each recipe selects its own ROMs. The background pool needs the whole source,
+        // including the collection alongside a standalone DS image. Only legacy replays
+        // require a single mount (roms_for).
+        let roms = self.source.clone();
         game::Options { roms, content, pool, hd_art_fallback, ..game::Options::default() }
     }
 
@@ -1094,6 +1093,7 @@ impl Games {
             }
             Step::Done(Ok(done)) => {
                 let (loaded, other) = *done;
+                self.music_revision += 1;
                 State::Ready(Rc::new(Ready { loaded, tracks: Default::default(), graphics: std::cell::RefCell::new(other.into_iter().collect()), runtime: false.into() }))
             }
             Step::Done(Err(why)) => {
@@ -1772,8 +1772,9 @@ mod tests {
         assert!(newer.exists());
         games.chosen.push(path.clone());
         assert_eq!(games.chosen_images(), [path.clone()]);
-        assert_eq!(games.options("exe1", None).roms, Some(source.with_files(vec![path.clone()])));
-        assert_eq!(games.options("oss", None).roms, Some(files.clone()));
+        let combined = source.with_files(vec![path.clone()]);
+        assert_eq!(games.options("exe1", None).roms, Some(combined.clone()));
+        assert_eq!(games.options("oss", None).roms, Some(combined));
         let loaded = game::load("oss", &games.options("oss", None)).unwrap_or_else(|e| panic!("{e}"));
         check_oss_music(&loaded, &path);
         drop(loaded);
@@ -1890,6 +1891,103 @@ mod tests {
         assert_eq!(games.options("oss", None).hd_art_fallback, Some(vol1_dat));
     }
 
+    fn write_oss_header(path: &Path) {
+        let mut fake_ds = vec![0u8; 0x400];
+        fake_ds[0x0C..0x10].copy_from_slice(b"B6XJ");
+        fake_ds[0x20..0x24].copy_from_slice(&0x200u32.to_le_bytes());
+        fake_ds[0x2C..0x30].copy_from_slice(&0x10u32.to_le_bytes());
+        fake_ds[0x40..0x44].copy_from_slice(&0x220u32.to_le_bytes());
+        fake_ds[0x44..0x48].copy_from_slice(&0x10u32.to_le_bytes());
+        fake_ds[0x48..0x4C].copy_from_slice(&0x240u32.to_le_bytes());
+        fake_ds[0x4C..0x50].copy_from_slice(&0x08u32.to_le_bytes());
+        std::fs::write(path, fake_ds).unwrap();
+    }
+
+    #[test]
+    fn oss_practice_keeps_collection_roms_when_a_volume_is_added() {
+        use saito_extract::source::testing::{archive, fake_rom};
+
+        let mut games = Games::of(Vec::new());
+        for id in ["oss", "exe6"] {
+            let recipe = games.recipe_of(id, &read(id).unwrap()).unwrap();
+            games.list.push(Entry { recipe: Some(recipe), ..Entry::of(id, State::NoRoms) });
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("oss.nds");
+        write_oss_header(&path);
+        let files = RomSource::Files(vec![path.clone()]);
+        assert_eq!(games.found(files.clone()), 1);
+        assert_eq!(games.options("oss", None).roms, Some(files.clone()));
+        games.list[0].state = State::Loading(0.4);
+
+        let lc = tempfile::tempdir().unwrap();
+        let roms = ["BR6E", "BR5E", "BR6J", "BR5J"].map(|c| (format!("{c}.srl"), fake_rom(c, 0x100)));
+        archive(&lc.path().join("exe/data/exe6.dat"), &roms.iter().map(|(n, r)| (n.as_str(), r.as_slice())).collect::<Vec<_>>());
+        let collection = RomSource::at(lc.path()).unwrap();
+        assert!(games.import_source(collection.clone(), lc.path(), false));
+        assert_eq!(games.roms_for("oss"), Some(files), "legacy replay mounts only the DS image");
+        assert_eq!(games.options("oss", None).roms, Some(collection.with_files(vec![path])));
+        games.step("oss", Step::Done(Err("stale load".into())));
+        assert!(matches!(games.list[0].state, State::NotLoaded));
+        assert!(matches!(games.list[1].state, State::NotLoaded));
+    }
+
+    #[test]
+    #[ignore = "requires SAITO_ROMS with OSS and EXE6, and SAITO_ENABLE_OSS"]
+    fn oss_practice_draws_exe6_backgrounds_and_plays_their_music() {
+        use crate::music::{self, Music};
+        use saito_audio::{BankId, BattleAudio, SoundCue};
+
+        let mut games = Games::of(Vec::new());
+        games.source = Some(RomSource::from_env().unwrap());
+        let load = |games: &mut Games, id: &str| {
+            let content = crate::contents::dir(id).unwrap();
+            let recipe = games.recipe_of(id, &read(id).unwrap()).unwrap();
+            games.list.push(Entry { recipe: Some(recipe), content, ..Entry::of(id, State::NotLoaded) });
+            let loaded = game::load(id, &games.options(id, None)).unwrap_or_else(|e| panic!("{e}"));
+            games.step(id, Step::Done(Ok(Box::new((loaded, None)))));
+        };
+        load(&mut games, "oss");
+        let oss = games.read("oss").unwrap();
+        let backgrounds = crate::screens::practice::background_list(&oss, "oss");
+        assert!(backgrounds.iter().any(|key| key == "exe6:graveyard"));
+        let id = oss.content().background_handle("exe6", "graveyard").unwrap();
+        let graphics = oss.loaded.graphics.game_graphics();
+        graphics.wait_backgrounds(oss.content(), [id]);
+        assert!(saito_render::still::background(&graphics, oss.content(), id, 120, 80).is_some());
+        // Start before EXE6 finishes loading. Its background is already selectable.
+        let revision = games.music_revision;
+        let (banks, songs) = music::sound(&games, &oss, &Music::Background).unwrap();
+        let mut audio = BattleAudio::with_banks(banks, songs);
+        audio.set_round_music(music::round_music(&games, &oss, &Music::Background));
+        audio.round(id);
+        audio.handle(&[SoundCue::Music(oss.content().defs.roles().link_battle_music(true))]);
+        audio.tick(&mut Vec::new());
+        assert!(audio.playing_music_of(BankId(0)).is_some());
+
+        load(&mut games, "exe6");
+        assert_ne!(games.music_revision, revision);
+        let exe6 = games.read("exe6").unwrap();
+        let check_song = |audio: &mut BattleAudio, song: &str| {
+            let mut samples = Vec::new();
+            for _ in 0..30 {
+                audio.tick(&mut samples);
+            }
+            assert_eq!(audio.playing_music_of(BankId(0)), None);
+            assert_eq!(audio.playing_music_of(BankId(1)), Some(exe6.loaded.theme(song).unwrap().song));
+            assert!(samples.iter().flatten().any(|v| v.abs() > 0.001));
+        };
+        audio.set_round_music(music::round_music(&games, &oss, &Music::Background));
+        audio.round(id);
+        check_song(&mut audio, "crossover-battle");
+
+        let picked = Music::Theme { game: "exe6".into(), song: "boss-battle".into() };
+        assert!(music::offered_for_practice(&games, &[]).contains(&picked));
+        let (banks, songs) = music::sound(&games, &oss, &picked).unwrap();
+        audio.set_songs(banks, songs);
+        check_song(&mut audio, "boss-battle");
+    }
+
     #[test]
     fn exe1_only_accepts_oss_voice_donor_and_invalidates_in_flight_load() {
         use saito_extract::source::testing::{archive, fake_rom};
@@ -1917,15 +2015,7 @@ mod tests {
         games.list[0].state = State::Loading(0.4);
         let ds_dir = tempfile::tempdir().unwrap();
         let ds_path = ds_dir.path().join("oss.nds");
-        let mut fake_ds = vec![0u8; 0x400];
-        fake_ds[0x0C..0x10].copy_from_slice(b"B6XJ");
-        fake_ds[0x20..0x24].copy_from_slice(&0x200u32.to_le_bytes());
-        fake_ds[0x2C..0x30].copy_from_slice(&0x10u32.to_le_bytes());
-        fake_ds[0x40..0x44].copy_from_slice(&0x220u32.to_le_bytes());
-        fake_ds[0x44..0x48].copy_from_slice(&0x10u32.to_le_bytes());
-        fake_ds[0x48..0x4C].copy_from_slice(&0x240u32.to_le_bytes());
-        fake_ds[0x4C..0x50].copy_from_slice(&0x08u32.to_le_bytes());
-        std::fs::write(&ds_path, &fake_ds).unwrap();
+        write_oss_header(&ds_path);
 
         assert!(
             games.import_source(RomSource::Files(vec![ds_path]), ds_dir.path(), false),
