@@ -21,6 +21,12 @@ This document specifies saito's built-in **HD Vector PET (`pet-hd`)** theme and 
 | :--- | :--- | :--- |
 | `pet-hd` (default) | 高清 PET / HD PET / HD PET | HD vector PET aesthetic inspired by Battle Network Legacy Collection: dual-tone geometric frames, chamfered 3-state buttons with hard drop-offset shadows, slanted progress/slider bars, and per-game EXE2/3/4/5/6 palettes. |
 
+### Play highlights
+
+The UI color picker edits the primary palette and the Play screen's secondary color independently. Both use the same global or per-game scope. The secondary defaults to gold (`#FFDA79`). Its settings keys are `ui_secondary_color` and `ui_secondary_colors_by_game`. The selected row and Host button use the chosen fill, with text contrast adjusted for light and dark surfaces. The video tint follows the primary palette.
+
+The existing `pet_grid` theme key draws a mirrored circuit board above the optional video or theme image. Turning the video off leaves the traces in place. Reduced motion freezes the pulses.
+
 ### `pet-hd` Per-Game Palettes
 
 | Role | EXE2 (Hub Style Viridian) | EXE3 (Silver Obsidian) | EXE4 (Violet PET) | EXE5 (Colonel Olive PET) | EXE6 (Cyber-Blue PET) |
@@ -94,6 +100,7 @@ bar_start = "#1A9BFF"
 bar_end = "#5AF4FF"
 
 [backdrop]
+# Mirrored circuit traces and moving lights, layered over the optional backdrop.
 kind = "pet_grid" # "pet_grid" | "hexagons" | "isometric_grid" | "starfield"
 color = "#60FAFF"
 strength = 0.11

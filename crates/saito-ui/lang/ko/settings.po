@@ -983,3 +983,9 @@ msgstr "원작"
 msgctxt "opponent colors"
 msgid "Same"
 msgstr "같은 색"
+
+msgid "Primary"
+msgstr "주 색상"
+
+msgid "Secondary"
+msgstr "보조 색상"

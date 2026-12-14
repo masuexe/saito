@@ -188,9 +188,13 @@ export struct Ground {
     from: int,
 }
 
-// The paths the grounds' patterns are drawn with, each over the window and one of its tiles more each way: the
-// hexagons, the isometric grid's lines, and the starfield's three layers of dots (the white, the fainter white,
-// the brighter in the pattern's color). The app draws them for the window's size (`look.rs`).
+// Each leg covers a fraction of its trace's clock. The endpoints are in window units.
+export struct CircuitSegment {
+    x: float, y: float, dx: float, dy: float,
+    start: float, end: float, phase: float, seconds: float,
+}
+
+// Repeating paths include an extra tile for scrolling. PET traces remain stationary.
 export struct PatternPaths {
     hexagons: string,
     isometric-grid: string,
@@ -198,6 +202,7 @@ export struct PatternPaths {
     far-stars: string,
     bright-stars: string,
     pet-grid: string,
+    pulses: [CircuitSegment],
 }
 
 // A device without the Legacy Collection looks for a computer nearby that has it, which sends it (src/nearby.rs;
@@ -964,8 +969,8 @@ component GroundLayer inherits Rectangle {
     property <Look> look: root.ground.look;
     property <PatternKind> kind: root.look.pattern;
     property <bool> stars: root.kind == PatternKind.starfield;
-    property <float> tile-width: root.kind == PatternKind.hexagons ? 42 : root.kind == PatternKind.isometric-grid ? 92 : root.kind == PatternKind.pet-grid ? 44 : 292;
-    property <float> tile-height: root.kind == PatternKind.hexagons ? 72.75 : root.kind == PatternKind.isometric-grid ? 53.116 : root.kind == PatternKind.pet-grid ? 44 : 244;
+    property <float> tile-width: root.kind == PatternKind.hexagons ? 42 : root.kind == PatternKind.isometric-grid ? 92 : 292;
+    property <float> tile-height: root.kind == PatternKind.hexagons ? 72.75 : root.kind == PatternKind.isometric-grid ? 53.116 : 244;
     property <float> shown: root.ground.from == 0 ? 1 : sweep.t;
     // Where the edge is: past it, on the side the ground came from, is this ground.
     property <length> edge: root.ground.from < 0 ? root.shown * root.width : (1 - root.shown) * root.width;
@@ -1023,15 +1028,37 @@ component GroundLayer inherits Rectangle {
                 opacity: Theme.backdrop-image-opacity;
             }
 
-            Rectangle {
+            // PET traces sit above either backdrop. Only the lights move, never the cached board.
+            if root.kind == PatternKind.pet-grid: Rectangle {
+                Path {
+                    commands: Shell.patterns.pet-grid;
+                    viewbox-width: self.width / 1px;
+                    viewbox-height: self.height / 1px;
+                    stroke: root.look.pattern-color.with-alpha(min(1, root.look.pattern-strength * 1.8));
+                    stroke-width: 1.2px;
+                    cache-rendering-hint: true;
+                }
+                for run in Shell.patterns.pulses: Rectangle {
+                    property <float> t: (mod(root.drift / run.seconds + run.phase, 1) - run.start) / (run.end - run.start);
+                    visible: self.t >= 0 && self.t < 1;
+                    x: (run.x + self.t * run.dx) * 1px - self.width / 2;
+                    y: (run.y + self.t * run.dy) * 1px - self.height / 2;
+                    width: 11px;
+                    height: 2px;
+                    transform-rotation: run.dy == 0 ? 0deg : run.dx == 0 ? 90deg : run.dx * run.dy > 0 ? 45deg : -45deg;
+                    background: root.look.pattern-color.mix(root.look.text, 0.45).with-alpha(min(1, root.look.pattern-strength * 6));
+                }
+            }
+
+            if root.kind != PatternKind.pet-grid: Rectangle {
                 x: -1px * mod(root.drift * 5 + root.rush * 42 * 9, root.tile-width);
                 y: -1px * mod(root.drift * 2.2, root.tile-height);
                 width: parent.width + root.tile-width * 1px;
                 height: parent.height + root.tile-height * 1px;
                 cache-rendering-hint: true;
-                // The hexagons, isometric grid, PET diagonal grid, or the starfield's white dots.
+                // The hexagons, isometric grid, or the starfield's white dots.
                 Path {
-                    commands: root.kind == PatternKind.hexagons ? Shell.patterns.hexagons : root.kind == PatternKind.isometric-grid ? Shell.patterns.isometric-grid : root.kind == PatternKind.pet-grid ? Shell.patterns.pet-grid : Shell.patterns.stars;
+                    commands: root.kind == PatternKind.hexagons ? Shell.patterns.hexagons : root.kind == PatternKind.isometric-grid ? Shell.patterns.isometric-grid : Shell.patterns.stars;
                     stroke: root.stars ? transparent : root.look.pattern-color.with-alpha(root.look.pattern-strength);
                     stroke-width: 1px;
                     fill: root.stars ? #ffffff.with-alpha(root.look.pattern-strength) : transparent;
@@ -1409,7 +1436,7 @@ export component Header inherits Rectangle {
         width: 3px;
         height: 23px;
         visible: !root.logo;
-        background: Theme.cursor;
+        background: !Theme.handheld && Shell.screen == Screen.play ? Theme.secondary : Theme.cursor;
     }
 
     Rectangle {
@@ -1512,6 +1539,17 @@ export component Header inherits Rectangle {
         opacity: arrive.t;
     }
 
+    if root.game && !Theme.handheld && Shell.screen == Screen.play && root.title-end + 54px < game.x: Path {
+        x: game.x - 42px;
+        y: (parent.height - self.height) / 2;
+        width: 26px;
+        height: 13px;
+        viewbox-width: 26;
+        viewbox-height: 13;
+        commands: "M6 0H10L4 13H0ZM14 0H18L12 13H8ZM22 0H26L20 13H16Z";
+        fill: Theme.secondary;
+    }
+
     // The game.
     game := Stepper {
         x: parent.width - root.pad - self.width;
@@ -1533,13 +1571,14 @@ export component Header inherits Rectangle {
 // A key's cap. (With no text it is nothing, and takes no room: `visible` on a component's own root would copy
 // the component into every user.)
 component KeyCap inherits Rectangle {
+    in property <bool> danger;
     in property <string> text;
     height: 22px;
     width: root.text == "" ? 0px : max(22px, cap.preferred-width + 12px);
     Rectangle {
-        background: root.text != "" ? Theme.raised : transparent;
+        background: root.danger ? #391d29 : root.text != "" ? Theme.raised : transparent;
         border-width: root.text == "" ? 0px : 1px;
-        border-color: Theme.line;
+        border-color: root.danger ? #c57670 : Theme.line;
         border-radius: 2px;
     }
 
@@ -1548,12 +1587,13 @@ component KeyCap inherits Rectangle {
         y: parent.height - 2px;
         width: max(0px, parent.width - 2px);
         height: 1px;
-        background: Theme.line;
+        background: root.danger ? #c57670 : Theme.line;
     }
-
     cap := Text {
+        x: 0;
+        width: parent.width;
         text: root.text;
-        color: Theme.text;
+        color: root.danger ? #ffdad1 : Theme.text;
         font-family: Theme.mono;
         font-size: 11px;
         font-weight: 700;
@@ -1654,6 +1694,7 @@ export component HintView inherits Rectangle {
     }
 
     first := KeyCap {
+        danger: Shell.screen == Screen.play && root.hint.key == "Del" && !Nav.pad && root.shown;
         x: root.glyph;
         text: !root.shown ? "" : (Nav.pad ? root.pad-cap : root.hint.key);
     }
@@ -1667,7 +1708,7 @@ export component HintView inherits Rectangle {
         x: second.x + second.width + (second.x + second.width > root.glyph ? 5px : 0px);
         width: self.preferred-width;
         text: root.shown ? root.hint.text : "";
-        color: Theme.muted;
+        color: first.danger ? (Theme.text.red < 128 ? #791c24 : #ffb9b0) : Theme.muted;
         font-family: Theme.body;
         font-size: 12px;
         vertical-alignment: center;
