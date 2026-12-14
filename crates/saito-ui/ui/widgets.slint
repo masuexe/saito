@@ -403,24 +403,24 @@ export component Button inherits Rectangle {
         line: root.danger-fill ? #c57670 : root.secondary ? Theme.secondary : root.outlined && root.enabled && !root.hover-lit ? Theme.detail.with-alpha(0.55) : root.kind == ButtonKind.text ? transparent : !root.enabled ? Theme.dim : (root.kind == ButtonKind.main ? Theme.active-border : Theme.line);
     }
 
-    // Hairline cracks stay in the Delete button's top and right padding.
+    // Run the main fractures through the gaps around the icon and label.
     if root.danger-fill && root.enabled: Rectangle {
-        x: parent.width - self.width - 1px;
+        x: 1px;
         y: root.dip + 1px;
-        width: 20px;
-        height: 22px;
+        width: parent.width - 2px;
+        height: parent.height - 2px;
         Path {
-            viewbox-width: 20;
-            viewbox-height: 22;
-            commands: "M15 0L13 3.5 14 6.5 11.5 10 12.5 13.5 10 21 M14 6.5L9 5 6.5 6 0 3 M14 6.5L20 3.5";
-            stroke: root.hover-lit ? #ffd6c9aa : #ffc6ba80;
+            viewbox-width: 67;
+            viewbox-height: 30;
+            commands: "M60 0L56 7 48 5 43 7 34 4 29 9 30 15 26 21 27 24 17 30 M56 7L67 3 M56 7L60 13 58 19 61 24 59 30 M0 14L8 20 13 18 17 23 27 24 M8 20L5 26 6 30";
+            stroke: root.hover-lit ? #ffd6c997 : #ffc6ba75;
             stroke-width: 0.9px;
         }
         Path {
-            viewbox-width: 20;
-            viewbox-height: 22;
-            commands: "M9 5L7 1 M13 3.5L16.5 5.25 17 9 13 8 M17 9L20 12 M12.5 13.5L16 16 16.5 19";
-            stroke: root.hover-lit ? #ffd6c96b : #ffc6ba4d;
+            viewbox-width: 67;
+            viewbox-height: 30;
+            commands: "M0 5L10 8 16 5 24 10 29 9 M16 5L14 0 M10 8L11 13 8 20 0 23 M8 20L12 25 11 28 M34 4L33 0 M48 5L46 0 M52 6L55 11 60 13 63 9 67 10 M63 9L62 5 M58 19L53 23 45 22 39 26 27 24 M39 26L41 30 M53 23L51 28 M30 15L37 14 43 7 M17 23L20 28";
+            stroke: root.hover-lit ? #ffd6c963 : #ffc6ba46;
             stroke-width: 0.7px;
         }
     }
