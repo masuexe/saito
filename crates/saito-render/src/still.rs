@@ -103,7 +103,7 @@ pub fn field(graphics: &GameGraphics, b: &Battle, keep: &[ObjectRef]) -> Vec<u32
     let mut layer = Layer::new(2, 2);
     stage.draw_field(&only, &mut layer, b.setup.local_side, &view, &mut problems);
     let mut list = SpriteList::default();
-    crate::objects::queue_objects(&only, &graphics, &view, &[b.setup.local_side], &mut list, &mut problems, false, crate::Enhancements::NONE);
+    crate::objects::queue_objects(&only, &graphics, &view, &[b.setup.local_side], crate::compose::Size::ORIGINAL, &mut list, &mut problems, false, crate::Enhancements::NONE);
     let parts = list.into_parts();
     picture(layer, &parts)
 }

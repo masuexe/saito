@@ -1333,11 +1333,12 @@ pub fn draw<'a>(
         // local navi's status is reset (`sub_80144C0`), unless its form's
         // reset puts it back (EXE5's SearchSoul, 0x08011C0C: the chip HUD's
         // `opponent`). On a screen of both each navi's are its own console's.
+        let filled = layer.size() != crate::compose::Size::ORIGINAL;
         let link = b.setup.settings.effects & saito_battle::setup::effects::LINK != 0;
         let shows_opponent = b.chip_hud_for(local).opponent;
         for side in 0..2u8 {
             if let Some(r) = b.player(side).filter(|_| side == local || (seat.draws_other() && (!link || shows_opponent))) {
-                icon_parts(b, graphics, r, view, seat, list, problems);
+                icon_parts(b, graphics, r, view, seat, filled, list, problems);
             }
         }
     }
@@ -1354,6 +1355,7 @@ pub fn draw<'a>(
     // (On a screen of both, none under a navi: both navis' HP are in the
     // corners' boxes; and the right console's none under what the left's
     // numbers.)
+    let filled = layer.size() != crate::compose::Size::ORIGINAL;
     let navi = |r: ObjectRef| (0..2).any(|side| b.player(side) == Some(r));
     let numbered_left = |r: ObjectRef| b.hp_numbers[(local ^ 1) as usize & 1].iter().flatten().any(|n| n.object == r);
     for e in state.hp_numbers.iter().flatten().filter(|_| !blind) {
@@ -1366,7 +1368,7 @@ pub fn draw<'a>(
         }
         let o = b.objects.get(number.object);
         let p = project_hud((o.pos.x, o.pos.y, o.pos.z), view);
-        if !on_screen(p) {
+        if !on_screen(p) || (filled && crate::objects::combatant_parked_offscreen(b, number.object)) {
             continue;
         }
         // The damage taken instead (`sub_801C296`'s flag 0x10), from the
@@ -2563,18 +2565,20 @@ fn on_screen(p: crate::objects::Projected) -> bool {
 /// the screen (seen or not), but not while its navi chip's navi stands in
 /// for it. As `seat`'s console draws them, where it puts them (`view` the
 /// view drawn).
+#[allow(clippy::too_many_arguments)]
 fn icon_parts<'a>(
     b: &Battle,
     graphics: &crate::graphics::Graphics<'a>,
     r: ObjectRef,
     view: &View,
     seat: Seat,
+    filled: bool,
     list: &mut SpriteList<'a>,
     problems: &mut Problems,
 ) {
     let o = b.objects.get(r);
     if b.game_rules().effects.chip_icons == ChipIcons::NaviOffset {
-        return own_icon_parts(b, graphics, r, view, seat, list, problems);
+        return own_icon_parts(b, graphics, r, view, seat, filled, list, problems);
     }
     let vanished = o.actor.is_some_and(|a| b.actors.get(a).status & status::VANISHED != 0);
     if o.chips_held == 0 || vanished || !b.chip_hud_for(o.alliance).icons {
@@ -2596,7 +2600,7 @@ fn icon_parts<'a>(
         icon
     };
     let p = project_hud((o.pos.x, o.pos.y, o.pos.z), view);
-    if !on_screen(p) {
+    if !on_screen(p) || (filled && crate::objects::combatant_parked_offscreen(b, r)) {
         return;
     }
     let fine = project_hud_fine((o.pos.x, o.pos.y, o.pos.z), view);
@@ -2650,12 +2654,14 @@ fn icon_parts<'a>(
 /// there (its trait `no_icon_when_next`: EXE4's souls' chips, 0x0801502E)
 /// leaves the icons to the chips after it. As `seat`'s console draws
 /// them, where it puts them (`view` the view drawn).
+#[allow(clippy::too_many_arguments)]
 fn own_icon_parts<'a>(
     b: &Battle,
     graphics: &crate::graphics::Graphics<'a>,
     r: ObjectRef,
     view: &View,
     seat: Seat,
+    filled: bool,
     list: &mut SpriteList<'a>,
     problems: &mut Problems,
 ) {
@@ -2665,7 +2671,7 @@ fn own_icon_parts<'a>(
         return;
     }
     let p = project_hud((o.pos.x, o.pos.y, o.pos.z), view);
-    if !on_screen(p) {
+    if !on_screen(p) || (filled && crate::objects::combatant_parked_offscreen(b, r)) {
         return;
     }
     let fine = project_hud_fine((o.pos.x, o.pos.y, o.pos.z), view);
@@ -4654,5 +4660,72 @@ mod tests {
         // Column 7 (tile 7 -> color 8) ends at shift + 56..64; shift + 64 must remain clear.
         assert_eq!(layer.pixels[row + shift + 56], frame_pal[8]);
         assert_eq!(layer.pixels[row + shift + 64], 0x8000);
+    }
+
+    /// S-351: On Fill Screen, opponent HP numbers and stacked chip icons must not
+    /// appear in the extended margins when a combatant is parked off-screen
+    /// (e.g. ToadMan at panel (0, 0) -> projected x = -20).
+    #[test]
+    fn fill_screen_hides_hp_number_and_chip_icons_for_offscreen_parked_combatant() {
+        let mut b = battle();
+        b.tick(&[saito_battle::input::PlayerTick::default(); 2], Default::default());
+        let p0 = b.player(0).unwrap();
+        let p1 = b.player(1).unwrap();
+        b.show_hp(p1, 0, 0, false, Some(0));
+        // Park both combatants at panel (0, 0): projected (-20, 60), which is within
+        // GBA's `on_screen` margin (-32..272) but outside the original 240x160 screen.
+        let offscreen = saito_battle::object::Vec3::px(-140, -20, 0);
+        b.objects.get_mut(p0).pos = offscreen;
+        b.objects.get_mut(p1).pos = offscreen;
+        b.objects.get_mut(p0).chips_held = 1;
+        b.hands[0].ids[0] = Some(ChipHandle(0));
+        b.hands[0].cursor = 0;
+
+        let mut h = hud();
+        h.enemy_digits = std::array::from_fn(|_| Tiles { pixels: vec![1; 20 * Tiles::TILE] });
+        h.hidden_icon = Tiles { pixels: vec![1; 4 * Tiles::TILE] };
+        let numbers = testing::asset_numbers(&b.content);
+        let assets = saito_assets::Bundle { hud: h, ..saito_assets::Bundle::default() };
+        let graphics = crate::graphics::Graphics::of(&assets).with_numbers(&numbers);
+
+        let mut state = HudState::default();
+        state.tick(&b, 0);
+        let seat = Seat::alone(0);
+        let view = crate::render::Renderer::view(&b);
+
+        let run = |b: &Battle, size: crate::compose::Size| {
+            let mut layer = Layer::new(1, 3);
+            let mut scratch = Layer::new(1, 3);
+            layer.set_size(size);
+            scratch.set_size(size);
+            let mut list = SpriteList::default();
+            let mut text = TextSink::original();
+            let mut problems = Problems::default();
+            let shared = shared_glyphs(b, &assets, &graphics, &state, seat, &text, &mut problems);
+            draw(
+                b,
+                &assets,
+                &graphics,
+                &state,
+                &shared,
+                (seat, &view, None, 0),
+                false,
+                Smooth::default(),
+                (&mut layer, &mut scratch),
+                &mut list,
+                &mut text,
+                &mut problems,
+            );
+            list.into_parts().len()
+        };
+
+        // On Fill Screen (427x160), neither p1's HP number nor p0's chip icon is queued.
+        let wide_parts = run(&b, crate::compose::Size::new(427, 160));
+        assert_eq!(wide_parts, 0, "off-screen parked combatant HUD sprites must stay hidden on Fill Screen");
+
+        // Returning p1 to the battlefield makes its HP number appear again on Fill Screen.
+        b.objects.get_mut(p1).pos = saito_battle::object::Vec3::px(60, 28, 0);
+        let back_parts = run(&b, crate::compose::Size::new(427, 160));
+        assert!(back_parts > 0, "on-field combatant HP number draws on Fill Screen");
     }
 }

@@ -87,16 +87,28 @@ impl<'a> SpriteList<'a> {
     /// [`insert_group`](Self::insert_group), each part with its [`Fine`]
     /// offset.
     pub fn insert_placed_group(&mut self, group: Vec<(usize, i32, SpritePart<'a>, Fine)>) {
-        if self.count + group.len() >= MAX_PARTS {
+        self.insert_placed_group_budgeted(group.into_iter().map(|(l, b, p, f)| (l, b, p, f, false)).collect());
+    }
+
+    /// Like [`insert_placed_group`](Self::insert_placed_group), but parts marked
+    /// `extra = true` (restored only for Fill Screen margins past the GBA
+    /// 240x160 culling window) do not count against `MAX_PARTS`, so restoring
+    /// peripheral parts never drops the sprite itself or displaces later HUD
+    /// parts.
+    fn insert_placed_group_budgeted(&mut self, group: Vec<(usize, i32, SpritePart<'a>, Fine, bool)>) {
+        let gba_parts = group.iter().filter(|(_, _, _, _, extra)| !*extra).count();
+        if gba_parts > 0 && self.count + gba_parts >= MAX_PARTS {
             return;
         }
-        for (layer, bucket, part, fine) in group {
+        for (layer, bucket, part, fine, extra) in group {
             if bucket < 0 || bucket as usize >= self.layers[layer].len() {
                 return;
             }
             let part = self.clipped(part);
             self.layers[layer][bucket as usize].push((part, None, fine));
-            self.count += 1;
+            if !extra {
+                self.count += 1;
+            }
         }
     }
 
@@ -606,11 +618,88 @@ fn body_palette(index: usize, o: &saito_battle::object::Object, viewer: u8, same
     index % 4 + 4 * usize::from(opponent)
 }
 
+/// Whether a projected point falls within the original 240x160 GBA screen.
+fn on_original_screen(p: Projected) -> bool {
+    (0..crate::compose::WIDTH as i32).contains(&p.x) && (0..crate::compose::HEIGHT as i32).contains(&p.y)
+}
+
+/// Whether a world-space position lies within the original 240x160 screen
+/// (symmetric under horizontal mirroring: `x in -120..=120`, `y - z in -80..80`).
+fn world_on_original_screen(pos: saito_battle::object::Vec3) -> bool {
+    let wx = (pos.x >> 16) as i16 as i32;
+    let wy = (pos.y >> 16) as i16 as i32;
+    let wz = (pos.z >> 16) as i16 as i32;
+    (-120..=120).contains(&wx) && (-80..80).contains(&(wy - wz))
+}
+
+/// Whether `r` is a player navi or combatant parked off the original 240x160
+/// screen to hide it (the original ROMs' way of hiding a burrowing, diving, or
+/// vanished navi):
+/// - With no active collision region, any position outside the symmetric
+///   original-screen bounds (GroundCross `AWAY = 0xB4_0000`, ToadMan `panel (0, 0)`,
+///   ChargeCross `OFF_FIELD_X = 0xB4_0000`, GyroMan `panel_x = 0`,
+///   MagnetMan `panel (10, 10)`, ShadowMan `AWAY = 0xA0_0000`).
+/// - Even while a collision region remains set (e.g. GroundCross Beast's
+///   `OFF_FIELD_X = 0xDC_0000`), coordinates far past the original edges that
+///   no active on-field motion (such as ChargeMan charging to `|wx| <= 138`)
+///   reaches.
+pub(crate) fn combatant_parked_offscreen(b: &Battle, r: ObjectRef) -> bool {
+    let o = b.objects.get(r);
+    let combatant = is(b, o, EngineKind::Player) || b.round.alive_actors.iter().flatten().any(|slot| *slot == Some(r));
+    if !combatant {
+        return false;
+    }
+    let wx = (o.pos.x >> 16) as i16 as i32;
+    let wy = (o.pos.y >> 16) as i16 as i32;
+    let wz = (o.pos.z >> 16) as i16 as i32;
+    let wyz = wy - wz;
+    if wx.abs() >= 180 || !(0..=64).contains(&wy) || wyz <= -100 || wyz >= 100 {
+        return true;
+    }
+    let no_hit_region = o.collision.is_none_or(|c| b.collision.get(c).region.is_none());
+    no_hit_region && !world_on_original_screen(o.pos)
+}
+
+/// Whether object `r` is hidden off the original 240x160 screen on a filled
+/// window (either a parked-offscreen combatant itself, or an overlay/attachment/
+/// visual riding on that combatant at its off-screen parking spot).
+fn is_parked_offscreen(
+    b: &Battle,
+    r: ObjectRef,
+    o: &Object,
+    s: &saito_battle::object::sprite::Sprite,
+    pos: saito_battle::object::Vec3,
+) -> bool {
+    if combatant_parked_offscreen(b, r) {
+        return true;
+    }
+    let Some(owner) = s.look.attach.map(|(owner, _)| owner).or(o.related[0]) else {
+        return false;
+    };
+    if owner == r {
+        return false;
+    }
+    let owner_obj = b.objects.get(owner);
+    if owner_obj.flags & flags::ACTIVE == 0 || !combatant_parked_offscreen(b, owner) {
+        return false;
+    }
+    if s.look.attach.is_some() {
+        return true;
+    }
+    let dx = ((pos.x >> 16) as i16 as i32 - (owner_obj.pos.x >> 16) as i16 as i32).abs();
+    let dy = (((pos.y >> 16) as i16 as i32 - (pos.z >> 16) as i16 as i32)
+        - ((owner_obj.pos.y >> 16) as i16 as i32 - (owner_obj.pos.z >> 16) as i16 as i32))
+        .abs();
+    !world_on_original_screen(pos) && dx <= 64 && dy <= 64
+}
+
+#[allow(clippy::too_many_arguments)]
 pub fn queue_objects<'a>(
     b: &Battle,
     graphics: &crate::graphics::Graphics<'a>,
     view: &View,
     viewers: &[u8],
+    size: crate::compose::Size,
     list: &mut SpriteList<'a>,
     problems: &mut Problems,
     lookups_only: bool,
@@ -726,6 +815,11 @@ pub fn queue_objects<'a>(
             let hflip = look.hflip ^ view.mirror;
             let vflip = look.vflip;
 
+            let filled = size != crate::compose::Size::ORIGINAL;
+            if filled && !look.screen_space && is_parked_offscreen(b, r, o, s, pos) {
+                continue;
+            }
+
             // Culling (`sub_30061E8`): a part is kept if its anchor is near
             // the screen. The first part is tested at the ground when the
             // sprite has a ground shadow.
@@ -739,6 +833,43 @@ pub fn queue_objects<'a>(
                     mask |= 0x8000_0000 >> i;
                 }
                 basis = p.y;
+            }
+            let gba_mask = mask;
+            // Exclude a ground shadow alone when deciding whether the sprite's
+            // body is on-screen so vanished effects parked high overhead (e.g.
+            // EXE2 ShadoMan clones at z = 160) do not reappear on tall frames.
+            let body_mask = if look.shadow == Shadow::Ground { gba_mask & !0x8000_0000 } else { gba_mask };
+            if filled && !look.screen_space && (body_mask != 0 || on_original_screen(p)) {
+                // On a filled window larger than 240x160, an on-screen sprite's
+                // peripheral parts (e.g. Falzar's wings from col 1/6 or row 1)
+                // can fall past the GBA's 240x160 culling window while still
+                // overlapping the extended frame (S-350). Pad by 1px so
+                // smooth-motion sub-pixel offsets at the frame boundary stay
+                // eligible for Overlay::of.
+                let ox = size.columns_left();
+                let oy = size.rows_above();
+                let (min_x, max_x) = (-ox, size.width as i32 - ox);
+                let (min_y, max_y) = (-oy, size.height as i32 - oy);
+                let under = look.under_objects && look.shadow == Shadow::Ground;
+                for (i, part) in parts.iter().take(32).enumerate() {
+                    if mask & (0x8000_0000 >> i) != 0 {
+                        continue;
+                    }
+                    let as_shadow = under || (i == 0 && look.shadow == Shadow::Ground);
+                    let (w, h) = (part.width as i32, part.height as i32);
+                    let dx = if hflip { -(part.x as i32) - w } else { part.x as i32 };
+                    let dy = if vflip { -(part.y as i32) - h } else { part.y as i32 };
+                    let base_y = if as_shadow && !under { p.ground } else { p.y };
+                    let doubled = !as_shadow && look.rotation != 0;
+                    let (ax, ay, bw, bh) = if doubled {
+                        (p.x + dx - w / 2, base_y + dy - h / 2, 2 * w, 2 * h)
+                    } else {
+                        (p.x + dx, base_y + dy, w, h)
+                    };
+                    if ax + bw + 1 > min_x && ax - 1 < max_x && ay + bh + 1 > min_y && ay - 1 < max_y {
+                        mask |= 0x8000_0000 >> i;
+                    }
+                }
             }
             if mask == 0 {
                 continue;
@@ -839,7 +970,8 @@ pub fn queue_objects<'a>(
                 };
                 let (layer, bucket) = if as_shadow { (3, bias) } else { (2, depth + 0x40 + bias) };
                 let fine = (fine.x, if as_shadow && !under { fine.ground } else { fine.y });
-                group.push((layer, bucket, sprite, fine));
+                let extra = gba_mask & (0x8000_0000 >> i) == 0;
+                group.push((layer, bucket, sprite, fine, extra));
             }
             if !problems.marking.is_empty()
                 && let Some(name) = crate::graphics::name(&b.content, saito_content_api::AssetKind::Sprite, id.0)
@@ -852,7 +984,7 @@ pub fn queue_objects<'a>(
                     }
                 }
             }
-            list.insert_placed_group(group);
+            list.insert_placed_group_budgeted(group);
         }
     }
     draw.drawn()
@@ -860,9 +992,9 @@ pub fn queue_objects<'a>(
 
 /// Where an object is drawn: the box around its anchor, its ground and its
 /// parts (`Problems::mark`'s, for a sprite the caller names).
-fn object_box(p: &Projected, group: &[(usize, i32, SpritePart, Fine)]) -> [i32; 4] {
+fn object_box(p: &Projected, group: &[(usize, i32, SpritePart, Fine, bool)]) -> [i32; 4] {
     let mut rect = [p.x, p.y.min(p.ground), p.x, p.y.max(p.ground)];
-    for (_, _, s, _) in group {
+    for (_, _, s, _, _) in group {
         // (Its place on the original's screen, unwrapped.)
         rect = [rect[0].min(s.x), rect[1].min(s.y), rect[2].max(s.x + s.width as i32), rect[3].max(s.y + s.height as i32)];
     }
