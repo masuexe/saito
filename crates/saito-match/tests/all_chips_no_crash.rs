@@ -187,19 +187,32 @@ fn run_chip_scenario(
 
 fn audit_game(game: &str) {
     let content = load_content(game);
-    let std_range = ready_battle(&content, game);
+    // Real Operation controls movement independently of directional inputs.
+    let auto = content.rules().flow.real_operation();
+    let formation = |starts| chip_battle::ready_battle_at(&content, game, None, Some(starts));
+    let std_range = if auto { formation([(2, 2), (5, 2)]) } else { ready_battle(&content, game) };
 
-    let mut close_range = std_range.clone();
-    step_player(&mut close_range, 0, keys::RIGHT, 15);
-    step_player(&mut close_range, 1, keys::RIGHT, 15);
+    let close_range = if auto {
+        formation([(3, 2), (4, 2)])
+    } else {
+        let mut close_range = std_range.clone();
+        step_player(&mut close_range, 0, keys::RIGHT, 15);
+        step_player(&mut close_range, 1, keys::RIGHT, 15);
+        close_range
+    };
     let p0_close = close_range.player(0).unwrap();
     let p1_close = close_range.player(1).unwrap();
     assert_eq!(close_range.objects.get(p0_close).panel.x, 3, "{game}: close_range p0 at x=3");
     assert_eq!(close_range.objects.get(p1_close).panel.x, 4, "{game}: close_range p1 at x=4");
 
-    let mut side1_edge_obstacle = std_range.clone();
-    step_player(&mut side1_edge_obstacle, 0, keys::LEFT, 15);
-    step_player(&mut side1_edge_obstacle, 0, keys::UP, 15);
+    let mut side1_edge_obstacle = if auto {
+        formation([(1, 1), (5, 2)])
+    } else {
+        let mut side1_edge_obstacle = std_range.clone();
+        step_player(&mut side1_edge_obstacle, 0, keys::LEFT, 15);
+        step_player(&mut side1_edge_obstacle, 0, keys::UP, 15);
+        side1_edge_obstacle
+    };
     let p0_edge = side1_edge_obstacle.player(0).unwrap();
     assert_eq!(
         (side1_edge_obstacle.objects.get(p0_edge).panel.x, side1_edge_obstacle.objects.get(p0_edge).panel.y),

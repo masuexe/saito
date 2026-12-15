@@ -75,6 +75,15 @@ pub fn ready_battle(content: &Arc<Content>, game: &str) -> Battle {
 }
 
 pub fn ready_battle_for_group(content: &Arc<Content>, game: &str, group: Option<&str>) -> Battle {
+    ready_battle_at(content, game, group, None)
+}
+
+pub fn ready_battle_at(
+    content: &Arc<Content>,
+    game: &str,
+    group: Option<&str>,
+    starts: Option<[(u8, u8); 2]>,
+) -> Battle {
     let builds = Builds::of(content, game).unwrap_or_else(|e| panic!("Builds::of({game}): {e}"));
     let group = group
         .or_else(|| builds.groups.first().map(|g| g.id.as_str()))
@@ -88,7 +97,14 @@ pub fn ready_battle_for_group(content: &Arc<Content>, game: &str, group: Option<
     };
     let stage = pick_flat_stage(content, game);
     m.rounds[0].stage = Some(stage);
-    let arena = shooting_range(content, stage);
+    let mut arena = shooting_range(content, stage);
+    if let Some(starts) = starts {
+        for actor in &mut Arc::make_mut(&mut arena).defs.stages[stage.0 as usize].record.actors {
+            (actor.x, actor.y) = starts[actor.side as usize];
+        }
+    }
+    // Capture a scripted starting formation before autonomous movement changes it.
+    let warmup = if starts.is_some() { 0 } else { 15 };
     let mut b = Battle::new(m.round(&arena, 1), arena);
     let ok = PlayerTick {
         choice: Some(ScreenChoice::Ok),
@@ -115,13 +131,13 @@ pub fn ready_battle_for_group(content: &Arc<Content>, game: &str, group: Option<
             idle.clone()
         };
         b.tick(&[t0, t1], TickEvents::default());
-        if !b.paused && b.round.battle_time > 15 {
+        if !b.paused && b.round.battle_time > warmup {
             b.tick(&[idle.clone(), idle.clone()], TickEvents::default());
             break;
         }
     }
     assert!(
-        !b.paused && b.round.battle_time > 15,
+        !b.paused && b.round.battle_time > warmup,
         "{game}: failed to reach fight state"
     );
     assert!(
