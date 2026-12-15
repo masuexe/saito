@@ -1,0 +1,4 @@
+# EXE4.5's manifest: game pack for Rockman EXE 4.5 Real Operation (BR4J).
+id = "exe45"
+kind = "game"
+depends = ["exelib"]

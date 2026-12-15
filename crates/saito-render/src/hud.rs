@@ -968,7 +968,8 @@ pub fn draw<'a>(
         } else {
             ((state.frame as usize / 7) & 3, usize::from(state.frame & 8 != 0))
         };
-        let l_or_r = (g >= FULL)
+        let real_op = b.game_rules().flow.real_operation();
+        let l_or_r = (!real_op && g >= FULL)
             .then(|| {
                 let found = hud.letters.words.l_or_r[prompt_frame].as_ref();
                 lettered_word(b, text, "gauge.l-or-r", found.map(|f| &f.letters), pal, Lettering::wide, problems).zip(found)
@@ -1025,7 +1026,7 @@ pub fn draw<'a>(
                 put(layer, hud, pal, cell(tile), 7 + i as i32, 1);
             }
         }
-        if g >= FULL {
+        if !real_op && g >= FULL {
             let first = g0 + GAUGE_L_OR_R + 4 * prompt_frame as u16;
             // With the sharp HUD the cells with their letters taken off
             // (the gauge's own ground, or its drawing), and the words in the
@@ -1603,6 +1604,172 @@ pub fn draw<'a>(
         insert_named(list, text, NAME_BUCKET, group, word);
     }
     warning_parts(b, hud, view, seat, list, problems);
+    if let Some(ro) = b.real_op_hud[local as usize & 1] {
+        draw_real_op_bar(b, graphics, hud, version, state, local, seat, ro, (&mut *layer, &mut *scratch), list, text, problems);
+    }
+}
+
+/// Dim a BGR555 palette to roughly half brightness for chips the side's current
+/// Real Operation gauge cannot afford yet.
+fn dim_palette(pal: Palette) -> Palette {
+    let mut out = [0u16; 16];
+    for i in 1..16 {
+        let c = pal[i];
+        let r = (c & 0x1F) >> 1;
+        let g = ((c >> 5) & 0x1F) >> 1;
+        let b = ((c >> 10) & 0x1F) >> 1;
+        out[i] = r | (g << 5) | (b << 10);
+    }
+    out
+}
+
+/// Draw EXE4.5 Controller-3's bottom 3-slot real-time chip selector bar,
+/// cursor frame, selected chip name/damage, PA buffer pips, and L/R stance indicator.
+#[allow(clippy::too_many_arguments)]
+fn draw_real_op_bar<'a>(
+    b: &Battle,
+    graphics: &crate::graphics::Graphics<'a>,
+    hud: &'a Hud,
+    version: &str,
+    state: &HudState,
+    local: u8,
+    seat: Seat,
+    ro: saito_content_api::RealOpHud,
+    (layer, scratch): (&mut Layer, &mut Layer),
+    list: &mut SpriteList<'a>,
+    text: &mut TextSink,
+    problems: &mut Problems,
+) {
+    use saito_battle::content::ChipClass;
+
+    keep_to(seat, Anchor::BOTTOM, (&mut *layer, &mut *scratch), list, text);
+
+    let gauge = b.gauge_for(local);
+    // 3 slots centered along the bottom strip: each slot is 22x22 at y = 136.
+    let base_x = 132i32;
+    let base_y = 136i32;
+    let stride = 26i32;
+
+    // Frame palette (BGR555):
+    // 1 = dark border, 2 = dark fill, 3 = standard gold, 4 = mega cyan-blue,
+    // 5 = giga crimson, 6 = cursor bright white/yellow, 7 = PA magenta,
+    // 8 = R-stance orange, 9 = L-stance teal, 10 = muted gray.
+    let mut frame_pal = [0u16; 16];
+    frame_pal[1] = 0x1084;
+    frame_pal[2] = 0x2529;
+    frame_pal[3] = 0x039F; // gold (Standard)
+    frame_pal[4] = 0x7E48; // bright blue (Mega)
+    frame_pal[5] = 0x295F; // red/crimson (Giga)
+    frame_pal[6] = if (state.frame & 8) == 0 { 0x7FFF } else { 0x3FFF };
+    frame_pal[7] = 0x7C1F; // PA mode magenta
+    frame_pal[8] = 0x025F; // R attack orange
+    frame_pal[9] = 0x7F64; // L guard cyan
+    frame_pal[10] = 0x4210; // muted gray
+
+    let draw_box = |layer: &mut Layer, x0: i32, y0: i32, w: i32, h: i32, border: u8, fill: u8, outer: Option<u8>| {
+        // Render box using 8x8 tile slices onto `layer`.
+        let tx0 = x0 / 8;
+        let ty0 = y0 / 8;
+        let tx1 = (x0 + w + 7) / 8;
+        let ty1 = (y0 + h + 7) / 8;
+        for ty in ty0..ty1 {
+            for tx in tx0..tx1 {
+                let mut tile = [0u8; 64];
+                let mut any = false;
+                for py in 0..8 {
+                    let gy = ty * 8 + py as i32;
+                    if gy < y0 || gy >= y0 + h {
+                        continue;
+                    }
+                    for px in 0..8 {
+                        let gx = tx * 8 + px as i32;
+                        if gx < x0 || gx >= x0 + w {
+                            continue;
+                        }
+                        let lx = gx - x0;
+                        let ly = gy - y0;
+                        let color = if lx == 0 || ly == 0 || lx == w - 1 || ly == h - 1 {
+                            outer.unwrap_or(border)
+                        } else if lx == 1 || ly == 1 || lx == w - 2 || ly == h - 2 {
+                            border
+                        } else {
+                            fill
+                        };
+                        if color != 0 {
+                            tile[py * 8 + px] = color;
+                            any = true;
+                        }
+                    }
+                }
+                if any {
+                    layer.draw_tile(&tile, &frame_pal, tx * 8, ty * 8, false, false);
+                }
+            }
+        }
+    };
+
+    for i in 0..3usize {
+        let sx = seat.x(base_x + i as i32 * stride, 22);
+        let selected = ro.cursor as usize == i;
+        let chip = ro.slots[i];
+        let (cost, class_color) = match chip {
+            Some(c) => match b.content.chip(c).class {
+                ChipClass::Standard => (0x1500u16, 3u8),
+                ChipClass::Mega => (0x2A00u16, 4u8),
+                ChipClass::Giga => (0x4000u16, 5u8),
+                _ => (0xFFFFu16, 10u8),
+            },
+            None => (0xFFFFu16, 10u8),
+        };
+        let affordable = if ro.pa_mode { gauge >= 0x1500 } else { gauge >= cost };
+        let border = if ro.shuffling {
+            if ((state.frame / 4) as usize + i).is_multiple_of(2) { 6 } else { 10 }
+        } else if ro.pa_mode && selected {
+            7
+        } else if chip.is_none() {
+            10
+        } else if affordable {
+            class_color
+        } else {
+            10
+        };
+        let outer = if selected && !ro.shuffling { Some(6) } else { Some(1) };
+        draw_box(layer, sx, base_y, 22, 22, border, 2, outer);
+
+        if let Some(chip) = chip
+            && let Some((tiles, palette)) = crate::lookups::chip_icon(graphics, &b.content, chip, problems)
+        {
+            let pal = if affordable && !ro.shuffling { *palette } else { dim_palette(*palette) };
+            let icon = SpritePart { priority: 0, ..block(tiles, 16, 16, pal, sx + 3, base_y + 3) };
+            list.insert_at(FRONT_LAYER, 1, vec![icon]);
+        }
+    }
+
+    // PA progress pips above the 3-slot bar while SELECT PA input mode is active.
+    if ro.pa_mode {
+        for p in 0..5usize {
+            let px = seat.x(base_x + 4 + p as i32 * 14, 10);
+            let fill = if p < ro.pa_count as usize { 7 } else { 2 };
+            draw_box(layer, px, base_y - 6, 10, 5, 7, fill, Some(1));
+        }
+    }
+
+    // L/R command stance badge to the right of the 3-slot bar.
+    if ro.stance != 0 {
+        let bx = seat.x(base_x + 3 * stride + 2, 16);
+        let col = if ro.stance == 1 { 8 } else { 9 };
+        draw_box(layer, bx, base_y + 3, 16, 16, col, col, Some(6));
+    }
+
+    // Show the currently hovered slot's chip name & damage at the bottom-left
+    // (where normal chip names appear) so players can identify chips without
+    // memorizing icons.
+    if let Some(chip) = ro.slots.get(ro.cursor as usize).copied().flatten() {
+        keep_to(seat, Anchor::BOTTOM_LEFT, (&mut *layer, &mut *scratch), list, text);
+        let pal = hud_hp_palette(hud, version, 0);
+        let dmg = b.content.chip(chip).damage;
+        draw_chip_name(b, layer, text, hud, pal, chip, (dmg, 0, false), problems);
+    }
 }
 
 /// What `seat`'s console draws next keeps to `anchor` (on the right of a

@@ -1,0 +1,5 @@
+# EXE4.5 battle themes verified directly from BR4J BattleSettings and 0x080079CC:
+#   - virus-battle (0x62): Battle Field (1868 records + single link battle)
+#   - tournament-battle (0x59): Tournament Battle (162 records)
+#   - boss-battle (0x63): Boss / Chaos Battle (76 records + triple link battle)
+themes = ["virus-battle", "tournament-battle", "boss-battle"]

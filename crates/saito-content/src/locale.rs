@@ -515,12 +515,13 @@ mod tests {
     fn each_game_is_named_in_its_languages() {
         let dir = crate::index::content();
         let games = crate::index::games(&dir).unwrap();
-        assert_eq!(games, ["exe1", "exe2", "exe3", "exe4", "exe5", "exe6", "oss"]);
+        assert_eq!(games, ["exe1", "exe2", "exe3", "exe4", "exe45", "exe5", "exe6", "oss"]);
         for (game, zh, ja) in [
             ("exe1", "EXE1", "EXE1"),
             ("exe2", "EXE2", "EXE2"),
             ("exe3", "EXE3", "EXE3"),
             ("exe4", "EXE4", "EXE4"),
+            ("exe45", "EXE4.5", "EXE4.5"),
             ("exe5", "EXE5", "EXE5"),
             ("exe6", "EXE6", "EXE6"),
         ] {

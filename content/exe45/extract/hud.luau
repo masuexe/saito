@@ -1,0 +1,266 @@
+--!strict
+-- Battle HUD graphics, fonts, banners, and chip icons from `BR4J`.
+
+local colors = require("@exelib/extract/colors")
+local texts = require("@exelib/extract/texts")
+local glyphs = require("@exelib/extract/glyphs")
+
+local band, rshift = bit32.band, bit32.rshift
+
+local hud = {}
+
+-- ---- Fonts and text lines ---------------------------------------------------
+
+local FONT_PTR = 0x0801_58A4
+local FONT_GLYPHS = 0x1A0
+local DIALOGUE_FONT_PTR = 0x0803_AF84
+local DIALOGUE_ADVANCES_PTR = 0x0804_F9EC
+local DIALOGUE_GLYPHS = 0x1C0
+local TEXTS_PTR = 0x0801_5F3C
+local TEXT_END = 0xE5
+
+-- ---- HUD blocks (BR4J load list 0x080168B0..) -------------------------------
+
+local ENEMY_PALETTE_PTR = 0x0801_68B0
+local HUD_TILES_PTR = 0x0801_68BC
+local HUD_FIRST_TILE = 0x120
+local HUD_PALETTES_PTR = 0x0801_68C8
+local TIMES_GLYPH_PTR = 0x0801_68D4
+local TWO_GLYPH_PTR = 0x0801_68E0
+local ICON_PALETTE_PTR = 0x0801_68F8
+local HIDDEN_ICON_PTR = 0x0801_6910
+
+local ENEMY_DIGITS_FIRST_PTR = 0x0801_5AA4
+local GAUGE_TILES_PTR = 0x0801_7850
+local GAUGE_BYTES = 0x380
+local GAUGE_FIRST_TILE = 0x18C
+local GAUGE_FRAME_PTR = 0x0801_6E74
+local HP_BOX_PTR = 0x0801_6E1C
+
+local FACES_PTR = 0x0801_571C
+local COUNTS_PTR = 0x0801_577C
+local FACE_PALETTES_PTR = 0x0801_5730
+local OWN_FACES = 5
+local COUNT_MAX = 5
+
+local PAUSE_PTR = 0x0801_7694
+local WAITING_PTR = 0x0801_76D4
+local WAITING_BYTES = 0x1C0
+
+local BANNERS_PTR = 0x0801_71F8
+local BANNER_DIGITS_PTR = 0x0801_7200
+local BANNER_PALETTE_PTR = 0x0801_7208
+local BANNER_COUNT = 57
+local JUDGE_BANNER = 0x28 // 4
+local JUDGE_KIND = 4
+
+local WARNING_PTR = 0x080A_D0A8
+local WARNING_PALETTE_PTR = 0x0801_F790
+
+local PAUSE_AT = { 100, 64 }
+local HP_NUMBER_PRIORITY = 1
+local HUD_PRIORITY = 0
+local MESSAGE_AT = { 8, 2, 14 }
+
+local TELOP_PLACES = { { 0, 32 }, { 120, 32 } }
+local TELOP_DIGITS_PTR = 0x0801_7608
+local TELOP_PALETTE_PTR = 0x0801_7624
+local TELOP_TILES: TelopTiles = {
+    banner = 0x360,
+    names = { 0x360, 0x384 },
+    signs = 0x380,
+    pause_loads_banner_palette = true,
+}
+
+-- Chatbox (BR4J 0x0804FC24 load list & 0x0804FAF4 boxes table).
+local CHATBOX_TILES_PTR = 0x0804_FC24
+local CHATBOX_TILE_COUNT = 26
+local CHATBOX_FIRST_TILE = 0x2A0
+local CHATBOX_PAL_PTR = 0x0804_FC30
+local CHATBOX_TEXT_PAL_PTR = 0x0804_FC38
+local CHATBOX_BOXES_PTR = 0x0804_FAF4
+local CHATBOX_ARROW_PTR = 0x0804_FCD0
+local CHATBOX_TEXT_JA = { 0x33, 0x6C }
+local CHATBOX_ARROW_AT = { 0xE2, 0x8D }
+
+-- Chip table (0x0801AF0C, literal at 0x0801A8A0, 0x2C bytes per record).
+hud.CHIPS_PTR = 0x0801_A8A0
+local ICON_BYTES = 0x80
+
+function hud.palette(rom: Rom, a: number): Palette
+    return colors.masked(gba.palette(rom, a))
+end
+
+function hud.chip_ids(names: AssetNames): { number }
+    local ids: { number } = {}
+    for id in (names.chips or {}) do
+        table.insert(ids, id)
+    end
+    table.sort(ids)
+    return ids
+end
+
+local function banner(rom: Rom, id: number): BannerLayout
+    local p = rom:u32(rom:u32(BANNERS_PTR) + 4 * id)
+    local xy = rom:u16(p)
+    local kind = if id == JUDGE_BANNER then JUDGE_KIND else rom:u8(p + 2)
+    local gs: { Tiles } = {}
+    for g = 0, 19 do
+        table.insert(gs, gba.tiles(rom, rom:u32(p + 4 + 4 * g), 0x40))
+    end
+    local number_at: { number }? = nil
+    if kind == 1 then
+        local n = rom:u16(p + 4 + 4 * 20)
+        number_at = { band(n, 0xFF), rshift(n, 8) }
+    end
+    return { x = band(xy, 0xFF), y = rshift(xy, 8), kind = kind, glyphs = gba.join(gs), number_at = number_at }
+end
+
+local function banner_digits(rom: Rom): Tiles
+    local table_at = rom:u32(BANNER_DIGITS_PTR)
+    local gs: { Tiles } = {}
+    for d = 0, 10 do
+        table.insert(gs, gba.tiles(rom, rom:u32(table_at + 4 * d), 0x40))
+    end
+    return gba.join(gs)
+end
+
+local function mugshots(rom: Rom): ({ { any } }, { Tiles })
+    local faces: { { any } } = {}
+    local boxes: { Tiles } = {}
+    local faces_base = rom:u32(FACES_PTR)
+    local pal_base = rom:u32(FACE_PALETTES_PTR)
+    for picture = 0, OWN_FACES - 1 do
+        local pal = hud.palette(rom, pal_base + 0x20 * picture)
+        local a = faces_base + 0x180 * picture
+        local face_entry: { any } = { gba.tiles(rom, a, 0x100), pal }
+        table.insert(faces, face_entry)
+        table.insert(boxes, gba.tiles(rom, a + 0x100, 0x80))
+    end
+    return faces, boxes
+end
+
+local function telop(rom: Rom): TelopLook
+    local gs: { Tiles } = {}
+    local tbl = rom:u32(TELOP_DIGITS_PTR)
+    for _, d in { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 11 } do
+        table.insert(gs, gba.tiles(rom, rom:u32(tbl + 4 * d), 0x40))
+    end
+    table.insert(gs, gba.tiles(rom, rom:u32(TIMES_GLYPH_PTR), 0x40))
+    table.insert(gs, gba.tiles(rom, rom:u32(TWO_GLYPH_PTR), 0x40))
+    return {
+        places = TELOP_PLACES,
+        glyphs = gba.join(gs),
+        palette = hud.palette(rom, rom:u32(TELOP_PALETTE_PTR)),
+        tiles = TELOP_TILES,
+    }
+end
+
+local function read_chatbox(rom: Rom): Chatbox
+    local step_tbl = rom:u32(CHATBOX_BOXES_PTR)
+    local steps: { Map } = {}
+    for s = 0, 3 do
+        table.insert(steps, gba.map(rom, rom:u32(step_tbl + 4 * s), 30 * 8, CHATBOX_FIRST_TILE))
+    end
+    return {
+        tiles = gba.tiles(rom, rom:u32(CHATBOX_TILES_PTR), 0x20 * CHATBOX_TILE_COUNT),
+        palette = hud.palette(rom, rom:u32(CHATBOX_PAL_PTR)),
+        text_palette = hud.palette(rom, rom:u32(CHATBOX_TEXT_PAL_PTR)),
+        boxes = { steps, steps },
+        arrow = gba.tiles(rom, rom:u32(CHATBOX_ARROW_PTR), 3 * 0x80),
+    }
+end
+
+local function chip_icons(rom: Rom, names: AssetNames): { { key: string, tiles: Tiles? } }
+    local keys = names.chips or {}
+    local chips_at = rom:u32(hud.CHIPS_PTR)
+    local out: { { key: string, tiles: Tiles? } } = {}
+    for _, id in hud.chip_ids(names) do
+        local p = rom:u32(chips_at + 0x2C * id + 0x20)
+        local icon: Tiles? = if rom:holds(p) then gba.tiles(rom, p, ICON_BYTES) else nil
+        local entry: { key: string, tiles: Tiles? } = { key = keys[id], tiles = icon }
+        table.insert(out, entry)
+    end
+    return out
+end
+
+function hud.hud(rom: Rom, names: AssetNames): Hud
+    local cell, dialogue = names.glyphs or {}, names.dialogue_glyphs or {}
+    local n_font = math.min(#cell + #dialogue, FONT_GLYPHS)
+    local hud_tiles = gba.join({
+        gba.tiles(rom, rom:u32(HUD_TILES_PTR), 0x640),
+        gba.tiles(rom, rom:u32(TIMES_GLYPH_PTR), 0x40),
+        gba.tiles(rom, rom:u32(TWO_GLYPH_PTR), 0x40),
+    })
+    local pause = gba.tiles(rom, rom:u32(PAUSE_PTR), 0x140):pick({ 0, 4, 1, 5, 2, 6, 3, 7, 8, 9 })
+    local digits = gba.tiles(rom, rom:u32(ENEMY_DIGITS_FIRST_PTR), 0x40 * 10)
+    local banner_palette = hud.palette(rom, rom:u32(BANNER_PALETTE_PTR))
+    local hp_pal_base = rom:u32(HUD_PALETTES_PTR)
+    local hp_palettes: { Palette } = {}
+    for i = 0, 2 do
+        table.insert(hp_palettes, hud.palette(rom, hp_pal_base + 0x20 * i))
+    end
+    local counts_base = rom:u32(COUNTS_PTR)
+    local counts: { Tiles } = {}
+    for c = 0, COUNT_MAX do
+        table.insert(counts, gba.tiles(rom, counts_base + 0x80 * (COUNT_MAX - c), 0x80))
+    end
+    local banners: { BannerLayout } = {}
+    for id = 0, BANNER_COUNT - 1 do
+        table.insert(banners, banner(rom, id))
+    end
+    local first_control: number = data("compat/text.toml").first_control
+    local faces, boxes = mugshots(rom)
+
+    return {
+        tiles = hud_tiles,
+        first_tile = HUD_FIRST_TILE,
+        gauge_tiles = gba.tiles(rom, rom:u32(GAUGE_TILES_PTR), GAUGE_BYTES),
+        gauge_first_tile = GAUGE_FIRST_TILE,
+        hp_palettes = hp_palettes,
+        gauge_palette = hud.palette(rom, hp_pal_base),
+        hp_box = gba.map(rom, rom:u32(HP_BOX_PTR), 12),
+        gauge_frame = gba.map(rom, rom:u32(GAUGE_FRAME_PTR), 36),
+        font = gba.tiles(rom, rom:u32(FONT_PTR), 0x40 * n_font),
+        font_chars = glyphs.chars(cell, dialogue, n_font),
+        dialogue_font = font.dialogue(
+            rom,
+            rom:u32(DIALOGUE_FONT_PTR),
+            rom:u32(DIALOGUE_ADVANCES_PTR),
+            DIALOGUE_GLYPHS,
+            4,
+            glyphs.chars(cell, dialogue, DIALOGUE_GLYPHS)
+        ),
+        texts = texts.lines(rom, rom:u32(TEXTS_PTR), TEXT_END, first_control),
+        enemy_digits = { digits, digits, digits },
+        enemy_palette = hud.palette(rom, rom:u32(ENEMY_PALETTE_PTR)),
+        chip_icons = chip_icons(rom, names),
+        hidden_icon = gba.tiles(rom, rom:u32(HIDDEN_ICON_PTR), 0x80),
+        icon_palette = hud.palette(rom, rom:u32(ICON_PALETTE_PTR)),
+        mugshots = faces,
+        mugshot_boxes = boxes,
+        counts = counts,
+        pause = pause,
+        banners = banners,
+        banner_digits = banner_digits(rom),
+        banner_palette = banner_palette,
+        waiting = gba.tiles(rom, rom:u32(WAITING_PTR), WAITING_BYTES),
+        waiting_palette = banner_palette,
+        warning = gba.tiles(rom, rom:u32(WARNING_PTR), 0x100),
+        warning_palette = hud.palette(rom, rom:u32(WARNING_PALETTE_PTR)),
+        chatbox = read_chatbox(rom),
+        layout = {
+            pause = PAUSE_AT,
+            hp_number_priority = HP_NUMBER_PRIORITY,
+            hud_priority = HUD_PRIORITY,
+            message = MESSAGE_AT,
+            judge_from_hold = true,
+            chatbox_text = CHATBOX_TEXT_JA,
+            chatbox_arrows = { CHATBOX_ARROW_AT, CHATBOX_ARROW_AT },
+            telop = telop(rom),
+        },
+        language = "ja",
+    }
+end
+
+return hud

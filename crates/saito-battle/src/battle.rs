@@ -521,6 +521,9 @@ pub struct Battle {
     pub sides: [SideState; 2],
     /// Per side: the looks its rules set (presentation).
     pub looks: [SideLooks; 2],
+    /// Per side: EXE4.5 real-time operation HUD snapshot (presentation only;
+    /// simulation state lives in `rules[side].state`).
+    pub real_op_hud: [Option<saito_content_api::RealOpHud>; 2],
     /// Per-side statistics counters (`byte_203EAE0`, `sub_800AB46`).
     pub side_stats: [[u8; 16]; 2],
     /// The first four counters of EXE5's per-player battle record
@@ -942,6 +945,7 @@ impl Battle {
             custom: CustomScreens::new(&setup.players),
             sides: [SideState::default(); 2],
             looks: [SideLooks::default(); 2],
+            real_op_hud: [None; 2],
             side_stats: [[0; 16]; 2],
             navi_hit_counts: [[0; 4]; 2],
             linked: [LinkedRecord::default(); 2],
@@ -1701,7 +1705,11 @@ impl Battle {
         match self.round.sub {
             0 => {
                 if self.round.round == 0 {
-                    self.enter_mode(mode::CUSTOM);
+                    if self.game_rules().flow.real_operation() {
+                        self.enter_real_operation_fighting();
+                    } else {
+                        self.enter_mode(mode::CUSTOM);
+                    }
                     return;
                 }
                 if self.round.init == 0 {
@@ -1732,10 +1740,20 @@ impl Battle {
                 }
                 self.round.delay -= 1;
                 if self.round.delay < 0 {
-                    self.enter_mode(mode::CUSTOM);
+                    if self.game_rules().flow.real_operation() {
+                        self.enter_real_operation_fighting();
+                    } else {
+                        self.enter_mode(mode::CUSTOM);
+                    }
                 }
             }
         }
+    }
+
+    fn enter_real_operation_fighting(&mut self) {
+        self.gauge.enabled = true;
+        self.round.intro_bits |= 0x04 | 0x08;
+        self.enter_mode(mode::FIGHTING);
     }
 
     // ---- Custom screen ---------------------------------------------------
@@ -2537,6 +2555,9 @@ impl Battle {
             self.sound(SoundRole::Pause);
             return;
         }
+        if self.game_rules().flow.real_operation() {
+            return;
+        }
         if self.game_rules().flow.custom_request == crate::content::CustomRequest::Joypads {
             // EXE4's 0x08007A2E: either player's L or R with the gauge full
             // asks for the screen on this tick (0x0800718E: the battle
@@ -3091,6 +3112,9 @@ impl Battle {
 
     /// `sub_801C470` (`B6XJ OV0 0x0206CC00`).
     fn fill_gauge(&mut self) {
+        if self.game_rules().flow.real_operation() {
+            return;
+        }
         if self.paused || self.is_dimmed() || self.round.flags & battle_flags::GAUGE_FULL != 0 {
             return;
         }

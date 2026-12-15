@@ -708,7 +708,7 @@ slot_border = "#123456"
     fn pet_hd_uses_theme_aligned_action_palette_with_dark_ink() {
         let orange = Color::from_rgb_u8(0xFF, 0x94, 0x00);
         let luma = |c: Color| (2126 * c.red() as u32 + 7152 * c.green() as u32 + 722 * c.blue() as u32) / 10000;
-        for game in [None, Some("exe1"), Some("exe2"), Some("exe3"), Some("exe4"), Some("exe5"), Some("exe6"), Some("oss")] {
+        for game in [None, Some("exe1"), Some("exe2"), Some("exe3"), Some("exe4"), Some("exe45"), Some("exe5"), Some("exe6"), Some("oss")] {
             let look = pet_hd_look(game);
             assert_ne!(look.action, orange, "game {game:?} should not use legacy harsh orange");
             assert!(luma(look.action_ink) < 40, "game {game:?} action_ink should be dark for legibility on bright theme fills");

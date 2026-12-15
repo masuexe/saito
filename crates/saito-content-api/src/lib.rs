@@ -44,7 +44,7 @@ pub use api::{
     OVERLAY_STEPPINGS, OverlayField,
     ObstacleAction, ObstacleCrush, ObstacleRemoval, ObstacleRequest, Pad, PanelInfo, RequestFlag, ScreenFade,
     Shadow, SpriteField, StatusFlag, StatusTimer,
-    SideSpecial, StatsOf, PartyInfo,
+    SideSpecial, StatsOf, PartyInfo, RealOpHud,
 };
 pub use api::AfterimageSpec;
 pub use api::{Drive, Fly, Follow, Held};

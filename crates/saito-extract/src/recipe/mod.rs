@@ -297,6 +297,14 @@ impl Recipe {
                 let donor = extra.from.as_ref().map(bank).transpose()?;
                 crate::sound::add_effect(&mut sound_bank, donor.as_ref(), extra.song, extra.fallback)?;
             }
+            // BR4J native song 99 (0x63, boss-battle) collides with saito-audio's
+            // NO_MUSIC stop-music sentinel (99); relocate it into unused slot 0,
+            // matching `bgm::extract_extra_bgm_bank`.
+            if sound.from.0 == "BR4J"
+                && let Some(boss) = sound_bank.songs.get_mut(99).and_then(Option::take)
+            {
+                sound_bank.songs[0] = Some(boss);
+            }
             sound_bank.validate().map_err(|e| Error(e.to_string()))?;
             crate::SoundBank::M4a(sound_bank)
         };

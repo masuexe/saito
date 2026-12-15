@@ -1051,6 +1051,25 @@ pub struct CustomSlot {
     pub listed: bool,
 }
 
+/// What a side's real-time operation HUD shows (EXE4.5 Controller-3).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct RealOpHud {
+    /// Bottom 3 visible chip slots (left-to-right), `None` when empty.
+    pub slots: [Option<crate::ChipHandle>; 3],
+    /// Selected slot index (`0..=2`).
+    pub cursor: u8,
+    /// Remaining chips in the 30-chip deck (including visible slots).
+    pub deck_remaining: u8,
+    /// Whether the 50-frame shuffle animation is active.
+    pub shuffling: bool,
+    /// Whether SELECT PA input mode is active.
+    pub pa_mode: bool,
+    /// Chips appended into the current PA buffer (`0..=5`).
+    pub pa_count: u8,
+    /// Active L/R command stance (`0` = auto, `1` = R attack, `2` = L guard).
+    pub stance: u8,
+}
+
 /// What a side's custom screen reads of its player (`custom.player`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CustomPlayer {
@@ -1797,6 +1816,23 @@ pub trait CoreApi {
     fn hand_cursor(&self, side: u8) -> u8;
     /// `sub_800FC7C`: the cursor moves to the next chip.
     fn advance_hand(&mut self, side: u8);
+    /// Remaining chips in `side`'s battle hand (`0..=5`).
+    fn hand_remaining(&self, side: u8) -> u8;
+    /// Compact `side`'s battle hand from `cursor` and append a chip at the tail
+    /// (EXE4.5 real-time 5-slot queue). Returns `false` if already full (5 chips).
+    fn push_hand_chip(&mut self, side: u8, chip: crate::ChipHandle, damage: u16, attack_bonus: u16, charge_bonus: u16) -> ApiResult<bool>;
+    /// Current per-side real-time operation gauge (`0..=0x4000`).
+    fn side_gauge(&self, side: u8) -> u16;
+    /// Set `side`'s per-side real-time operation gauge (clamped to `0..=0x4000`).
+    fn set_side_gauge(&mut self, side: u8, n: u16);
+    /// Current custom gauge fill rate (`0x20` normal, `0x40` fast, `0x10` slow).
+    fn gauge_rate(&self) -> u16;
+    /// Raw player button input for `side` on this tick: `(held, pressed, released)`.
+    fn side_input(&self, side: u8) -> (u16, u16, u16);
+    /// Initial folder chips configured for `side` in `RoundSetup`.
+    fn player_folder(&self, side: u8) -> Vec<crate::ChipHandle>;
+    /// Publish `side`'s EXE4.5 real-time operation HUD snapshot (presentation only).
+    fn set_real_op_hud(&mut self, side: u8, hud: Option<RealOpHud>);
     /// A field of entry `i` (from 0) of a side's hand (the hand from its
     /// first chip, used ones too); nil past its entries.
     fn hand_entry(&self, side: u8, i: u8, f: HandField) -> Value;

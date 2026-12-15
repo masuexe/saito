@@ -2630,6 +2630,77 @@ fn battle_lib(lua: &Lua) -> mlua::Result<mlua::Table> {
         let side = u8_arg(side, "side")? & 1;
         with(|api, _| Ok(api.advance_hand(side)))
     });
+    lib_fn!(lua, t, "hand_remaining", |_, side: LuaValue| {
+        let side = u8_arg(side, "side")? & 1;
+        with(|api, _| Ok(api.hand_remaining(side)))
+    });
+    lib_fn!(lua, t, "push_hand_chip", |_, (side, chip, damage, atk, chg): (LuaValue, LuaValue, LuaValue, Option<LuaValue>, Option<LuaValue>)| {
+        let side = u8_arg(side, "side")? & 1;
+        let chip = bound(|b| chip_arg(b, &chip, "battle.push_hand_chip's chip"))?
+            .ok_or_else(|| mlua::Error::runtime("battle.push_hand_chip: a chip, not nil"))?;
+        let damage = u16_arg(damage, "damage")?;
+        let atk = match atk { Some(v) if !v.is_nil() => u16_arg(v, "attack_bonus")?, _ => 0 };
+        let chg = match chg { Some(v) if !v.is_nil() => u16_arg(v, "charge_bonus")?, _ => 0 };
+        with(|api, _| api.push_hand_chip(side, chip, damage, atk, chg).map_err(api_error))
+    });
+    lib_fn!(lua, t, "side_gauge", |_, side: LuaValue| {
+        let side = u8_arg(side, "side")? & 1;
+        with(|api, _| Ok(api.side_gauge(side)))
+    });
+    lib_fn!(lua, t, "set_side_gauge", |_, (side, n): (LuaValue, LuaValue)| {
+        let (side, n) = (u8_arg(side, "side")? & 1, u16_arg(n, "gauge")?);
+        with(|api, _| Ok(api.set_side_gauge(side, n)))
+    });
+    lib_fn!(lua, t, "gauge_rate", |_, ()| with(|api, _| Ok(api.gauge_rate())));
+    lib_fn!(lua, t, "side_input", |_, side: LuaValue| {
+        let side = u8_arg(side, "side")? & 1;
+        with(|api, _| Ok(api.side_input(side)))
+    });
+    lib_fn!(lua, t, "player_folder", |lua, side: LuaValue| {
+        let side = u8_arg(side, "side")? & 1;
+        let chips = with(|api, _| Ok(api.player_folder(side)))?;
+        let out = lua.create_table_with_capacity(chips.len(), 0)?;
+        for (i, chip) in chips.into_iter().enumerate() {
+            out.raw_set(i + 1, bound(|b| chip_value(b, Some(chip)))?)?;
+        }
+        Ok(out)
+    });
+    lib_fn!(lua, t, "set_real_op_hud", |_, (side, spec): (LuaValue, LuaValue)| {
+        let side = u8_arg(side, "side")? & 1;
+        let hud = match spec {
+            LuaValue::Nil => None,
+            LuaValue::Table(tbl) => {
+                let mut slots = [None; 3];
+                if let LuaValue::Table(st) = tbl.raw_get::<LuaValue>("slots")? {
+                    for (i, slot) in slots.iter_mut().enumerate() {
+                        let v: LuaValue = st.raw_get(i + 1)?;
+                        *slot = bound(|b| chip_arg(b, &v, "real_op_hud slot"))?;
+                    }
+                }
+                let cursor = match tbl.raw_get::<LuaValue>("cursor")? {
+                    LuaValue::Nil => 0,
+                    v => u8_arg(v, "cursor")?.min(2),
+                };
+                let deck_remaining = match tbl.raw_get::<LuaValue>("deck_remaining")? {
+                    LuaValue::Nil => 0,
+                    v => u8_arg(v, "deck_remaining")?,
+                };
+                let shuffling = matches!(tbl.raw_get::<LuaValue>("shuffling")?, LuaValue::Boolean(true));
+                let pa_mode = matches!(tbl.raw_get::<LuaValue>("pa_mode")?, LuaValue::Boolean(true));
+                let pa_count = match tbl.raw_get::<LuaValue>("pa_count")? {
+                    LuaValue::Nil => 0,
+                    v => u8_arg(v, "pa_count")?,
+                };
+                let stance = match tbl.raw_get::<LuaValue>("stance")? {
+                    LuaValue::Nil => 0,
+                    v => u8_arg(v, "stance")?,
+                };
+                Some(saito_content_api::RealOpHud { slots, cursor, deck_remaining, shuffling, pa_mode, pa_count, stance })
+            }
+            _ => return Err(mlua::Error::runtime("battle.set_real_op_hud: expected table or nil")),
+        };
+        with(|api, _| Ok(api.set_real_op_hud(side, hud)))
+    });
     lib_fn!(lua, t, "linked", |lua, side: LuaValue| {
         let side = u8_arg(side, "side")? & 1;
         let r = with(|api, _| Ok(api.linked(side)))?;

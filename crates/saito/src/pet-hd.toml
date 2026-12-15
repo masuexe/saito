@@ -182,3 +182,33 @@ bar_end = 0x56CDFF
 [oss.backdrop]
 color = 0x54C8FF
 strength = 0.11
+
+[exe45.colors]
+ground_top = 0x0B4D27
+ground_bottom = 0x041F11
+glow = 0x3AF07A
+glow_strength = 0.17
+panel = 0x082D18
+raised = 0x0E4224
+line = 0x42F582
+inset = 0x03170C
+text = 0xF0FFF5
+muted = 0x9CE0B4
+dim = 0x548F69
+cursor = 0x42F582
+action = 0x2EE06E
+action_ink = 0x031A0B
+frame_stroke = 0x12783C
+btn_shadow = 0x021209
+active_top = 0x82FFA8
+active_bot = 0x24C75F
+active_border = 0xD9FFE4
+active_shadow = 0x0A5E2B
+slot_bg = 0x104A28
+slot_border = 0x6CF79D
+bar_start = 0x12AD4D
+bar_end = 0x57FF92
+
+[exe45.backdrop]
+color = 0x3CF07A
+strength = 0.11
