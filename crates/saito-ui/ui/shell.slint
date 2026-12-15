@@ -1334,7 +1334,7 @@ export component Header inherits Rectangle {
     property <length> bar-x: Theme.sideways ? -Shell.safe-left : 0px;
     property <length> bar-width: self.width + (Theme.sideways ? Shell.safe-left + Shell.safe-right : 0px);
     height: Theme.header;
-    // As the screen arrives its title wipes in behind the cyan bar.
+    // As the screen arrives its title wipes in behind the accent bar.
     arrive := Tween { }
 
     Rectangle {
@@ -1438,7 +1438,7 @@ export component Header inherits Rectangle {
         width: 3px;
         height: 23px;
         visible: !root.logo;
-        background: !Theme.handheld && Shell.screen == Screen.play ? Theme.secondary : Theme.cursor;
+        background: Theme.secondary;
     }
 
     Rectangle {
