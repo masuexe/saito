@@ -1391,7 +1391,7 @@ impl Shell {
         let phone = width < 0.8 * height;
         // (Sideways: a phone's app, its window wider than tall and short. A desktop's window never is, however
         // short: its layout scales down. Its sides keep a little room at least: `Shell::sides`.)
-        let sideways = cfg!(any(target_os = "ios", target_os = "android")) && !phone && height < SIDEWAYS_TALLEST;
+        let sideways = ui.global::<Theme>().get_phone_app() && !phone && height < SIDEWAYS_TALLEST;
         let width = match sideways {
             true => {
                 let (left, right) = self.sides(true);

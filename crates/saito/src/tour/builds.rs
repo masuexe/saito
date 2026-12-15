@@ -149,6 +149,21 @@ pub(super) fn overview(add: &mut dyn FnMut(u64, Step), shot: &dyn Fn(&mut dyn Fn
     add(SETTLE, fresh());
     add(SETTLE, choose_first());
     shot(add, "play-build", Pair::None);
+    if size == "sideways" {
+        // Show both actions in the same space without opening or deleting a file.
+        add(
+            SETTLE,
+            Box::new(|ui, _, _| {
+                assert!(ui.global::<saito_ui::Theme>().get_sideways());
+                ui.global::<PlayView>().set_chosen_external(true);
+            }),
+        );
+        shot(add, "play-locate", Pair::None);
+        add(
+            SETTLE,
+            Box::new(|ui, _, _| ui.global::<PlayView>().set_chosen_external(false)),
+        );
+    }
     if size == "desktop" {
         add(
             SETTLE,

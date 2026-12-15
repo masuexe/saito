@@ -13,7 +13,8 @@
 //!
 //! The app is held still for it: no animation, no sound device, the menu's reel stopped on one picture, the
 //! settings at their defaults and never written. `SAITO_TOUR_LANGS=en,ja,pseudo` picks the languages,
-//! `SAITO_TOUR_SIZES=desktop,phone` the sizes, `SAITO_TOUR_GAME=<game>` the game selected.
+//! `SAITO_TOUR_SIZES=desktop,phone` the sizes (add `sideways` for the landscape phone),
+//! `SAITO_TOUR_GAME=<game>` the game selected.
 //!
 //! **The motion probe** (`SAITO_TOUR_MOTION=1`, with the same folder) is the pass with things moving: a
 //! still picture can't show an animation, so it takes a burst of shots through each (a screen leaving and the
@@ -197,9 +198,15 @@ pub fn start(ui: &AppWindow, app: &Rc<RefCell<App>>, dir: PathBuf) {
         .map(|(c, _)| *c)
         .filter(|c| asked("SAITO_TOUR_LANGS").is_none_or(|l| l.iter().any(|a| a == c)))
         .collect();
+    let requested = asked("SAITO_TOUR_SIZES");
     let sizes: Vec<(&str, u32, u32)> = SIZES
         .into_iter()
-        .filter(|(name, ..)| asked("SAITO_TOUR_SIZES").is_none_or(|l| l.iter().any(|a| a == name)))
+        .chain([("sideways", 844, 390)])
+        .filter(|(name, ..)| {
+            requested
+                .as_ref()
+                .map_or(*name != "sideways", |l| l.iter().any(|a| a == name))
+        })
         .collect();
 
     let mut steps: Vec<(u64, Step)> = Vec::new();
@@ -217,6 +224,9 @@ pub fn start(ui: &AppWindow, app: &Rc<RefCell<App>>, dir: PathBuf) {
         steps.push((
             SETTLE * 3,
             Box::new(move |ui, _, _| {
+                ui.global::<Theme>().set_phone_app(
+                    size == "sideways" || cfg!(any(target_os = "ios", target_os = "android")),
+                );
                 // (In the display's pixels: the window's own scale is the app's to set.)
                 let os =
                     i_slint_backend_winit::WinitWindowAccessor::with_winit_window(ui.window(), |w| {
