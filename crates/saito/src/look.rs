@@ -420,17 +420,22 @@ pub fn patterns(width: i32, height: i32) -> PatternPaths {
     }
 }
 
-/// Mirror the board around an empty center. Scale uniformly to preserve the diagonal bends.
+/// Run the board along the window's long axis. Scale uniformly to preserve the diagonal bends.
 /// Each lit trace uses a single clock, with the duration of each leg proportional to its length.
 fn circuits(width: i32, height: i32) -> (String, Vec<CircuitSegment>) {
     let (cx, cy) = (width as f32 / 2.0, height as f32 / 2.0);
-    let scale = (cx / 720.0).min((cy - 54.0) / 400.0).max(0.01);
+    // Keep the desktop header/footer clearance, scaled down for short landscape windows.
+    let usable_y = cy - 54.0_f32.min(cy * 54.0 / 400.0);
+    let portrait = height > width;
+    let (along, across) = if portrait { (usable_y, cx) } else { (cx, usable_y) };
+    let scale = (along / 720.0).min(across / 400.0).max(0.01);
+    let project = |u: f32, v: f32| if portrait { (cx + v, cy + u) } else { (cx + u, cy + v) };
     let mut path = String::new();
     let mut pulses = Vec::new();
     for quadrant in 0..4 {
         let sx = if quadrant % 2 == 0 { scale } else { -scale };
         let sy = if quadrant < 2 { scale } else { -scale };
-        let point = |(x, y): (i32, i32)| (cx + sx * x as f32, cy + sy * y as f32);
+        let point = |(x, y): (i32, i32)| project(sx * x as f32, sy * y as f32);
         let mut trace = |i: i32, points: &[(i32, i32)]| {
             let (x, y) = point(points[0]);
             let _ = write!(path, "M{x:.2} {y:.2}");
@@ -485,10 +490,20 @@ fn circuits(width: i32, height: i32) -> (String, Vec<CircuitSegment>) {
         }
     }
     for side in [-1.0, 1.0] {
-        let x = cx + side * (cx - 14.0);
-        let d = -side * 8.0;
-        let _ =
-            write!(path, "M{x} {}V{}l{d} 8V{}l{} 8V{}", cy - 355.0 * scale, cy - 151.0 * scale, cy + 127.0 * scale, -d, cy + 355.0 * scale);
+        let outer = side * (along - 14.0);
+        let inner = outer - side * 8.0;
+        let (x, y) = project(outer, -355.0 * scale);
+        let _ = write!(path, "M{x} {y}");
+        for (u, v) in [
+            (outer, -151.0 * scale),
+            (inner, -151.0 * scale + 8.0),
+            (inner, 127.0 * scale),
+            (outer, 127.0 * scale + 8.0),
+            (outer, 355.0 * scale),
+        ] {
+            let (x, y) = project(u, v);
+            let _ = write!(path, "L{x} {y}");
+        }
     }
     (path, pulses)
 }
@@ -603,6 +618,28 @@ mod tests {
             assert!(dots >= across * ((800.0 + STAR_TILE.1) / (STAR_TILE.1 / per_tile)).floor() as usize, "{dots} dots");
         }
         assert!(hexagons(1280, 800).starts_with("M0.00 36.38V12.12L21.00 0.00L42.00 12.12"));
+    }
+
+    #[test]
+    fn phone_circuits_reach_both_ends_and_keep_their_bends() {
+        for (width, height) in [(390, 872), (390, 800), (872, 390)] {
+            let (path, pulses) = circuits(width, height);
+            let (w, h) = (width as f32, height as f32);
+            let mut edges = [false; 4];
+            for leg in pulses {
+                assert!(leg.start < leg.end && leg.end <= 1.001);
+                assert!(leg.dx == 0.0 || leg.dy == 0.0 || (leg.dx.abs() - leg.dy.abs()).abs() < 0.001);
+                for (x, y) in [(leg.x, leg.y), (leg.x + leg.dx, leg.y + leg.dy)] {
+                    assert!((0.0..=w).contains(&x) && (0.0..=h).contains(&y));
+                    assert!(path.contains(&format!("{x:.2} {y:.2}")));
+                    edges[0] |= x < w * 0.2;
+                    edges[1] |= x > w * 0.8;
+                    edges[2] |= y < h * 0.2;
+                    edges[3] |= y > h * 0.8;
+                }
+            }
+            assert!(edges.into_iter().all(|hit| hit), "{width}x{height}: {edges:?}");
+        }
     }
 
     #[test]
