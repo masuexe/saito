@@ -217,6 +217,16 @@ pub(super) fn overview(add: &mut dyn FnMut(u64, Step), shot: &dyn Fn(&mut dyn Fn
             }));
         }
     }
+    if size == "phone" {
+        add(SETTLE, Box::new(|_, app, _| {
+            let shell = &mut app.borrow_mut().shell;
+            settings::open_ui_color_dialog(shell);
+            settings::choose_ui_color_dialog(shell, "ucolor.role", 0, 1);
+            settings::edit_ui_color(shell, "ucolor.hex", "#9C0D25", true);
+            settings::close_ui_color_dialog(shell);
+        }));
+        shot(add, "play-secondary-red", Pair::None);
+    }
     add(
         SETTLE,
         Box::new(|_, app, _| {

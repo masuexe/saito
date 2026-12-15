@@ -1043,8 +1043,22 @@ impl Shell {
         b.stage.player.point(PointerEvent { kind, button, x, y });
     }
 
-    fn fill_mobile_aspect(&self) -> bool {
-        cfg!(any(target_os = "ios", target_os = "android")) && self.settings.picture_size == 0 && !self.settings.fill_window
+    fn fill_mobile_aspect(&self, fit: stage::Fit) -> bool {
+        if self.settings.fill_window {
+            return false;
+        }
+        let limit = self.settings.picture_size;
+        if limit == 0 {
+            return cfg!(any(target_os = "ios", target_os = "android"));
+        }
+        // A status bar can leave a landscape battle just short of the next
+        // whole multiple. Use the remaining space only below the selected cap.
+        if !self.scale.sideways || fit.scale >= limit {
+            return false;
+        }
+        let ui = self.ui();
+        let shell = ui.global::<saito_ui::Shell>();
+        shell.get_battle_full() && shell.get_battle() != BattleKind::None
     }
 
     /// How the picture fits a room of `width` by `height` display pixels: `stage::fit`, held to the settings'
@@ -1057,7 +1071,7 @@ impl Shell {
             fit.density = fit.density.min(fit.scale);
             fit.columns = stage::columns(width, fit.scale, enhancements.fill);
             fit.rows = stage::rows(height, fit.scale, enhancements.fill);
-        } else if self.fill_mobile_aspect() && enhancements.fine() {
+        } else if self.fill_mobile_aspect(fit) && enhancements.fine() {
             fit.density = stage::mobile_density(width, height, self.scale.os, self.sharp, enhancements, fit);
         }
         if let Some(cap) = self.density_cap() {
@@ -1107,7 +1121,7 @@ impl Shell {
         self.showing.show(surface);
         let enhancements = self.effective_enhancements();
         let mut fit = stage::fit_side_by_side(width, height, self.scale.os, self.sharp, enhancements);
-        if self.fill_mobile_aspect() && enhancements.fine() {
+        if self.fill_mobile_aspect(fit) && enhancements.fine() {
             fit.density = stage::mobile_density(width, height, self.scale.os, self.sharp, enhancements, fit);
         }
         if let Some(cap) = self.density_cap() {
@@ -1166,7 +1180,7 @@ impl Shell {
         if let Some(image) = shown {
             shell.set_picture(image);
         }
-        let size = stage::display_size(fit, width, height, self.fill_mobile_aspect());
+        let size = stage::display_size(fit, width, height, self.fill_mobile_aspect(fit));
         let pw = size.0 / factor;
         let ph = size.1 / factor;
         let rows = fit.rows as i32;

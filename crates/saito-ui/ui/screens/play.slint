@@ -460,7 +460,8 @@ component BuildBox inherits Rectangle {
     PanelBack {
         quiet: root.has-face;
         accent: !root.has-face;
-        fill: root.has-face ? Theme.secondary : Theme.panel;
+        line: root.has-face ? Theme.secondary-border : Theme.line;
+        fill: root.has-face ? Theme.secondary-fill : Theme.panel;
     }
     if root.has-face: PortraitPlate {
         x: 1px;

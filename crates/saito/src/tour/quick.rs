@@ -265,6 +265,33 @@ pub(super) fn steps(add: &mut dyn FnMut(u64, Step), shot: &dyn Fn(&mut dyn FnMut
     shot(add, "panels-school", Pair::None);
     add(SETTLE, Box::new(|_, app, _| app.borrow_mut().shell.close_menu()));
     shot(add, "panels-battle", Pair::None);
+    if size == "sideways" {
+        // Exercise an oversized request and a smaller explicit cap in the same battle.
+        let saved = std::rc::Rc::new(std::cell::Cell::new((0, false)));
+        let before = saved.clone();
+        add(SETTLE, Box::new(move |_, app, _| {
+            let settings = &mut app.borrow_mut().shell.settings;
+            before.set((settings.picture_size, settings.fill_window));
+            settings.fill_window = false;
+        }));
+        for (limit, name) in [(8, "landscape-8x"), (2, "landscape-2x")] {
+            add(SETTLE, Box::new(move |_, app, _| app.borrow_mut().shell.settings.picture_size = limit));
+            shot(add, name, Pair::None);
+            add(SETTLE, Box::new(move |ui, _, _| {
+                let shell = ui.global::<Shell>();
+                let pixels = ui.window().scale_factor();
+                let scale = (shell.get_picture_room_height() * pixels / 160.0)
+                    .min(shell.get_picture_room_width() * pixels / 240.0)
+                    .min(limit as f32);
+                assert!((shell.get_picture_height() * pixels - 160.0 * scale).abs() < 1.0);
+                assert!((shell.get_picture_width() * pixels - 240.0 * scale).abs() < 1.0);
+            }));
+        }
+        add(SETTLE, Box::new(move |_, app, _| {
+            let settings = &mut app.borrow_mut().shell.settings;
+            (settings.picture_size, settings.fill_window) = saved.get();
+        }));
+    }
     add(
         SETTLE,
         Box::new(move |ui, app, _| {

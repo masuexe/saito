@@ -893,7 +893,7 @@ export component BuildRow inherits Rectangle {
     property <color> meta: root.selected ? Theme.secondary-ink : root.desktop ? Theme.muted.mix(Theme.text, 0.48) : Theme.muted;
     property <color> status-color: root.selected ? Theme.secondary-ink : root.build.bad ? (root.desktop ? Theme.warning-text : Theme.bad) : root.meta;
     height: 52px;
-    background: root.selected ? Theme.secondary : root.desktop && mod(root.nav-index, 2) == 1 ? Theme.detail.with-alpha(0.055) : transparent;
+    background: root.selected ? Theme.secondary-fill : root.desktop && mod(root.nav-index, 2) == 1 ? Theme.detail.with-alpha(0.055) : transparent;
     if root.desktop: Rectangle {
         y: parent.height - 1px;
         height: 1px;
