@@ -1,3 +1,5 @@
+chip_icons_by_element = true
+
 # EXE3 library ordering for implemented NaviCust programs and battle chips.
 
 navicust_programs = [

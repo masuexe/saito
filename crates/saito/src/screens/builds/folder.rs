@@ -1403,7 +1403,7 @@ impl Folder {
                 FolderSort::Code => a.code.0.cmp(&b.code.0),
                 FolderSort::Name => names[&a.id].cmp(&names[&b.id]),
                 FolderSort::Attack => build::chip_attack(&content, draft.checked.given(), b.id).cmp(&build::chip_attack(&content, draft.checked.given(), a.id)),
-                FolderSort::Element => content.chip(a.id).family.cmp(&content.chip(b.id).family),
+                FolderSort::Element => content.chip_icon_family(a.id).cmp(&content.chip_icon_family(b.id)),
                 FolderSort::Mb => content.chip(a.id).mb.cmp(&content.chip(b.id).mb),
                 FolderSort::Count => counts[&b.id].cmp(&counts[&a.id]),
             };

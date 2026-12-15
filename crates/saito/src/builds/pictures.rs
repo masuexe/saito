@@ -111,7 +111,7 @@ impl Pictures {
         if record.class == ChipClass::ProgramAdvance {
             return slint::Image::default();
         }
-        self.element(record.family, hd)
+        self.element(self.ready.content().chip_icon_family(chip), hd)
     }
 
     /// A chip family's element icon: Legacy Collection HD (108×108) when `hd` is true and available,

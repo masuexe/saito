@@ -327,3 +327,48 @@ fn unlisted_game_packs_are_audited() {
         }
     }
 }
+
+#[test]
+fn primary_element_icons_match_the_rom_tables() {
+    use saito_battle::content::Element;
+
+    let mut errors = Vec::new();
+    for (game, expected_count) in [("exe1", 176), ("oss", 181), ("exe2", 266), ("exe3", 312)] {
+        let c = load_content(game);
+        let path = Path::new(CONTENT_DIR).join(game).join("compat/chips.toml");
+        let chips: toml::Table = toml::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let mut count = 0;
+        for (key, entry) in &chips {
+            let id = entry["id"].as_integer().unwrap();
+            let listed = match game {
+                "exe2" => matches!(id, 1..=265 | 270),
+                "exe3" => (1..=312).contains(&id),
+                _ => entry["library"].as_integer() != Some(255),
+            };
+            if !listed {
+                continue;
+            }
+            let handle = ids::chip(&c, game, key).unwrap();
+            let chip = c.chip(handle);
+            let expected = match entry["element"].as_str().unwrap() {
+                "heat" => "fire",
+                name => name,
+            };
+            let element = match chip.element {
+                Element::Null => "null",
+                Element::Fire => "fire",
+                Element::Aqua => "aqua",
+                Element::Elec => "elec",
+                Element::Wood => "wood",
+            };
+            let info = saito_match::build::chip_info(&c, None, handle, &|_| None);
+            let icon = info.family_name.as_deref().unwrap();
+            if element != expected || icon != expected {
+                errors.push(format!("{game}/{key}: ROM {expected}, element {element}, icon {icon}"));
+            }
+            count += 1;
+        }
+        assert_eq!(count, expected_count, "{game}");
+    }
+    assert!(errors.is_empty(), "{}", errors.join("\n"));
+}

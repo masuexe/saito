@@ -489,10 +489,29 @@ impl Content {
         &self.defs.chip(h).record
     }
 
-    /// A patch card.
+    /// Icon and sort key for the chip list and custom screen. Battles still use the
+    /// original family, so e.g. elemental swords keep their sword classification.
+    pub fn chip_icon_family(&self, chip: ChipHandle) -> ChipFamily {
+        let data = self.chip(chip);
+        if self.presentation.chip_icons_by_element {
+            self.element_family(data.element)
+        } else {
+            data.family
+        }
+    }
 
-
-
+    /// The family whose icon represents a primary element.
+    pub fn element_family(&self, element: Element) -> ChipFamily {
+        let families = &self.rules().chip_families;
+        let name = match element {
+            Element::Null => return families.non_elemental,
+            Element::Fire => "fire",
+            Element::Aqua => "aqua",
+            Element::Elec => "elec",
+            Element::Wood => "wood",
+        };
+        families.by_name(name).unwrap_or(families.non_elemental)
+    }
 
     /// What a chip's record names, by handle.
     pub fn chip_links(&self, h: ChipHandle) -> &ChipLinks {

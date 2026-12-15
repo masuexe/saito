@@ -192,6 +192,8 @@ impl std::hash::Hash for BackgroundMusic {
 /// as the same.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Presentation {
+    /// The library and chip window display primary elements instead of chip families.
+    pub chip_icons_by_element: bool,
     /// The background a link battle's stage is drawn on (every stage
     /// record's, the same one in each game): a round's where it states none
     /// and none is picked, and where its own isn't here.

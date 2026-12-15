@@ -242,7 +242,7 @@ impl ContentLoaded {
             Ok(mut own) => {
                 own.attach_hd_chip_art_with_fallback(roms, hd_art_fallback);
                 if let Some(hd) = &mut own.graphics.custom.hd_chip_art {
-                    // Map each chip family to a representative vol2.dat chip PNG whose bottom bar
+                    // Map each displayed icon to a representative Legacy Collection PNG whose bottom bar
                     // contains that family's 108×108 HD element icon (preferring Standard chips).
                     let mut fallback = std::collections::BTreeMap::new();
                     for (i, def) in content.defs.chips.iter().enumerate() {
@@ -250,7 +250,7 @@ impl ContentLoaded {
                         let data = content.chip(chip);
                         let local = saito_content_api::keys::local(&def.key);
                         let Some(&loc) = hd.entries.get(local) else { continue };
-                        let fam = data.family.0;
+                        let fam = content.chip_icon_family(chip).0;
                         if data.class == saito_battle::content::ChipClass::Standard {
                             hd.elements.entry(fam).or_insert(loc);
                         } else {

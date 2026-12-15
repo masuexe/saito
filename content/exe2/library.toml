@@ -1,3 +1,5 @@
+chip_icons_by_element = true
+
 # EXE2 complete library ordering for Standard, Mega (Navi), Giga (Gospel), and Program Advance chips.
 
 [chips]

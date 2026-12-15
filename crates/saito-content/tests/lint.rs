@@ -153,6 +153,7 @@ fn the_strings_name_the_contents_definitions_and_are_not_hashed() {
     // nothing has.
     use saito_content::library::{Library, Section};
     let wrong = Library {
+        chip_icons_by_element: false,
         chips: vec![(Section::Mega, vec!["cannon".into(), "roll".into(), "roll".into(), "nosuch".into()])],
         collections: [("navicust_programs".to_string(), vec!["nosuch".to_string()]), ("navicust".to_string(), Vec::new())].into(),
     };

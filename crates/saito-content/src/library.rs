@@ -88,6 +88,8 @@ impl Section {
 /// A game's library order.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Library {
+    /// Use the primary element for chip icons and element sorting.
+    pub chip_icons_by_element: bool,
     /// The chip sections, in the game's tab order, each its chips' keys in
     /// order.
     pub chips: Vec<(Section, Vec<String>)>,
@@ -160,6 +162,9 @@ pub fn parse(text: &str, file: &str) -> Result<Library, String> {
     let mut out = Library::default();
     for (k, item) in doc.iter() {
         match k {
+            "chip_icons_by_element" => {
+                out.chip_icons_by_element = item.as_bool().ok_or_else(|| format!("{file}: `{k}` must be a boolean"))?;
+            }
             "chips" => {
                 let table = item.as_table().ok_or_else(|| format!("{file}: `chips` is not a table of lists"))?;
                 for (name, list) in table.iter() {

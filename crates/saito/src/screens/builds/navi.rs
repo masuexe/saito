@@ -64,20 +64,6 @@ pub struct Navi {
     sideways_tab: i32,
 }
 
-/// The chip family whose icon the game shows for `element`: the family of the element's name, a navi of no
-/// element's the family of the chips of none.
-pub(super) fn family(content: &Content, element: Element) -> saito_battle::content::ChipFamily {
-    let families = &content.rules().chip_families;
-    let named = match element {
-        Element::Null => None,
-        Element::Fire => families.by_name("fire"),
-        Element::Aqua => families.by_name("aqua"),
-        Element::Elec => families.by_name("elec"),
-        Element::Wood => families.by_name("wood"),
-    };
-    named.unwrap_or(families.non_elemental)
-}
-
 /// Whether problem `problem` of the build's fact `fact` of forms (`chosen`, in order) is about form `form`: a form the
 /// ruleset doesn't allow, one of a version's in a build that mixes versions, or the entry it names.
 fn about(problem: &Problem, fact: &str, chosen: &[FormHandle], form: FormHandle) -> bool {
@@ -398,7 +384,7 @@ impl Tab for Navi {
                 _ => None,
             })
             .unwrap_or(content.navi(chosen).element);
-        view.set_element(kit.pictures.element(family(&content, element), shell.settings.hd_chip_art));
+        view.set_element(kit.pictures.element(content.element_family(element), shell.settings.hd_chip_art));
         if self.navis.len() <= 1 {
             self.sideways_tab = 0;
         }
