@@ -535,14 +535,14 @@ impl Games {
             return;
         }
         files.retain(|p| p != path);
-        if files.is_empty() {
-            self.source = match self.source.take() {
-                Some(RomSource::WithFiles { base, .. }) => Some(*base),
-                _ => None,
-            };
-        }
+        // Optional GBA audio alone must not turn this device into a Nearby sender.
+        self.source = match self.source.take() {
+            Some(RomSource::Files(files)) if files.iter().all(|p| self.extra_gba.values().any(|extra| extra == p)) => None,
+            Some(RomSource::WithFiles { base, files }) if files.is_empty() => Some(*base),
+            other => other,
+        };
         self.reload_where(|id| id == exe1_compat::ROOT || id == oss_compat::ROOT);
-        let has_alternate = self.oss_file().is_some();
+        let has_alternate = self.source.as_ref().is_some_and(|source| source.find(&[oss_compat::GAME_CODE.into()]).is_ok());
         if let Some(entry) = self.list.iter_mut().find(|e| e.id == oss_compat::ROOT)
             && matches!(entry.state, State::NotLoaded | State::Loading(_) | State::Failed)
         {
@@ -1367,6 +1367,14 @@ impl Games {
     /// entry is pointed at it and its recipe, to be loaded again. True if its content changed. A game the list
     /// hadn't yet (its first content arrived) is added.
     pub fn retarget(&mut self, id: &str) -> bool {
+        // Detaching an image changes availability before its worker exits. Replacing
+        // the entry now would lose the flag that discards that worker's callbacks.
+        if self.get(id).is_some_and(|e| e.reload_pending) {
+            if !self.arrived.iter().any(|queued| queued == id) {
+                self.arrived.push(id.to_owned());
+            }
+            return false;
+        }
         let Some(content) = crate::contents::dir(id) else { return false };
         if self.get(id).is_some_and(|e| e.content == content) {
             return false;
@@ -1835,6 +1843,12 @@ mod tests {
             assert!(games.without_roms());
             assert!(games.media_source().is_some());
         }
+        let oss = PathBuf::from("oss.nds");
+        games.source = games.with_extra_gba(Some(RomSource::Files(vec![oss.clone()])));
+        games.clear_oss(&oss);
+        assert!(games.without_roms());
+        assert!(games.rom_source().is_none());
+        assert!(games.media_source().is_some());
         games.replace_extra_gba(EXE45, None);
         games.replace_extra_gba(EXEGP, None);
         assert!(games.without_roms());
@@ -2263,6 +2277,9 @@ mod tests {
         games.chosen.push(path.clone());
         games.source = Some(base.clone().with_files(vec![path.clone()]));
         games.clear_oss(&path);
+        games.arrived("oss");
+        assert!(games.apply_arrived().is_empty());
+        assert_eq!(games.arrived, ["oss"]);
         games.step("oss", Step::Progress(0.8));
         games.step("oss", Step::Done(Err("old read".into())));
         assert!(matches!(games.list[0].state, State::NoRoms));
@@ -2271,6 +2288,19 @@ mod tests {
         assert_eq!(games.source, Some(base));
         assert!(games.chosen.is_empty());
         assert!(path.exists());
+    }
+
+    #[test]
+    fn removing_oss_falls_back_to_a_stowed_image() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("oss.nds");
+        std::fs::write(dir.path().join("B6XJ.zip"), []).unwrap();
+        let mut games = Games::of(vec![Entry::of("oss", State::NotLoaded)]);
+        let base = RomSource::Copies(dir.path().into());
+        games.source = Some(base.clone().with_files(vec![path.clone()]));
+        games.clear_oss(&path);
+        assert_eq!(games.source, Some(base));
+        assert_eq!(games.playable(), ["oss"]);
     }
 
     #[test]
