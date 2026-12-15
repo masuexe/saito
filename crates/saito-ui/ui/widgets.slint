@@ -391,7 +391,7 @@ export component Button inherits Rectangle {
         y: 3px + root.dip;
         visible: !root.bare;
         cut: root.notch;
-        background: root.kind == ButtonKind.main ? Theme.active-shadow : Theme.btn-shadow;
+        background: root.secondary ? Theme.secondary-shadow : root.kind == ButtonKind.main ? Theme.active-shadow : Theme.btn-shadow;
         line: transparent;
     }
 
@@ -400,9 +400,10 @@ export component Button inherits Rectangle {
         cut: root.notch;
         sw: root.outlined ? 1px : 2px;
         background: root.danger-fill ? (root.hover-lit ? #792e3e : #391d29)
-            : root.secondary ? (root.hover-lit ? Theme.secondary.brighter(8%) : Theme.secondary)
+            : root.secondary ? Theme.secondary-fill
             : root.bare ? root.fill-flat : (root.kind == ButtonKind.main ? root.fill-main : root.fill-normal);
-        line: root.danger-fill ? #c57670 : root.secondary ? Theme.secondary : root.outlined && root.enabled && !root.hover-lit ? Theme.detail.with-alpha(0.55) : root.kind == ButtonKind.text ? transparent : !root.enabled ? Theme.dim : (root.kind == ButtonKind.main ? Theme.active-border : Theme.line);
+        line: root.danger-fill ? #c57670 : root.secondary ? (root.hover-lit ? #ffffff : Theme.secondary-border)
+            : root.outlined && root.enabled && !root.hover-lit ? Theme.detail.with-alpha(0.55) : root.kind == ButtonKind.text ? transparent : !root.enabled ? Theme.dim : (root.kind == ButtonKind.main ? Theme.active-border : Theme.line);
     }
 
     // Run the main fractures through the gaps around the icon and label.
@@ -1898,6 +1899,7 @@ export component TabBar inherits Rectangle {
 // left as the panel arrives. `side` gives it a player's color along its top in place of the accent (1 or 2).
 export component PanelBack inherits Rectangle {
     in property <bool> quiet;
+    in property <color> line: root.quiet ? Theme.detail.with-alpha(0.54) : Theme.line;
     in property <length> cut: 12px;
     in property <bool> accent: true;
     in property <int> side;
@@ -1910,7 +1912,7 @@ export component PanelBack inherits Rectangle {
     Cut {
         cut: root.cut;
         sw: root.quiet ? 1px : 2px;
-        line: root.quiet ? Theme.detail.with-alpha(0.54) : Theme.line;
+        line: root.line;
         background: root.fill;
     }
 

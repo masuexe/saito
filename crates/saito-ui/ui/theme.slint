@@ -65,6 +65,11 @@ export struct Look {
 export global Theme {
     // Play highlights are independent of the primary palette and video tint.
     in property <color> secondary: #ffda79;
+    in property <color> secondary-top: #ffe8a6;
+    in property <color> secondary-bot: #ceb062;
+    out property <brush> secondary-fill: @linear-gradient(180deg, root.secondary-top 0%, root.secondary 50%, root.secondary-bot 100%);
+    out property <color> secondary-border: root.secondary-top.mix(#ffffff, 0.64);
+    out property <color> secondary-shadow: root.secondary-bot.mix(#000000, 0.52);
     in property <color> secondary-ink: #0c192c;
     in property <color> secondary-text: #ffda79;
     in property <color> warning-text: #ffb84d;

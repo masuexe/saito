@@ -42,10 +42,21 @@ fn contrast(a: Color, b: Color) -> f32 {
     (a.max(b) + 0.05) / (a.min(b) + 0.05)
 }
 
-// Preserve the swatch on fills. Only adjust foreground colors if they would disappear.
+// Preserve the swatch and adjust foreground colors if they would disappear.
 fn legible(fg: Color, bg: Color) -> Color {
     let ink = if luminance(bg) > 0.179 { Color::from_rgb_u8(0, 0, 0) } else { Color::from_rgb_u8(255, 255, 255) };
     (0..=10).map(|i| fg.mix(&ink, 1.0 - i as f32 / 10.0)).find(|&c| contrast(c, bg) >= 4.5).unwrap_or(ink)
+}
+
+// Keep the selected color between the two stops. Near the contrast threshold only
+// shade away from the label, so the text stays readable across the entire button.
+fn secondary_surface(fill: Color) -> (Color, Color, Color) {
+    let white = Color::from_rgb_u8(255, 255, 255);
+    let ink = if contrast(white, fill) >= 4.5 { white } else { legible(Color::from_rgb_u8(12, 25, 44), fill) };
+    let top = fill.brighter(0.32).mix(&white, 0.94);
+    let bottom = fill.darker(0.24);
+    let readable = |stop| if contrast(ink, stop) >= 4.5 { stop } else { fill };
+    (readable(top), readable(bottom), ink)
 }
 
 impl UiColorConfig {
@@ -60,9 +71,10 @@ impl UiColorConfig {
     fn apply_secondary(&self, theme: &Theme, game: Option<&str>, look: &Look) {
         let fill = crate::themes::ui_color_swatch(self.secondary_for(game), default_secondary());
         theme.set_secondary(fill);
-        let dark = Color::from_rgb_u8(12, 25, 44);
-        let white = Color::from_rgb_u8(255, 255, 255);
-        theme.set_secondary_ink(if contrast(white, fill) >= 4.5 { white } else { legible(dark, fill) });
+        let (top, bottom, ink) = secondary_surface(fill);
+        theme.set_secondary_top(top);
+        theme.set_secondary_bot(bottom);
+        theme.set_secondary_ink(ink);
         theme.set_warning_text(legible(Color::from_rgb_u8(255, 184, 77), look.panel));
         theme.set_secondary_text(legible(fill, look.panel));
         theme.set_detail(legible(look.cursor, look.panel));
@@ -605,6 +617,19 @@ fn should_skip_show(at_once: bool, look: &Look, target: &Look) -> bool {
 mod tests {
     use super::*;
     use saito_ui::PatternKind;
+
+    #[test]
+    fn secondary_buttons_keep_readable_gradients() {
+        let presets = crate::themes::UI_COLOR_PRESETS.iter().map(|p| p.id);
+        for spec in presets.chain(["#000000", "#ffffff", "#777777", "#9c0d25", "#254481"]) {
+            let fill = crate::themes::ui_color_swatch(spec, default_secondary());
+            let (top, bottom, ink) = secondary_surface(fill);
+            assert!(luminance(top) > luminance(bottom), "{spec}");
+            for color in [top, fill, bottom] {
+                assert!(contrast(ink, color) >= 4.5, "{spec} {color:?}");
+            }
+        }
+    }
 
     #[test]
     fn highlights_keep_contrast_on_dark_and_light_panels() {
