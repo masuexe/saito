@@ -1085,6 +1085,7 @@ impl Renderer {
             &graphics,
             &view,
             &viewers,
+            size,
             &mut list,
             &mut self.problems,
             !draw,
@@ -1778,7 +1779,7 @@ mod tests {
             b.objects.sprite_mut(r).load(sprite_id);
             let mut list = SpriteList::default();
             let mut problems = Problems::default();
-            objects::queue_objects(&b, &graphics, &View::default(), &[0], &mut list, &mut problems, false, Enhancements { hide_aura_number: hide, ..Enhancements::NONE });
+            objects::queue_objects(&b, &graphics, &View::default(), &[0], compose::Size::ORIGINAL, &mut list, &mut problems, false, Enhancements { hide_aura_number: hide, ..Enhancements::NONE });
             list.into_parts()
         };
 
@@ -1898,7 +1899,7 @@ mod tests {
             sp.anim = arm_anim;
             let mut list = SpriteList::default();
             let mut problems = Problems::default();
-            objects::queue_objects(&b, &graphics, &View::default(), &[0], &mut list, &mut problems, false, Enhancements { sync_dark_buster_arm: sync, ..Enhancements::NONE });
+            objects::queue_objects(&b, &graphics, &View::default(), &[0], compose::Size::ORIGINAL, &mut list, &mut problems, false, Enhancements { sync_dark_buster_arm: sync, ..Enhancements::NONE });
             list.into_parts().into_iter().find(|p| p.x == 120 + 42).expect("buster-arm queued").palette
         };
 
@@ -1982,7 +1983,7 @@ mod tests {
             sp.look.shadow = saito_battle::object::sprite::Shadow::WithSprite;
             let mut list = SpriteList::default();
             let mut problems = Problems::default();
-            objects::queue_objects(&b, &graphics, &View::default(), &[0], &mut list, &mut problems, false, Enhancements { classic_deletion_firework: classic, ..Enhancements::NONE });
+            objects::queue_objects(&b, &graphics, &View::default(), &[0], compose::Size::ORIGINAL, &mut list, &mut problems, false, Enhancements { classic_deletion_firework: classic, ..Enhancements::NONE });
             list.into_parts().into_iter().next().map(|p| p.x)
         };
 
@@ -2570,7 +2571,7 @@ mod tests {
         let collect_parts = |b: &Battle| {
             let mut list = objects::SpriteList::default();
             let mut problems = Problems::default();
-            objects::queue_objects(b, &graphics, &View::default(), &[0], &mut list, &mut problems, false, crate::Enhancements::NONE);
+            objects::queue_objects(b, &graphics, &View::default(), &[0], compose::Size::ORIGINAL, &mut list, &mut problems, false, crate::Enhancements::NONE);
             list.into_parts()
         };
 
@@ -2599,5 +2600,281 @@ mod tests {
         b.round.battle_time = 1;
         let fighting = collect_parts(&b);
         assert_eq!(fighting.iter().filter(|p| p.x == 120 + 33).count(), 1, "Invis p1 hides normally once fighting begins");
+    }
+
+    /// S-350: On Fill Screen frames wider or taller than 240x160, an on-screen
+    /// sprite's peripheral parts (e.g. Falzar's wings when summoned from col 1/6
+    /// or row 1) must not be culled by the GBA's 240x160 culling window while
+    /// overlapping the extended frame, whereas objects parked completely past
+    /// the GBA culling box stay hidden.
+    #[test]
+    fn fill_screen_keeps_visible_peripheral_parts_and_keeps_far_offscreen_hidden() {
+        use saito_assets::{Bundle, SpriteFrame, SpriteSheet, Tiles};
+        use saito_battle::object::Vec3;
+
+        let content = testing::content();
+        let mut s = testing::round_setup(testing::LINK_BATTLE, testing::megaman_on(&content));
+        testing::on(&mut s, &content);
+        let mut b = Battle::new(s, Arc::clone(&content));
+        b.spawn_actors();
+        let numbers = testing::asset_numbers(&content);
+        let sprite_id = saito_battle::content::SpriteId(0);
+        let num = numbers.sprite(sprite_id.0).unwrap();
+
+        // Simulate Falzar's wing parts:
+        // - part 0: body inside 240x160 (x = -22, y = -20, 32x32)
+        // - part 1: outer wing past GBA left cull at col 1 (x = -88, y = -47, 64x64) -> px = 20 - 88 = -68 < -64
+        // - part 2: high wing tip past GBA top cull at row 1 (x = 8, y = -85, 32x32) -> py = 48 - 85 = -37 < -32
+        // Separate anim 1 simulates Falzar's third piece (only outer wing tip at x = -120, 32x32 -> px = -100).
+        let sheet = SpriteSheet {
+            category: num.category,
+            index: num.index,
+            tilesets: vec![Tiles { pixels: vec![1; 64 * Tiles::TILE] }],
+            palette_sets: vec![vec![[0x7FFF; 16]]],
+            part_lists: vec![
+                vec![
+                    saito_assets::SpritePart { x: -22, y: -20, width: 32, height: 32, ..Default::default() },
+                    saito_assets::SpritePart { x: -88, y: -47, width: 64, height: 64, ..Default::default() },
+                    saito_assets::SpritePart { x: 8, y: -85, width: 32, height: 32, ..Default::default() },
+                ],
+                vec![saito_assets::SpritePart { x: -120, y: -78, width: 32, height: 32, ..Default::default() }],
+            ],
+            animations: vec![
+                vec![SpriteFrame { tileset: 0, palette_set: 0, parts: 0, duration: 1, flags: 0 }],
+                vec![SpriteFrame { tileset: 0, palette_set: 0, parts: 1, duration: 1, flags: 0 }],
+            ],
+        };
+        let assets = Arc::new(Bundle { sprites: vec![sheet], ..Bundle::default() });
+        let graphics = crate::graphics::Graphics::of(&assets).with_numbers(&numbers);
+
+        // Hide the two default players so only our test summons/effects draw.
+        for side in 0..2 {
+            if let Some(p) = b.player(side) {
+                b.objects.get_mut(p).set_visible(false);
+            }
+        }
+        let kind = (0..content.defs.kinds.len() as u16)
+            .map(saito_content_api::KindHandle)
+            .find(|&k| saito_content_api::keys::local(&content.defs.kind(k).key) == "attachment")
+            .unwrap_or(saito_content_api::KindHandle(0));
+
+        let spawn_piece = |b: &mut Battle, pos: Vec3, anim: u8, hflip: bool| {
+            let r = saito_battle::kinds::spawn(b, kind, saito_content_api::SpawnAt::AfterCurrent, pos, [0; 4]).unwrap();
+            let o = b.objects.get_mut(r);
+            o.flags &= !saito_battle::object::flags::NO_SPRITE_UPDATE;
+            o.set_visible(true);
+            let sp = b.objects.sprite_mut(r);
+            sp.load(sprite_id);
+            sp.anim = anim;
+            sp.look.shadow = saito_battle::object::sprite::Shadow::WithSprite;
+            sp.look.hflip = hflip;
+            r
+        };
+
+        // Left side col 1, row 1, z = 36 -> projected (20, 48).
+        let pos_left = Vec3::px(-100, 4, 36);
+        let _body_l = spawn_piece(&mut b, pos_left, 0, false);
+        let _tip_l = spawn_piece(&mut b, pos_left, 1, false);
+        // Right side col 6, row 1, z = 36, hflip = true -> projected (220, 48).
+        let pos_right = Vec3::px(100, 4, 36);
+        let _body_r = spawn_piece(&mut b, pos_right, 0, true);
+        // Far off-screen parked non-combatant (like WaveArm at x = 0xF0 -> projected x = 360).
+        let _far = spawn_piece(&mut b, Vec3::px(240, 28, 0), 0, false);
+
+        let collect = |b: &Battle, size: compose::Size| {
+            let mut list = objects::SpriteList::default();
+            let mut problems = Problems::default();
+            objects::queue_objects(b, &graphics, &View::default(), &[0, 1], size, &mut list, &mut problems, false, Enhancements::ALL);
+            list.into_parts()
+        };
+
+        // At 240x160, original GBA culling drops outer wings (-68 < -64, 308 >= 305), tip (-100), and top (-37 < -32).
+        let orig = collect(&b, compose::Size::ORIGINAL);
+        assert!(!orig.iter().any(|p| p.x == -68), "240x160 keeps exact GBA left cull");
+        assert!(!orig.iter().any(|p| p.x == 244), "240x160 keeps exact GBA right cull");
+        assert!(!orig.iter().any(|p| p.x == -100), "240x160 keeps exact GBA wing-tip cull");
+        assert!(!orig.iter().any(|p| p.y == -37), "240x160 keeps exact GBA top cull");
+
+        // At 347x160 (Fill Screen landscape, x = -53..294), both 64x64 outer wings appear, while far x=360 stays hidden.
+        let wide = collect(&b, compose::Size::new(347, 160));
+        assert!(wide.iter().any(|p| p.x == -68 && p.width == 64), "left outer wing visible on 347x160");
+        assert!(wide.iter().any(|p| p.x == 244 && p.width == 64), "right outer wing visible on 347x160");
+        assert!(!wide.iter().any(|p| p.x > 300), "far off-screen non-combatant stays hidden");
+
+        // At 427x160 (wider Fill Screen, x = -93..334), even the separate wing-tip piece (-100..-68) appears.
+        let ultrawide = collect(&b, compose::Size::new(427, 160));
+        assert!(ultrawide.iter().any(|p| p.x == -100 && p.width == 32), "wing-tip piece visible on 427x160");
+        assert!(!ultrawide.iter().any(|p| p.x > 330), "far off-screen non-combatant stays hidden even on ultrawide");
+
+        // At 240x320 (portrait Fill Screen, y = -80..240), upper wing parts above y=0 appear.
+        let tall = collect(&b, compose::Size::new(240, 320));
+        assert!(tall.iter().any(|p| p.y == -37 && p.height == 32), "upper wing visible on portrait 240x320");
+
+        // Smooth-motion edge case: at 376x160 (min_x = -68), the 32px wing tip (-100..-68)
+        // sits flush on the left boundary; with sub-pixel fine offset it is still kept for Overlay::of.
+        let edge = collect(&b, compose::Size::new(376, 160));
+        assert!(edge.iter().any(|p| p.x == -100 && p.width == 32), "1px guard band keeps smooth-motion boundary part");
+
+        // Vanished clone parked overhead at z = 160 (p.y = -28 on row 3) with Shadow::Ground:
+        // its ground shadow passes GBA culling, but body parts must NOT reappear on 240x320 Fill Screen.
+        let shadow_clone = spawn_piece(&mut b, Vec3::px(-60, 52, 160), 0, false);
+        b.objects.sprite_mut(shadow_clone).look.shadow = saito_battle::object::sprite::Shadow::Ground;
+        let tall_with_clone = collect(&b, compose::Size::new(240, 320));
+        assert!(
+            !tall_with_clone.iter().any(|p| p.x == 60 - 88 && p.y == -28 - 47),
+            "ground shadow alone must not restore vanished overhead body parts on tall Fill Screen"
+        );
+
+        // Restored Fill Screen peripheral parts must not consume MAX_PARTS and discard the sprite or HUD.
+        let mut near_full = objects::SpriteList::default();
+        let dummy_tiles = Tiles { pixels: vec![1; Tiles::TILE] };
+        let dummy = SpritePart {
+            x: 0,
+            y: 0,
+            width: 8,
+            height: 8,
+            tiles: &dummy_tiles,
+            first_tile: 0,
+            hflip: false,
+            vflip: false,
+            palette: [0; 16],
+            priority: 2,
+            alpha: None,
+            mosaic: None,
+            vscale: None,
+            affine: None,
+            fade: None,
+            clip: None,
+            anchor: compose::Anchor::CENTER,
+        };
+        for _ in 0..(objects::MAX_PARTS - 2) {
+            near_full.insert_at(0, 0, vec![dummy.clone()]);
+        }
+        // Keep only _body_l visible (1 GBA part + 1 Fill Screen outer wing part at 347x160).
+        for r in b.objects.in_order().collect::<Vec<_>>() {
+            if r != _body_l {
+                b.objects.get_mut(r).set_visible(false);
+            }
+        }
+        let mut problems = Problems::default();
+        objects::queue_objects(&b, &graphics, &View::default(), &[0, 1], compose::Size::new(347, 160), &mut near_full, &mut problems, false, Enhancements::ALL);
+        // 1 GBA part used -> count is 127, so 1 HUD slot still remains!
+        near_full.insert_at(0, 0, vec![SpritePart { x: 77, ..dummy }]);
+        let parts = near_full.into_parts();
+        assert!(parts.iter().any(|p| p.x == 20 - 22), "on-screen body must not be discarded by restored wing part");
+        assert!(parts.iter().any(|p| p.x == -68 && p.width == 64), "restored peripheral wing part draws");
+        assert!(parts.iter().any(|p| p.x == 77), "restored peripheral part must not displace subsequent HUD part");
+    }
+
+    /// S-351: Combatants parked off the original 240x160 screen (GroundCross `AWAY = 0xB4_0000`,
+    /// ToadMan `panel (0, 0)`, ShadowMan `AWAY = 0xA0_0000`) and their riding overlays must not
+    /// become visible in Fill Screen margins, while independent effects on the field stay shown.
+    #[test]
+    fn fill_screen_hides_parked_offscreen_combatants_and_their_overlays() {
+        use saito_assets::{Bundle, SpriteFrame, SpriteSheet, Tiles};
+        use saito_battle::object::Vec3;
+
+        let content = testing::content();
+        let mut s = testing::round_setup(testing::LINK_BATTLE, testing::megaman_on(&content));
+        testing::on(&mut s, &content);
+        let mut b = Battle::new(s, Arc::clone(&content));
+        b.spawn_actors();
+        let numbers = testing::asset_numbers(&content);
+        let sprite_id = saito_battle::content::SpriteId(0);
+        let num = numbers.sprite(sprite_id.0).unwrap();
+
+        let sheet = SpriteSheet {
+            category: num.category,
+            index: num.index,
+            tilesets: vec![Tiles { pixels: vec![1; 4 * Tiles::TILE] }],
+            palette_sets: vec![vec![[0x7FFF; 16]]],
+            part_lists: vec![vec![saito_assets::SpritePart { x: -16, y: -16, width: 32, height: 32, ..Default::default() }]],
+            animations: vec![vec![SpriteFrame::default()]],
+        };
+        let assets = Arc::new(Bundle { sprites: vec![sheet], ..Bundle::default() });
+        let graphics = crate::graphics::Graphics::of(&assets).with_numbers(&numbers);
+
+        let p0 = b.player(0).unwrap();
+        let p1 = b.player(1).unwrap();
+        for p in [p0, p1] {
+            let o = b.objects.get_mut(p);
+            o.flags &= !saito_battle::object::flags::NO_SPRITE_UPDATE;
+            o.set_visible(true);
+            let sp = b.objects.sprite_mut(p);
+            sp.load(sprite_id);
+            sp.look.shadow = saito_battle::object::sprite::Shadow::WithSprite;
+        }
+        // p0 parked like GroundCross (`AWAY = 0xB4_0000` -> projected x = 300).
+        b.objects.get_mut(p0).pos = Vec3::px(0xB4, 28, 0);
+        // p1 parked like ToadMan (`panel (0, 0)` -> projected x = -20, y = 60).
+        b.objects.get_mut(p1).pos = Vec3::px(-140, -20, 0);
+
+        // Attach a riding overlay to p0 at p0's off-screen parking spot, and an
+        // independent on-field effect whose `related[0]` is p1 (e.g. a flight/effect).
+        let kind = (0..content.defs.kinds.len() as u16)
+            .map(saito_content_api::KindHandle)
+            .find(|&k| saito_content_api::keys::local(&content.defs.kind(k).key) == "attachment")
+            .unwrap_or(saito_content_api::KindHandle(0));
+        let overlay = saito_battle::kinds::spawn(&mut b, kind, saito_content_api::SpawnAt::AfterCurrent, Vec3::px(0xB4, 28, 0), [0; 4]).unwrap();
+        {
+            let o = b.objects.get_mut(overlay);
+            o.flags &= !saito_battle::object::flags::NO_SPRITE_UPDATE;
+            o.set_visible(true);
+            o.related[0] = Some(p0);
+            let sp = b.objects.sprite_mut(overlay);
+            sp.load(sprite_id);
+            sp.look.shadow = saito_battle::object::sprite::Shadow::WithSprite;
+        }
+        let field_effect = saito_battle::kinds::spawn(&mut b, kind, saito_content_api::SpawnAt::AfterCurrent, Vec3::px(-60, 28, 0), [0; 4]).unwrap();
+        {
+            let o = b.objects.get_mut(field_effect);
+            o.flags &= !saito_battle::object::flags::NO_SPRITE_UPDATE;
+            o.set_visible(true);
+            o.related[0] = Some(p1);
+            let sp = b.objects.sprite_mut(field_effect);
+            sp.load(sprite_id);
+            sp.look.shadow = saito_battle::object::sprite::Shadow::WithSprite;
+        }
+
+        let collect = |b: &Battle, size: compose::Size, mirror: bool| {
+            let mut list = objects::SpriteList::default();
+            let mut problems = Problems::default();
+            objects::queue_objects(b, &graphics, &View { mirror, ..View::default() }, &[0, 1], size, &mut list, &mut problems, false, Enhancements::ALL);
+            list.into_parts()
+        };
+
+        // On Fill Screen (both normal and mirrored), both parked combatants and p0's overlay are hidden;
+        // only the on-field effect (x = 60 - 16 = 44, or mirrored 180 - 16 = 164) is drawn.
+        let wide = collect(&b, compose::Size::new(427, 160), false);
+        assert_eq!(wide.iter().map(|p| p.x).collect::<Vec<_>>(), vec![44]);
+        let wide_m = collect(&b, compose::Size::new(427, 160), true);
+        assert_eq!(wide_m.iter().map(|p| p.x).collect::<Vec<_>>(), vec![164]);
+
+        // ShadowMan-style vertical off-screen hide (`z = 0xA0_0000` -> y < 0) is hidden on tall Fill Screen.
+        b.objects.get_mut(p0).pos = Vec3::px(-60, 28, 0xA0);
+        b.objects.get_mut(overlay).pos = Vec3::px(-60, 28, 0xA0);
+        let tall = collect(&b, compose::Size::new(240, 320), false);
+        assert_eq!(tall.iter().map(|p| p.x).collect::<Vec<_>>(), vec![44]);
+
+        // Once p0 returns to a valid panel, p0 and its overlay reappear even under camera shake.
+        b.objects.get_mut(p0).pos = Vec3::px(-100, 4, 0);
+        b.objects.get_mut(overlay).pos = Vec3::px(-100, 4, 0);
+        let mut list = objects::SpriteList::default();
+        let mut problems = Problems::default();
+        let shaken = View { camera: (6 << 16, -6 << 16, 0), ..View::default() };
+        objects::queue_objects(&b, &graphics, &shaken, &[0, 1], compose::Size::new(427, 160), &mut list, &mut problems, false, Enhancements::ALL);
+        assert_eq!(list.into_parts().len(), 3, "returned combatant + overlay + field effect all draw");
+
+        // An actively charging combatant with a live collision region (e.g. ChargeMan at wx = 120..138)
+        // stays visible symmetrically in both normal and mirrored views.
+        b.create_collision(p0);
+        let c0 = b.objects.get(p0).collision.unwrap();
+        b.collision.get_mut(c0).region = Some(saito_content_api::RegionHandle(0));
+        b.objects.get_mut(p0).pos = Vec3::px(126, 28, 0);
+        b.objects.get_mut(overlay).set_visible(false);
+        let charging_normal = collect(&b, compose::Size::new(427, 160), false);
+        let charging_mirrored = collect(&b, compose::Size::new(427, 160), true);
+        assert!(charging_normal.iter().any(|p| p.x == 120 + 126 - 16), "charging combatant visible in normal view");
+        assert!(charging_mirrored.iter().any(|p| p.x == 120 - 126 - 16), "charging combatant visible in mirrored view");
     }
 }
