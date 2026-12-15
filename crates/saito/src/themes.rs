@@ -281,9 +281,37 @@ pub fn sanitize_id(raw: &str) -> String {
     if clean.is_empty() { "custom-theme".to_string() } else { clean.to_ascii_lowercase() }
 }
 
-/// Built-in HD Vector PET look for a specific game (`exe2`, `exe3`, `exe4`, `exe5`, `exe6`).
+/// Built-in HD Vector PET look for a specific game (`exe1`, `exe2`, `exe3`, `exe4`, `exe5`, `exe6`, `oss`).
 pub fn pet_hd_look(game: Option<&str>) -> Look {
     match game {
+        Some("exe1") => Look {
+            ground_top: ThemeRgb::from_u32(0x6E3208).color(),
+            ground_bottom: ThemeRgb::from_u32(0x261005).color(),
+            ground_glow: ThemeRgb::from_u32(0xFFAA38).with_alpha(0.18),
+            panel: ThemeRgb::from_u32(0x30170A).color(),
+            raised: ThemeRgb::from_u32(0x45210E).color(),
+            line: ThemeRgb::from_u32(0xFFB648).color(),
+            inset: ThemeRgb::from_u32(0x1C0C04).color(),
+            text: ThemeRgb::from_u32(0xFFF8EE).color(),
+            muted: ThemeRgb::from_u32(0xE8C5A0).color(),
+            dim: ThemeRgb::from_u32(0x9E734E).color(),
+            cursor: ThemeRgb::from_u32(0xFFB648).color(),
+            action: ThemeRgb::from_u32(0xF59E2D).color(),
+            action_ink: ThemeRgb::from_u32(0x210D03).color(),
+            pattern: PatternKind::PetGrid,
+            pattern_color: ThemeRgb::from_u32(0xFFB648).color(),
+            pattern_strength: 0.11,
+            frame_stroke: ThemeRgb::from_u32(0x9C4B12).color(),
+            btn_shadow: ThemeRgb::from_u32(0x170903).color(),
+            active_top: ThemeRgb::from_u32(0xFFD27D).color(),
+            active_bot: ThemeRgb::from_u32(0xE88B1A).color(),
+            active_border: ThemeRgb::from_u32(0xFFF0CF).color(),
+            active_shadow: ThemeRgb::from_u32(0x7D3B0A).color(),
+            slot_bg: ThemeRgb::from_u32(0x4A240E).color(),
+            slot_border: ThemeRgb::from_u32(0xFFC670).color(),
+            bar_start: ThemeRgb::from_u32(0xD96B14).color(),
+            bar_end: ThemeRgb::from_u32(0xFFC45C).color(),
+        },
         Some("exe2") => Look {
             ground_top: ThemeRgb::from_u32(0x0D4E52).color(),
             ground_bottom: ThemeRgb::from_u32(0x062025).color(),
@@ -395,6 +423,34 @@ pub fn pet_hd_look(game: Option<&str>) -> Look {
             slot_border: ThemeRgb::from_u32(0xAEE848).color(),
             bar_start: ThemeRgb::from_u32(0x78BF24).color(),
             bar_end: ThemeRgb::from_u32(0xB8F255).color(),
+        },
+        Some("oss") => Look {
+            ground_top: ThemeRgb::from_u32(0x0D2659).color(),
+            ground_bottom: ThemeRgb::from_u32(0x050D24).color(),
+            ground_glow: ThemeRgb::from_u32(0x46F0C8).with_alpha(0.20),
+            panel: ThemeRgb::from_u32(0x091B3D).color(),
+            raised: ThemeRgb::from_u32(0x102957).color(),
+            line: ThemeRgb::from_u32(0x5AF0C8).color(),
+            inset: ThemeRgb::from_u32(0x040B1C).color(),
+            text: ThemeRgb::from_u32(0xF0FFF9).color(),
+            muted: ThemeRgb::from_u32(0x9CC8E8).color(),
+            dim: ThemeRgb::from_u32(0x587BA3).color(),
+            cursor: ThemeRgb::from_u32(0x5AF0C8).color(),
+            action: ThemeRgb::from_u32(0x3CE0B8).color(),
+            action_ink: ThemeRgb::from_u32(0x04171A).color(),
+            pattern: PatternKind::PetGrid,
+            pattern_color: ThemeRgb::from_u32(0x52E8C4).color(),
+            pattern_strength: 0.11,
+            frame_stroke: ThemeRgb::from_u32(0x1B4B8F).color(),
+            btn_shadow: ThemeRgb::from_u32(0x030917).color(),
+            active_top: ThemeRgb::from_u32(0x80FFE0).color(),
+            active_bot: ThemeRgb::from_u32(0x24B8B0).color(),
+            active_border: ThemeRgb::from_u32(0xD6FFF5).color(),
+            active_shadow: ThemeRgb::from_u32(0x0B525C).color(),
+            slot_bg: ThemeRgb::from_u32(0x103063).color(),
+            slot_border: ThemeRgb::from_u32(0x66F2D0).color(),
+            bar_start: ThemeRgb::from_u32(0x2F7BFF).color(),
+            bar_end: ThemeRgb::from_u32(0x4CF5C5).color(),
         },
         _ => Look {
             ground_top: ThemeRgb::from_u32(0x0B3C91).color(),
@@ -658,7 +714,7 @@ pub fn resolve_in(dir: &Path, id: &str) -> ResolvedTheme {
 
 fn build_pet_hd() -> ResolvedTheme {
     let mut games = HashMap::new();
-    for g in ["exe2", "exe3", "exe4", "exe5", "exe6"] {
+    for g in ["exe1", "exe2", "exe3", "exe4", "exe5", "exe6", "oss"] {
         games.insert(g.to_string(), pet_hd_look(Some(g)));
     }
     ResolvedTheme { id: DEFAULT_THEME.into(), default_look: pet_hd_look(None), games, assets: ThemeAssets::default() }
@@ -797,16 +853,21 @@ slot_border = "#123456"
         let dir = tempfile::tempdir().unwrap();
         let resolved = resolve_in(dir.path(), "does-not-exist");
         assert_eq!(resolved.id, DEFAULT_THEME);
+        assert_eq!(resolved.games["exe1"].ground_top, Color::from_rgb_u8(0x6E, 0x32, 0x08));
+        assert_ne!(resolved.games["exe1"].line, resolved.games["exe6"].line);
         assert_eq!(resolved.games["exe2"].ground_top, Color::from_rgb_u8(0x0D, 0x4E, 0x52));
         assert_ne!(resolved.games["exe2"].line, resolved.games["exe6"].line);
         assert_eq!(resolved.games["exe3"].ground_bottom, Color::from_rgb_u8(0x09, 0x09, 0x0B));
+        assert_eq!(resolved.games["oss"].ground_top, Color::from_rgb_u8(0x0D, 0x26, 0x59));
+        assert_ne!(resolved.games["oss"].line, resolved.games["exe6"].line);
+        assert_ne!(resolved.games["oss"].ground_top, resolved.games["exe2"].ground_top);
     }
 
     #[test]
     fn pet_hd_uses_theme_aligned_action_palette_with_dark_ink() {
         let orange = Color::from_rgb_u8(0xFF, 0x94, 0x00);
         let luma = |c: Color| (2126 * c.red() as u32 + 7152 * c.green() as u32 + 722 * c.blue() as u32) / 10000;
-        for game in [None, Some("exe2"), Some("exe3"), Some("exe4"), Some("exe5"), Some("exe6")] {
+        for game in [None, Some("exe1"), Some("exe2"), Some("exe3"), Some("exe4"), Some("exe5"), Some("exe6"), Some("oss")] {
             let look = pet_hd_look(game);
             assert_ne!(look.action, orange, "game {game:?} should not use legacy harsh orange");
             assert!(luma(look.action_ink) < 40, "game {game:?} action_ink should be dark for legibility on bright theme fills");
