@@ -1426,6 +1426,59 @@ fn oss_final_match_mid_knockback_slide_releases_panel_reservation() {
     assert_eq!(b.objects.get(p1).panel, saito_battle::object::PanelPos { x: 6, y: 2 }, "P1 must be able to re-enter (6, 2) after FINAL MATCH reset");
 }
 
+#[test]
+fn gen1_quake_center_flashes_on_despawn_but_only_sparks_on_contact() {
+    // Atk23 spawns Fx00[15] on the next update. Only the neighbors get Eff04.
+    for game in ["exe1", "oss"] {
+        let c = chip_battle::load_content(game);
+        let base = chip_battle::ready_battle(&c, game);
+        for (tier, damage) in [90, 120, 150].into_iter().enumerate() {
+            let chip = format!("quake{}", tier + 1);
+            for dodge in [false, true] {
+                let mut b = base.clone();
+                let target = b.player(1).unwrap();
+                let center = b.objects.get(target).pos;
+                let hp = b.objects.get(target).hp;
+                chip_battle::inject_chip(&mut b, &c, 0, ids::chip(&c, game, &chip).unwrap());
+                fight_tick_on_side(&mut b, 0, keys::A);
+                let mut impact = None;
+                let mut flashes = Vec::new();
+                let mut spark_steps = Vec::new();
+                let mut splash = 0;
+                for tick in 1..140 {
+                    // Move diagonally clear of even Quake3's cross.
+                    let input = match (dodge, tick) {
+                        (true, 10) => keys::UP,
+                        (true, 30) => keys::LEFT,
+                        _ => 0,
+                    };
+                    fight_tick_on_side(&mut b, 1, input);
+                    if played(&b, "gutsman-smash") {
+                        impact = Some(tick);
+                    }
+                    for r in visible_sprites(&b, "warp-beam") {
+                        assert_eq!(b.objects.sprite(r).anim, 0);
+                        assert_eq!(b.objects.get(r).pos, center);
+                        flashes.push(tick);
+                    }
+                    for r in visible_sprites(&b, "hit-spark") {
+                        spark_steps.push(b.objects.sprite(r).steps);
+                    }
+                    let blasts = visible_sprites(&b, "bomb-blast");
+                    assert!(blasts.iter().all(|&r| b.objects.get(r).pos != center));
+                    splash = splash.max(blasts.len());
+                }
+                let land = impact.expect("missing Quake impact");
+                assert_eq!(flashes, [land + 1, land + 2, land + 3, land + 4], "{game} {chip}");
+                let expected: &[u32] = if dodge { &[] } else { &[1, 2, 3, 4, 5, 6] };
+                assert_eq!(spark_steps, expected, "{game} {chip}");
+                assert_eq!(splash, tier * 2, "{game} {chip}");
+                assert_eq!(hp - b.objects.get(target).hp, if dodge { 0 } else { damage }, "{game} {chip}");
+            }
+        }
+    }
+}
+
 /// The same two-player input stream exercises both Gen-1 packs. OSS uses
 /// its B6XJ cut-in service, and EXE1 opts into that service for netplay.
 fn chain_battle(game: &str) -> Battle {

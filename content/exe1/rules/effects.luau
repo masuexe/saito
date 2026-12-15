@@ -3,7 +3,8 @@
 
 return {
     shake = "battle_rng",
-    spark_steps_at_start = false,
+    -- Fx00 advances on init (AREE 0807B4C8), so the first frame isn't held twice.
+    spark_steps_at_start = true,
     hit_marker_steps = { weakness = 18 },
     retype = "is_alone",
     damage_word = { plain = true },

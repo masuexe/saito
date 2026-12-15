@@ -5,7 +5,8 @@ return {
     extra_buttons = true,
     shake = "battle_rng",
     panel_hit_shake = true,
-    spark_steps_at_start = false,
+    -- Fx00 advances on init (OV9 021A432C), so the first frame isn't held twice.
+    spark_steps_at_start = true,
     hit_marker_steps = { weakness = 18 },
     retype = "is_alone",
     damage_word = { plain = true },
