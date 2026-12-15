@@ -20,7 +20,7 @@ import { Cut, Label, Note, Message, Value, Mono, Pill, Button, ButtonKind, Field
 import { MenuOverlay } from "battle.slint";
 import { SettingsView, BindBox } from "settings.slint";
 import { Arrive, Tween, Pulse, Flash, Count } from "../motion.slint";
-import { VersionTag, BuildEntry, BuildSheet, BuildRow, BuildOverview, RulesetNote, ChipRow } from "../build.slint";
+import { VersionTag, BuildEntry, BuildSheet, BuildRow, BuildOverview, PortraitPlate, RulesetNote, ChipRow } from "../build.slint";
 import { CsProbDialog, CsProbEntry } from "../cs_prob.slint";
 import { AbdGuideDialog } from "../abd_guide.slint";
 import { InputDisplay } from "../inputs.slint";
@@ -455,25 +455,38 @@ component BuildBox inherits Rectangle {
     in property <string> nav;
     in property <bool> enabled: true;
     height: 72px;
-    PanelBack { }
+    property <bool> has-face: PlayView.readable && PlayView.sheet.name != "";
+    property <length> words-x: root.has-face ? 98px : 16px;
+    PanelBack {
+        quiet: root.has-face;
+        accent: !root.has-face;
+        fill: root.has-face ? Theme.secondary : Theme.panel;
+    }
+    if root.has-face: PortraitPlate {
+        x: 1px;
+        y: 2px;
+        face: PlayView.sheet.face;
+        offset: PlayView.sheet.face-offset;
+    }
 
     Value {
-        x: 16px;
+        x: root.words-x;
         y: 14px;
-        width: parent.width - 68px;
+        width: parent.width - 52px - root.words-x;
         height: 24px;
         text: root.build.name;
+        color: root.has-face ? Theme.secondary-ink : Theme.text;
         font-size: 18px;
         font-weight: 900;
     }
 
     Text {
-        x: root.build.bad ? 25px : 16px;
+        x: root.words-x + (root.build.bad ? 9px : 0px);
         y: 42px;
-        width: parent.width - 68px - (root.build.bad ? 9px : 0px) - (made-for.width > 0 ? made-for.width + 12px : 0px);
+        width: parent.width - 52px - root.words-x - (root.build.bad ? 9px : 0px) - (made-for.width > 0 ? made-for.width + 12px : 0px);
         height: 16px;
         text: root.build.status;
-        color: root.build.bad ? Theme.bad : Theme.muted;
+        color: root.has-face ? Theme.secondary-ink : root.build.bad ? Theme.bad : Theme.muted;
         font-family: Theme.body;
         font-size: 12px;
         vertical-alignment: center;
@@ -482,7 +495,7 @@ component BuildBox inherits Rectangle {
 
     // (A build with problems: their mark before the words.)
     ProblemMark {
-        x: 16px;
+        x: root.words-x;
         y: 42px + 5.5px;
         visible: root.build.bad;
     }
@@ -491,11 +504,13 @@ component BuildBox inherits Rectangle {
     made-for := RulesetNote {
         x: parent.width - 52px - self.width;
         y: 42px;
+        color: root.has-face ? Theme.secondary-ink : Theme.muted;
         build: root.build;
-        room: parent.width - 68px;
+        room: parent.width - 52px - root.words-x;
     }
 
     ArrowDown {
+        fill: root.has-face ? Theme.secondary-ink : Theme.line;
         x: parent.width - 24px;
     }
 
@@ -2065,7 +2080,7 @@ export component PlayScreen inherits Page {
                     nav: list.nav;
                     nav-index: self.at;
                     menu: true;
-                    selected: !Theme.handheld && self.at == PlayView.chosen;
+                    selected: self.at == PlayView.chosen;
                 }
             }
 
@@ -2335,7 +2350,7 @@ export component PlayScreen inherits Page {
                 glyph: "M12 2V22M2 12H22";
                 text: I18n.upper(@tr("Host"));
                 kind: root.none ? ButtonKind.normal : ButtonKind.main;
-                secondary: !Theme.handheld && !root.none;
+                secondary: !root.none;
                 big: Theme.handheld;
             }
 
@@ -4288,6 +4303,7 @@ export component PlayOverlay inherits Rectangle {
                 width: list.row-width;
                 height: list.row-height;
                 build: PlayView.change-builds[self.at];
+                selected: Theme.handheld && self.at == PlayView.change-chosen;
                 nav: list.nav;
                 nav-index: self.at;
             }

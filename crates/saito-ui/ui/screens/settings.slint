@@ -961,6 +961,12 @@ component SettingsPage inherits Page {
                         width: 18px;
                         height: 18px;
                         background: SettingsView.ui-color-swatch;
+                        if Theme.handheld: Path {
+                            viewbox-width: 18;
+                            viewbox-height: 18;
+                            commands: "M1 17L17 1V17Z";
+                            fill: Theme.secondary;
+                        }
                         border-width: 1px;
                         border-color: Theme.line;
                     }

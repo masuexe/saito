@@ -17,7 +17,7 @@ import { Nav, NavKind, Focusable } from "../../nav.slint";
 import { Shell, Hint, PadButton } from "../../shell.slint";
 import { Cut, PanelBack, Rule, Label, Select, Seg, Button, Field, ProblemNote, AllNone, ScrollPage, ArrowDown } from "../../widgets.slint";
 import { Tween } from "../../motion.slint";
-import { VersionTag, StatLine, SheetProgram } from "../../build.slint";
+import { VersionTag, StatLine, SheetProgram, PortraitHeader, SectionTitle, BusterMeter } from "../../build.slint";
 
 // An installed patch card in top-to-bottom activation order (or slot order in EXE4), for the Navi tab's build overview (`S-175`).
 export struct NaviPatchCard {
@@ -113,6 +113,7 @@ export global NaviView {
     // element's icon. (No Attack or Charge: the user, "remove attack and charge from the navi sidebar".)
     in property <string> name;
     in property <image> face;
+    in property <float> face-offset;
     in property <[StatLine]> stats;
     in property <image> element;
     // Weapon summary lines directly under Element (Charge Shot, B Button override, B+Left special).
@@ -524,6 +525,7 @@ component OverviewStatRow inherits Rectangle {
     in property <string> label;
     in property <StatLine> stat;
     in property <bool> compact;
+    in property <bool> meter;
     height: root.compact ? 22px : 24px;
 
     Rectangle {
@@ -556,7 +558,13 @@ component OverviewStatRow inherits Rectangle {
         vertical-alignment: center;
     }
 
-    Text {
+    if root.meter: BusterMeter {
+        x: name.x + name.preferred-width + 5px;
+        width: max(0px, val.x - 6px - self.x);
+        value: root.stat.value;
+    }
+
+    name := Text {
         x: 2px;
         width: max(0px, val.x - 8px);
         height: parent.height;
@@ -650,7 +658,14 @@ component OverviewAbilitiesBox inherits Rectangle {
 
         Rectangle {
             height: 16px;
-            Text {
+            if root.compact: SectionTitle {
+                x: 0;
+                width: max(0px, parent.width - count-txt.width - 8px);
+                compact: true;
+                icon: @image-url("../../../../../docs/icons/abilities.svg");
+                label: @tr("Abilities");
+            }
+            if !root.compact: Text {
                 x: 0;
                 width: max(0px, parent.width - count-txt.width - 8px);
                 height: parent.height;
@@ -733,7 +748,15 @@ component OverviewBugsBox inherits Rectangle {
 
         Rectangle {
             height: 16px;
-            Text {
+            if root.compact: SectionTitle {
+                x: 0;
+                width: max(0px, parent.width - count-txt.width - 8px);
+                compact: true;
+                icon: @image-url("../../../../../docs/icons/bug.svg");
+                label: @tr("Bugs");
+                tone: Theme.bug;
+            }
+            if !root.compact: Text {
                 x: 0;
                 width: max(0px, parent.width - count-txt.width - 8px);
                 height: parent.height;
@@ -811,7 +834,14 @@ component OverviewNavicustBox inherits Rectangle {
 
         Rectangle {
             height: 16px;
-            Text {
+            if root.compact: SectionTitle {
+                x: 0;
+                width: max(0px, parent.width - count-txt.width - 8px);
+                compact: true;
+                icon: @image-url("../../../../../docs/icons/navicust.svg");
+                label: @tr("NaviCust");
+            }
+            if !root.compact: Text {
                 x: 0;
                 width: max(0px, parent.width - count-txt.width - 8px);
                 height: parent.height;
@@ -903,7 +933,14 @@ component OverviewPatchCardsBox inherits Rectangle {
 
         Rectangle {
             height: 18px;
-            Text {
+            if root.compact: SectionTitle {
+                x: 0;
+                width: max(0px, parent.width - (budget-box.width > 0 ? budget-box.width + 8px : 0px));
+                compact: true;
+                icon: @image-url("../../../../../docs/icons/patch-cards.svg");
+                label: @tr("Patch cards");
+            }
+            if !root.compact: Text {
                 x: 0;
                 width: max(0px, parent.width - (budget-box.width > 0 ? budget-box.width + 8px : 0px));
                 height: parent.height;
@@ -1065,18 +1102,13 @@ component OverviewCompactBody inherits VerticalLayout {
         border-width: 1px;
         border-color: Theme.line.with-alpha(0.24);
 
-        Text {
+        SectionTitle {
             x: 10px;
             y: 8px;
             width: max(0px, parent.width - 20px);
-            height: 16px;
-            text: I18n.upper(@tr("Stats"));
-            color: Theme.muted;
-            font-family: Theme.display;
-            font-size: 11px;
-            font-weight: Theme.display-semibold;
-            letter-spacing: Theme.label-tracking;
-            vertical-alignment: center;
+            compact: true;
+            icon: @image-url("../../../../../docs/icons/status.svg");
+            label: @tr("Stats");
         }
 
         for stat[i] in NaviView.overview-stats: OverviewStatRow {
@@ -1084,6 +1116,7 @@ component OverviewCompactBody inherits VerticalLayout {
             x: 10px + mod(i, 2) * (self.col-w + 14px);
             y: 30px + floor(i / 2) * 22px;
             width: self.col-w;
+            meter: i >= 1 && i <= 3;
             label: stat.label != "" ? stat.label : i < root.narrow-labels.length ? root.narrow-labels[i] : "";
             stat: stat;
             compact: true;
@@ -1389,7 +1422,7 @@ export component NaviTab inherits Rectangle {
         width: root.grid-width;
         height: max(0px, root.height - self.y);
 
-        PanelBack { }
+        PanelBack { fill: Theme.panel.with-alpha(0.68); quiet: true; accent: false; }
 
         sideways-ov-scroll := ScrollPage {
             x: 12px;
@@ -1429,6 +1462,16 @@ export component NaviTab inherits Rectangle {
         y: 0;
         width: root.panel-width;
         height: root.panel-height;
+        fill: Theme.handheld ? Theme.panel.with-alpha(0.68) : Theme.panel;
+        quiet: Theme.handheld;
+        accent: !Theme.handheld;
+    }
+    if Theme.handheld: PortraitHeader {
+        x: root.panel-x + 1px;
+        width: root.panel-width - 2px;
+        height: root.fault-y;
+        face: NaviView.face;
+        offset: NaviView.face-offset;
     }
 
     // (On a phone the navi's card, its face and its facts, opens the grid's sheet: tinted while pressed, an arrow at
@@ -1448,12 +1491,12 @@ export component NaviTab inherits Rectangle {
         visible: Theme.phone;
     }
 
-    Image {
+    if !Theme.handheld: Image {
         property <bool> tall: self.source.height * 2 > self.source.width;
         x: root.panel-x + root.pad;
         y: self.tall ? root.facts-y : root.pad;
-        width: self.tall ? (Theme.handheld ? 68px : 96px) : (Theme.handheld ? 64px : 96px);
-        height: self.tall ? (Theme.handheld ? 68px : 72px) : self.width / 2;
+        width: 96px;
+        height: self.tall ? 72px : self.width / 2;
         source: NaviView.face;
         image-fit: contain;
         image-rendering: pixelated;

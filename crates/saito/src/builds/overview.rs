@@ -295,7 +295,7 @@ fn sheet_random(words: &Words, label: &str, name: &str, side: &Side, rank: saito
 
 /// Some 32×16 emotion tiles have transparent columns on just one side. Center
 /// their visible pixels without cropping the shared image or shifting sprites.
-fn mugshot_offset(face: &slint::Image) -> f32 {
+pub(crate) fn mugshot_offset(face: &slint::Image) -> f32 {
     let size = face.size();
     if (size.width, size.height) != (32, 16) {
         return 0.0;

@@ -2051,8 +2051,20 @@ export component FolderTab inherits Rectangle {
 
     // (On a phone the counts are two columns in their own box; sideways two lines under the title from its left, Chips,
     // Mega and Giga, then Regular and Tag.)
+    Image {
+        x: 12px;
+        y: chips.y;
+        width: 16px;
+        height: 16px;
+        source: @image-url("../../../../../docs/icons/folder.svg");
+        colorize: Theme.detail;
+        visible: Theme.phone && chips.icon-fits;
+    }
     chips := CountBox {
-        x: Theme.phone || Theme.sideways ? 12px : mega.x - 12px - self.width;
+        // Keep the counts clear of the actions in longer translations.
+        property <length> actions-x: FolderView.abd-count == 0 ? copy-btn.x : sort-btn.x;
+        out property <bool> icon-fits: 32px + self.width + 16px + mega.width + 4px <= self.actions-x;
+        x: Theme.phone ? (self.icon-fits ? 32px : 12px) : Theme.sideways ? 12px : mega.x - 12px - self.width;
         y: Theme.phone ? root.phone-abd-y + 12px : Theme.sideways ? root.pane-y + 30px : root.counts-y;
         label: @tr("Chips");
         value: FolderView.counts.chips;
@@ -2062,7 +2074,7 @@ export component FolderTab inherits Rectangle {
     }
 
     mega := CountBox {
-        x: Theme.phone ? 12px + chips.width + 16px : Theme.sideways ? 24px + chips.width : (FolderView.counts.navi-limit ? root.counts-right : giga.x - 12px) - self.width;
+        x: Theme.phone ? (chips.icon-fits ? 32px : 12px) + chips.width + 16px : Theme.sideways ? 24px + chips.width : (FolderView.counts.navi-limit ? root.counts-right : giga.x - 12px) - self.width;
         y: chips.y;
         label: FolderView.counts.navi-limit ? @tr("Navi") : @tr("Mega");
         value: FolderView.counts.mega;
