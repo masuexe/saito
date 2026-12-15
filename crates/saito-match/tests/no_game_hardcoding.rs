@@ -66,7 +66,6 @@ const ALLOWLIST: &[(&str, usize)] = &[
     ("crates/saito/src/screens/settings.rs", 2),
     ("crates/saito/src/screens/settings/music.rs", 16),
     ("crates/saito/src/settings.rs", 2),
-    ("crates/saito/src/themes.rs", 5),
 ];
 
 fn collect_rs_files(dir: &Path, out: &mut Vec<PathBuf>) {

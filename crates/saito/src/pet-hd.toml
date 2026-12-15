@@ -1,0 +1,184 @@
+# Per-game PET-HD overrides use the same colors and backdrop fields as user themes.
+
+[exe1.colors]
+ground_top = 0x6E3208
+ground_bottom = 0x261005
+glow = 0xFFAA38
+glow_strength = 0.18
+panel = 0x30170A
+raised = 0x45210E
+line = 0xFFB648
+inset = 0x1C0C04
+text = 0xFFF8EE
+muted = 0xE8C5A0
+dim = 0x9E734E
+cursor = 0xFFB648
+action = 0xF59E2D
+action_ink = 0x210D03
+frame_stroke = 0x9C4B12
+btn_shadow = 0x170903
+active_top = 0xFFD27D
+active_bot = 0xE88B1A
+active_border = 0xFFF0CF
+active_shadow = 0x7D3B0A
+slot_bg = 0x4A240E
+slot_border = 0xFFC670
+bar_start = 0xD96B14
+bar_end = 0xFFC45C
+
+[exe1.backdrop]
+color = 0xFFB648
+strength = 0.11
+
+[exe2.colors]
+ground_top = 0x0D4E52
+ground_bottom = 0x062025
+glow = 0x32E6C4
+glow_strength = 0.18
+panel = 0x0B2D31
+raised = 0x113B40
+line = 0x3AE4C2
+inset = 0x051A1D
+text = 0xEEFFFC
+muted = 0x9AD3CE
+dim = 0x558885
+cursor = 0x3AE4C2
+action = 0x2ED9B6
+action_ink = 0x041918
+frame_stroke = 0x0D736F
+btn_shadow = 0x041417
+active_top = 0x74F5DA
+active_bot = 0x24C2A3
+active_border = 0xD5FFF6
+active_shadow = 0x0D6258
+slot_bg = 0x135256
+slot_border = 0x61EDCE
+bar_start = 0x0FA296
+bar_end = 0x47EECD
+
+[exe2.backdrop]
+color = 0x32E6C4
+strength = 0.11
+
+[exe3.colors]
+ground_top = 0x222328
+ground_bottom = 0x09090B
+glow = 0xD4D8E2
+glow_strength = 0.16
+panel = 0x141519
+raised = 0x1D1F25
+line = 0xD4D8E2
+inset = 0x0B0C0F
+text = 0xF5F6F8
+muted = 0xB4B8C4
+dim = 0x6F7380
+cursor = 0xE2E6F0
+action = 0xD4D8E2
+action_ink = 0x0B0C0F
+frame_stroke = 0x464954
+btn_shadow = 0x050507
+active_top = 0xE4E8F2
+active_bot = 0xBCC2D0
+active_border = 0xF5F7FC
+active_shadow = 0x5A5F6E
+slot_bg = 0x272932
+slot_border = 0xC8CDD8
+bar_start = 0x7A7F8E
+bar_end = 0xE2E6F0
+
+[exe3.backdrop]
+color = 0xD4D8E2
+strength = 0.09
+
+[exe4.colors]
+ground_top = 0x321D78
+ground_bottom = 0x120933
+glow = 0xC49BFF
+glow_strength = 0.18
+panel = 0x1C1144
+raised = 0x221459
+line = 0xC49BFF
+inset = 0x10092C
+text = 0xF2F9FF
+muted = 0xC4B5EA
+dim = 0x7B69AB
+cursor = 0xC49BFF
+action = 0xB888FF
+action_ink = 0x10092C
+frame_stroke = 0x4B249E
+btn_shadow = 0x0E072B
+active_top = 0xCEAEFF
+active_bot = 0x9B6BFF
+active_border = 0xEADBFF
+active_shadow = 0x4B249E
+slot_bg = 0x3B2280
+slot_border = 0xD2B4FF
+bar_start = 0x8F5CFF
+bar_end = 0xD4B8FF
+
+[exe4.backdrop]
+color = 0xC49AFF
+strength = 0.12
+
+[exe5.colors]
+ground_top = 0x3E4036
+ground_bottom = 0x21231D
+glow = 0x92D628
+glow_strength = 0.15
+panel = 0x34362D
+raised = 0x4C5E34
+line = 0x92D628
+inset = 0x20221C
+text = 0xF6F7F0
+muted = 0xCCCDBB
+dim = 0x858775
+cursor = 0x92D628
+action = 0x96D830
+action_ink = 0x161A0E
+frame_stroke = 0x4A6E14
+btn_shadow = 0x181C12
+active_top = 0xADE84A
+active_bot = 0x7CC422
+active_border = 0xDCF8A4
+active_shadow = 0x3B5B10
+slot_bg = 0x536639
+slot_border = 0xAEE848
+bar_start = 0x78BF24
+bar_end = 0xB8F255
+
+[exe5.backdrop]
+color = 0x92D628
+strength = 0.10
+
+# EXE6 uses the default look.
+[exe6]
+
+[oss.colors]
+ground_top = 0x0D2659
+ground_bottom = 0x050D24
+glow = 0x46F0C8
+glow_strength = 0.20
+panel = 0x091B3D
+raised = 0x102957
+line = 0x5AF0C8
+inset = 0x040B1C
+text = 0xF0FFF9
+muted = 0x9CC8E8
+dim = 0x587BA3
+cursor = 0x5AF0C8
+action = 0x3CE0B8
+action_ink = 0x04171A
+frame_stroke = 0x1B4B8F
+btn_shadow = 0x030917
+active_top = 0x80FFE0
+active_bot = 0x24B8B0
+active_border = 0xD6FFF5
+active_shadow = 0x0B525C
+slot_bg = 0x103063
+slot_border = 0x66F2D0
+bar_start = 0x2F7BFF
+bar_end = 0x4CF5C5
+
+[oss.backdrop]
+color = 0x52E8C4
+strength = 0.11
