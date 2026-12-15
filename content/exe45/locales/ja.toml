@@ -32,18 +32,6 @@ language = "ja"
 "drkspred" = { name = "ダークスプレッド", description = "オノレノヨクボウガ\nウミダシタアクマノ\nダークチップ・・・" }
 "drkstage" = { name = "ダークステージ", description = "オノレノヨクボウガ\nウミダシタアクマノ\nダークチップ・・・" }
 "drkrecov" = { name = "ダークリカバリー", description = "オノレノヨクボウガ\nウミダシタアクマノ\nダークチップ・・・" }
-"rollsoul" = { name = "ロールソウル", description = "ロールソウル" }
-"gutssoul" = { name = "ガッツソウル", description = "ガッツソウル" }
-"windsoul" = { name = "ウインドソウル", description = "ウインドソウル" }
-"srchsoul" = { name = "サーチソウル", description = "サーチソウル" }
-"firesoul" = { name = "ファイアソウル", description = "ファイアソウル" }
-"thunsoul" = { name = "サンダーソウル", description = "サンダーソウル" }
-"protsoul" = { name = "ブルースソウル", description = "ブルースソウル" }
-"numsoul" = { name = "ナンバーソウル", description = "ナンバーソウル" }
-"metlsoul" = { name = "メタルソウル", description = "メタルソウル" }
-"junksoul" = { name = "ジャンクソウル", description = "ジャンクソウル" }
-"aquasoul" = { name = "アクアソウル", description = "アクアソウル" }
-"woodsoul" = { name = "ウッドソウル", description = "ウッドソウル" }
 "panlgrab" = { name = "パネルスチール", description = "前方のてきエリアの\n1マスを 自分の\nエリアにぬりかえる" }
 "areagrab" = { name = "エリアスチール", description = "てきエリアの左はし\nたて1れつを自分の\nエリアにぬりかえる" }
 "sword" = { name = "ソード", description = "目の前のてきを\nきりつける!\n攻撃はんいは1マス" }
@@ -345,28 +333,11 @@ language = "ja"
 "redsun" = { name = "メテオレッドサン", description = "3マス前方めがけて\nレッドサンのメテオ\n攻撃がふりそそぐ!" }
 "bluemoon" = { name = "ブルームーンレイ", description = "3マス前方めがけて\nブルームーンが力を\nうばう光をはなつ!" }
 "holydrem" = { name = "ホーリードリーム", description = "ホーリーパネルを\nすいこんで前方へ\nホーリーショット!" }
-"duo" = { name = "デューオ", description = "むすうにふりそそぐ\nせいぎのコブシ\nメテオナックル!" }
-"prixpowr" = { name = "グランプリパワー", description = "グランプリをとった\n3体のナビたちの\nゆめのきょうえん!" }
 "invalid" = { name = " ", description = "" }
 "zeroed" = { name = "", description = "" }
 
 [navis]
 "megaman" = { name = "ロックマン", run_message = "熱斗くん、にげてるばあいじゃ\nないよ!" }
-
-# The souls' names (en.toml's `[forms]` says what they are).
-[forms]
-"aquasoul" = { name = "アクアソウル" }
-"firesoul" = { name = "ファイアソウル" }
-"gutssoul" = { name = "ガッツソウル" }
-"junksoul" = { name = "ジャンクソウル" }
-"metalsoul" = { name = "メタルソウル" }
-"numbersoul" = { name = "ナンバーソウル" }
-"protosoul" = { name = "ブルースソウル" }
-"rollsoul" = { name = "ロールソウル" }
-"searchsoul" = { name = "サーチソウル" }
-"thundersoul" = { name = "サンダーソウル" }
-"windsoul" = { name = "ウインドソウル" }
-"woodsoul" = { name = "ウッドソウル" }
 
 # The backgrounds' names by asset name: the game's menus' names of their areas (the verification's
 # tools/backgrounds/names.tsv, which its areas.py --check holds to the US and the Japanese ROMs).
@@ -405,183 +376,6 @@ tournament-gold = { name = "トーナメント・ゴールド" }
 "undernet" = { name = "ウラインターネット" }
 "yais-hp" = { name = "やいとのHP" }
 "yumland-area" = { name = "アジーナエリア" }
-
-[navicust_programs]
-"airshoes" = { name = "エアシューズ", description = "パネルのないマスでも\nいどうできる!" }
-"antimagc" = { name = "カワリミマジック", description = "Ⓑ+左のコマンドで\n攻撃をうけたふりして\nしゅりけんをなげる!" }
-"attack-1" = { name = "アタック+1", description = "ロックバスターの\n攻撃力が1アップ!" }
-"attckmax" = { name = "アタックMAX", description = "ロックバスターの\n攻撃力がMAXに!" }
-"battery" = { name = "バッテリーモード", description = "バッテリーじょうたい\nで電気属性ウイルスが\nよってくるようになる" }
-"beat" = { name = "ビートサポート", description = "たいせんせんよう!\nメガクラスいじょうの\nチップをうばいさる" }
-"bodypack" = { name = "ボディパック", description = "アーマー、シャツ\nエア、フロートの\n4てんパック!" }
-"bugstop" = { name = "バグストッパー", description = "バグの発生をおさえる\nとくしゅなプログラム" }
-"bustpack" = { name = "バスターパック", description = "バスターのアタック、\nラピッド、チャージが\nそれぞれ+3!" }
-"charge-1" = { name = "チャージ+1", description = "ロックバスターの\nチャージ力が\n1アップ!" }
-"chargmax" = { name = "チャージMAX", description = "ロックバスターの\nチャージ力が\nMAXに!" }
-"collect" = { name = "コレクターズアイ", description = "てきのざんがいから\nチップデータをみつけ\nだすがんりきがアップ" }
-"custom1" = { name = "カスタム1", description = "カスタム画面で\nさいしょにえらべる\nチップ枚数が+1" }
-"custom2" = { name = "カスタム2", description = "カスタム画面で\nさいしょにえらべる\nチップ枚数が+2" }
-"fish" = { name = "アイムフィッシュ", description = "さかなになりきって\n水属性のウイルスから\nみつけられやすくなる" }
-"flotshoe" = { name = "フロートシューズ", description = "地面からすこしういて\nいるのでパネルの\nえいきょうをうけない" }
-"fstbarr" = { name = "ファーストバリア", description = "さいしょからバリアが\nそうびされている!" }
-"gigfldr1" = { name = "ギガフォルダ1", description = "フォルダに入れられる\nギガクラスチップの\n枚数が+1" }
-"hp-100" = { name = "HP+100", description = "マックスHPが\n100ふえる!" }
-"hp-200" = { name = "HP+200", description = "マックスHPが\n200ふえる!" }
-"hp-300" = { name = "HP+300", description = "マックスHPが\n300ふえる!" }
-"hp-400" = { name = "HP+400", description = "マックスHPが\n400ふえる!" }
-"hp-50" = { name = "HP+50", description = "マックスHPが\n50ふえる!" }
-"hp-500" = { name = "HP+500", description = "マックスHPが\n500ふえる!" }
-"hubbatc" = { name = "サイトバッチ", description = "せんざいのうりょくを\n100%ひきだす\nキケンなプログラム" }
-"humor" = { name = "ユーモアセンス", description = "きまじめすぎるナビに\nくみこんでⓁで\nはなしてみてください" }
-"jungle" = { name = "ジャングルランド", description = "ジャングルのかおりを\nほうしゅつして木属性\nウイルスをひきつける" }
-"megfldr1" = { name = "メガフォルダ1", description = "フォルダに入れられる\nメガクラスチップの\n枚数が+1" }
-"megfldr2" = { name = "メガフォルダ2", description = "フォルダに入れられる\nメガクラスチップの\n枚数が+2" }
-"oilbody" = { name = "オイルボディ", description = "炎属性ウイルスが\n大スキなオイルをぬり\nねらわれやすくなる!" }
-"reflect" = { name = "リフレクト", description = "Ⓑ+左のコマンドで\n攻撃をはねかえす\nリフレクト!" }
-"rush" = { name = "ラッシュサポート", description = "たいせんせんよう!\nきえたあいてのニオイ\nをかぎつけとびかかる" }
-"shield" = { name = "シールド", description = "Ⓑ+左のコマンドで\nほとんどの攻撃を\nふせぐシールド!" }
-"sneakrun" = { name = "シノビダッシュ", description = "自分よりよわいてきと\nであわなくなる!" }
-"soulclen" = { name = "ソウルクリーナー", description = "おのれのあくぎょうを\nくいあらためるための\nしゅぎょうプログラム" }
-"speed-1" = { name = "ラピッド+1", description = "ロックバスターの\n連射力が1アップ!" }
-"speedmax" = { name = "ラピッドMAX", description = "ロックバスターの\n連射力がMAXに!" }
-"sprarmr" = { name = "スーパーアーマー", description = "攻撃をくらっても\nのけぞらなくなる!" }
-"tango" = { name = "タンゴサポート", description = "たいせんせんよう!\nひんしになったときに\nてあてをしてくれる!" }
-"undersht" = { name = "アンダーシャツ", description = "ちしりょうのダメージ\nをうけてもHP1で\nとりあえずたえる!" }
-
-[patch_cards]
-"001-max-hp-up" = { name = "マックスHP+100" }
-"002-max-hp-up" = { name = "マックスHP+100" }
-"003-max-hp-up" = { name = "マックスHP+150" }
-"004-max-hp-up" = { name = "マックスHP+150" }
-"005-max-hp-up" = { name = "マックスHP+200" }
-"006-max-hp-up" = { name = "マックスHP+200" }
-"007-max-hp-up" = { name = "マックスHP+250" }
-"008-max-hp-up" = { name = "マックスHP+250" }
-"009-max-hp-up" = { name = "マックスHP+300" }
-"010-max-hp-up" = { name = "マックスHP+300" }
-"011-first-barrier-100" = { name = "ファーストバリア100\nバグあり" }
-"012-buster-patch" = { name = "ブラインドバスター\nバグあり" }
-"013-buster-patch" = { name = "クサムラバスター" }
-"014-panel-change" = { name = "パネルチェンジ:メタル" }
-"015-panel-change" = { name = "パネルチェンジ:ヒビ" }
-"016-panel-change" = { name = "パネルチェンジ:アナ" }
-"017-custom2" = { name = "カスタム2\nバグあり" }
-"018-megafolder2" = { name = "メガフォルダ2\nバグあり" }
-"019-buster-attack-10" = { name = "バスター攻撃力10\nバグあり" }
-"020-charge-shot-switch" = { name = "チャージガッツマシンガン" }
-"021-charge-shot-switch" = { name = "チャージキャノン" }
-"022-charge-shot-switch" = { name = "チャージミニボム" }
-"023-charge-shot-switch" = { name = "チャージヒートショット" }
-"024-charge-shot-switch" = { name = "チャージバブルショット" }
-"025-charge-shot-switch" = { name = "チャージサンダーボール1" }
-"026-charge-shot-switch" = { name = "チャージソード" }
-"027-charge-shot-switch" = { name = "チャージスプレッドガン" }
-"028-pet-menu-color-change" = { name = "PET画面カラー:ブルー" }
-"029-pet-menu-color-change" = { name = "PET画面カラー:ピンク" }
-"030-pet-menu-color-change" = { name = "PET画面カラー:グリーン" }
-"031-max-hp-up" = { name = "マックスHP+350" }
-"032-max-hp-up" = { name = "マックスHP+350" }
-"033-max-hp-up" = { name = "マックスHP+400" }
-"034-max-hp-up" = { name = "マックスHP+400" }
-"035-max-hp-up" = { name = "マックスHP+450\nバグあり" }
-"036-max-hp-up" = { name = "マックスHP+450\nバグあり" }
-"037-max-hp-up" = { name = "マックスHP+500" }
-"038-max-hp-up" = { name = "マックスHP+500\nバグあり" }
-"039-b-left-ability-activation" = { name = "Ⓑ+左でエアシュート" }
-"040-b-left-ability-activation" = { name = "Ⓑ+左でランダムトラップ" }
-"041-b-left-ability-activation" = { name = "Ⓑ+左でバグボム" }
-"042-b-left-ability-activation" = { name = "Ⓑ+左でクラックアウト" }
-"043-buster-patch" = { name = "クラックバスター" }
-"044-buster-patch" = { name = "ポイズンバスター" }
-"045-default-full-synchro" = { name = "デフォルトフルシンクロ" }
-"046-first-barrier200" = { name = "ファーストバリア200\nバグあり" }
-"047-weapon-change" = { name = "バスターメットガード1" }
-"048-weapon-change" = { name = "バスタークラックアウト" }
-"049-buster-attack-15" = { name = "バスター攻撃力15\nバグあり" }
-"050-gigafolder1" = { name = "ギガフォルダ1\nバグあり" }
-"051-charge-shot-switch" = { name = "チャージコピーダメージ" }
-"052-charge-shot-switch" = { name = "チャージワイドショット1" }
-"053-charge-shot-switch" = { name = "チャージブリザード" }
-"054-charge-shot-switch" = { name = "チャージヒートブレス" }
-"055-charge-shot-switch" = { name = "チャージエレキショック" }
-"056-charge-shot-switch" = { name = "チャージウッディパウダー" }
-"057-charge-shot-switch" = { name = "チャージパネルリターン" }
-"058-charge-shot-switch" = { name = "チャージワイドソード" }
-"059-megaman-color-change" = { name = "ロックマンカラー:レッド" }
-"060-megaman-color-change" = { name = "ロックマンカラー:イエロー" }
-"061-max-hp-up" = { name = "マックスHP+550" }
-"062-max-hp-up" = { name = "マックスHP+550" }
-"063-max-hp-up" = { name = "マックスHP+600" }
-"064-max-hp-up" = { name = "マックスHP+600" }
-"065-max-hp-up" = { name = "マックスHP+650" }
-"066-max-hp-up" = { name = "マックスHP+650\nバグあり" }
-"067-max-hp-up" = { name = "マックスHP+700\nバグあり" }
-"068-b-left-ability-activation" = { name = "Ⓑ+左でメガエナジーボム" }
-"069-b-left-ability-activation" = { name = "Ⓑ+左でリカバリー10" }
-"070-b-left-ability-activation" = { name = "Ⓑ+左でパネルリターン" }
-"071-b-left-ability-activation" = { name = "Ⓑ+左でスーパーキタカゼ" }
-"072-b-left-ability-activation" = { name = "Ⓑ+左でバンブーランス" }
-"073-b-left-ability-activation" = { name = "Ⓑ+左でダブルクラック" }
-"074-triple-supporter-1-2" = { name = "トリプルサポーター1/2" }
-"075-triple-supporter-2-2" = { name = "トリプルサポーター2/2" }
-"076-all-guard-1-2" = { name = "オールガード1/2\nバグあり" }
-"077-all-guard-2-2" = { name = "オールガード2/2\nバグあり" }
-"078-first-life-aura" = { name = "ファーストドリームオーラ\nバグあり" }
-"079-charge-shot-switch" = { name = "チャージダークホール" }
-"080-charge-shot-switch" = { name = "チャージワイドショット2" }
-"081-charge-shot-switch" = { name = "チャージラビリング" }
-"082-charge-shot-switch" = { name = "チャージサンドリング" }
-"083-charge-shot-switch" = { name = "チャージエナジーボム" }
-"084-charge-shot-switch" = { name = "チャージサンダーボール2" }
-"085-charge-shot-switch" = { name = "チャージリペアー" }
-"086-charge-shot-switch" = { name = "チャージトリプルクラック" }
-"087-charge-shot-switch" = { name = "チャージロングソード" }
-"088-pet-menu-color-change" = { name = "PET画面カラー:ブラック" }
-"089-megaman-color-change" = { name = "ロックマンカラー:ホワイト" }
-"090-megaman-color-change" = { name = "ロックマンカラー:グリーン" }
-"091-max-hp-up" = { name = "マックスHP+700\nバグあり" }
-"092-max-hp-up" = { name = "マックスHP+750" }
-"093-max-hp-up" = { name = "マックスHP+750\nバグあり" }
-"094-max-hp-up" = { name = "マックスHP+800" }
-"095-max-hp-up" = { name = "マックスHP+800\nバグあり" }
-"096-max-hp-up" = { name = "マックスHP+850" }
-"097-max-hp-up" = { name = "マックスHP+850\nバグあり" }
-"098-max-hp-up" = { name = "マックスHP+900" }
-"099-max-hp-up" = { name = "マックスHP+900\nバグあり" }
-"100-max-hp-up" = { name = "マックスHP+950\nバグあり" }
-"101-max-hp-up" = { name = "マックスHP+1000" }
-"102-buster-patch" = { name = "アイスバスター" }
-"103-fullcustom-charge-1-2" = { name = "チャージフルカスタム1/2\nバグあり" }
-"104-fullcustom-charge-2-2" = { name = "チャージフルカスタム2/2\nバグあり" }
-"105-panel-change" = { name = "パネルチェンジ:ホーリー\nバグあり" }
-"106-weapon-change" = { name = "バスターリフレクト\nバグあり" }
-"107-weapon-change" = { name = "バスターフラワー" }
-"108-weapon-change" = { name = "バスターミズデッポウ" }
-"109-megafolder3" = { name = "メガフォルダ3\nバグあり" }
-"110-custom3" = { name = "カスタム3\nバグあり" }
-"111-gigafolder1" = { name = "ギガフォルダ1" }
-"112-b-left-ability-activation" = { name = "Ⓑ+左でトリプルクラック" }
-"113-charge-shot-switch" = { name = "チャージワイドショット3" }
-"114-charge-shot-switch" = { name = "チャージサンダーボール3" }
-"115-charge-shot-switch" = { name = "チャージフウジンラケット" }
-"116-charge-shot-switch" = { name = "チャージメガエナジーボム" }
-"117-charge-shot-switch" = { name = "チャージホウガン" }
-"118-charge-shot-switch" = { name = "チャージバグボム" }
-"119-charge-shot-switch" = { name = "チャージワイドブレード\nバグあり" }
-"120-charge-shot-switch" = { name = "チャージロングブレード\nバグあり" }
-"121-roll-soul" = { name = "ロールソウル\nバグあり" }
-"122-guts-soul" = { name = "ガッツソウル\nバグあり" }
-"123-wind-soul" = { name = "ウインドソウル\nバグあり" }
-"124-search-soul" = { name = "サーチソウル\nバグあり" }
-"125-fire-soul" = { name = "ファイアソウル\nバグあり" }
-"126-thunder-soul" = { name = "サンダーソウル\nバグあり" }
-"127-proto-soul" = { name = "ブルースソウル\nバグあり" }
-"128-number-soul" = { name = "ナンバーソウル\nバグあり" }
-"129-metal-soul" = { name = "メタルソウル\nバグあり" }
-"130-junk-soul" = { name = "ジャンクソウル\nバグあり" }
-"131-aqua-soul" = { name = "アクアソウル\nバグあり" }
-"132-wood-soul" = { name = "ウッドソウル\nバグあり" }
-"133-weapon-change" = { name = "バスターミニボム" }
 
 # The bugs' names (en.toml's `[bugs]` says what they are): where EXE5's or EXE6's patch cards name the same bug,
 # that effect's line, which the Japanese cards already write in full; the rest the content's own.

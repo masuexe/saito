@@ -36,18 +36,6 @@ language = "zh-Hans"
 "drkspred" = { name = "黑暗散射", description = "从一己私欲中\n诞生的恶魔\n黑暗芯片・・・" }
 "drkstage" = { name = "黑暗战场", description = "从一己私欲中\n诞生的恶魔\n黑暗芯片・・・" }
 "drkrecov" = { name = "黑暗回复", description = "从一己私欲中\n诞生的恶魔\n黑暗芯片・・・" }
-"rollsoul" = { name = "萝露之魂", description = "萝露之魂" }
-"gutssoul" = { name = "气力之魂", description = "气力之魂" }
-"windsoul" = { name = "风之魂", description = "风之魂" }
-"srchsoul" = { name = "侦察之魂", description = "侦察之魂" }
-"firesoul" = { name = "火焰之魂", description = "火焰之魂" }
-"thunsoul" = { name = "闪电之魂", description = "闪电之魂" }
-"protsoul" = { name = "布鲁斯之魂", description = "布鲁斯之魂" }
-"numsoul" = { name = "数字之魂", description = "数字之魂" }
-"metlsoul" = { name = "金属之魂", description = "金属之魂" }
-"junksoul" = { name = "废铁之魂", description = "废铁之魂" }
-"aquasoul" = { name = "水之魂", description = "水之魂" }
-"woodsoul" = { name = "木之魂", description = "木之魂" }
 "panlgrab" = { name = "地面窃取", description = "将前方敌人区域的\n1格变更为\n自身的区域" }
 "areagrab" = { name = "区域窃取", description = "将敌人区域的左侧\n纵向1列变更为\n自身的区域" }
 "sword" = { name = "剑", description = "斩击正前方的\n敌人！\n攻击范围为1格" }
@@ -350,27 +338,11 @@ language = "zh-Hans"
 "redsun" = { name = "流星红日", description = "瞄准3格前方\n降下红日的陨石\n攻击！" }
 "bluemoon" = { name = "蓝月射线", description = "瞄准3格前方\n释放蓝月之力的\n掠夺光线！" }
 "holydrem" = { name = "神圣梦幻", description = "吸收神圣地面\n向前方发射\n神圣射击！" }
-"duo" = { name = "迪欧", description = "降下无数的正义铁拳\n流星指节！" }
-"prixpowr" = { name = "胜者之力", description = "3位获得冠军的领航员间的\n梦幻合作！" }
 "invalid" = { name = " ", description = "" }
 "zeroed" = { name = "", description = "" }
 
 [navis]
 "megaman" = { name = "洛克人", run_message = "热斗，现在可不是\n逃跑的时候！" }
-
-[forms]
-"aquasoul" = { name = "水之魂" }
-"firesoul" = { name = "火焰之魂" }
-"gutssoul" = { name = "气力之魂" }
-"junksoul" = { name = "废铁之魂" }
-"metalsoul" = { name = "金属之魂" }
-"numbersoul" = { name = "数字之魂" }
-"protosoul" = { name = "布鲁斯之魂" }
-"rollsoul" = { name = "萝露之魂" }
-"searchsoul" = { name = "侦察之魂" }
-"thundersoul" = { name = "闪电之魂" }
-"windsoul" = { name = "风之魂" }
-"woodsoul" = { name = "木之魂" }
 
 [backgrounds]
 internet-1 = { name = "互联网1" }
@@ -407,183 +379,6 @@ tournament-gold = { name = "锦标赛・金" }
 "undernet" = { name = "里网络" }
 "yais-hp" = { name = "雅伊朵的首页" }
 "yumland-area" = { name = "雅吉纳区域" }
-
-[navicust_programs]
-"airshoes" = { name = "飞行鞋", description = "能够移动至\n没有地面的格子！" }
-"antimagc" = { name = "替身魔术", description = "Ⓑ+左能够\n假装受到攻击\n并投掷手里剑！" }
-"attack-1" = { name = "攻击+1", description = "洛克炮的\n攻击力提升1！" }
-"attckmax" = { name = "攻击MAX", description = "洛克炮的\n攻击力提升至MAX！" }
-"battery" = { name = "电池模式", description = "切换为电池模式\n电属性的病毒\n变得更容易主动接近" }
-"beat" = { name = "比特支援", description = "对战专用！\n能夺走\nMEGA以上的芯片" }
-"bodypack" = { name = "身体套组", description = "装甲、紧身衣\n漂浮鞋、飞行鞋的\n4件组！" }
-"bugstop" = { name = "BUG停止器", description = "能阻止BUG发生的\n特殊程序" }
-"bustpack" = { name = "子弹套组", description = "让子弹的\n攻击、连射、集气\n各+3！" }
-"charge-1" = { name = "集气+1", description = "洛克炮的\n集气力\n提升1！" }
-"chargmax" = { name = "集气MAX", description = "洛克炮的\n集气力\n提升至MAX！" }
-"collect" = { name = "收藏家之眼", description = "提升眼力\n变得更容易从敌人的\n残骸中搜寻到芯片" }
-"custom1" = { name = "改装1", description = "改装画面从一开始\n可选择的\n芯片数量+1" }
-"custom2" = { name = "改装2", description = "改装画面从一开始\n可选择的\n芯片数量+2" }
-"fish" = { name = "我是鱼", description = "彻底伪装成一只鱼\n变得更容易\n被水属性的病毒发现" }
-"flotshoe" = { name = "漂浮鞋", description = "能够稍微漂浮于地面\n因此不会\n受到地面的影响" }
-"fstbarr" = { name = "初始防护罩", description = "战斗开始即会\n装备上防护罩！" }
-"gigfldr1" = { name = "GIGA文件1", description = "能放入文件夹中的\nGIGA芯片的\n数量+1" }
-"hp-100" = { name = "HP+100", description = "HP最大值\n增加100！" }
-"hp-200" = { name = "HP+200", description = "HP最大值\n增加200！" }
-"hp-300" = { name = "HP+300", description = "HP最大值\n增加300！" }
-"hp-400" = { name = "HP+400", description = "HP最大值\n增加400！" }
-"hp-50" = { name = "HP+50", description = "HP最大值\n增加50！" }
-"hp-500" = { name = "HP+500", description = "HP最大值\n增加500！" }
-"hubbatc" = { name = "彩斗修正档", description = "能让潜能\n发挥至100％的\n危险程序" }
-"humor" = { name = "幽默感", description = "把它安装进\n太严肃的领航员里\n按下Ⓛ对话吧" }
-"jungle" = { name = "丛林地带", description = "放出森林的气息\n变得更容易\n吸引木属性的病毒" }
-"megfldr1" = { name = "MEGA文件1", description = "能放入文件夹中的\nMEGA芯片的\n数量+1" }
-"megfldr2" = { name = "MEGA文件2", description = "能放入文件夹中的\nMEGA芯片的\n数量+2" }
-"oilbody" = { name = "油性体质", description = "涂上火属性病毒\n最喜欢的油\n变得更容易被盯上！" }
-"reflect" = { name = "反射", description = "Ⓑ+左可使用\n能反弹攻击的反射！" }
-"rush" = { name = "莱西支援", description = "对战专用！\n能嗅到消失敌人的气味\n并扑向他" }
-"shield" = { name = "盾", description = "Ⓑ+左可使用\n能挡掉大部分攻击的盾牌！" }
-"sneakrun" = { name = "忍术冲刺", description = "不会遇到\n比自己还弱的敌人！" }
-"soulclen" = { name = "灵魂吸尘器", description = "将自身的罪恶\n洗涤干净的\n修炼程序" }
-"speed-1" = { name = "连射+1", description = "洛克炮的\n连射力提升1！" }
-"speedmax" = { name = "连射MAX", description = "洛克炮的\n连射力提升至MAX！" }
-"sprarmr" = { name = "超级装甲", description = "即使受到攻击\n也不会僵直！" }
-"tango" = { name = "探戈支援", description = "对战专用！\n陷入濒死状态时\n会为你进行治疗！" }
-"undersht" = { name = "紧身衣", description = "受到致命伤害时\n也会以\nHP1的状态活下来！" }
-
-[patch_cards]
-"001-max-hp-up" = { name = "最大HP+100" }
-"002-max-hp-up" = { name = "最大HP+100" }
-"003-max-hp-up" = { name = "最大HP+150" }
-"004-max-hp-up" = { name = "最大HP+150" }
-"005-max-hp-up" = { name = "最大HP+200" }
-"006-max-hp-up" = { name = "最大HP+200" }
-"007-max-hp-up" = { name = "最大HP+250" }
-"008-max-hp-up" = { name = "最大HP+250" }
-"009-max-hp-up" = { name = "最大HP+300" }
-"010-max-hp-up" = { name = "最大HP+300" }
-"011-first-barrier-100" = { name = "初始防护罩100\n产生BUG" }
-"012-buster-patch" = { name = "盲目子弹\n产生BUG" }
-"013-buster-patch" = { name = "草地子弹" }
-"014-panel-change" = { name = "地面转换：金属" }
-"015-panel-change" = { name = "地面转换：裂痕" }
-"016-panel-change" = { name = "地面转换：洞穴" }
-"017-custom2" = { name = "改装2\n产生BUG" }
-"018-megafolder2" = { name = "MEGA文件2\n产生BUG" }
-"019-buster-attack-10" = { name = "子弹攻击力10\n产生BUG" }
-"020-charge-shot-switch" = { name = "集气气力机关枪" }
-"021-charge-shot-switch" = { name = "集气加农炮" }
-"022-charge-shot-switch" = { name = "集气迷你炸弹" }
-"023-charge-shot-switch" = { name = "集气热焰散弹" }
-"024-charge-shot-switch" = { name = "集气泡沫散弹" }
-"025-charge-shot-switch" = { name = "集气雷电球1" }
-"026-charge-shot-switch" = { name = "集气剑" }
-"027-charge-shot-switch" = { name = "集气散射枪" }
-"028-pet-menu-color-change" = { name = "PET画面颜色：蓝色" }
-"029-pet-menu-color-change" = { name = "PET画面颜色：粉红色" }
-"030-pet-menu-color-change" = { name = "PET画面颜色：绿色" }
-"031-max-hp-up" = { name = "最大HP+350" }
-"032-max-hp-up" = { name = "最大HP+350" }
-"033-max-hp-up" = { name = "最大HP+400" }
-"034-max-hp-up" = { name = "最大HP+400" }
-"035-max-hp-up" = { name = "最大HP+450\n产生BUG" }
-"036-max-hp-up" = { name = "最大HP+450\n产生BUG" }
-"037-max-hp-up" = { name = "最大HP+500" }
-"038-max-hp-up" = { name = "最大HP+500\n产生BUG" }
-"039-b-left-ability-activation" = { name = "Ⓑ+左使出空气弹" }
-"040-b-left-ability-activation" = { name = "Ⓑ+左使出随机陷阱" }
-"041-b-left-ability-activation" = { name = "Ⓑ+左使出BUG炸弹" }
-"042-b-left-ability-activation" = { name = "Ⓑ+左使出裂解" }
-"043-buster-patch" = { name = "裂解子弹" }
-"044-buster-patch" = { name = "毒气子弹" }
-"045-default-full-synchro" = { name = "预设完全同步" }
-"046-first-barrier200" = { name = "初始防护罩200\n产生BUG" }
-"047-weapon-change" = { name = "子弹钢盔防御1" }
-"048-weapon-change" = { name = "子弹裂解" }
-"049-buster-attack-15" = { name = "子弹攻击力15\n产生BUG" }
-"050-gigafolder1" = { name = "GIGA文件1\n产生BUG" }
-"051-charge-shot-switch" = { name = "集气复制损伤" }
-"052-charge-shot-switch" = { name = "集气广域射击1" }
-"053-charge-shot-switch" = { name = "集气暴风雪" }
-"054-charge-shot-switch" = { name = "集气灼热吐息" }
-"055-charge-shot-switch" = { name = "集气电击" }
-"056-charge-shot-switch" = { name = "集气木之粉末" }
-"057-charge-shot-switch" = { name = "集气地面复原" }
-"058-charge-shot-switch" = { name = "集气宽剑" }
-"059-megaman-color-change" = { name = "洛克人颜色：红色" }
-"060-megaman-color-change" = { name = "洛克人颜色：黄色" }
-"061-max-hp-up" = { name = "最大HP+550" }
-"062-max-hp-up" = { name = "最大HP+550" }
-"063-max-hp-up" = { name = "最大HP+600" }
-"064-max-hp-up" = { name = "最大HP+600" }
-"065-max-hp-up" = { name = "最大HP+650" }
-"066-max-hp-up" = { name = "最大HP+650\n产生BUG" }
-"067-max-hp-up" = { name = "最大HP+700\n产生BUG" }
-"068-b-left-ability-activation" = { name = "Ⓑ+左使出MEGA能量炸弹" }
-"069-b-left-ability-activation" = { name = "Ⓑ+左使出回复10" }
-"070-b-left-ability-activation" = { name = "Ⓑ+左使出地面复原" }
-"071-b-left-ability-activation" = { name = "Ⓑ+左使出超级北风" }
-"072-b-left-ability-activation" = { name = "Ⓑ+左使出竹枪" }
-"073-b-left-ability-activation" = { name = "Ⓑ+左使出双重裂解" }
-"074-triple-supporter-1-2" = { name = "三重支援者1/2" }
-"075-triple-supporter-2-2" = { name = "三重支援者2/2" }
-"076-all-guard-1-2" = { name = "全面防御1/2\n产生BUG" }
-"077-all-guard-2-2" = { name = "全面防御2/2\n产生BUG" }
-"078-first-life-aura" = { name = "初始梦之灵\n产生BUG" }
-"079-charge-shot-switch" = { name = "黑暗洞集气" }
-"080-charge-shot-switch" = { name = "集气广域射击2" }
-"081-charge-shot-switch" = { name = "兔环集气" }
-"082-charge-shot-switch" = { name = "集气沙之圆环" }
-"083-charge-shot-switch" = { name = "集气能量炸弹" }
-"084-charge-shot-switch" = { name = "集气雷电球2" }
-"085-charge-shot-switch" = { name = "集气修复" }
-"086-charge-shot-switch" = { name = "集三重裂解" }
-"087-charge-shot-switch" = { name = "集气长剑" }
-"088-pet-menu-color-change" = { name = "PET画面颜色：黑色" }
-"089-megaman-color-change" = { name = "洛克人颜色：白色" }
-"090-megaman-color-change" = { name = "洛克人颜色：绿色" }
-"091-max-hp-up" = { name = "最大HP+700\n产生BUG" }
-"092-max-hp-up" = { name = "最大HP+750" }
-"093-max-hp-up" = { name = "最大HP+750\n产生BUG" }
-"094-max-hp-up" = { name = "最大HP+800" }
-"095-max-hp-up" = { name = "最大HP+800\n产生BUG" }
-"096-max-hp-up" = { name = "最大HP+850" }
-"097-max-hp-up" = { name = "最大HP+850\n产生BUG" }
-"098-max-hp-up" = { name = "最大HP+900" }
-"099-max-hp-up" = { name = "最大HP+900\n产生BUG" }
-"100-max-hp-up" = { name = "最大HP+950\n产生BUG" }
-"101-max-hp-up" = { name = "最大HP+1000" }
-"102-buster-patch" = { name = "冰冻子弹" }
-"103-fullcustom-charge-1-2" = { name = "集气量表全满1/2\n产生BUG" }
-"104-fullcustom-charge-2-2" = { name = "集气量表全满2/2\n产生BUG" }
-"105-panel-change" = { name = "地面转换：神圣\n产生BUG" }
-"106-weapon-change" = { name = "子弹反射\n产生BUG" }
-"107-weapon-change" = { name = "子弹花洒" }
-"108-weapon-change" = { name = "子弹水枪" }
-"109-megafolder3" = { name = "MEGA文件3\n产生BUG" }
-"110-custom3" = { name = "改装3\n产生BUG" }
-"111-gigafolder1" = { name = "GIGA文件1" }
-"112-b-left-ability-activation" = { name = "Ⓑ+左使出三重裂解" }
-"113-charge-shot-switch" = { name = "集气广域射击3" }
-"114-charge-shot-switch" = { name = "集气雷电球3" }
-"115-charge-shot-switch" = { name = "集气风神球拍" }
-"116-charge-shot-switch" = { name = "集气MEGA能量炸弹" }
-"117-charge-shot-switch" = { name = "集气炮弹" }
-"118-charge-shot-switch" = { name = "集气病虫炸弹" }
-"119-charge-shot-switch" = { name = "集气宽剑\n产生BUG" }
-"120-charge-shot-switch" = { name = "集气长刃\n产生BUG" }
-"121-roll-soul" = { name = "萝露之魂\n产生BUG" }
-"122-guts-soul" = { name = "气力之魂\n产生BUG" }
-"123-wind-soul" = { name = "风之魂\n产生BUG" }
-"124-search-soul" = { name = "侦察之魂\n产生BUG" }
-"125-fire-soul" = { name = "火焰之魂\n产生BUG" }
-"126-thunder-soul" = { name = "闪电之魂\n产生BUG" }
-"127-proto-soul" = { name = "布鲁斯之魂\n产生BUG" }
-"128-number-soul" = { name = "数字之魂\n产生BUG" }
-"129-metal-soul" = { name = "金属之魂\n产生BUG" }
-"130-junk-soul" = { name = "废铁之魂\n产生BUG" }
-"131-aqua-soul" = { name = "水之魂\n产生BUG" }
-"132-wood-soul" = { name = "木之魂\n产生BUG" }
-"133-weapon-change" = { name = "子弹迷你炸弹" }
 
 [bugs]
 "buster" = "空包弹BUG"
