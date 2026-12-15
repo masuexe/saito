@@ -337,7 +337,8 @@ export component Button inherits Rectangle {
     in property <string> glyph;
     out property <length> text-width: label.preferred-width;
     property <length> leading: root.glyph == "" || Theme.handheld || root.tight ? 0px : 20px;
-    property <bool> danger-fill: root.danger && root.glyph != "" && !Theme.handheld;
+    // Landscape hides the glyph to save space, but keeps the delete button's cracked glass.
+    property <bool> danger-fill: root.danger && root.glyph != "" && !Theme.phone;
     property <bool> outlined: root.leading > 0px && root.kind == ButtonKind.normal;
     in property <string> text;
     in property <string> nav;
