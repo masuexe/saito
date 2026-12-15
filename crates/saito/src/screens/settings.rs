@@ -107,7 +107,17 @@ fn mark_group(shell: &Shell, id: &str) {
 /// The group a control of the page is in (`S-301`: 9 groups).
 fn group_of(id: &str) -> Option<i32> {
     Some(match id {
-        "set.name" | "set.language" | "set.updates" | "set.check-now" => 0,
+        "set.name"
+        | "set.name-code.toggle"
+        | "set.name-code.copy"
+        | "set.name-code.import"
+        | "set.name-code.rotate"
+        | "set.name-code.input"
+        | "set.name-code.apply"
+        | "set.name-code.cancel"
+        | "set.language"
+        | "set.updates"
+        | "set.check-now" => 0,
         "set.search-fuzzy" | "set.search-desc" | "set.folder-merge-codes" => 1,
         "set.ui-theme" | "set.ui-theme-import" | "set.ui-color" | "set.animated-backdrop" | "set.animated-backdrop-in-battle" | "set.motion" | "set.picture" | "set.fullscreen" | "set.orientation" | "set.status-bar" | "set.performance-mode" | "set.reduce-flashes" | "set.text" | "set.hud" | "set.smooth" | "set.fill" | "set.hd-chip-art" => 2,
         "set.opponent-hp-position" | "set.opponent-name-display" | "set.tournament-intro-color" | "set.exe3-hud-style" | "set.hide-aura-number" | "set.sync-dark-buster-arm" | "set.classic-deletion-firework" | "set.same-opponent-colors" => 3,
@@ -1402,6 +1412,19 @@ enum MigrationEvent {
     Done(Result<crate::storage::CopySummary, crate::storage::MigrationError>),
 }
 
+enum RecoveryPendingKind {
+    Restore { code: String, origin: String },
+    Rotate { new_code: String, origin: String },
+    Reconcile { pending_code: String, origin: String },
+}
+
+struct PendingNameClaim {
+    token: Option<String>,
+    origin: Option<String>,
+    was_unregistered: bool,
+    slot: std::rc::Rc<std::cell::RefCell<Option<crate::moderation::NameCheckOutcome>>>,
+}
+
 #[derive(Default)]
 pub struct Settings {
     /// The controls' bindings being changed.
@@ -1433,12 +1456,26 @@ pub struct Settings {
     test_last_tier: u8,
     /// Diagnostic error from probing/requesting microphone permission when enabling Danger mic.
     mic_probe_error: Option<String>,
-    /// In-flight strict online player-name moderation check `(candidate, result_slot)`.
-    name_check: Option<(String, std::rc::Rc<std::cell::RefCell<Option<crate::moderation::NameCheckOutcome>>>)>,
+    /// In-flight strict online player-name moderation/claim check.
+    name_check: Option<PendingNameClaim>,
+    /// In-flight release of a registered player ID back to `"Player"`.
+    name_release: Option<std::rc::Rc<std::cell::RefCell<Option<Result<bool, String>>>>>,
     /// Whether the Name field is currently showing an error border.
     name_error: bool,
     /// Transient status/error note under the Name field (empty shows the default note).
     name_note: String,
+    /// Whether the 2FA-style ID recovery code is currently revealed in plaintext (always reset on screen hide).
+    code_revealed: bool,
+    /// Whether the inline recovery-code import box is open.
+    code_importing: bool,
+    /// Draft text typed into the recovery-code import field.
+    code_import_draft: String,
+    /// Whether the recovery-code row is currently showing an error border/state.
+    code_error: bool,
+    /// Transient status/error note on the recovery-code row.
+    code_note: String,
+    /// In-flight recovery code restore/rotate request.
+    code_action: Option<(RecoveryPendingKind, std::rc::Rc<std::cell::RefCell<Option<crate::moderation::RecoveryActionOutcome>>>)>,
     /// Live search query filtering the Settings page (`S-301`).
     search_query: String,
     /// Last evaluated search filter result (`S-301`).
@@ -1950,6 +1987,158 @@ impl Settings {
             }
         }
     }
+    fn identity_busy(&self) -> bool {
+        self.name_check.is_some() || self.code_action.is_some() || self.name_release.is_some()
+    }
+
+    fn has_registered_code(&self, shell: &Shell) -> bool {
+        shell.has_registered_recovery_code_for_current_server()
+    }
+
+    fn sync_recovery_ui(&self, shell: &Shell) {
+        let ui = shell.ui();
+        let view = ui.global::<SettingsView>();
+        let has_code = self.has_registered_code(shell);
+        let revealed = has_code && self.code_revealed;
+        let display = if !has_code {
+            String::new()
+        } else if revealed {
+            shell.settings.name_recovery_code.clone()
+        } else {
+            crate::moderation::mask_recovery_code(&shell.settings.name_recovery_code)
+        };
+        view.set_has_recovery_code(has_code);
+        view.set_recovery_revealed(revealed);
+        view.set_recovery_importing(self.code_importing);
+        view.set_recovery_busy(self.identity_busy());
+        view.set_recovery_error(self.code_error);
+        view.set_recovery_display(display.into());
+        view.set_recovery_note(self.code_note.as_str().into());
+        view.set_recovery_import_draft(self.code_import_draft.as_str().into());
+    }
+
+    fn maybe_reconcile_pending_rotation(&mut self, shell: &Shell) {
+        if self.identity_busy() || shell.settings.name_recovery_pending.is_empty() {
+            return;
+        }
+        let Some(base) = crate::replays::feed::server_http_base(&shell.settings.signaling_server) else {
+            return;
+        };
+        let Some(origin) = crate::moderation::registry_origin(&base) else {
+            return;
+        };
+        if !shell.settings.name_recovery_origin.is_empty() && shell.settings.name_recovery_origin != origin {
+            return;
+        }
+        let pending_code = shell.settings.name_recovery_pending.clone();
+        let slot = std::rc::Rc::new(std::cell::RefCell::new(None));
+        let slot_bg = slot.clone();
+        let code_bg = pending_code.clone();
+        self.code_action = Some((RecoveryPendingKind::Reconcile { pending_code, origin }, slot));
+        let _ = slint::spawn_local(async move {
+            let outcome = crate::moderation::restore_name_online(&base, &code_bg).await;
+            *slot_bg.borrow_mut() = Some(outcome);
+        });
+    }
+
+    fn start_recovery_restore(&mut self, shell: &mut Shell) {
+        if self.identity_busy() {
+            shell.sound.play(Cue::Refused);
+            return;
+        }
+        let ui = shell.ui();
+        let view = ui.global::<SettingsView>();
+        let Some(canonical) = crate::moderation::canonicalize_recovery_code(&self.code_import_draft) else {
+            self.code_error = true;
+            self.code_note = view.get_recovery_invalid_text().to_string();
+            self.sync_recovery_ui(shell);
+            shell.sound.play(Cue::Refused);
+            return;
+        };
+        let Some(base) = crate::replays::feed::server_http_base(&shell.settings.signaling_server) else {
+            self.code_error = true;
+            self.code_note = view.get_recovery_offline_text().to_string();
+            self.sync_recovery_ui(shell);
+            shell.sound.play(Cue::Refused);
+            return;
+        };
+        let Some(origin) = crate::moderation::registry_origin(&base) else {
+            self.code_error = true;
+            self.code_note = view.get_recovery_offline_text().to_string();
+            self.sync_recovery_ui(shell);
+            shell.sound.play(Cue::Refused);
+            return;
+        };
+        self.code_error = false;
+        self.code_note = view.get_recovery_checking_text().to_string();
+        let slot = std::rc::Rc::new(std::cell::RefCell::new(None));
+        let slot_bg = slot.clone();
+        let code_bg = canonical.clone();
+        self.code_action = Some((RecoveryPendingKind::Restore { code: canonical, origin }, slot));
+        self.sync_recovery_ui(shell);
+        let _ = slint::spawn_local(async move {
+            let outcome = crate::moderation::restore_name_online(&base, &code_bg).await;
+            *slot_bg.borrow_mut() = Some(outcome);
+        });
+    }
+
+    fn start_recovery_rotate(&mut self, shell: &mut Shell) {
+        if self.identity_busy() || !self.has_registered_code(shell) {
+            shell.sound.play(Cue::Refused);
+            return;
+        }
+        let ui = shell.ui();
+        let view = ui.global::<SettingsView>();
+        let Some(base) = crate::replays::feed::server_http_base(&shell.settings.signaling_server) else {
+            self.code_error = true;
+            self.code_note = view.get_recovery_offline_text().to_string();
+            self.sync_recovery_ui(shell);
+            shell.sound.play(Cue::Refused);
+            return;
+        };
+        let Some(origin) = crate::moderation::registry_origin(&base) else {
+            self.code_error = true;
+            self.code_note = view.get_recovery_offline_text().to_string();
+            self.sync_recovery_ui(shell);
+            shell.sound.play(Cue::Refused);
+            return;
+        };
+        let old_code = shell.settings.name_recovery_code.clone();
+        let mut new_code = match crate::moderation::generate_recovery_code() {
+            Ok(code) => code,
+            Err(why) => {
+                crate::errors::log("generating replacement ID recovery code", &why);
+                self.code_error = true;
+                self.code_note = view.get_recovery_offline_text().to_string();
+                self.sync_recovery_ui(shell);
+                shell.sound.play(Cue::Refused);
+                return;
+            }
+        };
+        if new_code == old_code {
+            let Ok(retry) = crate::moderation::generate_recovery_code() else {
+                self.code_error = true;
+                self.code_note = view.get_recovery_offline_text().to_string();
+                self.sync_recovery_ui(shell);
+                shell.sound.play(Cue::Refused);
+                return;
+            };
+            new_code = retry;
+        }
+        // Durably persist the replacement code BEFORE calling /api/name/rotate so an interrupted rotation can recover.
+        shell.set_pending_recovery_rotation(&new_code);
+        self.code_error = false;
+        self.code_note = view.get_recovery_checking_text().to_string();
+        let slot = std::rc::Rc::new(std::cell::RefCell::new(None));
+        let slot_bg = slot.clone();
+        let new_code_bg = new_code.clone();
+        self.code_action = Some((RecoveryPendingKind::Rotate { new_code, origin }, slot));
+        self.sync_recovery_ui(shell);
+        let _ = slint::spawn_local(async move {
+            let outcome = crate::moderation::rotate_recovery_code_online(&base, &old_code, &new_code_bg).await;
+            *slot_bg.borrow_mut() = Some(outcome);
+        });
+    }
 }
 
 impl Screen for Settings {
@@ -1965,6 +2154,8 @@ impl Screen for Settings {
         view.set_importing_hd_art(self.importing_hd_art.is_some());
         view.set_migration_busy(self.running_migration.is_some());
         self.sync_mic_test_ui(shell);
+        self.maybe_reconcile_pending_rotation(shell);
+        self.sync_recovery_ui(shell);
         self.show_abd_stats(shell);
         self.sync_search(shell);
         if self.about.is_open() {
@@ -1986,6 +2177,11 @@ impl Screen for Settings {
         if self.music.is_open() {
             self.music.close(shell);
         }
+        self.code_revealed = false;
+        self.code_importing = false;
+        self.code_import_draft.clear();
+        self.code_error = false;
+        self.code_note.clear();
         self.clear_search(shell);
         shell.ui().global::<SettingsView>().set_group(0);
     }
@@ -2006,6 +2202,75 @@ impl Screen for Settings {
             "set.search-clear" => {
                 self.clear_search(shell);
                 shell.nav.focus("set.search", 0);
+            }
+            "set.name-code.toggle" => {
+                if self.has_registered_code(shell) {
+                    self.code_revealed = !self.code_revealed;
+                    self.code_error = false;
+                    self.code_note.clear();
+                    self.sync_recovery_ui(shell);
+                    shell.sound.play(Cue::Pick);
+                }
+            }
+            "set.name-code.copy" => {
+                if self.has_registered_code(shell) {
+                    shell.copy(&shell.settings.name_recovery_code);
+                    let ui = shell.ui();
+                    let view = ui.global::<SettingsView>();
+                    self.code_error = false;
+                    self.code_note = view.get_recovery_copied_text().to_string();
+                    self.sync_recovery_ui(shell);
+                    shell.sound.play(Cue::Pick);
+                }
+            }
+            "set.name-code.import" => {
+                if self.identity_busy() {
+                    shell.sound.play(Cue::Refused);
+                    return;
+                }
+                self.code_importing = true;
+                self.code_revealed = false;
+                self.code_import_draft.clear();
+                self.code_error = false;
+                self.code_note.clear();
+                self.sync_recovery_ui(shell);
+                shell.nav.focus("set.name-code.input", 0);
+                shell.sound.play(Cue::Pick);
+            }
+            "set.name-code.apply" => self.start_recovery_restore(shell),
+            "set.name-code.cancel" => {
+                if self.identity_busy() {
+                    shell.sound.play(Cue::Refused);
+                    return;
+                }
+                self.code_importing = false;
+                self.code_import_draft.clear();
+                self.code_error = false;
+                self.code_note.clear();
+                self.sync_recovery_ui(shell);
+                shell.nav.focus("set.name-code.import", 0);
+                shell.sound.play(Cue::Pick);
+            }
+            "set.name-code.rotate" => {
+                if self.has_registered_code(shell) && !self.identity_busy() {
+                    let ui = shell.ui();
+                    let view = ui.global::<SettingsView>();
+                    let title = view.get_recovery_rotate_title().to_string();
+                    let message = view.get_recovery_rotate_body().to_string();
+                    let cancel_txt = view.get_recovery_rotate_cancel().to_string();
+                    let confirm_txt = view.get_recovery_rotate_confirm().to_string();
+                    shell.ask(crate::shell::Dialog {
+                        tag: "name-code.rotate",
+                        title,
+                        message,
+                        buttons: vec![
+                            crate::shell::button(&cancel_txt, saito_ui::ButtonKind::Normal),
+                            crate::shell::button(&confirm_txt, saito_ui::ButtonKind::Main),
+                        ],
+                        focus: 0,
+                        cancel: 0,
+                    });
+                }
             }
             "set.language" => pick_language(shell, id),
             "set.ui-theme" if shell.custom_themes_allowed => pick_ui_theme(shell, id),
@@ -2489,18 +2754,51 @@ impl Screen for Settings {
                     return;
                 }
                 let trimmed = name.trim();
+                if self.identity_busy() {
+                    view.set_name(shell.settings.name.as_str().into());
+                    shell.sound.play(Cue::Refused);
+                    return;
+                }
                 if crate::moderation::is_safe_default(trimmed) {
-                    self.name_check = None;
+                    if self.has_registered_code(shell) {
+                        let Some(base) = crate::replays::feed::server_http_base(&shell.settings.signaling_server) else {
+                            self.name_error = true;
+                            self.name_note = view.get_name_offline_text().to_string();
+                            view.set_name(shell.settings.name.as_str().into());
+                            view.set_name_error(true);
+                            view.set_name_note(self.name_note.as_str().into());
+                            shell.sound.play(Cue::Refused);
+                            return;
+                        };
+                        self.name_error = false;
+                        self.name_note = view.get_name_checking_text().to_string();
+                        view.set_name(shell.settings.name.as_str().into());
+                        view.set_name_error(false);
+                        view.set_name_note(self.name_note.as_str().into());
+                        let token_bg = shell.settings.name_recovery_code.clone();
+                        let expected_name = shell.settings.name.clone();
+                        let slot = std::rc::Rc::new(std::cell::RefCell::new(None));
+                        let slot_bg = slot.clone();
+                        self.name_release = Some(slot);
+                        self.sync_recovery_ui(shell);
+                        let _ = slint::spawn_local(async move {
+                            let res = crate::moderation::release_name_online(&base, &token_bg, &expected_name).await;
+                            *slot_bg.borrow_mut() = Some(res);
+                        });
+                        return;
+                    }
                     self.name_error = false;
                     self.name_note.clear();
                     shell.set_name(crate::moderation::DEFAULT_PLAYER_NAME);
                     view.set_name(shell.settings.name.as_str().into());
                     view.set_name_error(false);
                     view.set_name_note(Default::default());
+                    self.code_revealed = false;
+                    self.code_note.clear();
+                    self.sync_recovery_ui(shell);
                     return;
                 }
-                if trimmed == shell.settings.name {
-                    self.name_check = None;
+                if trimmed == shell.settings.name && self.has_registered_code(shell) {
                     self.name_error = false;
                     self.name_note.clear();
                     view.set_name(shell.settings.name.as_str().into());
@@ -2509,7 +2807,6 @@ impl Screen for Settings {
                     return;
                 }
                 if crate::moderation::is_locally_blocked(trimmed) {
-                    self.name_check = None;
                     self.name_error = true;
                     self.name_note = view.get_name_blocked_text().to_string();
                     view.set_name(shell.settings.name.as_str().into());
@@ -2519,7 +2816,6 @@ impl Screen for Settings {
                     return;
                 }
                 let Some(base) = crate::replays::feed::server_http_base(&shell.settings.signaling_server) else {
-                    self.name_check = None;
                     self.name_error = true;
                     self.name_note = view.get_name_offline_text().to_string();
                     view.set_name(shell.settings.name.as_str().into());
@@ -2528,6 +2824,30 @@ impl Screen for Settings {
                     shell.sound.play(Cue::Refused);
                     return;
                 };
+                let was_unregistered = !self.has_registered_code(shell);
+                let mut claim_token: Option<String> = None;
+                let mut claim_origin: Option<String> = None;
+                if let Some(origin) = crate::moderation::registry_origin(&base) {
+                    match shell.ensure_name_recovery_code_for_origin(&origin) {
+                        Ok(Some((token, _))) => {
+                            claim_token = Some(token);
+                            claim_origin = Some(origin);
+                        }
+                        Ok(None) => {
+                            // Local code belongs to a different server: run moderation-only without disclosing it.
+                        }
+                        Err(why) => {
+                            crate::errors::log("generating ID recovery code", &why);
+                            self.name_error = true;
+                            self.name_note = view.get_name_offline_text().to_string();
+                            view.set_name(shell.settings.name.as_str().into());
+                            view.set_name_error(true);
+                            view.set_name_note(self.name_note.as_str().into());
+                            shell.sound.play(Cue::Refused);
+                            return;
+                        }
+                    }
+                }
                 self.name_error = false;
                 self.name_note = view.get_name_checking_text().to_string();
                 view.set_name_error(false);
@@ -2536,11 +2856,37 @@ impl Screen for Settings {
                 let slot = std::rc::Rc::new(std::cell::RefCell::new(None));
                 let slot_bg = slot.clone();
                 let candidate_bg = candidate.clone();
-                self.name_check = Some((candidate, slot));
+                let token_bg = claim_token.clone();
+                self.name_check = Some(PendingNameClaim {
+                    token: claim_token,
+                    origin: claim_origin,
+                    was_unregistered,
+                    slot,
+                });
+                self.sync_recovery_ui(shell);
                 let _ = slint::spawn_local(async move {
-                    let outcome = crate::moderation::check_name_online(&base, &candidate_bg).await;
+                    let outcome = match token_bg {
+                        Some(tok) => crate::moderation::claim_name_online(&base, &candidate_bg, &tok).await,
+                        None => match crate::moderation::check_name_online(&base, &candidate_bg).await {
+                            crate::moderation::NameCheckOutcome::Allowed(n) => {
+                                crate::moderation::NameCheckOutcome::AllowedUnregistered(n)
+                            }
+                            other => other,
+                        },
+                    };
                     *slot_bg.borrow_mut() = Some(outcome);
                 });
+            }
+            "set.name-code.input" => {
+                // Only update the draft here; `done: true` also fires on focus loss / Cancel.
+                // Actual submission happens in `submitted()` (Enter) or `"set.name-code.apply"`.
+                let clean: String = text.chars().filter(|c| !c.is_control()).take(32).collect();
+                self.code_import_draft = clean;
+                if !done && (self.code_error || !self.code_note.is_empty()) {
+                    self.code_error = false;
+                    self.code_note.clear();
+                }
+                self.sync_recovery_ui(shell);
             }
             "set.server" => {
                 let server = if done { clean_signaling_server(text) } else { clean_signaling_server_draft(text) };
@@ -2548,6 +2894,8 @@ impl Screen for Settings {
                 if done {
                     shell.settings.signaling_server = server;
                     shell.save_settings();
+                    self.code_revealed = false;
+                    self.sync_recovery_ui(shell);
                 }
             }
             "set.search" => {
@@ -2578,6 +2926,8 @@ impl Screen for Settings {
     fn submitted(&mut self, shell: &mut Shell, id: &str, _index: i32) {
         if id == "set.nearby" {
             self.try_send_nearby(shell);
+        } else if id == "set.name-code.input" {
+            self.start_recovery_restore(shell);
         }
     }
 
@@ -2808,20 +3158,38 @@ impl Screen for Settings {
     }
 
     fn frame(&mut self, shell: &mut Shell, _now: web_time::Instant, shown: bool) {
-        if let Some((_, slot)) = &self.name_check {
-            let arrived = slot.borrow_mut().take();
+        if let Some(pending) = &self.name_check {
+            let arrived = pending.slot.borrow_mut().take();
             if let Some(outcome) = arrived {
-                self.name_check = None;
+                let pending = self.name_check.take().expect("checked above");
                 let ui = shell.ui();
                 let view = ui.global::<SettingsView>();
                 match outcome {
                     crate::moderation::NameCheckOutcome::Allowed(clean) => {
                         self.name_error = false;
                         self.name_note.clear();
+                        if let (Some(tok), Some(origin)) = (pending.token.as_deref(), pending.origin.as_deref()) {
+                            shell.confirm_name_recovery_registration(tok, origin);
+                        }
                         shell.set_name(&clean);
                         view.set_name(shell.settings.name.as_str().into());
                         view.set_name_error(false);
                         view.set_name_note(Default::default());
+                        if pending.was_unregistered && self.has_registered_code(shell) {
+                            self.code_error = false;
+                            self.code_note = view.get_recovery_saved_hint().to_string();
+                        }
+                        self.sync_recovery_ui(shell);
+                        shell.sound.play(Cue::Pick);
+                    }
+                    crate::moderation::NameCheckOutcome::AllowedUnregistered(clean) => {
+                        self.name_error = false;
+                        self.name_note.clear();
+                        shell.set_name(&clean);
+                        view.set_name(shell.settings.name.as_str().into());
+                        view.set_name_error(false);
+                        view.set_name_note(Default::default());
+                        self.sync_recovery_ui(shell);
                         shell.sound.play(Cue::Pick);
                     }
                     crate::moderation::NameCheckOutcome::Blocked => {
@@ -2830,6 +3198,16 @@ impl Screen for Settings {
                         view.set_name(shell.settings.name.as_str().into());
                         view.set_name_error(true);
                         view.set_name_note(self.name_note.as_str().into());
+                        self.sync_recovery_ui(shell);
+                        shell.sound.play(Cue::Refused);
+                    }
+                    crate::moderation::NameCheckOutcome::Taken => {
+                        self.name_error = true;
+                        self.name_note = view.get_name_taken_text().to_string();
+                        view.set_name(shell.settings.name.as_str().into());
+                        view.set_name_error(true);
+                        view.set_name_note(self.name_note.as_str().into());
+                        self.sync_recovery_ui(shell);
                         shell.sound.play(Cue::Refused);
                     }
                     crate::moderation::NameCheckOutcome::RateLimited => {
@@ -2838,6 +3216,7 @@ impl Screen for Settings {
                         view.set_name(shell.settings.name.as_str().into());
                         view.set_name_error(true);
                         view.set_name_note(self.name_note.as_str().into());
+                        self.sync_recovery_ui(shell);
                         shell.sound.play(Cue::Refused);
                     }
                     crate::moderation::NameCheckOutcome::Unavailable(why) => {
@@ -2847,6 +3226,136 @@ impl Screen for Settings {
                         view.set_name(shell.settings.name.as_str().into());
                         view.set_name_error(true);
                         view.set_name_note(self.name_note.as_str().into());
+                        self.sync_recovery_ui(shell);
+                        shell.sound.play(Cue::Refused);
+                    }
+                }
+            }
+        }
+        if let Some(slot) = &self.name_release {
+            let arrived = slot.borrow_mut().take();
+            if let Some(result) = arrived {
+                self.name_release = None;
+                let ui = shell.ui();
+                let view = ui.global::<SettingsView>();
+                match result {
+                    Ok(_) => {
+                        self.name_error = false;
+                        self.name_note.clear();
+                        shell.clear_name_recovery_registration();
+                        shell.set_name(crate::moderation::DEFAULT_PLAYER_NAME);
+                        view.set_name(shell.settings.name.as_str().into());
+                        view.set_name_error(false);
+                        view.set_name_note(Default::default());
+                        self.code_revealed = false;
+                        self.code_note.clear();
+                        self.sync_recovery_ui(shell);
+                        shell.sound.play(Cue::Pick);
+                    }
+                    Err(why) => {
+                        crate::errors::log("releasing player name", &why);
+                        self.name_error = true;
+                        self.name_note = view.get_name_offline_text().to_string();
+                        view.set_name(shell.settings.name.as_str().into());
+                        view.set_name_error(true);
+                        view.set_name_note(self.name_note.as_str().into());
+                        self.sync_recovery_ui(shell);
+                        shell.sound.play(Cue::Refused);
+                    }
+                }
+            }
+        }
+        if let Some((_, slot)) = &self.code_action {
+            let arrived = slot.borrow_mut().take();
+            if let Some(outcome) = arrived {
+                let (kind, _) = self.code_action.take().expect("checked above");
+                let ui = shell.ui();
+                let view = ui.global::<SettingsView>();
+                match (kind, outcome) {
+                    (RecoveryPendingKind::Restore { code, origin }, crate::moderation::RecoveryActionOutcome::Ok(name)) => {
+                        shell.confirm_name_recovery_registration(&code, &origin);
+                        shell.set_name(&name);
+                        view.set_name(shell.settings.name.as_str().into());
+                        self.name_error = false;
+                        self.name_note.clear();
+                        view.set_name_error(false);
+                        view.set_name_note(Default::default());
+                        self.code_importing = false;
+                        self.code_import_draft.clear();
+                        self.code_revealed = false;
+                        self.code_error = false;
+                        self.code_note = view.get_recovery_restored_text().to_string();
+                        self.sync_recovery_ui(shell);
+                        shell.sound.play(Cue::Pick);
+                    }
+                    (RecoveryPendingKind::Rotate { new_code, origin }, crate::moderation::RecoveryActionOutcome::Ok(_)) => {
+                        shell.confirm_name_recovery_registration(&new_code, &origin);
+                        self.code_revealed = false;
+                        self.code_error = false;
+                        self.code_note = view.get_recovery_rotated_text().to_string();
+                        self.sync_recovery_ui(shell);
+                        shell.sound.play(Cue::Pick);
+                    }
+                    (RecoveryPendingKind::Reconcile { pending_code, origin }, crate::moderation::RecoveryActionOutcome::Ok(name)) => {
+                        shell.confirm_name_recovery_registration(&pending_code, &origin);
+                        if !name.is_empty() && name != shell.settings.name {
+                            shell.set_name(&name);
+                            view.set_name(shell.settings.name.as_str().into());
+                        }
+                        self.code_error = false;
+                        self.code_note = view.get_recovery_rotated_text().to_string();
+                        self.sync_recovery_ui(shell);
+                    }
+                    (RecoveryPendingKind::Reconcile { .. }, crate::moderation::RecoveryActionOutcome::NotFound) => {
+                        shell.clear_pending_recovery_rotation();
+                        self.sync_recovery_ui(shell);
+                    }
+                    (RecoveryPendingKind::Reconcile { .. }, _) => {
+                        // Ambiguous error while reconciling: keep pending code on disk for next attempt.
+                        self.sync_recovery_ui(shell);
+                    }
+                    (kind, crate::moderation::RecoveryActionOutcome::InvalidCode) => {
+                        if matches!(kind, RecoveryPendingKind::Rotate { .. }) {
+                            shell.clear_pending_recovery_rotation();
+                        }
+                        self.code_error = true;
+                        self.code_note = view.get_recovery_invalid_text().to_string();
+                        self.sync_recovery_ui(shell);
+                        shell.sound.play(Cue::Refused);
+                    }
+                    (kind, crate::moderation::RecoveryActionOutcome::NotFound) => {
+                        if matches!(kind, RecoveryPendingKind::Rotate { .. }) {
+                            shell.clear_pending_recovery_rotation();
+                        }
+                        self.code_error = true;
+                        self.code_note = view.get_recovery_not_found_text().to_string();
+                        self.sync_recovery_ui(shell);
+                        shell.sound.play(Cue::Refused);
+                    }
+                    (kind, crate::moderation::RecoveryActionOutcome::RateLimited) => {
+                        if matches!(kind, RecoveryPendingKind::Rotate { .. }) {
+                            shell.clear_pending_recovery_rotation();
+                        }
+                        self.code_error = true;
+                        self.code_note = view.get_name_rate_limited_text().to_string();
+                        self.sync_recovery_ui(shell);
+                        shell.sound.play(Cue::Refused);
+                    }
+                    (kind, crate::moderation::RecoveryActionOutcome::Conflict) => {
+                        if matches!(kind, RecoveryPendingKind::Rotate { .. }) {
+                            shell.clear_pending_recovery_rotation();
+                        }
+                        self.code_error = true;
+                        self.code_note = view.get_recovery_offline_text().to_string();
+                        self.sync_recovery_ui(shell);
+                        shell.sound.play(Cue::Refused);
+                    }
+                    (_, crate::moderation::RecoveryActionOutcome::Unavailable(why)) => {
+                        // Keep any pending rotation on disk so a future session can reconcile if server committed.
+                        crate::errors::log("managing ID recovery code", &why);
+                        self.code_error = true;
+                        self.code_note = view.get_recovery_offline_text().to_string();
+                        self.sync_recovery_ui(shell);
                         shell.sound.play(Cue::Refused);
                     }
                 }
@@ -2922,6 +3431,11 @@ impl Screen for Settings {
 
     fn answered(&mut self, shell: &mut Shell, tag: &str, choice: usize) {
         match tag {
+            "name-code.rotate" => {
+                if choice == 1 {
+                    self.start_recovery_rotate(shell);
+                }
+            }
             "migrate.confirm" => {
                 if choice == 1 {
                     self.start_migration(shell);

@@ -527,3 +527,12 @@ msgstr "読み込み済み"
 
 msgid "Unavailable"
 msgstr "利用不可"
+
+msgid "This name is already used by another player."
+msgstr "この名前はすでに他のプレイヤーが使用しています。"
+
+msgid "Name already taken"
+msgstr "名前が使用済みです"
+
+msgid "Change your name in Settings or import your recovery code."
+msgstr "設定で名前を変更するか、復旧コードをインポートしてください。"

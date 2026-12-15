@@ -16,7 +16,7 @@ test("worker handles all client name gates, including CORS and the local blockli
 
 test("relay routes preserve upgrades, paths and request bodies, leaving peer signaling local", async () => {
 	const origin = "https://relay.example";
-	for (const path of ["/api/check-name", "/replays", "/replays/abc", "/spectate/watch/ABC234?v=1&peer=test"]) {
+	for (const path of ["/api/check-name", "/api/name/claim", "/api/name/verify", "/api/name/release", "/api/name/restore", "/api/name/rotate", "/replays", "/replays/abc", "/spectate/watch/ABC234?v=1&peer=test"]) {
 		const url = new URL("https://worker.example" + path);
 		const ws = path.startsWith("/spectate/");
 		const req = new Request(url, ws ? { headers: { Upgrade: "websocket" } } : { method: "POST", body: "body" });
@@ -28,6 +28,8 @@ test("relay routes preserve upgrades, paths and request bodies, leaving peer sig
 		});
 		assert.equal(await res.text(), "forwarded");
 	}
+	const nameNoOrigin = new URL("https://worker.example/api/name/claim");
+	assert.equal((await extras(new Request(nameNoOrigin, { method: "POST", body: "{}" }), nameNoOrigin)).status, 501);
 	const url = new URL("https://worker.example/rooms");
 	assert.equal(extras(new Request(url), url, origin), undefined);
 });

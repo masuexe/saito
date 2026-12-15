@@ -527,3 +527,12 @@ msgstr "已加载"
 
 msgid "Unavailable"
 msgstr "不可用"
+
+msgid "This name is already used by another player."
+msgstr "此名称已被其他玩家使用。"
+
+msgid "Name already taken"
+msgstr "昵称已被占用"
+
+msgid "Change your name in Settings or import your recovery code."
+msgstr "请在设置中更换昵称，或导入你的恢复码。"

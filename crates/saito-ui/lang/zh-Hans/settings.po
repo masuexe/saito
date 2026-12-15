@@ -989,3 +989,57 @@ msgstr "主色"
 
 msgid "Secondary"
 msgstr "副色"
+
+msgid "ID recovery code"
+msgstr "ID 恢复码"
+
+msgid "Keep safe to restore or share your ID across devices (expires after 90 days inactive)."
+msgstr "请妥善保管，用于换机找回或多设备共用 ID（90 天无活跃将自动回收）。"
+
+msgid "Set a custom name to generate a recovery code, or import an existing code."
+msgstr "设置自定义昵称后会自动生成恢复码，也可以导入已有恢复码。"
+
+msgid "Show"
+msgstr "显示"
+
+msgid "Hide"
+msgstr "隐藏"
+
+msgid "Restore"
+msgstr "恢复"
+
+msgid "Recovery code copied."
+msgstr "已复制恢复码。"
+
+msgid "ID claimed. Save your recovery code below to restore or share your ID."
+msgstr "已绑定专属 ID。请妥善保存下方恢复码，便于换机或跨设备共用。"
+
+msgid "Checking recovery code…"
+msgstr "正在验证恢复码…"
+
+msgid "ID restored from recovery code."
+msgstr "已通过恢复码恢复 ID。"
+
+msgid "Recovery code replaced. Save the new code."
+msgstr "已更换恢复码，请妥善保存新恢复码。"
+
+msgid "Invalid recovery code format."
+msgstr "恢复码格式无效。"
+
+msgid "No active ID found for this code."
+msgstr "未找到此恢复码对应的有效 ID。"
+
+msgid "Connect to the internet to manage your recovery code."
+msgstr "请联网后再管理恢复码。"
+
+msgid "Replace recovery code?"
+msgstr "确定更换恢复码？"
+
+msgid "A new recovery code will be generated for your current ID. Your previous code will stop working immediately."
+msgstr "系统将为当前 ID 生成新的恢复码，旧恢复码将立即失效。"
+
+msgid "Replace"
+msgstr "更换"
+
+msgid "Import"
+msgstr "导入"

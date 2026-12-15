@@ -565,6 +565,15 @@ pub fn resolve_orientation(pref: ScreenOrientation, in_battle: bool, override_la
 pub struct Settings {
     /// The player's name, shown to their opponent.
     pub name: String,
+    /// Local 2FA-style recovery code (`SAITO-XXXX-XXXX-XXXX-XXXX`) proving ownership of the player's unique ID.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub name_recovery_code: String,
+    /// Normalized HTTPS (or loopback HTTP) origin that confirmed [`Settings::name_recovery_code`].
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub name_recovery_origin: String,
+    /// Replacement recovery code persisted before `/api/name/rotate` so interrupted rotations can be reconciled.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub name_recovery_pending: String,
     /// The language, by its code (`ja`); none: the system's.
     pub language: Option<String>,
     /// Active UI theme ID (`pet-hd` or a user `.saitotheme` ID).
@@ -811,6 +820,9 @@ impl Default for Settings {
     fn default() -> Settings {
         Settings {
             name: crate::moderation::DEFAULT_PLAYER_NAME.into(),
+            name_recovery_code: String::new(),
+            name_recovery_origin: String::new(),
+            name_recovery_pending: String::new(),
             language: None,
             ui_theme: crate::themes::DEFAULT_THEME.into(),
             ui_color: String::new(),
@@ -1266,6 +1278,9 @@ impl Settings {
     pub fn load() -> Settings {
         let mut s: Settings = saito_files::read_to_string(crate::paths::settings()).ok().and_then(|t| toml::from_str(&t).ok()).unwrap_or_default();
         s.name = crate::moderation::sanitize_loaded_name(&s.name);
+        s.name_recovery_code = crate::moderation::sanitize_loaded_recovery_code(&s.name_recovery_code);
+        s.name_recovery_origin = crate::moderation::registry_origin(&s.name_recovery_origin).unwrap_or_default();
+        s.name_recovery_pending = crate::moderation::sanitize_loaded_recovery_code(&s.name_recovery_pending);
         s.music = s.music.min(100);
         s.effects = s.effects.min(100);
         s.input_delay = s.input_delay.min(MAX_INPUT_DELAY);

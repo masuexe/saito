@@ -1,5 +1,6 @@
 import http from "node:http";
 import { NameModerator } from "./moderation.js";
+import { NameRegistry } from "./name-registry.js";
 import { ReplayStore } from "./replays.js";
 import { STUN_URLS, TURN_URLS } from "./ice.js";
 import { joinRoom } from "./rooms.js";
@@ -22,6 +23,7 @@ const REPLAYS_MAX_BYTES = Number(process.env.REPLAYS_MAX_BYTES ?? String(512 * 1
 const REPLAYS_UPLOAD_LIMIT_PER_MINUTE = Number(process.env.REPLAYS_UPLOAD_LIMIT_PER_MINUTE ?? "10");
 
 const moderator = NameModerator.fromEnv();
+const nameRegistry = NameRegistry.fromEnv(moderator);
 
 const replayStore = new ReplayStore({
 	dir: REPLAYS_DIR,
@@ -91,6 +93,9 @@ async function route(req: http.IncomingMessage, res: http.ServerResponse) {
 		res.end(req.method === "HEAD" ? undefined : body);
 		return;
 	}
+	if (await nameRegistry.handleHttp(req, res, url, clientIp(req))) {
+		return;
+	}
 	if (await moderator.handleHttp(req, res, url, clientIp(req))) {
 		return;
 	}
@@ -142,6 +147,6 @@ server.on("upgrade", (req, socket, head) => {
 server.listen(PORT, HOST, () => {
 	const address = server.address();
 	console.log(
-		`saito-signal listening on ${HOST}:${typeof address === "object" && address ? address.port : PORT} (STUN=${STUN_URLS.join(",")}, TURN=${TURN_URLS.join(",") || "disabled"}, REPLAYS=${replayStore.isEnabled() ? REPLAYS_DIR : "disabled"})`,
+		`saito-signal listening on ${HOST}:${typeof address === "object" && address ? address.port : PORT} (STUN=${STUN_URLS.join(",")}, TURN=${TURN_URLS.join(",") || "disabled"}, REPLAYS=${replayStore.isEnabled() ? REPLAYS_DIR : "disabled"}, NAMES=${nameRegistry.isEnabled() ? "enabled" : "disabled"})`,
 	);
 });

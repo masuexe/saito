@@ -40,6 +40,8 @@ pub enum UserError {
     NoBuild,
     /// A player, build, or ruleset name was rejected by moderation.
     NameNotAllowed,
+    /// The player's chosen name is already claimed by another player in the global registry.
+    NameTaken,
     /// The opponent's build breaks a rule.
     TheirBuildUnusable,
     /// The opponent left the lobby or the match.
@@ -111,6 +113,7 @@ impl UserError {
             UserError::BuildUnusable { reason: None } => (ErrorKind::BuildRefused, ""),
             UserError::NoBuild => (ErrorKind::NoBuild, ""),
             UserError::NameNotAllowed => (ErrorKind::NameNotAllowed, ""),
+            UserError::NameTaken => (ErrorKind::NameTaken, ""),
             UserError::TheirBuildUnusable => (ErrorKind::TheirBuildUnusable, ""),
             UserError::OpponentLeft => (ErrorKind::OpponentLeft, ""),
             UserError::NoAnswer => (ErrorKind::NoAnswer, ""),

@@ -481,8 +481,8 @@ pub struct Play {
     their_name_verdicts: std::collections::HashMap<String, bool>,
     /// In-flight online moderation check for the current opponent's P2P name.
     their_name_check: Option<(String, std::rc::Rc<std::cell::RefCell<Option<crate::moderation::NameCheckOutcome>>>)>,
-    /// In-flight pre-room moderation gate `(way, result_slot)` before Host/Join opens a room.
-    pending_connect: Option<(Way, std::rc::Rc<std::cell::RefCell<Option<crate::moderation::NameCheckOutcome>>>)>,
+    /// In-flight pre-room moderation/ownership gate `(way, registry_ctx, result_slot)` before Host/Join opens a room.
+    pending_connect: Option<(Way, Option<(String, String)>, std::rc::Rc<std::cell::RefCell<Option<crate::moderation::NameCheckOutcome>>>)>,
     /// Deferred cross-game public room join `(target_game, room_code)` waiting for `target_game` to finish loading (`S-320`).
     pending_room_join: Option<(String, String)>,
     /// In-flight moderation gate `(name, version, result_slot)` before creating a custom-named build.
@@ -679,10 +679,8 @@ impl Play {
 
         let online_room = matches!(way, Way::Invite | Way::Code(_));
         let mut checks: Vec<(String, &'static str)> = Vec::new();
+        let needs_player_check = online_room && !crate::moderation::is_safe_default(&shell.settings.name);
         if online_room {
-            if !crate::moderation::is_safe_default(&shell.settings.name) {
-                checks.push((shell.settings.name.clone(), "name"));
-            }
             if !build_name.trim().is_empty() {
                 checks.push((build_name, "build"));
             }
@@ -690,22 +688,73 @@ impl Play {
                 checks.push((name, "ruleset"));
             }
         }
-        if !checks.is_empty() {
+        if needs_player_check || !checks.is_empty() {
             let Some(base) = crate::replays::feed::server_http_base(&shell.settings.signaling_server) else {
                 return Err(UserError::ServerUnreachable);
             };
+            let mut player_registry_check: Option<(String, String, String)> = None;
+            let mut player_moderation_only: Option<String> = None;
+            let mut registry_ctx: Option<(String, String)> = None;
+            if needs_player_check {
+                if let Some(origin) = crate::moderation::registry_origin(&base) {
+                    match shell.ensure_name_recovery_code_for_origin(&origin) {
+                        Ok(Some((token, _))) => {
+                            registry_ctx = Some((token.clone(), origin.clone()));
+                            player_registry_check = Some((shell.settings.name.clone(), token, origin));
+                        }
+                        Ok(None) => {
+                            // Local recovery code belongs to a different server origin: never disclose it here.
+                            player_moderation_only = Some(shell.settings.name.clone());
+                        }
+                        Err(why) => {
+                            crate::errors::log("generating ID recovery code", &why);
+                            return Err(UserError::Other);
+                        }
+                    }
+                } else {
+                    // Remote plaintext HTTP: never transmit recovery credentials unencrypted.
+                    player_moderation_only = Some(shell.settings.name.clone());
+                }
+            }
             let slot = std::rc::Rc::new(std::cell::RefCell::new(None));
             let slot_bg = slot.clone();
-            self.pending_connect = Some((way, slot));
+            self.pending_connect = Some((way, registry_ctx, slot));
             let _ = slint::spawn_local(async move {
-                let mut final_outcome = crate::moderation::NameCheckOutcome::Allowed(String::new());
-                for (text, kind) in checks {
-                    let outcome = crate::moderation::check_text_online(&base, &text, kind).await;
-                    if !matches!(outcome, crate::moderation::NameCheckOutcome::Allowed(_)) {
-                        final_outcome = outcome;
-                        break;
+                let mut final_outcome = crate::moderation::NameCheckOutcome::AllowedUnregistered(String::new());
+                if let Some((name, token, _origin)) = player_registry_check {
+                    let outcome = crate::moderation::verify_name_online(&base, &name, &token).await;
+                    if !matches!(
+                        outcome,
+                        crate::moderation::NameCheckOutcome::Allowed(_)
+                            | crate::moderation::NameCheckOutcome::AllowedUnregistered(_)
+                    ) {
+                        *slot_bg.borrow_mut() = Some(outcome);
+                        return;
                     }
                     final_outcome = outcome;
+                } else if let Some(name) = player_moderation_only {
+                    let outcome = match crate::moderation::check_name_online(&base, &name).await {
+                        crate::moderation::NameCheckOutcome::Allowed(n) => {
+                            crate::moderation::NameCheckOutcome::AllowedUnregistered(n)
+                        }
+                        other => other,
+                    };
+                    if !matches!(outcome, crate::moderation::NameCheckOutcome::AllowedUnregistered(_)) {
+                        *slot_bg.borrow_mut() = Some(outcome);
+                        return;
+                    }
+                    final_outcome = outcome;
+                }
+                for (text, kind) in checks {
+                    let outcome = crate::moderation::check_text_online(&base, &text, kind).await;
+                    if !matches!(
+                        outcome,
+                        crate::moderation::NameCheckOutcome::Allowed(_)
+                            | crate::moderation::NameCheckOutcome::AllowedUnregistered(_)
+                    ) {
+                        *slot_bg.borrow_mut() = Some(outcome);
+                        return;
+                    }
                 }
                 *slot_bg.borrow_mut() = Some(final_outcome);
             });
@@ -2061,10 +2110,11 @@ impl Play {
                 let name = checked_name.clone();
                 self.their_name_check = None;
                 match outcome {
-                    crate::moderation::NameCheckOutcome::Allowed(_) => {
+                    crate::moderation::NameCheckOutcome::Allowed(_)
+                    | crate::moderation::NameCheckOutcome::AllowedUnregistered(_) => {
                         self.their_name_verdicts.insert(name, true);
                     }
-                    crate::moderation::NameCheckOutcome::Blocked => {
+                    crate::moderation::NameCheckOutcome::Blocked | crate::moderation::NameCheckOutcome::Taken => {
                         self.their_name_verdicts.insert(name, false);
                     }
                     crate::moderation::NameCheckOutcome::RateLimited | crate::moderation::NameCheckOutcome::Unavailable(_) => {
@@ -4389,12 +4439,22 @@ impl Screen for Play {
                 self.show_room_browser(shell);
             }
         }
-        let connect_arrived = self.pending_connect.as_ref().and_then(|(_, slot)| slot.borrow_mut().take());
+        let connect_arrived = self.pending_connect.as_ref().and_then(|(_, _, slot)| slot.borrow_mut().take());
         if let Some(outcome) = connect_arrived {
-            let (way, _) = self.pending_connect.take().unwrap();
+            let (way, registry_ctx, _) = self.pending_connect.take().unwrap();
             let err = match outcome {
-                crate::moderation::NameCheckOutcome::Allowed(_) => self.open_session(shell, way).err(),
+                crate::moderation::NameCheckOutcome::Allowed(server_name) => {
+                    if let Some((token, origin)) = registry_ctx {
+                        shell.confirm_name_recovery_registration(&token, &origin);
+                    }
+                    if !server_name.is_empty() && server_name != shell.settings.name {
+                        shell.set_name(&server_name);
+                    }
+                    self.open_session(shell, way).err()
+                }
+                crate::moderation::NameCheckOutcome::AllowedUnregistered(_) => self.open_session(shell, way).err(),
                 crate::moderation::NameCheckOutcome::Blocked => Some(UserError::NameNotAllowed),
+                crate::moderation::NameCheckOutcome::Taken => Some(UserError::NameTaken),
                 crate::moderation::NameCheckOutcome::RateLimited | crate::moderation::NameCheckOutcome::Unavailable(_) => {
                     Some(UserError::ServerUnreachable)
                 }
@@ -4416,7 +4476,8 @@ impl Screen for Play {
         if let Some(outcome) = create_arrived {
             let (name, version, _) = self.pending_create.take().unwrap();
             match outcome {
-                crate::moderation::NameCheckOutcome::Allowed(clean) => {
+                crate::moderation::NameCheckOutcome::Allowed(clean)
+                | crate::moderation::NameCheckOutcome::AllowedUnregistered(clean) => {
                     if let Some(kit) = builds::kit(shell) {
                         let final_name = if clean.is_empty() { name } else { clean };
                         self.naming = None;
@@ -4425,7 +4486,7 @@ impl Screen for Play {
                         self.create(shell, &kit, &final_name, version);
                     }
                 }
-                crate::moderation::NameCheckOutcome::Blocked => {
+                crate::moderation::NameCheckOutcome::Blocked | crate::moderation::NameCheckOutcome::Taken => {
                     shell.fail(UserError::NameNotAllowed);
                 }
                 crate::moderation::NameCheckOutcome::RateLimited | crate::moderation::NameCheckOutcome::Unavailable(_) => {

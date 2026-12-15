@@ -43,9 +43,13 @@ async function checkName(request: Request) {
 // WebSocket upgrades, to a single standalone relay when configured.
 export function extras(request: Request, url: URL, origin?: string, forward = fetch): Promise<Response> | undefined {
 	const check = url.pathname === "/api/check-name";
-	if (!check && !/^\/(spectate|replays)(\/|$)/.test(url.pathname)) return;
+	const nameRegistry = /^\/api\/name\/(claim|verify|release|restore|rotate)$/.test(url.pathname);
+	if (!check && !nameRegistry && !/^\/(spectate|replays)(\/|$)/.test(url.pathname)) return;
 	if (!origin && check) return checkName(request);
-	const unavailable = () => Response.json({ reason: "unavailable" }, { headers, status: 503 });
+	if (!origin && nameRegistry) {
+		return Promise.resolve(Response.json({ ok: false, allowed: false, reason: "unsupported" }, { headers, status: 501 }));
+	}
+	const unavailable = () => Response.json({ ok: false, allowed: false, reason: "unavailable" }, { headers, status: 503 });
 	if (!origin) return Promise.resolve(unavailable());
 	const target = new URL(origin);
 	if (target.protocol !== "https:" || target.host === url.host) return Promise.resolve(unavailable());

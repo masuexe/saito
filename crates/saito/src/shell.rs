@@ -640,6 +640,81 @@ impl Shell {
         self.save_settings();
     }
 
+    /// True when the local recovery code is already bound to a different registry origin than `origin`.
+    pub fn has_recovery_code_for_other_origin(&self, origin: &str) -> bool {
+        !self.settings.name_recovery_code.is_empty()
+            && !self.settings.name_recovery_origin.is_empty()
+            && self.settings.name_recovery_origin != origin
+    }
+
+    /// True when the player has a confirmed unique ID registration on the currently configured signaling server.
+    pub fn has_registered_recovery_code_for_current_server(&self) -> bool {
+        if crate::moderation::is_safe_default(&self.settings.name) {
+            return false;
+        }
+        if crate::moderation::canonicalize_recovery_code(&self.settings.name_recovery_code).is_none() {
+            return false;
+        }
+        let Some(base) = crate::replays::feed::server_http_base(&self.settings.signaling_server) else {
+            return false;
+        };
+        let Some(origin) = crate::moderation::registry_origin(&base) else {
+            return false;
+        };
+        !self.settings.name_recovery_origin.is_empty() && self.settings.name_recovery_origin == origin
+    }
+
+    /// Ensure the player has a canonical local 2FA-style recovery code for `origin` (persisted before the
+    /// network call so a mid-flight crash cannot lose a newly claimed code), refusing to reuse or overwrite
+    /// a code bound to a different server origin. Returns `Ok(Some((code, freshly_generated)))`, `Ok(None)`
+    /// when a different origin owns the existing code, or `Err` if OS randomness is unavailable.
+    pub fn ensure_name_recovery_code_for_origin(&mut self, origin: &str) -> Result<Option<(String, bool)>, String> {
+        if self.has_recovery_code_for_other_origin(origin) {
+            return Ok(None);
+        }
+        if let Some(code) = crate::moderation::canonicalize_recovery_code(&self.settings.name_recovery_code) {
+            if self.settings.name_recovery_code != code {
+                self.settings.name_recovery_code = code.clone();
+                self.save_settings();
+            }
+            return Ok(Some((code, self.settings.name_recovery_origin.is_empty())));
+        }
+        let code = crate::moderation::generate_recovery_code()?;
+        self.settings.name_recovery_code = code.clone();
+        self.settings.name_recovery_origin.clear();
+        self.save_settings();
+        Ok(Some((code, true)))
+    }
+
+    /// Confirm that `code` is actively registered on `origin` (and clear any pending rotation).
+    pub fn confirm_name_recovery_registration(&mut self, code: &str, origin: &str) {
+        self.settings.name_recovery_code = crate::moderation::sanitize_loaded_recovery_code(code);
+        self.settings.name_recovery_origin = crate::moderation::registry_origin(origin).unwrap_or_default();
+        self.settings.name_recovery_pending.clear();
+        self.save_settings();
+    }
+
+    /// Clear confirmed registration metadata (after a confirmed release back to `"Player"`).
+    pub fn clear_name_recovery_registration(&mut self) {
+        self.settings.name_recovery_origin.clear();
+        self.settings.name_recovery_pending.clear();
+        self.save_settings();
+    }
+
+    /// Durably persist a replacement code before calling `/api/name/rotate` so interrupted rotations can recover.
+    pub fn set_pending_recovery_rotation(&mut self, new_code: &str) {
+        self.settings.name_recovery_pending = crate::moderation::sanitize_loaded_recovery_code(new_code);
+        self.save_settings();
+    }
+
+    /// Clear a pending rotation that was definitely rejected or already reconciled.
+    pub fn clear_pending_recovery_rotation(&mut self) {
+        if !self.settings.name_recovery_pending.is_empty() {
+            self.settings.name_recovery_pending.clear();
+            self.save_settings();
+        }
+    }
+
     /// The battle's music the player picked (`crate::music`), for this visit to Practice
     /// (`screens::practice::Visit`): Practice's own sessions play it (`BattleMusic::Picked`).
     pub fn battle_music(&self) -> crate::music::Music {
