@@ -406,9 +406,9 @@ const GRID_TILE: (f32, f32) = (92.0, 53.116);
 const STAR_TILE: (f32, f32) = (292.0, 244.0);
 
 /// Paths are rebuilt on resize. Only the repeating patterns need an extra tile.
-pub fn patterns(width: i32, height: i32) -> PatternPaths {
+pub fn patterns(width: i32, height: i32, handheld: bool) -> PatternPaths {
     let [stars, far_stars, bright_stars] = starfield(width, height);
-    let (pet_grid, pulses) = circuits(width, height);
+    let (pet_grid, pulses) = circuits(width, height, handheld);
     PatternPaths {
         hexagons: hexagons(width, height).into(),
         isometric_grid: isometric_grid(width, height).into(),
@@ -422,21 +422,39 @@ pub fn patterns(width: i32, height: i32) -> PatternPaths {
 
 /// Run the board along the window's long axis. Scale uniformly to preserve the diagonal bends.
 /// Each lit trace uses a single clock, with the duration of each leg proportional to its length.
-fn circuits(width: i32, height: i32) -> (String, Vec<CircuitSegment>) {
+fn circuits(width: i32, height: i32, handheld: bool) -> (String, Vec<CircuitSegment>) {
     let (cx, cy) = (width as f32 / 2.0, height as f32 / 2.0);
-    // Keep the desktop header/footer clearance, scaled down for short landscape windows.
-    let usable_y = cy - 54.0_f32.min(cy * 54.0 / 400.0);
+    let usable_y = if handheld { cy } else { cy - 54.0 };
     let portrait = height > width;
     let (along, across) = if portrait { (usable_y, cx) } else { (cx, usable_y) };
     let scale = (along / 720.0).min(across / 400.0).max(0.01);
+    // Extend only the straight outer ends on phones. The longest trace ends at 667,
+    // leaving the same 14-unit inset as the desktop frame without stretching any bends.
+    let extra = if handheld { ((along - 14.0) / scale - 667.0).max(0.0) as i32 } else { 0 };
     let project = |u: f32, v: f32| if portrait { (cx + v, cy + u) } else { (cx + u, cy + v) };
     let mut path = String::new();
     let mut pulses = Vec::new();
+    let mut route = Vec::new();
     for quadrant in 0..4 {
         let sx = if quadrant % 2 == 0 { scale } else { -scale };
         let sy = if quadrant < 2 { scale } else { -scale };
         let point = |(x, y): (i32, i32)| project(sx * x as f32, sy * y as f32);
         let mut trace = |i: i32, points: &[(i32, i32)]| {
+            // A trace starting on the axis continues through it. Give both halves one
+            // path and clock so the light crosses the center without restarting.
+            let through = points[0].0 == 0;
+            let points = if through {
+                let direction = (i + quadrant / 2) % 2;
+                if quadrant % 2 != direction {
+                    return;
+                }
+                route.clear();
+                route.extend(points[1..].iter().rev().map(|&(x, y)| (-x, y)));
+                route.extend_from_slice(&points[1..]);
+                route.as_slice()
+            } else {
+                points
+            };
             let (x, y) = point(points[0]);
             let _ = write!(path, "M{x:.2} {y:.2}");
             let length = |seg: &[(i32, i32)]| {
@@ -462,32 +480,36 @@ fn circuits(width: i32, height: i32) -> (String, Vec<CircuitSegment>) {
                         start,
                         end: distance / total,
                         phase: (seed as f32 * 0.387 + 0.08).fract(),
-                        seconds: 5.0 + (seed % 5) as f32 * 1.35,
+                        seconds: (5.0 + (seed % 5) as f32 * 1.35) * if through { 2.0 } else { 1.0 },
                     });
                 }
             }
         };
         for j in 0..4 {
             let u = j * 9;
-            trace(j, &[(68, 11 + u), (241 - u, 11 + u), (286 - u, 56 + u), (498 - u, 56 + u), (577 - u, 135 + u), (654 - u, 135 + u)]);
+            trace(j, &[(0, 11 + u), (241 - u, 11 + u), (286 - u, 56 + u), (498 - u, 56 + u), (577 - u, 135 + u), (654 - u + extra, 135 + u)]);
         }
-        trace(4, &[(0, 90), (112, 90), (164, 142), (394, 142), (509, 257), (649, 257)]);
-        trace(5, &[(0, 100), (108, 100), (160, 152), (389, 152), (504, 267), (621, 267)]);
+        trace(4, &[(0, 90), (112, 90), (164, 142), (394, 142), (509, 257), (649 + extra, 257)]);
+        trace(5, &[(0, 100), (108, 100), (160, 152), (389, 152), (504, 267), (621 + extra, 267)]);
         trace(6, &[(0, 110), (104, 110), (156, 162), (300, 162), (352, 214), (415, 214)]);
-        trace(7, &[(78, 227), (240, 227), (319, 306), (420, 306), (475, 361), (642, 361)]);
-        trace(8, &[(78, 238), (235, 238), (313, 316), (413, 316), (468, 371), (612, 371)]);
-        trace(9, &[(78, 250), (230, 250), (306, 326), (376, 326)]);
-        trace(10, &[(78, 264), (224, 264), (298, 338), (422, 338), (466, 382), (580, 382)]);
+        trace(7, &[(0, 227), (240, 227), (319, 306), (420, 306), (475, 361), (642 + extra, 361)]);
+        trace(8, &[(0, 238), (235, 238), (313, 316), (413, 316), (468, 371), (612 + extra, 371)]);
+        trace(9, &[(0, 250), (230, 250), (306, 326), (376, 326)]);
+        trace(10, &[(0, 264), (224, 264), (298, 338), (422, 338), (466, 382), (580 + extra, 382)]);
         trace(11, &[(0, 164), (78, 164), (119, 205), (293, 205)]);
         trace(12, &[(0, 175), (74, 175), (114, 215), (273, 215)]);
         trace(13, &[(0, 288), (110, 288), (145, 323), (246, 323)]);
-        trace(14, &[(295, 11), (530, 11), (618, 99), (667, 99)]);
-        trace(15, &[(312, 22), (525, 22), (614, 111), (641, 111)]);
+        trace(14, &[(295, 11), (530, 11), (618, 99), (667 + extra, 99)]);
+        trace(15, &[(312, 22), (525, 22), (614, 111), (641 + extra, 111)]);
+        // This tip stops inside the bend of trace 15.
         trace(16, &[(354, 33), (515, 33), (561, 79), (568, 79)]);
         for pin in [(415, 214), (273, 215)] {
             let (x, y) = point(pin);
             let _ = write!(path, "M{:.2} {y:.2}a2 2 0 1 0 4 0a2 2 0 1 0 -4 0", x - 2.0);
         }
+    }
+    if handheld {
+        return (path, pulses);
     }
     for side in [-1.0, 1.0] {
         let outer = side * (along - 14.0);
@@ -602,7 +624,7 @@ mod tests {
         let grid = isometric_grid(1280, 800);
         let moves = grid.matches('M').count();
         assert!(moves >= 2 * ((800.0 + 53.116 + 1372.0 * 0.5774) / 53.116) as usize, "{moves} lines");
-        let (_, pulses) = circuits(1280, 800);
+        let (_, pulses) = circuits(1280, 800, false);
         assert!(!pulses.is_empty());
         for leg in pulses {
             assert!(leg.start < leg.end && leg.end <= 1.001);
@@ -621,9 +643,43 @@ mod tests {
     }
 
     #[test]
+    fn pet_circuits_cross_the_center_on_desktop_and_phone() {
+        for (w, h, phone) in [(1280, 800, false), (390, 872, true), (872, 390, true)] {
+            let (path, pulses) = circuits(w, h, phone);
+            let axis = |x: f32, y: f32| if w > h { x } else { y };
+            let middle = axis(w as f32, h as f32) / 2.0;
+            let mut crossings = 0;
+            let mut nearest = middle;
+            for line in path.split('M').skip(1).filter(|line| line.contains('L')) {
+                let mut min = f32::INFINITY;
+                let mut max = f32::NEG_INFINITY;
+                for point in line.split('L') {
+                    let (x, y) = point.split_once(' ').unwrap();
+                    let u = axis(x.parse().unwrap(), y.parse().unwrap());
+                    min = min.min(u);
+                    max = max.max(u);
+                }
+                if min < middle && max > middle {
+                    crossings += 1;
+                }
+                nearest = nearest.min(min).min(2.0 * middle - max);
+            }
+            // Fourteen mirrored pairs run through the center. Only desktop has two outer rails.
+            assert_eq!(crossings, 28);
+            assert_eq!(path.matches('M').count(), if phone { 48 } else { 50 });
+            assert!((14.0..15.0).contains(&nearest));
+            assert!(pulses.iter().any(|leg| {
+                let start = axis(leg.x, leg.y) - middle;
+                let end = start + axis(leg.dx, leg.dy);
+                start * end < 0.0
+            }));
+        }
+    }
+
+    #[test]
     fn phone_circuits_reach_both_ends_and_keep_their_bends() {
         for (width, height) in [(390, 872), (390, 800), (872, 390)] {
-            let (path, pulses) = circuits(width, height);
+            let (path, pulses) = circuits(width, height, true);
             let (w, h) = (width as f32, height as f32);
             let mut edges = [false; 4];
             for leg in pulses {

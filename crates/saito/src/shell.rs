@@ -1469,9 +1469,9 @@ impl Shell {
         shell.set_safe_right(right);
         // The ground's patterns, for the window in units.
         let units = ((size.width as f32 / factor).ceil() as i32, (size.height as f32 / factor).ceil() as i32);
-        if units != self.scale.ground {
+        if turned || units != self.scale.ground {
             self.scale.ground = units;
-            ui.global::<saito_ui::Shell>().set_patterns(crate::look::patterns(units.0, units.1));
+            ui.global::<saito_ui::Shell>().set_patterns(crate::look::patterns(units.0, units.1, self.scale.handheld()));
         }
         if resized || turned {
             self.close_picker();
