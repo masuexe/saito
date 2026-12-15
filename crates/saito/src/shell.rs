@@ -452,7 +452,7 @@ impl Shell {
         let ui = self.ui();
         let shell_ui = ui.global::<saito_ui::Shell>();
         !self.still
-            && self.screen == ScreenId::Menu
+            && !self.nav.grabbed()
             && self.swap.is_none()
             && self.battle.is_none()
             && !self.loading_battle()
@@ -2577,7 +2577,7 @@ impl App {
         if matches!(phase, TouchPhase::Started) {
             self.shell.suppress_menu_click = false;
         }
-        if !self.shell.can_swipe_menu() {
+        if !self.screen(self.shell.screen).is_some_and(Screen::can_swipe_game) || !self.shell.can_swipe_menu() {
             self.shell.menu_swipe.clear();
             return;
         }

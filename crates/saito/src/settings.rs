@@ -585,10 +585,10 @@ pub struct Settings {
     pub ui_secondary_color: String,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub ui_secondary_colors_by_game: BTreeMap<String, String>,
-    /// When true, each game generation (`exe2`..`exe6`) uses its own color from [`Settings::ui_colors_by_game`] (`S-302`).
+    /// When true, each game generation (`exe1`..`exe6`, `oss`) uses its own color from [`Settings::ui_colors_by_game`] (`S-302`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub ui_color_per_game: bool,
-    /// Per-game UI accent color overrides (`"exe2"`..`"exe6"` -> preset ID or `"#RRGGBB"`, absent/empty = follow game; `S-302`).
+    /// Per-game UI accent color overrides (game ID -> preset ID or `"#RRGGBB"`, absent/empty = follow game; `S-302`).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub ui_colors_by_game: BTreeMap<String, String>,
     /// UI surface tone preset (`dark` or `light`, `S-302`).

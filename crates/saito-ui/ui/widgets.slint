@@ -126,6 +126,9 @@ export component Label inherits Text {
 
 // A line that says what its label can't (what a setting changes, what happens next): 13, muted, wrapped.
 export component Note inherits Text {
+    stroke: #020b16ed;
+    stroke-width: 1px;
+    stroke-style: outside;
     property <bool> over: Theme.audit && self.preferred-height > self.height + 0.5px;
     color: Theme.muted;
     font-family: Theme.body;

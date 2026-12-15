@@ -1,0 +1,298 @@
+<!doctype html>
+<html lang="zh-Hans">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>SAITO · PET-HD 设置预览</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--a:#3ae4c2;--s:var(--a);--base:#05272e;--deep:#03131d;--edge:color-mix(in srgb,var(--a) 34%,transparent);--ink:color-mix(in srgb,var(--a) 30%,#fff);--dark:color-mix(in srgb,var(--base) 76%,#000);--muted:color-mix(in srgb,var(--a) 29%,#d5e3ea)}
+body{margin:0;background:var(--deep);color:#f3ffff;font:15px/1.5 "Noto Sans SC","Microsoft YaHei",system-ui,sans-serif}
+#bg{position:fixed;inset:0;z-index:-1;background:radial-gradient(ellipse at 18% 15%,color-mix(in srgb,var(--a) 15%,var(--base)),transparent 60%),linear-gradient(115deg,var(--base),var(--deep) 72%,var(--base));overflow:hidden}
+#bg svg{width:100%;height:100%;color:var(--a)}
+#bg:after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,transparent,#020b15a1 27%,#020b1566 70%,transparent),repeating-linear-gradient(transparent 0 3px,#0001 3px 4px)}
+button,input,select{color:inherit;font:inherit;font-weight:600;min-width:0;border:0;background:none;padding:0}
+button,select{cursor:pointer}
+button,.flex,header,footer,.tabs,.search,.group,.actions,.step,.choice,.bar{display:flex;align-items:center;gap:10px}
+button{justify-content:center;white-space:nowrap}
+button:hover{color:var(--a);filter:brightness(1.22)}
+:focus-visible{outline:2px solid white;outline-offset:-3px}
+svg{width:20px;height:20px;flex:none;vertical-align:middle}
+header,footer{background:#020f18f0;border-bottom:1px solid var(--edge)}
+header{height:76px}
+.bar,main{width:min(1120px,90%);margin:auto}
+.bar{gap:18px}
+.logo{font:italic 1000 29px Arial,sans-serif;letter-spacing:1px;gap:9px}
+.logo svg{width:38px;height:38px}
+.mono{font:700 12px/1.4 "Courier New",monospace;letter-spacing:1.6px;color:var(--a)}
+.tag{border-left:1px solid var(--edge);padding-left:18px}
+.push{margin-left:auto}
+.step{gap:0;background:var(--dark);border:1px solid var(--edge);height:38px}
+.step button{width:40px;height:100%;color:var(--a)}
+.step b{width:98px;justify-content:center;font:italic 900 18px Arial;letter-spacing:1px}
+.dot{width:8px;height:8px;background:var(--a);box-shadow:0 0 10px var(--a);transform:rotate(45deg)}
+#full{color:var(--ink);width:36px;height:36px}
+main{padding:clamp(20px,3.3vh,40px) 0 115px}
+.title{gap:14px;border-bottom:2px solid var(--a);padding-bottom:17px;position:relative}
+.title:after{content:"";position:absolute;bottom:0;width:90px;height:4px;background:var(--a);box-shadow:0 0 12px var(--edge)}
+.title:before{content:"";height:30px;width:5px;background:var(--s);box-shadow:0 0 12px var(--s)}
+h1{margin:0;font-size:30px;letter-spacing:3px}
+.title span{align-self:center;margin-top:9px}
+.search{padding:0 14px;width:285px;height:40px;border:1px solid var(--edge);background:#00121bba;color:var(--muted)}
+.search input{width:100%;font-size:14px;font-weight:400;color:#fff}
+input::placeholder{color:var(--muted);opacity:.8}
+.layout{display:grid;grid-template-columns:210px 1fr;gap:clamp(24px,4vw,60px);margin-top:30px}
+.tabs{flex-direction:column;align-items:stretch;gap:6px}
+.tabs button{position:relative;justify-content:flex-start;padding:0 20px;height:50px;gap:16px;font-size:16px;background:linear-gradient(90deg,#00111aa6,#00111a40);border-left:2px solid var(--edge);color:var(--ink)}
+.tabs button:hover{background:var(--edge)}
+.tabs button.active,.choice .active,.primary{color:#02171d;background:linear-gradient(110deg,color-mix(in srgb,var(--a) 65%,white),var(--a));border-color:var(--a)}
+.tabs .active{clip-path:polygon(0 0,100% 0,100% calc(100% - 12px),calc(100% - 12px) 100%,0 100%)}
+.tabs .active:after{content:"";margin-left:auto;width:7px;height:7px;transform:rotate(45deg);border:solid currentColor;border-width:2px 2px 0 0}
+section{min-width:0}
+.group{margin:0 0 8px;font-size:15px;color:var(--a);letter-spacing:2px}
+.group:before{content:"";transform:skew(-24deg);height:14px;width:12px;background:repeating-linear-gradient(90deg,var(--a) 0 3px,transparent 3px 5px)}
+.group:after{content:"";flex:1;height:1px;background:linear-gradient(90deg,var(--edge),transparent)}
+.row+.group{margin-top:19px}
+.row{display:grid;grid-template-columns:clamp(130px,13vw,172px) minmax(0,1fr);padding:12px 0;border-bottom:1px solid color-mix(in srgb,var(--a) 14%,transparent);gap:16px}
+.label{font-weight:650;line-height:40px;font-size:16px}
+.note,.label,h1,.group{text-shadow:-1px -1px 0 #001018,1px -1px 0 #001018,1px 1px 0 #001018,-1px 1px 0 #001018,0 2px 4px #000}
+.note{font-size:14px;color:var(--muted);margin-top:7px;overflow-wrap:anywhere}
+.old .note,.old .label{text-shadow:none}
+.old .note{opacity:.7}
+.actions{flex-wrap:wrap}
+.field,.btn,.choice{height:40px;background:var(--dark);border:1px solid color-mix(in srgb,var(--a) 75%,transparent)}
+.field{width:min(310px,100%);padding:0 14px;border-color:var(--edge);font-weight:500}
+select.field{appearance:none;cursor:pointer}
+.sel{position:relative;width:min(310px,100%)}
+.sel svg{position:absolute;right:12px;top:10px;color:var(--a);pointer-events:none}
+.btn{padding:0 18px;position:relative;color:var(--ink);background:linear-gradient(160deg,var(--base),var(--dark));clip-path:polygon(0 0,100% 0,100% calc(100% - 9px),calc(100% - 9px) 100%,0 100%)}
+.btn:after{content:"";position:absolute;bottom:3px;right:-4px;width:15px;height:1px;background:var(--a);transform:rotate(-45deg)}
+.btn:hover,.btn.selected{background:var(--edge);color:white}
+.btn svg{width:16px;height:16px;color:var(--a)}
+.choice{gap:0;width:fit-content}
+.choice button{height:100%;padding:0 21px;color:var(--muted)}
+.choice .active{color:#00171e}
+.swatch{width:15px;height:15px;background:var(--color);border:1px solid #fff8}
+footer{position:fixed;bottom:0;width:100%;border-top:1px solid var(--edge);border-bottom:none;padding:14px 0 calc(14px + env(safe-area-inset-bottom));z-index:2}
+footer button{font-size:14px}
+@media(max-height:820px) and (min-width:901px){.row{padding:8px 0}.layout{margin-top:20px}.row+.group{margin-top:14px}header{height:64px}}
+footer .choice{height:36px}
+footer .choice button{padding:0 16px}
+#motion{color:var(--ink)}
+#go{height:38px}
+#toast{position:fixed;bottom:90px;left:50%;transform:translateX(-50%);background:#00151dfc;color:var(--ink);padding:12px 20px;border:1px solid var(--a);z-index:3;white-space:nowrap}
+[hidden]{display:none!important}
+#build{touch-action:pan-y;user-select:none;padding:42px 0}
+#build h2{font:italic 900 clamp(38px,7vw,78px) Arial;color:var(--a);margin:0}
+#deck{display:grid;grid-template-columns:repeat(auto-fit,minmax(215px,1fr));gap:14px;margin:28px 0}
+.slot{border:1px solid var(--edge);background:linear-gradient(135deg,var(--base),var(--dark));padding:24px}
+.slot svg{color:var(--a);width:30px;height:30px}
+.slot strong{display:block;margin:14px 0;font-size:19px}
+#build .step{margin:auto}
+@media(max-width:900px){
+.layout{display:block;margin-top:16px}
+.tabs{flex-direction:row;overflow:auto;scrollbar-width:none;margin-bottom:24px}
+.tabs button{flex:none;padding:0 14px;height:42px;gap:8px;border:1px solid var(--edge);font-size:14px}
+.tabs .active:after{display:none}
+.row{grid-template-columns:145px minmax(0,1fr)}
+footer .mono{display:none}
+footer .bar{gap:10px}
+}
+@media(max-width:620px){
+body{font-size:14px}
+header{height:58px}
+.bar,main{width:92%}
+.bar{gap:8px}
+.logo{font-size:20px;gap:5px}
+.logo svg{width:29px;height:29px}
+.tag,#full,.title span,.tabs svg,.code svg,footer #motion span{display:none}
+.step{height:34px}
+.step button{width:32px}
+.step b{width:76px;font-size:15px}
+main{padding:18px 0 95px}
+.title{flex-wrap:wrap;gap:10px;padding-bottom:12px}
+h1{font-size:22px}
+.title:before{height:22px;width:4px}
+.search{height:36px;width:58%;padding:0 9px}
+.tabs{margin:0 -4vw 18px 0}
+.tabs button{height:36px;padding:0 12px}
+.row{grid-template-columns:31% minmax(0,1fr);gap:8px;padding:10px 0}
+.label{font-size:14px;line-height:20px;padding-top:9px}
+.note{font-size:13px}
+.actions{gap:6px}
+.btn{padding:0 11px;gap:5px}
+.code .btn{flex:1;padding:0 4px;min-width:43px}
+.old .code .btn{flex:0 0 45%}
+.choice button{padding:0 15px}
+footer{padding-top:10px;padding-bottom:calc(10px + env(safe-area-inset-bottom))}
+footer button{font-size:13px}
+footer .choice button{padding:0 10px}
+#motion{width:32px}
+#bg:after{background:#00101b45}
+#deck{grid-template-columns:1fr 1fr;gap:8px}
+.slot{padding:14px}
+.slot strong{font-size:16px}
+}
+</style>
+<div id="bg"></div>
+<header><div class="bar">
+<div class="logo flex"><svg viewBox="0 0 256 256" aria-hidden="true"><circle cx="128" cy="128" r="120" fill="#000"/><circle cx="128" cy="128" r="107" fill="none" stroke="#FFB800" stroke-width="12"/><path d="M42.935 168A94 94 0 0 1 168 42.935L168 85 85 168ZM213.065 88A94 94 0 0 1 88 213.065L88 171 171 88Z" fill="#e81b19"/></svg>SAITO</div>
+<span class="mono tag">PET-HD</span>
+<div class="step push"></div><button id="full" aria-label="切换全屏"></button>
+</div></header>
+<main>
+<div class="title flex"><h1>设置</h1><span class="mono">SETTINGS</span><label class="search push"><input type="search" placeholder="搜索设置项…" aria-label="搜索设置项"></label></div>
+<div class="layout"><nav class="tabs" aria-label="设置分类"></nav><section id="settings"></section></div>
+<section id="build" hidden><div class="step"></div><h2></h2><div class="note">左右滑动切换世代，也可以使用方向键或上方按钮。</div><div id="deck"></div></section>
+</main>
+<footer><div class="bar"><span class="mono">UI PREVIEW</span><div class="choice" id="compare"><button>修改前</button><button class="active">修改后</button></div><button id="motion"></button><button id="go" class="btn push"></button></div></footer>
+<div role="status" id="toast" hidden></div>
+<script>
+const $=s=>document.querySelector(s),all=s=>[...document.querySelectorAll(s)]
+const paths={
+ general:'M3 6h5m4 0h9M3 18h10m4 0h4M3 12h12m4 0h2M8 4v4h4V4zM15 10v4h4v-4zM13 16v4h4v-4z',
+ folder:'M2 6V4h7l3 3h10v13H2zM2 10h20', screen:'M3 4h18v13H3zM12 17v4m-5 0h10',
+ battle:'M12 2 3 6v5q0 7 9 11 9-4 9-11V6zM8 12l3 3 5-6',
+ sound:'M3 9h4l5-5v16l-5-5H3zM16 8q4 4 0 8m3-11q7 7 0 14',
+ pad:'M7 6h10q4 0 5 12-1 4-6-2H8q-5 6-6 2Q3 6 7 6ZM6 11h4m-2-2v4m8-2h.2m2-2h.2',
+ net:'M2 8q10-9 20 0M5 12q7-7 14 0M8 16q4-4 8 0M12 20h.1',
+ file:'M5 2h9l5 5v15H5zM14 2v6h5M8 12h8m-8 4h6',
+ search:'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0Zm-2 5 6 6',
+ left:'M15 5l-7 7 7 7',right:'M9 5l7 7-7 7',down:'M5 9l7 7 7-7',
+ full:'M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6',
+ eye:'M2 12Q12-3 22 12 12 27 2 12ZM15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0',
+ copy:'M8 8h13v13H8zM4 16H3V3h13v1',load:'M12 2v13m-5-5 5 5 5-5M3 15v6h18v-6',
+ reset:'M4 10a8 8 0 1 1 1 7M4 4v6h6',pause:'M8 5v14M16 5v14',play:'M6 4v16l14-8z'
+}
+const icon=k=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${paths[k]}"/></svg>`
+$('#full').innerHTML=icon('full')
+$('#full').onclick=()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen().catch(()=>toast('当前窗口不支持全屏'))
+$('.search').insertAdjacentHTML('afterbegin',icon('search'))
+const games=[['EXE1','#ffb648','#43230a'],['EXE2','#3ae4c2','#053639'],['EXE3','#e2e6f0','#243647'],['EXE4','#c49bff','#321859'],['EXE5','#92d628','#19331b'],['EXE6','#ff496c','#4c101d'],['OSS','#54c8ff','#082c52']]
+let game=0,old=false,building=false,category=0,secondary='',paused=matchMedia('(prefers-reduced-motion: reduce)').matches,timer
+function toast(t){clearTimeout(timer);$('#toast').textContent=t;$('#toast').hidden=false;timer=setTimeout(()=>$('#toast').hidden=true,2200)}
+function theme(){
+ let [name,a,base]=games[game]
+ if(old&&name==='OSS'){a='#5af0c8';base='#053639'}
+ for(const [k,v] of Object.entries({a,base,s:secondary||(old?'#ffda79':a)}))document.documentElement.style.setProperty('--'+k,v)
+ document.body.classList.toggle('old',old)
+ all('.step b').forEach(el=>el.innerHTML='<i class="dot"></i>'+name)
+ $('#build h2').textContent=name
+}
+function step(by){game=(game+by+games.length)%games.length;theme()}
+all('.step').forEach(el=>{
+ el.innerHTML='<button aria-label="上一世代">'+icon('left')+'</button><b class="flex"></b><button aria-label="下一世代">'+icon('right')+'</button>'
+ el.firstChild.onclick=()=>step(-1);el.lastChild.onclick=()=>step(1)
+})
+function background(){
+ let traces=''
+ for(let side=0;side<2;side++)for(let i=0;i<32;i++){
+ const y=(i%8)*13+Math.floor(i/8)*260-34,x=(i*71%290)+55,k=i%3===0?1:-1
+ const d=`M-10 ${y}H${x}l125 ${125*k}h190l70 ${70*k}h${120+i*5}`
+ traces+=`<g transform="${side?'translate(1440 960) rotate(180)':''}"><path d="${d}" stroke="currentColor" opacity="${i%4===1?.36:.18}" fill="none"/><circle cx="${x+385+120+i*5}" cy="${y+195*k}" r="3" fill="none" stroke="currentColor" opacity=".45"/>${i%3===0?`<g><circle r="42" fill="url(#light)"/><circle r="2.6" fill="white"/><animateMotion path="${d}" dur="${11+i%9}s" begin="-${i*2.77+side*5+2}s" repeatCount="indefinite"/></g>`:''}</g>`
+ }
+ $('#bg').innerHTML=`<svg viewBox="0 0 1440 960" preserveAspectRatio="xMidYMid slice"><defs><radialGradient id="light"><stop stop-color="currentColor" stop-opacity=".9"/><stop offset=".26" stop-color="currentColor" stop-opacity=".32"/><stop offset="1" stop-color="currentColor" stop-opacity="0"/></radialGradient></defs>${traces}</svg>`
+}
+background()
+function motion(){const bg=$('#bg svg');paused?bg.pauseAnimations():bg.unpauseAnimations();const t=paused?'播放背景':'暂停背景';$('#motion').innerHTML=icon(paused?'play':'pause')+'<span>'+t+'</span>';$('#motion').ariaLabel=t}
+motion()
+const cats=['通用','构筑','画面','对战显示','声音','操作','联机','游戏资源']
+const data=[
+ [['个人信息'],['名称','name','会显示给对手。'],['ID 恢复码','code','请妥善保管，用于换机找回或多设备共用 ID。90 天未使用将自动回收。'],
+ ['系统设置'],['语言',['简体中文','繁體中文','English','日本語','한국어'],''],['检查更新',true,'启动时自动检查新版本。'],
+ ['主题外观'],['副色','color','跟随游戏时，标题标记和分隔线使用同一主题亮色。']],
+ [['芯片检索'],['模糊与跨语言搜索',true,'支持拼音、罗马音、英文缩写与其他语言名称。关闭后仅精确匹配当前语言。'],['搜索描述与效果',true,'搜索时一并匹配芯片、程序和改造卡的描述与效果。'],['配卡库合并同名芯片',false,'将相同名称的芯片归为一组。'],['构筑界面','build','在构筑界面左右滑动切换游戏世代。']],
+ [['主题外观'],['副色','color','跟随游戏时，标题标记和分隔线使用同一主题亮色。'],['动态背景',true,'切换 PET-HD 电路光点动画。'],['画面比例',['保持比例','填满屏幕'],'此处仅预览设置控件。']],
+ [['对战显示'],['显示帧率',false],['显示延迟',true],['显示按键',false]],
+ [['声音'],['背景音乐',true],['界面音效',true],['对战音效',true]],
+ [['操作'],['触屏按键',true],['触摸振动',true],['按键布局',['默认','自定义']]],
+ [['联机'],['显示在线状态',true],['允许观战',true]],
+ [['游戏资源'],...['合集文件夹','OSS (.nds)','EXE4.5 (.gba)','EXEGP (.gba)','EXE5DS (.nds)'].map((s,i)=>[s,'file',['Mega Man Battle Network Legacy Collection','oss.nds','exe45.gba','exegp.gba','bn5ds_e.nds [EN]'][i]])]
+]
+const values={},files={},demo='SAITO-DEMO-0000'
+let shown=false,player='Saito'
+const btn=(s,k='',id=s)=>`<button class="btn" data-act="${id}">${k?icon(k):''}${s}</button>`
+function control(label,type){
+ let val=values[label]??type
+ if(typeof type==='boolean'){
+ if(label==='动态背景')val=!paused
+ return '<div class="actions"><div class="choice">'+['关','开'].map((s,i)=>`<button data-toggle="${i}" class="${+val===i?'active':''}">${s}</button>`).join('')+'</div>'+(label==='检查更新'?btn('立即检查','reset'):'')+'</div>'
+ }
+ if(Array.isArray(type))return '<div class="sel"><select class="field" aria-label="'+label+'">'+type.map(s=>'<option '+(val===s?'selected':'')+'>'+s+'</option>').join('')+'</select>'+icon('down')+'</div>'
+ switch(type){
+ case 'name':return '<input class="field" aria-label="名称" maxlength="20" id="player">'
+ case 'code':return '<div class="actions code">'+btn(shown?'隐藏':'显示','eye','显示')+btn('复制','copy')+btn('导入','load')+btn('重置','reset')+'</div>'
+ case 'color':return '<div class="actions">'+['','#ffda79','#ff839e','#b69aff'].map((c,i)=>`<button class="btn ${secondary===c?'selected':''}" data-color="${c}" aria-label="${['跟随游戏','金色','粉色','紫色'][i]}"><i class="swatch" style="--color:${c||'var(--s)'}"></i>${!i?(old?'默认':'跟随游戏'):''}</button>`).join('')+'</div>'
+ case 'build':return btn('构筑预览','folder')
+ case 'file':return '<div class="actions">'+btn(label==='合集文件夹'?'选择文件夹':'选择文件','folder')+(files[label]===false?'':btn('移除'))+'</div>'
+ }
+}
+function render(){
+ const q=$('.search input').value.trim().toLowerCase()
+ $('.tabs').innerHTML=cats.map((s,i)=>`<button class="${!q&&i===category?'active':''}" data-tab="${i}">${icon(Object.keys(paths)[i])}${s}</button>`).join('')
+ let html=''
+ data.forEach((rows,i)=>{
+ if(!q&&i!==category)return
+ let group=''
+ for(let [label,type,note] of rows){
+ if(!type&&type!==false){group=label;continue}
+ if(q&&!(cats[i]+label+(note||'')).toLowerCase().includes(q))continue
+ if(group){html+='<h2 class="group">'+group+'</h2>';group=''}
+ if(type==='code')note=(shown?demo:'SAITO-****-****')+'　'+note
+ if(type==='file')note=files[label]===false?'尚未选择文件':'已加载 · '+note
+ if(old&&type==='color')note='默认使用金色副色。'
+ html+=`<div class="row" data-label="${label}"><div class="label">${label}</div><div>${control(label,type)}${note?'<div class="note">'+note+'</div>':''}</div></div>`
+ }
+ })
+ $('#settings').innerHTML=html||'<p class="note">没有匹配的设置项</p>'
+ if($('#player')){$('#player').value=player;$('#player').oninput=e=>player=e.target.value}
+}
+$('.tabs').onclick=e=>{
+ const b=e.target.closest('button');if(!b)return
+ category=+b.dataset.tab;$('.search input').value='';render();$('.tabs .active').scrollIntoView({block:'nearest',inline:'nearest'})
+}
+$('.search input').oninput=render
+$('#settings').onchange=e=>{if(e.target.tagName==='SELECT')values[e.target.closest('.row').dataset.label]=e.target.value}
+$('#settings').onclick=async e=>{
+ const b=e.target.closest('button');if(!b)return
+ const {toggle,color,act}=b.dataset,label=b.closest('.row').dataset.label
+ if(toggle!==undefined){values[label]=!!+toggle;if(label==='动态背景'){paused=!+toggle;motion()}}
+ if(color!==undefined){secondary=color;theme()}
+ if(act==='显示')shown=!shown
+ if(act==='复制'){
+ try{await navigator.clipboard.writeText(demo);toast('已复制演示恢复码')}catch{toast('演示恢复码 '+demo)}
+ }
+ if(act==='重置'||act==='导入')toast('仅供预览，不会更改真实 ID')
+ if(act==='立即检查')toast('预览模式，不会联网检查更新')
+ if(act==='移除')files[label]=false
+ if(act?.startsWith('选择')){files[label]=true;toast('已使用演示文件')}
+ if(act==='构筑预览')switchPage()
+ render()
+}
+$('#motion').onclick=()=>{paused=!paused;motion();render()}
+$('#deck').innerHTML=['芯片文件夹','导航仪定制','改造卡','状态'].map((s,i)=>`<div class="slot">${icon(['folder','general','file','battle'][i])}<strong>${s}</strong><span class="mono">${['FOLDER','NAVICUST','PATCH CARDS','STATUS'][i]}</span></div>`).join('')
+function page(){
+ $('.layout').hidden=$('.search').hidden=building;$('#build').hidden=!building
+ $('h1').textContent=building?'构筑':'设置';$('.title span').textContent=building?'BUILD':'SETTINGS'
+ $('#go').innerHTML=building?icon('left')+'返回设置':'构筑预览'+icon('right')
+ $('#build .note').textContent=old?'请按左右按钮切换世代。':'左右滑动切换世代，也可以使用方向键或上方按钮。'
+ all('#compare button').forEach((b,i)=>b.classList.toggle('active',!!i!==old))
+ theme();render()
+}
+function switchPage(){building=!building;page();window.scrollTo(0,0)}
+$('#go').onclick=switchPage
+all('#compare button').forEach((b,i)=>b.onclick=()=>{old=!i;page()})
+let start
+$('#build').onpointerdown=e=>{if(!old&&!e.target.closest('button')){start=[e.clientX,e.clientY];$('#build').setPointerCapture(e.pointerId)}}
+$('#build').onpointercancel=()=>start=null
+$('#build').onpointerup=e=>{
+ if(!start)return
+ const x=e.clientX-start[0],y=e.clientY-start[1];start=null
+ if(Math.abs(x)>45&&Math.abs(x)>Math.abs(y)*1.5)step(x<0?1:-1)
+}
+onkeydown=e=>{
+ if(e.key==='Escape'&&building)switchPage()
+ if(building&&!old&&['ArrowLeft','ArrowRight'].includes(e.key))step(e.key==='ArrowLeft'?-1:1)
+}
+page()
+</script>
+</html>

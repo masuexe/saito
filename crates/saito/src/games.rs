@@ -1069,7 +1069,12 @@ impl Games {
 
     /// The games that can be played or may yet be: those whose ROMs are found that haven't failed to load.
     pub fn playable(&self) -> Vec<String> {
-        self.list.iter().filter(|e| !matches!(e.state, State::NoRoms | State::Failed | State::NoContent { .. })).map(|e| e.id.clone()).collect()
+        let mut ids: Vec<_> = self.list.iter()
+            .filter(|e| !matches!(e.state, State::NoRoms | State::Failed | State::NoContent { .. }))
+            .map(|e| e.id.clone())
+            .collect();
+        ids.sort_by_key(|id| media_order(id));
+        ids
     }
 
     /// How far `id`'s loading is, 0 to 1 (1: it is ready); while its content is downloaded, how far that is.
@@ -1959,6 +1964,13 @@ mod tests {
         games.poll_downloads();
         assert_eq!(games.no_content(), Some(false));
         assert!(games.list.is_empty());
+    }
+
+    #[test]
+    fn game_cycle_ends_with_oss_even_when_loaded_first() {
+        let ids = ["oss", "exe6", "exe3", "exe2", "exe5", "exe4", "exe1"];
+        let games = Games::of(ids.iter().map(|id| Entry::of(id, State::Loading(0.5))).collect());
+        assert_eq!(games.playable(), ["exe1", "exe2", "exe3", "exe4", "exe5", "exe6", "oss"]);
     }
 
     #[test]

@@ -25,10 +25,6 @@ pub struct UiColorConfig {
     pub shift: i8,
 }
 
-pub fn default_secondary() -> Color {
-    Color::from_rgb_u8(255, 218, 121)
-}
-
 fn luminance(c: Color) -> f32 {
     let linear = |v: u8| {
         let x = f32::from(v) / 255.0;
@@ -68,8 +64,12 @@ impl UiColorConfig {
         }
     }
 
+    fn secondary_fill(&self, game: Option<&str>, cursor: Color) -> Color {
+        crate::themes::ui_color_swatch(self.secondary_for(game), cursor)
+    }
+
     fn apply_secondary(&self, theme: &Theme, game: Option<&str>, look: &Look) {
-        let fill = crate::themes::ui_color_swatch(self.secondary_for(game), default_secondary());
+        let fill = self.secondary_fill(game, look.cursor);
         theme.set_secondary(fill);
         let (top, bottom, ink) = secondary_surface(fill);
         theme.set_secondary_top(top);
@@ -360,7 +360,7 @@ impl Looks {
         self.grounds.row_count()
     }
 
-    fn look_of_opt(&self, game: Option<&str>) -> Look {
+    pub(crate) fn look_of_opt(&self, game: Option<&str>) -> Look {
         let base = match game {
             Some(g) => self.active.games.get(g).cloned().unwrap_or_else(|| self.active.default_look.clone()),
             None => self.active.default_look.clone(),
@@ -618,11 +618,28 @@ mod tests {
     use super::*;
     use saito_ui::PatternKind;
 
+    fn gold() -> Color {
+        Color::from_rgb_u8(255, 218, 121)
+    }
+
+    #[test]
+    fn secondary_follows_the_current_accent_unless_overridden_in_scope() {
+        let blue = Color::from_rgb_u8(84, 200, 255);
+        let mut config = UiColorConfig::default();
+        assert_eq!(config.secondary_fill(Some("oss"), blue), blue);
+        config.secondary = "#FFDA79".into();
+        assert_eq!(config.secondary_fill(Some("oss"), blue), gold());
+        config.per_game = true;
+        config.secondary_by_game.insert("exe1".into(), "#FFDA79".into());
+        assert_eq!(config.secondary_fill(Some("oss"), blue), blue);
+        assert_eq!(config.secondary_fill(Some("exe1"), blue), gold());
+    }
+
     #[test]
     fn secondary_buttons_keep_readable_gradients() {
         let presets = crate::themes::UI_COLOR_PRESETS.iter().map(|p| p.id);
         for spec in presets.chain(["#000000", "#ffffff", "#777777", "#9c0d25", "#254481"]) {
-            let fill = crate::themes::ui_color_swatch(spec, default_secondary());
+            let fill = crate::themes::ui_color_swatch(spec, gold());
             let (top, bottom, ink) = secondary_surface(fill);
             assert!(luminance(top) > luminance(bottom), "{spec}");
             for color in [top, fill, bottom] {
@@ -635,11 +652,11 @@ mod tests {
     fn highlights_keep_contrast_on_dark_and_light_panels() {
         for v in 0..=255 {
             let surface = Color::from_rgb_u8(v, v, v);
-            for color in [default_secondary(), surface, Color::from_rgb_u8(12,25,44)] {
+            for color in [gold(), surface, Color::from_rgb_u8(12,25,44)] {
                 assert!(contrast(legible(color, surface), surface) >= 4.5);
             }
         }
-        assert_eq!(legible(default_secondary(), Color::from_rgb_u8(12,25,44)), default_secondary());
+        assert_eq!(legible(gold(), Color::from_rgb_u8(12,25,44)), gold());
     }
 
     #[test]

@@ -3312,6 +3312,15 @@ impl Play {
 }
 
 impl Screen for Play {
+    fn can_swipe_game(&self) -> bool {
+        matches!(self.stage, Stage::Idle)
+            && self.naming.is_none()
+            && self.direct.is_none()
+            && self.boxes.is_none()
+            && !self.spectate_dir.is_open()
+            && !self.build_search_open
+    }
+
     fn main(&self) -> &'static str {
         self.view().1
     }
@@ -4765,6 +4774,19 @@ mod tests {
         // (What the field keeps: no spaces, 80 characters at most.)
         assert_eq!(address_typed("192.168.1.20 :47474\n"), "192.168.1.20:47474");
         assert_eq!(address_typed(&"a".repeat(100)).len(), 80);
+    }
+
+    #[test]
+    fn only_the_idle_build_list_accepts_game_swipes() {
+        let mut play = Play::default();
+        assert!(play.can_swipe_game());
+        play.build_search_open = true;
+        assert!(!play.can_swipe_game());
+        play.build_search_open = false;
+        for stage in [Stage::Meeting, Stage::Waiting, Stage::Lobby, Stage::Spectating] {
+            play.stage = stage;
+            assert!(!play.can_swipe_game());
+        }
     }
 
     #[test]
