@@ -1021,7 +1021,7 @@ component GroundLayer inherits Rectangle {
             }
 
             // Legacy Collection animated backdrop video, live-tinted to match the active UI color (S-279).
-            Image {
+            video := Image {
                 visible: Theme.backdrop-image-opacity <= 0 && Theme.animated-backdrop-opacity > 0;
                 width: parent.width;
                 height: parent.height;
@@ -1043,22 +1043,32 @@ component GroundLayer inherits Rectangle {
             // PET traces sit above either backdrop. Only the lights move, never the cached board.
             if root.kind == PatternKind.pet-grid: Rectangle {
                 Path {
+                    // The video shares the theme hue. Mix in some text color to separate the traces from it.
+                    property <color> ink: video.visible ? root.look.pattern-color.mix(root.look.text, 0.6) : root.look.pattern-color;
                     commands: Shell.patterns.pet-grid;
                     viewbox-width: self.width / 1px;
                     viewbox-height: self.height / 1px;
-                    stroke: root.look.pattern-color.with-alpha(min(1, root.look.pattern-strength * 1.8));
-                    stroke-width: 1.2px;
+                    stroke: self.ink.with-alpha(min(1, root.look.pattern-strength * (video.visible ? 2.5 : 2.1)));
+                    stroke-width: 1.4px;
                     cache-rendering-hint: true;
                 }
                 for run in Shell.patterns.pulses: Rectangle {
-                    property <float> t: (mod(root.drift / run.seconds + run.phase, 1) - run.start) / (run.end - run.start);
+                    // Ease and fade over the whole trace so the dot stays continuous through bends.
+                    property <float> phase: mod(root.drift / run.seconds + run.phase, 1);
+                    property <float> progress: self.phase - 0.035 * sin(self.phase * 360deg);
+                    property <float> t: (self.progress - run.start) / (run.end - run.start);
+                    property <float> fade: min(1, min(self.phase, 1 - self.phase) * run.seconds / 0.4);
+                    property <float> light: min(1, root.look.pattern-strength * 8) * self.fade;
                     visible: self.t >= 0 && self.t < 1;
                     x: (run.x + self.t * run.dx) * 1px - self.width / 2;
                     y: (run.y + self.t * run.dy) * 1px - self.height / 2;
-                    width: 11px;
-                    height: 2px;
-                    transform-rotation: run.dy == 0 ? 0deg : run.dx == 0 ? 90deg : run.dx * run.dy > 0 ? 45deg : -45deg;
-                    background: root.look.pattern-color.mix(root.look.text, 0.45).with-alpha(min(1, root.look.pattern-strength * 6));
+                    width: 16px;
+                    height: self.width;
+                    background: @radial-gradient(circle,
+                        root.look.pattern-color.mix(root.look.text, 0.3).with-alpha(self.light) 0%,
+                        root.look.pattern-color.mix(root.look.text, 0.4).with-alpha(self.light * 0.9) 14%,
+                        root.look.pattern-color.with-alpha(self.light * 0.35) 24%,
+                        root.look.pattern-color.with-alpha(0) 70%);
                 }
             }
 
@@ -1100,7 +1110,7 @@ component GroundLayer inherits Rectangle {
             Rectangle {
                 x: root.pulse * (parent.width + 420px) - 420px;
                 width: 420px;
-                visible: root.pulse < 1;
+                visible: root.kind != PatternKind.pet-grid && root.pulse < 1;
                 background: @linear-gradient(90deg, root.look.pattern-color.with-alpha(0) 0%, root.look.pattern-color.with-alpha(0.0706) 50%, root.look.pattern-color.with-alpha(0) 100%);
             }
         }
