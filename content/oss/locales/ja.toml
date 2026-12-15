@@ -78,327 +78,327 @@ description = "えらべない チップ"
 [chips.cannon]
 name = "キャノン"
 long_name = "キャノン"
-description = "てき1たいを こうげき"
+description = "前方のてき1たいを\n攻撃できる\nキャノンほう"
 
 [chips.hicannon]
 name = "ハイキャノン"
 long_name = "ハイキャノン"
-description = "まえの てき1たいを こうげき"
+description = "前方のてき1たいを\n攻撃できる\nキャノンほう"
 
 [chips.m-cannon]
 name = "メガキャノン"
 long_name = "メガキャノン"
-description = "まえの てき1たいを こうげき"
+description = "前方のてき1たいを\n攻撃できる\nキャノンほう"
 
 [chips.shotgun]
 name = "ショットガン"
 long_name = "ショットガン"
-description = "あいてと そのうしろ1マスを こうげき"
+description = "てきにヒットすると\nおくの1マスに\nゆうばくする"
 
 [chips.crossgun]
 name = "クロスガン"
 long_name = "クロスガン"
-description = "あいてと ななめ4マスを こうげき"
+description = "てきにヒットすると\nななめ4マスに\nゆうばくする"
 
 [chips.spreader]
 name = "スプレッドガン"
 long_name = "スプレッドガン"
-description = "あたると まわり8マスに ゆうばく"
+description = "ヒットするとまわりの\n1マスにゆうばくする\nこうはんい攻撃"
 
 [chips.bubbler]
 name = "バブルスプレッド"
 long_name = "バブルスプレッド"
-description = "みずぞくせいで まわり8マスに ゆうばく"
+description = "ヒットするとまわりの\n1マスにゆうばくする\nバブル攻撃"
 
 [chips.heater]
 name = "ヒートスプレッド"
 long_name = "ヒートスプレッド"
-description = "ほのおぞくせいで まわり8マスに ゆうばく"
+description = "ヒットするとまわりの\n1マスにゆうばくする\n炎攻撃"
 
 [chips.minibomb]
 name = "ミニボム"
 long_name = "ミニボム"
-description = "3マスさきの 1マスを こうげき"
+description = "3マス前におちる\nボムをなげつける"
 
 [chips.lilbomb]
 name = "スモールボム"
 long_name = "スモールボム"
-description = "3マスさきで たて3マスに ばくはつ"
+description = "ばくふうがたてにひろ\nがるボムを3マス前に\nなげつける"
 
 [chips.crosbomb]
 name = "クロスボム"
 long_name = "クロスボム"
-description = "3マスさきで じゅうじに ばくはつ"
+description = "ばくふうがじゅうじに\nひろがるボムを3マス\n前になげつける"
 
 [chips.bigbomb]
 name = "ビッグボム"
 long_name = "ビッグボム"
-description = "3マスさきで まわり8マスにも ばくはつ"
+description = "ばくふうが9マスに\nひろがるボムを3マス\n前になげつける"
 
 [chips.sword]
 name = "ソード"
 long_name = "ソード"
-description = "まえ1マスを きりさく"
+description = "めのまえのてきをきり\nつける!攻撃はんいは\n1マス"
 
 [chips.wideswrd]
 name = "ワイドソード"
 long_name = "ワイドソード"
-description = "たて3マスを きりさく"
+description = "めのまえのてきをきり\nつける!攻撃はんいは\nたて3マス"
 
 [chips.longswrd]
 name = "ロングソード"
 long_name = "ロングソード"
-description = "まえ2マスを きりさく"
+description = "めのまえのてきをきり\nつける!攻撃はんいは\nよこ2マス"
 
 [chips.fireswrd]
 name = "フレイムソード"
 long_name = "フレイムソード"
-description = "ほのおの ワイドソード"
+description = "めのまえのたて3マス\nをきりつける\n炎のソード"
 
 [chips.elecswrd]
 name = "エレキソード"
 long_name = "エレキソード"
-description = "でんきの ワイドソード"
+description = "めのまえのたて3マス\nをきりつける\n電気のソード"
 
 [chips.aquaswrd]
 name = "アクアソード"
 long_name = "アクアソード"
-description = "みずの ワイドソード"
+description = "めのまえのたて3マス\nをきりつける\n水のソード"
 
 [chips.shokwave]
 name = "ショックウェーブ"
 long_name = "ショックウェーブ"
-description = "あなで とまる しょうげきは"
+description = "じめんにそってすすむ\nかんつう攻撃"
 
 [chips.soniwave]
 name = "ソニックウェーブ"
 long_name = "ソニックウェーブ"
-description = "あなで とまる はやい しょうげきは"
+description = "じめんにそってすすむ\nかんつう攻撃"
 
 [chips.dynawave]
 name = "ダイナウェーブ"
 long_name = "ダイナウェーブ"
-description = "あなで とまる さいそくの しょうげきは"
+description = "じめんにそってすすむ\nかんつう攻撃"
 
 [chips.firetowr]
 name = "フレイムタワー"
 long_name = "フレイムタワー"
-description = "ほのおが まっすぐすすむ"
+description = "じめんにそってすすむ\nひばしら攻撃\nたてにゆうどうできる"
 
 [chips.aquatowr]
 name = "アクアタワー"
 long_name = "アクアタワー"
-description = "みずばしらが すすむ"
+description = "じめんにそってすすむ\nみずばしら攻撃\nたてにゆうどうできる"
 
 [chips.woodtowr]
 name = "ウッディタワー"
 long_name = "ウッディタワー"
-description = "きりかぶが すすむ"
+description = "じめんにそってすすむ\nまるた攻撃\nたてにゆうどうできる"
 
 [chips.quake1]
 name = "アースクェイク1"
 long_name = "アースクェイク1"
-description = "3マスまえに なげて 1マスを こうげき"
+description = "3マス前にふんどう\nをおとして攻撃\nユカにはヒビがはいる"
 
 [chips.quake2]
 name = "アースクェイク2"
 long_name = "アースクェイク2"
-description = "3マスまえに なげて たて3マスを こうげき"
+description = "3マス前にふんどう\nをおとして攻撃\nユカにはヒビがはいる"
 
 [chips.quake3]
 name = "アースクェイク3"
 long_name = "アースクェイク3"
-description = "3マスまえに なげて じゅうじを こうげき"
+description = "3マス前にふんどう\nをおとして攻撃\nユカにはヒビがはいる"
 
 [chips.triarrow]
 name = "トリプルアロー"
 long_name = "トリプルアロー"
-description = "まっすぐ 3ぱつ れんしゃ"
+description = "3れんしゃのアローを\nはっしゃする"
 
 [chips.trispear]
 name = "トリプルスピア"
 long_name = "トリプルスピア"
-description = "まっすぐ 3ぱつ れんしゃ"
+description = "3れんしゃのスピアを\nはっしゃする"
 
 [chips.trilance]
 name = "トリプルランス"
 long_name = "トリプルランス"
-description = "まっすぐ 3ぱつ れんしゃ"
+description = "3れんしゃのランスを\nはっしゃする"
 
 [chips.ratton1]
 name = "ラットン1"
 long_name = "ラットン1"
-description = "じめんを はしり 1どだけ まがる"
+description = "じめんにそってすすむ\nねずみミサイル\n1どだけ まがれる"
 
 [chips.ratton2]
 name = "ラットン2"
 long_name = "ラットン2"
-description = "じめんを はしり 1どだけ まがる"
+description = "じめんにそってすすむ\nねずみミサイル\n1どだけ まがれる"
 
 [chips.ratton3]
 name = "ラットン3"
 long_name = "ラットン3"
-description = "じめんを はしり 1どだけ まがる"
+description = "じめんにそってすすむ\nねずみミサイル\n1どだけ まがれる"
 
 [chips.metguard]
 name = "メットガード"
 long_name = "メットガード"
-description = "AかBを おしているあいだ 3びょうガード"
+description = "Aボタンをおしつづけると\n3びょうかんまで\nてきの攻撃をガード!"
 
 [chips.recov10]
 name = "リカバリー10"
 long_name = "リカバリー10"
-description = "HPを 10 かいふく"
+description = "HPを10かいふく"
 
 [chips.recov30]
 name = "リカバリー30"
 long_name = "リカバリー30"
-description = "HPを 30 かいふく"
+description = "HPを30かいふく"
 
 [chips.recov50]
 name = "リカバリー50"
 long_name = "リカバリー50"
-description = "HPを 50 かいふく"
+description = "HPを50かいふく"
 
 [chips.recov80]
 name = "リカバリー80"
 long_name = "リカバリー80"
-description = "HPを 80 かいふく"
+description = "HPを80かいふく"
 
 [chips.recov120]
 name = "リカバリー120"
 long_name = "リカバリー120"
-description = "HPを 120 かいふく"
+description = "HPを120かいふく"
 
 [chips.recov150]
 name = "リカバリー150"
 long_name = "リカバリー150"
-description = "HPを 150 かいふく"
+description = "HPを150かいふく"
 
 [chips.recov200]
 name = "リカバリー200"
 long_name = "リカバリー200"
-description = "HPを 200 かいふく"
+description = "HPを200かいふく"
 
 [chips.recov300]
 name = "リカバリー300"
 long_name = "リカバリー300"
-description = "HPを 300 かいふく"
+description = "HPを300かいふく"
 
 [chips.steal]
 name = "エリアスチール"
 long_name = "エリアスチール"
-description = "てきの エリアを うばう"
+description = "てきのエリアのひだり\nはし1れつを じぶん\nのエリアにぬりかえる"
 
 [chips.escape]
 name = "エスケープ"
 long_name = "エスケープ"
-description = "バトルから にげる"
+description = "てきから にげる!\nあいてによっては\nにげられないときも"
 
 [chips.repair]
 name = "パネルリターン"
 long_name = "パネルリターン"
-description = "じぶんのエリアの ひびとあなをなおす"
+description = "じぶんのエリアの\nパネルのじょうたいを\nかいふくさせる"
 
 [chips.slogauge]
 name = "ヘビーゲージ"
 long_name = "ヘビーゲージ"
-description = "ゲージが おそくなる"
+description = "そのバトル中\nカスタムゲージの\nたまるのがおそくなる"
 
 [chips.fstgauge]
 name = "クイックゲージ"
 long_name = "クイックゲージ"
-description = "ゲージが はやくなる"
+description = "そのバトル中\nカスタムゲージの\nたまるのがはやくなる"
 
 [chips.invis1]
 name = "インビジブル1"
 long_name = "インビジブル1"
-description = "3びょう こうげきをうけない"
+description = "いっていじかん\nとうめいになって\n攻撃にあたらない"
 
 [chips.invis2]
 name = "インビジブル2"
 long_name = "インビジブル2"
-description = "5びょう こうげきをうけない"
+description = "いっていじかん\nとうめいになって\n攻撃にあたらない"
 
 [chips.invis3]
 name = "インビジブル3"
 long_name = "インビジブル3"
-description = "7びょう こうげきをうけない"
+description = "いっていじかん\nとうめいになって\n攻撃にあたらない"
 
 [chips.barrier]
 name = "バリア"
 long_name = "バリア"
-description = "1かい ダメージを ふせぐ"
+description = "1どだけ てきの\n攻撃をむこうか"
 
 [chips.bblwrap1]
 name = "バブルラップ1"
 long_name = "バブルラップ1"
-description = "4びょうで ふっかつ でんきに よわい"
+description = "水属性のバリア\nこわれてもしばらくす\nればふっかつする"
 
 [chips.bblwrap2]
 name = "バブルラップ2"
 long_name = "バブルラップ2"
-description = "3びょうで ふっかつ でんきに よわい"
+description = "水属性のバリア\nこわれてもしばらくす\nればふっかつする"
 
 [chips.bblwrap3]
 name = "バブルラップ3"
 long_name = "バブルラップ3"
-description = "2びょうで ふっかつ でんきに よわい"
+description = "水属性のバリア\nこわれてもしばらくす\nればふっかつする"
 
 [chips.leafshld]
 name = "リーフシールド"
 long_name = "リーフシールド"
-description = "ほのおいがいの ダメージを HPにかえる"
+description = "1どだけ 攻撃をうけ\nても その攻撃力分を\nHPにしてかいふく!"
 
 [chips.aquaaura]
 name = "アクアオーラ"
 long_name = "アクアオーラ"
-description = "10みまんを ふせぐ でんきに よわい"
+description = "攻撃力が10より\nひくい攻撃をむこうか\n電気属性によわい"
 
 [chips.fireaura]
 name = "フレイムオーラ"
 long_name = "フレイムオーラ"
-description = "40みまんを ふせぐ みずに よわい"
+description = "攻撃力が40より\nひくい攻撃をむこうか\n水属性によわい"
 
 [chips.woodaura]
 name = "ウッドオーラ"
 long_name = "ウッドオーラ"
-description = "80みまんを ふせぐ ほのおに よわい"
+description = "攻撃力が80より\nひくい攻撃をむこうか\n炎属性によわい"
 
 [chips.lifeaura]
 name = "ドリームオーラ"
 long_name = "ドリームオーラ"
-description = "100みまんを ふせぐ"
+description = "攻撃力が100より\nひくい攻撃をむこうか\nふりな属性はなし"
 
 [chips.roll]
 name = "ロール"
 long_name = "ロール"
-description = "こうげきして HPを30かいふく"
+description = "てき1たいを攻撃\nHPかいふくのハート\nでいやしてくれる"
 
 [chips.roll2]
 name = "ロールV2"
 long_name = "ロールV2"
-description = "こうげきして HPを50かいふく"
+description = "てき1たいを攻撃\nHPかいふくのハート\nでいやしてくれる"
 
 [chips.roll3]
 name = "ロールV3"
 long_name = "ロールV3"
-description = "こうげきして HPを80かいふく"
+description = "てき1たいを攻撃\nHPかいふくのハート\nでいやしてくれる"
 
 [chips.gutsman]
 name = "ガッツマン"
 long_name = "ガッツマン"
-description = "ヒビと しょうげきはで こうげき"
+description = "しょうげきは攻撃!\nてきエリアは\nヒビわれに!"
 
 [chips.gutsman2]
 name = "ガッツマンV2"
 long_name = "ガッツマンV2"
-description = "ヒビと しょうげきはで こうげき"
+description = "しょうげきは攻撃!\nてきエリアは\nヒビわれに!"
 
 [chips.gutsman3]
 name = "ガッツマンV3"
 long_name = "ガッツマンV3"
-description = "ヒビと しょうげきはで こうげき"
+description = "しょうげきは攻撃!\nてきエリアは\nヒビわれに!"
 
 [chips.z-canon1]
 name = "ゼータキャノン1"
@@ -554,557 +554,557 @@ description = "チャージして まわり8マスに ゆうばく"
 [chips.ftrsword]
 name = "ファイターソード"
 long_name = "ファイターソード"
-description = "まえの3マスを きりさく"
+description = "いさましいせんしの\nソード!攻撃はんい\nは よこ3マス"
 
 [chips.kngtswrd]
 name = "ナイトソード"
 long_name = "ナイトソード"
-description = "まえの3マスを きりさく"
+description = "ほこりたかきけんしの\nソード!攻撃はんいは\nよこ3マス"
 
 [chips.heroswrd]
 name = "パラディンソード"
 long_name = "パラディンソード"
-description = "まえの3マスを きりさく"
+description = "でんせつのせいきしの\nソード!攻撃はんいは\nよこ3マス"
 
 [chips.muramasa]
 name = "ムラマサ"
 long_name = "ムラマサ"
-description = "へったHPぶん まえをきる"
+description = "へっているHPぶんが\n攻撃力になる\nのろいのカタナ"
 
 [chips.gutspnch]
 name = "ガッツパンチ"
 long_name = "ガッツパンチ"
-description = "まえのあいてを 1マスおす"
+description = "めのまえの1マスに\nパンチ攻撃!\nものをおしたりできる"
 
 [chips.icepunch]
 name = "コールドパンチ"
 long_name = "コールドパンチ"
-description = "こおりのこぶしで 1マスおす"
+description = "めのまえの1マスに\nこおりのパンチ!\nものをおしたりできる"
 
 [chips.hammer]
 name = "ブレイクハンマー"
 long_name = "ブレイクハンマー"
-description = "まえのガードを うちやぶる"
+description = "めのまえの1マスに\nハンマー攻撃!\nキューブをこわせる"
 
 [chips.howitzer]
 name = "ホウガン"
 long_name = "ホウガン"
-description = "3マスさきに てっきゅうをなげる"
+description = "ホウガンを3マス前\nになげつける\nパネルをはかいできる"
 
 [chips.gaia1]
 name = "ガイアハンマー1"
 long_name = "ガイアハンマー1"
-description = "じめんをたたき 3れつにしょうげきは"
+description = "じめんをたたいて\n3れつぜんたいを\nすすむばくはつ!"
 
 [chips.gaia2]
 name = "ガイアハンマー2"
 long_name = "ガイアハンマー2"
-description = "じめんをたたき 3れつにしょうげきは"
+description = "じめんをたたいて\n3れつぜんたいを\nすすむばくはつ!"
 
 [chips.gaia3]
 name = "ガイアハンマー3"
 long_name = "ガイアハンマー3"
-description = "じめんをたたき 3れつにしょうげきは"
+description = "じめんをたたいて\n3れつぜんたいを\nすすむばくはつ!"
 
 [chips.wave]
 name = "ツナミ"
 long_name = "ツナミ"
-description = "3れつに ツナミをおこす"
+description = "3れつぜんたいを\nすすむツナミ!\n水属性の攻撃"
 
 [chips.redwave]
 name = "アカツナミ"
 long_name = "アカツナミ"
-description = "3れつを ほのおのなみがおそう"
+description = "3れつぜんたいを\nすすむようがんツナミ\n炎属性の攻撃"
 
 [chips.bigwave]
 name = "オオツナミ"
 long_name = "オオツナミ"
-description = "3れつに おおきなツナミ"
+description = "3れつぜんたいを\nすすむオオツナミ\n水属性の攻撃"
 
 [chips.dash]
 name = "ダッシュアタック"
 long_name = "ダッシュアタック"
-description = "まっすぐ とっしんしてもどる"
+description = "とっしん攻撃!\nむてきのたいあたりで\nてきをもかんつうする"
 
 [chips.bodyburn]
 name = "バーニングボディ"
 long_name = "バーニングボディ"
-description = "じぶんのマスと じょうげさゆうをもやす"
+description = "じぶんのいるマスと\nその上下左右を\n炎にまきこむ!"
 
 [chips.typhoon]
 name = "タイフーン"
 long_name = "タイフーン"
-description = "2マスさきに 3かいこうげき"
+description = "2マス前にたつまき\nをはっせいさせる\nたつまきは3ヒット"
 
 [chips.huricane]
 name = "ハリケーン"
 long_name = "ハリケーン"
-description = "2マスさきに 5かいこうげき"
+description = "2マス前にたつまき\nをはっせいさせる\nたつまきは5ヒット"
 
 [chips.cyclone]
 name = "サイクロン"
 long_name = "サイクロン"
-description = "2マスさきに 8かいこうげき"
+description = "2マス前にたつまき\nをはっせいさせる\nたつまきは8ヒット"
 
 [chips.thunder1]
 name = "サンダーボール1"
 long_name = "サンダーボール1"
-description = "ついせきし うごくたびにダメージ"
+description = "ゆっくりとんでいく\n電気攻撃!"
 
 [chips.thunder2]
 name = "サンダーボール2"
 long_name = "サンダーボール2"
-description = "ついせきし うごくたびにダメージ"
+description = "ゆっくりとんでいく\n電気攻撃!"
 
 [chips.thunder3]
 name = "サンダーボール3"
 long_name = "サンダーボール3"
-description = "ついせきし うごくたびにダメージ"
+description = "ゆっくりとんでいく\n電気攻撃!"
 
 [chips.ringzap1]
 name = "エレキサークル1"
 long_name = "エレキサークル1"
-description = "まわりをまわり うごくたびにダメージ"
+description = "電気がじぶんの\nまわりを1かいてん!"
 
 [chips.ringzap2]
 name = "エレキサークル2"
 long_name = "エレキサークル2"
-description = "まわりをまわり うごくたびにダメージ"
+description = "電気がじぶんの\nまわりを2かいてん!"
 
 [chips.ringzap3]
 name = "エレキサークル3"
 long_name = "エレキサークル3"
-description = "まわりをまわり うごくたびにダメージ"
+description = "電気がじぶんの\nまわりを3かいてん!"
 
 [chips.x-panel1]
 name = "パネルアウト1"
 long_name = "パネルアウト1"
-description = "まえの1マスを あなにする"
+description = "めのまえの1マスを\nけしさってしまう!"
 
 [chips.x-panel3]
 name = "パネルアウト3"
 long_name = "パネルアウト3"
-description = "まえのたて3マスを あなにする"
+description = "めのまえのたて3マス\nをけしさってしまう!"
 
 [chips.geddon1]
 name = "デスマッチ1"
 long_name = "デスマッチ1"
-description = "すべてのパネルに ヒビをいれる"
+description = "すべてのマスが\nヒビじょうたいに!"
 
 [chips.geddon2]
 name = "デスマッチ2"
 long_name = "デスマッチ2"
-description = "だれもいないマスを あなにする"
+description = "あいてるマスがすべて\nパネルアウトされる!"
 
 [chips.interupt]
 name = "インターラプト"
 long_name = "インターラプト"
-description = "あいての のこりチップをけす"
+description = "てきのもっている\nチップデータをはかい\nしてしまう"
 
 [chips.ironbody]
 name = "アイアンボディ"
 long_name = "アイアンボディ"
-description = "30びょう ダメージは8ぶんの1 のけぞらない"
+description = "30びょうかん\nせきかしていどうでき\nないが ぼうぎょUP"
 
 [chips.bstrgard]
 name = "バスターガード"
 long_name = "バスターガード"
-description = "Bボタンで メットガード"
+description = "そのターン中だけ\nBボタンでメットガードが\nつかいほうだい"
 
 [chips.bstrbomb]
 name = "バスターボム"
 long_name = "バスターボム"
-description = "Bボタンで ミニボム"
+description = "そのターン中だけ\nBボタンでミニボムが\nなげほうだい"
 
 [chips.bstrswrd]
 name = "バスターソード"
 long_name = "バスターソード"
-description = "Bボタンで ソード"
+description = "そのターン中だけ\nBボタンでソードが\nつかいほうだい"
 
 [chips.bstrpnch]
 name = "バスターパンチ"
 long_name = "バスターパンチ"
-description = "Bボタンで ガッツパンチ"
+description = "そのターン中だけ\nBボタンでガッツパンチが\nつかいほうだい"
 
 [chips.dropdown]
 name = "テンジョウウラ"
 long_name = "テンジョウウラ"
-description = "チップをつかうまで かくれる"
+description = "つぎに攻撃をだすまで\nのあいだインビジブル\nじょうたい!"
 
 [chips.popup]
 name = "ユカシタ"
 long_name = "ユカシタ"
-description = "こうげきしないときに ゆかにもぐる"
+description = "そのターン中 攻撃\nしてないあいだは\nインビジブル!"
 
 [chips.ironshld]
 name = "メタルシールド"
 long_name = "メタルシールド"
-description = "Aをおして ふせぐと たてがとぶ"
+description = "Aボタンをおしている\nあいだ めのまえに\nはじけとぶシールド!"
 
 [chips.icecube]
 name = "アイスキューブ"
 long_name = "アイスキューブ"
-description = "こおりのブロックを 3つまでおく"
+description = "めのまえのマスに\nアイスキューブを\nはっせいさせる"
 
 [chips.rockcube]
 name = "ストーンキューブ"
 long_name = "ストーンキューブ"
-description = "めのまえに いわをおく"
+description = "どこかのマスに\nストーンキューブを\n3つはっせいさせる"
 
 [chips.timebom1]
 name = "カウントボム1"
 long_name = "カウントボム1"
-description = "あいてのエリアに じげんばくだん"
+description = "てきエリアにじげん\nばくだんをセット\nエリア中にばくはつ!"
 
 [chips.timebom2]
 name = "カウントボム2"
 long_name = "カウントボム2"
-description = "あいてのエリアに じげんばくだん"
+description = "てきエリアにじげん\nばくだんをセット\nエリア中にばくはつ!"
 
 [chips.timebom3]
 name = "カウントボム3"
 long_name = "カウントボム3"
-description = "あいてのエリアに じげんばくだん"
+description = "てきエリアにじげん\nばくだんをセット\nエリア中にばくはつ!"
 
 [chips.remobit1]
 name = "リモコゴロー1"
 long_name = "リモコゴロー1"
-description = "ごろうを よんで かみなりこうげき"
+description = "アンテナをおいて\nリモコゴローがてきの\nエリアをこわしていく"
 
 [chips.remobit2]
 name = "リモコゴロー2"
 long_name = "リモコゴロー2"
-description = "ごろうを よんで かみなりこうげき"
+description = "アンテナをおいて\nリモコゴローがてきの\nエリアをこわしていく"
 
 [chips.remobit3]
 name = "リモコゴロー3"
 long_name = "リモコゴロー3"
-description = "ごろうを よんで かみなりこうげき"
+description = "アンテナをおいて\nリモコゴローがてきの\nエリアをこわしていく"
 
 [chips.candle1]
 name = "リモローソク1"
 long_name = "リモローソク1"
-description = "ローソクをおいて すこしずつHPかいふく"
+description = "ローソクをおいておき\nそのあいだHPが\nじどうかいふくする"
 
 [chips.candle2]
 name = "リモローソク2"
 long_name = "リモローソク2"
-description = "ローソクをおいて すこしずつHPかいふく"
+description = "ローソクをおいておき\nそのあいだHPが\nじどうかいふくする"
 
 [chips.candle3]
 name = "リモローソク3"
 long_name = "リモローソク3"
-description = "ローソクをおいて すこしずつHPかいふく"
+description = "ローソクをおいておき\nそのあいだHPが\nじどうかいふくする"
 
 [chips.mine1]
 name = "ステルスマイン1"
 long_name = "ステルスマイン1"
-description = "あいてのエリアに みえないジライ"
+description = "てきのエリアのどこか\nのマスに みえない\nじらいをセットする"
 
 [chips.mine2]
 name = "ステルスマイン2"
 long_name = "ステルスマイン2"
-description = "あいてのエリアに みえないジライ"
+description = "てきのエリアのどこか\nのマスに みえない\nじらいをセットする"
 
 [chips.mine3]
 name = "ステルスマイン3"
 long_name = "ステルスマイン3"
-description = "あいてのエリアに みえないジライ"
+description = "てきのエリアのどこか\nのマスに みえない\nじらいをセットする"
 
 [chips.anubis]
 name = "ポイズンアヌビス"
 long_name = "ポイズンアヌビス"
-description = "どくのぞうで あいてのHPをへらす"
+description = "アヌビスぞうをおいて\nてきのHPがへってい\nく どくののろい"
 
 [chips.snakegg1]
 name = "エッグスネーク1"
 long_name = "エッグスネーク1"
-description = "あいてのエリアを はねまわるヘビ"
+description = "てきのエリアにヘビが\nあらわれ\nうろつきまわる!"
 
 [chips.snakegg2]
 name = "エッグスネーク2"
 long_name = "エッグスネーク2"
-description = "ヘビにかまれると あるくたびにHPがへる"
+description = "てきのエリアに電気の\nヘビがあらわれ\nうろつきまわる!"
 
 [chips.snakegg3]
 name = "エッグスネーク3"
 long_name = "エッグスネーク3"
-description = "はねまわるヘビが ほのおをのこす"
+description = "てきのエリアに炎の\nヘビがあらわれ\nうろつきまわる!"
 
 [chips.lockon1]
 name = "ロックオン1"
 long_name = "ロックオン1"
-description = "ねらいをさだめて 10れんしゃ"
+description = "めのまえのマスに\nサテラがしゅつげん!\nロックオン攻撃"
 
 [chips.lockon2]
 name = "ロックオン2"
 long_name = "ロックオン2"
-description = "ねらいをさだめて 10れんしゃ"
+description = "めのまえのマスに\nサテラがしゅつげん!\nロックオン攻撃"
 
 [chips.lockon3]
 name = "ロックオン3"
 long_name = "ロックオン3"
-description = "ねらいをさだめて 10れんしゃ"
+description = "めのまえのマスに\nサテラがしゅつげん!\nロックオン攻撃"
 
 [chips.cloud]
 name = "クラウド"
 long_name = "クラウド"
-description = "あいてのれつに あめをふらす"
+description = "あまぐもがたて1れつ\nをおうふくしながら\nあめをふらせる"
 
 [chips.cloudier]
 name = "モアクラウド"
 long_name = "モアクラウド"
-description = "あいてのれつに おおあめをふらす"
+description = "あまぐもがたて1れつ\nをおうふくしながら\nあめをふらせる"
 
 [chips.cloudest]
 name = "モストクラウド"
 long_name = "モストクラウド"
-description = "あいてのれつに ごううをふらす"
+description = "あまぐもがたて1れつ\nをおうふくしながら\nあめをふらせる"
 
 [chips.drain1]
 name = "モスキート1"
 long_name = "モスキート1"
-description = "よこにとっしんして HPをうばう"
+description = "とっしん攻撃!\nふれたてきから\nHPをすいとる"
 
 [chips.drain2]
 name = "モスキート2"
 long_name = "モスキート2"
-description = "よこにとっしんして HPをうばう"
+description = "とっしん攻撃!\nふれたてきから\nHPをすいとる"
 
 [chips.drain3]
 name = "モスキート3"
 long_name = "モスキート3"
-description = "よこにとっしんして HPをうばう"
+description = "とっしん攻撃!\nふれたてきから\nHPをすいとる"
 
 [chips.dynamyt1]
 name = "ダイナマイト1"
 long_name = "ダイナマイト1"
-description = "まっすぐまえに ばくはつする"
+description = "よこほうこうを\nみはって てきをみつ\nけるとばくはつ!"
 
 [chips.dynamyt2]
 name = "ダイナマイト2"
 long_name = "ダイナマイト2"
-description = "ななめまえに ばくはつする"
+description = "ななめほうこうを\nみはって てきをみつ\nけるとばくはつ!"
 
 [chips.dynamyt3]
 name = "ダイナマイト3"
 long_name = "ダイナマイト3"
-description = "たてに ばくはつする"
+description = "たてほうこうを\nみはって てきをみつ\nけるとばくはつ!"
 
 [chips.woodman]
 name = "ウッドマン"
 long_name = "ウッドマン"
-description = "あいてエリアに キのトゲを つぎつぎだす"
+description = "てきエリアぜんたいに\nまるたでくしざし攻撃"
 
 [chips.woodman2]
 name = "ウッドマンV2"
 long_name = "ウッドマンV2"
-description = "あいてエリアに キのトゲを つぎつぎだす"
+description = "てきエリアぜんたいに\nまるたでくしざし攻撃"
 
 [chips.woodman3]
 name = "ウッドマンV3"
 long_name = "ウッドマンV3"
-description = "あいてエリアに キのトゲを つぎつぎだす"
+description = "てきエリアぜんたいに\nまるたでくしざし攻撃"
 
 [chips.fireman]
 name = "ファイアマン"
 long_name = "ファイアマン"
-description = "まえのヨコ1れつを ほのおでこうげき"
+description = "よこ1れつにひっさつ\nファイアアーム!"
 
 [chips.fireman2]
 name = "ファイアマンV2"
 long_name = "ファイアマンV2"
-description = "まえのヨコ1れつを ほのおでこうげき"
+description = "よこ1れつにひっさつ\nファイアアーム!"
 
 [chips.fireman3]
 name = "ファイアマンV3"
 long_name = "ファイアマンV3"
-description = "まえのヨコ1れつを ほのおでこうげき"
+description = "よこ1れつにひっさつ\nファイアアーム!"
 
 [chips.iceman]
 name = "アイスマン"
 long_name = "アイスマン"
-description = "こおりのトゲで あいてを こおらせる"
+description = "てきエリアぜんたいに\nふぶき攻撃!"
 
 [chips.iceman2]
 name = "アイスマンV2"
 long_name = "アイスマンV2"
-description = "こおりのトゲで あいてを こおらせる"
+description = "てきエリアぜんたいに\nふぶき攻撃!"
 
 [chips.iceman3]
 name = "アイスマンV3"
 long_name = "アイスマンV3"
-description = "こおりのトゲで あいてを こおらせる"
+description = "てきエリアぜんたいに\nふぶき攻撃!"
 
 [chips.elecman]
 name = "エレキマン"
 long_name = "エレキマン"
-description = "あいてのうえに カミナリをおとす"
+description = "てきのマスめがけて\nらくらい攻撃!"
 
 [chips.elecman2]
 name = "エレキマンV2"
 long_name = "エレキマンV2"
-description = "あいてのうえに カミナリをおとす"
+description = "てきのマスめがけて\nらくらい攻撃!"
 
 [chips.elecman3]
 name = "エレキマンV3"
 long_name = "エレキマンV3"
-description = "あいてのうえに カミナリをおとす"
+description = "てきのマスめがけて\nらくらい攻撃!"
 
 [chips.numbrman]
 name = "ナンバーマン"
 long_name = "ナンバーマン"
-description = "サイコロのめの10ばいの ダメージ"
+description = "サイコロをふって出た\n目の×10のダメージ\nをエリアぜんたいに!"
 
 [chips.numbrman2]
 name = "ナンバーマンV2"
 long_name = "ナンバーマンV2"
-description = "サイコロのめの20ばいの ダメージ"
+description = "サイコロをふって出た\n目の×20のダメージ\nをエリアぜんたいに!"
 
 [chips.numbrman3]
 name = "ナンバーマンV3"
 long_name = "ナンバーマンV3"
-description = "サイコロのめの30ばいの ダメージ"
+description = "サイコロをふって出た\n目の×30のダメージ\nをエリアぜんたいに!"
 
 [chips.stoneman]
 name = "ストーンマン"
 long_name = "ストーンマン"
-description = "3つのイワを 3かい おとす"
+description = "てきのエリアにランダ\nムにいわを3つおとす\nそれを3回"
 
 [chips.stoneman2]
 name = "ストーンマンV2"
 long_name = "ストーンマンV2"
-description = "4つのイワを 3かい おとす"
+description = "てきのエリアにランダ\nムにいわを4つおとす\nそれを3回"
 
 [chips.stoneman3]
 name = "ストーンマンV3"
 long_name = "ストーンマンV3"
-description = "5つのイワを 3かい おとす"
+description = "てきのエリアにランダ\nムにいわを5つおとす\nそれを3回"
 
 [chips.skullman]
 name = "スカルマン"
 long_name = "スカルマン"
-description = "おおきなドクロを あいてにおとす"
+description = "てき1たいにきょだい\nずがいこつ攻撃!"
 
 [chips.skullman2]
 name = "スカルマンV2"
 long_name = "スカルマンV2"
-description = "おおきなドクロを あいてにおとす"
+description = "てき1たいにきょだい\nずがいこつ攻撃!"
 
 [chips.skullman3]
 name = "スカルマンV3"
 long_name = "スカルマンV3"
-description = "おおきなドクロを あいてにおとす"
+description = "てき1たいにきょだい\nずがいこつ攻撃!"
 
 [chips.protoman]
 name = "ブルース"
 long_name = "ブルース"
-description = "あいてのまえに ワープして タテ1れつぎり"
+description = "いちばんちかいてきの\nいる たて1れつに\nスーパーワイドソード"
 
 [chips.protoman2]
 name = "ブルースV2"
 long_name = "ブルースV2"
-description = "あいてのまえに ワープして タテ1れつぎり"
+description = "いちばんちかいてきの\nいる たて1れつに\nスーパーワイドソード"
 
 [chips.protoman3]
 name = "ブルースV3"
 long_name = "ブルースV3"
-description = "あいてのまえに ワープして タテ1れつぎり"
+description = "いちばんちかいてきの\nいる たて1れつに\nスーパーワイドソード"
 
 [chips.colorman]
 name = "カラードマン"
 long_name = "カラードマン"
-description = "うえのれつに ほのお したには みず"
+description = "おくのれつにフレイム\nてまえれつにアクアの\nダブルタワー攻撃"
 
 [chips.colorman2]
 name = "カラードマンV2"
 long_name = "カラードマンV2"
-description = "うえのれつに ほのお したには みず"
+description = "おくのれつにフレイム\nてまえれつにアクアの\nダブルタワー攻撃"
 
 [chips.colorman3]
 name = "カラードマンV3"
 long_name = "カラードマンV3"
-description = "うえのれつに ほのお したには みず"
+description = "おくのれつにフレイム\nてまえれつにアクアの\nダブルタワー攻撃"
 
 [chips.sharkman]
 name = "シャークマン"
 long_name = "シャークマン"
-description = "3れつをヒレでこうげき あなでとまる"
+description = "3たいのヒレが3れつ\nに とつげきする\nかんつう攻撃!"
 
 [chips.sharkman2]
 name = "シャークマンV2"
 long_name = "シャークマンV2"
-description = "3れつをヒレでこうげき あなでとまる"
+description = "3たいのヒレが3れつ\nに とつげきする\nかんつう攻撃!"
 
 [chips.sharkman3]
 name = "シャークマンV3"
 long_name = "シャークマンV3"
-description = "3れつをヒレでこうげき あなでとまる"
+description = "3たいのヒレが3れつ\nに とつげきする\nかんつう攻撃!"
 
 [chips.pharoman]
 name = "ファラオマン"
 long_name = "ファラオマン"
-description = "たて3マスに ひつぎをおいて レーザー"
+description = "3れつぜんたいに\nかんおけレーザー!"
 
 [chips.pharoman2]
 name = "ファラオマンV2"
 long_name = "ファラオマンV2"
-description = "たて3マスに ひつぎをおいて レーザー"
+description = "3れつぜんたいに\nかんおけレーザー!"
 
 [chips.pharoman3]
 name = "ファラオマンV3"
 long_name = "ファラオマンV3"
-description = "たて3マスに ひつぎをおいて レーザー"
+description = "3れつぜんたいに\nかんおけレーザー!"
 
 [chips.shadoman]
 name = "シャドーマン"
 long_name = "シャドーマン"
-description = "3たいのぶんしんが しゅりけんをなげる"
+description = "ぶんしんしてトリプル\nしゅりけん攻撃!"
 
 [chips.shadoman2]
 name = "シャドーマンV2"
 long_name = "シャドーマンV2"
-description = "3たいのぶんしんが しゅりけんをなげる"
+description = "ぶんしんしてトリプル\nしゅりけん攻撃!"
 
 [chips.shadoman3]
 name = "シャドーマンV3"
 long_name = "シャドーマンV3"
-description = "3たいのぶんしんが しゅりけんをなげる"
+description = "ぶんしんしてトリプル\nしゅりけん攻撃!"
 
 [chips.magicman]
 name = "マジックマン"
 long_name = "マジックマン"
-description = "まえの てきに まほうじんで こうげき"
+description = "前のてき1たいに\nマジックファイア!\nまれにそくしこうか!"
 
 [chips.magicman2]
 name = "マジックマンV2"
 long_name = "マジックマンV2"
-description = "まえの てきに まほうじんで こうげき"
+description = "前のてき1たいに\nマジックファイア!\nまれにそくしこうか!"
 
 [chips.magicman3]
 name = "マジックマンV3"
 long_name = "マジックマンV3"
-description = "まえの てきに まほうじんで こうげき"
+description = "前のてき1たいに\nマジックファイア!\nまれにそくしこうか!"
 
 [chips.bombman]
 name = "ボンバーマン"
 long_name = "ボンバーマン"
-description = "3マスまえに じゅうじにばくはつする ボム"
+description = "3マス前にバクダン!\nてきエリアにおとすと\nじゅうじにばくはつ!"
 
 [chips.bombman2]
 name = "ボンバーマンV2"
 long_name = "ボンバーマンV2"
-description = "3マスまえに じゅうじにばくはつする ボム"
+description = "3マス前にバクダン!\nてきエリアにおとすと\nじゅうじにばくはつ!"
 
 [chips.bombman3]
 name = "ボンバーマンV3"
 long_name = "ボンバーマンV3"
-description = "3マスまえに じゅうじにばくはつする ボム"
+description = "3マス前にバクダン!\nてきエリアにおとすと\nじゅうじにばくはつ!"
 
 [chips.bass]
 name = "フォルテ"
 long_name = "フォルテ"
-description = "3れつに むすうの たまを うちこむ"
+description = "エリアぜんたいに\nばくはつ攻撃!"
 
 [chips.hvystamp]
 name = "ヘビースタンプ"

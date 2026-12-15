@@ -78,327 +78,327 @@ description = "Illegal chip selection"
 [chips.cannon]
 name = "Cannon"
 long_name = "Cannon"
-description = "Cannon attack to 1 enemy"
+description = "A nice,big\ncannon!"
 
 [chips.hicannon]
 name = "HiCannon"
 long_name = "HiCannon"
-description = "Hit the first enemy ahead"
+description = "A nice,big\ncannon!"
 
 [chips.m-cannon]
 name = "M-Cannon"
 long_name = "M-Cannon"
-description = "Hit the first enemy ahead"
+description = "A nice,big\ncannon!"
 
 [chips.shotgun]
 name = "Shotgun"
 long_name = "Shotgun"
-description = "Hits the target and the panel behind it"
+description = "Hits enemy\nand keeps\ngoing 1pnl"
 
 [chips.crossgun]
 name = "CrossGun"
 long_name = "Cross Gun"
-description = "Hits the target and four diagonal panels"
+description = "4-panel\ndiagonal\nblast"
 
 [chips.spreader]
 name = "Spreader"
 long_name = "Spreader"
-description = "Hits a 3x3 area on contact"
+description = "Gun with\na 1-panel\nblast"
 
 [chips.bubbler]
 name = "Bubbler"
 long_name = "Bubbler"
-description = "Aqua burst in a 3x3 area on contact"
+description = "Bubbles w/\na 1-panel\nblast"
 
 [chips.heater]
 name = "Heater"
 long_name = "Heater"
-description = "Fire burst in a 3x3 area on contact"
+description = "Fire with\na 1-panel\nblast"
 
 [chips.minibomb]
 name = "MiniBomb"
 long_name = "Mini Bomb"
-description = "Hits one panel three panels ahead"
+description = "Throw a\nbomb!\nDepth=3"
 
 [chips.lilbomb]
 name = "LilBomb"
 long_name = "Little Bomb"
-description = "Hits a column three panels ahead"
+description = "Throw a\nbomb!\nDepth=3"
 
 [chips.crosbomb]
 name = "CrosBomb"
 long_name = "Cross Bomb"
-description = "Hits a plus shape three panels ahead"
+description = "Cross\nbomb\nDepth=3"
 
 [chips.bigbomb]
 name = "BigBomb"
 long_name = "Big Bomb"
-description = "Hits a 3x3 area three panels ahead"
+description = "Bomb with\na big boom\nDepth=3"
 
 [chips.sword]
 name = "Sword"
 long_name = "Sword"
-description = "Cut enemies 1sq ahead"
+description = "Cut down\nenemies!\nRange=1"
 
 [chips.wideswrd]
 name = "WideSwrd"
 long_name = "WideSword"
-description = "Cut 3sq vertical column"
+description = "Cut down\ncolumn!\nRange=1"
 
 [chips.longswrd]
 name = "LongSwrd"
 long_name = "LongSword"
-description = "Cut 2sq forward reach"
+description = "Cut down\nenemies!\nRange=2"
 
 [chips.fireswrd]
 name = "FireSwrd"
 long_name = "FireSword"
-description = "Fire cut 3sq column"
+description = "Cuts down\ncolumn\nRange=1"
 
 [chips.elecswrd]
 name = "ElecSwrd"
 long_name = "ElecSword"
-description = "Elec cut 3sq column"
+description = "Cuts down\ncolumn\nRange=1"
 
 [chips.aquaswrd]
 name = "AquaSwrd"
 long_name = "AquaSword"
-description = "Aqua cut 3sq column"
+description = "Cuts down\ncolumn\nRange=1"
 
 [chips.shokwave]
 name = "ShokWave"
 long_name = "Shock Wave"
-description = "A shock wave that stops at holes"
+description = "Piercing\nground\nwave"
 
 [chips.soniwave]
 name = "SoniWave"
 long_name = "Sonic Wave"
-description = "A fast shock wave that stops at holes"
+description = "Piercing\nground\nwave"
 
 [chips.dynawave]
 name = "DynaWave"
 long_name = "Dyna Wave"
-description = "The fastest shock wave stops at holes"
+description = "Piercing\nground\nwave"
 
 [chips.firetowr]
 name = "FireTowr"
 long_name = "FireTower"
-description = "Fire wave across row"
+description = "Fire that\ncan move\nup & down"
 
 [chips.aquatowr]
 name = "AquaTowr"
 long_name = "AquaTower"
-description = "Aqua wave across row"
+description = "Water that\ncan move\nup & down"
 
 [chips.woodtowr]
 name = "WoodTowr"
 long_name = "WoodTower"
-description = "Wood wave across row"
+description = "Log that\ncan move\nup & down"
 
 [chips.quake1]
 name = "Quake1"
 long_name = "Earthquake 1"
-description = "Hits one panel and cracks the landing panel"
+description = "Cracks a\npanel\nDepth=3"
 
 [chips.quake2]
 name = "Quake2"
 long_name = "Earthquake 2"
-description = "Hits a column and cracks the landing panel"
+description = "Cracks a\npanel\nDepth=3"
 
 [chips.quake3]
 name = "Quake3"
 long_name = "Earthquake 3"
-description = "Hits a cross and cracks the landing panel"
+description = "Cracks a\npanel\nDepth=3"
 
 [chips.triarrow]
 name = "TriArrow"
 long_name = "Triple Arrow"
-description = "Fires three shots down the row"
+description = "Fires a\n3-arrow\nburst"
 
 [chips.trispear]
 name = "TriSpear"
 long_name = "Triple Spear"
-description = "Fires three shots down the row"
+description = "Fires a\n3-spear\nburst"
 
 [chips.trilance]
 name = "TriLance"
 long_name = "Triple Lance"
-description = "Fires three shots down the row"
+description = "Fires a\n3-lance\nburst"
 
 [chips.ratton1]
 name = "Ratton1"
 long_name = "Ratton1"
-description = "Runs along the ground and turns once"
+description = "Missile\nthat can\nturn once"
 
 [chips.ratton2]
 name = "Ratton2"
 long_name = "Ratton2"
-description = "Runs along the ground and turns once"
+description = "Missile\nthat can\nturn once"
 
 [chips.ratton3]
 name = "Ratton3"
 long_name = "Ratton3"
-description = "Runs along the ground and turns once"
+description = "Missile\nthat can\nturn once"
 
 [chips.metguard]
 name = "MetGuard"
 long_name = "Met Guard"
-description = "Hold A or B to block for up to 3s"
+description = "Hold A Button\nfor 3 sec\ndefense!"
 
 [chips.recov10]
 name = "Recov10"
 long_name = "Recover 10"
-description = "Recovers 10 HP"
+description = "Recover\n10HP"
 
 [chips.recov30]
 name = "Recov30"
 long_name = "Recover 30"
-description = "Recovers 30 HP"
+description = "Recover\n30HP"
 
 [chips.recov50]
 name = "Recov50"
 long_name = "Recover 50"
-description = "Recovers 50 HP"
+description = "Recover\n50HP"
 
 [chips.recov80]
 name = "Recov80"
 long_name = "Recover 80"
-description = "Recovers 80 HP"
+description = "Recover\n80HP"
 
 [chips.recov120]
 name = "Recov120"
 long_name = "Recover 120"
-description = "Recovers 120 HP"
+description = "Recover\n120HP"
 
 [chips.recov150]
 name = "Recov150"
 long_name = "Recover 150"
-description = "Recovers 150 HP"
+description = "Recover\n150HP"
 
 [chips.recov200]
 name = "Recov200"
 long_name = "Recover 200"
-description = "Recovers 200 HP"
+description = "Recover\n200HP"
 
 [chips.recov300]
 name = "Recov300"
 long_name = "Recover 300"
-description = "Recovers 300 HP"
+description = "Recover\n300HP"
 
 [chips.steal]
 name = "Steal"
 long_name = "Steal"
-description = "Steals left enemy area"
+description = "Steal left\ncolumn of\nenemy area"
 
 [chips.escape]
 name = "Escape"
 long_name = "Escape"
-description = "Battle escape chip"
+description = "Escape\nfrom most\nenemies"
 
 [chips.repair]
 name = "Repair"
 long_name = "Repair"
-description = "Mends your nine starting panels"
+description = "Repair\npanels in\nyour area"
 
 [chips.slogauge]
 name = "SloGauge"
 long_name = "Slow Gauge"
-description = "Custom gauge slows down"
+description = "Slows down\ncustom\ngauge"
 
 [chips.fstgauge]
 name = "FstGauge"
 long_name = "Fast Gauge"
-description = "Custom gauge speeds up"
+description = "Speeds up\ncustom\ngauge"
 
 [chips.invis1]
 name = "Invis1"
 long_name = "Invisible 1"
-description = "Evade attacks for 3s"
+description = "Temporary\nimmunity"
 
 [chips.invis2]
 name = "Invis2"
 long_name = "Invisible 2"
-description = "Evade attacks for 5s"
+description = "Temporary\nimmunity"
 
 [chips.invis3]
 name = "Invis3"
 long_name = "Invisible 3"
-description = "Evade attacks for 7s"
+description = "Temporary\nimmunity"
 
 [chips.barrier]
 name = "Barrier"
 long_name = "Barrier"
-description = "Nullifies 1 enemy hit"
+description = "Nullify\n1 enemy\nattack"
 
 [chips.bblwrap1]
 name = "BblWrap1"
 long_name = "Bubble Wrap 1"
-description = "Reforms in 4s but weak to Elec"
+description = "Aqua wall\nComes back\nif damaged"
 
 [chips.bblwrap2]
 name = "BblWrap2"
 long_name = "Bubble Wrap 2"
-description = "Reforms in 3s but weak to Elec"
+description = "Aqua wall\nComes back\nif damaged"
 
 [chips.bblwrap3]
 name = "BblWrap3"
 long_name = "Bubble Wrap 3"
-description = "Reforms in 2s but weak to Elec"
+description = "Aqua wall\nComes back\nif damaged"
 
 [chips.leafshld]
 name = "LeafShld"
 long_name = "Leaf Shield"
-description = "Turns one non-Fire hit into HP"
+description = "Turns dmg\nfrom 1 hit\ninto HP"
 
 [chips.aquaaura]
 name = "AquaAura"
 long_name = "Aqua Aura"
-description = "Blocks hits below 10 except Elec"
+description = "Null<10dmg\nWeak vs.\n[Elec]"
 
 [chips.fireaura]
 name = "FireAura"
 long_name = "Fire Aura"
-description = "Blocks hits below 40 except Aqua"
+description = "Null<40dmg\nWeak vs.\n[Aqua]"
 
 [chips.woodaura]
 name = "WoodAura"
 long_name = "Wood Aura"
-description = "Blocks hits below 80 except Fire"
+description = "Null<80dmg\nWeak vs.\n[Fire]"
 
 [chips.lifeaura]
 name = "LifeAura"
 long_name = "Life Aura"
-description = "Blocks hits below 100 damage"
+description = "Negate all\nattacks w/\ndamage<100"
 
 [chips.roll]
 name = "Roll"
 long_name = "Roll"
-description = "Attack and recover 30 HP"
+description = "Hit enemy\nand heal\nsome HP"
 
 [chips.roll2]
 name = "Roll2"
 long_name = "Roll2"
-description = "Attack and recover 50 HP"
+description = "Hit enemy\nand heal\nsome HP"
 
 [chips.roll3]
 name = "Roll3"
 long_name = "Roll3"
-description = "Attack and recover 80 HP"
+description = "Hit enemy\nand heal\nsome HP"
 
 [chips.gutsman]
 name = "GutsMan"
 long_name = "GutsMan"
-description = "Crack panels and send waves"
+description = "Shock foe\nand crack\nenemy area"
 
 [chips.gutsman2]
 name = "GutsMan2"
 long_name = "GutsMan2"
-description = "Crack panels and send waves"
+description = "Shock foe\nand crack\nenemy area"
 
 [chips.gutsman3]
 name = "GutsMan3"
 long_name = "GutsMan3"
-description = "Crack panels and send waves"
+description = "Shock foe\nand crack\nenemy area"
 
 [chips.z-canon1]
 name = "Z-Canon1"
@@ -554,557 +554,557 @@ description = "Charges up and hits a 3x3 area on contact"
 [chips.ftrsword]
 name = "FtrSword"
 long_name = "Fighter Sword"
-description = "Slash three panels ahead"
+description = "Warrior's\nsword\nRange=3"
 
 [chips.kngtswrd]
 name = "KngtSwrd"
 long_name = "Knight Sword"
-description = "Slash three panels ahead"
+description = "Knight's\nsword\nRange=3"
 
 [chips.heroswrd]
 name = "HeroSwrd"
 long_name = "Hero Sword"
-description = "Slash three panels ahead"
+description = "Legendary\nsword\nRange=3"
 
 [chips.muramasa]
 name = "Muramasa"
 long_name = "Muramasa"
-description = "Slash one panel for the HP you lost"
+description = "Do damage\n= to your\nHP loss"
 
 [chips.gutspnch]
 name = "GutsPnch"
 long_name = "Guts Punch"
-description = "Punch the target one panel back"
+description = "Knocks\nstuff over\nRange=1"
 
 [chips.icepunch]
 name = "IcePunch"
 long_name = "Ice Punch"
-description = "An icy punch pushes the target back"
+description = "Knocks\nstuff over\nRange=1"
 
 [chips.hammer]
 name = "Hammer"
 long_name = "Hammer"
-description = "Smash through guards one panel ahead"
+description = "Breaks\ncubes\nRange=1"
 
 [chips.howitzer]
 name = "Howitzer"
 long_name = "Howitzer"
-description = "Throw a heavy ball three panels ahead"
+description = "Breaks\npanels\nDepth=3"
 
 [chips.gaia1]
 name = "Gaia1"
 long_name = "Gaia1"
-description = "Send shock waves down all three rows"
+description = "Rolling\n3-column\nexplosion!"
 
 [chips.gaia2]
 name = "Gaia2"
 long_name = "Gaia2"
-description = "Send shock waves down all three rows"
+description = "Rolling\n3-column\nexplosion!"
 
 [chips.gaia3]
 name = "Gaia3"
 long_name = "Gaia3"
-description = "Send shock waves down all three rows"
+description = "Rolling\n3-column\nexplosion!"
 
 [chips.wave]
 name = "Wave"
 long_name = "Wave"
-description = "Three waves stop at holes and targets"
+description = "3-row\nwave!\n[Aqua]"
 
 [chips.redwave]
 name = "RedWave"
 long_name = "Red Wave"
-description = "Send fire waves down all three rows"
+description = "3-row\nlava wave!\n[Fire]"
 
 [chips.bigwave]
 name = "BigWave"
 long_name = "Big Wave"
-description = "Send large waves down all three rows"
+description = "3-row\ngiant wave\n[Aqua]"
 
 [chips.dash]
 name = "Dash"
 long_name = "Dash"
-description = "Dash through the row and return"
+description = "Knock over\nall in\nyour path!"
 
 [chips.bodyburn]
 name = "BodyBurn"
 long_name = "Body Burn"
-description = "Ignite your panel and its four neighbors"
+description = "Engulf all\naround you\nin flames!"
 
 [chips.typhoon]
 name = "Typhoon"
 long_name = "Typhoon"
-description = "Three hits two panels ahead"
+description = "Creates a\ntwister w/\n3 hits"
 
 [chips.huricane]
 name = "Huricane"
 long_name = "Hurricane"
-description = "Five hits two panels ahead"
+description = "Creates a\ntwister w/\n5 hits"
 
 [chips.cyclone]
 name = "Cyclone"
 long_name = "Cyclone"
-description = "Eight hits two panels ahead"
+description = "Creates a\ntwister w/\n8 hits"
 
 [chips.thunder1]
 name = "Thunder1"
 long_name = "Thunder1"
-description = "A homing orb that punishes movement"
+description = "A rolling\nlightning\nattack"
 
 [chips.thunder2]
 name = "Thunder2"
 long_name = "Thunder2"
-description = "A homing orb that punishes movement"
+description = "A rolling\nlightning\nattack"
 
 [chips.thunder3]
 name = "Thunder3"
 long_name = "Thunder3"
-description = "A homing orb that punishes movement"
+description = "A rolling\nlightning\nattack"
 
 [chips.ringzap1]
 name = "RingZap1"
 long_name = "RingZap1"
-description = "Orbit the user and punish enemy steps"
+description = "Lightning\ncircles\nyou once"
 
 [chips.ringzap2]
 name = "RingZap2"
 long_name = "RingZap2"
-description = "Orbit the user and punish enemy steps"
+description = "Lightning\ncircles\nyou twice"
 
 [chips.ringzap3]
 name = "RingZap3"
 long_name = "RingZap3"
-description = "Orbit the user and punish enemy steps"
+description = "Lightning\ncircles\nyou thrice"
 
 [chips.x-panel1]
 name = "X-Panel1"
 long_name = "X-Panel1"
-description = "Break the panel ahead or hit its occupant"
+description = "Erase 1\npanel\nRange=1"
 
 [chips.x-panel3]
 name = "X-Panel3"
 long_name = "X-Panel3"
-description = "Break up to three panels in the column ahead"
+description = "Erase\ncolumn\nRange=1"
 
 [chips.geddon1]
 name = "Geddon1"
 long_name = "Geddon1"
-description = "Crack every intact panel"
+description = "All panels\nbecome\ncracked!"
 
 [chips.geddon2]
 name = "Geddon2"
 long_name = "Geddon2"
-description = "Break every unoccupied panel"
+description = "Erases\nall empty\npanels"
 
 [chips.interupt]
 name = "Interupt"
 long_name = "Interupt"
-description = "Erase the enemy hand"
+description = "Destroy\nenemy chip\ndata"
 
 [chips.ironbody]
 name = "IronBody"
 long_name = "IronBody"
-description = "Take one eighth damage for 30 seconds"
+description = "30 seconds\nstoneshape\nDefense UP"
 
 [chips.bstrgard]
 name = "BstrGard"
 long_name = "Buster Guard"
-description = "Use MetGuard with the B button"
+description = "1-turn of\nMetGuard\nwith B Button"
 
 [chips.bstrbomb]
 name = "BstrBomb"
 long_name = "Buster Bomb"
-description = "Use MiniBomb with the B button"
+description = "1-turn of\nMiniBomb\nwith B Button"
 
 [chips.bstrswrd]
 name = "BstrSwrd"
 long_name = "Buster Sword"
-description = "Use Sword with the B button"
+description = "1-turn use\nof Sword\nwith B Button"
 
 [chips.bstrpnch]
 name = "BstrPnch"
 long_name = "Buster Punch"
-description = "Use GutsPnch with the B button"
+description = "1-turn of\nGutsPnch\nwith B Button"
 
 [chips.dropdown]
 name = "Dropdown"
 long_name = "Dropdown"
-description = "Hide until you use a chip or end the turn"
+description = "Invisible\nuntil you\nattack!"
 
 [chips.popup]
 name = "Popup"
 long_name = "Popup"
-description = "Hide when not attacking for the rest of the turn"
+description = "Invisible\nwhen not\nattacking!"
 
 [chips.ironshld]
 name = "IronShld"
 long_name = "IronShld"
-description = "Hold A to block and reflect attacks down the row"
+description = "Hold A Button\nto create\nshield!"
 
 [chips.icecube]
 name = "IceCube"
 long_name = "IceCube"
-description = "Place up to three sliding ice cubes"
+description = "Creates an\nice cube\nRange=1"
 
 [chips.rockcube]
 name = "RockCube"
 long_name = "RockCube"
-description = "Place a solid block in front"
+description = "Creates 3\nrock cubes\nrandomly"
 
 [chips.timebom1]
 name = "TimeBom1"
 long_name = "TimeBom1"
-description = "Place a timed bomb in enemy territory"
+description = "Sets time\nbomb in\nenemy area"
 
 [chips.timebom2]
 name = "TimeBom2"
 long_name = "TimeBom2"
-description = "Place a timed bomb in enemy territory"
+description = "Sets time\nbomb in\nenemy area"
 
 [chips.timebom3]
 name = "TimeBom3"
 long_name = "TimeBom3"
-description = "Place a timed bomb in enemy territory"
+description = "Sets time\nbomb in\nenemy area"
 
 [chips.remobit1]
 name = "Remobit1"
 long_name = "Remobit1"
-description = "Deploy a drone that strikes with lightning"
+description = "Remote\ncontrol\nsmasher!"
 
 [chips.remobit2]
 name = "Remobit2"
 long_name = "Remobit2"
-description = "Deploy a drone that strikes with lightning"
+description = "Remote\ncontrol\nsmasher!"
 
 [chips.remobit3]
 name = "Remobit3"
 long_name = "Remobit3"
-description = "Deploy a drone that strikes with lightning"
+description = "Remote\ncontrol\nsmasher!"
 
 [chips.candle1]
 name = "Candle1"
 long_name = "Candle1"
-description = "Place a candle to heal over time"
+description = "Set candle\n& recover\nsome HP"
 
 [chips.candle2]
 name = "Candle2"
 long_name = "Candle2"
-description = "Place a candle to heal over time"
+description = "Set candle\n& recover\nsome HP"
 
 [chips.candle3]
 name = "Candle3"
 long_name = "Candle3"
-description = "Place a candle to heal over time"
+description = "Set candle\n& recover\nsome HP"
 
 [chips.mine1]
 name = "Mine1"
 long_name = "Mine1"
-description = "Hide a mine on an enemy panel"
+description = "Hides a\nmine in\nenemy area"
 
 [chips.mine2]
 name = "Mine2"
 long_name = "Mine2"
-description = "Hide a mine on an enemy panel"
+description = "Hides a\nmine in\nenemy area"
 
 [chips.mine3]
 name = "Mine3"
 long_name = "Mine3"
-description = "Hide a mine on an enemy panel"
+description = "Hides a\nmine in\nenemy area"
 
 [chips.anubis]
 name = "Anubis"
 long_name = "Anubis"
-description = "Drain enemy HP while the statue stands"
+description = "Set Anubis\nstatue to\nreduce HP"
 
 [chips.snakegg1]
 name = "Snakegg1"
 long_name = "Snakegg1"
-description = "A wood snake hops across enemy panels"
+description = "Squirming\nsnake\nattack!"
 
 [chips.snakegg2]
 name = "Snakegg2"
 long_name = "Snakegg2"
-description = "Drains HP when the target moves"
+description = "Shocking\nsnake\nattack!"
 
 [chips.snakegg3]
 name = "Snakegg3"
 long_name = "Snakegg3"
-description = "A hopping snake leaves flames behind"
+description = "Scorching\nsnake\nattack!"
 
 [chips.lockon1]
 name = "Lockon1"
 long_name = "Lockon1"
-description = "A turret locks on and fires ten shots"
+description = "Creates a\nlock on\nsatellite!"
 
 [chips.lockon2]
 name = "Lockon2"
 long_name = "Lockon2"
-description = "A turret locks on and fires ten shots"
+description = "Creates a\nlock on\nsatellite!"
 
 [chips.lockon3]
 name = "Lockon3"
 long_name = "Lockon3"
-description = "A turret locks on and fires ten shots"
+description = "Creates a\nlock on\nsatellite!"
 
 [chips.cloud]
 name = "Cloud"
 long_name = "Cloud"
-description = "A rain cloud sweeps the enemy column"
+description = "Rains up\n& down on\n1 column"
 
 [chips.cloudier]
 name = "Cloudier"
 long_name = "Cloudier"
-description = "A fast cloud sweeps the enemy column"
+description = "Rains up\n& down on\n1 column"
 
 [chips.cloudest]
 name = "Cloudest"
 long_name = "Cloudest"
-description = "A storm cloud sweeps the enemy column"
+description = "Rains up\n& down on\n1 column"
 
 [chips.drain1]
 name = "Drain1"
 long_name = "Drain1"
-description = "Dash along the row and drain HP"
+description = "Charge to\ndrain HP\nfrom enemy"
 
 [chips.drain2]
 name = "Drain2"
 long_name = "Drain2"
-description = "Dash along the row and drain HP"
+description = "Charge to\ndrain HP\nfrom enemy"
 
 [chips.drain3]
 name = "Drain3"
 long_name = "Drain3"
-description = "Dash along the row and drain HP"
+description = "Charge to\ndrain HP\nfrom enemy"
 
 [chips.dynamyt1]
 name = "Dynamyt1"
 long_name = "Dynamyt1"
-description = "Set dynamite that blasts forward"
+description = "Looks\nright for\nenemy"
 
 [chips.dynamyt2]
 name = "Dynamyt2"
 long_name = "Dynamyt2"
-description = "Set dynamite that blasts diagonally"
+description = "Looks\ndiagonally\nfor enemy"
 
 [chips.dynamyt3]
 name = "Dynamyt3"
 long_name = "Dynamyt3"
-description = "Set dynamite that blasts up and down"
+description = "Looks up &\ndown for\nenemy"
 
 [chips.woodman]
 name = "WoodMan"
 long_name = "WoodMan"
-description = "Wood spikes sweep enemy panels"
+description = "Skewer\nentire\nenemy area"
 
 [chips.woodman2]
 name = "WoodMan2"
 long_name = "WoodManV2"
-description = "Wood spikes sweep enemy panels"
+description = "Skewer\nentire\nenemy area"
 
 [chips.woodman3]
 name = "WoodMan3"
 long_name = "WoodManV3"
-description = "Wood spikes sweep enemy panels"
+description = "Skewer\nentire\nenemy area"
 
 [chips.fireman]
 name = "FireMan"
 long_name = "FireMan"
-description = "A fire beam sweeps the row"
+description = "1 row\nfire arm"
 
 [chips.fireman2]
 name = "FireMan2"
 long_name = "FireManV2"
-description = "A fire beam sweeps the row"
+description = "1 row\nfire arm"
 
 [chips.fireman3]
 name = "FireMan3"
 long_name = "FireManV3"
-description = "A fire beam sweeps the row"
+description = "1 row\nfire arm"
 
 [chips.iceman]
 name = "IceMan"
 long_name = "IceMan"
-description = "Ice spikes freeze foes on solid ground"
+description = "Blizzard\nattack on\nenemy area"
 
 [chips.iceman2]
 name = "IceMan2"
 long_name = "IceManV2"
-description = "Ice spikes freeze foes on solid ground"
+description = "Blizzard\nattack on\nenemy area"
 
 [chips.iceman3]
 name = "IceMan3"
 long_name = "IceManV3"
-description = "Ice spikes freeze foes on solid ground"
+description = "Blizzard\nattack on\nenemy area"
 
 [chips.elecman]
 name = "ElecMan"
 long_name = "ElecMan"
-description = "Lightning strikes the enemy panel"
+description = "Lightning\nhits enemy\npanel!"
 
 [chips.elecman2]
 name = "ElecMan2"
 long_name = "ElecManV2"
-description = "Lightning strikes the enemy panel"
+description = "Lightning\nhits enemy\npanel!"
 
 [chips.elecman3]
 name = "ElecMan3"
 long_name = "ElecManV3"
-description = "Lightning strikes the enemy panel"
+description = "Lightning\nhits enemy\npanel!"
 
 [chips.numbrman]
 name = "NumbrMan"
 long_name = "NumberMan"
-description = "Roll a die for 10 times its face"
+description = "DieRollx10\ndamage to\nenemy area"
 
 [chips.numbrman2]
 name = "NumbrMn2"
 long_name = "NumberManV2"
-description = "Roll a die for 20 times its face"
+description = "DieRollx20\ndamage to\nenemy area"
 
 [chips.numbrman3]
 name = "NumbrMn3"
 long_name = "NumberManV3"
-description = "Roll a die for 30 times its face"
+description = "DieRollx30\ndamage to\nenemy area"
 
 [chips.stoneman]
 name = "StoneMan"
 long_name = "StoneMan"
-description = "Drops three rocks three times"
+description = "Drops 3x3\nstones on\nenemy area"
 
 [chips.stoneman2]
 name = "StoneMn2"
 long_name = "StoneManV2"
-description = "Drops four rocks three times"
+description = "Drops 4x3\nstones on\nenemy area"
 
 [chips.stoneman3]
 name = "StoneMn3"
 long_name = "StoneManV3"
-description = "Drops five rocks three times"
+description = "Drops 5x3\nstones on\nenemy area"
 
 [chips.skullman]
 name = "SkullMan"
 long_name = "SkullMan"
-description = "A giant skull drops on the target"
+description = "Big skull\nattack on\none enemy"
 
 [chips.skullman2]
 name = "SkullMn2"
 long_name = "SkullManV2"
-description = "A giant skull drops on the target"
+description = "Big skull\nattack on\none enemy"
 
 [chips.skullman3]
 name = "SkullMn3"
 long_name = "SkullManV3"
-description = "A giant skull drops on the target"
+description = "Big skull\nattack on\none enemy"
 
 [chips.protoman]
 name = "ProtoMan"
 long_name = "ProtoMan"
-description = "Warps in and slashes the enemy column"
+description = "Hit column\nw/ nearest\nenemy"
 
 [chips.protoman2]
 name = "ProtoMn2"
 long_name = "ProtoManV2"
-description = "Warps in and slashes the enemy column"
+description = "Hit column\nw/ nearest\nenemy"
 
 [chips.protoman3]
 name = "ProtoMn3"
 long_name = "ProtoManV3"
-description = "Warps in and slashes the enemy column"
+description = "Hit column\nw/ nearest\nenemy"
 
 [chips.colorman]
 name = "ColorMan"
 long_name = "ColorMan"
-description = "Fire on the top row and water below"
+description = "Towers of\n[Aqua] &\n[Fire]!"
 
 [chips.colorman2]
 name = "ColorMn2"
 long_name = "ColorManV2"
-description = "Fire on the top row and water below"
+description = "Towers of\n[Aqua] &\n[Fire]!"
 
 [chips.colorman3]
 name = "ColorMn3"
 long_name = "ColorManV3"
-description = "Fire on the top row and water below"
+description = "Towers of\n[Aqua] &\n[Fire]!"
 
 [chips.sharkman]
 name = "SharkMan"
 long_name = "SharkMan"
-description = "Fins race along intact rows"
+description = "3-row\nshark fin\nattack"
 
 [chips.sharkman2]
 name = "SharkMn2"
 long_name = "SharkManV2"
-description = "Fins race along intact rows"
+description = "3-row\nshark fin\nattack"
 
 [chips.sharkman3]
 name = "SharkMn3"
 long_name = "SharkManV3"
-description = "Fins race along intact rows"
+description = "3-row\nshark fin\nattack"
 
 [chips.pharoman]
 name = "PharoMan"
 long_name = "PharaohMan"
-description = "Coffins fire down each open row"
+description = "3-row\ncoffin\nlaser!"
 
 [chips.pharoman2]
 name = "PharoMn2"
 long_name = "PharaohManV2"
-description = "Coffins fire down each open row"
+description = "3-row\ncoffin\nlaser!"
 
 [chips.pharoman3]
 name = "PharoMn3"
 long_name = "PharaohManV3"
-description = "Coffins fire down each open row"
+description = "3-row\ncoffin\nlaser!"
 
 [chips.shadoman]
 name = "ShadoMan"
 long_name = "ShadowMan"
-description = "Three shadows aim at the enemy"
+description = "Split into\n3 for star\nattack"
 
 [chips.shadoman2]
 name = "ShadoMn2"
 long_name = "ShadowManV2"
-description = "Three shadows aim at the enemy"
+description = "Split into\n3 for star\nattack"
 
 [chips.shadoman3]
 name = "ShadoMn3"
 long_name = "ShadowManV3"
-description = "Three shadows aim at the enemy"
+description = "Split into\n3 for star\nattack"
 
 [chips.magicman]
 name = "MagicMan"
 long_name = "MagicMan"
-description = "Stop at the first foe in the row"
+description = "Magic fire\n=instant\ndelete!?"
 
 [chips.magicman2]
 name = "MagicMn2"
 long_name = "MagicManV2"
-description = "Stop at the first foe in the row"
+description = "Magic fire\n=instant\ndelete!?"
 
 [chips.magicman3]
 name = "MagicMn3"
 long_name = "MagicManV3"
-description = "Stop at the first foe in the row"
+description = "Magic fire\n=instant\ndelete!?"
 
 [chips.bombman]
 name = "BombMan"
 long_name = "BombMan"
-description = "Cross blast three panels ahead"
+description = "Enemy area\nCrossBomb\nDepth=3"
 
 [chips.bombman2]
 name = "BombMan2"
 long_name = "BombManV2"
-description = "Cross blast three panels ahead"
+description = "Enemy area\nCrossBomb\nDepth=3"
 
 [chips.bombman3]
 name = "BombMan3"
 long_name = "BombManV3"
-description = "Cross blast three panels ahead"
+description = "Enemy area\nCrossBomb\nDepth=3"
 
 [chips.bass]
 name = "Bass"
 long_name = "Bass"
-description = "A barrage across all three rows"
+description = "Explodes\non entire\narea!"
 
 [chips.hvystamp]
 name = "HvyStamp"
