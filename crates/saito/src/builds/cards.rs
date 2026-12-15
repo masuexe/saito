@@ -519,7 +519,9 @@ pub fn key(r: &Data) -> Option<String> {
 /// Effect record `r` as a line, its text from `text` by its key; none
 /// without one (an effect the card screen doesn't show).
 pub fn line(r: &Data, text: impl Fn(&str) -> Option<String>, named: Named) -> Option<Line> {
-    let template = text(&key(r)?)?;
+    // Some amounts encode a named choice such as a color or a panel type.
+    let key = key(r)?;
+    let template = r.field("amount").int().and_then(|n| text(&format!("{key}.{n}"))).or_else(|| text(&key))?;
     let kind = match r.field("kind") {
         Data::Str(k) => Some(k.as_str()),
         _ => None,
@@ -576,6 +578,27 @@ pub fn fill(template: &str, r: &Data, named: Named) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn exe4_chinese_effects_distinguish_weapons_and_encoded_values() {
+        let content = saito_match::testing::exe4_content();
+        let dir = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../content"));
+        let zh = saito_content::locale::load_for(dir, &["exe4".into()], "zh-Hans").unwrap().unwrap();
+        let names = Names { content: &content, strings: Some(&zh) };
+        for (id, expected) in [
+            ("014-panel-change", "地面转换：金属"),
+            ("019-buster-attack-10", "子弹攻击力10"),
+            ("024-charge-shot-switch", "集气射击：泡沫散弹"),
+            ("040-b-left-ability-activation", "B+←：随机陷阱"),
+            ("078-first-life-aura", "开场梦之灵"),
+            ("090-megaman-color-change", "洛克人颜色：绿色"),
+            ("108-weapon-change", "B键：水枪"),
+        ] {
+            let h = saito_match::ids::entry(&content, "exe4", "patch_cards", id).unwrap();
+            let got = lines(&names, h, None, &|_, _| None).unwrap();
+            assert!(got.iter().any(|line| line.text == expected), "{id}: {got:?}");
+        }
+    }
 
     fn record(fields: &[(&str, Data)]) -> Data {
         Data::map(fields.iter().map(|(k, v)| (*k, v.clone())))
