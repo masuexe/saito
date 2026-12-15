@@ -70,6 +70,12 @@ msgstr "네 카와리미는 왜 EXE 4·5·6이랑 똑같아?"
 msgid "The text in Settings is spilling out of its box again!"
 msgstr "설정 글자가 또 또 또 칸 밖으로 튀어나왔어!"
 
+msgid "When can we play Sniper Milk Frog in saito?"
+msgstr "saito에서 저격 밀크개구리는 언제 플레이할 수 있어?"
+
+msgid "If the bug icon is an insect, does that make MegaMan a Matou?"
+msgstr "버그 아이콘이 벌레라면 록맨도 마토 가문 사람 아냐?"
+
 msgid "ElementMan cycles through Fire, Aqua, Elec and Wood in that order."
 msgstr "엘리먼트맨의 속성은 불 → 물 → 전기 → 나무 순서로 바뀌어!"
 
