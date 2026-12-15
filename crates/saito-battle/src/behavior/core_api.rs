@@ -1364,6 +1364,55 @@ impl CoreApi for Battle {
         self.hands[side as usize & 1].advance();
     }
 
+    fn hand_remaining(&self, side: u8) -> u8 {
+        self.hands[side as usize & 1].remaining()
+    }
+
+    fn push_hand_chip(
+        &mut self,
+        side: u8,
+        chip: ChipHandle,
+        damage: u16,
+        attack_bonus: u16,
+        charge_bonus: u16,
+    ) -> ApiResult<bool> {
+        let Some(chip) = self.chip_from_api("push_hand_chip", Some(chip))? else {
+            return Ok(false);
+        };
+        let resolved = if damage == 0 { crate::hand::chip_damage(self, Some(chip), side) } else { damage };
+        Ok(self.hands[side as usize & 1].push_real_op(chip, resolved, attack_bonus, charge_bonus))
+    }
+
+    fn side_gauge(&self, side: u8) -> u16 {
+        self.sides[side as usize & 1].gauge
+    }
+
+    fn set_side_gauge(&mut self, side: u8, n: u16) {
+        self.sides[side as usize & 1].gauge = n.min(crate::hud::CustomGauge::FULL);
+    }
+
+    fn gauge_rate(&self) -> u16 {
+        self.gauge.rate
+    }
+
+    fn side_input(&self, side: u8) -> (u16, u16, u16) {
+        let inp = self.inputs[side as usize & 1];
+        (inp.held, inp.pressed, inp.released)
+    }
+
+    fn player_folder(&self, side: u8) -> Vec<ChipHandle> {
+        self.setup.players[side as usize & 1]
+            .folder
+            .chips
+            .iter()
+            .filter_map(|slot| slot.map(|c| c.id))
+            .collect()
+    }
+
+    fn set_real_op_hud(&mut self, side: u8, hud: Option<saito_content_api::RealOpHud>) {
+        self.real_op_hud[side as usize & 1] = hud;
+    }
+
     fn hand_entry(&self, side: u8, i: u8, f: HandField) -> Value {
         let h = &self.hands[side as usize & 1];
         let i = i as usize;

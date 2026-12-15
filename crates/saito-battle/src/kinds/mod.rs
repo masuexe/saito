@@ -315,7 +315,9 @@ pub(crate) fn gauge_damage(b: &Battle, side: u8) -> u16 {
 
 /// [`gauge_damage`] with `full` for a full gauge (EXE4's formula 45 gives 0).
 fn gauge_damage_or(b: &Battle, side: u8, full: u16) -> u16 {
-    let gauge = if b.round.flags & crate::battle::battle_flags::OWN_GAUGES != 0 {
+    let gauge = if b.game_rules().flow.real_operation() {
+        b.sides[side as usize & 1].gauge as u32
+    } else if b.round.flags & crate::battle::battle_flags::OWN_GAUGES != 0 {
         b.sides[side as usize & 1].gauge as u32 + 0x1500
     } else {
         b.gauge.value as u32

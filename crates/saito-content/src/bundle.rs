@@ -523,13 +523,15 @@ mod tests {
         if option_env!("SAITO_PACKAGED").is_some() {
             let with_exe1 = option_env!("SAITO_ENABLE_EXE1").is_some();
             let with_oss = option_env!("SAITO_ENABLE_OSS").is_some();
-            assert_eq!(BUNDLED.len(), 5 + usize::from(with_exe1) + usize::from(with_oss));
+            let with_exe45 = option_env!("SAITO_ENABLE_EXE45").is_some();
+            assert_eq!(BUNDLED.len(), 5 + usize::from(with_exe1) + usize::from(with_oss) + usize::from(with_exe45));
             assert_eq!(bundled_id("exe1").is_some(), with_exe1);
             assert_eq!(bundled_id("oss").is_some(), with_oss);
+            assert_eq!(bundled_id("exe45").is_some(), with_exe45);
             let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../content");
             let line = store.list().into_iter().next().expect("seeded bundle").record.line;
-            for game in ["exe1", "exe2", "exe3", "exe4", "exe5", "exe6", "oss"] {
-                if game == "exe1" && !with_exe1 || game == "oss" && !with_oss {
+            for game in ["exe1", "exe2", "exe3", "exe4", "exe45", "exe5", "exe6", "oss"] {
+                if game == "exe1" && !with_exe1 || game == "oss" && !with_oss || game == "exe45" && !with_exe45 {
                     continue;
                 }
                 let stored = store.newest(game, &line).expect(game);

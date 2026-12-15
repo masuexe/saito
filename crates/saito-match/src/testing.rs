@@ -73,6 +73,11 @@ pub fn oss_content() -> Arc<Content> {
     OSS.get_or_init(|| Arc::new(defined(&["oss"]).unwrap_or_else(|e| panic!("content/oss: {e}")))).clone()
 }
 
+pub fn exe45_content() -> Arc<Content> {
+    static EXE45: OnceLock<Arc<Content>> = OnceLock::new();
+    EXE45.get_or_init(|| Arc::new(defined(&["exe45"]).unwrap_or_else(|e| panic!("content/exe45: {e}")))).clone()
+}
+
 /// The rulesets of `game` on its content above, read
 /// once per test process.
 pub fn rulesets(game: &str) -> Arc<crate::ruleset::Rulesets> {
@@ -83,6 +88,7 @@ pub fn rulesets(game: &str) -> Arc<crate::ruleset::Rulesets> {
         "exe2" => exe2_content(),
         "exe3" => exe3_content(),
         "exe4" => exe4_content(),
+        "exe45" => exe45_content(),
         "exe5" => exe5_content(),
         "exe6" => exe6_content(),
         other => panic!("no test content of {other}"),

@@ -193,6 +193,7 @@ pub fn default_submenu_bgm_key(game: &str) -> String {
         "exe1" | oss_compat::ROOT => "boundless-network",
         "exe2" => "internet-world",
         "exe3" | "exe4" | "exe5" | "exe6" => "network",
+        "exe45" => "megaman-theme",
         _ => "title-screen",
     };
     track_key(game, song)

@@ -83,6 +83,7 @@ saito-updater = { path = "../saito-updater" }
 exe6-compat = { path = "../exe6-compat" }
 exe5-compat = { path = "../exe5-compat" }
 exe4-compat = { path = "../exe4-compat" }
+exe45-compat = { path = "../exe45-compat" }
 exe3-compat = { path = "../exe3-compat" }
 exe2-compat = { path = "../exe2-compat" }
 exe1-compat = { path = "../exe1-compat" }

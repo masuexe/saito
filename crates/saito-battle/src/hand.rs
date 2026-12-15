@@ -63,6 +63,48 @@ impl ChipHand {
         }
     }
 
+    /// Compact remaining chips to index `0` and append `chip` at the tail
+    /// (EXE4.5 Controller-3 real-time 5-slot queue). Returns `false` if already full.
+    pub fn push_real_op(&mut self, chip: ChipHandle, damage: u16, attack_bonus: u16, charge_bonus: u16) -> bool {
+        let start = usize::from(self.cursor).min(5);
+        let mut count = 0usize;
+        for i in start..5 {
+            if self.ids[i].is_none() {
+                break;
+            }
+            if count != i {
+                self.ids[count] = self.ids[i];
+                self.damage[count] = self.damage[i];
+                self.attack_bonus[count] = self.attack_bonus[i];
+                self.charge_bonus[count] = self.charge_bonus[i];
+                self.selection[count] = self.selection[i];
+                self.turn[count] = self.turn[i];
+                self.modifiers[count] = self.modifiers[i];
+            }
+            count += 1;
+        }
+        self.cursor = 0;
+        for i in count..6 {
+            self.ids[i] = None;
+            self.damage[i] = 0;
+            self.attack_bonus[i] = 0;
+            self.charge_bonus[i] = 0;
+            self.turn[i] = 0;
+            self.modifiers[i] = 0;
+        }
+        if count >= 5 {
+            return false;
+        }
+        self.ids[count] = Some(chip);
+        self.damage[count] = damage;
+        self.attack_bonus[count] = attack_bonus;
+        self.charge_bonus[count] = charge_bonus;
+        self.selection[count] = Some(FolderChip::new(chip, crate::content::ChipCode(0)));
+        self.turn[count] = 0;
+        self.modifiers[count] = 0;
+        true
+    }
+
     /// `sub_80108FC`: from the cursor on, the link navis' own chips (the
     /// original's last block of chips) leave the hand; the entries after each move up one
     /// (`sub_801092C`), the last staying where it was.

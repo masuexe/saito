@@ -162,6 +162,17 @@ pub struct FlowRules {
     /// (`BATTLE START!`) before resuming fighting.
     #[serde(default)]
     pub max_mode_start_banner: bool,
+    /// Continuous real-time operation mode (EXE4.5): skips `mode::CUSTOM`,
+    /// suppresses L/R custom-screen open requests, and uses per-side real-time gauges.
+    #[serde(default)]
+    real_operation: RuleExtension<bool>,
+}
+
+impl FlowRules {
+    /// Whether this game runs continuous Real Operation battles without pause-based Custom Screens.
+    pub fn real_operation(&self) -> bool {
+        self.real_operation.0
+    }
 }
 
 /// Low-HP alarm cadence (`FlowRules::low_hp_sound`).

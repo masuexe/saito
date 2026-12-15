@@ -90,9 +90,17 @@ fn decide(b: &mut Battle, r: ObjectRef) {
         hide_chip_window(b, side);
     }
     phase_timer(b, r);
-    // A controlled form (EXE6's Beast Over): the side's rules' controller
-    // decides (`sub_802D322`, the berserk).
+    // A controlled form (EXE6's Beast Over, EXE4.5 Real Operation): the side's
+    // rules' controller decides (`sub_802D322`, the berserk). In Real Operation,
+    // reactive traps (`AntiDmg`, `AntiSwrd`) still trigger before the AI runs so
+    // a triggered trap cannot leave the navi stuck immune to hits.
     if form_of(b, r).traits.has(crate::content::FormTraits::CONTROLLED) {
+        if b.game_rules().flow.real_operation() {
+            let idle_traps = request::ANTI_DAMAGE_TRIGGERED | request::ANTI_SWORD_TRIGGERED | request::GUARD;
+            if ai(b, r).requests & idle_traps != 0 {
+                return reactive_chip(b, r);
+            }
+        }
         match b.rules_controller(side as u8, r) {
             // A chip's use started: the hand's (1), or the attack's own (4).
             1 => {

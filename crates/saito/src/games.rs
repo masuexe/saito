@@ -464,8 +464,21 @@ impl Games {
 
     // Keep the general ROM source intact under the per-title choices. In
     // particular, SAITO_ROMS can supply a collection alongside either image.
+    // When EXE4.5 is enabled as a playable game, a standalone BR4J image can
+    // also serve as the ROM source on its own.
     fn with_extra_gba(&self, source: Option<RomSource>) -> Option<RomSource> {
-        let mut source = source?;
+        let mut source = match source {
+            Some(source) => source,
+            None => {
+                if crate::contents::exe45_enabled()
+                    && let Some(path) = self.extra_gba.get(EXE45.code)
+                {
+                    RomSource::Files(vec![path.clone()])
+                } else {
+                    return None;
+                }
+            }
+        };
         for (&code, path) in &self.extra_gba {
             source = source.select_file(code, path);
         }
@@ -520,6 +533,15 @@ impl Games {
             other => other,
         };
         self.source = self.with_extra_gba(base);
+        // Retry any previously missing game (e.g. EXE4.5 transitioning out of NoRoms
+        // when a standalone BR4J image is imported after startup).
+        if self.source.is_some() {
+            for entry in &mut self.list {
+                if matches!(entry.state, State::NoRoms) {
+                    entry.state = State::NotLoaded;
+                }
+            }
+        }
         self.reload_all();
     }
 

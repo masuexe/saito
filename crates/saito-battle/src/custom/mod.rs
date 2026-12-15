@@ -830,6 +830,9 @@ impl Battle {
     /// resumes, after both). Presentation (the HUD's gauge) and the
     /// recordings' comparison.
     pub fn gauge_for(&self, side: u8) -> u16 {
+        if self.game_rules().flow.real_operation() {
+            return self.sides[side as usize & 1].gauge;
+        }
         let s = &self.custom.sides[side as usize & 1];
         let keeps = !self.content.rules().custom_screen.gauge_empties_at_open;
         if keeps && self.round.mode == crate::battle::mode::CUSTOM && s.screen.is_some() && s.sent.is_none() {

@@ -207,6 +207,7 @@ impl Hash for Battle {
             custom,
             sides,
             looks: _,
+            real_op_hud: _,
             side_stats,
             navi_hit_counts,
             linked,

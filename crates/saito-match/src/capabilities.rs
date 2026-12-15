@@ -68,6 +68,8 @@ pub struct GameCapabilities {
     pub ds_sun_toggle: bool,
     /// Supports EXE5DS Danger HUD and microphone Shout (`ds_shout_enabled` / `ds_shout_max_only`).
     pub ds_shout_toggle: bool,
+    /// Chips have no distinct player-facing code letters (EXE4.5: all coded chips share code `A`).
+    pub no_chip_codes: bool,
     /// Which DS SSAR battle-voice observer profile applies to this game.
     pub ds_voice_profile: DsVoiceProfile,
 }
@@ -103,6 +105,7 @@ const EXE1: GameCapabilities = GameCapabilities {
     practice_dark_invs: false,
     ds_sun_toggle: false,
     ds_shout_toggle: false,
+    no_chip_codes: false,
     ds_voice_profile: DsVoiceProfile::Oss,
 };
 
@@ -140,6 +143,7 @@ const EXE2: GameCapabilities = GameCapabilities {
     practice_dark_invs: false,
     ds_sun_toggle: false,
     ds_shout_toggle: false,
+    no_chip_codes: false,
     ds_voice_profile: DsVoiceProfile::None,
 };
 
@@ -168,6 +172,7 @@ const EXE3: GameCapabilities = GameCapabilities {
     practice_dark_invs: false,
     ds_sun_toggle: false,
     ds_shout_toggle: false,
+    no_chip_codes: false,
     ds_voice_profile: DsVoiceProfile::None,
 };
 
@@ -196,7 +201,17 @@ const EXE4: GameCapabilities = GameCapabilities {
     practice_dark_invs: false,
     ds_sun_toggle: false,
     ds_shout_toggle: false,
+    no_chip_codes: false,
     ds_voice_profile: DsVoiceProfile::None,
+};
+
+const EXE45: GameCapabilities = GameCapabilities {
+    flat_standard_copy_limit: true,
+    default_standard_copies: 3,
+    default_mega_copies: 1,
+    default_giga_copies: 1,
+    no_chip_codes: true,
+    ..UNKNOWN
 };
 
 const EXE5: GameCapabilities = GameCapabilities {
@@ -224,6 +239,7 @@ const EXE5: GameCapabilities = GameCapabilities {
     practice_dark_invs: true,
     ds_sun_toggle: true,
     ds_shout_toggle: true,
+    no_chip_codes: false,
     ds_voice_profile: DsVoiceProfile::Exe5Ds,
 };
 
@@ -252,6 +268,7 @@ const EXE6: GameCapabilities = GameCapabilities {
     practice_dark_invs: false,
     ds_sun_toggle: false,
     ds_shout_toggle: false,
+    no_chip_codes: false,
     ds_voice_profile: DsVoiceProfile::None,
 };
 
@@ -280,6 +297,7 @@ const UNKNOWN: GameCapabilities = GameCapabilities {
     practice_dark_invs: false,
     ds_sun_toggle: false,
     ds_shout_toggle: false,
+    no_chip_codes: false,
     ds_voice_profile: DsVoiceProfile::None,
 };
 
@@ -363,6 +381,7 @@ pub fn for_game(game: &str) -> GameCapabilities {
         "exe2" => EXE2,
         "exe3" => EXE3,
         "exe4" => EXE4,
+        "exe45" => EXE45,
         "exe5" => EXE5,
         "exe6" => EXE6,
         _ => UNKNOWN,
@@ -444,6 +463,15 @@ mod tests {
         assert!(!e6.ruleset_sub_modes);
         assert!(e6.random_battle);
         assert!(!e6.practice_dark_invs);
+
+        let e45 = for_game("exe45");
+        assert!(e45.flat_standard_copy_limit);
+        assert_eq!(e45.default_standard_copies, 3);
+        assert_eq!(e45.default_mega_copies, 1);
+        assert_eq!(e45.default_giga_copies, 1);
+        assert!(e45.no_chip_codes);
+        assert!(!e45.regular_mb_limit);
+        assert!(!e45.mb_tier_copy_limits);
 
         assert_eq!(for_game("unknown"), GameCapabilities::default());
     }

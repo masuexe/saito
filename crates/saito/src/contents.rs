@@ -110,6 +110,11 @@ pub fn oss_enabled() -> bool {
     option_env!("SAITO_ENABLE_OSS").is_some() || std::env::var_os("SAITO_ENABLE_OSS").is_some()
 }
 
+/// Rockman EXE 4.5 Real Operation (`BR4J`) can be developed and enabled independently.
+pub fn exe45_enabled() -> bool {
+    option_env!("SAITO_ENABLE_EXE45").is_some() || std::env::var_os("SAITO_ENABLE_EXE45").is_some()
+}
+
 /// Whether EXE2 is exposed as a playable game (enabled by default since v0.14.0).
 pub fn exe2_enabled() -> bool {
     true
@@ -123,6 +128,7 @@ pub fn exe3_enabled() -> bool {
 fn is_playable_game(game: &str) -> bool {
     (game != exe1_compat::ROOT || exe1_enabled())
         && (game != oss_compat::ROOT || oss_enabled())
+        && (game != exe45_compat::ROOT || exe45_enabled())
         && (game != exe2_compat::ROOT || exe2_enabled())
         && (game != "exe3" || exe3_enabled())
 }
