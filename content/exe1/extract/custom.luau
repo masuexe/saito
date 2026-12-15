@@ -43,13 +43,6 @@ custom.ADD_PICTURE = {
 custom.ADD_BUTTON = "add"
 
 local FAMILY_TO_ROM_ELEMENT: { number } = { 2, 3, 1, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }
-local ELEM_EXTRA_NIBBLES: { [number]: { number } } = {
-    [0] = {},
-    [1] = { 4, 12 },
-    [2] = { 8, 9, 12 },
-    [3] = { 7 },
-    [4] = { 13 },
-}
 
 local function signed_byte(n: number): number
     local b = band(n, 0xFF)
@@ -235,8 +228,16 @@ function custom.custom(set: Set, names: AssetNames): CustomScreen
     local elem_icons: { Tiles } = {}
     local elem_colors: { { number } } = {}
     local elem_base = at(rom, ELEMENT_ICONS)
+    -- Keep AREE's ring, but use AREJ's frameless slash instead of the AREE dot.
+    -- Supply the frame explicitly: the twelve neutral families would otherwise
+    -- make automatic frame detection treat the slash as part of every icon.
+    local elem_frame = remap_tiles(rom, elem_base + 0x80, 0x80, { [4] = 3, [12] = 3 }) -- erase Elec
+    local slash = remap_tiles(set.AREJ, at(set.AREJ, ELEMENT_ICONS), 0x80, { [3] = 0 })
+    -- Keep index 10: the corner highlights and Wood's leaf vein share it.
+    local clear_frame = { [2] = 0, [3] = 0, [15] = 0 }
     for _, rom_el in FAMILY_TO_ROM_ELEMENT do
-        table.insert(elem_icons, gba.tiles(rom, elem_base + 0x80 * rom_el, 0x80))
+        local symbol = if rom_el == 0 then slash else remap_tiles(rom, elem_base + 0x80 * rom_el, 0x80, clear_frame)
+        table.insert(elem_icons, symbol)
         table.insert(elem_colors, icon_tail)
     end
 
@@ -322,6 +323,7 @@ function custom.custom(set: Set, names: AssetNames): CustomScreen
         },
         codes = codes_strip,
         elements = gba.join(elem_icons),
+        element_frame = elem_frame,
         element_colors = elem_colors,
         digits = digits_strip,
         empty_icon = gba.tiles(rom, at(rom, EMPTY_ICON), 0x80),
