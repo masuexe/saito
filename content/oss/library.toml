@@ -1,3 +1,5 @@
+chip_icons_by_element = true
+
 [chips]
 standard = [
     "cannon",

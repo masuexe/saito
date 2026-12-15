@@ -163,6 +163,8 @@ pub fn read(pack: &Path, game: &str) -> Result<Presentation, String> {
         .map_or(Ok(SpritesFile::default()), |t| toml::from_str::<SpritesFile>(&t).map_err(|e| format!("{game}/{}: {e}", packs::SPRITES_FILE)))?;
     let mut p = parse(game, backgrounds, music)?;
     p.sprites = parse_sprites(game, sprites)?;
+    // Like the folder editor, tolerate missing or invalid optional library metadata.
+    p.chip_icons_by_element = crate::library::load(pack).ok().flatten().is_some_and(|lib| lib.chip_icons_by_element);
     Ok(p)
 }
 

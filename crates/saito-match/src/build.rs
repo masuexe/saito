@@ -1584,10 +1584,11 @@ pub type LibraryRank<'a> = &'a dyn Fn(&str) -> Option<(usize, usize)>;
 /// What a list shows of `chip`.
 pub fn chip_info(content: &Content, given: Option<&saito_battle::given::Given>, chip: ChipHandle, rank: LibraryRank) -> ChipInfo {
     let record = content.chip(chip);
+    let family = content.chip_icon_family(chip);
     ChipInfo {
         chip,
-        family: record.family,
-        family_name: content.rules().chip_families.name(record.family).map(str::to_string),
+        family,
+        family_name: content.rules().chip_families.name(family).map(str::to_string),
         element: record.element,
         class: record.class,
         dark: record.flags.has(ChipFlags::DARK),
