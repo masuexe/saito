@@ -454,12 +454,6 @@ msgstr "已记录 {} 局（GBA：{} · 合集：{} · NDS：{}）"
 msgid "Quick shout"
 msgstr "一键呐喊"
 
-msgid "EXE5DS ROM"
-msgstr "EXE5DS ROM"
-
-msgid "Not set (using GBA fallback; choose a .nds ROM for authentic Sol Cross, Danger art & DS audio)"
-msgstr "未设置（当前使用 GBA 替代素材；导入 .nds ROM 可显示原版太阳交错、危机头像及 DS 音画）"
-
 msgid "EXE4 cut-in sound"
 msgstr "EXE4 插入音效"
 
@@ -958,12 +952,6 @@ msgstr "各世代独立配色，切换作品时会播放切色转场特效。"
 msgid "One accent color is shared across all games."
 msgstr "所有作品共用同一套界面主题色。"
 
-msgid "Operate Shooting Star is available."
-msgstr "OSS 已可游玩。"
-
-msgid "Choose the Japanese DS game (B6XJ) to play Operate Shooting Star."
-msgstr "选择日版 DS 游戏镜像（B6XJ）即可游玩 OSS。"
-
 msgid "Y · Shield / Navi left"
 msgstr "Y · 护盾 / 切换领航员（左）"
 
@@ -1043,3 +1031,15 @@ msgstr "更换"
 
 msgid "Import"
 msgstr "导入"
+
+msgid "No file selected"
+msgstr "尚未选择文件"
+
+msgid "Load failed"
+msgstr "加载失败"
+
+msgid "Missing or invalid file"
+msgstr "文件不存在或格式无效"
+
+msgid "Collection not found"
+msgstr "未找到合集"
