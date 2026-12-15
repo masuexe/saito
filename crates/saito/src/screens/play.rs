@@ -3314,6 +3314,9 @@ impl Play {
 impl Screen for Play {
     fn can_swipe_game(&self) -> bool {
         matches!(self.stage, Stage::Idle)
+            && self.pending_connect.is_none()
+            && self.pending_room_join.is_none()
+            && self.pending_create.is_none()
             && self.naming.is_none()
             && self.direct.is_none()
             && self.boxes.is_none()
@@ -3328,6 +3331,7 @@ impl Screen for Play {
     fn show(&mut self, shell: &mut Shell) {
         // Another game was selected: its builds, and no link of the one before (nor what an import made).
         if self.builds_of.as_deref() != shell.game() {
+            self.pending_connect = None;
             self.notice.clear();
             self.build_search.clear();
             self.build_search_open = false;
@@ -3455,6 +3459,7 @@ impl Screen for Play {
     }
 
     fn hide(&mut self, shell: &mut Shell) {
+        self.pending_connect = None;
         // (Another screen: whoever was linked is left.)
         if let Some(session) = self.session.take() {
             session.leave();
@@ -4448,6 +4453,10 @@ impl Screen for Play {
                 self.show_room_browser(shell);
             }
         }
+        // The game can change before the new list is shown, while its assets load.
+        if self.builds_of.as_deref() != shell.game() {
+            self.pending_connect = None;
+        }
         let connect_arrived = self.pending_connect.as_ref().and_then(|(_, _, slot)| slot.borrow_mut().take());
         if let Some(outcome) = connect_arrived {
             let (way, registry_ctx, _) = self.pending_connect.take().unwrap();
@@ -4779,6 +4788,13 @@ mod tests {
     #[test]
     fn only_the_idle_build_list_accepts_game_swipes() {
         let mut play = Play::default();
+        assert!(play.can_swipe_game());
+        play.pending_connect = Some((Way::Invite, None, Default::default()));
+        assert!(!play.can_swipe_game());
+        play.pending_connect = None;
+        play.pending_room_join = Some(("exe2".into(), "K7M2QX".into()));
+        assert!(!play.can_swipe_game());
+        play.pending_room_join = None;
         assert!(play.can_swipe_game());
         play.build_search_open = true;
         assert!(!play.can_swipe_game());
