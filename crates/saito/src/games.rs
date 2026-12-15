@@ -270,6 +270,7 @@ pub struct Games {
     extra_sound: HashMap<String, Arc<saito_audio::m4a::SoundBank>>,
     /// The `RomSource` for which optional extra sound loading was already kicked off.
     extra_sound_source: Option<RomSource>,
+    extra_sound_pending: usize,
     /// Changes when another game's music becomes available, even during a practice battle.
     pub music_revision: u64,
 }
@@ -522,6 +523,34 @@ impl Games {
         self.reload_all();
     }
 
+    pub(crate) fn oss_file(&self) -> Option<&Path> {
+        let (RomSource::Files(files) | RomSource::WithFiles { files, .. }) = self.source.as_ref()? else { return None };
+        files.iter().find(|p| saito_files::is_file(p) && !Self::ds_images(p).is_empty()).map(PathBuf::as_path)
+    }
+
+    pub(crate) fn clear_oss(&mut self, path: &Path) {
+        self.chosen.retain(|p| p != path);
+        let Some(RomSource::Files(files) | RomSource::WithFiles { files, .. }) = &mut self.source else { return };
+        if !files.iter().any(|p| p == path) {
+            return;
+        }
+        files.retain(|p| p != path);
+        if files.is_empty() {
+            self.source = match self.source.take() {
+                Some(RomSource::WithFiles { base, .. }) => Some(*base),
+                _ => None,
+            };
+        }
+        self.reload_where(|id| id == exe1_compat::ROOT || id == oss_compat::ROOT);
+        let has_alternate = self.oss_file().is_some();
+        if let Some(entry) = self.list.iter_mut().find(|e| e.id == oss_compat::ROOT)
+            && matches!(entry.state, State::NotLoaded | State::Loading(_) | State::Failed)
+        {
+            entry.state = if has_alternate { State::NotLoaded } else { State::NoRoms };
+        }
+        self.music_revision += 1;
+    }
+
     /// Keep desktop images in place. For a temporary mobile/web selection
     /// use the existing per-game copy store. The selected file is read only.
     pub fn import_oss(&mut self, path: &Path) -> Result<(), String> {
@@ -536,6 +565,9 @@ impl Games {
         }
         drop(bytes);
         let source = if saito_dialogs::FOLDERS_READ_AGAIN {
+            // Keep discovery in sync when replacing a previously saved standalone image.
+            self.chosen.retain(|p| !saito_files::is_file(p) || Self::ds_images(p).is_empty());
+            self.chosen.push(path.to_owned());
             match self.source.take() {
                 Some(previous) => previous.select_file(oss_compat::GAME_CODE, path),
                 None => RomSource::Files(files),
@@ -696,6 +728,10 @@ impl Games {
         self.extra_sound.insert(id.to_string(), bank);
     }
 
+    pub(crate) fn extra_sound_loading(&self) -> bool {
+        self.extra_sound_source.is_none() || self.extra_sound_pending > 0
+    }
+
     fn media_source(&self) -> Option<RomSource> {
         self.source.clone().or_else(|| {
             (!self.extra_gba.is_empty()).then(|| RomSource::Files(self.extra_gba.values().cloned().collect()))
@@ -711,6 +747,7 @@ impl Games {
         }
         self.extra_sound_source = Some(source.clone());
         let selected = self.extra_gba.clone();
+        self.extra_sound_pending += 1;
         let started = saito_threads::spawn("loading extra bgm", move || {
             let mut banks = Vec::new();
             for &(game, _) in saito_extract::EXTRA_BGM_GAMES {
@@ -718,11 +755,13 @@ impl Games {
                     banks.push((game.to_string(), Arc::new(bank)));
                 }
             }
-            if banks.is_empty() {
-                return;
-            }
             let _ = slint::invoke_from_event_loop(move || {
                 crate::with_app(|app| {
+                    app.shell.games.extra_sound_pending -= 1;
+                    if banks.is_empty() {
+                        crate::screens::settings::show_extra_gba(&app.shell);
+                        return;
+                    }
                     // An image can be cleared while the startup task is reading it.
                     banks.retain(|(game, _)| {
                         [EXE45, EXEGP].iter().all(|title| {
@@ -736,6 +775,7 @@ impl Games {
             });
         });
         if let Err(why) = started {
+            self.extra_sound_pending -= 1;
             crate::errors::log("starting extra bgm loading", &why);
         }
     }
@@ -1014,6 +1054,7 @@ impl Games {
             others: Vec::new(),
             extra_sound: HashMap::new(),
             extra_sound_source: None,
+            extra_sound_pending: 0,
             music_revision: 0,
         }
     }
@@ -1046,7 +1087,7 @@ impl Games {
     pub fn load(&mut self, id: &str, lang: &str, told: impl Fn(String, Step) + Send + Sync + 'static) {
         let options = self.options(id, None);
         let Some(entry) = self.list.iter_mut().find(|e| e.id == id) else { return };
-        if !matches!(entry.state, State::NotLoaded) {
+        if !matches!(entry.state, State::NotLoaded) || entry.reload_pending {
             return;
         }
         entry.state = State::Loading(0.0);
@@ -1289,6 +1330,14 @@ impl Games {
     /// A part of `id`'s loading ended: how far it is now, or the game (or why there is none: to the log).
     pub fn step(&mut self, id: &str, step: Step) {
         let Some(entry) = self.list.iter_mut().find(|e| e.id == id) else { return };
+        // A removed image can still have a worker finishing its last read.
+        // Keep the new availability even if another image was selected in the meantime.
+        if entry.reload_pending && !matches!(entry.state, State::Loading(_)) {
+            if matches!(step, Step::Done(_)) {
+                entry.reload_pending = false;
+            }
+            return;
+        }
         entry.state = match step {
             Step::Progress(p) => State::Loading(p),
             Step::Done(_) if entry.reload_pending => {
@@ -2202,6 +2251,42 @@ mod tests {
         fake_ds[0x48..0x4C].copy_from_slice(&0x240u32.to_le_bytes());
         fake_ds[0x4C..0x50].copy_from_slice(&0x08u32.to_le_bytes());
         std::fs::write(path, fake_ds).unwrap();
+    }
+
+    #[test]
+    fn removing_oss_preserves_the_file_and_collection_and_discards_late_results() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("oss.nds");
+        write_oss_header(&path);
+        let base = RomSource::Collection(Install { data: dir.path().into(), archives: vec![] });
+        let mut games = Games::of(vec![Entry::of("oss", State::Loading(0.4)), Entry::of("exe1", State::Loading(0.5))]);
+        games.chosen.push(path.clone());
+        games.source = Some(base.clone().with_files(vec![path.clone()]));
+        games.clear_oss(&path);
+        games.step("oss", Step::Progress(0.8));
+        games.step("oss", Step::Done(Err("old read".into())));
+        assert!(matches!(games.list[0].state, State::NoRoms));
+        assert!(!games.list[0].reload_pending);
+        assert!(games.list[1].reload_pending);
+        assert_eq!(games.source, Some(base));
+        assert!(games.chosen.is_empty());
+        assert!(path.exists());
+    }
+
+    #[test]
+    fn removing_the_only_oss_image_allows_a_new_selection_before_the_old_read_finishes() {
+        let mut games = Games::of(vec![Entry::of("oss", State::Loading(0.4))]);
+        let path = PathBuf::from("oss.nds");
+        games.source = Some(RomSource::Files(vec![path.clone()]));
+        games.clear_oss(&path);
+        assert!(games.source.is_none());
+        assert!(games.playable().is_empty());
+        games.list[0].state = State::NotLoaded;
+        games.step("oss", Step::Progress(0.9));
+        games.step("oss", Step::Done(Err("old read".into())));
+        assert!(matches!(games.list[0].state, State::NotLoaded));
+        assert!(!games.list[0].reload_pending);
+        assert_eq!(games.take_notice(), None);
     }
 
     #[test]

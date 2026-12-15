@@ -219,8 +219,14 @@ export global SettingsView {
     // Optional EXE5DS (.nds) ROM filename for DS-authentic SolCross, Danger HUD art & arranged battle music (empty = GBA fallback).
     in property <string> exe5ds-rom;
     in property <bool> oss-loaded;
-    out property <string> gba-loaded: @tr("Loaded");
-    out property <string> gba-unavailable: @tr("Unavailable");
+    out property <string> asset-loaded: @tr("Loaded");
+    out property <string> asset-loading: @tr("Loading");
+    in property <string> collection-status;
+    in property <string> oss-rom;
+    in property <bool> oss-rom-clearable;
+    out property <string> asset-failed: @tr("Load failed");
+    out property <string> asset-invalid: @tr("Missing or invalid file");
+    out property <string> folder-missing: @tr("Collection not found");
     in property <string> exe45-rom;
     in property <bool> exe45-rom-clearable;
     in property <string> exegp-rom;
@@ -397,7 +403,6 @@ component SettingLabel inherits Rectangle {
 component RomSetting inherits Rectangle {
     in property <string> label;
     in property <string> note;
-    in property <bool> cut;
     in property <string> nav;
     in property <bool> clearable;
     in property <length> control-x;
@@ -408,8 +413,8 @@ component RomSetting inherits Rectangle {
     height: description.height;
     description := SettingLabel {
         label: root.label;
-        note: root.note;
-        cut: root.cut;
+        note: root.note == "" ? @tr("No file selected") : root.note;
+        cut: true;
         row-height: parent.stack-buttons ? 94px : 48px;
         control-x: root.control-x;
         control-width: root.control-width;
@@ -433,7 +438,7 @@ component RomSetting inherits Rectangle {
         width: parent.clear-w;
         nav: root.clearable ? root.nav + "-clear" : "";
         kind: ButtonKind.ghost;
-        text: I18n.upper(@tr("Clear"));
+        text: I18n.upper(@tr("Remove"));
     }
 }
 
@@ -2196,7 +2201,7 @@ component SettingsPage inherits Page {
                     height: collection-row.height;
                     collection-row := SettingLabel {
                         label: @tr("Collection folder");
-                        note: @tr("Choose a Vol. 1 / Vol. 2 install folder, or one folder holding exe*.dat and vol1.dat / vol2.dat (ROMs & HD art together).");
+                        note: SettingsView.collection-status != "" ? SettingsView.collection-status : @tr("Choose a Vol. 1 / Vol. 2 install folder, or one folder holding exe*.dat and vol1.dat / vol2.dat (ROMs & HD art together).");
                         control-x: root.control-x;
                         control-width: root.control-width;
                     }
@@ -2210,29 +2215,18 @@ component SettingsPage inherits Page {
                     }
                 }
 
-                if (Shell.oss-enabled || SettingsView.show-exe1-oss-settings) && root.row-shown(61): Rectangle {
-                    height: oss-row.height;
-                    oss-row := SettingLabel {
-                        label: "OSS (.nds)";
-                        note: SettingsView.oss-loaded ? @tr("Operate Shooting Star is available.") : @tr("Choose the Japanese DS game (B6XJ) to play Operate Shooting Star.");
-                        control-x: root.control-x;
-                        control-width: root.control-width;
-                    }
-
-                    Button {
-                        x: root.control-x;
-                        y: 4px;
-                        tight: Theme.phone;
-                        width: min(self.natural-width, root.control-width);
-                        nav: "set.oss-rom";
-                        text: I18n.upper(@tr("Choose file"));
-                    }
+                if (Shell.oss-enabled || SettingsView.show-exe1-oss-settings) && root.row-shown(61): RomSetting {
+                    label: "OSS (.nds)";
+                    note: SettingsView.oss-rom;
+                    nav: "set.oss-rom";
+                    clearable: SettingsView.oss-rom-clearable;
+                    control-x: root.control-x;
+                    control-width: root.control-width;
                 }
 
                 if root.row-shown(65): RomSetting {
                     label: "EXE4.5 (.gba)";
-                    note: SettingsView.exe45-rom == "" ? @tr("Choose a Japanese {} ROM for music and battle backgrounds.", "BR4J") : SettingsView.exe45-rom;
-                    cut: SettingsView.exe45-rom != "";
+                    note: SettingsView.exe45-rom;
                     nav: "set.exe45-rom";
                     clearable: SettingsView.exe45-rom-clearable;
                     control-x: root.control-x;
@@ -2241,8 +2235,7 @@ component SettingsPage inherits Page {
 
                 if root.row-shown(66): RomSetting {
                     label: "EXEGP (.gba)";
-                    note: SettingsView.exegp-rom == "" ? @tr("Choose a Japanese {} ROM for music and battle backgrounds.", "A89J") : SettingsView.exegp-rom;
-                    cut: SettingsView.exegp-rom != "";
+                    note: SettingsView.exegp-rom;
                     nav: "set.exegp-rom";
                     clearable: SettingsView.exegp-rom-clearable;
                     control-x: root.control-x;
@@ -2269,9 +2262,8 @@ component SettingsPage inherits Page {
                 }
 
                 if root.row-shown(53): RomSetting {
-                    label: @tr("EXE5DS ROM");
-                    note: SettingsView.exe5ds-rom == "" ? @tr("Not set (using GBA fallback; choose a .nds ROM for authentic Sol Cross, Danger art & DS audio)") : SettingsView.exe5ds-rom;
-                    cut: SettingsView.exe5ds-rom != "";
+                    label: "EXE5DS (.nds)";
+                    note: SettingsView.exe5ds-rom;
                     nav: "set.exe5ds-rom";
                     clearable: SettingsView.exe5ds-rom-clearable;
                     control-x: root.control-x;

@@ -124,7 +124,7 @@ fn group_of(id: &str) -> Option<i32> {
         "set.music" | "set.music-mute" | "set.effects" | "set.effects-mute" | "set.music-library" | "set.favorite-bgm" | "set.menu-bgm" | "set.exe4-cut-in-sfx" | "set.exe5ds-music" | "set.exe5ds-voices" | "set.oss-voices" | "set.mic-shout" | "set.mic-sensitivity" | "set.mic-test" | "set.quick-shout-tier" => 4,
         "set.key" | "set.button" | "set.reset" | "set.keyboard-only" | "set.input-display" | "set.modern-mode" | "set.modern-preset" | "set.landscape-pad" | "set.touch-layout" => 5,
         "set.delay" | "set.server" | "set.auto-upload" => 6,
-        "set.collection" | "set.exe45-rom" | "set.exe45-rom-clear" | "set.exegp-rom" | "set.exegp-rom-clear" | "set.oss-rom" | "set.hd-chip-art-import" | "set.exe5ds-rom" | "set.exe5ds-rom-clear" | "set.nearby" | "set.nearby.send" | "set.folder" | "set.folder-move" | "set.install-folder" | "set.install-move" | "set.abd-format" | "set.abd-export" => 7,
+        "set.collection" | "set.exe45-rom" | "set.exe45-rom-clear" | "set.exegp-rom" | "set.exegp-rom-clear" | "set.oss-rom" | "set.oss-rom-clear" | "set.hd-chip-art-import" | "set.exe5ds-rom" | "set.exe5ds-rom-clear" | "set.nearby" | "set.nearby.send" | "set.folder" | "set.folder-move" | "set.install-folder" | "set.install-move" | "set.abd-format" | "set.abd-export" => 7,
         "set.about" => 8,
         _ => return None,
     })
@@ -1000,6 +1000,10 @@ fn show_menu_bgm(shell: &Shell) {
     );
 }
 
+fn asset_name(path: &std::path::Path) -> String {
+    path.file_name().unwrap_or(path.as_os_str()).to_string_lossy().into_owned()
+}
+
 pub(crate) fn show_extra_gba(shell: &Shell) {
     let ui = shell.ui();
     let view = ui.global::<SettingsView>();
@@ -1009,11 +1013,14 @@ pub(crate) fn show_extra_gba(shell: &Shell) {
         let configured = shell.games.extra_gba_file(title);
         let loaded = shell.games.extra_sound(title.game).is_some();
         let env = std::env::var_os(title.env).map(std::path::PathBuf::from);
-        let status = if loaded { view.get_gba_loaded() } else { view.get_gba_unavailable() };
+        let status = view.get_asset_loaded();
         if let Some(path) = saved.or(env.as_ref()) {
-            let file = path.file_name().unwrap_or_default().to_string_lossy();
+            let file = asset_name(path);
             let origin = if saved.is_none() { format!(" ({})", title.env) } else { String::new() };
-            let status = if configured.is_some() { status } else { view.get_gba_unavailable() };
+            if configured.is_none() || (!loaded && !shell.games.extra_sound_loading()) {
+                return format!("{} · {} ({file})", view.get_asset_failed(), view.get_asset_invalid()).into();
+            }
+            let status = if loaded { status } else { view.get_asset_loading() };
             format!("{status} · {file}{origin}").into()
         } else if loaded {
             format!("{status} · {}", title.code).into()
@@ -1087,31 +1094,60 @@ pub fn show_values(shell: &Shell, binding: &Binding) {
     view.set_hd_chip_art(s.hd_chip_art);
     view.set_has_hd_art(shell.games.has_all_hd_art());
     show_extra_gba(shell);
-    view.set_oss_loaded(
-        shell.games.get(oss_compat::ROOT).is_some_and(|game| {
-            use crate::games::State;
-            matches!(game.state, State::NotLoaded | State::Loading(_) | State::Ready(_))
-        }) || shell.games.ready(exe1_compat::ROOT).is_some_and(|ready| ready.loaded.has_ds_voices()),
-    );
-    let display_name = |p: &std::path::Path| {
-        let base = p
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_else(|| p.display().to_string());
-        match saito_extract::nds::exe5ds_rom_region(p) {
-            Some(region) => format!("{base} [{}]", region.voice_tag()),
-            None => base,
-        }
-    };
-    let (rom_name, rom_clearable) = if let Some(p) = s.exe5ds_rom.as_ref() {
-        (display_name(p), true)
-    } else if let Some(p) = saito_extract::nds::exe5ds_rom_path().filter(|p| saito_extract::is_exe5ds_rom(p)) {
-        (format!("{} (SAITO_EXE5DS_ROM)", display_name(&p)), false)
+    let loaded = view.get_asset_loaded();
+    let failed = view.get_asset_failed();
+    let invalid = |path: &std::path::Path| format!("{failed} · {} ({})", view.get_asset_invalid(), asset_name(path));
+    let folders = s.legacy_collection_paths();
+    let collection = shell.games.rom_source().and_then(|src| src.install());
+    let collection_status = if let Some(install) = collection {
+        let names = folders.iter().filter(|p| install.data.starts_with(p) || install.archives.iter().any(|a| a.starts_with(p)))
+            .map(|p| asset_name(p)).collect::<Vec<_>>();
+        let name = if names.is_empty() {
+            let data = install.data.as_path();
+            let root = data.parent().and_then(|p| p.parent()).filter(|_| data.ends_with("exe/data"));
+            asset_name(root.unwrap_or(data))
+        } else {
+            names.join(" / ")
+        };
+        format!("{loaded} · {name}")
+    } else if let Some(folder) = folders.first() {
+        format!("{failed} · {} ({})", view.get_folder_missing(), asset_name(folder))
     } else {
-        (String::new(), false)
+        String::new()
+    };
+    view.set_collection_status(collection_status.into());
+
+    use crate::games::State;
+    let oss = shell.games.get(oss_compat::ROOT);
+    let file = shell.games.oss_file();
+    let available = oss.is_some_and(|game| matches!(game.state, State::NotLoaded | State::Loading(_) | State::Ready(_)))
+        || shell.games.ready(exe1_compat::ROOT).is_some_and(|ready| ready.loaded.has_ds_voices());
+    view.set_oss_loaded(available);
+    let oss_status = if oss.is_some_and(|game| matches!(game.state, State::Failed)) {
+        format!("{failed} · {}", file.map(asset_name).unwrap_or_else(|| "B6XJ".into()))
+    } else if let Some(path) = file {
+        format!("{loaded} · {}", asset_name(path))
+    } else if available {
+        format!("{loaded} · B6XJ")
+    } else {
+        s.oss_rom.as_deref().map(invalid).unwrap_or_default()
+    };
+    view.set_oss_rom(oss_status.into());
+    view.set_oss_rom_clearable(s.oss_rom.is_some());
+
+    let display_name = |p: &std::path::Path| match saito_extract::nds::exe5ds_rom_region(p) {
+        Some(region) => format!("{loaded} · {} [{}]", asset_name(p), region.voice_tag()),
+        None => invalid(p),
+    };
+    let rom_name = if let Some(p) = s.exe5ds_rom.as_ref() {
+        display_name(p)
+    } else if let Some(p) = saito_extract::nds::exe5ds_rom_path() {
+        format!("{} (SAITO_EXE5DS_ROM)", display_name(&p))
+    } else {
+        String::new()
     };
     view.set_exe5ds_rom(rom_name.into());
-    view.set_exe5ds_rom_clearable(rom_clearable);
+    view.set_exe5ds_rom_clearable(s.exe5ds_rom.is_some());
     view.set_exe4_cut_in_sfx(s.exe4_cut_in_sfx);
     view.set_exe5ds_music(s.exe5ds_music);
     view.set_exe5ds_voices(s.exe5ds_voices);
@@ -2345,6 +2381,14 @@ impl Screen for Settings {
                     shell.choose_files("vol1.dat / vol2.dat / exe6.dat / exe6f.dat", &["dat"], "hd-art");
                 }
             }
+            "set.oss-rom-clear" => {
+                if let Some(path) = shell.settings.oss_rom.take() {
+                    shell.games.clear_oss(&path);
+                    shell.save_settings();
+                    shell.sync_menu_bgm();
+                    self.show(shell);
+                }
+            }
             "set.exe45-rom" => shell.choose_files(EXE45.label, &["gba"], "exe45-rom"),
             "set.exegp-rom" => shell.choose_files(EXEGP.label, &["gba"], "exegp-rom"),
             "set.exe45-rom-clear" | "set.exegp-rom-clear" => {
@@ -3038,8 +3082,7 @@ impl Screen for Settings {
                 if cleanup_picked {
                     let _ = std::fs::remove_file(&path);
                 }
-                shell.sound.play(Cue::Refused);
-                self.show(shell);
+                shell.fail(UserError::LoadFailed { game: "EXE5DS (.nds)".into() });
                 return;
             }
             // On mobile platforms where picker paths live in ephemeral cache, stow a persistent copy

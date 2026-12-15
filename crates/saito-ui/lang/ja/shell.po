@@ -519,14 +519,8 @@ msgstr "あとで"
 msgid "OSS (.nds)"
 msgstr "OSS (.nds)"
 
-msgid "Choose a Japanese {} ROM for music and battle backgrounds."
-msgstr "日本版 {} のROMから音楽とバトル背景を追加します。"
-
 msgid "Loaded"
 msgstr "読み込み済み"
-
-msgid "Unavailable"
-msgstr "利用不可"
 
 msgid "This name is already used by another player."
 msgstr "この名前はすでに他のプレイヤーが使用しています。"
