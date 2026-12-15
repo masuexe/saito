@@ -60,8 +60,29 @@ export global SettingsView {
     in property <string> name-note: "";
     out property <string> name-checking-text: @tr("Checking name…");
     out property <string> name-blocked-text: @tr("That name is not allowed.");
+    out property <string> name-taken-text: @tr("This name is already used by another player.");
     out property <string> name-offline-text: @tr("Connect to the internet to change your name.");
     out property <string> name-rate-limited-text: @tr("Too many attempts. Try again later.");
+    in property <bool> has-recovery-code: false;
+    in property <bool> recovery-revealed: false;
+    in property <bool> recovery-importing: false;
+    in property <bool> recovery-busy: false;
+    in property <bool> recovery-error: false;
+    in property <string> recovery-display: "";
+    in property <string> recovery-note: "";
+    in property <string> recovery-import-draft: "";
+    out property <string> recovery-copied-text: @tr("Recovery code copied.");
+    out property <string> recovery-saved-hint: @tr("ID claimed. Save your recovery code below to restore or share your ID.");
+    out property <string> recovery-checking-text: @tr("Checking recovery code…");
+    out property <string> recovery-restored-text: @tr("ID restored from recovery code.");
+    out property <string> recovery-rotated-text: @tr("Recovery code replaced. Save the new code.");
+    out property <string> recovery-invalid-text: @tr("Invalid recovery code format.");
+    out property <string> recovery-not-found-text: @tr("No active ID found for this code.");
+    out property <string> recovery-offline-text: @tr("Connect to the internet to manage your recovery code.");
+    out property <string> recovery-rotate-title: @tr("Replace recovery code?");
+    out property <string> recovery-rotate-body: @tr("A new recovery code will be generated for your current ID. Your previous code will stop working immediately.");
+    out property <string> recovery-rotate-confirm: @tr("Replace");
+    out property <string> recovery-rotate-cancel: @tr("Cancel");
     in property <string> language;
     in property <bool> custom-themes-allowed: false;
     in property <string> ui-theme;
@@ -773,6 +794,104 @@ component SettingsPage inherits Page {
                         nav: "set.name";
                         text: SettingsView.name;
                         error: SettingsView.name-error;
+                    }
+                }
+
+                if root.row-shown(67): Rectangle {
+                    property <bool> stack-code-actions: SettingsView.has-recovery-code && (Theme.phone || code-toggle-btn.width + code-copy-btn.width + code-import-btn.width + code-rotate-btn.width + 24px > root.control-width);
+                    property <bool> stack-code-import: Theme.phone || root.control-width - code-apply-btn.width - code-cancel-btn.width - 16px < 160px;
+                    height: recovery-row.height;
+                    recovery-row := SettingLabel {
+                        label: @tr("ID recovery code");
+                        note: SettingsView.recovery-note != ""
+                            ? SettingsView.recovery-note
+                            : SettingsView.has-recovery-code
+                                ? (SettingsView.recovery-revealed
+                                    ? SettingsView.recovery-display
+                                    : SettingsView.recovery-display + " — " + @tr("Keep safe to restore or share your ID across devices (expires after 90 days inactive)."))
+                                : @tr("Set a custom name to generate a recovery code, or import an existing code.");
+                        row-height: SettingsView.recovery-importing
+                            ? (parent.stack-code-import ? 94px : 48px)
+                            : (parent.stack-code-actions ? 94px : 48px);
+                        control-x: root.control-x;
+                        control-width: root.control-width;
+                    }
+
+                    code-toggle-btn := Button {
+                        visible: !SettingsView.recovery-importing && SettingsView.has-recovery-code;
+                        x: root.control-x;
+                        y: 4px;
+                        tight: Theme.phone;
+                        nav: (!SettingsView.recovery-importing && SettingsView.has-recovery-code) ? "set.name-code.toggle" : "";
+                        enabled: !SettingsView.recovery-busy;
+                        text: I18n.upper(SettingsView.recovery-revealed ? @tr("Hide") : @tr("Show"));
+                    }
+
+                    code-copy-btn := Button {
+                        visible: !SettingsView.recovery-importing && SettingsView.has-recovery-code;
+                        x: code-toggle-btn.x + code-toggle-btn.width + 8px;
+                        y: 4px;
+                        tight: Theme.phone;
+                        nav: (!SettingsView.recovery-importing && SettingsView.has-recovery-code) ? "set.name-code.copy" : "";
+                        enabled: !SettingsView.recovery-busy;
+                        text: I18n.upper(@tr("Copy"));
+                    }
+
+                    code-import-btn := Button {
+                        visible: !SettingsView.recovery-importing;
+                        x: !SettingsView.has-recovery-code
+                            ? root.control-x
+                            : (parent.stack-code-actions ? root.control-x : code-copy-btn.x + code-copy-btn.width + 8px);
+                        y: (SettingsView.has-recovery-code && parent.stack-code-actions) ? 48px : 4px;
+                        tight: Theme.phone;
+                        nav: !SettingsView.recovery-importing ? "set.name-code.import" : "";
+                        enabled: !SettingsView.recovery-busy;
+                        text: I18n.upper(@tr("Import"));
+                    }
+
+                    code-rotate-btn := Button {
+                        visible: !SettingsView.recovery-importing && SettingsView.has-recovery-code;
+                        x: code-import-btn.x + code-import-btn.width + 8px;
+                        y: parent.stack-code-actions ? 48px : 4px;
+                        tight: Theme.phone;
+                        nav: (!SettingsView.recovery-importing && SettingsView.has-recovery-code) ? "set.name-code.rotate" : "";
+                        enabled: !SettingsView.recovery-busy;
+                        text: I18n.upper(@tr("Reset"));
+                    }
+
+                    Field {
+                        visible: SettingsView.recovery-importing;
+                        x: root.control-x;
+                        y: 4px;
+                        width: parent.stack-code-import
+                            ? root.control-width
+                            : max(0px, root.control-width - code-apply-btn.width - code-cancel-btn.width - 16px);
+                        nav: SettingsView.recovery-importing ? "set.name-code.input" : "";
+                        text: SettingsView.recovery-import-draft;
+                        placeholder: "SAITO-XXXX-XXXX-XXXX-XXXX";
+                        error: SettingsView.recovery-error;
+                    }
+
+                    code-apply-btn := Button {
+                        visible: SettingsView.recovery-importing;
+                        x: parent.stack-code-import
+                            ? root.control-x
+                            : root.control-x + root.control-width - code-apply-btn.width - code-cancel-btn.width - 8px;
+                        y: parent.stack-code-import ? 48px : 4px;
+                        tight: Theme.phone;
+                        nav: SettingsView.recovery-importing ? "set.name-code.apply" : "";
+                        enabled: !SettingsView.recovery-busy;
+                        text: I18n.upper(@tr("Restore"));
+                    }
+
+                    code-cancel-btn := Button {
+                        visible: SettingsView.recovery-importing;
+                        x: code-apply-btn.x + code-apply-btn.width + 8px;
+                        y: parent.stack-code-import ? 48px : 4px;
+                        tight: Theme.phone;
+                        nav: SettingsView.recovery-importing ? "set.name-code.cancel" : "";
+                        enabled: !SettingsView.recovery-busy;
+                        text: I18n.upper(@tr("Cancel"));
                     }
                 }
 

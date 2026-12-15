@@ -485,6 +485,7 @@ export enum ErrorKind {
     // There is no build of the game to play with.
     no-build,
     name-not-allowed,
+    name-taken,
     their-build-unusable,
     opponent-left,
     no-answer,
@@ -636,6 +637,9 @@ export global Errors {
         if kind == ErrorKind.name-not-allowed {
             return @tr("That name is not allowed.");
         }
+        if kind == ErrorKind.name-taken {
+            return @tr("This name is already used by another player.");
+        }
         if kind == ErrorKind.their-build-unusable {
             return @tr("Your opponent's build can't be used.");
         }
@@ -756,6 +760,9 @@ export global Errors {
         if kind == ErrorKind.name-not-allowed {
             return @tr("Name not allowed");
         }
+        if kind == ErrorKind.name-taken {
+            return @tr("Name already taken");
+        }
         if kind == ErrorKind.their-build-unusable {
             return @tr("Your opponent's build can't be used");
         }
@@ -860,6 +867,9 @@ export global Errors {
         }
         if kind == ErrorKind.name-not-allowed {
             return @tr("Please choose a different name.");
+        }
+        if kind == ErrorKind.name-taken {
+            return @tr("Change your name in Settings or import your recovery code.");
         }
         if kind == ErrorKind.their-build-unusable {
             return "";

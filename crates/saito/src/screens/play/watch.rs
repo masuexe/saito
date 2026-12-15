@@ -168,7 +168,7 @@ impl Play {
         }
         // Cancel an in-flight code join started from the room list when dismissing the browser.
         self.pending_room_join = None;
-        if self.pending_connect.as_ref().is_some_and(|(w, _)| matches!(w, Way::Code(_))) {
+        if self.pending_connect.as_ref().is_some_and(|(w, _, _)| matches!(w, Way::Code(_))) {
             self.pending_connect = None;
         }
         if matches!(self.stage, Stage::Meeting) && self.session.as_ref().is_some_and(|s| matches!(s.way, Way::Code(_))) {
@@ -199,7 +199,7 @@ impl Play {
         if (matches!(self.stage, Stage::Meeting)
             && self.session.as_ref().is_some_and(|s| matches!(&s.way, Way::Code(c) if c == &code)))
             || self.pending_room_join.as_ref().is_some_and(|(_, c)| c == &code)
-            || self.pending_connect.as_ref().is_some_and(|(w, _)| matches!(w, Way::Code(c) if c == &code))
+            || self.pending_connect.as_ref().is_some_and(|(w, _, _)| matches!(w, Way::Code(c) if c == &code))
         {
             return;
         }
@@ -251,7 +251,7 @@ impl Play {
         let meeting = (matches!(self.stage, Stage::Meeting)
             && self.session.as_ref().is_some_and(|s| matches!(s.way, Way::Code(_))))
             || self.pending_room_join.is_some()
-            || self.pending_connect.as_ref().is_some_and(|(w, _)| matches!(w, Way::Code(_)));
+            || self.pending_connect.as_ref().is_some_and(|(w, _, _)| matches!(w, Way::Code(_)));
         view.set_room_loading(self.spectate_dir.loading());
         view.set_room_filter_current(self.room_filter_current);
         view.set_room_code(code_shown(&self.code).into());

@@ -990,3 +990,57 @@ msgstr "メイン色"
 
 msgid "Secondary"
 msgstr "サブ色"
+
+msgid "ID recovery code"
+msgstr "ID復旧コード"
+
+msgid "Keep safe to restore or share your ID across devices (expires after 90 days inactive)."
+msgstr "端末移行や複数端末での共有のため大切に保管してください（90日間利用がないと失効します）。"
+
+msgid "Set a custom name to generate a recovery code, or import an existing code."
+msgstr "名前を設定すると復旧コードが生成されます。既存のコードをインポートすることもできます。"
+
+msgid "Show"
+msgstr "表示"
+
+msgid "Hide"
+msgstr "非表示"
+
+msgid "Restore"
+msgstr "復元"
+
+msgid "Recovery code copied."
+msgstr "復旧コードをコピーしました。"
+
+msgid "ID claimed. Save your recovery code below to restore or share your ID."
+msgstr "IDを登録しました。端末移行や共有のため下の復旧コードを保管してください。"
+
+msgid "Checking recovery code…"
+msgstr "復旧コードを確認中…"
+
+msgid "ID restored from recovery code."
+msgstr "復旧コードからIDを復元しました。"
+
+msgid "Recovery code replaced. Save the new code."
+msgstr "復旧コードを再発行しました。新しいコードを保管してください。"
+
+msgid "Invalid recovery code format."
+msgstr "復旧コードの形式が正しくありません。"
+
+msgid "No active ID found for this code."
+msgstr "このコードに紐づく有効なIDが見つかりません。"
+
+msgid "Connect to the internet to manage your recovery code."
+msgstr "復旧コードを管理するにはインターネットに接続してください。"
+
+msgid "Replace recovery code?"
+msgstr "復旧コードを再発行しますか？"
+
+msgid "A new recovery code will be generated for your current ID. Your previous code will stop working immediately."
+msgstr "現在のIDに新しい復旧コードを発行します。以前のコードは直ちに無効になります。"
+
+msgid "Replace"
+msgstr "再発行"
+
+msgid "Import"
+msgstr "インポート"
