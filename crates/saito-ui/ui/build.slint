@@ -931,7 +931,7 @@ export component BuildRow inherits Rectangle {
     }
 
     source-badge := Rectangle {
-        property <color> tone: root.desktop ? root.meta : root.build.source-kind == 1 ? Theme.good : Theme.cursor;
+        property <color> tone: root.selected || root.desktop ? root.meta : root.build.source-kind == 1 ? Theme.good : Theme.cursor;
         x: parent.width - 12px - self.width;
         y: 10px;
         width: root.build.source-kind != 0 ? badge-label.preferred-width + 10px : 0px;
@@ -1036,24 +1036,14 @@ export component BuildRow inherits Rectangle {
     }
 }
 
-// One of the overview's numbers: its label, its value, and what was added in cyan.
-component StatRow inherits Rectangle {
-    in property <string> label;
-    in property <StatLine> stat;
-    in property <bool> overview;
-    in property <bool> hp;
-    in property <bool> meter;
-    property <int> points: root.meter && root.stat.value.is-float() ? clamp(round(root.stat.value.to-float()), 0, 10) : 0;
-    // Keep a two-digit gutter and size all ten positions alike, even for a single point.
-    property <length> meter-end: value.x + value.width - 32px;
-    property <length> pitch: min(11px, max(0px, (root.meter-end - name.preferred-width - 10px) / 10));
-    if root.overview: Rectangle {
-        y: parent.height - 1px;
-        height: 1px;
-        background: Theme.detail.with-alpha(0.18);
-    }
+// Share the same ten positions between Play and the phone editor. Leave room for
+// the number and its modifier before sizing the segments, including at level 10.
+export component BusterMeter inherits Rectangle {
+    in property <string> value;
+    property <int> points: root.value.is-float() ? clamp(round(root.value.to-float()), 0, 10) : 0;
+    property <length> pitch: clamp((root.width - 2px) / 10, 0px, 11px);
     for j in root.points: Path {
-        x: root.meter-end - (j + 1) * root.pitch - (j >= 5 ? 2px : 0px);
+        x: root.width - (j + 1) * root.pitch - (j >= 5 ? 2px : 0px);
         y: (parent.height - self.height) / 2;
         width: max(0px, root.pitch - 2px);
         height: 8px;
@@ -1062,6 +1052,25 @@ component StatRow inherits Rectangle {
         viewbox-height: 8;
         commands: "M2 0H10L8 8H0Z";
         fill: Theme.detail;
+    }
+}
+
+// One of the overview's numbers: its label, its value, and what was added in cyan.
+component StatRow inherits Rectangle {
+    in property <string> label;
+    in property <StatLine> stat;
+    in property <bool> overview;
+    in property <bool> hp;
+    in property <bool> meter;
+    if root.overview: Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        background: Theme.detail.with-alpha(0.18);
+    }
+    if root.meter: BusterMeter {
+        x: name.preferred-width + 8px;
+        width: max(0px, value.x + value.width - 32px - self.x);
+        value: root.stat.value;
     }
     // The narrow sheet: the value straight after the label's column.
     in property <bool> narrow;
@@ -1108,23 +1117,25 @@ component StatRow inherits Rectangle {
     }
 }
 
-component SectionTitle inherits Rectangle {
+export component SectionTitle inherits Rectangle {
+    in property <bool> compact;
+    in property <color> tone: Theme.detail;
     in property <image> icon;
     in property <string> label;
-    height: 20px;
+    height: root.compact ? 16px : 20px;
     Image {
         x: 0;
-        width: 19px;
+        width: root.compact ? 16px : 19px;
         source: root.icon;
         image-fit: contain;
-        colorize: Theme.detail;
+        colorize: root.tone;
     }
     caption := Text {
-        x: 26px;
+        x: root.compact ? 21px : 26px;
         width: min(self.preferred-width, parent.width - self.x);
         text: I18n.upper(root.label);
-        color: Theme.text;
-        font-size: 15px;
+        color: root.compact ? root.tone : Theme.text;
+        font-size: root.compact ? 12px : 15px;
         font-family: Theme.display;
         font-weight: Theme.display-bold;
         vertical-alignment: center;
@@ -1135,7 +1146,7 @@ component SectionTitle inherits Rectangle {
         y: parent.height / 2;
         width: max(0px, parent.width - self.x);
         height: 1px;
-        background: Theme.detail.with-alpha(0.36);
+        background: root.tone.with-alpha(0.36);
     }
 }
 
@@ -1172,7 +1183,7 @@ component PartWords inherits Text {
 
 // The Play header's portrait sits between the top accent and the divider. Keep the
 // full sprite canvas (including any top padding shared by the game's forms).
-component PortraitPlate inherits Rectangle {
+export component PortraitPlate inherits Rectangle {
     in property <image> face;
     in property <float> offset;
     width: 88px;
@@ -1210,6 +1221,24 @@ component PortraitPlate inherits Rectangle {
         commands: "M1.25 0H22L20.75 2H0Z";
         fill: Theme.secondary;
     }
+}
+
+export component PortraitHeader inherits Rectangle {
+    in property <image> face;
+    in property <float> offset;
+    x: 1px;
+    y: 1px;
+    height: 70px;
+    background: @linear-gradient(100deg, Theme.detail.with-alpha(0.13), Theme.detail.with-alpha(0.035));
+    Rectangle { y: parent.height; height: 1px; background: Theme.detail.with-alpha(0.32); }
+    Rectangle { x: 0; y: 0; width: 104px; height: 3px; background: Theme.secondary; }
+    PortraitPlate {
+        x: 0;
+        y: (parent.height - self.height + 3px) / 2;
+        face: root.face;
+        offset: root.offset;
+    }
+    @children
 }
 
 // The build overview (docs/design/app-ui.md §6, "The build overview"): the build's name, its navi with its choices'
@@ -1315,20 +1344,10 @@ export component BuildOverview inherits Rectangle {
         accent: !root.desktop;
         quiet: root.desktop;
     }
-    if root.desktop: Rectangle {
-        x: 1px;
-        y: 1px;
+    if root.desktop: PortraitHeader {
         width: root.width - 2px;
-        height: 70px;
-        background: @linear-gradient(100deg, Theme.detail.with-alpha(0.13), Theme.detail.with-alpha(0.035));
-        Rectangle { y: parent.height; height: 1px; background: Theme.detail.with-alpha(0.32); }
-        Rectangle { x: 0; y: 0; width: 104px; height: 3px; background: Theme.secondary; }
-        PortraitPlate {
-            x: 0;
-            y: 3px;
-            face: root.build.face;
-            offset: root.build.face-offset;
-        }
+        face: root.build.face;
+        offset: root.build.face-offset;
         Path {
             x: name.x + max(name.width, navi.preferred-width) + 16px;
             y: 21px;

@@ -384,6 +384,7 @@ impl Tab for Navi {
         let (ruleset, missing) = draft.ruleset_shown(shell);
         view.set_ruleset(ruleset.into());
         view.set_ruleset_missing(missing);
+        view.set_face_offset(crate::builds::overview::mugshot_offset(&face));
         view.set_face(face);
         let element = draft
             .checked

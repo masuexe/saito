@@ -222,13 +222,23 @@ export component UiColorDialog inherits DialogFrame {
         chosen: SettingsView.ui-color-secondary ? 1 : 0;
     }
     for swatch[i] in [Theme.cursor, Theme.secondary]: Rectangle {
-        x: role.width + 12px + i * 32px;
+        x: role.width + (Theme.handheld ? 16px + i * 44px : 12px + i * 32px);
         y: role.y + 6px;
         width: 24px;
         height: 24px;
         background: swatch;
         border-color: Theme.text;
         border-width: i == role.chosen ? 2px : 0px;
+        if Theme.handheld: TouchArea {
+            x: -10px;
+            y: -10px;
+            width: 44px;
+            height: 44px;
+            clicked => {
+                Nav.point("ucolor.role", 0);
+                Nav.choose("ucolor.role", 0, i);
+            }
+        }
     }
 
     // ---- 3. Built-in presets (Follow game + 9 colors) ------------------------------------------

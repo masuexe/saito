@@ -47,6 +47,20 @@ pub(super) fn steps(add: &mut dyn FnMut(u64, Step), shot: &dyn Fn(&mut dyn FnMut
         }),
     );
     shot(add, "starter-choice", Pair::None);
+    if size == "phone" {
+        // Exercise the ten-segment limit and bonus text in the phone's two-column
+        // overview. Only change the displayed rows, never the build being edited.
+        add(SETTLE, Box::new(|ui, _, _| {
+            let view = ui.global::<NaviView>();
+            let mut rows = view.get_overview_stats().iter().collect::<Vec<_>>();
+            for (row, (points, bonus)) in rows.iter_mut().skip(1).zip([("10", "+9"), ("2", ""), ("5", "+4")]) {
+                row.value = points.into();
+                row.added = bonus.into();
+            }
+            view.set_overview_stats(slint::ModelRc::new(slint::VecModel::from(rows)));
+        }));
+        shot(add, "starter-buster", Pair::None);
+    }
     add(SETTLE, build_tabs::to_tab(EditorTab::Folder));
     shot(add, "starter-folder", Pair::None);
     add(

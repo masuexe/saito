@@ -216,15 +216,16 @@ pub(super) fn overview(add: &mut dyn FnMut(u64, Step), shot: &dyn Fn(&mut dyn Fn
     shot(add, "play-colors", Pair::None);
     add(
         SETTLE,
-        Box::new(|_, app, _| {
+        Box::new(|ui, app, _| {
             let shell = &mut app.borrow_mut().shell;
             settings::close_ui_color_dialog(shell);
+            assert_eq!(ui.global::<saito_ui::Theme>().get_secondary(), slint::Color::from_rgb_u8(37, 68, 129));
         }),
     );
     shot(add, "play-secondary", Pair::None);
     add(
         SETTLE,
-        Box::new(|_, app, _| {
+        Box::new(|ui, app, _| {
             let shell = &mut app.borrow_mut().shell;
             settings::open_ui_color_dialog(shell);
             settings::choose_ui_color_dialog(shell, "ucolor.scope", 0, 1);
@@ -233,6 +234,7 @@ pub(super) fn overview(add: &mut dyn FnMut(u64, Step), shot: &dyn Fn(&mut dyn Fn
             settings::edit_ui_color(shell, "ucolor.hex", "#FFE891", true);
             assert_eq!(shell.settings.ui_secondary_colors_by_game.len(), 1);
             assert!(shell.settings.ui_colors_by_game.is_empty());
+            assert_eq!(ui.global::<saito_ui::Theme>().get_secondary(), slint::Color::from_rgb_u8(255, 232, 145));
         }),
     );
     shot(add, "play-per-game", Pair::None);
