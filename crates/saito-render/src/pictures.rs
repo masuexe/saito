@@ -151,6 +151,22 @@ fn clear_outer_corners(rgba: &mut [u8], w: usize, h: usize) {
             && p[1].abs_diff(bg[1]) <= 12
             && p[2].abs_diff(bg[2]) <= 12
     };
+    // EXE1 has no ring separating the dark plate from the bar. Flooding
+    // would erase the plate. Clip one pixel per corner at the ROM's 14×14 scale.
+    let midpoints = [w / 2, (h - 1) * w + w / 2, (h / 2) * w, (h / 2 + 1) * w - 1];
+    if midpoints.into_iter().all(|i| is_bg(rgba, i)) {
+        let cut = w.min(h).div_ceil(14);
+        for y in 0..cut {
+            for x in 0..cut {
+                for i in [y * w + x, y * w + w - 1 - x, (h - 1 - y) * w + x, (h - y) * w - 1 - x] {
+                    if is_bg(rgba, i) {
+                        rgba[i * 4 + 3] = 0;
+                    }
+                }
+            }
+        }
+        return;
+    }
     let mut visited = vec![false; w * h];
     let mut stack = Vec::with_capacity(256);
     for (sx, sy) in [(0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1)] {
@@ -439,6 +455,19 @@ mod tests {
         assert_eq!(img.rgba.len(), (w * HD_CHIP_ART_CROP_HEIGHT * 4) as usize);
         assert_eq!(&img.rgba[..4], &[200, 100, 50, 255]);
         assert_eq!(&img.rgba[img.rgba.len() - 4..], &[200, 100, 50, 255]);
+    }
+
+    #[test]
+    fn frameless_hd_element_keeps_its_dark_plate() {
+        let mut pixels = [40, 40, 40, 255].repeat(108 * 108);
+        let center = (54 * 108 + 54) * 4;
+        pixels[center..center + 4].copy_from_slice(&[176, 168, 168, 255]);
+        clear_outer_corners(&mut pixels, 108, 108);
+        assert_eq!(&pixels[center..center + 4], &[176, 168, 168, 255]);
+        for (i, pixel) in pixels.chunks_exact(4).enumerate() {
+            let corner = !(8..100).contains(&(i % 108)) && !(8..100).contains(&(i / 108));
+            assert_eq!(pixel[3], if corner { 0 } else { 255 });
+        }
     }
 
     #[test]

@@ -354,6 +354,7 @@ export type CustomScreen = {
     pictures: SlotPictures?,
     codes: Tiles?,
     elements: Tiles?,
+    element_frame: Tiles?,
     element_colors: { { number } }?,
     digits: Tiles?,
     slot_codes: Tiles?,

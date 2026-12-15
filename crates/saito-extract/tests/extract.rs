@@ -161,6 +161,23 @@ fn an_extraction_reports_how_far_it_is() {
     assert_eq!(said.last(), Some(&1.0), "{said:?}");
 }
 
+#[test]
+#[ignore = "requires the original ROMs: $SAITO_ROMS, else the Legacy Collection installed through Steam"]
+fn exe1_neutral_icon_uses_the_japanese_slash_inside_the_us_frame() {
+    let recipe = recipe("exe1");
+    let extracted = recipe.extract(&full_set(&recipe)).unwrap();
+    let custom = &extracted.graphics.custom;
+    let neutral = custom.element_icon(12).unwrap();
+    let at = |x: usize, y: usize| (y / 8 * 2 + x / 8) * 64 + y % 8 * 8 + x % 8;
+    for x in 4..=10 {
+        assert_eq!(neutral.pixels[at(x, 15 - x)], 2, "slash at x={x}");
+        assert_eq!(custom.element_frame.pixels[at(x, 15 - x)], 3, "the shared frame stays blank");
+    }
+    assert_eq!(neutral.pixels[at(7, 1)], 2, "top edge of the ring");
+    let wood = custom.element_icon(3).unwrap();
+    assert_eq!(wood.pixels[at(7, 7)], 10, "leaf vein");
+}
+
 /// EXE3 extracts its Program Advance cycling text palettes (BG9 white / BG10 lime green / BG11 coral),
 /// its NetBattle "Customizing" / "カスタム中…" waiting label + palette + parsed letters (so sharp HUD
 /// renders localized "改装中…" after confirming / PA), and its real 5x2 "PAUSE" graphic.
