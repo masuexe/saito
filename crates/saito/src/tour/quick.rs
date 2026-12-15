@@ -17,7 +17,10 @@ pub(super) fn steps(add: &mut dyn FnMut(u64, Step), shot: &dyn Fn(&mut dyn FnMut
     // for moderation. Confirming should open the editor directly.
     add(
         SETTLE,
-        Box::new(|_, app, _| {
+        Box::new(move |ui, app, _| {
+            if size == "sideways" {
+                assert!(ui.global::<Theme>().get_sideways());
+            }
             app.borrow_mut()
                 .with_screen(ScreenId::Play, |screen, shell| screen.activate(shell, "new", 0));
         }),
@@ -264,10 +267,10 @@ pub(super) fn steps(add: &mut dyn FnMut(u64, Step), shot: &dyn Fn(&mut dyn FnMut
     shot(add, "panels-battle", Pair::None);
     add(
         SETTLE,
-        Box::new(|ui, app, _| {
+        Box::new(move |ui, app, _| {
             let mut app = app.borrow_mut();
             app.shell.end_battle();
-            ui.global::<Theme>().set_phone_app(false);
+            ui.global::<Theme>().set_phone_app(super::phone_app(size));
             app.go_now(ScreenId::Menu);
         }),
     );

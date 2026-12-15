@@ -959,6 +959,7 @@ export component BuildRow inherits Rectangle {
         x: 12px;
         y: 28px + 5.5px;
         visible: !root.desktop && root.build.bad;
+        background: root.status-color;
     }
     if root.desktop: Path {
         x: 12px;

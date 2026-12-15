@@ -274,6 +274,21 @@ pub(super) fn overview(add: &mut dyn FnMut(u64, Step), shot: &dyn Fn(&mut dyn Fn
             settings::close_ui_color_dialog(shell);
         }),
     );
+    if size == "phone" || size == "sideways" {
+        // The selected row and the portrait card both need a visible problem mark.
+        add(
+            SETTLE,
+            Box::new(|ui, _, _| {
+                let view = ui.global::<PlayView>();
+                let mut rows = view.get_builds().iter().collect::<Vec<_>>();
+                let selected = &mut rows[view.get_chosen() as usize];
+                selected.bad = true;
+                view.set_build(selected.clone());
+                view.set_builds(slint::ModelRc::new(slint::VecModel::from(rows)));
+            }),
+        );
+        shot(add, "play-problem", Pair::None);
+    }
 }
 
 /// The builds' steps (Play's and the editor's) in language `lang` at size `size`. `shot` takes a picture under a name (and

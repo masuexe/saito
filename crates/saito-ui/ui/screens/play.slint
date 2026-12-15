@@ -498,6 +498,7 @@ component BuildBox inherits Rectangle {
         x: root.words-x;
         y: 42px + 5.5px;
         visible: root.build.bad;
+        background: root.has-face ? Theme.secondary-ink : Theme.bad;
     }
 
     // (The ruleset it is made for, at the status line's right end.)
