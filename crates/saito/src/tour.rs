@@ -69,6 +69,10 @@ const SETTLE: u64 = 260;
 /// The sizes walked, in points: the reference window, and a phone held upright.
 const SIZES: [(&str, u32, u32); 2] = [("desktop", 1280, 800), ("phone", 390, 800)];
 
+fn phone_app(size: &str) -> bool {
+    size == "sideways" || cfg!(any(target_os = "ios", target_os = "android"))
+}
+
 /// A shot's place in a pair: the first is kept, and the second compared with it (they may differ only inside
 /// the controls the step between them touched, and the cursor around them).
 #[derive(Clone, Copy, PartialEq)]
@@ -224,9 +228,7 @@ pub fn start(ui: &AppWindow, app: &Rc<RefCell<App>>, dir: PathBuf) {
         steps.push((
             SETTLE * 3,
             Box::new(move |ui, _, _| {
-                ui.global::<Theme>().set_phone_app(
-                    size == "sideways" || cfg!(any(target_os = "ios", target_os = "android")),
-                );
+                ui.global::<Theme>().set_phone_app(phone_app(size));
                 // (In the display's pixels: the window's own scale is the app's to set.)
                 let os =
                     i_slint_backend_winit::WinitWindowAccessor::with_winit_window(ui.window(), |w| {
