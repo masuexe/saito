@@ -33,6 +33,9 @@ concurrency:
   cancel-in-progress: false
 
 env:
+  # Include both games in the bundled tables and the client on every target.
+  SAITO_ENABLE_EXE1: "1"
+  SAITO_ENABLE_OSS: "1"
   CARGO_TERM_COLOR: always
   # Velopack's vpk: the version crates/saito's velopack is.
   VPK_VERSION: 1.3.39-g8d2844f

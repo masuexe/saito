@@ -91,6 +91,10 @@ pub fn all() -> Vec<Box<dyn Screen>> {
 /// `id` and `index` are a control's name and index as its Slint gives them (`nav: "build"; nav-index: i`); a
 /// `ListView`'s row is the list's name and the row's index.
 pub trait Screen {
+    fn can_swipe_game(&self) -> bool {
+        false
+    }
+
     /// The control the focus starts on, the first time the screen is shown (after that it is where it was).
     fn main(&self) -> &'static str {
         "back"

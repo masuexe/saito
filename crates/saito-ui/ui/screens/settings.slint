@@ -93,7 +93,7 @@ export global SettingsView {
     in property <bool> ui-color-dialog: false;
     in property <bool> ui-color-secondary;
     in property <bool> ui-color-per-game: false;
-    in property <int> ui-color-gen: 4;
+    in property <int> ui-color-gen: 5;
     in property <[UiGenColorItem]> ui-color-gens;
     in property <bool> ui-light-enabled;
     // 0 = Dark, 1 = Light.
@@ -359,6 +359,9 @@ component SettingLabel inherits Rectangle {
     property <bool> over: Theme.audit && (Theme.handheld ? name.preferred-height > name.height + 0.5px : name.preferred-width > name.width + 0.5px);
     height: root.row-height + (Theme.handheld && root.note != "" ? below.preferred-height + 4px : 0px);
     name := Text {
+        stroke: #020b16cc;
+        stroke-width: 0.8px;
+        stroke-style: outside;
         x: 0;
         y: 0;
         width: root.control-x - 12px;
@@ -803,7 +806,7 @@ component SettingsPage inherits Page {
                 }
 
                 if root.row-shown(67): Rectangle {
-                    property <bool> stack-code-actions: SettingsView.has-recovery-code && (Theme.phone || code-toggle-btn.width + code-copy-btn.width + code-import-btn.width + code-rotate-btn.width + 24px > root.control-width);
+                    property <bool> stack-code-actions: SettingsView.has-recovery-code && (code-toggle-btn.width + code-copy-btn.width + code-import-btn.width + code-rotate-btn.width + 24px > root.control-width);
                     property <bool> stack-code-import: Theme.phone || root.control-width - code-apply-btn.width - code-cancel-btn.width - 16px < 160px;
                     height: recovery-row.height;
                     recovery-row := SettingLabel {

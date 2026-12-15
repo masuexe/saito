@@ -1,5 +1,5 @@
 // UI Theme Color & Surface Tone Picker Dialog (`S-302`, `S-303`):
-// - Scope: Global unified color vs Per-game independent color (EXE2–EXE6 tabs with live color dots)
+// - Scope: Global unified color vs Per-game independent color (EXE1–EXE6 and OSS tabs with live color dots)
 // - Surface tone preset: Dark / Light + Brightness fine-tune slider (-20% .. +20%)
 // - Built-in presets (Follow game + 9 accent presets)
 // - 2D SV color palette, Hue spectrum bar, and #RRGGBB Hex input
@@ -19,7 +19,7 @@ struct UiColorPresetChip {
 
 export component UiColorDialog inherits DialogFrame {
     property <[UiColorPresetChip]> presets: [
-        { swatch: SettingsView.ui-color-secondary ? #ffda79 : Theme.cursor, name: SettingsView.ui-color-secondary ? @tr("Default") : @tr("Follow game") },
+        { swatch: Theme.cursor, name: @tr("Follow game") },
         { swatch: #5af4ff, name: @tr("Cyber Cyan") },
         { swatch: #6ea8ff, name: @tr("Deep Blue") },
         { swatch: #45e0a0, name: @tr("Emerald") },
@@ -38,7 +38,7 @@ export component UiColorDialog inherits DialogFrame {
     // put the custom picker and footer beside the presets and saved colors.
     property <length> controls-w: self.compact-layout ? self.inner-width - 216px : self.inner-width;
 
-    // 1. Scope row (Global / Per-game + optional EXE2–EXE6 tabs).
+    // 1. Scope row (Global / Per-game + optional EXE1–EXE6 and OSS tabs).
     property <length> scope-y: 0px;
     property <length> scope-h: SettingsView.ui-color-per-game
         ? (self.phone-portrait ? 74px : 36px)
@@ -81,7 +81,7 @@ export component UiColorDialog inherits DialogFrame {
     panel-width: self.compact-layout ? 700px : 580px;
     content-height: self.footer-y + self.footer-h;
 
-    // ---- 1. Scope: Global vs Per-game + EXE2–EXE6 tabs -----------------------------------------
+    // ---- 1. Scope: Global vs Per-game + EXE1–EXE6 and OSS tabs -----------------------------------------
     Rectangle {
         x: 0px;
         y: root.scope-y;
@@ -111,6 +111,7 @@ export component UiColorDialog inherits DialogFrame {
 
             for item[i] in SettingsView.ui-color-gens: Focusable {
                 property <bool> chosen: SettingsView.ui-color-gen == i;
+                property <bool> narrow: self.width < 56px;
                 property <bool> hot: self.focused || gen-hit.has-hover;
                 x: i * (parent.tab-w + parent.gap);
                 y: 0px;
@@ -127,6 +128,7 @@ export component UiColorDialog inherits DialogFrame {
                 }
 
                 Rectangle {
+                    visible: !parent.narrow;
                     x: 5px;
                     y: (parent.height - 10px) / 2;
                     width: 10px;
@@ -138,14 +140,15 @@ export component UiColorDialog inherits DialogFrame {
                 }
 
                 Text {
-                    x: 18px;
+                    x: parent.narrow ? 0px : 18px;
                     y: 0px;
-                    width: max(0px, parent.width - 21px);
+                    horizontal-alignment: parent.narrow ? center : left;
+                    width: parent.narrow ? parent.width : max(0px, parent.width - 21px);
                     height: parent.height;
                     text: item.game;
                     color: parent.chosen ? Theme.cursor : Theme.text;
                     font-family: Theme.mono;
-                    font-size: 11px;
+                    font-size: min(11px, parent.width / 4);
                     font-weight: parent.chosen ? 700 : 600;
                     vertical-alignment: center;
                     overflow: elide;

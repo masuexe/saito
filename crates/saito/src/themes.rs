@@ -699,6 +699,8 @@ slot_border = "#123456"
         assert_eq!(resolved.games["exe3"].ground_bottom, Color::from_rgb_u8(0x09, 0x09, 0x0B));
         assert_eq!(resolved.games["oss"].ground_top, Color::from_rgb_u8(0x0D, 0x26, 0x59));
         assert_ne!(resolved.games["oss"].line, resolved.games["exe6"].line);
+        assert_eq!(resolved.games["oss"].cursor, Color::from_rgb_u8(0x54, 0xC8, 0xFF));
+        assert_eq!(resolved.games["oss"].line, resolved.games["oss"].cursor);
         assert_ne!(resolved.games["oss"].ground_top, resolved.games["exe2"].ground_top);
     }
 

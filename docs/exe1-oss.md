@@ -1,6 +1,6 @@
-# 在彩斗 Canary 里玩 EXE1 和 OSS
+# 在彩斗 里玩 EXE1 和 OSS
 
-双方安装[同一版 Canary](https://releases.saito.exessrhub.top/canary/index.html)，选择同一款游戏。EXE1 和 OSS 各自保存构筑和录像，各用自己的对战规则。两边都提供配好 30 枚芯片的初始文件夹，第一次玩可以直接新建构筑、进练习或开房。
+双方安装[同一版彩斗](https://github.com/masuexe/saito/releases/latest)（v0.21.0 或更高版本），选择同一款游戏。EXE1 和 OSS 各自保存构筑和录像，各用自己的对战规则。两边都提供配好 30 枚芯片的初始文件夹，第一次玩可以直接新建构筑、进练习或开房。
 
 | 项目 | EXE1 | OSS |
 | --- | --- | --- |

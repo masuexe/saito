@@ -497,7 +497,10 @@ fn choose_ui_theme(shell: &mut Shell, choice: i32) {
 }
 
 const DEFAULT_GAME: &str = "exe6";
-const UI_COLOR_GAMES: [&str; 5] = MODERN_GAMES;
+const UI_COLOR_GAMES: [&str; 7] = [
+    exe1_compat::ROOT, exe2_compat::ROOT, exe3_compat::ROOT, exe4_compat::ROOT,
+    exe5_compat::ROOT, exe6_compat::ROOT, oss_compat::ROOT,
+];
 
 /// Live editing state while `UiColorDialog` is open (`S-302`, `S-303`).
 #[derive(Clone, Debug)]
@@ -569,7 +572,7 @@ fn set_ui_color_target_spec(shell: &mut Shell, spec: String) {
 }
 
 fn ui_color_resolved_rgb(shell: &Shell, spec: &str, game: Option<&str>) -> (u8, u8, u8) {
-    let fallback = if editing_secondary(shell) { crate::look::default_secondary() } else { shell.looks.base_cursor_color(game) };
+    let fallback = if editing_secondary(shell) { shell.looks.look_of_opt(game).cursor } else { shell.looks.base_cursor_color(game) };
     let c = crate::themes::ui_color_swatch(spec, fallback);
     (c.red(), c.green(), c.blue())
 }
@@ -607,7 +610,7 @@ pub fn sync_ui_color_view(shell: &Shell) {
             let gi = shell
                 .game()
                 .and_then(|cur| UI_COLOR_GAMES.iter().position(|&k| k == cur))
-                .unwrap_or(4);
+                .unwrap_or(5);
             (gi, if sv == 0 { 190 } else { h }, sv, vv.max(25), "", false, 0)
         }
     };
@@ -696,7 +699,7 @@ pub fn open_ui_color_dialog(shell: &mut Shell) {
     let gen_index = shell
         .game()
         .and_then(|g| UI_COLOR_GAMES.iter().position(|&k| k == g))
-        .unwrap_or(4);
+        .unwrap_or(5);
     shell.ui_color_dialog = Some(UiColorDialogState {
         secondary: false,
         gen_index,

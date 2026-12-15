@@ -60,6 +60,10 @@ pub struct Menu {
 const HOLD_PAST_SWEEP: std::time::Duration = std::time::Duration::from_millis(60);
 
 impl Screen for Menu {
+    fn can_swipe_game(&self) -> bool {
+        true
+    }
+
     fn main(&self) -> &'static str {
         "play"
     }

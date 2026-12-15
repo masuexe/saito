@@ -100,7 +100,7 @@ pub fn dir(game: &str) -> Option<PathBuf> {
     }
 }
 
-/// Canary sets `SAITO_ENABLE_EXE1` at build time. Developers can also opt in at runtime.
+/// Release and Canary set `SAITO_ENABLE_EXE1` at build time. Developers can also opt in at runtime.
 pub fn exe1_enabled() -> bool {
     option_env!("SAITO_ENABLE_EXE1").is_some() || std::env::var_os("SAITO_ENABLE_EXE1").is_some()
 }
