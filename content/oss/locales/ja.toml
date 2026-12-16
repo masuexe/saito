@@ -699,12 +699,12 @@ description = "あいてるマスがすべて\nパネルアウトされる!"
 [chips.interupt]
 name = "インターラプト"
 long_name = "インターラプト"
-description = "てきのもっている\nチップデータをはかい\nしてしまう"
+description = "てきの つぎのチップ\n1まいを はかいする"
 
 [chips.ironbody]
 name = "アイアンボディ"
 long_name = "アイアンボディ"
-description = "30びょうかん\nせきかしていどうでき\nないが ぼうぎょUP"
+description = "15びょうかん\nせきかしていどうでき\nないが ぼうぎょUP"
 
 [chips.bstrgard]
 name = "バスターガード"
@@ -1134,7 +1134,7 @@ description = "ガッツマンが ロックマンを なげつける"
 [chips.lifesavr]
 name = "ライフセーバー"
 long_name = "ライフセーバー"
-description = "HPをぜんかいふくして 8びょう むてき"
+description = "HPを500かいふくして 8びょう むてき"
 
 [chips.2xhero]
 name = "ダブルヒーロー"

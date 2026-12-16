@@ -47,6 +47,7 @@ return {
     telop_shows_damage = false,
     rng1_per_frame = false,
     chip_icons = "navi_offset",
+    hide_icons_during_enemy_dim = true,
     used_chip_ticks = 33,
     used_chips_end_early = false,
     bug_flicker = false,

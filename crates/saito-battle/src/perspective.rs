@@ -296,7 +296,12 @@ impl Battle {
 
     /// What `viewer`'s console shows of its navi's chips.
     pub fn chip_hud_for(&self, viewer: u8) -> crate::hud::ChipHud {
-        self.chip_hud[viewer as usize & 1]
+        let side = viewer & 1;
+        let mut hud = self.chip_hud[side as usize];
+        if self.is_dimmed() && self.dimming[side as usize].owner != side && self.game_rules().hide_icons_during_enemy_dim() {
+            hud.icons = false;
+        }
+        hud
     }
 
     /// The chip the other player just used, while `viewer`'s console names

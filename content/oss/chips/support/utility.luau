@@ -56,23 +56,15 @@ local function invis(id: string, ticks: number): (Object, DimmingChipSpec) -> Ob
     end, 60, true)
 end
 
--- Dim1C invalidates the opponent's remaining picks. A running attack
--- has already been copied out of the hand and is allowed to finish.
+-- B6XJ OV9 0x021B6218 advances the other side's cursor once.
 local function interrupt(user: Object)
     local side = 1 - user.alliance
     local target = battle.player(side)
     if not target or not target.active then
         return
     end
-    for i = battle.hand_cursor(side), 9 do
-        if battle.hand_entry(side, i, "chip") then
-            battle.set_hand_entry(side, i, "chip", nil)
-            battle.set_hand_entry(side, i, "damage", 0)
-            battle.set_hand_entry(side, i, "attack_bonus", 0)
-            battle.set_hand_entry(side, i, "charge_bonus", 0)
-        end
-    end
-    target.chips_held = 0
+    battle.advance_hand(side)
+    target.chips_held = battle.hand_remaining(side)
     target:set_request("chip", false)
     battle.set_hud("chip_window", false, side)
     local pos = Vec3.new(target.pos.x, target.pos.y, target.pos.z + 0x11_0000)

@@ -1,11 +1,11 @@
 --!strict
--- Dim04 waits 12 + 8 ticks, then shows Eff00(44) for 40 ticks. Both the
--- PA queues and the B button overrides share this activation sequence.
+-- Dim04 waits 12 + 8 ticks, starts Fx00[44] (12 visible ticks) and
+-- holds for 40 ticks. Timed PAs take effect on the flash itself.
 local dimming = require("@exelib/dimming")
 local FLASH = asset.sprite("max-mode")
 local PRE_FLASH = 12 + 8
 
-return function(apply: (Object, Object) -> ()): (Object) -> ()
+return function(apply: (Object, Object) -> (), on_flash: ((Object, Object) -> ())?): (Object) -> ()
     return dimming.phases {
         name = "Dim04",
         effect = function(me: Object)
@@ -26,6 +26,9 @@ return function(apply: (Object, Object) -> ()): (Object) -> ()
                 me.sprite:set_animation(0)
                 me.pos = user.pos
                 me.visible = true
+                if on_flash then
+                    on_flash(user, me)
+                end
             elseif me.timer > PRE_FLASH and me.timer < PRE_FLASH + 12 then
                 me.sprite:step()
             elseif me.timer == PRE_FLASH + 12 then

@@ -60,9 +60,12 @@ local pod_kind = new.kind {
             battle.play_sound(LAND_SOUND)
             local x, y = me.panel_x, me.panel_y
             local pan = field.panel(x, y)
-            if pan and pan.alliance ~= me.alliance then
+            if pan then
                 local flags = field.flags(x, y)
                 if bit32.btest(flags, panels.OCCUPIED) then
+                    if pan.alliance == me.alliance then
+                        return
+                    end
                     strike.shake(me, x, y)
                     hitbox.spawn(me, {
                         panel_x = x,
@@ -77,7 +80,8 @@ local pod_kind = new.kind {
                         hit_mod = 2,
                     })
                 elseif x ~= 1 and x ~= 6 then
-                    -- B6XJ OV9 0x021AA374: back columns are protected only from capture.
+                    -- OV9 0x021AA374 writes solid ground on every free inner
+                    -- panel in the column, even one we captured earlier.
                     field.set_alliance(x, y, me.alliance)
                     field.set_type(x, y, "normal")
                 end

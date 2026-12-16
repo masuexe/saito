@@ -699,12 +699,12 @@ description = "Erases\nall empty\npanels"
 [chips.interupt]
 name = "Interupt"
 long_name = "Interupt"
-description = "Destroy\nenemy chip\ndata"
+description = "Destroy\nfoe's next\nchip"
 
 [chips.ironbody]
 name = "IronBody"
 long_name = "IronBody"
-description = "30 seconds\nstoneshape\nDefense UP"
+description = "15 seconds\nstoneshape\nDefense UP"
 
 [chips.bstrgard]
 name = "BstrGard"
@@ -1134,7 +1134,7 @@ description = "GutsMan hurls you down the row"
 [chips.lifesavr]
 name = "LifeSavr"
 long_name = "LifeSavr"
-description = "Fully heal and turn invisible"
+description = "Heal 500 HP and turn invisible for 8s"
 
 [chips.2xhero]
 name = "2xHero"
