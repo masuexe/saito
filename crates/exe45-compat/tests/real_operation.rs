@@ -635,3 +635,138 @@ fn neutral_and_r_stance_step_one_orthogonal_panel_at_a_time_and_r_persists_acros
     assert_eq!(b.hands[0].remaining(), 0, "queued chip should finish executing");
     assert_eq!(b.real_op_hud[0].unwrap().stance, 1, "R-attack stance should persist after chip use (BR4J 0x08028100)");
 }
+
+#[test]
+fn emotion_window_and_full_synchro_are_disabled_while_counter_paralysis_works() {
+    let mut b = start_battle(STARTER_FOLDER_TOML, 7);
+    advance_to_fight(&mut b);
+    assert!(!b.game_rules().emotion.enabled, "EXE4.5 disables Emotion Window / Full Synchro (BR4J 0x08045280, 0x08016EAA)");
+    assert!(b.game_rules().counter_hits, "EXE4.5 retains Counter Hit 150-frame paralysis (BR4J 0x08013658)");
+
+    let cannon = b.content.defs.chip_by_key("cannon").expect("cannon");
+    let p1 = b.player(1).expect("side 1");
+    let c1 = b.objects.get(p1).collision.expect("side 1 collision");
+
+    // Open side 1's counter window and fire Cannon from side 0 so it lands as a Counter Hit.
+    let initial_mood0 = b.stats[0].mood;
+    b.hands[0].push_real_op(cannon, 40, 0, 0);
+    let mut first_paralyze_timer = None;
+    for _ in 0..80 {
+        if first_paralyze_timer.is_none() {
+            b.collision.get_mut(c1).counter_timer = 10;
+        }
+        step(&mut b, 0, 0);
+        let t = b.collision.get(c1).status_timers[saito_battle::collision::timer::PARALYZE];
+        if t > 0 {
+            first_paralyze_timer = Some(t);
+            break;
+        }
+    }
+    assert!(
+        matches!(first_paralyze_timer, Some(149..=150)),
+        "Counter Hit must still apply full 150-frame paralysis (got {first_paralyze_timer:?})"
+    );
+    assert_eq!(b.stats[0].mood, initial_mood0, "Counter Hit must not raise mood to Full Synchro in EXE4.5");
+    assert!(b.game_rules().emotion.holdable().is_empty(), "EXE4.5 should have no holdable emotions");
+
+    // Wait until side 1's paralysis & invulnerability clear so the next Cannon connects cleanly.
+    let hp_before = b.objects.get(p1).hp;
+    for _ in 0..240 {
+        step(&mut b, 0, 0);
+        let col = b.collision.get(c1);
+        if col.status_timers[saito_battle::collision::timer::INVULNERABLE] == 0
+            && col.status_timers[saito_battle::collision::timer::PARALYZE] == 0
+        {
+            break;
+        }
+    }
+    b.hands[0].push_real_op(cannon, 40, 0, 0);
+    for _ in 0..120 {
+        step(&mut b, 0, 0);
+        if b.objects.get(p1).hp < hp_before {
+            break;
+        }
+    }
+    assert_eq!(
+        hp_before - b.objects.get(p1).hp,
+        40,
+        "post-counter Cannon must deal unboosted 40 damage (no Full Synchro 2x)"
+    );
+}
+
+#[test]
+fn searchman_scope_locks_on_a_and_powers_up_on_b_in_real_operation() {
+    let run_serchman = |press_b: bool| -> (bool, u16, u8) {
+        let mut b = start_battle(STARTER_FOLDER_TOML, 7);
+        advance_to_fight(&mut b);
+        let serchman = b.content.defs.chip_by_key("serchman").expect("serchman");
+        let cannon = b.content.defs.chip_by_key("cannon").expect("cannon");
+        let p1 = b.player(1).expect("side 1");
+        let hp_before = b.objects.get(p1).hp;
+        // Queue SearchMan on side 0; give side 1 a queued chip (while dimmed, side 1 won't use it)
+        // so A+B's powered 5th shot (`chip_destruction`) destroys side 1's hand while A-only spares it.
+        b.hands[0].push_real_op(serchman, 20, 0, 0);
+
+        let scope_kind = b.content.defs.kind_by_key("serchman/scope").expect("serchman/scope kind");
+        let mut locked_on_input_tick = false;
+        let mut pulsed = false;
+        let mut seeded_hand1 = false;
+        for _ in 0..420 {
+            if !seeded_hand1 && b.is_dimmed() {
+                b.hands[1].push_real_op(cannon, 40, 0, 0);
+                seeded_hand1 = true;
+            }
+            let p1_panel = b.objects.get(p1).panel;
+            let scope_on_target = b.objects.in_order().find(|&r| {
+                let o = b.objects.get(r);
+                o.kind == scope_kind && o.action == 4 && o.panel == p1_panel
+            });
+            let sending_lock = !pulsed && scope_on_target.is_some();
+            let left_keys = if sending_lock {
+                pulsed = true;
+                if press_b { keys::A | keys::B } else { keys::A }
+            } else {
+                0
+            };
+            step(&mut b, left_keys, 0);
+            if sending_lock {
+                locked_on_input_tick = b.objects.in_order().any(|r| {
+                    let o = b.objects.get(r);
+                    o.kind == scope_kind && o.action == 8
+                });
+            }
+            if locked_on_input_tick && !b.is_dimmed() && b.objects.get(p1).hp < hp_before {
+                break;
+            }
+        }
+        (locked_on_input_tick, hp_before - b.objects.get(p1).hp, b.hands[1].remaining())
+    };
+
+    let (locked_a, dmg_a, hand_after_a) = run_serchman(false);
+    let (locked_ab, dmg_ab, hand_after_ab) = run_serchman(true);
+    assert!(locked_a, "pressing A during SearchMan dimming must lock the scope on the input tick");
+    assert!(locked_ab, "pressing A+B during SearchMan dimming must lock the scope on the input tick");
+    assert_eq!(dmg_a, 100, "A-locked SearchMan must deal 5 x 20 = 100 damage");
+    assert_eq!(dmg_ab, 100, "A+B-locked SearchMan must deal 5 x 20 = 100 damage");
+    assert_eq!(hand_after_a, 1, "A-only SearchMan must leave opponent's hand intact");
+    assert_eq!(hand_after_ab, 0, "A+B SearchMan must trigger chip destruction on the 5th shot");
+
+    // Holding LEFT during R-stance buster recovery must only shift the chip cursor, never walk MegaMan manually.
+    let mut b_no_dir = start_battle(STARTER_FOLDER_TOML, 7);
+    let mut b_hold_left = start_battle(STARTER_FOLDER_TOML, 7);
+    advance_to_fight(&mut b_no_dir);
+    advance_to_fight(&mut b_hold_left);
+    step(&mut b_no_dir, keys::R, 0);
+    step(&mut b_hold_left, keys::R, 0);
+    let p0_a = b_no_dir.player(0).expect("side 0");
+    let p0_b = b_hold_left.player(0).expect("side 0");
+    for _ in 0..40 {
+        step(&mut b_no_dir, 0, 0);
+        step(&mut b_hold_left, keys::LEFT, 0);
+        assert_eq!(
+            b_hold_left.objects.get(p0_b).panel,
+            b_no_dir.objects.get(p0_a).panel,
+            "holding LEFT during Real Operation buster recovery must not trigger manual movement"
+        );
+    }
+}

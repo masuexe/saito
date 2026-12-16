@@ -680,6 +680,11 @@ fn held_direction_for_step(b: &mut Battle, r: ObjectRef) -> u8 {
 /// the rules' order and taken as the rules' confused keys while confused
 /// (`effects.steps`), none while sliding.
 pub(crate) fn held_direction(b: &Battle, r: ObjectRef) -> u8 {
+    // EXE4.5 Controller-3 (`real_operation()`): directional buttons drive the 3-slot chip
+    // cursor, never manual Navi movement (including buster/charged-shot recovery cancels).
+    if b.game_rules().flow.real_operation() {
+        return 0;
+    }
     use crate::content::StepKey;
     let steps = &b.game_rules().effects.steps;
     let bit = |k: StepKey| match k {
