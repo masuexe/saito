@@ -460,3 +460,19 @@ msgstr "벌룬 999: 켜기"
 
 msgid "Balloon 999: Off"
 msgstr "벌룬 999: 끄기"
+
+msgctxt "escaped-badge"
+msgid "ESC"
+msgstr "탈출"
+
+msgid "Won {}–{} · Escaped"
+msgstr "승리 {}–{} · 탈출"
+
+msgid "Lost {}–{} · Escaped"
+msgstr "패배 {}–{} · 탈출"
+
+msgid "Draw {}–{} · Escaped"
+msgstr "무승부 {}–{} · 탈출"
+
+msgid "Escaped · {}–{}"
+msgstr "탈출 · {}–{}"

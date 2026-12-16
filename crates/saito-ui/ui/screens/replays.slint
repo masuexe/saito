@@ -24,6 +24,8 @@ export struct ReplayRow {
     // won, 2 lost, 3 drawn.
     score: string,
     tone: int,
+    // True when one side disconnected/escaped to end the set early.
+    escaped: bool,
     length: string,
     // Why it can't be played, in place of the opponent, the score and the length.
     reason: string,
@@ -213,6 +215,8 @@ export global ReplaysView {
     out property <string> speed-word: I18n.upper(@tr("Playback speed"));
     // (The ⋯ menu's row for the side shown, P1, P2 or Both at its right: it opens the three in its place.)
     out property <string> side-word: I18n.upper(@tr("Player"));
+    // Compact badge shown on replay rows that ended via disconnect/escape.
+    out property <string> escaped-badge: @tr("escaped-badge" => "ESC");
     pure public function replay-count(n: int) -> string {
         return @tr("{n} replay" | "{n} replays" % n);
     }
@@ -252,6 +256,19 @@ export global ReplaysView {
             return @tr("Draw {}–{}", won, lost);
         }
         return @tr("Not finished · {}–{}", won, lost);
+    }
+    // Same as `result-of`, annotated when the set ended via disconnect/escape.
+    pure public function result-of-escaped(tone: int, won: int, lost: int) -> string {
+        if tone == 1 {
+            return @tr("Won {}–{} · Escaped", won, lost);
+        }
+        if tone == 2 {
+            return @tr("Lost {}–{} · Escaped", won, lost);
+        }
+        if tone == 3 {
+            return @tr("Draw {}–{} · Escaped", won, lost);
+        }
+        return @tr("Escaped · {}–{}", won, lost);
     }
     // A part of a replay to export, with its length.
     pure public function whole(length: string) -> string {
@@ -397,13 +414,37 @@ component ReplayRowView inherits Rectangle {
         overflow: elide;
     }
 
+    property <length> badge-width: root.plays && root.replay.escaped ? 38px : 0px;
+    property <length> badge-gap: root.plays && root.replay.escaped ? 6px : 0px;
+
     Value {
         x: 24px + root.date-width;
-        width: root.rest - root.score-width - root.length-width - 24px;
+        width: root.rest - root.score-width - root.length-width - root.badge-width - root.badge-gap - 24px;
         text: root.plays ? (root.raw-title ? root.replay.opponent : @tr("vs {}", root.replay.opponent)) : "";
         stroke: Theme.text-stroke;
         stroke-width: 1px;
         stroke-style: outside;
+    }
+
+    Rectangle {
+        visible: root.plays && root.replay.escaped;
+        x: parent.width - 24px - root.length-width - root.score-width - root.badge-gap - root.badge-width;
+        y: (parent.height - self.height) / 2;
+        width: root.badge-width;
+        height: 16px;
+        border-radius: 3px;
+        border-width: 1px;
+        border-color: Theme.line;
+        background: Theme.raised;
+        Text {
+            text: ReplaysView.escaped-badge;
+            color: Theme.muted;
+            font-family: Theme.mono;
+            font-size: 10px;
+            font-weight: 700;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
     }
 
     Mono {

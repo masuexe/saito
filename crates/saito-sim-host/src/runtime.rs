@@ -188,6 +188,7 @@ mod native {
                 ticks: resp.ticks,
                 rounds: resp.rounds,
                 result: resp.result.and_then(result_of),
+                escaped_side: None,
                 end: end_of(resp.end),
                 diverged: resp.diverged,
                 stopped: resp.stopped,

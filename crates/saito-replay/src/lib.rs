@@ -480,6 +480,11 @@ impl TickDecoder {
         self.count
     }
 
+    /// Current delta-encoding baseline `(inputs, delays)` after all decoded ticks.
+    pub fn prev(&self) -> ([u32; 2], [u8; 2]) {
+        (self.inputs, self.delays)
+    }
+
     /// Decode a chunk of complete tick records produced by [`Writer::tick`].
     pub fn decode_chunk(&mut self, bytes: &[u8]) -> Result<Vec<Tick>, ReadError> {
         self.decode_checked(bytes, None)
@@ -667,6 +672,41 @@ impl<W: Write> Writer<W> {
     pub fn into_inner(self) -> W {
         self.out
     }
+}
+
+/// Encode a slice of ticks into `STCK` delta-encoded record bytes starting from
+/// `(prev_inputs, prev_delays)`.
+pub fn encode_ticks_from(mut prev_inputs: [u32; 2], mut prev_delays: [u8; 2], ticks: &[Tick]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(ticks.len() * 4);
+    for t in ticks {
+        let mut control = 0;
+        let mut rest = Vec::with_capacity(16);
+        for side in 0..2 {
+            if t.inputs[side] != prev_inputs[side] {
+                control |= [INPUT_0, INPUT_1][side];
+                leb128(&mut rest, t.inputs[side] as u64);
+            }
+        }
+        for side in 0..2 {
+            if t.delays[side] != prev_delays[side] {
+                control |= [DELAY_0, DELAY_1][side];
+                rest.push(t.delays[side]);
+            }
+        }
+        if let Some(d) = t.digest {
+            control |= DIGEST;
+            rest.extend_from_slice(&d.to_le_bytes());
+        }
+        control |= if t.round_ended { ROUND_ENDED } else { 0 } | if t.set_ended { SET_ENDED } else { 0 };
+        out.push(control);
+        out.extend_from_slice(&rest);
+        prev_inputs = t.inputs;
+        prev_delays = t.delays;
+        if t.set_ended {
+            break;
+        }
+    }
+    out
 }
 
 fn leb128(out: &mut Vec<u8>, mut n: u64) {

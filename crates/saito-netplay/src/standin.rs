@@ -255,9 +255,9 @@ mod tests {
     /// request, microphone trigger, or choice.
     #[test]
     fn a_choice_and_a_switch_are_not_predicted() {
-        let t = PlayerTick { held: keys::A | keys::UP, switch_to: Some(1), mic_tier: 3, choice: Some(ScreenChoice::Pick(3)) };
+        let t = PlayerTick { held: keys::A | keys::UP, switch_to: Some(1), mic_tier: 3, choice: Some(ScreenChoice::Pick(3)), escape: true };
         let predicted = PlayerTick::from_word(<StandInBattle as Game>::predict(&t.word()));
-        assert_eq!(predicted, PlayerTick { switch_to: None, mic_tier: 0, choice: None, ..t });
+        assert_eq!(predicted, PlayerTick { switch_to: None, mic_tier: 0, choice: None, escape: false, ..t });
     }
 
     /// Two mashers get a stand-in netbattle through its first custom

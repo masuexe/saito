@@ -227,6 +227,7 @@ impl Hash for Battle {
             tournament_intro,
             die_bomb: _,
             infinite_hp: _,
+            escape_forfeit,
         } = self;
         setup.hash(h);
         stats.hash(h);
@@ -270,6 +271,9 @@ impl Hash for Battle {
         }
         if tournament_intro.is_some() {
             tournament_intro.hash(h);
+        }
+        if let Some(ef) = escape_forfeit {
+            ef.hash(h);
         }
         navi_hit_counts.hash(h);
         linked.hash(h);

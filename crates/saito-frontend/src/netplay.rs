@@ -349,6 +349,21 @@ const _: () = {
     send::<crate::lobby::Lobby>();
 };
 
+/// Local escape-forfeit playback tail stepped when either side leaves or
+/// disconnects mid-match, keeping the presentation, audio, replay recording,
+/// and spectator stream seamless through the Escape sequence.
+struct ForfeitTail {
+    /// Authoritative simulation battle (`setup.local_side == 0`).
+    battle: Battle,
+    /// Which side is escaping (`0` or `1`).
+    escaped_side: usize,
+    /// Whether the one-shot `PlayerTick::escape_forfeit()` tick has been stepped
+    /// on the current round.
+    triggered: bool,
+    /// Set-wide tick counter for `digest_due` alignment with the replay stream.
+    set_tick: u64,
+}
+
 /// Plays a match against another player over the host's channel `C`.
 pub struct NetPlayer<C: Channel> {
     channel: C,
@@ -370,6 +385,8 @@ pub struct NetPlayer<C: Channel> {
     start: Instant,
     /// The set's result for this player, once it is over.
     over: Option<BattleResult>,
+    /// Active local escape-forfeit tail once the opponent left or disconnected.
+    forfeit_tail: Option<ForfeitTail>,
     /// Recording: the set's ticks before this round's, and the settled
     /// ticks the session hasn't taken.
     recording: Option<(u64, Vec<saito_replay::Tick>)>,
@@ -408,6 +425,7 @@ impl<C: Channel> NetPlayer<C> {
             options,
             start,
             over: None,
+            forfeit_tail: None,
             recording: None,
             round_starts: Vec::new(),
             abd_rounds: Vec::new(),
@@ -471,8 +489,186 @@ impl<C: Channel> NetPlayer<C> {
         shown.setup.local_side = self.side as u8;
     }
 
+    /// Flush any settled ticks observed by `Watch` into `self.recording`.
+    fn flush_settled_recording(&mut self) {
+        let round = self.peer.round();
+        let (mine, theirs) = (self.side, 1 - self.side);
+        let delays: Vec<(u8, u8)> = {
+            let watch = self.peer.session().world().observer();
+            let frames = watch.record.as_ref().map_or(&[][..], |r| &r.frames[..]);
+            frames.iter().map(|&f| (self.peer.local_delay(round, f), self.peer.remote_delay(round, f))).collect()
+        };
+        let watch = self.peer.session_mut().world_mut().observer_mut();
+        if let (Some(r), Some((_, recorded))) = (&mut watch.record, &mut self.recording) {
+            for (t, (local, remote)) in r.settled.iter_mut().zip(delays) {
+                t.delays[mine] = local.saturating_add(1);
+                t.delays[theirs] = remote.saturating_add(1);
+            }
+            r.frames.clear();
+            recorded.append(&mut r.settled);
+        }
+    }
+
+    /// Enter the local escape-forfeit tail for `escaped_side` from the latest
+    /// settled battle state. Returns true if the tail is now active (or already active).
+    fn begin_forfeit_tail(&mut self, escaped_side: usize) -> bool {
+        if self.over.is_some() {
+            return false;
+        }
+        if self.forfeit_tail.is_some() {
+            return true;
+        }
+        self.flush_settled_recording();
+        let (settled_tick, mut battle) = {
+            let s = self.peer.session().settled_state();
+            (s.tick() as u64, s.battle().clone())
+        };
+        let mut set_tick = self.recording.as_ref().map_or(0, |(before, _)| *before) + settled_tick;
+        let side = self.side as u8;
+        // Handle the edge case where the leave/disconnect happened on the exact tick a round ended.
+        if let Some(after) = self.set.after(&battle, side) {
+            let last = self.recording.as_mut().and_then(|(_, r)| r.last_mut());
+            match after {
+                After::Over(result) => {
+                    self.over = Some(result);
+                    if let Some(t) = last {
+                        t.set_ended = true;
+                    }
+                    return false;
+                }
+                After::Round(next) => {
+                    let (prev_inputs, prev_delays) = last.map_or(([0; 2], [0; 2]), |t| (t.inputs, t.delays));
+                    if let Some((before, _)) = &mut self.recording {
+                        *before = set_tick;
+                    }
+                    if let Some(start) = saito_match::RoundStart::from_ended(&battle) {
+                        self.round_starts.push(crate::replay::RecordedRoundStart {
+                            from_tick: set_tick as u32,
+                            start,
+                            prev_inputs,
+                            prev_delays,
+                        });
+                    }
+                    battle = *next;
+                    set_tick = self.recording.as_ref().map_or(set_tick, |(before, _)| *before);
+                }
+                After::Stopped(_) => return false,
+            }
+        }
+        self.layer = None;
+        self.forfeit_tail = Some(ForfeitTail { battle, escaped_side: escaped_side & 1, triggered: false, set_tick });
+        true
+    }
+
+    /// Enter the local escape-forfeit tail for the opponent.
+    pub fn trigger_opponent_escape(&mut self) -> bool {
+        self.begin_forfeit_tail(1 - self.side)
+    }
+
+    /// Notify the peer that this player is leaving and enter the local
+    /// escape-forfeit tail for this player's own side.
+    pub fn trigger_self_escape(&mut self) -> bool {
+        if self.over.is_some() || self.forfeit_tail.is_some() {
+            return self.forfeit_tail.is_some();
+        }
+        let now = self.now();
+        self.peer.leave();
+        for _ in 0..3 {
+            let datagram = self.peer.datagram(now);
+            let _ = self.channel.send(&datagram);
+        }
+        self.begin_forfeit_tail(self.side)
+    }
+
+    /// Advance one frame of the local escape-forfeit tail.
+    fn step_forfeit_tail(&mut self, shown: &mut Battle) -> Result<Ran, Stop> {
+        let mut ran = Ran::default();
+        if self.over.is_some() {
+            return Ok(ran);
+        }
+        let Some(tail) = &mut self.forfeit_tail else {
+            return Ok(ran);
+        };
+        let mut inputs = [0u32; 2];
+        let can_trigger = tail.battle.round.mode != saito_battle::battle::mode::FADE_OUT
+            && !(tail.battle.round.mode == saito_battle::battle::mode::FIGHTING
+                && matches!(
+                    tail.battle.fight.state,
+                    saito_battle::battle::fight::WIN | saito_battle::battle::fight::LOSE | saito_battle::battle::fight::DRAW
+                ));
+        if !tail.triggered && can_trigger {
+            inputs[tail.escaped_side] = PlayerTick::escape_forfeit().word();
+            tail.triggered = true;
+        }
+        let saito_battle::TickInput { players, events } = saito_netplay::standin::tick_input(&tail.battle, inputs);
+        tail.battle.tick(&players, events);
+        let side = self.side as u8;
+        shown.clone_from(&tail.battle);
+        shown.setup.local_side = side;
+        for &cue in tail.battle.sound_cues_for(side) {
+            ran.sound.push(CueAction::Play(cue));
+        }
+        let ended = tail.battle.round_end().is_some();
+        if let Some((_, recorded)) = &mut self.recording {
+            let due = ended || crate::replay::digest_due(tail.set_tick);
+            let digest = due.then(|| tail.battle.digest());
+            recorded.push(saito_replay::Tick { inputs, delays: [0; 2], digest, round_ended: ended, set_ended: false });
+        }
+        tail.set_tick += 1;
+        ran.advanced = true;
+        if ended {
+            let abd = crate::driver::RoundAbdUsage::from_battle(&tail.battle);
+            if abd.has_any() {
+                self.abd_rounds.push(abd);
+            }
+            let after = self.set.after(&tail.battle, side).expect("the escape-forfeit round is over");
+            let last = self.recording.as_mut().and_then(|(_, r)| r.last_mut());
+            match after {
+                After::Over(result) => {
+                    self.over = Some(result);
+                    if let Some(t) = last {
+                        t.set_ended = true;
+                    }
+                }
+                After::Round(next) => {
+                    // Disconnect happened while an already-decided round was showing its
+                    // result banner / fading out. Chain cleanly into the next round and
+                    // trigger the escape sequence immediately on its first tick.
+                    let (prev_inputs, prev_delays) = last.map_or(([0; 2], [0; 2]), |t| (t.inputs, t.delays));
+                    let from_tick = tail.set_tick;
+                    if let Some((before, _)) = &mut self.recording {
+                        *before = from_tick;
+                    }
+                    if let Some(start) = saito_match::RoundStart::from_ended(&tail.battle) {
+                        self.round_starts.push(crate::replay::RecordedRoundStart {
+                            from_tick: from_tick as u32,
+                            start,
+                            prev_inputs,
+                            prev_delays,
+                        });
+                    }
+                    tail.battle = *next;
+                    tail.triggered = false;
+                    shown.clone_from(&tail.battle);
+                    shown.setup.local_side = side;
+                    ran.new_round = true;
+                }
+                After::Stopped(why) => {
+                    if let Some(t) = last {
+                        t.round_ended = false;
+                    }
+                    return Err(Stop::new(StopReason::Internal, format!("engine stopped during escape forfeit: {why}")));
+                }
+            }
+        }
+        Ok(ran)
+    }
+
     /// One wall-clock frame.
     fn frame(&mut self, input: PlayerTick, shown: &mut Battle) -> Result<Ran, Stop> {
+        if self.forfeit_tail.is_some() {
+            return self.step_forfeit_tail(shown);
+        }
         // (A channel's error is its transport giving the connection up.)
         let lost = |e: String| Stop::new(StopReason::ConnectionLost, format!("netplay stopped: {e}"));
         let now = self.now();
@@ -486,10 +682,18 @@ impl<C: Channel> NetPlayer<C> {
                     self.peer.receive(frame, now).map_err(|e| Stop::new(StopReason::Internal, format!("netplay stopped: {e}")))?;
                 }
                 Ok(None) => break,
-                Err(e) => return Err(lost(e)),
+                Err(e) => {
+                    if self.over.is_none() && self.trigger_opponent_escape() {
+                        return self.step_forfeit_tail(shown);
+                    }
+                    return Err(lost(e));
+                }
             }
         }
         if self.peer.remote_left() {
+            if self.over.is_none() && self.trigger_opponent_escape() {
+                return self.step_forfeit_tail(shown);
+            }
             let detail = match self.over {
                 Some(r) => format!("the match is over ({}); the other player left", result_text(r)),
                 None => "the other player left the match".into(),
@@ -505,6 +709,9 @@ impl<C: Channel> NetPlayer<C> {
         self.reconnects += u32::from(down && !self.down);
         self.down = down;
         if self.over.is_none() && self.last_frame.elapsed() > self.options.timeout {
+            if self.trigger_opponent_escape() {
+                return self.step_forfeit_tail(shown);
+            }
             return Err(Stop::new(StopReason::ConnectionLost, format!("nothing from the other player for {} seconds: the connection is lost", self.options.timeout.as_secs())));
         }
         let mut ran = Ran::default();
@@ -530,7 +737,12 @@ impl<C: Channel> NetPlayer<C> {
             self.peer.decide(input.word());
         }
         let datagram = self.peer.datagram(now);
-        self.channel.send(&datagram).map_err(lost)?;
+        if let Err(e) = self.channel.send(&datagram) {
+            if self.over.is_none() && self.trigger_opponent_escape() {
+                return self.step_forfeit_tail(shown);
+            }
+            return Err(lost(e));
+        }
         if decided {
             let side = self.side as u8;
             self.shown_tick = self.peer.advance(|advanced| {
@@ -547,24 +759,8 @@ impl<C: Channel> NetPlayer<C> {
             // the tick it ended on, and how the set goes on from it (the
             // next round is the shared simulation's, side 0's; the result
             // is this player's). (The world has told the sound.)
-            let round = self.peer.round();
-            let (mine, theirs) = (self.side, 1 - self.side);
-            let delays: Vec<(u8, u8)> = {
-                let watch = self.peer.session().world().observer();
-                let frames = watch.record.as_ref().map_or(&[][..], |r| &r.frames[..]);
-                frames.iter().map(|&f| (self.peer.local_delay(round, f), self.peer.remote_delay(round, f))).collect()
-            };
+            self.flush_settled_recording();
             let watch = self.peer.session_mut().world_mut().observer_mut();
-            if let (Some(r), Some((_, recorded))) = (&mut watch.record, &mut self.recording) {
-                // (Each side's screen delay, for the replay to run its layer again, of the peer's present delay
-                // and the other's as told: one more, as the layer's input reads it.)
-                for (t, (local, remote)) in r.settled.iter_mut().zip(delays) {
-                    t.delays[mine] = local.saturating_add(1);
-                    t.delays[theirs] = remote.saturating_add(1);
-                }
-                r.frames.clear();
-                recorded.append(&mut r.settled);
-            }
             let ended = watch.settled_end.take();
             if let Some((frame, ended)) = ended {
                 let abd = crate::driver::RoundAbdUsage::from_battle(&ended);
@@ -715,6 +911,18 @@ impl<C: Channel> Driver for NetPlayer<C> {
     fn set_input_delay(&mut self, ticks: u32) -> bool {
         NetPlayer::set_input_delay(self, ticks);
         true
+    }
+
+    fn trigger_opponent_escape(&mut self) -> bool {
+        NetPlayer::trigger_opponent_escape(self)
+    }
+
+    fn trigger_self_escape(&mut self) -> bool {
+        NetPlayer::trigger_self_escape(self)
+    }
+
+    fn finishing_escape(&self) -> bool {
+        self.forfeit_tail.is_some() && self.over.is_none()
     }
 }
 
@@ -1225,10 +1433,12 @@ mod tests {
             assert_eq!((late.runtimes, late.reads), (0, 0), "side {i} loaded nothing late");
         }
         // The joiner leaves the match (its player is dropped before the set
-        // is over): the host's player is told so.
+        // is over): the host's player synthesizes the joiner's Escape sequence
+        // and ends the set cleanly as a win.
         seats[1].player = None;
-        until(&mut seats, "the host is told the joiner left the match", idle, |s, _| s[0].player().stop_reason().is_some());
-        assert_eq!(seats[0].player().stop_reason(), Some(StopReason::OpponentLeft), "{:?}", seats[0].player().stopped());
+        until(&mut seats, "the host finishes the joiner's escape sequence", idle, |s, _| s[0].player().result().is_some());
+        assert_eq!(seats[0].player().result(), Some(BattleResult::Won), "{:?}", seats[0].player().stopped());
+        assert_eq!(seats[0].player().battle().escaped_side(), Some(1));
         // The match stopped with the link still up: both go back to the
         // lobby, where the settings are as they were and nobody is ready.
         seats[0].player = None;

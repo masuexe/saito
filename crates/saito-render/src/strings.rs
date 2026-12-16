@@ -46,6 +46,22 @@ impl<'a> DisplayText<'a> {
         self.cut
     }
 
+    /// Localized name for the synthetic Escape telop across all games.
+    pub fn escape_name<'b>(&self, content: &'b Content) -> &'b str
+    where
+        'a: 'b,
+    {
+        if let Some(chip) = content.defs.chip_by_key("escape") {
+            return self.chip_name(content, chip);
+        }
+        match self.language() {
+            Some(l) if l.starts_with("zh") => "逃脱",
+            Some(l) if l.starts_with("ja") => "エスケープ",
+            Some(l) if l.starts_with("ko") => "이스케이프",
+            _ => "Escape",
+        }
+    }
+
     /// The language's string, else the content's own (each missing one
     /// noted), else none.
     fn pick<'b>(&self, given: Option<&'b str>, own: Option<&'b str>, what: impl Fn() -> String) -> Option<Said<'b>> {

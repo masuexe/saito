@@ -244,12 +244,20 @@ pub struct PlayerTick {
     /// ([`ScreenChoice`]): taken if the screen chooses as it comes in,
     /// else nothing.
     pub choice: Option<ScreenChoice>,
+    /// One-shot disconnect/forfeit escape signal: forces this side to execute
+    /// the Escape sequence and end the set. Not carried on by prediction.
+    pub escape: bool,
 }
 
 impl PlayerTick {
     /// A tick of these buttons alone.
     pub const fn buttons(held: u16) -> PlayerTick {
-        PlayerTick { held, switch_to: None, mic_tier: 0, choice: None }
+        PlayerTick { held, switch_to: None, mic_tier: 0, choice: None, escape: false }
+    }
+
+    /// A one-shot disconnect/forfeit escape tick.
+    pub const fn escape_forfeit() -> PlayerTick {
+        PlayerTick { held: 0, switch_to: None, mic_tier: 0, choice: None, escape: true }
     }
 
     /// Map a 2-bit microphone tier (`0..=3`) to the DS microphone input level.
@@ -276,10 +284,11 @@ impl PlayerTick {
     /// The tick as one word, for the hosts that carry a tick as a number
     /// (netplay's wire, replays, a frontend's input): the buttons in the
     /// low ten bits, the switch request in bits 10 and 11 (the member plus
-    /// one, 0 none), the microphone tier (`0..=3`) in bits 12 and 13, and the
+    /// one, 0 none), the microphone tier (`0..=3`) in bits 12 and 13, the
     /// screen's choice's number ([`ScreenChoice::code`], 0 none) in bits 14
-    /// to 19, then Y and X in bits 20 and 21. Without the extra buttons
-    /// the word remains byte-for-byte compatible with prior replays.
+    /// to 19, Y and X in bits 20 and 21, and the disconnect/forfeit escape
+    /// signal in bit 22. Without the extra buttons or escape bit the word
+    /// remains byte-for-byte compatible with prior replays.
     pub const fn word(self) -> u32 {
         let switch = match self.switch_to {
             Some(m) => (m as u32 & 3) + 1,
@@ -294,13 +303,14 @@ impl PlayerTick {
             | ((self.mic_tier as u32) & 3) << 12
             | (choice & 0x3F) << 14
             | ((self.held & keys::EXTRA) as u32) << 6
+            | (self.escape as u32) << 22
     }
 
     /// The bits a word ([`PlayerTick::word`]) uses, from its lowest.
-    pub const WORD_BITS: u32 = 22;
+    pub const WORD_BITS: u32 = 23;
 
     /// The tick a word ([`PlayerTick::word`]) holds; a choice's number
-    /// none has, and the bits past its 22, are ignored. (A word's switch
+    /// none has, and the bits past its 23, are ignored. (A word's switch
     /// field of 3 names member 2.)
     pub const fn from_word(word: u32) -> PlayerTick {
         let switch = (word >> 10) & 3;
@@ -309,15 +319,16 @@ impl PlayerTick {
             switch_to: if switch == 0 { None } else { Some(switch as u8 - 1) },
             mic_tier: ((word >> 12) & 3) as u8,
             choice: ScreenChoice::from_code((word >> 14) & 0x3F),
+            escape: (word >> 22) & 1 != 0,
         }
     }
 
     /// The tick as a missing word of the player's is guessed from their
     /// last (netplay's prediction): its buttons carry on; a switch request,
-    /// microphone trigger and custom-screen choice are a tick's own and
-    /// happen once.
+    /// microphone trigger, custom-screen choice and escape signal are a
+    /// tick's own and happen once.
     pub const fn carried_on(self) -> PlayerTick {
-        PlayerTick { switch_to: None, mic_tier: 0, choice: None, ..self }
+        PlayerTick { switch_to: None, mic_tier: 0, choice: None, escape: false, ..self }
     }
 }
 
@@ -350,10 +361,11 @@ mod tests {
 
     #[test]
     fn a_tick_word_holds_the_buttons_the_switch_the_microphone_and_the_choice() {
-        let t = |held, switch_to, mic_tier, choice| PlayerTick { held, switch_to, mic_tier, choice };
+        let t = |held, switch_to, mic_tier, choice| PlayerTick { held, switch_to, mic_tier, choice, escape: false };
         for t in [
             PlayerTick::buttons(0),
             PlayerTick::buttons(0x3FF),
+            PlayerTick::escape_forfeit(),
             t(keys::A, Some(0), 0, None),
             t(keys::X | keys::L, Some(1), 3, Some(ScreenChoice::Ok)),
             t(keys::Y | keys::B, None, 0, Some(ScreenChoice::Release(11))),
@@ -374,8 +386,16 @@ mod tests {
         assert_eq!(PlayerTick::buttons(keys::A | keys::B).word(), (keys::A | keys::B) as u32);
         assert_eq!(PlayerTick::buttons(keys::Y).word(), 1 << 20);
         assert_eq!(PlayerTick::buttons(keys::X).word(), 1 << 21);
-        // Every field at its most fills the word's 22 bits.
-        let most = t(keys::GBA | keys::EXTRA, Some(2), 3, ScreenChoice::from_code(ScreenChoice::CODES - 1));
+        assert_eq!(PlayerTick::escape_forfeit().word(), 1 << 22);
+        assert!(!PlayerTick::escape_forfeit().carried_on().escape);
+        // Every field at its most fills the word's 23 bits.
+        let most = PlayerTick {
+            held: keys::GBA | keys::EXTRA,
+            switch_to: Some(2),
+            mic_tier: 3,
+            choice: ScreenChoice::from_code(ScreenChoice::CODES - 1),
+            escape: true,
+        };
         assert_eq!(most.word() >> PlayerTick::WORD_BITS, 0);
         assert!(most.word() >= 1 << (PlayerTick::WORD_BITS - 1));
         assert_eq!(PlayerTick::mic_level(0), 0);
@@ -387,7 +407,7 @@ mod tests {
     #[test]
     fn a_word_holds_every_choice() {
         for choice in (0..ScreenChoice::CODES).map(ScreenChoice::from_code) {
-            let t = PlayerTick { held: 0x3FF, switch_to: Some(2), mic_tier: 3, choice };
+            let t = PlayerTick { held: 0x3FF, switch_to: Some(2), mic_tier: 3, choice, escape: false };
             assert_eq!(PlayerTick::from_word(t.word()), t);
         }
     }

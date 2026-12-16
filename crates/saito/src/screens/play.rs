@@ -426,6 +426,9 @@ pub struct Play {
     agreed: Option<Agreement>,
     /// Why the match before ended, for the lobby's line.
     ended: Option<UserError>,
+    /// Deferred session termination error held while a local opponent
+    /// escape-forfeit sequence plays out after a link drop or lobby close.
+    pending_session_end: Option<Option<UserError>>,
     live: Live,
     page: MatchPage,
     /// The match menu's Controls page changing a binding.
@@ -528,6 +531,7 @@ impl Default for Play {
             stage: Stage::Idle,
             agreed: None,
             ended: None,
+            pending_session_end: None,
             live: Live::default(),
             page: MatchPage::Menu,
             binding: Default::default(),
@@ -859,6 +863,7 @@ impl Play {
     /// The link ended by itself (its error), or the lobby did: the player is told in a dialog, and the builds
     /// show again.
     fn ended(&mut self, shell: &mut Shell, error: Option<UserError>) {
+        self.pending_session_end = None;
         // (What the lobby says last goes out: a refusal.)
         if let Some(session) = &mut self.session {
             let _ = session.send();
@@ -1252,6 +1257,7 @@ impl Play {
     /// Back in the lobby after a match (its set over, or stopped with the link still up): the match's player
     /// is dropped, and the lobby opens again, nobody ready. `why`: what ended it, if it didn't end by itself.
     fn reopen(&mut self, shell: &mut Shell, why: Option<UserError>) {
+        self.pending_session_end = None;
         self.hide_result(shell);
         shell.cancel_loading();
         if shell.battle.as_ref().is_some_and(|b| b.owner == ScreenId::Play) {
@@ -1367,7 +1373,11 @@ impl Play {
             view.set_result_settled(true);
             return;
         }
-        self.reopen(shell, None);
+        if let Some(err) = self.pending_session_end.take() {
+            self.ended(shell, err);
+        } else {
+            self.reopen(shell, None);
+        }
     }
 
     fn hide_result(&mut self, shell: &mut Shell) {
@@ -3863,7 +3873,17 @@ impl Screen for Play {
                 self.show_match(shell);
             }
             "menu.leave" if self.watch_menu => self.stop_watching(shell, None),
-            "menu.leave" if matches!(self.stage, Stage::Match { .. }) => self.reopen(shell, None),
+            "menu.leave" if matches!(self.stage, Stage::Match { .. }) => {
+                let already_finishing = shell.battle.as_ref().is_some_and(|b| b.stage.player.finishing_escape());
+                if matches!(self.stage, Stage::Match { result: None })
+                    && !already_finishing
+                    && shell.battle.as_mut().is_some_and(|b| b.stage.player.trigger_self_escape())
+                {
+                    shell.close_menu();
+                } else {
+                    self.reopen(shell, None);
+                }
+            }
             // ---- The match's result.
             "result.go" => self.go_on(shell),
             _ => {}
@@ -4536,6 +4556,9 @@ impl Screen for Play {
             self.poll_watching(shell, now);
             return;
         }
+        if self.pending_session_end.is_some() {
+            return;
+        }
         let fed = match &mut self.session {
             Some(session) => session.feed(now).map(|heard| (heard, session.reconnecting().is_some())),
             None => return,
@@ -4558,6 +4581,29 @@ impl Screen for Play {
         if matches!(self.stage, Stage::Lobby) {
             self.follow_content(shell);
         }
+        if self.pending_session_end.is_some() {
+            if let Stage::Match { result } = &self.stage {
+                let over = shell.battle.as_ref().and_then(|b| b.stage.player.result());
+                let ended = *result;
+                match (over, ended) {
+                    (Some(over), None) => {
+                        let shown = self.show_result(shell, over);
+                        self.stage = Stage::Match { result: Some(Ended { since: now, shown }) };
+                    }
+                    (Some(_), Some(Ended { since, shown }))
+                        if now.saturating_duration_since(since) >= if shown { RESULT_STAYS } else { RESULT_SHOWN } =>
+                    {
+                        let err = self.pending_session_end.take().unwrap();
+                        self.ended(shell, err);
+                        return;
+                    }
+                    (Some(_), Some(Ended { shown: true, .. })) => self.result_sounds(shell, now),
+                    _ => {}
+                }
+            }
+            self.poll_host_spectate(shell, now);
+            return;
+        }
         let Some(session) = &mut self.session else { return };
         // This side's loading, said to the other.
         if let Stage::Loading { gate, .. } = &self.stage
@@ -4576,6 +4622,12 @@ impl Screen for Play {
             // The other player has come.
             (Stands::Meeting, Stage::Meeting | Stage::Waiting) if session.is_open() => self.enter_lobby(shell),
             (Stands::Meeting, _) => {}
+            (Stands::Failed(failure), Stage::Match { result: None })
+                if shell.battle.as_mut().is_some_and(|b| b.stage.player.trigger_opponent_escape()) =>
+            {
+                self.pending_session_end = Some(UserError::of_lobby(&failure));
+                return;
+            }
             (Stands::Failed(failure), _) => {
                 let error = UserError::of_lobby(&failure);
                 return self.ended(shell, error);
@@ -4626,8 +4678,12 @@ impl Screen for Play {
                     (Some(_), Some(Ended { since, shown })) if now.saturating_duration_since(since) >= if shown { RESULT_STAYS } else { RESULT_SHOWN } => self.reopen(shell, None),
                     (Some(_), Some(Ended { shown: true, .. })) => self.result_sounds(shell, now),
                     // The other player is back in the lobby and this one's set isn't over: they ended the
-                    // match on their side.
-                    (None, _) if their_back => self.reopen(shell, UserError::of_stop(StopReason::OpponentLeft)),
+                    // match on their side. Trigger the local escape-forfeit sequence when possible.
+                    (None, _) if their_back => {
+                        if !shell.battle.as_mut().is_some_and(|b| b.stage.player.trigger_opponent_escape()) {
+                            self.reopen(shell, UserError::of_stop(StopReason::OpponentLeft));
+                        }
+                    }
                     _ => {}
                 }
             }
@@ -4700,6 +4756,12 @@ impl Play {
         };
         let detail = format!("{doing} ({})", self.session.as_ref().map(Session::describe).unwrap_or_default());
         let said = UserError::of_link(&detail, error);
+        if matches!(self.stage, Stage::Match { result: None })
+            && shell.battle.as_mut().is_some_and(|b| b.stage.player.trigger_opponent_escape())
+        {
+            self.pending_session_end = Some(Some(said));
+            return;
+        }
         match self.stage {
             Stage::Idle | Stage::Meeting => self.not_met(shell, said),
             _ => self.ended(shell, Some(said)),

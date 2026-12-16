@@ -283,6 +283,14 @@ pub fn shared_glyphs<'a>(
                 }
                 name_glyphs(b, hud, words, chip, problems)
             }
+            TelopName::Escape => {
+                let words = text.strings.escape_name(&b.content);
+                if text.takes(words, Role::Cell) {
+                    return None;
+                }
+                let (glyphs, missing) = fonts::cell_glyphs(hud, words);
+                if missing.is_empty() { glyphs } else { fonts::cell_glyphs(hud, "Escape").0 }
+            }
             TelopName::Hidden => {
                 if text.takes("????", Role::Cell) {
                     return None;
@@ -3297,6 +3305,11 @@ fn telop_parts<'a>(
             let words = text.strings.chip_name(&b.content, chip);
             (words, name_glyphs(b, hud, words, chip, problems))
         }
+        TelopName::Escape => {
+            let words = text.strings.escape_name(&b.content);
+            let (glyphs, missing) = fonts::cell_glyphs(hud, words);
+            if missing.is_empty() { (words, glyphs) } else { (words, fonts::cell_glyphs(hud, "Escape").0) }
+        }
         TelopName::Hidden => ("????", fonts::cell_glyphs(hud, "????").0),
         TelopName::Unknown => {
             crate::lookups::telop_unknown(problems);
@@ -3675,7 +3688,7 @@ mod tests {
         let chip = testing::chip_in(&b.content, testing::SUN_GUN_3);
         assert!(b.start_banner(BannerId(0x4C)));
         b.banner.telop =
-            Some(Telop { side: 0, chip: Some(chip), damage: 120, doubled: true, bonus: 10, hidden: TelopHidden::No, centered: false });
+            Some(Telop { side: 0, chip: Some(chip), damage: 120, doubled: true, bonus: 10, hidden: TelopHidden::No, centered: false, escape: false });
         let hud = hud();
         let mut problems = Problems::default();
         // Its user's console: "SunGun3" "120" "+10" is 13 glyphs, centered as
@@ -3810,7 +3823,7 @@ mod tests {
         let chip = testing::chip_in(&b.content, testing::SUN_GUN_3);
         assert!(b.start_banner(BannerId(0x4C)));
         let hidden = TelopHidden::FromOpponent;
-        b.banner.telop = Some(Telop { side: 0, chip: Some(chip), damage: 0, doubled: false, bonus: 0, hidden, centered: false });
+        b.banner.telop = Some(Telop { side: 0, chip: Some(chip), damage: 0, doubled: false, bonus: 0, hidden, centered: false, escape: false });
         let hud = hud();
         let mut problems = Problems::default();
         let mut parts = Vec::new();
@@ -3893,7 +3906,7 @@ mod tests {
 
         assert!(b.start_banner(BannerId(0x4C)));
         b.banner.telop =
-            Some(Telop { side: 0, chip: Some(chip), damage: 240, doubled: false, bonus: 0, hidden: TelopHidden::No, centered: false });
+            Some(Telop { side: 0, chip: Some(chip), damage: 240, doubled: false, bonus: 0, hidden: TelopHidden::No, centered: false, escape: false });
 
         // 1. Enhancements::ALL (VectorFont + sharp numbers) on left banner (remote = false).
         let sink_all = TextSink::new(crate::textlayer::Enhancements::ALL, Some(font.as_ref()))
@@ -3950,7 +3963,7 @@ mod tests {
 
         // 3. Left (0x4C) and right (0x50) banners with bonus + doubled under Enhancements::ALL.
         b.banner.telop =
-            Some(Telop { side: 0, chip: Some(chip), damage: 240, doubled: true, bonus: 50, hidden: TelopHidden::No, centered: false });
+            Some(Telop { side: 0, chip: Some(chip), damage: 240, doubled: true, bonus: 50, hidden: TelopHidden::No, centered: false, escape: false });
         for (banner_id, view) in [(0x4C, 0u8), (0x50, 1u8)] {
             let mut parts = Vec::new();
             let laid = telop_parts(
@@ -4005,7 +4018,7 @@ mod tests {
         let chip = testing::chip_in(&b.content, testing::SUN_GUN_3);
         assert!(b.start_banner(BannerId(0x4C)));
         b.banner.telop =
-            Some(Telop { side: 0, chip: Some(chip), damage: 120, doubled: true, bonus: 10, hidden: TelopHidden::No, centered: false });
+            Some(Telop { side: 0, chip: Some(chip), damage: 120, doubled: true, bonus: 10, hidden: TelopHidden::No, centered: false, escape: false });
         let hud = hud();
         let font = crate::vfont::VectorFont::bundled();
         let text = TextSink::new(crate::textlayer::Enhancements::ALL, Some(&font));
@@ -4033,7 +4046,7 @@ mod tests {
         let chip = testing::chip_in(&b.content, testing::SUN_GUN_3);
         assert!(b.start_banner(BannerId(0x4C)));
         b.banner.telop =
-            Some(Telop { side: 0, chip: Some(chip), damage: 0, doubled: false, bonus: 0, hidden: TelopHidden::No, centered: false });
+            Some(Telop { side: 0, chip: Some(chip), damage: 0, doubled: false, bonus: 0, hidden: TelopHidden::No, centered: false, escape: false });
         let hud = hud();
         let key = b.content.defs.chip(chip).key.clone();
         let table = format!("language = \"xx\"\n[chips]\n\"{key}\" = {{ name = \"Sol\" }}\n");

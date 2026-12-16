@@ -587,6 +587,29 @@ pub struct Battle {
     pub die_bomb: [Option<crate::hud::DieBombBanner>; 2],
     /// Practice-only infinite-HP & damage-counter state per side (not hashed into digest).
     pub infinite_hp: [InfiniteHpState; 2],
+    /// Active disconnect/forfeit escape sequence (`None` in normal matches;
+    /// hashed into `Battle::digest()` only when active so normal matches keep
+    /// identical digests).
+    pub escape_forfeit: Option<EscapeForfeit>,
+}
+
+/// Active disconnect/forfeit escape sequence triggered by `PlayerTick::escape`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct EscapeForfeit {
+    /// The side that escaped / disconnected (`0` or `1`).
+    pub side: u8,
+    /// Sequence phase:
+    /// - `0`: start dim + show Escape telop
+    /// - `1`: wait for telop to finish
+    /// - `2`: warp out escaping navi + pause while vanished
+    /// - `3`: undim + show original Draw banner, wait until done then fade out
+    pub phase: u8,
+    /// Phase tick counter / countdown.
+    pub timer: u16,
+    /// Spawned `NaviWarp` object for the escaping navi (updated directly so
+    /// unrelated dimming controllers, intro objects, or paused party-switch
+    /// actions cannot interfere or re-show the vanished navi).
+    pub warp: Option<ObjectRef>,
 }
 
 /// Practice-only infinite-HP & combo-damage counter state for one side.
@@ -965,6 +988,7 @@ impl Battle {
             tournament_intro: None,
             die_bomb: [None; 2],
             infinite_hp: [InfiniteHpState::default(); 2],
+            escape_forfeit: None,
             setup,
         };
         // The navi's stats of its game's own are of the rules' `stats`: a
@@ -1361,6 +1385,42 @@ impl Battle {
     }
 
     fn tick_running(&mut self, input: &[PlayerTick; 2]) {
+        // Disconnect/forfeit escape sequence: once triggered, overrides normal
+        // mode/fight/object updates all the way through fade-out so unrelated
+        // dimming controllers, intro objects, or player visibility updates
+        // cannot interfere or re-show the vanished navi.
+        if self.escape_forfeit.is_some() {
+            if self.round.mode == mode::FADE_OUT {
+                self.mode_fade_out();
+                self.round.ticks = self.round.ticks.wrapping_add(1);
+                return;
+            }
+            self.tick_escape_forfeit();
+            return;
+        }
+        if self.round.mode != mode::FADE_OUT {
+            let escaping = if input[0].escape {
+                Some(0u8)
+            } else if input[1].escape {
+                Some(1u8)
+            } else {
+                None
+            };
+            let already_deciding = self.round.mode == mode::FIGHTING
+                && matches!(self.fight.state, fight::WIN | fight::LOSE | fight::DRAW);
+            if let Some(side) = escaping
+                && !already_deciding
+            {
+                if self.round.mode == mode::INTRO && self.round.init == 0 {
+                    // Spawn stage & navis before triggering the escape visuals.
+                    self.mode_intro();
+                }
+                self.start_escape_forfeit(side);
+                self.tick_escape_forfeit();
+                return;
+            }
+        }
+
         // Both players' buttons, and whether each one's custom screen is
         // open (status bit 2) and, where its screen says so, its selection
         // runs (bit 0: EXE4's), reach the fight. (Its record takes the
@@ -1483,12 +1543,170 @@ impl Battle {
         matches!(self.outcome, Some(RoundEnd::Error(_)))
     }
 
+    /// The side that escaped/forfeited via `PlayerTick::escape`, if any.
+    pub fn escaped_side(&self) -> Option<u8> {
+        self.escape_forfeit.map(|e| e.side)
+    }
+
+    /// Begin the disconnect/forfeit escape sequence for `side`.
+    fn start_escape_forfeit(&mut self, side: u8) {
+        if self.round.mode == mode::CUSTOM {
+            for player in self.content.rules().custom_screen.restore_players.clone() {
+                self.play_sound(SoundCue::Volume { player, volume: 0x100 });
+            }
+            for s in &mut self.custom.sides {
+                s.screen = None;
+                s.in_custom = false;
+                s.selecting = false;
+                s.built = None;
+                s.sent = None;
+            }
+            self.custom.committed = false;
+            self.custom.ticks = 0;
+            self.round.remote_status = [0, 0];
+        }
+        self.tournament_intro = None;
+        self.fadein_queue = [None; 8];
+        for s in 0..2 {
+            if let Some(navi) = self.player(s) {
+                let o = self.objects.get_mut(navi);
+                o.set_visible(true);
+                o.flags &= !crate::object::flags::NO_SPRITE_UPDATE;
+            }
+        }
+        self.round.mode = mode::FIGHTING;
+        self.round.sub = 0;
+        self.round.init = 4;
+        self.paused = false;
+        self.transform_seq = Default::default();
+        self.custom_reversion = Default::default();
+        self.dimming = Default::default();
+        self.clear_flags(battle_flags::DIMMED | battle_flags::CUSTOM_REQUESTED);
+        self.banner = Banner::default();
+        self.remote_telop = Banner::default();
+        self.used_chips = [None; 2];
+        self.chip_hud = Default::default();
+        self.gauge.enabled = false;
+        self.stop_emotion_windows();
+        self.fade = Fade::default();
+        self.escape_forfeit = Some(EscapeForfeit { side: side & 1, phase: 0, timer: 0, warp: None });
+    }
+
+    /// Play the best available escape/vanish sound effect for the current game pack.
+    fn play_escape_vanish_sound(&mut self) {
+        use saito_content_api::AssetKind;
+        let sound = ["escape-vanish", "trap-vanish", "warp"]
+            .into_iter()
+            .find_map(|name| self.content.assets.handle(AssetKind::Sound, name).map(crate::sound::SoundId))
+            .or_else(|| self.roles().try_sound(SoundRole::Fade))
+            .or_else(|| self.roles().try_sound(SoundRole::Arrive))
+            .or_else(|| self.roles().try_sound(SoundRole::Appear));
+        if let Some(id) = sound {
+            self.play_sound(SoundCue::Effect(id));
+        }
+    }
+
+    /// Step the disconnect/forfeit escape sequence:
+    /// dim + Escape telop -> warp out escaping navi -> undim + original Draw banner -> fade out.
+    fn tick_escape_forfeit(&mut self) {
+        let Some(mut ef) = self.escape_forfeit else { return };
+        match ef.phase {
+            0 => {
+                self.fade.start(FadeMode::Dim, 4);
+                self.set_flags(battle_flags::DIMMED);
+                if let Some(sfx) = self.roles().try_sound(SoundRole::Telop) {
+                    self.play_sound(SoundCue::Effect(sfx));
+                }
+                crate::dimming::show(
+                    self,
+                    crate::hud::Telop {
+                        side: ef.side,
+                        chip: None,
+                        damage: 0,
+                        doubled: false,
+                        bonus: 0,
+                        hidden: crate::hud::TelopHidden::No,
+                        centered: false,
+                        escape: true,
+                    },
+                );
+                self.banner.tick();
+                self.remote_telop.tick();
+                ef.phase = 1;
+                ef.timer = 0;
+            }
+            1 => {
+                self.banner.tick();
+                self.remote_telop.tick();
+                ef.timer = ef.timer.saturating_add(1);
+                if !crate::dimming::shows(self, ef.side) || ef.timer >= 90 {
+                    if let Some(navi) = self.player(ef.side) {
+                        if let Some(warp) = crate::kinds::navi_warp::spawn(self, navi, crate::kinds::navi_warp::Warp::Out) {
+                            self.objects.get_mut(warp).flags |= crate::object::flags::RUN_WHILE_DIMMED;
+                            ef.warp = Some(warp);
+                        } else {
+                            crate::dimming::hide_user(self, navi);
+                        }
+                    }
+                    self.play_escape_vanish_sound();
+                    ef.phase = 2;
+                    ef.timer = 45;
+                }
+            }
+            2 => {
+                if let Some(warp) = ef.warp {
+                    if self.objects.is_allocated(warp) {
+                        crate::kinds::update(self, warp);
+                        if self.objects.is_allocated(warp)
+                            && let Some(overlay) = self.objects.get(warp).related[1]
+                            && self.objects.is_allocated(overlay)
+                        {
+                            crate::kinds::update(self, overlay);
+                        }
+                    } else {
+                        ef.warp = None;
+                    }
+                }
+                self.banner.tick();
+                self.remote_telop.tick();
+                ef.timer = ef.timer.saturating_sub(1);
+                if ef.timer == 0 {
+                    self.fade.start(FadeMode::Undim, 4);
+                    self.clear_flags(battle_flags::DIMMED);
+                    let draw = self.roles().banner(BannerRole::Draw);
+                    self.start_banner(draw);
+                    ef.phase = 3;
+                    ef.timer = 45;
+                }
+            }
+            _ => {
+                self.banner.tick();
+                self.remote_telop.tick();
+                ef.timer = ef.timer.saturating_sub(1);
+                if self.banner_status() == BannerStatus::Done && ef.timer == 0 {
+                    let winner = ef.side ^ 1;
+                    self.round.winner = winner;
+                    if winner == self.round.local_side {
+                        self.round.wins += 1;
+                        self.round.result = BattleResult::Won as u8;
+                    } else {
+                        self.round.losses += 1;
+                        self.round.result = BattleResult::Lost as u8;
+                    }
+                    self.enter_mode(mode::FADE_OUT);
+                }
+            }
+        }
+        self.escape_forfeit = Some(ef);
+        self.round.ticks = self.round.ticks.wrapping_add(1);
+    }
+
     /// `sub_8007CA0`: chain the set's next round, or end the battle.
     fn finish_round(&mut self) {
         self.play_sound(SoundCue::StopMusic);
         let code = self.round.result & 0xF;
-        // A broken link or a cut-short battle ends the set.
-        let cut_short = matches!(code, 5 | 9 | 0xA);
+        // A broken link, a cut-short battle, or a disconnect/forfeit escape ends the set.
+        let cut_short = matches!(code, 5 | 9 | 0xA) || self.escape_forfeit.is_some();
         if self.setup.settings.effects & effects::SET != 0 && !cut_short {
             match self.set_standing() {
                 SetStanding::Undecided => return self.chain_next_round(),

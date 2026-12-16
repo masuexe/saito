@@ -196,6 +196,7 @@ mod tests {
             switch_to: Some(2),
             mic_tier: 3,
             choice: Some(saito_battle::ScreenChoice::Ok),
+            escape: true,
         };
         let last = PlayerInput { tick, events: TickEvents { link_closed: true } };
         let p = <Battle as Game>::predict(&last);

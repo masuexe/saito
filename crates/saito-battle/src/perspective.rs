@@ -66,6 +66,8 @@ pub struct ShownTelop {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TelopName {
     Chip(ChipHandle),
+    /// "Escape" / "逃脱" / "エスケープ": synthetic telop for disconnect/forfeit escape.
+    Escape,
     /// "????": a hidden chip (the game shows chip 0x171's name).
     Hidden,
     /// The engine wasn't told which chip the telop names.
@@ -76,6 +78,9 @@ pub enum TelopName {
 /// chip hidden from that player.
 fn shown(t: Telop, viewer: u8) -> ShownTelop {
     let remote = t.side != viewer;
+    if t.escape {
+        return ShownTelop { remote, centered: t.centered, name: TelopName::Escape, damage: 0, bonus: 0, doubled: false };
+    }
     let hidden = match t.hidden {
         TelopHidden::No => false,
         TelopHidden::FromOpponent => remote,
@@ -650,7 +655,7 @@ mod tests {
         let chip = crate::content::testing::chip_in(&b.content, crate::content::testing::SUN_GUN_3);
         b.start_banner(telop_banner(&b, true).unwrap());
         for (hidden, named) in [(TelopHidden::FromOpponent, TelopName::Chip(chip)), (TelopHidden::FromBoth, TelopName::Hidden)] {
-            b.banner.telop = Some(Telop { side: 1, chip: Some(chip), damage: 0, doubled: false, bonus: 0, hidden, centered: false });
+            b.banner.telop = Some(Telop { side: 1, chip: Some(chip), damage: 0, doubled: false, bonus: 0, hidden, centered: false, escape: false });
             let [t, _] = b.telops_for_both(0);
             let (t, _) = t.unwrap();
             assert_eq!((t.name, t.remote), (named, true), "{hidden:?}");

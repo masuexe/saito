@@ -94,7 +94,7 @@ pub(crate) fn telop_banner(b: &Battle, remote: bool) -> Option<BannerId> {
 
 /// Show `telop` (EXE6's `sub_801E792` with banner 0x4C or 0x50; EXE4's
 /// 0x08016454 and 0x080164B4), as the rules' `telops` say.
-fn show(b: &mut Battle, telop: Telop) {
+pub(crate) fn show(b: &mut Battle, telop: Telop) {
     let side = telop.side & 1;
     let remote = b.is_remote(side);
     match b.game_rules().effects.telops {
@@ -134,7 +134,7 @@ fn show(b: &mut Battle, telop: Telop) {
 /// apart the side's own piece (EXE4's 0x08016440: the local player's telop;
 /// 0x080164A4: the second block, the other player's telop or the name of
 /// its used chip).
-fn shows(b: &Battle, side: u8) -> bool {
+pub(crate) fn shows(b: &Battle, side: u8) -> bool {
     let side = side & 1;
     match b.game_rules().effects.telops {
         Telops::Banners => b.banner.status() != BannerStatus::Done,
@@ -438,7 +438,7 @@ fn start_telop(b: &mut Battle, r: ObjectRef, side: u8, hidden: TelopHidden) {
         _ => (0, 0),
     };
     let centered = named.is_some_and(|c| c.centered);
-    show(b, Telop { side, chip, damage: damage & 0x7FF, doubled: damage & 0x8000 != 0, bonus: bonus & !0x7800, hidden, centered });
+    show(b, Telop { side, chip, damage: damage & 0x7FF, doubled: damage & 0x8000 != 0, bonus: bonus & !0x7800, hidden, centered, escape: false });
     // sub_801BED6(0x10000): a used chip's name makes way, where the game's
     // does.
     if b.game_rules().effects.used_chips_end_early {
@@ -500,7 +500,7 @@ pub fn run(b: &mut Battle, side: u8) {
 /// other player's chip stays named beside it, or over it.
 pub fn chip_telop(b: &mut Battle, side: u8, chip: Option<ChipHandle>) {
     let side = side & 1;
-    show(b, Telop { side, chip, damage: 0, doubled: false, bonus: 0, hidden: TelopHidden::No, centered: false });
+    show(b, Telop { side, chip, damage: 0, doubled: false, bonus: 0, hidden: TelopHidden::No, centered: false, escape: false });
     b.sound(SoundRole::Telop);
 }
 
@@ -849,7 +849,7 @@ mod tests {
 
     /// A telop of `side`'s, told apart by its `damage`.
     fn telop(side: u8, damage: u16) -> super::Telop {
-        super::Telop { side, chip: None, damage, doubled: false, bonus: 0, hidden: super::TelopHidden::No, centered: false }
+        super::Telop { side, chip: None, damage, doubled: false, bonus: 0, hidden: super::TelopHidden::No, centered: false, escape: false }
     }
 
     #[test]

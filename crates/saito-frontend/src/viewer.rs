@@ -175,6 +175,9 @@ struct LiveBuffer {
     last_rate: f64,
     /// Total underrun stalls encountered during this live set.
     underruns: u32,
+    /// Optional tick ceiling where silent catch-up stops so a synthesized
+    /// escape-forfeit sequence plays audibly at 1.0x instead of being skipped.
+    catchup_stop_at: Option<u32>,
 }
 
 impl Default for LiveBuffer {
@@ -191,6 +194,7 @@ impl Default for LiveBuffer {
             jitter_peak: 0.0,
             last_rate: 1.0,
             underruns: 0,
+            catchup_stop_at: None,
         }
     }
 }
@@ -971,6 +975,25 @@ impl Viewer {
         }
     }
 
+    /// Synthesize and append a local escape-forfeit tail for `escaped_side` (e.g.
+    /// side 0 when the host disconnects from a live-spectated match), then mark
+    /// the live stream ended so the viewer plays through to the escape finish.
+    /// `base_set_tick` is the global set-wide tick index of the first synthesized
+    /// tick (equals `self.length` for R1 joiners, or checkpoint `from_tick + len` for R2+).
+    pub fn append_escape_forfeit(&mut self, escaped_side: u8, base_set_tick: u64) -> Vec<saito_replay::Tick> {
+        if self.end == End::Set || self.session.result.is_some() {
+            return Vec::new();
+        }
+        let escape_start = self.length;
+        let tail = self.session.driver.synthesize_escape_tail(&self.session.battle, escaped_side, base_set_tick);
+        if !tail.is_empty() {
+            self.live.catchup_stop_at = Some(escape_start);
+            self.push_ticks(&tail);
+        }
+        self.mark_live_ended();
+        tail
+    }
+
     /// Enable or disable live-streaming mode (disables periodic seek keyframes).
     pub fn set_live_mode(&mut self, live: bool) {
         self.live.live_mode = live;
@@ -1034,7 +1057,10 @@ impl Viewer {
     /// ticks behind the end of the buffer). Returns `true` if more catch-up ticks
     /// remain.
     pub fn catch_up_step(&mut self, max_ticks: u32, margin: u32) -> bool {
-        let limit = if self.live_ended() { self.length } else { self.length.saturating_sub(margin) };
+        let mut limit = if self.live_ended() { self.length } else { self.length.saturating_sub(margin) };
+        if let Some(stop) = self.live.catchup_stop_at {
+            limit = limit.min(stop);
+        }
         if self.position() >= limit || self.session.stopped.is_some() {
             self.live.speeding_up = false;
             return false;

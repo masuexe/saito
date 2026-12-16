@@ -439,6 +439,9 @@ pub struct WatchSession {
     pending_ticks: Vec<Tick>,
     set_ended_remote: bool,
     set_end_since: Option<Instant>,
+    /// Deferred host-disconnect close reason held while a locally synthesized
+    /// host escape-forfeit sequence plays out on the spectator viewer.
+    pending_close: Option<String>,
     surface: Surface,
     samples: Vec<[f32; 2]>,
     view: u8,
@@ -480,6 +483,7 @@ impl WatchSession {
             pending_ticks: Vec::new(),
             set_ended_remote: false,
             set_end_since: None,
+            pending_close: None,
             surface: Surface::new(),
             samples: Vec::new(),
             view: 0,
@@ -561,6 +565,11 @@ impl WatchSession {
         if buf.saved_path.is_some() {
             return 3;
         }
+        // Once the signaling link has closed for a pending host-disconnect escape tail,
+        // mid-set joiners without tick 0 can no longer fetch full history.
+        if self.pending_close.is_some() && !buf.has_start {
+            return 0;
+        }
         1
     }
 
@@ -640,10 +649,39 @@ impl WatchSession {
         self.buffering_since = None;
         self.logged_divergence = false;
         self.gap_resync = None;
+        self.pending_close = None;
+    }
+
+    /// Synthesize a local host escape-forfeit tail (side 0) when the host
+    /// disconnects before the set ended normally. Returns true if synthesized.
+    fn synthesize_host_escape(&mut self) -> bool {
+        if self.set_ended_remote {
+            return false;
+        }
+        let Some(viewer) = &mut self.viewer else {
+            return false;
+        };
+        if viewer.result().is_some() {
+            return false;
+        }
+        let tail = viewer.append_escape_forfeit(0, self.next_tick as u64);
+        if tail.is_empty() {
+            return false;
+        }
+        if let Some(buf) = &mut self.replay_buf
+            && Some(buf.set_id) == self.active_set_id
+        {
+            let (prev_inputs, prev_delays) = self.decoder.prev();
+            let raw = saito_replay::encode_ticks_from(prev_inputs, prev_delays, &tail);
+            buf.push_chunk(self.next_tick, tail.len() as u32, raw);
+            self.next_tick = self.next_tick.saturating_add(tail.len() as u32);
+        }
+        self.set_ended_remote = true;
+        true
     }
 
     pub fn poll(&mut self, shell: &mut Shell, now: Instant) -> WatchUpdate {
-        loop {
+        while self.pending_close.is_none() {
             let draining = self.set_ended_remote && self.viewer.as_ref().is_some_and(|v| v.lag_ticks() > 0 && v.result().is_none());
             if draining && self.deferred.is_some() {
                 break;
@@ -721,8 +759,11 @@ impl WatchSession {
                         }
                     }
                 }
-                Ok(Some(WatcherEvent::SetEnd { set_id, .. })) => {
+                Ok(Some(WatcherEvent::SetEnd { set_id, reason })) => {
                     if self.active_set_id == Some(set_id) {
+                        if matches!(reason.as_str(), "host-disconnected" | "host-left") {
+                            self.synthesize_host_escape();
+                        }
                         self.flush_saved_replay();
                         if let Some(viewer) = &mut self.viewer {
                             self.set_ended_remote = true;
@@ -740,6 +781,10 @@ impl WatchSession {
                     }
                 }
                 Ok(Some(WatcherEvent::Closed(reason))) => {
+                    if matches!(reason.as_str(), "host-disconnected" | "host-left") && self.synthesize_host_escape() {
+                        self.pending_close = Some(reason);
+                        break;
+                    }
                     self.close();
                     return WatchUpdate::Closed(reason);
                 }
@@ -817,6 +862,10 @@ impl WatchSession {
             }
             if let Some(detail) = viewer.stopped().map(str::to_string) {
                 crate::errors::log("spectate playback stopped", &detail);
+                if let Some(reason) = self.pending_close.take() {
+                    self.close();
+                    return WatchUpdate::Closed(reason);
+                }
                 self.flush_saved_replay();
                 self.viewer = None;
                 self.game = None;
@@ -840,6 +889,10 @@ impl WatchSession {
             if self.set_ended_remote && (viewer.lag_ticks() == 0 || viewer.result().is_some()) {
                 let since = *self.set_end_since.get_or_insert(now);
                 if now.saturating_duration_since(since) >= Duration::from_secs(2) {
+                    if let Some(reason) = self.pending_close.take() {
+                        self.close();
+                        return WatchUpdate::Closed(reason);
+                    }
                     self.flush_saved_replay();
                     self.viewer = None;
                     self.game = None;
