@@ -561,6 +561,53 @@ pub struct Hud {
     pub shapes: shapes::HudShapes,
     pub mugshot_frame: Option<shapes::MugshotFrame>,
     pub mugshot_box_frame: Option<shapes::MugshotBoxFrame>,
+    /// EXE4.5 Real Operation Tactics screen graphics (`BR4J 0x0801FC8C..0x08021900`),
+    /// present only for games that have a Tactics screen.
+    pub tactics: Option<TacticsScreen>,
+}
+
+/// EXE4.5 Real Operation Tactics screen graphics (`BR4J 0x0801FC8C..0x08021900`).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct TacticsScreen {
+    /// Window BG tiles (`0x08724F30`, 78 tiles; maps subtract `first_tile = 1`).
+    pub window_tiles: Tiles,
+    /// Top window border row (`0x087258F0`, 18x1).
+    pub header_map: Vec<MapEntry>,
+    /// Target selection body (`0x08725914`, 18x16).
+    pub target_map: Vec<MapEntry>,
+    /// Distance selection body (`0x08725B78`, 18x16).
+    pub distance_map: Vec<MapEntry>,
+    /// Battle Chip info card tiles (`0x08724AFC`, 20 tiles; map subtracts `first_tile = 0xC0`).
+    pub chip_card_tiles: Tiles,
+    /// Battle Chip info card map (`0x08724DDC`, 10x17).
+    pub chip_card_map: Vec<MapEntry>,
+    /// Chip info card palettes for Standard, Mega, Giga (`0x08724D7C`, 3 palettes).
+    pub chip_card_palettes: [Palette; 3],
+    /// Window BG palette (`0x0872473C`, MegaMan blue).
+    pub window_palette: Palette,
+    /// Tactics UI sprite palette (`0x0872475C`: cursors, reticle, scroll arrows).
+    pub obj_palette: Palette,
+    /// Distance down-arrow cursor: 3 frames of 16x16 (`0x087236FC`).
+    pub distance_cursor: Tiles,
+    /// Target right-arrow cursor: 3 frames of 16x16 (`0x0872387C`).
+    pub target_cursor: Tiles,
+    /// Chip info viewer arrow: 2 frames of 16x16 (`0x087239FC`).
+    pub chip_arrow: Tiles,
+    /// Battlefield target lock-on reticle: 1 frame of 16x16 (`0x08723AFC`).
+    pub reticle: Tiles,
+    /// Target list page scroll arrows (up, down): 2 frames of 8x8 (`0x08723C7C`).
+    pub scroll_arrows: Tiles,
+}
+
+impl TacticsScreen {
+    pub const WINDOW_COLS: usize = 18;
+    pub const WINDOW_ROWS: usize = 16;
+    pub const CHIP_CARD_COLS: usize = 10;
+    pub const CHIP_CARD_ROWS: usize = 17;
+
+    pub fn is_empty(&self) -> bool {
+        self.window_tiles.is_empty()
+    }
 }
 
 /// Version-specific HUD appearance overrides (e.g. EXE3 Black's green/gold/orange

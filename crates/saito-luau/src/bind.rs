@@ -2701,6 +2701,11 @@ fn battle_lib(lua: &Lua) -> mlua::Result<mlua::Table> {
         };
         with(|api, _| Ok(api.set_real_op_hud(side, hud)))
     });
+    lib_fn!(lua, t, "real_op_tactics", |lua, side: LuaValue| {
+        let side = u8_arg(side, "side")? & 1;
+        let (distance, target) = with(|api, _| Ok(api.real_op_tactics(side)))?;
+        Ok((distance, object_value(lua, target)?))
+    });
     lib_fn!(lua, t, "linked", |lua, side: LuaValue| {
         let side = u8_arg(side, "side")? & 1;
         let r = with(|api, _| Ok(api.linked(side)))?;

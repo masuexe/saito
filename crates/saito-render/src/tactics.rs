@@ -1,0 +1,856 @@
+//! EXE4.5 Real Operation Tactics screen renderer (`BR4J 0x0801FC8C..0x08021900`).
+//!
+//! Draws the original ROM's Tactics window (Target selection, Distance
+//! selection, 8-frame vertical open/close), MegaMan portrait and emblem,
+//! animated cursors, battlefield lock-on reticle, R-button Battle Chip info
+//! card viewer, Link Battle opponent-join prompt, and sync waiting label.
+
+use crate::audit::Problems;
+use crate::compose::{Anchor, Layer, SpritePart};
+use crate::fonts;
+use crate::graphics::Graphics;
+use crate::objects::{self, SpriteList, View};
+use crate::seat::Seat;
+use crate::textlayer::{Align, Plane, Rect, TextItem, TextSink};
+use crate::vfont::Role;
+use saito_assets::{Bundle, Palette, TacticsScreen, Tiles};
+use saito_battle::Battle;
+use saito_battle::content::{ChipClass, ChipFlags, VariableDamageShows};
+use saito_battle::custom::chatbox::PortraitLook;
+use saito_battle::object::ObjectRef;
+use saito_battle::tactics::{TARGETS_PER_PAGE, TacticsPhase, TacticsSideState, WINDOW_MAX_HEIGHT};
+use saito_content_api::ChipHandle;
+
+const FRONT_LAYER: usize = 0;
+const WINDOW_SPRITE_BUCKET: usize = 2;
+const CURSOR_BUCKET: usize = 3;
+const PORTRAIT_BUCKET: usize = 3;
+
+/// Localized UI strings for the EXE4.5 Tactics screen.
+struct TacticsStrings {
+    target_prompt: [&'static str; 2],
+    distance_prompt: [&'static str; 2],
+    opponent_prompt: [&'static str; 2],
+    yes: &'static str,
+    no: &'static str,
+}
+
+fn tactics_strings(lang: Option<&str>) -> TacticsStrings {
+    match lang {
+        Some(l) if l.starts_with("zh") => TacticsStrings {
+            target_prompt: ["选择攻击", "目标？"],
+            distance_prompt: ["与敌人的", "距离是？"],
+            opponent_prompt: ["对手正在更改战术！", "我们也要更改战术吗？"],
+            yes: "是",
+            no: "否",
+        },
+        Some(l) if l.starts_with("en") => TacticsStrings {
+            target_prompt: ["Target", "which foe?"],
+            distance_prompt: ["Distance", "to target?"],
+            opponent_prompt: ["Opponent is setting tactics!", "Change our tactics too?"],
+            yes: "Yes",
+            no: "No",
+        },
+        Some(l) if l.starts_with("ko") => TacticsStrings {
+            target_prompt: ["어느 적을", "노릴까?"],
+            distance_prompt: ["적과의", "거리는?"],
+            opponent_prompt: ["상대가 작전을 변경 중이야!", "우리도 작전을 변경할까?"],
+            yes: "예",
+            no: "아니오",
+        },
+        _ => TacticsStrings {
+            target_prompt: ["どのてきを", "ねらう?"],
+            distance_prompt: ["てきとの", "まあいは?"],
+            opponent_prompt: ["あいては作戦へんこう中だね", "ボクらも 作戦へんこうする?"],
+            yes: "はい",
+            no: "いいえ",
+        },
+    }
+}
+
+/// Localized display name for a targetable object in the Tactics target list.
+fn target_display_name(b: &Battle, r: ObjectRef, sink: &TextSink) -> String {
+    for side in 0..2u8 {
+        if b.player(side) == Some(r) {
+            return sink.strings.navi_name(&b.content, b.stats[side as usize].navi).to_string();
+        }
+    }
+    let key = b.local_kind_key(r);
+    let lang = sink.strings.language();
+    let is_zh = lang.is_some_and(|l| l.starts_with("zh"));
+    let is_en = lang.is_some_and(|l| l.starts_with("en"));
+    let is_ko = lang.is_some_and(|l| l.starts_with("ko"));
+    let name = match key {
+        "rock-cube" | "rock" => {
+            if is_zh { "岩石方块" } else if is_en { "RockCube" } else if is_ko { "록큐브" } else { "イワ" }
+        }
+        "ice-cube" | "ice-block" => {
+            if is_zh { "冰块" } else if is_en { "IceCube" } else if is_ko { "아이스큐브" } else { "コオリ" }
+        }
+        "bomb-cube" => {
+            if is_zh { "炸弹方块" } else if is_en { "BombCube" } else if is_ko { "봄큐브" } else { "バクダン" }
+        }
+        "boulder" => {
+            if is_zh { "巨岩" } else if is_en { "Boulder" } else if is_ko { "바위" } else { "イワ" }
+        }
+        "guardian" => {
+            if is_zh { "守护像" } else if is_en { "Guardian" } else if is_ko { "가디언" } else { "ガーディアン" }
+        }
+        "voodoo-doll" | "vdoll" => {
+            if is_zh { "稻草人" } else if is_en { "VDoll" } else if is_ko { "짚인형" } else { "ワラニンギョウ" }
+        }
+        "gear" | "metal-gear" => {
+            if is_zh { "齿轮" } else if is_en { "Gear" } else if is_ko { "기어" } else { "ハグルマ" }
+        }
+        "flag" => {
+            if is_zh { "旗帜" } else if is_en { "Flag" } else if is_ko { "깃발" } else { "フラッグ" }
+        }
+        other => other,
+    };
+    name.to_string()
+}
+
+/// Draw `side`'s Tactics screen for `seat` onto `hud_layer`, `dialogue_layer`,
+/// `list`, and `text`.
+#[allow(clippy::too_many_arguments)]
+pub fn draw<'a>(
+    b: &Battle,
+    assets: &'a Bundle,
+    graphics: &Graphics<'a>,
+    seat: Seat,
+    view: &View,
+    hud_layer: &mut Layer,
+    dialogue_layer: &mut Layer,
+    list: &mut SpriteList<'a>,
+    text: &mut TextSink,
+    problems: &mut Problems,
+) {
+    let Some(tactics_state) = b.tactics.as_ref() else { return };
+    let Some(gfx) = assets.hud.tactics.as_ref().filter(|t| !t.is_empty()) else { return };
+
+    let st = &tactics_state.sides[seat.side as usize & 1];
+    let strings = tactics_strings(text.strings.language());
+
+    match st.phase {
+        TacticsPhase::OpponentPrompt { choice } => {
+            if !seat.draws_shared() {
+                return;
+            }
+            draw_opponent_prompt(b, assets, graphics, gfx, seat.side, choice, st.cursor_frame(), &strings, dialogue_layer, list, text, problems);
+        }
+        TacticsPhase::Opening { to_target } => {
+            draw_window_frame(gfx, seat, to_target, st.window_height, hud_layer);
+        }
+        TacticsPhase::Closing { from_target, .. } => {
+            draw_window_frame(gfx, seat, from_target, st.window_height, hud_layer);
+        }
+        TacticsPhase::Target => {
+            draw_window_frame(gfx, seat, true, WINDOW_MAX_HEIGHT, hud_layer);
+            draw_window_header_sprites(b, assets, graphics, seat, list, problems);
+            draw_prompt_text(assets, seat, &strings.target_prompt, hud_layer, text);
+            draw_target_list(b, assets, gfx, seat, st, hud_layer, list, text);
+            draw_battlefield_reticle(b, gfx, seat, st, view, list);
+        }
+        TacticsPhase::Distance => {
+            draw_window_frame(gfx, seat, false, WINDOW_MAX_HEIGHT, hud_layer);
+            draw_window_header_sprites(b, assets, graphics, seat, list, problems);
+            draw_prompt_text(assets, seat, &strings.distance_prompt, hud_layer, text);
+            draw_distance_cursor(gfx, seat, st, list);
+        }
+        TacticsPhase::RunMessage { return_to_target } => {
+            // Keep the top half of the Tactics window visible behind the chatbox (`BR4J 0x080205DC`).
+            draw_window_frame(gfx, seat, return_to_target, WINDOW_MAX_HEIGHT, hud_layer);
+            draw_window_header_sprites(b, assets, graphics, seat, list, problems);
+            let prompt = if return_to_target { &strings.target_prompt } else { &strings.distance_prompt };
+            draw_prompt_text(assets, seat, prompt, hud_layer, text);
+        }
+        TacticsPhase::ChipInfo { slot, .. } => {
+            draw_chip_info_card(b, assets, graphics, gfx, seat, st, slot, hud_layer, list, text, problems);
+        }
+        TacticsPhase::Waiting => {
+            draw_waiting(assets, seat, hud_layer);
+        }
+    }
+}
+
+/// Draw the 18-tile-wide Tactics window frame with vertical open/close height `h` (`0..=16`).
+fn draw_window_frame(gfx: &TacticsScreen, seat: Seat, is_target: bool, height: u8, layer: &mut Layer) {
+    if height == 0 {
+        return;
+    }
+    let h = height.min(WINDOW_MAX_HEIGHT) as usize;
+    let x0 = seat.x(0, (TacticsScreen::WINDOW_COLS * 8) as i32);
+    let y_header = 1 + (WINDOW_MAX_HEIGHT as usize - h) / 2;
+    layer.keep_to(seat.edge(Anchor::TOP_LEFT));
+
+    // Top lip header (`0x087258F0`, 18x1).
+    draw_map_row(&gfx.window_tiles, &gfx.header_map, 0, TacticsScreen::WINDOW_COLS, &gfx.window_palette, x0, (y_header * 8) as i32, layer);
+
+    let body = if is_target { &gfx.target_map } else { &gfx.distance_map };
+    let bottom_row = if is_target { 15 } else { 14 };
+
+    if h >= WINDOW_MAX_HEIGHT as usize {
+        for r in 0..TacticsScreen::WINDOW_ROWS {
+            draw_map_row(&gfx.window_tiles, body, r, TacticsScreen::WINDOW_COLS, &gfx.window_palette, x0, ((y_header + 1 + r) * 8) as i32, layer);
+        }
+    } else {
+        for r in 0..h.saturating_sub(1) {
+            draw_map_row(&gfx.window_tiles, body, r, TacticsScreen::WINDOW_COLS, &gfx.window_palette, x0, ((y_header + 1 + r) * 8) as i32, layer);
+        }
+        draw_map_row(&gfx.window_tiles, body, bottom_row, TacticsScreen::WINDOW_COLS, &gfx.window_palette, x0, ((y_header + h) * 8) as i32, layer);
+    }
+}
+
+fn draw_map_row(tiles: &Tiles, map: &[saito_assets::MapEntry], row: usize, cols: usize, palette: &Palette, x0: i32, y: i32, layer: &mut Layer) {
+    let start = row * cols;
+    let Some(slice) = map.get(start..start + cols) else { return };
+    for (c, e) in slice.iter().enumerate() {
+        let Some(t) = tiles.get(e.tile as usize) else { continue };
+        layer.draw_tile(t, palette, x0 + (c * 8) as i32, y, e.hflip, e.vflip);
+    }
+}
+
+/// Draw the per-Navi 16x16 emblem at `(48, 16)` and portrait at `(28, 46)` inside the open Tactics window.
+fn draw_window_header_sprites<'a>(
+    b: &Battle,
+    assets: &'a Bundle,
+    graphics: &Graphics<'a>,
+    seat: Seat,
+    list: &mut SpriteList<'a>,
+    problems: &mut Problems,
+) {
+    let x0 = seat.x(0, (TacticsScreen::WINDOW_COLS * 8) as i32);
+    list.anchor = seat.edge(Anchor::TOP_LEFT);
+
+    let navi = b.stats[seat.side as usize & 1].navi;
+    if let Some(emblem) = crate::lookups::emblem(&assets.custom, &b.content, navi, problems)
+        && emblem.tiles.len() >= 4
+    {
+        list.insert_at(FRONT_LAYER, WINDOW_SPRITE_BUCKET, vec![sprite_part(&emblem.tiles, 0, (x0 + 48, 16), (16, 16), emblem.palette, false)]);
+    }
+
+    if let Some(portrait_id) = b.content.navi(navi).run_message.portrait {
+        let who = || "(tactics portrait)".to_string();
+        if let Some(sheet) = crate::lookups::sprite(graphics, &b.content, portrait_id, &who, problems) {
+            let look = PortraitLook { anim: 0, updates: 0, tint: 0 };
+            let parts = crate::chatbox::portrait_parts_at(sheet, look, 0, (x0 + 28, 46));
+            if !parts.is_empty() {
+                list.insert_at(FRONT_LAYER, PORTRAIT_BUCKET, parts);
+            }
+        }
+    }
+}
+
+/// Draw the 2-line question inside the Tactics window's blue speech box (`cols 6..12, r02..r05`).
+fn draw_prompt_text(assets: &Bundle, seat: Seat, lines: &[&str; 2], layer: &mut Layer, text: &mut TextSink) {
+    let x0 = seat.x(0, (TacticsScreen::WINDOW_COLS * 8) as i32);
+    let anchor = seat.edge(Anchor::TOP_LEFT);
+    layer.keep_to(anchor);
+    text.anchor = anchor;
+    // White ink + dark shadow over the medium-blue Tactics speech box (ground plate stripped).
+    let mut white_pal = assets.hud.chatbox.text_palette;
+    let ink_idx = assets.hud.dialogue_font.ink() as usize;
+    white_pal[ink_idx] = 0x7FFF;
+    for (k, &line) in lines.iter().enumerate() {
+        draw_dialogue_line(layer, &assets.hud, line, x0 + 50, 34 + (k as i32) * 14, 58, &white_pal, 0x7FFF, Some(0x2108), true, Plane::Hud, text);
+    }
+}
+
+/// Draw the 4-row target list, animated right-arrow cursor, and page scroll arrows.
+#[allow(clippy::too_many_arguments)]
+fn draw_target_list<'a>(
+    b: &Battle,
+    assets: &'a Bundle,
+    gfx: &'a TacticsScreen,
+    seat: Seat,
+    st: &TacticsSideState,
+    layer: &mut Layer,
+    list: &mut SpriteList<'a>,
+    text: &mut TextSink,
+) {
+    let x0 = seat.x(0, (TacticsScreen::WINDOW_COLS * 8) as i32);
+    let anchor = seat.edge(Anchor::TOP_LEFT);
+    layer.keep_to(anchor);
+    list.anchor = anchor;
+    text.anchor = anchor;
+
+    let page = (st.target_cursor as usize) / TARGETS_PER_PAGE;
+    let page_start = page * TARGETS_PER_PAGE;
+    let page_end = (page_start + TARGETS_PER_PAGE).min(st.targets.len());
+    let name_pal = assets.hud.hp_palettes[0];
+
+    for (row, &obj) in st.targets[page_start..page_end].iter().enumerate() {
+        let name = target_display_name(b, obj, text);
+        let (glyphs, _) = fonts::cell_glyphs(&assets.hud, &name);
+        let y = 73 + (row as i32) * 16;
+        fonts::layer_text(text, Plane::Hud, layer, &assets.hud, &name, &glyphs, 10, &name_pal, (x0 + 24, y), (Role::Cell, Align::Left));
+    }
+
+    // 3-frame animated right-arrow cursor (`BR4J 0x08020EF4`: x = 8, y = 0x49 + row * 16).
+    if !st.targets.is_empty() {
+        let row = (st.target_cursor as usize) % TARGETS_PER_PAGE;
+        let frame = st.cursor_frame() as usize;
+        list.insert_at(
+            FRONT_LAYER,
+            CURSOR_BUCKET,
+            vec![sprite_part(&gfx.target_cursor, frame * 4, (x0 + 8, 73 + (row as i32) * 16), (16, 16), gfx.obj_palette, false)],
+        );
+    }
+
+    // Scroll arrows (`0x08723C7C`) when targets span multiple pages.
+    if st.targets.len() > TARGETS_PER_PAGE {
+        list.insert_at(
+            FRONT_LAYER,
+            CURSOR_BUCKET,
+            vec![
+                sprite_part(&gfx.scroll_arrows, 0, (x0 + 104, 74), (8, 8), gfx.obj_palette, false),
+                sprite_part(&gfx.scroll_arrows, 1, (x0 + 104, 128), (8, 8), gfx.obj_palette, false),
+            ],
+        );
+    }
+}
+
+/// Draw the 16x16 lock-on reticle over the currently highlighted target on the battlefield (`BR4J 0x08020F30`).
+fn draw_battlefield_reticle<'a>(b: &Battle, gfx: &'a TacticsScreen, seat: Seat, st: &TacticsSideState, view: &View, list: &mut SpriteList<'a>) {
+    if seat.mirrored() {
+        return;
+    }
+    let Some(r) = st.highlighted_target() else { return };
+    if !b.objects.is_allocated(r) {
+        return;
+    }
+    let o = b.objects.get(r);
+    let p = objects::project_hud((o.pos.x, o.pos.y, o.pos.z), view);
+    // BR4J 0x08020F8E..0x08020FA0: place 16x16 reticle at `(x - 32, max(y - 16, 0))` pointing right
+    // at the target; if `rx <= 96` (behind the Tactics window), flip horizontally at `x = 128`.
+    let mut rx = p.x - 32;
+    let ry = (p.y - 16).max(0);
+    let hflip = if rx <= 96 {
+        rx = 128;
+        true
+    } else {
+        false
+    };
+    list.anchor = Anchor::CENTER;
+    list.insert_at(
+        FRONT_LAYER,
+        CURSOR_BUCKET,
+        vec![sprite_part(&gfx.reticle, 0, (rx, ry), (16, 16), gfx.obj_palette, hflip)],
+    );
+}
+
+/// Draw the 3-frame animated down-arrow cursor over the `5 4 3 2 1` panel ruler (`BR4J 0x080211F6`).
+fn draw_distance_cursor<'a>(gfx: &'a TacticsScreen, seat: Seat, st: &TacticsSideState, list: &mut SpriteList<'a>) {
+    let x0 = seat.x(0, (TacticsScreen::WINDOW_COLS * 8) as i32);
+    list.anchor = seat.edge(Anchor::TOP_LEFT);
+    let dist = st.distance.clamp(1, 5) as i32;
+    let cx = x0 + (0x58 - dist * 0x10);
+    let frame = st.cursor_frame() as usize;
+    list.insert_at(
+        FRONT_LAYER,
+        CURSOR_BUCKET,
+        vec![sprite_part(&gfx.distance_cursor, frame * 4, (cx, 0x62), (16, 16), gfx.obj_palette, false)],
+    );
+}
+
+/// Draw the R-button 10x17 Battle Chip info card (`BR4J 0x0802168A`).
+#[allow(clippy::too_many_arguments)]
+fn draw_chip_info_card<'a>(
+    b: &Battle,
+    assets: &'a Bundle,
+    graphics: &Graphics<'a>,
+    gfx: &'a TacticsScreen,
+    seat: Seat,
+    st: &TacticsSideState,
+    slot: u8,
+    layer: &mut Layer,
+    list: &mut SpriteList<'a>,
+    text: &mut TextSink,
+    problems: &mut Problems,
+) {
+    let Some(hud_ro) = b.real_op_hud[seat.side as usize & 1] else { return };
+    let slot_idx = (slot as usize).min(2);
+    let Some(chip) = hud_ro.slots[slot_idx] else { return };
+
+    // In dual-console spectator view (`seat.both()`), keep each player's 80px card
+    // pinned to its own outer edge (`0` / `160`) so two players viewing `slot == 1`
+    // never overlap in the center column.
+    let (x0, anchor) = if seat.both() {
+        (seat.x(0, 80), seat.edge(Anchor::TOP_LEFT))
+    } else {
+        (seat.x((slot_idx as i32) * 80, 80), seat.edge(Anchor::CENTER))
+    };
+    layer.keep_to(anchor);
+    list.anchor = anchor;
+    text.anchor = anchor;
+
+    let def = b.content.chip(chip);
+    let class_pal_idx = match def.class {
+        ChipClass::Mega => 1,
+        ChipClass::Giga => 2,
+        _ => 0,
+    };
+    let card_pal = gfx.chip_card_palettes[class_pal_idx];
+
+    // 10x17 cartridge card background at `(x0, 8)`.
+    for r in 0..TacticsScreen::CHIP_CARD_ROWS {
+        draw_map_row(&gfx.chip_card_tiles, &gfx.chip_card_map, r, TacticsScreen::CHIP_CARD_COLS, &card_pal, x0, 8 + (r * 8) as i32, layer);
+    }
+
+    // 56x48 (7x6 tiles) chip art inside `r01..r06` at `(x0 + 12, 16)`.
+    if let Some(art) = crate::lookups::chip_art(graphics, &b.content, chip, problems)
+        && !art.picture.tiles.is_empty()
+    {
+        for ty in 0..6usize {
+            for tx in 0..7usize {
+                if let Some(t) = art.picture.tiles.get(ty * 7 + tx) {
+                    layer.draw_tile(t, &art.picture.palette, x0 + 12 + (tx * 8) as i32, 16 + (ty * 8) as i32, false, false);
+                }
+            }
+        }
+    }
+
+    // Element icon (`16x16`) at `(x0 + 24, 64)` (`BR4J 0x08021690`: `0x40180040 + slot * 80`).
+    let elem_idx = chip_element_index(b, chip);
+    if !assets.custom.elements.is_empty() {
+        let elem_pal = assets.custom.element_sprite.as_ref().map_or(assets.hud.icon_palette, |e| e.palette);
+        let first_tile = elem_idx * 4;
+        if assets.custom.elements.get(first_tile + 3).is_some() {
+            list.insert_at(FRONT_LAYER, WINDOW_SPRITE_BUCKET, vec![sprite_part(&assets.custom.elements, first_tile, (x0 + 24, 64), (16, 16), elem_pal, false)]);
+        }
+    }
+
+    // Damage digits (8x16) at `(x0 + 40, 64)` (`BR4J 0x080216C2`: `x_tile = slot*10 + 5, y_tile = 8`,
+    // BG palette 14 = `OTHER_PAL` `0x087236BC`). Follow the same display flags & dynamic damage
+    // evaluation as `custom.rs` so non-damaging chips (e.g. Recov) stay blank while formula chips
+    // (e.g. RollDS) show their live damage.
+    let shows_damage = def.flags.0 & (ChipFlags::HAS_DAMAGE | ChipFlags::DAMAGE_SHOWN_VARIABLE) != 0;
+    if shows_damage && !assets.custom.digits.is_empty() {
+        const DIGIT_UNKNOWN: usize = 10;
+        let digits: Vec<usize> = if def.flags.0 & ChipFlags::DAMAGE_SHOWN_VARIABLE != 0
+            && b.content.rules().custom_screen.variable_damage_shows == VariableDamageShows::QuestionMarks
+        {
+            vec![DIGIT_UNKNOWN; 3]
+        } else {
+            let dmg = saito_battle::hand::chip_damage(b, Some(chip), seat.side);
+            if dmg == 0 {
+                Vec::new()
+            } else {
+                dmg.min(9999).to_string().bytes().map(|ch| (ch - b'0') as usize).collect()
+            }
+        };
+        let pal = assets.custom.other_palette;
+        let start_x = x0 + 40 + (4i32.saturating_sub(digits.len() as i32)) * 8;
+        for (i, &d) in digits.iter().enumerate() {
+            for half in 0..2 {
+                if let Some(src) = assets.custom.digits.get(2 * d + half) {
+                    let mut tile = [0u8; 64];
+                    for (dst, &px) in tile.iter_mut().zip(src.iter()) {
+                        *dst = if px == 7 { 0 } else { px };
+                    }
+                    layer.draw_tile(&tile, &pal, start_x + (i * 8) as i32, 64 + (half * 8) as i32, false, false);
+                }
+            }
+        }
+    }
+
+    // Chip name & description inside the bottom 9-tile interior (`x0 + 4..x0 + 76`, `y = 82..134`).
+    let text_pal = assets.hud.chatbox.text_palette;
+    let ink = text_pal[assets.hud.dialogue_font.ink() as usize];
+    let name = text.strings.chip_name(&b.content, chip).to_string();
+    draw_dialogue_line(layer, &assets.hud, &name, x0 + 4, 82, 72, &text_pal, ink, None, true, Plane::Hud, text);
+
+    if let Some(desc) = text.strings.chip_description(&b.content, chip) {
+        let desc_lines: Vec<String> = desc.text.split('\n').take(3).map(str::to_string).collect();
+        for (k, line) in desc_lines.iter().enumerate() {
+            draw_dialogue_line(layer, &assets.hud, line, x0 + 4, 96 + (k as i32) * 12, 72, &text_pal, ink, None, true, Plane::Hud, text);
+        }
+    }
+
+    // Animated left/right arrows (`BR4J 0x0802125A`) if other occupied slots exist.
+    let has_other = hud_ro.slots.iter().enumerate().any(|(i, s)| i != slot_idx && s.is_some());
+    if has_other {
+        let frame = st.chip_arrow_frame() as usize;
+        let bounce = ((st.anim_tick / 4) % 4) as i32;
+        if slot_idx < 2 {
+            list.insert_at(
+                FRONT_LAYER,
+                CURSOR_BUCKET,
+                vec![sprite_part(&gfx.chip_arrow, frame * 4, (x0 + 80 - bounce, 64), (16, 16), gfx.obj_palette, false)],
+            );
+        }
+        if slot_idx > 0 {
+            list.insert_at(
+                FRONT_LAYER,
+                CURSOR_BUCKET,
+                vec![sprite_part(&gfx.chip_arrow, frame * 4, (x0 - 16 + bounce, 64), (16, 16), gfx.obj_palette, true)],
+            );
+        }
+    }
+}
+
+fn chip_element_index(b: &Battle, chip: ChipHandle) -> usize {
+    let icon = b.content.chip_icon_family(chip).0 as usize;
+    if icon < 16 { icon } else { 12 }
+}
+
+/// Draw the Link Battle opponent-join prompt chatbox (`BR4J 0x0801FEA2`).
+#[allow(clippy::too_many_arguments)]
+fn draw_opponent_prompt<'a>(
+    b: &Battle,
+    assets: &'a Bundle,
+    graphics: &Graphics<'a>,
+    gfx: &'a TacticsScreen,
+    side: u8,
+    choice: u8,
+    cursor_frame: u8,
+    strings: &TacticsStrings,
+    dialogue_layer: &mut Layer,
+    list: &mut SpriteList<'a>,
+    text: &mut TextSink,
+    problems: &mut Problems,
+) {
+    let g = &assets.hud.chatbox;
+    if g.is_empty() {
+        return;
+    }
+    dialogue_layer.keep_to(Anchor::CENTER);
+    list.anchor = Anchor::CENTER;
+    text.anchor = Anchor::CENTER;
+
+    crate::chatbox::draw_box(g, &assets.hud.shapes.chatbox, 0, 3, dialogue_layer, text);
+
+    let navi = b.stats[side as usize & 1].navi;
+    if let Some(portrait_id) = b.content.navi(navi).run_message.portrait {
+        let who = || "(tactics prompt portrait)".to_string();
+        if let Some(sheet) = crate::lookups::sprite(graphics, &b.content, portrait_id, &who, problems) {
+            let look = PortraitLook { anim: 0, updates: 0, tint: 0 };
+            let parts = crate::chatbox::portrait_parts_at(sheet, look, 0, (0x19, 0x80));
+            if !parts.is_empty() {
+                list.insert_at(FRONT_LAYER, 4, parts);
+            }
+        }
+    }
+
+    let (tx, ty) = crate::chatbox::text_at(&assets.hud);
+    let ink = g.text_palette[assets.hud.dialogue_font.ink() as usize];
+    draw_dialogue_line(dialogue_layer, &assets.hud, strings.opponent_prompt[0], tx, ty, 180, &g.text_palette, ink, None, false, Plane::Bg0, text);
+    draw_dialogue_line(dialogue_layer, &assets.hud, strings.opponent_prompt[1], tx, ty + 14, 180, &g.text_palette, ink, None, false, Plane::Bg0, text);
+
+    // Yes / No options on row 3 (`y = ty + 28`).
+    let yes_x = tx + 20;
+    let no_x = tx + 96;
+    let opt_y = ty + 28;
+    draw_dialogue_line(dialogue_layer, &assets.hud, strings.yes, yes_x, opt_y, 64, &g.text_palette, ink, None, false, Plane::Bg0, text);
+    draw_dialogue_line(dialogue_layer, &assets.hud, strings.no, no_x, opt_y, 64, &g.text_palette, ink, None, false, Plane::Bg0, text);
+
+    let cursor_x = if choice == 0 { yes_x - 16 } else { no_x - 16 };
+    list.insert_at(
+        FRONT_LAYER,
+        4,
+        vec![sprite_part(&gfx.target_cursor, (cursor_frame as usize) * 4, (cursor_x, opt_y - 2), (16, 16), gfx.obj_palette, false)],
+    );
+}
+
+/// Draw the waiting label (`カスタム中…` / `Cstmzing...`) when this side finished first in Link Battle.
+/// `hud.waiting` stores `2 * cols` tiles in row-major order (top row `0..cols`, bottom row `cols..2*cols`).
+fn draw_waiting(assets: &Bundle, seat: Seat, layer: &mut Layer) {
+    let tiles = &assets.hud.waiting;
+    let cols = tiles.len() / 2;
+    if cols == 0 {
+        return;
+    }
+    let w = (cols * 8) as i32;
+    let (x0, anchor) = if seat.both() {
+        (seat.x(8, w), seat.edge(Anchor::TOP_LEFT))
+    } else {
+        (seat.x((240 - w) / 2, w), Anchor::CENTER)
+    };
+    layer.keep_to(anchor);
+    for i in 0..2 * cols {
+        if let Some(t) = tiles.get(i) {
+            layer.draw_tile(t, &assets.hud.waiting_palette, x0 + ((i % cols) * 8) as i32, 72 + ((i / cols) * 8) as i32, false, false);
+        }
+    }
+}
+
+/// Draw a single dialogue-font line either onto the sharp/pixeltext `TextSink` or directly onto `layer`.
+#[allow(clippy::too_many_arguments)]
+fn draw_dialogue_line(
+    layer: &mut Layer,
+    hud: &saito_assets::Hud,
+    line: &str,
+    x: i32,
+    y: i32,
+    width: i32,
+    palette: &Palette,
+    ink: u16,
+    shadow: Option<u16>,
+    strip_ground: bool,
+    plane: Plane,
+    sink: &mut TextSink,
+) {
+    if line.is_empty() {
+        return;
+    }
+    if sink.takes(line, Role::Dialogue) {
+        let rect = Rect::new(x, y, width, 12);
+        sink.push(plane, TextItem::new(line, Role::Dialogue, rect, ink, shadow));
+        return;
+    }
+    let font = &hud.dialogue_font;
+    if font.pixels.is_empty() {
+        return;
+    }
+    let ground = font.ground();
+    let (glyphs, _) = fonts::dialogue_glyphs(font, line);
+    let (gw, gh) = font.glyph_size();
+    let max_w = width.max(8) as usize;
+    let stride = max_w.div_ceil(8) * 8;
+    let rows = gh.div_ceil(8) * 8;
+    let mut image = vec![0u8; stride * rows];
+    let glyph_adv = |g: u16| font.advances.get(g as usize).copied().unwrap_or(gw as u8) as usize;
+    let total_adv: usize = glyphs.iter().map(|&g| glyph_adv(g)).sum();
+    if total_adv <= max_w && !strip_ground {
+        fonts::dialogue_text(font, &glyphs, &mut image, stride, 0);
+    } else if !glyphs.is_empty() {
+        // When stripping `ground` or fitting a narrow card (e.g. 9-tile ChipInfo),
+        // blit non-ground pixels directly and tighten step proportionally if needed.
+        let n = glyphs.len();
+        let tight = total_adv > max_w;
+        let mut pen = 0usize;
+        for (i, &g) in glyphs.iter().enumerate() {
+            let adv = glyph_adv(g);
+            let px_x = if tight {
+                let avail = max_w.saturating_sub(8);
+                if n > 1 { (i * avail) / (n - 1) } else { 0 }
+            } else {
+                pen
+            };
+            let blit_w = adv.min(gw);
+            if let Some(src) = font.glyph(g as usize) {
+                for gy in 0..gh {
+                    for gx in 0..blit_w {
+                        let v = src[gy * gw + gx];
+                        if v == 0 || (strip_ground && v == ground) {
+                            continue;
+                        }
+                        let dx = px_x + gx;
+                        if dx < max_w {
+                            image[gy * stride + dx] = v;
+                        }
+                    }
+                }
+            }
+            pen += adv;
+        }
+    }
+    for ty in 0..rows / 8 {
+        for tx in 0..stride / 8 {
+            let mut tile = [0u8; 64];
+            let mut any = false;
+            for py in 0..8 {
+                for px in 0..8 {
+                    let v = image[(ty * 8 + py) * stride + tx * 8 + px];
+                    if v != 0 && (!strip_ground || v != ground) {
+                        tile[py * 8 + px] = v;
+                        any = true;
+                    }
+                }
+            }
+            if any {
+                layer.draw_tile(&tile, palette, x + (tx * 8) as i32, y + (ty * 8) as i32, false, false);
+            }
+        }
+    }
+}
+
+fn sprite_part(tiles: &Tiles, first_tile: usize, (x, y): (i32, i32), (width, height): (u8, u8), palette: Palette, hflip: bool) -> SpritePart<'_> {
+    SpritePart {
+        x,
+        y,
+        width,
+        height,
+        tiles,
+        first_tile,
+        hflip,
+        vflip: false,
+        palette,
+        priority: 0,
+        alpha: None,
+        mosaic: None,
+        vscale: None,
+        affine: None,
+        fade: None,
+        clip: None,
+        anchor: Anchor::CENTER,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::render::{Enhancements, Renderer};
+    use saito_battle::battle::{Battle, TickEvents, fight, mode};
+    use saito_battle::input::{PlayerTick, keys};
+    use std::path::Path;
+    use std::sync::Arc;
+
+    #[test]
+    fn tactics_strings_cover_ja_zh_en_ko() {
+        assert_eq!(tactics_strings(None).target_prompt, ["どのてきを", "ねらう?"]);
+        assert_eq!(tactics_strings(Some("ja")).distance_prompt, ["てきとの", "まあいは?"]);
+        assert_eq!(tactics_strings(Some("zh-Hans")).yes, "是");
+        assert_eq!(tactics_strings(Some("en")).no, "No");
+        assert_eq!(tactics_strings(Some("ko")).yes, "예");
+    }
+
+    #[test]
+    fn real_rom_extracts_tactics_and_renders_all_screens_cleanly() {
+        let Ok(source) = saito_extract::RomSource::from_env() else {
+            return;
+        };
+        let content_dir = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../content"));
+        let Ok((loaded, _)) = saito_content::load::load_battle(content_dir, "exe45") else {
+            return;
+        };
+        let Ok(recipe) = saito_content::load::recipe(&loaded) else {
+            return;
+        };
+        let Ok(roms) = source.read(&recipe) else {
+            return;
+        };
+        let extracted = recipe.extract(&roms).expect("exe45 ROM extraction succeeds");
+        let tactics = extracted.graphics.hud.tactics.as_ref().expect("exe45 extracts hud.tactics");
+        assert_eq!(tactics.window_tiles.len(), 78);
+        assert_eq!(tactics.header_map.len(), 18);
+        assert_eq!(tactics.target_map.len(), 18 * 16);
+        assert_eq!(tactics.distance_map.len(), 18 * 16);
+        assert_eq!(tactics.chip_card_tiles.len(), 20);
+        assert_eq!(tactics.chip_card_map.len(), 10 * 17);
+        assert!(extracted.graphics.sprite(0x20, 0x17).is_some(), "BR4J RockMan portrait 20-17 must be extracted");
+
+        // Build a real exe45 battle and render every Tactics screen state.
+        let content = Arc::new(loaded);
+        let megaman = content.defs.navi_by_key("megaman").unwrap();
+        let cannon = content.defs.chip_by_key("cannon").unwrap();
+        let sword = content.defs.chip_by_key("sword").unwrap();
+        let roll = content.defs.chip_by_key("roll").unwrap();
+        let mut setup = saito_battle::content::testing::round_setup(
+            saito_battle::content::testing::LINK_BATTLE,
+            saito_battle::content::testing::megaman_on(&content),
+        );
+        saito_battle::content::testing::on(&mut setup, &content);
+        for side in 0..2 {
+            setup.navi_stats[side].navi = megaman;
+            setup.navi_stats[side].hp = 800;
+            setup.navi_stats[side].max_hp = 800;
+            for i in 0..30 {
+                let chip = match i % 3 {
+                    0 => cannon,
+                    1 => sword,
+                    _ => roll,
+                };
+                setup.players[side].folder.chips[i] = Some(saito_battle::custom::FolderChip::new(chip, saito_battle::content::ChipCode(0)));
+            }
+        }
+
+        let mut b = Battle::new(setup, content);
+        let step = |b: &mut Battle, l: u16, r: u16| b.tick(&[PlayerTick::buttons(l), PlayerTick::buttons(r)], TickEvents::default());
+        for _ in 0..300 {
+            if b.round.mode == mode::FIGHTING && b.real_op_hud[0].is_some() && b.gauge_for(0) > 0 {
+                break;
+            }
+            step(&mut b, 0, 0);
+        }
+
+        let dump_dir = std::env::var("SAITO_TACTICS_DUMP_DIR").ok();
+        let (numbers, _) = saito_content::load::asset_numbers(&b.content, &extracted.index).expect("asset numbers");
+        let graphics = crate::graphics::GameGraphics::new(Arc::new(extracted.graphics)).with_numbers(Arc::new(numbers));
+        let mut renderer = Renderer::with_graphics(graphics);
+        let zh = saito_content::locale::load(&content_dir.join("exe45"), "zh-Hans").unwrap().map(Arc::new);
+        let vfont = Arc::new(crate::vfont::VectorFont::bundled_for("zh-Hans"));
+        let mut tr = crate::vfont::TextRenderer::new(vfont.clone());
+
+        let mut dump = |renderer: &mut Renderer, b: &Battle, name: &str| {
+            let frame = renderer.render(b, [None, None]);
+            assert!(!frame.pixels.is_empty(), "{name}: rendered frame must be non-empty");
+            if let Some(dir) = dump_dir.as_deref() {
+                let path = Path::new(dir).join(format!("{name}.png"));
+                crate::present::write_png(&path, &frame, 2, Some(&mut tr)).expect("write png");
+            }
+        };
+
+        // 1. Target selection (side 0) + OpponentPrompt (if side 1 opened -> check side 0 prompt too).
+        step(&mut b, keys::UP, 0);
+        assert_eq!(b.fight.state, fight::TACTICS);
+        for i in 0..10 {
+            step(&mut b, 0, if i == 1 { keys::B } else { 0 });
+        }
+        dump(&mut renderer, &b, "tactics_target_ja");
+
+        // Also test zh-Hans Sharp Text rendering of Target screen.
+        renderer.set_strings(zh.clone());
+        renderer.set_enhancements(Enhancements { text: true, hud: false, motion: false, fill: false, ..Enhancements::NONE }, Some(vfont.clone()));
+        dump(&mut renderer, &b, "tactics_target_zh");
+
+        // Switch back to ja pixel-art for remaining screens.
+        renderer.set_strings(None);
+        renderer.set_enhancements(Enhancements::NONE, None);
+
+        // 2. ChipInfo viewer (R).
+        step(&mut b, keys::R, 0);
+        step(&mut b, 0, 0);
+        dump(&mut renderer, &b, "tactics_chipinfo_ja");
+        renderer.set_strings(zh.clone());
+        renderer.set_enhancements(Enhancements { text: true, ..Enhancements::NONE }, Some(vfont.clone()));
+        dump(&mut renderer, &b, "tactics_chipinfo_zh");
+        renderer.set_strings(None);
+        renderer.set_enhancements(Enhancements::NONE, None);
+        step(&mut b, keys::B, 0);
+        step(&mut b, 0, 0);
+
+        // 3. RunMessage chatbox (L).
+        step(&mut b, keys::L, 0);
+        for _ in 0..35 {
+            step(&mut b, 0, 0);
+        }
+        dump(&mut renderer, &b, "tactics_runmsg_ja");
+        for i in 0..60 {
+            if b.tactics.as_ref().unwrap().sides[0].phase == TacticsPhase::Target {
+                break;
+            }
+            step(&mut b, if i % 4 == 1 { keys::A } else { 0 }, 0);
+        }
+
+        // Close Target and open Distance.
+        step(&mut b, keys::B, 0);
+        for _ in 0..12 {
+            step(&mut b, 0, 0);
+        }
+        step(&mut b, keys::DOWN, 0);
+        for i in 0..10 {
+            step(&mut b, 0, if i == 1 { keys::B } else { 0 });
+        }
+        dump(&mut renderer, &b, "tactics_distance_ja");
+        renderer.set_strings(zh.clone());
+        renderer.set_enhancements(Enhancements { text: true, ..Enhancements::NONE }, Some(vfont.clone()));
+        dump(&mut renderer, &b, "tactics_distance_zh");
+        renderer.set_strings(None);
+        renderer.set_enhancements(Enhancements::NONE, None);
+
+        // Close Distance, then have side 1 open Tactics so side 0 sees OpponentPrompt.
+        step(&mut b, keys::B, 0);
+        for _ in 0..12 {
+            step(&mut b, 0, 0);
+        }
+        step(&mut b, 0, keys::UP);
+        for _ in 0..10 {
+            step(&mut b, 0, 0);
+        }
+        dump(&mut renderer, &b, "tactics_prompt_ja");
+        renderer.set_strings(zh);
+        renderer.set_enhancements(Enhancements { text: true, ..Enhancements::NONE }, Some(vfont.clone()));
+        dump(&mut renderer, &b, "tactics_prompt_zh");
+    }
+}

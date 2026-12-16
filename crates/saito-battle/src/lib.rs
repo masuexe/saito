@@ -35,6 +35,7 @@ pub mod rules;
 pub mod scenario;
 pub mod setup;
 pub mod sound;
+pub mod tactics;
 pub mod dimming;
 pub mod transform;
 

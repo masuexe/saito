@@ -768,6 +768,8 @@ pub fn queue_objects<'a>(
             let Some(frame) = frames.get(frame_idx).or(frames.last()) else { continue };
             let Some((parts, tiles, set)) = crate::lookups::frame_parts(sheet, frame) else { continue };
             let look = b.look_for(r, view.side());
+            let tactics_white = b.tactics_highlighted_target(view.side()) == Some((r, true));
+            let is_white = look.white || tactics_white;
             // The palette offset the sprite holds: the first part's of the
             // frame it last took one from (`Look::part_palette`; EXE5's
             // frame load leaves the last step's).
@@ -790,13 +792,13 @@ pub fn queue_objects<'a>(
             } else {
                 palette_index
             };
-            let synced_palette = (enhancements.sync_dark_buster_arm && !look.white)
+            let synced_palette = (enhancements.sync_dark_buster_arm && !is_white)
                 .then(|| synced_buster_arm_palette(b, graphics, view, o, s, id, game_id))
                 .flatten();
             // The frame's sprite draw, before any culling: a sprite it has
             // no room for isn't drawn.
             if !lookups_only {
-                let shown = (!look.white).then(|| {
+                let shown = (!is_white).then(|| {
                     let base = synced_palette.unwrap_or_else(|| set.get(palette_index).copied().unwrap_or([0; 16]));
                     shade(base, look.color_shader)
                 });
@@ -882,7 +884,7 @@ pub fn queue_objects<'a>(
                 mask &= !0x0200_0000;
             }
 
-            let palette = if look.white {
+            let palette = if is_white {
                 WHITE
             } else {
                 let p = match synced_palette {

@@ -40,6 +40,7 @@ pub mod smooth;
 pub mod stage;
 pub mod still;
 pub mod strings;
+pub mod tactics;
 pub mod textlayer;
 pub mod numbers;
 pub mod vfont;

@@ -637,7 +637,27 @@ fn hud(v: &Value, path: &str) -> R<Hud> {
                 f.set("base", &mut x.base, hud_version)?;
                 f.set("versions", &mut x.versions, |v, p| named(v, p, hud_version))
             })
-        })
+        })?;
+        f.opt("tactics", &mut h.tactics, tactics_screen)
+    })
+}
+
+fn tactics_screen(v: &Value, path: &str) -> R<TacticsScreen> {
+    record(v, path, |f, t: &mut TacticsScreen| {
+        f.set("window_tiles", &mut t.window_tiles, tiles)?;
+        f.set("header_map", &mut t.header_map, map)?;
+        f.set("target_map", &mut t.target_map, map)?;
+        f.set("distance_map", &mut t.distance_map, map)?;
+        f.set("chip_card_tiles", &mut t.chip_card_tiles, tiles)?;
+        f.set("chip_card_map", &mut t.chip_card_map, map)?;
+        f.set("chip_card_palettes", &mut t.chip_card_palettes, |v, p| array(v, p, palette))?;
+        f.set("window_palette", &mut t.window_palette, palette)?;
+        f.set("obj_palette", &mut t.obj_palette, palette)?;
+        f.set("distance_cursor", &mut t.distance_cursor, tiles)?;
+        f.set("target_cursor", &mut t.target_cursor, tiles)?;
+        f.set("chip_arrow", &mut t.chip_arrow, tiles)?;
+        f.set("reticle", &mut t.reticle, tiles)?;
+        f.set("scroll_arrows", &mut t.scroll_arrows, tiles)
     })
 }
 

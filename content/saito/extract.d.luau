@@ -211,6 +211,23 @@ export type HudVersion = {
     pointed_banner_bar: boolean?,
 }
 
+export type TacticsScreen = {
+    window_tiles: Tiles?,
+    header_map: Map?,
+    target_map: Map?,
+    distance_map: Map?,
+    chip_card_tiles: Tiles?,
+    chip_card_map: Map?,
+    chip_card_palettes: { Palette }?,
+    window_palette: Palette?,
+    obj_palette: Palette?,
+    distance_cursor: Tiles?,
+    target_cursor: Tiles?,
+    chip_arrow: Tiles?,
+    reticle: Tiles?,
+    scroll_arrows: Tiles?,
+}
+
 export type Hud = {
     tiles: Tiles?,
     first_tile: number?,
@@ -249,6 +266,7 @@ export type Hud = {
     language: string?,
     languages: Named<HudLettering>?,
     versioned: Versioned<HudVersion>?,
+    tactics: TacticsScreen?,
 }
 
 -- A cursor's place and its corners: two frames of four, each { y, x, hflip, vflip }.

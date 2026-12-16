@@ -62,7 +62,22 @@ local function add_gauge(side: number, delta: number)
     battle.set_side_gauge(side, g)
 end
 
+local function tactics_of(side: number, s: State): (number, Object?)
+    local dist, target = battle.real_op_tactics(side)
+    if dist < 1 or dist > 5 then
+        dist = math.max(1, s.distance)
+    end
+    if target == nil then
+        target = battle.player(1 - side)
+    end
+    return dist, target
+end
+
 local function enemy_target(side: number, s: State): Object?
+    local _dist, selected = battle.real_op_tactics(side)
+    if selected ~= nil then
+        return selected
+    end
     local other = 1 - side
     if s.next_target == 0 then
         local obj = field.object_slot(other, 3)
@@ -295,8 +310,8 @@ local function fire_rockman_attack(side: number, navi: Object, action: string)
 end
 
 -- BR4J `0x08027F6C` (`Controller3DefaultAI`): 1-panel formation tracking & hazard avoidance.
-local function run_default_ai(navi: Object, target: Object, s: State)
-    local aim_x, aim_y = cannon_aim(navi, target, math.max(1, s.distance))
+local function run_default_ai(navi: Object, target: Object, distance: number, s: State)
+    local aim_x, aim_y = cannon_aim(navi, target, math.max(1, distance))
     if navi.panel_x == aim_x and navi.panel_y == aim_y then
         if panel_threatened(navi, navi.panel_x, navi.panel_y, true) then
             if dodge_4dir(navi, s) then
@@ -333,8 +348,8 @@ local function run_default_ai(navi: Object, target: Object, s: State)
 end
 
 -- BR4J `0x08028254` (`Controller3AttackAI`, R-attack stance): 1-panel alignment, dodging, and firing.
-local function run_attack_ai(navi: Object, target: Object, s: State)
-    local aim_x, aim_y = cannon_aim(navi, target, math.max(1, s.distance))
+local function run_attack_ai(navi: Object, target: Object, distance: number, s: State)
+    local aim_x, aim_y = cannon_aim(navi, target, math.max(1, distance))
     if navi.panel_x == aim_x and navi.panel_y == aim_y then
         if panel_threatened(navi, navi.panel_x, navi.panel_y, true) then
             if dodge_4dir(navi, s) then
@@ -408,6 +423,12 @@ function ai.controller(side: number, navi: Object, s: State): "nothing" | "chip"
             if s.place_retries >= MAX_PLACE_RETRIES then
                 return fire_hand_chip(side, navi, s)
             end
+            if s.place_busy and s.place_target ~= nil and s.place_target ~= target then
+                s.place_busy = false
+                s.place_ready = false
+                s.place_target = nil
+                s.place_retries = 0
+            end
             if not s.place_busy or s.place_target == nil then
                 place.start(s :: any, chip, target)
             end
@@ -466,18 +487,18 @@ function ai.controller(side: number, navi: Object, s: State): "nothing" | "chip"
             fire_rockman_attack(side, navi, action)
             return "nothing"
         end
-        local enemy = battle.player(1 - side)
+        local dist, enemy = tactics_of(side, s)
         if enemy ~= nil then
-            run_attack_ai(navi, enemy, s)
+            run_attack_ai(navi, enemy, dist, s)
         end
         return "nothing"
     end
 
     -- 4. Neutral Controller-3 movement (`0x08027F6C`): 1-panel formation & threat avoidance.
     s.attack_pending = false
-    local enemy = battle.player(1 - side)
+    local dist, enemy = tactics_of(side, s)
     if enemy ~= nil then
-        run_default_ai(navi, enemy, s)
+        run_default_ai(navi, enemy, dist, s)
     end
     return "nothing"
 end

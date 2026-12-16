@@ -207,7 +207,9 @@ impl Hash for Battle {
             custom,
             sides,
             looks: _,
-            real_op_hud: _,
+            real_op_hud,
+            real_op_tactics,
+            tactics,
             side_stats,
             navi_hit_counts,
             linked,
@@ -274,6 +276,13 @@ impl Hash for Battle {
         }
         if let Some(ef) = escape_forfeit {
             ef.hash(h);
+        }
+        if self.game_rules().flow.tactics() {
+            real_op_hud.hash(h);
+            real_op_tactics.hash(h);
+        }
+        if let Some(t) = tactics {
+            t.hash(h);
         }
         navi_hit_counts.hash(h);
         linked.hash(h);
