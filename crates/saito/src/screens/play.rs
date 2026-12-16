@@ -902,18 +902,15 @@ impl Play {
 
     // ---- Waiting -----------------------------------------------------------------------------------------
 
-    /// The other player is waited for, in the lobby: the invite's code (or this machine's address) shows in their
-    /// place, copied already (the user: "you should automatically copy the invite code when hosting starts"; COPY
-    /// CODE flashes as though pressed), and a practice session starts in the player's own. (On a phone it starts
-    /// when the player asks: there it fills the window.) The match's settings are the host's to set meanwhile.
+    /// Show the invite code or direct address in the other player's place.
+    /// Practice starts alongside it on desktop and on request on a phone.
     fn wait(&mut self, shell: &mut Shell) {
         self.stage = Stage::Waiting;
         self.direct = None;
         shell.nav.close("direct.");
-        // (Not in the screenshot pass: it leaves the player's clipboard alone.)
-        let invite = self.invite();
-        if !invite.is_empty() && !shell.still {
-            self.copy(shell, &invite);
+        // Only direct hosting copies the address on entry. Invite codes are copied by wait.copy.
+        if !shell.still && self.session.as_ref().is_some_and(|s| s.way == Way::Host) {
+            self.copy(shell, &self.invite());
         }
         self.start_host_spectate(shell);
         self.show_card(shell);
