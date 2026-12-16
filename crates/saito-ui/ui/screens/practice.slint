@@ -655,12 +655,9 @@ export component PracticeInputs inherits Rectangle {
     property <length> desktop-bottom: Shell.battle-full
         ? (PracticeView.getting-ready.shown ? self.height - 16px - 30px - 6px : self.height - 16px)
         : Shell.picture-room-y + Shell.picture-y + Shell.picture-height - 8px;
-    // Keep the landscape input column hugged to the outer left edge (aligned with Pad at `3 * u`
-    // and leaving a clear gap from the battle picture, `S-312`).
-    property <length> col-w: 94px;
-    property <length> col-x: root.overlay-no-pad
-        ? min(3 * root.u, max(0px, root.left-gutter - self.col-w - 16px))
-        : 3 * root.u;
+    property <length> col-w: min(94px, PadMath.gutter-width(root.left-gutter, root.u));
+    property <length> col-x: PadMath.gutter-inset(root.left-gutter, self.col-w, root.u);
+    property <float> col-scale: self.col-w / 94px;
     property <length> overlay-top: root.overlay-no-pad
         ? 3 * root.u
         : min(self.l-bottom + 6px, self.height * 0.40);
@@ -699,6 +696,7 @@ export component PracticeInputs inherits Rectangle {
         overlay-pill := InputTogglePill {
             expanded: Shell.battle-inputs-expanded;
             opens-down: true;
+            icon-only: root.col-w < 68px;
             width: root.col-w;
             height: 22px;
             x: root.col-x;
@@ -709,6 +707,8 @@ export component PracticeInputs inherits Rectangle {
             overlay-live := InputDisplay {
                 compact: true;
                 narrow: true;
+                transform-origin: { x: 0px, y: 0px };
+                transform-scale: root.col-scale;
                 x: root.col-x;
                 y: overlay-pill.y + overlay-pill.height + 4px;
                 held-top: PracticeView.held-yours;
@@ -718,9 +718,11 @@ export component PracticeInputs inherits Rectangle {
             InputHistoryList {
                 compact: true;
                 narrow: true;
+                transform-origin: { x: 0px, y: 0px };
+                transform-scale: root.col-scale;
                 max-rows: 5;
                 x: root.col-x;
-                y: overlay-live.y + overlay-live.height + 4px;
+                y: overlay-live.y + overlay-live.height * root.col-scale + 4px;
                 items: Shell.battle-input-history;
             }
         }

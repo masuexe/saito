@@ -1116,12 +1116,16 @@ export component BattleScreen inherits Rectangle {
     property <length> overlay-u: root.height / 100;
     property <length> picture-right: Shell.picture-width > 0 ? Shell.picture-x + Shell.picture-width : root.width;
     property <length> right-gutter: max(0px, root.width - self.picture-right);
+    property <length> right-room: PadMath.gutter-width(self.right-gutter, self.overlay-u);
+    property <length> left-gutter: max(0px, Shell.picture-x);
     property <bool> online-inputs-active: Shell.battle == BattleKind.online && Shell.battle-inputs-shown;
     property <length> online-inputs-lift: self.online-inputs-active && !Theme.phone && !self.overlay ? 30px : 0px;
     corner := Connection {
         compact: root.overlay-no-pad;
+        transform-origin: { x: self.width, y: self.height };
+        transform-scale: root.overlay-no-pad ? min(1, root.right-room / self.width) : 1;
         x: root.overlay-no-pad
-            ? min(parent.width - self.width - 2 * root.overlay-u, max(root.picture-right + (root.right-gutter - self.width) / 2, parent.width - self.width - 3 * root.overlay-u))
+            ? parent.width - self.width - PadMath.gutter-inset(root.right-gutter, min(self.width, root.right-room), root.overlay-u)
             : root.overlay
                 ? (parent.width + parent.height * 0.21) / 2 + parent.height * 0.03
                 : parent.width - self.width - (Theme.phone ? Theme.margin : root.online-inputs-active ? 16px : 56px);
@@ -1149,7 +1153,8 @@ export component BattleScreen inherits Rectangle {
     property <length> pad-square-y: self.pad-h - 56px - 3 * self.pad-key;
     property <length> pad-l-y: self.pad-square-y - 12px - self.pad-shoulder;
     property <length> pad-a-x: self.pad-w - self.pad-face;
-    property <length> off-menu-h: 8.5 * self.overlay-u;
+    property <length> off-menu-u: min(self.overlay-u, self.right-room / 21);
+    property <length> off-menu-h: max(24px, 8.5 * self.off-menu-u);
     property <length> off-menu-y: Shell.connection-shown
         ? corner.y - 2.5 * self.overlay-u - self.off-menu-h
         : self.height - 3 * self.overlay-u - self.off-menu-h;
@@ -1247,8 +1252,10 @@ export component BattleScreen inherits Rectangle {
         property <bool> ready: Shell.back-special-charges > 0;
         property <bool> custom-pad: Theme.phone || (root.overlay && Shell.landscape-pad);
         property <PadControlPos> pos: Theme.phone ? Shell.portrait-pad-layout.back-special : Shell.landscape-pad-layout.back-special;
-        property <float> ctrl-scale: self.custom-pad ? PadMath.safe-scale(self.pos.scale) : 1;
-        property <length> base-w: Theme.handheld ? 80px : back-special-row.preferred-width + 2 * self.pad-x;
+        property <length> mobile-w: 80px;
+        property <float> ctrl-scale: self.custom-pad ? PadMath.safe-scale(self.pos.scale)
+            : root.overlay-no-pad ? min(1, root.right-room / self.mobile-w) : 1;
+        property <length> base-w: Theme.handheld ? self.mobile-w : back-special-row.preferred-width + 2 * self.pad-x;
         property <length> base-h: Theme.handheld ? 36px : 32px;
         property <length> ax: self.absolute-position.x;
         property <length> ay: self.absolute-position.y;
@@ -1259,14 +1266,14 @@ export component BattleScreen inherits Rectangle {
                 ? PadMath.fit-w(self.base-w, self.pos.scale, root.pad-w)
                 : (root.overlay && Shell.landscape-pad)
                     ? PadMath.fit-w(self.base-w, self.pos.scale, parent.width)
-                    : self.base-w;
+                    : self.base-w * self.ctrl-scale;
         height: !self.shown
             ? 0px
             : Theme.phone
                 ? PadMath.fit-h(self.base-h, self.pos.scale, root.pad-avail-h)
                 : (root.overlay && Shell.landscape-pad)
                     ? PadMath.fit-h(self.base-h, self.pos.scale, parent.height)
-                    : self.base-h;
+                    : max(24px, self.base-h * self.ctrl-scale);
         x: Theme.phone
             ? root.pad-x + PadMath.place-x(
                 2 * root.pad-key + (root.pad-a-x - 2 * root.pad-key - self.base-w) / 2,
@@ -1276,7 +1283,7 @@ export component BattleScreen inherits Rectangle {
                 root.pad-w,
             )
             : root.overlay-no-pad
-                ? min(parent.width - self.width - 2 * root.overlay-u, max(root.picture-right + (root.right-gutter - self.width) / 2, parent.width - self.width - 3 * root.overlay-u))
+                ? parent.width - self.width - PadMath.gutter-inset(root.right-gutter, min(self.width, root.right-room), root.overlay-u)
                 : root.overlay
                     ? PadMath.place-x(
                         parent.width - 3 * root.overlay-u - self.base-w,
@@ -1379,9 +1386,11 @@ export component BattleScreen inherits Rectangle {
         property <bool> shown: Shell.modern-available && !Shell.battle-menu;
         property <length> pad-x: 10px;
         property <bool> custom-pad: Theme.phone || (root.overlay && Shell.landscape-pad);
+        property <length> mobile-w: 38px;
         property <PadControlPos> pos: Theme.phone ? Shell.portrait-pad-layout.modern : Shell.landscape-pad-layout.modern;
-        property <float> ctrl-scale: self.custom-pad ? PadMath.safe-scale(self.pos.scale) : 1;
-        property <length> base-w: Theme.handheld ? 38px : modern-row.preferred-width + 2 * self.pad-x;
+        property <float> ctrl-scale: self.custom-pad ? PadMath.safe-scale(self.pos.scale)
+            : root.overlay-no-pad ? min(1, root.right-room / self.mobile-w) : 1;
+        property <length> base-w: Theme.handheld ? self.mobile-w : modern-row.preferred-width + 2 * self.pad-x;
         property <length> base-h: Theme.handheld ? 36px : 32px;
         property <length> ax: self.absolute-position.x;
         property <length> ay: self.absolute-position.y;
@@ -1392,14 +1401,14 @@ export component BattleScreen inherits Rectangle {
                 ? PadMath.fit-w(self.base-w, self.pos.scale, root.pad-w)
                 : (root.overlay && Shell.landscape-pad)
                     ? PadMath.fit-w(self.base-w, self.pos.scale, parent.width)
-                    : self.base-w;
+                    : self.base-w * self.ctrl-scale;
         height: !self.shown
             ? 0px
             : Theme.phone
                 ? PadMath.fit-h(self.base-h, self.pos.scale, root.pad-avail-h)
                 : (root.overlay && Shell.landscape-pad)
                     ? PadMath.fit-h(self.base-h, self.pos.scale, parent.height)
-                    : self.base-h;
+                    : max(24px, self.base-h * self.ctrl-scale);
         x: Theme.phone
             ? root.pad-x + PadMath.place-x(
                 0px,
@@ -1409,7 +1418,7 @@ export component BattleScreen inherits Rectangle {
                 root.pad-w,
             )
             : root.overlay-no-pad
-                ? min(parent.width - self.width - 2 * root.overlay-u, max(root.picture-right + (root.right-gutter - self.width) / 2, parent.width - self.width - 3 * root.overlay-u))
+                ? parent.width - self.width - PadMath.gutter-inset(root.right-gutter, min(self.width, root.right-room), root.overlay-u)
                 : root.overlay
                     ? PadMath.place-x(
                         parent.width - 3 * root.overlay-u - self.base-w,
@@ -1526,10 +1535,10 @@ export component BattleScreen inherits Rectangle {
     // Menu trigger remains accessible when the landscape virtual pad is hidden; placed in the right side margin
     // outside the battle picture (stacked above the latency indicator when online, S-123).
     if root.overlay-no-pad: Rectangle {
-        property <length> u: root.overlay-u;
-        width: root.right-gutter >= 14 * self.u ? min(21 * self.u, root.right-gutter - 4 * self.u) : 21 * self.u;
+        property <length> u: root.off-menu-u;
+        width: 21 * self.u;
         height: root.off-menu-h;
-        x: min(parent.width - self.width - 2 * self.u, max(root.picture-right + (root.right-gutter - self.width) / 2, parent.width - self.width - 3 * self.u));
+        x: parent.width - self.width - PadMath.gutter-inset(root.right-gutter, self.width, root.overlay-u);
         y: root.off-menu-y;
         Rectangle {
             background: off-menu-touch.pressed ? Theme.line : Theme.raised;
@@ -1559,11 +1568,11 @@ export component BattleScreen inherits Rectangle {
 
     // Quick toggle button to show or hide the virtual pad during landscape battles.
     if root.overlay: Rectangle {
-        property <length> u: parent.height / 100;
-        x: 3 * self.u;
-        y: parent.height - 3 * self.u - self.height;
+        property <length> u: min(root.overlay-u, PadMath.gutter-width(root.left-gutter, root.overlay-u) / 12);
+        x: PadMath.gutter-inset(root.left-gutter, self.width, root.overlay-u);
+        y: parent.height - 3 * root.overlay-u - self.height;
         width: 12 * self.u;
-        height: 8.5 * self.u;
+        height: max(24px, 8.5 * self.u);
         Rectangle {
             background: pad-toggle-touch.pressed ? Theme.line : Theme.raised;
             border-width: 1px;

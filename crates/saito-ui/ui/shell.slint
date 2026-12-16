@@ -155,6 +155,14 @@ export struct PadLayout {
 
 // Pure geometry helpers shared by the live battle pad and the Settings layout editor.
 export global PadMath {
+    // Reserve space on both edges of a landscape gutter. Keep controls reachable
+    // at the screen edge even when a full-width picture leaves no gutter.
+    public pure function gutter-width(gutter: length, u: length) -> length {
+        return max(32px, gutter - 2 * min(3 * u, gutter / 10));
+    }
+    public pure function gutter-inset(gutter: length, w: length, u: length) -> length {
+        return clamp((gutter - w) / 2, 0px, 3 * u);
+    }
     public pure function safe-scale(scale: float) -> float {
         return scale > 0 ? clamp(scale, 0.6, 1.6) : 1;
     }
