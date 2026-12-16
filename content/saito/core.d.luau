@@ -1390,6 +1390,7 @@ declare battle: {
         pa_count: number?,
         stance: number?,
     }?) -> (),
+    real_op_tactics: (side: number) -> (number, Object?),
     linked: (side: number) -> LinkedChip,
     set_linked: (side: number, record: LinkedChip) -> (),
     clear_linked: (side: number) -> (),

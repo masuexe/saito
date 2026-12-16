@@ -1066,12 +1066,15 @@ impl Renderer {
                 (crate::custom::emblem_sprite(emblem), emblem.map_or([0; 16], |e| e.palette))
             })
             .collect();
-        // (A chatbox the custom screen runs: the left player's, else the
-        // right's, as its console draws it: it spans the screen.)
+        // (A chatbox the custom screen or EXE4.5 Tactics runs: the left player's,
+        // else the right's, as its console draws it: it spans the screen.)
         let chatbox = seats
             .iter()
             .filter(|s| s.shows != Shows::Nothing)
-            .find_map(|s| crate::chatbox::prepare(b, screen_layers[s.side as usize & 1], s.side, own_game, &graphics, &text, &mut self.problems));
+            .find_map(|s| {
+                crate::chatbox::prepare(b, screen_layers[s.side as usize & 1], s.side, own_game, &graphics, &text, &mut self.problems)
+                    .or_else(|| crate::chatbox::prepare_tactics(b, s.side, own_game, &graphics, &text, &mut self.problems))
+            });
         let huds = (&self.hud_state, &self.other_hud);
         let hud_of = |seat: Seat| if seat.side == local as u8 { huds.0 } else { huds.1 };
         // (The glyphs the banners' and the telops' loads made of each
@@ -1123,6 +1126,7 @@ impl Renderer {
                     raw_column = Some((seat.side, col_rect));
                 }
                 crate::hud::draw(b, own_game, &graphics, hud_of(seat), &shared[k], (seat, &view, screen_layer, peek), self.custom_gauge, smooth, (&mut *hud, &mut self.scratch), &mut list, &mut text, &mut self.problems);
+                crate::tactics::draw(b, own_game, &graphics, seat, &view, &mut *hud, &mut self.dialogue, &mut list, &mut text, &mut self.problems);
                 list.clip = None;
                 if let Some([x0, x1]) = clip {
                     hud.keep_columns(x0 as i32..x1 as i32);

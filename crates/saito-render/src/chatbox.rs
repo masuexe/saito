@@ -167,6 +167,46 @@ pub fn prepare<'a>(
     Some(Shown { chatbox, kind, text, lines, portrait })
 }
 
+/// Prepare `side`'s Tactics `RunMessage` chatbox (L-button no-running message),
+/// if active on `b`.
+pub fn prepare_tactics<'a>(
+    b: &Battle,
+    side: u8,
+    assets: &'a Bundle,
+    graphics: &crate::graphics::Graphics<'a>,
+    sink: &TextSink,
+    problems: &mut Problems,
+) -> Option<Shown<'a>> {
+    let st = &b.tactics.as_ref()?.sides[side as usize & 1];
+    if !matches!(st.phase, saito_battle::tactics::TacticsPhase::RunMessage { .. }) {
+        return None;
+    }
+    let chatbox = st.chatbox?;
+    if !crate::lookups::chatbox_graphics(&assets.hud, problems) {
+        return None;
+    }
+    let navi = b.stats[side as usize & 1].navi;
+    let said = sink.strings.run_message(&b.content, navi);
+    let translated = said.is_some_and(|s| s.translated);
+    let string = said.map_or("", |s| s.text);
+    let glyphs = crate::lookups::dialogue(&assets.hud.dialogue_font, Lookup::RunMessage(navi), string, problems);
+    let (text_rows, _, _) = text_metrics(&assets.hud.dialogue_font);
+    let (text, lines) = if sink.takes(string, Role::Dialogue) {
+        (Tiles { pixels: vec![0; TEXT_WIDTH * text_rows] }, Some(printed(&chatbox, string, translated)))
+    } else {
+        (text_tiles(assets, &chatbox, &glyphs, translated), None)
+    };
+    let portrait = match (b.content.navi(navi).run_message.portrait, chatbox.look().portrait) {
+        (Some(id), Some(look)) => {
+            let who = || "(tactics run portrait)".to_string();
+            let sheet = crate::lookups::sprite(graphics, &b.content, id, &who, problems);
+            sheet.map(|sheet| (sheet, look, sheet.frame_index(look.anim, u32::from(look.updates), true)))
+        }
+        _ => None,
+    };
+    Some(Shown { chatbox, kind: MESSAGE_BOX, text, lines, portrait })
+}
+
 /// The lines printed so far, each with the characters of it shown (as
 /// `text_tiles` composes them).
 fn printed(chatbox: &Chatbox, string: &str, translated: bool) -> Vec<(String, usize)> {
@@ -365,7 +405,7 @@ pub fn text_at(hud: &saito_assets::Hud) -> (i32, i32) {
 /// The box's map at an opening step (`chatbox_CopyBackgroundTiles_8040344`);
 /// with the sharp HUD the cells the game's graphics have drawings of drawn as shapes
 /// (`saito_assets::shapes`), in the box's palette, the rest as tiles.
-fn draw_box(g: &Graphics, shapes: &[Option<saito_assets::shapes::MapDrawing>], kind: usize, step: u8, layer: &mut Layer, sink: &mut TextSink) {
+pub(crate) fn draw_box(g: &Graphics, shapes: &[Option<saito_assets::shapes::MapDrawing>], kind: usize, step: u8, layer: &mut Layer, sink: &mut TextSink) {
     let Some(map) = g.boxes.get(kind).and_then(|steps| steps.get(step as usize)) else { return };
     let drawing = shapes.get(kind * 4 + step as usize).and_then(Option::as_ref).filter(|_| sink.draws_shapes());
     // (Each cell a drawing stands in for: the pixels the drawing covers, to
@@ -409,6 +449,10 @@ fn draw_box(g: &Graphics, shapes: &[Option<saito_assets::shapes::MapDrawing>], k
 /// sprite's updates have stepped it, `SpriteSheet::frame_index`), drawn with its
 /// first palette plus the tint (`sub_8002818`), the last part in front.
 fn portrait_parts(sheet: &SpriteSheet, look: PortraitLook, k: usize) -> Vec<SpritePart<'_>> {
+    portrait_parts_at(sheet, look, k, PORTRAIT_AT)
+}
+
+pub(crate) fn portrait_parts_at(sheet: &SpriteSheet, look: PortraitLook, k: usize, at: (i32, i32)) -> Vec<SpritePart<'_>> {
     let Some(&frame) = sheet.animations.get(look.anim as usize).and_then(|f| f.get(k)) else { return Vec::new() };
     let (Some(parts), Some(tiles)) = (sheet.part_lists.get(frame.parts as usize), sheet.tilesets.get(frame.tileset as usize)) else {
         return Vec::new();
@@ -422,7 +466,7 @@ fn portrait_parts(sheet: &SpriteSheet, look: PortraitLook, k: usize) -> Vec<Spri
         .map(|p| SpritePart {
             hflip: p.hflip,
             vflip: p.vflip,
-            ..part(tiles, p.tile as usize, (PORTRAIT_AT.0 + p.x as i32, PORTRAIT_AT.1 + p.y as i32), (p.width, p.height), palette)
+            ..part(tiles, p.tile as usize, (at.0 + p.x as i32, at.1 + p.y as i32), (p.width, p.height), palette)
         })
         .collect();
     out.reverse();

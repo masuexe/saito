@@ -887,3 +887,398 @@ fn stance_pulse_yields_to_status_and_stops_on_pa_entry() {
     assert!(b.real_op_hud[0].unwrap().pa_mode);
     assert_eq!(b.look_for(p, 0).color_shader, 0);
 }
+
+#[test]
+fn tactics_up_down_pauses_battle_costs_zero_gauge_and_respects_gates() {
+    use saito_battle::battle::fight;
+    use saito_battle::tactics::TacticsPhase;
+
+    let mut b = start_battle(STARTER_FOLDER_TOML, 7);
+    advance_to_fight(&mut b);
+
+    // 1. LEFT | RIGHT cancels UP/DOWN tactics opening (BR4J 0x0800834C).
+    step(&mut b, keys::UP | keys::LEFT, 0);
+    assert_eq!(b.fight.state, fight::FIGHTING, "UP+LEFT must not open Tactics");
+    assert!(b.tactics.is_none());
+    step(&mut b, 0, 0);
+    step(&mut b, keys::DOWN | keys::RIGHT, 0);
+    assert_eq!(b.fight.state, fight::FIGHTING, "DOWN+RIGHT must not open Tactics");
+    assert!(b.tactics.is_none());
+    step(&mut b, 0, 0);
+
+    // 2. PA mode blocks Tactics opening (BR4J 0x08008304 op-state +0x50 != 0).
+    for _ in 0..250 {
+        if b.gauge_for(0) >= 0x1500 {
+            break;
+        }
+        step(&mut b, 0, 0);
+    }
+    step(&mut b, keys::SELECT, 0);
+    assert!(b.real_op_hud[0].unwrap().pa_mode);
+    step(&mut b, 0, 0);
+    step(&mut b, keys::UP, 0);
+    assert_eq!(b.fight.state, fight::FIGHTING, "PA mode must block Tactics open");
+    assert!(b.tactics.is_none());
+
+    // Wait for PA mode to time out (180 ticks).
+    for _ in 0..190 {
+        step(&mut b, 0, 0);
+    }
+    assert!(!b.real_op_hud[0].unwrap().pa_mode);
+
+    // 3. Dimmed state blocks Tactics opening (BR4J 0x08007E7C != 0).
+    let roll = b.content.defs.chip_by_key("roll").unwrap();
+    b.hands[0].push_real_op(roll, 20, 0, 0);
+    for _ in 0..80 {
+        if b.is_dimmed() {
+            break;
+        }
+        step(&mut b, 0, 0);
+    }
+    assert!(b.is_dimmed());
+    step(&mut b, keys::DOWN, 0);
+    assert_eq!(b.fight.state, fight::FIGHTING, "dimming must block Tactics open");
+    assert!(b.tactics.is_none());
+    for _ in 0..500 {
+        if !b.is_dimmed() {
+            break;
+        }
+        step(&mut b, 0, 0);
+    }
+    assert!(!b.is_dimmed());
+
+    // 4. Clean UP opens Target selection, pauses battle, and costs 0 gauge.
+    let gauge_before = b.gauge_for(0);
+    step(&mut b, keys::UP, 0);
+    assert_eq!(b.fight.state, fight::TACTICS);
+    assert!(b.paused, "Tactics must pause the battle (BR4J 0x0800764A)");
+    let gauge_at_open = b.gauge_for(0);
+    let time_at_open = b.round.battle_time;
+    assert!(gauge_at_open >= gauge_before, "Tactics must cost 0 gauge");
+    let t = b.tactics.as_ref().expect("tactics state active");
+    assert!(matches!(t.sides[0].phase, TacticsPhase::Opening { to_target: true }));
+    assert!(matches!(t.sides[1].phase, TacticsPhase::OpponentPrompt { choice: 0 }));
+
+    // Advance 10 frames: battle_time and gauge stay frozen while paused; side 0 finishes opening.
+    for i in 0..10 {
+        step(&mut b, 0, if i == 1 { keys::B } else { 0 });
+    }
+    assert_eq!(b.round.battle_time, time_at_open, "battle_time stays frozen in Tactics");
+    assert_eq!(b.gauge_for(0), gauge_at_open, "gauge stays frozen in Tactics");
+    assert_eq!(b.tactics.as_ref().unwrap().sides[0].phase, TacticsPhase::Target);
+    assert_eq!(b.tactics.as_ref().unwrap().sides[1].phase, TacticsPhase::Waiting);
+
+    // B cancels Target -> 8-frame collapse -> unpauses and returns to FIGHTING.
+    step(&mut b, keys::B, 0);
+    for _ in 0..12 {
+        step(&mut b, 0, 0);
+    }
+    assert_eq!(b.fight.state, fight::FIGHTING);
+    assert!(!b.paused);
+    assert!(b.tactics.is_none());
+}
+
+#[test]
+fn tactics_distance_selection_cycles_and_drives_ai_formation() {
+    use saito_battle::battle::fight;
+    use saito_battle::tactics::TacticsPhase;
+
+    let mut b = start_battle(STARTER_FOLDER_TOML, 7);
+    advance_to_fight(&mut b);
+    assert_eq!(b.real_op_tactics[0].distance, 3, "default distance is 3 (BR4J 0x08024A8A)");
+
+    // Open Distance selection with DOWN; side 1 declines prompt with B.
+    step(&mut b, keys::DOWN, 0);
+    assert_eq!(b.fight.state, fight::TACTICS);
+    for i in 0..10 {
+        step(&mut b, 0, if i == 1 { keys::B } else { 0 });
+    }
+    assert_eq!(b.tactics.as_ref().unwrap().sides[0].phase, TacticsPhase::Distance);
+    assert_eq!(b.tactics.as_ref().unwrap().sides[0].distance, 3);
+
+    // Realistic 4-frame human tap must move EXACTLY 1 step (never 2; BR4J reads `eJoypad.repeat` alone).
+    // LEFT increments 3 -> 4 -> 5 -> 1 (BR4J 0x08021230).
+    for expected in [4u8, 5, 1] {
+        for _ in 0..4 {
+            step(&mut b, keys::LEFT, 0);
+        }
+        assert_eq!(b.tactics.as_ref().unwrap().sides[0].distance, expected);
+        step(&mut b, 0, 0);
+    }
+    // RIGHT decrements 1 -> 5 -> 4 -> 3 -> 2 -> 1 (BR4J 0x08021246).
+    for expected in [5u8, 4, 3, 2, 1] {
+        for _ in 0..4 {
+            step(&mut b, keys::RIGHT, 0);
+        }
+        assert_eq!(b.tactics.as_ref().unwrap().sides[0].distance, expected);
+        step(&mut b, 0, 0);
+    }
+
+    // Confirm distance = 1 with A -> collapse -> commits and unpauses.
+    step(&mut b, keys::A, 0);
+    for _ in 0..12 {
+        step(&mut b, 0, 0);
+    }
+    assert_eq!(b.fight.state, fight::FIGHTING);
+    assert_eq!(b.real_op_tactics[0].distance, 1);
+
+    // Place side 0 at (1, 2) and side 1 at (4, 2). With distance = 1, CannonAim aims at (3, 2)
+    // (front-most column on side 0). Verify side 0 walks forward to x == 3!
+    let p0 = b.player(0).unwrap();
+    let p1 = b.player(1).unwrap();
+    {
+        let o0 = b.objects.get_mut(p0);
+        o0.panel = saito_battle::object::PanelPos { x: 1, y: 2 };
+        o0.future_panel = o0.panel;
+        let o1 = b.objects.get_mut(p1);
+        o1.panel = saito_battle::object::PanelPos { x: 4, y: 2 };
+        o1.future_panel = o1.panel;
+    }
+    let mut reached_front = false;
+    for _ in 0..180 {
+        step(&mut b, 0, 0);
+        if b.objects.get(p0).panel.x == 3 {
+            reached_front = true;
+            break;
+        }
+    }
+    assert!(reached_front, "distance=1 must drive side 0 to front column x=3");
+
+    // Now change distance to 5 (back column x=1): verify side 0 walks back to x == 1!
+    step(&mut b, keys::DOWN, 0);
+    for i in 0..10 {
+        step(&mut b, 0, if i == 1 { keys::B } else { 0 });
+    }
+    for _ in 0..4 {
+        step(&mut b, keys::RIGHT, 0); // 1 -> 5
+    }
+    step(&mut b, 0, 0);
+    assert_eq!(b.tactics.as_ref().unwrap().sides[0].distance, 5);
+    step(&mut b, keys::A, 0);
+    for _ in 0..12 {
+        step(&mut b, 0, 0);
+    }
+    assert_eq!(b.real_op_tactics[0].distance, 5);
+    let mut reached_back = false;
+    for _ in 0..200 {
+        step(&mut b, 0, 0);
+        if b.objects.get(p0).panel.x == 1 {
+            reached_back = true;
+            break;
+        }
+    }
+    assert!(reached_back, "distance=5 must drive side 0 back to column x=1");
+}
+
+#[test]
+fn tactics_target_selection_lists_obstacles_and_falls_back_when_destroyed() {
+    use saito_battle::battle::fight;
+    use saito_battle::tactics::TacticsPhase;
+
+    let mut b = start_battle(STARTER_FOLDER_TOML, 7);
+    advance_to_fight(&mut b);
+
+    // Use RockCube chip on side 1 so a live obstacle exists in `field.objects.slots`.
+    let rockcube = b.content.defs.chip_by_key("rockcube").expect("rockcube chip");
+    b.hands[1].push_real_op(rockcube, 0, 0, 0);
+    let mut cube_ref = None;
+    for _ in 0..240 {
+        step(&mut b, 0, 0);
+        if !b.is_dimmed()
+            && let Some(r) = b.field.objects.slots.iter().flatten().copied().find(|&r| saito_battle::tactics::is_valid_target(&b, 0, r))
+        {
+            cube_ref = Some(r);
+            break;
+        }
+    }
+    let cube = cube_ref.expect("side 1 should spawn a RockCube obstacle");
+    let enemy_navi = b.player(1).unwrap();
+
+    // Open Target selection with UP; both opposing Navi and RockCube must appear.
+    step(&mut b, keys::UP, 0);
+    for i in 0..10 {
+        step(&mut b, 0, if i == 1 { keys::B } else { 0 });
+    }
+    let st = &b.tactics.as_ref().unwrap().sides[0];
+    assert_eq!(st.phase, TacticsPhase::Target);
+    assert!(st.targets.len() >= 2, "targets must include enemy Navi and RockCube: {:?}", st.targets);
+    assert_eq!(st.targets[0], enemy_navi);
+    assert!(st.targets.contains(&cube));
+
+    // Move cursor to RockCube and confirm with A.
+    let cube_idx = st.targets.iter().position(|&r| r == cube).unwrap() as u8;
+    while b.tactics.as_ref().unwrap().sides[0].target_cursor != cube_idx {
+        for _ in 0..4 {
+            step(&mut b, keys::DOWN, 0);
+        }
+        step(&mut b, 0, 0);
+    }
+    assert_eq!(b.tactics_highlighted_target(0).map(|(r, _)| r), Some(cube));
+    step(&mut b, keys::A, 0);
+    for _ in 0..12 {
+        step(&mut b, 0, 0);
+    }
+    assert_eq!(b.fight.state, fight::FIGHTING);
+    assert_eq!(b.real_op_tactics[0].target, Some(cube));
+
+    // Destroy the RockCube (HP -> 0); ValidateOpTargets must clear target back to None.
+    b.objects.get_mut(cube).hp = 0;
+    step(&mut b, 0, 0);
+    assert_eq!(b.real_op_tactics[0].target, None, "destroyed obstacle target must fall back to None (enemy Navi)");
+}
+
+#[test]
+fn tactics_chip_info_run_message_two_player_chain_and_rollback_determinism() {
+    use saito_battle::battle::fight;
+    use saito_battle::tactics::TacticsPhase;
+
+    let mut b = start_battle(STARTER_FOLDER_TOML, 7);
+    advance_to_fight(&mut b);
+
+    // Snapshot right before opening Tactics to test rollback determinism across the entire flow.
+    let snapshot = b.clone();
+
+    let run_tactics_sequence = |b: &mut Battle| {
+        // Side 0 presses UP (Target); side 1 gets OpponentPrompt.
+        step(b, keys::UP, 0);
+        assert_eq!(b.fight.state, fight::TACTICS);
+
+        // Side 1 chooses YES (A) on OpponentPrompt -> chained Target -> Distance (mask = 3).
+        step(b, 0, keys::A);
+        for _ in 0..10 {
+            step(b, 0, 0);
+        }
+        assert_eq!(b.tactics.as_ref().unwrap().sides[0].phase, TacticsPhase::Target);
+        assert_eq!(b.tactics.as_ref().unwrap().sides[1].phase, TacticsPhase::Target);
+
+        // Side 1 tries B on chained Target -> refused (stays in Target, BR4J 0x080201C2).
+        step(b, 0, keys::B);
+        assert_eq!(b.tactics.as_ref().unwrap().sides[1].phase, TacticsPhase::Target);
+        step(b, 0, 0);
+
+        // Side 0 presses R -> ChipInfo viewer, cycles RIGHT/LEFT, exits with R.
+        step(b, keys::R, 0);
+        assert!(matches!(b.tactics.as_ref().unwrap().sides[0].phase, TacticsPhase::ChipInfo { slot: 0, return_to_target: true }));
+        step(b, 0, 0);
+        for _ in 0..4 {
+            step(b, keys::RIGHT, 0);
+        }
+        assert!(matches!(b.tactics.as_ref().unwrap().sides[0].phase, TacticsPhase::ChipInfo { slot: 1, return_to_target: true }));
+        step(b, 0, 0);
+        step(b, keys::R, 0);
+        assert_eq!(b.tactics.as_ref().unwrap().sides[0].phase, TacticsPhase::Target);
+        step(b, 0, 0);
+
+        // Side 0 presses L -> RunMessage chatbox; hold B to rush & dismiss back to Target.
+        step(b, keys::L, 0);
+        assert!(matches!(b.tactics.as_ref().unwrap().sides[0].phase, TacticsPhase::RunMessage { return_to_target: true }));
+        for i in 0..80 {
+            if b.tactics.as_ref().unwrap().sides[0].phase == TacticsPhase::Target {
+                break;
+            }
+            step(b, if i % 4 == 1 { keys::A } else { 0 }, 0);
+        }
+        assert_eq!(b.tactics.as_ref().unwrap().sides[0].phase, TacticsPhase::Target);
+
+        // Side 0 confirms Target (A) -> enters Waiting; battle stays in TACTICS until side 1 finishes.
+        step(b, keys::A, 0);
+        for _ in 0..10 {
+            step(b, 0, 0);
+        }
+        assert_eq!(b.tactics.as_ref().unwrap().sides[0].phase, TacticsPhase::Waiting);
+        assert_eq!(b.fight.state, fight::TACTICS);
+
+        // Side 1 confirms Target (A) -> chains to Distance!
+        step(b, 0, keys::A);
+        for _ in 0..20 {
+            step(b, 0, 0);
+        }
+        assert_eq!(b.tactics.as_ref().unwrap().sides[1].phase, TacticsPhase::Distance);
+
+        // Side 1 presses B on chained Distance -> re-opens Target!
+        step(b, 0, keys::B);
+        for _ in 0..20 {
+            step(b, 0, 0);
+        }
+        assert_eq!(b.tactics.as_ref().unwrap().sides[1].phase, TacticsPhase::Target);
+
+        // Side 1 confirms Target -> Distance -> LEFT (dist 4) -> A -> syncs & resumes combat!
+        step(b, 0, keys::A);
+        for _ in 0..20 {
+            step(b, 0, 0);
+        }
+        for _ in 0..4 {
+            step(b, 0, keys::LEFT);
+        }
+        step(b, 0, 0);
+        step(b, 0, keys::A);
+        for _ in 0..12 {
+            step(b, 0, 0);
+        }
+        assert_eq!(b.fight.state, fight::FIGHTING);
+        assert!(!b.paused);
+        assert!(b.tactics.is_none());
+        assert_eq!(b.real_op_tactics[1].distance, 4);
+    };
+
+    run_tactics_sequence(&mut b);
+    let digest_a = b.digest();
+
+    let mut replayed = snapshot;
+    run_tactics_sequence(&mut replayed);
+    let digest_b = replayed.digest();
+
+    assert_eq!(digest_a, digest_b, "Tactics screen must be 100% rollback-deterministic");
+}
+
+#[test]
+fn tactics_respects_custom_screen_limit_and_auto_dismisses_all_phases() {
+    use saito_battle::battle::fight;
+    use saito_battle::tactics::TacticsPhase;
+
+    // 1. Timed Link Battle: stalling OpponentPrompt or sub-menu hits `custom_screen_limit` deterministically.
+    let mut b = start_battle(STARTER_FOLDER_TOML, 7);
+    b.setup.custom_screen_limit = Some(30);
+    advance_to_fight(&mut b);
+
+    step(&mut b, keys::UP, 0);
+    assert_eq!(b.fight.state, fight::TACTICS);
+    assert!(matches!(b.tactics.as_ref().unwrap().sides[1].phase, TacticsPhase::OpponentPrompt { .. }));
+
+    // Neither player sends any input: both sides must time out and return to FIGHTING.
+    for _ in 0..60 {
+        if b.fight.state == fight::FIGHTING {
+            break;
+        }
+        step(&mut b, 0, 0);
+    }
+    assert_eq!(b.fight.state, fight::FIGHTING, "custom_screen_limit must break out of stalled Tactics");
+    assert!(!b.paused);
+    assert!(b.tactics.is_none());
+
+    // 2. Practice auto-dismiss: even if side 1 entered chained Target->Distance + ChipInfo and disconnected,
+    // `tactics_auto_dismiss_keys` cleanly exits every phase back to FIGHTING.
+    let mut b2 = start_battle(STARTER_FOLDER_TOML, 7);
+    advance_to_fight(&mut b2);
+    step(&mut b2, keys::UP, 0);
+    step(&mut b2, 0, keys::A); // Side 1 accepts OpponentPrompt -> chained Target->Distance
+    for _ in 0..10 {
+        step(&mut b2, 0, 0);
+    }
+    step(&mut b2, keys::A, keys::R); // Side 0 finishes -> Waiting; side 1 opens ChipInfo!
+    for _ in 0..10 {
+        step(&mut b2, 0, 0);
+    }
+    assert_eq!(b2.tactics.as_ref().unwrap().sides[0].phase, TacticsPhase::Waiting);
+    assert!(matches!(b2.tactics.as_ref().unwrap().sides[1].phase, TacticsPhase::ChipInfo { .. }));
+
+    for _ in 0..80 {
+        if b2.fight.state == fight::FIGHTING {
+            break;
+        }
+        let r_keys = b2.tactics_auto_dismiss_keys(1).unwrap_or(0);
+        step(&mut b2, 0, r_keys);
+    }
+    assert_eq!(b2.fight.state, fight::FIGHTING, "auto-dismiss must cleanly exit ChipInfo -> Target -> Distance -> Waiting");
+    assert!(!b2.paused);
+}

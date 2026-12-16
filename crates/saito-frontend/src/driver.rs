@@ -1031,6 +1031,9 @@ impl LivePlayer {
                 (choice, _) => PlayerTick::default().with_choice(bot_choice(b, side, self.ticks, choice != OnCustomScreen::PicksNothing)),
             };
         }
+        if b.round.mode == mode::FIGHTING && b.fight.state == saito_battle::battle::fight::TACTICS {
+            return PlayerTick::buttons(b.tactics_auto_dismiss_keys(side as u8).unwrap_or(0));
+        }
         PlayerTick::buttons(self.fight_buttons(b, side, keys, mashed, MOVES))
     }
 

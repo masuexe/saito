@@ -1612,7 +1612,9 @@ pub fn draw<'a>(
         insert_named(list, text, NAME_BUCKET, group, word);
     }
     warning_parts(b, hud, view, seat, list, problems);
-    if let Some(ro) = b.real_op_hud[local as usize & 1] {
+    if b.tactics.is_none()
+        && let Some(ro) = b.real_op_hud[local as usize & 1]
+    {
         draw_real_op_bar(b, graphics, hud, version, state, local, seat, ro, (&mut *layer, &mut *scratch), list, text, problems);
     }
 }

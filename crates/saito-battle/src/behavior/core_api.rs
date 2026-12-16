@@ -1413,6 +1413,13 @@ impl CoreApi for Battle {
         self.real_op_hud[side as usize & 1] = hud;
     }
 
+    fn real_op_tactics(&self, side: u8) -> (u8, Option<ObjectRef>) {
+        let s = side as usize & 1;
+        let t = self.real_op_tactics[s];
+        let target = t.target.filter(|&r| crate::tactics::is_valid_target(self, side, r));
+        (t.distance, target)
+    }
+
     fn hand_entry(&self, side: u8, i: u8, f: HandField) -> Value {
         let h = &self.hands[side as usize & 1];
         let i = i as usize;

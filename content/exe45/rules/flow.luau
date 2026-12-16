@@ -15,4 +15,5 @@ return {
     fight_cycles = { 10, 2 },
     final_turn = false,
     real_operation = true,
+    tactics = true,
 }

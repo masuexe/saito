@@ -84,6 +84,8 @@ pub mod fight {
     pub const CUSTOM_HOLD: u8 = 0x24;
     /// EXE1 Turn-16 MAX MODE activation sequence (`AREE 0x080061AC` / `AREJ 0x0800619C`).
     pub const MAX_MODE: u8 = 0x28;
+    /// EXE4.5 Real Operation Tactics screen (`BR4J 0x0801FC8C`, battle paused).
+    pub const TACTICS: u8 = 0x2C;
 }
 
 /// Round-level state (the game's BattleState).
@@ -524,6 +526,12 @@ pub struct Battle {
     /// Per side: EXE4.5 real-time operation HUD snapshot (presentation only;
     /// simulation state lives in `rules[side].state`).
     pub real_op_hud: [Option<saito_content_api::RealOpHud>; 2],
+    /// Per side: persistent EXE4.5 Real Operation tactics (`distance` 1..=5 and
+    /// selected `target`). Hashed into `Battle::digest()` only for `real_operation()`.
+    pub real_op_tactics: [crate::tactics::RealOpTactics; 2],
+    /// Active EXE4.5 Tactics screen session while `fight.state == fight::TACTICS`.
+    /// Hashed into `Battle::digest()` only when `Some`.
+    pub tactics: Option<crate::tactics::TacticsScreenState>,
     /// Per-side statistics counters (`byte_203EAE0`, `sub_800AB46`).
     pub side_stats: [[u8; 16]; 2],
     /// The first four counters of EXE5's per-player battle record
@@ -969,6 +977,8 @@ impl Battle {
             sides: [SideState::default(); 2],
             looks: [SideLooks::default(); 2],
             real_op_hud: [None; 2],
+            real_op_tactics: [crate::tactics::RealOpTactics::default(); 2],
+            tactics: None,
             side_stats: [[0; 16]; 2],
             navi_hit_counts: [[0; 4]; 2],
             linked: [LinkedRecord::default(); 2],
@@ -1334,6 +1344,28 @@ impl Battle {
         (self.round.mode == mode::FIGHTING && self.fight.state == fight::PAUSE).then_some(self.fight.pausing_player & 1)
     }
 
+    /// Whether `side` is currently shown the EXE4.5 Tactics Link Battle
+    /// "opponent is changing tactics — join?" prompt (`TacticsPhase::OpponentPrompt`).
+    pub fn tactics_in_opponent_prompt(&self, side: u8) -> bool {
+        self.tactics.as_ref().is_some_and(|t| {
+            matches!(t.sides[side as usize & 1].phase, crate::tactics::TacticsPhase::OpponentPrompt { .. })
+        })
+    }
+
+    /// Deterministic auto-dismiss input for a Practice dummy / AI opponent on `side`
+    /// while `fight::TACTICS` is active, covering all interactive phases so disconnecting
+    /// a second pad or switching opponent mode mid-Tactics can never softlock.
+    pub fn tactics_auto_dismiss_keys(&self, side: u8) -> Option<u16> {
+        self.tactics.as_ref()?.sides[side as usize & 1].auto_dismiss_keys()
+    }
+
+    /// The object currently highlighted by `side`'s Tactics target cursor, along
+    /// with whether its white target-flash phase is active this tick (`BR4J 0x08020EC4`).
+    pub fn tactics_highlighted_target(&self, side: u8) -> Option<(ObjectRef, bool)> {
+        let s = &self.tactics.as_ref()?.sides[side as usize & 1];
+        s.highlighted_target().map(|r| (r, s.target_flash_on()))
+    }
+
     /// One battle tick (one frame of the running battle). A battle the
     /// engine stopped ([`RoundEnd::Error`]) doesn't tick: it stays as it is,
     /// silent.
@@ -1566,6 +1598,7 @@ impl Battle {
             self.round.remote_status = [0, 0];
         }
         self.tournament_intro = None;
+        self.tactics = None;
         self.fadein_queue = [None; 8];
         for s in 0..2 {
             if let Some(navi) = self.player(s) {
@@ -2128,6 +2161,7 @@ impl Battle {
             fight::CUSTOM_SEQUENCE if self.game_rules().flow.sequencer_before_custom => self.fight_custom_sequence(),
             fight::CUSTOM_HOLD => self.fight_custom_hold(),
             fight::MAX_MODE => self.fight_max_mode(),
+            fight::TACTICS => self.fight_tactics(),
             s => panic!("fighting state {s:#x} reads past its table (sub_80080D2)"),
         }
     }
@@ -2343,6 +2377,13 @@ impl Battle {
             self.set_fight_state(fight::FIGHTING);
             // (The HUD's pause display hides.)
         }
+    }
+
+    /// Fighting state 0x2C, EXE4.5 Tactics screen (`BR4J 0x0801FC8C`): battle
+    /// stays paused while players choose target/distance; returns to
+    /// `fight::FIGHTING` once both sides finish.
+    fn fight_tactics(&mut self) {
+        crate::tactics::tick_tactics(self);
     }
 
     /// Fighting state 0 (`sub_800840C`): run the transformation sequencer
@@ -2779,6 +2820,26 @@ impl Battle {
             return;
         }
         if self.game_rules().flow.real_operation() {
+            if self.game_rules().flow.tactics() {
+                for s in 0..2usize {
+                    if let Some(r) = self.real_op_tactics[s].target
+                        && !crate::tactics::is_valid_target(self, s as u8, r)
+                    {
+                        self.real_op_tactics[s].target = None;
+                    }
+                }
+                let mask = crate::tactics::open_request_mask(self);
+                if mask != 0 {
+                    self.paused = true;
+                    self.tactics = Some(crate::tactics::TacticsScreenState::open(self, mask));
+                    for side in 0..2u8 {
+                        if (mask >> (side * 2)) & 3 != 0 {
+                            self.sound_for(side, SoundRole::CustomOpen);
+                        }
+                    }
+                    self.set_fight_state(fight::TACTICS);
+                }
+            }
             return;
         }
         if self.game_rules().flow.custom_request == crate::content::CustomRequest::Joypads {

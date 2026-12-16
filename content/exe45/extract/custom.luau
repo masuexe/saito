@@ -21,7 +21,7 @@ local DIGITS_PTR = 0x0802_1594
 local DIGIT_GLYPHS = 11
 local EMPTY_ICON_ADDR = 0x0872_64B8
 local MEGAMAN_EMBLEM_PTR = 0x0802_1A50
-local MEGAMAN_EMBLEM_PAL_PTR = 0x0802_1998
+local MEGAMAN_EMBLEM_PAL_PTR = 0x0802_19F4
 
 local function chip_art(rom: Rom, names: AssetNames): { ChipArt }
     local keys = names.chips or {}

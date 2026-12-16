@@ -166,12 +166,22 @@ pub struct FlowRules {
     /// suppresses L/R custom-screen open requests, and uses per-side real-time gauges.
     #[serde(default)]
     real_operation: RuleExtension<bool>,
+    /// EXE4.5 UP/DOWN Tactics menu (`fight::TACTICS`, `BR4J 0x0801FC8C`).
+    /// Enabled only by content packs that ship Tactics rules & graphics, keeping
+    /// older EXE4.5 content packs and `0.22.0` replays on their exact original flow/digest.
+    #[serde(default)]
+    tactics: RuleExtension<bool>,
 }
 
 impl FlowRules {
     /// Whether this game runs continuous Real Operation battles without pause-based Custom Screens.
     pub fn real_operation(&self) -> bool {
         self.real_operation.0
+    }
+
+    /// Whether this content pack enables the EXE4.5 UP/DOWN Tactics menu.
+    pub fn tactics(&self) -> bool {
+        self.real_operation.0 && self.tactics.0
     }
 }
 

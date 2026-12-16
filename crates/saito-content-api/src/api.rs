@@ -1833,6 +1833,10 @@ pub trait CoreApi {
     fn player_folder(&self, side: u8) -> Vec<crate::ChipHandle>;
     /// Publish `side`'s EXE4.5 real-time operation HUD snapshot (presentation only).
     fn set_real_op_hud(&mut self, side: u8, hud: Option<RealOpHud>);
+    /// Active EXE4.5 Real Operation tactics for `side`: `(distance, target)`.
+    /// `distance` is in `1..=5` (default `3`); `target` is `None` when targeting
+    /// the default opposing player Navi (or after a selected obstacle is removed).
+    fn real_op_tactics(&self, side: u8) -> (u8, Option<ObjectRef>);
     /// A field of entry `i` (from 0) of a side's hand (the hand from its
     /// first chip, used ones too); nil past its entries.
     fn hand_entry(&self, side: u8, i: u8, f: HandField) -> Value;

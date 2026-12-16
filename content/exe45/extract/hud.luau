@@ -83,6 +83,26 @@ local CHATBOX_ARROW_PTR = 0x0804_FCD0
 local CHATBOX_TEXT_JA = { 0x33, 0x6C }
 local CHATBOX_ARROW_AT = { 0xE2, 0x8D }
 
+-- Tactics screen (BR4J 0x0801FC8C..0x08021900).
+local TACTICS_WINDOW_TILES_ADDR = 0x0872_4F30
+local TACTICS_WINDOW_TILES_BYTES = 0x9C0
+local TACTICS_WINDOW_FIRST_TILE = 1
+local TACTICS_HEADER_MAP_ADDR = 0x0872_58F0
+local TACTICS_TARGET_MAP_ADDR = 0x0872_5914
+local TACTICS_DISTANCE_MAP_ADDR = 0x0872_5B78
+local TACTICS_CHIP_CARD_TILES_ADDR = 0x0872_4AFC
+local TACTICS_CHIP_CARD_TILES_BYTES = 0x280
+local TACTICS_CHIP_CARD_FIRST_TILE = 0xC0
+local TACTICS_CHIP_CARD_MAP_ADDR = 0x0872_4DDC
+local TACTICS_CHIP_CARD_PALS_ADDR = 0x0872_4D7C
+local TACTICS_WINDOW_PAL_ADDR = 0x0872_473C
+local TACTICS_OBJ_PAL_ADDR = 0x0872_475C
+local TACTICS_DISTANCE_CURSOR_ADDR = 0x0872_36FC
+local TACTICS_TARGET_CURSOR_ADDR = 0x0872_387C
+local TACTICS_CHIP_ARROW_ADDR = 0x0872_39FC
+local TACTICS_RETICLE_ADDR = 0x0872_3AFC
+local TACTICS_SCROLL_ARROWS_ADDR = 0x0872_3C7C
+
 -- Chip table (0x0801AF0C, literal at 0x0801A8A0, 0x2C bytes per record).
 hud.CHIPS_PTR = 0x0801_A8A0
 local ICON_BYTES = 0x80
@@ -171,6 +191,30 @@ local function read_chatbox(rom: Rom): Chatbox
     }
 end
 
+local function read_tactics(rom: Rom): TacticsScreen
+    local chip_card_palettes: { Palette } = {
+        hud.palette(rom, TACTICS_CHIP_CARD_PALS_ADDR),
+        hud.palette(rom, TACTICS_CHIP_CARD_PALS_ADDR + 0x20),
+        hud.palette(rom, TACTICS_CHIP_CARD_PALS_ADDR + 0x40),
+    }
+    return {
+        window_tiles = gba.tiles(rom, TACTICS_WINDOW_TILES_ADDR, TACTICS_WINDOW_TILES_BYTES),
+        header_map = gba.map(rom, TACTICS_HEADER_MAP_ADDR, 18, TACTICS_WINDOW_FIRST_TILE),
+        target_map = gba.map(rom, TACTICS_TARGET_MAP_ADDR, 18 * 16, TACTICS_WINDOW_FIRST_TILE),
+        distance_map = gba.map(rom, TACTICS_DISTANCE_MAP_ADDR, 18 * 16, TACTICS_WINDOW_FIRST_TILE),
+        chip_card_tiles = gba.tiles(rom, TACTICS_CHIP_CARD_TILES_ADDR, TACTICS_CHIP_CARD_TILES_BYTES),
+        chip_card_map = gba.map(rom, TACTICS_CHIP_CARD_MAP_ADDR, 10 * 17, TACTICS_CHIP_CARD_FIRST_TILE),
+        chip_card_palettes = chip_card_palettes,
+        window_palette = hud.palette(rom, TACTICS_WINDOW_PAL_ADDR),
+        obj_palette = hud.palette(rom, TACTICS_OBJ_PAL_ADDR),
+        distance_cursor = gba.tiles(rom, TACTICS_DISTANCE_CURSOR_ADDR, 3 * 0x80),
+        target_cursor = gba.tiles(rom, TACTICS_TARGET_CURSOR_ADDR, 3 * 0x80),
+        chip_arrow = gba.tiles(rom, TACTICS_CHIP_ARROW_ADDR, 2 * 0x80),
+        reticle = gba.tiles(rom, TACTICS_RETICLE_ADDR, 0x80),
+        scroll_arrows = gba.tiles(rom, TACTICS_SCROLL_ARROWS_ADDR, 2 * 0x20),
+    }
+end
+
 local function chip_icons(rom: Rom, names: AssetNames): { { key: string, tiles: Tiles? } }
     local keys = names.chips or {}
     local chips_at = rom:u32(hud.CHIPS_PTR)
@@ -249,6 +293,7 @@ function hud.hud(rom: Rom, names: AssetNames): Hud
         warning = gba.tiles(rom, rom:u32(WARNING_PTR), 0x100),
         warning_palette = hud.palette(rom, rom:u32(WARNING_PALETTE_PTR)),
         chatbox = read_chatbox(rom),
+        tactics = read_tactics(rom),
         layout = {
             pause = PAUSE_AT,
             hp_number_priority = HP_NUMBER_PRIORITY,

@@ -108,7 +108,14 @@ impl Ai for RealOpAi {
         self.chip_cooldown = self.chip_cooldown.saturating_sub(1);
 
         let s = side as usize & 1;
-        if b.round.mode != mode::FIGHTING || b.is_dimmed() || (b.inputs[s].held & keys::GBA) != 0 {
+        if b.round.mode == mode::FIGHTING && b.fight.state == saito_battle::battle::fight::TACTICS {
+            return b.tactics_auto_dismiss_keys(side).unwrap_or(0);
+        }
+        if b.round.mode != mode::FIGHTING
+            || b.fight.state != saito_battle::battle::fight::FIGHTING
+            || b.is_dimmed()
+            || (b.inputs[s].held & keys::GBA) != 0
+        {
             return 0;
         }
         let Some(hud) = b.real_op_hud[s] else {
