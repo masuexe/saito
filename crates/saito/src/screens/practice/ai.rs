@@ -44,9 +44,9 @@ pub(crate) struct Plugged {
 ///
 /// The `saito-training` neural network is trained on direct D-pad + custom-screen EXE
 /// games and would hold `B` (spamming 50-frame deck shuffles) without ever toggling `R`.
-/// `RealOpAi` instead operates EXE4.5's Controller-3 buttons directly: keeping `R`
+/// `RealOpAi` instead operates EXE4.5's Controller-3 buttons directly: keeping the equipped
 /// attack stance active, selecting and firing affordable chips from the 3-slot bar,
-/// shuffling when stuck on unaffordable slots, and raising `L` Shield against incoming
+/// shuffling when stuck on unaffordable slots, and raising Shield when equipped against incoming
 /// threats at Easy / Normal / Hard cadence.
 struct RealOpAi {
     level: Level,
@@ -125,20 +125,21 @@ impl Ai for RealOpAi {
             Level::Hard => (75, 45, 6),
         };
 
-        // 1. Reactive L Shield against incoming enemy attack threat.
+        let (attack, shield) = saito_frontend::driver::real_op_practice_buttons(b, side, hud.stance);
+        // 1. React to incoming threats with the equipped shield.
         if self.guard_cooldown == 0
-            && hud.stance != 2
+            && let Some(key) = shield
             && gauge >= 0x0B00
             && Self::under_threat(b, s)
             && (self.next_u32() % 100) < guard_pct
         {
             self.guard_cooldown = guard_cd;
-            return keys::L;
+            return key;
         }
 
-        // 2. Keep R attack stance active so Controller-3 RockMan stays engaged.
+        // 2. Keep the attack stance active so Controller-3 RockMan stays engaged.
         if hud.stance == 0 {
-            return keys::R;
+            return attack;
         }
 
         // 3. Pick and fire the strongest affordable chip from the 3-slot bar.
@@ -337,14 +338,16 @@ mod tests {
     }
 
     /// EXE4.5 `InFight::Ai` plugs [`RealOpAi`] directly without requesting EXE6 network weights,
-    /// activates `R` attack stance, gets both Navis moving, and plays Battle Chips from the 3-slot bar.
+    /// attacks with L when R is Shield, gets both Navis moving, and plays Battle Chips from the 3-slot bar.
     #[test]
     fn exe45_real_op_ai_plugs_immediately_and_plays_controller3() {
         use saito_battle::PlayerTick;
         use saito_frontend::driver::Driver;
 
         let content = saito_match::testing::exe45_content();
-        let m = saito_match::pick::live(&content, "exe45", 5, None).unwrap();
+        let mut m = saito_match::pick::live(&content, "exe45", 5, None).unwrap();
+        let builds = saito_match::build::Builds::of(&content, &m.game).unwrap();
+        builds.take_preset(&content, &mut m.sides[1], "action_r", "shield").unwrap();
         let fights = Opponent { in_fight: InFight::Ai, on_custom_screen: OnCustomScreen::Ai };
         let mut live = LivePlayer::against(Set::of(&content, &m, 5), fights, 5);
         let unasked = || -> Arriving { panic!("EXE4.5 RealOpAi must not ask for EXE6 network weights") };
@@ -352,7 +355,7 @@ mod tests {
         assert_eq!(plugged.as_ref().map(|p| (p.level, p.net.is_none())), Some((NORMAL, true)));
 
         let mut b = live.start();
-        let mut r_seen = false;
+        let mut l_seen = false;
         let mut p1_moved = false;
         let mut min_deck = 30u8;
         let mut init_p1 = None;
@@ -369,10 +372,10 @@ mod tests {
                 p1_moved |= pos != *init_p1.get_or_insert(pos);
             }
             if let Some(hud) = b.real_op_hud[1] {
-                r_seen |= hud.stance == 1;
+                l_seen |= hud.stance == 2;
                 min_deck = min_deck.min(hud.deck_remaining);
             }
         }
-        assert!(r_seen && p1_moved && min_deck < 30, "RealOpAi should engage R stance, move, and play chips: ({r_seen}, {p1_moved}, {min_deck})");
+        assert!(l_seen && p1_moved && min_deck < 30, "RealOpAi should engage L stance, move, and play chips: ({l_seen}, {p1_moved}, {min_deck})");
     }
 }
