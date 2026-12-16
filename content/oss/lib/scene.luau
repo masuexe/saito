@@ -2,6 +2,7 @@
 -- Shared Dim_HideMegaMan / Dim_RestoreMegaMan timing. Frame zero in
 -- tick() is the summoned actor's first tick, after the banner and fade.
 local dim = require("@exelib/dimming")
+local strike = require("./strike")
 local APPEAR = asset.sound("navi-appear")
 local RESTORE = asset.sound("appear")
 local EXE_BODY = asset.sprite("megaman")
@@ -129,6 +130,18 @@ end
 -- OSS dimming panel masks (0x000008A0 / 0x00000850): opposing actor or obstacle (0x0080_0000).
 function scene.target_at(me: Object, x: number, y: number): boolean
     return field.valid(x, y) and bit32.btest(field.flags(x, y), if me.alliance == 0 then 0x0480_0000 else 0x0880_0000)
+end
+
+-- OV0 0x0205F894 scans all rows strictly ahead for opponents and
+-- obstacles. Storm, both Double Heroes and Double Rockman share it.
+function scene.hit_ahead(me: Object)
+    for x = me.panel_x + me.facing, if me.facing > 0 then 6 else 1, me.facing do
+        for y = 3, 1, -1 do
+            if scene.target_at(me, x, y) then
+                strike.panel(me, x, y, me.damage, 0, 2)
+            end
+        end
+    end
 end
 
 function scene.height(me: Object, z: number)

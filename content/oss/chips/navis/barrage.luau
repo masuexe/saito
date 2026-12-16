@@ -232,7 +232,7 @@ local bass = scene.actor {
     tick = function(me: Object, _user: Object, t: number, _tier: number)
         if t == 0 then
             me.sprite:set_animation(2)
-        elseif t == 4 or t == 280 then
+        elseif t == 4 then
             me.sprite:set_animation(0)
         elseif t == 15 then
             me.sprite:set_animation(3)
@@ -249,15 +249,6 @@ local bass = scene.actor {
             me.sprite:set_animation(1)
         elseif t == 345 then
             me.visible = false
-            if me.state.hits ~= 0 then
-                for y = 1, 3 do
-                    for x = 1, 6 do
-                        if bit32.btest(me.state.hits, bit32.lshift(1, (y - 1) * 6 + (x - 1))) then
-                            strike.settle(me, x, y, me.damage, 0, 2)
-                        end
-                    end
-                end
-            end
         end
         local elapsed = t - 100
         if elapsed > 0 and elapsed <= 180 then
@@ -270,6 +261,20 @@ local bass = scene.actor {
                     if o then
                         o.related1 = me
                         o.state.first = true
+                    end
+                end
+            end
+        end
+        -- OV9 0x021CC4FE submits the recorded panels on launch 15,
+        -- before the 60-tick hold and the exit animation.
+        if elapsed == 180 then
+            me.sprite:set_animation(0)
+            if me.state.hits ~= 0 then
+                for y = 1, 3 do
+                    for x = 1, 6 do
+                        if bit32.btest(me.state.hits, bit32.lshift(1, (y - 1) * 6 + (x - 1))) then
+                            strike.settle(me, x, y, me.damage, 0, 2)
+                        end
                     end
                 end
             end

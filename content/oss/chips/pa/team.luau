@@ -143,8 +143,8 @@ local START, READY = asset.sound("hero-charge"), asset.sound("hero-ready")
 local FIRE, CUT = asset.sound("buster"), asset.sound("sword")
 
 -- Act4E repeats the five-frame shot 35 times while Act4F repeats the
--- seventeen-frame slash ten times. Effects use RNG. Only the final
--- sweep after both actors leave creates a damaging panel hitbox.
+-- seventeen-frame slash ten times. OV9 0x021CC9E6 submits the damage
+-- once when the volley starts. Subsequent shots only scatter effects.
 local partner = new.kind {
     id = "pa/partner",
     pool = "effect",
@@ -206,7 +206,9 @@ local heroes = scene.actor {
             local f = (t - 156) % 5
             if f == 0 then
                 me.sprite:set_animation(4)
-                if t > 156 then
+                if t == 156 then
+                    scene.hit_ahead(me)
+                else
                     battle.play_sound(FIRE)
                 end
             elseif f == 3 then
@@ -216,15 +218,6 @@ local heroes = scene.actor {
             me.sprite:set_animation(1)
         elseif t == 362 then
             me.sprite:set_animation(3)
-        elseif t == 367 then
-            -- B6XJ OV9 0x021CCB2A -> OV0 0x0205F894 (`ListOccupiedPanelsAhead`): strictly ahead of user.
-            for x = me.panel_x + me.facing, if me.facing > 0 then 6 else 1, me.facing do
-                for y = 1, 3 do
-                    if field.valid(x, y) and scene.target_at(me, x, y) then
-                        strike.panel(me, x, y, me.damage, 0, 2)
-                    end
-                end
-            end
         end
     end,
 }

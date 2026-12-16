@@ -1699,8 +1699,25 @@ fn gen1_cut_in_flashes_above_the_interrupted_navi_then_replaces_the_older_chip()
     }
 }
 
+// The object list runs P0 before P1. A hit from P1 is already in P0's
+// collision on the trigger tick, and P0 processes it on its next update.
+fn assert_oss_dim_hit(b: &Battle, side: usize, chip: &str, tick: usize, trigger: Option<usize>, damage: u16) {
+    let o = b.objects.get(b.player(1 - side as u8).unwrap());
+    let pending = b.collision.get(o.collision.unwrap()).acc.element_damage[0];
+    let due = trigger.is_some_and(|t| tick >= t + side);
+    let queued = side == 1 && trigger == Some(tick);
+    if trigger.is_some_and(|t| tick == t || tick == t + 1) {
+        assert!(b.is_dimmed(), "{chip} hit outside dimming");
+    }
+    assert_eq!(
+        (o.hp, pending),
+        (if due { 1000 - damage } else { 1000 }, if queued { damage } else { 0 }),
+        "{chip}, side {side}, tick {tick}"
+    );
+}
+
 #[test]
-fn bass_shakes_on_each_contact_before_combined_damage() {
+fn bass_shakes_on_each_contact_and_settles_on_the_last_launch() {
     let c = oss();
     for side in 0..2 {
         let mut b = setup(&c, [deck(&c), deck(&c)]);
@@ -1712,6 +1729,7 @@ fn bass_shakes_on_each_contact_before_combined_damage() {
         give(&mut b, side, "bass");
         let mut contacts = 0;
         let mut moved = false;
+        let mut entered = None;
         for t in 0..600 {
             fight_tick_on_side(&mut b, side, if t == 0 { keys::A } else { 0 });
             let o = b.objects.get(target);
@@ -1720,13 +1738,18 @@ fn bass_shakes_on_each_contact_before_combined_damage() {
             if b.is_dimmed() {
                 assert_eq!(o.pos, pos, "shake must not move the hitbox or the HP label");
             }
-            if o.hp == hp {
-                // The actor consumes the first of 40 ticks in the contact frame.
-                contacts += usize::from(o.shake_timer == 39);
-                moved |= (x, y) != (0, 0);
-            } else {
-                assert_eq!((o.shake_timer, x, y), (0, 0, 0), "settlement must not restart shake");
+            if !visible_sprites(&b, "bass").is_empty() {
+                entered.get_or_insert(t);
             }
+            // OV9 0x021CC4FE submits all recorded panels on launch 15.
+            // Earlier contacts can still be shaking during the 60-tick hold.
+            assert_oss_dim_hit(&b, side, "bass", t, entered.map(|start| start + 280), 200);
+            if entered.is_some_and(|start| t == start + 280) {
+                assert!(b.is_dimmed() && played(&b, "machine-gun"));
+                assert_ne!(o.shake_timer, 39 + side as u8, "settlement must not restart shake");
+            }
+            contacts += usize::from(o.shake_timer == 39);
+            moved |= (x, y) != (0, 0);
         }
         // Every row pattern sends four or five shots through the middle row.
         assert!((4..=5).contains(&contacts), "side {side}, contacts {contacts}");
@@ -1736,11 +1759,106 @@ fn bass_shakes_on_each_contact_before_combined_damage() {
 }
 
 #[test]
+fn oss_pa_damage_starts_on_landing_spin_or_first_shot() {
+    let c = oss();
+    for (chip, sprite, delay, damage) in [
+        ("hvystamp", "stamp-arm", 31, 400), // landing
+        ("storm", "wind-arm", 24, 200),     // start of spin
+        ("2xhero", "protoman", 156, 400),   // first shot
+        ("dblhero2", "rogue", 156, 450),
+    ] {
+        for side in 0..2 {
+            let mut b = setup(&c, [deck(&c), deck(&c)]);
+            confirm_picks(&mut b, side, &[]);
+            let target = b.player(1 - side as u8).unwrap();
+            give(&mut b, side, chip);
+            let mut entered = None;
+            for t in 0..600 {
+                fight_tick_on_side(&mut b, side, if t == 0 { keys::A } else { 0 });
+                if !visible_sprites(&b, sprite).is_empty() {
+                    entered.get_or_insert(t);
+                }
+                assert_oss_dim_hit(&b, side, chip, t, entered.map(|start| start + delay), damage);
+                let o = b.objects.get(target);
+                if entered.is_some_and(|start| t == start + delay) {
+                    assert!(b.is_dimmed());
+                    assert_eq!(o.shake_timer, 39 + side as u8);
+                    if chip == "hvystamp" {
+                        assert!(played(&b, "gutsman-smash"));
+                    }
+                }
+            }
+            assert!(entered.is_some() && !b.is_dimmed(), "{chip}");
+        }
+    }
+}
+
+#[test]
+fn oss_steal_hits_on_landing_while_dimmed() {
+    let c = oss();
+    for side in 0..2 {
+        let mut b = setup(&c, [deck(&c), deck(&c)]);
+        confirm_picks(&mut b, side, &[]);
+        let target = b.player(1 - side as u8).unwrap();
+        for _ in 0..20 {
+            fight_tick_on_side(&mut b, 1 - side, keys::RIGHT);
+        }
+        give(&mut b, side, "steal");
+        let mut landed = None;
+        for t in 0..200 {
+            fight_tick_on_side(&mut b, side, if t == 0 { keys::A } else { 0 });
+            if played(&b, "steal-land") {
+                assert!(b.is_dimmed());
+                assert_eq!(b.objects.get(target).shake_timer, 39 + side as u8);
+                landed = Some(t);
+            }
+            assert_oss_dim_hit(&b, side, "steal", t, landed, 10);
+        }
+        assert!(landed.is_some() && !b.is_dimmed());
+    }
+}
+
+#[test]
+fn oss_stoneman_waits_for_the_last_boulders_before_combining_damage() {
+    let c = oss();
+    for side in 0..2 {
+        let mut b = setup(&c, [deck(&c), deck(&c)]);
+        confirm_picks(&mut b, side, &[]);
+        let target = b.player(1 - side as u8).unwrap();
+        give(&mut b, side, "stoneman3");
+        let mut entered = None;
+        let mut contacts = 0;
+        let mut breaks = Vec::new();
+        for t in 0..800 {
+            fight_tick_on_side(&mut b, side, if t == 0 { keys::A } else { 0 });
+            if !visible_sprites(&b, "stoneman").is_empty() {
+                entered.get_or_insert(t);
+            }
+            let Some(start) = entered else { continue };
+            let actor = b.objects.get(target);
+            if played(&b, "rock-break") {
+                breaks.push(t - start);
+            }
+            if actor.shake_timer == 39 {
+                contacts += 1;
+            }
+            if t - start == 514 {
+                assert!(b.is_dimmed());
+                assert!(contacts > 0);
+            }
+            assert_oss_dim_hit(&b, side, "stoneman3", t, Some(start + 514), 100 * contacts);
+        }
+        assert_eq!(breaks, [190, 351, 512]);
+        assert!(!b.is_dimmed());
+    }
+}
+
+#[test]
 fn oss_shake_follows_contacts_even_when_damage_is_delayed_or_has_no_shake() {
     // Roll's twelve slaps precede one damage submission. ClockMan uses
     // the damage-only entry. FireMan submits the hit and shake together.
     for (chip, damage, contacts, delay) in [
-        ("roll", 60, 12, 0),
+        ("roll", 60, 12, 4),
         ("clockman", 120, 0, 0),
         ("fireman", 110, 1, 0),
         ("woodman", 70, 1, 30),
@@ -1750,22 +1868,60 @@ fn oss_shake_follows_contacts_even_when_damage_is_delayed_or_has_no_shake() {
         let target = b.player(1).unwrap();
         give(&mut b, 0, chip);
         let mut refreshes = 0;
-        let mut before_damage = 0;
+        let mut last_contact = None;
         for t in 0..750 {
             let previous = b.objects.get(target).shake_timer;
+            let hp = b.objects.get(target).hp;
             fight_tick_on_side(&mut b, 0, if t == 0 { keys::A } else { 0 });
             let actor = b.objects.get(target);
             if actor.shake_timer > previous {
                 assert!(b.is_dimmed());
                 refreshes += 1;
+                last_contact = Some(t);
             }
-            if actor.hp == 1000 && actor.shake_timer > 0 {
-                before_damage += 1;
+            if actor.hp != hp {
+                assert!(b.is_dimmed(), "{chip}");
+                if let Some(contact) = last_contact {
+                    assert_eq!(t - contact, delay, "{chip}");
+                }
             }
         }
-        assert!(before_damage >= delay, "{chip} shook for {before_damage} ticks before damage");
         assert_eq!(refreshes, contacts, "{chip}");
         assert_eq!(b.objects.get(target).hp, 1000 - damage, "{chip}");
+    }
+}
+
+#[test]
+fn oss_direct_dimming_attacks_hit_once_on_the_final_contact() {
+    let c = oss();
+    for chip in [
+        "gutsman", "sharkman", "bombman", "iceman", "elecman", "protoman", "skullman", "colorman", "pharoman",
+        "numbrman", "shadoman", "ssrockman", "rogue", "pwr-canon", "dblrock", "bloodsuk", "gtsshoot", "bgstrait",
+    ] {
+        let mut b = setup(&c, [deck(&c), deck(&c)]);
+        confirm_picks(&mut b, 0, &[]);
+        let target = b.player(1).unwrap();
+        if chip == "colorman" {
+            for _ in 0..20 {
+                fight_tick_on_side(&mut b, 1, keys::UP);
+            }
+        }
+        give(&mut b, 0, chip);
+        let mut contact = None;
+        let mut hits = Vec::new();
+        for t in 0..800 {
+            let hp = b.objects.get(target).hp;
+            fight_tick_on_side(&mut b, 0, if t == 0 { keys::A } else { 0 });
+            let actor = b.objects.get(target);
+            if actor.shake_timer == 39 {
+                contact = Some(t);
+            }
+            if actor.hp < hp {
+                assert!(b.is_dimmed(), "{chip} hit after undimming");
+                hits.push(t);
+            }
+        }
+        assert_eq!(hits, [contact.unwrap_or_else(|| panic!("{chip} missed"))], "{chip}");
     }
 }
 

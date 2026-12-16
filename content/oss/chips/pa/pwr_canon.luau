@@ -60,7 +60,7 @@ local controller = new.kind {
                 dimming_chips.done(me)
             end
             -- Atk16 scans one panel per frame and bursts the frame
-            -- after contact. Atk19 waits for time to resume.
+            -- after contact. OV9 0x021AA21A hits during dimming.
             if me.timer >= 82 and me.timer <= 86 and not me.state.hit then
                 local x, y = me.panel_x + (me.timer - 81) * me.facing, me.panel_y
                 if field.valid(x, y) and strike.occupied(x, y) then

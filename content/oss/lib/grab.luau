@@ -4,11 +4,7 @@
 local api = require("../rules/api")
 local dimming_chips = require("@exelib/dimming")
 local strike = require("./strike")
-local hitbox = require("./hitbox")
-local collision = require("../rules/collision")
-local sparks = require("./sparks")
 local panels = require("@exelib/panels")
-local regions = require("@exelib/regions")
 
 local grab = {}
 
@@ -66,19 +62,8 @@ local pod_kind = new.kind {
                     if pan.alliance == me.alliance then
                         return
                     end
-                    strike.shake(me, x, y)
-                    hitbox.spawn(me, {
-                        panel_x = x,
-                        panel_y = y,
-                        element = 0,
-                        z = 0,
-                        region = regions.single,
-                        hit_effect = sparks.plain,
-                        target = collision.ally_and_obstacle,
-                        self_type = collision.attack,
-                        damage = OCCUPATION_DAMAGE + s.bonus,
-                        hit_mod = 2,
-                    })
+                    -- OV9 0x021AA36E uses the live dimmed hit on landing.
+                    strike.panel(me, x, y, OCCUPATION_DAMAGE + s.bonus, 0, 2)
                 elseif x ~= 1 and x ~= 6 then
                     -- OV9 0x021AA374 writes solid ground on every free inner
                     -- panel in the column, even one we captured earlier.

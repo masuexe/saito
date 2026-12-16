@@ -180,12 +180,16 @@ local stone = scene.actor {
     id = "navis/stoneman", sprite = asset.sprite("stoneman"), wait = 60, hold = 30, duration = 544,
     tick = function(me: Object, _user: Object, t: number, tier: number)
         if t == 0 then
+            me.sprite:set_animation(0)
             local target = battle.player(1 - me.alliance)
             if target and target.active then
                 me.state.tx, me.state.ty = target.panel_x, target.panel_y
             end
+            return
         end
-        if t == 485 and me.state.count > 0 then
+        -- OV9 0x021C04EE exits the loop at 484. 0x021C0610 then
+        -- initializes a 29-tick wait before 0x021C0626 submits the hits.
+        if t == 514 and me.state.count > 0 then
             strike.settle(me, me.state.tx, me.state.ty, me.damage * me.state.count, 0, 2)
         end
         if t >= 484 then
@@ -193,7 +197,7 @@ local stone = scene.actor {
         end
         -- The counter starts at four and decrements before each cycle.
         local f = t % 161
-        if f == 0 then
+        if f == 1 and t > 1 then
             me.sprite:set_animation(0)
         elseif f == 31 then
             me.sprite:set_animation(1)
@@ -202,7 +206,7 @@ local stone = scene.actor {
         elseif f == 101 then
             battle.shake_camera(2, 30)
             battle.play_sound(SLAM)
-        elseif f == 160 then
+        elseif f == 0 then
             rain(me, tier)
         end
     end,
