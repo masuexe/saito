@@ -10,7 +10,7 @@
 
 use crate::battle::Battle;
 use crate::collision::f1;
-use crate::content::SoundRole;
+use crate::content::{Shown, SoundRole};
 use crate::custom::chatbox::{Chatbox, Script};
 use crate::input::{Joypad, keys};
 use crate::object::{ObjectRef, flags};
@@ -106,6 +106,8 @@ pub struct TacticsSideState {
     pub cursor_tick: u8,
     /// Target highlight blink & reticle/chip-arrow animation counter (`0..20`).
     pub anim_tick: u8,
+    /// Presentation only. The sync label blinks from the first waiting frame (BR4J 0x0801557C).
+    pub waiting_tick: Shown<u8>,
     /// Interactive ticks spent in this Tactics session (checked against `RoundSetup::custom_screen_limit`).
     pub elapsed_ticks: u16,
     /// Active chatbox during `RunMessage`.
@@ -313,6 +315,7 @@ impl TacticsScreenState {
                 joypad,
                 cursor_tick: 0,
                 anim_tick: 0,
+                waiting_tick: Shown(0),
                 elapsed_ticks: 0,
                 chatbox: None,
             }
@@ -535,7 +538,7 @@ pub fn tick_tactics(b: &mut Battle) {
                     st.window_height -= WINDOW_STEP;
                 }
             }
-            TacticsPhase::Waiting => {}
+            TacticsPhase::Waiting => st.waiting_tick.0 = (st.waiting_tick.0 + 1) & 0x3F,
         }
     }
 
