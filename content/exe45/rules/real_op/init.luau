@@ -58,7 +58,6 @@ export type State = {
     pa_slots: { Chip },
     stance: number,
     ai_wait: number,
-    shot_count: number,
     attack_stuck: number,
     burst_mode: number,
     attack_pending: boolean,
@@ -87,7 +86,6 @@ real_op.state = {
     pa_slots = schema.list("chip", PA_MAX_SLOTS),
     stance = "u8",
     ai_wait = "u16",
-    shot_count = "u8",
     attack_stuck = "u8",
     burst_mode = "u8",
     attack_pending = "bool",
@@ -294,7 +292,6 @@ function real_op.round_start(side: number)
     clear_pa(s)
     s.stance = 0
     s.ai_wait = 12
-    s.shot_count = 0
     s.attack_stuck = 0
     s.burst_mode = 0
     s.attack_pending = false

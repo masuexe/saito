@@ -38,7 +38,6 @@ local OFFSETS_VERTICAL: { { number } } = { { 0, -1 }, { 0, 1 } }
 export type State = {
     stance: number,
     ai_wait: number,
-    shot_count: number,
     attack_stuck: number,
     burst_mode: number,
     attack_pending: boolean,
@@ -285,14 +284,11 @@ local function schedule_rockman_attack(s: State)
     end
 end
 
-local function fire_rockman_attack(side: number, navi: Object, s: State)
-    local use_charged = s.shot_count >= 2
-    if use_charged then
-        s.shot_count = 0
+local function fire_rockman_attack(side: number, navi: Object, action: string)
+    if action == "charge" then
         add_gauge(side, GAUGE_CHARGE_GAIN)
         navi:start_weapon(charged_shot.weapon, 1)
     else
-        s.shot_count += 1
         add_gauge(side, GAUGE_BUSTER_GAIN)
         navi:start_weapon(buster.weapon, 1)
     end
@@ -440,8 +436,14 @@ function ai.controller(side: number, navi: Object, s: State): "nothing" | "chip"
     -- Clear any stale chip placement state once hand is empty.
     clear_place_state(s)
 
-    -- 2. L Guard stance (`0x080284A8`): raise Shield (costs 0x0B00 gauge) and return to neutral.
-    if s.stance == 2 then
+    -- Stance identifies the active button for the HUD, independent of its binding.
+    local action = nil
+    if s.stance ~= 0 then
+        local setup = rules.setup_of(side)
+        action = if s.stance == 1 then setup.action_r else setup.action_l
+    end
+    -- Guard returns to neutral after raising Shield.
+    if action == "shield" then
         add_gauge(side, -GAUGE_GUARD_COST)
         s.stance = 0
         s.attack_pending = false
@@ -456,12 +458,12 @@ function ai.controller(side: number, navi: Object, s: State): "nothing" | "chip"
         return "nothing"
     end
 
-    -- 3. R Attack stance (`0x08028254`): execute queued burst shot or step 1 panel & aim.
-    if s.stance == 1 then
+    -- 3. Attack stance (`0x08028254`): execute queued burst shot or step 1 panel & aim.
+    if action ~= nil then
         if s.attack_pending then
             s.attack_pending = false
             s.attack_stuck = 0
-            fire_rockman_attack(side, navi, s)
+            fire_rockman_attack(side, navi, action)
             return "nothing"
         end
         local enemy = battle.player(1 - side)

@@ -112,7 +112,7 @@ pub struct Preset {
 /// which sets its facts together (EXE4's and EXE5's light or dark MegaMan:
 /// the light/dark value and the base HP): its id, by which a screen words
 /// it, and its presets in the order a screen offers them, the first a new
-/// build's. A choice may be one navi's alone (`navi`): a build of another
+/// build's unless paired choices use the setup defaults. A choice may be one navi's alone (`navi`): a build of another
 /// navi has none of it, and its facts are the rules' defaults there. A build
 /// is on a preset by the fact that tells them apart (`fact`).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -125,6 +125,8 @@ pub struct Choice {
     /// (e.g. EXE3's `style_element` is omitted when `style_type` is `"normal"`, and EXE2's
     /// when `style_type` is `"normal"` or `"hub"`).
     unless: Option<(String, Vec<String>)>,
+    /// A paired selector with the same preset IDs. Picking its value exchanges the two.
+    swap_with: Option<String>,
 }
 
 impl Choice {
@@ -413,7 +415,8 @@ impl Builds {
             if presets.is_empty() {
                 return Err(format!("{module}: choice {id} has no presets"));
             }
-            choices.push(Choice { id: id.clone(), presets, navi, fact: fact.clone(), unless });
+            let swap_with = c.field("swap_with").str().map(str::to_owned);
+            choices.push(Choice { id: id.clone(), presets, navi, fact: fact.clone(), unless, swap_with });
         }
         let slots = match data.field("slots") {
             Data::Nil => None,
@@ -724,6 +727,13 @@ impl Builds {
             }
         });
         let mut made = side.clone();
+        if let Some(peer) = &c.swap_with
+            && self.preset_of(content, side, peer).is_some_and(|other| other.id == preset)
+        {
+            let old = self.preset_of(content, side, choice).unwrap();
+            let replacement = self.choice(peer).and_then(|other| other.preset(&old.id)).ok_or_else(|| format!("{peer} has no preset {:?}", old.id))?;
+            state(content, &self.game, &mut made, &replacement.set)?;
+        }
         state(content, &self.game, &mut made, &p.set)?;
         if let Some((hp_fact, cur)) = preserved_hp {
             made.set_fact(content, hp_fact, &[Fact::Value(Value::Int(cur))])?;
@@ -836,7 +846,7 @@ impl Builds {
     /// ([`Builds::take_group`]: EXE6's Cybeast and Crosses, EXE4's and
     /// EXE5's souls), the folder a new save of the game starts with (no
     /// Regular or tag chip, as a new save's), the first preset of each of
-    /// its choices (a light MegaMan), what the game says a new build states
+    /// its unpaired choices (a light MegaMan), what the game says a new build states
     /// besides, and every other fact the rules' default (an empty NaviCust
     /// on the largest board, no patch cards). It keeps its game's rules
     /// ([`Checked::of`] finds nothing wrong with it).
@@ -845,7 +855,10 @@ impl Builds {
         state(content, &self.game, &mut side, &self.new_set)?;
         self.take_group(content, &mut side, group)?;
         for c in self.choices_of(content, &side) {
-            state(content, &self.game, &mut side, &c.presets[0].set)?;
+            // Paired choices share display order but have distinct setup defaults.
+            if c.swap_with.is_none() {
+                state(content, &self.game, &mut side, &c.presets[0].set)?;
+            }
         }
         side.set_folder(content, &self.new_folder)?;
         self.as_built(content, &mut side);

@@ -137,7 +137,8 @@ fn enters_real_operation_fighting_with_three_slots_and_gauge_rates() {
 
 #[test]
 fn cursor_confirm_refill_shuffle_and_stances() {
-    let mut b = start_battle(STARTER_FOLDER_TOML, 11);
+    let guarded = STARTER_FOLDER_TOML.replace("[left]", "[left]\naction_l = \"shield\"");
+    let mut b = start_battle(&guarded, 11);
     advance_to_fight(&mut b);
 
     // Move cursor right -> 1, left -> 0, left -> wraps to 2.
@@ -768,5 +769,64 @@ fn searchman_scope_locks_on_a_and_powers_up_on_b_in_real_operation() {
             b_no_dir.objects.get(p0_a).panel,
             "holding LEFT during Real Operation buster recovery must not trigger manual movement"
         );
+    }
+}
+
+#[test]
+fn action_choices_swap_and_round_trip_all_six_bindings() {
+    use saito_match::binary::{read_side, side_bytes};
+    use saito_match::build::{Builds, Checked};
+    use saito_match::file::{resolve_side, side_file};
+
+    let content = saito_match::testing::exe45_content();
+    let builds = Builds::of(&content, "exe45").unwrap();
+    let mut side = builds.new_build(&content, "").unwrap();
+    let bindings = |side: &saito_match::Side| {
+        builds.choices_of(&content, side).into_iter()
+            .map(|c| builds.preset_of(&content, side, &c.id).unwrap().id.as_str())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(builds.choices_of(&content, &side).iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), ["action_r", "action_l"]);
+    assert_eq!(bindings(&side), ["charge", "buster"]);
+    for (key, pick, expected) in [
+        ("action_r", "buster", ["buster", "charge"]),
+        ("action_l", "shield", ["buster", "shield"]),
+        ("action_l", "buster", ["shield", "buster"]),
+        ("action_l", "charge", ["shield", "charge"]),
+        ("action_r", "charge", ["charge", "shield"]),
+        ("action_l", "buster", ["charge", "buster"]),
+    ] {
+        builds.take_preset(&content, &mut side, key, pick).unwrap();
+        assert_eq!(bindings(&side), expected);
+        let mut errors = Vec::new();
+        let restored = resolve_side(&content, "exe45", &side_file(&content, &side), "left", &mut errors).unwrap();
+        assert!(errors.is_empty(), "{errors:?}");
+        assert_eq!(bindings(&restored), expected);
+        assert_eq!(read_side(&content, &side_bytes(&content, &restored)).unwrap(), side);
+        assert!(Checked::of(&content, "exe45", &restored).ready());
+    }
+    let duplicate = STARTER_FOLDER_TOML.replace("[left]", "[left]\naction_l = \"charge\"");
+    assert!(saito_match::file::parse(&content, &duplicate).is_err());
+}
+
+#[test]
+fn shots_follow_each_sides_button_binding() {
+    let swapped = STARTER_FOLDER_TOML.replace("[right]", "[right]\naction_r = \"buster\"\naction_l = \"charge\"");
+    for (key, expected) in [(keys::R, [10, 1]), (keys::L, [1, 10])] {
+        let mut b = start_battle(&swapped, 7);
+        advance_to_fight(&mut b);
+        let targets = [b.player(1).unwrap(), b.player(0).unwrap()];
+        let hp = targets.map(|p| b.objects.get(p).hp);
+        let mut damage = [0; 2];
+        step(&mut b, key, key);
+        for _ in 0..300 {
+            step(&mut b, 0, 0);
+            for i in 0..2 {
+                if damage[i] == 0 {
+                    damage[i] = hp[i] - b.objects.get(targets[i]).hp;
+                }
+            }
+        }
+        assert_eq!(damage, expected);
     }
 }

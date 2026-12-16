@@ -7,6 +7,8 @@ save.DEFAULT_HP = 800
 save.MAX_HP = 1000
 
 save.schema = {
+    action_r = { "buster", "charge", "shield" },
+    action_l = { "buster", "charge", "shield" },
     hp = "u16",
     buster_attack = "u8",
     buster_rapid = "u8",
@@ -14,6 +16,8 @@ save.schema = {
 }
 
 save.defaults = {
+    action_r = "charge",
+    action_l = "buster",
     hp = save.DEFAULT_HP,
     buster_attack = 0,
     buster_rapid = 0,
@@ -36,6 +40,9 @@ end
 
 function save.validate(side: number, problem: (p: SetupProblem) -> ())
     local setup = rules.setup_of(side)
+    if setup.action_r == setup.action_l then
+        problem({ kind = "twice", field = "action_l", text = "R and L must use different actions" })
+    end
     local hp = setup.hp or save.DEFAULT_HP
     if hp < 100 or hp > save.MAX_HP then
         problem({
