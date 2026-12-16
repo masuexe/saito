@@ -1255,8 +1255,8 @@ export component BattleScreen inherits Rectangle {
         property <length> mobile-w: 80px;
         property <float> ctrl-scale: self.custom-pad ? PadMath.safe-scale(self.pos.scale)
             : root.overlay-no-pad ? min(1, root.right-room / self.mobile-w) : 1;
-        property <length> base-w: Theme.handheld ? self.mobile-w : back-special-row.preferred-width + 2 * self.pad-x;
-        property <length> base-h: Theme.handheld ? 36px : 32px;
+        property <length> base-w: (Theme.handheld || root.overlay) ? self.mobile-w : back-special-row.preferred-width + 2 * self.pad-x;
+        property <length> base-h: (Theme.handheld || root.overlay) ? 36px : 32px;
         property <length> ax: self.absolute-position.x;
         property <length> ay: self.absolute-position.y;
         visible: self.shown;
@@ -1361,7 +1361,7 @@ export component BattleScreen inherits Rectangle {
                 background: i < Shell.back-special-charges ? (back-special-bg.pressed ? Theme.action-ink : Theme.cursor) : transparent;
             }
 
-            if !Theme.handheld && (Shell.back-special-key.key != "" || Shell.back-special-key.pad != PadButton.none): HintView {
+            if !Theme.handheld && !root.overlay && (Shell.back-special-key.key != "" || Shell.back-special-key.pad != PadButton.none): HintView {
                 y: (parent.height - 20px) / 2;
                 height: 20px;
                 hint: Shell.back-special-key;
@@ -1390,8 +1390,8 @@ export component BattleScreen inherits Rectangle {
         property <PadControlPos> pos: Theme.phone ? Shell.portrait-pad-layout.modern : Shell.landscape-pad-layout.modern;
         property <float> ctrl-scale: self.custom-pad ? PadMath.safe-scale(self.pos.scale)
             : root.overlay-no-pad ? min(1, root.right-room / self.mobile-w) : 1;
-        property <length> base-w: Theme.handheld ? self.mobile-w : modern-row.preferred-width + 2 * self.pad-x;
-        property <length> base-h: Theme.handheld ? 36px : 32px;
+        property <length> base-w: (Theme.handheld || root.overlay) ? self.mobile-w : modern-row.preferred-width + 2 * self.pad-x;
+        property <length> base-h: (Theme.handheld || root.overlay) ? 36px : 32px;
         property <length> ax: self.absolute-position.x;
         property <length> ay: self.absolute-position.y;
         visible: self.shown;
@@ -1489,7 +1489,7 @@ export component BattleScreen inherits Rectangle {
                 vertical-alignment: center;
             }
 
-            if !Theme.handheld && (Shell.modern-key.key != "" || Shell.modern-key.pad != PadButton.none): HintView {
+            if !Theme.handheld && !root.overlay && (Shell.modern-key.key != "" || Shell.modern-key.pad != PadButton.none): HintView {
                 y: (parent.height - 20px) / 2;
                 height: 20px;
                 hint: Shell.modern-key;
