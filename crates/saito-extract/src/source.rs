@@ -574,7 +574,7 @@ impl RomSource {
     pub fn keep_copies(&self, codes: &[String], dir: &Path) -> Result<usize, Error> {
         let roms = self.find(codes).unwrap_or_else(|(_, found)| found);
         for rom in &roms {
-            let copy = copy_of(rom)?;
+            let copy = make_copy(rom, true)?;
             saito_files::stow(&dir.join(format!("{}.zip", rom.code)), copy).map_err(|e| Error(format!("keeping {}: {e}", rom.at)))?;
         }
         if let Some(install) = self.install() {
@@ -733,6 +733,11 @@ impl Rom {
 /// A copy of `rom` as [`RomSource::Copies`] keeps it: a zip of one entry, `<code>.srl`, the ROM's archive entry as
 /// it is there (its compressed bytes copied, not compressed again), or a ROM file's bytes stored.
 pub fn copy_of(rom: &Rom) -> Result<Vec<u8>, Error> {
+    make_copy(rom, false)
+}
+
+/// Only local copies retain the picker's basename. Nearby exports omit it.
+fn make_copy(rom: &Rom, local: bool) -> Result<Vec<u8>, Error> {
     let said = |e: &dyn fmt::Display| Error(format!("copying {}: {e}", rom.at));
     let name = format!("{}.srl", rom.code);
     let mut out = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
@@ -746,11 +751,27 @@ pub fn copy_of(rom: &Rom) -> Result<Vec<u8>, Error> {
         RomAt::File(path) => {
             use std::io::Write;
             let bytes = saito_files::read(path).map_err(|e| said(&e))?;
+            if local && let Some(name) = path.file_name().and_then(|n| n.to_str()) {
+                out.set_comment(format!("saito:name={name}"));
+            }
             out.start_file(name, zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored)).map_err(|e| said(&e))?;
             out.write_all(&bytes).map_err(|e| said(&e))?;
         }
     }
     Ok(out.finish().map_err(|e| said(&e))?.into_inner())
+}
+
+/// Read just the directory of a local copy. Old and received copies have no label.
+/// The label is display text only, never a path to read or remove.
+pub fn local_copy_name(path: &Path) -> Option<String> {
+    let zip = open(path).ok()?;
+    let code = path.file_stem()?.to_str()?;
+    if zip.len() != 1 || zip.file_names().next()? != format!("{code}.srl") {
+        return None;
+    }
+    let name = std::str::from_utf8(zip.comment()).ok().and_then(|s| s.strip_prefix("saito:name=")).unwrap_or_default();
+    (!name.is_empty() && !name.contains(['/', '\\']) && !name.chars().any(char::is_control)).then_some(name)
+        .or_else(|| path.file_name()?.to_str()).map(str::to_owned)
 }
 
 /// A copy another device sent ([`RomSource::copies`]), checked before it is kept as [`RomSource::Copies`] keeps one:
@@ -1081,6 +1102,10 @@ mod tests {
         let copies = RomSource::Copies(kept.to_owned());
         assert_eq!(copies.clone().merged(files.clone()).find(&both).unwrap().len(), 2);
         assert_eq!(files.keep_copies(&oss, kept).unwrap(), 1);
+        assert_eq!(local_copy_name(&kept.join("B6XJ.zip")).as_deref(), Some("player.NDS"));
+        let export = files.copies(&oss).unwrap();
+        let zip = zip::ZipArchive::new(std::io::Cursor::new(&export[0].1)).unwrap();
+        assert!(zip.comment().is_empty());
         let found = copies.find(&both).unwrap();
         assert_eq!(found[0].read().unwrap(), ds);
         assert_eq!(found[1].read().unwrap(), gba);
