@@ -3000,7 +3000,7 @@ mod tests {
     #[test]
     fn the_places_are_the_games_after_random() {
         use saito_match::testing::{exe4_content, exe5_content, exe6_content};
-        crate::shell::Shell::read_game_names(&["exe3", "exe4", "exe5", "exe6", "oss"], "ja");
+        crate::shell::Shell::read_game_names(&["exe3", "exe4", "exe45", "exe5", "exe6", "oss"], "ja");
         for (game, content) in [("exe6", exe6_content()), ("exe5", exe5_content()), ("exe4", exe4_content())] {
             let places = Places::of(&content, game);
             let (mut arenas, mut stages) = (places.arenas.concat(), saito_match::link_battle_stages(&content, game));
@@ -3042,6 +3042,7 @@ mod tests {
                     && backgrounds.contains(&"EXE6 ウラインターネット".to_string())
                     && backgrounds.contains(&"OSS とけいの電脳".to_string())
                     && backgrounds.contains(&"EXE5 ネビュラグレイ".to_string())
+                    && backgrounds.contains(&"EXE4.5 秋原エリア".to_string())
                     && backgrounds.contains(&"EXE4 デューオ".to_string()),
                 "{game}"
             );
