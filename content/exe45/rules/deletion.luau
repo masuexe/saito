@@ -40,6 +40,7 @@ local function start(me: Object)
     me.chip = nil
     me.anim = 2
     me:unreserve_panel(me.future_panel_x, me.future_panel_y)
+    me:set_status("moving", false)
     me.barrier_visual = nil
     me.collision.barrier = "none"
     go(me, EXPLODE)

@@ -495,6 +495,14 @@ tournament-gold = { name = "锦标赛・金" }
 "soul.woodsoul" = "以木之魂开始"
 
 [builds]
+"action_r" = "R 键行动"
+"action_r.buster" = "普通射击"
+"action_r.charge" = "蓄力射击"
+"action_r.shield" = "举盾防御"
+"action_l" = "L 键行动"
+"action_l.buster" = "普通射击"
+"action_l.charge" = "蓄力射击"
+"action_l.shield" = "举盾防御"
 "versions" = "以该版本的灵魂开始。"
 "version.redsun" = "红日"
 "version.bluemoon" = "蓝月"

@@ -4,7 +4,30 @@
 
 return {
     groups = {},
-    choices = {},
+    choices = {
+        {
+            id = "action_r",
+            navi = "megaman",
+            fact = "action_r",
+            swap_with = "action_l",
+            presets = {
+                { id = "buster", set = { action_r = "buster" } },
+                { id = "charge", set = { action_r = "charge" } },
+                { id = "shield", set = { action_r = "shield" } },
+            },
+        },
+        {
+            id = "action_l",
+            navi = "megaman",
+            fact = "action_l",
+            swap_with = "action_r",
+            presets = {
+                { id = "buster", set = { action_l = "buster" } },
+                { id = "charge", set = { action_l = "charge" } },
+                { id = "shield", set = { action_l = "shield" } },
+            },
+        },
+    },
     at_defaults = { "hp", "buster_attack", "buster_rapid", "buster_charge" },
     new = {
         -- BR4J starter folder at 0x0801A818 (copied to all 21 navis at new game):

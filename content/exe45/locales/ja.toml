@@ -496,6 +496,14 @@ tournament-gold = { name = "トーナメント・ゴールド" }
 
 # A build's versions and its choices' presets, by name (rules/builds): the Japanese games' own words.
 [builds]
+"action_r" = "R ボタン"
+"action_r.buster" = "ロックバスター"
+"action_r.charge" = "チャージショット"
+"action_r.shield" = "シールド"
+"action_l" = "L ボタン"
+"action_l.buster" = "ロックバスター"
+"action_l.charge" = "チャージショット"
+"action_l.shield" = "シールド"
 "versions" = "そのバージョンのソウルから始まります。"
 "version.redsun" = "レッドサン"
 "version.bluemoon" = "ブルームーン"
