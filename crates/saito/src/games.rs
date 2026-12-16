@@ -608,7 +608,10 @@ impl Games {
     fn remove_oss_copy(&mut self, dir: &Path) -> std::io::Result<()> {
         let (path, _) = self.oss_copy(dir).ok_or(std::io::ErrorKind::InvalidData)?;
         saito_files::remove_file(path)?;
-        if !saito_files::stowed(dir).iter().any(|p| p.extension().is_some_and(|ext| ext == "zip")) {
+        // Cross-selection artwork is also stored as ZIPs. Only a known ROM
+        // can keep the source active and stop Nearby from seeking a sender.
+        let remaining = RomSource::Copies(dir.to_owned()).find(&self.rom_codes()).unwrap_or_else(|(_, found)| found);
+        if remaining.is_empty() {
             self.source = self.with_extra_gba(None);
         }
         self.oss_removed();
@@ -2409,6 +2412,7 @@ mod tests {
             Entry::of("oss", State::Loading(0.3)), Entry::of("exe1", State::Loading(0.2)),
             Entry::of("exe6", State::NoRoms), Entry::of("exe45", State::NotLoaded),
         ]);
+        games.list[1].recipe = games.recipe_of("exe1", &read("exe1").unwrap());
         let base = RomSource::Copies(dir.into()).with_files(vec![dir.join("extra.gba")]);
         games.source = Some(base.clone());
         assert_eq!(games.copied_volumes(), Some("Vol. 1"));
@@ -2442,8 +2446,13 @@ mod tests {
         assert!(games.remove_oss_copy(dir).is_err());
         assert_eq!(std::fs::read(&path).unwrap(), before);
         assert_eq!(games.playable(), ["oss"]);
+        let art = dir.join("cross_gregar_ja.zip");
+        archive(&art, &[("sheet.png", b"art")]);
+        games.list[0].recipe = games.recipe_of("oss", &read("oss").unwrap());
         archive(&path, &[("B6XJ.srl", b"old copy")]);
         games.remove_oss_copy(dir).unwrap();
+        assert!(art.exists());
+        assert!(games.without_roms(), "art alone must not block Nearby discovery");
         assert!(games.source.is_none());
         assert!(games.playable().is_empty());
     }
