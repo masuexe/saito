@@ -167,7 +167,7 @@ const icon=k=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke
 $('#full').innerHTML=icon('full')
 $('#full').onclick=()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen().catch(()=>toast('当前窗口不支持全屏'))
 $('.search').insertAdjacentHTML('afterbegin',icon('search'))
-const games=[['EXE1','#ffb648','#43230a'],['EXE2','#3ae4c2','#053639'],['EXE3','#e2e6f0','#243647'],['EXE4','#c49bff','#321859'],['EXE5','#92d628','#19331b'],['EXE6','#ff496c','#4c101d'],['OSS','#54c8ff','#082c52']]
+const games=[['EXE1','#ffb648','#43230a'],['EXE2','#3ae4c2','#053639'],['EXE3','#e2e6f0','#243647'],['EXE4','#c49bff','#321859'],['EXE5','#92d628','#19331b'],['EXE6','#ff496c','#4c101d'],['OSS','#82f7e2','#233b4d']]
 let game=0,old=false,building=false,category=0,secondary='',paused=matchMedia('(prefers-reduced-motion: reduce)').matches,timer
 function toast(t){clearTimeout(timer);$('#toast').textContent=t;$('#toast').hidden=false;timer=setTimeout(()=>$('#toast').hidden=true,2200)}
 function theme(){
