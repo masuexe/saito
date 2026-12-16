@@ -861,6 +861,9 @@ pub fn draw<'a>(
     let player = b.player(local);
     // Keep the two consoles' announcements together, even if one hand is empty.
     let bar = real_op::bar(b, hud, seat).is_some();
+    if bar {
+        real_op::draw_reticle(b, assets, local, view, list);
+    }
     let columns = bar && seat.both() && b.real_op_hud.iter().any(Option::is_some);
     let real_hand = bar && b.real_op_hud[local as usize & 1].is_some();
     let open = custom_open(b, local);
