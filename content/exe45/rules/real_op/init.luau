@@ -5,12 +5,8 @@
 -- `RealOpShuffle` (0x08020704), `CheckProgramAdvance` (0x0801F7F8, list 2), and
 -- RockMan's Controller-3 attack table (0x08023814, gCommandPause = 12 + (rng & 7)).
 
-local buster = require("../navis/megaman/weapons/buster")
-local charged_shot = require("../navis/megaman/weapons/charged_shot")
-local guards = require("../navis/megaman/weapons/guards")
+local ai = require("@self/ai")
 local pa = require("@self/pa")
-local panels = require("@exelib/auto_battle/panels")
-local place = require("./auto_battle/place")
 
 local real_op = {}
 
@@ -32,18 +28,14 @@ local GAUGE_LOW_RATE = 0x19
 local GAUGE_HIGH_RATE = 0x0C
 local GAUGE_PA_RATE = 1
 
--- RockMan Controller-3 attack gauge deltas (BR4J 0x08023936 / 0x08023994 / 0x080239C4).
-local GAUGE_BUSTER_GAIN = 0x0200
-local GAUGE_CHARGE_GAIN = 0x0A00
-local GAUGE_GUARD_COST = 0x0B00
-
 -- Shuffle and Program Advance timers (BR4J 0x08020704 / 0x0801FA76).
 local SHUFFLE_TICKS = 50
 local SHUFFLE_INTERVAL = 10
 local PA_TICKS = 180
 local PA_MAX_SLOTS = 5
 local HAND_MAX = 5
-local MAX_PLACE_RETRIES = 6
+-- BR4J `0x08024A8A`: default formation distance (`op-state +0x0E = 3`).
+local DEFAULT_DISTANCE = 3
 
 -- Sound roles (matching `rules/roles.luau`).
 local SOUND_CURSOR = asset.sound("custom-cursor")
@@ -67,6 +59,10 @@ export type State = {
     stance: number,
     ai_wait: number,
     shot_count: number,
+    attack_stuck: number,
+    burst_mode: number,
+    attack_pending: boolean,
+    distance: number,
     place_retries: number,
     -- Shared with `rules/auto_battle/place.luau`.
     place_step: number,
@@ -92,6 +88,10 @@ real_op.state = {
     stance = "u8",
     ai_wait = "u16",
     shot_count = "u8",
+    attack_stuck = "u8",
+    burst_mode = "u8",
+    attack_pending = "bool",
+    distance = "u8",
     place_retries = "u8",
     place_step = "u8",
     place_busy = "bool",
@@ -295,6 +295,10 @@ function real_op.round_start(side: number)
     s.stance = 0
     s.ai_wait = 12
     s.shot_count = 0
+    s.attack_stuck = 0
+    s.burst_mode = 0
+    s.attack_pending = false
+    s.distance = DEFAULT_DISTANCE
     s.place_retries = 0
     s.place_step = 0
     s.place_busy = false
@@ -396,7 +400,6 @@ function real_op.fight_tick(side: number)
                 add_gauge(side, -GAUGE_STD)
                 s.shuffling = true
                 s.shuffle_ticks = SHUFFLE_TICKS
-                s.stance = 0
                 battle.play_sound_for(side, SOUND_PICK)
                 publish_hud(side, s)
                 return
@@ -447,7 +450,6 @@ function real_op.fight_tick(side: number)
                             add_gauge(side, -cost)
                         end
                         consume_slot(s, s.cursor)
-                        s.stance = 0
                         battle.play_sound_for(side, SOUND_OK)
                     else
                         battle.play_sound_for(side, SOUND_REFUSED)
@@ -462,9 +464,15 @@ function real_op.fight_tick(side: number)
         if not s.pa_mode then
             if bit32.band(pressed, KEY_R) ~= 0 then
                 s.stance = if s.stance == 1 then 0 else 1
+                s.attack_stuck = 0
+                s.attack_pending = false
+                s.ai_wait = 0
                 battle.play_sound_for(side, SOUND_CURSOR)
             elseif bit32.band(pressed, KEY_L) ~= 0 then
                 s.stance = if s.stance == 2 then 0 else 2
+                s.attack_stuck = 0
+                s.attack_pending = false
+                s.ai_wait = 0
                 battle.play_sound_for(side, SOUND_CURSOR)
             end
         end
@@ -473,165 +481,9 @@ function real_op.fight_tick(side: number)
     publish_hud(side, s)
 end
 
--- ---- Controller-3 RockMan AI ------------------------------------------------
-
-local function enemy_target(side: number, s: State): Object?
-    local other = 1 - side
-    if s.next_target == 0 then
-        local obj = field.object_slot(other, 3)
-        if obj ~= nil then
-            return obj
-        end
-    end
-    return battle.player(other)
-end
-
-local function fire_hand_chip(side: number, navi: Object, s: State): "chip" | "nothing"
-    s.place_busy = false
-    s.place_ready = false
-    s.place_chip = nil
-    s.place_retries = 0
-    navi:set_request("chip", true)
-    if navi:use_chip() then
-        return "chip"
-    end
-    battle.advance_hand(side)
-    return "nothing"
-end
-
-local function step_to_enemy_row(navi: Object): boolean
-    local x, y = panels.row_of_nearest_enemy(navi)
-    if x ~= nil and y ~= nil and (x ~= navi.panel_x or y ~= navi.panel_y) then
-        navi:start_move_to(x :: number, y :: number, navi:move_lag())
-        return true
-    end
-    return false
-end
-
-local function fire_rockman_attack(side: number, navi: Object, s: State, prefer_charged: boolean)
-    if prefer_charged then
-        add_gauge(side, GAUGE_CHARGE_GAIN)
-        navi:start_weapon(charged_shot.weapon, 1)
-    else
-        add_gauge(side, GAUGE_BUSTER_GAIN)
-        navi:start_weapon(buster.weapon, 1)
-    end
-end
-
-local function panel_is_hazard(navi: Object): boolean
-    local p = field.panel(navi.panel_x, navi.panel_y)
-    if p == nil then
-        return false
-    end
-    return p.kind == "cracked" or p.kind == "poison" or p.kind == "lava"
-end
-
--- Idle controller hook (`hooks.controller`): drives RockMan automatically.
+-- Idle controller hook (`hooks.controller`): delegates to `rules/real_op/ai.luau`.
 function real_op.controller(side: number, navi: Object): "nothing" | "chip" | "buster" | "moved"
-    local s = state()
-
-    -- 1. Execute queued Battle Chips in hand (highest priority).
-    local chip = navi:next_chip()
-    if chip ~= nil then
-        s.stance = 0
-        if not navi:chips_enabled() then
-            return "nothing"
-        end
-        local ab = (chip :: any).auto_battle
-        local target = enemy_target(side, s)
-        if ab ~= nil and target ~= nil then
-            if not s.place_busy or s.place_chip ~= chip then
-                place.start(s :: any, chip, target)
-            end
-            if place.step(navi, s :: any) then
-                return "nothing"
-            end
-            if s.place_ready then
-                return fire_hand_chip(side, navi, s)
-            end
-            s.place_retries += 1
-            if s.place_retries >= MAX_PLACE_RETRIES then
-                return fire_hand_chip(side, navi, s)
-            end
-            return "nothing"
-        end
-        -- Program Advance or chip without auto_battle metadata: align row once, then fire.
-        if target ~= nil and navi.panel_y ~= target.panel_y and s.place_retries < 2 then
-            s.place_retries += 1
-            if step_to_enemy_row(navi) then
-                return "nothing"
-            end
-        end
-        return fire_hand_chip(side, navi, s)
-    end
-
-    -- Clear any stale chip placement state once hand is empty.
-    s.place_busy = false
-    s.place_ready = false
-    s.place_chip = nil
-    s.place_retries = 0
-
-    -- 2. L Guard stance: raise Shield (costs 0x0B00 gauge) and return to neutral.
-    if s.stance == 2 then
-        add_gauge(side, -GAUGE_GUARD_COST)
-        s.stance = 0
-        navi:start_weapon(guards.shield, 1)
-        return "nothing"
-    end
-
-    -- 3. R Attack stance: align with opponent row and fire Buster / Charged Shot.
-    if s.stance == 1 then
-        if s.ai_wait > 0 then
-            s.ai_wait -= 1
-            return "nothing"
-        end
-        local enemy = battle.player(1 - side)
-        if enemy ~= nil and navi.panel_y ~= enemy.panel_y then
-            if step_to_enemy_row(navi) then
-                return "nothing"
-            end
-        end
-        local use_charged = s.shot_count >= 2
-        if use_charged then
-            s.shot_count = 0
-        else
-            s.shot_count += 1
-        end
-        s.ai_wait = 12 + bit32.band(battle.rng_positive(), 7)
-        fire_rockman_attack(side, navi, s, use_charged)
-        return "nothing"
-    end
-
-    -- 4. Neutral Controller-3 movement & opportunistic attacks.
-    if s.ai_wait > 0 then
-        s.ai_wait -= 1
-        return "nothing"
-    end
-    s.ai_wait = 12 + bit32.band(battle.rng_positive(), 7)
-
-    if panel_is_hazard(navi) then
-        local x, y = panels.random_own(navi)
-        navi:start_move_to(x, y, navi:move_lag())
-        return "nothing"
-    end
-
-    local roll = bit32.band(battle.rng_positive(), 15)
-    if roll < 10 then
-        local x, y = panels.random_own(navi)
-        if x ~= navi.panel_x or y ~= navi.panel_y then
-            navi:start_move_to(x, y, navi:move_lag())
-        end
-        return "nothing"
-    end
-
-    local enemy = battle.player(1 - side)
-    if enemy ~= nil and navi.panel_y ~= enemy.panel_y then
-        if step_to_enemy_row(navi) then
-            return "nothing"
-        end
-    end
-    fire_rockman_attack(side, navi, s, roll >= 14)
-    return "nothing"
+    return ai.controller(side, navi, state() :: any)
 end
 
 return real_op

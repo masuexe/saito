@@ -7,7 +7,13 @@ use super::weights::Weights;
 use super::{LEVEL_COUNT, Session};
 use crate::screens::ScreenId;
 use crate::shell::Shell;
-use saito_frontend::driver::{InFight, LivePlayer, OnCustomScreen, Opponent};
+use saito_battle::Battle;
+use saito_battle::battle::mode;
+use saito_battle::content::ChipClass;
+use saito_battle::custom::Layer;
+use saito_battle::input::keys;
+use saito_content_api::ChipHandle;
+use saito_frontend::driver::{Ai, InFight, LivePlayer, OnCustomScreen, Opponent};
 use saito_match::Set;
 use saito_training::ai::{Arriving, Fingerprinter, Level, Status, Stopped, WaitingAi};
 use saito_ui::{GettingReady, PracticeView};
@@ -17,40 +23,190 @@ use std::path::PathBuf;
 /// How well the dummy fights (its Action Fights: the AI's), in the Level row's order; Normal at first.
 pub(super) const LEVELS: [Level; LEVEL_COUNT] = [Level::Easy, Level::Normal, Level::Hard];
 
-/// The AI plugged into the dummy's live play ([`plug`]): its level (its place in [`LEVELS`]), its network (on its
-/// way, maybe), the chips' fingerprints it plays with and the most it was seen to be making, and why it stopped, if
-/// it did; `out`, taken out since ([`watch`]: the dummy stands still).
-pub(crate) struct Plugged {
-    pub(crate) level: usize,
+/// The network-backed part of [`Plugged`] for standard custom-screen EXE games.
+pub(crate) struct NetPlugged {
     pub(crate) net: Arriving,
     pub(crate) fingerprints: Fingerprinter,
     chips: usize,
     pub(crate) stopped: Stopped,
+}
+
+/// The AI plugged into the dummy's live play ([`plug`]): its level (its place in [`LEVELS`]), its network
+/// state when backed by `saito-training` (`None` for EXE4.5 Controller-3 [`RealOpAi`], which needs neither
+/// weights nor chip fingerprints), and `out`, taken out since ([`watch`]: the dummy stands still).
+pub(crate) struct Plugged {
+    pub(crate) level: usize,
+    pub(crate) net: Option<NetPlugged>,
     out: bool,
+}
+
+/// Lightweight Controller-3 Real Operation AI for EXE4.5 Practice (`Action: Fights`).
+///
+/// The `saito-training` neural network is trained on direct D-pad + custom-screen EXE
+/// games and would hold `B` (spamming 50-frame deck shuffles) without ever toggling `R`.
+/// `RealOpAi` instead operates EXE4.5's Controller-3 buttons directly: keeping `R`
+/// attack stance active, selecting and firing affordable chips from the 3-slot bar,
+/// shuffling when stuck on unaffordable slots, and raising `L` Shield against incoming
+/// threats at Easy / Normal / Hard cadence.
+struct RealOpAi {
+    level: Level,
+    seed: u64,
+    rng: u64,
+    guard_cooldown: u16,
+    chip_cooldown: u16,
+}
+
+impl RealOpAi {
+    fn new(level: Level, seed: u64) -> Self {
+        let initial = seed ^ 0x9E37_79B9_7F4A_7C15;
+        Self { level, seed, rng: initial, guard_cooldown: 0, chip_cooldown: 0 }
+    }
+
+    fn next_u32(&mut self) -> u32 {
+        self.rng = self.rng.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut z = self.rng;
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        ((z ^ (z >> 31)) >> 32) as u32
+    }
+
+    fn chip_cost(b: &Battle, chip: ChipHandle) -> u16 {
+        match b.content.chip(chip).class {
+            ChipClass::Giga => 0x4000,
+            ChipClass::Mega => 0x2A00,
+            _ => 0x1500,
+        }
+    }
+
+    fn chip_score(b: &Battle, chip: ChipHandle) -> (u8, u16) {
+        let def = b.content.chip(chip);
+        let tier = match def.class {
+            ChipClass::Giga => 3,
+            ChipClass::Mega => 2,
+            _ => 1,
+        };
+        (tier, def.damage)
+    }
+
+    fn under_threat(b: &Battle, side: usize) -> bool {
+        let Some(r) = b.player(side as u8) else {
+            return false;
+        };
+        let o = b.objects.get(r);
+        let mask: u32 = if side == 0 { 0x5000_0000 } else { 0xA000_0000 };
+        if (b.field.flags(o.panel.x, o.panel.y) & mask) != 0 {
+            return true;
+        }
+        let fx = if side == 0 { o.panel.x.wrapping_add(1) } else { o.panel.x.wrapping_sub(1) };
+        (1..=6).contains(&fx) && (b.field.flags(fx, o.panel.y) & mask) != 0
+    }
+}
+
+impl Ai for RealOpAi {
+    fn fight(&mut self, b: &Battle, side: u8, _theirs: u16) -> u16 {
+        self.guard_cooldown = self.guard_cooldown.saturating_sub(1);
+        self.chip_cooldown = self.chip_cooldown.saturating_sub(1);
+
+        let s = side as usize & 1;
+        if b.round.mode != mode::FIGHTING || b.is_dimmed() || (b.inputs[s].held & keys::GBA) != 0 {
+            return 0;
+        }
+        let Some(hud) = b.real_op_hud[s] else {
+            return 0;
+        };
+        if hud.shuffling || hud.pa_mode {
+            return 0;
+        }
+
+        let gauge = b.gauge_for(side);
+        let (guard_pct, guard_cd, chip_cd) = match self.level {
+            Level::Easy => (20u32, 120u16, 45u16),
+            Level::Normal => (45, 75, 20),
+            Level::Hard => (75, 45, 6),
+        };
+
+        // 1. Reactive L Shield against incoming enemy attack threat.
+        if self.guard_cooldown == 0
+            && hud.stance != 2
+            && gauge >= 0x0B00
+            && Self::under_threat(b, s)
+            && (self.next_u32() % 100) < guard_pct
+        {
+            self.guard_cooldown = guard_cd;
+            return keys::L;
+        }
+
+        // 2. Keep R attack stance active so Controller-3 RockMan stays engaged.
+        if hud.stance == 0 {
+            return keys::R;
+        }
+
+        // 3. Pick and fire the strongest affordable chip from the 3-slot bar.
+        if self.chip_cooldown == 0 && b.hands[s].remaining() < 5 {
+            let cur = (hud.cursor as usize).min(2);
+            let mut best: Option<(usize, (u8, u16))> = None;
+            for (idx, slot) in hud.slots.iter().enumerate() {
+                let Some(chip) = *slot else { continue };
+                if gauge >= Self::chip_cost(b, chip) {
+                    let score = Self::chip_score(b, chip);
+                    if best.is_none_or(|(_, prev)| score > prev) {
+                        best = Some((idx, score));
+                    }
+                }
+            }
+            if let Some((target, _)) = best {
+                if target == cur {
+                    self.chip_cooldown = chip_cd;
+                    return keys::A;
+                }
+                return if (cur + 1) % 3 == target { keys::RIGHT } else { keys::LEFT };
+            }
+            if gauge >= 0x1500 && hud.deck_remaining > 3 && hud.slots.iter().any(Option::is_some) {
+                self.chip_cooldown = 60;
+                return keys::B;
+            }
+        }
+
+        0
+    }
+
+    fn custom_screen(&mut self, _b: &Battle, _side: u8, _layer: &Layer) -> u16 {
+        0
+    }
+
+    fn reset(&mut self) {
+        self.rng = self.seed ^ 0x9E37_79B9_7F4A_7C15;
+        self.guard_cooldown = 0;
+        self.chip_cooldown = 0;
+    }
 }
 
 /// The dummy's AI as its Action needs it: while it fights, saito-training's `WaitingAi` at `level` (a new one for
 /// another level) on the network `net` gives (asked for then: the app's [`Weights::wanted`]; till it arrives the
 /// dummy waits, its custom screen held), its draws from `seed`, the fingerprints of its game's chips made on threads
 /// of their own and kept in `cache` (the app's: [`fingerprints_folder`]), both builds' folders' chips asked for at
-/// once, so they are made while the round opens; none otherwise. `plugged`: the one plugged in now, if any. What is
-/// plugged in after. One whose network can't be had, or is weights this encoder can't play, stops: [`watch`] says
-/// why in the log and takes it out, and the dummy stands still.
+/// once, so they are made while the round opens; none otherwise. For EXE4.5 Real Operation (`real_operation()`),
+/// plugs [`RealOpAi`] directly without loading weights or fingerprinting chips.
 pub(crate) fn plug(live: &mut LivePlayer, opponent: Opponent, level: usize, seed: u32, plugged: Option<Plugged>, cache: Option<PathBuf>, net: impl FnOnce() -> Arriving) -> Option<Plugged> {
     let wanted = (opponent.in_fight == InFight::Ai || opponent.on_custom_screen == OnCustomScreen::Ai).then_some(level);
-    if wanted == plugged.as_ref().map(|p| p.level) {
+    let content = live.set().content().clone();
+    let real_op = content.rules().flow.real_operation();
+    if wanted == plugged.as_ref().map(|p| p.level) && plugged.as_ref().is_none_or(|p| p.net.is_none() == real_op) {
         return plugged;
     }
     let Some(level) = wanted else {
         live.set_ai(None);
         return None;
     };
-    let content = live.set().content().clone();
+    if real_op {
+        live.set_ai(Some(Box::new(RealOpAi::new(LEVELS[level], seed as u64))));
+        return Some(Plugged { level, net: None, out: false });
+    }
     let fingerprints = Fingerprinter::start(&content, fingerprint_threads(), cache);
     fingerprints.want(saito_training::ai::setup_chips(&content, live.set().first()));
     let net = net();
     let ai = WaitingAi::new(net.clone(), LEVELS[level], seed as u64, fingerprints.clone());
-    let plugged = Plugged { level, net, fingerprints, chips: 0, stopped: ai.stopped(), out: false };
+    let plugged = Plugged { level, net: Some(NetPlugged { net, fingerprints, chips: 0, stopped: ai.stopped() }), out: false };
     live.set_ai(Some(Box::new(ai)));
     Some(plugged)
 }
@@ -64,8 +220,8 @@ pub(super) fn replug(live: &mut LivePlayer, session: &mut Session, weights: &mut
 /// A new set (another arena, or the dummy's build): the dummy's AI, if one is plugged in, has its chips'
 /// fingerprints asked for at once (a build it hasn't met: made while the round opens).
 pub(super) fn want_chips(session: &Session, set: &Set) {
-    if let Some(ai) = &session.ai {
-        ai.fingerprints.want(saito_training::ai::setup_chips(set.content(), set.first()));
+    if let Some(net) = session.ai.as_ref().and_then(|ai| ai.net.as_ref()) {
+        net.fingerprints.want(saito_training::ai::setup_chips(set.content(), set.first()));
     }
 }
 
@@ -91,24 +247,26 @@ pub(super) fn watch(shell: &mut Shell) {
     let Some(session) = shell.practice.session.as_mut() else { return };
     let mut ready = GettingReady::default();
     let mut take_out = false;
-    if let Some(ai) = session.ai.as_mut().filter(|ai| !ai.out) {
-        let failed = match ai.net.get() {
+    if let Some(ai) = session.ai.as_mut().filter(|ai| !ai.out)
+        && let Some(net) = ai.net.as_mut()
+    {
+        let failed = match net.net.get() {
             Some(Err(why)) => Some(why.clone()),
-            _ => ai.stopped.why(),
+            _ => net.stopped.why(),
         };
         if let Some(why) = failed {
             crate::errors::log("the dummy's AI", &why);
             ai.out = true;
             take_out = true;
         } else {
-            let (done, of) = match ai.fingerprints.status() {
+            let (done, of) = match net.fingerprints.status() {
                 Status::Making { done, of } => {
-                    ai.chips = ai.chips.max(of);
+                    net.chips = net.chips.max(of);
                     (done, of)
                 }
-                _ => (ai.chips, ai.chips),
+                _ => (net.chips, net.chips),
             };
-            let arrived = ai.net.get().is_some();
+            let arrived = net.net.get().is_some();
             if done < of || !arrived {
                 ready = GettingReady { shown: true, made: (done + arrived as usize) as i32, asked: (of + 1) as i32 };
             }
@@ -164,7 +322,7 @@ mod tests {
         let plugged = plug(&mut live, fights, NORMAL, 3, plugged, None, fixture);
         assert_eq!(level(&plugged), Some(NORMAL));
         // (Both builds' folders' chips asked for as it is plugged in.)
-        let asked = |p: &Option<Plugged>| match p.as_ref().unwrap().fingerprints.status() {
+        let asked = |p: &Option<Plugged>| match p.as_ref().unwrap().net.as_ref().unwrap().fingerprints.status() {
             Status::Making { of, .. } => of,
             Status::Ready => saito_training::ai::setup_chips(&content, live.set().first()).len(),
             other => panic!("{other:?}"),
@@ -176,5 +334,45 @@ mod tests {
         assert_eq!(level(&plugged), Some(2), "the custom screen alone");
         let plugged = plug(&mut live, still, 2, 3, plugged, None, unasked);
         assert_eq!(level(&plugged), None, "taken out");
+    }
+
+    /// EXE4.5 `InFight::Ai` plugs [`RealOpAi`] directly without requesting EXE6 network weights,
+    /// activates `R` attack stance, gets both Navis moving, and plays Battle Chips from the 3-slot bar.
+    #[test]
+    fn exe45_real_op_ai_plugs_immediately_and_plays_controller3() {
+        use saito_battle::PlayerTick;
+        use saito_frontend::driver::Driver;
+
+        let content = saito_match::testing::exe45_content();
+        let m = saito_match::pick::live(&content, "exe45", 5, None).unwrap();
+        let fights = Opponent { in_fight: InFight::Ai, on_custom_screen: OnCustomScreen::Ai };
+        let mut live = LivePlayer::against(Set::of(&content, &m, 5), fights, 5);
+        let unasked = || -> Arriving { panic!("EXE4.5 RealOpAi must not ask for EXE6 network weights") };
+        let plugged = plug(&mut live, fights, NORMAL, 5, None, None, unasked);
+        assert_eq!(plugged.as_ref().map(|p| (p.level, p.net.is_none())), Some((NORMAL, true)));
+
+        let mut b = live.start();
+        let mut r_seen = false;
+        let mut p1_moved = false;
+        let mut min_deck = 30u8;
+        let mut init_p1 = None;
+        for _ in 0..700 {
+            let Some(step) = live.next(&b, PlayerTick::default()) else { break };
+            b.tick(&step.input, step.events);
+            live.follow(&b);
+            if b.round.mode != mode::FIGHTING {
+                continue;
+            }
+            if let Some(r1) = b.player(1) {
+                let o1 = b.objects.get(r1);
+                let pos = (o1.panel.x, o1.panel.y);
+                p1_moved |= pos != *init_p1.get_or_insert(pos);
+            }
+            if let Some(hud) = b.real_op_hud[1] {
+                r_seen |= hud.stance == 1;
+                min_deck = min_deck.min(hud.deck_remaining);
+            }
+        }
+        assert!(r_seen && p1_moved && min_deck < 30, "RealOpAi should engage R stance, move, and play chips: ({r_seen}, {p1_moved}, {min_deck})");
     }
 }

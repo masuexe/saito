@@ -473,3 +473,165 @@ folder = [
     assert!(verified_free, "should have confirmed AirShot with 0 gauge deduction");
     assert!(confirmed_count >= 5, "should have confirmed and executed multiple chips cleanly");
 }
+
+#[test]
+fn chip_place_retry_fallback_never_leaks_moving_flag_or_freezes_ai() {
+    // Regression test: when chip auto-battle positioning fails 5 times in a row (e.g. melee
+    // Sword/WideSwrd while the opponent stands in the back column), the fallback wander move
+    // must finish before force-firing the chip on the next idle tick (BR4J 0x080B8A26 -> 0x080B8A3A).
+    // Firing on the same tick previously clobbered `EngineAction::Move` and permanently leaked
+    // `f1::MOVING`, leaving both navis frozen unable to move or attack.
+    use saito_battle::collision::f1;
+    use saito_battle::kinds::player::{EngineAction, NaviAction};
+
+    for seed in [1u32, 7, 13, 42] {
+        let mut b = start_battle(STARTER_FOLDER_TOML, seed);
+        advance_to_fight(&mut b);
+
+        // Engage R attack stance on both sides and heavily spam chips, R, L, and B shuffles.
+        step(&mut b, keys::R, keys::R);
+        step(&mut b, 0, 0);
+
+        let mut actions_seen = [0u32; 2];
+        let mut prev_actions = [NaviAction::Idle; 2];
+
+        for t in 0..5000u32 {
+            if b.is_battle_over() {
+                break;
+            }
+            let mut l = 0u16;
+            let mut r = 0u16;
+            if t % 80 == 10 {
+                l |= keys::A;
+            }
+            if t % 110 == 25 {
+                r |= keys::A;
+            }
+            if t % 290 == 40 {
+                l |= keys::L;
+            }
+            if t % 370 == 50 {
+                l |= keys::B;
+            }
+            if t % 430 == 60 {
+                r |= keys::R;
+            }
+            step(&mut b, l, r);
+
+            for side in 0..2u8 {
+                let Some(p) = b.player(side) else { continue };
+                let o = b.objects.get(p);
+                let a = b.actors.get(o.actor.unwrap());
+                let c = b.collision.get(o.collision.unwrap());
+                if a.navi_action != NaviAction::Engine(EngineAction::Move) {
+                    assert_eq!(
+                        c.f1 & f1::MOVING,
+                        0,
+                        "seed={seed} tick={t} side={side}: f1::MOVING leaked while action={:?} panel={:?} fp={:?}",
+                        a.navi_action,
+                        o.panel,
+                        o.future_panel,
+                    );
+                }
+                if a.navi_action != prev_actions[side as usize] {
+                    prev_actions[side as usize] = a.navi_action;
+                    actions_seen[side as usize] += 1;
+                }
+            }
+        }
+        assert!(actions_seen[0] > 20 && actions_seen[1] > 20, "seed={seed}: both navis must stay active ({actions_seen:?})");
+    }
+}
+
+#[test]
+fn neutral_and_r_stance_step_one_orthogonal_panel_at_a_time_and_r_persists_across_chips() {
+    // Verifies BR4J `Controller3DefaultAI` (0x08027F6C) and `Controller3AttackAI` (0x08028254):
+    //   1. Neutral & R-attack movement steps strictly 1 orthogonal panel at a time (no boss-style
+    //      diagonal/multi-panel teleports).
+    //   2. R-attack stance fires Buster / Charged Shot (dealing damage) and persists across chip uses.
+    let mut b = start_battle(STARTER_FOLDER_TOML, 7);
+    advance_to_fight(&mut b);
+
+    // Move side 1 manually off row 2 by relocating its panel to (6, 3) and side 0 to (1, 1)
+    // so side 0 must travel multiple panels to reach CannonAim (3, 3) in neutral stance.
+    let p0 = b.player(0).unwrap();
+    let p1 = b.player(1).unwrap();
+    {
+        let o0 = b.objects.get_mut(p0);
+        o0.panel = saito_battle::object::PanelPos { x: 1, y: 1 };
+        o0.future_panel = o0.panel;
+        let o1 = b.objects.get_mut(p1);
+        o1.panel = saito_battle::object::PanelPos { x: 6, y: 3 };
+        o1.future_panel = o1.panel;
+    }
+
+    let mut prev = [
+        b.objects.get(p0).panel,
+        b.objects.get(p1).panel,
+    ];
+    let mut steps_taken = [0u32; 2];
+
+    // Run neutral stance for 240 ticks: both navis must walk 1 orthogonal panel at a time.
+    for t in 0..240u32 {
+        step(&mut b, 0, 0);
+        for (idx, p) in [p0, p1].into_iter().enumerate() {
+            let cur = b.objects.get(p).panel;
+            if cur != prev[idx] {
+                let manhattan = cur.x.abs_diff(prev[idx].x) + cur.y.abs_diff(prev[idx].y);
+                assert_eq!(
+                    manhattan, 1,
+                    "tick={t} side={idx}: neutral AI jumped from {:?} to {:?} (manhattan={manhattan}, expected 1-panel step)",
+                    prev[idx], cur
+                );
+                prev[idx] = cur;
+                steps_taken[idx] += 1;
+            }
+        }
+    }
+    assert!(steps_taken[0] >= 2, "side 0 should walk multiple 1-panel steps toward CannonAim (took {})", steps_taken[0]);
+    assert_eq!(
+        b.objects.get(p0).panel.y,
+        b.objects.get(p1).panel.y,
+        "neutral AI should converge onto opponent's row"
+    );
+
+    // Toggle R Attack stance on side 0: must align 1 panel at a time and deal buster/charge damage.
+    let hp1_before = b.objects.get(p1).hp;
+    step(&mut b, keys::R, 0);
+    assert_eq!(b.real_op_hud[0].unwrap().stance, 1);
+    for t in 0..300u32 {
+        step(&mut b, 0, 0);
+        for (idx, p) in [p0, p1].into_iter().enumerate() {
+            let cur = b.objects.get(p).panel;
+            if cur != prev[idx] {
+                let manhattan = cur.x.abs_diff(prev[idx].x) + cur.y.abs_diff(prev[idx].y);
+                assert_eq!(
+                    manhattan, 1,
+                    "R-stance tick={t} side={idx}: jumped from {:?} to {:?} (manhattan={manhattan})",
+                    prev[idx], cur
+                );
+                prev[idx] = cur;
+            }
+        }
+    }
+    assert!(
+        b.objects.get(p1).hp < hp1_before,
+        "R-attack stance must deal buster/charged shot damage (before={hp1_before}, after={})",
+        b.objects.get(p1).hp
+    );
+
+    // Wait for >= 0x2A00 gauge, confirm a chip with A, and verify R stance persists across chip use.
+    for _ in 0..600 {
+        if b.gauge_for(0) >= 0x2A00 {
+            break;
+        }
+        step(&mut b, 0, 0);
+    }
+    step(&mut b, keys::A, 0);
+    step(&mut b, 0, 0);
+    for _ in 0..180 {
+        step(&mut b, 0, 0);
+    }
+    assert_eq!(b.hands[0].remaining(), 0, "queued chip should finish executing");
+    assert_eq!(b.real_op_hud[0].unwrap().stance, 1, "R-attack stance should persist after chip use (BR4J 0x08028100)");
+}

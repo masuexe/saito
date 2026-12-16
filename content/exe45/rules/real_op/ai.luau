@@ -1,0 +1,483 @@
+--!strict
+-- EXE4.5 Real Operation Controller-3 RockMan AI.
+--
+-- Mirrors BR4J `Controller3Idle` (0x080B87A4), `Controller3DefaultAI` (0x08027F6C),
+-- `Controller3AttackAI` (0x080280A8 / 0x08028254), `Controller3ChipUse` (0x080B8990),
+-- `CannonAim` (0x08025528), and the 1-panel orthogonal stepping helpers (0x080256A0..0x08025764).
+
+local buster = require("../../navis/megaman/weapons/buster")
+local charged_shot = require("../../navis/megaman/weapons/charged_shot")
+local guards = require("../../navis/megaman/weapons/guards")
+local panels = require("@exelib/auto_battle/panels")
+local place = require("../auto_battle/place")
+
+local ai = {}
+
+-- BR4J 3-tier operation gauge cap and RockMan attack deltas (0x08023936 / 0x08023994 / 0x080239C4).
+local GAUGE_MAX = 0x4000
+local GAUGE_BUSTER_GAIN = 0x0200
+local GAUGE_CHARGE_GAIN = 0x0A00
+local GAUGE_GUARD_COST = 0x0B00
+
+-- BR4J `0x080B8A26`: after 5 failed chip positioning cycles, force-fire on the next idle tick.
+local MAX_PLACE_RETRIES = 5
+
+-- BR4J panel threat / body bitmasks (`0x080255E0`, `0x08025620`, `0x080271A0`).
+local ENEMY_ATTACK: { [number]: number } = { [0] = 0x50000000, [1] = 0xA0000000 }
+local ENEMY_THREAT: { [number]: number } = { [0] = 0x54000000, [1] = 0xA8000000 }
+local ENEMY_BODY: { [number]: number } = { [0] = 0x04000000, [1] = 0x08000000 }
+local PANEL_LAVA_FLAG = 0x1000
+local ELEMENT_FIRE = 1
+
+-- BR4J `0x0802851C`: R-attack burst/pause transition table (indexed by prev_mode * 2 + (rng % 4)).
+-- Values 0..2 trigger an attack after 1 tick; value 3 pauses 8 ticks.
+local ATTACK_BURST_TABLE: { number } = { 1, 2, 3, 0, 2, 3, 0, 1, 3, 0, 1, 2 }
+
+local OFFSETS_VERTICAL: { { number } } = { { 0, -1 }, { 0, 1 } }
+
+export type State = {
+    stance: number,
+    ai_wait: number,
+    shot_count: number,
+    attack_stuck: number,
+    burst_mode: number,
+    attack_pending: boolean,
+    distance: number,
+    place_retries: number,
+    place_step: number,
+    place_busy: boolean,
+    place_ready: boolean,
+    place_chip: Chip?,
+    place_target: Object?,
+    next_target: number,
+    sword_pick: number,
+}
+
+local function add_gauge(side: number, delta: number)
+    local g = battle.side_gauge(side) + delta
+    if g < 0 then
+        g = 0
+    elseif g > GAUGE_MAX then
+        g = GAUGE_MAX
+    end
+    battle.set_side_gauge(side, g)
+end
+
+local function enemy_target(side: number, s: State): Object?
+    local other = 1 - side
+    if s.next_target == 0 then
+        local obj = field.object_slot(other, 3)
+        if obj ~= nil then
+            return obj
+        end
+    end
+    return battle.player(other)
+end
+
+local function clear_place_state(s: State)
+    s.place_busy = false
+    s.place_ready = false
+    s.place_chip = nil
+    s.place_target = nil
+    s.place_retries = 0
+end
+
+local function fire_hand_chip(side: number, navi: Object, s: State): "chip" | "nothing"
+    clear_place_state(s)
+    -- Never clobber an active Move (`EngineAction::Move`) or `f1::MOVING` and panel reservations leak.
+    if navi:status("moving") then
+        return "nothing"
+    end
+    navi:set_request("chip", true)
+    if navi:use_chip() then
+        return "chip"
+    end
+    battle.advance_hand(side)
+    return "nothing"
+end
+
+-- BR4J `0x0800CF28` + `0x08025AAC` + `0x08025750`: walkable panel condition that also
+-- forbids incoming enemy attacks and (unless Fire or FloatShoes) Lava panels.
+local function safe_step_condition(navi: Object): (number, number)
+    local req, forbid = panels.step_condition(navi)
+    local side = bit32.band(navi.alliance, 1)
+    forbid = bit32.bor(forbid, ENEMY_ATTACK[side])
+    if not navi:status("float_shoe") and navi.element ~= ELEMENT_FIRE then
+        forbid = bit32.bor(forbid, PANEL_LAVA_FLAG)
+    end
+    return req, forbid
+end
+
+-- BR4J `0x080255E8`: panel has an enemy attack or enemy body (plus standing on active Lava/Poison hazard).
+local function panel_threatened(navi: Object, x: number, y: number, check_floor_hazard: boolean): boolean
+    if not field.valid(x, y) then
+        return false
+    end
+    local side = bit32.band(navi.alliance, 1)
+    if bit32.band(field.flags(x, y), ENEMY_THREAT[side]) ~= 0 then
+        return true
+    end
+    if check_floor_hazard and not navi:status("float_shoe") then
+        local p = field.panel(x, y)
+        if p ~= nil then
+            if p.kind == "poison" or (p.kind == "lava" and navi.element ~= ELEMENT_FIRE) then
+                return true
+            end
+        end
+    end
+    return false
+end
+
+-- BR4J `0x080255C0`: the panel 1 column ahead of `(x, y)` has an enemy attack.
+local function front_threatened(navi: Object, x: number, y: number): boolean
+    local fx = x + panels.enemy_direction(navi)
+    if not field.valid(fx, y) then
+        return false
+    end
+    local side = bit32.band(navi.alliance, 1)
+    return bit32.band(field.flags(fx, y), ENEMY_ATTACK[side]) ~= 0
+end
+
+-- BR4J `0x08027164`: any enemy body directly ahead in `navi`'s current row.
+local function enemy_ahead_in_row(navi: Object): boolean
+    local dir = panels.enemy_direction(navi)
+    local side = bit32.band(navi.alliance, 1)
+    local mask = ENEMY_BODY[side]
+    local x = navi.panel_x + dir
+    local y = navi.panel_y
+    while field.valid(x, y) do
+        if bit32.band(field.flags(x, y), mask) ~= 0 then
+            return true
+        end
+        x += dir
+    end
+    return false
+end
+
+-- BR4J `0x08025528` (`CannonAim`): desired formation cell `(target.x - dir * distance, target.y)`,
+-- clamped onto our side's back column or front-most owned column in `target.y`.
+local function cannon_aim(navi: Object, target: Object, distance: number): (number, number)
+    local side = bit32.band(navi.alliance, 1)
+    local dir = panels.enemy_direction(navi)
+    local ty = target.panel_y
+    local tx = target.panel_x - dir * distance
+
+    if field.valid(tx, ty) then
+        local p = field.panel(tx, ty)
+        if p ~= nil and p.alliance == side then
+            return tx, ty
+        end
+    else
+        local off_back = (side == 0 and tx < 1) or (side == 1 and tx > 6)
+        if off_back then
+            local back_x = if side == 0 then 1 else 6
+            local p = field.panel(back_x, ty)
+            if p ~= nil and p.alliance == side then
+                return back_x, ty
+            end
+        end
+    end
+
+    -- BR4J `0x0800AA0A`: scan from the enemy edge back to find our front-most panel in row `ty`.
+    local start_x, end_x, step_x = 6, 1, -1
+    if side == 1 then
+        start_x, end_x, step_x = 1, 6, 1
+    end
+    for x = start_x, end_x, step_x do
+        local p = field.panel(x, ty)
+        if p ~= nil and p.alliance == side then
+            return x, ty
+        end
+    end
+    return navi.panel_x, navi.panel_y
+end
+
+-- Start a 1-panel Controller-3 step (`0x08024BAC` with end_lag = 0) and arm post-step pause (`0x080241D8`: 0..=7).
+local function commit_step(navi: Object, s: State, tx: number, ty: number): boolean
+    if not navi:can_move() then
+        return false
+    end
+    navi:start_move_to(tx, ty, 0)
+    -- BR4J `0x080241D8` + `0x08028082` (`sub #1; bge` counts down `wait + 1` idle ticks: 1..=8).
+    s.ai_wait = 1 + bit32.band(battle.rng_positive(), 7)
+    return true
+end
+
+-- BR4J `0x08025764`: step 1 orthogonal panel toward `(tx, ty)` onto a safe walkable cell.
+local function step_toward(navi: Object, s: State, tx: number, ty: number): boolean
+    if not navi:can_move() then
+        return false
+    end
+    local cx, cy = navi.panel_x, navi.panel_y
+    local dx = if tx > cx then 1 elseif tx < cx then -1 else 0
+    local dy = if ty > cy then 1 elseif ty < cy then -1 else 0
+    if dx == 0 and dy == 0 then
+        return false
+    end
+    local req, forbid = safe_step_condition(navi)
+    local cand_x: { number } = {}
+    local cand_y: { number } = {}
+    if dx ~= 0 and field.check(cx + dx, cy, req, forbid) then
+        table.insert(cand_x, cx + dx)
+        table.insert(cand_y, cy)
+    end
+    if dy ~= 0 and field.check(cx, cy + dy, req, forbid) then
+        table.insert(cand_x, cx)
+        table.insert(cand_y, cy + dy)
+    end
+    local n = #cand_x
+    if n == 0 then
+        return false
+    end
+    local pick = if n == 1 then 1 else (battle.rng_positive() % n) + 1
+    return commit_step(navi, s, cand_x[pick], cand_y[pick])
+end
+
+-- BR4J `0x08025718` / `0x080256A0` / `0x080256DC`: step 1 orthogonal panel from an offset list.
+local function step_adjacent(navi: Object, s: State, offsets: { { number } }): boolean
+    if not navi:can_move() then
+        return false
+    end
+    local cx, cy = navi.panel_x, navi.panel_y
+    local req, forbid = safe_step_condition(navi)
+    local cand_x: { number } = {}
+    local cand_y: { number } = {}
+    for _, d in offsets do
+        local nx, ny = cx + d[1], cy + d[2]
+        if field.valid(nx, ny) and field.check(nx, ny, req, forbid) then
+            table.insert(cand_x, nx)
+            table.insert(cand_y, ny)
+        end
+    end
+    local n = #cand_x
+    if n == 0 then
+        return false
+    end
+    local pick = if n == 1 then 1 else (battle.rng_positive() % n) + 1
+    return commit_step(navi, s, cand_x[pick], cand_y[pick])
+end
+
+local function dodge_vertical(navi: Object, s: State): boolean
+    return step_adjacent(navi, s, OFFSETS_VERTICAL)
+end
+
+local function dodge_4dir(navi: Object, s: State): boolean
+    local dir = panels.enemy_direction(navi)
+    return step_adjacent(navi, s, { { 0, -1 }, { 0, 1 }, { -dir, 0 }, { dir, 0 } })
+end
+
+local function dodge_ud_back(navi: Object, s: State): boolean
+    local dir = panels.enemy_direction(navi)
+    return step_adjacent(navi, s, { { 0, -1 }, { 0, 1 }, { -dir, 0 } })
+end
+
+-- BR4J `0x080284D6`: pick next R-attack burst/pause step from `0x0802851C`.
+local function schedule_rockman_attack(s: State)
+    local idx = s.burst_mode * 2 + (battle.rng_positive() % 4) + 1
+    local next_mode = ATTACK_BURST_TABLE[idx] or 0
+    s.burst_mode = next_mode
+    if next_mode < 3 then
+        s.ai_wait = 1
+        s.attack_pending = true
+    else
+        s.ai_wait = 8
+        s.attack_pending = false
+    end
+end
+
+local function fire_rockman_attack(side: number, navi: Object, s: State)
+    local use_charged = s.shot_count >= 2
+    if use_charged then
+        s.shot_count = 0
+        add_gauge(side, GAUGE_CHARGE_GAIN)
+        navi:start_weapon(charged_shot.weapon, 1)
+    else
+        s.shot_count += 1
+        add_gauge(side, GAUGE_BUSTER_GAIN)
+        navi:start_weapon(buster.weapon, 1)
+    end
+end
+
+-- BR4J `0x08027F6C` (`Controller3DefaultAI`): 1-panel formation tracking & hazard avoidance.
+local function run_default_ai(navi: Object, target: Object, s: State)
+    local aim_x, aim_y = cannon_aim(navi, target, math.max(1, s.distance))
+    if navi.panel_x == aim_x and navi.panel_y == aim_y then
+        if panel_threatened(navi, navi.panel_x, navi.panel_y, true) then
+            if dodge_4dir(navi, s) then
+                return
+            end
+        end
+        if front_threatened(navi, navi.panel_x, navi.panel_y) then
+            dodge_vertical(navi, s)
+        end
+        return
+    end
+
+    if not panel_threatened(navi, aim_x, aim_y, false) then
+        if not front_threatened(navi, aim_x, aim_y) then
+            if step_toward(navi, s, aim_x, aim_y) then
+                s.attack_stuck = 0
+                return
+            end
+            if dodge_vertical(navi, s) then
+                return
+            end
+        end
+    else
+        if front_threatened(navi, navi.panel_x, navi.panel_y) then
+            if dodge_ud_back(navi, s) then
+                return
+            end
+        end
+    end
+
+    if panel_threatened(navi, navi.panel_x, navi.panel_y, true) then
+        dodge_4dir(navi, s)
+    end
+end
+
+-- BR4J `0x08028254` (`Controller3AttackAI`, R-attack stance): 1-panel alignment, dodging, and firing.
+local function run_attack_ai(navi: Object, target: Object, s: State)
+    local aim_x, aim_y = cannon_aim(navi, target, math.max(1, s.distance))
+    if navi.panel_x == aim_x and navi.panel_y == aim_y then
+        if panel_threatened(navi, navi.panel_x, navi.panel_y, true) then
+            if dodge_4dir(navi, s) then
+                return
+            end
+        end
+        if front_threatened(navi, navi.panel_x, navi.panel_y) then
+            if dodge_vertical(navi, s) then
+                return
+            end
+        else
+            schedule_rockman_attack(s)
+            return
+        end
+    elseif not panel_threatened(navi, aim_x, aim_y, false) then
+        if not front_threatened(navi, aim_x, aim_y) then
+            if step_toward(navi, s, aim_x, aim_y) then
+                s.attack_stuck = 0
+                return
+            end
+            s.attack_stuck += 1
+            if s.attack_stuck > 5 then
+                s.attack_stuck = 0
+                schedule_rockman_attack(s)
+                return
+            end
+            if dodge_vertical(navi, s) then
+                return
+            end
+        end
+    else
+        if front_threatened(navi, navi.panel_x, navi.panel_y) then
+            if dodge_4dir(navi, s) then
+                return
+            end
+        end
+    end
+
+    if panel_threatened(navi, navi.panel_x, navi.panel_y, true) then
+        if dodge_4dir(navi, s) then
+            return
+        end
+    end
+
+    if enemy_ahead_in_row(navi) then
+        schedule_rockman_attack(s)
+    end
+end
+
+-- Idle controller hook (`hooks.controller`): drives RockMan automatically.
+function ai.controller(side: number, navi: Object, s: State): "nothing" | "chip" | "buster" | "moved"
+    -- 1. Execute queued Battle Chips in hand (highest priority; preserves R stance per BR4J 0x08028100).
+    local chip = navi:next_chip()
+    if chip ~= nil then
+        s.attack_pending = false
+        if not navi:chips_enabled() then
+            return "nothing"
+        end
+        if s.place_chip ~= chip then
+            s.place_busy = false
+            s.place_ready = false
+            s.place_chip = chip
+            s.place_target = nil
+            s.place_retries = 0
+        end
+        local ab = (chip :: any).auto_battle
+        local target = enemy_target(side, s)
+        if ab ~= nil and target ~= nil then
+            -- BR4J `0x080B8A26` -> `0x080B8A3A`: after 5 failed positioning cycles, fire on the
+            -- *next* idle tick (after any fallback wander move has finished), never on the same tick.
+            if s.place_retries >= MAX_PLACE_RETRIES then
+                return fire_hand_chip(side, navi, s)
+            end
+            if not s.place_busy or s.place_target == nil then
+                place.start(s :: any, chip, target)
+            end
+            if place.step(navi, s :: any) then
+                return "nothing"
+            end
+            if s.place_ready then
+                if navi:status("moving") then
+                    return "nothing"
+                end
+                return fire_hand_chip(side, navi, s)
+            end
+            s.place_retries += 1
+            return "nothing"
+        end
+        -- Program Advance or chip without auto_battle metadata: step 1 panel toward enemy row, then fire.
+        if target ~= nil and navi.panel_y ~= target.panel_y and s.place_retries < 2 then
+            s.place_retries += 1
+            if step_toward(navi, s, navi.panel_x, target.panel_y) then
+                return "nothing"
+            end
+        end
+        return fire_hand_chip(side, navi, s)
+    end
+
+    -- Clear any stale chip placement state once hand is empty.
+    clear_place_state(s)
+
+    -- 2. L Guard stance (`0x080284A8`): raise Shield (costs 0x0B00 gauge) and return to neutral.
+    if s.stance == 2 then
+        add_gauge(side, -GAUGE_GUARD_COST)
+        s.stance = 0
+        s.attack_pending = false
+        s.attack_stuck = 0
+        navi:start_weapon(guards.shield, 1)
+        return "nothing"
+    end
+
+    -- Wait countdown between steps / attack bursts (`0x08028082` / `0x080283AE`).
+    if s.ai_wait > 0 then
+        s.ai_wait -= 1
+        return "nothing"
+    end
+
+    -- 3. R Attack stance (`0x08028254`): execute queued burst shot or step 1 panel & aim.
+    if s.stance == 1 then
+        if s.attack_pending then
+            s.attack_pending = false
+            s.attack_stuck = 0
+            fire_rockman_attack(side, navi, s)
+            return "nothing"
+        end
+        local enemy = battle.player(1 - side)
+        if enemy ~= nil then
+            run_attack_ai(navi, enemy, s)
+        end
+        return "nothing"
+    end
+
+    -- 4. Neutral Controller-3 movement (`0x08027F6C`): 1-panel formation & threat avoidance.
+    s.attack_pending = false
+    local enemy = battle.player(1 - side)
+    if enemy ~= nil then
+        run_default_ai(navi, enemy, s)
+    end
+    return "nothing"
+end
+
+return ai
