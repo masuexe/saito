@@ -1075,14 +1075,38 @@ impl LivePlayer {
     }
 }
 
-/// In EXE4.5 Controller-3, `R` stance is persistent; when a Practice dummy switches back
-/// to `StandsStill` mid-battle, pulse `R` once to cancel any active `R` stance.
+fn stance_button(stance: u8) -> u16 {
+    match stance {
+        1 => keys::R,
+        2 => keys::L,
+        _ => 0,
+    }
+}
+
+/// Practice uses the strongest equipped shot and only requests a shield
+/// if it is equipped and the corresponding stance is not already active.
+pub fn real_op_practice_buttons(b: &Battle, side: u8, stance: u8) -> (u16, Option<u16>) {
+    use saito_content_api::{FieldType, FieldValue};
+
+    let Some((schema, block)) = b.rules_setup(side) else { return (0, None) };
+    let action = |name: &str| {
+        let place = schema.place(schema.index_of(name)?);
+        let (FieldType::Enum(names), FieldValue::Enum(i)) = (place.ty(), block.get_at(place)) else { return None };
+        names.get(i as usize).map(String::as_str)
+    };
+    let bindings = [(keys::R, action("action_r")), (keys::L, action("action_l"))];
+    let button = |name: &str| bindings.iter().find_map(|&(key, value)| (value == Some(name)).then_some(key));
+    let attack = button("charge").or_else(|| button("buster")).unwrap_or(0);
+    (attack, button("shield").filter(|&key| key != stance_button(stance)))
+}
+
+/// Toggle off either persistent shot when the dummy switches to StandsStill.
 fn real_op_cancel_stance(b: &Battle, side: usize) -> u16 {
     if b.round.mode != mode::FIGHTING || b.is_dimmed() || (b.inputs[side].held & keys::GBA) != 0 {
         return 0;
     }
     match b.real_op_hud[side] {
-        Some(hud) if !hud.shuffling && !hud.pa_mode && hud.stance == 1 => keys::R,
+        Some(hud) if !hud.shuffling && !hud.pa_mode => stance_button(hud.stance),
         _ => 0,
     }
 }
@@ -1098,7 +1122,7 @@ fn real_op_chip_cost(b: &Battle, chip: ChipHandle) -> u16 {
 
 /// Controller-3 Real Operation button driver for Practice opponents (`MovesAround` /
 /// `AttacksAtRandom`): in EXE4.5 D-pad only shifts the chip cursor and `B` burns gauge
-/// on a 50-frame deck shuffle, so neutral Controller-3 Navis hold formation until `R`
+/// on a 50-frame deck shuffle, so neutral Controller-3 Navis hold formation until a shot
 /// or `A` is pulsed. Emits single-tick rising-edge pulses (`b.inputs[side].held == 0`).
 fn real_op_fight_buttons(b: &Battle, side: usize, play_chips: bool, mashed: u16, ticks: u32) -> u16 {
     if b.round.mode != mode::FIGHTING || b.is_dimmed() || (b.inputs[side].held & keys::GBA) != 0 {
@@ -1110,8 +1134,9 @@ fn real_op_fight_buttons(b: &Battle, side: usize, play_chips: bool, mashed: u16,
     if hud.shuffling || hud.pa_mode {
         return 0;
     }
+    let (attack, shield) = real_op_practice_buttons(b, side as u8, hud.stance);
     if hud.stance == 0 {
-        return keys::R;
+        return attack;
     }
     if !play_chips {
         return 0;
@@ -1141,8 +1166,8 @@ fn real_op_fight_buttons(b: &Battle, side: usize, play_chips: bool, mashed: u16,
         }
     }
 
-    if hud.stance != 2 && gauge >= 0x0B00 && (mashed & keys::L) != 0 && ticks.is_multiple_of(45) {
-        return keys::L;
+    if let Some(key) = shield && gauge >= 0x0B00 && (mashed & key) != 0 && ticks.is_multiple_of(45) {
+        return key;
     }
 
     0
@@ -3190,30 +3215,33 @@ mod tests {
         let (atk_p0, atk_p1, atk_r, atk_deck) = run(InFight::AttacksAtRandom);
         assert!(atk_r && atk_p0 && atk_p1 && atk_deck < 30, "AttacksAtRandom activates R, moves, and plays chips: ({atk_p0}, {atk_p1}, {atk_r}, {atk_deck})");
 
-        // Switching from MovesAround back to StandsStill mid-battle cancels persistent R stance.
-        let mut live = LivePlayer::against(
-            Set::of(&content, &m, 11),
-            Opponent { in_fight: InFight::MovesAround, on_custom_screen: OnCustomScreen::PicksFirst },
-            11,
-        );
-        let mut b = live.start();
-        let mut entered_r = false;
-        for _ in 0..300 {
-            let Some(step) = live.next(&b, PlayerTick::default()) else { break };
-            b.tick(&step.input, step.events);
-            live.follow(&b);
-            if b.real_op_hud[1].is_some_and(|h| h.stance == 1) {
-                entered_r = true;
-                break;
+        let builds = saito_match::build::Builds::of(&content, &m.game).unwrap();
+        for (action, expected) in [("charge", 1), ("shield", 2)] {
+            builds.take_preset(&content, &mut m.sides[1], "action_r", action).unwrap();
+            let mut live = LivePlayer::against(
+                Set::of(&content, &m, 11),
+                Opponent { in_fight: InFight::MovesAround, on_custom_screen: OnCustomScreen::PicksFirst },
+                11,
+            );
+            let mut b = live.start();
+            let mut entered_attack = false;
+            for _ in 0..300 {
+                let Some(step) = live.next(&b, PlayerTick::default()) else { break };
+                b.tick(&step.input, step.events);
+                live.follow(&b);
+                if b.real_op_hud[1].is_some_and(|h| h.stance == expected) {
+                    entered_attack = true;
+                    break;
+                }
             }
+            assert!(entered_attack, "MovesAround should enter its equipped attack stance");
+            live.set_opponent(Opponent { in_fight: InFight::StandsStill, on_custom_screen: OnCustomScreen::PicksFirst });
+            for _ in 0..20 {
+                let Some(step) = live.next(&b, PlayerTick::default()) else { break };
+                b.tick(&step.input, step.events);
+                live.follow(&b);
+            }
+            assert_eq!(b.real_op_hud[1].map(|h| h.stance), Some(0), "switching to StandsStill cancels either persistent attack stance");
         }
-        assert!(entered_r, "MovesAround should enter R stance");
-        live.set_opponent(Opponent { in_fight: InFight::StandsStill, on_custom_screen: OnCustomScreen::PicksFirst });
-        for _ in 0..20 {
-            let Some(step) = live.next(&b, PlayerTick::default()) else { break };
-            b.tick(&step.input, step.events);
-            live.follow(&b);
-        }
-        assert_eq!(b.real_op_hud[1].map(|h| h.stance), Some(0), "switching to StandsStill cancels persistent R stance");
     }
 }
