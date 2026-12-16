@@ -112,6 +112,11 @@ pub fn ready_battle_at(
     };
     let idle = PlayerTick::default();
     for _ in 0..500 {
+        if b.tactics.is_some() {
+            let inputs = [0, 1].map(|side| PlayerTick::buttons(b.tactics_auto_dismiss_keys(side).unwrap_or(0)));
+            b.tick(&inputs, TickEvents::default());
+            continue;
+        }
         let t0 = if b.custom.sides[0]
             .screen
             .as_ref()

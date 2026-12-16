@@ -171,6 +171,9 @@ pub struct FlowRules {
     /// older EXE4.5 content packs and `0.22.0` replays on their exact original flow/digest.
     #[serde(default)]
     tactics: RuleExtension<bool>,
+    /// Require the opening tactics exchange. Older packs only open tactics on UP/DOWN.
+    #[serde(default)]
+    opening_tactics: RuleExtension<bool>,
 }
 
 impl FlowRules {
@@ -182,6 +185,10 @@ impl FlowRules {
     /// Whether this content pack enables the EXE4.5 UP/DOWN Tactics menu.
     pub fn tactics(&self) -> bool {
         self.real_operation.0 && self.tactics.0
+    }
+
+    pub fn opening_tactics(&self) -> bool {
+        self.tactics() && self.opening_tactics.0
     }
 }
 

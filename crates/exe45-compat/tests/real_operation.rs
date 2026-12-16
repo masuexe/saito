@@ -99,9 +99,90 @@ fn advance_to_fight(b: &mut Battle) {
         if b.round.mode == mode::FIGHTING && b.real_op_hud[0].is_some() && b.gauge_for(0) > 0 {
             return;
         }
-        step(b, 0, 0);
+        step(b, b.tactics_auto_dismiss_keys(0).unwrap_or(0), b.tactics_auto_dismiss_keys(1).unwrap_or(0));
     }
     panic!("battle never entered active Real Operation fight (mode={})", b.round.mode);
+}
+
+#[test]
+fn opening_waits_for_both_tactics_before_battle_start() {
+    use saito_battle::tactics::TacticsPhase;
+    use saito_content_api::{AssetKind, keys::local};
+
+    fn banner(b: &Battle) -> Option<&str> {
+        let id = b.banner_for(0)?;
+        Some(local(b.content.assets.name(AssetKind::Banner, id.0).unwrap()))
+    }
+
+    let content = saito_match::testing::exe45_content();
+    let mut m = saito_match::file::parse(&content, STARTER_FOLDER_TOML).unwrap();
+    for round in 0u8..=3 {
+        // Round zero is a single battle. The other cases start each round of a BO3.
+        if round == 1 {
+            m.rounds.resize(3, m.rounds[0].clone());
+        }
+        let mut setup = m.round(&content, 7);
+        setup.score.round = round.saturating_sub(1);
+        let mut b = Battle::new(setup, content.clone());
+        let mut numbered = false;
+        for _ in 0..300 {
+            step(&mut b, 0, 0);
+            if let Some(name) = banner(&b) {
+                assert_eq!(name, "battle-number-start");
+                assert_ne!(b.round.intro_bits & 2, 0, "both Navis must have appeared");
+                assert_eq!(b.round.round, round);
+                numbered = true;
+            }
+            if b.tactics.is_some() {
+                break;
+            }
+        }
+        assert_eq!(numbered, round != 0);
+        let t = b.tactics.as_ref().expect("tactics open without directional input");
+        for (side, st) in t.sides.iter().enumerate() {
+            assert_eq!(st.mask, 3);
+            assert_eq!(st.phase, TacticsPhase::Opening { to_target: true });
+            assert_eq!(st.targets.first().copied(), b.player(side as u8 ^ 1));
+        }
+
+        // Leave the other player on Target until the first player's window has closed.
+        let mut waiting_ticks = 0;
+        let mut saw_distance = [false; 2];
+        for _ in 0..180 {
+            let Some(t) = &b.tactics else { break };
+            assert!(b.paused);
+            assert_eq!(banner(&b), None);
+            assert_eq!(b.round.battle_time, 0);
+            assert_eq!(b.real_op_tactics[0].target, None, "no partial commit");
+            for (side, st) in t.sides.iter().enumerate() {
+                saw_distance[side] |= st.phase == TacticsPhase::Distance;
+            }
+            if t.sides[0].phase == TacticsPhase::Waiting && waiting_ticks < 20 {
+                assert_eq!(t.sides[1].phase, TacticsPhase::Target);
+                waiting_ticks += 1;
+            }
+            let left = b.tactics_auto_dismiss_keys(0).unwrap_or(0);
+            let right = if waiting_ticks == 20 { b.tactics_auto_dismiss_keys(1).unwrap_or(0) } else { 0 };
+            step(&mut b, left, right);
+        }
+        assert_eq!(saw_distance, [true; 2]);
+        assert_eq!(waiting_ticks, 20);
+        assert!(b.tactics.is_none() && b.paused);
+        assert_eq!(b.real_op_tactics[0].target, b.player(1));
+        assert_eq!(b.real_op_tactics[1].target, b.player(0));
+        step(&mut b, 0, 0);
+        assert_eq!(banner(&b), Some("battle-start"));
+        for _ in 0..100 {
+            if !b.paused {
+                break;
+            }
+            assert_eq!(b.round.battle_time, 0);
+            assert_eq!(b.gauge_for(0), 0);
+            step(&mut b, 0, 0);
+        }
+        assert!(b.round.battle_time > 0);
+        assert_eq!(banner(&b), None);
+    }
 }
 
 #[test]
