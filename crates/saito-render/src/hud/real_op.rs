@@ -1,15 +1,16 @@
-//! Controller 3's chip selector. A single console uses BR4J's bottom row.
+//! Controller 3's battlefield reticle and chip selector. A single console uses BR4J's bottom row.
 //! Both consoles share the field, so each gets a column below its own HP.
 
 use super::{FRONT_LAYER, HudState, block, name_glyphs, result_started};
 use crate::audit::Problems;
 use crate::compose::{Anchor, Layer, SpritePart};
-use crate::objects::SpriteList;
+use crate::objects::{SpriteList, View, project, project_fine};
 use crate::seat::{Seat, Shows};
 use crate::textlayer::{Align, Ink, Plane, Rect, TextItem, TextSink};
 use crate::vfont::Role;
-use saito_assets::{Hud, Palette, RealOpBar};
+use saito_assets::{Bundle, Hud, Palette, RealOpBar};
 use saito_battle::{Battle, content::ChipClass};
+use saito_battle::tactics::is_valid_target;
 use saito_content_api::RealOpHud;
 
 const WIDTH: i32 = 80;
@@ -21,6 +22,48 @@ pub(super) fn bar<'a>(b: &Battle, hud: &'a Hud, seat: Seat) -> Option<&'a RealOp
     // In a shared view BG0 is available only on the field. During custom
     // selection it belongs to the opponent names.
     hud.real_op_bar.as_ref().filter(|_| (!seat.both() || seat.shows == Shows::Own) && b.tactics.is_none() && !result_started(b))
+}
+
+// BR4J actor 0x82 (0x080B401C / 0x080B4052). Each console sees its own
+// committed target. Both consoles use the same field projection in spectator mode.
+pub(super) fn draw_reticle<'a>(b: &Battle, assets: &'a Bundle, side: u8, view: &View, list: &mut SpriteList<'a>) {
+    let other = side ^ 1;
+    if b.round.battle_time == 0 || b.is_battle_over() || !b.sees(side, other) {
+        return;
+    }
+    let targets = [b.real_op_tactics[side as usize].target, b.player(other)];
+    let Some(r) = targets.into_iter().flatten().find(|&r| is_valid_target(b, side, r)) else { return };
+    let o = b.objects.get(r);
+    // MegaMan's signed Y at 0x080B40FC is his chip-icon offset (-55).
+    // Keep the half pixel in Z. Nameless field objects use their own origin.
+    let lift = b.content.identity(o.identity).chip_icons_at.map_or(0, |(_, y)| (-i32::from(y) - 16) << 15);
+    let pos = (o.pos.x, o.pos.y, o.pos.z.wrapping_add(lift));
+    let p = project(pos, view);
+    let fine = project_fine(pos, view);
+    let Some(sheet) = assets.sprite(0x10, 0x55) else { return };
+    let Some(frames) = sheet.animations.first() else { return };
+    let Some(frame) = frames.get(sheet.frame_index(0, b.round.battle_time, true)) else { return };
+    let Some((parts, tiles, palettes)) = crate::lookups::frame_parts(sheet, frame) else { return };
+    let Some(palette) = palettes.first() else { return };
+    let palette = palette.map(|c| crate::compose::apply_fade(c, view.fade));
+    // Adding 20 to both Y and Z puts the ring in front without moving it on screen.
+    let bucket = p.ground + 20 + 0x40 + 2;
+    list.anchor = Anchor::CENTER;
+    let group = parts
+        .iter()
+        .map(|part| {
+            let x = p.x + i32::from(part.x);
+            let y = p.y + i32::from(part.y);
+            let sprite = SpritePart {
+                first_tile: part.tile as usize,
+                hflip: part.hflip,
+                vflip: part.vflip,
+                ..block(tiles, part.width, part.height, palette, x, y)
+            };
+            (2, bucket, sprite, (fine.x, fine.y))
+        })
+        .collect();
+    list.insert_placed_group(group);
 }
 
 // BR4J 0x080166CC and 0x080166E4. Other classes use the first pair.

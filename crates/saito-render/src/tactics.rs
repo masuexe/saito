@@ -876,6 +876,47 @@ mod tests {
         assert_eq!(seen, ["round_start", "battle_start"]);
         assert!(b.gauge_for(0) > 0);
 
+        // BR4J 10-55 has two greens. On the first frame the mirrored halves
+        // overlap by a pixel, with the top arc 19 + 16 px above MegaMan's feet.
+        let ring = |frame: &crate::render::Frame| {
+            frame.pixels.iter().enumerate()
+                .filter_map(|(i, &c)| matches!(c, 0x03C1 | 0x1B02).then_some((i % frame.size.width, i / frame.size.width)))
+                .collect::<Vec<_>>()
+        };
+        {
+            let mut live = b.clone();
+            let mut render = |b: &Battle| ring(&renderer.render(b, [None, None]));
+            live.round.battle_time = 1;
+            let first = render(&live);
+            assert_eq!(first.len(), 184);
+            assert!(first.contains(&(179, 73)));
+            assert!(first.iter().all(|&(x, y)| (164..=194).contains(&x) && (73..=104).contains(&y)));
+            live.round.battle_time = 6;
+            assert_eq!(render(&live), first);
+            live.round.battle_time = 7;
+            assert_ne!(render(&live), first);
+            live.round.battle_time = 25;
+            assert_eq!(render(&live), first);
+
+            let cube = saito_battle::behavior::spawn_kind(&mut live, "rock", Default::default()).unwrap();
+            live.create_collision(cube);
+            live.field.objects.slots[3] = Some(cube);
+            live.objects.get_mut(cube).hp = 200;
+            live.real_op_tactics[0].target = Some(cube);
+            assert!(render(&live).contains(&(119, 64)));
+            live.objects.get_mut(cube).hp = 0;
+            assert_eq!(render(&live), first);
+
+            live.setup.local_side = 1;
+            let enemy = live.player(0).unwrap();
+            live.objects.get_mut(enemy).pos.z += 5 << 16;
+            assert_eq!(render(&live), first.iter().map(|&(x, y)| (x, y - 5)).collect::<Vec<_>>());
+            let viewer = live.player(1).unwrap();
+            let collision = live.objects.get(viewer).collision.unwrap();
+            live.collision.get_mut(collision).f1 |= saito_battle::collision::f1::BLIND;
+            assert!(render(&live).is_empty());
+        }
+
         // The same live hand as a single bottom row and as two spectator
         // columns. Give the shared star icons distinct, unselected names.
         {
@@ -897,6 +938,8 @@ mod tests {
             for width in [240, 284, 400] {
                 renderer.size = crate::compose::Size::new(width, 160);
                 let both = renderer.render(&live, [None, None]);
+                let rings = ring(&both);
+                assert!(rings.contains(&(width / 2 - 61, 73)) && rings.contains(&(width / 2 + 59, 73)));
                 let labels = both.text.iter().filter(|t| t.role == Role::FittedCell).map(|t| (t.text.as_str(), t.rect)).collect::<Vec<_>>();
                 for (side, names) in [["萝露", "加农炮", "剑"], ["剑", "加农炮", "布鲁斯"]].into_iter().enumerate() {
                     let x = if side == 0 { 8 } else { width as i32 - 72 };
