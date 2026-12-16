@@ -171,16 +171,6 @@ component PlaceView inherits Rectangle {
     // Its number in its list, as it shows (shifted, the place's it shows at), and optional weight badge ("4×", "2×", "1×").
     in property <int> number;
     in property <string> badge;
-    DropGap {
-        x: 0;
-        y: 0;
-        width: root.width;
-        height: root.height;
-        visible: root.gap;
-
-        Rectangle { }  // (Copied in: docs/app.md §14.)
-    }
-
     Label {
         x: 0;
         y: 6px;
@@ -201,6 +191,9 @@ component PlaceView inherits Rectangle {
         font-family: Theme.body;
         font-size: 11px;
         font-weight: 600;
+        stroke: Theme.text-stroke;
+        stroke-width: 1px;
+        stroke-style: outside;
         horizontal-alignment: right;
         vertical-alignment: center;
     }
@@ -219,13 +212,23 @@ component PlaceView inherits Rectangle {
         tag-tone: root.line.tag-tone;
         locked: root.line.locked;
         padded: root.line.padded;
-        chosen: root.chosen;
+        chosen: root.chosen && !root.gap;
         hover: !Theme.handheld && hit.has-hover && !PlaceDrag.on && !PlaceDrag.filling;
         big: Theme.handheld;
         animate x, y {
             duration: PlaceDrag.on ? Theme.quick : 0ms;
             easing: ease-out;
         }
+    }
+
+    DropGap {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        visible: root.gap;
+
+        Rectangle { }  // (Copied in: docs/app.md §14.)
     }
 
     hit := Focusable {
@@ -276,6 +279,9 @@ component AutoLibraryRowView inherits Rectangle {
         font-family: Theme.body;
         font-size: Theme.handheld ? 14px : 12px;
         font-weight: 600;
+        stroke: Theme.text-stroke;
+        stroke-width: 1px;
+        stroke-style: outside;
         vertical-alignment: center;
         overflow: elide;
     }
@@ -296,6 +302,9 @@ component AutoLibraryRowView inherits Rectangle {
         font-family: Theme.body;
         font-size: 12px;
         font-weight: root.row-data.refused || root.row-data.warn ? 500 : 400;
+        stroke: Theme.text-stroke;
+        stroke-width: 1px;
+        stroke-style: outside;
         horizontal-alignment: right;
         vertical-alignment: center;
         overflow: elide;
@@ -311,6 +320,9 @@ component AutoLibraryRowView inherits Rectangle {
         font-family: Theme.mono;
         font-size: Theme.handheld ? 11px : 12px;
         font-weight: 500;
+        stroke: Theme.text-stroke;
+        stroke-width: 1px;
+        stroke-style: outside;
         horizontal-alignment: right;
         vertical-alignment: center;
     }
@@ -324,6 +336,9 @@ component AutoLibraryRowView inherits Rectangle {
         font-family: Theme.mono;
         font-size: 12px;
         font-weight: 500;
+        stroke: Theme.text-stroke;
+        stroke-width: 1px;
+        stroke-style: outside;
         horizontal-alignment: right;
         vertical-alignment: center;
     }

@@ -101,15 +101,18 @@ component TrackRowView inherits Rectangle {
         background: Theme.cursor;
     }
 
-    // Play marker or track index.
+    // Track index (kept visible and highlighted while playing — `Theme.mono` has no ▶ glyph).
     Mono {
         x: 10px;
         width: 28px;
         height: parent.height;
-        text: root.track.playing ? "▶" : root.track.number;
+        text: root.track.number;
         color: root.track.playing ? Theme.cursor : Theme.muted;
         font-size: 12px;
         font-weight: root.track.playing ? 700 : 500;
+        stroke: Theme.text-stroke;
+        stroke-width: 1px;
+        stroke-style: outside;
         horizontal-alignment: center;
     }
 
@@ -146,6 +149,9 @@ component TrackRowView inherits Rectangle {
         Value {
             text: root.track.title;
             color: root.track.playing ? Theme.cursor : Theme.text;
+            stroke: Theme.text-stroke;
+            stroke-width: 1px;
+            stroke-style: outside;
             horizontal-stretch: 1;
             overflow: elide;
         }
@@ -207,6 +213,9 @@ component TrackRowView inherits Rectangle {
             text: root.track.favorite ? "★" : "☆";
             color: root.track.favorite ? Theme.code : (star-hit.has-hover ? Theme.text : Theme.muted);
             font-size: 18px;
+            stroke: Theme.text-stroke;
+            stroke-width: 1px;
+            stroke-style: outside;
             horizontal-alignment: center;
             vertical-alignment: center;
         }

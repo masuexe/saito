@@ -108,6 +108,9 @@ export component Chevron inherits Path {
 
 // A label: 11, capitals (its text is set so: `I18n.upper`), tracked.
 export component Label inherits Text {
+    stroke: Theme.text-stroke;
+    stroke-width: 1px;
+    stroke-style: outside;
     // (A label hidden isn't cut, whatever room it is left: a phone's Patch cards tab hides its title in none.)
     property <bool> over: Theme.audit && self.visible && self.preferred-width > self.width + 0.5px;
     color: Theme.muted;
@@ -126,7 +129,7 @@ export component Label inherits Text {
 
 // A line that says what its label can't (what a setting changes, what happens next): 13, muted, wrapped.
 export component Note inherits Text {
-    stroke: #020b16ed;
+    stroke: Theme.text-stroke;
     stroke-width: 1px;
     stroke-style: outside;
     property <bool> over: Theme.audit && self.preferred-height > self.height + 0.5px;
@@ -1545,13 +1548,15 @@ export component RowBack inherits Rectangle {
     in property <bool> chosen;
     in property <bool> hover;
     Rectangle {
-        background: root.chosen ? @linear-gradient(90deg, Theme.tint 0%, Theme.clear 85%) : root.hover ? @linear-gradient(90deg, Theme.tint-hover 0%, Theme.clear 85%) : transparent;
+        background: root.chosen ? @linear-gradient(90deg, Theme.raised.mix(Theme.cursor, 0.84) 0%, Theme.raised 85%) : root.hover ? @linear-gradient(90deg, Theme.tint-hover 0%, Theme.clear 85%) : transparent;
+        border-width: root.chosen ? 1px : 0px;
+        border-color: root.chosen ? Theme.line : transparent;
     }
 
     Rectangle {
         x: 0;
-        width: 2px;
-        background: root.chosen ? Theme.cursor : transparent;
+        width: root.chosen ? 4px : 0px;
+        background: root.chosen ? Theme.active-border : transparent;
     }
 }
 

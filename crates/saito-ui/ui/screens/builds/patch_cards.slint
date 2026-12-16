@@ -221,6 +221,9 @@ component SlotName inherits Rectangle {
         font-family: Theme.mono;
         font-size: 11px;
         font-weight: 700;
+        stroke: Theme.text-stroke;
+        stroke-width: 1px;
+        stroke-style: outside;
         horizontal-alignment: center;
         vertical-alignment: center;
     }
@@ -456,13 +459,21 @@ component InstalledRowView inherits Rectangle {
         }
 
         Rectangle {
-            background: root.chosen ? @linear-gradient(90deg, Theme.tint 0%, Theme.clear 85%) : touch.has-hover ? @linear-gradient(90deg, Theme.tint-hover 0%, Theme.clear 85%) : transparent;
+            x: root.lifted ? 1px : 0px;
+            y: root.lifted ? 1px : 0px;
+            width: parent.width - (root.lifted ? 2px : 0px);
+            height: parent.height - (root.lifted ? 2px : 0px);
+            background: root.chosen ? (root.lifted ? @linear-gradient(90deg, Theme.tint 0%, Theme.clear 85%) : @linear-gradient(90deg, Theme.raised.mix(Theme.cursor, 0.84) 0%, Theme.raised 85%)) : touch.has-hover ? @linear-gradient(90deg, Theme.tint-hover 0%, Theme.clear 85%) : transparent;
+            border-width: root.chosen && !root.lifted ? 1px : 0px;
+            border-color: root.chosen && !root.lifted ? Theme.line : transparent;
         }
 
         Rectangle {
-            x: 0;
-            width: 2px;
-            background: root.chosen ? Theme.cursor : transparent;
+            x: root.lifted ? 1px : 0px;
+            y: root.lifted ? 1px : 0px;
+            width: root.chosen ? (root.lifted ? 2px : 4px) : 0px;
+            height: parent.height - (root.lifted ? 2px : 0px);
+            background: root.chosen ? (root.lifted ? Theme.cursor : Theme.active-border) : transparent;
         }
 
         SlotName {
@@ -482,6 +493,9 @@ component InstalledRowView inherits Rectangle {
             font-family: Theme.mono;
             font-size: 11px;
             font-weight: 500;
+            stroke: Theme.text-stroke;
+            stroke-width: 1px;
+            stroke-style: outside;
             vertical-alignment: center;
         }
 
@@ -493,6 +507,9 @@ component InstalledRowView inherits Rectangle {
             font-family: Theme.body;
             font-size: Theme.row-name-size;
             font-weight: root.card.there ? Theme.row-name-weight : 400;
+            stroke: Theme.text-stroke;
+            stroke-width: 1px;
+            stroke-style: outside;
             vertical-alignment: center;
             overflow: elide;
         }
@@ -513,6 +530,9 @@ component InstalledRowView inherits Rectangle {
             font-family: Theme.mono;
             font-size: 12px;
             font-weight: 500;
+            stroke: Theme.text-stroke;
+            stroke-width: 1px;
+            stroke-style: outside;
             horizontal-alignment: right;
             vertical-alignment: center;
         }
@@ -576,6 +596,9 @@ component CardLibraryRowView inherits Rectangle {
             font-family: Theme.mono;
             font-size: 11px;
             font-weight: 500;
+            stroke: Theme.text-stroke;
+            stroke-width: 1px;
+            stroke-style: outside;
             vertical-alignment: center;
         }
     }
@@ -732,13 +755,15 @@ component CardLibraryDetailRowView inherits Rectangle {
         height: Theme.list-row;
 
         Rectangle {
-            background: root.chosen ? @linear-gradient(90deg, Theme.tint 0%, Theme.clear 85%) : (!Theme.handheld && hit.has-hover ? @linear-gradient(90deg, Theme.tint-hover 0%, Theme.clear 85%) : transparent);
+            background: root.chosen ? @linear-gradient(90deg, Theme.raised.mix(Theme.cursor, 0.84) 0%, Theme.raised 85%) : (!Theme.handheld && hit.has-hover ? @linear-gradient(90deg, Theme.tint-hover 0%, Theme.clear 85%) : transparent);
+            border-width: root.chosen ? 1px : 0px;
+            border-color: root.chosen ? Theme.line : transparent;
         }
 
         Rectangle {
             x: 0;
-            width: 2px;
-            background: root.chosen ? Theme.cursor : transparent;
+            width: root.chosen ? 4px : 0px;
+            background: root.chosen ? Theme.active-border : transparent;
         }
 
         Text {
@@ -750,6 +775,9 @@ component CardLibraryDetailRowView inherits Rectangle {
             font-family: Theme.mono;
             font-size: 11px;
             font-weight: 500;
+            stroke: Theme.text-stroke;
+            stroke-width: 1px;
+            stroke-style: outside;
             vertical-alignment: center;
         }
 
@@ -762,6 +790,9 @@ component CardLibraryDetailRowView inherits Rectangle {
             font-family: Theme.body;
             font-size: Theme.row-name-size;
             font-weight: Theme.row-name-weight;
+            stroke: Theme.text-stroke;
+            stroke-width: 1px;
+            stroke-style: outside;
             vertical-alignment: center;
             overflow: elide;
         }
@@ -783,6 +814,9 @@ component CardLibraryDetailRowView inherits Rectangle {
             font-family: Theme.body;
             font-size: 12px;
             font-weight: root.card.bad ? 500 : 400;
+            stroke: Theme.text-stroke;
+            stroke-width: 1px;
+            stroke-style: outside;
             horizontal-alignment: right;
             vertical-alignment: center;
             overflow: elide;
@@ -797,6 +831,9 @@ component CardLibraryDetailRowView inherits Rectangle {
             font-family: Theme.mono;
             font-size: 12px;
             font-weight: PatchCardsView.counts.slotted ? 700 : 500;
+            stroke: Theme.text-stroke;
+            stroke-width: 1px;
+            stroke-style: outside;
             horizontal-alignment: right;
             vertical-alignment: center;
         }
@@ -1058,6 +1095,9 @@ component CardsLibraryPane inherits Rectangle {
         color: Theme.dim;
         font-family: Theme.body;
         font-size: 13px;
+        stroke: Theme.text-stroke;
+        stroke-width: 1px;
+        stroke-style: outside;
         horizontal-alignment: center;
         vertical-alignment: center;
     }
@@ -1524,6 +1564,9 @@ export component PatchCardsTab inherits Rectangle {
                 color: Theme.muted;
                 font-family: Theme.body;
                 font-size: 13px;
+                stroke: Theme.text-stroke;
+                stroke-width: 1px;
+                stroke-style: outside;
                 vertical-alignment: center;
                 overflow: elide;
             }
@@ -1536,6 +1579,9 @@ export component PatchCardsTab inherits Rectangle {
                 font-family: Theme.body;
                 font-size: 13px;
                 font-weight: line.text == "" ? 400 : 600;
+                stroke: Theme.text-stroke;
+                stroke-width: 1px;
+                stroke-style: outside;
                 vertical-alignment: center;
                 overflow: elide;
             }
@@ -1600,6 +1646,9 @@ export component PatchCardsTab inherits Rectangle {
             color: Theme.muted;
             font-family: Theme.body;
             font-size: 13px;
+            stroke: Theme.text-stroke;
+            stroke-width: 1px;
+            stroke-style: outside;
             vertical-alignment: TextVerticalAlignment.top;
             overflow: elide;
         }
@@ -1614,6 +1663,9 @@ export component PatchCardsTab inherits Rectangle {
             font-family: Theme.body;
             font-size: 13px;
             font-weight: PatchCardsView.effect-items.length == 0 ? 400 : 600;
+            stroke: Theme.text-stroke;
+            stroke-width: 1px;
+            stroke-style: outside;
             vertical-alignment: TextVerticalAlignment.top;
             wrap: word-wrap;
         }
@@ -1627,6 +1679,9 @@ export component PatchCardsTab inherits Rectangle {
             color: Theme.muted;
             font-family: Theme.body;
             font-size: 13px;
+            stroke: Theme.text-stroke;
+            stroke-width: 1px;
+            stroke-style: outside;
             vertical-alignment: TextVerticalAlignment.top;
             overflow: elide;
         }
@@ -1641,6 +1696,9 @@ export component PatchCardsTab inherits Rectangle {
             font-family: Theme.body;
             font-size: 13px;
             font-weight: PatchCardsView.bug-items.length == 0 ? 400 : 600;
+            stroke: Theme.text-stroke;
+            stroke-width: 1px;
+            stroke-style: outside;
             vertical-alignment: TextVerticalAlignment.top;
             wrap: word-wrap;
         }
