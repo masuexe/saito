@@ -154,33 +154,33 @@ strength = 0.10
 [exe6]
 
 [oss.colors]
-ground_top = 0x0D2659
-ground_bottom = 0x050D24
-glow = 0x42BFFF
-glow_strength = 0.20
-panel = 0x091B3D
-raised = 0x102957
-line = 0x54C8FF
-inset = 0x040B1C
-text = 0xF0FAFF
-muted = 0x9CC8E8
-dim = 0x587BA3
-cursor = 0x54C8FF
-action = 0x42BAF5
-action_ink = 0x041423
-frame_stroke = 0x1B4B8F
-btn_shadow = 0x030917
-active_top = 0x94E2FF
-active_bot = 0x2998E4
-active_border = 0xD6F3FF
-active_shadow = 0x0B395C
-slot_bg = 0x103063
-slot_border = 0x70D4FF
-bar_start = 0x2F7BFF
-bar_end = 0x56CDFF
+ground_top = 0x233B4D
+ground_bottom = 0x0E1821
+glow = 0x78F5DE
+glow_strength = 0.18
+panel = 0x162733
+raised = 0x1F3647
+line = 0x82F7E2
+inset = 0x0A131A
+text = 0xF2FAFC
+muted = 0xACC4D1
+dim = 0x678291
+cursor = 0x82F7E2
+action = 0x64E8D2
+action_ink = 0x071A1A
+frame_stroke = 0x3C6378
+btn_shadow = 0x080E14
+active_top = 0xB8FFF2
+active_bot = 0x48CBB8
+active_border = 0xEBFFFB
+active_shadow = 0x1E635D
+slot_bg = 0x203D4F
+slot_border = 0x94FAEA
+bar_start = 0x4EA3C9
+bar_end = 0x82F7E2
 
 [oss.backdrop]
-color = 0x54C8FF
+color = 0x82F7E2
 strength = 0.11
 
 [exe45.colors]
