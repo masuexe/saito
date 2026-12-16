@@ -638,7 +638,17 @@ fn hud(v: &Value, path: &str) -> R<Hud> {
                 f.set("versions", &mut x.versions, |v, p| named(v, p, hud_version))
             })
         })?;
-        f.opt("tactics", &mut h.tactics, tactics_screen)
+        f.opt("tactics", &mut h.tactics, tactics_screen)?;
+        f.opt("real_op_bar", &mut h.real_op_bar, |v, p| {
+            record(v, p, |f, bar: &mut RealOpBar| {
+                f.set("frames", &mut bar.frames, |v, p| array(v, p, tiles))?;
+                f.set("palette", &mut bar.palette, palette)?;
+                f.set("font", &mut bar.font, tiles)?;
+                f.set("cursor_top", &mut bar.cursor_top, tiles)?;
+                f.set("cursor_sides", &mut bar.cursor_sides, tiles)?;
+                f.set("cursor_palette", &mut bar.cursor_palette, palette)
+            })
+        })
     })
 }
 

@@ -1,0 +1,229 @@
+//! Controller 3's chip selector. A single console uses BR4J's bottom row.
+//! Both consoles share the field, so each gets a column below its own HP.
+
+use super::{FRONT_LAYER, HudState, block, name_glyphs, result_started};
+use crate::audit::Problems;
+use crate::compose::{Anchor, Layer, SpritePart};
+use crate::objects::SpriteList;
+use crate::seat::{Seat, Shows};
+use crate::textlayer::{Align, Ink, Plane, Rect, TextItem, TextSink};
+use crate::vfont::Role;
+use saito_assets::{Hud, Palette, RealOpBar};
+use saito_battle::{Battle, content::ChipClass};
+use saito_content_api::RealOpHud;
+
+const WIDTH: i32 = 80;
+const HEIGHT: i32 = 16;
+const COLUMN_Y: i32 = 20;
+const ROW_Y: i32 = 144;
+
+pub(super) fn bar<'a>(b: &Battle, hud: &'a Hud, seat: Seat) -> Option<&'a RealOpBar> {
+    // In a shared view BG0 is available only on the field. During custom
+    // selection it belongs to the opponent names.
+    hud.real_op_bar.as_ref().filter(|_| (!seat.both() || seat.shows == Shows::Own) && b.tactics.is_none() && !result_started(b))
+}
+
+// BR4J 0x080166CC and 0x080166E4. Other classes use the first pair.
+fn frame(class: ChipClass, gauge: u16) -> (usize, usize) {
+    let (index, threshold) = match class {
+        ChipClass::Mega => (1, 0x2A00),
+        ChipClass::Giga => (2, 0x4000),
+        _ => (0, 0x1500),
+    };
+    (index, if gauge < threshold { 20 } else { 0 })
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn draw<'a>(
+    b: &Battle,
+    hud: &'a Hud,
+    seat: Seat,
+    state: &HudState,
+    (hud_layer, names): (&mut Layer, &mut Layer),
+    list: &mut SpriteList<'a>,
+    text: &mut TextSink,
+    problems: &mut Problems,
+) {
+    let Some(bar) = bar(b, hud, seat) else { return };
+    let Some(hand) = b.real_op_hud[seat.side as usize & 1] else { return };
+    let (layer, anchor, plane) = if seat.both() {
+        // At the field's priority sprites win ties, including over sharp
+        // text. Only the opaque parts of a Navi obscure the column.
+        names.priority = 2;
+        (names, seat.edge(Anchor::TOP_LEFT), Plane::Bg0)
+    } else {
+        (hud_layer, Anchor::BOTTOM, Plane::Hud)
+    };
+    layer.keep_to(anchor);
+    list.anchor = anchor;
+    text.anchor = anchor;
+    let gauge = b.gauge_for(seat.side);
+    for (i, slot) in hand.slots.iter().enumerate() {
+        let Some(chip) = *slot else { continue };
+        let (x, y) = if seat.both() {
+            (seat.x(0, WIDTH), COLUMN_Y + i as i32 * HEIGHT)
+        } else {
+            (i as i32 * WIDTH, ROW_Y)
+        };
+        let (class, start) = frame(b.content.chip(chip).class, gauge);
+        for k in 0..20 {
+            if let Some(tile) = bar.frames[class].get(start + k) {
+                layer.draw_tile(tile, &bar.palette, x + (k % 10) as i32 * 8, y + (k / 10) as i32 * 8, false, false);
+            }
+        }
+
+        // The name has eight cells between the cursor caps. Keep localized
+        // names inside that same box, including SP and DS suffixes.
+        let words = text.strings.chip_name(&b.content, chip);
+        let pal = &hud.hp_palettes[0];
+        if text.takes(words, Role::FittedCell) {
+            let rect = Rect::new(x + 8, y, 64, HEIGHT);
+            let item = TextItem {
+                align: Align::Center,
+                // Leave one pixel for the outline of an eight-cell name.
+                clip: Rect::new(x + 7, y, 66, HEIGHT),
+                ink: Some(Ink { fill: vec![pal[1]], rim: Some(pal[2]), rim_width: 1.0, stepped: true }),
+                ..TextItem::new(words, Role::FittedCell, rect, pal[1], Some(pal[2]))
+            };
+            text.push(plane, item);
+        } else {
+            let glyphs = name_glyphs(b, hud, words, chip, problems);
+            let left = if seat.both() { (WIDTH - glyphs.len() as i32 * 8) / 2 } else { 8 };
+            for (col, glyph) in glyphs.into_iter().enumerate() {
+                for half in 0..2 {
+                    if let Some(tile) = bar.font.get(2 * glyph as usize + half) {
+                        layer.draw_tile(tile, pal, x + left + col as i32 * 8, y + half as i32 * 8, false, false);
+                    }
+                }
+            }
+        }
+        let selected = i == hand.cursor as usize && !hand.shuffling;
+        if seat.both() {
+            column_mark(layer, x, y, seat.mirrored(), selected);
+        } else if selected {
+            cursor(bar, list, x, state.real_op_tick / 6);
+        }
+    }
+    indicators(layer, seat, hand, if seat.both() { COLUMN_Y } else { ROW_Y });
+}
+
+// BR4J 0x080164CC. Three top frames and two end frames run in parallel.
+fn cursor<'a>(bar: &'a RealOpBar, list: &mut SpriteList<'a>, x: i32, phase: u8) {
+    let pal = bar.cursor_palette;
+    let top = SpritePart {
+        priority: 0,
+        first_tile: 8 * (phase as usize % 3),
+        ..block(&bar.cursor_top, 32, 16, pal, x + 24, ROW_Y - 16)
+    };
+    let cap = |dx, hflip| SpritePart {
+        priority: 0,
+        hflip,
+        first_tile: 2 * (phase as usize % 2),
+        ..block(&bar.cursor_sides, 8, 16, pal, x + dx, ROW_Y)
+    };
+    list.insert_at(FRONT_LAYER, 3, vec![top, cap(0, false), cap(72, true)]);
+}
+
+// Keep the selection inside its row. Color follows screen position even
+// when the viewer swaps sides. White arrows distinguish it without color.
+fn column_mark(layer: &mut Layer, x: i32, y: i32, right: bool, selected: bool) {
+    let mut pal: Palette = [0; 16];
+    (pal[1], pal[2]) = if right { (0x7EE8, 0x5502) } else { (0x2D9F, 0x1493) };
+    pal[3] = 0x7FFF;
+    let mut cap = [0u8; 64];
+    for row in 0..8 {
+        cap[row * 8..row * 8 + 2].fill(1);
+        if selected {
+            cap[row * 8..row * 8 + 7].fill(2);
+            cap[row * 8 + 1..row * 8 + 6].fill(1);
+            if row >= 4 {
+                cap[row * 8 + 2..row * 8 + row - 1].fill(3);
+            }
+        }
+    }
+    for flip in [false, true] {
+        if selected || flip == right {
+            let left = if flip { x + WIDTH - 8 } else { x };
+            layer.draw_tile(&cap, &pal, left, y, flip, false);
+            layer.draw_tile(&cap, &pal, left, y + 8, flip, true);
+        }
+    }
+    if selected {
+        let mut line = [0; 64];
+        line[..8].fill(2);
+        line[8..16].fill(3);
+        for k in 1..9 {
+            layer.draw_tile(&line, &pal, x + k * 8, y, false, false);
+            layer.draw_tile(&line, &pal, x + k * 8, y + 8, false, true);
+        }
+    }
+}
+
+// PA progress and the shoulder stance occupy the gap above the column,
+// or the outer corner away from the single console's top cursor.
+fn indicators(layer: &mut Layer, seat: Seat, hand: RealOpHud, top: i32) {
+    if !hand.pa_mode && hand.stance == 0 {
+        return;
+    }
+    let mut pal: Palette = [0; 16];
+    pal[1] = 0x1084;
+    pal[2] = if hand.pa_mode { 0x7C1F } else if hand.stance == 1 { 0x025F } else { 0x7F64 };
+    let y = top - 4;
+    let count = if hand.pa_mode { 5 } else { 1 };
+    for i in 0..count {
+        let mut pip = [0; 64];
+        pip[..32].fill(1);
+        if !hand.pa_mode || i < hand.pa_count {
+            pip[9..15].fill(2);
+            pip[17..23].fill(2);
+        }
+        let offset = 4 + 9 * i as i32;
+        let x = if !seat.both() && hand.cursor == 0 { 240 - 8 - offset } else { seat.x(offset, 8) };
+        layer.draw_tile(&pip, &pal, x, y, false, false);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use saito_battle::content::testing;
+
+    fn battle() -> Battle {
+        Battle::new(testing::round_setup(testing::LINK_BATTLE, testing::stats(100)), testing::content())
+    }
+
+    #[test]
+    fn frames_switch_at_each_gauge_threshold() {
+        for (class, index, cost) in [
+            (ChipClass::Standard, 0, 0x1500),
+            (ChipClass::Mega, 1, 0x2A00),
+            (ChipClass::Giga, 2, 0x4000),
+            (ChipClass::Special, 0, 0x1500),
+        ] {
+            assert_eq!(frame(class, cost - 1), (index, 20));
+            assert_eq!(frame(class, cost), (index, 0));
+        }
+    }
+
+    #[test]
+    fn single_cursor_cycles_both_parts_without_a_full_gauge_and_stops_on_pause() {
+        let mut b = battle();
+        b.real_op_hud[0] = Some(RealOpHud::default());
+        b.paused = false;
+        let bar = RealOpBar::default();
+        let mut state = HudState::default();
+        for tick in 0..=36 {
+            let mut list = SpriteList::default();
+            cursor(&bar, &mut list, 80, state.real_op_tick / 6);
+            let parts = list.into_parts();
+            assert_eq!(parts.len(), 3);
+            assert_eq!((parts[0].x, parts[0].y, parts[0].first_tile), (104, 128, tick / 6 % 3 * 8));
+            assert_eq!((parts[1].x, parts[1].first_tile), (80, tick / 6 % 2 * 2));
+            assert_eq!((parts[2].x, parts[2].hflip), (152, true));
+            state.tick(&b, 0);
+        }
+        b.paused = true;
+        state.tick(&b, 0);
+        assert_eq!(state.real_op_tick, 1);
+    }
+}

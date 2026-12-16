@@ -527,7 +527,8 @@ pub struct Renderer {
     background: Layer,
     field: Layer,
     hud: Layer,
-    /// BG0, in front of everything: the custom screen's enemy names.
+    /// BG0 carries custom screen names in front, or the shared EXE4.5
+    /// chip columns behind field sprites during battle.
     names: Layer,
     /// On a screen of both, the right player's console's HUD layer and BG0
     /// (`Consoles::Both`): its pieces, shaken and faded as its console
@@ -1019,10 +1020,12 @@ impl Renderer {
         }
         self.hud.clear();
         self.names.clear();
+        self.names.priority = 0;
         self.dialogue.clear();
         if both {
             self.hud_right.clear();
             self.names_right.clear();
+            self.names_right.priority = 0;
         }
         // (The local player's custom screen and chatbox: the game's.)
         let local = b.setup.local_side as usize & 1;
@@ -1126,6 +1129,7 @@ impl Renderer {
                     raw_column = Some((seat.side, col_rect));
                 }
                 crate::hud::draw(b, own_game, &graphics, hud_of(seat), &shared[k], (seat, &view, screen_layer, peek), self.custom_gauge, smooth, (&mut *hud, &mut self.scratch), &mut list, &mut text, &mut self.problems);
+                crate::hud::real_op::draw(b, &own_game.hud, seat, hud_of(seat), (&mut *hud, &mut *names), &mut list, &mut text, &mut self.problems);
                 crate::tactics::draw(b, own_game, &graphics, seat, &view, &mut *hud, &mut self.dialogue, &mut list, &mut text, &mut self.problems);
                 list.clip = None;
                 if let Some([x0, x1]) = clip {

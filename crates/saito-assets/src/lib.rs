@@ -564,6 +564,19 @@ pub struct Hud {
     /// EXE4.5 Real Operation Tactics screen graphics (`BR4J 0x0801FC8C..0x08021900`),
     /// present only for games that have a Tactics screen.
     pub tactics: Option<TacticsScreen>,
+    pub real_op_bar: Option<RealOpBar>,
+}
+
+/// Controller 3's three live chips. Each class has a pair of 10 × 2 tile
+/// frames, first ready and then short of gauge. The names use their own font.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct RealOpBar {
+    pub frames: [Tiles; 3],
+    pub palette: Palette,
+    pub font: Tiles,
+    pub cursor_top: Tiles,
+    pub cursor_sides: Tiles,
+    pub cursor_palette: Palette,
 }
 
 /// EXE4.5 Real Operation Tactics screen graphics (`BR4J 0x0801FC8C..0x08021900`).

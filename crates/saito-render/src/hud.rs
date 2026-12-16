@@ -5,6 +5,8 @@
 //! The rolling numbers are presentation state the engine doesn't keep, so
 //! `HudState` follows them tick by tick (`sub_801C840`, `sub_801C168`).
 
+pub(crate) mod real_op;
+
 use crate::audit::Problems;
 use crate::compose::{Anchor, Layer, SpritePart};
 use crate::fonts;
@@ -42,6 +44,8 @@ pub struct HudState {
     /// the last wait left it. EXE1/OSS have a separate gauge counter
     /// (HUD +6), unaffected by waiting. Its 16-tick cycle also divides 0x70.
     frame: u8,
+    /// BR4J 0x080157D8 advances independently of the full gauge.
+    real_op_tick: u8,
     /// The mugshot's mood and its change blink.
     mood: Option<Mood>,
     /// The navi the emotion window shows, and its blink as it changes.
@@ -542,6 +546,9 @@ impl HudState {
     /// Follow one tick of the battle, as `local`'s console's HUD does.
     pub fn tick(&mut self, b: &Battle, local: u8) {
         self.shared.tick(b, local);
+        if b.real_op_hud[local as usize & 1].is_some() && !b.paused && !b.is_dimmed() && b.tactics.is_none() {
+            self.real_op_tick = (self.real_op_tick + 1) % 36;
+        }
         if crate::custom::screens_open(b) {
             self.form_face_shown = crate::custom::face(b, local as usize).is_some();
         }
@@ -852,6 +859,10 @@ pub fn draw<'a>(
     let local = seat.side;
     let version = graphics.theme_version(b, local);
     let player = b.player(local);
+    // Keep the two consoles' announcements together, even if one hand is empty.
+    let bar = real_op::bar(b, hud, seat).is_some();
+    let columns = bar && seat.both() && b.real_op_hud.iter().any(Option::is_some);
+    let real_hand = bar && b.real_op_hud[local as usize & 1].is_some();
     let open = custom_open(b, local);
     let color = state.hp.map(|h| h.color).unwrap_or(0) as usize;
 
@@ -1107,7 +1118,7 @@ pub fn draw<'a>(
     if !open && !hide_boxes && !crate::custom::gauge_held(b, local) && !marks_hidden {
         let pal = hud_hp_palette(hud, version, 0);
         // Without an emotion window (EXE2/EXE3, A6BE `0x0801049E`), local "????" sits flush at column 0 under the HP box.
-        let local_column = if b.game_rules().emotion.enabled { 6 } else { 0 };
+        let local_column = if columns { 10 } else if b.game_rules().emotion.enabled { 6 } else { 0 };
         for (side, column, anchor) in [(local, local_column, Anchor::TOP_LEFT), (local ^ 1, 26, Anchor::TOP_RIGHT)] {
             if b.linked[side as usize & 1].chip.is_none() || (side != local && !seat.draws_other()) {
                 continue;
@@ -1282,12 +1293,18 @@ pub fn draw<'a>(
     if let Some((line, first)) = message.filter(|_| seat.draws_shared()) {
         let (column, row, width) = hud.layout.message;
         let over = (one_line && !first).then_some(timer_line);
+        let row = if columns {
+            keep_to(seat, Anchor::BOTTOM, (&mut *layer, &mut *scratch), list, text);
+            16
+        } else {
+            row
+        };
         draw_text_under(layer, text, hud, text_palette, line, over, (column as i32, row as i32, width as usize), problems);
     }
 
     // The next chip's name (and damage) at the bottom left, while the
     // navi stands holding chips.
-    if let Some(r) = player {
+    if let Some(r) = player.filter(|_| !real_hand) {
         let o = b.objects.get(r);
         let hand = &b.hands[local as usize];
         let pa = pa_countdown(b, local).is_none().then(|| pa_chip(b, local)).flatten();
@@ -1538,6 +1555,16 @@ pub fn draw<'a>(
     // block where telops run apart from the banners (beside a banner, then).
     // (A telop shows whether or not its banner has an id: a game whose telop
     // has no banner of its own, EXE4's, draws it in its HUD's own look.)
+    let announcement_style = |style| {
+        let mut style = shared.telop_style(style);
+        if columns {
+            style.at.1 = 144;
+        }
+        style
+    };
+    let announcement_anchor = |anchor: Anchor| {
+        if columns { Anchor::new(anchor.horizontal, crate::compose::Vertical::Bottom) } else { anchor }
+    };
     for (telop, block) in telops.into_iter().flatten() {
         // (Centered in its half of the screen: the viewer's left, the other
         // player's right — or centered across the top when `telop.centered`.)
@@ -1548,7 +1575,7 @@ pub fn draw<'a>(
         } else {
             Anchor::TOP_LEFT
         };
-        keep_to(seat, anchor, (&mut *layer, &mut *scratch), list, text);
+        keep_to(seat, announcement_anchor(anchor), (&mut *layer, &mut *scratch), list, text);
         let mut group = Vec::new();
         let style = match (&hud.layout.telop, banner) {
             (Some(look), _) if telop.centered => Some(TelopStyle::own_centered(hud, look)),
@@ -1559,7 +1586,7 @@ pub fn draw<'a>(
                 None
             }
         };
-        let style = style.map(|s| shared.telop_style(s));
+        let style = style.map(announcement_style);
         let named = style.map(|style| telop_parts(b, style, telop, &block, &mut group, text, problems));
         let laid = named.unwrap_or_default();
         if telop.remote && !telop.centered {
@@ -1571,7 +1598,7 @@ pub fn draw<'a>(
     if let Some(used) = b.used_chip_for(local) {
         // (On a screen of both the right console's at the left: its
         // mirrored place, `seat::mirror_run`.)
-        keep_to(seat, Anchor::TOP_RIGHT, (&mut *layer, &mut *scratch), list, text);
+        keep_to(seat, announcement_anchor(Anchor::TOP_RIGHT), (&mut *layer, &mut *scratch), list, text);
         let mut group = Vec::new();
         // (In the place of the other player's telop: the game's own, or its
         // telop banner's.)
@@ -1587,7 +1614,7 @@ pub fn draw<'a>(
                 }
             },
         };
-        if let Some(style) = style.map(|s| shared.telop_style(s)) {
+        if let Some(style) = style.map(announcement_style) {
             let mut laid = used_chip_parts(b, style, used, &mut group, text, problems);
             shared.patch(&mut group, &shared.right, 0, laid.glyphs);
             shared.patch_signs(&mut group, laid.signs);
@@ -1612,174 +1639,6 @@ pub fn draw<'a>(
         insert_named(list, text, NAME_BUCKET, group, word);
     }
     warning_parts(b, hud, view, seat, list, problems);
-    if b.tactics.is_none()
-        && let Some(ro) = b.real_op_hud[local as usize & 1]
-    {
-        draw_real_op_bar(b, graphics, hud, version, state, local, seat, ro, (&mut *layer, &mut *scratch), list, text, problems);
-    }
-}
-
-/// Dim a BGR555 palette to roughly half brightness for chips the side's current
-/// Real Operation gauge cannot afford yet.
-fn dim_palette(pal: Palette) -> Palette {
-    let mut out = [0u16; 16];
-    for i in 1..16 {
-        let c = pal[i];
-        let r = (c & 0x1F) >> 1;
-        let g = ((c >> 5) & 0x1F) >> 1;
-        let b = ((c >> 10) & 0x1F) >> 1;
-        out[i] = r | (g << 5) | (b << 10);
-    }
-    out
-}
-
-/// Draw EXE4.5 Controller-3's bottom 3-slot real-time chip selector bar,
-/// cursor frame, selected chip name/damage, PA buffer pips, and L/R stance indicator.
-#[allow(clippy::too_many_arguments)]
-fn draw_real_op_bar<'a>(
-    b: &Battle,
-    graphics: &crate::graphics::Graphics<'a>,
-    hud: &'a Hud,
-    version: &str,
-    state: &HudState,
-    local: u8,
-    seat: Seat,
-    ro: saito_content_api::RealOpHud,
-    (layer, scratch): (&mut Layer, &mut Layer),
-    list: &mut SpriteList<'a>,
-    text: &mut TextSink,
-    problems: &mut Problems,
-) {
-    use saito_battle::content::ChipClass;
-
-    keep_to(seat, Anchor::BOTTOM, (&mut *layer, &mut *scratch), list, text);
-
-    let gauge = b.gauge_for(local);
-    // 3 slots centered along the bottom strip: each slot is 22x22 at y = 136.
-    let base_x = 132i32;
-    let base_y = 136i32;
-    let stride = 26i32;
-
-    // Frame palette (BGR555):
-    // 1 = dark border, 2 = dark fill, 3 = standard gold, 4 = mega cyan-blue,
-    // 5 = giga crimson, 6 = cursor bright white/yellow, 7 = PA magenta,
-    // 8 = R-stance orange, 9 = L-stance teal, 10 = muted gray.
-    let mut frame_pal = [0u16; 16];
-    frame_pal[1] = 0x1084;
-    frame_pal[2] = 0x2529;
-    frame_pal[3] = 0x039F; // gold (Standard)
-    frame_pal[4] = 0x7E48; // bright blue (Mega)
-    frame_pal[5] = 0x295F; // red/crimson (Giga)
-    frame_pal[6] = if (state.frame & 8) == 0 { 0x7FFF } else { 0x3FFF };
-    frame_pal[7] = 0x7C1F; // PA mode magenta
-    frame_pal[8] = 0x025F; // R attack orange
-    frame_pal[9] = 0x7F64; // L guard cyan
-    frame_pal[10] = 0x4210; // muted gray
-
-    let draw_box = |layer: &mut Layer, x0: i32, y0: i32, w: i32, h: i32, border: u8, fill: u8, outer: Option<u8>| {
-        // Render box using 8x8 tile slices onto `layer`.
-        let tx0 = x0 / 8;
-        let ty0 = y0 / 8;
-        let tx1 = (x0 + w + 7) / 8;
-        let ty1 = (y0 + h + 7) / 8;
-        for ty in ty0..ty1 {
-            for tx in tx0..tx1 {
-                let mut tile = [0u8; 64];
-                let mut any = false;
-                for py in 0..8 {
-                    let gy = ty * 8 + py as i32;
-                    if gy < y0 || gy >= y0 + h {
-                        continue;
-                    }
-                    for px in 0..8 {
-                        let gx = tx * 8 + px as i32;
-                        if gx < x0 || gx >= x0 + w {
-                            continue;
-                        }
-                        let lx = gx - x0;
-                        let ly = gy - y0;
-                        let color = if lx == 0 || ly == 0 || lx == w - 1 || ly == h - 1 {
-                            outer.unwrap_or(border)
-                        } else if lx == 1 || ly == 1 || lx == w - 2 || ly == h - 2 {
-                            border
-                        } else {
-                            fill
-                        };
-                        if color != 0 {
-                            tile[py * 8 + px] = color;
-                            any = true;
-                        }
-                    }
-                }
-                if any {
-                    layer.draw_tile(&tile, &frame_pal, tx * 8, ty * 8, false, false);
-                }
-            }
-        }
-    };
-
-    for i in 0..3usize {
-        let sx = seat.x(base_x + i as i32 * stride, 22);
-        let selected = ro.cursor as usize == i;
-        let chip = ro.slots[i];
-        let (cost, class_color) = match chip {
-            Some(c) => match b.content.chip(c).class {
-                ChipClass::Standard => (0x1500u16, 3u8),
-                ChipClass::Mega => (0x2A00u16, 4u8),
-                ChipClass::Giga => (0x4000u16, 5u8),
-                _ => (0xFFFFu16, 10u8),
-            },
-            None => (0xFFFFu16, 10u8),
-        };
-        let affordable = if ro.pa_mode { gauge >= 0x1500 } else { gauge >= cost };
-        let border = if ro.shuffling {
-            if ((state.frame / 4) as usize + i).is_multiple_of(2) { 6 } else { 10 }
-        } else if ro.pa_mode && selected {
-            7
-        } else if chip.is_none() {
-            10
-        } else if affordable {
-            class_color
-        } else {
-            10
-        };
-        let outer = if selected && !ro.shuffling { Some(6) } else { Some(1) };
-        draw_box(layer, sx, base_y, 22, 22, border, 2, outer);
-
-        if let Some(chip) = chip
-            && let Some((tiles, palette)) = crate::lookups::chip_icon(graphics, &b.content, chip, problems)
-        {
-            let pal = if affordable && !ro.shuffling { *palette } else { dim_palette(*palette) };
-            let icon = SpritePart { priority: 0, ..block(tiles, 16, 16, pal, sx + 3, base_y + 3) };
-            list.insert_at(FRONT_LAYER, 1, vec![icon]);
-        }
-    }
-
-    // PA progress pips above the 3-slot bar while SELECT PA input mode is active.
-    if ro.pa_mode {
-        for p in 0..5usize {
-            let px = seat.x(base_x + 4 + p as i32 * 14, 10);
-            let fill = if p < ro.pa_count as usize { 7 } else { 2 };
-            draw_box(layer, px, base_y - 6, 10, 5, 7, fill, Some(1));
-        }
-    }
-
-    // L/R command stance badge to the right of the 3-slot bar.
-    if ro.stance != 0 {
-        let bx = seat.x(base_x + 3 * stride + 2, 16);
-        let col = if ro.stance == 1 { 8 } else { 9 };
-        draw_box(layer, bx, base_y + 3, 16, 16, col, col, Some(6));
-    }
-
-    // Show the currently hovered slot's chip name & damage at the bottom-left
-    // (where normal chip names appear) so players can identify chips without
-    // memorizing icons.
-    if let Some(chip) = ro.slots.get(ro.cursor as usize).copied().flatten() {
-        keep_to(seat, Anchor::BOTTOM_LEFT, (&mut *layer, &mut *scratch), list, text);
-        let pal = hud_hp_palette(hud, version, 0);
-        let dmg = b.content.chip(chip).damage;
-        draw_chip_name(b, layer, text, hud, pal, chip, (dmg, 0, false), problems);
-    }
 }
 
 /// What `seat`'s console draws next keeps to `anchor` (on the right of a
