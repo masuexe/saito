@@ -825,13 +825,14 @@ component SettingsPage inherits Page {
                         control-width: root.control-width;
                     }
 
+                    // Focusable registers once at init. Keep IDs stable and disable hidden controls.
                     code-toggle-btn := Button {
                         visible: !SettingsView.recovery-importing && SettingsView.has-recovery-code;
                         x: root.control-x;
                         y: 4px;
                         tight: Theme.phone;
-                        nav: (!SettingsView.recovery-importing && SettingsView.has-recovery-code) ? "set.name-code.toggle" : "";
-                        enabled: !SettingsView.recovery-busy;
+                        nav: "set.name-code.toggle";
+                        enabled: self.visible && !SettingsView.recovery-busy;
                         text: I18n.upper(SettingsView.recovery-revealed ? @tr("Hide") : @tr("Show"));
                     }
 
@@ -840,8 +841,8 @@ component SettingsPage inherits Page {
                         x: code-toggle-btn.x + code-toggle-btn.width + 8px;
                         y: 4px;
                         tight: Theme.phone;
-                        nav: (!SettingsView.recovery-importing && SettingsView.has-recovery-code) ? "set.name-code.copy" : "";
-                        enabled: !SettingsView.recovery-busy;
+                        nav: "set.name-code.copy";
+                        enabled: self.visible && !SettingsView.recovery-busy;
                         text: I18n.upper(@tr("Copy"));
                     }
 
@@ -852,8 +853,8 @@ component SettingsPage inherits Page {
                             : (parent.stack-code-actions ? root.control-x : code-copy-btn.x + code-copy-btn.width + 8px);
                         y: (SettingsView.has-recovery-code && parent.stack-code-actions) ? 48px : 4px;
                         tight: Theme.phone;
-                        nav: !SettingsView.recovery-importing ? "set.name-code.import" : "";
-                        enabled: !SettingsView.recovery-busy;
+                        nav: "set.name-code.import";
+                        enabled: self.visible && !SettingsView.recovery-busy;
                         text: I18n.upper(@tr("Import"));
                     }
 
@@ -862,8 +863,8 @@ component SettingsPage inherits Page {
                         x: code-import-btn.x + code-import-btn.width + 8px;
                         y: parent.stack-code-actions ? 48px : 4px;
                         tight: Theme.phone;
-                        nav: (!SettingsView.recovery-importing && SettingsView.has-recovery-code) ? "set.name-code.rotate" : "";
-                        enabled: !SettingsView.recovery-busy;
+                        nav: "set.name-code.rotate";
+                        enabled: self.visible && !SettingsView.recovery-busy;
                         text: I18n.upper(@tr("Reset"));
                     }
 
@@ -874,7 +875,8 @@ component SettingsPage inherits Page {
                         width: parent.stack-code-import
                             ? root.control-width
                             : max(0px, root.control-width - code-apply-btn.width - code-cancel-btn.width - 16px);
-                        nav: SettingsView.recovery-importing ? "set.name-code.input" : "";
+                        nav: "set.name-code.input";
+                        enabled: self.visible && !SettingsView.recovery-busy;
                         text: SettingsView.recovery-import-draft;
                         placeholder: "SAITO-XXXX-XXXX-XXXX-XXXX";
                         error: SettingsView.recovery-error;
@@ -887,8 +889,8 @@ component SettingsPage inherits Page {
                             : root.control-x + root.control-width - code-apply-btn.width - code-cancel-btn.width - 8px;
                         y: parent.stack-code-import ? 48px : 4px;
                         tight: Theme.phone;
-                        nav: SettingsView.recovery-importing ? "set.name-code.apply" : "";
-                        enabled: !SettingsView.recovery-busy;
+                        nav: "set.name-code.apply";
+                        enabled: self.visible && !SettingsView.recovery-busy;
                         text: I18n.upper(@tr("Restore"));
                     }
 
@@ -897,8 +899,8 @@ component SettingsPage inherits Page {
                         x: code-apply-btn.x + code-apply-btn.width + 8px;
                         y: parent.stack-code-import ? 48px : 4px;
                         tight: Theme.phone;
-                        nav: SettingsView.recovery-importing ? "set.name-code.cancel" : "";
-                        enabled: !SettingsView.recovery-busy;
+                        nav: "set.name-code.cancel";
+                        enabled: self.visible && !SettingsView.recovery-busy;
                         text: I18n.upper(@tr("Cancel"));
                     }
                 }
