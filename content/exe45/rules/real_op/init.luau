@@ -104,6 +104,21 @@ local function state(): State
     return rules.state() :: State
 end
 
+-- BR4J 0x0800C51C, table 0x0800C554. Behaviour 2 or 10 pulses on the
+-- battle clock, even between shots. Paralysis paints over it at 0x080146A0.
+local BLUE = { 4, 8, 12, 16, 20, 24, 28, 31, 31, 28, 24, 20, 16, 12, 8, 4 }
+
+function real_op.navi_shader(side: number, navi: Object): number?
+    local s = state()
+    if s.stance == 0 or s.pa_mode or battle.player(side) ~= navi then
+        return nil
+    end
+    if navi:status("blind") or navi:status("confused") or navi:status("paralyzed") or navi:status("dead") then
+        return nil
+    end
+    return bit32.lshift(BLUE[bit32.band(battle.battle_time(), 15) + 1], 10)
+end
+
 local function get_slot(s: State, idx: number): Chip?
     if idx == 0 then
         return s.slot_1
