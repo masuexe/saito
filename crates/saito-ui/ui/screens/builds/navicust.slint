@@ -1163,12 +1163,17 @@ component KeyEntry inherits Rectangle {
     }
 
     word := Text {
-        x: 20px;
-        width: self.preferred-width;
+        // Leave room for the outside stroke without shifting the legend.
+        x: 20px - 2px;
+        width: self.preferred-width + 4px;
         text: root.text;
         color: Theme.muted;
         font-family: Theme.body;
         font-size: 12px;
+        stroke: Theme.text-stroke;
+        stroke-width: 1px;
+        stroke-style: outside;
+        horizontal-alignment: center;
         vertical-alignment: center;
     }
 }

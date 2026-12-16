@@ -742,6 +742,8 @@ export component ChipRow inherits Rectangle {
         stroke: Theme.text-stroke;
         stroke-width: 1px;
         stroke-style: outside;
+        // Keep both edges of the slot number's stroke inside the text clip.
+        horizontal-alignment: root.badge == "" ? center : left;
         vertical-alignment: center;
     }
 

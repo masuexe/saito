@@ -479,6 +479,9 @@ export component Button inherits Rectangle {
         font-size: root.big ? 16px : root.small ? 12px : 13px;
         font-weight: root.kind == ButtonKind.main ? Theme.display-bold : Theme.display-semibold;
         letter-spacing: Theme.button-tracking;
+        stroke: root.kind == ButtonKind.text ? Theme.text-stroke : transparent;
+        stroke-width: 1px;
+        stroke-style: outside;
         horizontal-alignment: center;
         vertical-alignment: center;
         overflow: elide;
