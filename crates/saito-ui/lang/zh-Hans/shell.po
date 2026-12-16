@@ -85,6 +85,27 @@ msgstr "EXE6的集气隐身会触发莱西支援，EXE5的则不会"
 msgid "Did you know AreaGrab can deal 10 damage?"
 msgstr "你知道么，区域窃取可以造成十点伤害哟"
 
+msgid "In EXE6, EraseMan’s beam pierces invisibility, breaks guards and clears traps."
+msgstr "EXE6中，杀手人的激光能破隐、破盾，还能解除陷阱。"
+
+msgid "In EXE6, the Lv. 3 Buster bug has the best odds of a charged shot (3 in 16)."
+msgstr "EXE6中，空包弹BUG达到3级时，普攻变成集气射击的概率最高，为3/16。"
+
+msgid "EXE6’s HubBatc boosts Buster stats, grants both shoes and 8 chips, and adds a shield if B+Back is free."
+msgstr "EXE6的彩斗修正档能强化洛克炮三维，提供飞行鞋、漂浮鞋和8选卡，B+←空闲时还会装上盾牌。"
+
+msgid "EXE4 and EXE5 chips can be unrestricted, Light-only or Dark-only."
+msgstr "EXE4和EXE5的芯片按善恶限制分为三类，分别是无限制、善限定和恶限定。"
+
+msgid "In EXE4, even Dark MegaMan can start in a permanent Soul with a Mod Card."
+msgstr "EXE4中，永续魂改造卡能让恶洛克人也以永续魂状态开战。"
+
+msgid "In EXE6, AntiDmg needs 10 damage to trigger. The NaviCust version needs just 1."
+msgstr "EXE6中，芯片替身至少需要10点伤害才会触发，程序替身只需1点。"
+
+msgid "In EXE6, a 10-damage Buster shot triggers AntiDmg before Holy Panels halve damage."
+msgstr "EXE6中，10攻洛克炮能触发圣地上对手的芯片替身，因为替身判定早于圣地减伤。"
+
 msgid "Loading {}"
 msgstr "正在加载 {}"
 # A game's content being downloaded (the app has none of it yet): {} is the game, as the header shows it.

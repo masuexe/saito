@@ -85,6 +85,27 @@ msgstr "차지로 인비지블이 되면 EXE6에서는 러시 서포트가 발�
 msgid "Did you know AreaGrab can deal 10 damage?"
 msgstr "에어리어 스틸로 10 대미지를 줄 수 있다는 거 알아?"
 
+msgid "In EXE6, EraseMan’s beam pierces invisibility, breaks guards and clears traps."
+msgstr "EXE6에서 킬러맨의 레이저는 인비지와 가드를 뚫고 함정도 해제해요."
+
+msgid "In EXE6, the Lv. 3 Buster bug has the best odds of a charged shot (3 in 16)."
+msgstr "EXE6에서 버스터 불발 버그는 Lv.3일 때 차지 샷이 나올 확률이 3/16로 가장 높아요."
+
+msgid "EXE6’s HubBatc boosts Buster stats, grants both shoes and 8 chips, and adds a shield if B+Back is free."
+msgstr "EXE6의 사이트배치는 버스터 능력치 3종을 강화하고 에어슈즈, 플로트슈즈, 칩 8장 선택을 줘요. B+←가 비어 있으면 실드도 생겨요."
+
+msgid "EXE4 and EXE5 chips can be unrestricted, Light-only or Dark-only."
+msgstr "EXE4와 EXE5의 칩은 선악 제한 없음, 선 전용, 악 전용으로 나뉘어요."
+
+msgid "In EXE4, even Dark MegaMan can start in a permanent Soul with a Mod Card."
+msgstr "EXE4에서는 개조 카드로 악 록맨도 소울 유니존 상태를 유지하며 싸울 수 있어요."
+
+msgid "In EXE6, AntiDmg needs 10 damage to trigger. The NaviCust version needs just 1."
+msgstr "EXE6에서 카와리미 칩은 10 이상, 내비 커스터마이저 버전은 1 대미지부터 발동해요."
+
+msgid "In EXE6, a 10-damage Buster shot triggers AntiDmg before Holy Panels halve damage."
+msgstr "EXE6에서는 홀리 패널의 피해 감소 전에 판정하므로 위력 10의 버스터로도 카와리미 칩이 발동해요."
+
 msgid "Loading {}"
 msgstr "{} 불러오는 중"
 
