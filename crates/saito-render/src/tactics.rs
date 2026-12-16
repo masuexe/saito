@@ -168,7 +168,7 @@ pub fn draw<'a>(
             draw_chip_info_card(b, assets, graphics, gfx, seat, st, slot, hud_layer, list, text, problems);
         }
         TacticsPhase::Waiting => {
-            draw_waiting(assets, seat, st.waiting_tick.0, hud_layer);
+            draw_waiting(b, assets, seat, st.waiting_tick.0, hud_layer, text, problems);
         }
     }
 }
@@ -555,7 +555,7 @@ fn draw_opponent_prompt<'a>(
 /// BR4J 0x080163BC draws the tactics sync label at BG column 19, row 4.
 /// When sharing one battlefield, keep the label on the waiting player's side,
 /// clear of the other player's 18-column tactics window.
-fn draw_waiting(assets: &Bundle, seat: Seat, tick: u8, layer: &mut Layer) {
+fn draw_waiting(b: &Battle, assets: &Bundle, seat: Seat, tick: u8, layer: &mut Layer, text: &mut TextSink, problems: &mut Problems) {
     let hud = &assets.hud;
     let cols = hud.waiting.len() / 2;
     if tick >= 32 || cols == 0 {
@@ -566,6 +566,13 @@ fn draw_waiting(assets: &Bundle, seat: Seat, tick: u8, layer: &mut Layer) {
     } else {
         (19 * 8, Anchor::TOP_RIGHT)
     };
+    if let Some((words, look)) = crate::hud::lettered_word(
+        b, text, "waiting", hud.letters.words.waiting.as_ref(), &hud.waiting_palette, crate::vfont::Lettering::display, problems,
+    ) {
+        text.anchor = anchor;
+        text.push(Plane::Hud, look.in_place(words, (x, 32), 16));
+        return;
+    }
     layer.keep_to(anchor);
     for i in 0..2 * cols {
         if let Some(tile) = hud.waiting.get(i) {
@@ -708,6 +715,10 @@ mod tests {
     #[test]
     fn waiting_blinks_at_the_top_right_with_an_eight_pixel_margin() {
         use crate::compose::{CLEAR, Size};
+        use saito_battle::content::testing;
+        let b = Battle::new(testing::round_setup(testing::LINK_BATTLE, testing::stats(100)), testing::content());
+        let mut text = TextSink::new(Enhancements::NONE, None);
+        let mut problems = Problems::default();
         let mut assets = Bundle::default();
         assets.hud.waiting.pixels = vec![1; 20 * Tiles::TILE];
         assets.hud.waiting_palette[1] = 0x7FFF;
@@ -716,7 +727,7 @@ mod tests {
             layer.set_size(Size::new(width, 160));
             for tick in [0, 31, 32, 63] {
                 layer.clear();
-                draw_waiting(&assets, Seat::alone(0), tick, &mut layer);
+                draw_waiting(&b, &assets, Seat::alone(0), tick, &mut layer, &mut text, &mut problems);
                 let ink = layer.pixels.iter().enumerate().filter(|(_, px)| **px != CLEAR);
                 let count = ink.inspect(|(i, _)| {
                     assert!((width - 88..width - 8).contains(&(i % width)));
@@ -799,7 +810,9 @@ mod tests {
         let mut dump = |renderer: &mut Renderer, b: &Battle, name: &str| {
             let frame = renderer.render(b, [None, None]);
             assert!(!frame.pixels.is_empty(), "{name}: rendered frame must be non-empty");
-            if name.ends_with("_sharp") {
+            if name == "tactics_waiting_sharp" {
+                assert!(frame.text.iter().any(|item| item.text == "战术变更中…" && item.rect.y == 32));
+            } else if name.ends_with("_sharp") {
                 assert!(frame.text.iter().any(|item| item.vscale.is_some() && item.drawn.is_some()), "{name}: missing bar behind letters");
             }
             if let Some(dir) = dump_dir.as_deref() {
@@ -838,6 +851,11 @@ mod tests {
                             renderer.consoles = crate::seat::Consoles::Both;
                             dump(&mut renderer, &b, "tactics_waiting_both");
                             renderer.consoles = crate::seat::Consoles::One;
+                            renderer.set_strings(zh.clone());
+                            renderer.set_enhancements(Enhancements { hud: true, ..Enhancements::NONE }, Some(vfont.clone()));
+                            dump(&mut renderer, &b, "tactics_waiting_sharp");
+                            renderer.set_strings(None);
+                            renderer.set_enhancements(Enhancements::NONE, None);
                         }
                         // Keep the opponent on Target for one full blink cycle.
                         if waiting_frames >= 64 {
