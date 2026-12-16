@@ -85,6 +85,27 @@ msgstr "チャージでインビジブルになると、エグゼ6ではラッ�
 msgid "Did you know AreaGrab can deal 10 damage?"
 msgstr "エリアスチールで10ダメージを与えられるって知ってた？"
 
+msgid "In EXE6, EraseMan’s beam pierces invisibility, breaks guards and clears traps."
+msgstr "エグゼ6のキラーマンのレーザーはインビジとガードを貫き、罠も解除する。"
+
+msgid "In EXE6, the Lv. 3 Buster bug has the best odds of a charged shot (3 in 16)."
+msgstr "エグゼ6のバスター空撃ちバグでチャージショットが出る確率はLv.3の3/16が最高。"
+
+msgid "EXE6’s HubBatc boosts Buster stats, grants both shoes and 8 chips, and adds a shield if B+Back is free."
+msgstr "エグゼ6のサイトバッチはバスターの3能力を強化し、エア・フロートシューズとチップ8枚選択を付与。B＋左が空いていればシールドも付く。"
+
+msgid "EXE4 and EXE5 chips can be unrestricted, Light-only or Dark-only."
+msgstr "エグゼ4と5のチップは善悪の制限なし、善専用、悪専用の3種類に分かれる。"
+
+msgid "In EXE4, even Dark MegaMan can start in a permanent Soul with a Mod Card."
+msgstr "エグゼ4では改造カードを使うと悪ロックマンでも常時ソウルユニゾンで戦える。"
+
+msgid "In EXE6, AntiDmg needs 10 damage to trigger. The NaviCust version needs just 1."
+msgstr "エグゼ6のカワリミはチップなら10ダメージ以上、ナビカスなら1ダメージで発動する。"
+
+msgid "In EXE6, a 10-damage Buster shot triggers AntiDmg before Holy Panels halve damage."
+msgstr "エグゼ6ではホーリーパネルの半減より先にカワリミを判定するので、威力10のバスターでもチップのカワリミが発動する。"
+
 msgid "Loading {}"
 msgstr "{} を読み込み中"
 # A game's content being downloaded (the app has none of it yet): {} is the game, as the header shows it.
