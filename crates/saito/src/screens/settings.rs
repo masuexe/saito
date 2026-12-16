@@ -2543,7 +2543,10 @@ impl Screen for Settings {
                 shell.save_settings();
                 self.show(shell);
             }
-            "set.music-library" => self.music.open(shell),
+            "set.music-library" => {
+                shell.nav.focus(id, 0);
+                self.music.open(shell);
+            }
             "set.favorite-bgm" => {
                 let next = FavoriteBgmMode::from_index(shell.settings.favorite_battle_bgm.as_index() as i32 + 1);
                 self.set_favorite_battle_bgm(shell, next);
@@ -2576,7 +2579,10 @@ impl Screen for Settings {
                 shell.set_landscape_touch_pad(!shell.settings.landscape_touch_pad);
                 self.show(shell);
             }
-            "set.touch-layout" => self.open_touch_editor(shell),
+            "set.touch-layout" => {
+                shell.nav.focus(id, 0);
+                self.open_touch_editor(shell);
+            }
             "set.folder" => show_folder(&crate::paths::data()),
             "set.folder-move" => self.pick_migration_target(shell, MigrationKind::Data),
             "set.install-folder" => {
@@ -2591,7 +2597,10 @@ impl Screen for Settings {
             }
             "set.abd-export" => self.export_abd_stats(shell),
             "set.nearby.send" => self.try_send_nearby(shell),
-            "set.about" => self.about.open(shell),
+            "set.about" => {
+                shell.nav.focus(id, 0);
+                self.about.open(shell);
+            }
             _ => {}
         }
     }

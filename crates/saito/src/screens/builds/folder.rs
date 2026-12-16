@@ -688,6 +688,7 @@ impl Folder {
 
     /// Import the selected variant of P.A. row `pa_row` into the folder as one atomic edit.
     fn import_pa(&mut self, shell: &mut Shell, draft: &mut Draft, pa_row: usize) {
+        self.pa_row = pa_row;
         let Some(entry) = self.pa_entry(pa_row).cloned() else { return };
         let v_idx = self.pa_variant_index(&entry);
         let variant = entry.variants[v_idx].clone();
@@ -1102,6 +1103,7 @@ impl Folder {
         if !self.put_in(shell, draft, row) {
             return;
         }
+        self.row = row;
         let folder = draft.side().folder(draft.content());
         let next = next_empty_slot(&folder.chips, filled);
         self.slot = next;
@@ -1132,6 +1134,7 @@ impl Folder {
             self.ask(draft);
             return;
         }
+        self.row = row;
         self.changed(shell, draft);
         self.leave_library(shell, to);
     }

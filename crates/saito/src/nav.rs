@@ -461,6 +461,16 @@ struct Scope {
     under: Option<Key>,
 }
 
+/// How the next scheduled reveal should scroll the focused control into view.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Reveal {
+    None,
+    /// Smoothly slide to bring the control just inside the viewport.
+    Slide,
+    /// Snap immediately, centering off-screen restored targets in the viewport.
+    Snap,
+}
+
 /// The focus: where it is, where it was on each view, and what is open over the screen.
 pub struct Nav {
     registry: Rc<RefCell<Registry>>,
@@ -486,7 +496,7 @@ pub struct Nav {
     /// Where the cursor is drawn: on its way to the focus's place, and when it was last moved.
     drawn: Option<(Rect, web_time::Instant)>,
     /// The focus was put somewhere by the app: it is scrolled into view once it is there.
-    reveal_due: bool,
+    reveal_due: Reveal,
     /// A dialog opened on its text field ([`Nav::open_editing`]): the field's edit begins once the focus is on it.
     edit_due: bool,
     /// The screen shown is leaving: the focus waits for the next one's controls, on nothing meanwhile.
@@ -522,7 +532,7 @@ impl Nav {
             pad: false,
             told: None,
             drawn: None,
-            reveal_due: false,
+            reveal_due: Reveal::None,
             edit_due: false,
             held: false,
             presses: 0,
@@ -559,7 +569,7 @@ impl Nav {
         }
         self.leave_edit();
         self.grab = None;
-        if let Some(key) = self.scopes.first().map_or(self.focus.take(), |s| s.under.clone()) {
+        if let Some(key) = self.scopes.first().map_or_else(|| self.focus.take().or_else(|| self.wanted.take()), |s| s.under.clone()) {
             self.memory.insert(std::mem::take(&mut self.view), key);
         }
         self.scopes.clear();
@@ -567,7 +577,9 @@ impl Nav {
         self.view = view.to_string();
         self.main = Some(Key::new(main, 0));
         self.focus = None;
-        self.wanted = self.memory.get(view).cloned().or_else(|| self.main.clone());
+        let remembered = self.memory.get(view).cloned();
+        self.reveal_due = if remembered.is_some() { Reveal::Snap } else { Reveal::None };
+        self.wanted = remembered.or_else(|| self.main.clone());
     }
 
     /// The view just entered shows no cursor of its own (a replay's viewer, whose keys are all its own:
@@ -585,6 +597,7 @@ impl Nav {
         self.leave_edit();
         self.grab = None;
         self.scopes.push(Scope { prefix: prefix.to_string(), main: main.clone(), under: self.focus.take() });
+        self.reveal_due = Reveal::Snap;
         self.wanted = Some(main);
     }
 
@@ -617,7 +630,7 @@ impl Nav {
     /// Put the focus on a control (once it exists, if it doesn't yet), scrolled into view.
     pub fn focus(&mut self, id: &str, index: i32) {
         self.leave_edit();
-        self.reveal_due = true;
+        self.reveal_due = Reveal::Slide;
         let key = Key::new(id, index);
         if self.registry.borrow().holds(&key) {
             self.take(key);
@@ -744,15 +757,18 @@ impl Nav {
                 Next::Fallback(shrunk.or(main).or_else(first))
             }
         };
-        if self.reveal_due && self.wanted.is_none() && self.focus.is_some() {
-            self.reveal_due = false;
-            self.reveal(ui);
+        if self.reveal_due != Reveal::None && self.wanted.is_none() && self.focus.is_some() {
+            let mode = self.reveal_due;
+            if self.reveal_with(ui, mode) {
+                self.reveal_due = Reveal::None;
+            }
         }
         match next {
             Next::Wanted(key) => {
                 self.take(key);
-                if std::mem::take(&mut self.reveal_due) {
-                    self.reveal(ui);
+                let mode = self.reveal_due;
+                if mode != Reveal::None && self.reveal_with(ui, mode) {
+                    self.reveal_due = Reveal::None;
                 }
                 if std::mem::take(&mut self.edit_due) && self.on_field() {
                     self.begin_edit(ui, "");
@@ -818,15 +834,27 @@ impl Nav {
     /// Ask the page or the list the focus is in to scroll it into view (after a key moved it; a click is on
     /// what is in view already).
     fn reveal(&mut self, ui: &AppWindow) {
-        let Some(key) = &self.focus else { return };
+        self.reveal_with(ui, Reveal::Slide);
+    }
+
+    /// Scroll the focused control into view using `mode`. Returns `false` if its scroll container has not
+    /// been laid out yet (`view.h <= 0`), so the caller can retry on the next tick.
+    fn reveal_with(&mut self, ui: &AppWindow, mode: Reveal) -> bool {
+        let Some(key) = &self.focus else { return true };
         let registry = self.registry.borrow();
         let (name, view, rect) = match registry.lists.get(&key.id) {
             Some(l) => {
+                if l.view.h <= 0.0 {
+                    return false;
+                }
                 let y = l.view.y + key.index as f32 * l.pitch - l.scroll;
                 (key.id.as_str(), l.view, Rect { x: l.view.x, y, w: l.row_width, h: l.row_height })
             }
             None => {
-                let (Some((name, view)), Some(rect)) = (registry.page_of(&key.id), registry.rect(key)) else { return };
+                let (Some((name, view)), Some(rect)) = (registry.page_of(&key.id), registry.rect(key)) else { return true };
+                if view.h <= 0.0 || rect.h <= 0.0 {
+                    return false;
+                }
                 // The page's first control shows the page's start, and its last the end (a note under it, the
                 // room under that): the page clamps what is asked.
                 // Otherwise there is room for the group's title over a control at the view's top.
@@ -837,15 +865,16 @@ impl Nav {
             }
         };
         let dy = if rect.y < view.y {
-            rect.y - view.y
+            if mode == Reveal::Snap { (rect.y + rect.h * 0.5) - (view.y + view.h * 0.5) } else { rect.y - view.y }
         } else if rect.bottom() > view.bottom() {
-            (rect.bottom() - view.bottom()).min(rect.y - view.y)
+            if mode == Reveal::Snap { (rect.y + rect.h * 0.5) - (view.y + view.h * 0.5) } else { (rect.bottom() - view.bottom()).min(rect.y - view.y) }
         } else {
-            return;
+            return true;
         };
         let name = name.to_string();
         drop(registry);
-        self.ask_scroll(ui, &name, dy, true, false);
+        self.ask_scroll(ui, &name, dy, mode == Reveal::Slide, false);
+        true
     }
 
     /// Ask the page or the list `id` to scroll by `dy`, slid there or at once (the UI clamps it to its ends).
@@ -1362,5 +1391,50 @@ mod tests {
             r.page("rules.items", rect(0.0, 0.0, 300.0, 400.0), 550.0, 900.0);
             assert_eq!(r.pages["rules.items"].scroll, 150.0);
         }
+    }
+
+    #[test]
+    fn open_and_remembered_enter_schedule_snap_reveal() {
+        let mut nav = Nav {
+            registry: Rc::new(RefCell::new(Registry::default())),
+            focus: None,
+            wanted: None,
+            view: String::new(),
+            main: None,
+            memory: HashMap::new(),
+            rows: HashMap::new(),
+            scopes: Vec::new(),
+            edit: None,
+            grab: None,
+            edit_seq: 0,
+            reveal_seq: 0,
+            shown: false,
+            pad: false,
+            told: None,
+            drawn: None,
+            reveal_due: Reveal::None,
+            edit_due: false,
+            held: false,
+            presses: 0,
+            bare: false,
+        };
+        // Fresh enter does not snap-reveal.
+        nav.enter("settings", "set.language");
+        assert_eq!(nav.reveal_due, Reveal::None);
+        // Simulate focusing Music Library, entering it, and returning to Settings.
+        nav.focus("set.music-library", 0);
+        assert_eq!(nav.reveal_due, Reveal::Slide);
+        nav.enter("settings.music", "music.list");
+        assert_eq!(nav.memory.get("settings"), Some(&Key::new("set.music-library", 0)));
+        assert_eq!(nav.reveal_due, Reveal::None);
+        nav.enter("settings", "set.language");
+        assert_eq!(nav.wanted, Some(Key::new("set.music-library", 0)));
+        assert_eq!(nav.reveal_due, Reveal::Snap);
+
+        // Opening a scoped sheet (e.g. mobile chip/card library) snaps to its target row.
+        nav.reveal_due = Reveal::None;
+        nav.open("lib.", Key::new("lib.rows", 42));
+        assert_eq!(nav.wanted, Some(Key::new("lib.rows", 42)));
+        assert_eq!(nav.reveal_due, Reveal::Snap);
     }
 }

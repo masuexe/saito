@@ -729,6 +729,7 @@ impl PatchCards {
     /// Row `row`'s card `h` went in at the build's row `landed`: it flies there from its row, and that row flashes and
     /// is the one marked.
     fn land(&mut self, shell: &mut Shell, draft: &mut Draft, row: usize, h: EntryHandle, landed: usize) {
+        self.row = row;
         let name = draft.with_words(shell, |w| w.names.entry(h));
         shell.fly(("lib.rows", row as i32), ("card", landed as i32), slint::Image::default(), &name);
         self.landed += 1;
