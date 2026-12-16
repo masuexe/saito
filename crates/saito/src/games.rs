@@ -557,6 +557,64 @@ impl Games {
         files.iter().find(|p| saito_files::is_file(p) && !Self::ds_images(p).is_empty()).map(PathBuf::as_path)
     }
 
+    fn copy_dir(&self) -> Option<&Path> {
+        let mut source = self.source.as_ref()?;
+        while let RomSource::WithFiles { base, .. } = source {
+            source = base;
+        }
+        let RomSource::Copies(dir) = source else { return None };
+        Some(dir)
+    }
+
+    /// Extra GBA files and the optional OSS voice donor aren't collection games.
+    pub(crate) fn copied_volumes(&self) -> Option<&'static str> {
+        use saito_extract::hd_art::{collection_vol_for_game, VOL1_FILE, VOL2_FILE};
+        self.copy_dir()?;
+        let present = |volume| self.list.iter().any(|entry| {
+            matches!(entry.state, State::NotLoaded | State::Loading(_) | State::Ready(_))
+                && collection_vol_for_game(&entry.id) == Some(volume)
+        });
+        match (present(VOL1_FILE), present(VOL2_FILE)) {
+            (true, true) => Some("Vol. 1 / Vol. 2"),
+            (true, false) => Some("Vol. 1"),
+            (false, true) => Some("Vol. 2"),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn mobile_oss_name(&self) -> Option<String> {
+        if !cfg!(any(target_os = "android", target_os = "ios")) {
+            return None;
+        }
+        self.oss_copy(&copies()).map(|(_, name)| name)
+    }
+
+    fn oss_copy(&self, dir: &Path) -> Option<(PathBuf, String)> {
+        if self.copy_dir()? != dir || self.oss_file().is_some() {
+            return None;
+        }
+        let path = dir.join(format!("{}.zip", oss_compat::GAME_CODE));
+        let name = saito_extract::source::local_copy_name(&path)?;
+        Some((path, name))
+    }
+
+    pub(crate) fn remove_mobile_oss(&mut self) -> std::io::Result<()> {
+        if !cfg!(any(target_os = "android", target_os = "ios")) {
+            return Err(std::io::ErrorKind::Unsupported.into());
+        }
+        self.remove_oss_copy(&copies())
+    }
+
+    fn remove_oss_copy(&mut self, dir: &Path) -> std::io::Result<()> {
+        let (path, _) = self.oss_copy(dir).ok_or(std::io::ErrorKind::InvalidData)?;
+        saito_files::remove_file(path)?;
+        if !saito_files::stowed(dir).iter().any(|p| p.extension().is_some_and(|ext| ext == "zip")) {
+            self.source = self.with_extra_gba(None);
+        }
+        self.oss_removed();
+        Ok(())
+    }
+
     pub(crate) fn clear_oss(&mut self, path: &Path) {
         self.chosen.retain(|p| p != path);
         let Some(RomSource::Files(files) | RomSource::WithFiles { files, .. }) = &mut self.source else { return };
@@ -572,6 +630,10 @@ impl Games {
             other => other,
         };
         self.source = self.with_extra_gba(base);
+        self.oss_removed();
+    }
+
+    fn oss_removed(&mut self) {
         self.reload_where(|id| id == exe1_compat::ROOT || id == oss_compat::ROOT);
         let has_alternate = self.source.as_ref().is_some_and(|source| source.find(&[oss_compat::GAME_CODE.into()]).is_ok());
         if let Some(entry) = self.list.iter_mut().find(|e| e.id == oss_compat::ROOT)
@@ -2333,6 +2395,57 @@ mod tests {
         fake_ds[0x48..0x4C].copy_from_slice(&0x240u32.to_le_bytes());
         fake_ds[0x4C..0x50].copy_from_slice(&0x08u32.to_le_bytes());
         std::fs::write(path, fake_ds).unwrap();
+    }
+
+    #[test]
+    fn mobile_oss_removal_keeps_the_collection_and_rejects_late_reads() {
+        use saito_extract::source::testing::archive;
+        let kept = tempfile::tempdir().unwrap();
+        let dir = kept.path();
+        archive(&dir.join("B6XJ.zip"), &[("B6XJ.srl", b"old copy")]);
+        std::fs::write(dir.join("AREJ.zip"), b"collection").unwrap();
+        std::fs::write(dir.join("notes"), b"player data").unwrap();
+        let mut games = Games::of(vec![
+            Entry::of("oss", State::Loading(0.3)), Entry::of("exe1", State::Loading(0.2)),
+            Entry::of("exe6", State::NoRoms), Entry::of("exe45", State::NotLoaded),
+        ]);
+        let base = RomSource::Copies(dir.into()).with_files(vec![dir.join("extra.gba")]);
+        games.source = Some(base.clone());
+        assert_eq!(games.copied_volumes(), Some("Vol. 1"));
+        games.list[2].state = State::NotLoaded;
+        assert_eq!(games.copied_volumes(), Some("Vol. 1 / Vol. 2"));
+        assert_eq!(games.oss_copy(dir).unwrap().1, "B6XJ.zip");
+        games.remove_oss_copy(dir).unwrap();
+        assert!(games.oss_copy(dir).is_none());
+        assert!(games.remove_oss_copy(dir).is_err());
+        assert_eq!(games.source, Some(base));
+        assert!(games.list[1].reload_pending);
+        games.step("oss", Step::Done(Err("stale".into())));
+        assert!(matches!(games.list[0].state, State::NoRoms));
+        let restarted = RomSource::Copies(dir.into());
+        assert!(restarted.find(&["B6XJ".into()]).is_err());
+        assert_eq!(std::fs::read(dir.join("AREJ.zip")).unwrap(), b"collection");
+        assert_eq!(std::fs::read(dir.join("notes")).unwrap(), b"player data");
+    }
+
+    #[test]
+    fn mobile_oss_only_is_not_a_collection_and_unknown_files_are_preserved() {
+        use saito_extract::source::testing::archive;
+        let kept = tempfile::tempdir().unwrap();
+        let dir = kept.path();
+        let path = dir.join("B6XJ.zip");
+        let mut games = Games::of(vec![Entry::of("oss", State::NotLoaded)]);
+        games.source = Some(RomSource::Copies(dir.into()));
+        assert_eq!(games.copied_volumes(), None);
+        archive(&path, &[("unrelated.txt", b"unknown")]);
+        let before = std::fs::read(&path).unwrap();
+        assert!(games.remove_oss_copy(dir).is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+        assert_eq!(games.playable(), ["oss"]);
+        archive(&path, &[("B6XJ.srl", b"old copy")]);
+        games.remove_oss_copy(dir).unwrap();
+        assert!(games.source.is_none());
+        assert!(games.playable().is_empty());
     }
 
     #[test]

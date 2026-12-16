@@ -1113,6 +1113,8 @@ pub fn show_values(shell: &Shell, binding: &Binding) {
             names.join(" / ")
         };
         format!("{loaded} · {name}")
+    } else if let Some(volumes) = shell.games.copied_volumes() {
+        format!("{loaded} · {volumes}")
     } else if let Some(folder) = folders.first() {
         format!("{failed} · {} ({})", view.get_folder_missing(), asset_name(folder))
     } else {
@@ -1122,21 +1124,22 @@ pub fn show_values(shell: &Shell, binding: &Binding) {
 
     use crate::games::State;
     let oss = shell.games.get(oss_compat::ROOT);
-    let file = shell.games.oss_file();
+    let copy = shell.games.mobile_oss_name();
+    let file = shell.games.oss_file().map(asset_name).or_else(|| copy.clone());
     let available = oss.is_some_and(|game| matches!(game.state, State::NotLoaded | State::Loading(_) | State::Ready(_)))
         || shell.games.ready(exe1_compat::ROOT).is_some_and(|ready| ready.loaded.has_ds_voices());
     view.set_oss_loaded(available);
     let oss_status = if oss.is_some_and(|game| matches!(game.state, State::Failed)) {
-        format!("{failed} · {}", file.map(asset_name).unwrap_or_else(|| "B6XJ".into()))
-    } else if let Some(path) = file {
-        format!("{loaded} · {}", asset_name(path))
+        format!("{failed} · {}", file.unwrap_or_else(|| "B6XJ".into()))
+    } else if let Some(name) = file {
+        format!("{loaded} · {name}")
     } else if available {
         format!("{loaded} · B6XJ")
     } else {
         s.oss_rom.as_deref().map(invalid).unwrap_or_default()
     };
     view.set_oss_rom(oss_status.into());
-    view.set_oss_rom_clearable(s.oss_rom.is_some());
+    view.set_oss_rom_clearable(s.oss_rom.is_some() || copy.is_some());
 
     let display_name = |p: &std::path::Path| match saito_extract::nds::exe5ds_rom_region(p) {
         Some(region) => format!("{loaded} · {} [{}]", asset_name(p), region.voice_tag()),
@@ -1742,7 +1745,7 @@ impl Settings {
 
     fn ask_clear_rom(&mut self, shell: &mut Shell, kind: PendingRomClear) {
         let configured = match kind {
-            PendingRomClear::Oss => shell.settings.oss_rom.is_some(),
+            PendingRomClear::Oss => shell.settings.oss_rom.is_some() || shell.games.mobile_oss_name().is_some(),
             PendingRomClear::Exe45 => shell.settings.extra_gba_roms.contains_key(EXE45.code),
             PendingRomClear::ExeGp => shell.settings.extra_gba_roms.contains_key(EXEGP.code),
             PendingRomClear::Exe5Ds => shell.settings.exe5ds_rom.is_some(),
@@ -1751,8 +1754,8 @@ impl Settings {
             return;
         }
         self.pending_rom_clear = Some(kind);
-        let deletes_copy = kind == PendingRomClear::Exe5Ds
-            && shell.settings.exe5ds_rom.as_deref().is_some_and(is_managed_exe5ds_copy);
+        let deletes_copy = (kind == PendingRomClear::Oss && shell.settings.oss_rom.is_none())
+            || (kind == PendingRomClear::Exe5Ds && shell.settings.exe5ds_rom.as_deref().is_some_and(is_managed_exe5ds_copy));
         let ui = shell.ui();
         let view = ui.global::<SettingsView>();
         let mut remove = crate::shell::button(&view.get_dialog_remove_word(), saito_ui::ButtonKind::Ghost);
@@ -1773,9 +1776,13 @@ impl Settings {
                 if let Some(path) = shell.settings.oss_rom.take() {
                     shell.games.clear_oss(&path);
                     shell.save_settings();
-                    shell.sync_menu_bgm();
-                    self.show(shell);
+                } else if let Err(why) = shell.games.remove_mobile_oss() {
+                    crate::errors::log("removing the imported OSS copy", &why);
+                    shell.fail(crate::errors::UserError::Other);
+                    return;
                 }
+                shell.sync_menu_bgm();
+                self.show(shell);
             }
             PendingRomClear::Exe45 | PendingRomClear::ExeGp => {
                 let title = if kind == PendingRomClear::Exe45 { EXE45 } else { EXEGP };
