@@ -830,3 +830,60 @@ fn shots_follow_each_sides_button_binding() {
         assert_eq!(damage, expected);
     }
 }
+
+#[test]
+fn stance_pulse_tracks_battle_time_for_both_viewers() {
+    let mut b = start_battle(STARTER_FOLDER_TOML, 7);
+    advance_to_fight(&mut b);
+    let left = b.player(0).unwrap();
+    let right = b.player(1).unwrap();
+    let blue = [4, 8, 12, 16, 20, 24, 28, 31, 31, 28, 24, 20, 16, 12, 8, 4];
+    for frame in 0..40 {
+        let r = if frame == 0 || frame == 22 { keys::R } else { 0 };
+        let l = if frame == 5 || frame == 32 { keys::L } else { 0 };
+        step(&mut b, r, l);
+        let pulse = blue[b.round.battle_time as usize & 15] << 10;
+        for viewer in 0..=1 {
+            assert_eq!(b.look_for(left, viewer).color_shader, if frame < 22 { pulse } else { 0 }, "R frame {frame}");
+            assert_eq!(b.look_for(right, viewer).color_shader, if (5..32).contains(&frame) { pulse } else { 0 }, "L frame {frame}");
+        }
+    }
+}
+
+#[test]
+fn stance_pulse_yields_to_status_and_stops_on_pa_entry() {
+    use saito_battle::collision::{f1, timer};
+
+    let mut b = start_battle(STARTER_FOLDER_TOML, 11);
+    advance_to_fight(&mut b);
+    let p = b.player(0).unwrap();
+    let c = b.objects.get(p).collision.unwrap();
+    step(&mut b, keys::R, 0);
+    for (flag, index) in [(f1::CONFUSED, timer::CONFUSE), (f1::BLIND, timer::BLIND)] {
+        b.collision.get_mut(c).f1 |= flag;
+        b.collision.get_mut(c).status_timers[index] = 3;
+        step(&mut b, 0, 0);
+        assert_eq!(b.look_for(p, 0).color_shader, 0);
+        for _ in 0..4 {
+            step(&mut b, 0, 0);
+        }
+        assert_ne!(b.look_for(p, 0).color_shader, 0);
+    }
+    let mut paralyzed = b.clone();
+    paralyzed.collision.get_mut(c).f1 |= f1::PARALYZED;
+    paralyzed.collision.get_mut(c).status_timers[timer::PARALYZE] = 10;
+    for _ in 0..4 {
+        step(&mut paralyzed, 0, 0);
+        let yellow = if paralyzed.round.battle_time & 2 != 0 { 0x03FF } else { 0 };
+        assert_eq!(paralyzed.look_for(p, 0).color_shader, yellow);
+    }
+    for _ in 0..120 {
+        if b.gauge_for(0) >= 0x1500 {
+            break;
+        }
+        step(&mut b, 0, 0);
+    }
+    step(&mut b, keys::SELECT, 0);
+    assert!(b.real_op_hud[0].unwrap().pa_mode);
+    assert_eq!(b.look_for(p, 0).color_shader, 0);
+}

@@ -103,6 +103,7 @@ local rules: Rules = {
         end,
         fight_tick = real_op.fight_tick,
         controller = real_op.controller,
+        navi_shader = real_op.navi_shader,
         validate = function(side: number): { SetupProblem }
             local out: { SetupProblem } = {}
             local function problem(p: SetupProblem)
