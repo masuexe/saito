@@ -544,12 +544,6 @@ tournament-gold = { name = "トーナメント・ゴールド" }
 # ROMs' own.
 # The emotions a navi can be held in (rules/status's `emotion.order`: `EmotionRules::holdable`), by name, for a
 # tool that holds a side in one (the app's practice menu). Ours.
-[emotions]
-"full_synchro" = "フルシンクロ"
-"angry" = "怒り"
-"worried" = "不安"
-"evil" = "邪悪"
-
 [lettering]
 "banner.battle-start" = "BATTLE START!"
 "banner.battle-number" = "BATTLE {n}"

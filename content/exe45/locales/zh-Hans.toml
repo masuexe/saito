@@ -534,12 +534,6 @@ tournament-gold = { name = "锦标赛・金" }
 "tournament-battle" = "锦标赛战斗"
 "boss-battle" = "头目战"
 
-[emotions]
-"full_synchro" = "完全同步"
-"angry" = "愤怒"
-"worried" = "不安"
-"evil" = "邪恶"
-
 [lettering]
 "banner.program-advance" = "程序强化"
 "banner.program-advance-empty" = "程序强化"
