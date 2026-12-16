@@ -2005,6 +2005,13 @@ impl Battle {
         self.gauge.enabled = true;
         self.round.intro_bits |= 0x04 | 0x08;
         self.enter_mode(mode::FIGHTING);
+        // BR4J 0x08007A66 (single) / 0x08007AE2 (after the numbered banner):
+        // both players choose Target then Distance before fight setup.
+        if self.game_rules().flow.opening_tactics() {
+            self.round.init = 4;
+            let mask = if self.setup.settings.effects & effects::LINK != 0 { 0x0F } else { 0x03 };
+            self.open_tactics(mask);
+        }
     }
 
     // ---- Custom screen ---------------------------------------------------
@@ -2379,11 +2386,29 @@ impl Battle {
         }
     }
 
-    /// Fighting state 0x2C, EXE4.5 Tactics screen (`BR4J 0x0801FC8C`): battle
-    /// stays paused while players choose target/distance; returns to
-    /// `fight::FIGHTING` once both sides finish.
+    fn open_tactics(&mut self, mask: u8) {
+        self.paused = true;
+        self.tactics = Some(crate::tactics::TacticsScreenState::open(self, mask));
+        for side in 0..2u8 {
+            if (mask >> (side * 2)) & 3 != 0 {
+                self.sound_for(side, SoundRole::CustomOpen);
+            }
+        }
+        self.set_fight_state(fight::TACTICS);
+    }
+
     fn fight_tactics(&mut self) {
         crate::tactics::tick_tactics(self);
+        if self.tactics.is_none() {
+            // Only the opening exchange leads to BATTLE START! (BR4J 0x08007548).
+            // Stay paused through its last frame. Mid-fight changes resume directly.
+            if self.round.flags & battle_flags::FIGHTING == 0 {
+                self.set_fight_state(fight::SETUP);
+            } else {
+                self.paused = false;
+                self.set_fight_state(fight::FIGHTING);
+            }
+        }
     }
 
     /// Fighting state 0 (`sub_800840C`): run the transformation sequencer
@@ -2511,7 +2536,7 @@ impl Battle {
             if self.late_turns() {
                 self.fight.turn_timer = 0xA5 * 4 - 1;
                 self.start_banner(self.roles().banner(BannerRole::FinalTurn));
-            } else if self.setup.settings.effects & effects::LINK != 0 {
+            } else if self.setup.settings.effects & effects::LINK != 0 || self.game_rules().flow.opening_tactics() {
                 self.start_banner(self.roles().banner(BannerRole::TurnStart));
             }
         }
@@ -2830,14 +2855,7 @@ impl Battle {
                 }
                 let mask = crate::tactics::open_request_mask(self);
                 if mask != 0 {
-                    self.paused = true;
-                    self.tactics = Some(crate::tactics::TacticsScreenState::open(self, mask));
-                    for side in 0..2u8 {
-                        if (mask >> (side * 2)) & 3 != 0 {
-                            self.sound_for(side, SoundRole::CustomOpen);
-                        }
-                    }
-                    self.set_fight_state(fight::TACTICS);
+                    self.open_tactics(mask);
                 }
             }
             return;

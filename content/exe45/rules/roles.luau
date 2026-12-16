@@ -198,9 +198,10 @@ local roles: RolesSpec = {
         title_screen = asset.sound("title-screen"),
     },
     banners = {
-        -- A round's start, a turn's (a netbattle's: 0x080070BA), the final turns' (0x08007094).
+        -- BR4J 0x08007A98: the round number selects the numbered opening banner.
         round_start = asset.banner("battle-number-start"),
-        turn_start = asset.banner("turn-start"),
+        -- BR4J 0x0800755C: first tactics exchange only, with no turn number.
+        turn_start = asset.banner("battle-start"),
         final_turn = asset.banner("final-turn"),
         -- A draw (0x0800730C); a win's, and a win and a loss on the judge's ruling (0x08007220, 0x080072C8); the
         -- damage judge's (0x080163EE).

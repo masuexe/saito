@@ -293,6 +293,10 @@ pub fn clock_seed() -> u32 {
 fn demo_input(b: &saito_battle::Battle, tick: u32) -> saito_battle::PlayerTick {
     use saito_battle::battle::mode;
     use saito_battle::input::keys;
+    // The reel's periodic B press would keep backing out of Distance.
+    if let Some(keys) = b.tactics_auto_dismiss_keys(0) {
+        return saito_battle::PlayerTick::buttons(keys);
+    }
     if b.round.mode == mode::CUSTOM {
         return saito_frontend::driver::bot_tick(b, 0, tick);
     }
@@ -317,6 +321,25 @@ mod tests {
     use saito_render::graphics::{OtherBackgrounds, OtherGame};
     use std::collections::BTreeMap;
     use std::sync::{Arc, Barrier};
+
+    #[test]
+    fn exe45_demo_confirms_the_opening_tactics() {
+        let content = saito_match::testing::exe45_content();
+        let m = starter_match(&content, "exe45", 7).unwrap();
+        let set = saito_match::Set::of(&content, &m, 7);
+        let opponent = Opponent { in_fight: InFight::AttacksAtRandom, on_custom_screen: OnCustomScreen::PicksFirst };
+        let mut live = LivePlayer::against(set, opponent, 7);
+        let mut b = live.start();
+        for tick in 0..STILL_AT {
+            let step = live.next(&b, demo_input(&b, tick)).unwrap();
+            b.tick(&step.input, step.events);
+            live.follow(&b);
+            if b.round.battle_time > 0 {
+                return;
+            }
+        }
+        panic!("EXE4.5 demo never reached combat");
+    }
 
     /// Demo reel preparation collects both native match backgrounds and recorded presentation
     /// overrides and gates readiness until cross-game backgrounds finish extracting (`S-148`).
