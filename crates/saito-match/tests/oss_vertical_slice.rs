@@ -1684,6 +1684,13 @@ fn gen1_cut_in_flashes_above_the_interrupted_navi_then_replaces_the_older_chip()
                     checkpoint = Some(b.save_state());
                 }
                 if hp(&b) != before {
+                    if game == "oss" {
+                        // After the last cut-in finishes, the waiting Recov30 resumes.
+                        let caster = if heals.is_empty() { side } else { 1 - side };
+                        assert!(b.is_dimmed());
+                        assert!(b.chip_hud_for(caster as u8).icons, "P{caster} healing on tick {tick}");
+                        assert!(!b.chip_hud_for(1 - caster as u8).icons);
+                    }
                     heals.push(hp(&b));
                 }
             }
