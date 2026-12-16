@@ -776,12 +776,9 @@ export component BattleInputs inherits Rectangle {
         0px,
         self.height,
     ) + self.l-h;
-    // Keep the landscape input column hugged to the outer left edge (aligned with Pad at `3 * u`
-    // and leaving a clear gap from the battle picture, `S-312`).
-    property <length> col-w: 94px;
-    property <length> col-x: root.overlay-no-pad
-        ? min(3 * root.u, max(0px, root.left-gutter - self.col-w - 16px))
-        : 3 * root.u;
+    property <length> col-w: min(94px, PadMath.gutter-width(root.left-gutter, root.u));
+    property <length> col-x: PadMath.gutter-inset(root.left-gutter, self.col-w, root.u);
+    property <float> col-scale: self.col-w / 94px;
     property <length> overlay-top: root.overlay-no-pad
         ? 3 * root.u
         : min(self.l-bottom + 6px, self.height * 0.40);
@@ -809,6 +806,7 @@ export component BattleInputs inherits Rectangle {
         overlay-pill := InputTogglePill {
             expanded: Shell.battle-inputs-expanded;
             opens-down: true;
+            icon-only: root.col-w < 68px;
             width: root.col-w;
             height: 22px;
             x: root.col-x;
@@ -817,6 +815,8 @@ export component BattleInputs inherits Rectangle {
 
         if Shell.battle-inputs-expanded: SingleInputDisplay {
             narrow: true;
+            transform-origin: { x: 0px, y: 0px };
+            transform-scale: root.col-scale;
             x: root.col-x;
             y: overlay-pill.y + overlay-pill.height + 4px;
             held: Shell.battle-held;
