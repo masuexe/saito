@@ -1208,8 +1208,7 @@ component PartWords inherits Text {
     wrap: word-wrap;
 }
 
-// The Play header's portrait sits between the top accent and the divider. Keep the
-// full sprite canvas (including any top padding shared by the game's forms).
+// The Play header's portrait sits between the top accent and the divider.
 export component PortraitPlate inherits Rectangle {
     in property <image> face;
     in property <float> offset;
@@ -1230,10 +1229,13 @@ export component PortraitPlate inherits Rectangle {
     }
     portrait := Image {
         property <bool> tall: self.source.height * 2 > self.source.width;
+        // EXE1–3 and OSS have 42, 43 or 48 rows including form padding.
+        // Bottom-align them at native scale in the space for the tallest (OSS Star).
+        property <length> slot-h: self.tall ? 48px : 32px;
         x: (parent.width - self.width) / 2 + root.offset * 2px;
-        y: floor((parent.height - self.height) / 2px) * 1px;
+        y: floor((parent.height - self.slot-h) / 2px) * 1px + self.slot-h - self.height;
         width: 64px;
-        height: self.tall ? min(46px, self.source.height * 1px) : 32px;
+        height: self.tall ? min(self.slot-h, self.source.height * 1px) : self.slot-h;
         source: root.face;
         image-fit: contain;
         image-rendering: pixelated;
