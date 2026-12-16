@@ -36,6 +36,15 @@ fn image(p: Option<Image>) -> slint::Image {
     slint::Image::from_rgba8(buffer)
 }
 
+/// EXE6's normal face sits one pixel farther left inside the same blue frame
+/// as EXE4/5. Extend the first interior column and leave the frame in place.
+fn align_exe6_face(face: &mut Image) {
+    // 32×16 RGBA, with two transparent columns and a one-pixel left border.
+    for row in face.rgba.chunks_exact_mut(32 * 4).skip(1).take(14) {
+        row.copy_within(3 * 4..31 * 4, 4 * 4);
+    }
+}
+
 /// What `make` makes of `key`, made once.
 fn kept<K: std::hash::Hash + Eq>(map: &RefCell<HashMap<K, slint::Image>>, key: K, make: impl FnOnce() -> Option<Image>) -> slint::Image {
     if let Some(i) = map.borrow().get(&key) {
@@ -136,9 +145,18 @@ impl Pictures {
         i
     }
 
+    fn plain_face(&self, form: FormHandle) -> Option<Image> {
+        let content = self.ready.content();
+        let mut face = pictures::form_face(&self.graphics.view(), content, form)?;
+        if content.game() == "exe6" && content.form(form).base {
+            align_exe6_face(&mut face);
+        }
+        Some(face)
+    }
+
     /// A form's 32x16 face.
     pub fn face(&self, form: FormHandle) -> slint::Image {
-        kept(&self.faces, form, || pictures::form_face(&self.graphics.view(), self.ready.content(), form))
+        kept(&self.faces, form, || self.plain_face(form))
     }
 
     /// A navi's 32x16 face: its own, else its starting form's mugshot, else its
@@ -150,7 +168,7 @@ impl Pictures {
             let own = saito_render::lookups::navi_face(&graphics, content, navi, &mut Default::default());
             own.and_then(|(tiles, palettes, _)| pictures::image(tiles, 4, 2, palettes.first()?)).or_else(|| {
                 let form_handle = saito_match::Side::fresh_stats(content, navi).starting_form;
-                pictures::form_face(&graphics, content, form_handle).or_else(|| {
+                self.plain_face(form_handle).or_else(|| {
                     let form = content.form(form_handle);
                     pictures::sprite_frame_anchored(&graphics, content, form.sprite, form.idle_anim, form.palette, self.sprite_preview_height())
                 })
@@ -163,10 +181,28 @@ impl Pictures {
     pub fn shown(&self, face: &Face) -> slint::Image {
         match face {
             Face::Navi(n) => self.navi(*n),
+            Face::Form(form, emotion, 0) if emotion == self.ready.content().rules().emotion.name(Default::default()) => self.face(*form),
             Face::Form(form, emotion, variant) => kept(&self.shown, face.clone(), || pictures::face(&self.graphics.view(), self.ready.content(), *form, emotion, *variant)),
             Face::Sprite(sprite, anim, palette) => kept(&self.shown, face.clone(), || {
                 pictures::sprite_frame_anchored(&self.graphics.view(), self.ready.content(), *sprite, *anim, *palette, self.sprite_preview_height())
             }),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn exe6_alignment_moves_only_the_inside_of_the_frame() {
+        let mut face = Image { width: 32, height: 16, rgba: (0..32 * 16).flat_map(|i| [i as u8; 4]).collect() };
+        let before = face.clone();
+        align_exe6_face(&mut face);
+        for (i, pixel) in face.rgba.chunks_exact(4).enumerate() {
+            let (x, y) = (i % 32, i / 32);
+            let src = if x >= 4 && (1..15).contains(&y) { i - 1 } else { i };
+            assert_eq!(pixel, &before.rgba[src * 4..src * 4 + 4]);
         }
     }
 }
