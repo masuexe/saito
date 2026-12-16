@@ -1,6 +1,5 @@
 --!strict
 local scene = require("../../lib/scene")
-local strike = require("../../lib/strike")
 local visuals = require("./visuals")
 
 local BODY = asset.sprite("megaman")
@@ -23,18 +22,6 @@ local ORBS = {
     new.effect { id = "pa/partner-charge2", sprite = asset.sprite("charge-glow"), anim = 1, steps = 32 },
     new.effect { id = "pa/partner-charge3", sprite = asset.sprite("charge-glow"), anim = 2, steps = 32 },
 }
-
--- Both finishers use the scan at OV0 0x0205F894. The sweep starts
--- strictly ahead of the gunner and includes occupied obstacle panels.
-local function hit_ahead(me: Object)
-    for x = me.panel_x + me.facing, if me.facing > 0 then 6 else 1, me.facing do
-        for y = 3, 1, -1 do
-            if field.valid(x, y) and strike.occupied(x, y) then
-                strike.panel(me, x, y, me.damage, 0, 2)
-            end
-        end
-    end
-end
 
 local function offset(me: Object, sign: number)
     local pos = me.pos
@@ -242,7 +229,7 @@ local rock = scene.actor {
             me.sprite:set_animation(6)
             visuals.arm(me, SWORD_ARM)
         elseif t == 235 then
-            hit_ahead(me)
+            scene.hit_ahead(me)
             local p = me.pos
             local w = battle.spawn(dblrock_wave, Vec3.new(p.x + me.facing * 20 * 0x10000, p.y, p.z + 20 * 0x10000))
             if w then
@@ -277,7 +264,7 @@ local heroes = scene.actor {
             battle.play_sound(READY)
         elseif t >= 156 and t < 331 then
             if t == 156 then
-                hit_ahead(me)
+                scene.hit_ahead(me)
             end
             fire(me, (t - 156) % 5, SS_SHOT, HERO_SHOT, t > 156)
         elseif t == 376 then

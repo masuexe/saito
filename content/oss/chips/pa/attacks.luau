@@ -49,11 +49,12 @@ local stamp = cast("hvystamp", 160, function(me: Object, _user: Object, t: numbe
         me.sprite:set_animation(29)
         visuals.arm(me, DROP)
         visuals.fx(me, RING, me.pos)
+        -- OV9 0x021CD00E hits in the landing update.
+        strike.panel(me, me.panel_x, me.panel_y, me.damage, 0, 2)
     elseif t == 155 then
         me.sprite:set_animation(30)
         visuals.arm(me, RETRACT)
     elseif t == 158 then
-        strike.panel(me, me.panel_x, me.panel_y, me.damage, 0, 2)
         me.visible = false
     end
 end)
@@ -171,18 +172,12 @@ local storm = cast("storm", 192, function(me: Object, user: Object, t: number, _
     elseif t == 24 then
         me.sprite:set_animation(33)
         visuals.arm(me, SPIN)
+        -- OV9 0x021C713E hits as the 120-tick spin begins.
+        scene.hit_ahead(me)
     elseif t == 144 then
         me.sprite:set_animation(34)
         visuals.arm(me, LOWER)
     elseif t == 156 then
-        -- B6XJ OV9 0x021C725A -> OV0 0x0205F894 (`ListOccupiedPanelsAhead`): strictly ahead of user.
-        for x = me.panel_x + me.facing, if me.facing > 0 then 6 else 1, me.facing do
-            for y = 1, 3 do
-                if field.valid(x, y) and scene.target_at(me, x, y) then
-                    strike.panel(me, x, y, me.damage, 0, 2)
-                end
-            end
-        end
         me.visible = false
         dimming.show_user(user)
     end
