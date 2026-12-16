@@ -241,15 +241,28 @@ mod tests {
         assert_eq!(name("oss", "clock-comp"), "OSS とけいの電脳");
         assert_eq!(local_name("oss", "clock-comp"), "とけいの電脳");
         let pools = [saito_match::testing::exe4_content(), saito_match::testing::exe5_content(), saito_match::testing::exe6_content()]
-            .map(|c| c.background_pool.keys().map(str::to_string).collect::<Vec<_>>());
+            .map(|c| c.background_pool.clone());
         assert_eq!(pools[0], pools[1]);
         assert_eq!(pools[1], pools[2]);
-        assert!(pools[0].contains(&"exe1:school-comp".to_string()));
-        assert!(pools[0].contains(&"exe2:gospel-core".to_string()));
-        let extra_count: usize = saito_extract::EXTRA_BG_GAMES.iter().map(|&(_, s)| s.len()).sum();
-        assert!(pools[0].contains(&"oss:clock-comp".to_string()));
-        assert_eq!(pools[0].iter().filter(|key| key.starts_with("oss:")).count(), 18);
-        assert_eq!(pools[0].len(), extra_count + 27 + 22 + 21 + 18, "every game's");
+        for key in ["exe1:school-comp", "exe2:gospel-core", "exe45:undernet-45", "oss:clock-comp"] {
+            assert!(pools[0].keys().any(|k| k == key), "{key}");
+        }
+        assert_eq!(pools[0].iter().filter(|&(game, _)| game == "oss").count(), 18);
+
+        // Check the locale-derived pool against backgrounds.toml, using extras only for games without a pack.
+        let dir = saito_content::index::content();
+        let games = saito_content::index::games(&dir).unwrap();
+        let mut expected = Vec::new();
+        for game in &games {
+            let pack = saito_content::presentation::read(&dir.join(game), game).unwrap();
+            expected.extend(pack.backgrounds.into_iter().map(|name| (game.clone(), name)));
+        }
+        for &(game, specs) in saito_extract::EXTRA_BG_GAMES {
+            if !games.iter().any(|g| g == game) {
+                expected.extend(specs.iter().map(|spec| (game.to_string(), spec.key.to_string())));
+            }
+        }
+        assert_eq!(pools[0], saito_battle::content::BackgroundPool::new(expected));
     }
 
     #[test]
