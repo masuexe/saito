@@ -428,6 +428,12 @@ export global PlayView {
     public pure function delete-title(name: string) -> string {
         return @tr("Delete {}?", name);
     }
+    out property <string> delete-body: @tr("This build file will be permanently deleted and cannot be recovered.");
+    out property <string> remove-word: I18n.upper(@tr("Remove"));
+    public pure function clear-folder-title(name: string) -> string {
+        return @tr("Remove {}?", name);
+    }
+    out property <string> clear-folder-body: @tr("This only detaches the external saves folder from Saito. Your files on disk will not be deleted.");
     // While the other player is waited for, the practice menu's EXIT (src/screens/play.rs's `train`), with an
     // invite out or this machine hosting directly; and a phone's one row at its top.
     public pure function wait-exit(direct: bool) -> string {

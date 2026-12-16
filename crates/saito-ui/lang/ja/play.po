@@ -739,3 +739,9 @@ msgstr "原作"
 msgctxt "opponent colors"
 msgid "Same"
 msgstr "同じ色"
+
+msgid "This build file will be permanently deleted and cannot be recovered."
+msgstr "この構築ファイルは完全に削除され、元に戻せません。"
+
+msgid "This only detaches the external saves folder from Saito. Your files on disk will not be deleted."
+msgstr "外部セーブフォルダの登録をSaitoから解除するだけで、ディスク上のファイルは削除されません。"

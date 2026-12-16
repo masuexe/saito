@@ -309,6 +309,23 @@ export global SettingsView {
     out property <string> migrate-btn-cancel: @tr("Cancel");
     out property <string> migrate-btn-delete-restart: @tr("Delete old & Restart");
     out property <string> migrate-btn-keep-restart: @tr("Keep old & Restart");
+    out property <string> dialog-cancel-word: I18n.upper(@tr("Cancel"));
+    out property <string> dialog-reset-word: I18n.upper(@tr("Reset"));
+    out property <string> dialog-remove-word: I18n.upper(@tr("Remove"));
+    out property <string> reset-controls-title: @tr("Reset controls?");
+    out property <string> reset-controls-body: @tr("All custom keyboard and controller bindings will be restored to their defaults.");
+    pure public function rom-clear-title(name: string) -> string {
+        return @tr("Remove {}?", name);
+    }
+    pure public function rom-clear-body(deletes-copy: bool) -> string {
+        return deletes-copy
+            ? @tr("Saito's imported copy of this ROM will be deleted and you will need to import it again to use it.")
+            : @tr("This ROM will be unlinked from Saito and you will need to select it again to use it.");
+    }
+    pure public function touch-reset-title(landscape: bool) -> string {
+        return landscape ? @tr("Reset landscape touch layout?") : @tr("Reset portrait touch layout?");
+    }
+    out property <string> touch-reset-body: @tr("Custom button positions and sizes for this orientation will be restored to defaults.");
     out property <string> migrate-err-title: @tr("Move failed");
     out property <string> migrate-err-same: @tr("The selected folder is already in use.");
     out property <string> migrate-err-nested: @tr("The selected folder cannot be inside or contain the current folder.");

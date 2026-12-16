@@ -31,6 +31,9 @@ pub(super) const SAVE_FOLDER: &str = "saves-folder";
 /// The tag of the question DELETE asks (`Screen::answered`: 1 is DELETE).
 pub(super) const DELETE: &str = "play.delete";
 
+/// The tag of the confirmation dialog before detaching the external saves folder (`Screen::answered`: 1 is REMOVE).
+pub(super) const CLEAR_FOLDER: &str = "play.clear-folder";
+
 /// The tag of the informational dialog shown when `.sav` export is refused (`S-173`).
 const EXPORT_REFUSED: &str = "play.export-refused";
 
@@ -575,6 +578,23 @@ impl Play {
         shell.sound.play(Cue::Pick);
     }
 
+    /// Ask before unmounting the external saves folder (Cancel focused).
+    pub(super) fn ask_clear_saves_folder(&mut self, shell: &mut Shell) {
+        let Some(dir) = shell.settings.saves_folder.as_deref() else { return };
+        let name = external::folder_display_name(dir);
+        let ui = shell.ui();
+        let view = ui.global::<PlayView>();
+        let button = |text: slint::SharedString, danger: bool| DialogButton { text, kind: ButtonKind::Ghost, danger };
+        shell.ask(Dialog {
+            tag: CLEAR_FOLDER,
+            title: view.invoke_clear_folder_title(name.into()).into(),
+            message: view.get_clear_folder_body().into(),
+            buttons: vec![button(view.get_cancel_word(), false), button(view.get_remove_word(), true)],
+            focus: 0,
+            cancel: 0,
+        });
+    }
+
     /// Unmount the external saves folder (never deletes any files on disk).
     pub(super) fn clear_saves_folder(&mut self, shell: &mut Shell) {
         if shell.settings.saves_folder.take().is_some() {
@@ -763,7 +783,7 @@ impl Play {
         shell.ask(Dialog {
             tag: DELETE,
             title: view.invoke_delete_title(entry.listed.name.as_str().into()).into(),
-            message: String::new(),
+            message: view.get_delete_body().into(),
             buttons: vec![button(view.get_cancel_word(), false), button(view.get_delete_word(), true)],
             focus: 0,
             cancel: 0,
@@ -842,5 +862,12 @@ mod tests {
         assert_eq!(clean_search_query("abc\n\t123"), "abc123");
         let long = "a".repeat(crate::builds::search::MAX_QUERY_LEN + 20);
         assert_eq!(clean_search_query(&long).chars().count(), crate::builds::search::MAX_QUERY_LEN);
+    }
+
+    #[test]
+    fn destructive_dialog_tags_are_distinct() {
+        assert_ne!(super::DELETE, super::CLEAR_FOLDER);
+        assert_ne!(super::DELETE, super::EXPORT_REFUSED);
+        assert_ne!(super::CLEAR_FOLDER, super::EXPORT_REFUSED);
     }
 }

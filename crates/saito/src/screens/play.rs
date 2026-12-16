@@ -3533,7 +3533,7 @@ impl Screen for Play {
             "more" => self.open_menu(shell, &Key::new("more", 0)),
             "folder.pick" => self.pick_saves_folder(shell),
             "folder.refresh" => self.refresh_saves_folder(shell),
-            "folder.clear" => self.clear_saves_folder(shell),
+            "folder.clear" => self.ask_clear_saves_folder(shell),
             "name.confirm" => self.confirm(shell),
             "name.cancel" => self.close_dialog(shell),
             // (New builds of saves: the system's file dialog, as the dialog closes.)
@@ -4301,6 +4301,12 @@ impl Screen for Play {
         if tag == list::DELETE {
             if choice == 1 {
                 self.delete(shell);
+            }
+            return;
+        }
+        if tag == list::CLEAR_FOLDER {
+            if choice == 1 {
+                self.clear_saves_folder(shell);
             }
             return;
         }
