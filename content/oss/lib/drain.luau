@@ -1,13 +1,15 @@
 --!strict
--- refreshes one timer, so a completed step only ever costs 10 HP.
+-- B6XJ OV0 0x0206E498: Drain shocks the player every third completed step.
 local api = require("../rules/api")
 local AURA = asset.sprite("drain")
 local HIT = asset.sound("damage")
 
+type Drain = { moved: boolean, steps: number }
+
 local aura = new.kind {
     id = "drain",
     pool = "effect",
-    state = { moved = "bool" },
+    state = { moved = "bool", steps = "u8" },
     update = function(me: Object)
         local target = me.related1
         local state = api.state(me.alliance)
@@ -28,11 +30,14 @@ local aura = new.kind {
         me.pos = target.pos
         me.visible = target.visible
         me.sprite:step()
-        local s = me.state :: { moved: boolean }
+        local s = me.state :: Drain
         local moved = target:status("move_complete")
         if moved and not s.moved then
-            -- B6XJ OV0 0x0206EB70: step-drain adds 10 direct damage and routes through
-            -- Act00_DamageNormal (flinch unless IronBody/MAX MODE + damage SFX + 78f mercy).
+            s.steps += 1
+        end
+        s.moved = moved
+        if s.steps == 3 then
+            s.steps = 0
             target:subtract_hp(10)
             target.sprite.white = true
             battle.play_sound(HIT)
@@ -43,7 +48,6 @@ local aura = new.kind {
                 target:set_request("mercy_flash", true)
             end
         end
-        s.moved = moved
         state.drain_ticks = (state.drain_ticks :: number) - 1
         if state.drain_ticks == 0 then
             if state.drain_aura == me then
@@ -62,8 +66,9 @@ return function(shot: Object)
         return
     end
     local state = api.state(target.alliance)
-    if state.drain_ticks == 0 then
-        local o = battle.spawn(aura, target.pos)
+    local o = state.drain_aura
+    if not o or not o.active then
+        o = battle.spawn(aura, target.pos)
         if not o then
             return
         end
@@ -71,5 +76,8 @@ return function(shot: Object)
         o.related1 = target
         state.drain_aura = o
     end
+    -- 0x0206F1C0 resets obj+0x6B even when a hit refreshes active Drain.
+    local s = o.state :: Drain
+    s.steps = 0
     state.drain_ticks = 600
 end
