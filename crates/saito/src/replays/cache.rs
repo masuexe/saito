@@ -17,7 +17,7 @@ use std::hash::Hasher;
 use std::path::PathBuf;
 
 /// The layout of the file this module writes: one written by another is made again.
-const LAYOUT: u32 = 1;
+const LAYOUT: u32 = 2;
 
 /// What an outcome is kept by.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -65,6 +65,9 @@ struct Row {
     /// The set's result for side 0 (the engine's code), if the set was played to its end.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     result: Option<u8>,
+    /// Which side escaped/disconnected to end the set early, if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    escaped_side: Option<u8>,
     /// How the recording ends: "set", "open" or "cut".
     end: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -89,6 +92,7 @@ impl Row {
             ticks: o.ticks,
             rounds: o.rounds.iter().map(|w| w.unwrap_or(2)).collect(),
             result: o.result.map(|r| r as u8),
+            escaped_side: o.escaped_side,
             end: ENDS.iter().find(|(e, _)| *e == o.end).map_or("open", |(_, name)| name).to_string(),
             diverged: o.diverged.clone(),
             stopped: o.stopped.clone(),
@@ -105,7 +109,7 @@ impl Row {
             None => None,
         };
         let end = ENDS.iter().find(|(_, name)| *name == self.end)?.0;
-        Some((id, Outcome { ticks: self.ticks, rounds, result, end, diverged: self.diverged, stopped: self.stopped }))
+        Some((id, Outcome { ticks: self.ticks, rounds, result, escaped_side: self.escaped_side, end, diverged: self.diverged, stopped: self.stopped }))
     }
 }
 
@@ -178,7 +182,7 @@ mod tests {
     use super::*;
 
     fn outcome(ticks: u64) -> Outcome {
-        Outcome { ticks, rounds: vec![Some(0), None, Some(1)], result: Some(BattleResult::Drawn), end: End::Set, diverged: None, stopped: Some("the engine stopped".into()) }
+        Outcome { ticks, rounds: vec![Some(0), None, Some(1)], result: Some(BattleResult::Drawn), escaped_side: None, end: End::Set, diverged: None, stopped: Some("the engine stopped".into()) }
     }
 
     /// What was kept reads back as it was, and only what the folder still lists is written; a file that isn't
@@ -192,7 +196,7 @@ mod tests {
         let mut cache = Cache::load(path.clone());
         assert_eq!(cache.len(), 0);
         cache.put(a, outcome(100));
-        cache.put(b, Outcome { result: None, end: End::Cut, rounds: Vec::new(), diverged: Some("tick 9".into()), stopped: None, ..outcome(5) });
+        cache.put(b, Outcome { result: None, escaped_side: Some(1), end: End::Cut, rounds: Vec::new(), diverged: Some("tick 9".into()), stopped: None, ..outcome(5) });
         cache.put(gone, outcome(1));
         cache.save(|file| file != 3);
         let back = Cache::load(path.clone());

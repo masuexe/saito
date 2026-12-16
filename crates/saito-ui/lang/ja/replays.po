@@ -472,3 +472,19 @@ msgstr "バルーン999：オン"
 
 msgid "Balloon 999: Off"
 msgstr "バルーン999：オフ"
+
+msgctxt "escaped-badge"
+msgid "ESC"
+msgstr "逃走"
+
+msgid "Won {}–{} · Escaped"
+msgstr "勝利 {}–{} · 逃走"
+
+msgid "Lost {}–{} · Escaped"
+msgstr "敗北 {}–{} · 逃走"
+
+msgid "Draw {}–{} · Escaped"
+msgstr "引分 {}–{} · 逃走"
+
+msgid "Escaped · {}–{}"
+msgstr "逃走 · {}–{}"

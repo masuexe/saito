@@ -96,6 +96,8 @@ pub struct Telop {
     pub hidden: TelopHidden,
     /// Centered across the top of the screen instead of in `side`'s half.
     pub centered: bool,
+    /// Synthetic "Escape" telop used for disconnect/forfeit sequences across all games.
+    pub escape: bool,
 }
 
 /// What a player's console shows of their own navi's chips: the icons over

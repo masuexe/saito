@@ -215,6 +215,29 @@ pub trait Driver {
     }
     /// Append newly arrived ticks to a streaming replay driver (live spectating).
     fn push_ticks(&mut self, _ticks: &[saito_replay::Tick]) {}
+    /// Trigger the local disconnect/forfeit escape sequence for the opponent
+    /// (netplay only). Returns true when the sequence is active or just started.
+    fn trigger_opponent_escape(&mut self) -> bool {
+        false
+    }
+    /// Trigger the local forfeit escape sequence for this player (netplay only,
+    /// e.g. leaving from the pause menu), notifying the peer immediately while
+    /// playing out this side's escape locally.
+    fn trigger_self_escape(&mut self) -> bool {
+        false
+    }
+    /// Whether this driver is currently playing out a local disconnect/forfeit
+    /// escape tail before the set finishes.
+    fn finishing_escape(&self) -> bool {
+        false
+    }
+    /// Synthesize escape-forfeit tail ticks after all currently buffered ticks
+    /// for a live-spectated replay driver (used when the host disconnects).
+    /// `base_set_tick` is the global set-wide tick index of the first synthesized
+    /// tick so `digest_due` aligns even for mid-set (R2+) spectators.
+    fn synthesize_escape_tail(&self, _current: &Battle, _escaped_side: u8, _base_set_tick: u64) -> Vec<saito_replay::Tick> {
+        Vec::new()
+    }
 }
 
 /// A place in a set being played back (`Driver::go_to`).

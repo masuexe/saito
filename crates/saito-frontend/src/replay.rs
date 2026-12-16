@@ -411,6 +411,80 @@ impl Driver for ReplayPlayer {
         }
         self.ticks.extend_from_slice(ticks);
     }
+
+    fn synthesize_escape_tail(&self, current: &Battle, escaped_side: u8, base_set_tick: u64) -> Vec<Tick> {
+        if self.end == End::Set || current.round_end().is_some() {
+            return Vec::new();
+        }
+        let mut b = current.clone();
+        b.setup.local_side = self.local_side;
+        // Fast-forward silently through any already-buffered ticks ahead of `self.at`.
+        for t in &self.ticks[self.at..] {
+            let TickInput { players, events } = saito_netplay::standin::tick_input(&b, t.inputs);
+            b.tick(&players, events);
+            if t.round_ended {
+                match self.set.after(&b, self.local_side) {
+                    Some(After::Round(next)) => b = *next,
+                    Some(After::Over(_) | After::Stopped(_)) => return Vec::new(),
+                    None => {}
+                }
+            }
+        }
+        if b.round_end().is_some() {
+            return Vec::new();
+        }
+        let side = (escaped_side & 1) as usize;
+        let mut tail = Vec::new();
+        let mut set_tick = base_set_tick;
+        let mut injected = false;
+        for _ in 0..900u32 {
+            let mut inputs = [0u32; 2];
+            let can_trigger = b.round.mode != saito_battle::battle::mode::FADE_OUT
+                && !(b.round.mode == saito_battle::battle::mode::FIGHTING
+                    && matches!(
+                        b.fight.state,
+                        saito_battle::battle::fight::WIN
+                            | saito_battle::battle::fight::LOSE
+                            | saito_battle::battle::fight::DRAW
+                    ));
+            if !injected && can_trigger {
+                inputs[side] = PlayerTick::escape_forfeit().word();
+                injected = true;
+            }
+            let TickInput { players, events } = saito_netplay::standin::tick_input(&b, inputs);
+            b.tick(&players, events);
+            let ended = b.round_end().is_some();
+            if ended {
+                match self.set.after(&b, self.local_side) {
+                    Some(After::Round(next)) => {
+                        let digest = Some(b.digest());
+                        tail.push(Tick { inputs, delays: [0; 2], digest, round_ended: true, set_ended: false });
+                        set_tick += 1;
+                        b = *next;
+                        injected = false;
+                        continue;
+                    }
+                    Some(After::Over(_)) => {
+                        let digest = Some(b.digest());
+                        tail.push(Tick { inputs, delays: [0; 2], digest, round_ended: true, set_ended: true });
+                        break;
+                    }
+                    Some(After::Stopped(_)) => {
+                        let due = digest_due(set_tick);
+                        let digest = due.then(|| b.digest());
+                        tail.push(Tick { inputs, delays: [0; 2], digest, round_ended: false, set_ended: false });
+                        break;
+                    }
+                    None => {}
+                }
+            }
+            let due = digest_due(set_tick);
+            let digest = due.then(|| b.digest());
+            tail.push(Tick { inputs, delays: [0; 2], digest, round_ended: false, set_ended: false });
+            set_tick += 1;
+        }
+        tail
+    }
 }
 
 /// What playing a replay to its end made: for a list of replays, which
@@ -423,6 +497,8 @@ pub struct Outcome {
     pub rounds: Vec<Option<u8>>,
     /// The set's result for side 0, if it was played to its end.
     pub result: Option<BattleResult>,
+    /// Which side escaped/disconnected to end the set early, if any (`0` or `1`).
+    pub escaped_side: Option<u8>,
     /// How the recording ends.
     pub end: End,
     /// The first difference from the recording, if any (the replay didn't
@@ -443,7 +519,7 @@ pub fn play_out(content: &Arc<Content>, replay: &Replay) -> Result<Outcome, Refu
 pub fn play_out_compat(content: &Arc<Content>, replay: &Replay, compat: Compat) -> Result<Outcome, Refused> {
     let mut d = ReplayPlayer::new_compat(content, replay, Some(0), compat)?;
     let mut b = d.start();
-    let mut out = Outcome { ticks: 0, rounds: Vec::new(), result: None, end: d.end, diverged: None, stopped: None };
+    let mut out = Outcome { ticks: 0, rounds: Vec::new(), result: None, escaped_side: None, end: d.end, diverged: None, stopped: None };
     if compat == Compat::Lenient {
         let start = simulation_digest(&b, d.local_side);
         if start != replay.head.start {
@@ -488,6 +564,7 @@ pub fn play_out_compat(content: &Arc<Content>, replay: &Replay, compat: Compat) 
             Some(After::Over(result)) => {
                 out.rounds.push(winner);
                 out.result = Some(result);
+                out.escaped_side = b.escaped_side();
                 break;
             }
             Some(After::Stopped(why)) => {
@@ -577,6 +654,7 @@ pub(crate) mod tests {
                 ticks: s.ticks,
                 rounds: winners.iter().map(|&w| Some(w as u8)).collect(),
                 result: Some(result),
+                escaped_side: None,
                 end: End::Set,
                 diverged: None,
                 stopped: None,
@@ -668,7 +746,7 @@ pub(crate) mod tests {
             }
             assert_eq!(ends.len(), 2, "{game}");
             let out = play_out(&content, &replay).unwrap();
-            let want = Outcome { ticks, rounds: vec![Some(0), Some(0)], result: Some(BattleResult::Won), end: End::Set, diverged: None, stopped: None };
+            let want = Outcome { ticks, rounds: vec![Some(0), Some(0)], result: Some(BattleResult::Won), escaped_side: None, end: End::Set, diverged: None, stopped: None };
             assert_eq!(out, want, "{game}");
             for (side, result) in [(0, BattleResult::Won), (1, BattleResult::Lost)] {
                 let mut p = Session::new(Box::new(ReplayPlayer::new(&content, &replay, Some(side)).unwrap()));

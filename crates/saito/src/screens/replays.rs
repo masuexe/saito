@@ -809,6 +809,7 @@ impl Replays {
         if let Some(Ok(outcome)) = self.library.played(entry) {
             let (tone, won, lost) = score(outcome, s.info.side);
             row.tone = tone;
+            row.escaped = outcome.escaped_side.is_some();
             row.score = if tone == 0 { format!("{won}–{lost}").into() } else { view.invoke_score(tone, won, lost) };
         }
         row
@@ -988,6 +989,7 @@ impl Replays {
                 opponent: versus,
                 score: score_text.into(),
                 tone: 0,
+                escaped: false,
                 length: clock(time_of(item.ticks as u64), false).into(),
                 reason: Default::default(),
             });
@@ -1190,7 +1192,11 @@ impl Replays {
                     if let Some(Ok(outcome)) = self.library.played(&entry) {
                         let (how, won, lost) = score(outcome, s.info.side);
                         tone = how;
-                        result = view.invoke_result_of(how, won, lost).into();
+                        result = if outcome.escaped_side.is_some() {
+                            view.invoke_result_of_escaped(how, won, lost).into()
+                        } else {
+                            view.invoke_result_of(how, won, lost).into()
+                        };
                     }
                 }
                 (name(&view, &s.info, s.info.side), name(&view, &s.info, s.info.side ^ 1))
@@ -2588,7 +2594,7 @@ mod tests {
     /// library's result is side 0's). A set that didn't end is neither won nor lost.
     #[test]
     fn a_score_is_the_recorders() {
-        let outcome = |rounds: &[Option<u8>], result| Outcome { ticks: 0, rounds: rounds.to_vec(), result, end: End::Set, diverged: None, stopped: None };
+        let outcome = |rounds: &[Option<u8>], result| Outcome { ticks: 0, rounds: rounds.to_vec(), result, escaped_side: None, end: End::Set, diverged: None, stopped: None };
         let won = outcome(&[Some(0), Some(1), Some(0)], Some(BattleResult::Won));
         assert_eq!(score(&won, 0), (1, 2, 1));
         assert_eq!(score(&won, 1), (2, 1, 2));

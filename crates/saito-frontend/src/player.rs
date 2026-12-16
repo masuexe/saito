@@ -765,7 +765,7 @@ impl Player {
         // Assist maps the ten common buttons. Pass any extra buttons
         // through untouched, only when the game uses them.
         let eff_buttons = eff_buttons | (buttons & keys::EXTRA & self.session.battle.button_mask());
-        let input = saito_battle::PlayerTick { held: eff_buttons, switch_to: self.switch, mic_tier: self.shout, choice: self.choice };
+        let input = saito_battle::PlayerTick { held: eff_buttons, switch_to: self.switch, mic_tier: self.shout, choice: self.choice, escape: false };
         if !self.session.step(input) {
             return false;
         }
@@ -1267,6 +1267,23 @@ impl Player {
     /// connected).
     pub fn result(&self) -> Option<BattleResult> {
         self.session.result.or_else(|| self.session.driver.result())
+    }
+
+    /// Trigger the local opponent escape-forfeit sequence when the peer has
+    /// left or disconnected. Returns true if the escape tail is now running.
+    pub fn trigger_opponent_escape(&mut self) -> bool {
+        self.session.driver.trigger_opponent_escape()
+    }
+
+    /// Trigger the local self escape-forfeit sequence when this player chooses
+    /// to leave mid-match. Returns true if the escape tail is now running.
+    pub fn trigger_self_escape(&mut self) -> bool {
+        self.session.driver.trigger_self_escape()
+    }
+
+    /// Whether the driver is currently playing out a local escape-forfeit tail.
+    pub fn finishing_escape(&self) -> bool {
+        self.session.driver.finishing_escape()
     }
 
     /// The first difference from what the driver's source recorded, once
