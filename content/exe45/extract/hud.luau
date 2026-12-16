@@ -44,8 +44,10 @@ local OWN_FACES = 5
 local COUNT_MAX = 5
 
 local PAUSE_PTR = 0x0801_7694
-local WAITING_PTR = 0x0801_76D4
-local WAITING_BYTES = 0x1C0
+-- Real Operation waits on the tactics exchange (BR4J 0x080204A4).
+-- 0x08017B18 loads the 10x2 BG tiles for サクセンヘンコウ中…
+local WAITING_PTR = 0x0801_7B18
+local WAITING_BYTES = 0x280
 
 local BANNERS_PTR = 0x0801_71F8
 local BANNER_DIGITS_PTR = 0x0801_7200
