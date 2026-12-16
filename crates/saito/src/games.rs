@@ -533,16 +533,23 @@ impl Games {
             other => other,
         };
         self.source = self.with_extra_gba(base);
-        // Retry any previously missing game (e.g. EXE4.5 transitioning out of NoRoms
-        // when a standalone BR4J image is imported after startup).
-        if self.source.is_some() {
-            for entry in &mut self.list {
-                if matches!(entry.state, State::NoRoms) {
+        self.reload_all();
+        // Reevaluate EXE4.5 availability when its BR4J image is added, replaced, or cleared,
+        // without disturbing unrelated games that are still waiting for a collection.
+        if title.code == EXE45.code
+            && let Some(entry) = self.list.iter_mut().find(|e| e.id == exe45_compat::ROOT)
+        {
+            let has_exe45 = self.source.as_ref().is_some_and(|source| source.find(&[EXE45.code.into()]).is_ok());
+            if has_exe45 {
+                if matches!(entry.state, State::NoRoms | State::Failed) {
                     entry.state = State::NotLoaded;
+                    entry.reload_pending = false;
                 }
+            } else {
+                entry.state = State::NoRoms;
+                entry.reload_pending = false;
             }
         }
-        self.reload_all();
     }
 
     pub(crate) fn oss_file(&self) -> Option<&Path> {
@@ -557,12 +564,14 @@ impl Games {
             return;
         }
         files.retain(|p| p != path);
-        // Optional GBA audio alone must not turn this device into a Nearby sender.
-        self.source = match self.source.take() {
+        // Optional GBA audio alone must not turn this device into a Nearby sender,
+        // while an enabled standalone EXE4.5 image remains playable.
+        let base = match self.source.take() {
             Some(RomSource::Files(files)) if files.iter().all(|p| self.extra_gba.values().any(|extra| extra == p)) => None,
             Some(RomSource::WithFiles { base, files }) if files.is_empty() => Some(*base),
             other => other,
         };
+        self.source = self.with_extra_gba(base);
         self.reload_where(|id| id == exe1_compat::ROOT || id == oss_compat::ROOT);
         let has_alternate = self.source.as_ref().is_some_and(|source| source.find(&[oss_compat::GAME_CODE.into()]).is_ok());
         if let Some(entry) = self.list.iter_mut().find(|e| e.id == oss_compat::ROOT)
@@ -1863,23 +1872,48 @@ mod tests {
         let mut games = Games::of(Vec::new());
         let recipe = games.recipe_of("exe6", &read("exe6").unwrap());
         games.list.push(Entry { recipe, ..Entry::of("exe6", State::NoRoms) });
-        for title in [EXE45, EXEGP] {
-            games.replace_extra_gba(title, Some(format!("{}.gba", title.game).into()));
-            assert!(games.with_extra_gba(None).is_none());
-            assert!(games.rom_source().is_none());
-            assert!(games.without_roms());
-            assert!(games.media_source().is_some());
-        }
+        // Audio-only extra GBA (EXEGP) must not become a standalone ROM source or block Nearby.
+        games.replace_extra_gba(EXEGP, Some(format!("{}.gba", EXEGP.game).into()));
+        assert!(games.with_extra_gba(None).is_none());
+        assert!(games.rom_source().is_none());
+        assert!(games.without_roms());
+        assert!(games.media_source().is_some());
+
+        // EXE4.5 acts as a standalone playable ROM source only when EXE4.5 is enabled.
+        games.replace_extra_gba(EXE45, Some(format!("{}.gba", EXE45.game).into()));
+        let exe45_playable = crate::contents::exe45_enabled();
+        assert_eq!(games.with_extra_gba(None).is_some(), exe45_playable);
+        assert_eq!(games.rom_source().is_some(), exe45_playable);
+        assert_eq!(games.without_roms(), !exe45_playable);
+        assert!(games.media_source().is_some());
+
         let oss = PathBuf::from("oss.nds");
         games.source = games.with_extra_gba(Some(RomSource::Files(vec![oss.clone()])));
         games.clear_oss(&oss);
-        assert!(games.without_roms());
-        assert!(games.rom_source().is_none());
+        assert_eq!(games.without_roms(), !exe45_playable);
+        assert_eq!(games.rom_source().is_some(), exe45_playable);
         assert!(games.media_source().is_some());
         games.replace_extra_gba(EXE45, None);
         games.replace_extra_gba(EXEGP, None);
         assert!(games.without_roms());
         assert!(games.media_source().is_none());
+    }
+
+    #[test]
+    fn exe45_replace_extra_gba_handles_clear_and_failed_recovery() {
+        let mut games = Games::of(vec![Entry::of(exe45_compat::ROOT, State::Failed)]);
+        games.replace_extra_gba(EXE45, None);
+        assert!(matches!(games.list[0].state, State::NoRoms));
+
+        let temp = tempfile::tempdir().unwrap();
+        let fake_rom = temp.path().join("br4j.gba");
+        let mut header = vec![0u8; 0xC0];
+        header[0xAC..0xB0].copy_from_slice(b"BR4J");
+        std::fs::write(&fake_rom, &header).unwrap();
+        games.list[0].state = State::Failed;
+        games.source = Some(RomSource::Files(vec![fake_rom.clone()]));
+        games.replace_extra_gba(EXE45, Some(fake_rom));
+        assert!(matches!(games.list[0].state, State::NotLoaded));
     }
 
     #[test]
