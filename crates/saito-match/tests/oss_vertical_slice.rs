@@ -1951,32 +1951,46 @@ fn infinite_hp_mode_absorbs_lethal_damage_and_resets_combo_after_idle() {
     assert!(!b_edge.infinite_hp[1].pending_reset, "89 idle ticks must not arm reset yet");
     fight_tick_on_side(&mut b_edge, 0, 0);
     assert!(b_edge.infinite_hp[1].pending_reset, "90th idle tick must arm reset");
+}
 
-    // OSS Thunder3 step-drain must trigger both flinch and mercy flash despite flinch_min_damage=10.
-    let mut b_drain = chip_battle::ready_battle(&c, "oss");
-    let v_drain = b_drain.player(1).unwrap();
-    chip_battle::inject_chip(&mut b_drain, &c, 0, ids::chip(&c, "oss", "thunder3").unwrap());
-    for t in 0..220 {
-        fight_tick_on_side(&mut b_drain, 0, if t == 0 { keys::A } else { 0 });
-    }
-    assert_eq!(visible_sprites(&b_drain, "drain").len(), 1);
-    let hp_before_step = b_drain.objects.get(v_drain).hp;
-    let mut drain_flinch = false;
-    let mut drain_mercy = false;
-    for t in 0..30 {
-        fight_tick_on_side(&mut b_drain, 1, if t < 16 { keys::DOWN } else { 0 });
-        if saito_battle::kinds::player::navi_action(&b_drain, v_drain) == saito_battle::kinds::player::NaviAction::Flinch {
-            drain_flinch = true;
+#[test]
+fn oss_drain_shocks_every_third_completed_step_and_restarts_on_reapplication() {
+    use saito_battle::collision::f1;
+    use saito_battle::kinds::player::{NaviAction, navi_action};
+
+    let c = oss();
+    let mut b = chip_battle::ready_battle(&c, "oss");
+    let victim = b.player(1).unwrap();
+    let thunder = ids::chip(&c, "oss", "thunder3").unwrap();
+
+    // Return to the casting row after two steps. A second hit must discard both steps.
+    for steps in [2, 6] {
+        let hp = b.objects.get(victim).hp;
+        chip_battle::inject_chip(&mut b, &c, 0, thunder);
+        for t in 0..220 {
+            fight_tick_on_side(&mut b, 0, if t == 0 { keys::A } else { 0 });
         }
-        if let Some(cid) = b_drain.objects.get(v_drain).collision
-            && b_drain.collision.get(cid).f1 & saito_battle::collision::f1::FLASHING != 0
-        {
-            drain_mercy = true;
+        assert_eq!(b.objects.get(victim).hp, hp - 150);
+        assert_eq!(visible_sprites(&b, "drain").len(), 1);
+
+        for step in 1..=steps {
+            let key = if step % 2 == 1 { keys::DOWN } else { keys::UP };
+            let shock = step % 3 == 0;
+            let mut flinched = false;
+            let mut flashed = false;
+            // Let the 78-frame mercy flash expire before checking the next step.
+            for t in 0..if shock { 100 } else { 30 } {
+                fight_tick_on_side(&mut b, 1, if t == 0 { key } else { 0 });
+                flinched |= navi_action(&b, victim) == NaviAction::Flinch;
+                let cid = b.objects.get(victim).collision.unwrap();
+                flashed |= b.collision.get(cid).f1 & f1::FLASHING != 0;
+            }
+            assert_eq!(b.objects.get(victim).panel.y, if key == keys::DOWN { 3 } else { 2 });
+            assert_eq!(b.objects.get(victim).hp, hp - 150 - 10 * (step / 3), "step {step}");
+            assert_eq!(flinched, shock, "flinch on step {step}");
+            assert_eq!(flashed, shock, "mercy flash on step {step}");
         }
     }
-    assert_eq!(b_drain.objects.get(v_drain).hp, hp_before_step - 10, "step-drain must deal 10 damage");
-    assert!(drain_flinch, "OSS step-drain must trigger flinch");
-    assert!(drain_mercy, "OSS step-drain must trigger mercy flash");
 }
 
 #[test]
