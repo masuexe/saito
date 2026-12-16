@@ -164,6 +164,13 @@ impl Battle {
         &mut self.dimming[side as usize]
     }
 
+    /// The HUD follows the controller still in play. Both records retain
+    /// the last cut-in owner even after the waiting controller resumes.
+    pub(crate) fn active_dimming_side(&self) -> Option<u8> {
+        let owner = self.dimming[0].owner;
+        [owner, owner ^ 1].into_iter().find(|&side| !out_of_the_way(self.dimming[side as usize].state))
+    }
+
     /// `side` starts a dimming for `chip` with `controller`, used by `user`
     /// (action 0x15's and 0x1B's registration: `sub_800BF16` with the
     /// chip's cut-in rule).

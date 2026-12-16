@@ -298,7 +298,7 @@ impl Battle {
     pub fn chip_hud_for(&self, viewer: u8) -> crate::hud::ChipHud {
         let side = viewer & 1;
         let mut hud = self.chip_hud[side as usize];
-        if self.is_dimmed() && self.dimming[side as usize].owner != side && self.game_rules().hide_icons_during_enemy_dim() {
+        if self.is_dimmed() && self.game_rules().hide_icons_during_enemy_dim() && self.active_dimming_side() == Some(side ^ 1) {
             hud.icons = false;
         }
         hud
