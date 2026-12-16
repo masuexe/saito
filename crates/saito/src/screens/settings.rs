@@ -1464,6 +1464,50 @@ struct PendingNameClaim {
     slot: std::rc::Rc<std::cell::RefCell<Option<crate::moderation::NameCheckOutcome>>>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PendingRomClear {
+    Oss,
+    Exe45,
+    ExeGp,
+    Exe5Ds,
+}
+
+impl PendingRomClear {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Oss => "OSS (.nds)",
+            Self::Exe45 => "EXE4.5 (.gba)",
+            Self::ExeGp => "EXEGP (.gba)",
+            Self::Exe5Ds => "EXE5DS (.nds)",
+        }
+    }
+}
+
+const CONTROLS_RESET_DIALOG: &str = "controls.reset";
+const ROM_CLEAR_DIALOG: &str = "rom.clear";
+const TOUCH_RESET_LANDSCAPE_DIALOG: &str = "touch.reset.landscape";
+const TOUCH_RESET_PORTRAIT_DIALOG: &str = "touch.reset.portrait";
+
+fn is_managed_exe5ds_copy(path: &std::path::Path) -> bool {
+    path == crate::games::copies().join("exe5ds.nds")
+}
+
+/// Ask for confirmation before resetting the virtual touch pad layout for an orientation.
+pub(crate) fn ask_reset_touch_layout(shell: &mut Shell, landscape: bool) {
+    let ui = shell.ui();
+    let view = ui.global::<SettingsView>();
+    let mut reset = crate::shell::button(&view.get_dialog_reset_word(), saito_ui::ButtonKind::Ghost);
+    reset.danger = true;
+    shell.ask(crate::shell::Dialog {
+        tag: if landscape { TOUCH_RESET_LANDSCAPE_DIALOG } else { TOUCH_RESET_PORTRAIT_DIALOG },
+        title: view.invoke_touch_reset_title(landscape).into(),
+        message: view.get_touch_reset_body().into(),
+        buttons: vec![crate::shell::button(&view.get_dialog_cancel_word(), saito_ui::ButtonKind::Ghost), reset],
+        focus: 0,
+        cancel: 0,
+    });
+}
+
 #[derive(Default)]
 pub struct Settings {
     /// The controls' bindings being changed.
@@ -1485,6 +1529,8 @@ pub struct Settings {
     picked_migration: Option<std::rc::Rc<std::cell::RefCell<Option<(MigrationKind, std::path::PathBuf)>>>>,
     /// Migration awaiting user confirmation, currently running, or awaiting delete-old choice (`S-283`).
     pending_migration: Option<PendingMigration>,
+    /// ROM clear action awaiting user confirmation in Settings → Game assets.
+    pending_rom_clear: Option<PendingRomClear>,
     /// Background file-copy worker for an active migration (`S-283`).
     running_migration: Option<std::sync::mpsc::Receiver<MigrationEvent>>,
     /// Selected export format for persistent ABD usage stats (`LOG` / `CSV` / `JSONL`).
@@ -1676,6 +1722,82 @@ impl Settings {
         shell.settings.quick_shout_tier = tier.clamp(1, 3);
         shell.save_settings();
         self.show(shell);
+    }
+
+    fn ask_reset_controls(&mut self, shell: &mut Shell) {
+        self.binding.stop(shell);
+        let ui = shell.ui();
+        let view = ui.global::<SettingsView>();
+        let mut reset = crate::shell::button(&view.get_dialog_reset_word(), saito_ui::ButtonKind::Ghost);
+        reset.danger = true;
+        shell.ask(crate::shell::Dialog {
+            tag: CONTROLS_RESET_DIALOG,
+            title: view.get_reset_controls_title().into(),
+            message: view.get_reset_controls_body().into(),
+            buttons: vec![crate::shell::button(&view.get_dialog_cancel_word(), saito_ui::ButtonKind::Ghost), reset],
+            focus: 0,
+            cancel: 0,
+        });
+    }
+
+    fn ask_clear_rom(&mut self, shell: &mut Shell, kind: PendingRomClear) {
+        let configured = match kind {
+            PendingRomClear::Oss => shell.settings.oss_rom.is_some(),
+            PendingRomClear::Exe45 => shell.settings.extra_gba_roms.contains_key(EXE45.code),
+            PendingRomClear::ExeGp => shell.settings.extra_gba_roms.contains_key(EXEGP.code),
+            PendingRomClear::Exe5Ds => shell.settings.exe5ds_rom.is_some(),
+        };
+        if !configured {
+            return;
+        }
+        self.pending_rom_clear = Some(kind);
+        let deletes_copy = kind == PendingRomClear::Exe5Ds
+            && shell.settings.exe5ds_rom.as_deref().is_some_and(is_managed_exe5ds_copy);
+        let ui = shell.ui();
+        let view = ui.global::<SettingsView>();
+        let mut remove = crate::shell::button(&view.get_dialog_remove_word(), saito_ui::ButtonKind::Ghost);
+        remove.danger = true;
+        shell.ask(crate::shell::Dialog {
+            tag: ROM_CLEAR_DIALOG,
+            title: view.invoke_rom_clear_title(kind.label().into()).into(),
+            message: view.invoke_rom_clear_body(deletes_copy).into(),
+            buttons: vec![crate::shell::button(&view.get_dialog_cancel_word(), saito_ui::ButtonKind::Ghost), remove],
+            focus: 0,
+            cancel: 0,
+        });
+    }
+
+    fn clear_rom(&mut self, shell: &mut Shell, kind: PendingRomClear) {
+        match kind {
+            PendingRomClear::Oss => {
+                if let Some(path) = shell.settings.oss_rom.take() {
+                    shell.games.clear_oss(&path);
+                    shell.save_settings();
+                    shell.sync_menu_bgm();
+                    self.show(shell);
+                }
+            }
+            PendingRomClear::Exe45 | PendingRomClear::ExeGp => {
+                let title = if kind == PendingRomClear::Exe45 { EXE45 } else { EXEGP };
+                if shell.settings.extra_gba_roms.remove(title.code).is_some() {
+                    shell.games.clear_extra_gba(title);
+                    shell.save_settings();
+                    shell.sync_menu_bgm();
+                    self.show(shell);
+                }
+            }
+            PendingRomClear::Exe5Ds => {
+                if let Some(prev) = shell.settings.exe5ds_rom.take() {
+                    if is_managed_exe5ds_copy(&prev) {
+                        let _ = std::fs::remove_file(&prev);
+                    }
+                }
+                shell.save_settings();
+                saito_extract::nds::set_exe5ds_rom_path(None);
+                shell.games.reload_where(|id| saito_match::capabilities::for_game(id).ds_shout_toggle);
+                self.show(shell);
+            }
+        }
     }
 
     fn toggle_mic_test(&mut self, shell: &mut Shell) {
@@ -2221,6 +2343,7 @@ impl Screen for Settings {
         self.code_import_draft.clear();
         self.code_error = false;
         self.code_note.clear();
+        self.pending_rom_clear = None;
         self.clear_search(shell);
         shell.ui().global::<SettingsView>().set_group(0);
     }
@@ -2385,39 +2508,15 @@ impl Screen for Settings {
                     shell.choose_files("vol1.dat / vol2.dat / exe6.dat / exe6f.dat", &["dat"], "hd-art");
                 }
             }
-            "set.oss-rom-clear" => {
-                if let Some(path) = shell.settings.oss_rom.take() {
-                    shell.games.clear_oss(&path);
-                    shell.save_settings();
-                    shell.sync_menu_bgm();
-                    self.show(shell);
-                }
-            }
+            "set.oss-rom-clear" => self.ask_clear_rom(shell, PendingRomClear::Oss),
             "set.exe45-rom" => shell.choose_files(EXE45.label, &["gba"], "exe45-rom"),
             "set.exegp-rom" => shell.choose_files(EXEGP.label, &["gba"], "exegp-rom"),
-            "set.exe45-rom-clear" | "set.exegp-rom-clear" => {
-                let title = if id == "set.exe45-rom-clear" { EXE45 } else { EXEGP };
-                if shell.settings.extra_gba_roms.remove(title.code).is_some() {
-                    shell.games.clear_extra_gba(title);
-                    shell.save_settings();
-                    shell.sync_menu_bgm();
-                    self.show(shell);
-                }
-            }
+            "set.exe45-rom-clear" => self.ask_clear_rom(shell, PendingRomClear::Exe45),
+            "set.exegp-rom-clear" => self.ask_clear_rom(shell, PendingRomClear::ExeGp),
             "set.exe5ds-rom" => {
                 shell.choose_files("EXE5DS / BN5DS ROM (*.nds)", &["nds"], "exe5ds-rom");
             }
-            "set.exe5ds-rom-clear" => {
-                if let Some(prev) = shell.settings.exe5ds_rom.take() {
-                    if prev.starts_with(crate::games::copies()) {
-                        let _ = std::fs::remove_file(&prev);
-                    }
-                }
-                shell.save_settings();
-                saito_extract::nds::set_exe5ds_rom_path(None);
-                shell.games.reload_where(|id| saito_match::capabilities::for_game(id).ds_shout_toggle);
-                self.show(shell);
-            }
+            "set.exe5ds-rom-clear" => self.ask_clear_rom(shell, PendingRomClear::Exe5Ds),
             "set.music-mute" => self.toggle_mute(shell, true),
             "set.effects-mute" => self.toggle_mute(shell, false),
             "set.exe4-cut-in-sfx" => {
@@ -2457,7 +2556,7 @@ impl Screen for Settings {
                 self.set_quick_shout_tier(shell, next);
             }
             "set.key" | "set.button" => self.binding.ask(shell, index, id == "set.button"),
-            "set.reset" => self.binding.reset(shell),
+            "set.reset" => self.ask_reset_controls(shell),
             "set.keyboard-only" => {
                 set_keyboard_only_custom(shell, !shell.settings.keyboard_only_custom);
                 self.show(shell);
@@ -3478,6 +3577,28 @@ impl Screen for Settings {
 
     fn answered(&mut self, shell: &mut Shell, tag: &str, choice: usize) {
         match tag {
+            CONTROLS_RESET_DIALOG => {
+                if choice == 1 {
+                    self.binding.reset(shell);
+                }
+            }
+            ROM_CLEAR_DIALOG => {
+                if let Some(kind) = self.pending_rom_clear.take()
+                    && choice == 1
+                {
+                    self.clear_rom(shell, kind);
+                }
+            }
+            TOUCH_RESET_LANDSCAPE_DIALOG | TOUCH_RESET_PORTRAIT_DIALOG => {
+                if choice == 1 {
+                    let landscape = tag == TOUCH_RESET_LANDSCAPE_DIALOG;
+                    *shell.settings.touch_pad_layout.for_orientation_mut(landscape) = crate::settings::TouchPadLayout::default();
+                    shell.apply_touch_pad_layout();
+                    shell.save_settings();
+                    shell.sound.play(Cue::Pick);
+                    crate::haptics::tap();
+                }
+            }
             "name-code.rotate" => {
                 if choice == 1 {
                     self.start_recovery_rotate(shell);
@@ -3628,5 +3749,19 @@ mod tests {
                 "{game} should have built-in Modern presets"
             );
         }
+    }
+
+    #[test]
+    fn confirmation_dialog_tags_and_rom_labels_are_distinct() {
+        let tags = [CONTROLS_RESET_DIALOG, ROM_CLEAR_DIALOG, TOUCH_RESET_LANDSCAPE_DIALOG, TOUCH_RESET_PORTRAIT_DIALOG];
+        let unique: std::collections::BTreeSet<&str> = tags.into_iter().collect();
+        assert_eq!(unique.len(), tags.len());
+        assert_eq!(PendingRomClear::Oss.label(), "OSS (.nds)");
+        assert_eq!(PendingRomClear::Exe45.label(), "EXE4.5 (.gba)");
+        assert_eq!(PendingRomClear::ExeGp.label(), "EXEGP (.gba)");
+        assert_eq!(PendingRomClear::Exe5Ds.label(), "EXE5DS (.nds)");
+        assert!(is_managed_exe5ds_copy(&crate::games::copies().join("exe5ds.nds")));
+        assert!(!is_managed_exe5ds_copy(&crate::games::copies().join("custom.nds")));
+        assert!(!is_managed_exe5ds_copy(std::path::Path::new("/tmp/exe5ds.nds")));
     }
 }

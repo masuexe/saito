@@ -2350,6 +2350,9 @@ impl App {
     }
 
     fn edit_touch_layout(&mut self, edit: TouchLayoutEdit) {
+        if self.shell.dialog.is_some() {
+            return;
+        }
         match edit {
             TouchLayoutEdit::Select(idx) => {
                 let clamped = idx.clamp(0, 8);
@@ -2387,11 +2390,8 @@ impl App {
                 }
             }
             TouchLayoutEdit::Reset { landscape } => {
-                *self.shell.settings.touch_pad_layout.for_orientation_mut(landscape) = TouchPadLayout::default();
-                self.shell.apply_touch_pad_layout();
-                self.shell.save_settings();
                 self.shell.sound.play(Cue::Pick);
-                crate::haptics::tap();
+                crate::screens::settings::ask_reset_touch_layout(&mut self.shell, landscape);
             }
             TouchLayoutEdit::Rotate => {
                 self.shell.toggle_editor_orientation();

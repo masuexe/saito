@@ -1043,3 +1043,27 @@ msgstr "文件不存在或格式无效"
 
 msgid "Collection not found"
 msgstr "未找到合集"
+
+msgid "Reset controls?"
+msgstr "恢复默认按键？"
+
+msgid "All custom keyboard and controller bindings will be restored to their defaults."
+msgstr "所有自定义键盘和手柄键位都将恢复为默认设置。"
+
+msgid "Remove {}?"
+msgstr "移除 {}？"
+
+msgid "This ROM will be unlinked from Saito and you will need to select it again to use it."
+msgstr "将从 Saito 中移除此 ROM，之后如需使用需要重新选择文件。"
+
+msgid "Saito's imported copy of this ROM will be deleted and you will need to import it again to use it."
+msgstr "Saito 导入的此 ROM 副本将被删除，之后如需使用需要重新导入。"
+
+msgid "Reset landscape touch layout?"
+msgstr "重置横屏触屏布局？"
+
+msgid "Reset portrait touch layout?"
+msgstr "重置竖屏触屏布局？"
+
+msgid "Custom button positions and sizes for this orientation will be restored to defaults."
+msgstr "当前屏幕方向的自定义触屏按键位置和大小都将恢复默认。"

@@ -1043,3 +1043,27 @@ msgstr "파일이 없거나 올바르지 않습니다"
 
 msgid "Collection not found"
 msgstr "컬렉션을 찾을 수 없습니다"
+
+msgid "Reset controls?"
+msgstr "조작 설정을 초기화할까요?"
+
+msgid "All custom keyboard and controller bindings will be restored to their defaults."
+msgstr "사용자 지정 키보드 및 컨트롤러 키 설정이 모두 기본값으로 돌아갑니다."
+
+msgid "Remove {}?"
+msgstr "{}을(를) 제거할까요?"
+
+msgid "This ROM will be unlinked from Saito and you will need to select it again to use it."
+msgstr "이 ROM 연결을 Saito에서 해제합니다. 다시 사용하려면 파일을 다시 선택해야 합니다."
+
+msgid "Saito's imported copy of this ROM will be deleted and you will need to import it again to use it."
+msgstr "Saito로 가져온 이 ROM 복사본이 삭제됩니다. 다시 사용하려면 파일을 다시 가져와야 합니다."
+
+msgid "Reset landscape touch layout?"
+msgstr "가로 터치 배치를 초기화할까요?"
+
+msgid "Reset portrait touch layout?"
+msgstr "세로 터치 배치를 초기화할까요?"
+
+msgid "Custom button positions and sizes for this orientation will be restored to defaults."
+msgstr "이 방향의 사용자 지정 터치 버튼 위치와 크기가 기본값으로 돌아갑니다."

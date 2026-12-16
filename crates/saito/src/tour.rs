@@ -995,6 +995,7 @@ fn motion_walk(steps: &mut Vec<(u64, Step)>) {
         &[0, 30, 70, 120, 220],
         act(Action::Confirm),
     );
+    add(SETTLE, act(Action::Back));
     add(SETTLE, focus("set.language", 0));
     burst(
         &mut add,
