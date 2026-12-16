@@ -2273,7 +2273,8 @@ impl Screen for Settings {
                 self.code_error = false;
                 self.code_note.clear();
                 self.sync_recovery_ui(shell);
-                shell.nav.focus("set.name-code.input", 0);
+                let ui = shell.ui();
+                shell.nav.focus_editing(&ui, "set.name-code.input", 0);
                 shell.sound.play(Cue::Pick);
             }
             "set.name-code.apply" => self.start_recovery_restore(shell),
