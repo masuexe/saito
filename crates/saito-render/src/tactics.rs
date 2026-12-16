@@ -721,6 +721,13 @@ mod tests {
             return;
         };
         let extracted = recipe.extract(&roms).expect("exe45 ROM extraction succeeds");
+        // Both bars occupy a 160px canvas. Only the numbered one reaches x=144.
+        for (id, numbered) in [(0x00, false), (0x30, true)] {
+            let bar = extracted.graphics.hud.banners[id / 4].bar.as_ref().expect("BR4J opening banner needs a sharp HUD bar");
+            let coverage = crate::shapes::coverage(bar);
+            assert!(coverage[8 * 160 + 120]);
+            assert_eq!(coverage[8 * 160 + 144], numbered);
+        }
         let tactics = extracted.graphics.hud.tactics.as_ref().expect("exe45 extracts hud.tactics");
         assert_eq!(tactics.window_tiles.len(), 78);
         assert_eq!(tactics.header_map.len(), 18);
@@ -741,6 +748,7 @@ mod tests {
             saito_battle::content::testing::megaman_on(&content),
         );
         saito_battle::content::testing::on(&mut setup, &content);
+        setup.settings.effects |= saito_battle::setup::effects::SET;
         for side in 0..2 {
             setup.navi_stats[side].navi = megaman;
             setup.navi_stats[side].hp = 800;
@@ -757,13 +765,6 @@ mod tests {
 
         let mut b = Battle::new(setup, content);
         let step = |b: &mut Battle, l: u16, r: u16| b.tick(&[PlayerTick::buttons(l), PlayerTick::buttons(r)], TickEvents::default());
-        for _ in 0..300 {
-            if b.round.mode == mode::FIGHTING && b.real_op_hud[0].is_some() && b.gauge_for(0) > 0 {
-                break;
-            }
-            step(&mut b, 0, 0);
-        }
-
         let dump_dir = std::env::var("SAITO_TACTICS_DUMP_DIR").ok();
         let (numbers, _) = saito_content::load::asset_numbers(&b.content, &extracted.index).expect("asset numbers");
         let graphics = crate::graphics::GameGraphics::new(Arc::new(extracted.graphics)).with_numbers(Arc::new(numbers));
@@ -775,11 +776,50 @@ mod tests {
         let mut dump = |renderer: &mut Renderer, b: &Battle, name: &str| {
             let frame = renderer.render(b, [None, None]);
             assert!(!frame.pixels.is_empty(), "{name}: rendered frame must be non-empty");
+            if name.ends_with("_sharp") {
+                assert!(frame.text.iter().any(|item| item.vscale.is_some() && item.drawn.is_some()), "{name}: missing bar behind letters");
+            }
             if let Some(dir) = dump_dir.as_deref() {
                 let path = Path::new(dir).join(format!("{name}.png"));
                 crate::present::write_png(&path, &frame, 2, Some(&mut tr)).expect("write png");
             }
         };
+
+        // Capture both openings from the same round, including the wait for the slower side.
+        let mut seen = Vec::new();
+        for _ in 0..400 {
+            if b.banner.active && b.banner.step == 4 && b.banner.timer == 0 {
+                let name = if b.round.mode == mode::BANNER { "round_start" } else { "battle_start" };
+                seen.push(name);
+                dump(&mut renderer, &b, name);
+                renderer.set_strings(zh.clone());
+                renderer.set_enhancements(Enhancements { hud: true, text: true, ..Enhancements::NONE }, Some(vfont.clone()));
+                dump(&mut renderer, &b, &format!("{name}_sharp"));
+                renderer.set_strings(None);
+                renderer.set_enhancements(Enhancements::NONE, None);
+            }
+            if b.gauge_for(0) > 0 {
+                break;
+            }
+            let left = b.tactics_auto_dismiss_keys(0).unwrap_or(0);
+            let mut right = 0;
+            if let Some(t) = &b.tactics {
+                match t.sides[0].phase {
+                    TacticsPhase::Target => dump(&mut renderer, &b, "opening_target"),
+                    TacticsPhase::Distance => dump(&mut renderer, &b, "opening_distance"),
+                    TacticsPhase::Waiting => {
+                        if t.sides[1].phase == TacticsPhase::Target {
+                            dump(&mut renderer, &b, "tactics_waiting");
+                        }
+                        right = b.tactics_auto_dismiss_keys(1).unwrap_or(0);
+                    }
+                    _ => {}
+                }
+            }
+            step(&mut b, left, right);
+        }
+        assert_eq!(seen, ["round_start", "battle_start"]);
+        assert!(b.gauge_for(0) > 0);
 
         // 1. Target selection (side 0) + OpponentPrompt (if side 1 opened -> check side 0 prompt too).
         step(&mut b, keys::UP, 0);

@@ -3187,7 +3187,7 @@ mod tests {
             let mut min_deck = 30u8;
             let mut start_pos: Option<[(u8, u8); 2]> = None;
             for _ in 0..700 {
-                let Some(step) = live.next(&b, PlayerTick::default()) else { break };
+                let Some(step) = live.next(&b, PlayerTick::buttons(b.tactics_auto_dismiss_keys(0).unwrap_or(0))) else { break };
                 b.tick(&step.input, step.events);
                 live.follow(&b);
                 if b.round.mode != mode::FIGHTING {
@@ -3229,7 +3229,7 @@ mod tests {
             let mut b = live.start();
             let mut entered_attack = false;
             for _ in 0..300 {
-                let Some(step) = live.next(&b, PlayerTick::default()) else { break };
+                let Some(step) = live.next(&b, PlayerTick::buttons(b.tactics_auto_dismiss_keys(0).unwrap_or(0))) else { break };
                 b.tick(&step.input, step.events);
                 live.follow(&b);
                 if b.real_op_hud[1].is_some_and(|h| h.stance == expected) {
