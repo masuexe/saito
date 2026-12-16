@@ -267,6 +267,14 @@ export type Hud = {
     languages: Named<HudLettering>?,
     versioned: Versioned<HudVersion>?,
     tactics: TacticsScreen?,
+    real_op_bar: {
+        frames: { Tiles },
+        palette: Palette,
+        font: Tiles,
+        cursor_top: Tiles,
+        cursor_sides: Tiles,
+        cursor_palette: Palette,
+    }?,
 }
 
 -- A cursor's place and its corners: two frames of four, each { y, x, hflip, vflip }.

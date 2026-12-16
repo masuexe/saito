@@ -118,6 +118,7 @@ struct Laid {
 #[derive(Default)]
 struct Own {
     pack: usize,
+    outlined: bool,
     cells: HashMap<char, Rc<Bitmap>>,
     dialogue: HashMap<char, Rc<Bitmap>>,
 }
@@ -182,7 +183,7 @@ impl PixelText {
                 .collect();
             dialogue.entry(c).or_insert_with(|| Rc::new(Bitmap { left: 0, top: 0, w, h: gh, advance: advance as i32, px }));
         }
-        self.own = Own { pack, cells, dialogue };
+        self.own = Own { pack, outlined: hud.layout.font_outlined, cells, dialogue };
     }
 
     /// Whether `role`'s font draws every character of `text`, and the
@@ -328,7 +329,10 @@ impl PixelText {
             &[]
         };
         if !footprint.is_empty() {
-            for p in shown.iter().filter(|p| p.shadowed) {
+            // EXE4.5 chip bars request an outline even for the pack's
+            // digits and Latin letters, which only have a drop shadow.
+            let outline_pack = rim.is_some() && !self.own.outlined;
+            for p in shown.iter().filter(|p| p.shadowed || outline_pack) {
                 let Some(g) = &p.glyph else { continue };
                 for (k, _) in g.px.iter().enumerate().filter(|&(_, &v)| v == 1) {
                     let (x, y) = (x0 + p.x + g.left + (k % g.w) as i32, r.y + p.y + (k / g.w) as i32);
@@ -477,11 +481,19 @@ mod tests {
         let (face, rim) = (0x7FFF, 0x18C6);
         let item = TextItem {
             ink: Some(Ink { fill: vec![face], rim: Some(rim), rim_width: 1.0, stepped: true }),
-            ..TextItem::new("大", Role::Cell, Rect::new(20, 20, 16, 16), face, None)
+            ..TextItem::new("大1", Role::Cell, Rect::new(20, 20, 16, 16), face, None)
         };
         let mut f = frame(vec![item]);
         let mut p = PixelText::new(Cut::Simplified).unwrap();
+        // Mix a localized glyph and a digit from a pack with a drop shadow.
+        let mut hud = Hud::default();
+        hud.font_chars.push("1".into());
+        hud.font.pixels = vec![0; 2 * saito_assets::Tiles::TILE];
+        hud.font.pixels[4 * 8 + 3] = 1;
+        hud.font.pixels[5 * 8 + 4] = 2;
+        p.use_pack(&hud);
         p.draw(&mut f);
+        assert_eq!(f.pixels[24 * WIDTH + 20 + p.width("大", Role::Cell) as usize + 3], face);
         let face_px: Vec<(usize, usize)> = (0..WIDTH * HEIGHT)
             .filter(|&i| f.pixels[i] == face)
             .map(|i| (i % WIDTH, i / WIDTH))

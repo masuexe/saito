@@ -296,6 +296,20 @@ function hud.hud(rom: Rom, names: AssetNames): Hud
         warning_palette = hud.palette(rom, rom:u32(WARNING_PALETTE_PTR)),
         chatbox = read_chatbox(rom),
         tactics = read_tactics(rom),
+        -- BR4J 0x0801664E selects the second 0x280 bytes when short of gauge.
+        -- 0x080164CC cycles three top frames and two mirrored end caps.
+        real_op_bar = {
+            frames = {
+                gba.tiles(rom, rom:u32(0x0801_66CC), 0x500),
+                gba.tiles(rom, rom:u32(0x0801_66D0), 0x500),
+                gba.tiles(rom, rom:u32(0x0801_66D4), 0x500),
+            },
+            palette = hud.palette(rom, rom:u32(0x0801_7B5C)),
+            font = gba.tiles(rom, rom:u32(0x0801_66FC), 0x40 * n_font),
+            cursor_top = gba.tiles(rom, rom:u32(0x0801_6558), 3 * 0x100),
+            cursor_sides = gba.tiles(rom, rom:u32(0x0801_6564), 2 * 0x40),
+            cursor_palette = hud.palette(rom, rom:u32(0x0801_7AF0)),
+        },
         layout = {
             pause = PAUSE_AT,
             hp_number_priority = HP_NUMBER_PRIORITY,

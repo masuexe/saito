@@ -762,6 +762,10 @@ mod tests {
             assert_eq!(coverage[8 * 160 + 144], numbered);
         }
         assert_eq!(extracted.graphics.hud.waiting.len(), 20, "BR4J tactics wait uses two rows of ten tiles");
+        let bar = extracted.graphics.hud.real_op_bar.as_ref().expect("BR4J chip bar");
+        assert!(bar.frames.iter().all(|pair| pair.len() == 40));
+        assert_eq!((bar.cursor_top.len(), bar.cursor_sides.len()), (24, 4));
+        assert_eq!(bar.font.len(), extracted.graphics.hud.font.len());
         let tactics = extracted.graphics.hud.tactics.as_ref().expect("exe45 extracts hud.tactics");
         assert_eq!(tactics.window_tiles.len(), 78);
         assert_eq!(tactics.header_map.len(), 18);
@@ -871,6 +875,75 @@ mod tests {
         assert!(waiting_frames > 64);
         assert_eq!(seen, ["round_start", "battle_start"]);
         assert!(b.gauge_for(0) > 0);
+
+        // The same live hand as a single bottom row and as two spectator
+        // columns. Give the shared star icons distinct, unselected names.
+        {
+            let mut live = b.clone();
+            let blues = live.content.defs.chip_by_key("protoman").unwrap();
+            let hand = |chips: [ChipHandle; 3]| Some(saito_content_api::RealOpHud {
+                slots: chips.map(Some),
+                cursor: 1,
+                ..Default::default()
+            });
+            live.real_op_hud = [hand([roll, cannon, sword]), hand([sword, cannon, blues])];
+            renderer.set_strings(zh.clone());
+            renderer.set_enhancements(Enhancements { text: true, fill: true, ..Enhancements::NONE }, Some(vfont.clone()));
+            let single = renderer.render(&live, [None, None]);
+            assert!(single.text.iter().any(|t| t.text == "萝露" && t.rect == Rect::new(8, 144, 64, 16)));
+            assert!(!single.text.iter().any(|t| t.text == "布鲁斯"));
+            dump(&mut renderer, &live, "real_op_row");
+            renderer.consoles = crate::seat::Consoles::Both;
+            for width in [240, 284, 400] {
+                renderer.size = crate::compose::Size::new(width, 160);
+                let both = renderer.render(&live, [None, None]);
+                let labels = both.text.iter().filter(|t| t.role == Role::FittedCell).map(|t| (t.text.as_str(), t.rect)).collect::<Vec<_>>();
+                for (side, names) in [["萝露", "加农炮", "剑"], ["剑", "加农炮", "布鲁斯"]].into_iter().enumerate() {
+                    let x = if side == 0 { 8 } else { width as i32 - 72 };
+                    for (i, name) in names.into_iter().enumerate() {
+                        assert!(labels.contains(&(name, Rect::new(x, 20 + 16 * i as i32, 64, 16))), "{labels:?}");
+                    }
+                }
+                dump(&mut renderer, &live, &format!("real_op_columns_{width}"));
+            }
+            renderer.size = crate::compose::Size::ORIGINAL;
+
+            // A Navi on either top panel must win over both the tiles and
+            // the sharp text, with the columns still at their usual height.
+            for side in 0..2 {
+                let player = live.player(side).unwrap();
+                let obj = live.objects.get_mut(player);
+                obj.panel.y = 1;
+                obj.pos.y = 4 << 16;
+            }
+            let top = renderer.render(&live, [None, None]);
+            dump(&mut renderer, &live, "real_op_top");
+            let hands = std::mem::take(&mut live.real_op_hud);
+            let bare = renderer.render(&live, [None, None]);
+            live.real_op_hud = hands;
+            for x in [8, 168] {
+                let label = top.text.iter().find(|t| t.rect == Rect::new(x, 52, 64, 16)).unwrap();
+                let mut overlap = 0;
+                for y in 52..68 {
+                    for i in y * 240 + x as usize..y * 240 + x as usize + 64 {
+                        if bare.depth[i] < crate::compose::depth_key(2, 1, 0) {
+                            assert!(bare.depth[i] < label.depth);
+                            assert_eq!(top.pixels[i], bare.pixels[i]);
+                            overlap += 1;
+                        }
+                    }
+                }
+                assert!(overlap > 0);
+            }
+            live.real_op_hud[0].as_mut().unwrap().slots = [None; 3];
+            live.used_chips[0] = Some(saito_battle::hud::UsedChip { chip: cannon, damage: 40, bonus: 0, doubled: false, ticks: 30 });
+            let both = renderer.render(&live, [None, None]);
+            assert!(!both.text.iter().any(|t| t.text == "萝露"));
+            assert!(both.text.iter().any(|t| t.text == "加农炮" && t.rect.y == 144));
+            renderer.consoles = crate::seat::Consoles::One;
+            renderer.set_strings(None);
+            renderer.set_enhancements(Enhancements::NONE, None);
+        }
 
         // 1. Target selection (side 0) + OpponentPrompt (if side 1 opened -> check side 0 prompt too).
         step(&mut b, keys::UP, 0);
