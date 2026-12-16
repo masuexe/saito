@@ -137,6 +137,8 @@ export global Theme {
     out property <color> text: root.blend(root.look.text, root.was.text);
     out property <color> muted: root.blend(root.look.muted, root.was.muted);
     out property <color> dim: root.blend(root.look.dim, root.was.dim);
+    // Dark outline behind text over the animated PET backdrop.
+    out property <color> text-stroke: #020b16ed;
     // The cursor, the active pane's title, the chosen row's bar; its glow; the chosen row's tint and a hovered
     // one's.
     out property <color> cursor: root.blend(root.look.cursor, root.was.cursor);

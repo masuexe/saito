@@ -353,6 +353,9 @@ component HeadLine inherits Rectangle {
         font-family: Theme.mono;
         font-size: 12px;
         font-weight: 600;
+        stroke: Theme.text-stroke;
+        stroke-width: 1px;
+        stroke-style: outside;
         horizontal-alignment: right;
         vertical-alignment: center;
     }
@@ -383,13 +386,15 @@ component SlotView inherits Rectangle {
         }
 
         Rectangle {
-            background: root.chosen ? @linear-gradient(90deg, Theme.tint 0%, Theme.clear 85%) : touch.has-hover && !Drag.on ? @linear-gradient(90deg, Theme.tint-hover 0%, Theme.clear 85%) : transparent;
+            background: root.chosen ? @linear-gradient(90deg, Theme.raised.mix(Theme.cursor, 0.84) 0%, Theme.raised 85%) : touch.has-hover && !Drag.on ? @linear-gradient(90deg, Theme.tint-hover 0%, Theme.clear 85%) : transparent;
+            border-width: root.chosen ? 1px : 0px;
+            border-color: root.chosen ? Theme.line : transparent;
         }
 
         Rectangle {
             x: 0;
-            width: 2px;
-            background: root.chosen ? Theme.cursor : transparent;
+            width: root.chosen ? 4px : 0px;
+            background: root.chosen ? Theme.active-border : transparent;
         }
 
         if root.slot.kind == PartySlotKind.head: HeadLine {
@@ -410,6 +415,9 @@ component SlotView inherits Rectangle {
             font-family: Theme.body;
             font-size: Theme.row-name-size;
             font-weight: 400;
+            stroke: Theme.text-stroke;
+            stroke-width: 1px;
+            stroke-style: outside;
             vertical-alignment: center;
         }
     }

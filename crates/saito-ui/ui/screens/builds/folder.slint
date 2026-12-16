@@ -498,6 +498,7 @@ export component LiftedRow inherits Rectangle {
             trailing-number: root.trailing-number;
             big: root.big;
             chosen: !root.removing;
+            lifted: true;
         }
     }
 }
@@ -662,6 +663,9 @@ component LibraryRowView inherits Rectangle {
         font-family: Theme.body;
         font-size: Theme.row-name-size;
         font-weight: Theme.row-name-weight;
+        stroke: Theme.text-stroke;
+        stroke-width: 1px;
+        stroke-style: outside;
         vertical-alignment: center;
         overflow: elide;
     }
@@ -706,6 +710,9 @@ component LibraryRowView inherits Rectangle {
         font-family: Theme.body;
         font-size: 12px;
         font-weight: root.line.refused || root.line.warn ? 500 : 400;
+        stroke: Theme.text-stroke;
+        stroke-width: 1px;
+        stroke-style: outside;
         horizontal-alignment: right;
         vertical-alignment: center;
         overflow: elide;
@@ -723,6 +730,9 @@ component LibraryRowView inherits Rectangle {
         font-family: Theme.mono;
         font-size: Theme.handheld ? 11px : 12px;
         font-weight: 500;
+        stroke: Theme.text-stroke;
+        stroke-width: 1px;
+        stroke-style: outside;
         horizontal-alignment: right;
         vertical-alignment: center;
     }
@@ -738,6 +748,9 @@ component LibraryRowView inherits Rectangle {
         font-family: Theme.mono;
         font-size: 12px;
         font-weight: 500;
+        stroke: Theme.text-stroke;
+        stroke-width: 1px;
+        stroke-style: outside;
         horizontal-alignment: right;
         vertical-alignment: center;
     }
@@ -769,6 +782,9 @@ component LibraryRowView inherits Rectangle {
         font-family: Theme.mono;
         font-size: 13px;
         font-weight: 700;
+        stroke: Theme.text-stroke;
+        stroke-width: 1px;
+        stroke-style: outside;
         horizontal-alignment: center;
         vertical-alignment: center;
     }
@@ -985,6 +1001,9 @@ export component LibraryRowLook inherits Rectangle {
         font-family: Theme.body;
         font-size: Theme.row-name-size;
         font-weight: root.empty ? 400 : Theme.row-name-weight;
+        stroke: Theme.text-stroke;
+        stroke-width: 1px;
+        stroke-style: outside;
         vertical-alignment: center;
         overflow: elide;
     }
@@ -1005,6 +1024,9 @@ export component LibraryRowLook inherits Rectangle {
         font-family: Theme.body;
         font-size: 12px;
         font-weight: root.bad ? 500 : 400;
+        stroke: Theme.text-stroke;
+        stroke-width: 1px;
+        stroke-style: outside;
         horizontal-alignment: right;
         vertical-alignment: center;
         overflow: elide;
@@ -1019,6 +1041,9 @@ export component LibraryRowLook inherits Rectangle {
         font-family: Theme.mono;
         font-size: 12px;
         font-weight: root.end-weight;
+        stroke: Theme.text-stroke;
+        stroke-width: 1px;
+        stroke-style: outside;
         horizontal-alignment: right;
         vertical-alignment: center;
     }
@@ -1219,6 +1244,9 @@ component PaRowView inherits Rectangle {
         font-family: Theme.mono;
         font-size: 11px;
         font-weight: 700;
+        stroke: Theme.text-stroke;
+        stroke-width: 1px;
+        stroke-style: outside;
         vertical-alignment: center;
     }
 
@@ -1246,6 +1274,9 @@ component PaRowView inherits Rectangle {
         font-family: Theme.body;
         font-size: Theme.handheld ? 14px : 13px;
         font-weight: 700;
+        stroke: Theme.text-stroke;
+        stroke-width: 1px;
+        stroke-style: outside;
         vertical-alignment: center;
         overflow: elide;
     }
@@ -1333,6 +1364,9 @@ component PaRowView inherits Rectangle {
         font-family: Theme.mono;
         font-size: 10.5px;
         font-weight: 700;
+        stroke: Theme.text-stroke;
+        stroke-width: 1px;
+        stroke-style: outside;
         horizontal-alignment: center;
         vertical-alignment: center;
     }

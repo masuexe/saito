@@ -64,6 +64,9 @@ component SoftwareRowView inherits Rectangle {
         alignment: start;
         Value {
             text: root.software.name;
+            stroke: Theme.text-stroke;
+            stroke-width: 1px;
+            stroke-style: outside;
             horizontal-stretch: 0;
         }
 
@@ -72,6 +75,9 @@ component SoftwareRowView inherits Rectangle {
             color: Theme.muted;
             font-size: 12px;
             font-weight: 500;
+            stroke: Theme.text-stroke;
+            stroke-width: 1px;
+            stroke-style: outside;
         }
     }
 
@@ -84,6 +90,9 @@ component SoftwareRowView inherits Rectangle {
         color: Theme.muted;
         font-family: Theme.body;
         font-size: 12px;
+        stroke: Theme.text-stroke;
+        stroke-width: 1px;
+        stroke-style: outside;
         vertical-alignment: center;
         overflow: elide;
     }

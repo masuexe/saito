@@ -390,6 +390,9 @@ component ReplayRowView inherits Rectangle {
         color: Theme.muted;
         font-family: Theme.body;
         font-size: 12px;
+        stroke: Theme.text-stroke;
+        stroke-width: 1px;
+        stroke-style: outside;
         vertical-alignment: center;
         overflow: elide;
     }
@@ -398,6 +401,9 @@ component ReplayRowView inherits Rectangle {
         x: 24px + root.date-width;
         width: root.rest - root.score-width - root.length-width - 24px;
         text: root.plays ? (root.raw-title ? root.replay.opponent : @tr("vs {}", root.replay.opponent)) : "";
+        stroke: Theme.text-stroke;
+        stroke-width: 1px;
+        stroke-style: outside;
     }
 
     Mono {
@@ -405,6 +411,9 @@ component ReplayRowView inherits Rectangle {
         width: root.score-width;
         text: root.plays ? root.replay.score : "";
         color: root.replay.tone == 1 ? Theme.good : root.replay.tone == 2 ? Theme.bad : Theme.muted;
+        stroke: Theme.text-stroke;
+        stroke-width: 1px;
+        stroke-style: outside;
     }
 
     Mono {
@@ -414,6 +423,9 @@ component ReplayRowView inherits Rectangle {
         color: Theme.muted;
         font-size: 12px;
         font-weight: 500;
+        stroke: Theme.text-stroke;
+        stroke-width: 1px;
+        stroke-style: outside;
         horizontal-alignment: right;
     }
 
@@ -424,6 +436,9 @@ component ReplayRowView inherits Rectangle {
         color: Theme.bad;
         font-family: Theme.body;
         font-size: 12px;
+        stroke: Theme.text-stroke;
+        stroke-width: 1px;
+        stroke-style: outside;
         vertical-alignment: center;
         wrap: Theme.phone ? word-wrap : no-wrap;
         overflow: elide;
