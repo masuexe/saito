@@ -15,6 +15,12 @@ pub(super) fn update(b: &mut Battle, r: ObjectRef) {
         ai_mut(b, r).pad = Default::default();
         return;
     }
+    // EXE4.5 Real Operation (`BR4J 0x0800C730` -> `0x0800C7F2`): Controller-3
+    // handles button commands via `rules.fight_tick`, while `pad`/`dimmed_pad`
+    // remain populated (`BR4J 0x0800C49C`) for interactive chips only.
+    if b.game_rules().flow.real_operation() {
+        return;
+    }
     // In B6XJ the dimming controller reads A directly, independently
     // of the player's attack cooldown and object update order.
     if b.paused || (b.is_dimmed() && b.game_rules().delayed_cut_in()) {

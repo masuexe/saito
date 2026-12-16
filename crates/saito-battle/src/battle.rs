@@ -2389,11 +2389,16 @@ impl Battle {
     }
 
     fn apply_actor_inputs(&mut self) {
+        let real_op = self.game_rules().flow.real_operation();
         for side in 0..2u8 {
             let Some(a) = self.player_actor(side) else { continue };
             let over = self.is_battle_over();
-            // (A controlled form, EXE6's Beast Over: the controller decides.)
-            let berserk = self.form(side as usize).traits.has(crate::content::FormTraits::CONTROLLED);
+            // (A controlled form, EXE6's Beast Over: the controller decides.
+            // In EXE4.5 Real Operation, BR4J 0x0800C49C still updates `pad` and
+            // `dimmed_pad` so interactive chips like SearchMan, MetalMan, and
+            // VarSwrd receive player A/B/D-pad input while `input::update` skips
+            // manual movement/buster decoding.)
+            let berserk = !real_op && self.form(side as usize).traits.has(crate::content::FormTraits::CONTROLLED);
             let held = self.inputs[side as usize].held;
             let dimmed = self.is_dimmed();
             let dimmed_updates_pad = self.game_rules().flow.dimmed_updates_pad;

@@ -1445,7 +1445,7 @@ pub fn draw<'a>(
     // (The window stays through the damage judge, under its banner: its
     // task stops with the round's result.)
     let over = state.was_over && !window.running;
-    let hidden = b.hud_hidden.emotion_window;
+    let hidden = b.hud_hidden.emotion_window || !b.game_rules().emotion.enabled;
     if let Some(r) = player.filter(|_| !over && !hidden && !hide_mugshot && !matches!(flicker, 5 | 6)) {
         keep_to(seat, Anchor::TOP_LEFT, (&mut *layer, &mut *scratch), list, text);
         let mut group = Vec::new();
