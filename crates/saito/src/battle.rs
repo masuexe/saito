@@ -1661,7 +1661,8 @@ mod tests {
         assert_eq!(plugged.level, 2);
         // (The fingerprints of both folders' chips, made before the battle steps: the shell's frames go on while
         // they are made, the dummy waiting on its custom screen.)
-        let fingerprints = &plugged.fingerprints;
+        let net = plugged.net.as_ref().expect("EXE6 network-backed AI");
+        let fingerprints = &net.fingerprints;
         let made = std::time::Instant::now();
         while fingerprints.status() != saito_training::ai::Status::Ready {
             assert!(!matches!(fingerprints.status(), saito_training::ai::Status::Failed(_)), "{:?}", fingerprints.status());
@@ -1676,7 +1677,7 @@ mod tests {
             let battle = b.stage.player.battle();
             let input = if battle.round.mode == mode::CUSTOM { bot_tick(battle, 0, b.stage.player.ticks() as u32) } else { Default::default() };
             frame_input(&mut b, input);
-            assert_eq!(plugged.stopped.why(), None);
+            assert_eq!(net.stopped.why(), None);
             if hp(&b).is_some_and(|(hp, max)| hp < max) {
                 return;
             }

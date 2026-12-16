@@ -1040,9 +1040,27 @@ impl LivePlayer {
         // was trained, a while after the gauge is full. The user: "allow the dummy to go into custom screen. remove
         // that restriction it has", of the one before, when only the player opened it.)
         match self.opponent.in_fight {
-            InFight::StandsStill => 0,
-            InFight::MovesAround => mashed & moves,
-            InFight::AttacksAtRandom => mashed,
+            InFight::StandsStill => {
+                if b.game_rules().flow.real_operation() {
+                    real_op_cancel_stance(b, side)
+                } else {
+                    0
+                }
+            }
+            InFight::MovesAround => {
+                if b.game_rules().flow.real_operation() {
+                    real_op_fight_buttons(b, side, false, mashed, self.ticks)
+                } else {
+                    mashed & moves
+                }
+            }
+            InFight::AttacksAtRandom => {
+                if b.game_rules().flow.real_operation() {
+                    real_op_fight_buttons(b, side, true, mashed, self.ticks)
+                } else {
+                    mashed
+                }
+            }
             InFight::SecondPad => 0,
             InFight::Ai => self.ai.as_mut().map_or(0, |ai| ai.fight(b, side as u8, keys)),
             InFight::AbdInspect => {
@@ -1055,6 +1073,79 @@ impl LivePlayer {
             InFight::DarkInvs => 0,
         }
     }
+}
+
+/// In EXE4.5 Controller-3, `R` stance is persistent; when a Practice dummy switches back
+/// to `StandsStill` mid-battle, pulse `R` once to cancel any active `R` stance.
+fn real_op_cancel_stance(b: &Battle, side: usize) -> u16 {
+    if b.round.mode != mode::FIGHTING || b.is_dimmed() || (b.inputs[side].held & keys::GBA) != 0 {
+        return 0;
+    }
+    match b.real_op_hud[side] {
+        Some(hud) if !hud.shuffling && !hud.pa_mode && hud.stance == 1 => keys::R,
+        _ => 0,
+    }
+}
+
+/// Gauge cost for a chip in EXE4.5 Controller-3 Real Operation (`BR4J 0x08024DC0`).
+fn real_op_chip_cost(b: &Battle, chip: ChipHandle) -> u16 {
+    match b.content.chip(chip).class {
+        saito_battle::content::ChipClass::Giga => 0x4000,
+        saito_battle::content::ChipClass::Mega => 0x2A00,
+        _ => 0x1500,
+    }
+}
+
+/// Controller-3 Real Operation button driver for Practice opponents (`MovesAround` /
+/// `AttacksAtRandom`): in EXE4.5 D-pad only shifts the chip cursor and `B` burns gauge
+/// on a 50-frame deck shuffle, so neutral Controller-3 Navis hold formation until `R`
+/// or `A` is pulsed. Emits single-tick rising-edge pulses (`b.inputs[side].held == 0`).
+fn real_op_fight_buttons(b: &Battle, side: usize, play_chips: bool, mashed: u16, ticks: u32) -> u16 {
+    if b.round.mode != mode::FIGHTING || b.is_dimmed() || (b.inputs[side].held & keys::GBA) != 0 {
+        return 0;
+    }
+    let Some(hud) = b.real_op_hud[side] else {
+        return 0;
+    };
+    if hud.shuffling || hud.pa_mode {
+        return 0;
+    }
+    if hud.stance == 0 {
+        return keys::R;
+    }
+    if !play_chips {
+        return 0;
+    }
+
+    let gauge = b.gauge_for(side as u8);
+    let hand_room = b.hands[side].remaining() < 5;
+    let cur = (hud.cursor as usize).min(2);
+    let affordable = |slot: Option<ChipHandle>| slot.is_some_and(|c| gauge >= real_op_chip_cost(b, c));
+
+    if hand_room {
+        if affordable(hud.slots[cur]) {
+            if (mashed & keys::A) != 0 {
+                return keys::A;
+            }
+        } else if hud.slots.iter().any(|&s| affordable(s)) {
+            if ticks.is_multiple_of(8) {
+                return if affordable(hud.slots[(cur + 1) % 3]) { keys::RIGHT } else { keys::LEFT };
+            }
+        } else if gauge >= 0x1500
+            && hud.deck_remaining > 3
+            && hud.slots.iter().any(Option::is_some)
+            && (mashed & keys::B) != 0
+            && ticks.is_multiple_of(32)
+        {
+            return keys::B;
+        }
+    }
+
+    if hud.stance != 2 && gauge >= 0x0B00 && (mashed & keys::L) != 0 && ticks.is_multiple_of(45) {
+        return keys::L;
+    }
+
+    0
 }
 
 /// An opponent's random presses from `seed`, the buster's among them: one
@@ -3040,5 +3131,89 @@ mod tests {
         let s1 = b1.custom.sides[0].screen.as_ref().unwrap();
         assert_eq!(s1.hand_size, 15, "EXE1 auto-expands to 15 slots across 3 rows");
         assert_eq!(s1.chip_in(16, &b1.custom.sides[0].folder), Some(FolderChip::new(chips1[14], ChipCode::ASTERISK)));
+    }
+
+    /// EXE4.5 Controller-3 Practice opponents: `StandsStill` stays neutral (holding
+    /// `CannonAim` formation), `MovesAround` activates `R` stance so both sides move
+    /// without spending chips, and `AttacksAtRandom` activates `R` and confirms chips
+    /// from its 3-slot bar.
+    #[test]
+    fn exe45_real_op_practice_opponents_move_and_play_chips() {
+        let content = saito_match::testing::exe45_content();
+        let mut m = saito_match::pick::live(&content, "exe45", 11, None).unwrap();
+        m.rounds = vec![saito_match::RoundSettings {
+            stage: Some(saito_match::link_battle_stages(&content, "exe45")[0]),
+            background: None,
+        }];
+
+        let run = |in_fight: InFight| {
+            let mut live = LivePlayer::against(
+                Set::of(&content, &m, 11),
+                Opponent { in_fight, on_custom_screen: OnCustomScreen::PicksFirst },
+                11,
+            );
+            let mut b = live.start();
+            let mut p0_moved = false;
+            let mut p1_moved = false;
+            let mut r_seen = false;
+            let mut min_deck = 30u8;
+            let mut start_pos: Option<[(u8, u8); 2]> = None;
+            for _ in 0..700 {
+                let Some(step) = live.next(&b, PlayerTick::default()) else { break };
+                b.tick(&step.input, step.events);
+                live.follow(&b);
+                if b.round.mode != mode::FIGHTING {
+                    continue;
+                }
+                if let (Some(r0), Some(r1)) = (b.player(0), b.player(1)) {
+                    let o0 = b.objects.get(r0);
+                    let o1 = b.objects.get(r1);
+                    let cur = [(o0.panel.x, o0.panel.y), (o1.panel.x, o1.panel.y)];
+                    let init = *start_pos.get_or_insert(cur);
+                    p0_moved |= cur[0] != init[0];
+                    p1_moved |= cur[1] != init[1];
+                }
+                if let Some(hud) = b.real_op_hud[1] {
+                    r_seen |= hud.stance == 1;
+                    min_deck = min_deck.min(hud.deck_remaining);
+                }
+            }
+            (p0_moved, p1_moved, r_seen, min_deck)
+        };
+
+        let (still_p0, still_p1, still_r, still_deck) = run(InFight::StandsStill);
+        assert!(!still_r && !still_p0 && !still_p1 && still_deck == 30, "StandsStill stays in neutral formation: ({still_p0}, {still_p1}, {still_r}, {still_deck})");
+
+        let (move_p0, move_p1, move_r, move_deck) = run(InFight::MovesAround);
+        assert!(move_r && move_p0 && move_p1 && move_deck == 30, "MovesAround activates R and gets both Navis moving without spending chips: ({move_p0}, {move_p1}, {move_r}, {move_deck})");
+
+        let (atk_p0, atk_p1, atk_r, atk_deck) = run(InFight::AttacksAtRandom);
+        assert!(atk_r && atk_p0 && atk_p1 && atk_deck < 30, "AttacksAtRandom activates R, moves, and plays chips: ({atk_p0}, {atk_p1}, {atk_r}, {atk_deck})");
+
+        // Switching from MovesAround back to StandsStill mid-battle cancels persistent R stance.
+        let mut live = LivePlayer::against(
+            Set::of(&content, &m, 11),
+            Opponent { in_fight: InFight::MovesAround, on_custom_screen: OnCustomScreen::PicksFirst },
+            11,
+        );
+        let mut b = live.start();
+        let mut entered_r = false;
+        for _ in 0..300 {
+            let Some(step) = live.next(&b, PlayerTick::default()) else { break };
+            b.tick(&step.input, step.events);
+            live.follow(&b);
+            if b.real_op_hud[1].is_some_and(|h| h.stance == 1) {
+                entered_r = true;
+                break;
+            }
+        }
+        assert!(entered_r, "MovesAround should enter R stance");
+        live.set_opponent(Opponent { in_fight: InFight::StandsStill, on_custom_screen: OnCustomScreen::PicksFirst });
+        for _ in 0..20 {
+            let Some(step) = live.next(&b, PlayerTick::default()) else { break };
+            b.tick(&step.input, step.events);
+            live.follow(&b);
+        }
+        assert_eq!(b.real_op_hud[1].map(|h| h.stance), Some(0), "switching to StandsStill cancels persistent R stance");
     }
 }
