@@ -7,7 +7,6 @@ local lock = require("./ss_lock")
 local pa = {}
 local install = require("./install")
 local stealth = require("./stealth")
-local INVIS = asset.sound("invisible")
 
 local function next_chip(stats: Navi, s: typeof(api.state(0))): Chip?
     local queue = s.pa_queue
@@ -31,16 +30,21 @@ local controller = new.kind {
         if queue then
             s.pa_queue = queue
             stats.pa_uses = #queue.chips
-        else
-            s.timed_chip = activation.chip
-            stats.pa_ticks = activation.ticks
-            stats.pa_duration = activation.ticks
-            stealth.invis(user, activation.ticks)
-            battle.play_sound(INVIS)
         end
         stats.pa_countdown = activation.pa
         stats.pa_chip = next_chip(stats, s)
         user.ticked = true
+    end, function(user: Object, me: Object)
+        -- OV9 0x021B4D42..0x021B4D74 sets the timer and plays SFX 145
+        -- once, on the same tick as the flash. The countdown waits for undim.
+        local activation = me.state :: Activation
+        if activation.chip then
+            local stats = battle.navi(me.alliance)
+            api.state(me.alliance).timed_chip = activation.chip
+            stats.pa_ticks = activation.ticks
+            stats.pa_duration = activation.ticks
+            stealth.invis(user, activation.ticks)
+        end
     end),
 }
 

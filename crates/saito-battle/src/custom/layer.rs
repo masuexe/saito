@@ -571,7 +571,18 @@ impl Layer {
 
     /// [`Layer::input`] on the screen as presented (none: no screen up).
     pub fn input_on(&mut self, input: PlayerTick, p: Option<&Presented>) -> PlayerTick {
+        let previous = self.joypad.held;
         self.joypad.update(input.held);
+        if p.is_some_and(|p| p.view.library.extra_buttons()) {
+            // B6XJ 0x02067EF2 checks newly pressed R or Y. Keep the edges
+            // independent so pressing one while holding the other works.
+            let extra = input.held & keys::EXTRA;
+            self.joypad.held |= extra;
+            self.joypad.pressed |= extra & !previous;
+            if self.joypad.pressed & keys::Y != 0 {
+                self.joypad.pressed |= keys::R;
+            }
+        }
         self.calls = [None; 8];
         self.look.drawn = Shown::default();
         self.plan = Plan::default();
@@ -1785,7 +1796,12 @@ impl Layer {
                     }
                     return None;
                 }
-                chatbox.update(joy.held, joy.pressed | self.click_as_key());
+                // B6XJ 0x02067F04 accepts directions, A, B, R or Y.
+                let mut pressed = joy.pressed | self.click_as_key();
+                if view.library.extra_buttons() {
+                    pressed &= !(keys::SELECT | keys::START | keys::L);
+                }
+                chatbox.update(joy.held, pressed);
                 self.sub = Sub::Description { chip, form, from_list, chatbox };
                 if in_choosing && on_chip {
                     self.look.draw_element();

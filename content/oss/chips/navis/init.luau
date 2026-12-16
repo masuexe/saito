@@ -1,5 +1,5 @@
 --!strict
---     60/80/100 Null melee hit at frame 100 of slap barrage + 30/50/80 HP heal (`Roll_HealTable = [30, 50, 80]`).
+--     60/100/140 Null melee hit at frame 100 of slap barrage + 30/50/80 HP heal (`Roll_HealTable = [30, 50, 80]`).
 --     Cracks solid enemy panels and sends three 40/70/100 Null waves from the front line.
 
 local merge = require("@exelib/merge")

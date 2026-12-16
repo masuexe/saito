@@ -51,6 +51,10 @@ pub trait Library {
     fn form_description_lines(&self, _form: FormHandle) -> u8 {
         3
     }
+    /// DS Custom controls (Y opens chip descriptions alongside R).
+    fn extra_buttons(&self) -> bool {
+        false
+    }
     /// The screen's slot grid and neighbor scans.
     fn layout(&self) -> &CustomScreenLayout;
     /// Whether a banner stays up until let go (the Program Advance's).
@@ -119,6 +123,10 @@ impl Library for Content {
 
     fn form_description_lines(&self, form: FormHandle) -> u8 {
         *self.form(form).description_lines
+    }
+
+    fn extra_buttons(&self) -> bool {
+        self.rules().extra_buttons()
     }
 
     fn layout(&self) -> &CustomScreenLayout {

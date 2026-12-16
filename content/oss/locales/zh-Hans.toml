@@ -699,12 +699,12 @@ description = "将所有空着的地面\n都破坏！"
 [chips.interupt]
 name = "干扰"
 long_name = "干扰"
-description = "将敌人所拥有的\n芯片数据全部破坏"
+description = "破坏对手手中的\n下一枚芯片"
 
 [chips.ironbody]
 name = "钢铁躯体"
 long_name = "钢铁躯体"
-description = "将自身石化30秒\n防御力上升但无法移动"
+description = "将自身石化15秒\n防御力上升但无法移动"
 
 [chips.bstrgard]
 name = "子弹防御"
@@ -1134,7 +1134,7 @@ description = "气力人将你向正前方掷出，撞击对手。"
 [chips.lifesavr]
 name = "千钧一发"
 long_name = "千钧一发"
-description = "完全回复HP，并隐身8秒。"
+description = "回复500HP，并隐身8秒。"
 
 [chips.2xhero]
 name = "双人英雄"

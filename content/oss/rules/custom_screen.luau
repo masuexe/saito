@@ -1,7 +1,7 @@
 --!strict
 -- Two rows of five and a temporary 5-card ADD.
 
-local CHIP_KEYS = { "a", "b", "r", "l", "start", "select", "up", "down", "right", "left" }
+local CHIP_KEYS = { "r", "select", "l", "a", "b", "start", "up", "down", "right", "left" }
 
 return {
     slots = {

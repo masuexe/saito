@@ -481,6 +481,9 @@ pub struct EffectsRules {
     /// Where and which chip icons the HUD stacks over a navi.
     /// Presentation: the renderer's.
     pub chip_icons: ChipIcons,
+    /// Hide the local hand over the navi while the opponent owns the dimming.
+    #[serde(default)]
+    hide_icons_during_enemy_dim: RuleExtension<bool>,
     /// The ticks the other player's console names a chip a player used,
     /// the tick it starts on counted (`Battle::used_chip_for`: EXE6's
     /// `sub_801EB18`, a second, 0x3C; EXE5's; EXE4's 0x080164B4, a banner
@@ -2600,6 +2603,10 @@ impl Rules {
     /// X and Y are independent battle inputs in games that opt in.
     pub fn extra_buttons(&self) -> bool {
         self.effects.extra_buttons.0
+    }
+
+    pub(crate) fn hide_icons_during_enemy_dim(&self) -> bool {
+        self.effects.hide_icons_during_enemy_dim.0
     }
 
     pub fn delayed_cut_in(&self) -> bool {

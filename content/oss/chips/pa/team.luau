@@ -97,11 +97,9 @@ local toss = scene.actor {
 local LOVE = asset.sprite("life-saver")
 local HEART = new.effect { id = "pa/life-heart", sprite = LOVE, anim = 0, steps = 14 }
 local GLOW = new.effect { id = "pa/life-glow", sprite = LOVE, anim = 1, steps = 100 }
-local RECOVER = new.effect { id = "pa/heal", sprite = asset.sprite("heal"), anim = 0, steps = 16 }
-local HEAL = asset.sound("sfx-recover")
 
--- Act4D heals to max. OSS Dim_LifeSavr (OV9 0x021B76B8) grants 480 ticks (8s) of Invis + SFX 145
--- (stealth.invis plays SFX 145).
+-- B6XJ OV9 Act4D (0x021CC7CA) heals 500. Dim_LifeSavr (0x021B76B8)
+-- grants 480 ticks of Invis after Roll leaves.
 local life = scene.actor {
     id = "pa/lifesavr", sprite = asset.sprite("roll"), duration = 253,
     wait = 0, keep_user = true, silent_exit = true,
@@ -119,9 +117,7 @@ local life = scene.actor {
             visuals.fx(me, HEART, me.pos)
         elseif t == 88 then
             visuals.fx(me, GLOW, me.pos)
-            visuals.fx(me, RECOVER, user.pos)
-            user:heal(user.max_hp, true)
-            battle.play_sound(HEAL)
+            user:heal(500, false)
         elseif t == 188 then
             me.sprite:set_animation(6)
         elseif t == 228 then

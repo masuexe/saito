@@ -153,6 +153,34 @@ fn starter_is_legal_and_enforces_ds_codes_and_copy_limits() {
 }
 
 #[test]
+fn oss_custom_describes_with_r_or_y_without_changing_the_recorded_buttons() {
+    use saito_battle::custom::layer::{Layer, Sub};
+    let c = oss();
+    let b = setup(&c, [deck(&c), deck(&c)]);
+    for key in [keys::R, keys::Y, keys::Y | keys::A] {
+        let mut layer = Layer::new(0, &b);
+        let input = layer.input(PlayerTick::buttons(key), &b);
+        assert_eq!(input.held, key);
+        assert_eq!(input.choice, None);
+        assert!(matches!(layer.sub, Sub::Description { chip: Some(_), .. }));
+        for _ in 0..12 {
+            layer.input(PlayerTick::buttons(key), &b);
+        }
+        layer.input(PlayerTick::buttons(key | keys::START | keys::SELECT | keys::L | keys::X), &b);
+        for _ in 0..8 {
+            layer.input(PlayerTick::buttons(key), &b);
+        }
+        assert!(matches!(layer.sub, Sub::Description { .. }));
+        let other = if key == keys::R { keys::Y } else { keys::R };
+        layer.input(PlayerTick::buttons(key | other), &b);
+        for _ in 0..8 {
+            layer.input(PlayerTick::default(), &b);
+        }
+        assert_eq!(layer.sub, Sub::None);
+    }
+}
+
+#[test]
 fn add_is_disabled_until_the_last_pick_is_returned() {
     let content = oss();
     let mut b = setup(&content, [deck(&content), deck(&content)]);
@@ -695,6 +723,77 @@ fn cast_oss_chip(b: &mut Battle, side: usize, key: &str, frames: usize) {
 }
 
 #[test]
+fn oss_interrupt_skips_only_the_next_unspent_chip() {
+    let c = oss();
+    for side in 0..2 {
+        let mut b = setup(&c, [deck(&c), deck(&c)]);
+        confirm_picks(&mut b, 0, &[]);
+        let other = 1 - side;
+        let victim = b.player(other as u8).unwrap();
+        let user = b.player(side as u8).unwrap();
+        let cannon = ids::chip(&c, "oss", "cannon").unwrap();
+        let hand = &mut b.hands[other];
+        for (i, key) in ["recov10", "recov30", "cannon", "recov50"].iter().enumerate() {
+            let chip = ids::chip(&c, "oss", key).unwrap();
+            hand.ids[i] = Some(chip);
+            hand.damage[i] = c.chip(chip).damage;
+        }
+        hand.cursor = 1;
+        cast_oss_chip(&mut b, side, "interupt", 200);
+        assert_eq!(b.hands[other].cursor, 2);
+        assert_eq!(b.hands[other].next_chip(), Some(cannon));
+        assert_eq!(b.objects.get(victim).chips_held, 2);
+        fight_tick_on_side(&mut b, other, keys::A);
+        for _ in 0..60 {
+            fight_tick_on_side(&mut b, other, 0);
+        }
+        assert_eq!(b.objects.get(user).hp, 960);
+        assert_eq!(b.hands[other].remaining(), 1);
+        cast_oss_chip(&mut b, side, "interupt", 200);
+        assert_eq!(b.hands[other].remaining(), 0);
+        assert_eq!(b.objects.get(victim).chips_held, 0);
+        cast_oss_chip(&mut b, side, "interupt", 200);
+        assert_eq!(b.hands[other].remaining(), 0);
+    }
+}
+
+#[test]
+fn oss_steal_mends_holes_across_a_partly_captured_column() {
+    let c = oss();
+    for (side, x) in [(0, 4), (1, 3)] {
+        let mut b = setup(&c, [deck(&c), deck(&c)]);
+        confirm_picks(&mut b, side, &[]);
+        let player = b.player(side as u8).unwrap();
+        for _ in 0..20 {
+            fight_tick_on_side(&mut b, side, keys::RIGHT);
+        }
+        assert_eq!(b.objects.get(player).panel.x, 7 - x);
+        let normal = b.field.panel(x, 1).unwrap().kind;
+        b.set_panel_alliance(x, 1, side as u8);
+        cast_oss_chip(&mut b, side, "geddon2", 400);
+        for y in 1..=3 {
+            assert_ne!(b.field.panel(x, y).unwrap().kind, normal);
+        }
+        cast_oss_chip(&mut b, side, "steal", 200);
+        for y in 1..=3 {
+            let p = b.field.panel(x, y).unwrap();
+            assert_eq!(p.alliance, side as u8);
+            assert_eq!(p.kind, normal, "side {side}, panel ({x},{y})");
+            assert_eq!(p.display_kind, normal);
+        }
+        // The holes outside the target column have not timed out.
+        assert_ne!(b.field.panel(7 - x, 1).unwrap().kind, normal);
+        for key in [keys::RIGHT, keys::UP] {
+            for _ in 0..20 {
+                fight_tick_on_side(&mut b, side, key);
+            }
+        }
+        let pos = b.objects.get(player).panel;
+        assert_eq!((pos.x, pos.y), (x, 1));
+    }
+}
+
+#[test]
 fn oss_steal_hits_the_defender_but_preserves_the_back_column() {
     let c = oss();
     for (attacker, back) in [(0, 6), (1, 1)] {
@@ -1055,6 +1154,13 @@ fn oss_final_match_bypasses_turn_16_custom_resets_state_freezes_gauge_and_plays_
     assert!(visible_sprites(&b, "candle").is_empty(), "field summon (candle) must be despawned (OV0 0x0206EEC6)");
     assert!(visible_sprites(&b, "rock").is_empty(), "4-slot obstacle (rockcube) must be despawned (OV0 0x02068EAC)");
     assert_eq!(b.field.panel(4, 2).unwrap().alliance, 0, "field panels must NOT be reset on FINAL MATCH");
+
+    // Start can open the local menu but cannot pause the link battle.
+    for side in 0..2 {
+        fight_tick_on_side(&mut b, side, keys::START);
+        assert!(b.pause_requests()[side]);
+        assert!(!b.paused);
+    }
 
     // Verify Custom Gauge is hidden and permanently frozen (never fills, Turn 17 never opens).
     assert!(!b.gauge.enabled && b.gauge.value == 0 && b.hud_hidden.gauge, "Custom Gauge must be hidden and disabled in FINAL MATCH");
@@ -1566,6 +1672,11 @@ fn gen1_cut_in_flashes_above_the_interrupted_navi_then_replaces_the_older_chip()
                     assert_eq!(b.objects.get(r).pos, pos);
                     assert!(b.visible_to(r, 1));
                 }
+                if game == "oss" && matches!(tick, 28 | 72) {
+                    let owner = if tick == 28 { side } else { 1 - side };
+                    assert!(b.chip_hud_for(owner as u8).icons);
+                    assert!(!b.chip_hud_for(1 - owner as u8).icons);
+                }
                 if matches!(tick, 31 | 80) {
                     assert!(!b.banner.shows_telop() && !b.remote_telop.shows_telop());
                 }
@@ -1836,11 +1947,16 @@ fn oss_invis_and_lifesavr_durations_and_custom_clears_pa() {
 
     let mut b2 = chip_battle::ready_battle(&c, "oss");
     let p0_2 = b2.player(0).unwrap();
+    b2.objects.get_mut(p0_2).hp = 100;
     chip_battle::inject_chip(&mut b2, &c, 0, ids::chip(&c, "oss", "lifesavr").unwrap());
     let mut ls_invis = 0usize;
     let mut invis_cue_count = 0usize;
+    let mut heal_frames = 0;
     for t in 0..900 {
         fight_tick_on_side(&mut b2, 0, if t == 0 { keys::A } else { 0 });
+        let effects = visible_sprites(&b2, "heal");
+        assert!(effects.len() <= 1);
+        heal_frames += effects.len();
         invis_cue_count += b2
             .sound_cues()
             .iter()
@@ -1853,6 +1969,8 @@ fn oss_invis_and_lifesavr_durations_and_custom_clears_pa() {
             }
         }
     }
+    assert_eq!(b2.objects.get(p0_2).hp, 600);
+    assert_eq!(heal_frames, 16);
     assert_eq!(invis_cue_count, 1, "OSS LifeSavr must play invisible SFX exactly once");
     assert!((475..=485).contains(&ls_invis), "OSS LifeSavr expected ~480f invis, got {ls_invis}");
 
@@ -1860,9 +1978,14 @@ fn oss_invis_and_lifesavr_durations_and_custom_clears_pa() {
     let mut b3 = setup(&c, [deck(&c), deck(&c)]);
     confirm_picks(&mut b3, 0, &[]);
     chip_battle::inject_chip(&mut b3, &c, 0, ids::chip(&c, "oss", "z-canon1").unwrap());
+    let mut flashes = 0;
     for t in 0..200 {
         fight_tick_on_side(&mut b3, 0, if t == 0 { keys::A } else { 0 });
+        let flash = !visible_sprites(&b3, "max-mode").is_empty();
+        assert_eq!(played(&b3, "invisible"), flash && flashes == 0);
+        flashes += usize::from(flash);
     }
+    assert_eq!(flashes, 12);
     let pa_ticks = |battle: &Battle| match battle.stat(0, saito_battle::content::StatRole::PaTicks) {
         Some(saito_content_api::FieldValue::U16(v)) => v,
         _ => 0,
