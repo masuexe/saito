@@ -16,4 +16,5 @@ return {
     final_turn = false,
     real_operation = true,
     tactics = true,
+    opening_tactics = true,
 }
