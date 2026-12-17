@@ -1759,6 +1759,22 @@ fn exe3_stage_weight_class_syncs_in_lobby_and_selects_pools() {
 }
 
 #[test]
+fn exe1_presets_wire_roundtrip() {
+    let c = saito_match::testing::exe1_content();
+    let rules = Rulesets::of(&c, "exe1").unwrap();
+    for id in ["unrestricted", "jp", "cn"] {
+        let settings = Settings::new("exe1", TRIPLE_BATTLE, rules.preset(id).unwrap().clone());
+        let bytes = settings.to_bytes(&c);
+        let decoded = Settings::from_bytes(&c, &rules, &bytes).unwrap();
+        assert_eq!(decoded, settings);
+        assert_eq!(decoded.to_bytes(&c), bytes);
+        if id == "jp" {
+            assert!(Settings::from_bytes(&c, &rules, &bytes[..bytes.len() - 1]).is_err());
+        }
+    }
+}
+
+#[test]
 fn exe3_presets_wire_roundtrip_and_match_effects() {
     use saito_battle::setup::{PaLimit, effects};
 

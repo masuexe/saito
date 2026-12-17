@@ -141,6 +141,16 @@ impl Settings {
                 w.uvarint(val as u64);
             }
         }
+        let limits = &self.ruleset.limits;
+        if !limits.single_copy.is_empty() || !limits.require_default.is_empty() {
+            w.put(&0x4Fu8);
+            for names in [&limits.single_copy, &limits.require_default] {
+                w.uvarint(names.len() as u64);
+                for name in names {
+                    w.put(name);
+                }
+            }
+        }
         if self.ruleset.allow_ds {
             w.put(&0x42u8);
         }
@@ -297,7 +307,18 @@ impl Settings {
                     tag_mb: read_opt(13)?,
                     dark_copies: read_opt(14)?,
                     dark_total: read_opt(15)?,
+                    ..custom_limits
                 };
+            } else if v == 0x4F {
+                for names in [&mut custom_limits.single_copy, &mut custom_limits.require_default] {
+                    let n = r.uvarint().map_err(bad)?;
+                    if n > saito_match::ruleset::Limits::MAX_NAMES as u64 || !names.is_empty() {
+                        return Err("invalid named limits".into());
+                    }
+                    for _ in 0..n {
+                        names.insert(r.get::<String>().map_err(bad)?);
+                    }
+                }
             } else if v == 0x40 {
                 if !saito_match::capabilities::for_game(&game).all_guard_toggle {
                     return Err(format!("all guard option is not supported for {game}"));
@@ -405,6 +426,7 @@ impl Settings {
         // (Named as this side names its rules: a preset's, else the other player's.)
         let mut parsed_ruleset = Ruleset::of_names(rulesets, content, RulesetName::Theirs, one_per_build, &banned, &banned_by)?;
         parsed_ruleset.apply_exclusive_names(rulesets, content, &exclusive_names)?;
+        custom_limits.validate_names(content, &game)?;
         parsed_ruleset.limits = custom_limits;
         parsed_ruleset.allow_ds = allow_ds;
         parsed_ruleset.foldrbak_once = foldrbak_once;

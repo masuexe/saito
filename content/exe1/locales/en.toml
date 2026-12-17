@@ -40,6 +40,8 @@ rocket-comp = { name = "Rocket Comp" }
 
 [rulesets]
 "category.folder" = "Chips"
+"preset.jp" = "Japanese rules"
+"preset.cn" = "Chinese rules"
 "preset.unrestricted" = "Unrestricted"
 "theirs" = "Host Rules"
 

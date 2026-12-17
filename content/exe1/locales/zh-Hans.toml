@@ -42,6 +42,8 @@ rocket-comp = { name = "火箭电脑" }
 
 [rulesets]
 "category.folder" = "芯片"
+"preset.jp" = "日规"
+"preset.cn" = "国规"
 "preset.unrestricted" = "无限制"
 "theirs" = "房主的规则"
 

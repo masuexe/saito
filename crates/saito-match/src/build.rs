@@ -954,7 +954,7 @@ impl Checked {
         let tag_override = limits.tag_mb.filter(|_| caps.tag_mb_limit);
         // Filter out base-game problems whose limits are overridden by the ruleset.
         self.problems.retain(|p| match (&p.field, &p.what) {
-            (Some(f), Wrong::Copies { chip, .. }) if f == "folder" => limits.effective_copies(&game, content.chip(*chip)).is_none(),
+            (Some(f), Wrong::Copies { chip, .. }) if f == "folder" => limits.effective_copies(&game, content, *chip).is_none(),
             (Some(f), Wrong::Class { class: ChipClass::Mega, .. }) if f == "folder" => limits.mega_total.is_none(),
             (Some(f), Wrong::Class { class: ChipClass::Giga, .. }) if f == "folder" => limits.giga_total.is_none(),
             (Some(f), Wrong::Dark(_)) if f == "folder" => dark_total_override.is_none(),
@@ -969,7 +969,7 @@ impl Checked {
                 *counts.entry(fc.id).or_default() += 1;
             }
             for (&chip, &used) in &counts {
-                if let Some(limit) = limits.effective_copies(&game, content.chip(chip))
+                if let Some(limit) = limits.effective_copies(&game, content, chip)
                     && used > limit
                 {
                     self.problems.push(Problem {

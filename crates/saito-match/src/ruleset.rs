@@ -55,7 +55,7 @@ use crate::build::Builds;
 use crate::check::Problem;
 use crate::facts::{self, Stated};
 use crate::{Side, Wrong, ids};
-use saito_battle::content::{ChipClass, ChipData, ChipFlags, Content, PlayerFact};
+use saito_battle::content::{ChipClass, ChipFlags, Content, PlayerFact};
 use serde::{Deserialize, Serialize};
 use serde::de::IntoDeserializer;
 use saito_content_api::{ChipHandle, Data, DataKey, EntryHandle, FieldType, FormHandle, NaviHandle, Registry};
@@ -207,7 +207,12 @@ fn is_all_none(arr: &[Option<u32>; 5]) -> bool {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Limits {
-    /// EXE4 / EXE5 Standard chip max copies per chip (game default: 4).
+    /// Per-name restrictions use local pack names so they survive export and lobby transfer.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub single_copy: BTreeSet<String>,
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub require_default: BTreeSet<String>,
+    /// Standard chip max copies per chip.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub standard_copies: Option<u32>,
     /// EXE6 per-MB-tier max copies: `[<=19, 20..=29, 30..=39, 40..=49, >=50]` (game defaults: `[5, 4, 3, 2, 1]`).
@@ -257,7 +262,9 @@ impl Limits {
     pub const DEFAULT_DARK_TOTAL: u32 = 3;
 
     pub fn is_empty(&self) -> bool {
-        self.standard_copies.is_none()
+        self.single_copy.is_empty()
+            && self.require_default.is_empty()
+            && self.standard_copies.is_none()
             && self.mb_tier_copies.iter().all(Option::is_none)
             && self.mega_copies.is_none()
             && self.mega_total.is_none()
@@ -274,7 +281,7 @@ impl Limits {
     /// Number of overridden limits relevant to `game`.
     pub fn count_for(&self, game: &str) -> usize {
         let caps = crate::capabilities::for_game(game);
-        let mut n = 0;
+        let mut n = self.single_copy.len() + self.require_default.len();
         let has_mb_tiers = self.mb_tier_copies.iter().any(Option::is_some);
         if caps.mb_tier_copy_limits || has_mb_tiers {
             n += self.mb_tier_copies.iter().filter(|v| v.is_some()).count();
@@ -324,8 +331,36 @@ impl Limits {
         }
     }
 
-    /// Overridden per-chip copy limit for `record` in `game`, or `None` if the game's default applies.
-    pub fn effective_copies(&self, game: &str, record: &ChipData) -> Option<u32> {
+    pub const MAX_NAMES: usize = 256;
+
+    pub fn validate_names(&self, content: &Content, game: &str) -> Result<(), String> {
+        if self.single_copy.len().max(self.require_default.len()) > Self::MAX_NAMES {
+            return Err("too many named limits".into());
+        }
+        for name in &self.single_copy {
+            if ids::chip(content, game, name).is_none() {
+                return Err(format!("unknown chip {name:?}"));
+            }
+        }
+        for name in &self.require_default {
+            if !facts::takes(content, name) {
+                return Err(format!("unknown fact {name:?}"));
+            }
+        }
+        Ok(())
+    }
+
+    /// Overridden per-chip copy limit, or `None` if the game's default applies.
+    pub fn effective_copies(&self, game: &str, content: &Content, chip: ChipHandle) -> Option<u32> {
+        let limit = self.class_copies(game, content.chip(chip));
+        if self.single_copy.contains(ids::local(&content.defs.chip(chip).key)) {
+            Some(limit.unwrap_or(1).min(1))
+        } else {
+            limit
+        }
+    }
+
+    fn class_copies(&self, game: &str, record: &saito_battle::content::ChipData) -> Option<u32> {
         let caps = crate::capabilities::for_game(game);
         if record.flags.has(ChipFlags::DARK) {
             return caps.dark_chip_limits.then_some(self.dark_copies).flatten();
@@ -353,6 +388,9 @@ impl Limits {
 
     /// Whether any per-chip copy limit override applies in `game`.
     pub fn has_copy_overrides(&self, game: &str) -> bool {
+        if !self.single_copy.is_empty() {
+            return true;
+        }
         let caps = crate::capabilities::for_game(game);
         let dark = caps.dark_chip_limits && self.dark_copies.is_some();
         if caps.mb_tier_copy_limits {
@@ -795,6 +833,14 @@ impl Ruleset {
     /// of them. None: the ruleset lets the side play.
     pub fn problems(&self, rulesets: &Rulesets, content: &Content, side: &Side) -> Vec<Problem> {
         let mut out = Vec::new();
+        for field in &self.limits.require_default {
+            if !side.facts.is_default(content, field) {
+                out.push(Problem {
+                    side: Some(0), field: Some(field.clone()), entry: None, what: Wrong::NotTaken,
+                    text: format!("{field} must use its default value"),
+                });
+            }
+        }
         let mut held: Vec<(Registry, Item)> = Vec::new();
         let changes_form = side.stated_navi(content).is_none_or(|n| content.navi(n).changes_form());
         let non_version_form_facts: Vec<&str> = if changes_form {
@@ -1300,6 +1346,13 @@ impl Rulesets {
                         other => Err(format!("{module}: preset {id}: limits.{field} must be an integer, got {other:?}")),
                     }
                 };
+                for (key, names) in [("single_copy", &mut ruleset.limits.single_copy), ("require_default", &mut ruleset.limits.require_default)] {
+                    for entry in items(lim.field(key)) {
+                        let name = entry.str().ok_or_else(|| format!("{module}: preset {id}: limits.{key} requires names"))?;
+                        names.insert(name.to_string());
+                    }
+                }
+                ruleset.limits.validate_names(content, game)?;
                 ruleset.limits.standard_copies = opt_u32("standard_copies")?;
                 ruleset.limits.mega_copies = opt_u32("mega_copies")?;
                 ruleset.limits.mega_total = opt_u32("mega_total")?;

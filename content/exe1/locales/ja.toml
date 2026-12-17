@@ -40,6 +40,8 @@ rocket-comp = { name = "ロケット" }
 
 [rulesets]
 "category.folder" = "チップ"
+"preset.jp" = "日本ルール"
+"preset.cn" = "中国ルール"
 "preset.unrestricted" = "むせいげん"
 "theirs" = "ホストのルール"
 

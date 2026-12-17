@@ -131,6 +131,7 @@ pub fn read(rulesets: &Rulesets, content: &Content, text: &str) -> Result<Rulese
     let exclusive: Vec<(String, Vec<Vec<String>>)> = f.exclusive.into_iter().collect();
     let mut ruleset = Ruleset::of_names(rulesets, content, Name::Own(f.title), one_per_build, &banned, &banned_by)?;
     ruleset.apply_exclusive_names(rulesets, content, &exclusive)?;
+    f.limits.validate_names(content, rulesets.game())?;
     ruleset.limits = f.limits;
     ruleset.allow_ds = f.allow_ds;
     ruleset.foldrbak_once = f.foldrbak_once;
@@ -235,6 +236,19 @@ mod tests {
         let mut mixed = r.preset("masters_mixed").unwrap().clone();
         mixed.name = Name::Own("Open".into());
         assert_eq!(read(&r, &content, &super::text(&content, "exe6", &mixed)), Ok(mixed));
+    }
+
+    #[test]
+    fn named_limits_round_trip_and_reject_unknown_names() {
+        let content = saito_match::testing::exe1_content();
+        let r = rulesets("exe1");
+        let mut own = r.preset("jp").unwrap().clone();
+        own.name = Name::Own("Cup".into());
+        let json = text(&content, "exe1", &own);
+        assert_eq!(read(&r, &content, &json), Ok(own));
+        for key in ["interupt", "armor"] {
+            assert!(read(&r, &content, &json.replace(key, "missing")).is_err());
+        }
     }
 
     /// Legacy TOML ruleset files and JSON payloads missing the exact saito format/schema are strictly rejected,

@@ -225,6 +225,33 @@ fn start_fight_with_chip_on_side(content: &Arc<Content>, user: &Side, other: &Si
 }
 
 #[test]
+fn exe1_community_rules_limit_names_across_codes_and_only_jp_requires_normal_armor() {
+    let c = exe1();
+    let rules = Rulesets::of(&c, "exe1").unwrap();
+    let mut side = Builds::of(&c, "exe1").unwrap().new_build(&c, "").unwrap();
+    let legal = |side: &Side, id| Checked::under(&c, "exe1", side, &rules, rules.preset(id).unwrap()).ready();
+    for id in ["jp", "cn"] {
+        assert!(legal(&side, id));
+    }
+    let mut folder = side.folder(&c);
+    folder.chips[5] = folder.chips[0];
+    side.set_folder(&c, &folder).unwrap();
+    assert!(legal(&side, "unrestricted"));
+    assert!(!legal(&side, "jp") && !legal(&side, "cn"));
+    for pair in [[("interupt", 'F'), ("interupt", 'H')], [("anubis", 'C'), ("anubis", 'L')]] {
+        side.set_folder(&c, &make_folder(&c, &pair, None)).unwrap();
+        assert!(legal(&side, "cn") && !legal(&side, "jp"));
+    }
+    side.set_folder(&c, &make_folder(&c, &[("interupt", 'F'), ("anubis", 'C')], None)).unwrap();
+    assert!(legal(&side, "jp"));
+    for armor in ["heat", "aqua", "wood", "normal"] {
+        side.set_fact(&c, "armor", &[Fact::Name(armor)]).unwrap();
+        assert!(legal(&side, "cn"));
+        assert_eq!(legal(&side, "jp"), armor == "normal");
+    }
+}
+
+#[test]
 fn exe1_folder_legality_and_armors() {
     let content = exe1();
     let builds = Builds::of(&content, "exe1").unwrap();

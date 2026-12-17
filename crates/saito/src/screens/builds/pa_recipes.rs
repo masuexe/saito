@@ -8,7 +8,7 @@
 //! or as a fallback when no shared letter exists at all.
 
 use saito_battle::Content;
-use saito_battle::content::{ChipClass, ChipCode, ChipData, ChipFlags, Recipe};
+use saito_battle::content::{ChipClass, ChipCode, ChipFlags, Recipe};
 use saito_battle::custom::FolderChip;
 use saito_battle::setup::PaLimit;
 use saito_content_api::ChipHandle;
@@ -367,8 +367,9 @@ pub fn completed_pas(folder: &Folder, entries: &[PaEntry]) -> (HashMap<ChipHandl
 }
 
 /// Default per-chip copy limit for `record` in `game`, applying any custom ruleset `limits`.
-fn copy_limit_of(game: &str, record: &ChipData, limits: Option<&Limits>) -> u32 {
-    if let Some(overridden) = limits.and_then(|l| l.effective_copies(game, record)) {
+fn copy_limit_of(game: &str, content: &Content, chip: ChipHandle, limits: Option<&Limits>) -> u32 {
+    let record = content.chip(chip);
+    if let Some(overridden) = limits.and_then(|l| l.effective_copies(game, content, chip)) {
         return overridden;
     }
     if record.flags.has(ChipFlags::DARK) {
@@ -548,7 +549,7 @@ pub fn plan_import(
     if let Some((chip_id, after, limit)) = to_add.iter().find_map(|chip| {
         let added = add_copies[&chip.id];
         let existing = existing_copies.get(&chip.id).copied().unwrap_or(0);
-        let limit = copy_limit_of(game, content.chip(chip.id), limits);
+        let limit = copy_limit_of(game, content, chip.id, limits);
         (existing + added > limit).then_some((chip.id, existing + added, limit))
     }) {
         return ImportPlan {
