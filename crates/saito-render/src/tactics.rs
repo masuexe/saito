@@ -918,6 +918,12 @@ mod tests {
             let mut right = 0;
             if let Some(t) = &b.tactics {
                 match t.sides[0].phase {
+                    TacticsPhase::Opening { to_target: true } if t.sides[0].window_height == saito_battle::tactics::WINDOW_STEP => {
+                        dump(&mut renderer, &b, "opening_first_frame");
+                        renderer.hide_tactics = true;
+                        dump(&mut renderer, &b, "practice_preview");
+                        renderer.hide_tactics = false;
+                    }
                     TacticsPhase::Target => dump(&mut renderer, &b, "opening_target"),
                     TacticsPhase::Distance => dump(&mut renderer, &b, "opening_distance"),
                     TacticsPhase::Waiting => {
