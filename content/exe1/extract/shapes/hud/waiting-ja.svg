@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="128" viewBox="0 0 64 16">
+<rect x="7" y="2" width="50" height="13" fill="#8c9494" data-color="4"/>
+<rect x="8" y="3" width="48" height="11" fill="#634a73" data-color="1"/>
+<rect x="10" y="5" width="46" height="9" fill="#ceadad" data-color="15"/>
+<text data-words="waiting" data-font="lettering" data-box="11 5 44 8" fill="#ffefce" data-color="3" x="11" y="13" font-size="10" textLength="44">カスタム中…</text>
+</svg>

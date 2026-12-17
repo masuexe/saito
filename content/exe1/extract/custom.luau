@@ -307,7 +307,7 @@ function custom.custom(set: Set, names: AssetNames): CustomScreen
             form_names_at = { 1, 1 },
             name_uses_dialogue_font = true,
         },
-        labels = { { name = "chip-select", first = 0x17, last = 0x1D, top = 2, bottom = 6, letters = { 6 } } },
+        labels = { { name = "chip-select", first = 0x1A, last = 0x1E, top = 3, bottom = 6, letters = { 5 } } },
         buttons = { { name = custom.ADD_BUTTON, value = add_button } },
         window_tiles = window_tiles,
         window_maps = { window_map },

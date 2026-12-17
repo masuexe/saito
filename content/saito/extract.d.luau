@@ -176,6 +176,7 @@ export type TelopLook = { places: { { number } }?, glyphs: Tiles?, palette: Pale
 -- Where the HUD's code puts its pieces, where games differ (a field left out: EXE6's).
 export type HudLayout = {
     pause: { number }?,
+    waiting: { number }?,
     hp_number_priority: number?,
     navi_hp_dy: number?,
     hud_priority: number?,

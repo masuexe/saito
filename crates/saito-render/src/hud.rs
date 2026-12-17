@@ -827,8 +827,34 @@ fn decided(b: &Battle) -> bool {
             && matches!(b.fight.state, fight::WIN | fight::LOSE | fight::DRAW | fight::JUDGE))
 }
 
+// Framed, single-line labels use the same palette and depth as their tiles.
+fn custom_label<'a>(
+    drawing: Option<&saito_assets::shapes::Drawing>,
+    palette: &Palette,
+    at: (i32, i32),
+    plane: Plane,
+    text: &mut TextSink,
+    lookup: impl Fn(&str) -> Option<&'a str>,
+    problems: &mut Problems,
+) -> bool {
+    let Some(d) = drawing.filter(|d| text.draws_shapes() && !d.words.is_empty()) else { return false };
+    let color = |_: u8, c: u8| palette[c as usize & 15];
+    let words = crate::shapes::words_with(d, color, text, lookup, problems);
+    // Keep the original tiles if any part of the label cannot be shown.
+    if words.len() != d.words.len() {
+        return false;
+    }
+    let drawn = crate::shapes::drawn(d, color, (false, false), None);
+    text.push(plane, crate::shapes::item(drawn, at, (d.size[0].into(), d.size[1].into())));
+    for mut item in words {
+        item.rect = item.rect.offset(at.0, at.1);
+        text.push(plane, item);
+    }
+    true
+}
+
 // OSS NetBattle strip (B6XJ OV0 0x020682D8), below the HP row.
-fn remaining_turns(b: &Battle, assets: &Bundle, layer: &mut Layer, base_x: i32) {
+fn remaining_turns(b: &Battle, assets: &Bundle, layer: &mut Layer, base_x: i32, plane: Plane, text: &mut TextSink, problems: &mut Problems) {
     if !b.hud_hidden.hp_box
         && assets.custom.remaining_turns.len() >= 18
         && b.setup.settings.effects & saito_battle::setup::effects::LINK != 0
@@ -838,6 +864,20 @@ fn remaining_turns(b: &Battle, assets: &Bundle, layer: &mut Layer, base_x: i32) 
         let rem = max_turn.saturating_sub(b.round.turn);
         if rem > 0 {
             let pal = assets.custom.frame_palettes.first().unwrap_or(&assets.hud.hp_palettes[0]);
+            if text.draws_shapes()
+                && let Some((before, after)) = text.strings.lettering(&b.content, "remaining-turns").and_then(|s| s.split_once("{n}"))
+            {
+                let number = rem.to_string();
+                let label = |key: &str| match key {
+                    "before" => Some(before.trim()),
+                    "number" => Some(number.as_str()),
+                    "after" => Some(after.trim()),
+                    _ => None,
+                };
+                if custom_label(assets.custom.shapes.remaining_turns.as_ref(), pal, (base_x, 16), plane, text, label, problems) {
+                    return;
+                }
+            }
             let tens = (rem / 10) as usize;
             let ones = (rem % 10) as usize;
             for col in 0..8usize {
@@ -962,7 +1002,7 @@ pub fn draw<'a>(
     // Two half-screen HUDs are clipped independently. Draw their shared
     // turn count after clipping, together with the selection timer.
     if open && !hide_boxes && seat.shows != Shows::Half {
-        remaining_turns(b, assets, layer, seat.x(shift, 64));
+        remaining_turns(b, assets, layer, seat.x(shift, 64), Plane::Hud, text, problems);
     }
 
     // Custom gauge, top center (one on a screen of both: the gauge is the
@@ -1122,19 +1162,25 @@ pub fn draw<'a>(
     // round to go on, each blinking in its own time, and two would trade
     // sides as they blink.
     if seat.draws_shared() && waiting_ticks(b, local).is_some_and(|n| (n / 32) % 2 == 0) {
-        // (Up to the right edge: from column 22 for 7-8 columns, or pulled left for wider labels such as EXE3's 10-column "Customizing".)
+        // Unless the game supplies its own position, start at column 22
+        // or pull left for wider labels such as EXE3's "Customizing".
         keep_to(seat, Anchor::TOP_RIGHT, (&mut *layer, &mut *scratch), list, text);
         let columns = (hud.waiting.len() / 2).max(1);
-        let x = seat.x((30 - columns as i32).min(22) * 8, 8 * columns as i32);
+        let (left, y) = hud.layout.waiting.map(|(x, y)| (i32::from(x), i32::from(y))).unwrap_or(((30 - columns as i32).min(22) * 8, 32));
+        let x = seat.x(left, 8 * columns as i32);
         // With the sharp HUD its words in the lettering font, in its look.
-        let words = lettered_word(b, text, "waiting", hud.letters.words.waiting.as_ref(), &hud.waiting_palette, Lettering::display, problems);
-        let lettered = words.is_some();
-        if let Some((words, look)) = words {
-            text.push(Plane::Hud, look.in_place(words, (x, 4 * 8), 16));
-        }
+        let lettered = if hud.shapes.waiting.is_some() {
+            let words = text.strings.lettering(&b.content, "waiting");
+            custom_label(hud.shapes.waiting.as_ref(), &hud.waiting_palette, (x, y), Plane::Hud, text, |_| words, problems)
+        } else if let Some((words, look)) = lettered_word(b, text, "waiting", hud.letters.words.waiting.as_ref(), &hud.waiting_palette, Lettering::display, problems) {
+            text.push(Plane::Hud, look.in_place(words, (x, y), 16));
+            true
+        } else {
+            false
+        };
         for i in (0..2 * columns).filter(|_| !lettered) {
             if let Some(t) = hud.waiting.get(i) {
-                layer.draw_tile(t, &hud.waiting_palette, x + 8 * (i % columns) as i32, (4 + (i / columns) as i32) * 8, false, false);
+                layer.draw_tile(t, &hud.waiting_palette, x + 8 * (i % columns) as i32, y + (i / columns) as i32 * 8, false, false);
             }
         }
     }
@@ -2181,10 +2227,12 @@ pub fn time_between(b: &Battle, assets: &Bundle, (layer, names): (&mut Layer, &m
     // The DS panels composite over equal-depth HUD pixels in present().
     // The names layer stays above both panels and does not shake with P1.
     if [0, 1].into_iter().any(|side| custom_open(b, side)) {
-        let kept = names.anchor;
+        let kept = (names.anchor, text.anchor);
         names.keep_to(Anchor::TOP);
-        remaining_turns(b, assets, names, (crate::compose::WIDTH as i32 - 64) / 2);
-        names.keep_to(kept);
+        text.anchor = Anchor::TOP;
+        remaining_turns(b, assets, names, (crate::compose::WIDTH as i32 - 64) / 2, Plane::Bg0, text, problems);
+        names.keep_to(kept.0);
+        text.anchor = kept.1;
     }
     let hud = &assets.hud;
     if let Some(left) = [0, 1].into_iter().filter_map(|side| b.custom_time_left(side)).min() {

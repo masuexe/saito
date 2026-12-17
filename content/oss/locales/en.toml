@@ -3,6 +3,13 @@ language = "en"
 [game]
 name = "OSS"
 
+[lettering]
+"waiting" = "Customizing…"
+"remaining-turns" = "Turns {n} left"
+"window.chip-select" = "CHIP SELECT"
+"window.ok" = "OK"
+"window.add" = "ADD"
+
 [battle_themes]
 ss-battle = "Ride On (SF1 Version)"
 ss-boss = "Wave Battle (SF2 Version)"

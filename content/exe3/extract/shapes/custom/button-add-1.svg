@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="192" height="128" viewBox="0 0 24 16">
+<rect x="0" y="0" width="24" height="16" fill="#f7ffff" data-color="1"/>
+<rect x="1" y="2" width="21" height="13" fill="#292929" data-color="9"/>
+<rect x="2" y="3" width="19" height="11" fill="#f7ffff" data-color="1"/>
+<path d="M2 3 H20.5 L19.5 4 H3 V12.5 L2 13.5 Z" fill="#cee7ff" data-color="2"/>
+<path d="M21 3.5 V14 H2.5 L3.5 13 H20 V4.5 Z" fill="#7b9cde" data-color="3"/>
+<text data-words="window.add" data-box="4 5 16 7" fill="#6373c6" data-color="4" x="4" y="12" font-size="9.33" textLength="16">ADD</text>
+</svg>

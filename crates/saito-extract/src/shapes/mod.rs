@@ -426,6 +426,10 @@ pub fn read(bundle: &mut Bundle, drawings: &Drawings, banner_name: &dyn Fn(usize
             b.logo = logo(&mut sh, banner_name(i), b);
         }
         for (lang, l) in &mut bundle.hud.languages {
+            let file = format!("hud/waiting-{lang}");
+            if sh.file(&file).is_some() && !l.waiting.is_empty() {
+                l.waiting_shape = sh.tiles(&file, &l.waiting, 0, l.waiting.len() / 2, 2);
+            }
             for (i, b) in l.banners.iter_mut().enumerate() {
                 if let Some(b) = b {
                     b.bar = bar(&mut sh, format!("{}-{lang}", banner_name(i)), b);
@@ -451,6 +455,7 @@ pub fn read(bundle: &mut Bundle, drawings: &Drawings, banner_name: &dyn Fn(usize
 /// picture's first palette.
 pub struct Views {
     banner: saito_assets::Palette,
+    waiting: saito_assets::Palette,
     gauge: saito_assets::Palette,
     hp: saito_assets::Palette,
     face: saito_assets::Palette,
@@ -472,6 +477,7 @@ impl Views {
         let (h, c) = (&bundle.hud, &bundle.custom);
         Views {
             banner: h.banner_palette,
+            waiting: h.waiting_palette,
             gauge: h.gauge_palette,
             hp: h.hp_palettes[0],
             face: h.mugshots.first().map(|m| m.1).unwrap_or_default(),
@@ -503,6 +509,7 @@ impl Views {
         match name {
             n if n.starts_with("banner") => self.banner[k],
             n if n.starts_with("hud/gauge") => self.gauge[k],
+            n if n.starts_with("hud/waiting") => self.waiting[k],
             "hud/hp-box" | "custom/name-bar-0" | "custom/name-bar-1" => self.hp[k],
             "hud/navi-box" => self.navi[k],
             n if n.starts_with("hud/count") || n.starts_with("hud/mugshot") => self.face[k],
@@ -574,6 +581,9 @@ fn banner_grid(b: &saito_assets::BannerLayout) -> Option<Grid> {
 /// from its faces.
 pub fn hud_shapes(h: &Hud, sh: &mut Shaper, say: &mut dyn FnMut(String)) -> (HudShapes, Option<MugshotFrame>, Option<MugshotBoxFrame>) {
     let mut s = HudShapes::default();
+    if sh.file("hud/waiting").is_some() && !h.waiting.is_empty() {
+        s.waiting = sh.tiles("hud/waiting", &h.waiting, 0, h.waiting.len() / 2, 2);
+    }
     // A HUD layer's tile by its number, the gauge's with its letters off.
     let gauge_base = crate::letters::gauge_base(&h.gauge_tiles, h.gauge_first_tile, &h.gauge_frame, &h.letters.words);
     let layer_tile = |tile: u16| -> Option<&[u8]> {
@@ -837,6 +847,12 @@ fn mugshot_box_frame(h: &Hud, say: &mut dyn FnMut(String)) -> Option<MugshotBoxF
 /// The custom screen's frames ([`CustomShapes`]).
 pub fn custom_shapes(c: &CustomScreen, sh: &mut Shaper, say: &mut dyn FnMut(String)) -> CustomShapes {
     let mut s = CustomShapes::default();
+    if c.remaining_turns.len() >= 18 {
+        // Check the drawing against a populated strip so the digit ink is present.
+        let mut strip = c.remaining_turns.clone();
+        strip.pixels.copy_within(9 * Tiles::TILE..11 * Tiles::TILE, 2 * Tiles::TILE);
+        s.remaining_turns = sh.tiles("custom/remaining-turns", &strip, 0, 8, 1);
+    }
     let window = if c.letters.window_blank.len() == c.window_tiles.len() { &c.letters.window_blank } else { &c.window_tiles };
     let mut maps: Vec<NamedMap> = Vec::new();
     for (k, m) in c.window_maps.iter().enumerate() {
@@ -857,9 +873,11 @@ pub fn custom_shapes(c: &CustomScreen, sh: &mut Shaper, say: &mut dyn FnMut(Stri
     s.form_list_maps = drawn.split_off(c.window_maps.len());
     s.window_maps = drawn;
     // The column's cells, both looks; an empty slot's box; a code's plate.
-    let column: Vec<Option<Drawing>> = (0..2).map(|k| sh.glyphs(&format!("custom/column-cell-{k}"), &c.column_cells, k, 1)).collect();
+    let count = if c.column_cells.len() >= 8 { 4 } else { 2 };
+    let column: Vec<Option<Drawing>> = (0..count).map(|k| sh.glyphs(&format!("custom/column-cell-{k}"), &c.column_cells, k, 1)).collect();
     s.column_cells = all(column);
     s.empty_icon = sh.tiles("custom/empty-icon", &c.empty_icon, 0, 2, 2);
+    s.empty_column_icon = c.empty_column_icon.as_ref().and_then(|tiles| sh.tiles("custom/empty-column-icon", tiles, 0, 2, 2));
     // The frame the element icons share (`elements::split`), but for its
     // ground round the ring, which the drawing leaves out (the user: "don't
     // draw the square background under the element icon since it just looks
@@ -980,14 +998,14 @@ fn slot_code(c: &CustomScreen, sh: &mut Shaper, say: &mut dyn FnMut(String)) -> 
 /// more), and any tile not the window's.
 fn window_grid(c: &CustomScreen, window: &Tiles, map: &[MapEntry], patches: &PatchList, names: &dyn Fn(usize, usize) -> bool, say: &mut dyn FnMut(String)) -> Option<(Grid, Vec<[u8; 2]>)> {
     const COLUMNS: usize = 15;
-    const ROWS: usize = 20;
-    if map.len() != COLUMNS * ROWS {
-        say(format!("a window map has {} cells, not 15x20: it stays a picture", map.len()));
+    let rows = c.rows();
+    if map.len() != COLUMNS * rows {
+        say(format!("a window map has {} cells, not 15x{rows}: it stays a picture", map.len()));
         return None;
     }
-    let mut hole = vec![false; COLUMNS * ROWS];
+    let mut hole = vec![false; COLUMNS * rows];
     let mark = |x: usize, y: usize, hole: &mut Vec<bool>| {
-        if x < COLUMNS && y < ROWS {
+        if x < COLUMNS && y < rows {
             hole[y * COLUMNS + x] = true;
         }
     };
@@ -1031,7 +1049,7 @@ fn window_grid(c: &CustomScreen, window: &Tiles, map: &[MapEntry], patches: &Pat
             }
         }
     }
-    let mut canvas = Canvas::new(8 * COLUMNS, 8 * ROWS, Label::Clear);
+    let mut canvas = Canvas::new(8 * COLUMNS, 8 * rows, Label::Clear);
     let mut cells = Vec::new();
     for (i, e) in map.iter().enumerate() {
         let (x, y) = (i % COLUMNS, i / COLUMNS);

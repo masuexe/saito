@@ -41,6 +41,8 @@ pub struct HudLettering {
     /// palette.
     pub waiting: Tiles,
     pub waiting_palette: Palette,
+    /// Replacement frame when the translated label has a different width.
+    pub waiting_shape: Option<crate::shapes::Drawing>,
     /// The custom gauge's tiles (its "L or R").
     pub gauge_tiles: Tiles,
     /// Where the chatbox's text starts in this language, when its games
@@ -108,6 +110,9 @@ impl Hud {
         std::mem::swap(&mut self.banner_palette, &mut l.banner_palette);
         std::mem::swap(&mut self.waiting, &mut l.waiting);
         std::mem::swap(&mut self.waiting_palette, &mut l.waiting_palette);
+        if l.waiting_shape.is_some() {
+            std::mem::swap(&mut self.shapes.waiting, &mut l.waiting_shape);
+        }
         std::mem::swap(&mut self.gauge_tiles, &mut l.gauge_tiles);
         std::mem::swap(&mut self.letters.words, &mut l.letters);
         // (The language in use keeps the place it took over, to give back.)
