@@ -1074,3 +1074,17 @@ msgstr "縦画面のタッチ配置を初期化しますか？"
 
 msgid "Custom button positions and sizes for this orientation will be restored to defaults."
 msgstr "この向きのカスタムボタン位置とサイズが初期状態に戻ります。"
+
+msgid "Chip name alignment (EXE4.5)"
+msgstr "チップ名の配置（EXE4.5）"
+
+msgid "Align translated or sharp chip names in the hand."
+msgstr "手札のチップ名を翻訳または高解像度で表示するときの配置を変更します。"
+
+msgctxt "chip names"
+msgid "Center"
+msgstr "中央"
+
+msgctxt "chip names"
+msgid "Left"
+msgstr "左寄せ"

@@ -745,3 +745,14 @@ msgstr "이 빌드 파일은 영구적으로 삭제되며 복구할 수 없습�
 
 msgid "This only detaches the external saves folder from Saito. Your files on disk will not be deleted."
 msgstr "Saito에서 이 외부 세이브 폴더 연결만 해제하며, 디스크의 파일은 삭제되지 않습니다."
+
+msgid "Chip name alignment (EXE4.5)"
+msgstr "칩 이름 정렬 (EXE4.5)"
+
+msgctxt "chip names"
+msgid "Center"
+msgstr "가운데"
+
+msgctxt "chip names"
+msgid "Left"
+msgstr "왼쪽"
