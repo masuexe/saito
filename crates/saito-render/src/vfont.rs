@@ -194,6 +194,8 @@ pub struct Lettering {
     /// How wide the glyphs are drawn, in hundredths of the font's own
     /// width (the banners' tall, narrow capitals: [`Lettering::NARROW`]).
     pub width: u8,
+    /// Additional space between characters before fitting, in frame pixels.
+    pub spacing: u8,
     /// Which bundled font draws it.
     pub font: LetteringFont,
 }
@@ -244,14 +246,14 @@ impl Lettering {
 
     /// Bold and narrowed, capitals `cap` rows high from row `top`.
     pub fn display(top: u8, cap: u8) -> Lettering {
-        Lettering { top, cap, weight: Lettering::BOLD, width: Lettering::NARROW, font: LetteringFont::Display }
+        Lettering { top, cap, weight: Lettering::BOLD, spacing: 0, width: Lettering::NARROW, font: LetteringFont::Display }
     }
 
     /// Bold at the font's own width: the small labels whose letters are as
     /// wide as they are high (CUSTOM, L or R, the help pictures' titles, the
     /// window's labels).
     pub fn wide(top: u8, cap: u8) -> Lettering {
-        Lettering { top, cap, weight: Lettering::BOLD, width: 100, font: LetteringFont::Display }
+        Lettering { top, cap, weight: Lettering::BOLD, spacing: 0, width: 100, font: LetteringFont::Display }
     }
 }
 
@@ -281,13 +283,14 @@ struct Style {
     /// How wide its glyphs are drawn against the font's own (the
     /// lettering's narrowing; 1 for the rest).
     narrow: f32,
+    spacing: f32,
     /// The font that draws it (the lettering's: [`Role::Lettering`]).
     font: FontId,
 }
 
 impl Role {
     fn style(self) -> Style {
-        let plain = Style { cap: 10.0, baseline: 14.0, weight: 700.0, margin: 1.0, descender: None, rows: 16.0, narrow: 1.0, font: FontId::Text };
+        let plain = Style { cap: 10.0, baseline: 14.0, weight: 700.0, margin: 1.0, descender: None, rows: 16.0, narrow: 1.0, spacing: 0.0, font: FontId::Text };
         match self {
             Role::Cell => plain,
             // The original's descenders take row 14, their shadow row 15:
@@ -306,6 +309,7 @@ impl Role {
                 descender: None,
                 rows: 16.0,
                 narrow: l.width.max(1) as f32 / 100.0,
+                spacing: l.spacing as f32,
                 font: l.font.id(),
             },
         }
@@ -1041,6 +1045,15 @@ impl TextRenderer {
                     i = j;
                 }
             }
+        }
+        if st.spacing > 0.0 {
+            for g in &mut out.glyphs {
+                g.x += st.spacing * g.unit as f32;
+            }
+            for r in &mut out.rings {
+                r.x += st.spacing * r.unit as f32;
+            }
+            pen += st.spacing * chars.len().saturating_sub(1) as f32;
         }
         out.width = pen;
         out

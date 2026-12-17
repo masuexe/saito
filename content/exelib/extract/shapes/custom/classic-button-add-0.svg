@@ -4,5 +4,5 @@
 <rect x="2" y="3" width="20" height="11" fill="#5a6b6b" data-color="14"/>
 <path d="M2 3 H21.5 L20.5 4 H3 V12.5 L2 13.5 Z" fill="#b5adad" data-color="2"/>
 <path d="M22 3.5 V14 H2.5 L3.5 13 H21 V4.5 Z" fill="#524a52" data-color="15"/>
-<text data-words="window.add" data-box="4 5 17 7" fill="#f7f7f7" data-color="5" x="4" y="12" font-size="9.33" textLength="17">ADD</text>
+<text data-font="lettering" font-weight="500" data-words="window.add" data-box="3.5 5 17 7" fill="#f7f7f7" data-color="5" x="3.5" y="12" font-size="9.33" textLength="17">ADD</text>
 </svg>

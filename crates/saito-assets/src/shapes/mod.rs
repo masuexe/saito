@@ -50,6 +50,10 @@ pub struct Words {
     pub shadow: Option<u8>,
     pub slant: i16,
     pub lettering: bool,
+    /// Weight on the lettering font's variable axis, if the drawing specifies it.
+    pub weight: Option<u16>,
+    /// Additional space between letters before fitting, in frame pixels.
+    pub spacing: u8,
 }
 
 impl Drawing {
