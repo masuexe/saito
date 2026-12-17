@@ -16,8 +16,8 @@
 <rect x="108" y="21" width="2" height="25" fill="#4263bd" data-color="9"/>
 <path d="M72 61 H106 L107 62 H72 Z" fill="#f7ffff" data-color="8"/>
 <!-- Title plate with the fixed italic TACTICS wordmark and its recessed emblem seat. -->
-<path d="M56 9 H119 L130 16 L118 23 H61 Q49 24 49 16 Q49 9 56 9 Z" fill="#293a6b" data-color="4"/>
-<path d="M56 9 H119 L130 16 L119 22 H55 Q49 22 49 16 Q49 9 56 9 Z" fill="#8c3a3a" data-color="11"/>
+<path d="M56.5 9 H119 L130 16 L118 23 H60.5 A8 8 0 0 1 48.5 16 A8 7 0 0 1 56.5 9 Z" fill="#293a6b" data-color="4"/>
+<path d="M56.5 9 H119 L130 16 L119 22 H60 A7.5 7.5 0 0 1 49 15.5 Q49 9 56.5 9 Z" fill="#8c3a3a" data-color="11"/>
 <path d="M56 9 H119 L129 15.8 L118 21 H56 A6 6 0 0 1 56 9 Z" fill="#d66b29" data-color="10"/>
 <path d="M57 10 H119 L127 15.6 L118 21 H57 Z" fill="#f78c10" data-color="6"/>
 <path d="M57 10 H118 L126 15.6 L117 21 H57 Z" fill="#ffad29" data-color="12"/>
