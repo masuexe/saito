@@ -266,6 +266,15 @@ pub(super) fn steps(add: &mut dyn FnMut(u64, Step), shot: &dyn Fn(&mut dyn FnMut
     add(SETTLE, Box::new(|_, app, _| app.borrow_mut().shell.close_menu()));
     shot(add, "panels-battle", Pair::None);
     if size == "sideways" {
+        // Preview Android's portrait shortcut with and without the landscape pad.
+        add(SETTLE, Box::new(|ui, _, _| ui.global::<Shell>().set_can_rotate(true)));
+        shot(add, "landscape-rotate", Pair::None);
+        add(SETTLE, Box::new(|_, app, _| app.borrow_mut().shell.set_landscape_touch_pad(false)));
+        shot(add, "landscape-rotate-no-pad", Pair::None);
+        add(SETTLE, Box::new(|ui, app, _| {
+            ui.global::<Shell>().set_can_rotate(cfg!(target_os = "android"));
+            app.borrow_mut().shell.set_landscape_touch_pad(true);
+        }));
         // Exercise an oversized request and a smaller explicit cap in the same battle.
         let saved = std::rc::Rc::new(std::cell::Cell::new((0, false)));
         let before = saved.clone();
