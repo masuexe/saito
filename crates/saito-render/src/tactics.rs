@@ -1122,7 +1122,8 @@ mod tests {
             let frame = renderer.render(&live, [None, None]);
             let label = frame.text.iter().find(|t| t.text == name).expect("sharp HUD without sharp text").rect;
             let number = frame.text.iter().find(|t| t.text == digits).unwrap().rect;
-            assert_eq!((number.x + number.w / 2, number.y), (label.x + label.w / 2, label.y + 8));
+            assert_eq!(label, Rect::new(52, 53, 24, 8));
+            assert_eq!(number, Rect::new(52, 61, 18, 8));
             dump(&mut renderer, &live, &format!("bonus_{key}_hud"));
             renderer.set_enhancements(hd, Some(vfont.clone()));
             renderer.set_strings(zh.clone());
@@ -1134,7 +1135,13 @@ mod tests {
             live.setup.local_side = 1;
             assert!(!renderer.render(&live, [None, None]).text.iter().any(|t| t.text == digits));
             renderer.consoles = crate::seat::Consoles::Both;
-            assert_eq!(renderer.render(&live, [None, None]).text.iter().filter(|t| t.text == digits).count(), 1);
+            let both = renderer.render(&live, [None, None]);
+            let mut amounts = both.text.iter().filter(|t| t.text == digits);
+            let amount = amounts.next().unwrap().rect;
+            assert!(amounts.next().is_none());
+            let title = both.text.iter().find(|t| t.text == translated).unwrap().rect;
+            // The six-pixel plus stays to the left of the two centered digits.
+            assert_eq!(title.x + title.w / 2, amount.x + 6 + (amount.w - 6) / 2);
             renderer.consoles = crate::seat::Consoles::One;
             live.setup.local_side = 0;
             assert!(live.hands[0].push_real_op(cannon, 40, 0, 0));
