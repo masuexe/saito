@@ -2828,15 +2828,27 @@ impl Window {
                 }
             }
         }
+        // The short Chinese lines share the card center. The original
+        // English and Japanese spans can be off-center and a pixel apart.
+        let translated = matches!(v.b.content.game(), "exe1" | "oss") && text.strings.language().is_some_and(|l| l.starts_with("zh"));
+        let title_lines = title.lines().count();
+        let body_lines = found.lines.len() - title_lines;
         self.help_lines = found
             .lines
             .iter()
             .zip(wanted)
-            .map(|(line, (words, title))| {
-                let (top, baseline) = (line.top as i32, line.baseline as i32);
+            .enumerate()
+            .map(|(i, (line, (words, title)))| {
+                let (top, baseline, left, width) = if translated && !title {
+                    let row = (i - title_lines) as i32;
+                    let top = if body_lines == 3 { 25 + 10 * row } else { 29 + 12 * row };
+                    (top, top + 7, 4, block.w as i32 * 8 - 8)
+                } else {
+                    (line.top as i32, line.baseline as i32, line.span[0] as i32, line.span[1] as i32 - line.span[0] as i32)
+                };
                 let cap = (baseline - top).clamp(1, 16) as u8;
                 let lettering = if title { Lettering::wide(0, cap) } else { Lettering { weight: HELP_WEIGHT, ..Lettering::wide(0, cap) } };
-                let rect = Rect::new(line.span[0] as i32, top, line.span[1] as i32 - line.span[0] as i32, cap as i32 + 2);
+                let rect = Rect::new(left, top, width, cap as i32 + 2);
                 let color = palette[line.color as usize & 15] & 0x7FFF;
                 TextItem { align: Align::Center, ..TextItem::new(words, Role::Lettering(lettering), rect, color, None) }
             })
