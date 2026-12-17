@@ -275,6 +275,41 @@ local function clear_pa(s: State)
     s.pa_slots = {}
 end
 
+-- BR4J 0x08024EFE: the PA sequence and the five-chip execution queue are independent.
+local function confirm_pa(side: number, s: State, chip: Chip)
+    if battle.side_gauge(side) < GAUGE_STD then
+        battle.play_sound_for(side, SOUND_REFUSED)
+        return
+    end
+    local slot = s.cursor
+    -- 0x08024F46 resets the timer on any miss, including a full sequence.
+    s.pa_ticks = PA_TICKS
+    if #s.pa_slots >= PA_MAX_SLOTS then
+        return
+    end
+    consume_slot(s, slot)
+    local seq: { Chip } = {}
+    for i = 1, #s.pa_slots do
+        seq[i] = s.pa_slots[i]
+    end
+    seq[#seq + 1] = chip
+    s.pa_slots = seq
+    local result = pa.match(seq, #seq)
+    if result == nil then
+        battle.play_sound_for(side, SOUND_PA_PART)
+        return
+    end
+
+    -- The original refills the same slot twice on a match, first for the
+    -- ingredient (0x080251F2), then for the queued result (0x080251A6).
+    if battle.push_hand_chip(side, result, chip_base_damage(side, result), 0, 0) then
+        consume_slot(s, slot)
+    end
+    battle.set_side_gauge(side, 0)
+    clear_pa(s)
+    battle.play_sound_for(side, SOUND_PA)
+end
+
 -- Initialize a side's shuffled 30-chip deck and initial HUD at round start.
 function real_op.round_start(side: number)
     local s = state()
@@ -324,6 +359,11 @@ function real_op.round_start(side: number)
     publish_hud(side, s)
 end
 
+-- BR4J 0x08013E80 rewards the side that landed the counter.
+function real_op.countered(side: number, _victim: Object)
+    battle.add_side_gauge(side, GAUGE_MEGA)
+end
+
 -- Per-tick Controller-3 HUD/gauge/input update (called from `hooks.fight_tick`).
 function real_op.fight_tick(side: number)
     local s = state()
@@ -367,20 +407,7 @@ function real_op.fight_tick(side: number)
         return
     end
 
-    -- 3. Program Advance timeout countdown (180 ticks).
-    if s.pa_mode then
-        if s.pa_ticks > 0 then
-            s.pa_ticks -= 1
-        end
-        if s.pa_ticks == 0 then
-            if #s.pa_slots > 0 then
-                battle.set_side_gauge(side, 0)
-            end
-            clear_pa(s)
-        end
-    end
-
-    -- 4. Decode this side's edge-triggered button presses.
+    -- 3. Decode this side's edge-triggered button presses.
     local _held, pressed, _released = battle.side_input(side)
     if pressed ~= 0 then
         -- Cursor left / right.
@@ -407,8 +434,8 @@ function real_op.fight_tick(side: number)
             end
         end
 
-        -- B: 50-frame shuffle (requires > 2 remaining chips and gauge >= 0x1500, not in PA mode).
-        if bit32.band(pressed, KEY_B) ~= 0 and not s.pa_mode then
+        -- BR4J 0x08025140: B can shuffle during PA input. A takes priority.
+        if bit32.band(pressed, KEY_B) ~= 0 and bit32.band(pressed, KEY_A) == 0 then
             if battle.side_gauge(side) >= GAUGE_STD and total_remaining(s) > 2 then
                 add_gauge(side, -GAUGE_STD)
                 s.shuffling = true
@@ -427,33 +454,7 @@ function real_op.fight_tick(side: number)
             if chip == nil then
                 battle.play_sound_for(side, SOUND_REFUSED)
             elseif s.pa_mode then
-                if battle.side_gauge(side) >= GAUGE_STD and #s.pa_slots < PA_MAX_SLOTS and battle.hand_remaining(side) < HAND_MAX then
-                    local picked = consume_slot(s, s.cursor)
-                    if picked ~= nil then
-                        local seq: { Chip } = {}
-                        for i = 1, #s.pa_slots do
-                            seq[i] = s.pa_slots[i]
-                        end
-                        seq[#seq + 1] = picked
-                        s.pa_slots = seq
-                        s.pa_ticks = PA_TICKS
-                        local result = pa.match(s.pa_slots, #s.pa_slots)
-                        if result ~= nil then
-                            battle.push_hand_chip(side, result, chip_base_damage(side, result), 0, 0)
-                            battle.set_side_gauge(side, 0)
-                            clear_pa(s)
-                            battle.play_sound_for(side, SOUND_PA)
-                        elseif #s.pa_slots >= PA_MAX_SLOTS then
-                            battle.set_side_gauge(side, 0)
-                            clear_pa(s)
-                            battle.play_sound_for(side, SOUND_REFUSED)
-                        else
-                            battle.play_sound_for(side, SOUND_PA_PART)
-                        end
-                    end
-                else
-                    battle.play_sound_for(side, SOUND_REFUSED)
-                end
+                confirm_pa(side, s, chip)
             else
                 local cost = chip_cost(chip)
                 if battle.side_gauge(side) >= cost and battle.hand_remaining(side) < HAND_MAX then
@@ -496,7 +497,20 @@ end
 
 -- Idle controller hook (`hooks.controller`): delegates to `rules/real_op/ai.luau`.
 function real_op.controller(side: number, navi: Object): "nothing" | "chip" | "buster" | "moved"
-    return ai.controller(side, navi, state() :: any)
+    local s = state()
+    -- BR4J behaviour 9 (0x08028650) occupies idle in place of aiming or firing.
+    if s.pa_mode then
+        s.pa_ticks -= 1
+        if s.pa_ticks == 0 then
+            if #s.pa_slots > 0 then
+                battle.set_side_gauge(side, 0)
+            end
+            clear_pa(s)
+            publish_hud(side, s)
+        end
+        return "nothing"
+    end
+    return ai.controller(side, navi, s :: any)
 end
 
 return real_op

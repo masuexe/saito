@@ -589,6 +589,20 @@ mod tests {
     use saito_match::legality::Legality;
 
     #[test]
+    fn exe45_catalog_preserves_repeated_ingredients_and_native_order() {
+        let content = saito_match::testing::exe45_content();
+        let legality = Legality::of(&content, "exe45");
+        let entries = catalog(&content, &|_| None, &|id, code| legality.chip_code_allowed(id, code, false));
+        assert_eq!(entries.len(), 30);
+        assert_eq!(entries.iter().map(|pa| pa.variants.len()).sum::<usize>(), 34);
+        let id = |key| saito_match::ids::chip(&content, "exe45", key).unwrap();
+        let giga = entries.iter().find(|pa| pa.result == id("gigacan1")).unwrap();
+        assert_eq!(giga.variants.len(), 1);
+        let items = ["atk-10", "cannon", "cannon"].map(|key| FolderChip::new(id(key), ChipCode(0)));
+        assert_eq!(giga.variants[0].items, items);
+    }
+
+    #[test]
     fn exe6_and_exe3_catalogs_expand_without_default_asterisk_substitution() {
         let exe6 = saito_match::testing::exe6_content();
         let leg6 = Legality::of(&exe6, "exe6");

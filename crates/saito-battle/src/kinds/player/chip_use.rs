@@ -146,7 +146,19 @@ fn hand_entry(b: &Battle, r: ObjectRef, charge: u8) -> HandEntry {
     let i = hand.cursor as usize;
     let chip = hand.ids[i];
     let (bonus, spends) = chip_bonus(b, r, chip, charge);
-    let extra = hand.attack_bonus[i].wrapping_add(bonus).wrapping_add(hand.charge_bonus[i]);
+    let mut extra = hand.attack_bonus[i].wrapping_add(bonus).wrapping_add(hand.charge_bonus[i]);
+    // BR4J 0x08024870 reads the side's pending bonuses at execution, even
+    // if this chip was queued before the plus action ran.
+    if b.game_rules().flow.real_operation() && let Some(id) = chip {
+        let flags = b.content.chip(id).flags;
+        if flags.has(ChipFlags::HAS_DAMAGE) {
+            let side = &b.sides[o.alliance as usize];
+            extra = extra.wrapping_add(side.special_attack_bonus);
+            if flags.has(ChipFlags::NAVI) {
+                extra = extra.wrapping_add(side.special_navi_bonus);
+            }
+        }
+    }
     HandEntry { chip, damage: hand.damage[i], extra, modifiers: hand.modifiers[i], spends }
 }
 
@@ -208,6 +220,13 @@ fn prepare_from(b: &mut Battle, r: ObjectRef, charge: u8, slot_in: bool) -> supe
         ai_mut(b, r).attack.special_source = 1;
     }
     let mut e = if slot_in { slot_in_entry(b, r) } else { hand_entry(b, r, charge) };
+    // 0x080B8A14 / 0x080B8A50 clear both after every Controller-3 hand
+    // use, even a non-damaging one. Previews only read them.
+    if !slot_in && b.game_rules().flow.real_operation() && navi_record(b, r).actor_type == ActorType::Player && e.chip.is_some() {
+        let side = &mut b.sides[b.objects.get(r).alliance as usize];
+        side.special_attack_bonus = 0;
+        side.special_navi_bonus = 0;
+    }
     if let Some(sub) = rules_substitute(b, r, e.chip) {
         e = sub;
     }

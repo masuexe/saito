@@ -1,11 +1,10 @@
 --!strict
--- MagShok1, MagShok2 and MagShok3 (EXE4 chips 0x155 to 0x157; their records at 0x080197EC + n * 0x2C): the Program
--- Advances of three MagBolt1s, MagBolt2s or MagBolt3s of consecutive codes (the recipe table, the pointer list at
--- 0x080212B0). The magnets' action 0x59 (./magbolt/action), its variant 3: MagBolt1's magnet (attachment row 0x23),
--- fields on the panel ahead and the two beside it, paralyzing (their parameters' first byte, 1), and the pull over
+-- EXE4.5 Program Advance recipes from BR4J list 2 (0x08021DB0).
+-- The magnets' action 0x59 (./magbolt/action), its variant 3: MagBolt1's magnet (attachment row 0x23), fields
+-- on the panel ahead and the two beside it, paralyzing (their parameters' first byte, 1), and the pull over
 -- the other side's area (region 0x82 from side 0, 0x81 from side 1: 0x080EE148).
--- Their records are written by tools/exe4/gen_content.py (bn6battle-verify) from the EXE4 ROMs.
 
+local breath = require("./breath")
 local magbolt = require("./magbolt/action")
 local magbolts = require("./magbolt")
 local regions = require("@exelib/regions")
@@ -33,7 +32,7 @@ local magshok1: Chip = {
     hit_param = 30,
     lockout = 0,
     flags = { "has_damage" },
-    program_advances = { { order = 32, code_run = { chip = magbolts.magbolt1, count = 3 } } },
+    program_advances = { { order = 21, sequence = { breath.elecshok, breath.elecshok, magbolts.magbolt1 } } },
     auto_battle = { class = "into_reach", range = "ahead_in_row" },
 }
 
@@ -49,7 +48,7 @@ local magshok2: Chip = {
     hit_param = 30,
     lockout = 0,
     flags = { "has_damage" },
-    program_advances = { { order = 33, code_run = { chip = magbolts.magbolt2, count = 3 } } },
+    program_advances = { { order = 22, sequence = { breath.elecshok, breath.elecshok, magbolts.magbolt2 } } },
     auto_battle = { class = "into_reach", range = "ahead_in_row" },
 }
 
@@ -65,7 +64,7 @@ local magshok3: Chip = {
     hit_param = 30,
     lockout = 0,
     flags = { "has_damage" },
-    program_advances = { { order = 34, code_run = { chip = magbolts.magbolt3, count = 3 } } },
+    program_advances = { { order = 23, sequence = { breath.elecshok, breath.elecshok, magbolts.magbolt3 } } },
     auto_battle = { class = "into_reach", range = "ahead_in_row" },
 }
 

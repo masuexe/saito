@@ -1,12 +1,11 @@
 --!strict
--- GigaCan1, GigaCan2 and GigaCan3 (EXE4 chips 0x143 to 0x145; their records at 0x080197EC + n * 0x2C): the Program
--- Advances of three Cannons, HiCannons or M-Cannons of consecutive codes (the recipe table's code runs, the pointer
--- list at 0x080212B0). The cannons' action 0x0B (lib/cannon), its variants 4 to 6: the cannon in palettes 0 to 2
--- (attachment rows 0 to 2 by 0x080EB9B4, the Cannons'), the GigaCan's shot (projectile row 12 by 0x080EB9BB), and the
--- GigaCan's afterimages (0x080EB8BE).
--- Their records are written by tools/exe4/gen_content.py (bn6battle-verify) from the EXE4 ROMs.
+-- EXE4.5 Program Advance recipes from BR4J list 2 (0x08021DB0).
+-- The cannons' action 0x0B (lib/cannon), its variants 4 to 6: the cannon in palettes 0 to 2 (attachment rows 0
+-- to 2 by 0x080EB9B4, the Cannons'), the GigaCan's shot (projectile row 12 by 0x080EB9BB), and the GigaCan's
+-- afterimages (0x080EB8BE).
 
 local attachment = require("../objects/attachment")
+local boost = require("./atk-10")
 local cannon_lib = require("../lib/cannon")
 local cannons = require("./cannon")
 local collision = require("../rules/collision")
@@ -40,7 +39,7 @@ local gigacan1: Chip = {
     hit_param = 40,
     lockout = 0,
     flags = { "has_damage" },
-    program_advances = { { order = 14, code_run = { chip = cannons.cannon, count = 3 } } },
+    program_advances = { { order = 9, sequence = { boost["atk-10"], cannons.cannon, cannons.cannon } } },
     action = cannon_lib.action { id = "gigacan1/action", arm = GIGACAN1_ARM, shot = SHOT, afterimages = true },
     auto_battle = { class = "into_reach", range = "ahead_in_row" },
 }
@@ -56,7 +55,7 @@ local gigacan2: Chip = {
     hit_param = 40,
     lockout = 0,
     flags = { "has_damage" },
-    program_advances = { { order = 15, code_run = { chip = cannons.hicannon, count = 3 } } },
+    program_advances = { { order = 10, sequence = { boost["atk-10"], cannons.hicannon, cannons.hicannon } } },
     action = cannon_lib.action { id = "gigacan2/action", arm = GIGACAN2_ARM, shot = SHOT, afterimages = true },
     auto_battle = { class = "into_reach", range = "ahead_in_row" },
 }
@@ -72,7 +71,7 @@ local gigacan3: Chip = {
     hit_param = 40,
     lockout = 0,
     flags = { "has_damage" },
-    program_advances = { { order = 16, code_run = { chip = cannons["m-cannon"], count = 3 } } },
+    program_advances = { { order = 11, sequence = { boost["atk-10"], cannons["m-cannon"], cannons["m-cannon"] } } },
     action = cannon_lib.action { id = "gigacan3/action", arm = GIGACAN3_ARM, shot = SHOT, afterimages = true },
     auto_battle = { class = "into_reach", range = "ahead_in_row" },
 }

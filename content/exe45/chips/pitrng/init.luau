@@ -1,17 +1,16 @@
 --!strict
--- PitRng1, PitRng2 and PitRng3 (EXE4 chips 0x14C to 0x14E; their records at 0x080197EC + n * 0x2C): the Program
--- Advances of three Boomer1s, Boomer2s or Boomer3s of consecutive codes (the recipe table, the pointer list at
--- 0x080212B0). The spawners' action 0x20 (lib/spawners), its variant 0x0D (0x080E9A36): a thrower (effect object
--- #0x6C, 0x080E999C) of the user's side, with the attack's element and damage word, throws three of the Boomers'
--- boomerangs (./boomer/boomerang, its row 5) from its side's back column, 16 pixels up, one every 16 ticks: the first
--- along row 3, turning at the third column from the far edge, the second along row 1, turning at the second, the third
--- along row 3, turning at the far column; each a strong one (hit modifier 3).
--- Their records are written by tools/exe4/gen_content.py (bn6battle-verify) from the EXE4 ROMs.
+-- EXE4.5 Program Advance recipes from BR4J list 2 (0x08021DB0).
+-- The spawners' action 0x20 (lib/spawners), its variant 0x0D (0x080E9A36): a thrower (effect object #0x6C,
+-- 0x080E999C) of the user's side, with the attack's element and damage word, throws three of the Boomers'
+-- boomerangs (./boomer/boomerang, its row 5) from its side's back column, 16 pixels up, one every 16 ticks:
+-- the first along row 3, turning at the third column from the far edge, the second along row 1, turning at the
+-- second, the third along row 3, turning at the far column; each a strong one (hit modifier 3).
 
 local boomerang = require("./boomer/boomerang")
 local boomers = require("./boomer")
 local common = require("@exelib/boomer/boomerang")
 local spawners = require("../lib/spawners")
+local webs = require("./whitweb")
 
 -- The thrower's boomerangs, and the ticks it waits after each (0x080E99E4, 0x080E99F8).
 local THROWS, WAIT = 3, 15
@@ -84,7 +83,7 @@ local pitrng1: Chip = {
     hit_param = 20,
     lockout = 0,
     flags = { "has_damage" },
-    program_advances = { { order = 23, code_run = { chip = boomers.boomer1, count = 3 } } },
+    program_advances = { { order = 27, sequence = { webs.whitweb1, webs.whitweb1, boomers.boomer1 } } },
     auto_battle = { class = "into_reach", range = "ahead_then_column" },
 }
 
@@ -100,7 +99,7 @@ local pitrng2: Chip = {
     hit_param = 20,
     lockout = 0,
     flags = { "has_damage" },
-    program_advances = { { order = 24, code_run = { chip = boomers.boomer2, count = 3 } } },
+    program_advances = { { order = 28, sequence = { webs.whitweb2, webs.whitweb2, boomers.boomer2 } } },
     auto_battle = { class = "into_reach", range = "ahead_then_column" },
 }
 
@@ -116,7 +115,7 @@ local pitrng3: Chip = {
     hit_param = 20,
     lockout = 0,
     flags = { "has_damage" },
-    program_advances = { { order = 25, code_run = { chip = boomers.boomer3, count = 3 } } },
+    program_advances = { { order = 29, sequence = { webs.whitweb3, webs.whitweb3, boomers.boomer3 } } },
     auto_battle = { class = "into_reach", range = "ahead_then_column" },
 }
 

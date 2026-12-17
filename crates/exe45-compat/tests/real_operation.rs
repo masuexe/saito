@@ -766,12 +766,15 @@ fn emotion_window_and_full_synchro_are_disabled_while_counter_paralysis_works() 
 
     // Open side 1's counter window and fire Cannon from side 0 so it lands as a Counter Hit.
     let initial_mood0 = b.stats[0].mood;
+    b.sides[0].gauge = 0;
     b.hands[0].push_real_op(cannon, 40, 0, 0);
     let mut first_paralyze_timer = None;
+    let mut before_hit = 0;
     for _ in 0..80 {
         if first_paralyze_timer.is_none() {
             b.collision.get_mut(c1).counter_timer = 10;
         }
+        before_hit = b.gauge_for(0);
         step(&mut b, 0, 0);
         let t = b.collision.get(c1).status_timers[saito_battle::collision::timer::PARALYZE];
         if t > 0 {
@@ -783,6 +786,7 @@ fn emotion_window_and_full_synchro_are_disabled_while_counter_paralysis_works() 
         matches!(first_paralyze_timer, Some(149..=150)),
         "Counter Hit must still apply full 150-frame paralysis (got {first_paralyze_timer:?})"
     );
+    assert_eq!(b.gauge_for(0), before_hit + 0x19 + 0x2A00, "normal tick plus two Standard bars for the counter");
     assert_eq!(b.stats[0].mood, initial_mood0, "Counter Hit must not raise mood to Full Synchro in EXE4.5");
     assert!(b.game_rules().emotion.holdable().is_empty(), "EXE4.5 should have no holdable emotions");
 
@@ -1397,4 +1401,156 @@ fn tactics_respects_custom_screen_limit_and_auto_dismisses_all_phases() {
     }
     assert_eq!(b2.fight.state, fight::FIGHTING, "auto-dismiss must cleanly exit ChipInfo -> Target -> Distance -> Waiting");
     assert!(!b2.paused);
+}
+
+#[test]
+fn plus_chips_affect_only_the_next_chip_executed_on_the_same_side() {
+    for (plus, next, extra) in [
+        ("atk-10", "cannon", 10),
+        ("atk-30", "cannon", 30),
+        ("atk-10", "roll", 10),
+        ("navi-20", "roll", 20),
+        ("navi-20", "cannon", 0),
+        ("atk-10", "areagrab", 0),
+    ] {
+        let mut b = start_battle(STARTER_FOLDER_TOML, 7);
+        advance_to_fight(&mut b);
+        let actor = b.player_actor(0).unwrap();
+        let other = b.player(1).unwrap();
+        let target = b.content.defs.chip_by_key(next).unwrap();
+        // Both chips can be queued before the plus action runs.
+        for key in [plus, next] {
+            let chip = b.content.defs.chip_by_key(key).unwrap();
+            assert!(b.hands[0].push_real_op(chip, b.content.chip(chip).damage, 0, 0));
+        }
+        let hp = b.objects.get(other).hp;
+        let mut seen = false;
+        for _ in 0..180 {
+            step(&mut b, 0, 0);
+            let attack = &b.actors.get(actor).attack;
+            if attack.chip == Some(target) {
+                assert_eq!(attack.extra, extra, "{plus} -> {next}");
+                seen = true;
+                break;
+            }
+        }
+        assert!(seen, "{plus} -> {next} never fired");
+        if next == "cannon" {
+            for _ in 0..60 {
+                step(&mut b, 0, 0);
+                if b.objects.get(other).hp < hp {
+                    break;
+                }
+            }
+            assert_eq!(hp - b.objects.get(other).hp, 40 + extra, "{plus} -> {next}");
+        }
+        assert_eq!((b.sides[0].special_attack_bonus, b.sides[0].special_navi_bonus), (0, 0));
+    }
+}
+
+#[test]
+fn starter_folder_can_form_giga_cannon_without_spending_atk_plus_as_a_boost() {
+    let mut b = start_battle(STARTER_FOLDER_TOML, 739);
+    advance_to_fight(&mut b);
+    let cannon = b.content.defs.chip_by_key("cannon").unwrap();
+    let plus = b.content.defs.chip_by_key("atk-10").unwrap();
+    let result = b.content.defs.chip_by_key("gigacan1").unwrap();
+    assert_eq!(b.real_op_hud[0].unwrap().slots, [Some(cannon), Some(cannon), Some(plus)]);
+    for key in [keys::SELECT, keys::LEFT, keys::A, keys::RIGHT, keys::A, keys::RIGHT, keys::A] {
+        step(&mut b, key, 0);
+        step(&mut b, 0, 0);
+    }
+    assert!(!b.real_op_hud[0].unwrap().pa_mode);
+    assert!(b.gauge_for(0) < 0x100);
+    assert_eq!(b.real_op_hud[0].unwrap().deck_remaining, 26);
+    let actor = b.player_actor(0).unwrap();
+    for _ in 0..120 {
+        let attack = &b.actors.get(actor).attack;
+        if attack.chip == Some(result) {
+            assert_eq!((attack.damage, attack.extra), (300, 0));
+            return;
+        }
+        step(&mut b, 0, 0);
+    }
+    panic!("Giga Cannon 1 did not fire");
+}
+
+#[test]
+fn five_nonmatching_pa_chips_stay_until_timeout() {
+    let mut b = start_battle(STARTER_FOLDER_TOML, 739);
+    advance_to_fight(&mut b);
+    step(&mut b, keys::SELECT, 0);
+    for _ in 0..5 {
+        step(&mut b, 0, 0);
+        step(&mut b, keys::A, 0);
+    }
+    let hud = b.real_op_hud[0].unwrap();
+    assert_eq!(hud.pa_count, 5);
+    assert_eq!(hud.deck_remaining, 25);
+    // The confirm frame runs the first idle tick.
+    for _ in 0..178 {
+        step(&mut b, 0, 0);
+    }
+    assert!(b.real_op_hud[0].unwrap().pa_mode);
+    step(&mut b, 0, 0);
+    assert!(!b.real_op_hud[0].unwrap().pa_mode);
+    assert_eq!(b.gauge_for(0), 0);
+}
+
+#[test]
+fn consecutive_boosts_replace_each_other_and_previews_do_not_consume_them() {
+    use saito_battle::kinds::player::next_chip_bonus;
+    let mut b = start_battle(STARTER_FOLDER_TOML, 739);
+    advance_to_fight(&mut b);
+    // Normal A on the starter folder's third slot activates Atk+10.
+    step(&mut b, keys::LEFT, 0);
+    step(&mut b, keys::A, 0);
+    for _ in 0..60 {
+        if b.sides[0].special_attack_bonus != 0 {
+            break;
+        }
+        step(&mut b, 0, 0);
+    }
+    assert_eq!(b.sides[0].special_attack_bonus, 10);
+    assert!(b.gauge_for(0) >= 0x1500);
+    let plus = b.content.defs.chip_by_key("atk-30").unwrap();
+    assert!(b.hands[0].push_real_op(plus, 30, 0, 0));
+    for _ in 0..60 {
+        step(&mut b, 0, 0);
+        if b.sides[0].special_attack_bonus == 30 {
+            break;
+        }
+    }
+    let cannon = b.content.defs.chip_by_key("cannon").unwrap();
+    for hand in &mut b.hands {
+        assert!(hand.push_real_op(cannon, 40, 0, 0));
+    }
+    for _ in 0..2 {
+        assert_eq!(next_chip_bonus(&b, b.player(0).unwrap()), 30);
+        assert_eq!(next_chip_bonus(&b, b.player(1).unwrap()), 0);
+    }
+}
+
+#[test]
+fn pa_shuffle_keeps_the_sequence_and_empty_timeout_preserves_gauge() {
+    let mut b = start_battle(STARTER_FOLDER_TOML, 739);
+    advance_to_fight(&mut b);
+    step(&mut b, keys::SELECT, 0);
+    let mut empty = b.clone();
+    for _ in 0..180 {
+        step(&mut empty, 0, 0);
+    }
+    assert!(!empty.real_op_hud[0].unwrap().pa_mode);
+    assert!(empty.gauge_for(0) >= 0x1500);
+    step(&mut b, keys::A, 0);
+    step(&mut b, keys::B, 0);
+    assert!(b.real_op_hud[0].unwrap().shuffling);
+    for _ in 0..50 {
+        step(&mut b, 0, 0);
+    }
+    let hud = b.real_op_hud[0].unwrap();
+    assert!(hud.pa_mode && !hud.shuffling);
+    assert_eq!(hud.pa_count, 1);
+    assert_eq!(hud.deck_remaining, 29);
+    assert!(b.gauge_for(0) < 0x1500);
 }

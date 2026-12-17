@@ -1,8 +1,5 @@
 --!strict
--- Atk+10 (EXE4 chip 0x095; its record at 0x080197EC + 0x95 * 0x2C): folded into the chip before it on the custom
--- screen, 10 more damage; used alone, the spawners' action 0x20, its variant 4, a plus chip's (lib/plus), its
--- parameter 0: in a link battle the side's Atk+ bonus, else the sparkle.
--- Its record is written by tools/exe4/gen_content.py (bn6battle-verify) from the EXE4 ROMs.
+-- Real Operation applies this bonus to the next chip used (lib/plus).
 
 local plus = require("../lib/plus")
 local spawners = require("../lib/spawners")

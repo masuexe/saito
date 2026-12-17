@@ -1,10 +1,9 @@
 --!strict
--- FlmCros1, FlmCros2 and FlmCros3 (EXE4 chips 0x149 to 0x14B; their records at 0x080197EC + n * 0x2C): the Program
--- Advances of three FlmLine1s, FlmLine2s or FlmLine3s of consecutive codes (the recipe table, the pointer list at
--- 0x080212B0). The flame burners' action 0x22 (./flmline/action), its variant 1: a cross of five flames around the
--- panel two ahead (0x080D00F8).
--- Their records are written by tools/exe4/gen_content.py (bn6battle-verify) from the EXE4 ROMs.
+-- EXE4.5 Program Advance recipes from BR4J list 2 (0x08021DB0).
+-- The flame burners' action 0x22 (./flmline/action), its variant 1: a cross of five flames around the panel
+-- two ahead (0x080D00F8).
 
+local breath = require("./breath")
 local flmline = require("./flmline/action")
 local flmlines = require("./flmline")
 
@@ -20,7 +19,7 @@ local flmcros1: Chip = {
     hit_param = 40,
     lockout = 0,
     flags = { "has_damage" },
-    program_advances = { { order = 20, code_run = { chip = flmlines.flmline1, count = 3 } } },
+    program_advances = { { order = 15, sequence = { breath.heatbrth, breath.heatbrth, flmlines.flmline1 } } },
     auto_battle = { class = "into_reach", range = "cross_two_ahead" },
 }
 
@@ -36,7 +35,7 @@ local flmcros2: Chip = {
     hit_param = 40,
     lockout = 0,
     flags = { "has_damage" },
-    program_advances = { { order = 21, code_run = { chip = flmlines.flmline2, count = 3 } } },
+    program_advances = { { order = 16, sequence = { breath.heatbrth, breath.heatbrth, flmlines.flmline2 } } },
     auto_battle = { class = "into_reach", range = "cross_two_ahead" },
 }
 
@@ -52,7 +51,7 @@ local flmcros3: Chip = {
     hit_param = 40,
     lockout = 0,
     flags = { "has_damage" },
-    program_advances = { { order = 22, code_run = { chip = flmlines.flmline3, count = 3 } } },
+    program_advances = { { order = 17, sequence = { breath.heatbrth, breath.heatbrth, flmlines.flmline3 } } },
     auto_battle = { class = "into_reach", range = "cross_two_ahead" },
 }
 

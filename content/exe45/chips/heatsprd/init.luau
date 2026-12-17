@@ -1,10 +1,8 @@
 --!strict
--- HeatSprd (EXE4 chip 0x141; its record at 0x080197EC + 0x141 * 0x2C): the Program Advance of HeatShot, Heat-V and
--- HeatSide, or three of one of them of consecutive codes (the recipe table, the pointer list at 0x080212B0). The
--- spreaders' action 0x1E (./spreader/spreader), its variant 1, the HeatShots': their gun (attachment row 6) fires
--- past the tenth tick, at height 0x10, bullet row 0x0B (its parameter +0x10): a fire burst over the 3x3 around the
--- first thing it finds.
--- Its record is written by tools/exe4/gen_content.py (bn6battle-verify) from the EXE4 ROMs.
+-- EXE4.5 Program Advance recipes from BR4J list 2 (0x08021DB0).
+-- The spreaders' action 0x1E (./spreader/spreader), its variant 1, the HeatShots': their gun (attachment row
+-- 6) fires past the tenth tick, at height 0x10, bullet row 0x0B (its parameter +0x10): a fire burst over the
+-- 3x3 around the first thing it finds.
 
 local attachment = require("../objects/attachment")
 local bullet = require("../objects/bullet")
@@ -36,12 +34,7 @@ local chip: Chip = {
     hit_param = 50,
     lockout = 0,
     flags = { "has_damage" },
-    program_advances = {
-        { order = 4, sequence = { heatshots.heatshot, heatshots["heat-v"], heatshots.heatside } },
-        { order = 8, code_run = { chip = heatshots.heatshot, count = 3 } },
-        { order = 10, code_run = { chip = heatshots["heat-v"], count = 3 } },
-        { order = 12, code_run = { chip = heatshots.heatside, count = 3 } },
-    },
+    program_advances = { { order = 4, sequence = { heatshots.heatshot, heatshots["heat-v"], heatshots.heatside } } },
     auto_battle = { class = "behind_target" },
 }
 

@@ -49,7 +49,7 @@ local chip: Chip = {
     hit_param = 148,
     lockout = 0,
     flags = { "dimming", "has_damage" },
-    program_advances = { { order = 7, sequence = { antis.antidmg, antis.antinavi, recipe_muramasa } } },
+    program_advances = { { order = 8, sequence = { antis.antidmg, antis.antinavi, recipe_muramasa } } },
     dimming = CONTROLLER.hook(0),
     auto_battle = { class = "at_once" },
 }
