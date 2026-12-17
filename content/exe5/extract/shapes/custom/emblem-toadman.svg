@@ -7,9 +7,8 @@
 <circle cx="8.5" cy="7.5" r="5.56" fill="#e69c3a" data-color="3"/>
 <circle cx="8.5" cy="7.5" r="5.37" fill="#b56329" data-color="4"/>
 <circle cx="8.5" cy="7.5" r="4.84" fill="#292929" data-color="9"/>
-<circle cx="6.47" cy="5.92" r="1.04" fill="#298431" data-color="5"/>
-<circle cx="10.53" cy="5.92" r="1.04" fill="#298431" data-color="5"/>
-<path d="M4.83 8.05C4.83 5.02 12.17 5.02 12.17 8.05C12.17 11.32 4.83 11.32 4.83 8.05Z" fill="#42a529" data-color="8"/>
-<circle cx="6.49" cy="5.89" r="0.63" fill="#42a529" data-color="8"/>
-<circle cx="10.51" cy="5.89" r="0.63" fill="#42a529" data-color="8"/>
+<circle cx="5.98" cy="5.63" r="1.05" fill="#42a529" data-color="8"/>
+<circle cx="11.02" cy="5.63" r="1.05" fill="#42a529" data-color="8"/>
+<path d="M4.13 8.8C5.63 5.32 11.37 5.32 12.87 8.8C11.49 11.9 5.51 11.9 4.13 8.8Z" fill="#42a529" data-color="8"/>
+<path d="M5.45 6.53Q6.14 6.16 6.82 6.13Q6.56 6.65 5.86 6.88Z M11.55 6.53Q10.86 6.16 10.18 6.13Q10.44 6.65 11.14 6.88Z" fill="#298431" data-color="5"/>
 </svg>
