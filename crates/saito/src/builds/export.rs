@@ -1,10 +1,10 @@
-//! Exporting a player's build to `.saitotactic` or a Japanese GBA `.sav` (`S-173`).
+//! Exporting a player's build to `.saitotactic` or a Japanese `.sav` (`S-173`).
 //!
 //! - `.saitotactic` export works for every game, preserving the full build
 //!   (`tactic`, `reserve`, `ruleset_ref`, and per-ABD-mode profiles) for PC ↔ mobile transfer.
-//! - `.sav` export supports the six GBA games, and is strictly gated behind
-//!   ruleset legality checks so only cartridge-valid single-version builds can be written to a GBA save:
-//!   - `exe1`, `exe2`: Unrestricted (`unrestricted`)
+//! - `.sav` export supports OSS and the six GBA games, and is strictly gated behind
+//!   ruleset legality checks so only cartridge-valid single-version builds can be written to a save:
+//!   - `exe1`, `exe2`, `oss`: Unrestricted (`unrestricted`)
 //!   - `exe3`: Unrestricted (`unrestricted`, single-version White or Blue)
 //!   - `exe4`: Masters (`masters`) or Senior (`senior`)
 //!   - `exe5`: Masters (`masters`), Senior (`senior`), or Senior-5DS (`senior_5ds`)
@@ -22,10 +22,10 @@ use saito_match::facts::{self, Stated};
 use saito_match::ruleset::{self, Name, Rulesets};
 use std::sync::Arc;
 
-/// Preset IDs that a build must pass (at least one) to be exported as a GBA `.sav`.
+/// Preset IDs that a build must pass (at least one) to be exported as a `.sav`.
 pub fn allowed_sav_rulesets(game: &str) -> &'static [&'static str] {
     match game {
-        "exe1" | "exe2" | "exe3" => &["unrestricted"],
+        oss_compat::ROOT | "exe1" | "exe2" | "exe3" => &["unrestricted"],
         "exe4" => &["masters", "senior"],
         "exe5" => &["masters", "senior", "senior_5ds"],
         "exe6" => &["masters", "senior", "gate"],
@@ -33,7 +33,7 @@ pub fn allowed_sav_rulesets(game: &str) -> &'static [&'static str] {
     }
 }
 
-/// Whether `game` supports exporting builds to GBA `.sav`.
+/// Whether `game` supports exporting builds to `.sav`.
 pub fn supports_sav(game: &str) -> bool {
     !allowed_sav_rulesets(game).is_empty()
 }
@@ -54,7 +54,7 @@ pub fn file_stem(name: &str) -> String {
     if trimmed.is_empty() { "tactic".to_string() } else { trimmed.to_string() }
 }
 
-/// Why a build cannot be exported to a GBA `.sav`.
+/// Why a build cannot be exported to a `.sav`.
 #[derive(Clone, Debug)]
 pub enum SavExportError {
     /// This game does not support `.sav` export.
@@ -72,7 +72,7 @@ pub enum SavExportError {
     Failed(String),
 }
 
-/// Check whether `side` is eligible for GBA `.sav` export under `game`'s allowed single-version rulesets.
+/// Check whether `side` is eligible for `.sav` export under `game`'s allowed single-version rulesets.
 /// Returns the ID of the first matching allowed preset on success.
 pub fn check_sav_eligibility(
     content: &Arc<Content>,
@@ -182,7 +182,7 @@ fn navicust_grid_7x7(grid_data: &GridData, content: &Content, side: &Side) -> ([
     (out, grid::colors_placed(&parts))
 }
 
-/// Export `side` to a 64 KiB GBA `.sav`, enforcing single-version ruleset eligibility checks.
+/// Export `side` to a 64 KiB `.sav`, enforcing single-version ruleset eligibility checks.
 pub fn export_sav_with(
     content: &Arc<Content>,
     game: &str,
@@ -199,6 +199,7 @@ pub fn export_sav_with(
     let grid_data = grid::read(content, module_data(content, game, grid::MODULE).as_ref());
 
     match (compat, game) {
+        (Compat::Oss(compat), oss_compat::ROOT) => oss_compat::save::export_sav(compat, content, side).map_err(SavExportError::Failed),
         (Compat::Exe1(compat), "exe1") => exe1_compat::export::export_sav(compat, content, side).map_err(SavExportError::Failed),
         (Compat::Exe2(compat), "exe2") => exe2_compat::export::export_sav(compat, content, side).map_err(SavExportError::Failed),
         (Compat::Exe3(compat), "exe3") => {
@@ -270,7 +271,7 @@ pub fn export_sav_with(
     }
 }
 
-/// Export `build` to a 64 KiB Japanese GBA `.sav` using `kit`.
+/// Export `build` to a 64 KiB Japanese `.sav` using `kit`.
 pub fn export_sav(kit: &Kit, build: &Build) -> Result<Vec<u8>, SavExportError> {
     if !supports_sav(&kit.game) {
         return Err(SavExportError::UnsupportedGame);
@@ -326,6 +327,41 @@ mod tests {
         assert_eq!(file_stem("热人卡组 / v2: test?"), "热人卡组 _ v2_ test_");
         assert_eq!(file_stem("..."), "tactic");
         assert_eq!(file_stem("  "), "tactic");
+    }
+
+    #[test]
+    fn oss_export_preserves_both_characters_wildcards_and_recovery_bank() {
+        let content = saito_match::testing::oss_content();
+        let game = oss_compat::ROOT;
+        let builds = Builds::of(&content, game).unwrap();
+        let rulesets = Rulesets::of(&content, game).unwrap();
+        let compat = import::tests::compat(game);
+        let mut side = builds.new_build(&content, "").unwrap();
+        let mut folder = side.folder(&content);
+        folder.chips.swap(0, 29);
+        side.set_folder(&content, &folder).unwrap();
+        assert!(supports_sav(game));
+        for name in ["exe", "star"] {
+            builds.take_preset(&content, &mut side, "character", name).unwrap();
+            let mut sav = export_sav_with(&content, game, &rulesets, &compat, &side, None).unwrap();
+            assert_eq!(sav.len(), 65536);
+            // Stock uses the printed code slot, and library flags are MSB-first.
+            assert_eq!(sav[0x100 + 0x158 + 16], 1); // Cannon A
+            assert_eq!(sav[0x100 + 0x158 + 4 * 16 + 4], 2); // Sword S
+            assert_ne!(sav[0x100 + 0x1078] & 0x40, 0);
+            for generation in [2, 1] {
+                let save = oss_compat::save::Save::read(&sav).unwrap();
+                assert_eq!((save.generation, save.star, save.max_hp, save.buster), (generation, name == "star", 1000, [5; 3]));
+                assert_eq!(save.folder[11].code, 0x1b);
+                let imported = import::side_of_save(&compat, &content, &builds, &sav).unwrap();
+                assert_eq!(imported.side.folder(&content), folder);
+                assert_eq!(imported.side.facts.get(&content, "character"), side.facts.get(&content, "character"));
+                sav[0x3380] ^= 1;
+            }
+        }
+        folder.chips[0] = None;
+        side.set_folder(&content, &folder).unwrap();
+        assert!(matches!(export_sav_with(&content, game, &rulesets, &compat, &side, None), Err(SavExportError::InvalidBuild(_))));
     }
 
     #[test]

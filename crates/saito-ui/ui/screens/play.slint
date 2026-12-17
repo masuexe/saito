@@ -415,7 +415,7 @@ export global PlayView {
     out property <string> ok-word: I18n.upper(@tr("OK"));
     out property <string> save-files: @tr("Save files");
     out property <string> tactic-files: @tr("Tactic files");
-    out property <string> sav-files: @tr("GBA save files");
+    out property <string> sav-files: @tr("Save files (.sav)");
     out property <string> sav-export-refused-title: @tr("Cannot export as .sav");
     public pure function sav-export-refused-rulesets(allowed: string, reason: string) -> string {
         return @tr("Only builds that pass one of these rulesets can be exported as .sav: {}.\n\n{}", allowed, reason);
