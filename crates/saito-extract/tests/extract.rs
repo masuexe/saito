@@ -163,6 +163,27 @@ fn an_extraction_reports_how_far_it_is() {
 
 #[test]
 #[ignore = "requires the original ROMs: $SAITO_ROMS, else the Legacy Collection installed through Steam"]
+fn exe1_help_drawings_cover_each_wide_card() {
+    let loaded = saito_frontend::game::Game::load(&roms(), Some(&content()), "exe1", &[]).unwrap();
+    let c = &loaded.graphics.custom;
+    for name in ["ok", "ok-picked", "add"] {
+        let (_, drawing) = c.shapes.pictures.iter().find(|(key, _)| key == name).unwrap();
+        assert_eq!(drawing.size, [64, 56], "{name}");
+        let labels = saito_assets::shapes::labels(drawing);
+        let left = match name {
+            "ok" => 3,
+            "ok-picked" => 1,
+            _ => 2,
+        };
+        let bottom = if name == "add" { 24 } else { 25 };
+        for i in [2 * 64 + 32, bottom * 64 + 32, 10 * 64 + left, 10 * 64 + 63 - left] {
+            assert_eq!(labels[i], Some((0, 4)), "{name} frame at {i}");
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires the original ROMs: $SAITO_ROMS, else the Legacy Collection installed through Steam"]
 fn exe1_neutral_icon_uses_the_japanese_slash_inside_the_us_frame() {
     let recipe = recipe("exe1");
     let extracted = recipe.extract(&full_set(&recipe)).unwrap();
