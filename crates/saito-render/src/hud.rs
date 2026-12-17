@@ -949,10 +949,12 @@ pub fn draw<'a>(
     let version = graphics.theme_version(b, local);
     let player = b.player(local);
     // Keep the two consoles' announcements together, even if one hand is empty.
-    let bar = real_op::bar(b, hud, seat).is_some();
-    if bar && b.tactics.is_none() {
+    let real_bar = real_op::bar(b, hud, seat);
+    if let Some(bar) = real_bar && b.tactics.is_none() {
         real_op::draw_reticle(b, assets, local, view, list);
+        real_op::draw_bonus(b, bar, seat, view, smooth, list, text);
     }
+    let bar = real_bar.is_some();
     let columns = bar && seat.both() && b.real_op_hud.iter().any(Option::is_some);
     let real_hand = bar && b.real_op_hud[local as usize & 1].is_some();
     let open = custom_open(b, local);

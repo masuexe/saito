@@ -647,6 +647,7 @@ fn hud(v: &Value, path: &str) -> R<Hud> {
                 f.set("font", &mut bar.font, tiles)?;
                 f.set("cursor_top", &mut bar.cursor_top, tiles)?;
                 f.set("cursor_sides", &mut bar.cursor_sides, tiles)?;
+                f.set("bonus_rows", &mut bar.bonus_rows, tiles)?;
                 f.set("cursor_palette", &mut bar.cursor_palette, palette)
             })
         })

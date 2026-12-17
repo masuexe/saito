@@ -275,6 +275,7 @@ export type Hud = {
         font: Tiles,
         cursor_top: Tiles,
         cursor_sides: Tiles,
+        bonus_rows: Tiles,
         cursor_palette: Palette,
     }?,
 }

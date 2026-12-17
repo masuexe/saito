@@ -582,6 +582,8 @@ pub struct RealOpBar {
     pub font: Tiles,
     pub cursor_top: Tiles,
     pub cursor_sides: Tiles,
+    /// Two labels (Attack, Navi) then +10, +20 and +30. Four tiles per row, OBJ palette 12.
+    pub bonus_rows: Tiles,
     pub cursor_palette: Palette,
 }
 

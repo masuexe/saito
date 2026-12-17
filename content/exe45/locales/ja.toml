@@ -587,6 +587,8 @@ tournament-gold = { name = "トーナメント・ゴールド" }
 "banner.program-advance" = "プログラムアドバンス"
 "banner.program-advance-empty" = "プログラムアドバンス"
 "pause" = "PAUSE"
+"bonus.attack" = "アタック"
+"bonus.navi" = "ナビ"
 "waiting" = "サクセンヘンコウ中…"
 "gauge.custom" = "CUSTOM"
 "turn-limit" = "FINAL TURN"

@@ -1,14 +1,14 @@
 //! Controller 3's battlefield reticle and chip selector. A single console uses BR4J's bottom row.
 //! Both consoles share the field, so each gets a column below its own HP.
 
-use super::{FRONT_LAYER, HudState, block, name_glyphs, result_started};
+use super::{BLANK_BOX, FIELD_LAYER, FRONT_LAYER, HudState, block, name_glyphs, on_screen, result_started};
 use crate::audit::Problems;
 use crate::compose::{Anchor, Layer, SpritePart};
 use crate::fonts;
-use crate::objects::{SpriteList, View, project, project_fine};
+use crate::objects::{SpriteList, View, project, project_fine, project_hud, project_hud_fine};
 use crate::seat::{Seat, Shows};
 use crate::textlayer::{Align, Ink, Plane, Rect, TextItem, TextSink};
-use crate::vfont::Role;
+use crate::vfont::{Lettering, LetteringFont, Role};
 use saito_assets::{Bundle, Hud, Palette, RealOpBar};
 use saito_battle::{Battle, content::ChipClass};
 use saito_battle::tactics::{TacticsPhase, is_valid_target};
@@ -75,6 +75,74 @@ pub(super) fn draw_reticle<'a>(b: &Battle, assets: &'a Bundle, side: u8, view: &
         })
         .collect();
     list.insert_placed_group(group);
+}
+
+// BR4J 0x08016570 checks the confirmed hand, independent of the three selectable chips.
+// The pending bonus stays over its owner until a chip takes its place.
+pub(super) fn draw_bonus<'a>(
+    b: &Battle,
+    bar: &'a RealOpBar,
+    seat: Seat,
+    view: &View,
+    smooth: crate::smooth::Smooth,
+    list: &mut SpriteList<'a>,
+    text: &mut TextSink,
+) {
+    let side = seat.side as usize;
+    let op = &b.sides[side];
+    let (key, label, amount) = if op.special_attack_bonus != 0 {
+        ("bonus.attack", 0, op.special_attack_bonus)
+    } else {
+        ("bonus.navi", 1, op.special_navi_bonus)
+    };
+    let (number, digits) = match amount {
+        10 => (2, "+10"),
+        20 => (3, "+20"),
+        30 => (4, "+30"),
+        _ => return,
+    };
+    if b.hands[side].next_chip().is_some() || b.round.battle_time == 0 || b.is_battle_over() {
+        return;
+    }
+    let Some(r) = b.player(seat.side) else { return };
+    let o = b.objects.get(r);
+    let Some((dx, dy)) = b.content.identity(o.identity).chip_icons_at else { return };
+    let pos = (o.pos.x, o.pos.y, o.pos.z);
+    let p = project_hud(pos, view);
+    if !on_screen(p) || crate::objects::combatant_parked_offscreen(b, r) {
+        return;
+    }
+    // 0x08016620: RockMan's (-8, -55), eight pixels left of his chip icon.
+    let x = seat.about(p.x, i32::from(dx) - 8, 24);
+    let y = p.y + i32::from(dy);
+    let fine = project_hud_fine(pos, view);
+    let pal = bar.cursor_palette;
+    let title = text.strings.lettering(&b.content, key)
+        .filter(|s| text.takes_lettering(s) && text.takes_lettering_in(digits, LetteringFont::Numbers));
+    list.anchor = Anchor::CENTER;
+    text.anchor = Anchor::CENTER;
+    let tag = title.map(|title| {
+        let tag = text.tag();
+        // Center both lines on the 18 visible pixels of the amount.
+        let center = seat.about(p.x, i32::from(dx) - 8, 18) + 9;
+        for (words, font, width, top) in [(title, LetteringFont::Display, 24, y), (digits, LetteringFont::Numbers, 18, y + 8)] {
+            let rect = Rect::new(center - width / 2, top, width, 8);
+            let role = Role::Lettering(Lettering { font, ..Lettering::wide(1, 6) });
+            text.push(Plane::Sprite(tag), TextItem {
+                align: Align::Center,
+                fine: if smooth.on { (fine.x, fine.y) } else { (0, 0) },
+                ink: Some(Ink { fill: vec![pal[7]], rim: Some(pal[8]), rim_width: 1.0, stepped: false }),
+                ..TextItem::new(words, role, rect, pal[7], None)
+            });
+        }
+        tag
+    });
+    // Keep both sprites for depth and OAM even with vector lettering.
+    let rows = [label, number].into_iter().enumerate().map(|(i, row)| {
+        let (tiles, first_tile) = if tag.is_some() { (&*BLANK_BOX, 0) } else { (&bar.bonus_rows, 4 * row) };
+        SpritePart { first_tile, ..block(tiles, 32, 8, pal, x, y + 8 * i as i32) }
+    }).collect();
+    list.insert_placed(FIELD_LAYER, 2, rows, tag, (fine.x, fine.y));
 }
 
 // BR4J 0x080166CC and 0x080166E4. Other classes use the first pair.

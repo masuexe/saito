@@ -948,6 +948,9 @@ mod tests {
         let bar = extracted.graphics.hud.real_op_bar.as_ref().expect("BR4J chip bar");
         assert!(bar.frames.iter().all(|pair| pair.len() == 40));
         assert_eq!((bar.cursor_top.len(), bar.cursor_sides.len()), (24, 4));
+        assert_eq!(bar.bonus_rows.len(), 20);
+        let bonus_rows = bar.bonus_rows.clone();
+        let bonus_palette = bar.cursor_palette;
         assert_eq!(bar.font.len(), extracted.graphics.hud.font.len());
         let tactics = extracted.graphics.hud.tactics.as_ref().expect("exe45 extracts hud.tactics");
         assert_eq!(tactics.window_tiles.len(), 78);
@@ -1083,6 +1086,62 @@ mod tests {
         assert!(waiting_frames > 64);
         assert_eq!(seen, ["round_start", "battle_start"]);
         assert!(b.round.battle_time > 0);
+
+        // The pending bonus belongs to the local Navi. The selectable row may be full,
+        // but a confirmed chip replaces the label immediately, even before its action.
+        for (key, name, translated, digits, rows) in [
+            ("atk-10", "アタック", "攻击", "+10", [0, 2]),
+            ("atk-30", "アタック", "攻击", "+30", [0, 4]),
+            ("navi-20", "ナビ", "领航员", "+20", [1, 3]),
+        ] {
+            let mut live = b.clone();
+            let chip = live.content.defs.chip_by_key(key).unwrap();
+            assert!(live.hands[0].push_real_op(chip, live.content.chip(chip).damage, 0, 0));
+            for _ in 0..100 {
+                step(&mut live, 0, 0);
+                if live.sides[0].special_attack_bonus + live.sides[0].special_navi_bonus > 0 {
+                    break;
+                }
+            }
+            assert!(live.real_op_hud[0].as_ref().unwrap().slots.iter().all(Option::is_some));
+            let pixels = renderer.render(&live, [None, None]);
+            // RockMan starts at (60, 108). Check the two OBJ rows at (-8, -55).
+            for (line, row) in rows.into_iter().enumerate() {
+                for x in 0..24 {
+                    for y in 0..8 {
+                        let index = bonus_rows.get(row * 4 + x / 8).unwrap()[y * 8 + x % 8];
+                        if index != 0 {
+                            let at = (53 + line * 8 + y) * pixels.size.width + 52 + x;
+                            assert_eq!(pixels.pixels[at], bonus_palette[index as usize], "{key} row {line} at {x},{y}");
+                        }
+                    }
+                }
+            }
+            dump(&mut renderer, &live, &format!("bonus_{key}_pixel"));
+            renderer.set_enhancements(Enhancements { hud: true, ..Enhancements::NONE }, Some(vfont.clone()));
+            let frame = renderer.render(&live, [None, None]);
+            let label = frame.text.iter().find(|t| t.text == name).expect("sharp HUD without sharp text").rect;
+            let number = frame.text.iter().find(|t| t.text == digits).unwrap().rect;
+            assert_eq!((number.x + number.w / 2, number.y), (label.x + label.w / 2, label.y + 8));
+            dump(&mut renderer, &live, &format!("bonus_{key}_hud"));
+            renderer.set_enhancements(hd, Some(vfont.clone()));
+            renderer.set_strings(zh.clone());
+            dump(&mut renderer, &live, &format!("bonus_{key}_zh"));
+            let owner = live.player(0).unwrap();
+            live.objects.get_mut(owner).pos.z += 5 << 16;
+            let frame = renderer.render(&live, [None, None]);
+            assert!(frame.text.iter().any(|t| t.text == translated && t.rect.y == label.y - 5));
+            live.setup.local_side = 1;
+            assert!(!renderer.render(&live, [None, None]).text.iter().any(|t| t.text == digits));
+            renderer.consoles = crate::seat::Consoles::Both;
+            assert_eq!(renderer.render(&live, [None, None]).text.iter().filter(|t| t.text == digits).count(), 1);
+            renderer.consoles = crate::seat::Consoles::One;
+            live.setup.local_side = 0;
+            assert!(live.hands[0].push_real_op(cannon, 40, 0, 0));
+            assert!(!renderer.render(&live, [None, None]).text.iter().any(|t| t.text == digits || t.text == translated));
+            renderer.set_strings(None);
+            renderer.set_enhancements(Enhancements::NONE, None);
+        }
 
         // The losing console uses its own Navi's deletion banner.
         {
