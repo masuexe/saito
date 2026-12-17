@@ -1344,7 +1344,7 @@ export component BattleScreen inherits Rectangle {
             spacing: 6px * back-special-btn.ctrl-scale;
             alignment: center;
             Text {
-                text: "B+←";
+                text: Shell.back-special-shield ? "Y" : "B+←";
                 color: !back-special-btn.ready ? Theme.muted : back-special-bg.pressed ? Theme.action-ink : Theme.text;
                 font-family: Theme.display;
                 font-size: 13px * back-special-btn.ctrl-scale;
@@ -1352,7 +1352,7 @@ export component BattleScreen inherits Rectangle {
                 vertical-alignment: center;
             }
 
-            for pip[i] in 2: Rectangle {
+            for pip[i] in (Shell.back-special-shield ? 0 : 2): Rectangle {
                 width: 7px * back-special-btn.ctrl-scale;
                 height: 7px * back-special-btn.ctrl-scale;
                 y: (parent.height - self.height) / 2;

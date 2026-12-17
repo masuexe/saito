@@ -413,6 +413,12 @@ msgstr "十字キー"
 msgid "Reset"
 msgstr "リセット"
 
+msgid "OSS shield shortcut"
+msgstr "OSS シールド操作"
+
+msgid "Use the B+← shortcut as Y for Star MegaMan in battle."
+msgstr "流星のロックマンの戦闘中は B+← ショートカットでも Y のシールドを使えます。"
+
 msgid "Keyboard-only custom screen"
 msgstr "キーボード専用カスタム画面"
 

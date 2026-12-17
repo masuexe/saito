@@ -202,6 +202,7 @@ export global SettingsView {
     in property <bool> can-update;
     in property <string> update-note;
     in property <bool> keyboard-only-custom;
+    in property <bool> oss-shield-shortcut;
     // 0 = Off, 1 = Pad (auto when using gamepad), 2 = On (always).
     in property <int> input-display;
     in property <bool> landscape-touch-pad: true;
@@ -2005,7 +2006,7 @@ component SettingsPage inherits Page {
                     }
                 }
 
-                if root.row-shown(42) || root.row-shown(43): SubTitle {
+                if root.row-shown(42) || root.row-shown(43) || (Shell.oss-enabled && root.row-shown(68)): SubTitle {
                     text: @tr("Control options");
                 }
 
@@ -2025,6 +2026,25 @@ component SettingsPage inherits Page {
                         first: I18n.upper(@tr("Off"));
                         second: I18n.upper(@tr("On"));
                         chosen: SettingsView.keyboard-only-custom ? 1 : 0;
+                    }
+                }
+
+                if Shell.oss-enabled && root.row-shown(68): Rectangle {
+                    height: oss-shield-shortcut-row.height;
+                    oss-shield-shortcut-row := SettingLabel {
+                        label: @tr("OSS shield shortcut");
+                        note: @tr("Use the B+← shortcut as Y for Star MegaMan in battle.");
+                        control-x: root.control-x;
+                        control-width: root.control-width;
+                    }
+
+                    Seg {
+                        x: root.control-x;
+                        y: 6px;
+                        nav: "set.oss-shield-shortcut";
+                        first: I18n.upper(@tr("Off"));
+                        second: I18n.upper(@tr("On"));
+                        chosen: SettingsView.oss-shield-shortcut ? 1 : 0;
                     }
                 }
 

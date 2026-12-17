@@ -621,6 +621,8 @@ pub struct Settings {
     pub screen_orientation: ScreenOrientation,
     /// Pure keyboard mode on the custom screen: disables mouse/touch chip selection.
     pub keyboard_only_custom: bool,
+    /// Use the back-special shortcut as native Y for Star MegaMan.
+    pub oss_shield_shortcut: bool,
     /// When to show the live battle input display & command-input history (`S-236`).
     #[serde(skip_serializing_if = "InputDisplayPref::is_off")]
     pub input_display: InputDisplayPref,
@@ -843,6 +845,7 @@ impl Default for Settings {
             hide_landscape_status_bar: false,
             screen_orientation: ScreenOrientation::default(),
             keyboard_only_custom: false,
+            oss_shield_shortcut: false,
             input_display: InputDisplayPref::Off,
             reduce_motion: None,
             performance_mode: false,
@@ -1377,6 +1380,7 @@ mod tests {
             full_screen: true,
             hide_landscape_status_bar: true,
             keyboard_only_custom: true,
+            oss_shield_shortcut: true,
             input_display: InputDisplayPref::Gamepad,
             input_delay: 2,
             signaling_server: "wss://signal.example.com".into(),
