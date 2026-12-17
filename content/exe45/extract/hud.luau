@@ -196,7 +196,7 @@ local function read_chatbox(rom: Rom): Chatbox
     }
 end
 
-local function read_tactics(rom: Rom): TacticsScreen
+local function read_tactics(rom: Rom, cell: { string }, dialogue: { string }): TacticsScreen
     local chip_card_palettes: { Palette } = {
         hud.palette(rom, TACTICS_CHIP_CARD_PALS_ADDR),
         hud.palette(rom, TACTICS_CHIP_CARD_PALS_ADDR + 0x20),
@@ -207,6 +207,7 @@ local function read_tactics(rom: Rom): TacticsScreen
         header_map = gba.map(rom, TACTICS_HEADER_MAP_ADDR, 18, TACTICS_WINDOW_FIRST_TILE),
         target_map = gba.map(rom, TACTICS_TARGET_MAP_ADDR, 18 * 16, TACTICS_WINDOW_FIRST_TILE),
         distance_map = gba.map(rom, TACTICS_DISTANCE_MAP_ADDR, 18 * 16, TACTICS_WINDOW_FIRST_TILE),
+        chip_card_font = font.dialogue_tiled(rom, rom:u32(0x0802_1654), DIALOGUE_GLYPHS, 8, glyphs.chars(cell, dialogue, DIALOGUE_GLYPHS)),
         chip_card_tiles = gba.tiles(rom, TACTICS_CHIP_CARD_TILES_ADDR, TACTICS_CHIP_CARD_TILES_BYTES),
         chip_card_map = gba.map(rom, TACTICS_CHIP_CARD_MAP_ADDR, 10 * 17, TACTICS_CHIP_CARD_FIRST_TILE),
         chip_card_palettes = chip_card_palettes,
@@ -299,7 +300,7 @@ function hud.hud(rom: Rom, names: AssetNames): Hud
         warning = gba.tiles(rom, rom:u32(WARNING_PTR), 0x100),
         warning_palette = hud.palette(rom, rom:u32(WARNING_PALETTE_PTR)),
         chatbox = read_chatbox(rom),
-        tactics = read_tactics(rom),
+        tactics = read_tactics(rom, cell, dialogue),
         -- BR4J 0x0801664E selects the second 0x280 bytes when short of gauge.
         -- 0x080164CC cycles three top frames and two mirrored end caps.
         real_op_bar = {

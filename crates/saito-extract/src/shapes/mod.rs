@@ -639,6 +639,7 @@ fn tactics_shapes(t: &saito_assets::TacticsScreen, custom: &CustomScreen, bar: O
     }
     // BR4J has thirteen distinct icon families. Its remaining entries
     // repeat the last (neutral) icon.
+    s.element_frame = sh.tiles("tactics/element-frame", &custom.element_frame, 0, 2, 2);
     s.elements = (0..13).map(|i| sh.tiles(&format!("tactics/element-{i}"), &custom.elements, 4 * i, 2, 2)).collect();
     if custom.digits.len() >= 20 {
         s.damage = crate::letters::digits(&custom.digits, 0, 10, |px| px == 7);
