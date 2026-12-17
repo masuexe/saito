@@ -154,7 +154,7 @@ impl Play {
         Some((entry.listed.path.as_path(), entry.build.as_ref()?))
     }
 
-    /// Whether the active game supports exporting builds as GBA `.sav` files.
+    /// Whether the active game supports exporting builds as `.sav` files.
     fn supports_sav_export(&self) -> bool {
         self.builds_of.as_deref().is_some_and(builds::export::supports_sav)
     }
