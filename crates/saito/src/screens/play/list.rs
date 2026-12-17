@@ -260,7 +260,7 @@ impl Play {
         }
     }
 
-    /// Export the chosen build as a Japanese GBA `.sav` file after S-173 ruleset legality checks.
+    /// Export the chosen build as a Japanese `.sav` file after S-173 ruleset legality checks.
     pub(super) fn export_sav(&mut self, shell: &mut Shell) {
         let (Some(kit), Some((_, build))) = (builds::kit(shell), self.chosen_build()) else {
             return shell.sound.play(Cue::Refused);

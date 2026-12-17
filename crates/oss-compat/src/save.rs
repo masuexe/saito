@@ -102,3 +102,91 @@ impl Save {
         })
     }
 }
+
+/// A separate, battle-oriented backup. Both banks contain the same build so
+/// recovery never restores an unrelated folder. No story save is read or patched.
+pub fn export_sav(compat: &crate::Compat, content: &saito_battle::Content, side: &saito_match::Side) -> Result<Vec<u8>, String> {
+    use saito_battle::content::ChipCode;
+    use saito_match::{facts::Stated, ids};
+
+    let folder = side.folder(content).saved().ok_or("incomplete OSS folder")?;
+    let mut data = [0u8; PAYLOAD];
+    // A new game in Lan's room after receiving the PET. Initialize only
+    // persistent fields, leaving runtime pointers and play time blank.
+    data[0] = 0x1c;
+    data[4..8].copy_from_slice(&[1, 3, 0, 3]);
+    data[12..14].copy_from_slice(&[1, 3]);
+    data[0x13] = 0x10;
+    data[0x14..0x17].fill(4);
+    data[0x19] = 3;
+    data[0x1e..0x20].copy_from_slice(&1000u16.to_le_bytes());
+    data[0x20..0x22].copy_from_slice(&1000u16.to_le_bytes());
+    data[0x3c..0x40].copy_from_slice(&(126i32 << 13).to_le_bytes());
+    data[0x42] = 81;
+    data[0x48] = 4;
+    data[0x4e] = 8;
+    data[0x52..0x54].copy_from_slice(&(-4i16).to_le_bytes());
+    data[0x58] = 7;
+    data[0x5c] = 6;
+    data[0x88] = 1;
+    data[0xbc] = 1;
+    data[0xfe] = 1;
+    data[0x106a] = 0x80;
+    data[0x10d8] = 0x88;
+    data[FORM_FLAGS] = match side.facts.get(content, "character") {
+        Some(Stated::Variant(Some(s))) if s == "star" => 0x38,
+        Some(Stated::Variant(Some(s))) if s == "exe" => 0,
+        _ => return Err("unknown OSS character".into()),
+    };
+    // Terminate unused shop lists and initialize the acquisition order.
+    for offset in (0x10f0..0x1840).step_by(200) {
+        data[offset] = 0xff;
+    }
+    data[0x2685] = 0x80;
+    data[0x2688] = 0xe7;
+    const STOCK: usize = FOLDER + FOLDER_SIZE * 2;
+    const FLAGS: usize = 0x1058 + 0x100 / 8;
+    for item in data[STOCK..0x1058].chunks_exact_mut(16) {
+        item[6..].fill(0xff);
+    }
+    // OV0 0x0206BC82 adds each equipped card to stock too. Its count
+    // uses the code's position in the printed table, not its letter.
+    for (i, card) in folder.chips.iter().enumerate() {
+        let key = ids::local(&content.defs.chip(card.id).key);
+        let chip = compat.chips.get(key).ok_or_else(|| format!("unknown OSS chip {key}"))?;
+        let id = usize::from(chip.id);
+        let code = if card.code == ChipCode::ASTERISK { 0x1b } else { card.code.0 };
+        let slot = chip.codes.iter().position(|&c| c == card.code);
+        let Some(slot @ 0..=4) = slot.filter(|_| id < 240 && compat.card(chip.id, code) == Some((key, card.code))) else {
+            return Err(format!("invalid OSS card in slot {}", i + 1));
+        };
+        data[FOLDER + 2 * i..FOLDER + 2 * i + 2].copy_from_slice(&[chip.id, code]);
+        data[STOCK + 16 * id + slot] += 1;
+        data[FLAGS + id / 8] |= 0x80 >> (id % 8);
+    }
+
+    let mut file = vec![0xff; 0x10000];
+    file[..44].fill(0);
+    file[..16].copy_from_slice(SIGNATURE);
+    for (offset, value) in [(20, VOLUME), (28, 2), (32, BANK), (36, PAGE)] {
+        file[offset..offset + 4].copy_from_slice(&(value as u32).to_le_bytes());
+    }
+    let crc = crc32fast::hash(&file[..44]);
+    file[24..28].copy_from_slice(&crc.to_le_bytes());
+    for index in 0..2 {
+        let start = PAGE + index * BANK;
+        let bank = &mut file[start..start + BANK];
+        bank[..28].fill(0);
+        bank[..4].copy_from_slice(b"BANK");
+        bank[4] = index as u8;
+        bank[8] = index as u8 + 1;
+        for offset in [20, 24] {
+            bank[offset..offset + 4].copy_from_slice(&(PAYLOAD as u32).to_le_bytes());
+        }
+        let header = crc32fast::hash(&bank[..28]);
+        bank[12..16].copy_from_slice(&header.to_le_bytes());
+        bank[16..20].copy_from_slice(&crc32fast::hash(&data).to_le_bytes());
+        bank[PAGE..PAGE + PAYLOAD].copy_from_slice(&data);
+    }
+    Ok(file)
+}

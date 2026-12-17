@@ -652,8 +652,8 @@ msgstr ".sav로 내보내기"
 msgid "Tactic files"
 msgstr "Saito 빌드 파일"
 
-msgid "GBA save files"
-msgstr "GBA 세이브 파일"
+msgid "Save files (.sav)"
+msgstr "세이브 파일 (.sav)"
 
 msgid "Cannot export as .sav"
 msgstr ".sav로 내보낼 수 없습니다"

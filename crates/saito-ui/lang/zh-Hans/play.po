@@ -652,8 +652,8 @@ msgstr "导出为 .sav 存档"
 msgid "Tactic files"
 msgstr "Saito 构筑文件"
 
-msgid "GBA save files"
-msgstr "GBA 存档文件"
+msgid "Save files (.sav)"
+msgstr "存档文件 (.sav)"
 
 msgid "Cannot export as .sav"
 msgstr "无法导出为 .sav 存档"
