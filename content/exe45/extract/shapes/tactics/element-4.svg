@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 16 16">
+<path d="M4 1.1 C1 -1.8 -2 2.2 1.5 4.7 L4 7 L6.5 4.7 C10 2.2 7 -1.8 4 1.1 Z" fill="#ef314a" data-color="9" transform="translate(6 4)"/>
+<path d="M4 1.1 C1 -1.8 -2 2.2 1.5 4.7 L4 7 L6.5 4.7 C10 2.2 7 -1.8 4 1.1 Z" fill="#a5314a" data-color="8" transform="translate(3 6)"/>
+<path d="M4 1.1 C1 -1.8 -2 2.2 1.5 4.7 L4 7 L6.5 4.7 C10 2.2 7 -1.8 4 1.1 Z" fill="#ff6bad" data-color="5" transform="translate(1.7 6)"/>
+</svg>

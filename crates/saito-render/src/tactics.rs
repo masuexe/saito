@@ -13,6 +13,7 @@ use crate::objects::{self, SpriteList, View};
 use crate::seat::Seat;
 use crate::textlayer::{Align, Plane, Rect, TextItem, TextSink};
 use crate::vfont::Role;
+use saito_assets::shapes::Drawing;
 use saito_assets::{Bundle, Palette, TacticsScreen, Tiles};
 use saito_battle::Battle;
 use saito_battle::content::{ChipClass, ChipFlags, VariableDamageShows};
@@ -172,6 +173,24 @@ fn target_display_name(b: &Battle, r: ObjectRef, sink: &TextSink) -> String {
     name.to_string()
 }
 
+/// The menu content ends at x=117. On a shared screen the decorative
+/// arrow tip can run past the midpoint, but neither player's text may do so.
+#[derive(Clone, Copy)]
+struct Menu {
+    x: i32,
+    width: i32,
+    anchor: Anchor,
+    side: u8,
+}
+
+impl Menu {
+    fn new(seat: Seat, size: Size, sharp: bool) -> Self {
+        let width = (TacticsScreen::WINDOW_COLS * 8) as i32;
+        let width = if seat.both() && sharp { width.min(size.middle()) } else { width };
+        Self { x: seat.x(0, width), width, anchor: seat.edge(Anchor::TOP_LEFT), side: seat.side }
+    }
+}
+
 /// Draw `side`'s Tactics screen for `seat` onto `hud_layer`, `dialogue_layer`,
 /// `list`, and `text`.
 #[allow(clippy::too_many_arguments)]
@@ -194,6 +213,8 @@ pub fn draw<'a>(
     let st = &tactics_state.sides[seat.side as usize & 1];
     let strings = tactics_strings(text.strings.language());
 
+    let menu = Menu::new(seat, hud_layer.size(), text.draws_shapes());
+    let panels = text.mark();
     match st.phase {
         TacticsPhase::OpponentPrompt { choice } => {
             if !seat.draws_shared() {
@@ -202,31 +223,45 @@ pub fn draw<'a>(
             draw_opponent_prompt(b, assets, graphics, gfx, seat.side, choice, st.cursor_frame(), &strings, dialogue_layer, list, text, problems);
         }
         TacticsPhase::Opening { to_target } => {
-            draw_window_frame(gfx, seat, to_target, st.window_height, hud_layer);
+            draw_window_frame(gfx, menu, to_target, st.window_height, hud_layer, text);
         }
         TacticsPhase::Closing { from_target, .. } => {
-            draw_window_frame(gfx, seat, from_target, st.window_height, hud_layer);
+            draw_window_frame(gfx, menu, from_target, st.window_height, hud_layer, text);
         }
         TacticsPhase::Target => {
-            draw_window_frame(gfx, seat, true, WINDOW_MAX_HEIGHT, hud_layer);
-            draw_window_header_sprites(b, assets, graphics, seat, list, problems);
-            draw_prompt_text(assets, seat, &strings.target_prompt, hud_layer, text);
-            draw_target_list(b, assets, gfx, seat, st, hud_layer, list, text);
-            draw_battlefield_reticle(b, gfx, seat, st, view, list);
+            draw_window_frame(gfx, menu, true, WINDOW_MAX_HEIGHT, hud_layer, text);
+            draw_window_header_sprites(b, assets, graphics, gfx, menu, list, text, problems);
+            draw_prompt_text(assets, menu, &strings.target_prompt, hud_layer, text);
+            draw_target_list(b, assets, gfx, menu, st, hud_layer, list, text);
+            // A field arrow must not cover the other player's choices.
+            let other = &tactics_state.sides[(seat.side ^ 1) as usize];
+            let edge = if seat.both() && text.draws_shapes() {
+                let w = match other.phase {
+                    TacticsPhase::ChipInfo { .. } => 80,
+                    TacticsPhase::Waiting | TacticsPhase::OpponentPrompt { .. } => 0,
+                    _ => menu.width,
+                };
+                hud_layer.width as i32 - hud_layer.size().columns_left() - w
+            } else {
+                i32::MAX
+            };
+            if !seat.mirrored() {
+                draw_battlefield_reticle(b, gfx, edge, st, view, list, text);
+            }
         }
         TacticsPhase::Distance => {
-            draw_window_frame(gfx, seat, false, WINDOW_MAX_HEIGHT, hud_layer);
-            draw_window_header_sprites(b, assets, graphics, seat, list, problems);
-            draw_prompt_text(assets, seat, &strings.distance_prompt, hud_layer, text);
+            draw_window_frame(gfx, menu, false, WINDOW_MAX_HEIGHT, hud_layer, text);
+            draw_window_header_sprites(b, assets, graphics, gfx, menu, list, text, problems);
+            draw_prompt_text(assets, menu, &strings.distance_prompt, hud_layer, text);
             let distance = if seat.both() { st.distance } else { distance_preview.unwrap_or(st.distance) };
-            draw_distance_cursor(gfx, seat, distance, st.cursor_frame(), list);
+            draw_distance_cursor(gfx, menu, distance, st.cursor_frame(), list, text);
         }
         TacticsPhase::RunMessage { return_to_target } => {
             // Keep the top half of the Tactics window visible behind the chatbox (`BR4J 0x080205DC`).
-            draw_window_frame(gfx, seat, return_to_target, WINDOW_MAX_HEIGHT, hud_layer);
-            draw_window_header_sprites(b, assets, graphics, seat, list, problems);
+            draw_window_frame(gfx, menu, return_to_target, WINDOW_MAX_HEIGHT, hud_layer, text);
+            draw_window_header_sprites(b, assets, graphics, gfx, menu, list, text, problems);
             let prompt = if return_to_target { &strings.target_prompt } else { &strings.distance_prompt };
-            draw_prompt_text(assets, seat, prompt, hud_layer, text);
+            draw_prompt_text(assets, menu, prompt, hud_layer, text);
         }
         TacticsPhase::ChipInfo { slot, .. } => {
             draw_chip_info_card(b, assets, graphics, gfx, seat, st, slot, hud_layer, list, text, problems);
@@ -235,23 +270,85 @@ pub fn draw<'a>(
             draw_waiting(b, assets, seat, st.waiting_tick.0, hud_layer, text, problems);
         }
     }
+    // The chip illustration and any text still using the game's own font
+    // are tiles on the same layer. Leave their ink visible through the panel.
+    let top = match st.phase {
+        TacticsPhase::ChipInfo { .. } => 16,
+        TacticsPhase::Target | TacticsPhase::Distance | TacticsPhase::RunMessage { .. } => 34,
+        _ => return,
+    };
+    for (plane, item) in text.since(panels) {
+        if matches!(plane, Plane::Hud) && item.drawn.is_some() {
+            keep_foreground(item, hud_layer, top);
+        }
+    }
+}
+
+/// Keep the nontransparent pixels drawn over a Tactics panel or hand
+/// slot. Above `top` the layer contains the gauge and HP beneath the panel.
+pub(crate) fn keep_foreground(item: &mut TextItem, layer: &Layer, top: i32) {
+    let Some(drawn) = &mut item.drawn else { return };
+    let r = item.rect;
+    let (ox, oy) = layer.origin;
+    let bounds = Rect::new(-ox, -oy, layer.width as i32, layer.height as i32);
+    let visible = r.intersect(bounds);
+    if visible.is_empty() {
+        return;
+    }
+    for y in top.max(visible.y)..visible.y + visible.h {
+        let start = (y + oy) as usize * layer.width + (visible.x + ox) as usize;
+        for (i, &pixel) in layer.pixels[start..start + visible.w as usize].iter().enumerate() {
+            if pixel != crate::compose::CLEAR {
+                let (_, mask) = drawn.off.get_or_insert_with(|| (r.w as usize, vec![false; (r.w * r.h) as usize]));
+                mask[((y - r.y) * r.w + visible.x - r.x) as usize + i] = true;
+            }
+        }
+    }
+}
+
+/// Draw a horizontal slice at its destination, without scaling the artwork.
+fn panel(text: &mut TextSink, d: &Drawing, palette: &Palette, dst: Rect, from: i32) {
+    let [w, h] = d.size.map(i32::from);
+    let (x, y) = (dst.x, dst.y);
+    let clip = dst.intersect(Rect::new(x, y - from, w, h));
+    if !clip.is_empty() {
+        let drawn = crate::shapes::drawn(d, |_, c| palette[c as usize], (false, false), None);
+        let item = crate::shapes::item(drawn, (x, y - from), (w, h));
+        text.push(Plane::Hud, TextItem { clip, ..item });
+    }
 }
 
 /// Draw the 18-tile-wide Tactics window frame with vertical open/close height `h` (`0..=16`).
-fn draw_window_frame(gfx: &TacticsScreen, seat: Seat, is_target: bool, height: u8, layer: &mut Layer) {
+fn draw_window_frame(gfx: &TacticsScreen, menu: Menu, is_target: bool, height: u8, layer: &mut Layer, text: &mut TextSink) {
     if height == 0 {
         return;
     }
     let h = height.min(WINDOW_MAX_HEIGHT) as usize;
-    let x0 = seat.x(0, (TacticsScreen::WINDOW_COLS * 8) as i32);
+    let x0 = menu.x;
     let y_header = 1 + (WINDOW_MAX_HEIGHT as usize - h) / 2;
-    layer.keep_to(seat.edge(Anchor::TOP_LEFT));
+    layer.keep_to(menu.anchor);
+
+    let bottom_row = if is_target { 15 } else { 14 };
+    let lower = if is_target { &gfx.shapes.target } else { &gfx.shapes.distance };
+    if text.draws_shapes() && let (Some(header), Some(body)) = (&gfx.shapes.header, lower) {
+        text.anchor = menu.anchor;
+        let y = (y_header * 8) as i32;
+        let full = h == TacticsScreen::WINDOW_ROWS;
+        let visible = 8 * (h + usize::from(full)) as i32;
+        // Each piece has one row of overlap for the resampling filter.
+        panel(text, header, &gfx.window_palette, Rect::new(x0, y, menu.width, visible.min(64)), 0);
+        panel(text, body, &gfx.window_palette, Rect::new(x0, y + 64, menu.width, visible - 64), 1);
+        if !full {
+            // The last row follows the lip even before the lower pane opens.
+            panel(text, body, &gfx.window_palette, Rect::new(x0, y + visible, menu.width, 8), (bottom_row as i32 - 7) * 8 + 1);
+        }
+        return;
+    }
 
     // Top lip header (`0x087258F0`, 18x1).
     draw_map_row(&gfx.window_tiles, &gfx.header_map, 0, TacticsScreen::WINDOW_COLS, &gfx.window_palette, x0, (y_header * 8) as i32, layer);
 
     let body = if is_target { &gfx.target_map } else { &gfx.distance_map };
-    let bottom_row = if is_target { 15 } else { 14 };
 
     if h >= WINDOW_MAX_HEIGHT as usize {
         for r in 0..TacticsScreen::WINDOW_ROWS {
@@ -274,23 +371,45 @@ fn draw_map_row(tiles: &Tiles, map: &[saito_assets::MapEntry], row: usize, cols:
     }
 }
 
+// Retain the sprite's place in the OAM queue, so a vector cursor has
+// exactly the same priority, clip and anchor as the pixel cursor.
+fn control<'a>(list: &mut SpriteList<'a>, text: &mut TextSink, bucket: usize, mut part: SpritePart<'a>, drawing: Option<&Drawing>) {
+    static BLANK: std::sync::LazyLock<Tiles> = std::sync::LazyLock::new(|| Tiles { pixels: vec![0; 4 * Tiles::TILE] });
+    let Some(d) = drawing.filter(|_| text.draws_shapes()) else {
+        list.insert_at(FRONT_LAYER, bucket, vec![part]);
+        return;
+    };
+    let tag = text.tag();
+    let drawn = crate::shapes::drawn(d, |_, c| part.palette[c as usize], (part.hflip, part.vflip), None);
+    let item = crate::shapes::item(drawn, (part.x, part.y), (part.width.into(), part.height.into()));
+    text.anchor = list.anchor;
+    text.push(Plane::Sprite(tag), item);
+    part.tiles = &BLANK;
+    part.first_tile = 0;
+    list.insert_tagged(FRONT_LAYER, bucket, vec![part], Some(tag));
+}
+
 /// Draw the per-Navi 16x16 emblem at `(48, 16)` and portrait at `(28, 46)` inside the open Tactics window.
+#[allow(clippy::too_many_arguments)]
 fn draw_window_header_sprites<'a>(
     b: &Battle,
     assets: &'a Bundle,
     graphics: &Graphics<'a>,
-    seat: Seat,
+    gfx: &TacticsScreen,
+    menu: Menu,
     list: &mut SpriteList<'a>,
+    text: &mut TextSink,
     problems: &mut Problems,
 ) {
-    let x0 = seat.x(0, (TacticsScreen::WINDOW_COLS * 8) as i32);
-    list.anchor = seat.edge(Anchor::TOP_LEFT);
+    let x0 = menu.x;
+    list.anchor = menu.anchor;
 
-    let navi = b.stats[seat.side as usize & 1].navi;
+    let navi = b.stats[menu.side as usize & 1].navi;
     if let Some(emblem) = crate::lookups::emblem(&assets.custom, &b.content, navi, problems)
         && emblem.tiles.len() >= 4
     {
-        list.insert_at(FRONT_LAYER, WINDOW_SPRITE_BUCKET, vec![sprite_part(&emblem.tiles, 0, (x0 + 48, 16), (16, 16), emblem.palette, false)]);
+        let part = sprite_part(&emblem.tiles, 0, (x0 + 48, 16), (16, 16), emblem.palette, false);
+        control(list, text, WINDOW_SPRITE_BUCKET, part, gfx.shapes.emblem.as_ref().filter(|_| emblem.navi == "megaman"));
     }
 
     if let Some(portrait_id) = b.content.navi(navi).run_message.portrait {
@@ -306,9 +425,9 @@ fn draw_window_header_sprites<'a>(
 }
 
 /// Draw the 2-line question inside the Tactics window's blue speech box (`cols 6..12, r02..r05`).
-fn draw_prompt_text(assets: &Bundle, seat: Seat, lines: &[&str; 2], layer: &mut Layer, text: &mut TextSink) {
-    let x0 = seat.x(0, (TacticsScreen::WINDOW_COLS * 8) as i32);
-    let anchor = seat.edge(Anchor::TOP_LEFT);
+fn draw_prompt_text(assets: &Bundle, menu: Menu, lines: &[&str; 2], layer: &mut Layer, text: &mut TextSink) {
+    let x0 = menu.x;
+    let anchor = menu.anchor;
     layer.keep_to(anchor);
     text.anchor = anchor;
     // White ink + dark shadow over the medium-blue Tactics speech box (ground plate stripped).
@@ -326,14 +445,14 @@ fn draw_target_list<'a>(
     b: &Battle,
     assets: &'a Bundle,
     gfx: &'a TacticsScreen,
-    seat: Seat,
+    menu: Menu,
     st: &TacticsSideState,
     layer: &mut Layer,
     list: &mut SpriteList<'a>,
     text: &mut TextSink,
 ) {
-    let x0 = seat.x(0, (TacticsScreen::WINDOW_COLS * 8) as i32);
-    let anchor = seat.edge(Anchor::TOP_LEFT);
+    let x0 = menu.x;
+    let anchor = menu.anchor;
     layer.keep_to(anchor);
     list.anchor = anchor;
     text.anchor = anchor;
@@ -354,31 +473,21 @@ fn draw_target_list<'a>(
     if !st.targets.is_empty() {
         let row = (st.target_cursor as usize) % TARGETS_PER_PAGE;
         let frame = st.cursor_frame() as usize;
-        list.insert_at(
-            FRONT_LAYER,
-            CURSOR_BUCKET,
-            vec![sprite_part(&gfx.target_cursor, frame * 4, (x0 + 8, target_row_y(row)), (16, 16), gfx.obj_palette, false)],
-        );
+        let part = sprite_part(&gfx.target_cursor, frame * 4, (x0 + 8, target_row_y(row)), (16, 16), gfx.obj_palette, false);
+        control(list, text, CURSOR_BUCKET, part, gfx.shapes.target_cursor.get(frame));
     }
 
     // Scroll arrows (`0x08723C7C`) when targets span multiple pages.
     if st.targets.len() > TARGETS_PER_PAGE {
-        list.insert_at(
-            FRONT_LAYER,
-            CURSOR_BUCKET,
-            vec![
-                sprite_part(&gfx.scroll_arrows, 0, (x0 + 104, 74), (8, 8), gfx.obj_palette, false),
-                sprite_part(&gfx.scroll_arrows, 1, (x0 + 104, 128), (8, 8), gfx.obj_palette, false),
-            ],
-        );
+        for (i, y) in [74, 128].into_iter().enumerate().rev() {
+            let part = sprite_part(&gfx.scroll_arrows, i, (x0 + 104, y), (8, 8), gfx.obj_palette, false);
+            control(list, text, CURSOR_BUCKET, part, gfx.shapes.scroll.get(i));
+        }
     }
 }
 
 /// Draw the 16x16 lock-on reticle over the currently highlighted target on the battlefield (`BR4J 0x08020F30`).
-fn draw_battlefield_reticle<'a>(b: &Battle, gfx: &'a TacticsScreen, seat: Seat, st: &TacticsSideState, view: &View, list: &mut SpriteList<'a>) {
-    if seat.mirrored() {
-        return;
-    }
+fn draw_battlefield_reticle<'a>(b: &Battle, gfx: &'a TacticsScreen, edge: i32, st: &TacticsSideState, view: &View, list: &mut SpriteList<'a>, text: &mut TextSink) {
     let Some(r) = st.highlighted_target() else { return };
     if !b.objects.is_allocated(r) {
         return;
@@ -395,24 +504,21 @@ fn draw_battlefield_reticle<'a>(b: &Battle, gfx: &'a TacticsScreen, seat: Seat, 
     } else {
         false
     };
+    if rx + 16 > edge {
+        return;
+    }
     list.anchor = Anchor::CENTER;
-    list.insert_at(
-        FRONT_LAYER,
-        CURSOR_BUCKET,
-        vec![sprite_part(&gfx.reticle, 0, (rx, ry), (16, 16), gfx.obj_palette, hflip)],
-    );
+    let part = sprite_part(&gfx.reticle, 0, (rx, ry), (16, 16), gfx.obj_palette, hflip);
+    control(list, text, CURSOR_BUCKET, part, gfx.shapes.reticle.as_ref());
 }
 
 /// Draw the 3-frame animated down-arrow cursor over the `5 4 3 2 1` panel ruler (`BR4J 0x080211F6`).
-fn draw_distance_cursor<'a>(gfx: &'a TacticsScreen, seat: Seat, distance: u8, frame: u8, list: &mut SpriteList<'a>) {
-    let x0 = seat.x(0, (TacticsScreen::WINDOW_COLS * 8) as i32);
-    list.anchor = seat.edge(Anchor::TOP_LEFT);
+fn draw_distance_cursor<'a>(gfx: &'a TacticsScreen, menu: Menu, distance: u8, frame: u8, list: &mut SpriteList<'a>, text: &mut TextSink) {
+    let x0 = menu.x;
+    list.anchor = menu.anchor;
     let cx = x0 + distance_x(distance.clamp(MIN_DISTANCE, MAX_DISTANCE));
-    list.insert_at(
-        FRONT_LAYER,
-        CURSOR_BUCKET,
-        vec![sprite_part(&gfx.distance_cursor, frame as usize * 4, (cx, 0x62), (16, 16), gfx.obj_palette, false)],
-    );
+    let part = sprite_part(&gfx.distance_cursor, frame as usize * 4, (cx, 0x62), (16, 16), gfx.obj_palette, false);
+    control(list, text, CURSOR_BUCKET, part, gfx.shapes.distance_cursor.get(frame as usize));
 }
 
 /// Draw the R-button 10x17 Battle Chip info card (`BR4J 0x0802168A`).
@@ -455,8 +561,12 @@ fn draw_chip_info_card<'a>(
     let card_pal = gfx.chip_card_palettes[class_pal_idx];
 
     // 10x17 cartridge card background at `(x0, 8)`.
-    for r in 0..TacticsScreen::CHIP_CARD_ROWS {
-        draw_map_row(&gfx.chip_card_tiles, &gfx.chip_card_map, r, TacticsScreen::CHIP_CARD_COLS, &card_pal, x0, 8 + (r * 8) as i32, layer);
+    if let Some(card) = gfx.shapes.card.as_ref().filter(|_| text.draws_shapes()) {
+        panel(text, card, &card_pal, Rect::new(x0, 8, 80, 136), 0);
+    } else {
+        for r in 0..TacticsScreen::CHIP_CARD_ROWS {
+            draw_map_row(&gfx.chip_card_tiles, &gfx.chip_card_map, r, TacticsScreen::CHIP_CARD_COLS, &card_pal, x0, 8 + (r * 8) as i32, layer);
+        }
     }
 
     // 56x48 (7x6 tiles) chip art inside `r01..r06` at `(x0 + 12, 16)`.
@@ -478,7 +588,9 @@ fn draw_chip_info_card<'a>(
         let elem_pal = assets.custom.element_sprite.as_ref().map_or(assets.hud.icon_palette, |e| e.palette);
         let first_tile = elem_idx * 4;
         if assets.custom.elements.get(first_tile + 3).is_some() {
-            list.insert_at(FRONT_LAYER, WINDOW_SPRITE_BUCKET, vec![sprite_part(&assets.custom.elements, first_tile, (x0 + 24, 64), (16, 16), elem_pal, false)]);
+            let part = sprite_part(&assets.custom.elements, first_tile, (x0 + 24, 64), (16, 16), elem_pal, false);
+            let icon = gfx.shapes.elements.get(elem_idx.min(12)).and_then(Option::as_ref);
+            control(list, text, WINDOW_SPRITE_BUCKET, part, icon);
         }
     }
 
@@ -503,14 +615,26 @@ fn draw_chip_info_card<'a>(
         };
         let pal = assets.custom.other_palette;
         let start_x = x0 + 40 + (4i32.saturating_sub(digits.len() as i32)) * 8;
-        for (i, &d) in digits.iter().enumerate() {
-            for half in 0..2 {
-                if let Some(src) = assets.custom.digits.get(2 * d + half) {
-                    let mut tile = [0u8; 64];
-                    for (dst, &px) in tile.iter_mut().zip(src.iter()) {
-                        *dst = if px == 7 { 0 } else { px };
+        let numbers = gfx.shapes.damage.as_ref().filter(|_| text.draws_numbers() && !digits.is_empty()).and_then(|damage| {
+            let set = crate::numbers::NumberSet::of(damage, &pal);
+            let end = crate::numbers::picture_span(&set, x0 + 64, 1).1;
+            let words = digits.iter().map(|&d| if d == DIGIT_UNKNOWN { '?' } else { (b'0' + d as u8) as char }).collect();
+            crate::numbers::laid(text, &[(words, &set)], 64, crate::numbers::Anchor::Right(end))
+        });
+        if let Some((items, _)) = numbers {
+            for item in items {
+                text.push(Plane::Hud, item);
+            }
+        } else {
+            for (i, &d) in digits.iter().enumerate() {
+                for half in 0..2 {
+                    if let Some(src) = assets.custom.digits.get(2 * d + half) {
+                        let mut tile = [0u8; 64];
+                        for (dst, &px) in tile.iter_mut().zip(src.iter()) {
+                            *dst = if px == 7 { 0 } else { px };
+                        }
+                        layer.draw_tile(&tile, &pal, start_x + (i * 8) as i32, 64 + (half * 8) as i32, false, false);
                     }
-                    layer.draw_tile(&tile, &pal, start_x + (i * 8) as i32, 64 + (half * 8) as i32, false, false);
                 }
             }
         }
@@ -534,19 +658,15 @@ fn draw_chip_info_card<'a>(
     if has_other {
         let frame = st.chip_arrow_frame() as usize;
         let bounce = ((st.anim_tick / 4) % 4) as i32;
+        let mut arrow = |x, flip| {
+            let part = sprite_part(&gfx.chip_arrow, frame * 4, (x, 64), (16, 16), gfx.obj_palette, flip);
+            control(list, text, CURSOR_BUCKET, part, gfx.shapes.chip_arrow.get(frame));
+        };
         if slot_idx < 2 {
-            list.insert_at(
-                FRONT_LAYER,
-                CURSOR_BUCKET,
-                vec![sprite_part(&gfx.chip_arrow, frame * 4, (x0 + 80 - bounce, 64), (16, 16), gfx.obj_palette, false)],
-            );
+            arrow(x0 + 80 - bounce, false);
         }
         if slot_idx > 0 {
-            list.insert_at(
-                FRONT_LAYER,
-                CURSOR_BUCKET,
-                vec![sprite_part(&gfx.chip_arrow, frame * 4, (x0 - 16 + bounce, 64), (16, 16), gfx.obj_palette, true)],
-            );
+            arrow(x0 - 16 + bounce, true);
         }
     }
 }
@@ -607,11 +727,8 @@ fn draw_opponent_prompt<'a>(
     draw_dialogue_line(dialogue_layer, &assets.hud, strings.no, no_x, opt_y, 64, &g.text_palette, ink, None, false, Plane::Bg0, text);
 
     let cursor_x = if choice == 0 { yes_x - 16 } else { no_x - 16 };
-    list.insert_at(
-        FRONT_LAYER,
-        4,
-        vec![sprite_part(&gfx.target_cursor, (cursor_frame as usize) * 4, (cursor_x, opt_y - 2), (16, 16), gfx.obj_palette, false)],
-    );
+    let part = sprite_part(&gfx.target_cursor, (cursor_frame as usize) * 4, (cursor_x, opt_y - 2), (16, 16), gfx.obj_palette, false);
+    control(list, text, 4, part, gfx.shapes.target_cursor.get(cursor_frame as usize));
 }
 
 /// BR4J 0x080163BC draws the tactics sync label at BG column 19, row 4.
@@ -839,6 +956,12 @@ mod tests {
         assert_eq!(tactics.distance_map.len(), 18 * 16);
         assert_eq!(tactics.chip_card_tiles.len(), 20);
         assert_eq!(tactics.chip_card_map.len(), 10 * 17);
+        let art = tactics.shapes.clone();
+        assert_eq!(art.drawings().count(), 31);
+        assert!(art.damage.is_some());
+        let shows = |f: &crate::render::Frame, d: &Drawing| {
+            f.text.iter().any(|item| item.drawn.as_ref().is_some_and(|drawn| drawn.pieces.iter().any(|p| p.drawing.hash == d.hash)))
+        };
         assert!(extracted.graphics.sprite(0x20, 0x17).is_some(), "BR4J RockMan portrait 20-17 must be extracted");
 
         // Build a real exe45 battle and render every Tactics screen state.
@@ -879,6 +1002,7 @@ mod tests {
         let zh = saito_content::locale::load(&content_dir.join("exe45"), "zh-Hans").unwrap().map(Arc::new);
         let vfont = Arc::new(crate::vfont::VectorFont::bundled_for("zh-Hans"));
         let mut tr = crate::vfont::TextRenderer::new(vfont.clone());
+        let mut tr4 = dump_dir.as_ref().map(|_| crate::vfont::TextRenderer::new(vfont.clone()));
 
         let mut dump = |renderer: &mut Renderer, b: &Battle, name: &str| {
             let frame = renderer.render(b, [None, None]);
@@ -894,8 +1018,14 @@ mod tests {
             if let Some(dir) = dump_dir.as_deref() {
                 let path = Path::new(dir).join(format!("{name}.png"));
                 crate::present::write_png(&path, &frame, 2, Some(&mut tr)).expect("write png");
+                if name.ends_with("_hd") || name.ends_with("_zh") || name.ends_with("_hud") {
+                    let path = Path::new(dir).join(format!("{name}_4x.png"));
+                    crate::present::write_png(&path, &frame, 4, tr4.as_mut()).expect("write png");
+                }
             }
         };
+
+        let hd = Enhancements { hud: true, text: true, ..Enhancements::NONE };
 
         // Capture both openings from the same round, including the wait for the slower side.
         let mut seen = Vec::new();
@@ -1143,11 +1273,91 @@ mod tests {
             step(&mut b, 0, if i == 1 { keys::B } else { 0 });
         }
         dump(&mut renderer, &b, "tactics_target_ja");
+        renderer.set_enhancements(Enhancements { hud: true, ..Enhancements::NONE }, Some(vfont.clone()));
+        dump(&mut renderer, &b, "tactics_target_hud");
+        let hud_only = renderer.render(&b, [None, None]);
+        assert!(hud_only.text.iter().any(|t| t.drawn.as_ref().is_some_and(|d| {
+            d.pieces.iter().any(|p| p.drawing.hash == art.header.as_ref().unwrap().hash) && d.off.is_some()
+        })), "keep Japanese prompt pixels on top of the sharp menu");
 
         // Also test zh-Hans Sharp Text rendering of Target screen.
         renderer.set_strings(zh.clone());
         renderer.set_enhancements(Enhancements { text: true, hud: false, motion: false, fill: false, ..Enhancements::NONE }, Some(vfont.clone()));
         dump(&mut renderer, &b, "tactics_target_zh");
+        renderer.set_enhancements(hd, Some(vfont.clone()));
+        dump(&mut renderer, &b, "tactics_target_hd");
+        // Resampling at a new display scale must not blend the field
+        // through the pale blue join between the two panels.
+        let joined = renderer.render(&b, [None, None]);
+        let mut scaled = crate::vfont::TextRenderer::new(vfont.clone());
+        for scale in [2, 4, 3, 5] {
+            let (w, h) = (240 * scale, 160 * scale);
+            let mut out = vec![0; w * h];
+            crate::present::present(&joined, Some(&mut scaled), &mut out, w, h);
+            for y in 72 * scale - 1..=72 * scale {
+                let rgb = out[y * w + 21 * scale];
+                assert!(rgb & 255 >= 228, "seam at {scale}x, y={y}: {rgb:x}");
+            }
+        }
+        let mut sample = b.clone();
+        for target in [true, false] {
+            let lower = if target { &art.target } else { &art.distance };
+            for height in (2..=WINDOW_MAX_HEIGHT).step_by(2) {
+                let st = &mut sample.tactics.as_mut().unwrap().sides[0];
+                st.phase = TacticsPhase::Opening { to_target: target };
+                st.window_height = height;
+                let f = renderer.render(&sample, [None, None]);
+                let top = 8 + 4 * i32::from(WINDOW_MAX_HEIGHT - height);
+                let mut spans = Vec::new();
+                for t in &f.text {
+                    let Some(d) = &t.drawn else { continue };
+                    if d.pieces.iter().any(|p| [&art.header, lower].iter().any(|a| a.as_ref().unwrap().hash == p.drawing.hash)) {
+                        spans.push((t.clip.y, t.clip.y + t.clip.h));
+                    }
+                }
+                spans.sort_unstable();
+                let mut end = top;
+                for (y0, y1) in spans {
+                    assert_eq!(y0, end, "gap in opening at height {height}");
+                    end = y1;
+                }
+                assert_eq!(end, top + 8 * (i32::from(height) + 1));
+                if dump_dir.is_some() {
+                    dump(&mut renderer, &sample, &format!("open_{target}_{height:02}"));
+                }
+            }
+            for i in 0..3 {
+                let st = &mut sample.tactics.as_mut().unwrap().sides[0];
+                st.phase = if target { TacticsPhase::Target } else { TacticsPhase::Distance };
+                st.cursor_tick = i * 6;
+                let f = renderer.render(&sample, [None, None]);
+                let cursors = if target { &art.target_cursor } else { &art.distance_cursor };
+                assert!(shows(&f, &cursors[i as usize]));
+                assert!(shows(&f, art.emblem.as_ref().unwrap()));
+                assert!(shows(&f, lower.as_ref().unwrap()));
+            }
+        }
+        let mut both = b.clone();
+        let t = both.tactics.as_mut().unwrap();
+        t.sides[1].phase = TacticsPhase::Distance;
+        renderer.consoles = crate::seat::Consoles::Both;
+        dump(&mut renderer, &both, "tactics_both_hd");
+        for width in [240, 268, 320] {
+            renderer.size = Size::new(width, 160);
+            renderer.set_enhancements(Enhancements { fill: true, ..hd }, Some(vfont.clone()));
+            let f = renderer.render(&both, [None, None]);
+            let mut titles: Vec<_> = f.text.iter().filter(|t| {
+                t.drawn.as_ref().is_some_and(|d| d.pieces.iter().any(|p| p.drawing.hash == art.header.as_ref().unwrap().hash))
+            }).map(|t| t.clip).collect();
+            titles.sort_by_key(|r| r.x);
+            assert_eq!(titles.len(), 2);
+            assert!(titles[0].intersect(titles[1]).is_empty(), "{width}: {titles:?}");
+            assert_eq!(titles[1].x + titles[1].w, width as i32);
+            assert_eq!(titles[0].w, (width as i32 / 2).min(144));
+        }
+        renderer.size = Size::ORIGINAL;
+        renderer.consoles = crate::seat::Consoles::One;
+        renderer.set_enhancements(Enhancements { text: true, ..Enhancements::NONE }, Some(vfont.clone()));
         // A tactics hand is read-only. Its labels stay aligned with the
         // bottom of the frame even though the menu stays at the top.
         let row_names = |renderer: &mut Renderer, b: &Battle| {
@@ -1180,6 +1390,18 @@ mod tests {
         renderer.set_strings(zh.clone());
         renderer.set_enhancements(Enhancements { text: true, ..Enhancements::NONE }, Some(vfont.clone()));
         dump(&mut renderer, &b, "tactics_chipinfo_zh");
+        renderer.set_enhancements(hd, Some(vfont.clone()));
+        dump(&mut renderer, &b, "tactics_chipinfo_hd");
+        let f = renderer.render(&b, [None, None]);
+        assert!(shows(&f, art.card.as_ref().unwrap()));
+        assert!(art.chip_arrow.iter().any(|d| shows(&f, d)));
+        assert!(art.elements.iter().flatten().any(|d| shows(&f, d)));
+        assert!(f.text.iter().any(|t| t.text == "20"));
+        let card = f.text.iter().find(|t| t.drawn.is_some() && t.rect.w == 80 && t.rect.h == 136).unwrap();
+        let (width, off) = card.drawn.as_ref().unwrap().off.as_ref().unwrap();
+        assert!(off[32 * width + 40], "do not paint over the chip illustration");
+        assert!(!off[32 * width + 3], "keep the cartridge rim");
+        renderer.set_enhancements(Enhancements { text: true, ..Enhancements::NONE }, Some(vfont.clone()));
         let mut inspecting = b.clone();
         let TacticsPhase::ChipInfo { slot, .. } = inspecting.tactics.as_ref().unwrap().sides[0].phase else { panic!("R opens chip info") };
         for _ in 0..31 {
@@ -1227,6 +1449,9 @@ mod tests {
         renderer.set_strings(zh.clone());
         renderer.set_enhancements(Enhancements { text: true, ..Enhancements::NONE }, Some(vfont.clone()));
         dump(&mut renderer, &b, "tactics_distance_zh");
+        renderer.set_enhancements(hd, Some(vfont.clone()));
+        dump(&mut renderer, &b, "tactics_distance_hd");
+        renderer.set_enhancements(Enhancements { text: true, ..Enhancements::NONE }, Some(vfont.clone()));
         assert_eq!(row_names(&mut renderer, &b), [true; 3]);
         renderer.set_strings(None);
         renderer.set_enhancements(Enhancements::NONE, None);
@@ -1244,6 +1469,9 @@ mod tests {
         renderer.set_strings(zh);
         renderer.set_enhancements(Enhancements { text: true, ..Enhancements::NONE }, Some(vfont.clone()));
         dump(&mut renderer, &b, "tactics_prompt_zh");
+        renderer.set_enhancements(hd, Some(vfont.clone()));
+        dump(&mut renderer, &b, "tactics_prompt_hd");
+        renderer.set_enhancements(Enhancements { text: true, ..Enhancements::NONE }, Some(vfont.clone()));
         assert_eq!(row_names(&mut renderer, &b), [false; 3]);
     }
 }

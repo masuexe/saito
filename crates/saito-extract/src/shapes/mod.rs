@@ -439,6 +439,9 @@ pub fn read(bundle: &mut Bundle, drawings: &Drawings, banner_name: &dyn Fn(usize
         }
         let (shapes, frame, box_frame) = hud_shapes(&bundle.hud, &mut sh, &mut |p| problems.push(p));
         bundle.hud.shapes = shapes;
+        if let Some(t) = &mut bundle.hud.tactics {
+            *t.shapes = tactics_shapes(t, &bundle.custom, bundle.hud.real_op_bar.as_ref(), &mut sh);
+        }
         bundle.hud.mugshot_frame = frame;
         bundle.hud.mugshot_box_frame = box_frame;
     }
@@ -454,6 +457,10 @@ pub fn read(bundle: &mut Bundle, drawings: &Drawings, banner_name: &dyn Fn(usize
 /// The colors the drawings are looked at in, by their names: each
 /// picture's first palette.
 pub struct Views {
+    tactics: saito_assets::Palette,
+    controls: saito_assets::Palette,
+    card: saito_assets::Palette,
+    hand: saito_assets::Palette,
     banner: saito_assets::Palette,
     waiting: saito_assets::Palette,
     gauge: saito_assets::Palette,
@@ -476,6 +483,10 @@ impl Views {
     pub fn of(bundle: &Bundle) -> Views {
         let (h, c) = (&bundle.hud, &bundle.custom);
         Views {
+            tactics: h.tactics.as_ref().map(|t| t.window_palette).unwrap_or_default(),
+            controls: h.tactics.as_ref().map(|t| t.obj_palette).unwrap_or_default(),
+            card: h.tactics.as_ref().map(|t| t.chip_card_palettes[0]).unwrap_or_default(),
+            hand: h.real_op_bar.as_ref().map(|bar| bar.palette).unwrap_or_default(),
             banner: h.banner_palette,
             waiting: h.waiting_palette,
             gauge: h.gauge_palette,
@@ -507,6 +518,12 @@ impl Views {
     pub fn color(&self, name: &str, p: u8, k: u8) -> u16 {
         let k = k as usize & 15;
         match name {
+            "tactics/header" | "tactics/target" | "tactics/distance" => self.tactics[k],
+            "tactics/card" => self.card[k],
+            "tactics/emblem" => self.cursor[k],
+            n if n.starts_with("tactics/element-") => self.element[k],
+            n if n.starts_with("tactics/hand-") => self.hand[k],
+            n if n.starts_with("tactics/") => self.controls[k],
             n if n.starts_with("banner") => self.banner[k],
             n if n.starts_with("hud/gauge") => self.gauge[k],
             n if n.starts_with("hud/waiting") => self.waiting[k],
@@ -575,6 +592,58 @@ fn banner_grid(b: &saito_assets::BannerLayout) -> Option<Grid> {
         c.cells[i] = if v != 0 && colors.contains(&v) { Label::Color(0, v) } else { Label::Clear };
     }
     Some(c.grid())
+}
+
+fn tactics_shapes(t: &saito_assets::TacticsScreen, custom: &CustomScreen, bar: Option<&saito_assets::RealOpBar>, sh: &mut Shaper) -> saito_assets::shapes::TacticsShapes {
+    use saito_assets::{TacticsScreen as T, shapes::TacticsShapes};
+    let mut s = TacticsShapes::default();
+    let mut panel = |name: &str, tiles: &Tiles, map: &[MapEntry], cols: usize, rows: std::ops::Range<usize>| {
+        let mut canvas = Canvas::new(cols * 8, map.len() / cols * 8, Label::Clear);
+        for (i, e) in map.iter().enumerate() {
+            if let Some(tile) = tiles.get(e.tile as usize) {
+                canvas.tile(tile, i % cols * 8, i / cols * 8, e.hflip, e.vflip, 0);
+            }
+        }
+        let w = canvas.w;
+        let cells = canvas.cells.get(rows.start * w..rows.end * w)?.to_vec();
+        sh.drawing(name, Grid { w, h: rows.len(), cells })
+    };
+    // The lip and the first seven body rows are common to both menus.
+    let split = 7 * T::WINDOW_COLS;
+    if t.header_map.len() == T::WINDOW_COLS && t.target_map.len() == T::WINDOW_ROWS * T::WINDOW_COLS
+        && t.target_map.len() == t.distance_map.len() && t.target_map[..split] == t.distance_map[..split]
+    {
+        // Include one adjacent scanline on each side of the seam. The
+        // renderer clips it after filtering the two rasters at display scale.
+        let top = [t.header_map.as_slice(), &t.target_map[..split + T::WINDOW_COLS]].concat();
+        s.header = panel("tactics/header", &t.window_tiles, &top, T::WINDOW_COLS, 0..65);
+        s.target = panel("tactics/target", &t.window_tiles, &t.target_map, T::WINDOW_COLS, 55..128);
+        s.distance = panel("tactics/distance", &t.window_tiles, &t.distance_map, T::WINDOW_COLS, 55..128);
+    }
+    if t.chip_card_map.len() == T::CHIP_CARD_COLS * T::CHIP_CARD_ROWS {
+        s.card = panel("tactics/card", &t.chip_card_tiles, &t.chip_card_map, T::CHIP_CARD_COLS, 0..8 * T::CHIP_CARD_ROWS);
+    }
+    if let Some(e) = custom.emblem("megaman") {
+        s.emblem = sh.tiles("tactics/emblem", &e.tiles, 0, 2, 2);
+    }
+    s.reticle = sh.tiles("tactics/reticle", &t.reticle, 0, 2, 2);
+    let mut frames = |name: &str, tiles: &Tiles, side: usize, count: usize| {
+        all((0..count).map(|i| sh.tiles(&format!("tactics/{name}-{i}"), tiles, i * side * side, side, side)).collect())
+    };
+    s.target_cursor = frames("target-cursor", &t.target_cursor, 2, 3);
+    s.distance_cursor = frames("distance-cursor", &t.distance_cursor, 2, 3);
+    s.chip_arrow = frames("chip-arrow", &t.chip_arrow, 2, 2);
+    s.scroll = frames("scroll", &t.scroll_arrows, 1, 2);
+    if let Some(bar) = bar {
+        s.hand = all((0..2).map(|i| sh.tiles(&format!("tactics/hand-{i}"), &bar.frames[0], 20 * i, 10, 2)).collect());
+    }
+    // BR4J has thirteen distinct icon families. Its remaining entries
+    // repeat the last (neutral) icon.
+    s.elements = (0..13).map(|i| sh.tiles(&format!("tactics/element-{i}"), &custom.elements, 4 * i, 2, 2)).collect();
+    if custom.digits.len() >= 20 {
+        s.damage = crate::letters::digits(&custom.digits, 0, 10, |px| px == 7);
+    }
+    s
 }
 
 /// The HUD's frames ([`HudShapes`]), and the emotion window's frame apart

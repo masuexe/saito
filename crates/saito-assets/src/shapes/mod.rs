@@ -109,6 +109,32 @@ pub struct GaugeCells {
     pub cut: bool,
 }
 
+/// Real Operation. Both menus share the first eight rows, including the lip.
+/// A missing picture or incomplete animation keeps its original tiles.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct TacticsShapes {
+    pub header: Option<Drawing>,
+    pub target: Option<Drawing>,
+    pub distance: Option<Drawing>,
+    pub card: Option<Drawing>,
+    pub emblem: Option<Drawing>,
+    pub reticle: Option<Drawing>,
+    pub target_cursor: Vec<Drawing>,
+    pub distance_cursor: Vec<Drawing>,
+    pub chip_arrow: Vec<Drawing>,
+    pub scroll: Vec<Drawing>,
+    pub hand: Vec<Drawing>,
+    pub elements: Vec<Option<Drawing>>,
+    pub damage: Option<crate::letters::Digits>,
+}
+
+impl TacticsShapes {
+    pub fn drawings(&self) -> impl Iterator<Item = &Drawing> {
+        let one = [&self.header, &self.target, &self.distance, &self.card, &self.emblem, &self.reticle];
+        one.into_iter().flatten().chain(&self.target_cursor).chain(&self.distance_cursor).chain(&self.chip_arrow).chain(&self.scroll).chain(&self.hand).chain(self.elements.iter().flatten())
+    }
+}
+
 /// The HUD's frames as shapes (none: drawn as pictures).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct HudShapes {

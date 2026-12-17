@@ -120,20 +120,38 @@ pub(crate) fn draw<'a>(
             (i as i32 * WIDTH, ROW_Y)
         };
         let (class, start) = frame(b.content.chip(chip).class, gauge);
-        for k in 0..20 {
-            if let Some(tile) = bar.frames[class].get(start + k) {
-                layer.draw_tile(tile, &bar.palette, x + (k % 10) as i32 * 8, y + (k / 10) as i32 * 8, false, false);
+        let words = text.strings.chip_name(&b.content, chip);
+        // BR4J uses the same two plates in three class colors. The Standard
+        // plate uses indices 9..12, Mega 1..4, Giga 5..8. The metal ends stay.
+        let plate = hud.tactics.as_ref().and_then(|t| t.shapes.hand.get(start / 20));
+        let sharp = b.tactics.is_some() && text.draws_shapes();
+        let mark = text.mark();
+        let hidden = b.tactics.is_some() && state.inspected_chip.is_some_and(|(slot, tick)| slot as usize == i && tick & 32 != 0);
+        if let Some(d) = plate.filter(|_| sharp) {
+            let color = |_: u8, c: u8| {
+                let index = match (class, c) {
+                    (1 | 2, 9..=12) => (class - 1) * 4 + usize::from(c - 8).min(if start == 0 { 2 } else { 4 }),
+                    _ => c as usize,
+                };
+                bar.palette[index]
+            };
+            let drawn = crate::shapes::drawn(d, color, (false, false), None);
+            text.push(plane, crate::shapes::item(drawn, (x, y), (WIDTH, HEIGHT)));
+        } else {
+            for k in 0..20 {
+                if let Some(tile) = bar.frames[class].get(start + k) {
+                    layer.draw_tile(tile, &bar.palette, x + (k % 10) as i32 * 8, y + (k / 10) as i32 * 8, false, false);
+                }
             }
         }
 
         // 0x08016484 clears only the name while bit 5 of the timer is set.
-        if b.tactics.is_some() && state.inspected_chip.is_some_and(|(slot, tick)| slot as usize == i && tick & 32 != 0) {
+        if hidden {
             continue;
         }
 
         // The name has eight cells between the cursor caps. Keep localized
         // names inside that same box, including SP and DS suffixes.
-        let words = text.strings.chip_name(&b.content, chip);
         let pal = &hud.hp_palettes[0];
         if text.takes(words, Role::FittedCell) {
             let rect = Rect::new(x + 8, y, 64, HEIGHT);
@@ -154,6 +172,9 @@ pub(crate) fn draw<'a>(
                         layer.draw_tile(tile, pal, x + left + col as i32 * 8, y + half as i32 * 8, false, false);
                     }
                 }
+            }
+            if sharp && let Some((_, item)) = text.since(mark).next() {
+                crate::tactics::keep_foreground(item, layer, y);
             }
         }
         let selected = b.tactics.is_none() && i == hand.cursor as usize && !hand.shuffling;
