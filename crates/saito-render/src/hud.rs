@@ -46,6 +46,8 @@ pub struct HudState {
     frame: u8,
     /// BR4J 0x080157D8 advances independently of the full gauge.
     real_op_tick: u8,
+    /// BR4J HUD +0x32, independent of the slot cursor phase.
+    shuffle_remaining: u8,
     /// The mugshot's mood and its change blink.
     mood: Option<Mood>,
     /// The navi the emotion window shows, and its blink as it changes.
@@ -546,8 +548,17 @@ impl HudState {
     /// Follow one tick of the battle, as `local`'s console's HUD does.
     pub fn tick(&mut self, b: &Battle, local: u8) {
         self.shared.tick(b, local);
-        if b.real_op_hud[local as usize & 1].is_some() && !b.paused && !b.is_dimmed() && b.tactics.is_none() {
+        let hand = b.real_op_hud[local as usize & 1];
+        let running = !b.paused && !b.is_dimmed() && b.tactics.is_none();
+        if hand.is_some() && running {
             self.real_op_tick = (self.real_op_tick + 1) % 36;
+        }
+        if !hand.is_some_and(|h| h.shuffling) {
+            self.shuffle_remaining = 0;
+        } else if self.shuffle_remaining == 0 {
+            self.shuffle_remaining = 50;
+        } else if running {
+            self.shuffle_remaining -= 1;
         }
         if crate::custom::screens_open(b) {
             self.form_face_shown = crate::custom::face(b, local as usize).is_some();

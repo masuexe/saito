@@ -4,6 +4,7 @@
 use super::{FRONT_LAYER, HudState, block, name_glyphs, result_started};
 use crate::audit::Problems;
 use crate::compose::{Anchor, Layer, SpritePart};
+use crate::fonts;
 use crate::objects::{SpriteList, View, project, project_fine};
 use crate::seat::{Seat, Shows};
 use crate::textlayer::{Align, Ink, Plane, Rect, TextItem, TextSink};
@@ -86,9 +87,9 @@ pub(crate) fn draw<'a>(
     list: &mut SpriteList<'a>,
     text: &mut TextSink,
     problems: &mut Problems,
-) {
-    let Some(bar) = bar(b, hud, seat) else { return };
-    let Some(hand) = b.real_op_hud[seat.side as usize & 1] else { return };
+) -> Option<Rect> {
+    let bar = bar(b, hud, seat)?;
+    let hand = b.real_op_hud[seat.side as usize & 1]?;
     let (layer, anchor, plane) = if seat.both() {
         // At the field's priority sprites win ties, including over sharp
         // text. Only the opaque parts of a Navi obscure the column.
@@ -148,6 +149,24 @@ pub(crate) fn draw<'a>(
         }
     }
     indicators(layer, seat, hand, if seat.both() { COLUMN_Y } else { ROW_Y });
+
+    // BR4J 0x0801731E starts the label immediately. 0x08015802 hides it
+    // at 32 remaining and restores it at 16. Keep both hands visible.
+    if hand.shuffling && !(17..=32).contains(&state.shuffle_remaining) {
+        let pos = if seat.both() {
+            // Stagger the two notices in the gap between the columns so
+            // they never cover a chip or each other, even at 240 pixels.
+            (seat.x(WIDTH + 2, 64), COLUMN_Y + if seat.mirrored() { 2 * HEIGHT } else { 0 })
+        } else {
+            (88, ROW_Y - HEIGHT)
+        };
+        let (glyphs, _) = hud.glyphs("SHUFFLE!");
+        fonts::layer_line(text, plane, layer, hud, &glyphs, &hud.hp_palettes[0], pos);
+    }
+
+    // Only the local bottom row accepts clicks. The renderer applies the
+    // same anchor and jitter as the tiles after drawing the HUD.
+    (!seat.both() && !hand.shuffling && hand.slots.iter().any(Option::is_some)).then_some(Rect::new(0, ROW_Y, 3 * WIDTH, HEIGHT))
 }
 
 // BR4J 0x080164CC. Three top frames and two end frames run in parallel.

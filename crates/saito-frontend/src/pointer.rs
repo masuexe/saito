@@ -307,6 +307,11 @@ impl ScreenPointer {
         Some(ActiveDrag { from, x, y, to: press.drop })
     }
 
+    /// Withdraw a press on a changed hand without losing mouse hover.
+    pub(crate) fn cancel_press(&mut self) {
+        self.press = None;
+    }
+
     /// Cancel an in-progress drag (for example when leaving `Phase::Choosing`).
     pub fn cancel_drag(&mut self) {
         if self.press.is_some_and(|p| p.dragging) {

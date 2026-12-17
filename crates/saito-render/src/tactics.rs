@@ -958,10 +958,40 @@ mod tests {
             assert!(single.text.iter().any(|t| t.text == "萝露" && t.rect == Rect::new(8, 144, 64, 16)));
             assert!(!single.text.iter().any(|t| t.text == "布鲁斯"));
             dump(&mut renderer, &live, "real_op_row");
+            assert_eq!(renderer.real_op_row(), Some(Rect::new(0, 144, 240, 16)));
+            renderer.size = crate::compose::Size::new(320, 200);
+            renderer.render(&live, [None, None]);
+            assert_eq!(renderer.real_op_row(), Some(Rect::new(40, 184, 240, 16)));
+            renderer.size = crate::compose::Size::ORIGINAL;
+            live.real_op_hud[0].as_mut().unwrap().shuffling = true;
+            for remaining in (1..=50).rev() {
+                renderer.observe(&live);
+                if matches!(remaining, 50 | 33 | 32 | 17 | 16 | 1) {
+                    let frame = renderer.render(&live, [None, None]);
+                    assert!(renderer.real_op_row().is_none());
+                    let shown = frame.text.iter().any(|t| t.text == "SHUFFLE!" && t.rect == Rect::new(88, 128, 64, 16));
+                    assert_eq!(shown, !(17..=32).contains(&remaining), "remaining {remaining}");
+                    assert!(frame.text.iter().any(|t| t.text == "加农炮"));
+                }
+            }
+            dump(&mut renderer, &live, "shuffle_row");
             renderer.consoles = crate::seat::Consoles::Both;
+            let frame = renderer.render(&live, [None, None]);
+            assert_eq!(frame.text.iter().filter(|t| t.text == "SHUFFLE!").count(), 1);
+            live.real_op_hud[1].as_mut().unwrap().shuffling = true;
+            let frame = renderer.render(&live, [None, None]);
+            let notices = frame.text.iter().filter(|t| t.text == "SHUFFLE!").map(|t| t.rect).collect::<Vec<_>>();
+            assert_eq!(notices.len(), 2);
+            assert!(notices[0].intersect(notices[1]).is_empty());
+            dump(&mut renderer, &live, "shuffle_columns");
+            live.real_op_hud[1].as_mut().unwrap().shuffling = false;
+            live.real_op_hud[0].as_mut().unwrap().shuffling = false;
+            renderer.observe(&live);
             for width in [240, 284, 400] {
                 renderer.size = crate::compose::Size::new(width, 160);
                 let both = renderer.render(&live, [None, None]);
+                assert!(renderer.real_op_row().is_none());
+                assert!(!both.text.iter().any(|t| t.text == "SHUFFLE!"));
                 let rings = ring(&both);
                 assert!(rings.contains(&(width / 2 - 61, 73)) && rings.contains(&(width / 2 + 59, 73)));
                 let labels = both.text.iter().filter(|t| t.role == Role::FittedCell).map(|t| (t.text.as_str(), t.rect)).collect::<Vec<_>>();
