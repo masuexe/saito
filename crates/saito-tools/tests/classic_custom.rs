@@ -40,6 +40,25 @@ fn classic_panels_and_link_labels() {
         for label in ["CHIP SELECT", "OK", "ADD"] {
             assert_eq!(panel.iter().filter(|t| t.text == label).count(), 1, "{game} {label}");
         }
+        if matches!(game, "exe1" | "exe2") {
+            // Center the outlines, including the space between O and K.
+            let mut text = saito_render::vfont::TextRenderer::new(loaded.font.clone().unwrap());
+            for name in ["OK", "ADD"] {
+                let item = panel.iter().find(|t| t.text == name).unwrap();
+                let saito_render::vfont::Role::Lettering(style) = item.role else { panic!("{game} {name}") };
+                assert_eq!(style.font, saito_render::vfont::LetteringFont::Display);
+                assert!(style.weight < saito_render::vfont::Lettering::BOLD);
+                let (lo, hi) = text.ink_extent(name, item.role, item.rect.w).unwrap();
+                let center = item.rect.x as f32 + item.fine.0 as f32 / 65536.0 + (lo + hi) / 2.0;
+                assert!((center - 100.0).abs() < 0.01, "{game} {name} centered at {center}");
+                if name == "OK" {
+                    let (left, right) = text.ink_extent("O", item.role, item.rect.w).unwrap();
+                    let (start, end) = text.ink_extent("K", item.role, item.rect.w).unwrap();
+                    let gap = hi - lo - (right - left) - (end - start);
+                    assert!((gap - 4.0).abs() < 0.5, "{game} OK spacing {gap}");
+                }
+            }
+        }
         let a = &loaded.graphics.bundle.custom;
         let map = a.shapes.window_maps[0].as_ref().unwrap();
         assert!(map.covers(0, a.rows() - 1));

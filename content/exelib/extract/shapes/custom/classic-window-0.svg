@@ -33,5 +33,5 @@
 <rect x="90" y="116" width="20" height="16" fill="#ef314a" data-color="9" data-palette="9"/>
 <path d="M90 116 H110 L109 117 H91 V131 L90 132 Z" fill="#f78c00" data-color="12" data-palette="9"/>
 <path d="M110 116 V132 H90 L91 131 H109 V117 Z" fill="#a5314a" data-color="8" data-palette="9"/>
-<text data-words="window.ok" data-box="93 120 14 8" fill="#f7f7f7" data-color="5" data-palette="9" x="93" y="128" font-size="10.67" textLength="14">OK</text>
+<text data-font="lettering" font-weight="540" letter-spacing="4" data-words="window.ok" data-box="93 120 14 8" fill="#f7f7f7" data-color="5" data-palette="9" x="93" y="128" font-size="10.67" textLength="14">OK</text>
 </svg>

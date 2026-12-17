@@ -154,7 +154,7 @@ pub fn words_with<'a>(
         for (k, line) in lines.iter().enumerate() {
             let line_top = y + k as f32 * (h + gap) / n;
             let (top, cap) = (line_top.round() as i32, ((h + gap) / n - gap).round().clamp(1.0, 255.0) as i32);
-            let natural = Lettering { font, ..Lettering::wide(0, cap as u8) };
+            let natural = Lettering { font, spacing: t.spacing, weight: t.weight.unwrap_or(Lettering::BOLD), ..Lettering::wide(0, cap as u8) };
             let Some((ink0, ink1)) = text.ink_extent(line, Role::Lettering(natural), 10_000) else { continue };
             // The turn counter reserves two digit positions even below ten.
             let fit = if t.key == "number" && line.len() == 1 { w / 2.0 } else { w };
@@ -163,7 +163,18 @@ pub fn words_with<'a>(
             let rect = Rect::new(x.floor() as i32 - 2, top, w.ceil() as i32 + 4, cap);
             let item = TextItem::new(*line, Role::Lettering(lettering), rect, face, shadow);
             let ink = crate::textlayer::Ink { fill: vec![face], rim: t.rim.map(|c| color(t.palette, c)), rim_width: t.rim_width as f32 / 100.0, stepped: false };
-            out.push(TextItem { align: crate::textlayer::Align::Center, ink: Some(ink), slant: t.slant, ..item });
+            let mut item = TextItem { align: crate::textlayer::Align::Center, ink: Some(ink), slant: t.slant, ..item };
+            // Center the visible outlines of proportionally spaced labels.
+            // Rounding the pen to a native pixel can cost half a thin stroke.
+            if (t.weight.is_some() || t.spacing != 0)
+                && let Some((lo, hi)) = text.ink_extent(line, item.role, rect.w)
+            {
+                let pen = x + (w - lo - hi) / 2.0;
+                item.align = crate::textlayer::Align::Left;
+                item.rect.x = pen.floor() as i32;
+                item.fine.0 = ((pen - pen.floor()) * 65536.0).round() as i32;
+            }
+            out.push(item);
         }
     }
     out
