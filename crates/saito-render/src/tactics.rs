@@ -812,12 +812,20 @@ mod tests {
             return;
         };
         let extracted = recipe.extract(&roms).expect("exe45 ROM extraction succeeds");
-        // Both bars occupy a 160px canvas. Only the numbered one reaches x=144.
-        for (id, numbered) in [(0x00, false), (0x30, true)] {
-            let bar = extracted.graphics.hud.banners[id / 4].bar.as_ref().expect("BR4J opening banner needs a sharp HUD bar");
+        // BR4J centers each bar on x=120. The two Program Advance logos have no bar.
+        for (index, banner) in extracted.graphics.hud.banners.iter().enumerate() {
+            let id = index * 4;
+            if matches!(id, 0x24 | 0x34) {
+                assert!(banner.bar.is_none());
+                continue;
+            }
+            let bar = banner.bar.as_ref().unwrap_or_else(|| panic!("BR4J banner {id:#04x} is missing its sharp HUD bar"));
             let coverage = crate::shapes::coverage(bar);
-            assert!(coverage[8 * 160 + 120]);
-            assert_eq!(coverage[8 * 160 + 144], numbered);
+            // Each slanted end occupies one tile. The center is solid up to the last tile.
+            let width = 240 - 2 * usize::from(banner.x);
+            let row = &coverage[8 * 160..9 * 160];
+            assert!(row[8..width - 8].iter().all(|&pixel| pixel), "short BR4J bar {id:#04x}");
+            assert!(row[width..].iter().all(|&pixel| !pixel), "long BR4J bar {id:#04x}");
         }
         assert_eq!(extracted.graphics.hud.waiting.len(), 20, "BR4J tactics wait uses two rows of ten tiles");
         let bar = extracted.graphics.hud.real_op_bar.as_ref().expect("BR4J chip bar");
@@ -878,6 +886,9 @@ mod tests {
             if name == "tactics_waiting_sharp" {
                 assert!(frame.text.iter().any(|item| item.text == "战术变更中…" && item.rect.y == 32));
             } else if name.ends_with("_sharp") {
+                if name == "rockman_deleted_sharp" {
+                    assert!(frame.text.iter().any(|item| item.text == "ROCKMAN DELETED"));
+                }
                 assert!(frame.text.iter().any(|item| item.vscale.is_some() && item.drawn.is_some()), "{name}: missing bar behind letters");
             }
             if let Some(dir) = dump_dir.as_deref() {
@@ -936,6 +947,21 @@ mod tests {
         assert!(waiting_frames > 64);
         assert_eq!(seen, ["round_start", "battle_start"]);
         assert!(b.round.battle_time > 0);
+
+        // The losing console uses its own Navi's deletion banner.
+        {
+            let mut loss = b.clone();
+            loss.fight.state = fight::LOSE;
+            loss.round.winner = 1;
+            assert!(loss.start_banner(loss.result_banner(0, false)));
+            loss.banner.step = 4;
+            dump(&mut renderer, &loss, "rockman_deleted");
+            renderer.set_strings(zh.clone());
+            renderer.set_enhancements(Enhancements { hud: true, text: true, ..Enhancements::NONE }, Some(vfont.clone()));
+            dump(&mut renderer, &loss, "rockman_deleted_sharp");
+            renderer.set_strings(None);
+            renderer.set_enhancements(Enhancements::NONE, None);
+        }
 
         // BR4J 0x080161B8. The full bar stays solid. Check both sides of
         // the marks, including the last partial cell before full charge.
