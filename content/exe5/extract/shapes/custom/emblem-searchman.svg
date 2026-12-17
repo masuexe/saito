@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 16 16">
+<circle cx="8.5" cy="7.5" r="7.46" fill="#313a29" data-color="4"/>
+<path d="M1.04 7.5A7.46 7.46 0 0 1 15.96 7.5L15.38 8.38A6.94 6.94 0 0 1 1.62 8.38Z" fill="#5a6329" data-color="3"/>
+<path d="M2.107 9.32A6.706 6.706 0 1 1 14.893 9.32L13.11 8.95H3.89Z" fill="#9cb529" data-color="12"/>
+<path d="M2.79 3.96A6.72 6.72 0 0 1 5.08 1.72L5.78 2.91A5.34 5.34 0 0 0 3.98 4.65Z" fill="#c5de52" data-color="6"/>
+<path d="M5.62 1.43A6.72 6.72 0 0 1 8.04 .8Q6.92 1.09 6.04 2.13Z" fill="#c5de52" data-color="6"/>
+<circle cx="8.5" cy="7.5" r="5.56" fill="#5a6329" data-color="3"/>
+<circle cx="8.5" cy="7.5" r="5.37" fill="#313a29" data-color="4"/>
+<circle cx="8.5" cy="7.5" r="4.84" fill="#292929" data-color="9"/>
+<circle cx="8.5" cy="7.5" r="4.53" fill="#ef4a00" data-color="11"/>
+<circle cx="8.5" cy="7.5" r="2.78" fill="#292929" data-color="9"/>
+<path d="M7.98 2.68H9.02V12.32H7.98Z M3.68 6.98H13.32V8.02H3.68Z" fill="#292929" data-color="9"/>
+</svg>

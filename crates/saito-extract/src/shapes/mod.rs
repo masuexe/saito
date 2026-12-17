@@ -457,6 +457,7 @@ pub fn read(bundle: &mut Bundle, drawings: &Drawings, banner_name: &dyn Fn(usize
 /// The colors the drawings are looked at in, by their names: each
 /// picture's first palette.
 pub struct Views {
+    emblems: BTreeMap<String, saito_assets::Palette>,
     tactics: saito_assets::Palette,
     controls: saito_assets::Palette,
     card: saito_assets::Palette,
@@ -483,6 +484,7 @@ impl Views {
     pub fn of(bundle: &Bundle) -> Views {
         let (h, c) = (&bundle.hud, &bundle.custom);
         Views {
+            emblems: c.emblems.iter().map(|e| (e.navi.clone(), e.palette)).collect(),
             tactics: h.tactics.as_ref().map(|t| t.window_palette).unwrap_or_default(),
             controls: h.tactics.as_ref().map(|t| t.obj_palette).unwrap_or_default(),
             card: h.tactics.as_ref().map(|t| t.chip_card_palettes[0]).unwrap_or_default(),
@@ -532,6 +534,7 @@ impl Views {
             n if n.starts_with("hud/count") || n.starts_with("hud/mugshot") => self.face[k],
             n if n.starts_with("hud/chatbox-arrow") => self.chatbox_text[k],
             n if n.starts_with("hud/chatbox") => self.chatbox[k],
+            n if n.starts_with("custom/emblem-") => self.emblems.get(&n["custom/emblem-".len()..]).unwrap_or(&self.cursor)[k],
             n if n.starts_with("custom/cursor") || n.starts_with("custom/regular") => self.cursor[k],
             n if n.starts_with("custom/form-list-cursor") => self.form_cursor[k],
             n if n.starts_with("custom/picture") => self.picture[k],
@@ -916,6 +919,14 @@ fn mugshot_box_frame(h: &Hud, say: &mut dyn FnMut(String)) -> Option<MugshotBoxF
 /// The custom screen's frames ([`CustomShapes`]).
 pub fn custom_shapes(c: &CustomScreen, sh: &mut Shaper, say: &mut dyn FnMut(String)) -> CustomShapes {
     let mut s = CustomShapes::default();
+    if c.window_emblem.is_none() {
+        for emblem in &c.emblems {
+            let file = format!("custom/emblem-{}", emblem.navi);
+            if sh.file(&file).is_some() && let Some(d) = sh.tiles(&file, &emblem.tiles, 0, 2, 2) {
+                s.emblems.push((emblem.navi.clone(), d));
+            }
+        }
+    }
     if c.remaining_turns.len() >= 18 {
         // Check the drawing against a populated strip so the digit ink is present.
         let mut strip = c.remaining_turns.clone();
@@ -988,7 +999,10 @@ pub fn custom_shapes(c: &CustomScreen, sh: &mut Shaper, say: &mut dyn FnMut(Stri
     s.form_list_cursor = all(tiles);
     // The buttons' looks, each set's as its drawing's file has it (as many
     // cells side by side as its width takes), while the files go on.
-    for (name, b) in &c.buttons {
+    let versions = std::iter::once((&c.versioned.base_version, &c.versioned.base))
+        .chain(c.versioned.versions.iter().map(|(key, v)| (key, v)));
+    let own = versions.flat_map(|(key, v)| v.buttons.iter().map(move |(name, b)| (c.versioned.name(name, Some(key)), b)));
+    for (name, b) in c.buttons.iter().map(|(name, b)| (name.clone(), b)).chain(own) {
         let (w, h) = (b.width as usize, b.height as usize);
         if w == 0 || h == 0 {
             continue;
@@ -1023,7 +1037,7 @@ pub fn custom_shapes(c: &CustomScreen, sh: &mut Shaper, say: &mut dyn FnMut(Stri
             }
         }
         if !sets.is_empty() {
-            s.buttons.push((name.clone(), sets));
+            s.buttons.push((name, sets));
         }
     }
     // The chip window's pictures with their letters off, the graphics' own

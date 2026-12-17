@@ -178,6 +178,32 @@ fn exe1_neutral_icon_uses_the_japanese_slash_inside_the_us_frame() {
     assert_eq!(wood.pixels[at(7, 7)], 10, "leaf vein");
 }
 
+#[test]
+#[ignore = "requires the original ROMs: $SAITO_ROMS, else the Legacy Collection installed through Steam"]
+fn custom_emblems_and_versioned_beast_buttons_have_matching_drawings() {
+    for (game, count) in [("exe5", 13), ("exe6", 12)] {
+        let loaded = saito_frontend::game::Game::load(&roms(), Some(&content()), game, &[]).unwrap();
+        let c = &loaded.graphics.custom;
+        assert_eq!(c.emblems.len(), count);
+        for e in &c.emblems {
+            let Some((_, drawing)) = c.shapes.emblems.iter().find(|(key, _)| key == &e.navi) else {
+                panic!("{game}: missing emblem for {}", e.navi);
+            };
+            assert_eq!(drawing.size, [16, 16]);
+            assert!(drawing.colors.iter().all(|&(_, k)| e.tiles.pixels.contains(&k)));
+        }
+        if game == "exe6" {
+            for version in ["gregar", "falzar"] {
+                let name = c.versioned.name("beast_out", Some(version));
+                let (_, sets) = c.shapes.buttons.iter().find(|(key, _)| *key == name).unwrap();
+                assert_eq!(sets.len(), 2, "{version} selectable and unavailable");
+                assert!(sets.iter().all(|d| d.size == [32, 16]));
+                assert_ne!(sets[0].hash, sets[1].hash);
+            }
+        }
+    }
+}
+
 /// EXE3 extracts its Program Advance cycling text palettes (BG9 white / BG10 lime green / BG11 coral),
 /// its NetBattle "Customizing" / "カスタム中…" waiting label + palette + parsed letters (so sharp HUD
 /// renders localized "改装中…" after confirming / PA), and its real 5x2 "PAUSE" graphic.

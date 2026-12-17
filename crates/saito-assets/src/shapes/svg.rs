@@ -253,16 +253,35 @@ impl Parsed {
     /// The drawing rasterized at `scale` output pixels a frame pixel
     /// (`vscale` times that down), smoothed.
     pub fn raster(&self, scale: f32, vscale: f32) -> Raster {
+        self.raster_with(scale, vscale, None)
+    }
+
+    /// Apply the sprite matrix before rasterizing, so spinning insignia
+    /// keep their outlines at the display resolution.
+    pub fn raster_with(&self, scale: f32, vscale: f32, sprite: Option<super::SpriteTransform>) -> Raster {
+        use tiny_skia::Transform;
         RASTERS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let (sx, sy) = (scale, scale * vscale);
-        let w = (self.size[0] as f32 * sx).ceil().max(1.0) as usize;
-        let h = (self.size[1] as f32 * sy).ceil().max(1.0) as usize;
+        let [width, height] = sprite.map_or(self.size, |s| s.size);
+        let w = (width as f32 * sx).ceil().max(1.0) as usize;
+        let h = (height as f32 * sy).ceil().max(1.0) as usize;
+        let mut transform = Transform::from_scale(sx, sy);
+        if let Some(sprite) = sprite {
+            let [a, b, c, d] = sprite.matrix.map(|n| n as f32 / 256.0);
+            let inverse = Transform::from_row(a, c, b, d, 0.0, 0.0);
+            if let Some(forward) = inverse.invert() {
+                transform = transform
+                    .pre_translate(width as f32 / 2.0, height as f32 / 2.0)
+                    .pre_concat(forward)
+                    .pre_translate(-(self.size[0] as f32) / 2.0, -(self.size[1] as f32) / 2.0);
+            }
+        }
         let mut alpha = vec![0u8; w * h];
         let mut shares: Vec<Share> = Vec::with_capacity(self.entries);
         for (g, tree) in self.trees.iter().enumerate() {
             let Some(mut pixmap) = tiny_skia::Pixmap::new(w as u32, h as u32) else { break };
             let view = tree.size();
-            let t = tiny_skia::Transform::from_scale(sx * self.size[0] as f32 / view.width(), sy * self.size[1] as f32 / view.height());
+            let t = transform.pre_scale(self.size[0] as f32 / view.width(), self.size[1] as f32 / view.height());
             resvg::render(tree, t, &mut pixmap.as_mut());
             if g == 0 {
                 for (a, p) in alpha.iter_mut().zip(pixmap.data().chunks_exact(4)) {

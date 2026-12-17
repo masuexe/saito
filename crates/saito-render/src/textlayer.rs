@@ -230,6 +230,7 @@ pub struct Drawn {
 /// `from`..`to` (its own frame pixels, after the flip; none: all of it).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Piece {
+    pub sprite: Option<saito_assets::shapes::SpriteTransform>,
     pub drawing: saito_assets::shapes::Drawing,
     pub colors: Vec<u16>,
     pub flip: (bool, bool),
