@@ -3590,7 +3590,7 @@ static BLANK_TILES: std::sync::LazyLock<Tiles> = std::sync::LazyLock::new(|| Til
 /// each part blank in its place,
 /// its drawing flipped as it is and in its palette on the text layer as
 /// deep as it (`tags`, by the parts' places in the queue from `at`).
-fn drawn_parts<'a>(parts: Vec<SpritePart<'a>>, drawings: &[saito_assets::shapes::Drawing], per: usize, text: &mut TextSink, tags: &mut Vec<Option<u32>>, at: usize) -> Vec<SpritePart<'a>> {
+fn drawn_parts<'a>(parts: Vec<SpritePart<'a>>, drawings: &[saito_assets::shapes::Drawing], per: usize, mirrored: bool, text: &mut TextSink, tags: &mut Vec<Option<u32>>, at: usize) -> Vec<SpritePart<'a>> {
     tags.resize(at, None);
     if !text.draws_shapes() || drawings.is_empty() {
         tags.resize(at + parts.len(), None);
@@ -3604,7 +3604,7 @@ fn drawn_parts<'a>(parts: Vec<SpritePart<'a>>, drawings: &[saito_assets::shapes:
                 tags.push(Some(tag));
                 let (x, y) = (part.x, part.y);
                 let palette = part.palette;
-                let sprite = part.affine.map(|m| emblem_pose([m.pa, m.pb, m.pc, m.pd]));
+                let sprite = part.affine.map(|m| emblem_pose([m.pa, m.pb, m.pc, m.pd], mirrored));
                 let drawn = crate::shapes::make_drawing(d, |_, c| palette[c as usize & 15], (part.hflip, part.vflip), None, sprite);
                 text.push(Plane::Sprite(tag), crate::shapes::item(drawn, (x, y), (part.width as i32, part.height as i32)));
                 SpritePart { tiles: &BLANK_TILES, first_tile: 0, ..part }
@@ -3618,9 +3618,10 @@ fn drawn_parts<'a>(parts: Vec<SpritePart<'a>>, drawings: &[saito_assets::shapes:
 }
 
 /// Only the emblem turns. Map its center (8.5, 7.5) in the 16px drawing
-/// to the socket at (17, 15.5) in the 32px sprite, even as it scales.
-pub(crate) fn emblem_pose(matrix: [i32; 4]) -> saito_assets::shapes::SpriteTransform {
-    saito_assets::shapes::SpriteTransform { matrix, size: [32, 32], source_offset: [1, -1], destination_offset: [2, -1] }
+/// to the socket at (17, 15.5) in the 32px sprite. On the other seat
+/// the socket mirrors with the frame to (15, 15.5), while the face stays upright.
+pub(crate) fn emblem_pose(matrix: [i32; 4], mirrored: bool) -> saito_assets::shapes::SpriteTransform {
+    saito_assets::shapes::SpriteTransform { matrix, size: [32, 32], source_offset: [1, -1], destination_offset: [if mirrored { -2 } else { 2 }, -1] }
 }
 
 /// The emblem (`sub_8029C08`): a 32x32 affine sprite with the navi's
@@ -4090,7 +4091,7 @@ pub(crate) fn draw<'a>(
         // (The Regular chip's frame: as shapes where the game's graphics have its drawings,
         // by its frame, 16 tiles each.)
         if drawn.regular && regular_first {
-            let parts = drawn_parts(shift_parts(vec![regular_part(&v, a)]), &a.shapes.regular, 16, text, &mut tags, queue.len());
+            let parts = drawn_parts(shift_parts(vec![regular_part(&v, a)]), &a.shapes.regular, 16, mirrored, text, &mut tags, queue.len());
             queue.extend(parts);
             sprite_ends(&queue);
         }
@@ -4106,7 +4107,7 @@ pub(crate) fn draw<'a>(
         queue.extend(shift_opt(capsule_flight(&v, graphics, problems)));
         sprite_ends(&queue);
         if let Some(frame) = drawn.cursor {
-            let parts = drawn_parts(shift_parts(cursor_parts(&v, a, frame)), &a.shapes.cursor, 1, text, &mut tags, queue.len());
+            let parts = drawn_parts(shift_parts(cursor_parts(&v, a, frame)), &a.shapes.cursor, 1, mirrored, text, &mut tags, queue.len());
             queue.extend(parts);
             sprite_ends(&queue);
         }
@@ -4130,7 +4131,7 @@ pub(crate) fn draw<'a>(
                 problems.known(part.x, part.y, 32, 32, why);
             }
             if let Some((_, d)) = face {
-                let parts = drawn_parts(vec![part], std::slice::from_ref(d), 16, text, &mut tags, queue.len());
+                let parts = drawn_parts(vec![part], std::slice::from_ref(d), 16, mirrored, text, &mut tags, queue.len());
                 queue.extend(parts);
             } else {
                 queue.push(part);
@@ -4138,7 +4139,7 @@ pub(crate) fn draw<'a>(
             sprite_ends(&queue);
         }
         if drawn.regular && !regular_first {
-            let parts = drawn_parts(shift_parts(vec![regular_part(&v, a)]), &a.shapes.regular, 16, text, &mut tags, queue.len());
+            let parts = drawn_parts(shift_parts(vec![regular_part(&v, a)]), &a.shapes.regular, 16, mirrored, text, &mut tags, queue.len());
             queue.extend(parts);
             sprite_ends(&queue);
         }
@@ -4147,7 +4148,7 @@ pub(crate) fn draw<'a>(
             sprite_ends(&queue);
         }
         if let Some(frame) = drawn.form_list_cursor {
-            let parts = drawn_parts(shift_parts(form_list_cursor_parts(&v, a, frame)), &a.shapes.form_list_cursor, 1, text, &mut tags, queue.len());
+            let parts = drawn_parts(shift_parts(form_list_cursor_parts(&v, a, frame)), &a.shapes.form_list_cursor, 1, mirrored, text, &mut tags, queue.len());
             queue.extend(parts);
             sprite_ends(&queue);
         }

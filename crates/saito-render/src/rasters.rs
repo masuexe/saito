@@ -324,16 +324,18 @@ mod tests {
         let mut r = Rasters::default();
         let mut images = Images::default();
         r.prepare_all(&Arc::new(vec![drawing.clone()]), 2.0);
-        for matrix in [[256, 0, 0, 256], [0, 256, -256, 0], [-128, 0, 0, -128]] {
-            let pose = crate::custom::emblem_pose(matrix);
-            let face = r.tinted(&mut images, &drawing, &[0xffffff], (false, false), (2.0, 1.0), Some(pose)).unwrap();
-            let bounds = |axis: fn(usize) -> usize| {
-                let points = face.px.iter().enumerate().filter(|(_, pixel)| pixel.1 > 127).map(|(i, _)| axis(i));
-                (points.clone().min().unwrap(), points.max().unwrap() + 1)
-            };
-            let (left, right) = bounds(|i| i % 64);
-            let (top, bottom) = bounds(|i| i / 64);
-            assert_eq!((left + right, top + bottom), (68, 62));
+        for (mirrored, center_x) in [(false, 17), (true, 15)] {
+            for matrix in [[256, 0, 0, 256], [0, 256, -256, 0], [-128, 0, 0, -128]] {
+                let pose = crate::custom::emblem_pose(matrix, mirrored);
+                let face = r.tinted(&mut images, &drawing, &[0xffffff], (false, false), (2.0, 1.0), Some(pose)).unwrap();
+                let bounds = |axis: fn(usize) -> usize| {
+                    let points = face.px.iter().enumerate().filter(|(_, pixel)| pixel.1 > 127).map(|(i, _)| axis(i));
+                    (points.clone().min().unwrap(), points.max().unwrap() + 1)
+                };
+                let (left, right) = bounds(|i| i % 64);
+                let (top, bottom) = bounds(|i| i / 64);
+                assert_eq!((left + right, top + bottom), (center_x * 4, 62));
+            }
         }
     }
 
