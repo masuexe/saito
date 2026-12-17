@@ -128,7 +128,15 @@ fn check(c: &Content, graphics: &Graphics, text: &DisplayText, lettered: bool, b
     let own = graphics.bundle();
     let (hud, a) = (&own.hud, &own.custom);
     lookups::chatbox_graphics(hud, p);
-    lookups::custom_graphics(a, p);
+    // Real Operation selects chips on the field. Its gauge palettes and
+    // chip frames live in the HUD and it has no Custom Screen window.
+    if c.rules().flow.real_operation() {
+        if hud.real_op_bar.is_none() {
+            p.note("the bundle has no Real Operation chip bar or gauge palettes".into());
+        }
+    } else {
+        lookups::custom_graphics(a, p);
+    }
     lookups::warning(hud, p);
     // (The letters the sharp HUD draws its words and numbers by.)
     lookups::pack_letters(c, hud, a, text, p);
