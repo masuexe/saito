@@ -66,7 +66,7 @@ local cursor = new.kind {
             c.mode, c.beep = mode, 0
             me.sprite:set_animation(mode)
             if other then
-                battle.play_sound(FOUND)
+                battle.play_sound_for(me.alliance, FOUND)
             end
         end
         if other then
@@ -75,7 +75,7 @@ local cursor = new.kind {
         else
             me.pos = user.pos
             if c.beep == 0 then
-                battle.play_sound(SEARCH)
+                battle.play_sound_for(me.alliance, SEARCH)
                 c.beep = 19
             end
             c.beep -= 1

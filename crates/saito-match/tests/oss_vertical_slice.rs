@@ -413,14 +413,23 @@ fn reticle(b: &Battle, side: usize) -> Option<saito_battle::object::ObjectRef> {
     })
 }
 
+fn private_cue(b: &Battle, side: usize, name: &str) -> bool {
+    use saito_battle::sound::SoundCue;
+    let heard = |who| b.sound_cues_for(who).iter().any(|cue| {
+        matches!(cue, SoundCue::Effect(id) if b.content.assets.sounds[id.0 as usize] == name)
+    });
+    assert!(!heard(side as u8 ^ 1), "{name} leaked to the opponent");
+    heard(side as u8)
+}
+
 fn aim(b: &mut Battle, side: usize) {
     let me = b.player(side as u8).unwrap();
     let ai = b.objects.get(me).actor.unwrap();
     fight_tick_on_side(b, side, keys::X);
-    let mut locked = played(b, "ss-lock");
+    let mut locked = private_cue(b, side, "ss-lock");
     for _ in 0..4 {
         fight_tick_on_side(b, side, keys::X);
-        locked |= played(b, "ss-lock");
+        locked |= private_cue(b, side, "ss-lock");
         assert_eq!(b.actors.get(ai).charge_counter, 0);
     }
     assert!(locked, "failed to acquire the opponent");
@@ -515,7 +524,7 @@ fn warp_avoids_holes_and_an_off_row_target_only_shows_the_search_ring() {
         let mut searches = Vec::new();
         for t in 0..44 {
             fight_tick_on_side(&mut b, side, if t == 0 { keys::X } else { 0 });
-            if played(&b, "ss-search") {
+            if private_cue(&b, side, "ss-search") {
                 searches.push(t)
             }
         }
@@ -2445,4 +2454,60 @@ fn ss_skips_the_warp_when_already_in_sword_range() {
         }
     }
     assert_eq!(exits, 4);
+}
+
+#[test]
+fn oss_y_shield_blocks_mosquito_damage_but_not_the_attackers_recovery() {
+    for (tier, power) in [(1, 50), (2, 70), (3, 90)] {
+        for guarded in [false, true] {
+            let mut b = star_battle(1, 5);
+            let attacker = b.player(0).unwrap();
+            let victim = b.player(1).unwrap();
+            b.objects.get_mut(attacker).hp = 500;
+            for t in 0..15 {
+                fight_tick_on_side(&mut b, 1, if guarded && t == 0 { keys::Y } else { 0 });
+            }
+            cast_oss_chip(&mut b, 0, &format!("drain{tier}"), 450);
+            assert_eq!(b.objects.get(attacker).hp, 500 + power);
+            assert_eq!(b.objects.get(victim).hp, if guarded { 1000 } else { 1000 - power }, "tier {tier}, guard {guarded}");
+        }
+    }
+}
+
+#[test]
+fn oss_remobit_cannot_apply_movement_damage_through_y_shield() {
+    for (tier, power) in [(1, 80), (2, 100), (3, 120)] {
+        for guarded in [false, true] {
+            let mut b = star_battle(1, 5);
+            let victim = b.player(1).unwrap();
+            // All three routes first strike the far corner.
+            for key in [keys::LEFT, keys::UP] {
+                for t in 0..20 {
+                    fight_tick_on_side(&mut b, 1, if t == 0 { key } else { 0 });
+                }
+            }
+            let p = b.objects.get(victim).panel;
+            assert_eq!((p.x, p.y), (6, 1));
+            give(&mut b, 0, &format!("remobit{tier}"));
+            fight_tick_on_side(&mut b, 0, keys::A);
+            let mut live = 0;
+            let mut zap = false;
+            for _ in 0..360 {
+                if !b.is_dimmed() {
+                    live += 1;
+                }
+                fight_tick_on_side(&mut b, 1, if guarded && live == 50 { keys::Y } else { 0 });
+                if played(&b, "remobit") {
+                    zap = true;
+                    break;
+                }
+            }
+            assert!(zap);
+            for _ in 0..100 {
+                fight_tick_on_side(&mut b, 1, 0);
+            }
+            assert_eq!(b.objects.get(victim).hp, if guarded { 1000 } else { 1000 - power }, "tier {tier}, guard {guarded}");
+            assert_eq!(visible_sprites(&b, "drain").len(), usize::from(!guarded));
+        }
+    }
 }

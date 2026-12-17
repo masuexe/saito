@@ -58,10 +58,13 @@ local aura = new.kind {
     end,
 }
 
+-- A guarded strike still reports contact. OV0 0x0206EA96 zeroes damage
+-- before the normal hit handler can set Drain (0x0206EB48).
 -- ColAttr 48 on Snakegg2 carries the same 0x00800000 flag as Thunder.
 return function(shot: Object)
     local target = battle.player(1 - shot.alliance)
     if not target or not target.active or not bit32.btest(shot.collision.hit_flags, 0x0C00_0000)
+        or bit32.btest(shot.collision.hit_flags, 1)
         or target.collision.barrier_hp ~= 0 then
         return
     end
