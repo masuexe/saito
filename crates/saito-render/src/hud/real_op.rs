@@ -123,10 +123,14 @@ pub(super) fn draw_bonus<'a>(
     text.anchor = Anchor::CENTER;
     let tag = title.map(|title| {
         let tag = text.tag();
-        // BR4J centers the title over the two digits. The plus occupies the
-        // first six pixels of the amount, on the left even on the mirrored seat.
-        for (words, font, width, top) in [(title, LetteringFont::Display, 24, y), (digits, LetteringFont::Numbers, 18, y + 8)] {
-            let rect = Rect::new(x, top, width, 8);
+        // BR4J centers kana over the digits. Center Chinese over the whole
+        // amount, including the six-pixel plus on the left in either seat.
+        let amount = Rect::new(x, y + 8, 18, 8);
+        let mut heading = Rect::new(x, y, 24, 8);
+        if text.strings.language().is_some_and(|lang| lang.starts_with("zh")) {
+            heading.x -= (heading.w - amount.w) / 2;
+        }
+        for (words, font, rect) in [(title, LetteringFont::Display, heading), (digits, LetteringFont::Numbers, amount)] {
             let role = Role::Lettering(Lettering { font, ..Lettering::wide(1, 6) });
             text.push(Plane::Sprite(tag), TextItem {
                 align: Align::Center,

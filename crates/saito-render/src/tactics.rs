@@ -1131,7 +1131,10 @@ mod tests {
             let owner = live.player(0).unwrap();
             live.objects.get_mut(owner).pos.z += 5 << 16;
             let frame = renderer.render(&live, [None, None]);
-            assert!(frame.text.iter().any(|t| t.text == translated && t.rect.y == label.y - 5));
+            let zh_title = frame.text.iter().find(|t| t.text == translated).unwrap().rect;
+            let zh_amount = frame.text.iter().find(|t| t.text == digits).unwrap().rect;
+            assert_eq!(zh_title, Rect::new(label.x - 3, label.y - 5, 24, 8));
+            assert_eq!(zh_amount, Rect::new(number.x, number.y - 5, 18, 8));
             live.setup.local_side = 1;
             assert!(!renderer.render(&live, [None, None]).text.iter().any(|t| t.text == digits));
             renderer.consoles = crate::seat::Consoles::Both;
@@ -1140,8 +1143,12 @@ mod tests {
             let amount = amounts.next().unwrap().rect;
             assert!(amounts.next().is_none());
             let title = both.text.iter().find(|t| t.text == translated).unwrap().rect;
-            // The six-pixel plus stays to the left of the two centered digits.
-            assert_eq!(title.x + title.w / 2, amount.x + 6 + (amount.w - 6) / 2);
+            assert_eq!(title.x + title.w / 2, amount.x + amount.w / 2);
+            renderer.set_strings(None);
+            let jp = renderer.render(&live, [None, None]);
+            let kana = jp.text.iter().find(|t| t.text == name).unwrap().rect;
+            assert_eq!(kana.x, amount.x);
+            renderer.set_strings(zh.clone());
             renderer.consoles = crate::seat::Consoles::One;
             live.setup.local_side = 0;
             assert!(live.hands[0].push_real_op(cannon, 40, 0, 0));
