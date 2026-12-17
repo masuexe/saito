@@ -97,6 +97,27 @@ fn classic_panels_and_link_labels() {
                 }
             }
         }
+        if matches!(game, "exe1" | "exe2") {
+            // The label straddles the chip card's right border. P2 needs
+            // the whole strip upright, independently of the chip preview.
+            for mode in [Enhancements::NONE, options.enhancements] {
+                let mut both = loaded.graphics.renderer(mode, loaded.font.clone());
+                both.consoles = Consoles::Both;
+                let f = both.render(&b, layers.layers.each_ref().map(Some));
+                if mode.hud {
+                    let mut xs: Vec<_> = f.text.iter().filter(|t| t.text == "CHIP SELECT").map(|t| t.rect.x).collect();
+                    xs.sort_unstable();
+                    assert_eq!(xs.len(), 2, "{game}");
+                    assert_eq!(xs[1] - xs[0], 120, "{game}");
+                } else {
+                    // EXE2's cursor can overlap the plate from y=101.
+                    for y in 99..101 {
+                        let i = y * 240 + 40;
+                        assert_eq!(f.pixels[i..i + 40], f.pixels[i + 120..i + 160], "{game} CHIP SELECT row {y}");
+                    }
+                }
+            }
+        }
         let map = a.shapes.window_maps[0].as_ref().unwrap();
         assert!(map.covers(0, a.rows() - 1));
         assert_eq!(a.shapes.column_cells.len(), if game == "oss" { 4 } else { 2 });

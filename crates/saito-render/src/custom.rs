@@ -1413,10 +1413,10 @@ impl Window {
             // sub_8029D34: "FINAL TURN", 7x2 at column 15, row 4 (past the
             // window's columns: drawn on the layer apart).
         }
-        w.letter_labels(v, text, problems);
         w.letter_codes(v, text, problems);
         w.letter_form_names(v, text, problems);
         w.shape_frames(v, form_list, emblem_frame, text, problems);
+        w.letter_labels(v, text, problems);
         w
     }
 
@@ -1736,11 +1736,22 @@ impl Window {
     fn letter_labels(&mut self, v: &View, text: &TextSink, problems: &mut Problems) {
         let a = v.assets;
         for (k, label) in a.labels.iter().enumerate() {
-            let words = text.strings.lettering(&v.b.content, &format!("window.{}", label.name));
-            let what = || format!("window label {:?}", label.name);
-            let Some(words) = words.filter(|w| text.lettering_in(w, LetteringFont::Numbers, what, problems)) else { continue };
-            let Some(found) = crate::lookups::letters(a.letters.labels.get(k).and_then(Option::as_ref), what, problems) else { continue };
+            let Some(words) = text.strings.lettering(&v.b.content, &format!("window.{}", label.name)) else { continue };
             let Some(block) = self.block(label.first..label.last + 1) else { continue };
+            // The drawing may already have lettered this block. Keep the tile
+            // label for mirroring and for maps where the drawing is unavailable.
+            if self.labels.iter().any(|(col, row, _, item)| {
+                let x = 8 * *col as i32 + item.rect.x + item.rect.w / 2;
+                let y = 8 * *row as i32 + item.rect.y + item.rect.h / 2;
+                item.text == words && (block.col..block.col + block.w).contains(&(x as usize / 8)) && y as usize / 8 == block.row
+            }) {
+                continue;
+            }
+            let what = || format!("window label {:?}", label.name);
+            if !text.lettering_in(words, LetteringFont::Numbers, what, problems) {
+                continue;
+            }
+            let Some(found) = crate::lookups::letters(a.letters.labels.get(k).and_then(Option::as_ref), what, problems) else { continue };
             if block.h != 1 {
                 continue;
             }

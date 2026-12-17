@@ -373,7 +373,8 @@ function custom.custom(set: Set, names: AssetNames): CustomScreen
             form_names_at = { 1, 1 },
             name_uses_dialogue_font = true,
         },
-        labels = {}, -- The window drawing supplies CHIP SELECT.
+        -- Keep the five CHIP SELECT tiles upright on the mirrored window.
+        labels = { { name = "chip-select", first = 0x14, last = 0x18, top = 3, bottom = 6, letters = { 5 } } },
         buttons = { { name = custom.ADD_BUTTON, value = add_button } },
         window_tiles = window_tiles,
         window_maps = { window_map },
