@@ -640,16 +640,13 @@ fn draw_chip_info_card<'a>(
         }
     }
 
-    // Chip name & description inside the bottom 9-tile interior (`x0 + 4..x0 + 76`, `y = 82..134`).
-    let text_pal = assets.hud.chatbox.text_palette;
-    let ink = text_pal[assets.hud.dialogue_font.ink() as usize];
-    let name = text.strings.chip_name(&b.content, chip).to_string();
-    draw_dialogue_line(layer, &assets.hud, &name, x0 + 4, 82, 72, &text_pal, ink, None, true, Plane::Hud, text);
-
+    // The hand below the card already shows the name. The card has three
+    // 16-pixel rows for the description, each with a 12-pixel text line.
     if let Some(desc) = text.strings.chip_description(&b.content, chip) {
-        let desc_lines: Vec<String> = desc.text.split('\n').take(3).map(str::to_string).collect();
-        for (k, line) in desc_lines.iter().enumerate() {
-            draw_dialogue_line(layer, &assets.hud, line, x0 + 4, 96 + (k as i32) * 12, 72, &text_pal, ink, None, true, Plane::Hud, text);
+        let text_pal = assets.hud.chatbox.text_palette;
+        let ink = text_pal[assets.hud.dialogue_font.ink() as usize];
+        for (y, line) in [82, 98, 114].into_iter().zip(desc.text.lines()) {
+            draw_dialogue_line(layer, &assets.hud, line, x0 + 4, y, 72, &text_pal, ink, None, true, Plane::Hud, text);
         }
     }
 
@@ -1398,6 +1395,14 @@ mod tests {
         assert!(art.elements.iter().flatten().any(|d| shows(&f, d)));
         assert!(f.text.iter().any(|t| t.text == "20"));
         let card = f.text.iter().find(|t| t.drawn.is_some() && t.rect.w == 80 && t.rect.h == 136).unwrap();
+        let description = f.text.iter()
+            .filter(|t| t.role == Role::Dialogue && t.rect.x == card.rect.x + 4)
+            .map(|t| (t.rect.y, t.text.as_str()))
+            .collect::<Vec<_>>();
+        let roll_text = zh.as_ref().unwrap().chip("roll").unwrap();
+        let lines = roll_text.description.as_deref().unwrap().lines();
+        assert_eq!(description, [82, 98, 114].into_iter().zip(lines).collect::<Vec<_>>());
+        assert!(f.text.iter().any(|t| t.role == Role::FittedCell && t.text == "萝露" && t.rect.y == 144));
         let (width, off) = card.drawn.as_ref().unwrap().off.as_ref().unwrap();
         assert!(off[32 * width + 40], "do not paint over the chip illustration");
         assert!(!off[32 * width + 3], "keep the cartridge rim");
