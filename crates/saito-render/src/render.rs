@@ -564,6 +564,8 @@ pub struct Renderer {
     /// frame rendered, in frame pixels (`Renderer::column_rect`).
     column_rect: Option<(u8, Rect)>,
     real_op_row: Option<Rect>,
+    tactics_targets: Vec<(crate::tactics::Choice, Rect)>,
+    tactics_distance_preview: Option<u8>,
     /// Optional floating chip ghost and drop target indicator overlaid on the
     /// rendered frame during desktop drag-and-drop (`Renderer::set_drag_overlay`).
     drag_overlay: Option<crate::custom::DragOverlay>,
@@ -654,6 +656,8 @@ impl Renderer {
             targets: Vec::new(),
             column_rect: None,
             real_op_row: None,
+            tactics_targets: Vec::new(),
+            tactics_distance_preview: None,
             drag_overlay: None,
             custom_peek: 0,
             console_version: None,
@@ -791,6 +795,8 @@ impl Renderer {
     /// and how far the scenery was ahead of the battle's clock.
     pub fn reset(&mut self) {
         self.real_op_row = None;
+        self.tactics_targets.clear();
+        self.tactics_distance_preview = None;
         self.hud_state = HudState::default();
         self.other_hud = HudState::default();
         self.scenery = StageClock::default();
@@ -867,6 +873,16 @@ impl Renderer {
         self.targets(side).find(|&(t, _)| t == target).map(|(_, r)| r)
     }
 
+    /// Show the local pointer's distance while the menu processes its input.
+    pub fn set_tactics_distance_preview(&mut self, distance: Option<u8>) {
+        self.tactics_distance_preview = distance;
+    }
+
+    /// Local Tactics choices in the last frame. Only a single console accepts input.
+    pub fn tactics_targets(&self) -> &[(crate::tactics::Choice, Rect)] {
+        if self.consoles == Consoles::One { &self.tactics_targets } else { &[] }
+    }
+
     /// Clickable single-console operation bar in the last frame's pixels.
     pub fn real_op_row(&self) -> Option<Rect> {
         self.real_op_row.filter(|_| self.consoles == Consoles::One)
@@ -929,6 +945,7 @@ impl Renderer {
         self.targets.clear();
         self.column_rect = None;
         self.real_op_row = None;
+        self.tactics_targets.clear();
         // (Every layer as large as the frame; what is drawn on the
         // original's screen in the middle of it, the background on to all
         // four edges, the HUD's pieces each where it keeps to: `hud::draw`,
@@ -1139,7 +1156,7 @@ impl Renderer {
                 }
                 crate::hud::draw(b, own_game, &graphics, hud_of(seat), &shared[k], (seat, &view, screen_layer, peek), self.custom_gauge, smooth, (&mut *hud, &mut self.scratch), &mut list, &mut text, &mut self.problems);
                 self.real_op_row = crate::hud::real_op::draw(b, &own_game.hud, seat, hud_of(seat), (&mut *hud, &mut *names), &mut list, &mut text, &mut self.problems);
-                crate::tactics::draw(b, own_game, &graphics, seat, &view, &mut *hud, &mut self.dialogue, &mut list, &mut text, &mut self.problems);
+                crate::tactics::draw(b, own_game, &graphics, seat, self.tactics_distance_preview, &view, &mut *hud, &mut self.dialogue, &mut list, &mut text, &mut self.problems);
                 list.clip = None;
                 if let Some([x0, x1]) = clip {
                     hud.keep_columns(x0 as i32..x1 as i32);
@@ -1181,6 +1198,11 @@ impl Renderer {
         // (Each console's HUD layer shaken as its console shakes it: the
         // right one's the other way, as the mirror shows it.)
         let (jx, jy) = crate::custom::hud_jitter(b, screen_layers[local], local as u8);
+        if !both && b.tactics.is_some() && !tournament.is_some_and(|t| t.hides_hud())
+            && own_game.hud.tactics.as_ref().is_some_and(|gfx| !gfx.is_empty())
+        {
+            crate::tactics::hit_boxes(b, &view, size, (jx, jy), &mut self.tactics_targets);
+        }
         self.hud.shift(-jx, -jy);
         let (bx, by) = size.origin(compose::Anchor::BOTTOM);
         self.real_op_row = self.real_op_row.map(|r| r.offset(bx - jx, by - jy));

@@ -33,6 +33,8 @@
 //! }
 //! ```
 
+mod tactics;
+
 use crate::driver::{ChipCatalog, Driver, LivePlayer, NetStatus, Opponent, StopReason, Training};
 use crate::game::{Enhancements, Graphics, Loaded, VectorFont};
 use crate::preload::Late;
@@ -191,6 +193,7 @@ pub struct Player {
     pointer: crate::pointer::ScreenPointer,
     /// Local Controller 3 gesture awaiting a fresh input tick.
     chip_action: Option<ChipAction>,
+    tactics_input: tactics::Input,
     /// Wait for the displayed hand to reflect the last button pulse.
     /// A hover only moves the cursor, so keep accepting gestures during it.
     chip_delay: u32,
@@ -270,6 +273,7 @@ impl Player {
             choice: None,
             pointer: crate::pointer::ScreenPointer::default(),
             chip_action: None,
+            tactics_input: tactics::Input::default(),
             chip_delay: 0,
             chip_delay_from_hover: false,
             drag_enabled: true,
@@ -756,7 +760,21 @@ impl Player {
         }
     }
 
+    fn local_tactics(&self) -> Option<&saito_battle::tactics::TacticsSideState> {
+        let b = &self.session.battle;
+        Some(&b.tactics.as_ref()?.sides[b.setup.local_side as usize & 1])
+    }
+
+    fn pointer_delay(&self, side: u8) -> u32 {
+        self.session.driver.net_status().map_or_else(
+            || u32::from(self.session.driver.delays()[side as usize & 1]),
+            // NetPlayer presents the frame before the delayed input runs.
+            |net| net.input_delay.saturating_add(1),
+        ).max(1)
+    }
+
     fn reset_pointer(&mut self) {
+        self.tactics_input = tactics::Input::default();
         self.chip_action = None;
         self.chip_delay = 0;
         self.chip_delay_from_hover = false;
@@ -764,10 +782,16 @@ impl Player {
     }
 
     /// Mouse or touch event in the last frame's pixels. A local player
-    /// can hover over or click the operation bar, or use gestures on the
-    /// custom screen. Replays take neither.
+    /// can point at the operation bar, Tactics menu or targets on the
+    /// custom screen. Replays ignore pointer input.
     pub fn point(&mut self, e: crate::pointer::PointerEvent) {
         let side = self.session.battle.setup.local_side;
+        if let Some(menu) = &self.session.battle.tactics {
+            if !self.paused && !self.held && self.session.driver.layer_mut(side).is_some() {
+                self.tactics_input.point(&mut self.pointer, e, &menu.sides[side as usize & 1], &self.renderer);
+            }
+            return;
+        }
         if self.session.battle.real_op_hud[side as usize & 1].is_some() {
             use crate::pointer::PointerKind;
             use saito_battle::custom::layer::{Gesture, Target};
@@ -795,19 +819,27 @@ impl Player {
         }
     }
 
-    /// Whether the pointer is over a chip or custom screen target in
+    /// Whether the pointer is over a chip, Tactics or custom screen target in
     /// the last frame drawn, a host's cue for a hand cursor.
     pub fn pointer_on_target(&self) -> bool {
         let side = self.session.battle.setup.local_side;
+        if let Some(st) = self.local_tactics() {
+            return self.pointer.at().is_some_and(|(x, y)| tactics::at(&self.renderer, st, x, y).is_some());
+        }
         self.pointer.at().is_some_and(|(x, y)| self.chip_at(x, y).is_some() || self.renderer.target_at(side, x, y).is_some())
     }
 
     /// Whether the last frame accepts local pointer input on the
-    /// custom screen or the operation bar.
+    /// custom screen, Tactics menu or operation bar.
     pub fn takes_pointer(&mut self) -> bool {
         let side = self.session.battle.setup.local_side;
-        self.session.driver.layer_mut(side).is_some()
-            && (self.chip_row().is_some() || self.renderer.targets(side).next().is_some() || self.pointer.is_peeking() || self.pointer.peek_scroll() > 0)
+        if self.session.driver.layer_mut(side).is_none() {
+            return false;
+        }
+        if let Some(st) = self.local_tactics() {
+            return !self.paused && !self.held && tactics::active(&self.renderer, st);
+        }
+        self.chip_row().is_some() || self.renderer.targets(side).next().is_some() || self.pointer.is_peeking() || self.pointer.peek_scroll() > 0
     }
 
     /// Run one tick with `buttons` held, whatever the clock or the pause
@@ -844,6 +876,13 @@ impl Player {
         } else {
             (buttons & keys::GBA, 0, None)
         };
+        let mut tactics_input = self.tactics_input;
+        let phase = self.local_tactics().map(|st| st.phase);
+        let eff_buttons = if let Some(st) = self.local_tactics().filter(|st| live_control && tactics::active(&self.renderer, st)) {
+            tactics_input.buttons(st, eff_buttons, || self.pointer_delay(local_side))
+        } else {
+            eff_buttons
+        };
         // Assist maps the ten common buttons. Pass any extra buttons
         // through untouched, only when the game uses them.
         let eff_buttons = eff_buttons | chip_buttons | (buttons & keys::EXTRA & self.session.battle.button_mask());
@@ -864,17 +903,17 @@ impl Player {
             if self.chip_delay == 0 || eff_buttons & CHIP_CONTROLS != 0 {
                 self.chip_action = None;
             }
-            if self.session.battle.real_op_hud[side as usize & 1].is_some() {
+            if phase != self.local_tactics().map(|st| st.phase) {
+                self.reset_pointer();
+            } else if phase.is_some() {
+                self.tactics_input = tactics_input;
+            } else if self.session.battle.real_op_hud[side as usize & 1].is_some() {
                 // A second click must not act on an old cursor during input
                 // delay. Also leave a release tick between button pulses.
                 self.chip_delay = self.chip_delay.saturating_sub(1);
                 if eff_buttons & CHIP_CONTROLS != 0 {
                     self.chip_delay_from_hover = chip_buttons != 0 && chip_buttons & keys::A == 0;
-                    self.chip_delay = self.session.driver.net_status().map_or_else(
-                        || u32::from(self.session.driver.delays()[side as usize & 1]),
-                        // NetPlayer presents the frame before the delayed input runs.
-                        |net| net.input_delay.saturating_add(1),
-                    ).max(1);
+                    self.chip_delay = self.pointer_delay(side);
                 }
                 if self.chip_row().is_none() {
                     self.chip_action = None;
@@ -984,7 +1023,8 @@ impl Player {
         if self.real_time() {
             return false;
         }
-        if paused && self.renderer.real_op_row().is_some() {
+        if paused && (self.renderer.real_op_row().is_some() || self.local_tactics().is_some()) {
+            self.tactics_input = tactics::Input::default();
             self.chip_action = None;
             self.pointer.clear();
         }
@@ -1010,7 +1050,8 @@ impl Player {
         if self.real_time() {
             return false;
         }
-        if held && self.renderer.real_op_row().is_some() {
+        if held && (self.renderer.real_op_row().is_some() || self.local_tactics().is_some()) {
+            self.tactics_input = tactics::Input::default();
             self.chip_action = None;
             self.pointer.clear();
         }
@@ -1184,6 +1225,7 @@ impl Player {
         let overlay = self.current_drag_overlay();
         self.renderer.set_drag_overlay(overlay);
         self.renderer.set_custom_peek(self.pointer.peek_scroll());
+        self.renderer.set_tactics_distance_preview(self.tactics_input.distance_preview());
         self.renderer.render(&self.session.battle, self.session.driver.layers())
     }
 
@@ -1471,18 +1513,28 @@ mod tests {
         Box::new(LivePlayer::new(saito_match::Set::new(content.clone(), setup, [folder, folder])))
     }
 
-    fn operation_bar(delay: u32) -> Player {
+    fn operation_player(delay: u32) -> Player {
         use saito_render::compose::Size;
 
         let content = saito_match::testing::exe45_content();
         let m = saito_match::pick::live(&content, "exe45", 11, None).unwrap();
         let mut assets = saito_assets::Bundle::default();
         assets.hud.real_op_bar = Some(Default::default());
+        let mut menu = saito_assets::TacticsScreen::default();
+        menu.window_tiles.pixels = vec![0; 64];
+        // A solid arrow in all three animation frames for pixel assertions.
+        menu.distance_cursor.pixels = vec![1; 3 * 4 * 64];
+        menu.obj_palette[1] = 0x51AF;
+        assets.hud.tactics = Some(menu);
         let mut renderer = Renderer::new(Arc::new(assets));
         renderer.size = Size::new(320, 200);
         renderer.set_enhancements(Enhancements { fill: true, ..Enhancements::NONE }, None);
         let driver = LivePlayer::new(saito_match::Set::of(&content, &m, 11)).with_input_delay(delay);
-        let mut p = Player::with(renderer, None, None, Box::new(driver));
+        Player::with(renderer, None, None, Box::new(driver))
+    }
+
+    fn operation_bar(delay: u32) -> Player {
+        let mut p = operation_player(delay);
         for _ in 0..600 {
             assert!(p.tick(p.battle().tactics_auto_dismiss_keys(0).unwrap_or(0)));
             if p.battle().round.battle_time > 5 {
@@ -1493,6 +1545,161 @@ mod tests {
         p.frame();
         assert!(p.takes_pointer());
         p
+    }
+
+    fn wait_for_tactics(p: &mut Player, phase: saito_battle::tactics::TacticsPhase) {
+        for _ in 0..600 {
+            if p.local_tactics().is_some_and(|st| st.phase == phase) {
+                p.frame();
+                assert!(p.takes_pointer());
+                return;
+            }
+            assert!(p.tick(0));
+        }
+        panic!("did not reach {phase:?}");
+    }
+
+    #[test]
+    fn tactics_selects_by_name_or_field_and_confirms_each_distance() {
+        use crate::pointer::{PointerButton, PointerEvent, PointerKind::*};
+        use saito_battle::tactics::TacticsPhase;
+
+        let event = |kind, x, y| PointerEvent { kind, button: PointerButton::Primary, x, y };
+        for distance in 1..=5 {
+            let mut p = operation_player(if distance % 2 == 0 { 3 } else { 0 });
+            wait_for_tactics(&mut p, TacticsPhase::Target);
+            let enemy = p.battle().player(1).unwrap();
+            let pos = p.battle().objects.get(enemy).pos;
+            // In this 320x200 frame the field is centered, the menu is top-left.
+            let actor = (160.0 + (pos.x >> 16) as f32, 100.0 + (pos.y >> 16) as f32 - 24.0);
+            let (x, y) = if distance % 2 == 0 { actor } else { (36.0, 81.0) };
+            p.point(event(Down, x, y));
+            assert!(p.pointer_on_target());
+            assert!(p.tick(0));
+            assert_eq!(p.last_effective_buttons(), 0);
+            p.point(event(Up, x, y));
+            wait_for_tactics(&mut p, TacticsPhase::Distance);
+            assert_eq!(p.local_tactics().unwrap().pending_target, Some(enemy));
+
+            // Hover the numeral, then tap the panel under it.
+            let x = 96.0 - f32::from(distance) * 16.0;
+            p.point(event(Moved, x, 92.0));
+            assert!(p.pointer_on_target());
+            for _ in 0..18 {
+                assert!(p.tick(0));
+                assert_eq!(p.last_effective_buttons() & keys::A, 0);
+            }
+            let st = p.local_tactics().unwrap();
+            assert_eq!(st.phase, TacticsPhase::Distance);
+            assert_eq!(st.distance, distance);
+            p.point(event(Down, x, 111.0));
+            p.point(event(Up, x, 111.0));
+            for _ in 0..30 {
+                assert!(p.tick(0));
+                if p.battle().tactics.is_none() {
+                    break;
+                }
+            }
+            assert!(p.battle().tactics.is_none());
+            assert_eq!(p.battle().real_op_tactics[0].distance, distance);
+            assert_eq!(p.battle().real_op_tactics[0].target, Some(enemy));
+        }
+    }
+
+    #[test]
+    fn tactics_distance_arrow_jumps_straight_from_one_to_three() {
+        use crate::pointer::{PointerButton, PointerEvent, PointerKind::*};
+        use saito_battle::tactics::TacticsPhase;
+
+        let event = |kind, x| PointerEvent { kind, button: PointerButton::Primary, x, y: 92.0 };
+        let arrow = |p: &mut Player| {
+            let frame = p.frame();
+            let row = &frame.pixels[104 * frame.size.width..];
+            (1..=5).filter(|&d| row[96 - 16 * d] == 0x51AF).collect::<Vec<_>>()
+        };
+        for (delay, keyboard) in [(0, false), (3, true)] {
+            let mut p = operation_player(delay);
+            wait_for_tactics(&mut p, TacticsPhase::Target);
+            assert!(p.tick(keys::A));
+            wait_for_tactics(&mut p, TacticsPhase::Distance);
+            p.point(event(Moved, 80.0));
+            for _ in 0..18 {
+                assert!(p.tick(0));
+            }
+            assert_eq!(arrow(&mut p), [1]);
+            p.point(event(Moved, 48.0));
+            assert_eq!(arrow(&mut p), [3]);
+            for _ in 0..2 {
+                assert!(p.tick(0));
+                assert_eq!(arrow(&mut p), [3]);
+            }
+            if keyboard {
+                assert!(p.tick(keys::A));
+            } else {
+                p.point(event(Down, 48.0));
+                p.point(event(Up, 48.0));
+            }
+            for _ in 0..40 {
+                if p.local_tactics().is_some_and(|st| st.phase == TacticsPhase::Distance) {
+                    assert_eq!(arrow(&mut p), [3]);
+                }
+                assert!(p.tick(0));
+            }
+            assert!(p.battle().tactics.is_none());
+            assert_eq!(p.battle().real_op_tactics[0].distance, 3);
+        }
+    }
+
+    #[test]
+    fn tactics_click_moves_to_another_target_before_confirming() {
+        use crate::pointer::{PointerButton, PointerEvent, PointerKind::*};
+        use saito_battle::tactics::TacticsPhase;
+
+        let mut p = operation_player(3);
+        wait_for_tactics(&mut p, TacticsPhase::Target);
+        let b = &mut p.session.battle;
+        let cube = saito_battle::behavior::spawn_kind(b, "rock", Default::default()).unwrap();
+        b.create_collision(cube);
+        b.field.objects.slots[3] = Some(cube);
+        b.objects.get_mut(cube).hp = 200;
+        b.tactics.as_mut().unwrap().sides[0].targets.push(cube);
+        p.frame();
+        for kind in [Down, Up] {
+            p.point(PointerEvent { kind, button: PointerButton::Primary, x: 36.0, y: 97.0 });
+        }
+        wait_for_tactics(&mut p, TacticsPhase::Distance);
+        assert_eq!(p.local_tactics().unwrap().pending_target, Some(cube));
+    }
+
+    #[test]
+    fn tactics_cancels_slides_and_retargets_a_delayed_hover_before_confirming() {
+        use crate::pointer::{PointerButton, PointerEvent, PointerKind::*};
+        use saito_battle::tactics::TacticsPhase;
+
+        let mut p = operation_player(3);
+        wait_for_tactics(&mut p, TacticsPhase::Target);
+        let event = |kind, x, y| PointerEvent { kind, button: PointerButton::Primary, x, y };
+        p.point(event(Down, 40.0, 81.0));
+        p.point(event(Moved, 40.0, 100.0));
+        p.point(event(Up, 40.0, 81.0));
+        assert!(p.tick(0));
+        assert_eq!(p.last_effective_buttons(), 0);
+        p.point(event(Down, 40.0, 81.0));
+        p.point(event(Up, 40.0, 81.0));
+        wait_for_tactics(&mut p, TacticsPhase::Distance);
+        p.point(event(Moved, 96.0, 110.0));
+        assert!(!p.pointer_on_target());
+        p.point(event(Moved, 16.0, 100.0));
+        assert!(p.tick(0));
+        assert!(p.tick(0));
+        p.point(event(Down, 80.0, 110.0));
+        p.point(event(Up, 80.0, 110.0));
+        p.point(event(Moved, 32.0, 100.0));
+        for _ in 0..40 {
+            assert!(p.tick(0));
+        }
+        assert!(p.battle().tactics.is_none());
+        assert_eq!(p.battle().real_op_tactics[0].distance, 1);
     }
 
     #[test]
