@@ -1,17 +1,17 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="960" height="1408" viewBox="0 0 120 176">
 <!-- DS chip screen. Leave the full 22 rows in the native coordinate space. -->
-<path d="M0 0 H41 L49 4 H88.6 L91.4 6 L97.4 12 H111 L114.5 16 V26 L119 30.5 V126 L115 131 L118 134 V171 L113 176 H0 Z" fill="#524a52" data-color="15" data-palette="9"/>
+<path d="M0 0 H41 L49 4 H88.6 L91.4 6 L97.4 12 H111 L114.5 16 V26 L120 32.1 V33 H119 V126 L115 131 L118 134 V171 L113 176 H0 Z" fill="#524a52" data-color="15" data-palette="9"/>
 <!-- The two orange folds meet the rim at different heights. -->
 <path d="M0 0 H38 L48 5 H88.7 L96.6 12 V23 L88 17 H0 Z" fill="#f7a500" data-color="12" data-palette="9"/>
 <path d="M87.8 5 H88.8 L92.5 8 H91.4 Z M0 5 H33.5 L41.5 9 H87.8 L94 16 V18 L87.2 10 H39 L31 6 H0 Z M8 6 H14 L13 8 H9 Z M24 6 H30 L29 8 H25 Z" fill="#de7b42" data-color="11" data-palette="9"/>
 <path d="M77.25 10 L83.25 16 H87.8 L94 21.2 V23 L87.9 17 H79 Z" fill="#de7b42" data-color="11" data-palette="9"/>
 <path d="M80 17 H87.9 L95 23.2 V32 H88 V112 H80 Z" fill="#524a52" data-color="15" data-palette="9"/>
 <path d="M83 18 H87.9 L95 24.1 V32 H88 V112 H83 Z" fill="#63636b" data-color="14" data-palette="9"/>
-<!-- The shoulders meet the two different edges of the picked column. -->
-<path d="M89 32 V30 L94 25 H112.5 L118 30.5 V32 Z" fill="#b5bdbd" data-color="2" data-palette="9"/>
-<path d="M92.7 26 L97 24 H111.6 L115.4 28.5 H114 V30 L111 29 H96 Z" fill="#848c94" data-color="10" data-palette="9"/>
-<path d="M92 32 V31 L96 27 H110 L115 32 Z" fill="#524a52" data-color="15" data-palette="9"/>
-<path d="M92.6 32 L96.6 28 H111 L115 32 Z" fill="#63636b" data-color="14" data-palette="9"/>
+<!-- Continue the shoulders under the column mask at y=32 so antialiasing cannot expose the dark base. -->
+<path d="M88 33 V32.2 L94 25 H112.5 L119 32.1 V33 Z" fill="#b5bdbd" data-color="2" data-palette="9"/>
+<path d="M92.7 26 L97 24 H111.6 L115.4 28.5 L113.7 30 L111 29 H96 Z" fill="#848c94" data-color="10" data-palette="9"/>
+<path d="M91 33 V32 L96 27 H110 L115 32 V33 Z" fill="#524a52" data-color="15" data-palette="9"/>
+<path d="M92 33 V32 L96 28 H111.5 L116 32.2 V33 Z" fill="#63636b" data-color="14" data-palette="9"/>
 <path d="M104 8.1 A12.1 12.1 0 0 1 114.3 26.5 L112 25 Z" fill="#524a52" data-color="15" data-palette="9"/>
 <path d="M104 8.1 A11.9 11.9 0 0 0 92.1 20 L92.8 22 L95.4 26.5 L104 24 Z" fill="#de7b42" data-color="11" data-palette="9"/>
 <circle cx="104" cy="20" r="11.2" fill="#de7b42" data-color="11" data-palette="9"/>
