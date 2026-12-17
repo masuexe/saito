@@ -251,6 +251,8 @@ pub struct CustomShapes {
     /// each of the form list window's (`form_list_maps`).
     pub window_maps: Vec<Option<MapDrawing>>,
     pub form_list_maps: Vec<Option<MapDrawing>>,
+    /// The spinning face inside the window's fixed ring, in WindowEmblem frame order.
+    pub window_emblem: Vec<Drawing>,
     /// The picked column's cells (empty, filled; 8x16 each, as their tiles
     /// are, unflipped), followed by the right edge when it has its own art.
     pub column_cells: Vec<Drawing>,
@@ -294,7 +296,7 @@ impl CustomShapes {
     /// Every drawing it has.
     pub fn drawings(&self) -> Vec<&Drawing> {
         let maps = self.window_maps.iter().chain(&self.form_list_maps).flatten().flat_map(|m| m.parts.iter().map(|p| &p.drawing));
-        let sets = self.column_cells.iter().chain(&self.cursor).chain(&self.form_list_cursor).chain(&self.name_bar).chain(&self.regular);
+        let sets = self.window_emblem.iter().chain(&self.column_cells).chain(&self.cursor).chain(&self.form_list_cursor).chain(&self.name_bar).chain(&self.regular);
         let one = [&self.remaining_turns, &self.empty_icon, &self.empty_column_icon, &self.slot_code, &self.element_frame, &self.form_name_bar].into_iter().flatten();
         let buttons = self.buttons.iter().flat_map(|(_, sets)| sets.iter());
         maps.chain(sets).chain(one).chain(buttons).chain(self.pictures.iter().map(|(_, d)| d)).collect()

@@ -17,13 +17,18 @@ fn classic_panels_and_link_labels() {
         sound: false,
         ..Default::default()
     };
-    for game in ["exe1", "exe2", "exe3", "oss"] {
+    for game in ["exe1", "exe2", "exe3", "exe4", "oss"] {
         let loaded = load(game, &options).unwrap();
         let c = &loaded.game.content;
-        let mut m = Match::empty(c, game).unwrap();
-        let side = Builds::of(c, game).unwrap().new_build(c, if game == "exe3" { "white" } else { "" }).unwrap();
-        m.sides = [side.clone(), side];
-        m.rounds[0].stage = Some(saito_match::link_battle_stages(c, game)[0]);
+        let m = if game == "exe4" {
+            saito_match::parse(c, include_str!("widescreen/m4.toml")).unwrap()
+        } else {
+            let mut m = Match::empty(c, game).unwrap();
+            let side = Builds::of(c, game).unwrap().new_build(c, if game == "exe3" { "white" } else { "" }).unwrap();
+            m.sides = [side.clone(), side];
+            m.rounds[0].stage = Some(saito_match::link_battle_stages(c, game)[0]);
+            m
+        };
         let mut setup = m.round(c, 0x5EED);
         setup.settings.effects |= saito_battle::setup::effects::LINK;
         let mut b = Battle::new(setup, c.clone());
@@ -35,6 +40,34 @@ fn classic_panels_and_link_labels() {
             layers.tick(&mut b, &Default::default(), Default::default());
         }
         let mut renderer = loaded.graphics.renderer(options.enhancements, loaded.font.clone());
+        let a = &loaded.graphics.bundle.custom;
+        let emblem = a.window_emblem.as_ref().unwrap();
+        assert_eq!(a.shapes.window_emblem.len(), emblem.frames.len(), "{game}");
+        let at = (8.0 * f32::from(emblem.x), 8.0 * f32::from(emblem.y) + 4.0);
+        let mut seen = std::collections::BTreeSet::new();
+        for step in 0..=emblem.steps.len() {
+            let k = emblem.frame(step);
+            seen.insert(k);
+            let mut layer = layers.layers[0];
+            layer.look.drawn.emblem = Some((0, step as u8));
+            let f = renderer.render(&b, [Some(&layer), Some(&layers.layers[1])]);
+            let items = if game == "oss" { &f.custom_panels[0].text } else { &f.text };
+            let face = &a.shapes.window_emblem[k];
+            let drawn = items.iter().filter_map(|t| t.drawn.as_ref())
+                .find(|d| d.pieces.iter().any(|p| p.drawing.hash == face.hash && p.at == at))
+                .unwrap_or_else(|| panic!("{game} missing emblem frame {k} at step {step}"));
+            // The same drawing must cover the rim too, including the partial tiles above and below.
+            let cells = drawn.cells.as_ref().unwrap();
+            for y in emblem.y..emblem.y + emblem.height {
+                for x in emblem.x..emblem.x + emblem.width {
+                    assert!(cells.contains(&[x, y]), "{game} frame {k} missing ({x}, {y})");
+                }
+            }
+        }
+        assert_eq!(seen.len(), emblem.frames.len(), "{game}");
+        if game == "exe4" {
+            continue;
+        }
         let frame = renderer.render(&b, layers.layers.each_ref().map(Some));
         let panel = if game == "oss" { &frame.custom_panels[0].text } else { &frame.text };
         for label in ["CHIP SELECT", "OK", "ADD"] {
@@ -64,7 +97,6 @@ fn classic_panels_and_link_labels() {
                 }
             }
         }
-        let a = &loaded.graphics.bundle.custom;
         let map = a.shapes.window_maps[0].as_ref().unwrap();
         assert!(map.covers(0, a.rows() - 1));
         assert_eq!(a.shapes.column_cells.len(), if game == "oss" { 4 } else { 2 });

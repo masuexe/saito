@@ -1393,7 +1393,7 @@ impl Window {
             }
             tile += p.width as u16 * p.height as u16;
         }
-        w.window_emblem(v);
+        let emblem_frame = w.window_emblem(v);
         w.tiles.put(WINDOW_TILE, &a.window_tiles);
         w.tiles.put(w.layout.column_cells, &a.column_cells);
         w.tiles.put(w.layout.turn_limit, &a.turn_limit);
@@ -1416,7 +1416,7 @@ impl Window {
         w.letter_labels(v, text, problems);
         w.letter_codes(v, text, problems);
         w.letter_form_names(v, text, problems);
-        w.shape_frames(v, form_list, text, problems);
+        w.shape_frames(v, form_list, emblem_frame, text, problems);
         w
     }
 
@@ -1436,7 +1436,7 @@ impl Window {
     /// screen laid otherwise is drawn as its tiles, a problem), and the
     /// picked column's cells, flipped as they are laid; each in the palette
     /// its cells are drawn in.
-    fn shape_frames(&mut self, v: &View, form_list: Option<usize>, text: &TextSink, problems: &mut Problems) {
+    fn shape_frames(&mut self, v: &View, form_list: Option<usize>, emblem_frame: Option<usize>, text: &TextSink, problems: &mut Problems) {
         if !text.draws_shapes() {
             return;
         }
@@ -1475,6 +1475,26 @@ impl Window {
                 if cells.is_empty() {
                     continue;
                 }
+                // The frame map normally cuts out the emblem's tiles. Restore
+                // the continuous ring only when its entire animation is drawn.
+                let face = emblem_frame.and_then(|index| {
+                    let e = a.window_emblem.as_ref()?;
+                    let face = a.shapes.window_emblem.get(index)?;
+                    let (x, y) = (e.x as usize, e.y as usize);
+                    let (w, h) = (e.width as usize, e.height as usize);
+                    if m.parts.len() != 1 || x + w > COLUMNS || y + h > self.rows {
+                        return None;
+                    }
+                    for (k, entry) in e.frames.get(index)?.iter().enumerate() {
+                        if self.map[(y + k / w) * COLUMNS + x + k % w] != *entry {
+                            return None;
+                        }
+                    }
+                    for row in e.y..e.y + e.height {
+                        cells.extend((e.x..e.x + e.width).map(|col| [col, row]));
+                    }
+                    Some((face, ((8 * x) as f32, (8 * y + 4) as f32)))
+                });
                 for &[c, r] in &cells {
                     self.drawn_cells[r as usize * COLUMNS + c as usize] = true;
                 }
@@ -1491,7 +1511,12 @@ impl Window {
                 for item in crate::shapes::words(&shown, |p, c| palettes[p as usize & 15][c as usize & 15], text, &v.b.content, problems) {
                     self.labels.push((0, 0, COLUMNS, item));
                 }
-                let mut d = crate::shapes::drawn(&part.drawing, |p, c| palettes[p as usize & 15][c as usize & 15], (false, false), None);
+                let color = |p: u8, c: u8| palettes[p as usize & 15][c as usize & 15];
+                let mut d = crate::shapes::drawn(&part.drawing, color, (false, false), None);
+                if let Some((face, at)) = face {
+                    let symbol = crate::shapes::drawn(face, color, (false, false), None);
+                    d = crate::shapes::joined(vec![(d, (0.0, 0.0)), (symbol, at)]);
+                }
                 d.cells = Some(cells);
                 self.shapes.push((0, 0, COLUMNS, crate::shapes::item(d, (0, 0), (8 * COLUMNS as i32, 8 * self.rows as i32))));
             }
@@ -1764,18 +1789,20 @@ impl Window {
     /// The screen's own emblem on the window's map (EXE4's orb, 0x08020028),
     /// in the frame its turn's step shows: the step the emblem was drawn
     /// with this tick, else the screen's (0 at rest).
-    fn window_emblem(&mut self, v: &View) {
-        let Some(e) = &v.assets.window_emblem else { return };
+    fn window_emblem(&mut self, v: &View) -> Option<usize> {
+        let e = v.assets.window_emblem.as_ref()?;
         self.tiles.put(e.first_tile, &e.tiles);
         let look = window_look(v.layer);
         let step = look.drawn.emblem.map_or(look.spin, |(_, spin)| spin);
-        let Some(frame) = e.frames.get(e.frame(step as usize)) else { return };
+        let index = e.frame(step as usize);
+        let frame = e.frames.get(index)?;
         for (k, entry) in frame.iter().enumerate() {
             let (x, y) = (e.x as usize + k % e.width as usize, e.y as usize + k / e.width.max(1) as usize);
             if x < COLUMNS && y < self.rows {
                 self.map[y * COLUMNS + x] = *entry;
             }
         }
+        Some(index)
     }
 
     /// A button's cells at its own place on the window's map
