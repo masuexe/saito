@@ -827,6 +827,33 @@ fn decided(b: &Battle) -> bool {
             && matches!(b.fight.state, fight::WIN | fight::LOSE | fight::DRAW | fight::JUDGE))
 }
 
+// OSS NetBattle strip (B6XJ OV0 0x020682D8), below the HP row.
+fn remaining_turns(b: &Battle, assets: &Bundle, layer: &mut Layer, base_x: i32) {
+    if !b.hud_hidden.hp_box
+        && assets.custom.remaining_turns.len() >= 18
+        && b.setup.settings.effects & saito_battle::setup::effects::LINK != 0
+        && !b.round.max_mode
+    {
+        let max_turn = b.game_rules().flow.max_mode_turn.unwrap_or(16);
+        let rem = max_turn.saturating_sub(b.round.turn);
+        if rem > 0 {
+            let pal = assets.custom.frame_palettes.first().unwrap_or(&assets.hud.hp_palettes[0]);
+            let tens = (rem / 10) as usize;
+            let ones = (rem % 10) as usize;
+            for col in 0..8usize {
+                let tile_idx = match col {
+                    2 if tens > 0 => 8 + tens,
+                    3 => 8 + ones,
+                    _ => col,
+                };
+                if let Some(tile) = assets.custom.remaining_turns.get(tile_idx) {
+                    layer.draw_tile(tile, pal, base_x + 8 * col as i32, 16, false, false);
+                }
+            }
+        }
+    }
+}
+
 /// While the navis change form the HUD steps aside: the mugshot from the
 /// start of the fade out, the HP box and gauge once the screen is dark.
 /// The mugshot of a player who chose a form on the custom screen is gone
@@ -932,34 +959,10 @@ pub fn draw<'a>(
         }
     }
 
-    // OSS NetBattle remaining-turns strip (`B6XJ OV0 0x020682D8`): 8x1 tiles
-    // directly beneath and left-aligned with the shifted HP box (`col = 1, row = 2`,
-    // matching `0x02069064` HP box at `col = 1, row = 0`) while Custom Screen is open.
-    if open
-        && !hide_boxes
-        && !b.hud_hidden.hp_box
-        && assets.custom.remaining_turns.len() >= 18
-        && b.setup.settings.effects & saito_battle::setup::effects::LINK != 0
-        && !b.round.max_mode
-    {
-        let max_turn = b.game_rules().flow.max_mode_turn.unwrap_or(16);
-        let rem = max_turn.saturating_sub(b.round.turn);
-        if rem > 0 {
-            let pal = assets.custom.frame_palettes.first().unwrap_or(&hud.hp_palettes[0]);
-            let base_x = seat.x(shift, 64);
-            let tens = (rem / 10) as usize;
-            let ones = (rem % 10) as usize;
-            for col in 0..8usize {
-                let tile_idx = match col {
-                    2 if tens > 0 => 8 + tens,
-                    3 => 8 + ones,
-                    _ => col,
-                };
-                if let Some(tile) = assets.custom.remaining_turns.get(tile_idx) {
-                    layer.draw_tile(tile, pal, base_x + 8 * col as i32, 16, false, false);
-                }
-            }
-        }
+    // Two half-screen HUDs are clipped independently. Draw their shared
+    // turn count after clipping, together with the selection timer.
+    if open && !hide_boxes && seat.shows != Shows::Half {
+        remaining_turns(b, assets, layer, seat.x(shift, 64));
     }
 
     // Custom gauge, top center (one on a screen of both: the gauge is the
@@ -2175,6 +2178,12 @@ fn time_left(layer: &mut Layer, text: &mut TextSink, hud: &Hud, left: u16, at: T
 /// both where both players choose (C1): the screen's that ends first, once,
 /// over the windows' edges.
 pub fn time_between(b: &Battle, assets: &Bundle, layer: &mut Layer, text: &mut TextSink, problems: &mut Problems) {
+    if [0, 1].into_iter().any(|side| custom_open(b, side)) {
+        let kept = layer.anchor;
+        layer.keep_to(Anchor::TOP);
+        remaining_turns(b, assets, layer, (crate::compose::WIDTH as i32 - 64) / 2);
+        layer.keep_to(kept);
+    }
     let hud = &assets.hud;
     if let Some(left) = [0, 1].into_iter().filter_map(|side| b.custom_time_left(side)).min() {
         // (Kept to the top with the windows it is between.)
@@ -4737,6 +4746,15 @@ mod tests {
         // Column 7 (tile 7 -> color 8) ends at shift + 56..64; shift + 64 must remain clear.
         assert_eq!(layer.pixels[row + shift + 56], frame_pal[8]);
         assert_eq!(layer.pixels[row + shift + 64], 0x8000);
+
+        let mut shared_layer = Layer::new(1, 3);
+        time_between(&b, &assets, &mut shared_layer, &mut text, &mut problems);
+        let center = row + crate::compose::WIDTH / 2;
+        assert_eq!(shared_layer.pixels[center - 32], frame_pal[1]);
+        assert_eq!(shared_layer.pixels[center - 16], frame_pal[10]);
+        assert_eq!(shared_layer.pixels[center - 8], frame_pal[14]);
+        assert_eq!(shared_layer.pixels[center + 31], frame_pal[8]);
+        assert_eq!(shared_layer.pixels[row..row + crate::compose::WIDTH].iter().filter(|&&p| p != 0x8000).count(), 64);
     }
 
     /// S-351: On Fill Screen, opponent HP numbers and stacked chip icons must not
