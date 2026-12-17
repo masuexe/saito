@@ -577,6 +577,8 @@ tournament-gold = { name = "锦标赛・金" }
 "banner.healnavi-win" = "HEEL NAVI WIN!"
 "banner.normalnavi-win" = "NORMAL NAVI WIN!"
 "pause" = "PAUSE"
+"bonus.attack" = "攻击"
+"bonus.navi" = "领航员"
 "waiting" = "战术变更中…"
 "gauge.custom" = "CUSTOM"
 "turn-limit" = "FINAL TURN"

@@ -241,6 +241,9 @@ function hud.hud(rom: Rom, names: AssetNames): Hud
         gba.tiles(rom, rom:u32(TIMES_GLYPH_PTR), 0x40),
         gba.tiles(rom, rom:u32(TWO_GLYPH_PTR), 0x40),
     })
+    -- BR4J 0x08015834 copies three tiles and clears the fourth for each 32x8 object.
+    local blank = gba.tiles(rom, rom:u32(0x0801_58A4), 0x20)
+    local amounts = rom:u32(0x0801_5890)
     local pause = gba.tiles(rom, rom:u32(PAUSE_PTR), 0x140):pick({ 0, 4, 1, 5, 2, 6, 3, 7, 8, 9 })
     local digits = gba.tiles(rom, rom:u32(ENEMY_DIGITS_FIRST_PTR), 0x40 * 10)
     local banner_palette = hud.palette(rom, rom:u32(BANNER_PALETTE_PTR))
@@ -319,6 +322,13 @@ function hud.hud(rom: Rom, names: AssetNames): Hud
             cursor_top = gba.tiles(rom, rom:u32(0x0801_6558), 3 * 0x100),
             cursor_sides = gba.tiles(rom, rom:u32(0x0801_6564), 2 * 0x40),
             cursor_palette = hud.palette(rom, rom:u32(0x0801_7AF0)),
+            bonus_rows = gba.join({
+                gba.tiles(rom, rom:u32(0x0801_5888), 0x60), blank,
+                gba.tiles(rom, rom:u32(0x0801_588C), 0x60), blank,
+                gba.tiles(rom, amounts, 0x60), blank,
+                gba.tiles(rom, amounts + 0x60, 0x60), blank,
+                gba.tiles(rom, amounts + 0xC0, 0x60), blank,
+            }),
         },
         layout = {
             pause = PAUSE_AT,
