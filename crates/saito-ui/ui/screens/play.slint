@@ -540,16 +540,22 @@ component BuildCard inherits Rectangle {
     in property <length> tools;
     property <length> pad: 14px;
     property <length> words-x: root.usable ? root.pad + 76px : root.pad;
+    // Full-body sprites need a column beside the stats. Mugshots keep the
+    // shallow header above the row of Crosses or Souls.
+    property <bool> sprite: root.sheet.face.height * 2 > root.sheet.face.width;
+    property <length> details-x: root.sprite ? root.words-x : root.pad;
     property <string> hp: root.sheet.stats.length == 0 ? "" : "\{@tr("HP")} \{root.sheet.stats[0].value}";
     property <string> chips: "\{@tr("Chips")} \{root.sheet.count}";
     property <string> ruleset: root.build.ruleset == "" ? "" : root.build.ruleset-missing ? @tr("{} (missing)", root.build.ruleset) : root.build.ruleset;
     PanelBack { }
 
     Image {
-        x: root.pad;
-        y: root.pad + 2px;
-        width: 64px;
-        height: 32px;
+        // Allow 2× for the tallest sprite (48 rows), with a common baseline
+        // for the shorter canvases in EXE1–3.
+        x: root.pad + (64px - self.width) / 2;
+        y: root.sprite ? (root.height + 96px) / 2 - self.height : root.pad + 2px;
+        width: root.sprite ? 72px : 64px;
+        height: root.sprite ? min(96px, self.source.height * 2px) : 32px;
         visible: root.usable;
         source: root.sheet.face;
         image-fit: contain;
@@ -581,7 +587,7 @@ component BuildCard inherits Rectangle {
 
     // Its forms: their faces, each with its version's mark under it (as the overview's), as many as the row holds.
     for form[i] in root.sheet.forms: Rectangle {
-        x: root.pad + i * 38px;
+        x: root.details-x + i * 38px;
         y: 62px;
         width: 32px;
         height: 20px;
@@ -605,9 +611,9 @@ component BuildCard inherits Rectangle {
     }
 
     Text {
-        x: root.pad;
+        x: root.details-x;
         y: 88px;
-        width: parent.width - 2 * root.pad;
+        width: parent.width - self.x - root.pad;
         height: 18px;
         visible: root.usable;
         text: root.ruleset == "" ? @tr("{} · {}", root.hp, root.chips) : @tr("{} · {}", @tr("{} · {}", root.hp, root.chips), root.ruleset);
@@ -619,9 +625,9 @@ component BuildCard inherits Rectangle {
     }
 
     Text {
-        x: root.pad;
+        x: root.details-x;
         y: 110px;
-        width: parent.width - 2 * root.pad;
+        width: parent.width - self.x - root.pad;
         height: 18px;
         visible: root.usable;
         text: "\{@tr("Abilities")} \{root.sheet.abilities.length == 0 ? @tr("None") : I18n.join(root.sheet.abilities)}";

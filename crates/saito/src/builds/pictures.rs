@@ -90,16 +90,19 @@ impl Pictures {
         }
     }
 
-    /// Tallest cropped battle-sprite height across all forms in this game, so
-    /// sprite-based character previews (e.g. OSS EXE MegaMan vs SF MegaMan)
-    /// share a ground-anchored height and render at identical pixel scale.
+    /// Keep all forms on a common baseline. EXE1–3 and OSS share a canvas
+    /// tall enough for Star MegaMan, so fractional display scales round the
+    /// same way when switching games.
     fn sprite_preview_height(&self) -> Option<usize> {
         if let Some(h) = self.preview_height.get() {
             return (h > 0).then_some(h);
         }
         let content = self.ready.content();
         let graphics = self.graphics.view();
-        let mut max_h = 0usize;
+        let mut max_h = match content.game() {
+            "exe1" | "exe2" | "exe3" | "oss" => 48,
+            _ => 0,
+        };
         for f in &content.defs.forms {
             let f = &f.record;
             if let Some(img) = pictures::sprite_frame(&graphics, content, f.sprite, f.idle_anim, f.palette) {
