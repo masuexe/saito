@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="192" height="128" viewBox="0 0 24 16">
+<rect x="0" y="0" width="24" height="16" fill="#f7efce" data-color="1"/>
+<rect x="1" y="2" width="22" height="13" fill="#5a6b6b" data-color="14"/>
+<rect x="2" y="3" width="20" height="11" fill="#b5adad" data-color="2"/>
+<rect x="3" y="4" width="18" height="9" fill="#f7efce" data-color="1"/>
+<text data-font="lettering" font-weight="500" data-words="window.add" data-box="3.5 5 17 7" fill="#b5adad" data-color="2" x="3.5" y="12" font-size="9.33" textLength="17">ADD</text>
+</svg>

@@ -88,6 +88,7 @@ impl Bundle {
     pub fn drawings(&self) -> Vec<&shapes::Drawing> {
         let mut out: Vec<&shapes::Drawing> = Vec::new();
         out.extend(self.hud.shapes.drawings());
+        out.extend(self.hud.languages.iter().filter_map(|(_, l)| l.waiting_shape.as_ref()));
         out.extend(self.custom.shapes.drawings());
         let banners = self.hud.banners.iter().chain(self.hud.languages.iter().flat_map(|(_, l)| l.banners.iter().flatten()));
         for b in banners {
@@ -646,6 +647,9 @@ pub struct HudLayout {
     /// "PAUSE"'s place (its first glyph's x and y: EXE6's `sub_801C9E4`
     /// (100, 63); EXE4's 0x0801554C (100, 64)).
     pub pause: (u8, u8),
+    /// Top left of the complete waiting label, including transparent margins.
+    /// When omitted the label starts at column 22 or hugs the right edge.
+    pub waiting: Option<(u8, u8)>,
     /// The priority the HP numbers under objects are drawn at (EXE6's
     /// `sub_801C202`: 2; EXE4's 0x08014EB8: 1).
     pub hp_number_priority: u8,
@@ -701,6 +705,7 @@ impl Default for HudLayout {
     fn default() -> Self {
         HudLayout {
             pause: (100, 63),
+            waiting: None,
             hp_number_priority: 2,
             navi_hp_dy: 0,
             hud_priority: 1,

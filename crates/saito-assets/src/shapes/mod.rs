@@ -50,6 +50,10 @@ pub struct Words {
     pub shadow: Option<u8>,
     pub slant: i16,
     pub lettering: bool,
+    /// Weight on the lettering font's variable axis, if the drawing specifies it.
+    pub weight: Option<u16>,
+    /// Additional space between letters before fitting, in frame pixels.
+    pub spacing: u8,
 }
 
 impl Drawing {
@@ -110,6 +114,8 @@ pub struct GaugeCells {
 pub struct HudShapes {
     /// The HP box (6x2 cells) with its digits' cells blank.
     pub hp_box: Option<Drawing>,
+    /// A framed waiting message, including its lettering box (EXE1).
+    pub waiting: Option<Drawing>,
     /// The gauge's frame (18x2 cells), its letters off, the fill's cells
     /// holes in it.
     pub gauge_frame: Option<MapDrawing>,
@@ -143,7 +149,7 @@ impl HudShapes {
     pub fn drawings(&self) -> Vec<&Drawing> {
         let maps = self.gauge_frame.iter().chain(self.chatbox.iter().flatten()).flat_map(|m| m.parts.iter().map(|p| &p.drawing));
         let cells = self.gauge_cells.iter().flat_map(|g| [&g.empty, &g.filled].into_iter().chain(&g.full).chain(&g.l_or_r));
-        let one = [&self.hp_box, &self.count_blank, &self.count_box, &self.navi_box, &self.mugshot_frame, &self.mugshot_box_frame].into_iter().flatten();
+        let one = [&self.hp_box, &self.waiting, &self.count_blank, &self.count_box, &self.navi_box, &self.mugshot_frame, &self.mugshot_box_frame].into_iter().flatten();
         maps.chain(cells).chain(one).chain(self.mugshot_boxes.iter().flatten()).chain(&self.chatbox_arrow).collect()
     }
 }
@@ -245,13 +251,19 @@ pub struct CustomShapes {
     /// each of the form list window's (`form_list_maps`).
     pub window_maps: Vec<Option<MapDrawing>>,
     pub form_list_maps: Vec<Option<MapDrawing>>,
+    /// The spinning face inside the window's fixed ring, in WindowEmblem frame order.
+    pub window_emblem: Vec<Drawing>,
     /// The picked column's cells (empty, filled; 8x16 each, as their tiles
-    /// are, unflipped).
+    /// are, unflipped), followed by the right edge when it has its own art.
     pub column_cells: Vec<Drawing>,
     /// An empty slot's box (16x16) and a slot's code's plate with no
     /// letter (16x8).
     pub empty_icon: Option<Drawing>,
+    /// Optional separate empty box for the picked column (OSS).
+    pub empty_column_icon: Option<Drawing>,
     pub slot_code: Option<Drawing>,
+    /// The link battle counter below the HP box, with a separate number.
+    pub remaining_turns: Option<Drawing>,
     /// The frame round an element's icon (16x16): its symbol is drawn
     /// over it, inside its ring (`CustomScreen::element_inside`).
     pub element_frame: Option<Drawing>,
@@ -284,8 +296,8 @@ impl CustomShapes {
     /// Every drawing it has.
     pub fn drawings(&self) -> Vec<&Drawing> {
         let maps = self.window_maps.iter().chain(&self.form_list_maps).flatten().flat_map(|m| m.parts.iter().map(|p| &p.drawing));
-        let sets = self.column_cells.iter().chain(&self.cursor).chain(&self.form_list_cursor).chain(&self.name_bar).chain(&self.regular);
-        let one = [&self.empty_icon, &self.slot_code, &self.element_frame, &self.form_name_bar].into_iter().flatten();
+        let sets = self.window_emblem.iter().chain(&self.column_cells).chain(&self.cursor).chain(&self.form_list_cursor).chain(&self.name_bar).chain(&self.regular);
+        let one = [&self.remaining_turns, &self.empty_icon, &self.empty_column_icon, &self.slot_code, &self.element_frame, &self.form_name_bar].into_iter().flatten();
         let buttons = self.buttons.iter().flat_map(|(_, sets)| sets.iter());
         maps.chain(sets).chain(one).chain(buttons).chain(self.pictures.iter().map(|(_, d)| d)).collect()
     }

@@ -369,6 +369,8 @@ function hud.hud(set: Set, names: AssetNames): Hud
 
     h.layout = {
         pause = { 100, 72 },
+        -- AREE 0x08017D58 / AREJ 0x08017CCC: two non-affine 32x16 OBJs.
+        waiting = { 148, 64 },
         navi_hp_dy = -50,
         font_outlined = true,
         chatbox_text = { 0x33, 0x6C },

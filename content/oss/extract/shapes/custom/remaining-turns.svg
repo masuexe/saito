@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="64" viewBox="0 0 64 8">
+<path d="M0 2 H64 L59 7 H0 Z" fill="#848c94" data-color="10"/>
+<text data-words="before" data-box="1 1 19 6" data-color="5" data-rim="15" fill="#f7f7f7" x="1" y="7" font-size="8" textLength="19">あと</text>
+<text data-words="number" data-box="23 1 12 6" data-color="4" data-rim="15" fill="#fff729" x="23" y="7" font-size="8" textLength="12">15</text>
+<text data-words="after" data-box="38 1 19 6" data-color="5" data-rim="15" fill="#f7f7f7" x="38" y="7" font-size="8" textLength="19">ターン</text>
+</svg>

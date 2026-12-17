@@ -3,6 +3,12 @@ language = "ja"
 [game]
 name = "EXE1"
 
+[lettering]
+"waiting" = "カスタム中…"
+"window.chip-select" = "CHIP SELECT"
+"window.ok" = "OK"
+"window.add" = "ADD"
+
 [battle_themes]
 operation = "オペレーション"
 net-battle = "ネットバトル"

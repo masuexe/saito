@@ -373,8 +373,7 @@ function custom.custom(set: Set, names: AssetNames): CustomScreen
             form_names_at = { 1, 1 },
             name_uses_dialogue_font = true,
         },
-        -- "CHIP SELECT" label over the dealt slots (row 12 cols 5..9: tiles 0x14..0x18, color 5 on plate).
-        labels = { { name = "chip-select", first = 0x14, last = 0x18, top = 3, bottom = 6, letters = { 5 } } },
+        labels = {}, -- The window drawing supplies CHIP SELECT.
         buttons = { { name = custom.ADD_BUTTON, value = add_button } },
         window_tiles = window_tiles,
         window_maps = { window_map },

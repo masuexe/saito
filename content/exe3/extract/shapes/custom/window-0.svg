@@ -1,15 +1,15 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="960" height="1280" viewBox="0 0 120 160">
 <!-- EXE3 custom window frame (120x160, palette 9): white main panel, dark/gray chip preview frame, picked-column orb housing with gold ring, bottom housing with tab, OK button, and beveled blue outer frame. -->
-<!-- Top main white panel (x=8..87, top-right beveled 45 degrees from (81,0) to (87,6)) and its right drop shadow/rim -->
-<path d="M8 0 H81.5 L87 5.5 V98 H88 V104 H0 V80 H8 Z" fill="#f0f8f8" data-color="1" data-palette="9"/>
+<!-- Top main white panel (x=0..87, top-right beveled 45 degrees from (81,0) to (87,6)) and its right drop shadow/rim -->
+<path d="M0 0 H81.5 L87 5.5 V98 H88 V104 H0 Z" fill="#f0f8f8" data-color="1" data-palette="9"/>
 <!-- Left margin white ground beside chip slots -->
 <rect x="0" y="104" width="8" height="49" fill="#f0f8f8" data-color="1" data-palette="9"/>
 <!-- Bottom right white ground around OK button, ADD button margin (x=112), picked-column bevel (y=110), and bottom edge -->
 <rect x="88" y="110" width="30" height="43" fill="#f0f8f8" data-color="1" data-palette="9"/>
 <rect x="5" y="152" width="108" height="1" fill="#f0f8f8" data-color="1" data-palette="9"/>
 <!-- Chip preview frame (dark outline 9, gray border 8, transparent art hole x=8..71 y=8..79, code x=8..15, element x=24..39, digits x=48..71) -->
-<path fill-rule="evenodd" d="M8 7 H78 V98 H2 V80 H8 Z M8 8 H72 V80 H8 Z M8 80 H16 V96 H8 Z M24 80 H40 V96 H24 Z M48 80 H72 V96 H48 Z" fill="#282828" data-color="9" data-palette="9"/>
-<path fill-rule="evenodd" d="M3 80 H8 V96 H72 V8 H77 V97 H3 Z" fill="#d8d8e0" data-color="8" data-palette="9"/>
+<path fill-rule="evenodd" d="M2 7 H78 V98 H2 Z M8 8 H72 V80 H8 Z M8 80 H16 V96 H8 Z M24 80 H40 V96 H24 Z M48 80 H72 V96 H48 Z" fill="#282828" data-color="9" data-palette="9"/>
+<path fill-rule="evenodd" d="M3 8 H8 V96 H72 V8 H77 V97 H3 Z" fill="#d8d8e0" data-color="8" data-palette="9"/>
 <!-- Main panel right drop shadow (4) and lit rim (3) -->
 <path d="M81 0 H82.414 L87 4.586 V98 H86 V5.586 L81 0.586 Z" fill="#6070c0" data-color="4" data-palette="9"/>
 <rect x="87" y="4" width="1" height="94" fill="#7898d8" data-color="3" data-palette="9"/>
