@@ -317,6 +317,27 @@ mod tests {
     }
 
     #[test]
+    fn rotating_emblem_keeps_its_center_in_the_socket() {
+        let drawing = saito_assets::shapes::from_svg(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><circle cx="8.5" cy="7.5" r="6" data-color="1"/></svg>"#,
+        ).unwrap();
+        let mut r = Rasters::default();
+        let mut images = Images::default();
+        r.prepare_all(&Arc::new(vec![drawing.clone()]), 2.0);
+        for matrix in [[256, 0, 0, 256], [0, 256, -256, 0], [-128, 0, 0, -128]] {
+            let pose = crate::custom::emblem_pose(matrix);
+            let face = r.tinted(&mut images, &drawing, &[0xffffff], (false, false), (2.0, 1.0), Some(pose)).unwrap();
+            let bounds = |axis: fn(usize) -> usize| {
+                let points = face.px.iter().enumerate().filter(|(_, pixel)| pixel.1 > 127).map(|(i, _)| axis(i));
+                (points.clone().min().unwrap(), points.max().unwrap() + 1)
+            };
+            let (left, right) = bounds(|i| i % 64);
+            let (top, bottom) = bounds(|i| i / 64);
+            assert_eq!((left + right, top + bottom), (68, 62));
+        }
+    }
+
+    #[test]
     fn affine_sprites_use_the_inverse_matrix_and_cache_separate_poses() {
         use saito_assets::shapes::SpriteTransform;
         let drawing = saito_assets::shapes::from_svg(
@@ -326,7 +347,7 @@ mod tests {
         let mut images = Images::default();
         r.prepare_all(&Arc::new(vec![drawing.clone()]), 2.0);
         let mut face = |matrix| {
-            let pose = SpriteTransform { matrix, size: [32, 32] };
+            let pose = SpriteTransform { matrix, size: [32, 32], source_offset: [0; 2], destination_offset: [0; 2] };
             r.tinted(&mut images, &drawing, &[0xffffff], (false, false), (2.0, 1.0), Some(pose)).unwrap()
         };
         let flat = face([256, 0, 0, 256]);

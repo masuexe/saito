@@ -270,10 +270,13 @@ impl Parsed {
             let [a, b, c, d] = sprite.matrix.map(|n| n as f32 / 256.0);
             let inverse = Transform::from_row(a, c, b, d, 0.0, 0.0);
             if let Some(forward) = inverse.invert() {
+                let pivot = |size: u16, offset: i8| (size as f32 + offset as f32) / 2.0;
+                let [x, y] = sprite.source_offset;
+                let [u, v] = sprite.destination_offset;
                 transform = transform
-                    .pre_translate(width as f32 / 2.0, height as f32 / 2.0)
+                    .pre_translate(pivot(width, u), pivot(height, v))
                     .pre_concat(forward)
-                    .pre_translate(-(self.size[0] as f32) / 2.0, -(self.size[1] as f32) / 2.0);
+                    .pre_translate(-pivot(self.size[0], x), -pivot(self.size[1], y));
             }
         }
         let mut alpha = vec![0u8; w * h];

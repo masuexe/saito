@@ -15,10 +15,13 @@ mod svg;
 pub use svg::{Parsed, Raster, Share, coverage, from_svg, labels, paint, recolor, tiny_skia, work_done};
 
 /// A sprite's inverse 8.8 sampling matrix and destination box. The
-/// source drawing is centered in the box before it turns.
+/// source pivot maps to a fixed point in the box as the drawing turns.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct SpriteTransform {
     pub matrix: [i32; 4],
+    /// Offsets from the drawing and box centers, in half pixels.
+    pub source_offset: [i8; 2],
+    pub destination_offset: [i8; 2],
     pub size: [u16; 2],
 }
 

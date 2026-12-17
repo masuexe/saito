@@ -3585,10 +3585,7 @@ fn drawn_parts<'a>(parts: Vec<SpritePart<'a>>, drawings: &[saito_assets::shapes:
                 tags.push(Some(tag));
                 let (x, y) = (part.x, part.y);
                 let palette = part.palette;
-                let sprite = part.affine.map(|m| saito_assets::shapes::SpriteTransform {
-                    matrix: [m.pa, m.pb, m.pc, m.pd],
-                    size: [part.width as u16, part.height as u16],
-                });
+                let sprite = part.affine.map(|m| emblem_pose([m.pa, m.pb, m.pc, m.pd]));
                 let drawn = crate::shapes::make_drawing(d, |_, c| palette[c as usize & 15], (part.hflip, part.vflip), None, sprite);
                 text.push(Plane::Sprite(tag), crate::shapes::item(drawn, (x, y), (part.width as i32, part.height as i32)));
                 SpritePart { tiles: &BLANK_TILES, first_tile: 0, ..part }
@@ -3599,6 +3596,12 @@ fn drawn_parts<'a>(parts: Vec<SpritePart<'a>>, drawings: &[saito_assets::shapes:
             }
         })
         .collect()
+}
+
+/// Only the emblem turns. Map its center (8.5, 7.5) in the 16px drawing
+/// to the socket at (17, 15.5) in the 32px sprite, even as it scales.
+pub(crate) fn emblem_pose(matrix: [i32; 4]) -> saito_assets::shapes::SpriteTransform {
+    saito_assets::shapes::SpriteTransform { matrix, size: [32, 32], source_offset: [1, -1], destination_offset: [2, -1] }
 }
 
 /// The emblem (`sub_8029C08`): a 32x32 affine sprite with the navi's
@@ -4097,13 +4100,16 @@ pub(crate) fn draw<'a>(
         }
         // (A screen with an emblem of its own draws it on the window's map.)
         if let Some((x, spin)) = drawn.emblem.filter(|_| a.window_emblem.is_none()) {
-            let part = emblem_part(&v, emblem, x + peek_shift as u32, spin);
+            let navi = &b.content.defs.navi(screen_navi(b, side, screen)).key;
+            let face = a.shapes.emblems.iter().find(|(key, _)| key == navi);
+            // The original pixel nudges compensate for its off-center
+            // pivot. The drawing rotates about the socket directly.
+            let nudge = if face.is_some() && text.draws_shapes() { 0 } else { spin };
+            let part = emblem_part(&v, emblem, x + peek_shift as u32, nudge);
             if let Some(why) = known_emblem(b, graphics, side) {
                 // (Where the sprite is.)
                 problems.known(part.x, part.y, 32, 32, why);
             }
-            let navi = &b.content.defs.navi(screen_navi(b, side, screen)).key;
-            let face = a.shapes.emblems.iter().find(|(key, _)| key == navi);
             if let Some((_, d)) = face {
                 let parts = drawn_parts(vec![part], std::slice::from_ref(d), 16, text, &mut tags, queue.len());
                 queue.extend(parts);
