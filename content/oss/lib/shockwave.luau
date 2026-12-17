@@ -62,18 +62,21 @@ kind = new.kind {
             return
         end
         me.timer += 1
+        local lost_floor = not s.guts and me.timer < s.delay and not field.solid(me.panel_x, me.panel_y)
+        local expired = me.timer >= 24
         if not s.guts and not s.hit then
             local c = me.collision
             c:remove()
             if c.hit_flags ~= 0 then
                 me:hit_spark()
                 s.hit = true
-            else
+            elseif not lost_floor and not expired then
+                -- A retired wave's slot can be reused by a cube on another panel.
                 c:present()
                 field.highlight(me.panel_x, me.panel_y)
             end
         end
-        if not s.guts and me.timer < s.delay and not field.solid(me.panel_x, me.panel_y) then
+        if lost_floor then
             me:destroy()
             return
         end
@@ -81,7 +84,7 @@ kind = new.kind {
             spawn(me.alliance, me.panel_x + me.facing, me.panel_y, me.damage, s.delay, s.guts)
         end
         -- All variants retire on cue 1 before the end of the animation.
-        if me.timer >= 24 then
+        if expired then
             me:destroy()
         else
             me.sprite:step()

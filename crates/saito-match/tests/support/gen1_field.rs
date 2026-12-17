@@ -111,3 +111,51 @@ fn time_bomb_uses_the_upper_31_bits_for_the_row() {
         assert_eq!(b.objects.get(bomb).panel.y, 3 - (roll % 3) as u8, "seed {seed}");
     }
 }
+
+#[test]
+fn expired_shockwaves_cannot_leave_invisible_rock_cubes() {
+    // S-375: a wave crossing empty panels frees slots later reused by RockCube.
+    for side in 0..2 {
+        for chip in ["dynawave", "soniwave", "shokwave"] {
+            let mut b = field_battle(chip, side);
+            let advance = |b: &mut Battle, key, ticks| {
+                for t in 0..ticks {
+                    fight_tick_on_side(b, side, if t == 0 { key } else { 0 });
+                }
+            };
+            advance(&mut b, keys::A, 120);
+            let c = b.content.clone();
+            let rock = ids::chip(&c, c.game(), "rockcube").unwrap();
+            // First cast, replacement at the four-object limit, then natural expiry.
+            for count in [3, 4, 0] {
+                if count == 0 {
+                    advance(&mut b, 0, 950);
+                } else {
+                    chip_battle::inject_chip(&mut b, &c, side, rock);
+                    advance(&mut b, keys::A, 210);
+                }
+                let rocks = visible_sprites(&b, "rock");
+                assert_eq!(rocks.len(), count);
+                for x in 1..=6 {
+                    for y in 1..=3 {
+                        let visible = rocks.iter().any(|&r| {
+                            let p = b.objects.get(r).panel;
+                            (p.x, p.y) == (x, y)
+                        });
+                        assert_eq!(
+                            b.collision.panel_self_flags(x, y) & 0x0080_0000 != 0,
+                            visible,
+                            "{chip} side {side} with {count} rocks at ({x}, {y})"
+                        );
+                    }
+                }
+            }
+            let victim = b.player(1 - side as u8).unwrap();
+            let hp = b.objects.get(victim).hp;
+            advance(&mut b, keys::B, 40);
+            assert!(b.objects.get(victim).hp < hp, "{chip} blocked a shot after all cubes expired");
+            advance(&mut b, keys::RIGHT, 20);
+            assert_eq!(b.objects.get(b.player(side as u8).unwrap()).panel.x, [3, 4][side]);
+        }
+    }
+}
