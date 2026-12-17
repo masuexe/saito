@@ -12,8 +12,8 @@
 <path d="M3 -1 H4 V56 L3 55 Z" fill="#f7ffff" data-color="8"/>
 <rect x="108" y="16" width="2" height="32" fill="#4263bd" data-color="9"/>
 <path d="M7 3 H103 V1 H106 V55 A3 3 0 0 1 103 58 H10 A3 3 0 0 1 7 55 Z" fill="#f7ffff" data-color="8"/>
-<path d="M7 2 A2 2 0 0 1 9 0 H105 V55 A2 2 0 0 1 103 57 H9 A2 2 0 0 1 7 55 Z" fill="#84ade6" data-color="2"/>
-<rect x="8" y="1" width="97" height="56" rx="2" fill="#002142" data-color="15"/>
+<path d="M7 0 H105 V55 A2 2 0 0 1 103 57 H9 A2 2 0 0 1 7 55 Z" fill="#84ade6" data-color="2"/>
+<path d="M8 1 H105 V55 A2 2 0 0 1 103 57 H10 A2 2 0 0 1 8 55 Z" fill="#002142" data-color="15"/>
 <!-- Five fixed ruler marks, from far to near. -->
 <g transform="translate(8 19)">
 <path d="M2 0 H6 V1 H3.4 V2 H5.4 L6 2.6 V4.4 L5.4 5 H2 V4 H4.6 V3 H2 Z" fill="#f7f7ff" data-color="3" transform="translate(4 0)"/>

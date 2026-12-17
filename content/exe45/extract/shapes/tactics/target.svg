@@ -12,7 +12,7 @@
 <path d="M3 -1 H4 V64 L3 63 Z" fill="#f7ffff" data-color="8"/>
 <rect x="108" y="16" width="2" height="40" fill="#4263bd" data-color="9"/>
 <path d="M7 3 H103 V1 H106 V63 A3 3 0 0 1 103 66 H10 A3 3 0 0 1 7 63 Z" fill="#f7ffff" data-color="8"/>
-<path d="M7 2 A2 2 0 0 1 9 0 H105 V63 A2 2 0 0 1 103 65 H9 A2 2 0 0 1 7 63 Z" fill="#84ade6" data-color="2"/>
-<rect x="8" y="1" width="97" height="64" rx="2" fill="#002142" data-color="15"/>
+<path d="M7 0 H105 V63 A2 2 0 0 1 103 65 H9 A2 2 0 0 1 7 63 Z" fill="#84ade6" data-color="2"/>
+<path d="M8 1 H105 V63 A2 2 0 0 1 103 65 H10 A2 2 0 0 1 8 63 Z" fill="#002142" data-color="15"/>
 </g>
 </svg>
