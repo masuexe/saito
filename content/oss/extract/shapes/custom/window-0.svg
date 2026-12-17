@@ -86,7 +86,7 @@
 <path d="M98 172 l2 -2 h2 l2 2 Z" fill="#b5bdbd" data-color="2" data-palette="9"/>
 <path d="M17 109 H59 L64 114 L60 118 H16 L12 114 Z" fill="#f7a500" data-color="12" data-palette="9"/>
 <path d="M18 110 H58 L61.5 113.5 L58 117 H18 L14.5 113.5 Z" fill="#292929" data-color="3" data-palette="9"/>
-<text data-words="window.chip-select" data-box="19 111 38 5" fill="#e7efef" data-color="1" data-palette="9" x="19" y="116" font-size="6.67" textLength="38">CHIP SELECT</text>
+<text data-font="lettering" font-weight="600" data-words="window.chip-select" data-box="19 111 38 5" fill="#e7efef" data-color="1" data-palette="9" x="19" y="116" font-size="6.67" textLength="38">CHIP SELECT</text>
 <!-- OK key. -->
 <rect x="89" y="136" width="23" height="16" rx="1.5" fill="#63636b" data-color="14" data-palette="9"/>
 <rect x="90" y="137" width="21" height="14" rx="1.5" fill="#ef314a" data-color="9" data-palette="9"/>

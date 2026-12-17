@@ -40,17 +40,22 @@ fn classic_panels_and_link_labels() {
         for label in ["CHIP SELECT", "OK", "ADD"] {
             assert_eq!(panel.iter().filter(|t| t.text == label).count(), 1, "{game} {label}");
         }
-        if matches!(game, "exe1" | "exe2") {
-            // Center the outlines, including the space between O and K.
+        if matches!(game, "exe1" | "exe2" | "oss") {
+            // Center the outlines on each plate, including the space between O and K.
             let mut text = saito_render::vfont::TextRenderer::new(loaded.font.clone().unwrap());
-            for name in ["OK", "ADD"] {
+            let labels: &[(&str, f32)] = if game == "oss" {
+                &[("CHIP SELECT", 38.0)]
+            } else {
+                &[("CHIP SELECT", 60.0), ("OK", 100.0), ("ADD", 100.0)]
+            };
+            for &(name, expected) in labels {
                 let item = panel.iter().find(|t| t.text == name).unwrap();
                 let saito_render::vfont::Role::Lettering(style) = item.role else { panic!("{game} {name}") };
                 assert_eq!(style.font, saito_render::vfont::LetteringFont::Display);
                 assert!(style.weight < saito_render::vfont::Lettering::BOLD);
                 let (lo, hi) = text.ink_extent(name, item.role, item.rect.w).unwrap();
                 let center = item.rect.x as f32 + item.fine.0 as f32 / 65536.0 + (lo + hi) / 2.0;
-                assert!((center - 100.0).abs() < 0.01, "{game} {name} centered at {center}");
+                assert!((center - expected).abs() < 0.01, "{game} {name} centered at {center}");
                 if name == "OK" {
                     let (left, right) = text.ink_extent("O", item.role, item.rect.w).unwrap();
                     let (start, end) = text.ink_extent("K", item.role, item.rect.w).unwrap();

@@ -25,9 +25,9 @@
 <path d="M94 104 H114 V107 H94 Z" fill="#5a6b6b" data-color="14" data-palette="9"/>
 <path d="M95 104 H113 V105 H95 Z M94 107 H114 V108 H94 Z" fill="#524a52" data-color="15" data-palette="9"/>
 <path d="M94 110 H113 V112 H96 Z" fill="#b5adad" data-color="2" data-palette="9"/>
-<!-- The CHIP SELECT legend is supplied by the window label. -->
 <rect x="39" y="97" width="42" height="7" fill="#f78c00" data-color="12" data-palette="9"/>
 <rect x="40" y="98" width="40" height="6" fill="#524a52" data-color="15" data-palette="9"/>
+<text data-font="lettering" font-weight="600" data-words="window.chip-select" data-box="41 99 38 4" fill="#f7f7f7" data-color="5" data-palette="9" x="41" y="103" font-size="5.33" textLength="38">CHIP SELECT</text>
 <!-- OK key with light and dark bevels. -->
 <rect x="89" y="115" width="22" height="18" fill="#292929" data-color="3" data-palette="9"/>
 <rect x="90" y="116" width="20" height="16" fill="#ef314a" data-color="9" data-palette="9"/>
