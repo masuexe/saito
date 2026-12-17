@@ -1054,6 +1054,26 @@ mod tests {
         renderer.set_strings(zh.clone());
         renderer.set_enhancements(Enhancements { text: true, hud: false, motion: false, fill: false, ..Enhancements::NONE }, Some(vfont.clone()));
         dump(&mut renderer, &b, "tactics_target_zh");
+        // A tactics hand is read-only. Its labels stay aligned with the
+        // bottom of the frame even though the menu stays at the top.
+        let row_names = |renderer: &mut Renderer, b: &Battle| {
+            let frame = renderer.render(b, [None, None]);
+            assert!(renderer.real_op_row().is_none());
+            let (x, y) = frame.size.origin(Anchor::BOTTOM);
+            [0, 1, 2].map(|slot| {
+                let rect = Rect::new(x + 8 + 80 * slot, y + 144, 64, 16);
+                frame.text.iter().any(|t| t.rect == rect && t.role == Role::FittedCell)
+            })
+        };
+        assert_eq!(row_names(&mut renderer, &b), [true; 3]);
+        renderer.size = crate::compose::Size::new(320, 200);
+        renderer.set_enhancements(Enhancements { text: true, fill: true, ..Enhancements::NONE }, Some(vfont.clone()));
+        assert_eq!(row_names(&mut renderer, &b), [true; 3]);
+        dump(&mut renderer, &b, "tactics_target_wide");
+        renderer.consoles = crate::seat::Consoles::Both;
+        assert_eq!(row_names(&mut renderer, &b), [false; 3]);
+        renderer.consoles = crate::seat::Consoles::One;
+        renderer.size = crate::compose::Size::ORIGINAL;
 
         // Switch back to ja pixel-art for remaining screens.
         renderer.set_strings(None);
@@ -1066,6 +1086,22 @@ mod tests {
         renderer.set_strings(zh.clone());
         renderer.set_enhancements(Enhancements { text: true, ..Enhancements::NONE }, Some(vfont.clone()));
         dump(&mut renderer, &b, "tactics_chipinfo_zh");
+        let mut inspecting = b.clone();
+        let TacticsPhase::ChipInfo { slot, .. } = inspecting.tactics.as_ref().unwrap().sides[0].phase else { panic!("R opens chip info") };
+        for _ in 0..31 {
+            step(&mut inspecting, 0, 0);
+            renderer.observe(&inspecting);
+        }
+        assert_eq!(row_names(&mut renderer, &inspecting), [true; 3]);
+        // Navigation reads joypad repeat, which fires on the first held
+        // frame after the initial press. The old name blinks off first.
+        step(&mut inspecting, keys::RIGHT, 0);
+        renderer.observe(&inspecting);
+        assert_eq!(row_names(&mut renderer, &inspecting), [0, 1, 2].map(|i| i != slot));
+        step(&mut inspecting, keys::RIGHT, 0);
+        renderer.observe(&inspecting);
+        assert!(matches!(inspecting.tactics.as_ref().unwrap().sides[0].phase, TacticsPhase::ChipInfo { slot: next, .. } if next != slot));
+        assert_eq!(row_names(&mut renderer, &inspecting), [true; 3]);
         renderer.set_strings(None);
         renderer.set_enhancements(Enhancements::NONE, None);
         step(&mut b, keys::B, 0);
@@ -1097,6 +1133,7 @@ mod tests {
         renderer.set_strings(zh.clone());
         renderer.set_enhancements(Enhancements { text: true, ..Enhancements::NONE }, Some(vfont.clone()));
         dump(&mut renderer, &b, "tactics_distance_zh");
+        assert_eq!(row_names(&mut renderer, &b), [true; 3]);
         renderer.set_strings(None);
         renderer.set_enhancements(Enhancements::NONE, None);
 
@@ -1113,5 +1150,6 @@ mod tests {
         renderer.set_strings(zh);
         renderer.set_enhancements(Enhancements { text: true, ..Enhancements::NONE }, Some(vfont.clone()));
         dump(&mut renderer, &b, "tactics_prompt_zh");
+        assert_eq!(row_names(&mut renderer, &b), [false; 3]);
     }
 }
