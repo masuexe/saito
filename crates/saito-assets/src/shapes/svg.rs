@@ -333,7 +333,9 @@ pub fn coverage(d: &Drawing) -> Vec<bool> {
 /// outline's and the shadow's, `data-rim-width` the outline's width (in
 /// pixels; 1 if not given), `data-slant` its slant (pixels right for
 /// each one up), `data-font` its font (`numbers`, the default, or
-/// `lettering`); its `x`, `y`, size and contents are for viewing only.
+/// `lettering`). The latter accepts a numeric `font-weight`. The position,
+/// size and contents are for viewing only. `letter-spacing` adds whole
+/// frame pixels between letters before the run is fitted to its box.
 fn words_of(node: roxmltree::Node) -> Result<Words, String> {
     let key = node.attribute("data-words").unwrap_or_default().to_string();
     let b = node.attribute("data-box").ok_or("a text has no data-box")?;
@@ -357,7 +359,16 @@ fn words_of(node: roxmltree::Node) -> Result<Words, String> {
         Some("lettering") => true,
         Some(t) => return Err(format!("data-font {t:?} isn't numbers or lettering")),
     };
-    Ok(Words { key, rect: [x, y, w, h], palette, color, rim: number_of(node, "data-rim")?, rim_width, shadow: number_of(node, "data-shadow")?, slant, lettering })
+    let weight = match node.attribute("font-weight") {
+        Some(t) if lettering => Some(t.parse::<u16>().ok().filter(|w| (1..=1000).contains(w)).ok_or_else(|| format!("invalid font-weight {t:?}"))?),
+        Some(_) => return Err("font-weight requires data-font=lettering".into()),
+        None => None,
+    };
+    let spacing = match node.attribute("letter-spacing") {
+        Some(t) => t.parse::<u8>().map_err(|_| format!("invalid letter-spacing {t:?}"))?,
+        None => 0,
+    };
+    Ok(Words { key, weight, spacing, rect: [x, y, w, h], palette, color, rim: number_of(node, "data-rim")?, rim_width, shadow: number_of(node, "data-shadow")?, slant, lettering })
 }
 
 /// `text` (a drawing's SVG) with each element's `fill` and `stroke` that
@@ -455,6 +466,18 @@ mod tests {
         assert_eq!(l[4 * 16 + 8], Some((9, 3)), "the circle in its group's row");
         assert_eq!(l[4 * 16 + 4], Some((0, 4)), "the outline");
         assert!(coverage(&d).iter().all(|&c| c));
+    }
+
+    #[test]
+    fn lettering_can_set_weight_and_spacing() {
+        let word = |attrs: &str| from_svg(&SVG.replace("data-words=", &format!("{attrs} data-words="))).map(|d| d.words[0].clone());
+        let default = word("").unwrap();
+        assert_eq!((default.weight, default.spacing), (None, 0));
+        let ok = word(r#"data-font="lettering" font-weight="540" letter-spacing="4""#).unwrap();
+        assert_eq!((ok.weight, ok.spacing), (Some(540), 4));
+        assert!(word(r#"font-weight="400""#).is_err());
+        assert!(word(r#"data-font="lettering" font-weight="1001""#).is_err());
+        assert!(word(r#"letter-spacing="-1""#).is_err());
     }
 
     /// Only the pixels a shape covers wholly count as covered: a pixel a cut

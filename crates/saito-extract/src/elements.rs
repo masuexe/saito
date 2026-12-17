@@ -18,10 +18,14 @@ const ICON: usize = 4 * Tiles::TILE;
 pub fn split(c: &mut CustomScreen) -> Vec<String> {
     let mut said = Vec::new();
     let icons = c.elements.pixels.as_chunks::<ICON>().0;
-    let live: Vec<&[u8; ICON]> = icons.iter().filter(|i| i.iter().any(|&p| p != 0)).collect();
+    let mut live: Vec<&[u8; ICON]> = icons.iter().filter(|i| i.iter().any(|&p| p != 0)).collect();
     if live.is_empty() || !c.element_frame.is_empty() {
         return said;
     }
+    // Several families can alias the same icon. In EXE2, EXE3 and OSS
+    // twelve copies of the neutral dot would vote it into the frame.
+    live.sort_unstable();
+    live.dedup();
     let most = |values: &mut dyn Iterator<Item = u8>| -> (u8, usize) {
         let mut n = [0usize; 16];
         for v in values {

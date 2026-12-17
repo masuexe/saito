@@ -3,6 +3,13 @@ language = "ja"
 [game]
 name = "OSS"
 
+[lettering]
+"waiting" = "カスタム中…"
+"remaining-turns" = "あと{n}ターン"
+"window.chip-select" = "CHIP SELECT"
+"window.ok" = "OK"
+"window.add" = "ADD"
+
 [battle_themes]
 ss-battle = "Ride On (Ver. RR1)"
 ss-boss = "Wave Battle (Ver. RR2)"

@@ -1393,7 +1393,7 @@ impl Window {
             }
             tile += p.width as u16 * p.height as u16;
         }
-        w.window_emblem(v);
+        let emblem_frame = w.window_emblem(v);
         w.tiles.put(WINDOW_TILE, &a.window_tiles);
         w.tiles.put(w.layout.column_cells, &a.column_cells);
         w.tiles.put(w.layout.turn_limit, &a.turn_limit);
@@ -1416,8 +1416,18 @@ impl Window {
         w.letter_labels(v, text, problems);
         w.letter_codes(v, text, problems);
         w.letter_form_names(v, text, problems);
-        w.shape_frames(v, form_list, text, problems);
+        w.shape_frames(v, form_list, emblem_frame, text, problems);
         w
+    }
+
+    fn cover_box(&mut self, x: usize, y: usize, w: usize, h: usize) {
+        // Independently scaled DS panels can land between output pixels.
+        // Keep the tiles under opaque boxes and plates so rounding their
+        // separate rasters never exposes a seam through to the field.
+        for r in y..y + h {
+            let start = r * COLUMNS + x;
+            self.drawn_cells[start..start + w].fill(self.rows <= ROWS);
+        }
     }
 
     /// With the sharp HUD, the frames the game's graphics have drawings of drawn as
@@ -1426,7 +1436,7 @@ impl Window {
     /// screen laid otherwise is drawn as its tiles, a problem), and the
     /// picked column's cells, flipped as they are laid; each in the palette
     /// its cells are drawn in.
-    fn shape_frames(&mut self, v: &View, form_list: Option<usize>, text: &TextSink, problems: &mut Problems) {
+    fn shape_frames(&mut self, v: &View, form_list: Option<usize>, emblem_frame: Option<usize>, text: &TextSink, problems: &mut Problems) {
         if !text.draws_shapes() {
             return;
         }
@@ -1465,6 +1475,26 @@ impl Window {
                 if cells.is_empty() {
                     continue;
                 }
+                // The frame map normally cuts out the emblem's tiles. Restore
+                // the continuous ring only when its entire animation is drawn.
+                let face = emblem_frame.and_then(|index| {
+                    let e = a.window_emblem.as_ref()?;
+                    let face = a.shapes.window_emblem.get(index)?;
+                    let (x, y) = (e.x as usize, e.y as usize);
+                    let (w, h) = (e.width as usize, e.height as usize);
+                    if m.parts.len() != 1 || x + w > COLUMNS || y + h > self.rows {
+                        return None;
+                    }
+                    for (k, entry) in e.frames.get(index)?.iter().enumerate() {
+                        if self.map[(y + k / w) * COLUMNS + x + k % w] != *entry {
+                            return None;
+                        }
+                    }
+                    for row in e.y..e.y + e.height {
+                        cells.extend((e.x..e.x + e.width).map(|col| [col, row]));
+                    }
+                    Some((face, ((8 * x) as f32, (8 * y + 4) as f32)))
+                });
                 for &[c, r] in &cells {
                     self.drawn_cells[r as usize * COLUMNS + c as usize] = true;
                 }
@@ -1481,24 +1511,29 @@ impl Window {
                 for item in crate::shapes::words(&shown, |p, c| palettes[p as usize & 15][c as usize & 15], text, &v.b.content, problems) {
                     self.labels.push((0, 0, COLUMNS, item));
                 }
-                let mut d = crate::shapes::drawn(&part.drawing, |p, c| palettes[p as usize & 15][c as usize & 15], (false, false), None);
+                let color = |p: u8, c: u8| palettes[p as usize & 15][c as usize & 15];
+                let mut d = crate::shapes::drawn(&part.drawing, color, (false, false), None);
+                if let Some((face, at)) = face {
+                    let symbol = crate::shapes::drawn(face, color, (false, false), None);
+                    d = crate::shapes::joined(vec![(d, (0.0, 0.0)), (symbol, at)]);
+                }
                 d.cells = Some(cells);
                 self.shapes.push((0, 0, COLUMNS, crate::shapes::item(d, (0, 0), (8 * COLUMNS as i32, 8 * self.rows as i32))));
             }
         }
         // The empty slots' boxes, where `slots` and `column` laid them, each
         // in its cells' palette.
-        if let Some(d) = &a.shapes.empty_icon {
-            for &(x, y) in &self.empty_icons {
+        for (x, y) in std::mem::take(&mut self.empty_icons) {
+            let column = x == self.layout.column_columns[0] as usize + 1;
+            let icon = if column && a.empty_column_icon.is_some() { &a.shapes.empty_column_icon } else { &a.shapes.empty_icon };
+            if let Some(d) = icon {
                 if x + 1 >= COLUMNS || y + 1 >= self.rows {
                     continue;
                 }
                 let palette = self.palettes[self.map[y * COLUMNS + x].palette as usize & 15];
                 let d = crate::shapes::drawn(d, |_, c| palette[c as usize & 15], (false, false), None);
                 self.shapes.push((x, y, 2, crate::shapes::item(d, (0, 0), (16, 16))));
-                for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
-                    self.drawn_cells[(y + dy) * COLUMNS + x + dx] = true;
-                }
+                self.cover_box(x, y, 2, 2);
             }
         }
         // The buttons, each set's drawing over the cells its tiles were laid
@@ -1517,11 +1552,7 @@ impl Window {
             }
             let drawn = crate::shapes::drawn(d, |_, c| palette[c as usize & 15], (false, false), None);
             self.shapes.push((block.col, block.row, block.w, crate::shapes::item(drawn, (0, 0), (8 * block.w as i32, 8 * block.h as i32))));
-            for c in block.col..block.col + block.w {
-                for r in block.row..block.row + block.h {
-                    self.drawn_cells[r * COLUMNS + c] = true;
-                }
-            }
+            self.cover_box(block.col, block.row, block.w, block.h);
         }
         // The element's icon's frame under its symbol, as `chip_details`
         // laid it: kept off the symbol's pixels inside its ring, which stay
@@ -1542,11 +1573,7 @@ impl Window {
                 let palette = self.palettes[block.palette as usize & 15];
                 let d = crate::shapes::drawn(plate, |_, c| palette[c as usize & 15], (false, false), None);
                 self.shapes.push((block.col, block.row, block.w, crate::shapes::item(d, (0, 0), (8 * block.w as i32, 8 * block.h as i32))));
-                for c in block.col..block.col + block.w {
-                    for r in block.row..block.row + block.h {
-                        self.drawn_cells[r * COLUMNS + c] = true;
-                    }
-                }
+                self.cover_box(block.col, block.row, block.w, block.h);
             }
         }
         // The picked column's cells, as `column` laid them.
@@ -1556,12 +1583,11 @@ impl Window {
                 let row = self.layout.column_row as usize + 2 * i;
                 for x in [left, right] {
                     let e = self.map[row * COLUMNS + x];
-                    let Some(k) = e.tile.checked_sub(self.layout.column_cells).map(|k| k as usize / 2).filter(|&k| k < 2) else { continue };
+                    let Some(k) = e.tile.checked_sub(self.layout.column_cells).map(|k| k as usize / 2).filter(|&k| k < a.shapes.column_cells.len()) else { continue };
                     let palette = self.palettes[e.palette as usize & 15];
                     let d = crate::shapes::drawn(&a.shapes.column_cells[k], |_, c| palette[c as usize & 15], (e.hflip, e.vflip), None);
                     self.shapes.push((x, row, 1, crate::shapes::item(d, (0, 0), (8, 16))));
-                    self.drawn_cells[row * COLUMNS + x] = true;
-                    self.drawn_cells[(row + 1) * COLUMNS + x] = true;
+                    self.cover_box(x, row, 1, 2);
                 }
             }
         }
@@ -1623,11 +1649,7 @@ impl Window {
             if let Some(plate) = a.shapes.slot_code.as_ref().filter(|_| slot && text.draws_shapes()) {
                 let d = crate::shapes::drawn(plate, |_, c| palette[c as usize & 15], (false, false), None);
                 self.shapes.push((block.col, block.row, block.w, crate::shapes::item(d, (0, 0), (8 * block.w as i32, 8 * block.h as i32))));
-                for c in block.col..block.col + block.w {
-                    for r in block.row..block.row + block.h {
-                        self.drawn_cells[r * COLUMNS + c] = true;
-                    }
-                }
+                self.cover_box(block.col, block.row, block.w, block.h);
             }
         }
     }
@@ -1767,18 +1789,20 @@ impl Window {
     /// The screen's own emblem on the window's map (EXE4's orb, 0x08020028),
     /// in the frame its turn's step shows: the step the emblem was drawn
     /// with this tick, else the screen's (0 at rest).
-    fn window_emblem(&mut self, v: &View) {
-        let Some(e) = &v.assets.window_emblem else { return };
+    fn window_emblem(&mut self, v: &View) -> Option<usize> {
+        let e = v.assets.window_emblem.as_ref()?;
         self.tiles.put(e.first_tile, &e.tiles);
         let look = window_look(v.layer);
         let step = look.drawn.emblem.map_or(look.spin, |(_, spin)| spin);
-        let Some(frame) = e.frames.get(e.frame(step as usize)) else { return };
+        let index = e.frame(step as usize);
+        let frame = e.frames.get(index)?;
         for (k, entry) in frame.iter().enumerate() {
             let (x, y) = (e.x as usize + k % e.width as usize, e.y as usize + k / e.width.max(1) as usize);
             if x < COLUMNS && y < self.rows {
                 self.map[y * COLUMNS + x] = *entry;
             }
         }
+        Some(index)
     }
 
     /// A button's cells at its own place on the window's map
@@ -2516,7 +2540,7 @@ impl Window {
                 None if picks.get(i) == Some(&SPECIAL_SLOT) => offered_icon(v),
                 None => None,
             };
-            if icon.is_none() && a.empty_column_icon.is_none() {
+            if icon.is_none() {
                 self.empty_icons.push((self.layout.column_columns[0] as usize + 1, self.layout.column_row as usize + 2 * i));
             }
             let (tiles, first) = icon.unwrap_or((a.empty_column_icon.as_ref().unwrap_or(&a.empty_icon), 0));

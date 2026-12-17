@@ -1,0 +1,97 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="1408" viewBox="0 0 120 176">
+<!-- DS chip screen. Leave the full 22 rows in the native coordinate space. -->
+<path d="M0 0 H41 L49 4 H88.6 L91.4 6 L97.4 12 H111 L114.5 16 V26 L120 32.1 V33 H119 V126 L115 131 L118 134 V171 L113 176 H0 Z" fill="#524a52" data-color="15" data-palette="9"/>
+<!-- The two orange folds meet the rim at different heights. -->
+<path d="M0 0 H38 L48 5 H88.7 L96.6 12 V23 L88 17 H0 Z" fill="#f7a500" data-color="12" data-palette="9"/>
+<path d="M87.8 5 H88.8 L92.5 8 H91.4 Z M0 5 H33.5 L41.5 9 H87.8 L94 16 V18 L87.2 10 H39 L31 6 H0 Z M8 6 H14 L13 8 H9 Z M24 6 H30 L29 8 H25 Z" fill="#de7b42" data-color="11" data-palette="9"/>
+<path d="M77.25 10 L83.25 16 H87.8 L94 21.2 V23 L87.9 17 H79 Z" fill="#de7b42" data-color="11" data-palette="9"/>
+<path d="M80 17 H87.9 L95 23.2 V32 H88 V112 H80 Z" fill="#524a52" data-color="15" data-palette="9"/>
+<path d="M83 18 H87.9 L95 24.1 V32 H88 V112 H83 Z" fill="#63636b" data-color="14" data-palette="9"/>
+<!-- Continue the shoulders under the column mask at y=32 so antialiasing cannot expose the dark base. -->
+<path d="M88 33 V32.2 L94 25 H112.5 L119 32.1 V33 Z" fill="#b5bdbd" data-color="2" data-palette="9"/>
+<path d="M92.7 26 L97 24 H111.6 L115.4 28.5 L113.7 30 L111 29 H96 Z" fill="#848c94" data-color="10" data-palette="9"/>
+<path d="M91 33 V32 L96 27 H110 L115 32 V33 Z" fill="#524a52" data-color="15" data-palette="9"/>
+<path d="M92 33 V32 L96 28 H111.5 L116 32.2 V33 Z" fill="#63636b" data-color="14" data-palette="9"/>
+<path d="M104 8.1 A12.1 12.1 0 0 1 114.3 26.5 L112 25 Z" fill="#524a52" data-color="15" data-palette="9"/>
+<path d="M104 8.1 A11.9 11.9 0 0 0 92.1 20 L92.8 22 L95.4 26.5 L104 24 Z" fill="#de7b42" data-color="11" data-palette="9"/>
+<circle cx="104" cy="20" r="11.2" fill="#de7b42" data-color="11" data-palette="9"/>
+<path d="M93 20 A11 11 0 0 1 115 20 Q115 22 114 24.1 L112 22 H96 L94 24.1 Q93 22 93 20 Z" fill="#f7a500" data-color="12" data-palette="9"/>
+<circle cx="104" cy="20" r="9.2" fill="#de7b42" data-color="11" data-palette="9"/>
+<circle cx="104" cy="20" r="8.9" fill="#524a52" data-color="15" data-palette="9"/>
+<!-- Preview, vent ribs and inset hardware. -->
+<path d="M0 12.5 L3.5 9 H7 V11 H73 V9 H76.7 L79.7 12 V112 H0 Z" fill="#848c94" data-color="10" data-palette="9"/>
+<path d="M1 12.5 L3.5 10 H7 V12 H73 V10 H76 L79 12.5 V112 H1 Z" fill="#b5bdbd" data-color="2" data-palette="9"/>
+<path d="M2 12.5 L4 10.5 H6 V16 H74 V10 H76 L78 12.5 V112 H2 Z" fill="#e7efef" data-color="1" data-palette="9"/>
+<rect x="79" y="12" width="1" height="100" fill="#63636b" data-color="14" data-palette="9"/>
+<rect x="8" y="12" width="1" height="3" fill="#e7efef" data-color="1" data-palette="9"/>
+<rect x="10" y="12" width="1" height="3" fill="#e7efef" data-color="1" data-palette="9"/>
+<rect x="12" y="12" width="1" height="3" fill="#e7efef" data-color="1" data-palette="9"/>
+<rect x="14" y="12" width="1" height="3" fill="#e7efef" data-color="1" data-palette="9"/>
+<rect x="16" y="12" width="1" height="3" fill="#e7efef" data-color="1" data-palette="9"/>
+<rect x="18" y="12" width="1" height="3" fill="#e7efef" data-color="1" data-palette="9"/>
+<rect x="20" y="12" width="1" height="3" fill="#e7efef" data-color="1" data-palette="9"/>
+<rect x="22" y="12" width="1" height="3" fill="#e7efef" data-color="1" data-palette="9"/>
+<rect x="24" y="12" width="1" height="3" fill="#e7efef" data-color="1" data-palette="9"/>
+<rect x="26" y="12" width="1" height="3" fill="#e7efef" data-color="1" data-palette="9"/>
+<rect x="28" y="12" width="1" height="3" fill="#e7efef" data-color="1" data-palette="9"/>
+<rect x="30" y="12" width="1" height="3" fill="#e7efef" data-color="1" data-palette="9"/>
+<rect x="32" y="12" width="1" height="3" fill="#e7efef" data-color="1" data-palette="9"/>
+<rect x="34" y="12" width="1" height="3" fill="#e7efef" data-color="1" data-palette="9"/>
+<rect x="36" y="12" width="1" height="3" fill="#e7efef" data-color="1" data-palette="9"/>
+<rect x="38" y="12" width="1" height="3" fill="#e7efef" data-color="1" data-palette="9"/>
+<rect x="40" y="12" width="1" height="3" fill="#e7efef" data-color="1" data-palette="9"/>
+<rect x="42" y="12" width="1" height="3" fill="#e7efef" data-color="1" data-palette="9"/>
+<rect x="44" y="12" width="1" height="3" fill="#e7efef" data-color="1" data-palette="9"/>
+<rect x="46" y="12" width="1" height="3" fill="#e7efef" data-color="1" data-palette="9"/>
+<rect x="48" y="12" width="1" height="3" fill="#e7efef" data-color="1" data-palette="9"/>
+<rect x="50" y="12" width="1" height="3" fill="#e7efef" data-color="1" data-palette="9"/>
+<rect x="52" y="12" width="1" height="3" fill="#e7efef" data-color="1" data-palette="9"/>
+<rect x="54" y="12" width="1" height="3" fill="#e7efef" data-color="1" data-palette="9"/>
+<rect x="56" y="12" width="1" height="3" fill="#e7efef" data-color="1" data-palette="9"/>
+<rect x="58" y="12" width="1" height="3" fill="#e7efef" data-color="1" data-palette="9"/>
+<rect x="60" y="12" width="1" height="3" fill="#e7efef" data-color="1" data-palette="9"/>
+<rect x="62" y="12" width="1" height="3" fill="#e7efef" data-color="1" data-palette="9"/>
+<rect x="64" y="12" width="1" height="3" fill="#e7efef" data-color="1" data-palette="9"/>
+<rect x="66" y="12" width="1" height="3" fill="#e7efef" data-color="1" data-palette="9"/>
+<rect x="68" y="12" width="1" height="3" fill="#e7efef" data-color="1" data-palette="9"/>
+<rect x="70" y="12" width="1" height="3" fill="#e7efef" data-color="1" data-palette="9"/>
+<rect x="72" y="12" width="1" height="3" fill="#e7efef" data-color="1" data-palette="9"/>
+<rect x="1" y="59" width="3" height="18" fill="#b5bdbd" data-color="2" data-palette="9"/>
+<rect x="2" y="60" width="1" height="16" fill="#e7efef" data-color="1" data-palette="9"/>
+<rect x="76" y="59" width="3" height="18" fill="#b5bdbd" data-color="2" data-palette="9"/>
+<rect x="77" y="60" width="1" height="16" fill="#e7efef" data-color="1" data-palette="9"/>
+<rect x="7" y="32" width="66" height="73" fill="#b5bdbd" data-color="2" data-palette="9"/>
+<rect x="8" y="88" width="64" height="16" fill="#292929" data-color="3" data-palette="9"/>
+<!-- Lower end of the picked column, with grooves. -->
+<path d="M88 112 H119 V126 L113 132 H94 L88 126 Z" fill="#b5bdbd" data-color="2" data-palette="9"/>
+<path d="M88 112 H116 V125 L110 131 H94 L88 125 Z" fill="#848c94" data-color="10" data-palette="9"/>
+<path d="M88 112 H116 V124 L111 129 H94 L88 123 Z" fill="#63636b" data-color="14" data-palette="9"/>
+<path d="M95 113 H98 V117 L92 123 V120 L95 117 Z M105 113 H107 V121 L101 127 H98 L105 120 Z M111 113 H113 V123 L108 128 H105 L111 122 Z" fill="#524a52" data-color="15" data-palette="9"/>
+<!-- Lower tray, bottom catches and CHIP SELECT tab. -->
+<path d="M0 112 H90 L94 116 V124 L98 128 H110 L117 135 V170 L112 175 H0 Z" fill="#f7a500" data-color="12" data-palette="9"/>
+<path d="M3 115 H88 L91 118 V125 L97 131 H109 L114 136 V168 L110 172 H3 Z" fill="#848c94" data-color="10" data-palette="9"/>
+<path d="M4 116 H88 L91 119 V125 L98 132 H109 L114 137 V168 L110 172 H4 Z" fill="#b5bdbd" data-color="2" data-palette="9"/>
+<path d="M5 118 H91 V125 L99 133 H109 L114 138 V168 L110 172 H5 Z" fill="#e7efef" data-color="1" data-palette="9"/>
+<path d="M17 172 l2 -2 h3 l2 2 Z" fill="#848c94" data-color="10" data-palette="9"/>
+<path d="M18 172 l2 -2 h2 l2 2 Z" fill="#b5bdbd" data-color="2" data-palette="9"/>
+<path d="M33 172 l2 -2 h3 l2 2 Z" fill="#848c94" data-color="10" data-palette="9"/>
+<path d="M34 172 l2 -2 h2 l2 2 Z" fill="#b5bdbd" data-color="2" data-palette="9"/>
+<path d="M49 172 l2 -2 h3 l2 2 Z" fill="#848c94" data-color="10" data-palette="9"/>
+<path d="M50 172 l2 -2 h2 l2 2 Z" fill="#b5bdbd" data-color="2" data-palette="9"/>
+<path d="M65 172 l2 -2 h3 l2 2 Z" fill="#848c94" data-color="10" data-palette="9"/>
+<path d="M66 172 l2 -2 h2 l2 2 Z" fill="#b5bdbd" data-color="2" data-palette="9"/>
+<path d="M81 172 l2 -2 h3 l2 2 Z" fill="#848c94" data-color="10" data-palette="9"/>
+<path d="M82 172 l2 -2 h2 l2 2 Z" fill="#b5bdbd" data-color="2" data-palette="9"/>
+<path d="M97 172 l2 -2 h3 l2 2 Z" fill="#848c94" data-color="10" data-palette="9"/>
+<path d="M98 172 l2 -2 h2 l2 2 Z" fill="#b5bdbd" data-color="2" data-palette="9"/>
+<path d="M17 109 H59 L64 114 L60 118 H16 L12 114 Z" fill="#f7a500" data-color="12" data-palette="9"/>
+<path d="M18 110 H58 L61.5 113.5 L58 117 H18 L14.5 113.5 Z" fill="#292929" data-color="3" data-palette="9"/>
+<text data-font="lettering" font-weight="600" data-words="window.chip-select" data-box="19 111 38 5" fill="#e7efef" data-color="1" data-palette="9" x="19" y="116" font-size="6.67" textLength="38">CHIP SELECT</text>
+<!-- OK key. -->
+<rect x="89" y="136" width="23" height="16" rx="1.5" fill="#63636b" data-color="14" data-palette="9"/>
+<rect x="90" y="137" width="21" height="14" rx="1.5" fill="#ef314a" data-color="9" data-palette="9"/>
+<path d="M90 139 Q90 137 92 137 H109 V139 H92 V149 H90 Z" fill="#f7a500" data-color="12" data-palette="9"/>
+<path d="M90 139 Q90 137 92 137 L92 139 Z" fill="#fff729" data-color="4" data-palette="9"/>
+<path d="M111 139 V149 Q111 151 109 151 H92 V149 H109 V139 Z" fill="#a5314a" data-color="8" data-palette="9"/>
+<text data-words="window.ok" data-box="93 141 15 6" fill="#f7f7f7" data-color="5" data-palette="9" x="93" y="147" font-size="8.00" textLength="15">OK</text>
+</svg>
