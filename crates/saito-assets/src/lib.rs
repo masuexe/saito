@@ -600,6 +600,8 @@ pub struct TacticsScreen {
     pub target_map: Vec<MapEntry>,
     /// Distance selection body (`0x08725B78`, 18x16).
     pub distance_map: Vec<MapEntry>,
+    /// Fixed 8x16 description glyphs (BR4J 0x08619EF8).
+    pub chip_card_font: DialogueFont,
     /// Battle Chip info card tiles (`0x08724AFC`, 20 tiles; map subtracts `first_tile = 0xC0`).
     pub chip_card_tiles: Tiles,
     /// Battle Chip info card map (`0x08724DDC`, 10x17).

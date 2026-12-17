@@ -1539,6 +1539,11 @@ impl Window {
         // The buttons, each set's drawing over the cells its tiles were laid
         // in (a block its drawing's size), its words over it.
         for (first, count, name, set) in std::mem::take(&mut self.buttons_laid) {
+            let name = if v.buttons.button(&name).is_some() {
+                a.versioned.name(&name, button_version(v.b, v.side))
+            } else {
+                name
+            };
             let Some(d) = a.shapes.buttons.iter().find(|(n, _)| *n == name).and_then(|(_, sets)| sets.get(set)) else { continue };
             let Some(block) = self.block(first..first + count as u16) else { continue };
             if [8 * block.w, 8 * block.h] != [d.size[0] as usize, d.size[1] as usize] {
@@ -2828,15 +2833,34 @@ impl Window {
                 }
             }
         }
+        // The short Chinese lines share the card center. The original
+        // English and Japanese spans can be off-center and a pixel apart.
+        let translated = matches!(v.b.content.game(), "exe1" | "oss") && text.strings.language().is_some_and(|l| l.starts_with("zh"));
+        let title_lines = title.lines().count();
+        let body_lines = found.lines.len() - title_lines;
+        // The bottom rule on EXE1's two OK cards sits one pixel below
+        // ADD's. Keep the same gap from that rule to the first line.
+        let body_top = match (v.b.content.game(), key.as_str()) {
+            ("exe1", "pictures.ok" | "pictures.ok-picked") => 30,
+            _ if body_lines == 3 => 25,
+            _ => 29,
+        };
         self.help_lines = found
             .lines
             .iter()
             .zip(wanted)
-            .map(|(line, (words, title))| {
-                let (top, baseline) = (line.top as i32, line.baseline as i32);
+            .enumerate()
+            .map(|(i, (line, (words, title)))| {
+                let (top, baseline, left, width) = if translated && !title {
+                    let row = (i - title_lines) as i32;
+                    let top = body_top + row * if body_lines == 3 { 10 } else { 12 };
+                    (top, top + 7, 4, block.w as i32 * 8 - 8)
+                } else {
+                    (line.top as i32, line.baseline as i32, line.span[0] as i32, line.span[1] as i32 - line.span[0] as i32)
+                };
                 let cap = (baseline - top).clamp(1, 16) as u8;
                 let lettering = if title { Lettering::wide(0, cap) } else { Lettering { weight: HELP_WEIGHT, ..Lettering::wide(0, cap) } };
-                let rect = Rect::new(line.span[0] as i32, top, line.span[1] as i32 - line.span[0] as i32, cap as i32 + 2);
+                let rect = Rect::new(left, top, width, cap as i32 + 2);
                 let color = palette[line.color as usize & 15] & 0x7FFF;
                 TextItem { align: Align::Center, ..TextItem::new(words, Role::Lettering(lettering), rect, color, None) }
             })
@@ -3580,7 +3604,8 @@ fn drawn_parts<'a>(parts: Vec<SpritePart<'a>>, drawings: &[saito_assets::shapes:
                 tags.push(Some(tag));
                 let (x, y) = (part.x, part.y);
                 let palette = part.palette;
-                let drawn = crate::shapes::drawn(d, |_, c| palette[c as usize & 15], (part.hflip, part.vflip), None);
+                let sprite = part.affine.map(|m| emblem_pose([m.pa, m.pb, m.pc, m.pd]));
+                let drawn = crate::shapes::make_drawing(d, |_, c| palette[c as usize & 15], (part.hflip, part.vflip), None, sprite);
                 text.push(Plane::Sprite(tag), crate::shapes::item(drawn, (x, y), (part.width as i32, part.height as i32)));
                 SpritePart { tiles: &BLANK_TILES, first_tile: 0, ..part }
             }
@@ -3590,6 +3615,12 @@ fn drawn_parts<'a>(parts: Vec<SpritePart<'a>>, drawings: &[saito_assets::shapes:
             }
         })
         .collect()
+}
+
+/// Only the emblem turns. Map its center (8.5, 7.5) in the 16px drawing
+/// to the socket at (17, 15.5) in the 32px sprite, even as it scales.
+pub(crate) fn emblem_pose(matrix: [i32; 4]) -> saito_assets::shapes::SpriteTransform {
+    saito_assets::shapes::SpriteTransform { matrix, size: [32, 32], source_offset: [1, -1], destination_offset: [2, -1] }
 }
 
 /// The emblem (`sub_8029C08`): a 32x32 affine sprite with the navi's
@@ -4088,12 +4119,22 @@ pub(crate) fn draw<'a>(
         }
         // (A screen with an emblem of its own draws it on the window's map.)
         if let Some((x, spin)) = drawn.emblem.filter(|_| a.window_emblem.is_none()) {
-            let part = emblem_part(&v, emblem, x + peek_shift as u32, spin);
+            let navi = &b.content.defs.navi(screen_navi(b, side, screen)).key;
+            let face = a.shapes.emblems.iter().find(|(key, _)| key == navi);
+            // The original pixel nudges compensate for its off-center
+            // pivot. The drawing rotates about the socket directly.
+            let nudge = if face.is_some() && text.draws_shapes() { 0 } else { spin };
+            let part = emblem_part(&v, emblem, x + peek_shift as u32, nudge);
             if let Some(why) = known_emblem(b, graphics, side) {
                 // (Where the sprite is.)
                 problems.known(part.x, part.y, 32, 32, why);
             }
-            queue.push(part);
+            if let Some((_, d)) = face {
+                let parts = drawn_parts(vec![part], std::slice::from_ref(d), 16, text, &mut tags, queue.len());
+                queue.extend(parts);
+            } else {
+                queue.push(part);
+            }
             sprite_ends(&queue);
         }
         if drawn.regular && !regular_first {

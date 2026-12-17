@@ -1985,8 +1985,20 @@ pub fn settle(bundle: &mut Bundle) -> (Vec<String>, Vec<String>) {
     problems.extend(more);
     notes.extend(found);
     let c = &mut bundle.custom;
+    let columns = c.picture_columns();
     let set = |h: &mut Option<HelpLetters>, tiles: &Tiles, file: &str| {
         if let (Some(h), Some(l)) = (h.as_mut(), map.get(file)) {
+            // EXE1 frames its three titles at different widths. Where a
+            // long rule in the title ink survived letter removal, keep
+            // that picture's own frame instead of merging the three.
+            if columns == CustomScreen::WIDE_PICTURE_COLUMNS && let Some(title) = h.lines.first() {
+                let width = columns * 8;
+                if (0..title.top as usize).any(|y| {
+                    (0..width).filter(|&x| h.blank.pixels.get(grid_index(0, x, y, columns)) == Some(&title.color)).count() >= width * 2 / 3
+                }) {
+                    return;
+                }
+            }
             h.blank = shown(tiles, l);
         }
     };
@@ -2399,6 +2411,43 @@ mod tests {
         let p = Picture { w, h, pixels };
         let found = letters(&p, |v| v == 2, Capitals::All).expect("letters");
         assert_eq!((found.rim, found.shadow), (None, Some(3)));
+    }
+
+    #[test]
+    fn wide_help_cards_keep_their_own_title_frame_when_the_panel_is_shared() {
+        let mut bundle = Bundle::default();
+        let c = &mut bundle.custom;
+        c.window_tiles = Tiles { pixels: vec![1; Tiles::TILE] };
+        let card = |inset| {
+            let mut tiles = Tiles { pixels: vec![1; CustomScreen::WIDE_PICTURE_TILES * Tiles::TILE] };
+            let mut ink = |x, y| tiles.pixels[grid_index(0, x, y, 8)] = 4;
+            for x in inset..64 - inset {
+                ink(x, 2);
+                ink(x, 25);
+            }
+            for y in 2..=25 {
+                ink(inset, y);
+                ink(63 - inset, y);
+            }
+            for y in 5..12 {
+                ink(32, y);
+            }
+            saito_assets::Picture { tiles, palette: std::array::from_fn(|k| k as u16) }
+        };
+        c.pictures.ok = card(3);
+        c.pictures.ok_picked = card(1);
+        c.buttons.push(("add".into(), saito_assets::ButtonPictures { picture: card(2), ..Default::default() }));
+        c.letters.pictures = picture_letters(c, &mut |_| {});
+        settle(&mut bundle);
+        let p = &bundle.custom.letters.pictures;
+        for (inset, letters) in [(3, &p.ok), (1, &p.ok_picked), (2, &p.buttons[0].1)] {
+            let blank = &letters.as_ref().unwrap().blank;
+            let at = |x, y| blank.pixels[grid_index(0, x, y, 8)];
+            assert_eq!(at(32, 6), 1);
+            assert_eq!(at(inset, 6), 4);
+            assert_eq!(at(63 - inset, 6), 4);
+            assert_eq!(at(32, 25), 4);
+        }
     }
 
     /// The shared panel: each pixel what most pictures show away from their

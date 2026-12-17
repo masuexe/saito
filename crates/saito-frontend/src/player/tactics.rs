@@ -10,6 +10,8 @@ fn index(st: &TacticsSideState, choice: Choice) -> Option<u8> {
     match (st.phase, choice) {
         (TacticsPhase::Target, Choice::Target(obj)) => st.targets.iter().position(|&r| r == obj).map(|i| i as u8),
         (TacticsPhase::Distance, Choice::Distance(d)) => Some(d),
+        (TacticsPhase::Target | TacticsPhase::Distance | TacticsPhase::ChipInfo { .. }, Choice::Chip(slot)) => Some(slot),
+        (TacticsPhase::ChipInfo { slot, .. }, Choice::CloseChip) => Some(slot),
         _ => None,
     }
 }
@@ -43,7 +45,7 @@ impl Input {
     pub(super) fn distance_preview(&self) -> Option<u8> {
         match self.request?.choice {
             Choice::Distance(d) => Some(d),
-            Choice::Target(_) => None,
+            _ => None,
         }
     }
 
@@ -51,7 +53,10 @@ impl Input {
         let choice = at(renderer, st, e.x.floor() as i32, e.y.floor() as i32);
         // ScreenPointer handles press, slide-off and release. Only the slot
         // identity matters here. No gesture reaches the custom-screen layer.
-        let slot = choice.and_then(|c| index(st, c)).map(Target::Slot);
+        let slot = choice.and_then(|c| index(st, c).map(|i| match c {
+            Choice::Chip(_) | Choice::CloseChip => Target::Pick(i),
+            _ => Target::Slot(i),
+        }));
         let gesture = pointer.event(e, |_, _| slot);
         if self.request.is_some_and(|r| r.confirm) {
             return;
@@ -66,6 +71,12 @@ impl Input {
             _ if e.kind == PointerKind::Cancel => self.request = None,
             _ => {}
         }
+    }
+
+    /// R opens the current chip first. Only this request needs to survive
+    /// the change of menu so it can step to the clicked slot.
+    pub(super) fn switching_chip(&self, slot: u8) -> bool {
+        matches!(self.request, Some(Request { choice: Choice::Chip(goal), .. }) if goal != slot)
     }
 
     /// Only commit this plan when the driver accepts the tick. Tactics
@@ -92,12 +103,25 @@ impl Input {
             return 0;
         };
         let (current, count, forward, back) = match request.choice {
+            Choice::CloseChip => {
+                self.request = None;
+                self.wait = delay();
+                return keys::B;
+            }
+            Choice::Chip(_) => {
+                let TacticsPhase::ChipInfo { slot, .. } = st.phase else {
+                    self.first = 0;
+                    self.wait = delay();
+                    return keys::R;
+                };
+                (slot, 3, keys::RIGHT, keys::LEFT)
+            }
             Choice::Target(_) => (st.target_cursor, st.targets.len() as u8, keys::DOWN, keys::UP),
             Choice::Distance(_) => (st.distance, MAX_DISTANCE - MIN_DISTANCE + 1, keys::LEFT, keys::RIGHT),
         };
         if goal == current {
             self.request = None;
-            if request.confirm {
+            if request.confirm && !matches!(request.choice, Choice::Chip(_)) {
                 self.wait = delay();
                 return keys::A;
             }

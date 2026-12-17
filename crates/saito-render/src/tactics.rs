@@ -32,6 +32,8 @@ const PORTRAIT_BUCKET: usize = 3;
 pub enum Choice {
     Target(ObjectRef),
     Distance(u8),
+    Chip(u8),
+    CloseChip,
 }
 
 fn target_row_y(row: usize) -> i32 {
@@ -52,6 +54,21 @@ pub(crate) fn hit_boxes(
 ) {
     let Some(tactics) = &b.tactics else { return };
     let st = &tactics.sides[view.side() as usize];
+    // The hand is bottom-centered even when the menu is at the top left.
+    // Test it first so a panel actor behind it cannot take the click.
+    if matches!(st.phase, TacticsPhase::Target | TacticsPhase::Distance | TacticsPhase::ChipInfo { .. })
+        && let Some(hand) = b.real_op_hud[view.side() as usize]
+    {
+        let (x, y) = size.origin(Anchor::BOTTOM);
+        for (slot, chip) in hand.slots.iter().enumerate() {
+            if chip.is_none() {
+                continue;
+            }
+            let open = matches!(st.phase, TacticsPhase::ChipInfo { slot: current, .. } if current as usize == slot);
+            let choice = if open { Choice::CloseChip } else { Choice::Chip(slot as u8) };
+            out.push((choice, Rect::new(x + slot as i32 * 80 - jitter.0, y + 144 - jitter.1, 80, 16)));
+        }
+    }
     let (x, y) = size.origin(Anchor::TOP_LEFT);
     let (x, y) = (x - jitter.0, y - jitter.1);
     match st.phase {
@@ -84,6 +101,11 @@ pub(crate) fn hit_boxes(
                 // One column includes the numeral, arrow and panel.
                 out.push((Choice::Distance(distance), Rect::new(x + distance_x(distance), y + 84, 16, 36)));
             }
+        }
+        TacticsPhase::ChipInfo { .. } => {
+            // Hand slots win above. A click anywhere else in this viewport
+            // dismisses the card without activating the menu behind it.
+            out.push((Choice::CloseChip, Rect::new(0, 0, size.width as i32, size.height as i32)));
         }
         _ => {}
     }
@@ -434,8 +456,10 @@ fn draw_prompt_text(assets: &Bundle, menu: Menu, lines: &[&str; 2], layer: &mut 
     let mut white_pal = assets.hud.chatbox.text_palette;
     let ink_idx = assets.hud.dialogue_font.ink() as usize;
     white_pal[ink_idx] = 0x7FFF;
+    // In Chinese, leave equal padding around the four-character first line.
+    let left = if text.strings.language().is_some_and(|lang| lang.starts_with("zh")) { 52 } else { 50 };
     for (k, &line) in lines.iter().enumerate() {
-        draw_dialogue_line(layer, &assets.hud, line, x0 + 50, 34 + (k as i32) * 14, 58, &white_pal, 0x7FFF, Some(0x2108), true, Plane::Hud, text);
+        draw_dialogue_line(layer, &assets.hud, line, x0 + left, 34 + (k as i32) * 14, 108 - left, &white_pal, 0x7FFF, Some(0x2108), true, Plane::Hud, text);
     }
 }
 
@@ -582,12 +606,26 @@ fn draw_chip_info_card<'a>(
         }
     }
 
+    if text.draws_hd_chip_art() && let Some(image) = graphics.hd_chip_art(&b.content.defs.chip(chip).key) {
+        text.push(Plane::Hud, TextItem::raster(image, Rect::new(x0 + 12, 16, 56, 48)));
+    }
+
     // Element icon (`16x16`) at `(x0 + 24, 64)` (`BR4J 0x08021690`: `0x40180040 + slot * 80`).
     let elem_idx = chip_element_index(b, chip);
     if !assets.custom.elements.is_empty() {
         let elem_pal = assets.custom.element_sprite.as_ref().map_or(assets.hud.icon_palette, |e| e.palette);
         let first_tile = elem_idx * 4;
         if assets.custom.elements.get(first_tile + 3).is_some() {
+            // Extraction separates the shared rim from each symbol.
+            if let Some(frame) = gfx.shapes.element_frame.as_ref().filter(|_| text.draws_shapes()) {
+                panel(text, frame, &elem_pal, Rect::new(x0 + 24, 64, 16, 16), 0);
+            } else {
+                for i in 0..4 {
+                    if let Some(tile) = assets.custom.element_frame.get(i) {
+                        layer.draw_tile(tile, &elem_pal, x0 + 24 + 8 * (i % 2) as i32, 64 + 8 * (i / 2) as i32, false, false);
+                    }
+                }
+            }
             let part = sprite_part(&assets.custom.elements, first_tile, (x0 + 24, 64), (16, 16), elem_pal, false);
             let icon = gfx.shapes.elements.get(elem_idx.min(12)).and_then(Option::as_ref);
             control(list, text, WINDOW_SPRITE_BUCKET, part, icon);
@@ -640,16 +678,25 @@ fn draw_chip_info_card<'a>(
         }
     }
 
-    // Chip name & description inside the bottom 9-tile interior (`x0 + 4..x0 + 76`, `y = 82..134`).
-    let text_pal = assets.hud.chatbox.text_palette;
-    let ink = text_pal[assets.hud.dialogue_font.ink() as usize];
-    let name = text.strings.chip_name(&b.content, chip).to_string();
-    draw_dialogue_line(layer, &assets.hud, &name, x0 + 4, 82, 72, &text_pal, ink, None, true, Plane::Hud, text);
-
+    // The description uses nine fixed cells per row. Center translated
+    // 12px dialogue in the same rows and leave the name on the hand.
     if let Some(desc) = text.strings.chip_description(&b.content, chip) {
-        let desc_lines: Vec<String> = desc.text.split('\n').take(3).map(str::to_string).collect();
-        for (k, line) in desc_lines.iter().enumerate() {
-            draw_dialogue_line(layer, &assets.hud, line, x0 + 4, 96 + (k as i32) * 12, 72, &text_pal, ink, None, true, Plane::Hud, text);
+        let text_pal = assets.hud.chatbox.text_palette;
+        let ink = text_pal[assets.hud.dialogue_font.ink() as usize];
+        for (y, line) in [80, 96, 112].into_iter().zip(desc.text.lines()) {
+            let font = &gfx.chip_card_font;
+            if font.is_empty() || text.takes(line, Role::Dialogue) {
+                draw_dialogue_line(layer, &assets.hud, line, x0 + 4, y + 2, 72, &text_pal, ink, None, true, Plane::Hud, text);
+                continue;
+            }
+            let (glyphs, _) = font.glyphs(line);
+            for (column, &glyph) in glyphs.iter().take(9).enumerate() {
+                if let Some(pixels) = font.glyph(glyph as usize) {
+                    for (half, tile) in pixels.as_chunks::<{ Tiles::TILE }>().0.iter().enumerate() {
+                        layer.draw_tile(tile, &card_pal, x0 + 4 + 8 * column as i32, y + 8 * half as i32, false, false);
+                    }
+                }
+            }
         }
     }
 
@@ -719,10 +766,10 @@ fn draw_opponent_prompt<'a>(
     draw_dialogue_line(dialogue_layer, &assets.hud, strings.opponent_prompt[0], tx, ty, 180, &g.text_palette, ink, None, false, Plane::Bg0, text);
     draw_dialogue_line(dialogue_layer, &assets.hud, strings.opponent_prompt[1], tx, ty + 14, 180, &g.text_palette, ink, None, false, Plane::Bg0, text);
 
-    // Yes / No options on row 3 (`y = ty + 28`).
+    // Leave two extra pixels between the question and the choices.
     let yes_x = tx + 20;
     let no_x = tx + 96;
-    let opt_y = ty + 28;
+    let opt_y = ty + 30;
     draw_dialogue_line(dialogue_layer, &assets.hud, strings.yes, yes_x, opt_y, 64, &g.text_palette, ink, None, false, Plane::Bg0, text);
     draw_dialogue_line(dialogue_layer, &assets.hud, strings.no, no_x, opt_y, 64, &g.text_palette, ink, None, false, Plane::Bg0, text);
 
@@ -928,7 +975,9 @@ mod tests {
         let Ok(roms) = source.read(&recipe) else {
             return;
         };
-        let extracted = recipe.extract(&roms).expect("exe45 ROM extraction succeeds");
+        let mut extracted = recipe.extract(&roms).expect("exe45 ROM extraction succeeds");
+        extracted.attach_hd_chip_art(&source);
+        let has_roll_art = extracted.graphics.custom.hd_chip_art.as_ref().is_some_and(|a| a.entries.contains_key("roll"));
         // BR4J centers each bar on x=120. The two Program Advance logos have no bar.
         for (index, banner) in extracted.graphics.hud.banners.iter().enumerate() {
             let id = index * 4;
@@ -960,7 +1009,8 @@ mod tests {
         assert_eq!(tactics.chip_card_tiles.len(), 20);
         assert_eq!(tactics.chip_card_map.len(), 10 * 17);
         let art = tactics.shapes.clone();
-        assert_eq!(art.drawings().count(), 31);
+        assert_eq!(tactics.chip_card_font.glyph_size(), (8, 16));
+        assert_eq!(art.drawings().count(), 32);
         assert!(art.damage.is_some());
         let shows = |f: &crate::render::Frame, d: &Drawing| {
             f.text.iter().any(|item| item.drawn.as_ref().is_some_and(|drawn| drawn.pieces.iter().any(|p| p.drawing.hash == d.hash)))
@@ -1359,6 +1409,16 @@ mod tests {
         dump(&mut renderer, &b, "tactics_target_zh");
         renderer.set_enhancements(hd, Some(vfont.clone()));
         dump(&mut renderer, &b, "tactics_target_hd");
+        for (left, expected) in [(true, Align::Left), (false, Align::Center)] {
+            renderer.set_enhancements(Enhancements { left_align_chip_names: left, ..hd }, Some(vfont.clone()));
+            let frame = renderer.render(&b, [None, None]);
+            let names: Vec<_> = frame.text.iter().filter(|t| t.role == Role::FittedCell && t.rect.y == 144).collect();
+            assert_eq!(names.len(), 3);
+            assert!(names.iter().all(|t| t.align == expected));
+            if left {
+                dump(&mut renderer, &b, "tactics_left_hd");
+            }
+        }
         // Resampling at a new display scale must not blend the field
         // through the pale blue join between the two panels.
         let joined = renderer.render(&b, [None, None]);
@@ -1431,7 +1491,7 @@ mod tests {
         renderer.size = Size::ORIGINAL;
         renderer.consoles = crate::seat::Consoles::One;
         renderer.set_enhancements(Enhancements { text: true, ..Enhancements::NONE }, Some(vfont.clone()));
-        // A tactics hand is read-only. Its labels stay aligned with the
+        // Tactics allows inspection but never plays a chip. Labels stay at the
         // bottom of the frame even though the menu stays at the top.
         let row_names = |renderer: &mut Renderer, b: &Battle| {
             let frame = renderer.render(b, [None, None]);
@@ -1460,6 +1520,9 @@ mod tests {
         step(&mut b, keys::R, 0);
         step(&mut b, 0, 0);
         dump(&mut renderer, &b, "tactics_chipinfo_ja");
+        let mut vulcan = b.clone();
+        vulcan.real_op_hud[0].as_mut().unwrap().slots[0] = Some(b.content.defs.chip_by_key("vulcan1").unwrap());
+        dump(&mut renderer, &vulcan, "vulcan_ja");
         renderer.set_strings(zh.clone());
         renderer.set_enhancements(Enhancements { text: true, ..Enhancements::NONE }, Some(vfont.clone()));
         dump(&mut renderer, &b, "tactics_chipinfo_zh");
@@ -1471,9 +1534,25 @@ mod tests {
         assert!(art.elements.iter().flatten().any(|d| shows(&f, d)));
         assert!(f.text.iter().any(|t| t.text == "20"));
         let card = f.text.iter().find(|t| t.drawn.is_some() && t.rect.w == 80 && t.rect.h == 136).unwrap();
+        let description = f.text.iter()
+            .filter(|t| t.role == Role::Dialogue && t.rect.x == card.rect.x + 4)
+            .map(|t| (t.rect.y, t.text.as_str()))
+            .collect::<Vec<_>>();
+        let roll_text = zh.as_ref().unwrap().chip("roll").unwrap();
+        let lines = roll_text.description.as_deref().unwrap().lines();
+        assert_eq!(description, [82, 98, 114].into_iter().zip(lines).collect::<Vec<_>>());
+        assert!(f.text.iter().any(|t| t.role == Role::FittedCell && t.text == "萝露" && t.rect.y == 144));
         let (width, off) = card.drawn.as_ref().unwrap().off.as_ref().unwrap();
         assert!(off[32 * width + 40], "do not paint over the chip illustration");
         assert!(!off[32 * width + 3], "keep the cartridge rim");
+        assert!(shows(&f, art.element_frame.as_ref().unwrap()));
+        let picture = Rect::new(card.rect.x + 12, 16, 56, 48);
+        assert!(!f.text.iter().any(|t| t.raster.is_some() && t.rect == picture));
+        renderer.set_enhancements(Enhancements { hd_chip_art: true, ..hd }, Some(vfont.clone()));
+        dump(&mut renderer, &b, "roll_art_hd");
+        dump(&mut renderer, &vulcan, "vulcan_art_hd");
+        let art_frame = renderer.render(&b, [None, None]);
+        assert_eq!(art_frame.text.iter().any(|t| t.raster.is_some() && t.rect == picture), has_roll_art);
         renderer.set_enhancements(Enhancements { text: true, ..Enhancements::NONE }, Some(vfont.clone()));
         let mut inspecting = b.clone();
         let TacticsPhase::ChipInfo { slot, .. } = inspecting.tactics.as_ref().unwrap().sides[0].phase else { panic!("R opens chip info") };
@@ -1544,6 +1623,11 @@ mod tests {
         dump(&mut renderer, &b, "tactics_prompt_zh");
         renderer.set_enhancements(hd, Some(vfont.clone()));
         dump(&mut renderer, &b, "tactics_prompt_hd");
+        let prompt = renderer.render(&b, [None, None]);
+        let strings = tactics_strings(Some("zh-Hans"));
+        let row = |word: &str| prompt.text.iter().find(|t| t.text == word).unwrap().rect.y;
+        assert_eq!(row(strings.yes), row(strings.opponent_prompt[1]) + 16);
+        assert_eq!(row(strings.no), row(strings.yes));
         renderer.set_enhancements(Enhancements { text: true, ..Enhancements::NONE }, Some(vfont.clone()));
         assert_eq!(row_names(&mut renderer, &b), [false; 3]);
     }

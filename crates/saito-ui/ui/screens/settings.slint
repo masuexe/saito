@@ -151,6 +151,7 @@ export global SettingsView {
     in property <bool> sync-dark-buster-arm;
     in property <bool> classic-deletion-firework;
     in property <bool> same-opponent-colors;
+    in property <bool> left-align-chip-names;
     // Whether EXE1/OSS-specific settings are shown.
     in property <bool> show-exe1-oss-settings: true;
     // Whether EXE3-specific settings (HUD & Custom style) are shown.
@@ -1480,7 +1481,7 @@ component SettingsPage inherits Page {
                     }
                 }
 
-                if (SettingsView.show-exe3-settings && root.row-shown(26)) || root.row-shown(27) || root.row-shown(28) || (SettingsView.show-exe1-oss-settings && (root.row-shown(62) || root.row-shown(64))): SubTitle {
+                if (SettingsView.show-exe3-settings && root.row-shown(26)) || root.row-shown(27) || root.row-shown(28) || root.row-shown(69) || (SettingsView.show-exe1-oss-settings && (root.row-shown(62) || root.row-shown(64))): SubTitle {
                     text: @tr("Game-specific");
                 }
 
@@ -1558,6 +1559,24 @@ component SettingsPage inherits Page {
                         first: I18n.upper(@tr("Off"));
                         second: I18n.upper(@tr("On"));
                         chosen: SettingsView.hide-aura-number ? 1 : 0;
+                    }
+                }
+
+                if root.row-shown(69): Rectangle {
+                    height: chip-align-row.height;
+                    chip-align-row := SettingLabel {
+                        label: @tr("Chip name alignment (EXE4.5)");
+                        note: @tr("Align translated or sharp chip names in the hand.");
+                        control-x: root.control-x;
+                        control-width: root.control-width;
+                    }
+                    Seg {
+                        x: root.control-x;
+                        y: 6px;
+                        nav: "set.left-align-chip-names";
+                        first: I18n.upper(@tr("chip names" => "Center"));
+                        second: I18n.upper(@tr("chip names" => "Left"));
+                        chosen: SettingsView.left-align-chip-names ? 1 : 0;
                     }
                 }
 

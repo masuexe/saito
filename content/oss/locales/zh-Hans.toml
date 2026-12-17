@@ -9,6 +9,12 @@ name = "OSS"
 "window.chip-select" = "CHIP SELECT"
 "window.ok" = "OK"
 "window.add" = "ADD"
+"pictures.ok.title" = "NO DATA\nSELECTED"
+"pictures.ok.words" = "请选择\n芯片！"
+"pictures.ok-picked.title" = "CHIP DATA\nTRANSMISSION"
+"pictures.ok-picked.words" = "芯片数据\n传送中…"
+"pictures.add.title" = "ADDITIONAL\nCHIP DATA"
+"pictures.add.words" = "下回合\n可选芯片\n增加5张"
 
 [battle_themes]
 ss-battle = "Ride On (Ver. RR1)"

@@ -217,6 +217,7 @@ export type TacticsScreen = {
     header_map: Map?,
     target_map: Map?,
     distance_map: Map?,
+    chip_card_font: DialogueFont?,
     chip_card_tiles: Tiles?,
     chip_card_map: Map?,
     chip_card_palettes: { Palette }?,

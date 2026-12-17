@@ -664,6 +664,8 @@ pub struct Settings {
     pub classic_deletion_firework: bool,
     /// Show both players in the local palette in EXE1 and OSS.
     pub same_opponent_colors: bool,
+    /// Left-align enhanced hand labels in Real Operation.
+    pub left_align_chip_names: bool,
     /// EXE3 HUD & Custom Screen version policy (`auto` from build, always `white`, or always `black`).
     #[serde(skip_serializing_if = "Exe3HudStylePref::is_auto")]
     pub exe3_hud_style: Exe3HudStylePref,
@@ -864,6 +866,7 @@ impl Default for Settings {
             sync_dark_buster_arm: false,
             classic_deletion_firework: false,
             same_opponent_colors: false,
+            left_align_chip_names: false,
             exe3_hud_style: Exe3HudStylePref::Auto,
             opponent_hp_position: OpponentHpPositionPref::Original,
             opponent_name_display: OpponentNameDisplayPref::Original,
@@ -1000,6 +1003,7 @@ impl Settings {
             sync_dark_buster_arm: self.sync_dark_buster_arm,
             classic_deletion_firework: self.classic_deletion_firework,
             same_opponent_colors: self.same_opponent_colors,
+            left_align_chip_names: self.left_align_chip_names,
             hd_chip_art: self.hd_chip_art,
             exe3_hud_style: self.exe3_hud_style.to_render(),
             opponent_hp_position: self.opponent_hp_position.to_render(),
@@ -1021,6 +1025,7 @@ impl Settings {
     pub fn set_enhancements(&mut self, e: saito_frontend::game::Enhancements) {
         (self.sharp_text, self.sharp_hud, self.smooth_motion, self.fill_window, self.reduce_flashes, self.hide_aura_number, self.sync_dark_buster_arm, self.classic_deletion_firework, self.same_opponent_colors, self.hd_chip_art) =
             (e.text, e.hud, e.motion, e.fill, e.reduce_flashes, e.hide_aura_number, e.sync_dark_buster_arm, e.classic_deletion_firework, e.same_opponent_colors, e.hd_chip_art);
+        self.left_align_chip_names = e.left_align_chip_names;
         self.exe3_hud_style = Exe3HudStylePref::from_render(e.exe3_hud_style);
         self.opponent_hp_position = OpponentHpPositionPref::from_render(e.opponent_hp_position);
         self.opponent_name_display = OpponentNameDisplayPref::from_render(e.opponent_name_display);
@@ -1419,6 +1424,7 @@ mod tests {
             sync_dark_buster_arm: true,
             classic_deletion_firework: true,
             same_opponent_colors: true,
+            left_align_chip_names: true,
             exe3_hud_style: Exe3HudStylePref::Black,
             opponent_hp_position: OpponentHpPositionPref::Above,
             opponent_name_display: OpponentNameDisplayPref::PlayerId,
@@ -1430,6 +1436,7 @@ mod tests {
         assert!(toggled.enhancements().sync_dark_buster_arm);
         assert!(toggled.enhancements().classic_deletion_firework);
         assert!(toggled.enhancements().same_opponent_colors);
+        assert!(toggled.enhancements().left_align_chip_names);
         assert_eq!(toggled.enhancements().exe3_hud_style, saito_frontend::game::Exe3HudStyle::Black);
         assert_eq!(toggled.enhancements().opponent_hp_position, saito_frontend::game::OpponentHpPosition::Above);
         assert_eq!(toggled.enhancements().opponent_name_display, saito_frontend::game::OpponentNameDisplay::PlayerId);
@@ -1447,6 +1454,7 @@ mod tests {
         assert!(!toggled.sync_dark_buster_arm);
         assert!(!toggled.classic_deletion_firework);
         assert!(!toggled.same_opponent_colors);
+        assert!(!toggled.left_align_chip_names);
         assert_eq!(toggled.exe3_hud_style, Exe3HudStylePref::Auto);
         assert_eq!(toggled.opponent_hp_position, OpponentHpPositionPref::Original);
         assert_eq!(toggled.opponent_name_display, OpponentNameDisplayPref::Original);

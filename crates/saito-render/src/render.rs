@@ -366,6 +366,8 @@ pub struct Enhancements {
     pub classic_deletion_firework: bool,
     /// Show both players in the local palette in EXE1 and OSS.
     pub same_opponent_colors: bool,
+    /// Align localized EXE4.5 hand names with the first tile of the name area.
+    pub left_align_chip_names: bool,
     /// Use Legacy Collection Vol. 2 high-resolution chip artwork where available.
     pub hd_chip_art: bool,
     /// EXE3 HUD & Custom Screen theme policy (Auto from build, always White, or always Black).
@@ -380,9 +382,9 @@ pub struct Enhancements {
 
 impl Enhancements {
     /// The original's picture exactly.
-    pub const NONE: Enhancements = Enhancements { text: false, hud: false, motion: false, fill: false, reduce_flashes: false, hide_aura_number: false, sync_dark_buster_arm: false, classic_deletion_firework: false, same_opponent_colors: false, hd_chip_art: false, exe3_hud_style: Exe3HudStyle::Auto, opponent_hp_position: OpponentHpPosition::Original, opponent_name_display: OpponentNameDisplay::Original, tournament_intro_color: TournamentIntroColor::GREEN };
+    pub const NONE: Enhancements = Enhancements { text: false, hud: false, motion: false, fill: false, reduce_flashes: false, hide_aura_number: false, sync_dark_buster_arm: false, classic_deletion_firework: false, same_opponent_colors: false, left_align_chip_names: false, hd_chip_art: false, exe3_hud_style: Exe3HudStyle::Auto, opponent_hp_position: OpponentHpPosition::Original, opponent_name_display: OpponentNameDisplay::Original, tournament_intro_color: TournamentIntroColor::GREEN };
     /// Every enhancement.
-    pub const ALL: Enhancements = Enhancements { text: true, hud: true, motion: true, fill: true, reduce_flashes: false, hide_aura_number: false, sync_dark_buster_arm: false, classic_deletion_firework: false, same_opponent_colors: false, hd_chip_art: false, exe3_hud_style: Exe3HudStyle::Auto, opponent_hp_position: OpponentHpPosition::Original, opponent_name_display: OpponentNameDisplay::Original, tournament_intro_color: TournamentIntroColor::GREEN };
+    pub const ALL: Enhancements = Enhancements { text: true, hud: true, motion: true, fill: true, reduce_flashes: false, hide_aura_number: false, sync_dark_buster_arm: false, classic_deletion_firework: false, same_opponent_colors: false, left_align_chip_names: false, hd_chip_art: false, exe3_hud_style: Exe3HudStyle::Auto, opponent_hp_position: OpponentHpPosition::Original, opponent_name_display: OpponentNameDisplay::Original, tournament_intro_color: TournamentIntroColor::GREEN };
     /// The enhancements by name, as `FromStr` reads them.
     pub const NAMES: [&str; 4] = ["text", "hud", "motion", "fill"];
 
@@ -424,6 +426,7 @@ impl std::str::FromStr for Enhancements {
                 "sync-dark-buster-arm" | "sync_dark_buster_arm" => e.sync_dark_buster_arm = true,
                 "classic-deletion-firework" | "classic_deletion_firework" => e.classic_deletion_firework = true,
                 "same-opponent-colors" | "same_opponent_colors" => e.same_opponent_colors = true,
+                "left-align-chip-names" | "left_align_chip_names" => e.left_align_chip_names = true,
                 "hd-chip-art" | "hd_chip_art" => e.hd_chip_art = true,
                 "exe3-hud=auto" | "exe3_hud_style=auto" => e.exe3_hud_style = Exe3HudStyle::Auto,
                 "exe3-hud=white" | "exe3_hud_style=white" => e.exe3_hud_style = Exe3HudStyle::White,

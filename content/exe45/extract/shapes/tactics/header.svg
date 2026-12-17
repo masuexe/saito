@@ -1,12 +1,12 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1152" height="520" viewBox="0 0 144 65">
 <!-- Folded gold shell and blue inset. The portrait is a separate sprite. -->
-<path d="M0 65 V16 Q0 9 7 9 H46 L50 6 H126 L144 16 L117 31 V49 L110 58 L108 60 L111 63 V65 Z" fill="#8c3a3a" data-color="11"/>
-<path d="M0 65 V16 Q0 9 7 9 H46 L50 6 H126 L143 15.5 L116 30 V49 L110 55 L109 54 V65 Z" fill="#d66b29" data-color="10"/>
-<path d="M0 65 V16 Q0 9 7 9 H46 L50 6 H126 L141 15 L115 29 V48 L110 53 V65 Z" fill="#ffad29" data-color="12"/>
+<path d="M0 65 V16 Q0 9 7 9 H46 L50 6 H126 L144 16 L117 31 V49 L110 57 H106 V65 Z" fill="#8c3a3a" data-color="11"/>
+<path d="M0 65 V16 Q0 9 7 9 H46 L50 6 H126 L143 15.5 L116 30 V48.5 L109.5 55 H106 V65 Z" fill="#d66b29" data-color="10"/>
+<path d="M0 65 V16 Q0 9 7 9 H46 L50 6 H126 L141 15 L115 29 V48 L110 53 H106 V65 Z" fill="#ffad29" data-color="12"/>
 <path d="M0 65 V15 Q0 9 7 9 H46 L50 6 H126 L128 7 H51 L47 10 H7 Q1 10 1 16 V65 Z" fill="#f7de94" data-color="7"/>
-<path d="M3 65 V17 Q3 11 9 11 H46 L52 8 H122 L136 16 L116 27 H114 V48 L110 52 V56 L107 60 L111 63 V65 Z" fill="#4263bd" data-color="9"/>
-<path d="M3 65 V17 Q3 11 9 11 H46 L52 8 H122 L136 16 L118 25 H113 V48 L110 51 V56 L106 60 L110 63 V65 Z" fill="#84ade6" data-color="2"/>
-<path d="M3 65 V17 Q3 11 9 11 H46 L52 8 H120 L134 16 L118 24 H112 V48 H110 V55 L106 59 H72 V61 H106 L109 63 V65 Z" fill="#cee6ff" data-color="5"/>
+<path d="M3 65 V17 Q3 11 9 11 H46 L52 8 H122 L136 16 L116 27 H114 V48.5 L111 51.5 V56.5 L108.5 59 V61 L111 63.5 V65 Z" fill="#4263bd" data-color="9"/>
+<path d="M3 65 V17 Q3 11 9 11 H46 L52 8 H122 L136 16 L118 25 H113 V48 L110 51 V56 L107 59 H72 V61 H107 L110 64 V65 Z" fill="#84ade6" data-color="2"/>
+<path d="M3 65 V17 Q3 11 9 11 H46 L52 8 H120 L134 16 L118 24 H112 V47.5 L110 49.5 V55 L106 59 H72 V61 H106 L109 64 V65 Z" fill="#cee6ff" data-color="5"/>
 <path d="M3 65 V17 Q3 11 9 11 H46 L52 8 H120 L122 9 H52 L47 12 H9 Q4 12 4 17 V65 Z" fill="#f7ffff" data-color="8"/>
 <rect x="7" y="13" width="41" height="49" fill="#84ade6" data-color="2"/>
 <rect x="8" y="14" width="40" height="48" fill="#002142" data-color="15"/>
@@ -14,10 +14,10 @@
 <path d="M48 13 H106 V56 L105 57 H58 L48 62 Z" fill="#f7ffff" data-color="8"/>
 <path d="M48 13 H105 V55 L104 56 H58 L48 61 Z" fill="#4263bd" data-color="1"/>
 <rect x="108" y="21" width="2" height="25" fill="#4263bd" data-color="9"/>
-<path d="M72 61 H107 L108 62 H72 Z" fill="#f7ffff" data-color="8"/>
+<path d="M72 61 H106 L107 62 H72 Z" fill="#f7ffff" data-color="8"/>
 <!-- Title plate with the fixed italic TACTICS wordmark and its recessed emblem seat. -->
-<path d="M56 9 H119 L130 16 L118 23 H61 Q49 24 49 16 Q49 9 56 9 Z" fill="#293a6b" data-color="4"/>
-<path d="M56 9 H119 L130 16 L119 22 H55 Q49 22 49 16 Q49 9 56 9 Z" fill="#8c3a3a" data-color="11"/>
+<path d="M56.5 9 H119 L130 16 L118 23 H60.5 A8 8 0 0 1 48.5 16 A8 7 0 0 1 56.5 9 Z" fill="#293a6b" data-color="4"/>
+<path d="M56.5 9 H119 L130 16 L119 22 H60 A7.5 7.5 0 0 1 49 15.5 Q49 9 56.5 9 Z" fill="#8c3a3a" data-color="11"/>
 <path d="M56 9 H119 L129 15.8 L118 21 H56 A6 6 0 0 1 56 9 Z" fill="#d66b29" data-color="10"/>
 <path d="M57 10 H119 L127 15.6 L118 21 H57 Z" fill="#f78c10" data-color="6"/>
 <path d="M57 10 H118 L126 15.6 L117 21 H57 Z" fill="#ffad29" data-color="12"/>

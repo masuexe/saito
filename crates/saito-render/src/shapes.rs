@@ -13,7 +13,18 @@ use saito_assets::shapes::Drawing;
 /// flipped within its box as `hflip` and `vflip` say, cut to the part
 /// `from`..`to` of its width (its whole width: `None`).
 pub fn drawn(d: &Drawing, color: impl Fn(u8, u8) -> u16, (hflip, vflip): (bool, bool), cut: Option<(f32, f32)>) -> Drawn {
+    make_drawing(d, color, (hflip, vflip), cut, None)
+}
+
+pub(crate) fn make_drawing(
+    d: &Drawing,
+    color: impl Fn(u8, u8) -> u16,
+    (hflip, vflip): (bool, bool),
+    cut: Option<(f32, f32)>,
+    sprite: Option<saito_assets::shapes::SpriteTransform>,
+) -> Drawn {
     let piece = Piece {
+        sprite,
         drawing: Drawing { words: Vec::new(), ..d.clone() },
         colors: d.colors.iter().map(|&(p, c)| color(p, c)).collect(),
         flip: (hflip, vflip),
@@ -98,6 +109,9 @@ fn hash_of(pieces: &[Piece]) -> u64 {
         p.drawing.hash.hash(&mut h);
         p.colors.hash(&mut h);
         p.flip.hash(&mut h);
+        if let Some(sprite) = p.sprite {
+            sprite.hash(&mut h);
+        }
         for v in [p.at.0, p.at.1] {
             v.to_bits().hash(&mut h);
         }
