@@ -53,6 +53,23 @@ fn classic_panels_and_link_labels() {
         }
         if game == "oss" {
             assert!(a.shapes.empty_column_icon.is_some());
+            // The grey rails meet the emblem at y=32. Check the composited
+            // pixels since fitting the 176px panel can split that row.
+            let mut text = saito_render::vfont::TextRenderer::new(loaded.font.clone().unwrap());
+            let grey = saito_render::compose::to_rgb(a.frame_palettes[0][2]);
+            for scale in [3, 4, 5, 6] {
+                let (w, h) = (240 * scale, 160 * scale);
+                let mut out = vec![0; w * h];
+                let place = saito_render::present::present(&frame, Some(&mut text), &mut out, w, h);
+                let panel = saito_render::present::panel_placement(&place, &frame.custom_panels[0]);
+                let join = (32.0 * panel.scale) as usize;
+                for center in [89.5, 117.5] {
+                    let x = (center * panel.scale) as usize;
+                    for y in join - 1..=join + 1 {
+                        assert_eq!(out[y * w + x], grey, "OSS rail at ({x}, {y}), {scale}x");
+                    }
+                }
+            }
             renderer.consoles = Consoles::Both;
             for (turn, count) in [(1, "15"), (7, "9"), (15, "1")] {
                 let mut battle = b.clone();
