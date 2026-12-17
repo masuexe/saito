@@ -2177,12 +2177,14 @@ fn time_left(layer: &mut Layer, text: &mut TextSink, hud: &Hud, left: u16, at: T
 /// The custom screens' time left between the two windows of a screen of
 /// both where both players choose (C1): the screen's that ends first, once,
 /// over the windows' edges.
-pub fn time_between(b: &Battle, assets: &Bundle, layer: &mut Layer, text: &mut TextSink, problems: &mut Problems) {
+pub fn time_between(b: &Battle, assets: &Bundle, (layer, names): (&mut Layer, &mut Layer), text: &mut TextSink, problems: &mut Problems) {
+    // The DS panels composite over equal-depth HUD pixels in present().
+    // The names layer stays above both panels and does not shake with P1.
     if [0, 1].into_iter().any(|side| custom_open(b, side)) {
-        let kept = layer.anchor;
-        layer.keep_to(Anchor::TOP);
-        remaining_turns(b, assets, layer, (crate::compose::WIDTH as i32 - 64) / 2);
-        layer.keep_to(kept);
+        let kept = names.anchor;
+        names.keep_to(Anchor::TOP);
+        remaining_turns(b, assets, names, (crate::compose::WIDTH as i32 - 64) / 2);
+        names.keep_to(kept);
     }
     let hud = &assets.hud;
     if let Some(left) = [0, 1].into_iter().filter_map(|side| b.custom_time_left(side)).min() {
@@ -4747,14 +4749,31 @@ mod tests {
         assert_eq!(layer.pixels[row + shift + 56], frame_pal[8]);
         assert_eq!(layer.pixels[row + shift + 64], 0x8000);
 
-        let mut shared_layer = Layer::new(1, 3);
-        time_between(&b, &assets, &mut shared_layer, &mut text, &mut problems);
-        let center = row + crate::compose::WIDTH / 2;
-        assert_eq!(shared_layer.pixels[center - 32], frame_pal[1]);
-        assert_eq!(shared_layer.pixels[center - 16], frame_pal[10]);
-        assert_eq!(shared_layer.pixels[center - 8], frame_pal[14]);
-        assert_eq!(shared_layer.pixels[center + 31], frame_pal[8]);
-        assert_eq!(shared_layer.pixels[row..row + crate::compose::WIDTH].iter().filter(|&&p| p != 0x8000).count(), 64);
+        // A DS window is taller than the field and is composited separately
+        // at presentation time. Both opaque panels overlap the centered strip.
+        use crate::compose::{Size, to_rgb};
+        use crate::render::{Enhancements, Renderer};
+        for _ in 0..60 {
+            b.tick(&no_buttons, Default::default());
+        }
+        let mut assets = assets;
+        assets.custom.window_tiles = Tiles { pixels: vec![15; Tiles::TILE] };
+        assets.custom.window_maps = vec![vec![saito_assets::MapEntry { tile: 1, palette: 9, ..Default::default() }; 15 * 22]];
+        let mut renderer = Renderer::new(std::sync::Arc::new(assets));
+        renderer.consoles = crate::seat::Consoles::Both;
+        renderer.set_enhancements(Enhancements { fill: true, ..Enhancements::NONE }, None);
+        for size in [Size::ORIGINAL, Size::new(288, 480), Size::new(400, 176)] {
+            renderer.size = size;
+            let frame = renderer.render(&b, [None; 2]);
+            assert_eq!(frame.custom_panels.len(), 2);
+            let mut output = vec![0; size.width * size.height];
+            crate::present::present(&frame, None, &mut output, size.width, size.height);
+            let center = 16 * size.width + size.width / 2;
+            for (col, color) in [1, 2, 10, 14, 5, 6, 7, 8].into_iter().enumerate() {
+                let x = center - 32 + col * 8;
+                assert_eq!(&output[x..x + 8], &[to_rgb(frame_pal[color]); 8], "{size:?}, column {col}");
+            }
+        }
     }
 
     /// S-351: On Fill Screen, opponent HP numbers and stacked chip icons must not
