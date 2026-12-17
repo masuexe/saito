@@ -589,7 +589,6 @@ tournament-gold = { name = "トーナメント・ゴールド" }
 "pause" = "PAUSE"
 "waiting" = "サクセンヘンコウ中…"
 "gauge.custom" = "CUSTOM"
-"gauge.l-or-r" = "L or R"
 "turn-limit" = "FINAL TURN"
 "pictures.ok.title" = "NO DATA\nSELECTED"
 "pictures.ok.words" = "チップが\nえらばれて\nいません"
