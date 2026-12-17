@@ -18,6 +18,8 @@ return {
     max_mode_freezes_gauge = true,
     max_mode_reset_hp = 400,
     max_mode_start_banner = true,
+    -- B6XJ OV0 0x0206A820 counts the entrance in the 60 ticks, then draws 8 exit frames.
+    max_mode_ds_banners = true,
     banner_updates_inputs = false,
     dimmed_updates_pad = false,
 }

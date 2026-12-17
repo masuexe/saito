@@ -42,13 +42,13 @@ impl CustomGauge {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Banner {
     pub active: bool,
-    /// 0 slide-in, 4 hold, 8 slide-out, 0xC finished (the game's step codes).
+    /// 0 slide-in, 4 hold, 8 slide-out, 0xC finished, 0x10 DS animation.
     pub step: u8,
     pub timer: u8,
     /// Stays up until removed instead of sliding out.
     pub holds: bool,
     /// Its steps' ticks, its game's (the rules' `effects.banner`); none
-    /// before a banner first shows.
+    /// before a banner first shows or for the separately polled DS task.
     pub steps: Option<crate::content::BannerSteps>,
     /// Which banner is showing (presentation only).
     pub id: Option<BannerId>,
@@ -259,6 +259,40 @@ pub enum BannerStatus {
 }
 
 impl Banner {
+    // This task is polled by the fight before it checks for completion. It
+    // has no generic BannerSteps, so the later HUD tick leaves it alone.
+    const DS_ANIMATION: u8 = 0x10;
+    const DS_FIRST_DRAW: u8 = 2;
+    const DS_DRAW_TICKS: u8 = 60 + 8;
+
+    pub(crate) fn start_ds(&mut self, id: BannerId) -> bool {
+        if self.active {
+            return false;
+        }
+        *self = Banner { active: true, step: Self::DS_ANIMATION, id: Some(id), ..Self::default() };
+        true
+    }
+
+    /// B6XJ OV0 0x0206A7EC. Display loads the graphics, poll 1 initializes
+    /// the affine slot, polls 2..=69 draw it and poll 70 frees it.
+    pub(crate) fn poll_ds(&mut self) {
+        if self.active && self.step == Self::DS_ANIMATION {
+            self.timer += 1;
+            if self.timer == Self::DS_FIRST_DRAW + Self::DS_DRAW_TICKS {
+                *self = Self::default();
+            }
+        }
+    }
+
+    /// Zero-based scale frame for a visible DS banner.
+    pub fn ds_frame(&self) -> Option<u8> {
+        if self.step == Self::DS_ANIMATION { self.timer.checked_sub(Self::DS_FIRST_DRAW) } else { None }
+    }
+
+    pub(crate) fn visible_id(&self) -> Option<BannerId> {
+        self.id.filter(|_| self.active && (self.step != Self::DS_ANIMATION || self.timer >= Self::DS_FIRST_DRAW))
+    }
+
     /// Start a banner unless one is showing; `holds`: it stays up until
     /// removed (`Rules::banner_holds`); `steps`: its steps' ticks (the
     /// rules' `effects.banner`). Returns false if one was showing.

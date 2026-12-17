@@ -1094,11 +1094,11 @@ fn oss_final_match_bypasses_turn_16_custom_resets_state_freezes_gauge_and_plays_
     let start_banner = c.defs.roles().banner(BannerRole::TurnStart);
     let mut saw_custom_screen_on_16 = false;
     let mut saw_custom_open_sfx_on_16 = false;
-    let mut saw_effect_sfx = false;
-    let mut saw_logo_sfx = false;
     let mut saw_heal_fx_while_paused = false;
-    let mut saw_max_banner = false;
-    let mut saw_start_banner_after_max = false;
+    let mut max_frames = 0;
+    let mut start_frames = 0;
+    let mut effect_tick = None;
+    let mut logo_tick = None;
     let mut resumed_turn_16 = false;
 
     for t in 0..800 {
@@ -1116,19 +1116,25 @@ fn oss_final_match_bypasses_turn_16_custom_resets_state_freezes_gauge_and_plays_
                 saw_custom_open_sfx_on_16 = true;
             }
             if played(&b, "max-mode-effect") {
-                saw_effect_sfx = true;
+                assert!(effect_tick.replace(t).is_none(), "duplicate effect sound");
             }
             if played(&b, "max-mode-logo") {
-                saw_logo_sfx = true;
+                assert!(logo_tick.replace(t).is_none(), "duplicate logo sound");
+                assert_eq!(effect_tick, Some(t - 30));
             }
             if b.paused && visible_sprites(&b, "heal").len() >= 2 {
                 saw_heal_fx_while_paused = true;
             }
-            if b.banner.active && b.banner.id == Some(max_banner) {
-                saw_max_banner = true;
+            if b.banner_for(0) == Some(max_banner) {
+                assert_eq!(b.banner.ds_frame(), Some(max_frames));
+                assert_eq!(logo_tick, Some(t - 2 - i32::from(max_frames)));
+                assert_eq!(b.banner_for(1), Some(max_banner));
+                max_frames += 1;
             }
-            if saw_max_banner && b.banner.active && b.banner.id == Some(start_banner) {
-                saw_start_banner_after_max = true;
+            if b.banner_for(0) == Some(start_banner) {
+                assert_eq!(max_frames, 68);
+                assert_eq!(b.banner.ds_frame(), Some(start_frames));
+                start_frames += 1;
             }
             if !b.paused && b.round.max_mode {
                 resumed_turn_16 = true;
@@ -1139,11 +1145,11 @@ fn oss_final_match_bypasses_turn_16_custom_resets_state_freezes_gauge_and_plays_
 
     assert!(!saw_custom_screen_on_16, "OSS Turn 16 must bypass Custom Screen selection completely (OV0 0x0206723C)");
     assert!(!saw_custom_open_sfx_on_16, "OSS Turn 16 bypass must not play custom-open SFX");
-    assert!(saw_effect_sfx, "OSS FINAL MATCH must play SFX 279 (max-mode-effect, OV0 0x0206CF40)");
+    assert!(effect_tick.is_some(), "OSS FINAL MATCH must play SFX 279 (max-mode-effect, OV0 0x0206CF40)");
     assert!(saw_heal_fx_while_paused, "OSS FINAL MATCH must animate heal (00-f7) FX on both Navis while paused (OV0 0x0206CF50)");
-    assert!(saw_max_banner, "OSS FINAL MATCH must display Banner 0x0C (FINAL MATCH)");
-    assert!(saw_logo_sfx, "OSS FINAL MATCH must play SFX 280 (max-mode-logo, OV0 0x0206D02C)");
-    assert!(saw_start_banner_after_max, "OSS FINAL MATCH must display BATTLE START! after undimming (OV0 0x0206D082 -> 0x0206CB34)");
+    assert_eq!(max_frames, 68, "OSS FINAL MATCH must display Banner 0x0C (FINAL MATCH)");
+    assert!(logo_tick.is_some(), "OSS FINAL MATCH must play SFX 280 (max-mode-logo, OV0 0x0206D02C)");
+    assert_eq!(start_frames, 68, "OSS FINAL MATCH must display BATTLE START! after undimming (OV0 0x0206D082 -> 0x0206CB34)");
     assert!(resumed_turn_16, "OSS FINAL MATCH must resume active fighting on Turn 16");
 
     // Verify full 0x0206CFA4 state reset on both Navis.
@@ -1183,6 +1189,45 @@ fn oss_final_match_bypasses_turn_16_custom_resets_state_freezes_gauge_and_plays_
         assert_eq!(b.gauge.value, 0, "Custom Gauge must remain frozen at 0 in FINAL MATCH");
         assert!(!b.gauge.enabled && b.hud_hidden.gauge, "Custom Gauge must stay hidden in FINAL MATCH");
     }
+}
+
+#[test]
+fn oss_escape_during_final_match_replaces_the_banner_for_both_players() {
+    use saito_battle::content::BannerRole;
+
+    let c = oss();
+    let mut b = advance_oss_to_turn_15_fight(&c, [deck(&c), deck(&c)]);
+    b.gauge.value = saito_battle::hud::CustomGauge::FULL;
+    b.round.flags |= saito_battle::battle::battle_flags::GAUGE_FULL;
+    let final_match = b.roles().banner(BannerRole::MaxMode);
+    let draw = b.roles().banner(BannerRole::Draw);
+    let mut escaped = false;
+    let mut saw_draw = false;
+    for tick in 0..600 {
+        let mut input = [PlayerTick::default(), PlayerTick::default()];
+        if tick == 0 {
+            input[0].held = keys::L;
+        } else if !escaped && b.banner_for(0) == Some(final_match) {
+            input[1] = PlayerTick::escape_forfeit();
+            escaped = true;
+        }
+        b.tick(&input, TickEvents { link_closed: true, ..Default::default() });
+        if escaped {
+            for side in 0..2 {
+                assert_ne!(b.banner_for(side), Some(final_match));
+            }
+            if b.banner_for(0) == Some(draw) {
+                assert_eq!(b.banner_for(1), Some(draw));
+                saw_draw = true;
+            }
+        }
+        if b.round_end().is_some() {
+            break;
+        }
+    }
+    assert!(saw_draw && b.round_end().is_some());
+    assert_eq!(b.escaped_side(), Some(1));
+    assert_eq!(b.round.winner, 0);
 }
 
 #[test]

@@ -3115,6 +3115,17 @@ fn lettered_banner(
 /// 0x34 and 0x38 at its hold's first two ticks and last two). `block`: the
 /// block it runs on (a telop's may be the other player's).
 fn banner_scale(block: &Banner) -> i32 {
+    if let Some(frame) = block.ds_frame() {
+        // B6XJ OV0 0x02082A08 / 0x02082A14. Scale 16 is 1:1 in DS units.
+        const ENTRY: [i32; 9] = [64, 48, 32, 16, 14, 12, 12, 14, 16];
+        const EXIT: [i32; 8] = [14, 12, 12, 14, 16, 32, 48, 64];
+        let scale = match frame {
+            0..=8 => ENTRY[frame as usize],
+            60..=67 => EXIT[frame as usize - 60],
+            _ => 16,
+        };
+        return scale * 16;
+    }
     let t = block.timer as i32;
     let steps = block.steps;
     let slope = |ticks: Option<u8>| 0x80 / (ticks.unwrap_or(5) as i32 - 1).max(1);

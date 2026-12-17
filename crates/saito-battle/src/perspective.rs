@@ -222,7 +222,7 @@ impl Battle {
         if let Some(block) = self.screen_banner(viewer) {
             return block.id.filter(|_| block.active);
         }
-        let id = self.banner.id.filter(|_| self.banner.active)?;
+        let id = self.banner.visible_id()?;
         let local = self.round.local_side;
         if viewer == local {
             return Some(id);

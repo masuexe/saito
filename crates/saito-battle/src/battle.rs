@@ -1470,6 +1470,7 @@ impl Battle {
         self.mic_levels = input.each_ref().map(|t| PlayerTick::mic_level(t.mic_tier));
 
         let gauges_before = self.sides.each_ref().map(|s| s.gauge);
+        self.banner.poll_ds();
         self.run_mode_handler();
         self.run_objects();
         self.update_cameras();
@@ -2530,6 +2531,14 @@ impl Battle {
         }
     }
 
+    fn start_turn_banner(&mut self, id: BannerId) {
+        if self.round.max_mode && self.game_rules().flow.max_mode_ds_banners() {
+            self.banner.start_ds(id);
+        } else {
+            self.start_banner(id);
+        }
+    }
+
     fn fight_start_banner(&mut self) {
         if self.game_rules().flow.banner_updates_inputs {
             self.apply_actor_inputs();
@@ -2541,7 +2550,7 @@ impl Battle {
                 self.fight.turn_timer = 0xA5 * 4 - 1;
                 self.start_banner(self.roles().banner(BannerRole::FinalTurn));
             } else if self.setup.settings.effects & effects::LINK != 0 || self.game_rules().flow.opening_tactics() {
-                self.start_banner(self.roles().banner(BannerRole::TurnStart));
+                self.start_turn_banner(self.roles().banner(BannerRole::TurnStart));
             }
         }
         if self.banner_status() == BannerStatus::Done {
@@ -2613,7 +2622,7 @@ impl Battle {
                 self.fight.timer = self.fight.timer.saturating_sub(1);
                 if self.fight.timer == 0 {
                     if let Some(banner) = self.roles().try_banner(BannerRole::MaxMode) {
-                        self.start_banner(banner);
+                        self.start_turn_banner(banner);
                     }
                     self.sound(SoundRole::MaxModeBanner);
                     self.fight.sub = 0x0C;
