@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1152" height="584" viewBox="0 0 144 73">
+<!-- The first scanline overlaps the header for filtering. -->
+<g transform="translate(0 1)">
+<path d="M0 -1 H111 L117 8 V64 Q117 72 110 72 H101 L98 70 H18 L16 72 H6 Q0 72 0 65 Z" fill="#8c3a3a" data-color="11"/>
+<path d="M0 -1 H110 L116 8 V64 Q116 71 110 71 H100 L98 70 H17 L15 71 H7 Q0 71 0 64 Z" fill="#d66b29" data-color="10"/>
+<path d="M0 -1 H109 L116 8 V64 Q116 71 109 71 H100 L98 69 H16 L15 71 H7 Q0 71 0 64 Z" fill="#ffad29" data-color="12"/>
+<path d="M0 -1 H1 V67 L0 66 Z" fill="#f7de94" data-color="7"/>
+<path d="M3 -1 H111 V4 L114 8 V63 Q114 69 108 69 H9 Q3 69 3 63 Z" fill="#4263bd" data-color="9"/>
+<path d="M3 -1 H110 V4 L113 8 V62 Q113 68 107 68 H9 Q3 68 3 62 Z" fill="#84ade6" data-color="2"/>
+<path d="M3 -1 H109 V4 L112 8 V61 Q112 68 106 68 H10 Q3 68 3 61 Z" fill="#cee6ff" data-color="5"/>
+<path d="M3 -1 H4 V64 L3 63 Z" fill="#f7ffff" data-color="8"/>
+<rect x="108" y="16" width="2" height="40" fill="#4263bd" data-color="9"/>
+<rect x="7" y="0" width="99" height="66" rx="3" fill="#f7ffff" data-color="8"/>
+<rect x="7" y="0" width="98" height="65" rx="2" fill="#84ade6" data-color="2"/>
+<rect x="8" y="1" width="97" height="64" rx="2" fill="#002142" data-color="15"/>
+</g>
+</svg>

@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="128" viewBox="0 0 80 16">
+<path d="M2 6 L7 1 H73 L78 6 V12 L75 16 H5 L2 12 Z" fill="#5a5a52" data-color="15"/>
+<path d="M2 5 L6 0 H74 L78 5 V11 L74 15 H6 L2 11 Z" fill="#949494" data-color="14"/>
+<path d="M3 5 L6.5 1 H73.5 L77 5 V11 L73.5 14 H6.5 L3 11 Z" fill="#cecece" data-color="13"/>
+<rect x="7" y="0" width="66" height="16" fill="#525231" data-color="12"/>
+<path d="M5 6 L8 2 H72 L75 6 V10 L72 14 H8 L5 10 Z" fill="#948442" data-color="11"/>
+<path d="M7 6 L9 3 H34 L35 5 H45 L46 3 H71 L73 6 V10 L71 12 H46 L45 11 H35 L34 12 H9 L7 10 Z" fill="#525231" data-color="12"/>
+<rect x="10" y="7" width="3" height="2" fill="#948442" data-color="11"/>
+<rect x="18" y="7" width="3" height="2" fill="#948442" data-color="11"/>
+<rect x="26" y="7" width="3" height="2" fill="#948442" data-color="11"/>
+<rect x="51" y="7" width="3" height="2" fill="#948442" data-color="11"/>
+<rect x="59" y="7" width="3" height="2" fill="#948442" data-color="11"/>
+<rect x="67" y="7" width="3" height="2" fill="#948442" data-color="11"/>
+</svg>

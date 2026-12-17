@@ -88,6 +88,9 @@ impl Bundle {
     pub fn drawings(&self) -> Vec<&shapes::Drawing> {
         let mut out: Vec<&shapes::Drawing> = Vec::new();
         out.extend(self.hud.shapes.drawings());
+        if let Some(t) = &self.hud.tactics {
+            out.extend(t.shapes.drawings());
+        }
         out.extend(self.hud.languages.iter().filter_map(|(_, l)| l.waiting_shape.as_ref()));
         out.extend(self.custom.shapes.drawings());
         let banners = self.hud.banners.iter().chain(self.hud.languages.iter().flat_map(|(_, l)| l.banners.iter().flatten()));
@@ -585,6 +588,8 @@ pub struct RealOpBar {
 /// EXE4.5 Real Operation Tactics screen graphics (`BR4J 0x0801FC8C..0x08021900`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TacticsScreen {
+    /// Optional replacements for the original panels and animated controls.
+    pub shapes: Box<shapes::TacticsShapes>,
     /// Window BG tiles (`0x08724F30`, 78 tiles; maps subtract `first_tile = 1`).
     pub window_tiles: Tiles,
     /// Top window border row (`0x087258F0`, 18x1).

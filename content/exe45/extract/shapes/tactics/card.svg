@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="1088" viewBox="0 0 80 136">
+<!-- Cartridge shell. Leave the top notch and the contacts open at the sides. -->
+<path d="M0 6 L6 0 H7 V2 H73 V0 H78 L80 2 V123 H78 V127 H80 V133 L77 136 H3 L0 133 V127 H2 V123 H0 Z" fill="#526b84" data-color="14"/>
+<path d="M1 5 L6 0 H7 V2 H73 V0 H78 L79 1 V122 H77 V128 H79 V133 L77 135 H3 L1 133 V128 H3 V122 H1 Z" fill="#dedeef" data-color="7"/>
+<path d="M77 2 H79 V122 H77 V128 H79 V133 L77 135 H3 L1 133 H76 V122 H77 Z" fill="#adb5c5" data-color="6"/>
+<path d="M1 5 L6 0 H7 V1 L3 5 V122 H4 V128 H3 V133 H1 V128 H3 V122 H1 Z M73 0 H77 V2 H73 Z" fill="#f7f7f7" data-color="8"/>
+<rect x="7" y="2" width="66" height="1" fill="#949494" data-color="2"/>
+<rect x="24" y="2" width="8" height="1" fill="#adb5c5" data-color="9"/>
+<rect x="26" y="2" width="4" height="1" fill="#dedeef" data-color="10"/>
+<rect x="7" y="3" width="66" height="69" fill="#292929" data-color="3"/>
+<rect x="1" y="9" width="5" height="6" rx="1" fill="#f7f7f7" data-color="8"/>
+<circle cx="4" cy="12" r="2.4" fill="#949494" data-color="2"/>
+<circle cx="4" cy="12" r="2" fill="#292929" data-color="3"/>
+<rect x="1" y="24" width="4" height="32" fill="#adb5c5" data-color="6"/>
+<rect x="2" y="25" width="2" height="30" fill="#dedeef" data-color="7"/>
+<rect x="5" y="24" width="1" height="32" fill="#f7f7f7" data-color="8"/>
+<rect x="6" y="124" width="68" height="11" rx="1" fill="#526b84" data-color="14"/>
+<rect x="7" y="125" width="66" height="10" fill="#bd9442" data-color="11"/>
+<path d="M7 125 H73 V127 H7 Z M7 127 H8 V135 H7 Z" fill="#dece7b" data-color="12"/>
+<rect x="11" y="127" width="2" height="8" fill="#fff784" data-color="13"/>
+<path d="M11 131 l2 1 v3 h-2 Z" fill="#f7f7f7" data-color="8"/>
+<rect x="15" y="127" width="2" height="8" fill="#fff784" data-color="13"/>
+<path d="M15 131 l2 1 v3 h-2 Z" fill="#f7f7f7" data-color="8"/>
+<rect x="19" y="127" width="2" height="8" fill="#fff784" data-color="13"/>
+<path d="M19 131 l2 1 v3 h-2 Z" fill="#f7f7f7" data-color="8"/>
+<rect x="23" y="127" width="2" height="8" fill="#fff784" data-color="13"/>
+<path d="M23 131 l2 1 v3 h-2 Z" fill="#f7f7f7" data-color="8"/>
+<rect x="27" y="127" width="2" height="8" fill="#fff784" data-color="13"/>
+<path d="M27 131 l2 1 v3 h-2 Z" fill="#f7f7f7" data-color="8"/>
+<rect x="31" y="127" width="2" height="8" fill="#fff784" data-color="13"/>
+<path d="M31 131 l2 1 v3 h-2 Z" fill="#f7f7f7" data-color="8"/>
+<rect x="35" y="127" width="2" height="8" fill="#fff784" data-color="13"/>
+<path d="M35 131 l2 1 v3 h-2 Z" fill="#f7f7f7" data-color="8"/>
+<rect x="39" y="127" width="2" height="8" fill="#fff784" data-color="13"/>
+<path d="M39 131 l2 1 v3 h-2 Z" fill="#f7f7f7" data-color="8"/>
+<rect x="43" y="127" width="2" height="8" fill="#fff784" data-color="13"/>
+<path d="M43 131 l2 1 v3 h-2 Z" fill="#f7f7f7" data-color="8"/>
+<rect x="47" y="127" width="2" height="8" fill="#fff784" data-color="13"/>
+<path d="M47 131 l2 1 v3 h-2 Z" fill="#f7f7f7" data-color="8"/>
+<rect x="51" y="127" width="2" height="8" fill="#fff784" data-color="13"/>
+<path d="M51 131 l2 1 v3 h-2 Z" fill="#f7f7f7" data-color="8"/>
+<rect x="55" y="127" width="2" height="8" fill="#fff784" data-color="13"/>
+<path d="M55 131 l2 1 v3 h-2 Z" fill="#f7f7f7" data-color="8"/>
+<rect x="59" y="127" width="2" height="8" fill="#fff784" data-color="13"/>
+<path d="M59 131 l2 1 v3 h-2 Z" fill="#f7f7f7" data-color="8"/>
+<rect x="63" y="127" width="2" height="8" fill="#fff784" data-color="13"/>
+<path d="M63 131 l2 1 v3 h-2 Z" fill="#f7f7f7" data-color="8"/>
+<rect x="67" y="127" width="2" height="8" fill="#fff784" data-color="13"/>
+<path d="M67 131 l2 1 v3 h-2 Z" fill="#f7f7f7" data-color="8"/>
+<rect x="71" y="127" width="2" height="8" fill="#fff784" data-color="13"/>
+<path d="M71 131 l2 1 v3 h-2 Z" fill="#f7f7f7" data-color="8"/>
+<rect x="8" y="132" width="1" height="3" fill="#f7f7f7" data-color="8"/>
+<rect x="8" y="127" width="1" height="5" fill="#fff784" data-color="13"/>
+</svg>
