@@ -2835,13 +2835,14 @@ impl Window {
         }
         // The short Chinese lines share the card center. The original
         // English and Japanese spans can be off-center and a pixel apart.
-        let translated = matches!(v.b.content.game(), "exe1" | "oss") && text.strings.language().is_some_and(|l| l.starts_with("zh"));
+        let centered_body = matches!(v.b.content.rules().custom_screen.add_mode, saito_battle::content::AddMode::TemporaryExpand { .. })
+            && text.strings.language().is_some_and(|l| l.starts_with("zh"));
         let title_lines = title.lines().count();
         let body_lines = found.lines.len() - title_lines;
         // The bottom rule on EXE1's two OK cards sits one pixel below
         // ADD's. Keep the same gap from that rule to the first line.
-        let body_top = match (v.b.content.game(), key.as_str()) {
-            ("exe1", "pictures.ok" | "pictures.ok-picked") => 30,
+        let body_top = match key.as_str() {
+            "pictures.ok" | "pictures.ok-picked" if self.three_row => 30,
             _ if body_lines == 3 => 25,
             _ => 29,
         };
@@ -2851,7 +2852,7 @@ impl Window {
             .zip(wanted)
             .enumerate()
             .map(|(i, (line, (words, title)))| {
-                let (top, baseline, left, width) = if translated && !title {
+                let (top, baseline, left, width) = if centered_body && !title {
                     let row = (i - title_lines) as i32;
                     let top = body_top + row * if body_lines == 3 { 10 } else { 12 };
                     (top, top + 7, 4, block.w as i32 * 8 - 8)

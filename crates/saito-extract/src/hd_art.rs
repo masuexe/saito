@@ -582,7 +582,7 @@ fn read_table(mut reader: impl Read) -> std::io::Result<HashMap<u32, (u64, u32)>
 /// `vol2.dat` archive, mapping local chip keys to `(offset, size)`. Returns `None` if the game
 /// has no mapping, the archive cannot be read, or no chip entries match.
 pub fn index_from_vol_dat(vol_dat: &Path, game: &str, chips: &BTreeMap<u16, String>) -> Option<HdChipArtIndex> {
-    base_hash(game)?;
+    let (volume, _) = art_table(game)?;
     let _ = saito_files::fetch(std::slice::from_ref(&vol_dat.to_path_buf()));
     let file = saito_files::File::open(vol_dat).ok()?;
     let table = read_table(file).ok()?;
@@ -604,7 +604,7 @@ pub fn index_from_vol_dat(vol_dat: &Path, game: &str, chips: &BTreeMap<u16, Stri
     let mut elements = BTreeMap::new();
     // DS OSS uses framed element icons ([·], framed Fire/Aqua/Elec/Wood) matching EXE3's
     // vol1.dat bottom bar rather than EXE1's frameless '/' and element glyphs.
-    if game == "oss" {
+    if volume == VOL1_FILE && collection_vol_for_game(game).is_none() {
         for (fam, rom_id) in [(0u8, 7u16), (1, 14), (2, 35), (3, 36)] {
             if let Some(&loc) = table.get(&chip_hash_from_base(EXE3_BASE_HASH, rom_id)) {
                 elements.insert(fam, loc);
@@ -668,8 +668,9 @@ mod tests {
         let h_e3_null = chip_hash("exe3", 1).unwrap();
         let h_e3_fire = chip_hash("exe3", 7).unwrap();
         let mut buf = Vec::new();
-        buf.extend_from_slice(&4u32.to_le_bytes());
-        for (h, off, sz) in [(h_cannon, 100u32, 512u32), (h_roll, 700, 600), (h_e3_null, 1400, 300), (h_e3_fire, 1800, 350)] {
+        let h_vol2 = chip_hash("exe45", 1).unwrap();
+        buf.extend_from_slice(&5u32.to_le_bytes());
+        for (h, off, sz) in [(h_cannon, 100u32, 512u32), (h_roll, 700, 600), (h_e3_null, 1400, 300), (h_e3_fire, 1800, 350), (h_vol2, 2200, 400)] {
             buf.extend_from_slice(&h.to_le_bytes());
             buf.extend_from_slice(&off.to_le_bytes());
             buf.extend_from_slice(&sz.to_le_bytes());
@@ -689,6 +690,9 @@ mod tests {
         assert!(!idx.entries.contains_key("ssrockman"));
         assert_eq!(idx.elements.get(&0), Some(&(1800, 350)), "OSS Fire uses EXE3 framed HD element icon");
         assert_eq!(idx.elements.get(&12), Some(&(1400, 300)), "OSS Null uses EXE3 framed HD element icon");
+        assert!(index_from_vol_dat(&path, "exe1", &chips).unwrap().elements.is_empty());
+        // Even when framed icons are present, standalone Vol. 2 cards don't use them.
+        assert!(index_from_vol_dat(&path, "exe45", &chips).unwrap().elements.is_empty());
     }
 
     #[test]
