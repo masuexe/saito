@@ -228,7 +228,7 @@ pub(crate) fn draw<'a>(
         if text.takes(words, Role::FittedCell) {
             let rect = Rect::new(x + 8, y, 64, HEIGHT);
             let item = TextItem {
-                align: Align::Center,
+                align: if text.left_align_chip_names { Align::Left } else { Align::Center },
                 // Leave one pixel for the outline of an eight-cell name.
                 clip: Rect::new(x + 7, y, 66, HEIGHT),
                 ink: Some(Ink { fill: vec![pal[1]], rim: Some(pal[2]), rim_width: 1.0, stepped: true }),

@@ -6,7 +6,7 @@ use crate::builds::search::{Query, SearchOptions};
 pub const GROUP_COUNT: usize = 9;
 
 /// Total number of searchable row slots in `SettingsPage` (`0..ROW_COUNT`).
-pub const ROW_COUNT: usize = 69;
+pub const ROW_COUNT: usize = 70;
 
 /// Runtime visibility flags matching the conditional `if ...:` blocks in `settings.slint`.
 #[derive(Clone, Copy, Debug, Default)]
@@ -164,6 +164,7 @@ const ROWS: [RowMeta; ROW_COUNT] = [
     RowMeta { group: 7, nav: "set.exegp-rom", top_room: 72.0, cond: Cond::Always, en: "EXEGP Battle Chip GP GBA ROM A89J SAITO_EXEGP_ROM music BGM backgrounds", keywords: "游戏资源 背景 音乐 曲库 镜像 音楽 배경 음악" },
     RowMeta { group: 0, nav: "set.name-code.import", top_room: 40.0, cond: Cond::Always, en: "ID recovery code 2FA restore transfer token unique player name", keywords: "恢复码 身份码 密钥 导入 重置 唯一ID 找回 换机 復旧コード リカバリーコード 복구 코드" },
     RowMeta { group: 5, nav: "set.oss-shield-shortcut", top_room: 72.0, cond: Cond::ShowOss, en: "OSS Star MegaMan Y shield B+← shortcut", keywords: "流星洛克人 举盾 护盾 一键 B+左 シールド 실드" },
+    RowMeta { group: 3, nav: "set.left-align-chip-names", top_room: 72.0, cond: Cond::Always, en: "EXE4.5 chip name alignment hand left center", keywords: "手牌 芯片名称 对齐 居中 左对齐 チップ名 左寄せ 中央 칩 이름 정렬" },
 ];
 
 /// Evaluated visibility & counts for the current settings search query.
@@ -332,6 +333,7 @@ mod tests {
         let voices_shown = evaluate("OSS对战语音", &desktop);
         assert!(voices_shown.row_visible[63]);
         assert_eq!(voices_shown.total, 1);
+        assert!(evaluate("左对齐", &desktop).row_visible[69]);
         assert!(evaluate("对手配色", &desktop).row_visible[64]);
         assert!(!evaluate("对手配色", &no_exe1_oss).row_visible[64]);
     }

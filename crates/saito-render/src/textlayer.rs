@@ -230,6 +230,7 @@ pub struct Drawn {
 /// `from`..`to` (its own frame pixels, after the flip; none: all of it).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Piece {
+    pub sprite: Option<saito_assets::shapes::SpriteTransform>,
     pub drawing: saito_assets::shapes::Drawing,
     pub colors: Vec<u16>,
     pub flip: (bool, bool),
@@ -275,6 +276,8 @@ pub struct TextSink<'f> {
     /// The game-style lettering goes to the text layer too (the sharp
     /// HUD's: [`TextSink::takes_lettering`]).
     lettering: bool,
+    /// Left-align translated EXE4.5 hand labels instead of centering them.
+    pub(crate) left_align_chip_names: bool,
     /// Legacy Collection HD chip art overlays are drawn in the chip window.
     hd_chip_art: bool,
     /// Where opponent navi HP numbers are placed relative to their sprite.
@@ -302,6 +305,7 @@ impl<'f> TextSink<'f> {
             next_tag: 0,
             strings: Default::default(),
             lettering,
+            left_align_chip_names: enhancements.left_align_chip_names,
             hd_chip_art: enhancements.hd_chip_art,
             opponent_hp_position: enhancements.opponent_hp_position,
             opponent_name_display: enhancements.opponent_name_display,
