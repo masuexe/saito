@@ -1,17 +1,17 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1152" height="584" viewBox="0 0 144 73">
 <!-- The first scanline overlaps the header for filtering. -->
 <g transform="translate(0 1)">
-<path d="M0 -1 H111 L117 8 V56 Q117 64 110 64 H101 L98 62 H18 L16 64 H6 Q0 64 0 57 Z" fill="#8c3a3a" data-color="11"/>
-<path d="M0 -1 H110 L116 8 V56 Q116 63 110 63 H100 L98 62 H17 L15 63 H7 Q0 63 0 56 Z" fill="#d66b29" data-color="10"/>
-<path d="M0 -1 H109 L116 8 V56 Q116 63 109 63 H100 L98 61 H16 L15 63 H7 Q0 63 0 56 Z" fill="#ffad29" data-color="12"/>
+<path d="M0 -1 H111 V1 L117 7 V56 Q117 64 110 64 H101 L98 62 H18 L16 64 H6 Q0 64 0 57 Z" fill="#8c3a3a" data-color="11"/>
+<path d="M0 -1 H110 V1.5 L116 7.5 V56 Q116 63 110 63 H100 L98 62 H17 L15 63 H7 Q0 63 0 56 Z" fill="#d66b29" data-color="10"/>
+<path d="M0 -1 H109 V2 L116 8.5 V56 Q116 63 109 63 H100 L98 61 H16 L15 63 H7 Q0 63 0 56 Z" fill="#ffad29" data-color="12"/>
 <path d="M0 -1 H1 V59 L0 58 Z" fill="#f7de94" data-color="7"/>
 <path d="M3 -1 H111 V4 L114 8 V55 Q114 61 108 61 H9 Q3 61 3 55 Z" fill="#4263bd" data-color="9"/>
 <path d="M3 -1 H110 V4 L113 8 V54 Q113 60 107 60 H9 Q3 60 3 54 Z" fill="#84ade6" data-color="2"/>
 <path d="M3 -1 H109 V4 L112 8 V53 Q112 60 106 60 H10 Q3 60 3 53 Z" fill="#cee6ff" data-color="5"/>
 <path d="M3 -1 H4 V56 L3 55 Z" fill="#f7ffff" data-color="8"/>
 <rect x="108" y="16" width="2" height="32" fill="#4263bd" data-color="9"/>
-<rect x="7" y="0" width="99" height="58" rx="3" fill="#f7ffff" data-color="8"/>
-<rect x="7" y="0" width="98" height="57" rx="2" fill="#84ade6" data-color="2"/>
+<path d="M7 3 H103 V1 H106 V55 A3 3 0 0 1 103 58 H10 A3 3 0 0 1 7 55 Z" fill="#f7ffff" data-color="8"/>
+<path d="M7 2 A2 2 0 0 1 9 0 H105 V55 A2 2 0 0 1 103 57 H9 A2 2 0 0 1 7 55 Z" fill="#84ade6" data-color="2"/>
 <rect x="8" y="1" width="97" height="56" rx="2" fill="#002142" data-color="15"/>
 <!-- Five fixed ruler marks, from far to near. -->
 <g transform="translate(8 19)">
