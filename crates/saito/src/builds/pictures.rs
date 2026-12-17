@@ -36,12 +36,27 @@ fn image(p: Option<Image>) -> slint::Image {
     slint::Image::from_rgba8(buffer)
 }
 
-/// EXE6's normal face sits one pixel farther left inside the same blue frame
-/// as EXE4/5. Extend the first interior column and leave the frame in place.
-fn align_exe6_face(face: &mut Image) {
-    // 32×16 RGBA, with two transparent columns and a one-pixel left border.
-    for row in face.rgba.chunks_exact_mut(32 * 4).skip(1).take(14) {
-        row.copy_within(3 * 4..31 * 4, 4 * 4);
+/// Match EXE5's normal mugshot even when only EXE6 is installed. The two
+/// 32×16 tiles differ in the crop inside the frame and one highlight color.
+fn match_exe5_face(face: &mut Image) {
+    let (pixels, _) = face.rgba.as_chunks_mut::<4>();
+    for (y, row) in pixels.chunks_exact_mut(32).enumerate().skip(1).take(14) {
+        row.copy_within(3..31, 4);
+        // EXE6 crops off the first column of the earpiece. Restore its edge.
+        row[3] = match y {
+            2 => [24, 90, 189, 255],
+            3 | 4 | 9 => [255, 198, 16, 255],
+            5 => [222, 41, 8, 255],
+            10 => [198, 107, 57, 255],
+            11 => [16, 16, 24, 255],
+            13 => [24, 49, 107, 255],
+            _ => row[3],
+        };
+        for pixel in &mut row[3..] {
+            if *pixel == [255, 255, 231, 255] {
+                *pixel = [255, 239, 198, 255];
+            }
+        }
     }
 }
 
@@ -149,7 +164,7 @@ impl Pictures {
         let content = self.ready.content();
         let mut face = pictures::form_face(&self.graphics.view(), content, form)?;
         if content.game() == "exe6" && content.form(form).base {
-            align_exe6_face(&mut face);
+            match_exe5_face(&mut face);
         }
         Some(face)
     }
@@ -195,14 +210,40 @@ mod tests {
     use super::*;
 
     #[test]
-    fn exe6_alignment_moves_only_the_inside_of_the_frame() {
+    #[ignore = "requires EXE5 and EXE6 in SAITO_ROMS"]
+    fn normal_megaman_previews_match_exe5_pixel_for_pixel() {
+        use saito_frontend::game;
+
+        let preview = |id: &str| {
+            let loaded = game::load(id, &game::Options { sound: false, ..Default::default() }).unwrap();
+            let games = crate::games::Games::read_of(vec![(id, loaded)]);
+            let ready = games.read(id).unwrap();
+            let base = ready.content().defs.form_by_key("base").unwrap();
+            let megaman = ready.content().defs.navi_by_key("megaman").unwrap();
+            let pictures = Pictures::new(ready);
+            let normal = pictures.shown(&Face::Form(base, "normal".into(), 0)).to_rgba8().unwrap();
+            assert_eq!((normal.width(), normal.height()), (32, 16));
+            assert_eq!(pictures.navi(megaman).to_rgba8().unwrap().as_bytes(), normal.as_bytes());
+            normal
+        };
+        assert_eq!(preview("exe6").as_bytes(), preview("exe5").as_bytes());
+    }
+
+    #[test]
+    fn exe6_preview_preserves_the_frame_and_restores_the_earpiece_and_highlights() {
         let mut face = Image { width: 32, height: 16, rgba: (0..32 * 16).flat_map(|i| [i as u8; 4]).collect() };
+        let highlight = (5 * 32 + 14) * 4;
+        face.rgba[highlight..highlight + 4].copy_from_slice(&[255, 255, 231, 255]);
         let before = face.clone();
-        align_exe6_face(&mut face);
+        match_exe5_face(&mut face);
         for (i, pixel) in face.rgba.chunks_exact(4).enumerate() {
             let (x, y) = (i % 32, i / 32);
-            let src = if x >= 4 && (1..15).contains(&y) { i - 1 } else { i };
-            assert_eq!(pixel, &before.rgba[src * 4..src * 4 + 4]);
+            if x < 3 || y == 0 || y == 15 {
+                assert_eq!(pixel, &before.rgba[i * 4..i * 4 + 4]);
+            }
         }
+        let edge = (5 * 32 + 3) * 4;
+        assert_eq!(&face.rgba[edge..edge + 4], &[222, 41, 8, 255]);
+        assert_eq!(&face.rgba[highlight + 4..highlight + 8], &[255, 239, 198, 255]);
     }
 }
