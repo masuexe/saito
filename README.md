@@ -51,7 +51,9 @@ You can also import a US or Japanese EXE1 GBA `.sav` or select an external save 
 
 Select **OSS (.nds)** in Settings and open your Japanese *Rockman EXE Operate Shooting Star* image (`B6XJ`). Both players should choose OSS on the same release (v0.21.0 or later). The DS game has its own builds, rules, rooms and replays. You can play with the DS image alone.
 
-Start with a ready-made folder or import an OSS `.sav` or DeSmuME `.dsv` for its character and 30 slots. Saves are read-only. Select MegaMan.EXE or Star Force Mega Man in the build editor. The latter charges automatically, guards with Y and locks on with X for compatible chips. MAX MODE starts on turn 16.
+Start with a ready-made folder or import an OSS `.sav` or DeSmuME `.dsv` for its character and 30 slots. Import leaves the source file untouched. Select MegaMan.EXE or Star Force Mega Man in the build editor. The latter charges automatically, guards with Y and locks on with X for compatible chips. Enable **OSS shield shortcut** under Controls to use the B+Back shortcut for Y as Star Force Mega Man. MAX MODE starts on turn 16.
+
+**Export as .sav** creates a fresh 64 KiB Japanese DS battle save with your character and folder. Story progress does not transfer. Choose a new filename to protect existing saves.
 
 In both games, open **Practice → Background** to change the backdrop and **Panel style** to choose from ten original looks. **Follow background** restores the original pairing. Changing the look preserves the current fight, including panel effects. **Arena** changes the layout and restarts the set. [简体中文操作指南](docs/exe1-oss.md)
 
