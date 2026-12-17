@@ -1905,21 +1905,76 @@ mod tests {
         }
     }
 
+    fn operation_peers() -> (Shuttle, Vec<crate::Player>) {
+        let content = saito_match::testing::exe45_content();
+        let m = saito_match::pick::live(&content, "exe45", 11, None).unwrap();
+        let set = saito_match::Set::of(&content, &m, 11);
+        let (shuttle, hands) = Shuttle::new();
+        let players = hands.into_iter().enumerate().map(|(side, hand)| {
+            let driver = NetPlayer::new(hand, side, set.clone(), NetOptions::default());
+            let mut assets = saito_assets::Bundle::default();
+            assets.hud.real_op_bar = Some(Default::default());
+            let mut menu = saito_assets::TacticsScreen::default();
+            menu.window_tiles.pixels = vec![0; 64];
+            assets.hud.tactics = Some(menu);
+            crate::Player::with(saito_render::Renderer::new(Arc::new(assets)), None, None, Box::new(driver))
+        }).collect::<Vec<_>>();
+        (shuttle, players)
+    }
+
+    #[test]
+    fn tactics_clicks_on_mirrored_opponents_and_different_distances_agree_on_both_peers() {
+        use crate::pointer::{PointerButton, PointerEvent, PointerKind::*};
+        use saito_battle::tactics::TacticsPhase;
+
+        let (mut shuttle, mut players) = operation_peers();
+        let mut clicked = [None; 2];
+        for frame in 0..600 {
+            shuttle.carry(frame);
+            for (side, p) in players.iter_mut().enumerate() {
+                let phase = p.battle().tactics.as_ref().map(|t| t.sides[side].phase);
+                if phase != clicked[side] {
+                    let point = match phase {
+                        Some(TacticsPhase::Target) => {
+                            let b = p.battle();
+                            let pos = b.objects.get(b.player(1 - side as u8).unwrap()).pos;
+                            let dx = (pos.x >> 16) as f32;
+                            Some((120.0 + if side == 0 { dx } else { -dx }, 60.0 + (pos.y >> 16) as f32))
+                        }
+                        Some(TacticsPhase::Distance) => Some(([16.0, 80.0][side], 110.0)),
+                        _ => None,
+                    };
+                    if let Some((x, y)) = point {
+                        p.frame();
+                        for kind in [Down, Up] {
+                            p.point(PointerEvent { kind, button: PointerButton::Primary, x, y });
+                            assert!(p.pointer_on_target(), "{side} {phase:?} at ({x},{y}) frame {frame} {:?}", p.renderer().tactics_targets());
+                        }
+                        clicked[side] = phase;
+                    }
+                }
+                assert!(p.tick(0));
+            }
+            if players.iter().all(|p| p.battle().round.battle_time > 0) {
+                break;
+            }
+        }
+        for p in players {
+            assert!(p.battle().round.battle_time > 0);
+            for (side, expected) in [5, 1].into_iter().enumerate() {
+                let tactics = p.battle().real_op_tactics[side];
+                assert_eq!(tactics.distance, expected);
+                assert_eq!(tactics.target, p.battle().player(1 - side as u8));
+            }
+        }
+    }
+
     #[test]
     fn operation_bar_click_after_hover_uses_the_cursor_shown_by_netplay() {
         use crate::pointer::{PointerButton, PointerEvent, PointerKind::*};
         use saito_battle::input::keys;
 
-        let content = saito_match::testing::exe45_content();
-        let m = saito_match::pick::live(&content, "exe45", 11, None).unwrap();
-        let set = saito_match::Set::of(&content, &m, 11);
-        let (mut shuttle, hands) = Shuttle::new();
-        let mut players = hands.into_iter().enumerate().map(|(side, hand)| {
-            let driver = NetPlayer::new(hand, side, set.clone(), NetOptions::default());
-            let mut assets = saito_assets::Bundle::default();
-            assets.hud.real_op_bar = Some(Default::default());
-            crate::Player::with(saito_render::Renderer::new(Arc::new(assets)), None, None, Box::new(driver))
-        }).collect::<Vec<_>>();
+        let (mut shuttle, mut players) = operation_peers();
         let mut frame = 0;
         let mut step = |players: &mut [crate::Player]| {
             frame += 1;

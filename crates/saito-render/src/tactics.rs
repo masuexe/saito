@@ -6,7 +6,7 @@
 //! card viewer, Link Battle opponent-join prompt, and sync waiting label.
 
 use crate::audit::Problems;
-use crate::compose::{Anchor, Layer, SpritePart};
+use crate::compose::{Anchor, Layer, Size, SpritePart};
 use crate::fonts;
 use crate::graphics::Graphics;
 use crate::objects::{self, SpriteList, View};
@@ -18,13 +18,75 @@ use saito_battle::Battle;
 use saito_battle::content::{ChipClass, ChipFlags, VariableDamageShows};
 use saito_battle::custom::chatbox::PortraitLook;
 use saito_battle::object::ObjectRef;
-use saito_battle::tactics::{TARGETS_PER_PAGE, TacticsPhase, TacticsSideState, WINDOW_MAX_HEIGHT};
+use saito_battle::tactics::{MAX_DISTANCE, MIN_DISTANCE, TARGETS_PER_PAGE, TacticsPhase, TacticsSideState, WINDOW_MAX_HEIGHT};
 use saito_content_api::ChipHandle;
 
 const FRONT_LAYER: usize = 0;
 const WINDOW_SPRITE_BUCKET: usize = 2;
 const CURSOR_BUCKET: usize = 3;
 const PORTRAIT_BUCKET: usize = 3;
+
+/// List rows and field sprites select the same battle object.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Choice {
+    Target(ObjectRef),
+    Distance(u8),
+}
+
+fn target_row_y(row: usize) -> i32 {
+    73 + row as i32 * 16
+}
+
+fn distance_x(distance: u8) -> i32 {
+    0x58 - i32::from(distance) * 16
+}
+
+/// Match the top-left menu and the centered battlefield in last-frame pixels.
+pub(crate) fn hit_boxes(
+    b: &Battle,
+    view: &View,
+    size: Size,
+    jitter: (i32, i32),
+    out: &mut Vec<(Choice, Rect)>,
+) {
+    let Some(tactics) = &b.tactics else { return };
+    let st = &tactics.sides[view.side() as usize];
+    let (x, y) = size.origin(Anchor::TOP_LEFT);
+    let (x, y) = (x - jitter.0, y - jitter.1);
+    match st.phase {
+        TacticsPhase::Target => {
+            let start = st.target_cursor as usize / TARGETS_PER_PAGE * TARGETS_PER_PAGE;
+            for (row, &obj) in st.targets.iter().skip(start).take(TARGETS_PER_PAGE).enumerate() {
+                out.push((Choice::Target(obj), Rect::new(x + 8, y + target_row_y(row), 96, 16)));
+            }
+            // The body of the menu covers the first 116 pixels. Targets
+            // behind it remain selectable by name. Front rows win overlaps.
+            let (cx, cy) = size.origin(Anchor::CENTER);
+            let field = Rect::new(x + 116, 0, size.width as i32, size.height as i32);
+            let first = out.len();
+            for &obj in &st.targets {
+                if !b.objects.is_allocated(obj) {
+                    continue;
+                }
+                let pos = b.objects.get(obj).pos;
+                let p = objects::project((pos.x, pos.y, pos.z), view);
+                // One panel wide, from the head down through the HP label.
+                let rect = Rect::new(cx + p.x - 20, cy + p.y - 42, 40, 54).intersect(field);
+                if !rect.is_empty() {
+                    out.push((Choice::Target(obj), rect));
+                }
+            }
+            out[first..].sort_by_key(|(_, r)| std::cmp::Reverse(r.y + r.h));
+        }
+        TacticsPhase::Distance => {
+            for distance in MIN_DISTANCE..=MAX_DISTANCE {
+                // One column includes the numeral, arrow and panel.
+                out.push((Choice::Distance(distance), Rect::new(x + distance_x(distance), y + 84, 16, 36)));
+            }
+        }
+        _ => {}
+    }
+}
 
 /// Localized UI strings for the EXE4.5 Tactics screen.
 struct TacticsStrings {
@@ -118,6 +180,7 @@ pub fn draw<'a>(
     assets: &'a Bundle,
     graphics: &Graphics<'a>,
     seat: Seat,
+    distance_preview: Option<u8>,
     view: &View,
     hud_layer: &mut Layer,
     dialogue_layer: &mut Layer,
@@ -155,7 +218,8 @@ pub fn draw<'a>(
             draw_window_frame(gfx, seat, false, WINDOW_MAX_HEIGHT, hud_layer);
             draw_window_header_sprites(b, assets, graphics, seat, list, problems);
             draw_prompt_text(assets, seat, &strings.distance_prompt, hud_layer, text);
-            draw_distance_cursor(gfx, seat, st, list);
+            let distance = if seat.both() { st.distance } else { distance_preview.unwrap_or(st.distance) };
+            draw_distance_cursor(gfx, seat, distance, st.cursor_frame(), list);
         }
         TacticsPhase::RunMessage { return_to_target } => {
             // Keep the top half of the Tactics window visible behind the chatbox (`BR4J 0x080205DC`).
@@ -282,7 +346,7 @@ fn draw_target_list<'a>(
     for (row, &obj) in st.targets[page_start..page_end].iter().enumerate() {
         let name = target_display_name(b, obj, text);
         let (glyphs, _) = fonts::cell_glyphs(&assets.hud, &name);
-        let y = 73 + (row as i32) * 16;
+        let y = target_row_y(row);
         fonts::layer_text(text, Plane::Hud, layer, &assets.hud, &name, &glyphs, 10, &name_pal, (x0 + 24, y), (Role::Cell, Align::Left));
     }
 
@@ -293,7 +357,7 @@ fn draw_target_list<'a>(
         list.insert_at(
             FRONT_LAYER,
             CURSOR_BUCKET,
-            vec![sprite_part(&gfx.target_cursor, frame * 4, (x0 + 8, 73 + (row as i32) * 16), (16, 16), gfx.obj_palette, false)],
+            vec![sprite_part(&gfx.target_cursor, frame * 4, (x0 + 8, target_row_y(row)), (16, 16), gfx.obj_palette, false)],
         );
     }
 
@@ -340,16 +404,14 @@ fn draw_battlefield_reticle<'a>(b: &Battle, gfx: &'a TacticsScreen, seat: Seat, 
 }
 
 /// Draw the 3-frame animated down-arrow cursor over the `5 4 3 2 1` panel ruler (`BR4J 0x080211F6`).
-fn draw_distance_cursor<'a>(gfx: &'a TacticsScreen, seat: Seat, st: &TacticsSideState, list: &mut SpriteList<'a>) {
+fn draw_distance_cursor<'a>(gfx: &'a TacticsScreen, seat: Seat, distance: u8, frame: u8, list: &mut SpriteList<'a>) {
     let x0 = seat.x(0, (TacticsScreen::WINDOW_COLS * 8) as i32);
     list.anchor = seat.edge(Anchor::TOP_LEFT);
-    let dist = st.distance.clamp(1, 5) as i32;
-    let cx = x0 + (0x58 - dist * 0x10);
-    let frame = st.cursor_frame() as usize;
+    let cx = x0 + distance_x(distance.clamp(MIN_DISTANCE, MAX_DISTANCE));
     list.insert_at(
         FRONT_LAYER,
         CURSOR_BUCKET,
-        vec![sprite_part(&gfx.distance_cursor, frame * 4, (cx, 0x62), (16, 16), gfx.obj_palette, false)],
+        vec![sprite_part(&gfx.distance_cursor, frame as usize * 4, (cx, 0x62), (16, 16), gfx.obj_palette, false)],
     );
 }
 

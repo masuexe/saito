@@ -2543,8 +2543,13 @@ impl App {
                 .as_ref()
                 .is_some_and(|b| b.stage.player.battle().round.mode == saito_battle::battle::mode::CUSTOM);
             let full = self.shell.battle.as_ref().is_some_and(|b| b.full);
-            let connection_open = self.shell.ui().global::<saito_ui::Shell>().get_connection_open();
-            if !self.shell.keys_kept() && !custom_open && !connection_open && (full || self.shell.in_battle_picture()) {
+            let ui = self.shell.ui();
+            let shell = ui.global::<saito_ui::Shell>();
+            // A bound left button must not send A on press before Slint
+            // can confirm the chosen Tactics row or distance on release.
+            let tactics_click = button == MouseButton::Left && shell.get_screen_pointer()
+                && self.shell.battle.as_ref().is_some_and(|b| b.stage.player.battle().tactics.is_some());
+            if !self.shell.keys_kept() && !custom_open && !tactics_click && !shell.get_connection_open() && (full || self.shell.in_battle_picture()) {
                 self.shell.keys.mouse(&self.shell.bindings, button, true, now);
             }
             return false;
