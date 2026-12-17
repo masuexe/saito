@@ -434,8 +434,10 @@ fn draw_prompt_text(assets: &Bundle, menu: Menu, lines: &[&str; 2], layer: &mut 
     let mut white_pal = assets.hud.chatbox.text_palette;
     let ink_idx = assets.hud.dialogue_font.ink() as usize;
     white_pal[ink_idx] = 0x7FFF;
+    // In Chinese, leave equal padding around the four-character first line.
+    let left = if text.strings.language().is_some_and(|lang| lang.starts_with("zh")) { 52 } else { 50 };
     for (k, &line) in lines.iter().enumerate() {
-        draw_dialogue_line(layer, &assets.hud, line, x0 + 50, 34 + (k as i32) * 14, 58, &white_pal, 0x7FFF, Some(0x2108), true, Plane::Hud, text);
+        draw_dialogue_line(layer, &assets.hud, line, x0 + left, 34 + (k as i32) * 14, 108 - left, &white_pal, 0x7FFF, Some(0x2108), true, Plane::Hud, text);
     }
 }
 
@@ -1476,6 +1478,11 @@ mod tests {
         dump(&mut renderer, &b, "tactics_prompt_zh");
         renderer.set_enhancements(hd, Some(vfont.clone()));
         dump(&mut renderer, &b, "tactics_prompt_hd");
+        let prompt = renderer.render(&b, [None, None]);
+        let strings = tactics_strings(Some("zh-Hans"));
+        let row = |word: &str| prompt.text.iter().find(|t| t.text == word).unwrap().rect.y;
+        assert_eq!(row(strings.yes), row(strings.opponent_prompt[1]) + 16);
+        assert_eq!(row(strings.no), row(strings.yes));
         renderer.set_enhancements(Enhancements { text: true, ..Enhancements::NONE }, Some(vfont.clone()));
         assert_eq!(row_names(&mut renderer, &b), [false; 3]);
     }
