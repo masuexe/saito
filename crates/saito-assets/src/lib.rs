@@ -571,6 +571,8 @@ pub struct Hud {
 /// frames, first ready and then short of gauge. The names use their own font.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct RealOpBar {
+    /// Standard, Mega and full. Below Standard the fill uses the frame palette.
+    pub gauge_palettes: [Palette; 3],
     pub frames: [Tiles; 3],
     pub palette: Palette,
     pub font: Tiles,

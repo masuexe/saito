@@ -641,6 +641,7 @@ fn hud(v: &Value, path: &str) -> R<Hud> {
         f.opt("tactics", &mut h.tactics, tactics_screen)?;
         f.opt("real_op_bar", &mut h.real_op_bar, |v, p| {
             record(v, p, |f, bar: &mut RealOpBar| {
+                f.set("gauge_palettes", &mut bar.gauge_palettes, |v, p| array(v, p, palette))?;
                 f.set("frames", &mut bar.frames, |v, p| array(v, p, tiles))?;
                 f.set("palette", &mut bar.palette, palette)?;
                 f.set("font", &mut bar.font, tiles)?;

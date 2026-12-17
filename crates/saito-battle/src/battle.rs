@@ -1469,11 +1469,15 @@ impl Battle {
         self.read_switch_requests(input);
         self.mic_levels = input.each_ref().map(|t| PlayerTick::mic_level(t.mic_tier));
 
+        let gauges_before = self.sides.each_ref().map(|s| s.gauge);
         self.run_mode_handler();
         self.run_objects();
         self.update_cameras();
         self.update_panels();
         self.update_player_hands();
+        if self.gauge.enabled && self.game_rules().flow.real_operation() {
+            self.operation_gauge_chimes(gauges_before);
+        }
         self.run_hud_tasks();
         self.update_emotion_windows();
         self.update_linked_registry();
@@ -3410,6 +3414,19 @@ impl Battle {
             return;
         }
         self.banner.tick();
+    }
+
+    /// BR4J 0x080155C8 checks once after both input and actors. A jump
+    /// across several marks plays only the destination level on that side.
+    fn operation_gauge_chimes(&mut self, before: [u16; 2]) {
+        use crate::hud::operation_gauge_level;
+        const CHIMES: [SoundRole; 3] = [SoundRole::GaugeStandard, SoundRole::GaugeMega, SoundRole::GaugeFull];
+        for (side, old) in before.into_iter().enumerate() {
+            let level = operation_gauge_level(self.sides[side].gauge);
+            if level > operation_gauge_level(old) {
+                self.sound_for(side as u8, CHIMES[level - 1]);
+            }
+        }
     }
 
     /// `sub_801C470` (`B6XJ OV0 0x0206CC00`).

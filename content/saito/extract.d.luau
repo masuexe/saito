@@ -268,6 +268,7 @@ export type Hud = {
     versioned: Versioned<HudVersion>?,
     tactics: TacticsScreen?,
     real_op_bar: {
+        gauge_palettes: { Palette },
         frames: { Tiles },
         palette: Palette,
         font: Tiles,

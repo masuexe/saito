@@ -699,6 +699,9 @@ pub fn hud_words(h: &Hud, say: &mut dyn FnMut(String)) -> HudWords {
         say("no letters found in the waiting label".into());
     }
     let l_or_r = [0u16, 1].map(|frame| {
+        if h.real_op_bar.is_some() {
+            return None;
+        }
         let first = Hud::GAUGE_L_OR_R as usize + 4 * frame as usize;
         // (The gauge's own tiles, its letters on them: `gauge_base` takes
         // them off.)
@@ -733,7 +736,10 @@ fn tiles_row(tiles: &[&[u8]]) -> Vec<u8> {
 fn gauge_word(h: &Hud) -> Option<GaugeWord> {
     let top = h.gauge_frame.get(..Hud::GAUGE_COLUMNS)?;
     let blank = *top.iter().max_by_key(|e| top.iter().filter(|o| o.tile == e.tile).count())?;
-    let cells: Vec<usize> = (1..top.len() - 1).filter(|&i| top[i].tile != blank.tile).collect();
+    // BR4J's marked frame has ticks in columns 1, 6, 11 and 16.
+    // Keep them on the plate when replacing the central CUSTOM lettering.
+    let interior = if h.real_op_bar.is_some() { 7..11 } else { 1..top.len() - 1 };
+    let cells: Vec<usize> = interior.filter(|&i| top[i].tile != blank.tile).collect();
     if cells.is_empty() || cells.windows(2).any(|w| w[1] != w[0] + 1) {
         return None;
     }

@@ -319,7 +319,8 @@ function real_op.round_start(side: number)
     s.place_target = nil
     s.next_target = 0
     s.sword_pick = 0
-    battle.set_side_gauge(side, 0)
+    -- BR4J 0x08024AB2: Controller 3 opens with one Standard chip ready.
+    battle.set_side_gauge(side, GAUGE_STD)
     publish_hud(side, s)
 end
 

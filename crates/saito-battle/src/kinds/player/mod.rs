@@ -1637,14 +1637,15 @@ fn enable_turning(b: &mut Battle, r: ObjectRef) {
     ai_mut(b, r).status |= crate::actor::status::CAN_TURN;
 }
 
-/// `sub_802DFC8`: reset the side's extra state (set up only in the battle
-/// the own-gauges mode).
+/// `sub_802DFC8`: reset the side's extra state. Controller 3 has already
+/// dealt its starting chips and set the opening gauge in the round-start hook.
 fn reset_side_state(b: &mut Battle, r: ObjectRef) {
     let o = b.objects.get(r);
     let (side, panel_x) = (o.alliance as usize, o.panel.x);
     let own = own_gauges(b);
+    let gauge = if b.game_rules().flow.real_operation() { b.sides[side].gauge } else { 0 };
     let s = &mut b.sides[side];
-    *s = Default::default();
+    *s = crate::battle::SideState { gauge, ..Default::default() };
     if own {
         // The game also sets bytes nothing ported reads (see
         // docs/engine/field-names.md, SideState).
