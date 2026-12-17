@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="1280" viewBox="0 0 120 160">
+<!-- EXE1 / EXE2. Chip preview, with recessed frame and damage rail. -->
+<path d="M0 0 H108 L116 8 V17 L120 22 V108 L117 111 V160 H0 Z" fill="#524a52" data-color="15" data-palette="9"/>
+<rect x="0" y="6" width="80" height="92" fill="#5a6b6b" data-color="14" data-palette="9"/>
+<rect x="1" y="6" width="78" height="92" fill="#848c84" data-color="10" data-palette="9"/>
+<rect x="2" y="6" width="76" height="92" fill="#b5adad" data-color="2" data-palette="9"/>
+<rect x="3" y="7" width="74" height="91" fill="#f7efce" data-color="1" data-palette="9"/>
+<rect x="7" y="24" width="66" height="72" fill="#b5adad" data-color="2" data-palette="9"/>
+<rect x="8" y="80" width="64" height="16" fill="#292929" data-color="3" data-palette="9"/>
+<!-- Emblem collar and the ends of the selection column. -->
+<path d="M89 24 L97 16 H111 L119 24 Z" fill="#f78c00" data-color="12" data-palette="9"/>
+<path d="M90 24 L97 17 H111 L118 24 Z" fill="#524a52" data-color="15" data-palette="9"/>
+<path d="M92 24 L96 20 H112 L116 24 Z" fill="#5a6b6b" data-color="14" data-palette="9"/>
+<rect x="95" y="22" width="18" height="2" fill="#524a52" data-color="15" data-palette="9"/>
+<circle cx="104" cy="12" r="11.25" fill="#ce6339" data-color="11" data-palette="9"/>
+<circle cx="104" cy="12" r="10.6" fill="#f78c00" data-color="12" data-palette="9"/>
+<circle cx="104" cy="12" r="8.5" fill="#292929" data-color="3" data-palette="9"/>
+<!-- Chip tray and gold rim. -->
+<rect x="0" y="99" width="116" height="57" rx="1.5" fill="#f78c00" data-color="12" data-palette="9"/>
+<rect x="2" y="101" width="112" height="53" fill="#ce6339" data-color="11" data-palette="9"/>
+<rect x="3" y="102" width="110" height="51" fill="#b5adad" data-color="2" data-palette="9"/>
+<rect x="5" y="103" width="108" height="50" fill="#f7efce" data-color="1" data-palette="9"/>
+<path d="M89 104 H119 V107 L116 110 H92 L89 107 Z" fill="#ce6339" data-color="11" data-palette="9"/>
+<path d="M90 104 H118 V107 L116 109 H92 L90 107 Z" fill="#f78c00" data-color="12" data-palette="9"/>
+<path d="M94 104 H114 V107 H94 Z" fill="#5a6b6b" data-color="14" data-palette="9"/>
+<path d="M95 104 H113 V105 H95 Z M94 107 H114 V108 H94 Z" fill="#524a52" data-color="15" data-palette="9"/>
+<path d="M94 110 H113 V112 H96 Z" fill="#b5adad" data-color="2" data-palette="9"/>
+<!-- The CHIP SELECT legend is supplied by the window label. -->
+<rect x="39" y="97" width="42" height="7" fill="#f78c00" data-color="12" data-palette="9"/>
+<rect x="40" y="98" width="40" height="6" fill="#524a52" data-color="15" data-palette="9"/>
+<!-- OK key with light and dark bevels. -->
+<rect x="89" y="115" width="22" height="18" fill="#292929" data-color="3" data-palette="9"/>
+<rect x="90" y="116" width="20" height="16" fill="#ef314a" data-color="9" data-palette="9"/>
+<path d="M90 116 H110 L109 117 H91 V131 L90 132 Z" fill="#f78c00" data-color="12" data-palette="9"/>
+<path d="M110 116 V132 H90 L91 131 H109 V117 Z" fill="#a5314a" data-color="8" data-palette="9"/>
+<text data-words="window.ok" data-box="93 120 14 8" fill="#f7f7f7" data-color="5" data-palette="9" x="93" y="128" font-size="10.67" textLength="14">OK</text>
+</svg>

@@ -3,6 +3,12 @@ language = "en"
 [game]
 name = "BN1"
 
+[lettering]
+"waiting" = "Busy."
+"window.chip-select" = "CHIP SELECT"
+"window.ok" = "OK"
+"window.add" = "ADD"
+
 [battle_themes]
 operation = "Operation!"
 net-battle = "Net Battle"

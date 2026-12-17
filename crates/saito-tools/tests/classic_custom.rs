@@ -1,0 +1,87 @@
+//! Check the actual GBA and DS selection panels through the battle renderer.
+use saito_battle::Battle;
+use saito_battle::custom::Lockstep;
+use saito_battle::input::{PlayerTick, keys};
+use saito_frontend::game::{Options, load};
+use saito_match::{Match, build::Builds};
+use saito_render::{Consoles, Enhancements, textlayer::Rect};
+use std::path::PathBuf;
+
+#[test]
+#[ignore = "requires the original ROMs in SAITO_ROMS"]
+fn classic_panels_and_link_labels() {
+    let options = Options {
+        content: Some(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../content")),
+        enhancements: Enhancements { hud: true, text: true, ..Enhancements::NONE },
+        lang: "zh-Hans".into(),
+        sound: false,
+        ..Default::default()
+    };
+    for game in ["exe1", "exe2", "exe3", "oss"] {
+        let loaded = load(game, &options).unwrap();
+        let c = &loaded.game.content;
+        let mut m = Match::empty(c, game).unwrap();
+        let side = Builds::of(c, game).unwrap().new_build(c, if game == "exe3" { "white" } else { "" }).unwrap();
+        m.sides = [side.clone(), side];
+        m.rounds[0].stage = Some(saito_match::link_battle_stages(c, game)[0]);
+        let mut setup = m.round(c, 0x5EED);
+        setup.settings.effects |= saito_battle::setup::effects::LINK;
+        let mut b = Battle::new(setup, c.clone());
+        let mut layers = Lockstep::new(&b);
+        for _ in 0..600 {
+            if b.presented(0).is_some_and(|s| s.screen.phase == saito_battle::custom::Phase::Choosing) && !layers.layers[0].is_up() {
+                break;
+            }
+            layers.tick(&mut b, &Default::default(), Default::default());
+        }
+        let mut renderer = loaded.graphics.renderer(options.enhancements, loaded.font.clone());
+        let frame = renderer.render(&b, layers.layers.each_ref().map(Some));
+        let panel = if game == "oss" { &frame.custom_panels[0].text } else { &frame.text };
+        for label in ["CHIP SELECT", "OK", "ADD"] {
+            assert_eq!(panel.iter().filter(|t| t.text == label).count(), 1, "{game} {label}");
+        }
+        let a = &loaded.graphics.bundle.custom;
+        let map = a.shapes.window_maps[0].as_ref().unwrap();
+        assert!(map.covers(0, a.rows() - 1));
+        assert_eq!(a.shapes.column_cells.len(), if game == "oss" { 4 } else { 2 });
+        assert_eq!(a.shapes.cursor.len(), 4);
+        assert!(a.shapes.empty_icon.is_some() && a.shapes.element_frame.is_some());
+        // The neutral dot is part of the symbol even though twelve families share it.
+        if game != "exe1" {
+            let center = 7 * 8 + 7;
+            assert_ne!(a.elements.pixels[4 * 256 + center], 0, "{game}");
+        }
+        if game == "oss" {
+            assert!(a.shapes.empty_column_icon.is_some());
+            renderer.consoles = Consoles::Both;
+            for (turn, count) in [(1, "15"), (7, "9"), (15, "1")] {
+                let mut battle = b.clone();
+                battle.round.turn = turn;
+                let frame = renderer.render(&battle, layers.layers.each_ref().map(Some));
+                assert_eq!(frame.custom_panels.len(), 2);
+                let labels: Vec<_> = frame.text.iter().filter(|t| t.rect.y == 17).collect();
+                assert_eq!(labels.iter().map(|t| t.text.as_str()).collect::<Vec<_>>(), ["剩余", count, "回合"]);
+                assert!(labels.iter().all(|t| frame.custom_panels.iter().all(|p| t.depth < p.depth_key)));
+                battle.round.max_mode = true;
+                let hidden = renderer.render(&battle, layers.layers.each_ref().map(Some));
+                assert!(!hidden.text.iter().any(|t| t.text == "剩余"));
+            }
+        }
+        if matches!(game, "exe1" | "oss") {
+            let mut renderer = loaded.graphics.renderer(options.enhancements, loaded.font.clone());
+            for i in 0..42 {
+                let held = match i { 10 | 20 => keys::A, 15 => keys::START, _ => 0 };
+                layers.tick(&mut b, &[PlayerTick::buttons(held), PlayerTick::default()], Default::default());
+            }
+            let waiting = renderer.render(&b, layers.layers.each_ref().map(Some));
+            assert!(waiting.text.iter().any(|t| t.text == "改装中…"), "{game}");
+            if game == "exe1" {
+                assert!(waiting.text.iter().any(|t| t.drawn.is_some() && t.rect == Rect::new(148, 64, 64, 16)));
+                let mut original = loaded.graphics.renderer(Enhancements::NONE, None);
+                let pixel = original.render(&b, layers.layers.each_ref().map(Some));
+                // The frame starts after 12 transparent columns and two rows.
+                assert_eq!(pixel.pixels[66 * 240 + 160], loaded.graphics.bundle.hud.waiting_palette[4]);
+            }
+        }
+    }
+}

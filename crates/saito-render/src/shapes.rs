@@ -118,12 +118,23 @@ pub fn words(
     content: &saito_battle::Content,
     problems: &mut crate::audit::Problems,
 ) -> Vec<TextItem> {
+    words_with(d, color, text, |key| text.strings.lettering(content, key), problems)
+}
+
+/// Lay out the words of a drawing whose labels can include live battle values.
+pub fn words_with<'a>(
+    d: &Drawing,
+    color: impl Fn(u8, u8) -> u16,
+    text: &crate::textlayer::TextSink,
+    lookup: impl Fn(&str) -> Option<&'a str>,
+    problems: &mut crate::audit::Problems,
+) -> Vec<TextItem> {
     use crate::vfont::{Lettering, LetteringFont, Role};
     let u = Drawing::UNIT;
     let mut out = Vec::new();
     for t in &d.words {
         let what = || format!("the words {:?} on a drawing", t.key);
-        let Some(words) = text.strings.lettering(content, &t.key) else {
+        let Some(words) = lookup(&t.key) else {
             problems.note(format!("{}: the strings have none: not drawn", what()));
             continue;
         };
@@ -145,7 +156,9 @@ pub fn words(
             let (top, cap) = (line_top.round() as i32, ((h + gap) / n - gap).round().clamp(1.0, 255.0) as i32);
             let natural = Lettering { font, ..Lettering::wide(0, cap as u8) };
             let Some((ink0, ink1)) = text.ink_extent(line, Role::Lettering(natural), 10_000) else { continue };
-            let width = (100.0 * w / (ink1 - ink0).max(1.0)).round().clamp(25.0, 255.0) as u8;
+            // The turn counter reserves two digit positions even below ten.
+            let fit = if t.key == "number" && line.len() == 1 { w / 2.0 } else { w };
+            let width = (100.0 * fit / (ink1 - ink0).max(1.0)).round().clamp(25.0, 255.0) as u8;
             let lettering = Lettering { width, ..natural };
             let rect = Rect::new(x.floor() as i32 - 2, top, w.ceil() as i32 + 4, cap);
             let item = TextItem::new(*line, Role::Lettering(lettering), rect, face, shadow);

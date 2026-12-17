@@ -5,6 +5,12 @@ language = "zh-Hans"
 [game]
 name = "EXE1"
 
+[lettering]
+"waiting" = "改装中…"
+"window.chip-select" = "CHIP SELECT"
+"window.ok" = "OK"
+"window.add" = "ADD"
+
 [battle_themes]
 operation = "战斗开始"
 net-battle = "网络对战"
