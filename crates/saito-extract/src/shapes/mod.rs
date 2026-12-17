@@ -872,6 +872,30 @@ pub fn custom_shapes(c: &CustomScreen, sh: &mut Shaper, say: &mut dyn FnMut(Stri
     let mut drawn = map_drawings(&maps, sh);
     s.form_list_maps = drawn.split_off(c.window_maps.len());
     s.window_maps = drawn;
+    if let Some(e) = &c.window_emblem {
+        let frames = e.frames.iter().enumerate().map(|(i, frame)| {
+            // The middle 16x16 of the 2x3 tiles turns. The surrounding
+            // metalwork belongs to the static window drawing.
+            if (e.width, e.height) != (2, 3) || frame.len() != 6 {
+                return None;
+            }
+            let mut canvas = Canvas::new(16, 24, Label::Clear);
+            for (k, cell) in frame.iter().enumerate() {
+                let tile = e.tiles.get(cell.tile.checked_sub(e.first_tile)? as usize)?;
+                canvas.tile(tile, k % 2 * 8, k / 2 * 8, cell.hflip, cell.vflip, cell.palette);
+            }
+            let mut cells = canvas.cells[4 * 16..20 * 16].to_vec();
+            for (j, pixel) in cells.iter_mut().enumerate() {
+                let dx = (j % 16) as i32 * 2 - 15;
+                let dy = (j / 16) as i32 * 2 - 15;
+                if dx * dx + dy * dy > 16 * 16 {
+                    *pixel = Label::Clear;
+                }
+            }
+            sh.drawing(&format!("custom/emblem-{i}"), Grid { w: 16, h: 16, cells })
+        });
+        s.window_emblem = all(frames.collect());
+    }
     // The column's cells, both looks; an empty slot's box; a code's plate.
     let count = if c.column_cells.len() >= 8 { 4 } else { 2 };
     let column: Vec<Option<Drawing>> = (0..count).map(|k| sh.glyphs(&format!("custom/column-cell-{k}"), &c.column_cells, k, 1)).collect();
