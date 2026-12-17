@@ -32,6 +32,8 @@ const PORTRAIT_BUCKET: usize = 3;
 pub enum Choice {
     Target(ObjectRef),
     Distance(u8),
+    Chip(u8),
+    CloseChip,
 }
 
 fn target_row_y(row: usize) -> i32 {
@@ -52,6 +54,25 @@ pub(crate) fn hit_boxes(
 ) {
     let Some(tactics) = &b.tactics else { return };
     let st = &tactics.sides[view.side() as usize];
+    // The hand is bottom-centered even when the menu is at the top left.
+    // Test it first so a panel actor behind it cannot take the click.
+    if matches!(st.phase, TacticsPhase::Target | TacticsPhase::Distance | TacticsPhase::ChipInfo { .. })
+        && let Some(hand) = b.real_op_hud[view.side() as usize]
+    {
+        let (x, y) = size.origin(Anchor::BOTTOM);
+        for (slot, chip) in hand.slots.iter().enumerate() {
+            if chip.is_none() {
+                continue;
+            }
+            let open = matches!(st.phase, TacticsPhase::ChipInfo { slot: current, .. } if current as usize == slot);
+            let choice = if open { Choice::CloseChip } else { Choice::Chip(slot as u8) };
+            out.push((choice, Rect::new(x + slot as i32 * 80 - jitter.0, y + 144 - jitter.1, 80, 16)));
+        }
+        if let TacticsPhase::ChipInfo { slot, .. } = st.phase {
+            let (cx, cy) = size.origin(Anchor::CENTER);
+            out.push((Choice::CloseChip, Rect::new(cx + 80 * i32::from(slot) - jitter.0, cy + 8 - jitter.1, 80, 136)));
+        }
+    }
     let (x, y) = size.origin(Anchor::TOP_LEFT);
     let (x, y) = (x - jitter.0, y - jitter.1);
     match st.phase {

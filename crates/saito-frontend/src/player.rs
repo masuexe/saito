@@ -903,8 +903,16 @@ impl Player {
             if self.chip_delay == 0 || eff_buttons & CHIP_CONTROLS != 0 {
                 self.chip_action = None;
             }
-            if phase != self.local_tactics().map(|st| st.phase) {
+            let next_phase = self.local_tactics().map(|st| st.phase);
+            if phase != next_phase {
+                use saito_battle::tactics::TacticsPhase;
                 self.reset_pointer();
+                if matches!(phase, Some(TacticsPhase::Target | TacticsPhase::Distance))
+                    && matches!(next_phase, Some(TacticsPhase::ChipInfo { .. }))
+                    && tactics_input.opening_chip()
+                {
+                    self.tactics_input = tactics_input;
+                }
             } else if phase.is_some() {
                 self.tactics_input = tactics_input;
             } else if self.session.battle.real_op_hud[side as usize & 1].is_some() {
@@ -1557,6 +1565,34 @@ mod tests {
             assert!(p.tick(0));
         }
         panic!("did not reach {phase:?}");
+    }
+
+    #[test]
+    fn tactics_click_inspects_a_hand_slot_without_playing_it() {
+        use crate::pointer::{PointerButton, PointerEvent, PointerKind::*};
+        use saito_battle::tactics::TacticsPhase;
+        for delay in [0, 3] {
+            let mut p = operation_player(delay);
+            wait_for_tactics(&mut p, TacticsPhase::Target);
+            let hand = p.battle().real_op_hud[0].unwrap();
+            let event = |kind, x| PointerEvent { kind, button: PointerButton::Primary, x, y: 192.0 };
+            for slot in [2, 1, 0] {
+                assert!(hand.slots[slot].is_some());
+                let x = 80.0 + slot as f32 * 80.0;
+                p.point(event(Moved, x));
+                assert!(p.pointer_on_target());
+                assert!(p.tick(0));
+                assert_eq!(p.last_effective_buttons(), 0);
+                p.point(event(Down, x));
+                p.point(event(Up, x));
+                wait_for_tactics(&mut p, TacticsPhase::ChipInfo { slot: slot as u8, return_to_target: true });
+                assert_eq!(p.battle().real_op_hud[0].unwrap().slots, hand.slots);
+            }
+            p.point(event(Down, 80.0));
+            p.point(event(Up, 80.0));
+            wait_for_tactics(&mut p, TacticsPhase::Target);
+            assert_eq!(p.battle().real_op_hud[0].unwrap().slots, hand.slots);
+        }
     }
 
     #[test]
