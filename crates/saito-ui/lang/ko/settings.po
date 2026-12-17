@@ -412,6 +412,12 @@ msgstr "방향키"
 msgid "Reset"
 msgstr "초기화"
 
+msgid "OSS shield shortcut"
+msgstr "OSS 실드 단축키"
+
+msgid "Use the B+← shortcut as Y for Star MegaMan in battle."
+msgstr "유성 록맨으로 전투할 때 B+← 단축키로 Y 실드를 사용합니다."
+
 msgid "Keyboard-only custom screen"
 msgstr "키보드 전용 커스텀 화면"
 

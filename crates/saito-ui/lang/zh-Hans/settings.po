@@ -412,6 +412,12 @@ msgstr "方向键"
 msgid "Reset"
 msgstr "重置"
 
+msgid "OSS shield shortcut"
+msgstr "OSS 举盾快捷键"
+
+msgid "Use the B+← shortcut as Y for Star MegaMan in battle."
+msgstr "流星洛克人战斗时，用一键 B+← 代替 Y 举盾。"
+
 msgid "Keyboard-only custom screen"
 msgstr "纯键盘选卡模式"
 

@@ -317,6 +317,11 @@ impl Loading {
     }
 }
 
+fn shield_shortcut(battle: &saito_battle::battle::Battle, viewer: u8, enabled: bool) -> bool {
+    enabled && battle.round.mode != saito_battle::battle::mode::CUSTOM
+        && battle.game_rules().extra_buttons() && !battle.form(viewer as usize & 1).base
+}
+
 impl Shell {
     /// Start a battle: the two cards while it is made ready, then the battle. The battle before it, if there
     /// is one, ends unheard.
@@ -824,7 +829,10 @@ impl Shell {
         let live_play = b.kind != BattleKind::Replay && has_keys;
         let modern_down = live_play && ((held & crate::input::MODERN != 0) || b.touch_modern);
         let back_down = live_play && ((held & crate::input::BACK_SPECIAL != 0) || b.touch_back_special);
-        b.stage.player.set_assist_buttons(modern_down, back_down);
+        // Send native Y through the same recording and input-delay path as
+        // the physical key. Never synthesize B+Back alongside it.
+        let shield = shield_shortcut(b.stage.player.battle(), b.viewer, self.settings.oss_shield_shortcut);
+        b.stage.player.set_assist_buttons(modern_down, back_down && !shield);
         let can_shout_before = live_play && b.stage.player.can_shout();
         let shout_down = live_play && (held & crate::input::SHOUT != 0);
         if shout_down && !b.shout_held && can_shout_before {
@@ -847,6 +855,7 @@ impl Shell {
         }
         // (A party battle's switches, Quick-Shout, Modern, and B+← are handled before advancing; the game's held buttons go on.)
         let game_held = held & !(crate::input::SHOUT | crate::input::MODERN | crate::input::BACK_SPECIAL);
+        let game_held = if shield && back_down { game_held | saito_battle::input::keys::Y } else { game_held };
         let buttons = b.party.take_switches(&mut b.stage.player, b.viewer, game_held);
         let ran = b.stage.advance(now, buttons, &mut self.keys.pressed);
         b.flush_abd_rounds(false);
@@ -923,6 +932,9 @@ impl Shell {
         }
         if shell.get_modern_active() != modern_active {
             shell.set_modern_active(modern_active);
+        }
+        if shell.get_back_special_shield() != shield {
+            shell.set_back_special_shield(shield);
         }
         if shell.get_back_special_available() != assist_visible {
             shell.set_back_special_available(assist_visible);
@@ -1234,6 +1246,23 @@ mod tests {
     use saito_frontend::game::Enhancements;
     use saito_frontend::player::Player;
     use saito_frontend::testing::{graphics, short_set};
+
+    #[test]
+    fn oss_shield_shortcut_only_applies_to_the_star_player_in_battle() {
+        use saito_battle::battle::mode;
+        let content = saito_match::testing::oss_content();
+        let builds = saito_match::build::Builds::of(&content, "oss").unwrap();
+        let mut m = saito_match::Match::empty(&content, "oss").unwrap();
+        m.sides = std::array::from_fn(|_| builds.new_build(&content, "").unwrap());
+        builds.take_preset(&content, &mut m.sides[1], "character", "star").unwrap();
+        let mut battle = saito_battle::battle::Battle::new(m.round(&content, 9), content.clone());
+        battle.round.mode = mode::FIGHTING;
+        assert!(!shield_shortcut(&battle, 0, true));
+        assert!(!shield_shortcut(&battle, 1, false));
+        assert!(shield_shortcut(&battle, 1, true));
+        battle.round.mode = mode::CUSTOM;
+        assert!(!shield_shortcut(&battle, 1, true));
+    }
 
     /// A battle whose set was played to its end starts over (practice has no end): it has the keys again,
     /// from the set's first tick, and plays on; its owner will hear of its next end.

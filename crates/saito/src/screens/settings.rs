@@ -122,7 +122,7 @@ fn group_of(id: &str) -> Option<i32> {
         "set.ui-theme" | "set.ui-theme-import" | "set.ui-color" | "set.animated-backdrop" | "set.animated-backdrop-in-battle" | "set.motion" | "set.picture" | "set.fullscreen" | "set.orientation" | "set.status-bar" | "set.performance-mode" | "set.reduce-flashes" | "set.text" | "set.hud" | "set.smooth" | "set.fill" | "set.hd-chip-art" => 2,
         "set.opponent-hp-position" | "set.opponent-name-display" | "set.tournament-intro-color" | "set.exe3-hud-style" | "set.hide-aura-number" | "set.sync-dark-buster-arm" | "set.classic-deletion-firework" | "set.same-opponent-colors" => 3,
         "set.music" | "set.music-mute" | "set.effects" | "set.effects-mute" | "set.music-library" | "set.favorite-bgm" | "set.menu-bgm" | "set.exe4-cut-in-sfx" | "set.exe5ds-music" | "set.exe5ds-voices" | "set.oss-voices" | "set.mic-shout" | "set.mic-sensitivity" | "set.mic-test" | "set.quick-shout-tier" => 4,
-        "set.key" | "set.button" | "set.reset" | "set.keyboard-only" | "set.input-display" | "set.modern-mode" | "set.modern-preset" | "set.landscape-pad" | "set.touch-layout" => 5,
+        "set.key" | "set.button" | "set.reset" | "set.keyboard-only" | "set.oss-shield-shortcut" | "set.input-display" | "set.modern-mode" | "set.modern-preset" | "set.landscape-pad" | "set.touch-layout" => 5,
         "set.delay" | "set.server" | "set.auto-upload" => 6,
         "set.collection" | "set.exe45-rom" | "set.exe45-rom-clear" | "set.exegp-rom" | "set.exegp-rom-clear" | "set.oss-rom" | "set.oss-rom-clear" | "set.hd-chip-art-import" | "set.exe5ds-rom" | "set.exe5ds-rom-clear" | "set.nearby" | "set.nearby.send" | "set.folder" | "set.folder-move" | "set.install-folder" | "set.install-move" | "set.abd-format" | "set.abd-export" => 7,
         "set.about" => 8,
@@ -1075,6 +1075,7 @@ pub fn show_values(shell: &Shell, binding: &Binding) {
     ui_shell.set_folder_merge_codes(s.folder_merge_codes);
     view.set_can_update(saito_updater::supported());
     view.set_keyboard_only_custom(s.keyboard_only_custom);
+    view.set_oss_shield_shortcut(s.oss_shield_shortcut);
     view.set_input_display(s.input_display.as_index() as i32);
     view.set_modern_enabled(s.modern_enabled);
     let modern_rows: Vec<ModernPresetRow> = MODERN_GAMES
@@ -2567,6 +2568,11 @@ impl Screen for Settings {
             }
             "set.key" | "set.button" => self.binding.ask(shell, index, id == "set.button"),
             "set.reset" => self.ask_reset_controls(shell),
+            "set.oss-shield-shortcut" => {
+                shell.settings.oss_shield_shortcut = !shell.settings.oss_shield_shortcut;
+                shell.save_settings();
+                self.show(shell);
+            }
             "set.keyboard-only" => {
                 set_keyboard_only_custom(shell, !shell.settings.keyboard_only_custom);
                 self.show(shell);
@@ -2738,6 +2744,11 @@ impl Screen for Settings {
                 shell.save_settings();
                 self.show(shell);
             }
+            "set.oss-shield-shortcut" => {
+                shell.settings.oss_shield_shortcut = by > 0;
+                shell.save_settings();
+                self.show(shell);
+            }
             "set.keyboard-only" => {
                 set_keyboard_only_custom(shell, by > 0);
                 self.show(shell);
@@ -2870,6 +2881,11 @@ impl Screen for Settings {
             "set.mic-shout" => self.set_mic_shout_enabled(shell, choice == 1),
             "set.mic-sensitivity" => self.set_mic_sensitivity_pct(shell, choice),
             "set.quick-shout-tier" => self.set_quick_shout_tier(shell, (choice + 1).clamp(1, 3) as u8),
+            "set.oss-shield-shortcut" => {
+                shell.settings.oss_shield_shortcut = choice == 1;
+                shell.save_settings();
+                self.show(shell);
+            }
             "set.keyboard-only" => {
                 set_keyboard_only_custom(shell, choice == 1);
                 self.show(shell);

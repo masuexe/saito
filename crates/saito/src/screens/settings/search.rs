@@ -6,7 +6,7 @@ use crate::builds::search::{Query, SearchOptions};
 pub const GROUP_COUNT: usize = 9;
 
 /// Total number of searchable row slots in `SettingsPage` (`0..ROW_COUNT`).
-pub const ROW_COUNT: usize = 68;
+pub const ROW_COUNT: usize = 69;
 
 /// Runtime visibility flags matching the conditional `if ...:` blocks in `settings.slint`.
 #[derive(Clone, Copy, Debug, Default)]
@@ -163,6 +163,7 @@ const ROWS: [RowMeta; ROW_COUNT] = [
     RowMeta { group: 7, nav: "set.exe45-rom", top_room: 72.0, cond: Cond::Always, en: "EXE4.5 EXE45 GBA ROM BR4J SAITO_EXE45_ROM music BGM backgrounds", keywords: "游戏资源 背景 音乐 曲库 镜像 音楽 배경 음악" },
     RowMeta { group: 7, nav: "set.exegp-rom", top_room: 72.0, cond: Cond::Always, en: "EXEGP Battle Chip GP GBA ROM A89J SAITO_EXEGP_ROM music BGM backgrounds", keywords: "游戏资源 背景 音乐 曲库 镜像 音楽 배경 음악" },
     RowMeta { group: 0, nav: "set.name-code.import", top_room: 40.0, cond: Cond::Always, en: "ID recovery code 2FA restore transfer token unique player name", keywords: "恢复码 身份码 密钥 导入 重置 唯一ID 找回 换机 復旧コード リカバリーコード 복구 코드" },
+    RowMeta { group: 5, nav: "set.oss-shield-shortcut", top_room: 72.0, cond: Cond::ShowOss, en: "OSS Star MegaMan Y shield B+← shortcut", keywords: "流星洛克人 举盾 护盾 一键 B+左 シールド 실드" },
 ];
 
 /// Evaluated visibility & counts for the current settings search query.
