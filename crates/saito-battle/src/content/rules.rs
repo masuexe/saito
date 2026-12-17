@@ -162,6 +162,10 @@ pub struct FlowRules {
     /// (`BATTLE START!`) before resuming fighting.
     #[serde(default)]
     pub max_mode_start_banner: bool,
+    /// Use the DS banner task for FINAL MATCH and its following BATTLE START!
+    /// Older OSS content keeps its original tick counts and replay hash.
+    #[serde(default)]
+    max_mode_ds_banners: RuleExtension<bool>,
     /// Continuous real-time operation mode (EXE4.5): skips `mode::CUSTOM`,
     /// suppresses L/R custom-screen open requests, and uses per-side real-time gauges.
     #[serde(default)]
@@ -177,6 +181,10 @@ pub struct FlowRules {
 }
 
 impl FlowRules {
+    pub(crate) fn max_mode_ds_banners(&self) -> bool {
+        self.max_mode_ds_banners.0
+    }
+
     /// Whether this game runs continuous Real Operation battles without pause-based Custom Screens.
     pub fn real_operation(&self) -> bool {
         self.real_operation.0

@@ -333,3 +333,22 @@ fn exe1_and_oss_extract_oss_battle_voices_when_b6xj_is_available() {
         assert_ne!(bank.songs[0x127], bank.songs[0xe3], "valid EXE2 optional cut-in chime must be preserved");
     }
 }
+
+#[test]
+#[ignore = "requires the original EXE1 and OSS ROMs in $SAITO_ROMS"]
+fn draw_banner_is_distinct_from_the_turn_16_banner() {
+    for game in ["exe1", "oss"] {
+        let r = recipe(game);
+        let extracted = r.extract(&full_set(&r)).unwrap();
+        let slot = |name: &str| usize::from(extracted.index.banners[name] / 4);
+        for language in ["en", "ja", "zh-Hans"] {
+            let hud = extracted.graphics.clone().for_language(language).hud;
+            let draw = &hud.banners[slot("draw")];
+            let max_mode = &hud.banners[slot("max-mode")];
+            assert!(draw.glyphs != max_mode.glyphs, "{game}/{language}: Draw reused the turn 16 artwork");
+            assert!(draw.glyphs.pixels.iter().any(|&c| c != 0), "{game}/{language}: empty pixel banner");
+            assert_eq!(draw.x as usize + draw.glyphs.len() * 2, 120);
+            assert!(draw.logo.is_some(), "{game}/{language}: missing sharp DRAW logo");
+        }
+    }
+}

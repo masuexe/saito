@@ -8,6 +8,7 @@
 --   - `ChatboxTiles` + `ChatboxArrowFrames` (`0x08013968`, `0x08014B70`)
 
 local place = require("@exelib/extract/place")
+local draw_banner: () -> BannerLayout = require("@exelib/extract/draw")
 local colors = require("@exelib/extract/colors")
 local glyphs = require("@exelib/extract/glyphs")
 
@@ -49,13 +50,14 @@ local BANNER_PTRS: { { place: Place, tiles: number, pal1: boolean } } = {
     { place = pointer_in_each({ 0x0801_79CC, 0x0801_7940 }), tiles = 16, pal1 = false }, -- 1: ADVANCE!
     { place = pointer_in_each({ 0x0801_79AC, 0x0801_7920 }), tiles = 16, pal1 = false }, -- 2: ENEMY DELETED
     { place = pointer_in_each({ 0x0801_79BC, 0x0801_7930 }), tiles = 16, pal1 = false }, -- 3: MEGAMAN DELETED
-    { place = pointer_in_each({ 0x0801_7A5C, 0x0801_79D0 }), tiles = 16, pal1 = false }, -- 4: MAX MODE / DRAW
+    { place = pointer_in_each({ 0x0801_7A5C, 0x0801_79D0 }), tiles = 16, pal1 = false }, -- 4: MAX MODE
     { place = pointer_in_each({ 0x0801_7A6C, 0x0801_79E0 }), tiles = 8, pal1 = true }, -- 5: BUSY
     { place = pointer_in_each({ 0x0801_7A7C, 0x0801_79F0 }), tiles = 8, pal1 = true }, -- 6: OK!
 }
 
 -- Map assets.toml banner slots (0..13 -> indices 1..14) onto the 7 ROM banners:
-local BANNER_ROM_MAP = { 0, 1, 2, 3, 4, 5, 6, 4, 0, 0, 4, 2, 3, 4 }
+local DRAW = -1
+local BANNER_ROM_MAP = { 0, 1, 2, 3, 4, 5, 6, DRAW, 0, 0, 4, 2, 3, 4 }
 
 local HUD_FIRST_TILE = 0x201
 local GAUGE_FIRST_TILE = 0x248
@@ -179,6 +181,9 @@ end
 -- Reorder EXE1's 4x2 (32x16) GBA OAM banner blocks into stacked 8x16 glyph columns:
 function hud.banner(rom: Rom, id: number): BannerLayout
     local rom_idx = BANNER_ROM_MAP[id + 1] or 0
+    if rom_idx == DRAW then
+        return draw_banner()
+    end
     local spec = BANNER_PTRS[rom_idx + 1]
     local raw = gba.tiles(rom, at(rom, spec.place), spec.tiles * 2 * 0x20)
     local order: { number } = {}

@@ -2,6 +2,7 @@
 -- DS chip records live in the resident core. HUD graphics span the
 -- battle and Custom overlays, which have different RAM bases.
 local image = require("./image")
+local draw_banner: () -> BannerLayout = require("@exelib/extract/draw")
 local colors = require("@exelib/extract/colors")
 local glyphs = require("@exelib/extract/glyphs")
 local band, bor, lshift, rshift = bit32.band, bit32.bor, bit32.lshift, bit32.rshift
@@ -13,7 +14,8 @@ local FONT_NIBBLE_MAP: { [number]: number } = { [1] = 0, [3] = 1 }
 local TEXT_NIBBLE_MAP: { [number]: number } = { [1] = 0, [2] = 3, [3] = 6 }
 
 -- Entries of the 16-byte transfer table in OV0, in banner-role order.
-local BANNER_ROM_MAP = { 0, 3, 1, 2, 12, 13, 14, 12, 0, 0, 12, 1, 2, 12 }
+local DRAW = -1
+local BANNER_ROM_MAP = { 0, 3, 1, 2, 12, 13, 14, DRAW, 0, 0, 12, 1, 2, 12 }
 local HUD_FIRST_TILE = 0x201
 local GAUGE_FIRST_TILE = 0x248
 local PAUSE_GLYPHS = { 0x6E, 0x5F, 0x73, 0x71, 0x63 } -- "PAUSE" in DialogueFont (0x5F = 'A')
@@ -333,7 +335,7 @@ function hud.hud(memory: BattleImage, names: AssetNames): Hud
     h.texts = hud.texts(h.font_chars :: { string })
     local banners: { BannerLayout } = {}
     for _, index in BANNER_ROM_MAP do
-        table.insert(banners, banner(memory, index))
+        table.insert(banners, if index == DRAW then draw_banner() else banner(memory, index))
     end
     h.banners = banners
 
