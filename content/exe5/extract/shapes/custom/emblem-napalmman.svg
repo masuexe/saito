@@ -7,8 +7,9 @@
 <circle cx="8.5" cy="7.5" r="5.56" fill="#d6b55a" data-color="3"/>
 <circle cx="8.5" cy="7.5" r="5.37" fill="#8c734a" data-color="4"/>
 <circle cx="8.5" cy="7.5" r="4.84" fill="#292929" data-color="9"/>
-<path d="M4.88 4.16H12.12L8.5 11.89Z" fill="#634273" data-color="7"/>
-<path d="M4.88 4.16H12.12L11.2 6.12H5.8Z" fill="#8c6b8c" data-color="8"/>
-<path d="M6.79 8H10.21L8.5 11.89Z" fill="#ef5a00" data-color="11"/>
-<path d="M5.21 7.33Q2.34 9.12 8.5 9.12T11.79 7.33Q15.98 10.09 8.5 10.09T5.21 7.33Z" fill="#efde94" data-color="12"/>
+<path d="M4.25 7.68C4.25 5.99 12.75 5.99 12.75 7.68C12.75 9.61 4.25 9.61 4.25 7.68Z M5.26 7.68C5.26 8.55 11.74 8.55 11.74 7.68C11.74 6.81 5.26 6.81 5.26 7.68Z" fill="#efde94" data-color="12"/>
+<path d="M5.42 4.8H11.58L8.5 11.64Z" fill="#634273" data-color="7"/>
+<path d="M5.42 4.8H11.58L10.91 6.28H6.09Z" fill="#8c6b8c" data-color="8"/>
+<path d="M6.62 7.46H10.38L8.5 11.64Z" fill="#ef5a00" data-color="11"/>
+<path d="M6.28 8.16Q8.5 8.51 10.72 8.16V8.98Q8.5 9.28 6.28 8.98Z" fill="#efde94" data-color="12"/>
 </svg>
