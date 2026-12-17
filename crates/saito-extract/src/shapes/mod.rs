@@ -1028,6 +1028,8 @@ pub fn custom_shapes(c: &CustomScreen, sh: &mut Shaper, say: &mut dyn FnMut(Stri
     }
     // The chip window's pictures with their letters off, the graphics' own
     // language's and each other language's.
+    let columns = c.picture_columns();
+    let rows = c.picture_tiles() / columns;
     let langs = std::iter::once((String::new(), &c.letters.pictures)).chain(c.languages.iter().map(|(l, x)| (format!("-{l}"), &x.letters)));
     for (suffix, p) in langs {
         let named = [("ok", p.ok.as_ref()), ("ok-picked", p.ok_picked.as_ref()), ("other", p.other.as_ref())].into_iter().map(|(n, l)| (n.to_string(), l)).chain(p.buttons.iter().map(|(n, l)| (n.clone(), l.as_ref())));
@@ -1037,7 +1039,7 @@ pub fn custom_shapes(c: &CustomScreen, sh: &mut Shaper, say: &mut dyn FnMut(Stri
             if sh.file(&file).is_none() {
                 continue;
             }
-            if let Some(d) = tiles_grid(&l.blank, 0, 7, 6).and_then(|g| sh.drawing(&file, g)) {
+            if let Some(d) = tiles_grid(&l.blank, 0, columns, rows).and_then(|g| sh.drawing(&file, g)) {
                 s.pictures.push((format!("{name}{suffix}"), d));
             }
         }
