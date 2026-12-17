@@ -1539,6 +1539,11 @@ impl Window {
         // The buttons, each set's drawing over the cells its tiles were laid
         // in (a block its drawing's size), its words over it.
         for (first, count, name, set) in std::mem::take(&mut self.buttons_laid) {
+            let name = if v.buttons.button(&name).is_some() {
+                a.versioned.name(&name, button_version(v.b, v.side))
+            } else {
+                name
+            };
             let Some(d) = a.shapes.buttons.iter().find(|(n, _)| *n == name).and_then(|(_, sets)| sets.get(set)) else { continue };
             let Some(block) = self.block(first..first + count as u16) else { continue };
             if [8 * block.w, 8 * block.h] != [d.size[0] as usize, d.size[1] as usize] {
@@ -3580,7 +3585,11 @@ fn drawn_parts<'a>(parts: Vec<SpritePart<'a>>, drawings: &[saito_assets::shapes:
                 tags.push(Some(tag));
                 let (x, y) = (part.x, part.y);
                 let palette = part.palette;
-                let drawn = crate::shapes::drawn(d, |_, c| palette[c as usize & 15], (part.hflip, part.vflip), None);
+                let sprite = part.affine.map(|m| saito_assets::shapes::SpriteTransform {
+                    matrix: [m.pa, m.pb, m.pc, m.pd],
+                    size: [part.width as u16, part.height as u16],
+                });
+                let drawn = crate::shapes::make_drawing(d, |_, c| palette[c as usize & 15], (part.hflip, part.vflip), None, sprite);
                 text.push(Plane::Sprite(tag), crate::shapes::item(drawn, (x, y), (part.width as i32, part.height as i32)));
                 SpritePart { tiles: &BLANK_TILES, first_tile: 0, ..part }
             }
@@ -4093,7 +4102,14 @@ pub(crate) fn draw<'a>(
                 // (Where the sprite is.)
                 problems.known(part.x, part.y, 32, 32, why);
             }
-            queue.push(part);
+            let navi = &b.content.defs.navi(screen_navi(b, side, screen)).key;
+            let face = a.shapes.emblems.iter().find(|(key, _)| key == navi);
+            if let Some((_, d)) = face {
+                let parts = drawn_parts(vec![part], std::slice::from_ref(d), 16, text, &mut tags, queue.len());
+                queue.extend(parts);
+            } else {
+                queue.push(part);
+            }
             sprite_ends(&queue);
         }
         if drawn.regular && !regular_first {

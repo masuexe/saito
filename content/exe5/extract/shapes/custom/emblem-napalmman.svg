@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 16 16">
+<circle cx="8.5" cy="7.5" r="7.46" fill="#8c734a" data-color="4"/>
+<path d="M1.04 7.5A7.46 7.46 0 0 1 15.96 7.5L15.38 8.38A6.94 6.94 0 0 1 1.62 8.38Z" fill="#d6b55a" data-color="3"/>
+<path d="M2.107 9.32A6.706 6.706 0 1 1 14.893 9.32L13.11 8.95H3.89Z" fill="#efde94" data-color="12"/>
+<path d="M2.79 3.96A6.72 6.72 0 0 1 5.08 1.72L5.78 2.91A5.34 5.34 0 0 0 3.98 4.65Z" fill="#efde9c" data-color="6"/>
+<path d="M5.62 1.43A6.72 6.72 0 0 1 8.04 .8Q6.92 1.09 6.04 2.13Z" fill="#efde9c" data-color="6"/>
+<circle cx="8.5" cy="7.5" r="5.56" fill="#d6b55a" data-color="3"/>
+<circle cx="8.5" cy="7.5" r="5.37" fill="#8c734a" data-color="4"/>
+<circle cx="8.5" cy="7.5" r="4.84" fill="#292929" data-color="9"/>
+<path d="M4.88 4.16H12.12L8.5 11.89Z" fill="#634273" data-color="7"/>
+<path d="M4.88 4.16H12.12L11.2 6.12H5.8Z" fill="#8c6b8c" data-color="8"/>
+<path d="M6.79 8H10.21L8.5 11.89Z" fill="#ef5a00" data-color="11"/>
+<path d="M5.21 7.33Q2.34 9.12 8.5 9.12T11.79 7.33Q15.98 10.09 8.5 10.09T5.21 7.33Z" fill="#efde94" data-color="12"/>
+</svg>

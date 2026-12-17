@@ -54,6 +54,7 @@ impl Images {
 /// the size it is drawn at (bits), its flips, and its entries' colors.
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub struct TintKey {
+    sprite: Option<saito_assets::shapes::SpriteTransform>,
     hash: u64,
     raster: u32,
     scale: u32,
@@ -167,7 +168,7 @@ impl Rasters {
 
     /// `d` colored (`colors`: its entries' colors, 0RGB) and flipped, at
     /// `scale` output pixels a frame pixel, `vscale` times that down.
-    pub fn tinted(&mut self, images: &mut Images, d: &Drawing, colors: &[u32], flip: (bool, bool), scale: f32, vscale: f32) -> Option<Arc<Image>> {
+    pub fn tinted(&mut self, images: &mut Images, d: &Drawing, colors: &[u32], flip: (bool, bool), (scale, vscale): (f32, f32), sprite: Option<saito_assets::shapes::SpriteTransform>) -> Option<Arc<Image>> {
         self.at_scale(scale);
         if !self.rasters.contains_key(&d.hash) {
             // (A drawing no one said was coming: rasterized now.)
@@ -175,11 +176,16 @@ impl Rasters {
             self.late += 1;
             self.rasters.insert(d.hash, Arc::new(p.raster(self.scale, 1.0)));
         }
-        let raster = self.rasters.get(&d.hash)?.clone();
-        let key = ImageKey::Drawing(TintKey { hash: d.hash, raster: self.scale.to_bits(), scale: scale.to_bits(), vscale: vscale.to_bits(), flip, colors: colors.to_vec() });
+        let key = ImageKey::Drawing(TintKey { sprite, hash: d.hash, raster: self.scale.to_bits(), scale: scale.to_bits(), vscale: vscale.to_bits(), flip, colors: colors.to_vec() });
         if let Some(t) = images.get(&key) {
             return Some(t);
         }
+        // Poses use the bounded image cache. Keep only the untransformed
+        // drawing in the persistent set of pre-rendered rasters.
+        let raster = match sprite {
+            Some(pose) => Arc::new(self.parsed.get(&d.hash)?.raster_with(self.scale, 1.0, Some(pose))),
+            None => self.rasters.get(&d.hash)?.clone(),
+        };
         let mut t = tint(&raster, colors, flip);
         let (fx, fy) = (scale / self.scale, scale * vscale / self.scale);
         if fx != 1.0 || fy != 1.0 {
@@ -310,6 +316,31 @@ mod tests {
         saito_assets::shapes::from_svg("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 8 8\"><rect width=\"8\" height=\"8\" data-color=\"1\"/><rect x=\"2\" y=\"2\" width=\"4\" height=\"4\" data-color=\"2\"/></svg>").unwrap()
     }
 
+    #[test]
+    fn affine_sprites_use_the_inverse_matrix_and_cache_separate_poses() {
+        use saito_assets::shapes::SpriteTransform;
+        let drawing = saito_assets::shapes::from_svg(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><rect width="4" height="4" data-color="1"/></svg>"#,
+        ).unwrap();
+        let mut r = Rasters::default();
+        let mut images = Images::default();
+        r.prepare_all(&Arc::new(vec![drawing.clone()]), 2.0);
+        let mut face = |matrix| {
+            let pose = SpriteTransform { matrix, size: [32, 32] };
+            r.tinted(&mut images, &drawing, &[0xffffff], (false, false), (2.0, 1.0), Some(pose)).unwrap()
+        };
+        let flat = face([256, 0, 0, 256]);
+        assert_eq!((flat.w, flat.h), (64, 64));
+        assert_eq!(flat.px[20 * 64 + 20].1, 255);
+        let turned = face([0, 256, -256, 0]);
+        assert_eq!(turned.px[20 * 64 + 20].1, 0);
+        assert_eq!(turned.px[20 * 64 + 44].1, 255);
+        assert!(Arc::ptr_eq(&turned, &face([0, 256, -256, 0])));
+        let enlarged = face([128, 0, 0, 128]);
+        assert_eq!(enlarged.px[0].1, 255);
+        assert_eq!(flat.px[0].1, 0);
+    }
+
     /// Rasterized once, colored in the colors of the moment; at a new scale
     /// drawn from the old raster resampled until the new one is made away
     /// from the frames, then from that.
@@ -319,19 +350,19 @@ mod tests {
         let mut r = Rasters::default();
         let mut i = Images::default();
         r.prepare_all(&Arc::new(vec![d.clone()]), 2.0);
-        let t = r.tinted(&mut i, &d, &[0xFF0000, 0x00FF00], (false, false), 2.0, 1.0).unwrap();
+        let t = r.tinted(&mut i, &d, &[0xFF0000, 0x00FF00], (false, false), (2.0, 1.0), None).unwrap();
         assert_eq!((t.w, t.h), (16, 16));
         assert_eq!(t.px[0], (0xFF0000, 255));
         assert_eq!(t.px[8 * 16 + 8], (0x00FF00, 255));
-        let t = r.tinted(&mut i, &d, &[0x0000FF, 0xFFFFFF], (false, false), 2.0, 1.0).unwrap();
+        let t = r.tinted(&mut i, &d, &[0x0000FF, 0xFFFFFF], (false, false), (2.0, 1.0), None).unwrap();
         assert_eq!((t.px[0], t.px[8 * 16 + 8]), ((0x0000FF, 255), (0xFFFFFF, 255)));
         assert_eq!(r.late, 0);
-        let t = r.tinted(&mut i, &d, &[0xFF0000, 0x00FF00], (false, false), 4.0, 1.0).unwrap();
+        let t = r.tinted(&mut i, &d, &[0xFF0000, 0x00FF00], (false, false), (4.0, 1.0), None).unwrap();
         assert_eq!((t.w, t.h), (32, 32), "resampled meanwhile");
         let deadline = web_time::Instant::now() + std::time::Duration::from_secs(10);
         while r.scale != 4.0 && web_time::Instant::now() < deadline {
             std::thread::sleep(std::time::Duration::from_millis(5));
-            r.tinted(&mut i, &d, &[0xFF0000, 0x00FF00], (false, false), 4.0, 1.0);
+            r.tinted(&mut i, &d, &[0xFF0000, 0x00FF00], (false, false), (4.0, 1.0), None);
         }
         assert_eq!(r.scale, 4.0, "made again away from the frames");
         assert_eq!(r.late, 0);

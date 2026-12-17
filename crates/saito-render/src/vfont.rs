@@ -1423,7 +1423,7 @@ impl TextRenderer {
         // Each piece from its raster, colored now, at whole output pixels.
         for piece in &d.pieces {
             let colors: Vec<u32> = piece.colors.iter().map(|&c| color(c)).collect();
-            let Some(t) = self.rasters.tinted(&mut self.images, &piece.drawing, &colors, piece.flip, s, k) else { continue };
+            let Some(t) = self.rasters.tinted(&mut self.images, &piece.drawing, &colors, piece.flip, (s, k), piece.sprite) else { continue };
             let left = place.x as f32 + s * (x0 + piece.at.0);
             let top = place.y as f32 + s * (mid + (y0 + piece.at.1 - mid) * k);
             let (ox, oy) = (left.round() as i32, top.round() as i32);

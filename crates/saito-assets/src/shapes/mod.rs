@@ -14,6 +14,14 @@ use crate::Tiles;
 mod svg;
 pub use svg::{Parsed, Raster, Share, coverage, from_svg, labels, paint, recolor, tiny_skia, work_done};
 
+/// A sprite's inverse 8.8 sampling matrix and destination box. The
+/// source drawing is centered in the box before it turns.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct SpriteTransform {
+    pub matrix: [i32; 4],
+    pub size: [u16; 2],
+}
+
 /// A picture as shapes: its size in frame pixels, the SVG file it is (its
 /// shapes drawn one over another as SVG draws them, each naming its color
 /// as a palette entry: [`from_svg`]), the palette entries its
@@ -279,6 +287,8 @@ pub struct CustomShapes {
     pub form_list_maps: Vec<Option<MapDrawing>>,
     /// The spinning face inside the window's fixed ring, in WindowEmblem frame order.
     pub window_emblem: Vec<Drawing>,
+    /// Independently rotating sprites, indexed by the active navi's key.
+    pub emblems: Vec<(String, Drawing)>,
     /// The picked column's cells (empty, filled; 8x16 each, as their tiles
     /// are, unflipped), followed by the right edge when it has its own art.
     pub column_cells: Vec<Drawing>,
@@ -325,6 +335,6 @@ impl CustomShapes {
         let sets = self.window_emblem.iter().chain(&self.column_cells).chain(&self.cursor).chain(&self.form_list_cursor).chain(&self.name_bar).chain(&self.regular);
         let one = [&self.remaining_turns, &self.empty_icon, &self.empty_column_icon, &self.slot_code, &self.element_frame, &self.form_name_bar].into_iter().flatten();
         let buttons = self.buttons.iter().flat_map(|(_, sets)| sets.iter());
-        maps.chain(sets).chain(one).chain(buttons).chain(self.pictures.iter().map(|(_, d)| d)).collect()
+        maps.chain(sets).chain(self.emblems.iter().map(|(_, d)| d)).chain(one).chain(buttons).chain(self.pictures.iter().map(|(_, d)| d)).collect()
     }
 }
