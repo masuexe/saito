@@ -25,6 +25,7 @@ fn enhancements_config(e: Enhancements) -> EnhancementsConfig {
         sync_dark_buster_arm: e.sync_dark_buster_arm,
         classic_deletion_firework: e.classic_deletion_firework,
         same_opponent_colors: e.same_opponent_colors,
+        left_align_chip_names: e.left_align_chip_names,
         hd_chip_art: e.hd_chip_art,
         exe3_hud_style: match e.exe3_hud_style {
             Exe3HudStyle::Auto => Exe3HudStyleConfig::Auto,

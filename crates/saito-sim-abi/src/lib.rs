@@ -116,6 +116,8 @@ pub struct EnhancementsConfig {
     #[serde(default)]
     pub same_opponent_colors: bool,
     #[serde(default)]
+    pub left_align_chip_names: bool,
+    #[serde(default)]
     pub hd_chip_art: bool,
     #[serde(default)]
     pub exe3_hud_style: Exe3HudStyleConfig,

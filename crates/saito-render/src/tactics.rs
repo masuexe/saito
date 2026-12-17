@@ -1335,6 +1335,16 @@ mod tests {
         dump(&mut renderer, &b, "tactics_target_zh");
         renderer.set_enhancements(hd, Some(vfont.clone()));
         dump(&mut renderer, &b, "tactics_target_hd");
+        for (left, expected) in [(true, Align::Left), (false, Align::Center)] {
+            renderer.set_enhancements(Enhancements { left_align_chip_names: left, ..hd }, Some(vfont.clone()));
+            let frame = renderer.render(&b, [None, None]);
+            let names: Vec<_> = frame.text.iter().filter(|t| t.role == Role::FittedCell && t.rect.y == 144).collect();
+            assert_eq!(names.len(), 3);
+            assert!(names.iter().all(|t| t.align == expected));
+            if left {
+                dump(&mut renderer, &b, "tactics_left_hd");
+            }
+        }
         // Resampling at a new display scale must not blend the field
         // through the pale blue join between the two panels.
         let joined = renderer.render(&b, [None, None]);
@@ -1407,7 +1417,7 @@ mod tests {
         renderer.size = Size::ORIGINAL;
         renderer.consoles = crate::seat::Consoles::One;
         renderer.set_enhancements(Enhancements { text: true, ..Enhancements::NONE }, Some(vfont.clone()));
-        // A tactics hand is read-only. Its labels stay aligned with the
+        // Tactics allows inspection but never plays a chip. Labels stay at the
         // bottom of the frame even though the menu stays at the top.
         let row_names = |renderer: &mut Renderer, b: &Battle| {
             let frame = renderer.render(b, [None, None]);

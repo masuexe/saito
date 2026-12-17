@@ -745,3 +745,14 @@ msgstr "この構築ファイルは完全に削除され、元に戻せません
 
 msgid "This only detaches the external saves folder from Saito. Your files on disk will not be deleted."
 msgstr "外部セーブフォルダの登録をSaitoから解除するだけで、ディスク上のファイルは削除されません。"
+
+msgid "Chip name alignment (EXE4.5)"
+msgstr "チップ名の配置（EXE4.5）"
+
+msgctxt "chip names"
+msgid "Center"
+msgstr "中央"
+
+msgctxt "chip names"
+msgid "Left"
+msgstr "左寄せ"
