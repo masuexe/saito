@@ -2833,6 +2833,13 @@ impl Window {
         let translated = matches!(v.b.content.game(), "exe1" | "oss") && text.strings.language().is_some_and(|l| l.starts_with("zh"));
         let title_lines = title.lines().count();
         let body_lines = found.lines.len() - title_lines;
+        // The bottom rule on EXE1's two OK cards sits one pixel below
+        // ADD's. Keep the same gap from that rule to the first line.
+        let body_top = match (v.b.content.game(), key.as_str()) {
+            ("exe1", "pictures.ok" | "pictures.ok-picked") => 30,
+            _ if body_lines == 3 => 25,
+            _ => 29,
+        };
         self.help_lines = found
             .lines
             .iter()
@@ -2841,7 +2848,7 @@ impl Window {
             .map(|(i, (line, (words, title)))| {
                 let (top, baseline, left, width) = if translated && !title {
                     let row = (i - title_lines) as i32;
-                    let top = if body_lines == 3 { 25 + 10 * row } else { 29 + 12 * row };
+                    let top = body_top + row * if body_lines == 3 { 10 } else { 12 };
                     (top, top + 7, 4, block.w as i32 * 8 - 8)
                 } else {
                     (line.top as i32, line.baseline as i32, line.span[0] as i32, line.span[1] as i32 - line.span[0] as i32)
