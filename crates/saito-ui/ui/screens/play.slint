@@ -123,6 +123,7 @@ export global PlayView {
     in property <string> change-search;
     in property <BuildEntry> build;
     in property <BuildSheet> sheet;
+    in property <int> sprite-shift;
     in property <bool> readable;
     // Mounted external saves folder (S-161): leaf display name (empty when none), full path, and loaded count.
     in property <string> saves-folder;
@@ -552,7 +553,8 @@ component BuildCard inherits Rectangle {
     Image {
         // Allow 2× for the tallest sprite (48 rows), with a common baseline
         // for the shorter canvases in EXE1–3.
-        x: root.pad + (64px - self.width) / 2;
+        // EXE3's trailing scarf widens the crop on the left of the body.
+        x: root.pad + (64px - self.width) / 2 + (root.sprite ? PlayView.sprite-shift * 1px : 0px);
         y: root.sprite ? (root.height + 96px) / 2 - self.height : root.pad + 2px;
         width: root.sprite ? 72px : 64px;
         height: root.sprite ? min(96px, self.source.height * 2px) : 32px;
