@@ -13,8 +13,9 @@
 //! One exception, a battle (re)started with the menu open (Practice's own sessions open the menu as the battle
 //! starts; an arena or a Dummy's build changed under the menu starts the set over): at a round's first tick
 //! nothing is drawn yet and no music plays, so the battle steps through its round's opening (its fade in, its
-//! navis' arrival and its banner) with no buttons, neither the player's nor the dummy's ([`Phase::Opening`]),
-//! and is held as its custom screen begins, before the screen comes in, with the dummy and the stage in view.
+//! navis' arrival and its banner) with no buttons, neither the player's nor the dummy's ([`Phase::Preview`]),
+//! and is held as its custom or tactics screen begins. The tactics window already draws on its first
+//! tick, so the preview keeps it off the field until the menu closes.
 //! Nothing in the opening is the fight's: no gauge fills and no HP changes. Opened in an opening already under
 //! way, the menu holds the battle there as anywhere.
 //!
@@ -30,9 +31,8 @@ enum Phase {
     /// It runs, the menu closed.
     #[default]
     Running,
-    /// The menu has been open since the battle's start: it steps through its round's opening with no buttons
-    /// until its custom screen begins, and is held from there.
-    Opening,
+    /// The menu has been open since the battle started. Run the intro, then hold the field in view.
+    Preview,
     /// Held where it stands under the menu.
     Holding,
 }
@@ -58,17 +58,20 @@ impl Hold {
         let opening = opening(player.battle());
         self.phase = match (self.phase, menu) {
             (_, false) => Phase::Running,
-            (Phase::Running, true) if opening && player.ticks() == 0 => Phase::Opening,
-            (Phase::Opening, true) if opening => Phase::Opening,
+            (Phase::Running, true) if opening && player.ticks() == 0 => Phase::Preview,
+            (Phase::Preview, true) => Phase::Preview,
             (_, true) => Phase::Holding,
         };
-        player.set_held(self.phase == Phase::Holding);
+        // Set this before advancing. The tick that enters Tactics is drawn before the next hold check.
+        player.renderer().hide_tactics = self.phase == Phase::Preview;
+        player.set_held(self.phase == Phase::Holding || (self.phase == Phase::Preview && !opening));
     }
 
     /// The battle starts over: nothing holds it (but the dummy's presses, while the menu is open: under it the
     /// new set steps through its opening and is held as its custom screen begins).
     pub fn reset(&mut self, player: &mut Player) {
         self.phase = Phase::Running;
+        player.renderer().hide_tactics = false;
         player.set_held(false);
     }
 }

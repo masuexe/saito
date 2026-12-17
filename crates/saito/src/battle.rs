@@ -1539,6 +1539,52 @@ mod tests {
         Battle { stage: Stage::new(player), owner: ScreenId::Practice, kind: BattleKind::Practice, game: content.game().into(), full: true, music: BattleMusic::Picked, viewer: 0, menu: false, covered: false, over: false, kept: false, hold: Default::default(), link: Default::default(), party: Default::default(), abd_log: None, abd_records: Vec::new(), mic: saito_audio::MicMonitor::new(), mic_error_logged: false, shout_held: false, input_history: history::InputHistory::new(), input_shown: false, last_battle_held: 0, modern_preset: None, touch_modern: false, touch_back_special: false }
     }
 
+    #[test]
+    fn exe45_practice_preview_keeps_the_tactics_window_off_the_field_until_resume() {
+        use saito_battle::tactics::TacticsPhase;
+
+        let content = saito_match::testing::exe45_content();
+        let m = saito_match::pick::live(&content, "exe45", 11, None).unwrap();
+        let mut b = practice(&content, &m, 11, Default::default());
+        // A distinctive solid header makes even the first sliver of the opening window visible.
+        let mut graphics = graphics(&content, 0x7FFF);
+        let window = std::sync::Arc::make_mut(&mut graphics.bundle).hud.tactics.get_or_insert_default();
+        window.window_tiles.pixels = vec![1; 64];
+        window.window_palette[1] = 0x51AF;
+        window.header_map = vec![Default::default(); 18];
+        b.stage.player.renderer().set_graphics(graphics.game_graphics());
+        let visible = |b: &mut Battle| b.stage.player.frame().pixels.contains(&0x51AF);
+        b.menu = true;
+        for start in 0..2 {
+            if start == 1 {
+                assert!(b.restart());
+            }
+            for _ in 0..400 {
+                frame(&mut b, 0);
+                if b.stage.player.battle().tactics.is_some() {
+                    break;
+                }
+            }
+            assert!(b.stage.player.battle().tactics.is_some());
+            assert!(!visible(&mut b), "first frame before the hold");
+            let tick = b.stage.player.ticks();
+            frame(&mut b, 0);
+            assert_eq!(b.stage.player.ticks(), tick);
+            assert!(!visible(&mut b), "held preview");
+            resume(&mut b);
+            assert!(visible(&mut b), "opening animation after resume");
+            for _ in 0..10 {
+                frame(&mut b, 0);
+            }
+            assert_eq!(b.stage.player.battle().tactics.as_ref().unwrap().sides[0].phase, TacticsPhase::Target);
+            assert!(visible(&mut b));
+            assert!(!b.stage.player.renderer().tactics_targets().is_empty());
+            b.menu = true;
+            frame(&mut b, 0);
+            assert!(visible(&mut b), "pausing a running session preserves the window");
+        }
+    }
+
     /// A practice session of Practice's own, as the editor's PRACTICE starts one: the menu open before the battle's
     /// first tick (`BattleEvent::Started`). The battle steps through its round's opening (at its first tick the
     /// field isn't drawn yet and no music plays) and is held from its custom screen: no tick steps it while the

@@ -564,6 +564,8 @@ pub struct Renderer {
     /// frame rendered, in frame pixels (`Renderer::column_rect`).
     column_rect: Option<(u8, Rect)>,
     real_op_row: Option<Rect>,
+    /// Keep the battlefield visible under the practice setup menu, including the first opening frame.
+    pub hide_tactics: bool,
     tactics_targets: Vec<(crate::tactics::Choice, Rect)>,
     tactics_distance_preview: Option<u8>,
     /// Optional floating chip ghost and drop target indicator overlaid on the
@@ -656,6 +658,7 @@ impl Renderer {
             targets: Vec::new(),
             column_rect: None,
             real_op_row: None,
+            hide_tactics: false,
             tactics_targets: Vec::new(),
             tactics_distance_preview: None,
             drag_overlay: None,
@@ -1097,12 +1100,18 @@ impl Renderer {
             .collect();
         // (A chatbox the custom screen or EXE4.5 Tactics runs: the left player's,
         // else the right's, as its console draws it: it spans the screen.)
+        let show_tactics = b.tactics.is_some() && !self.hide_tactics;
         let chatbox = seats
             .iter()
             .filter(|s| s.shows != Shows::Nothing)
             .find_map(|s| {
                 crate::chatbox::prepare(b, screen_layers[s.side as usize & 1], s.side, own_game, &graphics, &text, &mut self.problems)
-                    .or_else(|| crate::chatbox::prepare_tactics(b, s.side, own_game, &graphics, &text, &mut self.problems))
+                    .or_else(|| {
+                        if !show_tactics {
+                            return None;
+                        }
+                        crate::chatbox::prepare_tactics(b, s.side, own_game, &graphics, &text, &mut self.problems)
+                    })
             });
         let huds = (&self.hud_state, &self.other_hud);
         let hud_of = |seat: Seat| if seat.side == local as u8 { huds.0 } else { huds.1 };
@@ -1156,7 +1165,9 @@ impl Renderer {
                 }
                 crate::hud::draw(b, own_game, &graphics, hud_of(seat), &shared[k], (seat, &view, screen_layer, peek), self.custom_gauge, smooth, (&mut *hud, &mut self.scratch), &mut list, &mut text, &mut self.problems);
                 self.real_op_row = crate::hud::real_op::draw(b, &own_game.hud, seat, hud_of(seat), (&mut *hud, &mut *names), &mut list, &mut text, &mut self.problems);
-                crate::tactics::draw(b, own_game, &graphics, seat, self.tactics_distance_preview, &view, &mut *hud, &mut self.dialogue, &mut list, &mut text, &mut self.problems);
+                if show_tactics {
+                    crate::tactics::draw(b, own_game, &graphics, seat, self.tactics_distance_preview, &view, &mut *hud, &mut self.dialogue, &mut list, &mut text, &mut self.problems);
+                }
                 list.clip = None;
                 if let Some([x0, x1]) = clip {
                     hud.keep_columns(x0 as i32..x1 as i32);
@@ -1198,7 +1209,7 @@ impl Renderer {
         // (Each console's HUD layer shaken as its console shakes it: the
         // right one's the other way, as the mirror shows it.)
         let (jx, jy) = crate::custom::hud_jitter(b, screen_layers[local], local as u8);
-        if !both && b.tactics.is_some() && !tournament.is_some_and(|t| t.hides_hud())
+        if !both && show_tactics && !tournament.is_some_and(|t| t.hides_hud())
             && own_game.hud.tactics.as_ref().is_some_and(|gfx| !gfx.is_empty())
         {
             crate::tactics::hit_boxes(b, &view, size, (jx, jy), &mut self.tactics_targets);
