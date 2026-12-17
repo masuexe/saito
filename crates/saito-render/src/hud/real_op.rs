@@ -123,10 +123,10 @@ pub(super) fn draw_bonus<'a>(
     text.anchor = Anchor::CENTER;
     let tag = title.map(|title| {
         let tag = text.tag();
-        // Center both lines on the 18 visible pixels of the amount.
-        let center = seat.about(p.x, i32::from(dx) - 8, 18) + 9;
+        // BR4J centers the title over the two digits. The plus occupies the
+        // first six pixels of the amount, on the left even on the mirrored seat.
         for (words, font, width, top) in [(title, LetteringFont::Display, 24, y), (digits, LetteringFont::Numbers, 18, y + 8)] {
-            let rect = Rect::new(center - width / 2, top, width, 8);
+            let rect = Rect::new(x, top, width, 8);
             let role = Role::Lettering(Lettering { font, ..Lettering::wide(1, 6) });
             text.push(Plane::Sprite(tag), TextItem {
                 align: Align::Center,
