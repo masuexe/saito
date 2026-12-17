@@ -872,7 +872,8 @@ impl Player {
                     self.chip_delay_from_hover = chip_buttons != 0 && chip_buttons & keys::A == 0;
                     self.chip_delay = self.session.driver.net_status().map_or_else(
                         || u32::from(self.session.driver.delays()[side as usize & 1]),
-                        |net| net.input_delay,
+                        // NetPlayer presents the frame before the delayed input runs.
+                        |net| net.input_delay.saturating_add(1),
                     ).max(1);
                 }
                 if self.chip_row().is_none() {

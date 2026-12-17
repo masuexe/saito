@@ -1905,6 +1905,60 @@ mod tests {
         }
     }
 
+    #[test]
+    fn operation_bar_click_after_hover_uses_the_cursor_shown_by_netplay() {
+        use crate::pointer::{PointerButton, PointerEvent, PointerKind::*};
+        use saito_battle::input::keys;
+
+        let content = saito_match::testing::exe45_content();
+        let m = saito_match::pick::live(&content, "exe45", 11, None).unwrap();
+        let set = saito_match::Set::of(&content, &m, 11);
+        let (mut shuttle, hands) = Shuttle::new();
+        let mut players = hands.into_iter().enumerate().map(|(side, hand)| {
+            let driver = NetPlayer::new(hand, side, set.clone(), NetOptions::default());
+            let mut assets = saito_assets::Bundle::default();
+            assets.hud.real_op_bar = Some(Default::default());
+            crate::Player::with(saito_render::Renderer::new(Arc::new(assets)), None, None, Box::new(driver))
+        }).collect::<Vec<_>>();
+        let mut frame = 0;
+        let mut step = |players: &mut [crate::Player]| {
+            frame += 1;
+            assert!(frame < 2000);
+            shuttle.carry(frame);
+            for (side, player) in players.iter_mut().enumerate() {
+                assert!(player.tick(player.battle().tactics_auto_dismiss_keys(side as u8).unwrap_or(0)));
+            }
+        };
+        // A full gauge makes every chip affordable on both consoles.
+        while players.iter().enumerate().any(|(side, p)| p.battle().gauge_for(side as u8) < 0x4000) {
+            step(&mut players);
+        }
+        let event = |kind, x| PointerEvent { kind, button: PointerButton::Primary, x, y: 152.0 };
+        for player in &mut players {
+            player.frame();
+            assert!(player.takes_pointer());
+            player.point(event(Moved, 120.0));
+        }
+        step(&mut players);
+        // Both hover the middle slot. One clicks it, the other clicks the right slot.
+        for (player, x) in players.iter_mut().zip([120.0, 200.0]) {
+            assert_eq!(player.last_effective_buttons(), keys::RIGHT);
+            player.point(event(Down, x));
+            player.point(event(Up, x));
+        }
+        let before = players[0].battle().real_op_hud;
+        for _ in 0..2 * (DEFAULT_INPUT_DELAY + 1) + 1 {
+            step(&mut players);
+        }
+        for player in &players {
+            for (side, hand) in player.battle().real_op_hud.iter().enumerate() {
+                let hand = hand.unwrap();
+                assert_eq!(hand.cursor, side as u8 + 1);
+                assert_eq!(hand.deck_remaining, before[side].unwrap().deck_remaining - 1);
+            }
+        }
+    }
+
     /// What each player agrees, by side, through the lobby and the
     /// handshake (`crate::lobby`), both proposing `settings`, with these
     /// sides (the host's, then the joiner's).
