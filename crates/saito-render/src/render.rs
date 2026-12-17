@@ -1184,7 +1184,7 @@ impl Renderer {
         // (While both players' screens are each in its half: C1, and both
         // windows sliding in or out together.)
         if seats.iter().all(|s| s.shows == Shows::Half) {
-            crate::hud::time_between(b, own_game, &mut self.hud, &mut text, &mut self.problems);
+            crate::hud::time_between(b, own_game, (&mut self.hud, &mut self.names), &mut text, &mut self.problems);
         }
         // (The chatbox with the field, both ways.)
         if let Some(c) = chatbox.as_ref().filter(|_| draw) {
