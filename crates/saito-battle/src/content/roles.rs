@@ -458,6 +458,9 @@ definition_roles! {
         /// (EXE6's `gameState_8005BC8`). No rule plays it: the app plays it
         /// as its screen goes into a battle.
         Encounter = "encounter",
+        /// Real Operation's two intermediate gauge marks.
+        GaugeStandard = "gauge_standard",
+        GaugeMega = "gauge_mega",
     }
 }
 
@@ -482,6 +485,8 @@ impl SoundRole {
                 | SoundRole::IceShatter
                 | SoundRole::MaxModeEffect
                 | SoundRole::MaxModeBanner
+                | SoundRole::GaugeStandard
+                | SoundRole::GaugeMega
         )
     }
 }

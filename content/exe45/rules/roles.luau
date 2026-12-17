@@ -91,7 +91,9 @@ local roles: RolesSpec = {
         confusion = asset.sound("confusion"),
         -- An obstacle taking damage (0x08014058: the stages' boulder).
         damage = asset.sound("damage"),
-        -- The custom gauge fills (0x080147F4); the HP box's alarm (0x0801475E).
+        -- Operation gauge level changes (BR4J 0x080155C8).
+        gauge_standard = asset.sound("gauge-standard"),
+        gauge_mega = asset.sound("gauge-mega"),
         gauge_full = asset.sound("gauge-full"),
         low_hp = asset.sound("low-hp"),
         -- A counter hit (0x08013410); a chip's Full Synchro boost (0x0800D54E).

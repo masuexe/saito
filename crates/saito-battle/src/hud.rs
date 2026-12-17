@@ -5,6 +5,11 @@ use crate::content::BannerId;
 use saito_content_api::ChipHandle;
 use crate::setup::GaugeSpeed;
 
+/// BR4J 0x080155C8. The gauge color, chime and chip frames change together.
+pub fn operation_gauge_level(value: u16) -> usize {
+    [0x1500, 0x2A00, CustomGauge::FULL].partition_point(|&cost| cost <= value)
+}
+
 /// The custom gauge: one per battle, shared by both players.
 #[derive(Clone, Debug, Hash)]
 pub struct CustomGauge {

@@ -96,7 +96,7 @@ fn step(b: &mut Battle, left: u16, right: u16) {
 fn advance_to_fight(b: &mut Battle) {
     for _ in 0..300 {
         assert_ne!(b.round.mode, mode::CUSTOM, "Real Operation must never enter mode::CUSTOM");
-        if b.round.mode == mode::FIGHTING && b.real_op_hud[0].is_some() && b.gauge_for(0) > 0 {
+        if b.round.mode == mode::FIGHTING && b.real_op_hud[0].is_some() && b.round.battle_time > 0 {
             return;
         }
         step(b, b.tactics_auto_dismiss_keys(0).unwrap_or(0), b.tactics_auto_dismiss_keys(1).unwrap_or(0));
@@ -177,7 +177,7 @@ fn opening_waits_for_both_tactics_before_battle_start() {
                 break;
             }
             assert_eq!(b.round.battle_time, 0);
-            assert_eq!(b.gauge_for(0), 0);
+            assert_eq!(b.gauge_for(0), 0x1500);
             step(&mut b, 0, 0);
         }
         assert!(b.round.battle_time > 0);
@@ -198,22 +198,57 @@ fn enters_real_operation_fighting_with_three_slots_and_gauge_rates() {
     assert!(!hud0.pa_mode);
     assert_eq!(hud0.stance, 0);
 
-    // Wait until gauge passes 0x1500 (tier 1) and verify it keeps filling toward 0x4000.
-    let mut reached_std = false;
-    let mut reached_mega = false;
-    for _ in 0..700 {
-        step(&mut b, 0, 0);
-        let g = b.gauge_for(0);
-        if g >= 0x1500 {
-            reached_std = true;
-        }
-        if g >= 0x2A00 {
-            reached_mega = true;
+    assert!((0x1500..0x2A00).contains(&b.gauge_for(0)));
+    b.sides[0].gauge = 0x1500 - 25;
+    b.sides[1].gauge = 0x2A00 - 12;
+    step(&mut b, 0, 0);
+    assert_eq!([b.gauge_for(0), b.gauge_for(1)], [0x1500, 0x2A00]);
+}
+
+#[test]
+fn operation_gauge_chimes_once_per_upward_change_on_the_owning_console() {
+    use saito_battle::SoundCue;
+    use saito_battle::content::SoundRole::{GaugeFull, GaugeMega, GaugeStandard};
+
+    let mut b = start_battle(STARTER_FOLDER_TOML, 7);
+    let cues = [GaugeStandard, GaugeMega, GaugeFull].map(|role| SoundCue::Effect(b.roles().sound(role)));
+    let heard = |b: &Battle, side| b.sound_cues_for(side).iter().copied().filter(|c| cues.contains(c)).collect::<Vec<_>>();
+    advance_to_fight(&mut b);
+    assert!(heard(&b, 0).is_empty());
+    // A FullCust already in the queue can resolve after spending the gauge.
+    let mut jump = b.clone();
+    let fullcust = jump.content.defs.chip_by_key("fullcust").unwrap();
+    assert!(jump.hands[0].push_real_op(fullcust, 0, 0, 0));
+    jump.sides[0].gauge = 0;
+    for _ in 0..100 {
+        step(&mut jump, 0, 0);
+        if jump.gauge_for(0) == 0x4000 {
             break;
         }
+        assert!(heard(&jump, 0).is_empty());
     }
-    assert!(reached_std, "side 0 gauge must reach standard tier 0x1500");
-    assert!(reached_mega, "side 0 gauge must reach mega tier 0x2A00");
+    assert_eq!(jump.gauge_for(0), 0x4000);
+    assert_eq!(heard(&jump, 0), [cues[2]]);
+    for (i, mark) in [0x1500, 0x2A00, 0x4000].into_iter().enumerate() {
+        b.sides[0].gauge = mark - 1;
+        b.sides[1].gauge = 0x1500;
+        let snapshot = b.clone();
+        step(&mut b, 0, 0);
+        assert_eq!(heard(&b, 0), [cues[i]]);
+        assert!(heard(&b, 1).is_empty());
+        let mut replay = snapshot;
+        step(&mut replay, 0, 0);
+        assert_eq!(heard(&replay, 0), [cues[i]]);
+        step(&mut b, 0, 0);
+        assert!(heard(&b, 0).is_empty());
+    }
+    // Charging past Mega and spending a bar in the same tick stays Standard.
+    b.sides[0].gauge = 0x29FF;
+    b.sides[1].gauge = 0x3FFF;
+    step(&mut b, keys::B, 0);
+    assert!(b.real_op_hud[0].unwrap().shuffling);
+    assert!(heard(&b, 0).is_empty());
+    assert_eq!(heard(&b, 1), [cues[2]]);
 }
 
 #[test]
@@ -233,7 +268,7 @@ fn cursor_confirm_refill_shuffle_and_stances() {
     assert_eq!(b.real_op_hud[0].unwrap().cursor, 2);
     step(&mut b, 0, 0);
 
-    // Wait until side 0 gauge can afford up to a Mega chip (0x2A00: 215 + 448 = 663 ticks).
+    // Wait until side 0 can afford a Mega chip.
     for _ in 0..750 {
         if b.gauge_for(0) >= 0x2A00 {
             break;

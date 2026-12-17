@@ -32,9 +32,12 @@ local HIDDEN_ICON_PTR = 0x0801_6910
 
 local ENEMY_DIGITS_FIRST_PTR = 0x0801_5AA4
 local GAUGE_TILES_PTR = 0x0801_7850
-local GAUGE_BYTES = 0x380
+-- BR4J 0x0801780E loads two consecutive blocks at tile 0x18C and 0x1A8.
+local GAUGE_BYTES = 0x380 + 0x180
 local GAUGE_FIRST_TILE = 0x18C
-local GAUGE_FRAME_PTR = 0x0801_6E74
+-- 0x08016E44 selects the second frame (flag 0x1E30 clear), with four marks.
+local GAUGE_FRAME_PTR = 0x0801_6E78
+local GAUGE_LEVEL_PALETTES_PTR = 0x0801_623C
 local HP_BOX_PTR = 0x0801_6E1C
 
 local FACES_PTR = 0x0801_571C
@@ -242,6 +245,7 @@ function hud.hud(rom: Rom, names: AssetNames): Hud
     local digits = gba.tiles(rom, rom:u32(ENEMY_DIGITS_FIRST_PTR), 0x40 * 10)
     local banner_palette = hud.palette(rom, rom:u32(BANNER_PALETTE_PTR))
     local hp_pal_base = rom:u32(HUD_PALETTES_PTR)
+    local gauge_levels = rom:u32(GAUGE_LEVEL_PALETTES_PTR)
     local hp_palettes: { Palette } = {}
     for i = 0, 2 do
         table.insert(hp_palettes, hud.palette(rom, hp_pal_base + 0x20 * i))
@@ -299,6 +303,12 @@ function hud.hud(rom: Rom, names: AssetNames): Hud
         -- BR4J 0x0801664E selects the second 0x280 bytes when short of gauge.
         -- 0x080164CC cycles three top frames and two mirrored end caps.
         real_op_bar = {
+            -- BG palette 9 changes with the level. The frame stays on palette 13.
+            gauge_palettes = {
+                hud.palette(rom, gauge_levels),
+                hud.palette(rom, gauge_levels + 0x20),
+                hud.palette(rom, gauge_levels + 0x40),
+            },
             frames = {
                 gba.tiles(rom, rom:u32(0x0801_66CC), 0x500),
                 gba.tiles(rom, rom:u32(0x0801_66D0), 0x500),

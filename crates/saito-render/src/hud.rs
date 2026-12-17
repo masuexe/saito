@@ -991,6 +991,16 @@ pub fn draw<'a>(
             ((state.frame as usize / 7) & 3, usize::from(state.frame & 8 != 0))
         };
         let real_op = b.game_rules().flow.real_operation();
+        // BR4J 0x080161B8 switches only the fill's palette. The border and
+        // its four marks keep the frame palette, even at full charge.
+        let fill_pal = if real_op && let Some(bar) = &hud.real_op_bar {
+            match saito_battle::hud::operation_gauge_level(g) {
+                0 => pal,
+                level => &bar.gauge_palettes[level - 1],
+            }
+        } else {
+            pal
+        };
         let l_or_r = (!real_op && g >= FULL)
             .then(|| {
                 let found = hud.letters.words.l_or_r[prompt_frame].as_ref();
@@ -1002,6 +1012,7 @@ pub fn draw<'a>(
         // counter is, between the pixels in the smooth motion.
         let cells_drawn = hud.shapes.gauge_cells.as_ref().filter(|c| text.draws_shapes() && c.cut && (g < FULL || l_or_r.is_some()));
         if let Some(c) = cells_drawn {
+            let color = |_: u8, c: u8| fill_pal[c as usize & 15];
             let at = |i: usize| ((Hud::GAUGE_FILL_COLUMN + i) as f32 * 8.0, Hud::GAUGE_FILL_ROW as f32 * 8.0);
             let mut parts = Vec::new();
             if g >= FULL {
@@ -1036,7 +1047,7 @@ pub fn draw<'a>(
             // full.)
             let fill = if smooth.nudged && g < FULL { g as u32 + GAUGE_UNITS_A_PIXEL } else { g as u32 };
             for i in 0..16u32 {
-                let tile = if g >= FULL {
+                let tile = if g >= FULL && !real_op {
                     g0 + GAUGE_FULL + bar_frame as u16
                 } else if i < fill >> 10 {
                     g0 + GAUGE_FILLED
@@ -1045,7 +1056,7 @@ pub fn draw<'a>(
                 } else {
                     g0
                 };
-                put(layer, hud, pal, cell(tile), 7 + i as i32, 1);
+                put(layer, hud, fill_pal, cell(tile), 7 + i as i32, 1);
             }
         }
         if !real_op && g >= FULL {

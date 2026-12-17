@@ -68,12 +68,12 @@ pub(super) fn draw_reticle<'a>(b: &Battle, assets: &'a Bundle, side: u8, view: &
 
 // BR4J 0x080166CC and 0x080166E4. Other classes use the first pair.
 fn frame(class: ChipClass, gauge: u16) -> (usize, usize) {
-    let (index, threshold) = match class {
-        ChipClass::Mega => (1, 0x2A00),
-        ChipClass::Giga => (2, 0x4000),
-        _ => (0, 0x1500),
+    let index = match class {
+        ChipClass::Mega => 1,
+        ChipClass::Giga => 2,
+        _ => 0,
     };
-    (index, if gauge < threshold { 20 } else { 0 })
+    (index, if saito_battle::hud::operation_gauge_level(gauge) > index { 0 } else { 20 })
 }
 
 #[allow(clippy::too_many_arguments)]

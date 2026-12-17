@@ -3240,6 +3240,8 @@ export type RolesSpec = {
         damage_bonus: Sound?,
         pause: Sound?,
         gauge_full: Sound?,
+        gauge_standard: Sound?,
+        gauge_mega: Sound?,
         low_hp: Sound?,
         cut_in: Sound?,
         telop: Sound?,

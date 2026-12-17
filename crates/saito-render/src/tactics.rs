@@ -744,12 +744,8 @@ mod tests {
             return;
         };
         let content_dir = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../content"));
-        let Ok((loaded, _)) = saito_content::load::load_battle(content_dir, "exe45") else {
-            return;
-        };
-        let Ok(recipe) = saito_content::load::recipe(&loaded) else {
-            return;
-        };
+        let (loaded, _) = saito_content::load::load_battle(content_dir, "exe45").unwrap_or_else(|report| panic!("{report}"));
+        let recipe = saito_content::load::recipe(&loaded).expect("BR4J extraction recipe");
         let Ok(roms) = source.read(&recipe) else {
             return;
         };
@@ -805,6 +801,9 @@ mod tests {
         let step = |b: &mut Battle, l: u16, r: u16| b.tick(&[PlayerTick::buttons(l), PlayerTick::buttons(r)], TickEvents::default());
         let dump_dir = std::env::var("SAITO_TACTICS_DUMP_DIR").ok();
         let (numbers, _) = saito_content::load::asset_numbers(&b.content, &extracted.index).expect("asset numbers");
+        use saito_battle::content::SoundRole::{GaugeFull, GaugeMega, GaugeStandard};
+        let songs = [GaugeStandard, GaugeMega, GaugeFull].map(|role| numbers.sounds[b.roles().sound(role).0 as usize]);
+        assert_eq!(songs, [0x1E2, 0x1E3, 0x1E4]);
         let graphics = crate::graphics::GameGraphics::new(Arc::new(extracted.graphics)).with_numbers(Arc::new(numbers));
         let mut renderer = Renderer::with_graphics(graphics);
         let zh = saito_content::locale::load(&content_dir.join("exe45"), "zh-Hans").unwrap().map(Arc::new);
@@ -839,7 +838,7 @@ mod tests {
                 renderer.set_strings(None);
                 renderer.set_enhancements(Enhancements::NONE, None);
             }
-            if b.gauge_for(0) > 0 {
+            if b.round.battle_time > 0 {
                 break;
             }
             let left = b.tactics_auto_dismiss_keys(0).unwrap_or(0);
@@ -874,7 +873,32 @@ mod tests {
         }
         assert!(waiting_frames > 64);
         assert_eq!(seen, ["round_start", "battle_start"]);
-        assert!(b.gauge_for(0) > 0);
+        assert!(b.round.battle_time > 0);
+
+        // BR4J 0x080161B8. The full bar stays solid. Check both sides of
+        // the marks, including the last partial cell before full charge.
+        {
+            let mut live = b.clone();
+            for (g, color, empty) in [
+                (0x14FF, 0x7FBC, 0x4108),
+                (0x1500, 0x037F, 0x292A),
+                (0x29FF, 0x037F, 0x292A),
+                (0x2A00, 0x7E47, 0x38E8),
+                (0x3FFF, 0x7E47, 0x38E8),
+                (0x4000, 0x151F, 0x206B),
+            ] {
+                live.sides[0].gauge = g;
+                let frame = renderer.render(&live, [None, None]);
+                for x in [55, 98, 141, 184] {
+                    assert_eq!(frame.pixels[4 * frame.size.width + x], 0x7FBC, "mark at {x}");
+                }
+                for x in 0..128 {
+                    let expected = if x < usize::from(g >> 7) { color } else { empty };
+                    assert_eq!(frame.pixels[10 * frame.size.width + 56 + x], expected, "gauge {g:#x}, pixel {x}");
+                }
+                dump(&mut renderer, &live, &format!("gauge_{g:04x}"));
+            }
+        }
 
         // BR4J 10-55 has two greens. On the first frame the mirrored halves
         // overlap by a pixel, with the top arc 19 + 16 px above MegaMan's feet.

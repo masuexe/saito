@@ -204,7 +204,6 @@ custom-cursor = 0x07d  # the custom screen's cursor moving (0x0802049C, 0x080206
 custom-pick = 0x07e  # a chip picked on the custom screen (0x080203A0, from 0x080204B8)
 custom-back = 0x07f  # a pick taken back on the custom screen (0x080203A0, 0x0802066E, from 0x080204B8)
 custom-ok = 0x080  # OK on the custom screen (0x0802063E)
-gauge-full = 0x084  # BR4J chime (unused in Real Operation)
 low-hp = 0x082  # the HP box's alarm, every 45 ticks the console's navi is at a quarter of its HP or less (0x0801475E)
 shade-call = 0x087  # ShadeMan calling out (0x080BAEC8); BlakWing's flap every 16 ticks (attack 0x7E, 0x080DD122)
 kendo-draw = 0x088  # KendoMan drawing his sword: actor 0x43's action 0xC (0x080C88F8); PrixPowr's KendoMan coming sword out: actor 0x55 (0x080CBF06)
@@ -332,6 +331,10 @@ bite = 0x1be  # Rush's bite: actor 0x4B (0x080CA6A4)
 snatch = 0x1bf  # Beat taking the chip: actor 0x4C (0x080CA89A)
 buster-blank = 0x1c0  # the buster's blank shot (0x080EB39E)
 panel-lift = 0x1c6  # a PanlSht panel torn up: attack 0x7B's init (0x080DCB58)
+# BR4J 0x0801561C, indexed by the new operation gauge level minus one.
+gauge-standard = 0x1e2
+gauge-mega = 0x1e3
+gauge-full = 0x1e4
 
 # Battle backgrounds: the loader's numbers (0x08085430, its descriptors at 0x0808563C: 0x00 to 0x1a), each named
 # for the area whose maps draw it: a battle draws its settings' (their byte 5), or with 0xFF there its map's
