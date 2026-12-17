@@ -719,10 +719,10 @@ fn draw_opponent_prompt<'a>(
     draw_dialogue_line(dialogue_layer, &assets.hud, strings.opponent_prompt[0], tx, ty, 180, &g.text_palette, ink, None, false, Plane::Bg0, text);
     draw_dialogue_line(dialogue_layer, &assets.hud, strings.opponent_prompt[1], tx, ty + 14, 180, &g.text_palette, ink, None, false, Plane::Bg0, text);
 
-    // Yes / No options on row 3 (`y = ty + 28`).
+    // Leave two extra pixels between the question and the choices.
     let yes_x = tx + 20;
     let no_x = tx + 96;
-    let opt_y = ty + 28;
+    let opt_y = ty + 30;
     draw_dialogue_line(dialogue_layer, &assets.hud, strings.yes, yes_x, opt_y, 64, &g.text_palette, ink, None, false, Plane::Bg0, text);
     draw_dialogue_line(dialogue_layer, &assets.hud, strings.no, no_x, opt_y, 64, &g.text_palette, ink, None, false, Plane::Bg0, text);
 
