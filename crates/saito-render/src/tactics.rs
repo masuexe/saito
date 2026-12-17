@@ -584,12 +584,26 @@ fn draw_chip_info_card<'a>(
         }
     }
 
+    if text.draws_hd_chip_art() && let Some(image) = graphics.hd_chip_art(&b.content.defs.chip(chip).key) {
+        text.push(Plane::Hud, TextItem::raster(image, Rect::new(x0 + 12, 16, 56, 48)));
+    }
+
     // Element icon (`16x16`) at `(x0 + 24, 64)` (`BR4J 0x08021690`: `0x40180040 + slot * 80`).
     let elem_idx = chip_element_index(b, chip);
     if !assets.custom.elements.is_empty() {
         let elem_pal = assets.custom.element_sprite.as_ref().map_or(assets.hud.icon_palette, |e| e.palette);
         let first_tile = elem_idx * 4;
         if assets.custom.elements.get(first_tile + 3).is_some() {
+            // Extraction separates the shared rim from each symbol.
+            if let Some(frame) = gfx.shapes.element_frame.as_ref().filter(|_| text.draws_shapes()) {
+                panel(text, frame, &elem_pal, Rect::new(x0 + 24, 64, 16, 16), 0);
+            } else {
+                for i in 0..4 {
+                    if let Some(tile) = assets.custom.element_frame.get(i) {
+                        layer.draw_tile(tile, &elem_pal, x0 + 24 + 8 * (i % 2) as i32, 64 + 8 * (i / 2) as i32, false, false);
+                    }
+                }
+            }
             let part = sprite_part(&assets.custom.elements, first_tile, (x0 + 24, 64), (16, 16), elem_pal, false);
             let icon = gfx.shapes.elements.get(elem_idx.min(12)).and_then(Option::as_ref);
             control(list, text, WINDOW_SPRITE_BUCKET, part, icon);
@@ -642,13 +656,25 @@ fn draw_chip_info_card<'a>(
         }
     }
 
-    // The hand below the card already shows the name. The card has three
-    // 16-pixel rows for the description, each with a 12-pixel text line.
+    // The description uses nine fixed cells per row. Center translated
+    // 12px dialogue in the same rows and leave the name on the hand.
     if let Some(desc) = text.strings.chip_description(&b.content, chip) {
         let text_pal = assets.hud.chatbox.text_palette;
         let ink = text_pal[assets.hud.dialogue_font.ink() as usize];
-        for (y, line) in [82, 98, 114].into_iter().zip(desc.text.lines()) {
-            draw_dialogue_line(layer, &assets.hud, line, x0 + 4, y, 72, &text_pal, ink, None, true, Plane::Hud, text);
+        for (y, line) in [80, 96, 112].into_iter().zip(desc.text.lines()) {
+            let font = &gfx.chip_card_font;
+            if font.is_empty() || text.takes(line, Role::Dialogue) {
+                draw_dialogue_line(layer, &assets.hud, line, x0 + 4, y + 2, 72, &text_pal, ink, None, true, Plane::Hud, text);
+                continue;
+            }
+            let (glyphs, _) = font.glyphs(line);
+            for (column, &glyph) in glyphs.iter().take(9).enumerate() {
+                if let Some(pixels) = font.glyph(glyph as usize) {
+                    for (half, tile) in pixels.as_chunks::<{ Tiles::TILE }>().0.iter().enumerate() {
+                        layer.draw_tile(tile, &card_pal, x0 + 4 + 8 * column as i32, y + 8 * half as i32, false, false);
+                    }
+                }
+            }
         }
     }
 
@@ -927,7 +953,9 @@ mod tests {
         let Ok(roms) = source.read(&recipe) else {
             return;
         };
-        let extracted = recipe.extract(&roms).expect("exe45 ROM extraction succeeds");
+        let mut extracted = recipe.extract(&roms).expect("exe45 ROM extraction succeeds");
+        extracted.attach_hd_chip_art(&source);
+        let has_roll_art = extracted.graphics.custom.hd_chip_art.as_ref().is_some_and(|a| a.entries.contains_key("roll"));
         // BR4J centers each bar on x=120. The two Program Advance logos have no bar.
         for (index, banner) in extracted.graphics.hud.banners.iter().enumerate() {
             let id = index * 4;
@@ -956,7 +984,8 @@ mod tests {
         assert_eq!(tactics.chip_card_tiles.len(), 20);
         assert_eq!(tactics.chip_card_map.len(), 10 * 17);
         let art = tactics.shapes.clone();
-        assert_eq!(art.drawings().count(), 31);
+        assert_eq!(tactics.chip_card_font.glyph_size(), (8, 16));
+        assert_eq!(art.drawings().count(), 32);
         assert!(art.damage.is_some());
         let shows = |f: &crate::render::Frame, d: &Drawing| {
             f.text.iter().any(|item| item.drawn.as_ref().is_some_and(|drawn| drawn.pieces.iter().any(|p| p.drawing.hash == d.hash)))
@@ -1386,6 +1415,9 @@ mod tests {
         step(&mut b, keys::R, 0);
         step(&mut b, 0, 0);
         dump(&mut renderer, &b, "tactics_chipinfo_ja");
+        let mut vulcan = b.clone();
+        vulcan.real_op_hud[0].as_mut().unwrap().slots[0] = Some(b.content.defs.chip_by_key("vulcan1").unwrap());
+        dump(&mut renderer, &vulcan, "vulcan_ja");
         renderer.set_strings(zh.clone());
         renderer.set_enhancements(Enhancements { text: true, ..Enhancements::NONE }, Some(vfont.clone()));
         dump(&mut renderer, &b, "tactics_chipinfo_zh");
@@ -1408,6 +1440,14 @@ mod tests {
         let (width, off) = card.drawn.as_ref().unwrap().off.as_ref().unwrap();
         assert!(off[32 * width + 40], "do not paint over the chip illustration");
         assert!(!off[32 * width + 3], "keep the cartridge rim");
+        assert!(shows(&f, art.element_frame.as_ref().unwrap()));
+        let picture = Rect::new(card.rect.x + 12, 16, 56, 48);
+        assert!(!f.text.iter().any(|t| t.raster.is_some() && t.rect == picture));
+        renderer.set_enhancements(Enhancements { hd_chip_art: true, ..hd }, Some(vfont.clone()));
+        dump(&mut renderer, &b, "roll_art_hd");
+        dump(&mut renderer, &vulcan, "vulcan_art_hd");
+        let art_frame = renderer.render(&b, [None, None]);
+        assert_eq!(art_frame.text.iter().any(|t| t.raster.is_some() && t.rect == picture), has_roll_art);
         renderer.set_enhancements(Enhancements { text: true, ..Enhancements::NONE }, Some(vfont.clone()));
         let mut inspecting = b.clone();
         let TacticsPhase::ChipInfo { slot, .. } = inspecting.tactics.as_ref().unwrap().sides[0].phase else { panic!("R opens chip info") };

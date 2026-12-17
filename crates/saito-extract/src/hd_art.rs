@@ -322,7 +322,8 @@ fn art_table(game: &str) -> Option<(&'static str, u32)> {
         "exe1" | "oss" => Some((VOL1_FILE, 0xdf7e_f9a9)),
         "exe2" => Some((VOL1_FILE, 0xe6f3_c56c)),
         "exe3" => Some((VOL1_FILE, EXE3_BASE_HASH)),
-        "exe4" => Some((VOL2_FILE, 0x95e9_bce6)),
+        // BR4J shares EXE4's chip IDs and pictures, but is not a Collection ROM.
+        "exe4" | "exe45" => Some((VOL2_FILE, 0x95e9_bce6)),
         "exe5" => Some((VOL2_FILE, 0x8292_a8a5)),
         "exe6" => Some((VOL2_FILE, 0xbb1f_9460)),
         _ => None,
@@ -603,7 +604,7 @@ pub fn index_from_vol_dat(vol_dat: &Path, game: &str, chips: &BTreeMap<u16, Stri
     let mut elements = BTreeMap::new();
     // DS OSS uses framed element icons ([·], framed Fire/Aqua/Elec/Wood) matching EXE3's
     // vol1.dat bottom bar rather than EXE1's frameless '/' and element glyphs.
-    if collection_vol_for_game(game).is_none() {
+    if game == "oss" {
         for (fam, rom_id) in [(0u8, 7u16), (1, 14), (2, 35), (3, 36)] {
             if let Some(&loc) = table.get(&chip_hash_from_base(EXE3_BASE_HASH, rom_id)) {
                 elements.insert(fam, loc);
@@ -634,6 +635,9 @@ mod tests {
         assert_eq!(chip_hash("exe4", 0), Some(0x95e9_bce6));
         assert_eq!(chip_hash("exe4", 1), Some(0xa889_9556));
         assert_eq!(chip_hash("exe4", 2), Some(0xef29_ef86));
+        assert_eq!(collection_vol_for_game("exe45"), None);
+        assert_eq!(vol_file_for_game("exe45"), Some(VOL2_FILE));
+        assert_eq!(chip_hash("exe45", 1), chip_hash("exe4", 1));
         assert_eq!(chip_hash("exe4", 280), Some(0xee25_2fa2));
         // EXE5: 000 = 0x8292a8a5, 001 (Cannon) = 0xbff28115.
         assert_eq!(chip_hash("exe5", 0), Some(0x8292_a8a5));
