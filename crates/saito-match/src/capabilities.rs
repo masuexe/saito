@@ -72,6 +72,8 @@ pub struct GameCapabilities {
     pub no_chip_codes: bool,
     /// Minimum canvas height in pixels for full-body build previews.
     pub min_sprite_preview_height: usize,
+    /// Style preset and horizontal adjustment in logical pixels on the landscape build card.
+    pub landscape_sprite_shift: Option<(&'static str, i32)>,
     /// Align the base form's portrait crop and highlights with EXE5.
     pub correct_base_portrait: bool,
     /// Which DS SSAR battle-voice observer profile applies to this game.
@@ -85,6 +87,7 @@ impl Default for GameCapabilities {
 }
 
 const EXE1: GameCapabilities = GameCapabilities {
+    landscape_sprite_shift: None,
     mb_tier_copy_limits: false,
     flat_standard_copy_limit: true,
     default_standard_copies: 10,
@@ -126,6 +129,7 @@ const OSS: GameCapabilities = GameCapabilities {
 };
 
 const EXE2: GameCapabilities = GameCapabilities {
+    landscape_sprite_shift: None,
     mb_tier_copy_limits: false,
     flat_standard_copy_limit: true,
     default_standard_copies: 5,
@@ -157,6 +161,7 @@ const EXE2: GameCapabilities = GameCapabilities {
 };
 
 const EXE3: GameCapabilities = GameCapabilities {
+    landscape_sprite_shift: Some(("shadow", -4)),
     mb_tier_copy_limits: false,
     flat_standard_copy_limit: true,
     default_standard_copies: 4,
@@ -188,6 +193,7 @@ const EXE3: GameCapabilities = GameCapabilities {
 };
 
 const EXE4: GameCapabilities = GameCapabilities {
+    landscape_sprite_shift: None,
     mb_tier_copy_limits: false,
     flat_standard_copy_limit: true,
     default_standard_copies: 4,
@@ -228,6 +234,7 @@ const EXE45: GameCapabilities = GameCapabilities {
 };
 
 const EXE5: GameCapabilities = GameCapabilities {
+    landscape_sprite_shift: None,
     mb_tier_copy_limits: false,
     flat_standard_copy_limit: true,
     default_standard_copies: 4,
@@ -259,6 +266,7 @@ const EXE5: GameCapabilities = GameCapabilities {
 };
 
 const EXE6: GameCapabilities = GameCapabilities {
+    landscape_sprite_shift: None,
     mb_tier_copy_limits: true,
     flat_standard_copy_limit: false,
     default_standard_copies: 4,
@@ -290,6 +298,7 @@ const EXE6: GameCapabilities = GameCapabilities {
 };
 
 const UNKNOWN: GameCapabilities = GameCapabilities {
+    landscape_sprite_shift: None,
     mb_tier_copy_limits: false,
     flat_standard_copy_limit: false,
     default_standard_copies: 4,
@@ -417,6 +426,7 @@ mod tests {
             let caps = for_game(game);
             let height = if matches!(game, "exe1" | "oss" | "exe2" | "exe3") { 48 } else { 0 };
             assert_eq!(caps.min_sprite_preview_height, height, "{game}");
+            assert_eq!(caps.landscape_sprite_shift, if game == "exe3" { Some(("shadow", -4)) } else { None }, "{game}");
             assert_eq!(caps.correct_base_portrait, game == "exe6", "{game}");
         }
     }

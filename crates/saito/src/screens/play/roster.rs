@@ -133,10 +133,16 @@ impl Play {
             return;
         }
         self.sheet_of = key;
-        let sheet = match (builds::kit(shell), self.build().and_then(|b| Some((b.name(), b.side()?)))) {
-            (Some(kit), Some((name, side))) => overview::sheet(shell, &kit, "", name, side),
-            _ => BuildSheet::default(),
+        let (sheet, shift) = match (builds::kit(shell), self.build().and_then(|b| Some((b.name(), b.side()?)))) {
+            (Some(kit), Some((name, side))) => {
+                let shift = saito_match::capabilities::for_game(&kit.game).landscape_sprite_shift
+                    .filter(|(style, _)| kit.builds.preset_of(kit.content(), side, "style_type").is_some_and(|p| p.id == *style))
+                    .map_or(0, |(_, shift)| shift);
+                (overview::sheet(shell, &kit, "", name, side), shift)
+            }
+            _ => (BuildSheet::default(), 0),
         };
+        view.set_sprite_shift(shift);
         view.set_sheet(sheet);
     }
 
