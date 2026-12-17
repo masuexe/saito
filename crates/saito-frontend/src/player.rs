@@ -155,6 +155,8 @@ pub struct RoundContext {
 /// Callback resolving client-local background and BGM overrides per round.
 pub type RoundResolver = Box<dyn FnMut(RoundContext) -> RoundLook + Send>;
 
+const CHIP_CONTROLS: u16 = keys::A | keys::B | keys::LEFT | keys::RIGHT | keys::UP | keys::DOWN | keys::SELECT | keys::START;
+
 pub struct Player {
     session: Session,
     renderer: Renderer,
@@ -181,6 +183,10 @@ pub struct Player {
     choice: Option<saito_battle::ScreenChoice>,
     /// The pointer on the local player's custom screen ([`Player::point`]).
     pointer: crate::pointer::ScreenPointer,
+    /// Local Controller 3 click awaiting a fresh input tick, and the time
+    /// until prior button presses are reflected in the displayed hand.
+    chip_click: Option<u8>,
+    chip_delay: u32,
     /// Chip drag-and-drop toggle on the custom screen.
     drag_enabled: bool,
     /// Touch-screen ergonomics for chip drag-and-drop (wider threshold, lifted ghost icon).
@@ -255,6 +261,8 @@ impl Player {
             shout: 0,
             choice: None,
             pointer: crate::pointer::ScreenPointer::default(),
+            chip_click: None,
+            chip_delay: 0,
             drag_enabled: true,
             touch_drag: cfg!(any(target_os = "ios", target_os = "android")),
             assist: crate::modern::AssistState::default(),
@@ -345,6 +353,7 @@ impl Player {
     /// console the driver's.
     fn start_over(&mut self) {
         self.renderer.reset();
+        self.reset_pointer();
         self.renderer.console_version = self.session.driver.console_version();
         self.ds_voices.reset();
         self.assist.reset_round();
@@ -696,14 +705,68 @@ impl Player {
         Some(DragOverlay { side, chip, x: drag.x, y: overlay_y, target })
     }
 
-    /// A pointer's event on the battle's picture (the mouse's, a finger's;
-    /// `x` and `y` in the pixels of the last frame drawn): the gesture it
-    /// makes on the local player's custom screen, by what that frame drew
-    /// where, goes to their layer for the next tick (`crate::pointer`;
-    /// docs/design/custom-screen-actions.md §5). Nothing from a driver whose
-    /// player doesn't play (a replay's).
+    fn chip_row(&self) -> Option<(saito_render::textlayer::Rect, saito_content_api::RealOpHud)> {
+        use saito_battle::battle::{fight, mode};
+        let rect = self.renderer.real_op_row()?;
+        let b = &self.session.battle;
+        let hand = b.real_op_hud[b.setup.local_side as usize & 1]?;
+        if self.held || self.paused || self.chip_delay != 0 || hand.shuffling
+            || b.paused || b.is_dimmed() || b.tactics.is_some() || b.is_battle_over()
+            || b.round.mode != mode::FIGHTING || b.fight.state != fight::FIGHTING
+        {
+            return None;
+        }
+        Some((rect, hand))
+    }
+
+    fn chip_at(&self, x: i32, y: i32) -> Option<u8> {
+        let (r, hand) = self.chip_row()?;
+        if x < r.x || x >= r.x + r.w || y < r.y || y >= r.y + r.h {
+            return None;
+        }
+        let slot = ((x - r.x) * 3 / r.w) as usize;
+        hand.slots[slot].map(|_| slot as u8)
+    }
+
+    // Controller 3 moves before confirming. With three wrapping slots,
+    // every occupied slot is at most one directional press away.
+    fn chip_buttons(&self, held: u16) -> u16 {
+        let Some(slot) = self.chip_click else { return 0 };
+        let Some((_, hand)) = self.chip_row() else { return 0 };
+        if hand.slots[slot as usize].is_none() || held & CHIP_CONTROLS != 0 {
+            return 0;
+        }
+        keys::A | match (slot + 3 - hand.cursor) % 3 {
+            0 => 0,
+            1 => keys::RIGHT,
+            _ => keys::LEFT,
+        }
+    }
+
+    fn reset_pointer(&mut self) {
+        self.chip_click = None;
+        self.chip_delay = 0;
+        self.pointer.clear();
+    }
+
+    /// Mouse or touch event in the last frame's pixels. A local player
+    /// can click the operation bar or use their custom screen's gestures
+    /// (docs/design/custom-screen-actions.md §5). Replays take neither.
     pub fn point(&mut self, e: crate::pointer::PointerEvent) {
         let side = self.session.battle.setup.local_side;
+        if self.session.battle.real_op_hud[side as usize & 1].is_some() {
+            use saito_battle::custom::layer::{Gesture, Target};
+            if self.session.driver.layer_mut(side).is_none() {
+                return;
+            }
+            // Reuse press, slide-off and release detection only. Hovering
+            // must never steer the live cursor or enter the custom screen.
+            let target = self.chip_at(e.x.floor() as i32, e.y.floor() as i32).map(Target::Slot);
+            if let Some(Gesture::Click(Some(Target::Slot(slot)))) = self.pointer.event(e, |_, _| target) {
+                self.chip_click = Some(slot);
+            }
+            return;
+        }
         let ctx = self.drag_context(side);
         let renderer = &self.renderer;
         let gesture = self.pointer.event_with_drag(e, |x, y| renderer.target_at(side, x.floor() as i32, y.floor() as i32), &ctx);
@@ -712,20 +775,19 @@ impl Player {
         }
     }
 
-    /// Whether the pointer is over a target of the local player's custom
-    /// screen in the last frame drawn: a host's cue for a hand cursor.
+    /// Whether the pointer is over a chip or custom screen target in
+    /// the last frame drawn, a host's cue for a hand cursor.
     pub fn pointer_on_target(&self) -> bool {
         let side = self.session.battle.setup.local_side;
-        self.pointer.at().is_some_and(|(x, y)| self.renderer.target_at(side, x, y).is_some())
+        self.pointer.at().is_some_and(|(x, y)| self.chip_at(x, y).is_some() || self.renderer.target_at(side, x, y).is_some())
     }
 
-    /// Whether the last frame drawn has anything of the local player's
-    /// custom screen for a pointer (its window at rest): a host's cue that
-    /// the picture takes the pointer, and that a phone's pad gives way.
+    /// Whether the last frame accepts local pointer input on the
+    /// custom screen or the operation bar.
     pub fn takes_pointer(&mut self) -> bool {
         let side = self.session.battle.setup.local_side;
         self.session.driver.layer_mut(side).is_some()
-            && (self.renderer.targets(side).next().is_some() || self.pointer.is_peeking() || self.pointer.peek_scroll() > 0)
+            && (self.chip_row().is_some() || self.renderer.targets(side).next().is_some() || self.pointer.is_peeking() || self.pointer.peek_scroll() > 0)
     }
 
     /// Run one tick with `buttons` held, whatever the clock or the pause
@@ -758,7 +820,7 @@ impl Player {
                 self.modern_down,
                 self.back_special_down,
             );
-            (eff, Some(next))
+            (eff | self.chip_buttons(eff), Some(next))
         } else {
             (buttons & keys::GBA, None)
         };
@@ -777,11 +839,25 @@ impl Player {
             self.switch = None;
             self.shout = 0;
             self.choice = None;
-            // (A finger held long on the custom screen describes what it is on, and a stationary hovering
-            // mouse picks up newly opened targets like EXE6's Cross list.)
             let side = self.session.battle.setup.local_side;
             let layer_present = self.session.driver.layers()[side as usize & 1].is_some();
-            if layer_present {
+            self.chip_click = None;
+            if self.session.battle.real_op_hud[side as usize & 1].is_some() {
+                // A second click must not act on an old cursor during input
+                // delay. Also leave a release tick between button pulses.
+                self.chip_delay = self.chip_delay.saturating_sub(1);
+                if eff_buttons & CHIP_CONTROLS != 0 {
+                    self.chip_delay = self.session.driver.net_status().map_or_else(
+                        || u32::from(self.session.driver.delays()[side as usize & 1]),
+                        |net| net.input_delay,
+                    ).max(1);
+                }
+                if self.chip_row().is_none() {
+                    self.pointer.cancel_press();
+                }
+            } else if layer_present {
+                // A held finger describes, and a stationary mouse picks
+                // up newly opened targets like EXE6's Cross list.
                 let renderer = &self.renderer;
                 if let Some(g) = self.pointer.tick() {
                     if let Some(layer) = self.session.driver.layer_mut(side) {
@@ -797,7 +873,7 @@ impl Player {
         }
         if self.session.new_round {
             self.renderer.reset();
-            self.pointer.clear();
+            self.reset_pointer();
             self.ds_voices.reset();
             self.assist.reset_round();
             self.last_effective_buttons = 0;
@@ -883,6 +959,10 @@ impl Player {
         if self.real_time() {
             return false;
         }
+        if paused && self.renderer.real_op_row().is_some() {
+            self.chip_click = None;
+            self.pointer.clear();
+        }
         self.paused = paused;
         true
     }
@@ -904,6 +984,10 @@ impl Player {
     pub fn set_held(&mut self, held: bool) -> bool {
         if self.real_time() {
             return false;
+        }
+        if held && self.renderer.real_op_row().is_some() {
+            self.chip_click = None;
+            self.pointer.clear();
         }
         self.held = held;
         true
@@ -1058,6 +1142,7 @@ impl Player {
         }
         self.session.restart();
         self.renderer.reset();
+        self.reset_pointer();
         self.clock.rest();
         self.switch = None;
         self.shout = 0;
@@ -1359,6 +1444,79 @@ mod tests {
         let folder = folder_of(&content, &[("gundels3", 13)]);
         let setup = live_setup(&content, settings, [folder, folder], "falzar", 1);
         Box::new(LivePlayer::new(saito_match::Set::new(content.clone(), setup, [folder, folder])))
+    }
+
+    #[test]
+    fn operation_bar_clicks_use_one_button_pulse_and_respect_input_delay() {
+        use crate::pointer::{PointerButton, PointerEvent, PointerKind::*};
+        use saito_render::{Consoles, compose::Size};
+
+        let content = saito_match::testing::exe45_content();
+        let m = saito_match::pick::live(&content, "exe45", 11, None).unwrap();
+        let mut assets = saito_assets::Bundle::default();
+        assets.hud.real_op_bar = Some(Default::default());
+        let graphics = Arc::new(assets);
+        for (slot, delay) in [(0u8, 0), (1, 0), (2, 3)] {
+            let mut renderer = Renderer::new(graphics.clone());
+            renderer.size = Size::new(320, 200);
+            renderer.set_enhancements(Enhancements { fill: true, ..Enhancements::NONE }, None);
+            let driver = LivePlayer::new(saito_match::Set::of(&content, &m, 11)).with_input_delay(delay);
+            let mut p = Player::with(renderer, None, None, Box::new(driver));
+            for _ in 0..600 {
+                assert!(p.tick(p.battle().tactics_auto_dismiss_keys(0).unwrap_or(0)));
+                if p.battle().round.battle_time > 5 {
+                    break;
+                }
+            }
+            p.session.battle.sides[0].gauge = 0x4000;
+            p.frame();
+            assert!(p.takes_pointer());
+            let x = 80.0 + f32::from(slot) * 80.0;
+            let event = |kind, x| PointerEvent { kind, button: PointerButton::Primary, x, y: 192.0 };
+            let before = p.battle().real_op_hud[0].unwrap();
+            p.point(event(Moved, x));
+            assert!(p.pointer_on_target());
+            p.point(PointerEvent { button: PointerButton::Secondary, ..event(Down, x) });
+            p.point(PointerEvent { button: PointerButton::Secondary, ..event(Up, x) });
+            assert!(p.tick(0));
+            assert_eq!(p.last_effective_buttons(), 0);
+            p.point(event(Down, x));
+            p.point(event(Moved, 39.0));
+            assert!(!p.pointer_on_target());
+            p.point(event(Up, x));
+            assert!(p.tick(0));
+            assert_eq!(p.last_effective_buttons(), 0);
+            p.point(event(Down, x));
+            p.point(event(Up, x));
+            assert!(p.tick(0));
+            let direction = match (slot + 3 - before.cursor) % 3 { 0 => 0, 1 => keys::RIGHT, _ => keys::LEFT };
+            assert_eq!(p.last_effective_buttons(), direction | keys::A);
+            for _ in 0..delay {
+                p.point(event(Down, 80.0));
+                p.point(event(Up, 80.0));
+                assert!(p.tick(0));
+                assert_eq!(p.last_effective_buttons(), 0);
+            }
+            let after = p.battle().real_op_hud[0].unwrap();
+            assert_eq!(after.cursor, slot);
+            assert_eq!(after.deck_remaining, before.deck_remaining - 1);
+            assert!(p.tick(0));
+            assert_eq!(p.last_effective_buttons(), 0);
+            p.point(event(Down, x));
+            p.point(event(Up, x));
+            assert!(p.set_held(true));
+            assert!(!p.takes_pointer());
+            assert!(p.set_held(false));
+            assert!(p.tick(0));
+            assert_eq!(p.last_effective_buttons(), 0);
+            p.renderer.consoles = Consoles::Both;
+            p.frame();
+            assert!(!p.takes_pointer());
+            p.renderer.consoles = Consoles::One;
+            p.session.battle.real_op_hud[0].as_mut().unwrap().shuffling = true;
+            p.frame();
+            assert!(!p.takes_pointer());
+        }
     }
 
     /// A player's time, at the original's rate: `ticks` of them.

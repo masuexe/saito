@@ -563,6 +563,7 @@ pub struct Renderer {
     /// Bounding rectangle of the local side's 5-slot pick column in the last
     /// frame rendered, in frame pixels (`Renderer::column_rect`).
     column_rect: Option<(u8, Rect)>,
+    real_op_row: Option<Rect>,
     /// Optional floating chip ghost and drop target indicator overlaid on the
     /// rendered frame during desktop drag-and-drop (`Renderer::set_drag_overlay`).
     drag_overlay: Option<crate::custom::DragOverlay>,
@@ -652,6 +653,7 @@ impl Renderer {
             sprite_drawn: objects::SpriteDrawn::default(),
             targets: Vec::new(),
             column_rect: None,
+            real_op_row: None,
             drag_overlay: None,
             custom_peek: 0,
             console_version: None,
@@ -788,6 +790,7 @@ impl Renderer {
     /// Forget presentation state (a new battle or round starts): the HUDs',
     /// and how far the scenery was ahead of the battle's clock.
     pub fn reset(&mut self) {
+        self.real_op_row = None;
         self.hud_state = HudState::default();
         self.other_hud = HudState::default();
         self.scenery = StageClock::default();
@@ -864,6 +867,11 @@ impl Renderer {
         self.targets(side).find(|&(t, _)| t == target).map(|(_, r)| r)
     }
 
+    /// Clickable single-console operation bar in the last frame's pixels.
+    pub fn real_op_row(&self) -> Option<Rect> {
+        self.real_op_row.filter(|_| self.consoles == Consoles::One)
+    }
+
     /// Set or clear the translucent drag ghost & drop-target indicator drawn
     /// on top of subsequent frames.
     pub fn set_drag_overlay(&mut self, overlay: Option<crate::custom::DragOverlay>) {
@@ -920,6 +928,7 @@ impl Renderer {
         self.problems.marks.clear();
         self.targets.clear();
         self.column_rect = None;
+        self.real_op_row = None;
         // (Every layer as large as the frame; what is drawn on the
         // original's screen in the middle of it, the background on to all
         // four edges, the HUD's pieces each where it keeps to: `hud::draw`,
@@ -1129,7 +1138,7 @@ impl Renderer {
                     raw_column = Some((seat.side, col_rect));
                 }
                 crate::hud::draw(b, own_game, &graphics, hud_of(seat), &shared[k], (seat, &view, screen_layer, peek), self.custom_gauge, smooth, (&mut *hud, &mut self.scratch), &mut list, &mut text, &mut self.problems);
-                crate::hud::real_op::draw(b, &own_game.hud, seat, hud_of(seat), (&mut *hud, &mut *names), &mut list, &mut text, &mut self.problems);
+                self.real_op_row = crate::hud::real_op::draw(b, &own_game.hud, seat, hud_of(seat), (&mut *hud, &mut *names), &mut list, &mut text, &mut self.problems);
                 crate::tactics::draw(b, own_game, &graphics, seat, &view, &mut *hud, &mut self.dialogue, &mut list, &mut text, &mut self.problems);
                 list.clip = None;
                 if let Some([x0, x1]) = clip {
@@ -1173,6 +1182,8 @@ impl Renderer {
         // right one's the other way, as the mirror shows it.)
         let (jx, jy) = crate::custom::hud_jitter(b, screen_layers[local], local as u8);
         self.hud.shift(-jx, -jy);
+        let (bx, by) = size.origin(compose::Anchor::BOTTOM);
+        self.real_op_row = self.real_op_row.map(|r| r.offset(bx - jx, by - jy));
         // (The window's places in the frame: from its anchor, shaken as the
         // HUD layer is.)
         let (ox, oy) = size.origin(compose::Anchor::TOP_LEFT);
