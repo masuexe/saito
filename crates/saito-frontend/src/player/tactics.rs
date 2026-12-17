@@ -75,8 +75,8 @@ impl Input {
 
     /// R opens the current chip first. Only this request needs to survive
     /// the change of menu so it can step to the clicked slot.
-    pub(super) fn opening_chip(&self) -> bool {
-        matches!(self.request, Some(Request { choice: Choice::Chip(_), .. }))
+    pub(super) fn switching_chip(&self, slot: u8) -> bool {
+        matches!(self.request, Some(Request { choice: Choice::Chip(goal), .. }) if goal != slot)
     }
 
     /// Only commit this plan when the driver accepts the tick. Tactics

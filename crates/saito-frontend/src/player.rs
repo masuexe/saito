@@ -908,8 +908,8 @@ impl Player {
                 use saito_battle::tactics::TacticsPhase;
                 self.reset_pointer();
                 if matches!(phase, Some(TacticsPhase::Target | TacticsPhase::Distance))
-                    && matches!(next_phase, Some(TacticsPhase::ChipInfo { .. }))
-                    && tactics_input.opening_chip()
+                    && let Some(TacticsPhase::ChipInfo { slot, .. }) = next_phase
+                    && tactics_input.switching_chip(slot)
                 {
                     self.tactics_input = tactics_input;
                 }
@@ -1592,6 +1592,50 @@ mod tests {
             p.point(event(Up, 80.0));
             wait_for_tactics(&mut p, TacticsPhase::Target);
             assert_eq!(p.battle().real_op_hud[0].unwrap().slots, hand.slots);
+        }
+    }
+
+    #[test]
+    fn tactics_blank_click_closes_chip_info_without_clicking_through() {
+        use crate::pointer::{PointerButton, PointerEvent, PointerKind::*};
+        use saito_battle::tactics::TacticsPhase;
+        let click = |p: &mut Player, x, y| {
+            for kind in [Down, Up] {
+                p.point(PointerEvent { kind, button: PointerButton::Primary, x, y });
+            }
+        };
+        for delay in [0, 3] {
+            let mut p = operation_player(delay);
+            wait_for_tactics(&mut p, TacticsPhase::Target);
+            let hand = p.battle().real_op_hud[0].unwrap();
+            for phase in [TacticsPhase::Target, TacticsPhase::Distance] {
+                if phase == TacticsPhase::Distance {
+                    click(&mut p, 36.0, 81.0);
+                    wait_for_tactics(&mut p, phase);
+                }
+                let return_to_target = phase == TacticsPhase::Target;
+                let info = TacticsPhase::ChipInfo { slot: 0, return_to_target };
+                click(&mut p, 80.0, 192.0);
+                wait_for_tactics(&mut p, info);
+                // A click outside the game viewport is ignored.
+                click(&mut p, -1.0, 10.0);
+                for _ in 0..6 {
+                    assert!(p.tick(0));
+                    assert_eq!(p.local_tactics().unwrap().phase, info);
+                }
+                click(&mut p, 313.0, 10.0);
+                wait_for_tactics(&mut p, phase);
+                // Dismiss immediately on the first frame, over a menu hitbox.
+                click(&mut p, 80.0, 192.0);
+                wait_for_tactics(&mut p, info);
+                click(&mut p, 36.0, if return_to_target { 81.0 } else { 111.0 });
+                wait_for_tactics(&mut p, phase);
+                for _ in 0..8 {
+                    assert!(p.tick(0));
+                    assert_eq!(p.local_tactics().unwrap().phase, phase);
+                }
+                assert_eq!(p.battle().real_op_hud[0].unwrap().slots, hand.slots);
+            }
         }
     }
 

@@ -68,10 +68,6 @@ pub(crate) fn hit_boxes(
             let choice = if open { Choice::CloseChip } else { Choice::Chip(slot as u8) };
             out.push((choice, Rect::new(x + slot as i32 * 80 - jitter.0, y + 144 - jitter.1, 80, 16)));
         }
-        if let TacticsPhase::ChipInfo { slot, .. } = st.phase {
-            let (cx, cy) = size.origin(Anchor::CENTER);
-            out.push((Choice::CloseChip, Rect::new(cx + 80 * i32::from(slot) - jitter.0, cy + 8 - jitter.1, 80, 136)));
-        }
     }
     let (x, y) = size.origin(Anchor::TOP_LEFT);
     let (x, y) = (x - jitter.0, y - jitter.1);
@@ -105,6 +101,11 @@ pub(crate) fn hit_boxes(
                 // One column includes the numeral, arrow and panel.
                 out.push((Choice::Distance(distance), Rect::new(x + distance_x(distance), y + 84, 16, 36)));
             }
+        }
+        TacticsPhase::ChipInfo { .. } => {
+            // Hand slots win above. A click anywhere else in this viewport
+            // dismisses the card without activating the menu behind it.
+            out.push((Choice::CloseChip, Rect::new(0, 0, size.width as i32, size.height as i32)));
         }
         _ => {}
     }
