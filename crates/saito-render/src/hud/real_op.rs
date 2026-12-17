@@ -11,7 +11,7 @@ use crate::textlayer::{Align, Ink, Plane, Rect, TextItem, TextSink};
 use crate::vfont::Role;
 use saito_assets::{Bundle, Hud, Palette, RealOpBar};
 use saito_battle::{Battle, content::ChipClass};
-use saito_battle::tactics::is_valid_target;
+use saito_battle::tactics::{TacticsPhase, is_valid_target};
 use saito_content_api::RealOpHud;
 
 const WIDTH: i32 = 80;
@@ -20,9 +20,19 @@ const COLUMN_Y: i32 = 20;
 const ROW_Y: i32 = 144;
 
 pub(super) fn bar<'a>(b: &Battle, hud: &'a Hud, seat: Seat) -> Option<&'a RealOpBar> {
-    // In a shared view BG0 is available only on the field. During custom
-    // selection it belongs to the opponent names.
-    hud.real_op_bar.as_ref().filter(|_| (!seat.both() || seat.shows == Shows::Own) && b.tactics.is_none() && !result_started(b))
+    let bar = hud.real_op_bar.as_ref()?;
+    // BR4J 0x0801FCC8 hides the cursor (bit 25), leaving the row (bit 24).
+    // The shared columns overlap the two menus, and bottom chatboxes
+    // occupy the row even when the frame extends below the dialogue.
+    if result_started(b) || (seat.both() && (seat.shows != Shows::Own || b.tactics.is_some())) {
+        return None;
+    }
+    if let Some(tactics) = &b.tactics
+        && matches!(tactics.sides[seat.side as usize & 1].phase, TacticsPhase::OpponentPrompt { .. } | TacticsPhase::RunMessage { .. })
+    {
+        return None;
+    }
+    Some(bar)
 }
 
 // BR4J actor 0x82 (0x080B401C / 0x080B4052). Each console sees its own
@@ -116,6 +126,11 @@ pub(crate) fn draw<'a>(
             }
         }
 
+        // 0x08016484 clears only the name while bit 5 of the timer is set.
+        if b.tactics.is_some() && state.inspected_chip.is_some_and(|(slot, tick)| slot as usize == i && tick & 32 != 0) {
+            continue;
+        }
+
         // The name has eight cells between the cursor caps. Keep localized
         // names inside that same box, including SP and DS suffixes.
         let words = text.strings.chip_name(&b.content, chip);
@@ -141,12 +156,16 @@ pub(crate) fn draw<'a>(
                 }
             }
         }
-        let selected = i == hand.cursor as usize && !hand.shuffling;
+        let selected = b.tactics.is_none() && i == hand.cursor as usize && !hand.shuffling;
         if seat.both() {
             column_mark(layer, x, y, seat.mirrored(), selected);
         } else if selected {
             cursor(bar, list, x, state.real_op_tick / 6);
         }
+    }
+    // The menu owns all input and the space above the row.
+    if b.tactics.is_some() {
+        return None;
     }
     indicators(layer, seat, hand, if seat.both() { COLUMN_Y } else { ROW_Y });
 

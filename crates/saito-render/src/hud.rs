@@ -48,6 +48,9 @@ pub struct HudState {
     real_op_tick: u8,
     /// BR4J HUD +0x32, independent of the slot cursor phase.
     shuffle_remaining: u8,
+    /// BR4J HUD +0x1F and +0x30. The chip info viewer blinks only
+    /// the inspected name, restarting the phase on a slot change.
+    inspected_chip: Option<(u8, u8)>,
     /// The mugshot's mood and its change blink.
     mood: Option<Mood>,
     /// The navi the emotion window shows, and its blink as it changes.
@@ -548,6 +551,14 @@ impl HudState {
     /// Follow one tick of the battle, as `local`'s console's HUD does.
     pub fn tick(&mut self, b: &Battle, local: u8) {
         self.shared.tick(b, local);
+        self.inspected_chip = b.tactics.as_ref().and_then(|t| {
+            let saito_battle::tactics::TacticsPhase::ChipInfo { slot, .. } = t.sides[local as usize & 1].phase else { return None };
+            let tick = match self.inspected_chip {
+                Some((prev, tick)) if prev == slot => (tick + 1) % 64,
+                _ => 1,
+            };
+            Some((slot, tick))
+        });
         let hand = b.real_op_hud[local as usize & 1];
         let running = !b.paused && !b.is_dimmed() && b.tactics.is_none();
         if hand.is_some() && running {
@@ -872,7 +883,7 @@ pub fn draw<'a>(
     let player = b.player(local);
     // Keep the two consoles' announcements together, even if one hand is empty.
     let bar = real_op::bar(b, hud, seat).is_some();
-    if bar {
+    if bar && b.tactics.is_none() {
         real_op::draw_reticle(b, assets, local, view, list);
     }
     let columns = bar && seat.both() && b.real_op_hud.iter().any(Option::is_some);
