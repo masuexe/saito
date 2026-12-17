@@ -7,6 +7,7 @@ use crate::games::Ready;
 use saito_battle::content::{ChipClass, ChipFamily};
 use saito_content_api::{ChipHandle, FormHandle, NaviHandle};
 use saito_match::build::Face;
+use saito_match::capabilities;
 use saito_render::graphics::GameGraphics;
 use saito_render::pictures::{self, Image};
 use slint::{Rgba8Pixel, SharedPixelBuffer};
@@ -99,10 +100,7 @@ impl Pictures {
         }
         let content = self.ready.content();
         let graphics = self.graphics.view();
-        let mut max_h = match content.game() {
-            "exe1" | "exe2" | "exe3" | "oss" => 48,
-            _ => 0,
-        };
+        let mut max_h = capabilities::for_game(content.game()).min_sprite_preview_height;
         for f in &content.defs.forms {
             let f = &f.record;
             if let Some(img) = pictures::sprite_frame(&graphics, content, f.sprite, f.idle_anim, f.palette) {
@@ -166,7 +164,7 @@ impl Pictures {
     fn plain_face(&self, form: FormHandle) -> Option<Image> {
         let content = self.ready.content();
         let mut face = pictures::form_face(&self.graphics.view(), content, form)?;
-        if content.game() == "exe6" && content.form(form).base {
+        if capabilities::for_game(content.game()).correct_base_portrait && content.form(form).base {
             match_exe5_face(&mut face);
         }
         Some(face)

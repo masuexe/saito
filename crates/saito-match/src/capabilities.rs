@@ -70,6 +70,10 @@ pub struct GameCapabilities {
     pub ds_shout_toggle: bool,
     /// Chips have no distinct player-facing code letters (EXE4.5: all coded chips share code `A`).
     pub no_chip_codes: bool,
+    /// Minimum canvas height in pixels for full-body build previews.
+    pub min_sprite_preview_height: usize,
+    /// Align the base form's portrait crop and highlights with EXE5.
+    pub correct_base_portrait: bool,
     /// Which DS SSAR battle-voice observer profile applies to this game.
     pub ds_voice_profile: DsVoiceProfile,
 }
@@ -106,6 +110,8 @@ const EXE1: GameCapabilities = GameCapabilities {
     ds_sun_toggle: false,
     ds_shout_toggle: false,
     no_chip_codes: false,
+    min_sprite_preview_height: 48,
+    correct_base_portrait: false,
     ds_voice_profile: DsVoiceProfile::Oss,
 };
 
@@ -114,6 +120,7 @@ const OSS: GameCapabilities = GameCapabilities {
     default_standard_copies: 5,
     default_mega_copies: 1,
     default_giga_copies: 0,
+    min_sprite_preview_height: 48,
     ds_voice_profile: DsVoiceProfile::Oss,
     ..UNKNOWN
 };
@@ -144,6 +151,8 @@ const EXE2: GameCapabilities = GameCapabilities {
     ds_sun_toggle: false,
     ds_shout_toggle: false,
     no_chip_codes: false,
+    min_sprite_preview_height: 48,
+    correct_base_portrait: false,
     ds_voice_profile: DsVoiceProfile::None,
 };
 
@@ -173,6 +182,8 @@ const EXE3: GameCapabilities = GameCapabilities {
     ds_sun_toggle: false,
     ds_shout_toggle: false,
     no_chip_codes: false,
+    min_sprite_preview_height: 48,
+    correct_base_portrait: false,
     ds_voice_profile: DsVoiceProfile::None,
 };
 
@@ -202,6 +213,8 @@ const EXE4: GameCapabilities = GameCapabilities {
     ds_sun_toggle: false,
     ds_shout_toggle: false,
     no_chip_codes: false,
+    min_sprite_preview_height: 0,
+    correct_base_portrait: false,
     ds_voice_profile: DsVoiceProfile::None,
 };
 
@@ -240,6 +253,8 @@ const EXE5: GameCapabilities = GameCapabilities {
     ds_sun_toggle: true,
     ds_shout_toggle: true,
     no_chip_codes: false,
+    min_sprite_preview_height: 0,
+    correct_base_portrait: false,
     ds_voice_profile: DsVoiceProfile::Exe5Ds,
 };
 
@@ -269,6 +284,8 @@ const EXE6: GameCapabilities = GameCapabilities {
     ds_sun_toggle: false,
     ds_shout_toggle: false,
     no_chip_codes: false,
+    min_sprite_preview_height: 0,
+    correct_base_portrait: true,
     ds_voice_profile: DsVoiceProfile::None,
 };
 
@@ -298,6 +315,8 @@ const UNKNOWN: GameCapabilities = GameCapabilities {
     ds_sun_toggle: false,
     ds_shout_toggle: false,
     no_chip_codes: false,
+    min_sprite_preview_height: 0,
+    correct_base_portrait: false,
     ds_voice_profile: DsVoiceProfile::None,
 };
 
@@ -391,6 +410,16 @@ pub fn for_game(game: &str) -> GameCapabilities {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn build_previews_keep_their_canvas_and_portrait_corrections() {
+        for game in ["exe1", "oss", "exe2", "exe3", "exe4", "exe45", "exe5", "exe6", "unknown"] {
+            let caps = for_game(game);
+            let height = if matches!(game, "exe1" | "oss" | "exe2" | "exe3") { 48 } else { 0 };
+            assert_eq!(caps.min_sprite_preview_height, height, "{game}");
+            assert_eq!(caps.correct_base_portrait, game == "exe6", "{game}");
+        }
+    }
 
     #[test]
     fn known_games_match_expected_capabilities() {
