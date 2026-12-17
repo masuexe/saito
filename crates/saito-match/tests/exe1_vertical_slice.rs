@@ -998,6 +998,7 @@ fn exe1_shockwaves_stop_at_a_hole_even_if_the_panel_breaks_during_propagation() 
             sounds += usize::from(played(&b, "shockwave"));
         }
         assert_eq!(sounds, expected, "hole at {hole} on frame {when}");
+        assert_eq!(b.collision.masks[2 * 8 + hole as usize], 0, "wave left a hitbox on the hole");
         assert_eq!(b.objects.get(target).hp, hp);
     }
 }
