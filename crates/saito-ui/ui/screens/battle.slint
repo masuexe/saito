@@ -855,6 +855,39 @@ component TouchPad inherits Rectangle {
     }
 }
 
+component LandscapeAction inherits Rectangle {
+    in property <length> u;
+    in property <string> text;
+    in property <string> nav;
+    // A full-width picture can leave only 32px of gutter. Keep the label legible.
+    width: max(21 * root.u, label.preferred-width + 8px);
+    height: max(24px, 8.5 * root.u);
+    Rectangle {
+        background: touch.pressed ? Theme.line : Theme.raised;
+        border-width: 1px;
+        border-color: Theme.line;
+        opacity: touch.pressed ? 0.75 : 0.35;
+    }
+
+    label := Text {
+        text: I18n.upper(root.text);
+        color: Theme.text;
+        font-family: Theme.display;
+        font-size: max(11px, 3.6 * root.u);
+        font-weight: Theme.display-bold;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        opacity: 0.8;
+    }
+
+    touch := TouchArea {
+        mouse-cursor: MouseCursor.pointer;
+        clicked => {
+            Nav.activate(root.nav, 0);
+        }
+    }
+}
+
 // The pad on a phone held sideways (the user chose it over a smaller picture with the pad beside it): the picture
 // keeps the window's height, and the GBA's buttons are over its left and right edges, see-through: L and R at the
 // top corners, the directions and A and B at the sides, SELECT, MENU and START along the foot. Sized by the window's
@@ -1006,36 +1039,23 @@ component TouchOverlay inherits Rectangle {
         visible: !Shell.pad-gives-way;
     }
 
-    // (MENU opens the match's menu, as the upright pad's does.)
-    Rectangle {
+    menu := LandscapeAction {
         x: (root.width - self.width) / 2;
         y: root.foot-y;
-        width: 21 * root.u;
-        height: 8.5 * root.u;
-        Rectangle {
-            background: menu-touch.pressed ? Theme.line : Theme.raised;
-            border-width: 1px;
-            border-color: Theme.line;
-            opacity: menu-touch.pressed ? 0.75 : 0.35;
-        }
+        u: root.u;
+        text: @tr("Menu");
+        nav: "pad.menu";
+    }
 
-        Text {
-            text: I18n.upper(@tr("Menu"));
-            color: Theme.text;
-            font-family: Theme.display;
-            font-size: root.text-size * 0.8;
-            font-weight: Theme.display-bold;
-            horizontal-alignment: center;
-            vertical-alignment: center;
-            opacity: 0.8;
-        }
-
-        menu-touch := TouchArea {
-            mouse-cursor: self.enabled ? MouseCursor.pointer : MouseCursor.default;
-            clicked => {
-                Nav.activate("pad.menu", 0);
-            }
-        }
+    // The connection indicator occupies the space to the right of Menu.
+    if Shell.can-rotate: LandscapeAction {
+        // On a narrow screen the default SELECT key ends 40 units from the left.
+        property <bool> narrow: menu.x - self.width - 3 * root.u < 41 * root.u;
+        x: self.narrow ? root.margin : menu.x - self.width - 3 * root.u;
+        y: self.narrow ? menu.y - self.height - 2 * root.u : menu.y;
+        u: root.u;
+        text: @tr("Portrait");
+        nav: "pad.rotate";
     }
 
     PadKey {
@@ -1534,36 +1554,21 @@ export component BattleScreen inherits Rectangle {
 
     // Menu trigger remains accessible when the landscape virtual pad is hidden; placed in the right side margin
     // outside the battle picture (stacked above the latency indicator when online, S-123).
-    if root.overlay-no-pad: Rectangle {
-        property <length> u: root.off-menu-u;
-        width: 21 * self.u;
-        height: root.off-menu-h;
+    if root.overlay-no-pad: LandscapeAction {
+        u: root.off-menu-u;
         x: parent.width - self.width - PadMath.gutter-inset(root.right-gutter, self.width, root.overlay-u);
         y: root.off-menu-y;
-        Rectangle {
-            background: off-menu-touch.pressed ? Theme.line : Theme.raised;
-            border-width: 1px;
-            border-color: Theme.line;
-            opacity: off-menu-touch.pressed ? 0.75 : 0.35;
-        }
+        text: @tr("Menu");
+        nav: "pad.menu";
+    }
 
-        Text {
-            text: I18n.upper(@tr("Menu"));
-            color: Theme.text;
-            font-family: Theme.display;
-            font-size: 3.6 * parent.u;
-            font-weight: Theme.display-bold;
-            horizontal-alignment: center;
-            vertical-alignment: center;
-            opacity: 0.8;
-        }
-
-        off-menu-touch := TouchArea {
-            mouse-cursor: self.enabled ? MouseCursor.pointer : MouseCursor.default;
-            clicked => {
-                Nav.activate("pad.menu", 0);
-            }
-        }
+    // Without the pad the right gutter also holds shortcuts. Keep Portrait above the pad toggle.
+    if root.overlay-no-pad && Shell.can-rotate: LandscapeAction {
+        u: min(root.overlay-u, PadMath.gutter-width(root.left-gutter, root.overlay-u) / 21);
+        x: PadMath.gutter-inset(root.left-gutter, self.width, root.overlay-u);
+        y: parent.height - 5.5 * root.overlay-u - max(24px, 8.5 * root.overlay-u) - self.height;
+        text: @tr("Portrait");
+        nav: "pad.rotate";
     }
 
     // Quick toggle button to show or hide the virtual pad during landscape battles.
