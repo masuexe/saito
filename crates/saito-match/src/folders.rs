@@ -232,7 +232,7 @@ impl View {
         }
         // Refresh problems for overridden limits.
         self.problems.retain(|p| match p.what {
-            Wrong::Copies { chip, .. } => limits.effective_copies(game, content.chip(chip)).is_none(),
+            Wrong::Copies { chip, .. } => limits.effective_copies(game, content, chip).is_none(),
             Wrong::Class { class: ChipClass::Mega, .. } => limits.mega_total.is_none(),
             Wrong::Class { class: ChipClass::Giga, .. } => limits.giga_total.is_none(),
             Wrong::Dark(_) => dark_total_override.is_none(),
@@ -242,7 +242,7 @@ impl View {
         });
         if limits.has_copy_overrides(game) {
             for (&chip, &used) in &counts {
-                if let Some(limit) = limits.effective_copies(game, content.chip(chip))
+                if let Some(limit) = limits.effective_copies(game, content, chip)
                     && used > limit
                 {
                     self.problems.push(Problem {
@@ -313,7 +313,7 @@ impl View {
             }
             let record = content.chip(id);
             let is_dark = record.flags.has(ChipFlags::DARK);
-            let copy_overridden = limits.effective_copies(game, record);
+            let copy_overridden = limits.effective_copies(game, content, id);
             let class_overridden = match record.class {
                 ChipClass::Mega if !is_dark => limits.mega_total.is_some(),
                 ChipClass::Giga if !is_dark => limits.giga_total.is_some(),
