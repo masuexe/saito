@@ -47,8 +47,8 @@ language = "zh-Hans"
 "vulcan1" = { name = "火神炮1", description = "3连射火神炮\n击中时可贯穿\n后方1格！" }
 "vulcan2" = { name = "火神炮2", description = "5连射火神炮\n击中时可贯穿\n后方1格！" }
 "vulcan3" = { name = "火神炮3", description = "7连射火神炮\n击中时可贯穿\n后方1格！" }
-"atk-10" = { name = "攻击+10", description = "在攻击芯片后\n选择\n攻击力将+10" }
-"atk-30" = { name = "攻击+30", description = "在攻击芯片后\n选择\n攻击力将+30" }
+"atk-10" = { name = "攻击+10", description = "下一张若为攻击芯片\n威力+10" }
+"atk-30" = { name = "攻击+30", description = "下一张若为攻击芯片\n威力+30" }
 "spreader" = { name = "散射枪", description = "击中后\n在周围1格范围内\n引发爆炸！" }
 "heatshot" = { name = "热焰散弹", description = "击中后\n在后方1格范围内\n引发爆炸！" }
 "heat-v" = { name = "热焰V字", description = "击中后\n在斜后方2格范围内\n引发爆炸" }
@@ -56,7 +56,7 @@ language = "zh-Hans"
 "bubbler" = { name = "泡沫散弹", description = "击中后\n在后方1格范围内\n引发爆炸！" }
 "bub-v" = { name = "泡沫V字", description = "击中后\n在斜后方2格范围内\n引发爆炸" }
 "bublside" = { name = "泡沫侧击", description = "击中后\n在上下2格范围内\n引发爆炸" }
-"navi-20" = { name = "领航员+20", description = "在领航员芯片后\n选择\n攻击力将+20" }
+"navi-20" = { name = "领航员+20", description = "下一张若为领航员\n攻击芯片，威力+20" }
 "meteors1" = { name = "流星雨1", description = "对距离前方最近的\n敌方所在格子\n落下5发流星！" }
 "meteors2" = { name = "流星雨2", description = "对距离前方最近的\n敌方所在格子\n落下5发流星！" }
 "meteors3" = { name = "流星雨3", description = "对距离前方最近的\n敌方所在格子\n落下5发流星！" }

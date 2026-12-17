@@ -1,10 +1,8 @@
 --!strict
--- BubSprd (EXE4 chip 0x142; its record at 0x080197EC + 0x142 * 0x2C): the Program Advance of three Bubblers, Bub-Vs
--- or BublSides of consecutive codes (the recipe table, the pointer list at 0x080212B0). The spreaders' action 0x1E
--- (./spreader/spreader), its variant 2, the Bubblers': their gun (attachment row 0x0E) fires past the tenth tick,
--- from the ground (height 0), bullet row 7 (its parameter +0x10): a bubble burst over the 3x3 around the first thing
--- it finds.
--- Its record is written by tools/exe4/gen_content.py (bn6battle-verify) from the EXE4 ROMs.
+-- EXE4.5 Program Advance recipes from BR4J list 2 (0x08021DB0).
+-- The spreaders' action 0x1E (./spreader/spreader), its variant 2, the Bubblers': their gun (attachment row
+-- 0x0E) fires past the tenth tick, from the ground (height 0), bullet row 7 (its parameter +0x10): a bubble
+-- burst over the 3x3 around the first thing it finds.
 
 local attachment = require("../objects/attachment")
 local bubblers = require("./bubbler")
@@ -36,11 +34,7 @@ local chip: Chip = {
     hit_param = 50,
     lockout = 0,
     flags = { "has_damage" },
-    program_advances = {
-        { order = 9, code_run = { chip = bubblers.bubbler, count = 3 } },
-        { order = 11, code_run = { chip = bubblers["bub-v"], count = 3 } },
-        { order = 13, code_run = { chip = bubblers.bublside, count = 3 } },
-    },
+    program_advances = { { order = 5, sequence = { bubblers.bubbler, bubblers["bub-v"], bubblers.bublside } } },
     auto_battle = { class = "behind_target" },
 }
 

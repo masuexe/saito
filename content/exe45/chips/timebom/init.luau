@@ -1,12 +1,12 @@
 --!strict
--- TimeBom+ (EXE4 chip 0x15A): the Program Advance of three TimeBombs of consecutive codes (the recipe table, the
--- pointer list at 0x080212B0). TimeBomb's controller (./timebomb/bomb, the dimming chips' variant 0x11) with the
--- bomb of its first parameter, 1: animations 2 and 3, 300 HP, its blast shaking the camera a second time, harder
--- (0x080D6E42).
--- Its record is written by tools/exe4/gen_content.py (bn6battle-verify) from the EXE4 ROMs.
+-- EXE4.5 Program Advance recipes from BR4J list 2 (0x08021DB0).
+-- TimeBomb's controller (./timebomb/bomb, the dimming chips' variant 0x11) with the bomb of its first
+-- parameter, 1: animations 2 and 3, 300 HP, its blast shaking the camera a second time, harder (0x080D6E42).
 
 local bomb = require("./timebomb/bomb")
+local boys = require("./boybomb")
 local countdown = require("@exelib/timebom/countdown")
+local mini = require("./minibomb")
 local timebombs = require("./timebomb")
 
 local BIG_BOMB = countdown.variant {
@@ -29,7 +29,11 @@ local timebom: Chip = {
     hit_param = 168,
     lockout = 0,
     flags = { "dimming", "has_damage" },
-    program_advances = { { order = 35, code_run = { chip = timebombs.timebomb, count = 3 } } },
+    program_advances = {
+        { order = 30, sequence = { mini.minibomb, boys.boybomb1, timebombs.timebomb } },
+        { order = 31, sequence = { mini.minibomb, boys.boybomb2, timebombs.timebomb } },
+        { order = 32, sequence = { mini.minibomb, boys.boybomb3, timebombs.timebomb } },
+    },
     dimming = bomb.controller.hook(BIG_BOMB),
     auto_battle = { class = "when_far_front_free" },
 }

@@ -1,11 +1,10 @@
 --!strict
--- PitHoky1, PitHoky2 and PitHoky3 (EXE4 chips 0x152 to 0x154; their records at 0x080197EC + n * 0x2C): the Program
--- Advances of three AirHoc1s, AirHoc2s or AirHoc3s of consecutive codes (the recipe table, the pointer list at
--- 0x080212B0). AirHoc's flick (@exelib/airhocky/flick: EXE4's action 0x27) of EXE4's puck (./airhoc/puck) in its row 9
+-- EXE4.5 Program Advance recipes from BR4J list 2 (0x08021DB0).
+-- AirHoc's flick (@exelib/airhocky/flick: EXE4's action 0x27) of EXE4's puck (./airhoc/puck) in its row 9
 -- (0x080D2768: its Param1; its Param2 1, down): 18 steps, leaving a trail (0x080D2ACC).
--- Their records are written by tools/exe4/gen_content.py (bn6battle-verify) from the EXE4 ROMs.
 
 local airhocs = require("./airhoc")
+local ball = require("./ball")
 local flick = require("@exelib/airhocky/flick")
 local puck = require("./airhoc/puck")
 
@@ -31,7 +30,7 @@ local pithoky1: Chip = {
     hit_param = 50,
     lockout = 0,
     flags = { "has_damage" },
-    program_advances = { { order = 29, code_run = { chip = airhocs.airhoc1, count = 3 } } },
+    program_advances = { { order = 24, sequence = { airhocs.airhoc1, airhocs.airhoc1, ball.ball } } },
     auto_battle = { class = "to_front" },
 }
 
@@ -47,7 +46,7 @@ local pithoky2: Chip = {
     hit_param = 50,
     lockout = 0,
     flags = { "has_damage" },
-    program_advances = { { order = 30, code_run = { chip = airhocs.airhoc2, count = 3 } } },
+    program_advances = { { order = 25, sequence = { airhocs.airhoc2, airhocs.airhoc2, ball.ball } } },
     auto_battle = { class = "to_front" },
 }
 
@@ -63,7 +62,7 @@ local pithoky3: Chip = {
     hit_param = 50,
     lockout = 0,
     flags = { "has_damage" },
-    program_advances = { { order = 31, code_run = { chip = airhocs.airhoc3, count = 3 } } },
+    program_advances = { { order = 26, sequence = { airhocs.airhoc3, airhocs.airhoc3, ball.ball } } },
     auto_battle = { class = "to_front" },
 }
 

@@ -1,12 +1,11 @@
 --!strict
--- BstFang1, BstFang2 and BstFang3 (EXE4 chips 0x14F to 0x151; their records at 0x080197EC + n * 0x2C): the Program
--- Advances of three TwnFng1s, TwnFng2s or TwnFng3s of consecutive codes (the recipe table, the pointer list at
--- 0x080212B0). The twin fangs' action 0x34 (./twnfng/action), its variant 1: eight pairs of fangs, 10 ticks apart,
--- their hits weak (the parameters' second byte, 1).
--- Their records are written by tools/exe4/gen_content.py (bn6battle-verify) from the EXE4 ROMs.
+-- EXE4.5 Program Advance recipes from BR4J list 2 (0x08021DB0).
+-- The twin fangs' action 0x34 (./twnfng/action), its variant 1: eight pairs of fangs, 10 ticks apart, their
+-- hits weak (the parameters' second byte, 1).
 
 local twnfng = require("./twnfng/action")
 local twnfngs = require("./twnfng")
+local vulcans = require("./vulcan")
 
 local bstfang1: Chip = {
     action = twnfng.action("bstfang1/action", 8, true),
@@ -20,7 +19,7 @@ local bstfang1: Chip = {
     hit_param = 5,
     lockout = 0,
     flags = { "has_damage" },
-    program_advances = { { order = 26, code_run = { chip = twnfngs.twnfng1, count = 3 } } },
+    program_advances = { { order = 18, sequence = { vulcans.vulcan1, vulcans.vulcan1, twnfngs.twnfng1 } } },
     auto_battle = { class = "spot_test", range = "a_row_off" },
 }
 
@@ -36,7 +35,7 @@ local bstfang2: Chip = {
     hit_param = 5,
     lockout = 0,
     flags = { "has_damage" },
-    program_advances = { { order = 27, code_run = { chip = twnfngs.twnfng2, count = 3 } } },
+    program_advances = { { order = 19, sequence = { vulcans.vulcan2, vulcans.vulcan2, twnfngs.twnfng2 } } },
     auto_battle = { class = "spot_test", range = "a_row_off" },
 }
 
@@ -52,7 +51,7 @@ local bstfang3: Chip = {
     hit_param = 5,
     lockout = 0,
     flags = { "has_damage" },
-    program_advances = { { order = 28, code_run = { chip = twnfngs.twnfng3, count = 3 } } },
+    program_advances = { { order = 20, sequence = { vulcans.vulcan3, vulcans.vulcan3, twnfngs.twnfng3 } } },
     auto_battle = { class = "spot_test", range = "a_row_off" },
 }
 

@@ -43,8 +43,8 @@ language = "ja"
 "vulcan1" = { name = "バルカン1", description = "3れんしゃバルカン\nヒットすると1マス\nおくにもかんつう!" }
 "vulcan2" = { name = "バルカン2", description = "5れんしゃバルカン\nヒットすると1マス\nおくにもかんつう!" }
 "vulcan3" = { name = "バルカン3", description = "7れんしゃバルカン\nヒットすると1マス\nおくにもかんつう!" }
-"atk-10" = { name = "アタック+10", description = "攻撃チップのあとに\nえらぶと 攻撃力を\n+10できる" }
-"atk-30" = { name = "アタック+30", description = "攻撃チップのあとに\nえらぶと 攻撃力を\n+30できる" }
+"atk-10" = { name = "アタック+10", description = "次のチップが\n攻撃なら威力+10" }
+"atk-30" = { name = "アタック+30", description = "次のチップが\n攻撃なら威力+30" }
 "spreader" = { name = "スプレッドガン", description = "ヒットすると\nまわりの1マスに\nゆうばく!" }
 "heatshot" = { name = "ヒートショット", description = "ヒットすると\nおくの1マスに\nゆうばくする!" }
 "heat-v" = { name = "ヒートブイ", description = "ヒットすると\nななめおく2マスに\nゆうばくする" }
@@ -52,7 +52,7 @@ language = "ja"
 "bubbler" = { name = "バブルショット", description = "ヒットすると\nおくの1マスに\nゆうばくする!" }
 "bub-v" = { name = "バブルブイ", description = "ヒットすると\nななめおく2マスに\nゆうばくする" }
 "bublside" = { name = "バブルサイド", description = "ヒットすると\n上下の2マスに\nゆうばくする" }
-"navi-20" = { name = "ナビ+20", description = "ナビチップの\nあとにえらぶと\n攻撃力を+20!" }
+"navi-20" = { name = "ナビ+20", description = "次のチップが\nナビなら攻撃力+20" }
 "meteors1" = { name = "メテオレイン1", description = "前方のちかいてきの\nいるマスにメテオを\n5発ふらせる!" }
 "meteors2" = { name = "メテオレイン2", description = "前方のちかいてきの\nいるマスにメテオを\n5発ふらせる!" }
 "meteors3" = { name = "メテオレイン3", description = "前方のちかいてきの\nいるマスにメテオを\n5発ふらせる!" }

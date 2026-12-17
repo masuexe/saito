@@ -381,7 +381,10 @@ fn counter_hit_bookkeeping(b: &mut Battle, r: ObjectRef) {
         return;
     }
     let opp = b.objects.get(r).alliance ^ 1;
-    if own_gauges(b) {
+    if b.game_rules().flow.real_operation() {
+        // Real Operation has no emotion step to dispatch the counter hook.
+        b.rules_countered(opp, r);
+    } else if own_gauges(b) {
         // sub_802E032
         let s = &mut b.sides[opp as usize];
         s.gauge = (s.gauge as u32 + 0x1500).min(0x4000) as u16;

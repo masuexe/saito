@@ -1,16 +1,16 @@
 --!strict
--- H-Burst (EXE4 chip 0x15D): the Program Advance of three Spreaders of consecutive codes (the recipe table, the
--- pointer list at 0x080212B0): a shot along the row that bursts five times where it hits. The shared H-Burst
--- (@exelib/h_burst: EXE4's action 0x71, 0x080EE93A, and its shot, attack object #0x9E, 0x080E0B46) with EXE4's look:
--- the navi aims in its animation 14, holding the Spreader's gun (attachment row 0x0A) as the spreaders hold theirs
--- (./spreader/spreader), with the spreaders' sound (0x8D); the shot's probe of no type (row 0), its bursts an attack
--- hitting navis with no status and hit modifier 0 (0x080E0C4C), their explosions effect row 0x68 (0x080E1698: 14-04,
--- animation 0 in palette 2). Its bursts: the shot's init reads them from 0x080E0B44 (5, 10) at its parameter word,
--- the chip's, 0: 5.
--- Its record is written by tools/exe4/gen_content.py (bn6battle-verify) from the EXE4 ROMs.
+-- EXE4.5 Program Advance recipes from BR4J list 2 (0x08021DB0).
+-- A shot along the row that bursts five times where it hits. The shared H-Burst (@exelib/h_burst: EXE4's
+-- action 0x71, 0x080EE93A, and its shot, attack object #0x9E, 0x080E0B46) with EXE4's look: the navi aims in
+-- its animation 14, holding the Spreader's gun (attachment row 0x0A) as the spreaders hold theirs
+-- (./spreader/spreader), with the spreaders' sound (0x8D); the shot's probe of no type (row 0), its bursts an
+-- attack hitting navis with no status and hit modifier 0 (0x080E0C4C), their explosions effect row 0x68
+-- (0x080E1698: 14-04, animation 0 in palette 2). Its bursts: the shot's init reads them from 0x080E0B44 (5,
+-- 10) at its parameter word, the chip's, 0: 5.
 
 local action = require("@exelib/h_burst/action")
 local attachment = require("../objects/attachment")
+local bombs = require("./energbom")
 local burst = require("@exelib/h_burst/burst")
 local collision = require("../rules/collision")
 local spreader = require("./spreader/spreader")
@@ -46,7 +46,7 @@ local chip: Chip = {
     hit_param = 10,
     lockout = 0,
     flags = { "has_damage" },
-    program_advances = { { order = 36, code_run = { chip = spreaders.spreader, count = 3 } } },
+    program_advances = { { order = 33, sequence = { bombs.energbom, bombs.megenbom, spreaders.spreader } } },
     auto_battle = { class = "behind_target" },
 }
 
