@@ -80,6 +80,7 @@ export global MusicView {
 
 // One track row in the list: play indicator / track number, game badge, title, status tag, and favorite star.
 component TrackRowView inherits Rectangle {
+    in property <length> hit-height;
     in property <MusicTrackRow> track;
     in property <string> nav;
     in property <int> nav-index;
@@ -198,7 +199,7 @@ component TrackRowView inherits Rectangle {
         x: 0;
         y: 0;
         width: parent.width - root.star-w;
-        height: parent.height;
+        height: root.hit-height;
         nav: root.nav;
         nav-index: root.nav-index;
     }
@@ -221,6 +222,8 @@ component TrackRowView inherits Rectangle {
         }
 
         star-hit := Focusable {
+            y: 0;
+            height: root.hit-height;
             nav: "music.star";
             nav-index: root.nav-index;
         }
@@ -282,6 +285,7 @@ export component MusicPage inherits Page {
                 y: self.at * list.pitch;
                 width: list.row-width;
                 height: list.row-height;
+                hit-height: list.row-hit-height(self.at);
                 nav: list.nav;
                 nav-index: self.at;
                 track: MusicView.rows[self.at];

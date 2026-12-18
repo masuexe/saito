@@ -847,6 +847,7 @@ component DropFlash inherits Rectangle {
 // message should go to the left of the color". The state's column ends where the list's most colors start, so the states line
 // up whatever each row's colors.
 component ProgramRowView inherits Rectangle {
+    in property <length> hit-height;
     in property <ProgramRow> program;
     in property <int> nav-index;
     in property <bool> big;
@@ -959,6 +960,8 @@ component ProgramRowView inherits Rectangle {
     // list shows that a click puts the piece away. The pointer over it shows its program in the strip, as the cursor
     // on it does: `Nav.hover`, a row that scrolls under the pointer another.)
     touch := TouchArea {
+        y: 0;
+        height: root.hit-height;
         changed has-hover => {
             Nav.hover("programs", root.nav-index, self.has-hover);
         }
@@ -1239,6 +1242,7 @@ component ProgramsPane inherits Rectangle {
             y: self.at * list.pitch;
             width: list.row-width;
             height: list.row-height;
+            hit-height: list.row-hit-height(self.at);
             program: NavicustView.programs[self.at];
             nav-index: self.at;
             big: Theme.handheld;
@@ -2734,9 +2738,9 @@ export component NavicustExOverlay inherits Rectangle {
 
             for ex[i] in NavicustView.ex-rows: Rectangle {
                 x: 0;
-                y: i * (Theme.handheld ? 50px : 42px);
+                y: i * ex-list.pitch;
                 width: ex-list.row-width;
-                height: Theme.handheld ? 48px : 40px;
+                height: ex-list.row-height;
                 background: ex.selected ? #5af4ff1a : (ex-touch.has-hover ? Theme.tint-hover : transparent);
                 border-width: ex.selected ? 1px : 0px;
                 border-color: #5af4ff66;
@@ -2800,6 +2804,8 @@ export component NavicustExOverlay inherits Rectangle {
                 }
 
                 ex-touch := TouchArea {
+                    y: 0;
+                    height: ex-list.row-hit-height(i);
                     mouse-cursor: ex.allowed ? pointer : default;
                     clicked => {
                         Nav.activate("ex.list", i);

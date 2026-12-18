@@ -2092,6 +2092,7 @@ export component PlayScreen inherits Page {
                     y: self.at * list.pitch;
                     width: list.row-width;
                     height: list.row-height;
+                    hit-height: list.row-hit-height(self.at);
                     build: PlayView.builds[self.at];
                     nav: list.nav;
                     nav-index: self.at;
@@ -4327,6 +4328,7 @@ export component PlayOverlay inherits Rectangle {
                 y: self.at * list.pitch;
                 width: list.row-width;
                 height: list.row-height;
+                hit-height: list.row-hit-height(self.at);
                 build: PlayView.change-builds[self.at];
                 selected: Theme.handheld && self.at == PlayView.change-chosen;
                 nav: list.nav;
@@ -4565,6 +4567,8 @@ export component PlayOverlay inherits Rectangle {
                         hover: !Theme.handheld && prep-touch.has-hover;
                     }
                     prep-touch := RowTouch {
+                        y: 0;
+                        height: prep-list.row-hit-height(parent.at);
                         nav: "prep.slot";
                         nav-index: parent.at;
                         describes: true;

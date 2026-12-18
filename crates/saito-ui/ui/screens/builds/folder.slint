@@ -436,6 +436,7 @@ export global FolderDrag {
 // entry's. (Its touch is its own; it is in one list, and copied into it: docs/app.md §14.) `dy` is where it is
 // shifted to while another is dragged (the one dragged is drawn under the pointer, `gone` here).
 component SlotRow inherits Rectangle {
+    in property <length> hit-height;
     in property <int> index;
     in property <length> dy;
     in property <bool> gone;
@@ -456,6 +457,8 @@ component SlotRow inherits Rectangle {
     }
 
     touch := RowTouch {
+        y: 0;
+        height: root.hit-height;
         nav: "slot";
         nav-index: root.index;
         drag: "slot";
@@ -561,6 +564,7 @@ export component RemoveTarget inherits Rectangle {
 // element icon, and all of its legal codes as inline pills (`*` first). On handheld the row uses
 // two compact lines so code pills have comfortable tap targets. `dx` shakes it.
 component LibraryRowView inherits Rectangle {
+    in property <length> hit-height;
     in property <LibraryRow> line;
     in property <int> nav-index;
     in property <length> dx;
@@ -815,6 +819,8 @@ component LibraryRowView inherits Rectangle {
 
     // (Single touch area handles hover per pill, click-to-insert on pill or row body, and desktop drag-in.)
     touch := TouchArea {
+        y: 0;
+        height: root.hit-height;
         mouse-cursor: MouseCursor.pointer;
         changed has-hover => {
             if !self.has-hover {
@@ -955,6 +961,7 @@ export component LibraryHead inherits Rectangle {
 // strip and drags it; `inert`: a copy under the pointer, or a row whose touch is its own (one that stays put while it
 // shifts), which takes none of it. (Its children are placed in the lead's box as they say: give them an `x`.)
 export component LibraryRowLook inherits Rectangle {
+    in property <length> hit-height: self.height;
     in property <length> lead-width: 30px;
     in property <string> name;
     in property <VersionTag> version;
@@ -1049,6 +1056,8 @@ export component LibraryRowLook inherits Rectangle {
     }
 
     touch := RowTouch {
+        y: 0;
+        height: root.hit-height;
         x: 0;
         width: max(0px, parent.width - root.right-reserve);
         enabled: !root.inert;
@@ -1195,6 +1204,7 @@ component AlignFilterBar inherits Rectangle {
 // One Program Advance recipe card inside the Folder P.A. importer list.
 // Uses a single TouchArea with coordinate hit-testing for the ◀/▶ variant stepper vs card/import click.
 component PaRowView inherits Rectangle {
+    in property <length> hit-height;
     in property <PaRow> pa;
     in property <int> nav-index;
     in property <length> dx;
@@ -1519,6 +1529,8 @@ component PaRowView inherits Rectangle {
     }
 
     touch := TouchArea {
+        y: 0;
+        height: root.hit-height;
         mouse-cursor: MouseCursor.pointer;
         changed has-hover => {
             Nav.hover("lib.pa", root.nav-index, self.has-hover);
@@ -1892,6 +1904,7 @@ component LibraryPane inherits Rectangle {
         for slot in list.shown: LibraryRowView {
             property <int> at: list.first + slot;
             y: self.at * list.pitch;
+            hit-height: list.row-hit-height(self.at);
             width: list.row-width;
             height: list.row-height;
             line: FolderView.rows[self.at];
@@ -1917,6 +1930,7 @@ component LibraryPane inherits Rectangle {
         for slot in pa-list.shown: PaRowView {
             property <int> at: pa-list.first + slot;
             y: self.at * pa-list.pitch;
+            hit-height: pa-list.row-hit-height(self.at);
             width: pa-list.row-width;
             height: pa-list.row-height;
             pa: FolderView.pa-rows[self.at];
@@ -2203,6 +2217,7 @@ export component FolderTab inherits Rectangle {
         mouse-pan: false;
         for at in folder.shown: SlotRow {
             y: self.index * folder.pitch;
+            hit-height: folder.row-hit-height(self.index);
             width: folder.row-width;
             index: folder.first + at;
             dy: (FolderDrag.shown(self.index) - self.index) * folder.pitch;

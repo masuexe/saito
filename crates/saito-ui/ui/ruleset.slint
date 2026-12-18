@@ -230,6 +230,7 @@ export global RulesetView {
 
 // A category's row: its name, and how much it allows under it.
 component CategoryRow inherits Rectangle {
+    in property <length> hit-height;
     in property <RulesetCategory> line;
     in property <int> nav-index;
     in property <bool> chosen;
@@ -263,6 +264,8 @@ component CategoryRow inherits Rectangle {
     }
 
     touch := RowTouch {
+        y: 0;
+        height: root.hit-height;
         nav: "rules.categories";
         nav-index: root.nav-index;
     }
@@ -303,6 +306,7 @@ component Check inherits Rectangle {
 // name, the version it is one's own. Each is focused itself (a grid's cell: Up and Down a row, Left and Right a
 // cell).
 component ItemRow inherits Rectangle {
+    in property <length> hit-height;
     in property <RulesetItem> line;
     in property <int> nav-index;
     property <length> picture-height: Theme.handheld ? 32px : 16px;
@@ -347,6 +351,8 @@ component ItemRow inherits Rectangle {
     }
 
     touch := Focusable {
+        y: 0;
+        height: root.hit-height;
         nav: "rules.items";
         nav-index: root.nav-index;
     }
@@ -356,6 +362,7 @@ component ItemRow inherits Rectangle {
 // then, as the item cells are, its allow box (none on the row of every key), its face, its whole name and its note at
 // the right (its own bans' count, or Not allowed). The row chosen is tinted with its bar, as a chosen category's.
 component KeyRow inherits Rectangle {
+    in property <length> hit-height;
     in property <RulesetKey> line;
     in property <int> nav-index;
     in property <bool> chosen;
@@ -405,6 +412,8 @@ component KeyRow inherits Rectangle {
     }
 
     touch := Focusable {
+        y: 0;
+        height: root.hit-height;
         nav: "rules.pair.keys";
         nav-index: root.nav-index;
     }
@@ -413,6 +422,7 @@ component KeyRow inherits Rectangle {
 // An item of the key chosen: its allow box (dashed where every key's ban holds it back), its name, why it is held back
 // where that isn't its own.
 component ProgramRow inherits Rectangle {
+    in property <length> hit-height;
     in property <RulesetProgram> line;
     in property <int> nav-index;
     Rectangle {
@@ -449,6 +459,8 @@ component ProgramRow inherits Rectangle {
     }
 
     touch := Focusable {
+        y: 0;
+        height: root.hit-height;
         nav: "rules.pair.programs";
         nav-index: root.nav-index;
     }
@@ -695,6 +707,7 @@ export component RulesetPage inherits Page {
                 y: self.at * categories.pitch;
                 width: categories.row-width;
                 height: categories.row-height;
+                hit-height: categories.row-hit-height(self.at);
                 line: RulesetView.categories[self.at];
                 nav-index: self.at;
                 chosen: self.at == RulesetView.category;
@@ -848,6 +861,7 @@ export component RulesetPage inherits Page {
                     : Theme.phone ? (line.section + 1) * root.section-head + (RulesetView.sections[line.section].start + line.slot) * root.pitch
                     : root.section-head + line.slot * root.pitch;
                 width: !root.sectioned ? root.cell-width : Theme.phone ? items.view-width : root.section-width;
+                hit-height: Theme.list-hit-height(root.sectioned ? line.slot + 1 < RulesetView.sections[line.section].count : i + root.columns < RulesetView.items.length);
                 height: Theme.list-row;
                 line: line;
                 nav-index: i;
@@ -884,6 +898,7 @@ export component RulesetPage inherits Page {
                 }
 
                 KeyRow {
+                    hit-height: Theme.list-hit-height(i + 1 < RulesetView.keys.length && RulesetView.keys[i + 1].heads == line.heads);
                     line: line;
                     nav-index: i;
                     chosen: i == RulesetView.key;
@@ -928,6 +943,7 @@ export component RulesetPage inherits Page {
                 x: root.programs-x + Math.mod(i, root.program-columns) * root.program-width;
                 y: root.programs-y + 30px + floor(i / root.program-columns) * root.pitch;
                 width: root.program-width - 16px;
+                hit-height: Theme.list-hit-height(i + root.program-columns < RulesetView.programs.length);
                 height: Theme.list-row;
                 line: line;
                 nav-index: i;
