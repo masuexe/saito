@@ -1652,6 +1652,16 @@ fn marking_advances_and_black_weapon_trades_hp_for_buster_power() {
     assert_eq!((b.stats[0].rapid, b.stats[0].charge, b.stats[0].bugs.hp_drain), (4, 4, 6));
     assert_eq!(b.stats[1].bugs.hp_drain, 0);
     assert!(b.objects.get(me).hp < hp);
+    queue(&mut b, "bugfix");
+    for _ in 0..360 {
+        step(&mut b, 0, 0);
+    }
+    assert_eq!((b.stats[0].rapid, b.stats[0].charge, b.stats[0].bugs.hp_drain), (4, 4, 0));
+    let fixed = b.objects.get(me).hp;
+    for _ in 0..24 {
+        step(&mut b, 0, 0);
+    }
+    assert_eq!(b.objects.get(me).hp, fixed);
 }
 
 #[test]
@@ -1676,6 +1686,35 @@ fn final_gun_charges_interruptibly_then_fires_twelve_shots() {
     assert!(interrupted.objects.get(me).hp < b.objects.get(me).hp);
     assert_eq!(interrupted.objects.get(other).hp, 1000);
     assert_eq!(b.objects.get(other).hp, 400);
+}
+
+#[test]
+fn final_gun_can_be_interrupted_after_charging_before_idle() {
+    let mut b = fight_with("finalgun");
+    let me = b.player(0).unwrap();
+    let other = b.player(1).unwrap();
+    let hp = b.objects.get(other).hp;
+    let mine = b.objects.get(me).hp;
+    for _ in 0..70 {
+        step(&mut b, 0, 0);
+    }
+    // The PA input window holds the controller while the charge clock runs out.
+    step(&mut b, keys::SELECT, 0);
+    for _ in 0..70 {
+        step(&mut b, 0, 0);
+    }
+    assert!(b.real_op_hud[0].unwrap().pa_mode);
+    assert!(!b.is_dimmed());
+    let mut unhurt = b.clone();
+    let enemy_hit = b.content.defs.chip_by_key("protoman").unwrap();
+    assert!(b.hands[1].push_real_op(enemy_hit, 100, 0, 0));
+    for _ in 0..580 {
+        step(&mut b, 0, 0);
+        step(&mut unhurt, 0, 0);
+    }
+    assert_eq!(unhurt.objects.get(other).hp, hp - 600);
+    assert!(b.objects.get(me).hp < mine);
+    assert_eq!(b.objects.get(other).hp, hp);
 }
 
 #[test]
