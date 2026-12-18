@@ -7,6 +7,7 @@ local spawners = require("../lib/spawners")
 local chip: Chip = {
     modifier = "attack_plus",
     action = spawners.action { id = "atk-30/action", spawn = plus.spawner(0) },
+    real_op_direct = true,
     codes = { "A" },
     real_op_free = true,
     element = "null",

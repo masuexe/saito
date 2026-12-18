@@ -35,7 +35,7 @@ local chip: Chip = {
     lockout = 0,
     flags = { "has_damage" },
     program_advances = { { order = 4, sequence = { heatshots.heatshot, heatshots["heat-v"], heatshots.heatside } } },
-    auto_battle = { class = "behind_target" },
+    auto_battle = { class = "cannon_aim" },
 }
 
 return { heatsprd = chip }

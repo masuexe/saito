@@ -38,7 +38,7 @@ local vulcan1: Chip = {
     hit_param = 10,
     lockout = 0,
     flags = { "has_damage", "standard_library", "library" },
-    auto_battle = { class = "behind_target" },
+    auto_battle = { class = "cannon_aim" },
 }
 
 local vulcan2: Chip = {
@@ -53,7 +53,7 @@ local vulcan2: Chip = {
     hit_param = 10,
     lockout = 0,
     flags = { "has_damage", "standard_library", "library" },
-    auto_battle = { class = "behind_target" },
+    auto_battle = { class = "cannon_aim" },
 }
 
 local vulcan3: Chip = {
@@ -68,7 +68,7 @@ local vulcan3: Chip = {
     hit_param = 10,
     lockout = 0,
     flags = { "has_damage", "standard_library", "library" },
-    auto_battle = { class = "behind_target" },
+    auto_battle = { class = "cannon_aim" },
 }
 
 return { vulcan1 = vulcan1, vulcan2 = vulcan2, vulcan3 = vulcan3 }

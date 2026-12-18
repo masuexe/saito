@@ -9,6 +9,7 @@ local web = require("@self/web")
 
 local whitweb1: Chip = {
     action = spawners.action { id = "whitweb1/action", spawn = web.spawner(1) },
+    real_op_direct = true,
     codes = { "A" },
     element = "wood",
     family = "wood",
@@ -24,6 +25,7 @@ local whitweb1: Chip = {
 
 local whitweb2: Chip = {
     action = spawners.action { id = "whitweb2/action", spawn = web.spawner(2) },
+    real_op_direct = true,
     codes = { "A" },
     element = "wood",
     family = "wood",
@@ -39,6 +41,7 @@ local whitweb2: Chip = {
 
 local whitweb3: Chip = {
     action = spawners.action { id = "whitweb3/action", spawn = web.spawner(3) },
+    real_op_direct = true,
     codes = { "A" },
     element = "wood",
     family = "wood",

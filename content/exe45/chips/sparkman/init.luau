@@ -14,6 +14,7 @@ local sp_chips = require("../rules/sp_chips")
 local ROW: { number } = { 200, 190, 180, 170, 160, 150, 140, 130, 120, 110, 100 }
 
 local sparkman: Chip = {
+    real_op_direct = true,
     codes = { "A" },
     element = "elec",
     family = "elec",
@@ -30,6 +31,7 @@ local sparkman: Chip = {
 }
 
 local sprkmn_sp: Chip = {
+    real_op_direct = true,
     codes = { "A" },
     element = "elec",
     family = "elec",
@@ -47,6 +49,7 @@ local sprkmn_sp: Chip = {
 }
 
 local sprkmn_ds: Chip = {
+    real_op_direct = true,
     codes = { "A" },
     element = "elec",
     family = "elec",

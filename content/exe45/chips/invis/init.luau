@@ -6,6 +6,7 @@
 local invisible = require("@self/controller")
 
 local chip: Chip = {
+    real_op_direct = true,
     codes = { "A" },
     real_op_free = true,
     element = "null",

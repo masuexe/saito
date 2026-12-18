@@ -1,4 +1,5 @@
 --!strict
+local operation = require("../../../rules/operation")
 -- MegaMan's buster in EXE4 (`megaman/buster`): the original's weapon routine 0 (0x0800CC2E: Attack + 1 damage, every
 -- attack variable 0) and the shot it starts (action 8, 0x080EB316), EXE4's own: no arm is raised (animation 0x12), and
 -- on the shot's second tick a draw of the battle's RNG2 decides whether it fires: a draw of 1 to 16 no greater than
@@ -114,7 +115,7 @@ buster.shot = buster.shot_action("megaman/buster/shot", SHOT)
 
 -- 0x0800CC2E.
 function buster.setup(navi: Object): Action
-    navi.attack_damage = battle.navi(navi.alliance).attack + 1
+    navi.attack_damage = if operation.of(navi.alliance).black_weapon then 8 else battle.navi(navi.alliance).attack + 1
     navi.attack_element = 0
     navi.charged = 0
     navi.extra = 0

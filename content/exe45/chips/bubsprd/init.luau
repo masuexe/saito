@@ -35,7 +35,7 @@ local chip: Chip = {
     lockout = 0,
     flags = { "has_damage" },
     program_advances = { { order = 5, sequence = { bubblers.bubbler, bubblers["bub-v"], bubblers.bublside } } },
-    auto_battle = { class = "behind_target" },
+    auto_battle = { class = "cannon_aim" },
 }
 
 return { bubsprd = chip }

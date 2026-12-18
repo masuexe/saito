@@ -14,6 +14,7 @@ local sp_chips = require("../rules/sp_chips")
 local ROW: { number } = { 240, 230, 220, 210, 200, 190, 180, 170, 160, 150, 140 }
 
 local protoman: Chip = {
+    real_op_direct = true,
     codes = { "A" },
     element = "null",
     family = "sword",
@@ -30,6 +31,7 @@ local protoman: Chip = {
 }
 
 local protom_sp: Chip = {
+    real_op_direct = true,
     codes = { "A" },
     element = "null",
     family = "sword",
@@ -47,6 +49,7 @@ local protom_sp: Chip = {
 }
 
 local protom_ds: Chip = {
+    real_op_direct = true,
     codes = { "A" },
     element = "null",
     family = "sword",

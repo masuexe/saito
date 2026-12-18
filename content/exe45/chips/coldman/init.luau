@@ -15,6 +15,7 @@ local sp_chips = require("../rules/sp_chips")
 local ROW: { number } = { 230, 220, 210, 200, 190, 180, 170, 160, 150, 140, 130 }
 
 local coldman: Chip = {
+    real_op_direct = true,
     codes = { "A" },
     element = "aqua",
     family = "aqua",
@@ -31,6 +32,7 @@ local coldman: Chip = {
 }
 
 local coldmn_sp: Chip = {
+    real_op_direct = true,
     codes = { "A" },
     element = "aqua",
     family = "aqua",
@@ -48,6 +50,7 @@ local coldmn_sp: Chip = {
 }
 
 local coldmn_ds: Chip = {
+    real_op_direct = true,
     codes = { "A" },
     element = "aqua",
     family = "aqua",

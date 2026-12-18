@@ -54,6 +54,7 @@ local STATUE = statue.make {
 local CONTROLLER = controller.make { id = "guardian/controller", statue = STATUE.spawn }
 
 local chip: Chip = {
+    real_op_direct = true,
     codes = { "A" },
     element = "null",
     family = "summon",

@@ -16,6 +16,7 @@ local statuses = require("../rules/status")
 local EFFECT = effects.confuse(statuses.confuse_4, collision.guard_breaking, collision.nothing, regions.other_area)
 
 local chip: Chip = {
+    real_op_direct = true,
     codes = { "A" },
     element = "null",
     family = "summon",

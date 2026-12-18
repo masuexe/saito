@@ -14,6 +14,7 @@ local sp_chips = require("../rules/sp_chips")
 local ROW: { number } = { 130, 125, 120, 115, 110, 105, 100, 95, 90, 85, 80 }
 
 local kendoman: Chip = {
+    real_op_direct = true,
     codes = { "A" },
     element = "null",
     family = "null",
@@ -30,6 +31,7 @@ local kendoman: Chip = {
 }
 
 local kendmn_sp: Chip = {
+    real_op_direct = true,
     codes = { "A" },
     element = "null",
     family = "null",
@@ -47,6 +49,7 @@ local kendmn_sp: Chip = {
 }
 
 local kendmn_ds: Chip = {
+    real_op_direct = true,
     codes = { "A" },
     element = "null",
     family = "null",

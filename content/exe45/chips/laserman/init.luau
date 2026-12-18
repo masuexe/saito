@@ -15,6 +15,7 @@ local sp_chips = require("../rules/sp_chips")
 local ROW: { number } = { 220, 210, 200, 190, 180, 170, 160, 150, 140, 130, 120 }
 
 local laserman: Chip = {
+    real_op_direct = true,
     codes = { "A" },
     real_op_free = true,
     element = "null",
@@ -31,6 +32,7 @@ local laserman: Chip = {
 }
 
 local lasrmn_sp: Chip = {
+    real_op_direct = true,
     codes = { "A" },
     element = "null",
     family = "null",
@@ -48,6 +50,7 @@ local lasrmn_sp: Chip = {
 }
 
 local lasrmn_ds: Chip = {
+    real_op_direct = true,
     codes = { "A" },
     element = "null",
     family = "null",

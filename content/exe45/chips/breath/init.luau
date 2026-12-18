@@ -141,6 +141,7 @@ end
 
 local heatbrth: Chip = {
     action = breath.action { id = "heatbrth/action", nozzle = nozzle(0), spawn = heat_breath },
+    real_op_direct = true,
     codes = { "A" },
     element = "fire",
     family = "fire",
@@ -156,6 +157,7 @@ local heatbrth: Chip = {
 
 local blizzard: Chip = {
     action = breath.action { id = "blizzard/action", nozzle = nozzle(2), spawn = blizzard_breath },
+    real_op_direct = true,
     codes = { "A" },
     element = "aqua",
     family = "aqua",
@@ -171,6 +173,7 @@ local blizzard: Chip = {
 
 local elecshok: Chip = {
     action = breath.action { id = "elecshok/action", nozzle = nozzle(4), spawn = elec_breath },
+    real_op_direct = true,
     codes = { "A" },
     element = "elec",
     family = "elec",
@@ -186,6 +189,7 @@ local elecshok: Chip = {
 
 local woodpwdr: Chip = {
     action = breath.action { id = "woodpwdr/action", nozzle = nozzle(6), spawn = wood_breath },
+    real_op_direct = true,
     codes = { "A" },
     element = "wood",
     family = "wood",

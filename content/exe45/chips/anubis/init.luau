@@ -9,6 +9,7 @@ local anubis = require("@self/anubis")
 local VARIANT = anubis.variant { anim = 0, period = 6, hp = 100, lifetime = 3000 }
 
 local chip: Chip = {
+    real_op_direct = true,
     codes = { "A" },
     element = "null",
     family = "summon",

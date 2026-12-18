@@ -14,6 +14,7 @@ end
 
 local chip: Chip = {
     action = spawners.action { id = "fullcust/action", spawn = fill },
+    real_op_direct = true,
     codes = { "A" },
     real_op_free = true,
     element = "null",

@@ -114,6 +114,7 @@ return merge {
     require("@self/nrthwind"),
     require("@self/numbrbl"),
     require("@self/numbrman"),
+    require("@self/operation"),
     require("@self/panlgrab"),
     require("@self/panlsht"),
     require("@self/pdriver"),

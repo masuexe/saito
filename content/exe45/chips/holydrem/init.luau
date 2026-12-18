@@ -13,6 +13,7 @@ local CONTROLLER = common.make { id = "holydrem/controller", stand_in = stand_in
 
 local chip: Chip = {
     -- The version whose saves hold it (rules/folder; rules/builds' groups).
+    real_op_direct = true,
     codes = { "A" },
     element = "null",
     family = "null",
@@ -25,7 +26,7 @@ local chip: Chip = {
     flags = { "dimming", "has_damage", "library" },
     dimming = CONTROLLER.hook,
     megaman = "light",
-    auto_battle = { class = "into_target_row" },
+    auto_battle = { class = "cannon_aim" },
 }
 
 return { holydrem = chip }

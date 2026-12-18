@@ -11,6 +11,7 @@ local anti_trap = require("../lib/traps/anti_trap")
 local traps = require("../lib/traps")
 
 local antifire: Chip = {
+    real_op_direct = true,
     codes = { "A" },
     element = "fire",
     family = "fire",
@@ -26,6 +27,7 @@ local antifire: Chip = {
 }
 
 local antiwatr: Chip = {
+    real_op_direct = true,
     codes = { "A" },
     element = "aqua",
     family = "aqua",
@@ -41,6 +43,7 @@ local antiwatr: Chip = {
 }
 
 local antielec: Chip = {
+    real_op_direct = true,
     codes = { "A" },
     element = "elec",
     family = "elec",
@@ -56,6 +59,7 @@ local antielec: Chip = {
 }
 
 local antiwood: Chip = {
+    real_op_direct = true,
     codes = { "A" },
     element = "wood",
     family = "wood",
@@ -71,6 +75,7 @@ local antiwood: Chip = {
 }
 
 local antinavi: Chip = {
+    real_op_direct = true,
     codes = { "A" },
     element = "null",
     family = "null",
@@ -87,6 +92,7 @@ local antinavi: Chip = {
 }
 
 local antidmg: Chip = {
+    real_op_direct = true,
     codes = { "A" },
     element = "null",
     family = "null",
@@ -103,6 +109,7 @@ local antidmg: Chip = {
 }
 
 local antiswrd: Chip = {
+    real_op_direct = true,
     codes = { "A" },
     element = "null",
     family = "sword",
@@ -119,6 +126,7 @@ local antiswrd: Chip = {
 }
 
 local antirecv: Chip = {
+    real_op_direct = true,
     codes = { "A" },
     element = "null",
     family = "null",

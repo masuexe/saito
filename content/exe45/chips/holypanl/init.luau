@@ -8,6 +8,7 @@ local panel_changer = require("../objects/panel_changer")
 local panel_chips = require("../lib/panel_chips")
 
 local chip: Chip = {
+    real_op_direct = true,
     codes = { "A" },
     real_op_free = true,
     element = "null",

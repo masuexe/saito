@@ -8,6 +8,7 @@ local controller = require("@self/controller")
 
 local grabrvng: Chip = {
     dimming = controller.hook,
+    real_op_direct = true,
     codes = { "A" },
     element = "null",
     family = "null",
@@ -23,6 +24,7 @@ local grabrvng: Chip = {
 
 local grabbnsh: Chip = {
     dimming = controller.hook,
+    real_op_direct = true,
     codes = { "A" },
     element = "null",
     family = "null",

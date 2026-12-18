@@ -41,7 +41,7 @@ local drkvulcn: Chip = {
         shots = 24,
         shot = SHOT,
     },
-    auto_battle = { class = "behind_target" },
+    auto_battle = { class = "cannon_aim" },
 }
 
 return { drkvulcn = drkvulcn }

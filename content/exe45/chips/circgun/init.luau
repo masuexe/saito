@@ -10,6 +10,7 @@ local collision = require("../rules/collision")
 
 -- CircGun1 (EXE4 chip 0x042): a step every 7 ticks.
 local circgun1: Chip = {
+    real_op_direct = true,
     codes = { "A" },
     element = "null",
     family = "null",
@@ -26,6 +27,7 @@ local circgun1: Chip = {
 
 -- CircGun2 (EXE4 chip 0x043): a step every 5 ticks.
 local circgun2: Chip = {
+    real_op_direct = true,
     codes = { "A" },
     element = "null",
     family = "null",
@@ -42,6 +44,7 @@ local circgun2: Chip = {
 
 -- CircGun3 (EXE4 chip 0x044): a step every 3 ticks.
 local circgun3: Chip = {
+    real_op_direct = true,
     codes = { "A" },
     element = "null",
     family = "null",

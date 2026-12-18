@@ -8,6 +8,17 @@ language = "ja"
 "name" = "EXE4.5"
 
 [chips]
+"marking" = { name = "マーキング", description = "最前列に出て\n敵を追いかける" }
+"cannonmode" = { name = "キャノンモード", description = "敵に合わせて\nキャノンを連射" }
+"ballmode" = { name = "ホウガンモード", description = "敵に合わせて\nホウガンを連投" }
+"swordmode" = { name = "ソードモード", description = "敵に合わせて\nロングソードを連発" }
+"fireplus" = { name = "ファイアプラス", description = "一定時間\n炎属性チップの\n攻撃力＋40" }
+"thunderplus" = { name = "サンダープラス", description = "一定時間\n電気属性チップの\n攻撃力＋40" }
+"aquapower" = { name = "アクアパワー", description = "一定時間\n水属性チップの\n攻撃力が２倍" }
+"woodpower" = { name = "ウッドパワー", description = "一定時間\n木属性チップの\n攻撃力が２倍" }
+"blackweapon" = { name = "ブラックウエポン", description = "バスターを強化\nＨＰが減り続ける" }
+"finalgun" = { name = "ファイナルガン", description = "チャージして\n敵に12連射" }
+"finalgunshot" = { name = "ファイナルガン", description = "敵に連続射撃" }
 "cannon" = { name = "キャノン", description = "前方のてき1たいを\n攻撃できる\nキャノンほう" }
 "airshot" = { name = "エアシュート", description = "ヒットしたあいてを\n1マスおくへおす\nくうきほう" }
 "crakout" = { name = "クラックアウト", description = "パネルはかい攻撃!\n目の前の1マスを\nけしさってしまう" }

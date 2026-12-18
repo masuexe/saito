@@ -20,7 +20,7 @@ local bstfang1: Chip = {
     lockout = 0,
     flags = { "has_damage" },
     program_advances = { { order = 18, sequence = { vulcans.vulcan1, vulcans.vulcan1, twnfngs.twnfng1 } } },
-    auto_battle = { class = "spot_test", range = "a_row_off" },
+    auto_battle = { class = "into_reach", range = "fang_rows" },
 }
 
 local bstfang2: Chip = {
@@ -36,7 +36,7 @@ local bstfang2: Chip = {
     lockout = 0,
     flags = { "has_damage" },
     program_advances = { { order = 19, sequence = { vulcans.vulcan2, vulcans.vulcan2, twnfngs.twnfng2 } } },
-    auto_battle = { class = "spot_test", range = "a_row_off" },
+    auto_battle = { class = "into_reach", range = "fang_rows" },
 }
 
 local bstfang3: Chip = {
@@ -52,7 +52,7 @@ local bstfang3: Chip = {
     lockout = 0,
     flags = { "has_damage" },
     program_advances = { { order = 20, sequence = { vulcans.vulcan3, vulcans.vulcan3, twnfngs.twnfng3 } } },
-    auto_battle = { class = "spot_test", range = "a_row_off" },
+    auto_battle = { class = "into_reach", range = "fang_rows" },
 }
 
 return { bstfang1 = bstfang1, bstfang2 = bstfang2, bstfang3 = bstfang3 }

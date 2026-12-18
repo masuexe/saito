@@ -142,6 +142,7 @@ end
 
 local slasher: Chip = {
     action = new.action { id = "slasher/action", state = { timer = "u16", target_x = "u8" }, update = update },
+    real_op_direct = true,
     codes = { "A" },
     element = "null",
     family = "sword",

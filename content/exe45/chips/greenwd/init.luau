@@ -32,6 +32,7 @@ local RAISE = towers.controller { id = "greenwd/controller", strike = strike }
 
 local greenwd1: Chip = {
     action = spawners.action { id = "greenwd1/action", spawn = RAISE },
+    real_op_direct = true,
     codes = { "A" },
     element = "wood",
     family = "wood",
@@ -47,6 +48,7 @@ local greenwd1: Chip = {
 
 local greenwd2: Chip = {
     action = spawners.action { id = "greenwd2/action", spawn = RAISE },
+    real_op_direct = true,
     codes = { "A" },
     element = "wood",
     family = "wood",
@@ -62,6 +64,7 @@ local greenwd2: Chip = {
 
 local greenwd3: Chip = {
     action = spawners.action { id = "greenwd3/action", spawn = RAISE },
+    real_op_direct = true,
     codes = { "A" },
     element = "wood",
     family = "wood",

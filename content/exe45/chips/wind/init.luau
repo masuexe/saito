@@ -9,6 +9,7 @@ local fan = require("@self/fan")
 -- ticks for 24 seconds, pushing away from the enemy's front column (./fan; 0x080D6480's first row: rising after a
 -- tick, 100 HP, its palette 0).
 local wind: Chip = {
+    real_op_direct = true,
     codes = { "A" },
     real_op_free = true,
     element = "null",
@@ -33,6 +34,7 @@ local wind: Chip = {
 -- ticks for 24 seconds, pulling toward the enemy's front column from the far one (./fan; 0x080D6480's second row:
 -- rising after a tick, 100 HP, its palette 1).
 local fan_chip: Chip = {
+    real_op_direct = true,
     codes = { "A" },
     real_op_free = true,
     element = "null",

@@ -131,6 +131,7 @@ end
 
 -- PanlSht1 (EXE4 chip 0x0B2): the panel in front.
 local panlsht1: Chip = {
+    real_op_direct = true,
     codes = { "A" },
     element = "null",
     family = "break",
@@ -147,6 +148,7 @@ local panlsht1: Chip = {
 
 -- PanlSht2 (EXE4 chip 0x0B3): the user's row.
 local panlsht2: Chip = {
+    real_op_direct = true,
     codes = { "A" },
     element = "null",
     family = "break",
@@ -163,6 +165,7 @@ local panlsht2: Chip = {
 
 -- PanlSht3 (EXE4 chip 0x0B4): the four panels around the user.
 local panlsht3: Chip = {
+    real_op_direct = true,
     codes = { "A" },
     element = "null",
     family = "break",

@@ -13,6 +13,7 @@ local CONTROLLER = sun_and_moon.make { id = "redsun/controller", name = "RedSun"
 
 local chip: Chip = {
     -- The version whose saves hold it (rules/folder; rules/builds' groups).
+    real_op_direct = true,
     codes = { "A" },
     element = "null",
     family = "null",

@@ -9,6 +9,7 @@ local controller = require("@exelib/blinder/controller")
 local statuses = require("../rules/status")
 
 local chip: Chip = {
+    real_op_direct = true,
     codes = { "A" },
     real_op_free = true,
     element = "null",

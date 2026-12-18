@@ -7,6 +7,7 @@
 
 local ai = require("@self/ai")
 local pa = require("@self/pa")
+local operation = require("./operation")
 
 local real_op = {}
 
@@ -110,6 +111,9 @@ local BLUE = { 4, 8, 12, 16, 20, 24, 28, 31, 31, 28, 24, 20, 16, 12, 8, 4 }
 
 function real_op.navi_shader(side: number, navi: Object): number?
     local s = state()
+    if operation.of(side).gun_ticks > 0 and battle.player(side) == navi then
+        return BLUE[bit32.band(battle.battle_time(), 15) + 1]
+    end
     if s.stance == 0 or s.pa_mode or battle.player(side) ~= navi then
         return nil
     end
@@ -312,6 +316,7 @@ end
 
 -- Initialize a side's shuffled 30-chip deck and initial HUD at round start.
 function real_op.round_start(side: number)
+    operation.reset(side)
     local s = state()
     local folder = battle.player_folder(side)
     local n = #folder
@@ -371,6 +376,8 @@ function real_op.fight_tick(side: number)
         publish_hud(side, s)
         return
     end
+
+    operation.tick(side)
 
     -- 1. Advance this side's operation gauge (BR4J 0x0801F9FC), scaling by FstGauge/SloGauge.
     local g = battle.side_gauge(side)

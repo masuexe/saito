@@ -11,6 +11,9 @@ local guards = require("../../navis/megaman/weapons/guards")
 local panels = require("@exelib/auto_battle/panels")
 local place = require("../auto_battle/place")
 
+local chips = require("../../chips")
+local operation = require("../operation")
+
 local ai = {}
 
 -- BR4J 3-tier operation gauge cap and RockMan attack deltas (0x08023936 / 0x08023994 / 0x080239C4).
@@ -171,39 +174,8 @@ end
 -- BR4J `0x08025528` (`CannonAim`): desired formation cell `(target.x - dir * distance, target.y)`,
 -- clamped onto our side's back column or front-most owned column in `target.y`.
 local function cannon_aim(navi: Object, target: Object, distance: number): (number, number)
-    local side = bit32.band(navi.alliance, 1)
-    local dir = panels.enemy_direction(navi)
-    local ty = target.panel_y
-    local tx = target.panel_x - dir * distance
-
-    if field.valid(tx, ty) then
-        local p = field.panel(tx, ty)
-        if p ~= nil and p.alliance == side then
-            return tx, ty
-        end
-    else
-        local off_back = (side == 0 and tx < 1) or (side == 1 and tx > 6)
-        if off_back then
-            local back_x = if side == 0 then 1 else 6
-            local p = field.panel(back_x, ty)
-            if p ~= nil and p.alliance == side then
-                return back_x, ty
-            end
-        end
-    end
-
-    -- BR4J `0x0800AA0A`: scan from the enemy edge back to find our front-most panel in row `ty`.
-    local start_x, end_x, step_x = 6, 1, -1
-    if side == 1 then
-        start_x, end_x, step_x = 1, 6, 1
-    end
-    for x = start_x, end_x, step_x do
-        local p = field.panel(x, ty)
-        if p ~= nil and p.alliance == side then
-            return x, ty
-        end
-    end
-    return navi.panel_x, navi.panel_y
+    local x, y = place.cannon_aim_panel(navi, target, distance)
+    return x or navi.panel_x, y or navi.panel_y
 end
 
 -- Start a 1-panel Controller-3 step (`0x08024BAC` with end_lag = 0) and arm post-step pause (`0x080241D8`: 0..=7).
@@ -399,10 +371,72 @@ local function run_attack_ai(navi: Object, target: Object, distance: number, s: 
     end
 end
 
+-- BR4J 0x08027BBC..0x08027F50. These actions use a fresh attack
+-- block and leave the confirmed hand and its queued bonuses alone.
+local function run_mode(side: number, navi: Object, s: State, mode: Chip)
+    local op = operation.of(side)
+    if mode == chips.finalgun and op.gun_ticks == 0 then
+        operation.cancel(op)
+        navi:load_chip_attack(chips.finalgunshot)
+        navi:start_chip_attack(chips.finalgunshot, 2)
+        return
+    end
+    if s.ai_wait > 0 then
+        s.ai_wait -= 1
+        return
+    end
+    local _, target = tactics_of(side, s)
+    if target == nil then
+        return
+    end
+    if mode == chips.finalgun then
+        if step_toward(navi, s, navi.panel_x - panels.enemy_direction(navi), navi.panel_y) or dodge_vertical(navi, s) then
+            s.ai_wait += 12
+        end
+    elseif target.panel_y ~= navi.panel_y then
+        if step_toward(navi, s, navi.panel_x, target.panel_y) then
+            s.ai_wait += 12
+        end
+    else
+        local weapon = if mode == chips.cannonmode then chips.cannon elseif mode == chips.ballmode then chips.ball else chips.longswrd
+        navi:load_chip_attack(weapon)
+        if weapon == chips.ball then
+            navi.attack_damage = 100
+            navi.hit_param = 30
+        elseif weapon == chips.longswrd then
+            navi.hit_param = 20
+        end
+        navi:start_chip_attack(weapon, 2)
+    end
+end
+
+-- Marking (0x080B85A8) seeks the front first, then the opponent's row.
+local function mark(side: number, navi: Object, s: State, action: string?)
+    local enemy = battle.player(1 - side)
+    if enemy == nil then
+        return
+    end
+    if step_toward(navi, s, navi.panel_x + panels.enemy_direction(navi), navi.panel_y)
+        or step_toward(navi, s, navi.panel_x, enemy.panel_y) then
+        s.ai_wait += 12
+    elseif navi.panel_y == enemy.panel_y then
+        fire_rockman_attack(side, navi, action or "buster")
+    end
+end
+
 -- Idle controller hook (`hooks.controller`): drives RockMan automatically.
 function ai.controller(side: number, navi: Object, s: State): "nothing" | "chip" | "buster" | "moved"
     -- 1. Execute queued Battle Chips in hand (highest priority; preserves R stance per BR4J 0x08028100).
     local chip = navi:next_chip()
+    local op = operation.of(side)
+    local mode = op.mode
+    if mode ~= nil then
+        if chip == nil or chip == mode then
+            run_mode(side, navi, s, mode)
+            return "nothing"
+        end
+        operation.cancel(op)
+    end
     if chip ~= nil then
         s.attack_pending = false
         if not navi:chips_enabled() then
@@ -415,6 +449,11 @@ function ai.controller(side: number, navi: Object, s: State): "nothing" | "chip"
             s.place_target = nil
             s.place_retries = 0
         end
+        -- BR4J 0x080B89D6 branches straight to the hand read for bit 7.
+        if (chip :: any).real_op_direct then
+            return fire_hand_chip(side, navi, s)
+        end
+        s.distance = tactics_of(side, s)
         local ab = (chip :: any).auto_battle
         local target = enemy_target(side, s)
         if ab ~= nil and target ~= nil then
@@ -476,6 +515,11 @@ function ai.controller(side: number, navi: Object, s: State): "nothing" | "chip"
     -- Wait countdown between steps / attack bursts (`0x08028082` / `0x080283AE`).
     if s.ai_wait > 0 then
         s.ai_wait -= 1
+        return "nothing"
+    end
+
+    if op.mark_ticks > 0 then
+        mark(side, navi, s, action)
         return "nothing"
     end
 

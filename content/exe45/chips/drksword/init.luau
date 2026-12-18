@@ -33,7 +33,7 @@ local drksword: Chip = {
         effect = SLASH,
         sound = swords.swing,
     },
-    auto_battle = { class = "into_target_row" },
+    auto_battle = { class = "cannon_aim" },
 }
 
 return { drksword = drksword }

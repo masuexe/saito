@@ -47,7 +47,7 @@ local chip: Chip = {
     lockout = 0,
     flags = { "has_damage" },
     program_advances = { { order = 33, sequence = { bombs.energbom, bombs.megenbom, spreaders.spreader } } },
-    auto_battle = { class = "behind_target" },
+    auto_battle = { class = "cannon_aim" },
 }
 
 return { ["h-burst"] = chip }

@@ -26,6 +26,7 @@ end
 
 local chip: Chip = {
     action = spawners.action { id = "repair/action", spawn = repair },
+    real_op_direct = true,
     codes = { "A" },
     real_op_free = true,
     element = "null",

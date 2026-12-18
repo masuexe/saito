@@ -14,6 +14,7 @@ local sp_chips = require("../rules/sp_chips")
 local ROW: { number } = { 250, 240, 230, 220, 210, 200, 190, 180, 170, 160, 150 }
 
 local fireman: Chip = {
+    real_op_direct = true,
     codes = { "A" },
     element = "fire",
     family = "fire",
@@ -30,6 +31,7 @@ local fireman: Chip = {
 }
 
 local firemn_sp: Chip = {
+    real_op_direct = true,
     codes = { "A" },
     element = "fire",
     family = "fire",
@@ -47,6 +49,7 @@ local firemn_sp: Chip = {
 }
 
 local firemn_ds: Chip = {
+    real_op_direct = true,
     codes = { "A" },
     element = "fire",
     family = "fire",

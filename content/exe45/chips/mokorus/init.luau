@@ -9,6 +9,7 @@ local spawners = require("../lib/spawners")
 
 local mokorus1: Chip = {
     action = spawners.action { id = "mokorus1/action", spawn = moloko.spawner(0) },
+    real_op_direct = true,
     codes = { "A" },
     element = "null",
     family = "null",
@@ -24,6 +25,7 @@ local mokorus1: Chip = {
 
 local mokorus2: Chip = {
     action = spawners.action { id = "mokorus2/action", spawn = moloko.spawner(2) },
+    real_op_direct = true,
     codes = { "A" },
     element = "null",
     family = "null",
@@ -39,6 +41,7 @@ local mokorus2: Chip = {
 
 local mokorus3: Chip = {
     action = spawners.action { id = "mokorus3/action", spawn = moloko.spawner(4) },
+    real_op_direct = true,
     codes = { "A" },
     element = "null",
     family = "null",

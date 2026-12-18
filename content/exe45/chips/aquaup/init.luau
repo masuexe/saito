@@ -33,6 +33,7 @@ local RAISE = towers.controller { id = "aquaup/controller", strike = strike }
 
 local aquaup1: Chip = {
     action = spawners.action { id = "aquaup1/action", spawn = RAISE },
+    real_op_direct = true,
     codes = { "A" },
     element = "aqua",
     family = "aqua",
@@ -48,6 +49,7 @@ local aquaup1: Chip = {
 
 local aquaup2: Chip = {
     action = spawners.action { id = "aquaup2/action", spawn = RAISE },
+    real_op_direct = true,
     codes = { "A" },
     element = "aqua",
     family = "aqua",
@@ -63,6 +65,7 @@ local aquaup2: Chip = {
 
 local aquaup3: Chip = {
     action = spawners.action { id = "aquaup3/action", spawn = RAISE },
+    real_op_direct = true,
     codes = { "A" },
     element = "aqua",
     family = "aqua",

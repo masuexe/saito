@@ -80,7 +80,8 @@ impl Compat {
     pub fn card(&self, id: u16) -> Option<(&str, ChipCode)> {
         let key = self.key(id)?;
         let chip = self.chips.get(key)?;
-        (chip.library != 0).then_some((key, ChipCode(0)))
+        let playable = matches!(chip.class, CompatChipClass::Standard | CompatChipClass::Mega | CompatChipClass::Giga);
+        (playable && chip.library != 0).then_some((key, ChipCode(0)))
     }
 }
 

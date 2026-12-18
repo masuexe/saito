@@ -28,6 +28,7 @@ local MINE = land_mine.make_kind {
 local CONTROLLER = common.make { id = "mine/controller", mine = MINE }
 
 local chip: Chip = {
+    real_op_direct = true,
     codes = { "A" },
     element = "null",
     family = "summon",

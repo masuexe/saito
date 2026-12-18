@@ -21,6 +21,7 @@ local function cheer(me: Object)
 end
 
 local chip: Chip = {
+    real_op_direct = true,
     codes = { "A" },
     element = "null",
     family = "summon",

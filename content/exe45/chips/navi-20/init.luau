@@ -7,6 +7,7 @@ local spawners = require("../lib/spawners")
 local chip: Chip = {
     modifier = "navi_plus",
     action = spawners.action { id = "navi-20/action", spawn = plus.spawner(1) },
+    real_op_direct = true,
     codes = { "A" },
     real_op_free = true,
     element = "null",

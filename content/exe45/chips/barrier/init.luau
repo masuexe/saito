@@ -8,6 +8,7 @@ local barriers = require("../lib/barriers")
 
 -- Barrier (EXE4 chip 0x087): a barrier of 10 HP (type 1).
 local barrier: Chip = {
+    real_op_direct = true,
     codes = { "A" },
     real_op_free = true,
     element = "null",
@@ -26,6 +27,7 @@ local barrier: Chip = {
 
 -- Barr100 (EXE4 chip 0x088): a barrier of 100 HP (type 2).
 local barr100: Chip = {
+    real_op_direct = true,
     codes = { "A" },
     element = "null",
     family = "null",
@@ -43,6 +45,7 @@ local barr100: Chip = {
 
 -- Barr200 (EXE4 chip 0x089): a barrier of 200 HP (type 3).
 local barr200: Chip = {
+    real_op_direct = true,
     codes = { "A" },
     element = "null",
     family = "null",
@@ -60,6 +63,7 @@ local barr200: Chip = {
 
 -- LifeAura (EXE4 chip 0x0C9): an aura that stops every hit of less than 200 for 3000 ticks (type 6).
 local lifeaura: Chip = {
+    real_op_direct = true,
     codes = { "A" },
     element = "null",
     family = "null",
@@ -77,6 +81,7 @@ local lifeaura: Chip = {
 -- BlakBarr (EXE4 chip 0x134, Red Sun's): a barrier of 150 HP, back whole 180 ticks after it is worn down (type 4).
 local blakbarr: Chip = {
     -- The version whose saves hold it (rules/folder; rules/builds' groups).
+    real_op_direct = true,
     codes = { "A" },
     element = "null",
     family = "null",
