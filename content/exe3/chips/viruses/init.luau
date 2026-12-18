@@ -1,5 +1,6 @@
 --!strict
 -- EXE3 Virus-Breeder Standard Chips (9 chips).
+-- The HUD omits power. The first tier is only a preview until the player locks a color.
 
 local breeder = require("@self/breeder")
 local controller = require("@self/controller")
@@ -16,7 +17,7 @@ local chips: { [string]: Chip } = {
         damage = breeder.preview(1),
         hit_param = 0,
         lockout = 2, -- A6BE `0x0804751E` (`EndPlayerChipAction_Lockout(2)`)
-        flags = { "dimming", "has_damage", "damage_shown_variable", "standard_library", "library" },
+        flags = { "dimming", "damage_shown_variable", "standard_library", "library" },
         traits = { "no_plus_modifier" },
         dimming = virus_hook(1),
     },
@@ -30,7 +31,7 @@ local chips: { [string]: Chip } = {
         damage = breeder.preview(2),
         hit_param = 0,
         lockout = 2,
-        flags = { "dimming", "has_damage", "damage_shown_variable", "standard_library", "library" },
+        flags = { "dimming", "damage_shown_variable", "standard_library", "library" },
         traits = { "no_plus_modifier" },
         dimming = virus_hook(2),
     },
@@ -44,7 +45,7 @@ local chips: { [string]: Chip } = {
         damage = breeder.preview(3),
         hit_param = 0,
         lockout = 2,
-        flags = { "dimming", "has_damage", "damage_shown_variable", "standard_library", "library" },
+        flags = { "dimming", "damage_shown_variable", "standard_library", "library" },
         traits = { "no_plus_modifier" },
         dimming = virus_hook(3),
     },
@@ -58,7 +59,7 @@ local chips: { [string]: Chip } = {
         damage = breeder.preview(4),
         hit_param = 0,
         lockout = 2,
-        flags = { "dimming", "has_damage", "damage_shown_variable", "standard_library", "library" },
+        flags = { "dimming", "damage_shown_variable", "standard_library", "library" },
         traits = { "no_plus_modifier" },
         dimming = virus_hook(4),
     },
@@ -72,7 +73,7 @@ local chips: { [string]: Chip } = {
         damage = breeder.preview(5),
         hit_param = 0,
         lockout = 2,
-        flags = { "dimming", "has_damage", "damage_shown_variable", "standard_library", "library" },
+        flags = { "dimming", "damage_shown_variable", "standard_library", "library" },
         traits = { "no_plus_modifier" },
         dimming = virus_hook(5),
     },
@@ -86,7 +87,7 @@ local chips: { [string]: Chip } = {
         damage = breeder.preview(6),
         hit_param = 0,
         lockout = 2,
-        flags = { "dimming", "has_damage", "damage_shown_variable", "standard_library", "library" },
+        flags = { "dimming", "damage_shown_variable", "standard_library", "library" },
         traits = { "no_plus_modifier" },
         dimming = virus_hook(6),
     },
@@ -100,7 +101,7 @@ local chips: { [string]: Chip } = {
         damage = breeder.preview(7),
         hit_param = 0,
         lockout = 2,
-        flags = { "dimming", "has_damage", "damage_shown_variable", "standard_library", "library" },
+        flags = { "dimming", "damage_shown_variable", "standard_library", "library" },
         traits = { "no_plus_modifier" },
         dimming = virus_hook(7),
     },
@@ -114,7 +115,7 @@ local chips: { [string]: Chip } = {
         damage = breeder.preview(8),
         hit_param = 0,
         lockout = 2,
-        flags = { "dimming", "has_damage", "damage_shown_variable", "standard_library", "library" },
+        flags = { "dimming", "damage_shown_variable", "standard_library", "library" },
         traits = { "no_plus_modifier" },
         dimming = virus_hook(8),
     },
@@ -128,7 +129,7 @@ local chips: { [string]: Chip } = {
         damage = breeder.preview(9),
         hit_param = 0,
         lockout = 2,
-        flags = { "dimming", "has_damage", "damage_shown_variable", "standard_library", "library" },
+        flags = { "dimming", "damage_shown_variable", "standard_library", "library" },
         traits = { "no_plus_modifier" },
         dimming = virus_hook(9),
     },

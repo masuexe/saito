@@ -269,6 +269,67 @@ fn scuttlst_attack_sprites_start_at_their_rom_offsets_on_both_sides() {
     }
 }
 
+#[test]
+fn virus_hud_omits_the_first_tiers_damage() {
+    use saito_battle::content::ChipFlags;
+
+    let b = fight();
+    for key in VIRUSES {
+        let chip = ids::chip(&b.content, "exe3", key).unwrap();
+        let flags = b.content.chip(chip).flags;
+        assert!(!flags.has(ChipFlags::HAS_DAMAGE), "{key} battle HUD");
+        assert!(
+            flags.has(ChipFlags::DAMAGE_SHOWN_VARIABLE),
+            "{key} custom screen"
+        );
+    }
+}
+
+#[test]
+fn swordy_blade_tracks_the_body_and_disappears_with_it() {
+    let base = fight();
+    for side in [0, 1] {
+        let mut b = base.clone();
+        equip(&mut b, side, "swordy");
+        let mut palettes = [false; 4];
+        let mut swung = false;
+        for t in 0..550 {
+            tick(&mut b, side, if t == 0 { A } else { 0 });
+            let Some(blade) = b
+                .objects
+                .in_order()
+                .find(|&r| sprite_named(&b, r, "swordy-blade"))
+            else {
+                continue;
+            };
+            if b.objects.get(blade).flags & saito_battle::object::flags::VISIBLE == 0 {
+                continue;
+            }
+            let body = b
+                .objects
+                .in_order()
+                .find(|&r| sprite_named(&b, r, "swordy"))
+                .unwrap();
+            let actor = b.objects.get(body);
+            let look = b.objects.sprite(blade).look;
+            assert_ne!(actor.flags & saito_battle::object::flags::VISIBLE, 0);
+            assert_eq!(b.objects.get(blade).pos, actor.pos);
+            assert_eq!(b.objects.get(blade).anim, actor.anim);
+            assert_eq!(look.hflip, side == 0);
+            assert_eq!(look.palette, b.objects.sprite(body).look.palette);
+            palettes[look.palette as usize] = true;
+            swung |= actor.anim == 2;
+        }
+        assert_eq!(palettes, [true; 4]);
+        assert!(swung);
+        assert!(
+            !b.objects
+                .in_order()
+                .any(|r| sprite_named(&b, r, "swordy-blade"))
+        );
+    }
+}
+
 // Press A on a specific palette while the virus is cycling. Replaying from
 // that frame must reproduce the same hit, including the weighted draws.
 fn lock_virus(base: &Battle, key: &str, palette: u8) -> u16 {

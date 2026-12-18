@@ -4,6 +4,7 @@
 local breeder = require("./breeder")
 local collision = require("../../rules/collision")
 local dimming_chips = require("@exelib/dimming")
+local spawn_synced_overlay = require("../../lib/synced_overlay")
 local panels = require("@exelib/panels")
 local proj = require("./projectiles")
 local regions = require("@exelib/regions")
@@ -37,6 +38,7 @@ type VirusState = {
 }
 
 -- A6BE 0x080C04E4 (region and element) and 0x080C0508 (effect).
+local SWORDY_BLADE = asset.sprite("swordy-blade")
 local SWORDS = {
     { region = regions.long, element = 0, effect = FX.long_slash },
     { region = regions.wide, element = 1, effect = new.effect { sprite = asset.sprite("sword-slash"), anim = 0, palette = 1, steps = 15 } },
@@ -167,6 +169,10 @@ local VIRUS_CTRL = new.kind {
                         elseif vk == 7 then 2
                         else 0
                     set_virus_anim(obj, init_anim)
+                    if vk == 4 and obj.visible then
+                        -- A6BE 0x080C022C spawns effect 0x13 independently of the slash.
+                        spawn_synced_overlay(obj, SWORDY_BLADE, 0, { sync_palette = true })
+                    end
                     battle.play_sound(SFX.appear)
                     if obj.visible and (vk == 2 or vk == 6) then
                         local rz = if vk == 2 then 0x10_0000 else 0x0A_0000
