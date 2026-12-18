@@ -8,17 +8,17 @@ language = "ja"
 "name" = "EXE4.5"
 
 [chips]
-"marking" = { name = "マーキング", description = "最前列に出て\n敵を追いかける" }
-"cannonmode" = { name = "キャノンモード", description = "敵に合わせて\nキャノンを連射" }
-"ballmode" = { name = "ホウガンモード", description = "敵に合わせて\nホウガンを連投" }
-"swordmode" = { name = "ソードモード", description = "敵に合わせて\nロングソードを連発" }
-"fireplus" = { name = "ファイアプラス", description = "一定時間\n炎属性チップの\n攻撃力＋40" }
-"thunderplus" = { name = "サンダープラス", description = "一定時間\n電気属性チップの\n攻撃力＋40" }
-"aquapower" = { name = "アクアパワー", description = "一定時間\n水属性チップの\n攻撃力が２倍" }
-"woodpower" = { name = "ウッドパワー", description = "一定時間\n木属性チップの\n攻撃力が２倍" }
-"blackweapon" = { name = "ブラックウエポン", description = "バスターを強化\nＨＰが減り続ける" }
-"finalgun" = { name = "ファイナルガン", description = "チャージして\n敵に12連射" }
-"finalgunshot" = { name = "ファイナルガン", description = "敵に連続射撃" }
+"marking" = { name = "マーキング", description = "いちばん前に出て\nてきをおいかける" }
+"cannonmode" = { name = "キャノンモード", description = "てきにあわせて\nキャノンを連射" }
+"ballmode" = { name = "ホウガンモード", description = "てきにあわせて\nホウガンを連発" }
+"swordmode" = { name = "ソードモード", description = "てきにあわせて\nロングソードを連発" }
+"fireplus" = { name = "ファイアプラス", description = "しばらく\n炎属性チップの\n攻撃力+40" }
+"thunderplus" = { name = "サンダープラス", description = "しばらく\n電気属性チップの\n攻撃力+40" }
+"aquapower" = { name = "アクアパワー", description = "しばらく\n水属性チップの\n攻撃力が2ばい" }
+"woodpower" = { name = "ウッドパワー", description = "しばらく\n木属性チップの\n攻撃力が2ばい" }
+"blackweapon" = { name = "ブラックウエポン", description = "バスターがパワーUP\nHPがへりつづける" }
+"finalgun" = { name = "ファイナルガン", description = "チャージして\nてきに12連射" }
+"finalgunshot" = { name = "ファイナルガン", description = "てきに連射" }
 "cannon" = { name = "キャノン", description = "前方のてき1たいを\n攻撃できる\nキャノンほう" }
 "airshot" = { name = "エアシュート", description = "ヒットしたあいてを\n1マスおくへおす\nくうきほう" }
 "crakout" = { name = "クラックアウト", description = "パネルはかい攻撃!\n目の前の1マスを\nけしさってしまう" }
@@ -54,8 +54,8 @@ language = "ja"
 "vulcan1" = { name = "バルカン1", description = "3れんしゃバルカン\nヒットすると1マス\nおくにもかんつう!" }
 "vulcan2" = { name = "バルカン2", description = "5れんしゃバルカン\nヒットすると1マス\nおくにもかんつう!" }
 "vulcan3" = { name = "バルカン3", description = "7れんしゃバルカン\nヒットすると1マス\nおくにもかんつう!" }
-"atk-10" = { name = "アタック+10", description = "次のチップが\n攻撃なら威力+10" }
-"atk-30" = { name = "アタック+30", description = "次のチップが\n攻撃なら威力+30" }
+"atk-10" = { name = "アタック+10", description = "つぎのチップが\n攻撃なら攻撃力+10" }
+"atk-30" = { name = "アタック+30", description = "つぎのチップが\n攻撃なら攻撃力+30" }
 "spreader" = { name = "スプレッドガン", description = "ヒットすると\nまわりの1マスに\nゆうばく!" }
 "heatshot" = { name = "ヒートショット", description = "ヒットすると\nおくの1マスに\nゆうばくする!" }
 "heat-v" = { name = "ヒートブイ", description = "ヒットすると\nななめおく2マスに\nゆうばくする" }
@@ -63,7 +63,7 @@ language = "ja"
 "bubbler" = { name = "バブルショット", description = "ヒットすると\nおくの1マスに\nゆうばくする!" }
 "bub-v" = { name = "バブルブイ", description = "ヒットすると\nななめおく2マスに\nゆうばくする" }
 "bublside" = { name = "バブルサイド", description = "ヒットすると\n上下の2マスに\nゆうばくする" }
-"navi-20" = { name = "ナビ+20", description = "次のチップが\nナビなら攻撃力+20" }
+"navi-20" = { name = "ナビ+20", description = "つぎのチップが\nナビなら攻撃力+20" }
 "meteors1" = { name = "メテオレイン1", description = "前方のちかいてきの\nいるマスにメテオを\n5発ふらせる!" }
 "meteors2" = { name = "メテオレイン2", description = "前方のちかいてきの\nいるマスにメテオを\n5発ふらせる!" }
 "meteors3" = { name = "メテオレイン3", description = "前方のちかいてきの\nいるマスにメテオを\n5発ふらせる!" }
