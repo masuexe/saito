@@ -49,7 +49,8 @@ end
 
 local function load(me: Object, sprite: SpriteAsset)
     me.sprite:load(sprite)
-    me.sprite:set_flip(me.alliance)
+    me.sprite.shadow = if sprite == press then "with_sprite" else "ground"
+    me.sprite:set_flip(bit32.bxor(me.alliance, me.flip))
     me.visible = true
     me.anim, me.anim_loaded = 0, 0xFF
     me:set_coordinates_from_panel()

@@ -112,22 +112,22 @@ pub(crate) fn hit_boxes(
 }
 
 /// Localized UI strings for the EXE4.5 Tactics screen.
-struct TacticsStrings {
+struct TacticsStrings<'a> {
     target_prompt: [&'static str; 2],
     distance_prompt: [&'static str; 2],
-    opponent_prompt: [&'static str; 2],
+    opponent_prompt: [&'a str; 2],
     yes: &'static str,
     no: &'static str,
 }
 
-fn tactics_strings(lang: Option<&str>) -> TacticsStrings {
+fn tactics_strings(lang: Option<&str>) -> TacticsStrings<'static> {
     match lang {
         Some(l) if l.starts_with("zh") => TacticsStrings {
-            target_prompt: ["选择攻击", "目标？"],
+            target_prompt: ["要攻击", "哪个敌人？"],
             distance_prompt: ["与敌人的", "距离是？"],
-            opponent_prompt: ["对手正在更改战术！", "我们也要更改战术吗？"],
-            yes: "是",
-            no: "否",
+            opponent_prompt: ["对手正在变更作战中", "我们是不是也要变更作战呢？"],
+            yes: "确定",
+            no: "取消",
         },
         Some(l) if l.starts_with("en") => TacticsStrings {
             target_prompt: ["Target", "which foe?"],
@@ -266,6 +266,7 @@ pub fn draw<'a>(
             if !seat.draws_shared() {
                 return;
             }
+            let strings = TacticsStrings { opponent_prompt: prompt("opponent", strings.opponent_prompt), ..strings };
             draw_opponent_prompt(b, assets, graphics, gfx, menu, choice, st.cursor_frame(), &strings, dialogue_layer, list, text, problems);
         }
         TacticsPhase::Opening { to_target } => {
@@ -480,7 +481,7 @@ fn draw_prompt_text(assets: &Bundle, menu: Menu, lines: &[&str; 2], layer: &mut 
     let mut white_pal = assets.hud.chatbox.text_palette;
     let ink_idx = assets.hud.dialogue_font.ink() as usize;
     white_pal[ink_idx] = 0x7FFF;
-    // In Chinese, leave equal padding around the four-character first line.
+    // Keep Chinese glyphs clear of the portrait at the left edge.
     let left = if text.strings.language().is_some_and(|lang| lang.starts_with("zh")) { 52 } else { 50 };
     for (k, &line) in lines.iter().enumerate() {
         draw_dialogue_line(layer, &assets.hud, line, x0 + left, 34 + (k as i32) * 14, 108 - left, &white_pal, 0x7FFF, Some(0x2108), true, Plane::Hud, text);
@@ -758,7 +759,7 @@ fn draw_opponent_prompt<'a>(
     menu: Menu,
     choice: u8,
     cursor_frame: u8,
-    strings: &TacticsStrings,
+    strings: &TacticsStrings<'_>,
     dialogue_layer: &mut Layer,
     list: &mut SpriteList<'a>,
     text: &mut TextSink,
@@ -959,7 +960,7 @@ mod tests {
     fn tactics_strings_cover_ja_zh_en_ko() {
         assert_eq!(tactics_strings(None).target_prompt, ["どのてきを", "ねらう?"]);
         assert_eq!(tactics_strings(Some("ja")).distance_prompt, ["てきとの", "まあいは?"]);
-        assert_eq!(tactics_strings(Some("zh-Hans")).yes, "是");
+        assert_eq!(tactics_strings(Some("zh-Hans")).yes, "确定");
         assert_eq!(tactics_strings(Some("en")).no, "No");
         assert_eq!(tactics_strings(Some("ko")).yes, "예");
     }
@@ -1192,12 +1193,38 @@ mod tests {
             let navi = content.defs.navi_by_key(key).unwrap();
             let mut round = setup.clone();
             round.navi_stats[0].navi = navi;
+            if key == "aquaman" {
+                // Give the shot two solid panels to splash across.
+                round.settings.stage = content.stage_by_key("netbattle-1");
+            }
+            if key == "bass" {
+                // The second native command is on R, equip the first (Rapid) on L.
+                let schema = content.defs.schema(content.defs.rules().unwrap().setup);
+                let place = schema.place(schema.index_of("action_l").unwrap());
+                let saito_content_api::FieldType::Enum(names) = place.ty() else { unreachable!() };
+                let shield = names.iter().position(|name| name == "shield").unwrap();
+                round.players[0].rules.as_mut().unwrap().set_at(place, saito_content_api::FieldValue::Enum(shield as _).load()).unwrap();
+            }
             let mut game = Battle::new(round, content.clone());
             renderer.problems.recheck();
             let mut shown = false;
+            let mut captured = None;
             for _ in 0..400 {
                 if game.round.battle_time > 0 {
                     break;
+                }
+                if dump_dir.is_some()
+                    && let Some(phase) = game.tactics.as_ref().map(|t| t.sides[0].phase)
+                    && matches!(phase, TacticsPhase::Target | TacticsPhase::Distance)
+                    && captured != Some(phase)
+                {
+                    captured = Some(phase);
+                    let page = if phase == TacticsPhase::Target { "target" } else { "distance" };
+                    renderer.set_strings(zh.clone());
+                    renderer.set_enhancements(Enhancements { text: true, ..Enhancements::NONE }, Some(vfont.clone()));
+                    dump(&mut renderer, &game, &format!("zh_{key}_{page}"));
+                    renderer.set_enhancements(Enhancements::NONE, None);
+                    renderer.set_strings(None);
                 }
                 if !shown && game.tactics.as_ref().is_some_and(|t| t.sides[0].phase == TacticsPhase::Distance) {
                     dump(&mut renderer, &game, &format!("tactics_{key}"));
@@ -1221,6 +1248,20 @@ mod tests {
                 dump(&mut renderer, &idle, "numberman_digits");
             }
 
+            if key == "bass" {
+                let mut rapid = game.clone();
+                let mut frames = 0;
+                for t in 0..194 {
+                    step(&mut rapid, if t == 0 { keys::L } else { 0 }, 0);
+                    if rapid.objects.get(player).anim == 17 {
+                        frames += 1;
+                        if matches!(frames, 1 | 3 | 7 | 11 | 15 | 18) {
+                            dump(&mut renderer, &rapid, &format!("rapid_{frames}"));
+                        }
+                    }
+                }
+                assert!(frames >= 60, "Forte shooting");
+            }
             let mut guarding = game.clone();
             let guard = content.defs.chip_by_key("guard1").unwrap();
             assert!(guarding.hands[0].push_real_op(guard, 10, 0, 0));
@@ -1264,6 +1305,7 @@ mod tests {
             let projectile = match key {
                 "elecman" => Some("thunder/ball"),
                 "starman" => Some("operator/star"),
+                "aquaman" => Some("operator/aqua-shot"),
                 "metalman" => Some("operator/metal-blade"),
                 "junkman" => Some("operator/junk-press"),
                 "shadowman" => Some("antidmg/shuriken"),
@@ -1271,8 +1313,23 @@ mod tests {
             };
             let mut projectile_frames = 0;
             let mut beam = 0;
+            if key == "aquaman" {
+                use saito_battle::collision::{f1, timer};
+                let c = game.objects.get(game.player(1).unwrap()).collision.unwrap();
+                game.collision.get_mut(c).f1 |= f1::IMMOBILIZED;
+                game.collision.get_mut(c).status_timers[timer::IMMOBILIZE] = 160;
+            }
+            let mut water = 0;
             for tick in 0..304 {
                 step(&mut game, match tick { 0 => keys::R, 235 => keys::L, _ => 0 }, 0);
+                if key == "aquaman" && (water > 0 || game.objects.get(player).anim == 7) {
+                    water += 1;
+                    match water {
+                        6 => dump(&mut renderer, &game, "aqua_launch"),
+                        26 => dump(&mut renderer, &game, "aqua_landing"),
+                        _ => {}
+                    }
+                }
                 if key == "bass" && game.objects.get(player).anim == 15 {
                     beam += 1;
                     if beam == 19 {
@@ -1285,6 +1342,9 @@ mod tests {
                         hidden.objects.get_mut(r).set_visible(false);
                         if renderer.render(&game, [None, None]).pixels != renderer.render(&hidden, [None, None]).pixels {
                             projectile_frames += 1;
+                            if matches!(key, "starman" | "aquaman" | "junkman") {
+                                assert_eq!(game.objects.sprite(r).look.shadow, saito_battle::object::sprite::Shadow::WithSprite, "{key}: first piece is artwork");
+                            }
                             if projectile_frames == (if key == "shadowman" { 5 } else { 14 }) {
                                 dump(&mut renderer, &game, &format!("attack_{key}"));
                             }
@@ -1868,6 +1928,11 @@ mod tests {
         dump(&mut renderer, &b, "tactics_prompt_zh");
         renderer.set_enhancements(hd, Some(vfont.clone()));
         dump(&mut renderer, &b, "tactics_prompt_hd");
+        let mut aqua = b.clone();
+        aqua.stats[0].navi = content.defs.navi_by_key("aquaman").unwrap();
+        let question = renderer.render(&aqua, [None, None]);
+        assert!(question.text.iter().any(|t| t.text == "我们也要变更吧漂？"));
+        dump(&mut renderer, &aqua, "zh_aquaman_opponent");
         let prompt = renderer.render(&b, [None, None]);
         let strings = tactics_strings(Some("zh-Hans"));
         let row = |word: &str| prompt.text.iter().find(|t| t.text == word).unwrap().rect.y;

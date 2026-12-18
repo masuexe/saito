@@ -594,7 +594,7 @@ function ai.controller(side: number, navi: Object, s: State): "nothing" | "chip"
         if enemy ~= nil then
             local spec = skills.command(side, action)
             local move = spec.move
-            if move == "sword" then
+            if move == "sword" or move == "aqua" then
                 dist = 2
             elseif move == "spin" or move == "fist" or move == "hammer" then
                 dist = 1

@@ -255,18 +255,15 @@ sequence("press", 4, 105, function(me, _, t)
     end
 end)
 
--- 52, 6B, 6C. The water jet also hits the cell behind the first body.
-attack("aqua", 15, 4, 1, 1, 16, function(me)
-    for i = 1, 5 do
-        local x = me.panel_x + i * me.facing
-        if not field.valid(x, me.panel_y) then break end
-        if bit32.btest(field.flags(x, me.panel_y), if me.alliance == 0 then 0x15800000 else 0x2A800000) then
-            strike(me, x, me.panel_y, 2)
-            strike(me, x + me.facing, me.panel_y, 2)
-            break
-        end
+-- 080BDBA6. The projectile continues through the recovery animation.
+local aqua = require("./aqua")
+sequence("aqua", 15, 48, function(me, _, t)
+    if t == 17 then
+        me:set_animation(7)
+        aqua.launch(me)
+    elseif t == 28 then
+        me:set_animation(0)
     end
-    battle.play_sound(shoot)
 end)
 attack("forest", 15, 20, 3, 12, 20, function(me, s, i)
     local y = (s.y - 1 + i) % 3 + 1
@@ -284,6 +281,7 @@ local star = new.kind {
     update = function(me: Object)
         if me.lifecycle == "init" then
             me.sprite:load(star_sprite)
+            me.sprite.shadow = "with_sprite"
             me.sprite:set_flip(me.alliance)
             me.anim, me.anim_loaded = 0, 0xFF
             me.visible = true
@@ -293,9 +291,16 @@ local star = new.kind {
             battle.play_sound(star_sound)
             me:set_lifecycle("update")
         elseif me.lifecycle == "update" then
-            field.highlight(me.panel_x, me.panel_y)
             me.timer -= 1
+            if bit32.band(40 - me.timer, 4) == 0 then field.highlight(me.panel_x, me.panel_y) end
             if me.timer < 32 then
+                -- 080A8248 snapshots the position before this tick's move.
+                if (32 - me.timer) % 3 == 0 then
+                    battle.afterimage(me, me.pos, {
+                        sprite = star_sprite, anim = 0, flip = me.alliance, lifetime = 12,
+                        color_shader = 0xC1, shadow = "with_sprite",
+                    })
+                end
                 local p = me.pos
                 me.pos = Vec3.new(p.x + me.facing * 0x4_0000, p.y, p.z - 0x5_0000)
             end
@@ -454,7 +459,9 @@ sequence("rapid", 17, 84, function(me, _, t)
             aim(me, enemy, 8)
         end
         local p = me.pos
-        battle.effect(Vec3.new(p.x + me.facing * 0x1A_0000, p.y, 0x28_0000), muzzle, me.alliance)
+        -- 080C0D38 draws effect 6D at the end of the barrel in animation 17.
+        local tip = Vec3.new(p.x + me.facing * 0x1A_0000, p.y, p.z + 0x28_0000)
+        battle.effect(battle.jitter(0x1F, tip), muzzle, me.alliance)
     elseif t == 65 then
         me:set_animation(0)
     end

@@ -243,6 +243,7 @@
 # and his shots.
 "bass/controller" = { pool = "effect", index = 0x76, scratch_position = true }
 "bass/navi" = { pool = "actor", index = 0x4F }
+"operator/aqua-shot" = { pool = "attack", index = 0x23 }
 "operator/star" = { pool = "attack", index = 0xA5 }
 "operator/metal-blade" = { pool = "attack", index = 0x8F }
 "operator/junk-press" = { pool = "attack", index = 0x69 }

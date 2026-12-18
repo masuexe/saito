@@ -2521,3 +2521,86 @@ fn elecman_sends_one_homing_ball_instead_of_three_row_hits() {
     assert!(hit.unwrap() > launch.unwrap() + 30);
     assert_eq!(hp - b.objects.get(enemy).hp, 60);
 }
+
+#[test]
+fn bass_rapid_keeps_its_variant_and_pairs_each_muzzle_flash_with_two_bursts() {
+    use saito_content_api::{AssetKind, keys::local};
+    let desc = STARTER_FOLDER_TOML.replace("megaman", "bass")
+        .replace("[left]", "[left]\naction_l = \"shield\"")
+        .replace("[right]", "[right]\naction_l = \"shield\"")
+        .replace("[[round]]", "[[round]]\nstage = \"netbattle-1\"");
+    for side in 0..2 {
+        let mut b = start_battle(&desc, 7);
+        advance_to_fight(&mut b);
+        let user = b.player(side).unwrap();
+        let mut flashes = Vec::new();
+        let mut bursts = 0;
+        let mut shots = 0;
+        for tick in 0..260 {
+            let input = if tick == 0 { keys::L } else { 0 };
+            step(&mut b, if side == 0 { input } else { 0 }, if side == 1 { input } else { 0 });
+            for r in b.objects.in_order() {
+                let obj = b.objects.get(r);
+                if b.local_kind_key(r) == "bass/shot" && obj.timer == 1 {
+                    assert_eq!(obj.action, 2);
+                    shots += 1;
+                }
+                let s = b.objects.sprite(r);
+                let Some(id) = s.id.filter(|_| s.steps == 1) else { continue };
+                match local(b.content.assets.name(AssetKind::Sprite, id.0).unwrap()) {
+                    "rapid-burst" => bursts += 1,
+                    "hit-sparks" if s.anim == 8 => {
+                        let p = b.objects.get(user).pos;
+                        let dx = ((obj.pos.x - p.x) >> 16) * if side == 0 { 1 } else { -1 };
+                        let dz = (obj.pos.z - p.z) >> 16;
+                        assert!((10..=42).contains(&dx) && (25..=56).contains(&dz));
+                        flashes.push((dx, dz));
+                    }
+                    _ => {}
+                }
+            }
+        }
+        assert_eq!((shots, flashes.len(), bursts), (16, 8, 16), "side {side}");
+        assert!(flashes.windows(2).any(|pair| pair[0] != pair[1]));
+    }
+}
+
+#[test]
+fn aqua_shot_arcs_two_panels_then_cracks_only_the_landing_panel() {
+    use saito_battle::collision::{f1, timer};
+    let desc = STARTER_FOLDER_TOML.replace("megaman", "aquaman")
+        .replace("[[round]]", "[[round]]\nstage = \"netbattle-1\"");
+    for side in 0..2 {
+        let mut b = start_battle(&desc, 7);
+        advance_to_fight(&mut b);
+        let user = b.player(side).unwrap();
+        let victim = b.player(1 - side).unwrap();
+        let c = b.objects.get(victim).collision.unwrap();
+        b.collision.get_mut(c).f1 |= f1::IMMOBILIZED;
+        b.collision.get_mut(c).status_timers[timer::IMMOBILIZE] = 400;
+        let hp = b.objects.get(victim).hp;
+        let mut flight = Vec::new();
+        let mut landing = None;
+        for tick in 0..170 {
+            let input = if tick == 0 { keys::R } else { 0 };
+            step(&mut b, if side == 0 { input } else { 0 }, if side == 1 { input } else { 0 });
+            if let Some(r) = b.objects.in_order().find(|&r| b.local_kind_key(r) == "operator/aqua-shot") {
+                let o = b.objects.get(r);
+                if o.action == 4 {
+                    landing = Some(o.panel);
+                } else if landing.is_none() {
+                    assert_eq!(b.objects.get(victim).hp, hp);
+                    let dir = if side == 0 { 1 } else { -1 };
+                    flight.push(((o.pos.x - b.objects.get(user).pos.x) * dir, o.pos.z));
+                }
+            }
+        }
+        assert_eq!(flight.len(), 20);
+        assert!(flight.windows(2).all(|pair| pair[1].0 - pair[0].0 == 0x2cccc && pair[1].1 < pair[0].1));
+        let p = landing.unwrap();
+        let panel = |x| b.game_rules().panels.name(b.field.panel(x, p.y).unwrap().kind);
+        assert_eq!(panel(p.x), "cracked");
+        assert_eq!(panel(if side == 0 { p.x + 1 } else { p.x - 1 }), "normal");
+        assert_eq!(hp - b.objects.get(victim).hp, 60);
+    }
+}
