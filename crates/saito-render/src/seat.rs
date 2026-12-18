@@ -408,7 +408,16 @@ impl Mirror {
             None => {
                 return match self.block(item.rect.x + item.rect.w / 2, item.rect.y + item.rect.h / 2) {
                     Some(b) if holds(b, item.rect) => vec![moved(item, self.shift(b))],
-                    Some(b) => vec![flip(item.clone()), in_block(item, b)],
+                    Some(b) => {
+                        let hole = b.area.offset(self.shift(b), 0);
+                        let flipped = flip(item.clone());
+                        let mut out: Vec<TextItem> = outside_rect(flipped.clip.intersect(flipped.rect), hole)
+                            .into_iter()
+                            .map(|clip| TextItem { clip, ..flipped.clone() })
+                            .collect();
+                        out.push(in_block(item, b));
+                        out
+                    }
                     None => vec![flip(item)],
                 };
             }
@@ -470,6 +479,30 @@ fn flipped_in(item: TextItem, span: i32) -> TextItem {
 /// A clip moved `dx` right (the whole screen's stays the screen).
 fn moved_clip(clip: Rect, dx: i32) -> Rect {
     if clip == Rect::SCREEN { clip } else { clip.offset(dx, 0) }
+}
+
+/// The strips of `r` outside `hole`.
+fn outside_rect(r: Rect, hole: Rect) -> Vec<Rect> {
+    let hit = r.intersect(hole);
+    if hit.is_empty() {
+        return vec![r];
+    }
+    let mut out = Vec::new();
+    let (rx1, ry1) = (r.x + r.w, r.y + r.h);
+    let (hx1, hy1) = (hit.x + hit.w, hit.y + hit.h);
+    if hit.y > r.y {
+        out.push(Rect::new(r.x, r.y, r.w, hit.y - r.y));
+    }
+    if hy1 < ry1 {
+        out.push(Rect::new(r.x, hy1, r.w, ry1 - hy1));
+    }
+    if hit.x > r.x {
+        out.push(Rect::new(r.x, hit.y, hit.x - r.x, hit.h));
+    }
+    if hx1 < rx1 {
+        out.push(Rect::new(hx1, hit.y, rx1 - hx1, hit.h));
+    }
+    out
 }
 
 /// The columns of a sprite part that draw (from the first with a pixel to
@@ -677,5 +710,23 @@ mod tests {
         let wide = Size::new(336, 160);
         assert_eq!(seats[0].clip(&b, layers, &seats, wide), Some([0, 168]));
         assert_eq!(seats[1].clip(&b, layers, &seats, wide), Some([168, 336]));
+    }
+
+    #[test]
+    fn overhanging_drawn_item_never_paints_flipped_copy_over_moved_block() {
+        let m = Mirror::new(vec![Block::whole(Rect::new(8, 120, 79, 48))]).spanning(120);
+        let drawn = crate::textlayer::Drawn { pieces: Vec::new(), cells: None, off: None, hash: 0 };
+        let item = crate::shapes::item(drawn, (72, 120), (16, 16));
+        let out = m.item(item);
+        let moved_block = Rect::new(33, 120, 79, 48);
+        // The moved copy stays clipped to the block, and any flipped margin strip
+        // stays strictly outside the moved block so slot 0 (x=33..49) is never clobbered.
+        let flipped: Vec<_> = out.iter().filter(|it| it.rect.x == 32).collect();
+        assert_eq!(flipped.len(), 1);
+        assert!(flipped[0].clip.intersect(moved_block).is_empty());
+        assert_eq!(flipped[0].clip, Rect::new(32, 120, 1, 16));
+        let moved: Vec<_> = out.iter().filter(|it| it.rect.x == 97).collect();
+        assert_eq!(moved.len(), 1);
+        assert_eq!(moved[0].clip, Rect::new(97, 120, 15, 16));
     }
 }
