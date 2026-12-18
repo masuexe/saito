@@ -41,16 +41,16 @@ local made = bomb.make {
 -- A thrower that throws a bomb of `variant` (0x080CE2B8), null-element.
 bombs.thrower = made.thrower
 
--- The navis that throw with nothing in hand (NaviStats +0x23: 5 and 10), and MegaMan's number.
+-- The navis that throw with nothing in hand (NaviStats +0x23: 5 and 10).
 local EMPTY_HANDED: { number } = { 5, 10 }
-local NAVI_NUMBER = 0
 
 local LOOK: ThrowLook = {
     sound = asset.sound("minibomb-throw"),
     attachment = attachment.kind,
     -- 0x080EB436: EXE4's own attachment in the related slot, but in the hands of navis 5 and 10.
     hold = function(me: Object, held: AttachmentLook, anim: number)
-        if not table.find(EMPTY_HANDED, NAVI_NUMBER) then
+        local index: number = attachment.navi_index(me)
+        if not table.find(EMPTY_HANDED, index) then
             attachment.attach(me, held, "related", anim)
         end
     end,

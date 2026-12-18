@@ -18,7 +18,6 @@ local swords = {}
 
 -- The navi's number: what it holds animates by it (NaviStats +0x23, MegaMan's 0); ProtoSoul's blade (its animation 13)
 -- and its swords' hit modifier (0x080EB7FE's rows of the swords' variants).
-local NAVI_NUMBER = 0
 local PROTOSOUL_BLADE, PROTOSOUL_HIT_MOD = 13, 1
 
 -- In ProtoSoul (NaviStats +0x24 7).
@@ -56,7 +55,7 @@ local STEPS: SlashSteps = {
 -- The blade's animation as a sword holds it (the slash's 0x080EB628, SonicBom's 0x080ED8A0, Z Saver's 0x080EE820): in
 -- ProtoSoul (NaviStats +0x24 7) 13, else the navi's number.
 function swords.blade_anim(me: Object): number
-    return if in_protosoul(me) then PROTOSOUL_BLADE else NAVI_NUMBER
+    return if in_protosoul(me) then PROTOSOUL_BLADE else attachment.navi_index(me)
 end
 
 local GAME: SlashGame = {

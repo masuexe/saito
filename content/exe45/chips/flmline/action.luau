@@ -11,9 +11,6 @@ local flame_line_burner_sprite = asset.sprite("flame-line-burner")
 
 local flmline = {}
 
--- The navi's number: what it holds animates by it (NaviStats +0x23, MegaMan's 0).
-local NAVI_NUMBER = 0
-
 local BURNER = attachment.look { sprite = flame_line_burner_sprite, palette = 0 }
 -- The ticks each flame burns (the chips' parameters' second byte: 40 for all of them).
 local BURNS = 0x28
@@ -49,7 +46,7 @@ function flmline.action(id: string, flames: Flames): Action
             me:open_counter_window()
             s.timer = HOLD_TICKS
             me:set_status("using_action", true)
-            attachment.attach(me, BURNER, "related", 3 * NAVI_NUMBER)
+            attachment.attach(me, BURNER, "related", 3 * attachment.navi_index(me))
             me.step_init = 4
         end
         if s.timer == FIRE_AT then

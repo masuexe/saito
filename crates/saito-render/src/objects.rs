@@ -772,7 +772,14 @@ pub fn queue_objects<'a>(
             let Some((parts, tiles, set)) = crate::lookups::frame_parts(sheet, frame) else { continue };
             let look = b.look_for(r, view.side());
             let tactics_white = flash.is_some_and(|target| {
-                r == target || (is(b, o, EngineKind::FormOverlay) && o.related[0] == Some(target))
+                if r == target {
+                    return true;
+                }
+                // Only the worn layers, including WindMan's second one.
+                // Attacks and charge effects also point to their owner.
+                o.related[0] == Some(target) && b.objects.get(target).related[1].is_some_and(|first| {
+                    r == first || b.objects.get(first).related[1] == Some(r)
+                })
             });
             let is_white = look.white || tactics_white;
             // The palette offset the sprite holds: the first part's of the

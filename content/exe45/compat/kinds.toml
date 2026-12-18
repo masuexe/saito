@@ -207,6 +207,7 @@
 "windmn-ds/controller" = { pool = "effect", index = 0x46, scratch_position = true }
 "windman/navi" = { pool = "actor", index = 0x34 }
 "windman/swirl" = { pool = "actor", index = 0x5C }
+"windman/rotors" = { pool = "actor", index = 0x5C }
 "windman/tornado" = { pool = "attack", index = 0x6B }
 "windman/sand" = { pool = "attack", index = 0x6C }
 # VideoMan's chips (action 0x0C's variant 0x34, 0x080E8C56): each chip's controller (the content's own; the original's

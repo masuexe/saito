@@ -268,12 +268,28 @@ impl Pictures {
         kept(&self.faces, form, || self.plain_face(form))
     }
 
-    /// A navi's 32x16 face: its own, else its starting form's mugshot, else its
+    /// The operator selection is authoritative even while the editor is
+    /// rebuilding its preview battle. BR4J uses a fixed emblem per navi.
+    pub fn build_face(&self, navi: NaviHandle, checked: &saito_match::build::Checked) -> Face {
+        if self.ready.content().game() == "exe45" {
+            Face::Navi(navi)
+        } else {
+            checked.face().unwrap_or(Face::Navi(navi))
+        }
+    }
+
+    /// A navi's emblem in EXE4.5, otherwise its 32x16 face: its own, else its starting form's mugshot, else its
     /// starting form's battle sprite frame (for games without emotion-window mugshots).
     pub fn navi(&self, navi: NaviHandle) -> slint::Image {
         let content = self.ready.content();
         kept(&self.navis, navi, || {
             let graphics = self.graphics.view();
+            if content.game() == "exe45"
+                && let Some(emblem) = graphics.bundle().custom.emblem(&content.defs.navi(navi).key)
+                && let Some(image) = pictures::image(&emblem.tiles, 2, 2, &emblem.palette)
+            {
+                return Some(image);
+            }
             let own = saito_render::lookups::navi_face(&graphics, content, navi, &mut Default::default());
             own.and_then(|(tiles, palettes, _)| pictures::image(tiles, 4, 2, palettes.first()?)).or_else(|| {
                 let form_handle = saito_match::Side::fresh_stats(content, navi).starting_form;
@@ -316,6 +332,28 @@ mod tests {
             let pixels = rgba.as_slice();
             assert_eq!(pixels[6].r, 1);
             assert_eq!((pixels[4].r, pixels[5].r), if tick < 2 { (0, 2) } else { (3, 0) });
+        }
+    }
+
+    #[test]
+    fn exe45_builds_use_the_selected_operators_emblem() {
+        use saito_frontend::game;
+        if std::env::var_os("SAITO_EXE45_ROM").is_none() {
+            return;
+        }
+        let loaded = game::load("exe45", &game::Options { sound: false, ..Default::default() }).unwrap();
+        let games = crate::games::Games::read_of(vec![("exe45", loaded)]);
+        let pictures = Pictures::new(games.read("exe45").unwrap());
+        let content = pictures.ready.content();
+        let operators = saito_match::navis(content, "exe45");
+        assert_eq!(operators.len(), 21);
+        for navi in operators {
+            let key = &content.defs.navi(navi).key;
+            let emblem = pictures.graphics.view().bundle().custom.emblem(key).unwrap();
+            let expected = pictures::image(&emblem.tiles, 2, 2, &emblem.palette).unwrap();
+            let actual = pictures.navi(navi).to_rgba8().unwrap();
+            assert_eq!((actual.width(), actual.height()), (16, 16), "{key}");
+            assert_eq!(actual.as_bytes(), expected.rgba.as_slice(), "{key}");
         }
     }
 

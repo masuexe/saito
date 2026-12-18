@@ -147,6 +147,7 @@ seek-bomb = "10-24"  # the SeekBoms' bomb: attack 0x8D's init (0x080DED8C)
 heart = "10-26"
 twin-fang = "10-27"  # the TwnFngs' fang: attack 0x51's init (0x080D79E6)
 windman-swirl = "10-28"  # the swirl WindMan's soul image holds: attachment row 0x34 (0x080CD524), 0x080E36AC's for WindMan (0x080E3682); the one on WindMan's head: actor 0x5C's sprite row 2 (0x080CCC94)
+windman-rotors = "10-29"  # BR4J 08091294, actor 5C row 3
 prop-bomb = "10-2b"  # the PropBoms' bomb: attack 0x8C's init (0x080DEBA0)
 windman-tornado = "10-2f"  # WindMan's tornadoes: attack 0x6B's init (0x080DAC90)
 boulder = "10-31"  # the stages' boulder: attack object #0x6E's init (0x080DB114), the actor lists' entry type 3

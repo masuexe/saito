@@ -41,9 +41,6 @@ type State = {
     beam: Object?,
 }
 
--- The navi's number: what it holds animates by it (NaviStats +0x23, MegaMan's 0).
-local NAVI_NUMBER = 0
-
 local ANIM = 13
 local SOUND = asset.sound("gundels1")
 local WIND_UP_TICKS, RECOVER_TICKS = 6, 10
@@ -85,7 +82,7 @@ function gunsol.action(spec: Spec): Action
             me:set_status("using_action", true)
             me.anim, me.anim_loaded = ANIM, 0xFF
             me:open_counter_window()
-            attachment.attach(me, spec.gun, "related", 3 * NAVI_NUMBER)
+            attachment.attach(me, spec.gun, "related", 3 * attachment.navi_index(me))
             battle.play_sound(SOUND)
             s.timer = WIND_UP_TICKS
             me.step_init = 4

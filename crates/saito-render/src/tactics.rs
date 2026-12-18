@@ -238,6 +238,18 @@ pub fn draw<'a>(
     let strings = tactics_strings(text.strings.language());
 
     let key = &b.content.defs.navi(b.stats[seat.side as usize & 1].navi).key;
+    // BR4J 0876C944 provides two lines for each prompt, per operator.
+    // Use the local seat's navi even when the target is another player.
+    let prompt = |action: &str, fallback| {
+        if text.strings.language().is_some_and(|lang| lang.starts_with("en") || lang.starts_with("ko")) {
+            return fallback;
+        }
+        text.strings.lettering(&b.content, &format!("tactics.{key}.{action}"))
+            .and_then(|line| line.split_once('\n'))
+            .map_or(fallback, |(top, bottom)| [top, bottom])
+    };
+    let target = prompt("target", strings.target_prompt);
+    let distance = prompt("distance", strings.distance_prompt);
     let window = gfx.window_palettes.iter().find(|(navi, _)| navi == key).map_or(gfx.window_palette, |(_, p)| *p);
     let cursor = assets.custom.emblem(key).map_or(gfx.obj_palette, |e| e.palette);
     let menu = Menu::new(seat, hud_layer.size(), text.draws_shapes(), window, cursor);
@@ -258,7 +270,7 @@ pub fn draw<'a>(
         TacticsPhase::Target => {
             draw_window_frame(gfx, menu, true, WINDOW_MAX_HEIGHT, hud_layer, text);
             draw_window_header_sprites(b, assets, graphics, gfx, menu, list, text, problems);
-            draw_prompt_text(assets, menu, &strings.target_prompt, hud_layer, text);
+            draw_prompt_text(assets, menu, &target, hud_layer, text);
             draw_target_list(b, assets, gfx, menu, st, hud_layer, list, text);
             // A field arrow must not cover the other player's choices.
             let other = &tactics_state.sides[(seat.side ^ 1) as usize];
@@ -279,7 +291,7 @@ pub fn draw<'a>(
         TacticsPhase::Distance => {
             draw_window_frame(gfx, menu, false, WINDOW_MAX_HEIGHT, hud_layer, text);
             draw_window_header_sprites(b, assets, graphics, gfx, menu, list, text, problems);
-            draw_prompt_text(assets, menu, &strings.distance_prompt, hud_layer, text);
+            draw_prompt_text(assets, menu, &distance, hud_layer, text);
             let distance = if seat.both() { st.distance } else { distance_preview.unwrap_or(st.distance) };
             draw_distance_cursor(gfx, menu, distance, st.cursor_frame(), list, text);
         }
@@ -287,7 +299,7 @@ pub fn draw<'a>(
             // Keep the top half of the Tactics window visible behind the chatbox (`BR4J 0x080205DC`).
             draw_window_frame(gfx, menu, return_to_target, WINDOW_MAX_HEIGHT, hud_layer, text);
             draw_window_header_sprites(b, assets, graphics, gfx, menu, list, text, problems);
-            let prompt = if return_to_target { &strings.target_prompt } else { &strings.distance_prompt };
+            let prompt = if return_to_target { &target } else { &distance };
             draw_prompt_text(assets, menu, prompt, hud_layer, text);
         }
         TacticsPhase::ChipInfo { slot, .. } => {
@@ -1092,7 +1104,7 @@ mod tests {
 
         // In the target menu a navi's extra layer flashes with its body.
         // Compare against the same frame with only that layer hidden.
-        for key in ["bass", "fireman", "knightman"] {
+        for key in ["bass", "fireman", "knightman", "numberman", "aquaman", "windman", "metalman"] {
             let mut round = setup.clone();
             let navi = content.defs.navi_by_key(key).unwrap();
             for stats in &mut round.navi_stats {
@@ -1117,8 +1129,12 @@ mod tests {
                 let normal = renderer.render(&game, [None, None]).pixels;
                 let bare = renderer.render(&hidden, [None, None]).pixels;
                 let mut changed = normal.iter().zip(bare).filter_map(|(&a, b)| (a != b).then_some(a)).peekable();
-                assert!(changed.peek().is_some(), "{key}: missing layer");
-                assert_eq!(changed.all(|pixel| pixel & 0x7fff == 0x7fff), white, "{key}: target shade");
+                // 10-06 starts with a blank frame for 25 ticks. NumberMan's
+                // first digits appear only after the menu closes.
+                if key != "numberman" {
+                    assert!(changed.peek().is_some(), "{key}: missing layer");
+                    assert_eq!(changed.all(|pixel| pixel & 0x7fff == 0x7fff), white, "{key}: target shade");
+                }
                 let phase = if white { "flash" } else { "normal" };
                 renderer.set_strings(zh.clone());
                 renderer.set_enhancements(Enhancements { text: true, ..Enhancements::NONE }, Some(vfont.clone()));
@@ -1158,6 +1174,42 @@ mod tests {
                 step(&mut game, input[0], input[1]);
             }
             assert!(shown, "{key}: opening tactics");
+            let player = game.player(0).unwrap();
+            if key == "numberman" {
+                let mut idle = game.clone();
+                let face = idle.objects.get(player).related[1].unwrap();
+                for _ in 0..28 {
+                    step(&mut idle, 0, 0);
+                }
+                let mut blank = idle.clone();
+                blank.objects.get_mut(face).set_visible(false);
+                let shown = renderer.render(&idle, [None, None]).pixels;
+                assert!(shown != renderer.render(&blank, [None, None]).pixels, "missing NumberMan digits");
+                dump(&mut renderer, &idle, "numberman_digits");
+            }
+
+            let mut firing = game.clone();
+            let vulcan = content.defs.chip_by_key("vulcan1").unwrap();
+            assert!(firing.hands[0].push_real_op(vulcan, 10, 0, 0));
+            let mut phases = [false; 3];
+            for _ in 0..180 {
+                step(&mut firing, 0, 0);
+                let Some(gun) = firing.objects.get(player).related[0] else { continue };
+                let sprite = firing.objects.sprite(gun);
+                if sprite.id.is_none() {
+                    continue;
+                }
+                assert_eq!(sprite.anim / 3, content.identity(content.navi(navi).identity).record.ai_index, "{key} Vulcan");
+                let phase = usize::from(sprite.anim % 3);
+                if !phases[phase] {
+                    dump(&mut renderer, &firing, &format!("vulcan_{key}_{phase}"));
+                    phases[phase] = true;
+                }
+                if phases == [true; 3] {
+                    break;
+                }
+            }
+            assert_eq!(phases, [true; 3], "{key}: Vulcan phases");
             let mut saw_charge = false;
             let mut saw_full = false;
             for tick in 0..270 {

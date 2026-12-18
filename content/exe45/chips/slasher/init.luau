@@ -37,8 +37,6 @@ local SEARCH = {
 local ROW = 2
 local Z = 0x10_0000
 local SLASH_TICKS, SLASH_AT, RECOVER_TICKS = 0x15, 0x0C, 5
--- The navi's number: the blade animates by it (NaviStats +0x23, MegaMan's 0).
-local NAVI_NUMBER = 0
 
 -- 0x0800D432: the column, or 0: from the side's back column (0x0800D484: 1 or 6) toward its facing.
 local function find(me: Object): number

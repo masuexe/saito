@@ -128,7 +128,7 @@ local function barrage(me: Object)
         me:set_animation(0x12)
     elseif t == 1 then
         battle.play_sound(shot)
-        attachment.attach(me, attachment.muzzle_flash, "held", 0, true)
+        attachment.attach(me, attachment.muzzle_flash, "held", attachment.navi_index(me), true)
         local box = battle.hitbox(me, {
             panel_x = enemy.panel_x,
             panel_y = enemy.panel_y,

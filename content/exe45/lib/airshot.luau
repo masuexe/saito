@@ -17,14 +17,13 @@ local airshot = {}
 airshot.shooter = attachment.look { sprite = air_shooter_sprite, palette = 0 }
 
 -- The shooter's animation: NaviStats +0x23, the navi's number (MegaMan's 0).
-local NAVI_NUMBER = 0
 
 local LOOK: AirShotLook = {
     -- 0x080ECBC6.
     sound = asset.sound("spreader"),
     -- 0x080ECBB0: (navi << 8) | row, the attachment in +0x4C (0x080CD6E0).
     hold = function(me: Object, look: AttachmentLook, which: Slot)
-        attachment.attach(me, look, which, NAVI_NUMBER)
+        attachment.attach(me, look, which, attachment.navi_index(me))
     end,
     projectiles = projectile,
     anim = 12,

@@ -153,7 +153,7 @@ impl Tab for Navi {
         let chosen = draft.side().navi(&content);
         let ui = shell.ui();
         let view = ui.global::<NaviView>();
-        let face = draft.checked.face().unwrap_or(saito_match::build::Face::Navi(chosen));
+        let face = kit.pictures.build_face(chosen, &draft.checked);
         let frames = kit.pictures.navi_idle(&face);
         // (Its stats as the overview says them: HP, then those of its game's rules' own it has.)
         let side = draft.side().clone();

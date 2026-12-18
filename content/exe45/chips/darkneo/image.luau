@@ -102,7 +102,7 @@ local function attack(me: Object)
     end
     if init ~= 1 then
         me.anim = ATTACK_ANIM
-        attachment.attach(me, CHARGER, "related", RAISED_ANIM, true)
+        attachment.attach(me, CHARGER, "related", 2 * attachment.navi_index(me) + RAISED_ANIM, true)
         me.timer2 = WAVES
         battle.play_sound(RAISE)
         me.timer = BETWEEN
@@ -118,7 +118,7 @@ local function attack(me: Object)
     if me.timer2 == WAVES then
         local charger = me.related1
         if charger then
-            charger.anim = FIRED_ANIM
+            charger.anim = 2 * attachment.navi_index(me) + FIRED_ANIM
         end
     end
     local left = me.timer2 - 1

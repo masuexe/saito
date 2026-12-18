@@ -2249,10 +2249,12 @@ fn confirming_a_chip_while_moving_clears_charge_immediately() {
 
 #[test]
 fn player_layers_leave_with_the_deleted_navi() {
-    for key in ["bass", "fireman", "knightman"] {
+    for key in ["bass", "fireman", "knightman", "numberman", "aquaman", "windman", "metalman"] {
         let mut b = operator_battle(key);
         let owner = b.player(0).unwrap();
         let layer = b.objects.get(owner).related[1].unwrap();
+        let second = b.objects.get(layer).related[1];
+        assert_eq!(second.is_some(), key == "windman");
         b.objects.get_mut(owner).hp = 1;
         let hit = b.content.defs.chip_by_key("protoman").unwrap();
         assert!(b.hands[1].push_real_op(hit, 100, 0, 0));
@@ -2264,5 +2266,8 @@ fn player_layers_leave_with_the_deleted_navi() {
         }
         assert!(!b.objects.is_allocated(owner), "{key}: not deleted");
         assert!(!b.objects.is_allocated(layer), "{key}: orphaned layer");
+        if let Some(extra) = second {
+            assert!(!b.objects.is_allocated(extra), "{key}: orphaned second layer");
+        }
     }
 }

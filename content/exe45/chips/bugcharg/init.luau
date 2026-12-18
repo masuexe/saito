@@ -52,7 +52,7 @@ local ACTOR = common_actor.make {
     stand_anim = 10,
     raise_anim = 13,
     raise = function(me: Object)
-        attachment.attach(me, CHARGER, "held", CHARGER_ANIM, true)
+        attachment.attach(me, CHARGER, "held", 2 * attachment.navi_index(me) + CHARGER_ANIM, true)
     end,
     raise_sound = asset.sound("tops"),
     shot_sound = asset.sound("wood-strike"),

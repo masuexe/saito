@@ -7,10 +7,17 @@
 -- shader, white flash, blending and flip; it runs while dimmed (header flag 0x10) but not while paused. What it shows is a
 -- look (`attachment.look { sprite, palette, lift }`, a row); `attachment.attach(owner, look, slot, anim)`.
 
+local roster = require("../navis/roster")
 local slot = require("@exelib/slot")
 local muzzle_flash_sprite = asset.sprite("muzzle-flash")
 
 local attachment = {}
+
+-- BR4J uses the owner's NaviStats +0x23 to select the animation group
+-- on each weapon sheet. Indices 13 and 14 are reserved in every group.
+function attachment.navi_index(owner: Object): number
+    return roster[battle.navi(owner.alliance).navi.id].index
+end
 
 type State = {
     slot: Slot,

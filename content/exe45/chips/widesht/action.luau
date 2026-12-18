@@ -25,9 +25,6 @@ local WAVE = wave.make_kind {
 
 local SHOOTER = attachment.look { sprite = wide_shooter_sprite, palette = 0 }
 
--- The navi's number: what it holds animates by it (NaviStats +0x23, MegaMan's 0).
-local NAVI_NUMBER = 0
-
 local ANIM = 13
 local FIRST_TICKS, INTERVAL, RECOVER_TICKS = 5, 0x0E, 0x14
 
@@ -49,7 +46,7 @@ function widesht.action(id: string, variant: WaveVariant, waves: number): Action
     local function raise(me: Object, s: State)
         me:set_animation(ANIM)
         me:open_counter_window()
-        attachment.attach(me, SHOOTER, "related", 2 * NAVI_NUMBER)
+        attachment.attach(me, SHOOTER, "related", 2 * attachment.navi_index(me))
         me:set_status("using_action", true)
         me.step, me.step_init = 4, 0
         s.waves = waves
