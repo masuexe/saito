@@ -34,7 +34,6 @@ local OFFSETS_VERTICAL: { { number } } = { { 0, -1 }, { 0, 1 } }
 
 export type State = {
     stance: number,
-    charge_ticks: number,
     ai_wait: number,
     attack_stuck: number,
     burst_mode: number,
@@ -269,15 +268,60 @@ local function schedule_attack(s: State, ready: boolean)
     end
 end
 
+local function binding(side: number, stance: number): string?
+    if stance == 0 then return nil end
+    local setup = rules.setup_of(side)
+    return if stance == 1 then setup.action_r else setup.action_l
+end
+
+local function clear_charge(navi: Object)
+    navi.charge_counter, navi.charge_source, navi.charge_level = 0, 0, 0
+end
+
+-- 080280D0: both shoulder buttons charge source 2, using the bound
+-- command's delay. Share the actor counter with its glow and hit resets.
+-- 08027EBE: FinalGun temporarily owns the same source for 120 ticks.
+function ai.tick_charge(side: number, stance: number)
+    local navi = battle.player(side)
+    if navi == nil then return end
+    local op = operation.of(side)
+    local action = binding(side, stance)
+    local current = navi:navi_action()
+    local ticks, delay = 0, 0
+    if op.mode == chips.finalgun then
+        delay = operation.GUN_CHARGE
+        ticks = delay - op.gun_ticks
+    elseif op.mode == nil and action ~= nil and (current == "idle" or current == "move") and navi:next_chip() == nil then
+        delay = skills.command(side, action).ticks
+        ticks = math.min(delay, navi.charge_counter + 1)
+    end
+    if delay == 0 or navi:status("dead") then
+        clear_charge(navi)
+        return
+    end
+    -- 0800C57A: the first nine ticks have no glow. Engine level 2 is
+    -- BR4J level 3 (full), selecting animation 2 of effect 5.
+    navi.charge_counter = ticks
+    navi.charge_source = 2
+    navi.charge_level = if ticks >= delay then 2 elseif ticks >= 10 then 1 else 0
+end
+
+function ai.cancel_stance_charge(side: number)
+    local navi = battle.player(side)
+    if navi ~= nil and operation.of(side).mode ~= chips.finalgun then
+        clear_charge(navi)
+    end
+end
+
 local function fire(side: number, navi: Object, s: State, action: string)
     local spec = skills.command(side, action)
-    if s.charge_ticks < spec.ticks then
+    if navi.charge_counter < spec.ticks then
         return
     end
     if skills.fire(navi, spec) then
         add_gauge(side, spec.gain)
     end
-    s.charge_ticks = 0
+    clear_charge(navi)
     -- Wind commands also release the stance when a fan already owns the slot.
     if (action == "shield" and spec.move ~= "machine") or spec.move == "suction" then
         s.stance = 0
@@ -380,6 +424,7 @@ local function run_mode(side: number, navi: Object, s: State, mode: Chip)
     local op = operation.of(side)
     if mode == chips.finalgun and op.gun_ticks == 0 then
         operation.cancel(op)
+        clear_charge(navi)
         navi:load_chip_attack(chips.finalgunshot)
         navi:start_chip_attack(chips.finalgunshot, 2)
         return
@@ -441,6 +486,7 @@ function ai.controller(side: number, navi: Object, s: State): "nothing" | "chip"
         operation.cancel(op)
     end
     if chip ~= nil then
+        clear_charge(navi)
         s.attack_pending = false
         if not navi:chips_enabled() then
             return "nothing"
@@ -500,16 +546,12 @@ function ai.controller(side: number, navi: Object, s: State): "nothing" | "chip"
     clear_place_state(s)
 
     -- Stance identifies the active button for the HUD, independent of its binding.
-    local action = nil
-    if s.stance ~= 0 then
-        local setup = rules.setup_of(side)
-        action = if s.stance == 1 then setup.action_r else setup.action_l
-    end
+    local action = binding(side, s.stance)
     if action ~= nil then
         local spec = skills.command(side, action)
         if spec.move == "guard" or spec.move == "barrier" or spec.move == "shadow"
             or spec.move == "suction" or spec.move == "fan" or spec.move == "polter" then
-            if s.charge_ticks >= spec.ticks then
+            if navi.charge_counter >= spec.ticks then
                 fire(side, navi, s, action)
                 s.attack_pending = false
                 s.attack_stuck = 0
@@ -548,7 +590,7 @@ function ai.controller(side: number, navi: Object, s: State): "nothing" | "chip"
             elseif move == "dice" or move == "ice" then
                 dist = 3
             end
-            run_attack_ai(navi, enemy, dist, s, s.charge_ticks >= spec.ticks)
+            run_attack_ai(navi, enemy, dist, s, navi.charge_counter >= spec.ticks)
         end
         return "nothing"
     end

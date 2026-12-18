@@ -1093,7 +1093,7 @@ mod tests {
         // Exercise the actual navi sheets, portraits, emblems and weapon animations.
         // IDs 13 and 14 have no playable sprite in BR4J.
         for key in [
-            "roll", "gutsman", "windman", "searchman", "fireman", "thunderman", "protoman", "numberman", "metalman",
+            "megaman", "roll", "gutsman", "windman", "searchman", "fireman", "thunderman", "protoman", "numberman", "metalman",
             "junkman", "aquaman", "woodman", "starman", "shadowman", "knightman", "napalmman", "iceman", "elecman", "plantman", "bass",
         ] {
             let navi = content.defs.navi_by_key(key).unwrap();
@@ -1114,12 +1114,30 @@ mod tests {
                 step(&mut game, input[0], input[1]);
             }
             assert!(shown, "{key}: opening tactics");
+            let mut saw_charge = false;
+            let mut saw_full = false;
             for tick in 0..270 {
                 step(&mut game, match tick { 0 => keys::R, 235 => keys::L, _ => 0 }, 0);
                 if tick % 3 == 0 {
                     renderer.render(&game, [None, None]);
                 }
+                if let Some(glow) = game.actors.get(game.player_actor(0).unwrap()).charge_glow {
+                    let full = game.objects.sprite(glow).anim == 2;
+                    let seen = if full { &mut saw_full } else { &mut saw_charge };
+                    if !*seen {
+                        let mut hidden = game.clone();
+                        hidden.objects.get_mut(glow).set_visible(false);
+                        let shown = renderer.render(&game, [None, None]).pixels;
+                        if shown != renderer.render(&hidden, [None, None]).pixels {
+                            let phase = if full { "full" } else { "start" };
+                            dump(&mut renderer, &game, &format!("charge_{key}_{phase}"));
+                            *seen = true;
+                        }
+                    }
+                }
             }
+            assert_eq!(saw_charge, key != "windman", "{key} charging pixels");
+            assert_eq!(saw_full, key != "windman", "{key} full-charge pixels");
             assert!(renderer.problems.is_empty(), "{key}: {:?}", renderer.problems.lines());
         }
 
