@@ -2620,3 +2620,35 @@ fn aqua_shot_arcs_two_panels_then_cracks_only_the_landing_panel() {
         assert_eq!(hp - b.objects.get(victim).hp, 60);
     }
 }
+
+#[test]
+fn real_op_avoids_aqua_warnings_when_choosing_a_step() {
+    use saito_battle::{kinds, object::Vec3};
+    use saito_content_api::SpawnAt;
+    let mut b = start_battle(&STARTER_FOLDER_TOML.replace("[[round]]", "[[round]]\nstage = \"netbattle-1\""), 7);
+    advance_to_fight(&mut b);
+    let player = b.player(0).unwrap();
+    let enemy = b.player(1).unwrap();
+    let marker = b.content.defs.kind_by_key("operator/aqua-warning").unwrap();
+    // From (2,2) to (3,1) there are two possible first steps. Warn
+    // one at a time. Both sides' warning bits exclude step candidates.
+    for (col, row, side, expected) in [(3, 2, 0, (2, 1)), (2, 1, 1, (3, 2))] {
+        let mut game = b.clone();
+        let (x, y) = kinds::player::panel_coordinates(col, row);
+        let w = kinds::spawn(&mut game, marker, SpawnAt::End, Vec3 { x, y, z: 0 }, [0; 4]).unwrap();
+        game.objects.get_mut(w).alliance = side;
+        step(&mut game, 0, 0);
+        game.real_op_tactics[0].distance = 1;
+        game.objects.get_mut(enemy).panel.y = 1;
+        let mut first = None;
+        for _ in 0..20 {
+            step(&mut game, 0, 0);
+            let dst = game.objects.get(player).future_panel;
+            if (dst.x, dst.y) != (2, 2) {
+                first = Some((dst.x, dst.y));
+                break;
+            }
+        }
+        assert_eq!(first, Some(expected), "warning at ({col},{row})");
+    }
+}

@@ -126,7 +126,7 @@ local function panel_threatened(navi: Object, x: number, y: number, check_floor_
         return false
     end
     local side = bit32.band(navi.alliance, 1)
-    if bit32.band(field.flags(x, y), ENEMY_THREAT[side]) ~= 0 or aqua.threatened(side, x, y) then
+    if bit32.band(field.flags(x, y), ENEMY_THREAT[side]) ~= 0 or aqua.warned(x, y, side) then
         return true
     end
     if check_floor_hazard and not navi:status("float_shoe") then
@@ -198,11 +198,11 @@ local function step_toward(navi: Object, s: State, tx: number, ty: number): bool
     local req, forbid = safe_step_condition(navi)
     local cand_x: { number } = {}
     local cand_y: { number } = {}
-    if dx ~= 0 and field.check(cx + dx, cy, req, forbid) then
+    if dx ~= 0 and field.check(cx + dx, cy, req, forbid) and not aqua.warned(cx + dx, cy, nil) then
         table.insert(cand_x, cx + dx)
         table.insert(cand_y, cy)
     end
-    if dy ~= 0 and field.check(cx, cy + dy, req, forbid) then
+    if dy ~= 0 and field.check(cx, cy + dy, req, forbid) and not aqua.warned(cx, cy + dy, nil) then
         table.insert(cand_x, cx)
         table.insert(cand_y, cy + dy)
     end
@@ -225,7 +225,7 @@ local function step_adjacent(navi: Object, s: State, offsets: { { number } }): b
     local cand_y: { number } = {}
     for _, d in offsets do
         local nx, ny = cx + d[1], cy + d[2]
-        if field.valid(nx, ny) and field.check(nx, ny, req, forbid) then
+        if field.valid(nx, ny) and field.check(nx, ny, req, forbid) and not aqua.warned(nx, ny, nil) then
             table.insert(cand_x, nx)
             table.insert(cand_y, ny)
         end
