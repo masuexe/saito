@@ -20,11 +20,38 @@ local function land(me: Object)
         return
     end
     me.collision:set_region(regions.long)
-    battle.region_effects(x, y, regions.long, me.alliance, burst, 0)
+    battle.region_effects(x, y, regions.long, bit32.bxor(me.alliance, me.flip), burst, 0)
     field.crack(x, y)
     battle.play_sound(pop)
     me.visible = false
     me.action = 4
+end
+
+-- 08098A18 -> 080B41DA. Effect 83 marks the AI warning grid, not
+-- the visible panel highlight. Its countdown outlives the projectile.
+local warning = new.kind {
+    id = "operator/aqua-warning",
+    pool = "effect",
+    update = function(me: Object)
+        if me.lifecycle == "init" then
+            me:set_panel_from_coordinates()
+            me.timer = 20
+            me:set_lifecycle("update")
+        elseif me.timer == 0 or me.lifecycle ~= "update" then
+            me:free()
+        else
+            me.timer -= 1
+        end
+    end,
+}
+
+local function threatened(side: number, x: number, y: number): boolean
+    for _, w in battle.objects_of(warning) do
+        if w.alliance ~= side and w.panel_y == y and (w.panel_x == x or w.panel_x + w.facing == x) then
+            return true
+        end
+    end
+    return false
 end
 
 local shot = new.kind {
@@ -33,6 +60,7 @@ local shot = new.kind {
     update = function(me: Object)
         if me.lifecycle == "init" then
             me.sprite:load(spray)
+            me.sprite:set_flip(bit32.bxor(me.alliance, me.flip))
             me.sprite.shadow = "with_sprite"
             me.visible = true
             me.anim, me.anim_loaded = 1, 0xFF
@@ -63,6 +91,12 @@ local shot = new.kind {
         elseif me.timer == 0 then
             land(me)
         else
+            if me.timer == 10 then
+                local w = battle.spawn(warning, me.pos)
+                if w then
+                    w.alliance = me.alliance
+                end
+            end
             local p, v = me.pos, me.vel
             me.pos = Vec3.new(p.x + v.x, p.y, p.z + v.z)
             me.vel = Vec3.new(v.x, 0, v.z - 0xF5C)
@@ -86,4 +120,4 @@ local function launch(me: Object)
     battle.effect(p, flash, bit32.bxor(me.alliance, me.flip))
 end
 
-return { launch = launch }
+return { launch = launch, threatened = threatened }

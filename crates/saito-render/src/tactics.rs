@@ -251,9 +251,16 @@ pub fn draw<'a>(
         if text.strings.language().is_some_and(|lang| lang.starts_with("en") || lang.starts_with("ko")) {
             return fallback;
         }
-        text.strings.lettering(&b.content, &format!("tactics.{key}.{action}"))
-            .and_then(|line| line.split_once('\n'))
-            .map_or(fallback, |(top, bottom)| [top, bottom])
+        let id = format!("tactics.{key}.{action}");
+        let lines = |id: &str| text.strings.lettering(&b.content, id).and_then(|s| s.split_once('\n'));
+        let Some((top, bottom)) = lines(&id) else { return fallback };
+        // The pixel font cannot narrow a line like the sharp font can.
+        if needs_compact_prompt(text, [top, bottom])
+            && let Some((a, b)) = lines(&format!("{id}.pixel"))
+        {
+            return [a, b];
+        }
+        [top, bottom]
     };
     let target = prompt("target", strings.target_prompt);
     let distance = prompt("distance", strings.distance_prompt);
@@ -471,6 +478,13 @@ fn draw_window_header_sprites<'a>(
     }
 }
 
+fn needs_compact_prompt(text: &TextSink, lines: [&str; 2]) -> bool {
+    lines.into_iter().any(|line| {
+        text.fitted_width(line, Role::Dialogue, 56).is_some_and(|w| w > 56.0)
+            && text.ink_extent(line, Role::Dialogue, 56).is_some_and(|(_, end)| end > 56.0)
+    })
+}
+
 /// Draw the 2-line question inside the Tactics window's blue speech box (`cols 6..12, r02..r05`).
 fn draw_prompt_text(assets: &Bundle, menu: Menu, lines: &[&str; 2], layer: &mut Layer, text: &mut TextSink) {
     let x0 = menu.x;
@@ -481,8 +495,12 @@ fn draw_prompt_text(assets: &Bundle, menu: Menu, lines: &[&str; 2], layer: &mut 
     let mut white_pal = assets.hud.chatbox.text_palette;
     let ink_idx = assets.hud.dialogue_font.ink() as usize;
     white_pal[ink_idx] = 0x7FFF;
-    // Keep Chinese glyphs clear of the portrait at the left edge.
-    let left = if text.strings.language().is_some_and(|lang| lang.starts_with("zh")) { 52 } else { 50 };
+    // The portrait ends at x=48. Give shorter lines a little breathing room.
+    let left = if text.strings.language().is_some_and(|lang| lang.starts_with("zh")) {
+        if lines.iter().any(|s| text.fitted_width(s, Role::Dialogue, 56).is_some_and(|w| w > 56.0)) { 49 } else { 52 }
+    } else {
+        50
+    };
     for (k, &line) in lines.iter().enumerate() {
         draw_dialogue_line(layer, &assets.hud, line, x0 + left, 34 + (k as i32) * 14, 108 - left, &white_pal, 0x7FFF, Some(0x2108), true, Plane::Hud, text);
     }
@@ -966,6 +984,38 @@ mod tests {
     }
 
     #[test]
+    fn chinese_questions_fit_the_shared_tactics_window() {
+        let path = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../content/exe45"));
+        let zh = saito_content::locale::load(path, "zh-Hans").unwrap().unwrap();
+        let pixels = std::cell::RefCell::new(crate::pixeltext::PixelText::new(crate::vfont::Cut::Simplified).unwrap());
+        let font = Arc::new(crate::vfont::VectorFont::bundled_for("zh-Hans"));
+        let measure = std::cell::RefCell::new(crate::vfont::TextRenderer::new(font.clone()));
+        let pixel = TextSink::original().with_pixels(Some(&pixels));
+        let sharp = TextSink::new(Enhancements::ALL, Some(&font)).measuring(Some(&measure));
+        let mut checked = 0;
+        for key in zh.navis.keys() {
+            for page in ["target", "distance"] {
+                let id = format!("tactics.{key}.{page}");
+                let Some(full) = zh.text("lettering", &id) else { continue };
+                let (a, b) = full.split_once('\n').unwrap();
+                assert!(!needs_compact_prompt(&sharp, [a, b]), "{id}");
+                let shown = if needs_compact_prompt(&pixel, [a, b]) {
+                    zh.text("lettering", &format!("{id}.pixel")).unwrap_or_else(|| panic!("{id}"))
+                } else {
+                    full
+                };
+                for line in shown.lines() {
+                    assert!(pixel.takes(line, Role::Dialogue), "{id}");
+                    let (start, end) = pixel.ink_extent(line, Role::Dialogue, 56).unwrap();
+                    assert!(start >= 0.0 && end <= 56.0, "{id}: {line} {start}..{end}");
+                }
+                checked += 1;
+            }
+        }
+        assert_eq!(checked, 42);
+    }
+
+    #[test]
     fn waiting_blinks_at_the_top_right_with_an_eight_pixel_margin() {
         use crate::compose::{CLEAR, Size};
         use saito_battle::content::testing;
@@ -1221,6 +1271,7 @@ mod tests {
                     captured = Some(phase);
                     let page = if phase == TacticsPhase::Target { "target" } else { "distance" };
                     renderer.set_strings(zh.clone());
+                    dump(&mut renderer, &game, &format!("pixel_{key}_{page}"));
                     renderer.set_enhancements(Enhancements { text: true, ..Enhancements::NONE }, Some(vfont.clone()));
                     dump(&mut renderer, &game, &format!("zh_{key}_{page}"));
                     renderer.set_enhancements(Enhancements::NONE, None);

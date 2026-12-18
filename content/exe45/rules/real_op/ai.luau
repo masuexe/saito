@@ -5,6 +5,7 @@
 -- `Controller3AttackAI` (0x080280A8 / 0x08028254), `Controller3ChipUse` (0x080B8990),
 -- `CannonAim` (0x08025528), and the 1-panel orthogonal stepping helpers (0x080256A0..0x08025764).
 
+local aqua = require("../../navis/aqua")
 local skills = require("../../navis/skills")
 local panels = require("@exelib/auto_battle/panels")
 local place = require("../auto_battle/place")
@@ -125,7 +126,7 @@ local function panel_threatened(navi: Object, x: number, y: number, check_floor_
         return false
     end
     local side = bit32.band(navi.alliance, 1)
-    if bit32.band(field.flags(x, y), ENEMY_THREAT[side]) ~= 0 then
+    if bit32.band(field.flags(x, y), ENEMY_THREAT[side]) ~= 0 or aqua.threatened(side, x, y) then
         return true
     end
     if check_floor_hazard and not navi:status("float_shoe") then

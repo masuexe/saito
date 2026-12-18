@@ -672,6 +672,16 @@ tournament-gold = { name = "锦标赛・金" }
 "tactics.plantman.distance" = "需要保持\n距离吗？"
 "tactics.bass.target" = "要先\n打倒谁呢？"
 "tactics.bass.distance" = "需要保持\n距离吗？"
+# Short forms for the unscaled 12px font.
+"tactics.gutsman.target.pixel" = "攻击哪个\n敌人气力？"
+"tactics.gutsman.distance.pixel" = "需要距离\n多远气力？"
+"tactics.windman.distance.pixel" = "需要距离\n多远呢？"
+"tactics.fireman.distance.pixel" = "需要距离\n多远呢？"
+"tactics.aquaman.target.pixel" = "攻击哪个\n敌人漂？"
+"tactics.aquaman.distance.pixel" = "需要距离\n多远漂？"
+"tactics.woodman.distance.pixel" = "需要距离\n多远呢？"
+"tactics.knightman.distance.pixel" = "需要保持\n多远呢？"
+"tactics.napalmman.distance.pixel" = "要离对手\n多远啊"
 # BR4J 08766134, opponent changing tactics. EXE4 Blue Moon group 22, then EXE5 group 21 or matching phrasing.
 "tactics.megaman.opponent" = "对手正在变更作战中\n我们是不是也要变更作战呢？"
 "tactics.roll.opponent" = "对手正在变更作战中\n我们是不是也要变更作战呢？"
