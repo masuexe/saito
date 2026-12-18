@@ -1039,3 +1039,52 @@ fn dual_view_suppresses_second_low_hp_alarm_only_when_both_sides_low() {
     sound_cues(b, [None, None], 3, &mut cues);
     assert!(cues.contains(&alarm), "side 1's low-HP beep must play when side 0 is not low HP");
 }
+
+#[test]
+fn oss_viewer_rewind_keeps_later_round_openings_silent() {
+    crate::ds_voices::set_oss_enabled(true);
+    let content = saito_match::testing::oss_content();
+    // OSS requires at least 100 HP, so the one-HP short set is invalid.
+    let mut m = saito_match::pick::live(&content, "oss", 11, None).unwrap();
+    let stage = saito_match::link_stage(&content, "oss", "comp").unwrap();
+    for round in &mut m.rounds {
+        round.stage = Some(stage);
+    }
+    let hp = saito_battle::content::PlayerFact::BaseHp.name();
+    m.sides[1].set_fact(&content, hp, &[saito_battle::rules::Fact::Value(saito_content_api::Value::Int(100))]).unwrap();
+    let sink = crate::testing::Shared::default();
+    let mut session = Session::new(Box::new(crate::driver::LivePlayer::new(saito_match::Set::of(&content, &m, 11))));
+    let info = Info::of(crate::replay::MatchKind::Offline, 0);
+    session.record(crate::replay::Recorder::new(Box::new(sink.clone()), &content, &m, &info).unwrap()).unwrap();
+    while session.step(crate::testing::short_set::shooter(&session.battle, 0, session.ticks as u32)) {
+        assert!(session.ticks < 10000);
+    }
+    let replay = Replay::read(&sink.bytes()).unwrap();
+    let second = replay.round_starts()[1];
+    // Only the two Navis' opening clips make a sound in this mix.
+    let mut bank = crate::testing::bank(&content);
+    Arc::make_mut(&mut bank).songs.clear();
+    let mut sound = BattleAudio::new(bank, saito_audio::Songs::numbers(content.assets.sounds.len()));
+    let wave = sdat::Wave { samples: vec![14000; 1024], sample_rate: 12000, looped: false, loop_start: 0, loop_end: 1024 };
+    let clips = (0x1C8..=0x1CB).chain(0x1FE..=0x201)
+        .map(|id| (id, sdat::VoiceClip { volume: 127, steps: vec![sdat::VoiceStep { wave: 0, delay_samples: 0 }] }))
+        .collect();
+    sound.set_voice_bank(Some(Arc::new(sdat::VoiceBank { waves: vec![wave], clips })));
+    let renderer = graphics(&content, 0x001F).renderer(Enhancements::NONE, None);
+    let mut v = Viewer::with(&content, &replay, Some(0), renderer, None, Some(sound)).unwrap();
+    for (from, live) in [(0, false), (second, false), (second, false), (0, false), (second, true)] {
+        v.seek(from);
+        v.set_live_mode(live);
+        let mut samples = [Vec::new(), Vec::new()];
+        for _ in 0..350 {
+            assert!(v.step_forward());
+            for (side, out) in samples.iter_mut().enumerate() {
+                v.take_samples_of(side as u8, out);
+            }
+        }
+        for (side, out) in samples.iter().enumerate() {
+            assert!(!out.is_empty());
+            assert_eq!(out.iter().flatten().any(|v| v.abs() > 0.01), from == 0 || live, "from {from}, side {side}, live={live}");
+        }
+    }
+}
