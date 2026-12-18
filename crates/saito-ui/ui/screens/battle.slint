@@ -9,6 +9,7 @@ import { Theme, I18n } from "../theme.slint";
 import { Nav, Focusable } from "../nav.slint";
 import { Shell, BattleKind, Picture, LinkFigures, Footer, Hint, HintView, PadButton, PartyMember, PartyHud, PadControlPos, PadLayout, PadMath } from "../shell.slint";
 import { Cut, Heading, Label, Note, Mono, Bars, Button } from "../widgets.slint";
+import { LandscapeActions } from "pad_controls.slint";
 import { Tween } from "../motion.slint";
 
 // A menu over the battle: a shade, and a panel (which slides in from the left as the shade fades in) with its
@@ -1039,25 +1040,6 @@ component TouchOverlay inherits Rectangle {
         visible: !Shell.pad-gives-way;
     }
 
-    menu := LandscapeAction {
-        x: (root.width - self.width) / 2;
-        y: root.foot-y;
-        u: root.u;
-        text: @tr("Menu");
-        nav: "pad.menu";
-    }
-
-    // The connection indicator occupies the space to the right of Menu.
-    if Shell.can-rotate: LandscapeAction {
-        // On a narrow screen the default SELECT key ends 40 units from the left.
-        property <bool> narrow: menu.x - self.width - 3 * root.u < 41 * root.u;
-        x: self.narrow ? root.margin : menu.x - self.width - 3 * root.u;
-        y: self.narrow ? menu.y - self.height - 2 * root.u : menu.y;
-        u: root.u;
-        text: @tr("Portrait");
-        nav: "pad.rotate";
-    }
-
     PadKey {
         width: PadMath.fit-w(21 * root.u, root.lay.start.scale, root.width);
         height: PadMath.fit-h(8.5 * root.u, root.lay.start.scale, root.height);
@@ -1552,6 +1534,12 @@ export component BattleScreen inherits Rectangle {
         height: parent.height;
     }
 
+    if root.overlay && Shell.landscape-pad: LandscapeActions {
+        width: parent.width;
+        height: parent.height;
+        left-gutter: root.left-gutter;
+    }
+
     // Menu trigger remains accessible when the landscape virtual pad is hidden; placed in the right side margin
     // outside the battle picture (stacked above the latency indicator when online, S-123).
     if root.overlay-no-pad: LandscapeAction {
@@ -1571,8 +1559,8 @@ export component BattleScreen inherits Rectangle {
         nav: "pad.rotate";
     }
 
-    // Quick toggle button to show or hide the virtual pad during landscape battles.
-    if root.overlay: Rectangle {
+    // Always offer the pad toggle when the virtual pad is off.
+    if root.overlay-no-pad: Rectangle {
         property <length> u: min(root.overlay-u, PadMath.gutter-width(root.left-gutter, root.overlay-u) / 12);
         x: PadMath.gutter-inset(root.left-gutter, self.width, root.overlay-u);
         y: parent.height - 3 * root.overlay-u - self.height;
@@ -1581,19 +1569,19 @@ export component BattleScreen inherits Rectangle {
         Rectangle {
             background: pad-toggle-touch.pressed ? Theme.line : Theme.raised;
             border-width: 1px;
-            border-color: Shell.landscape-pad ? Theme.cursor : Theme.line;
-            opacity: Shell.landscape-pad ? (pad-toggle-touch.pressed ? 0.75 : 0.4) : (pad-toggle-touch.pressed ? 0.65 : 0.25);
+            border-color: Theme.line;
+            opacity: pad-toggle-touch.pressed ? 0.65 : 0.25;
         }
 
         Text {
             text: I18n.upper(@tr("Pad"));
-            color: Shell.landscape-pad ? Theme.text : Theme.muted;
+            color: Theme.muted;
             font-family: Theme.display;
             font-size: 3.4 * parent.u;
             font-weight: Theme.display-bold;
             horizontal-alignment: center;
             vertical-alignment: center;
-            opacity: Shell.landscape-pad ? 0.85 : 0.65;
+            opacity: 0.65;
         }
 
         pad-toggle-touch := TouchArea {

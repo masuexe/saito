@@ -140,9 +140,10 @@ export struct PadControlPos {
     dx: float,
     dy: float,
     scale: float,
+    hidden: bool,
 }
 
-// Custom virtual touch pad layout for all nine movable controls in one orientation.
+// Custom virtual touch pad layout for one orientation.
 export struct PadLayout {
     dpad: PadControlPos,
     a: PadControlPos,
@@ -153,6 +154,9 @@ export struct PadLayout {
     start: PadControlPos,
     back-special: PadControlPos,
     modern: PadControlPos,
+    pad-toggle: PadControlPos,
+    rotate: PadControlPos,
+    menu: PadControlPos,
 }
 
 // Pure geometry helpers shared by the live battle pad and the Settings layout editor.
