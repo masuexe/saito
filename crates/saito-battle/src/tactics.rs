@@ -404,7 +404,6 @@ pub fn tick_tactics(b: &mut Battle) {
             TacticsPhase::Opening { to_target } => {
                 if st.window_height >= WINDOW_MAX_HEIGHT {
                     st.window_height = WINDOW_MAX_HEIGHT;
-                    st.target_shader.0 = 0;
                     st.phase = if to_target { TacticsPhase::Target } else { TacticsPhase::Distance };
                 } else {
                     st.window_height = (st.window_height + WINDOW_STEP).min(WINDOW_MAX_HEIGHT);
@@ -469,6 +468,10 @@ pub fn tick_tactics(b: &mut Battle) {
                         0x0421 => 0x7FFF,
                         c => c - 0x0421,
                     };
+                } else {
+                    // 08020EA2 restores the sprite before dispatch. A
+                    // sub-menu return re-enters target setup (08021464).
+                    st.target_shader.0 = 0;
                 }
             }
             TacticsPhase::Distance => {
