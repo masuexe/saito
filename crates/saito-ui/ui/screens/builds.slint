@@ -387,6 +387,8 @@ component BuildCopyDialog inherits DialogFrame {
                 }
 
                 row-touch := RowTouch {
+                    y: 0;
+                    height: list.row-hit-height(parent.at);
                     nav: "copy-builds.row";
                     nav-index: parent.at;
                 }

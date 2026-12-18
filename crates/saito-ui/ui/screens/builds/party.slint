@@ -241,6 +241,7 @@ component ProgramLine inherits Rectangle {
 
 // A row of the library: its touch (dragged into PARTY's slots), its row.
 component RowView inherits Rectangle {
+    in property <length> hit-height;
     in property <PartyRow> row-data;
     in property <int> nav-index;
     in property <bool> draggable;
@@ -255,6 +256,8 @@ component RowView inherits Rectangle {
     }
 
     touch := RowTouch {
+        y: 0;
+        height: root.hit-height;
         nav: "lib.rows";
         nav-index: root.nav-index;
         drag: root.draggable ? "lib.rows" : "";
@@ -286,6 +289,7 @@ component RowsList inherits Rectangle {
             y: self.at * list.pitch;
             width: list.row-width;
             height: list.row-height;
+            hit-height: list.row-hit-height(self.at);
             row-data: PartyView.rows[self.at];
             nav-index: self.at;
             draggable: root.draggable;
@@ -366,6 +370,7 @@ component HeadLine inherits Rectangle {
 // shifted (`dy`) while another is dragged, gone while it is the one dragged. Its touch stays where it is: the cursor
 // comes to it, a drag takes it (a head or a program), a right click takes it out.
 component SlotView inherits Rectangle {
+    in property <length> hit-height;
     in property <PartySlot> slot;
     in property <int> nav-index;
     in property <bool> chosen;
@@ -423,6 +428,8 @@ component SlotView inherits Rectangle {
     }
 
     touch := RowTouch {
+        y: 0;
+        height: root.hit-height;
         nav: "slots";
         nav-index: root.nav-index;
         removable: !root.slot.locked && (root.slot.kind == PartySlotKind.head || root.slot.kind == PartySlotKind.program);
@@ -688,6 +695,7 @@ export component PartyTab inherits Rectangle {
             y: self.index * slots.pitch;
             width: slots.row-width;
             height: slots.row-height;
+            hit-height: slots.row-hit-height(self.index);
             slot: PartyView.slots[self.index];
             nav-index: self.index;
             chosen: self.index == PartyView.slot;

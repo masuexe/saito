@@ -46,6 +46,7 @@ export global AboutView {
 
 // A row of the list: the name and the version, and the license under them.
 component SoftwareRowView inherits Rectangle {
+    in property <length> hit-height;
     in property <SoftwareRow> software;
     in property <string> nav;
     in property <int> nav-index;
@@ -98,6 +99,8 @@ component SoftwareRowView inherits Rectangle {
     }
 
     touch := RowTouch {
+        y: 0;
+        height: root.hit-height;
         nav: root.nav;
         nav-index: root.nav-index;
     }
@@ -281,6 +284,7 @@ export component AboutPage inherits Page {
                 y: self.at * list.pitch;
                 width: list.row-width;
                 height: list.row-height;
+                hit-height: list.row-hit-height(self.at);
                 software: AboutView.rows[self.at];
                 nav: list.nav;
                 nav-index: self.at;

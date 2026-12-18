@@ -909,6 +909,7 @@ export component ChipRow inherits Rectangle {
 // (`row-height: 52px`), which marks the chosen row; a click on the row is the list's row `nav-index` of `nav`.
 // (Its touch is its own. It is in three lists, and smaller shared than copied into each: docs/app.md §14.)
 export component BuildRow inherits Rectangle {
+    in property <length> hit-height;
     in property <BuildEntry> build;
     in property <string> nav;
     in property <int> nav-index;
@@ -1057,6 +1058,8 @@ export component BuildRow inherits Rectangle {
     }
 
     touch := RowTouch {
+        y: 0;
+        height: root.hit-height;
         nav: root.nav;
         nav-index: root.nav-index;
         menu: root.menu;

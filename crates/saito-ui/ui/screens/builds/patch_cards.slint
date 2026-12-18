@@ -387,6 +387,7 @@ component CardDetailDrawer inherits Rectangle {
 
 // Compact expand/collapse chevron button for per-card detail dropdowns (`S-153`, `S-171`).
 component ExpandButton inherits Rectangle {
+    in property <length> hit-height: self.height;
     in property <string> nav;
     in property <int> nav-index;
     in property <bool> expanded;
@@ -406,6 +407,8 @@ component ExpandButton inherits Rectangle {
     }
 
     hit := Focusable {
+        y: 0;
+        height: root.hit-height;
         nav: root.nav;
         nav-index: root.nav-index;
     }
@@ -416,6 +419,7 @@ component ExpandButton inherits Rectangle {
 // library alone: a card's slot is its own) (`dy`: where it is shifted to while another is dragged; the one dragged
 // is drawn under the pointer, `gone` here). `lifted`: it is that one, drawn under the pointer.
 component InstalledRowView inherits Rectangle {
+    in property <length> hit-height: self.height;
     in property <CardRow> card;
     in property <int> nav-index;
     in property <bool> chosen;
@@ -542,6 +546,8 @@ component InstalledRowView inherits Rectangle {
     // (not `RowTouch`, which only works inside a `ListView`) so `PatchCards::drop_at` / `landing`
     // and keyboard focus can locate rows across variable-height detail drawers (`S-176`).
     touch := Focusable {
+        y: 0;
+        height: root.hit-height;
         x: 0;
         width: max(0px, parent.width - root.toggle-w);
         enabled: root.nav-index >= 0;
@@ -556,6 +562,7 @@ component InstalledRowView inherits Rectangle {
         x: parent.width - self.width;
         y: 0;
         height: parent.height;
+        hit-height: root.hit-height;
         nav: "card.detail";
         nav-index: root.nav-index;
         expanded: root.expanded;
@@ -566,11 +573,13 @@ component InstalledRowView inherits Rectangle {
 // error red, the row greyed), its MB or the slot it belongs in (shown on mobile too, `S-153`), and a per-card detail
 // expand toggle. `dx` shakes it. The pointer over it shows it in the strip.
 component CardLibraryRowView inherits Rectangle {
+    in property <length> hit-height;
     in property <CardRow> card;
     in property <int> nav-index;
     in property <length> dx;
     in property <bool> expanded;
     LibraryRowLook {
+        hit-height: root.hit-height;
         lead-width: 30px;
         name: root.card.name;
         version: root.card.version;
@@ -607,6 +616,7 @@ component CardLibraryRowView inherits Rectangle {
         x: parent.width - self.width;
         y: 0;
         height: parent.height;
+        hit-height: root.hit-height;
         nav: "lib.detail";
         nav-index: root.nav-index;
         expanded: root.expanded;
@@ -1118,6 +1128,7 @@ component CardsLibraryPane inherits Rectangle {
             y: self.at * list.pitch;
             width: list.row-width;
             height: list.row-height;
+            hit-height: list.row-hit-height(self.at);
             card: PatchCardsView.rows[self.at];
             nav-index: self.at;
             expanded: self.at == PatchCardsView.library-expanded;
@@ -1464,7 +1475,7 @@ export component PatchCardsTab inherits Rectangle {
 
         cards-col := VerticalLayout {
             width: cards.view-width;
-            spacing: 2px;
+            spacing: Theme.list-gap;
             alignment: start;
 
             for card[index] in PatchCardsView.installed: Rectangle {
@@ -1477,6 +1488,7 @@ export component PatchCardsTab inherits Rectangle {
                     y: 0;
                     width: parent.width;
                     height: Theme.list-row;
+                    hit-height: Theme.list-hit-height(!parent.open && index + 1 < PatchCardsView.installed.length);
                     card: card;
                     nav-index: index;
                     slotted: PatchCardsView.counts.slotted;

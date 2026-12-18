@@ -2354,6 +2354,7 @@ export component ScrollPage inherits Rectangle {
 //     for slot in list.shown: BuildRow {
 //         property <int> at: list.first + slot;
 //         y: self.at * list.pitch;  width: list.row-width;
+//         hit-height: list.row-hit-height(self.at);
 //         build: View.rows[self.at];
 //         nav: "builds";  nav-index: self.at;
 //     }
@@ -2371,6 +2372,10 @@ export component ListView inherits Rectangle {
     // A mouse's drag scrolls it (a touch's always does).
     in property <bool> mouse-pan: true;
     out property <length> pitch: root.row-height + root.gap;
+    // Extend the row's mouse target through the gap, keeping its artwork and the list bounds unchanged.
+    public pure function row-hit-height(index: int) -> length {
+        return !Theme.handheld && index + 1 < root.count ? root.pitch : root.row-height;
+    }
     out property <length> scroll: scroller.scroll;
     out property <int> first: scroller.first;
     out property <int> shown: scroller.shown;

@@ -239,6 +239,7 @@ component NaviCardView inherits Rectangle {
 // as a library's row is marked on every tab (docs/design/app-ui.md §2.66, §2.68). (It has no mark of its version: its group's head, in the version's color, says it.
 // The user: "drop the selector's per-row tags".)
 component FormRow inherits Rectangle {
+    in property <length> hit-height;
     in property <NaviForm> form;
     in property <int> nav-index;
     property <length> face-height: Theme.handheld ? 32px : 16px;
@@ -306,6 +307,8 @@ component FormRow inherits Rectangle {
     }
 
     hit := Focusable {
+        y: 0;
+        height: root.hit-height;
         nav: "form";
         nav-index: root.nav-index;
         describes: true;
@@ -1306,6 +1309,7 @@ component FormGroupsList inherits VerticalLayout {
             y: parent.top + form.heads * root.form-head + form.row * root.form-pitch;
             width: parent.form-width;
             height: Theme.list-row;
+            hit-height: Theme.list-hit-height(j + 1 < group.forms.length && group.forms[j + 1].heads == form.heads && group.forms[j + 1].column == form.column);
             form: form;
             nav-index: group.at + j;
         }

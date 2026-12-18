@@ -252,6 +252,10 @@ export global Theme {
     // `ListView`'s own gap).
     out property <length> list-row: handheld ? 40px : chip-row;
     out property <length> list-gap: 2px;
+    // Rows arranged outside ListView can be separated by headers or expanded details.
+    public pure function list-hit-height(has-next: bool) -> length {
+        return list-row + (!handheld && has-next ? list-gap : 0px);
+    }
     // A thing's name on such a row, and wherever the editor names one beside them (the Party tab's navis in its picker
     // and its partners' heads): one size and weight (in `body`), so that none drifts from the others. An Empty is
     // `row-name-size` at the regular weight.

@@ -162,6 +162,7 @@ global PlaceDrag {
 // (`dx`, `dy`: where it is shifted to while another of its list is dragged; the one dragged is drawn under the
 // pointer, `gone` here; `gap`: a drag would land here).
 component PlaceView inherits Rectangle {
+    in property <length> hit-height;
     in property <PlaceLine> line;
     in property <bool> chosen;
     in property <length> dx;
@@ -232,6 +233,8 @@ component PlaceView inherits Rectangle {
     }
 
     hit := Focusable {
+        y: 0;
+        height: root.hit-height;
         nav: root.line.title ? "" : "places.place";
         nav-index: root.line.place;
         drag: root.line.title || !root.line.chip.there || AutoBattleView.preview ? "" : "places.";
@@ -243,6 +246,7 @@ component PlaceView inherits Rectangle {
 // A chip of the library: its icon and name, a note (why it can't go in: in the error red, the row greyed), its MB, its
 // attack, its element. `dx` shakes it.
 component AutoLibraryRowView inherits Rectangle {
+    in property <length> hit-height;
     in property <LibraryRow> row-data;
     in property <int> nav-index;
     in property <length> dx;
@@ -355,6 +359,8 @@ component AutoLibraryRowView inherits Rectangle {
 
     // (Dragged into a place beside it, on a desktop: a phone's library is a sheet over the places.)
     touch := RowTouch {
+        y: 0;
+        height: root.hit-height;
         nav: "lib.rows";
         nav-index: root.nav-index;
         removable: true;
@@ -405,6 +411,7 @@ component ChipsPane inherits Rectangle {
         for slot in list.shown: AutoLibraryRowView {
             property <int> at: list.first + slot;
             y: self.at * list.pitch;
+            hit-height: list.row-hit-height(self.at);
             width: list.row-width;
             height: list.row-height;
             row-data: AutoBattleView.chips[self.at];
@@ -687,7 +694,9 @@ export component AutoBattleTab inherits Rectangle {
             x: line.column * (root.place-width + 12px);
             y: line.row * root.pitch;
             width: line.title ? page.view-width - 12px : root.place-width;
-            height: root.pitch - 2px;
+            height: Theme.list-row;
+            hit-height: Theme.list-hit-height(!line.title && k + root.columns < AutoBattleView.lines.length
+                && !AutoBattleView.lines[k + root.columns].title && AutoBattleView.lines[k + root.columns].row == line.row + 1);
             line: line;
             chosen: !line.title && line.place == AutoBattleView.marked;
             dx: (AutoBattleView.lines[k + self.step].column - line.column) * (root.place-width + 12px) + (!line.title && line.place == AutoBattleView.refused-place ? shake.dx : 0px);

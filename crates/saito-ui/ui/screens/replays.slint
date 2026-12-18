@@ -381,6 +381,7 @@ export global ReplaysView {
 // A replay's row: the date, the opponent, the score and the length, each in a column of its own width.
 // `compact` (the viewer's popup up next): the day alone in a narrower column, as a phone's.
 component ReplayRowView inherits Rectangle {
+    in property <length> hit-height;
     in property <ReplayRow> replay;
     in property <string> nav;
     in property <int> nav-index;
@@ -487,6 +488,8 @@ component ReplayRowView inherits Rectangle {
 
     // (A right click opens its menu, but the popup's.)
     touch := RowTouch {
+        y: 0;
+        height: root.hit-height;
         nav: root.nav;
         nav-index: root.nav-index;
         menu: !root.compact;
@@ -1362,6 +1365,7 @@ component ListPage inherits Page {
                 y: self.at * feed-list.pitch;
                 width: feed-list.row-width;
                 height: feed-list.row-height;
+                hit-height: feed-list.row-hit-height(self.at);
                 replay: ReplaysView.feed[self.at];
                 nav: feed-list.nav;
                 nav-index: self.at;
@@ -1420,6 +1424,7 @@ component ListPage inherits Page {
                 y: self.at * queue-list.pitch;
                 width: queue-list.row-width;
                 height: queue-list.row-height;
+                hit-height: queue-list.row-hit-height(self.at);
                 replay: ReplaysView.queue[self.at];
                 nav: queue-list.nav;
                 nav-index: self.at;
@@ -1452,6 +1457,7 @@ component ListPage inherits Page {
                 y: self.at * list.pitch;
                 width: list.row-width;
                 height: list.row-height;
+                hit-height: list.row-hit-height(self.at);
                 replay: ReplaysView.rows[self.at];
                 nav: list.nav;
                 nav-index: self.at;
@@ -2451,6 +2457,7 @@ component UpNextPopup inherits Rectangle {
                 y: self.at * list.pitch;
                 width: list.row-width;
                 height: list.row-height;
+                hit-height: list.row-hit-height(self.at);
                 replay: ReplaysView.up-next[self.at];
                 nav: list.nav;
                 nav-index: self.at;
