@@ -13,11 +13,11 @@ use saito_battle::content::{AssetNumbers, BackgroundId, BannerId, Content, Mugsh
 use saito_battle::setup::BattleSettings;
 use saito_content_api::AssetKind;
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
 
+mod dark_chips;
 mod dark_sword;
-
-const DARK_SWORD: &str = "drksword";
 
 /// What makes one game's backgrounds, by name: the host's extraction of
 /// that game's ROMs ([`OtherGame::new`]).
@@ -164,21 +164,30 @@ pub fn set_backgrounds(first: &saito_battle::setup::RoundSetup) -> Vec<Backgroun
     std::iter::once(first.settings.background).chain(first.later_stages.iter().map(|s| s.background)).collect()
 }
 
+type HdArtCache = Mutex<std::collections::HashMap<String, Option<Arc<crate::pictures::Image>>>>;
+type HdElementCache = Mutex<std::collections::HashMap<u8, Option<Arc<crate::pictures::Image>>>>;
+type HdCrossCache = Mutex<std::collections::HashMap<(String, usize, usize), Option<Arc<crate::pictures::Image>>>>;
+
+/// Share the small set of expensive, language-independent pictures for the
+/// lifetime of one loaded game. Ordinary decoded PNGs stay renderer-local.
+#[derive(Default)]
+pub struct DerivedChipArt {
+    started: AtomicBool,
+    pictures: HdArtCache,
+}
+
 /// A game's graphics, held: shared, with the other games' backgrounds beside
 /// them and the numbers the content's assets have in them. A renderer keeps
 /// one, so it borrows from nobody (a host keeps a renderer wherever it keeps
 /// its state, and several renderers share the same graphics); what a frame
 /// draws from is a [`Graphics`] over them ([`GameGraphics::view`]).
-type HdArtCache = Mutex<std::collections::HashMap<String, Option<Arc<crate::pictures::Image>>>>;
-type HdElementCache = Mutex<std::collections::HashMap<u8, Option<Arc<crate::pictures::Image>>>>;
-type HdCrossCache = Mutex<std::collections::HashMap<(String, usize, usize), Option<Arc<crate::pictures::Image>>>>;
-
 #[derive(Clone)]
 pub struct GameGraphics {
     bundle: Arc<Bundle>,
     others: Arc<OtherBackgrounds>,
     numbers: Arc<AssetNumbers>,
     hd_art: Arc<HdArtCache>,
+    derived: Arc<DerivedChipArt>,
     hd_elements: Arc<HdElementCache>,
     hd_cross: Arc<HdCrossCache>,
 }
@@ -191,6 +200,7 @@ impl GameGraphics {
             others: Default::default(),
             numbers: Default::default(),
             hd_art: Default::default(),
+            derived: Default::default(),
             hd_elements: Default::default(),
             hd_cross: Default::default(),
         }
@@ -218,6 +228,11 @@ impl GameGraphics {
     /// number them (`saito_content::load::asset_numbers`).
     pub fn with_numbers(self, numbers: Arc<AssetNumbers>) -> GameGraphics {
         GameGraphics { numbers, ..self }
+    }
+
+    /// Reuse the same game's derived chip pictures across languages and battles.
+    pub fn with_derived_art(self, derived: Arc<DerivedChipArt>) -> Self {
+        Self { derived, ..self }
     }
 
     /// The game's numbers for the content's assets.
@@ -254,11 +269,26 @@ impl GameGraphics {
         }
     }
 
-    /// Render the derived card before a battle needs it. Dark chips can appear
-    /// outside the starting folders, so preloading folder entries alone misses it.
+    /// Warm once off the UI thread. If a card is requested first, or workers
+    /// aren't available, the usual on-demand lookup still draws that card.
     pub(crate) fn prepare_hd_chip_art(&self) {
-        if self.bundle.custom.hd_chip_art.is_some() && self.bundle.custom.chip_art(DARK_SWORD).is_some() {
-            self.view().hd_chip_art(DARK_SWORD);
+        if self.bundle.custom.hd_chip_art.is_none() || self.derived.started.swap(true, Ordering::Relaxed) {
+            return;
+        }
+        #[cfg(not(target_os = "wasi"))]
+        if dark_chips::CARDS.iter().any(|&(key, _)| self.bundle.custom.chip_art(key).is_some()) {
+            let graphics = self.clone();
+            let _ = saito_threads::spawn("HD chip art", move || graphics.warm_derived_art());
+        }
+    }
+
+    #[cfg(any(test, not(target_os = "wasi")))]
+    fn warm_derived_art(&self) {
+        let view = self.view();
+        for &(key, _) in dark_chips::CARDS {
+            if view.chip_art(key).is_some() {
+                view.hd_chip_art(key);
+            }
         }
     }
 
@@ -271,6 +301,7 @@ impl GameGraphics {
             version: None,
             exe3_hud_style: crate::render::Exe3HudStyle::Auto,
             hd_art: Some(&self.hd_art),
+            derived: Some(&self.derived.pictures),
             hd_elements: Some(&self.hd_elements),
             hd_cross: Some(&self.hd_cross),
         }
@@ -300,6 +331,7 @@ pub struct Graphics<'a> {
     version: Option<&'static str>,
     exe3_hud_style: crate::render::Exe3HudStyle,
     hd_art: Option<&'a HdArtCache>,
+    derived: Option<&'a HdArtCache>,
     hd_elements: Option<&'a HdElementCache>,
     hd_cross: Option<&'a HdCrossCache>,
 }
@@ -307,7 +339,10 @@ pub struct Graphics<'a> {
 impl<'a> Graphics<'a> {
     /// The graphics `bundle`: every asset is its.
     pub fn of(bundle: &'a Bundle) -> Graphics<'a> {
-        Graphics { bundle, others: &NO_OTHERS, numbers: &NO_NUMBERS, version: None, exe3_hud_style: crate::render::Exe3HudStyle::Auto, hd_art: None, hd_elements: None, hd_cross: None }
+        Graphics {
+            bundle, others: &NO_OTHERS, numbers: &NO_NUMBERS, version: None, exe3_hud_style: crate::render::Exe3HudStyle::Auto,
+            hd_art: None, derived: None, hd_elements: None, hd_cross: None,
+        }
     }
 
     /// These graphics, with other games' backgrounds beside them.
@@ -381,28 +416,29 @@ impl<'a> Graphics<'a> {
     }
 
     /// A chip's HD picture, cached under its own key. Prefer the Collection entry
-    /// and derive Dark Sword from the cropped Sword art only when it is absent.
+    /// and derive missing DarkChips only for games that include them.
     pub fn hd_chip_art(&self, key: &str) -> Option<Arc<crate::pictures::Image>> {
         let index = self.bundle.custom.hd_chip_art.as_ref()?;
         let local = saito_content_api::keys::local(key);
-        if let Some(cache) = self.hd_art
-            && let Ok(guard) = cache.lock()
+        let source = index.entries.get(local).or_else(|| index.shared_pictures.get(local));
+        let recipe = if source.is_none() { dark_chips::CARDS.iter().find(|(key, _)| *key == local) } else { None };
+        let cache = if recipe.is_some() { self.derived } else { self.hd_art };
+        if let Some(cache) = cache
+            && let Ok(guard) = saito_threads::lock(cache)
             && let Some(cached) = guard.get(local)
         {
             return cached.clone();
         }
-        let decoded = match index.entries.get(local).or_else(|| index.shared_pictures.get(local)) {
+        let decoded = match source {
             Some(&(off, sz)) => crate::pictures::decode_hd_chip_art(&index.archive, off, sz),
-            None if local == DARK_SWORD && self.chip_art(local).is_some() => {
-                self.hd_chip_art("sword").and_then(|sword| dark_sword::render(&sword))
-            }
-            None => None,
+            None => recipe.and_then(|(_, render)| self.chip_art(local).and_then(|_| render(self))),
         }
         .map(Arc::new);
-        if let Some(cache) = self.hd_art
-            && let Ok(mut guard) = cache.lock()
+        if let Some(cache) = cache
+            && let Ok(mut guard) = saito_threads::lock(cache)
         {
-            guard.insert(local.to_string(), decoded.clone());
+            // The foreground and worker may finish the same picture together.
+            return guard.entry(local.to_string()).or_insert(decoded).clone();
         }
         decoded
     }
@@ -632,11 +668,12 @@ mod tests {
         graphics.hd_art.lock().unwrap().insert("sword".into(), Some(sword.clone()));
         let mut renderer = Renderer::with_graphics(graphics.clone());
         renderer.set_enhancements(Enhancements::NONE, None);
-        assert!(!graphics.hd_art.lock().unwrap().contains_key("drksword"));
+        assert!(!graphics.derived.started.load(Ordering::Relaxed));
         renderer.set_enhancements(Enhancements { hd_chip_art: true, ..Enhancements::NONE }, None);
-        let prepared = graphics.hd_art.lock().unwrap()["drksword"].clone().unwrap();
+        assert!(graphics.derived.started.load(Ordering::Relaxed));
         let dark = graphics.view().hd_chip_art("exe5:drksword").unwrap();
-        assert!(Arc::ptr_eq(&prepared, &dark));
+        let next = GameGraphics::new(graphics.bundle.clone()).with_derived_art(graphics.derived.clone());
+        assert!(Arc::ptr_eq(&next.view().hd_chip_art("drksword").unwrap(), &dark));
         assert_eq!(&dark.rgba[blade..blade + 4], &[255, 175, 221, 255]);
         assert!(Arc::ptr_eq(&sword, &graphics.view().hd_chip_art("sword").unwrap()));
         assert!(graphics.view().hd_chip_art("unknown").is_none());

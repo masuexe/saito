@@ -28,7 +28,7 @@ use saito_content_api::AssetIndex;
 pub use saito_extract::RomSource;
 use saito_extract::{Extraction, Recipe};
 use saito_render::Renderer;
-use saito_render::graphics::{GameGraphics, OtherBackgrounds, OtherGame};
+use saito_render::graphics::{DerivedChipArt, GameGraphics, OtherBackgrounds, OtherGame};
 pub use saito_render::textlayer::{Enhancements, Exe3HudStyle, OpponentHpPosition, OpponentNameDisplay, TournamentIntroColor};
 pub use saito_render::vfont::VectorFont;
 use std::collections::BTreeMap;
@@ -83,6 +83,8 @@ pub struct Game {
     /// The game's graphics, extracted from its ROMs, with the lettering of
     /// every language they have ([`Game::graphics`] takes one).
     pub graphics: Arc<Bundle>,
+    /// Language-independent card illustrations, scoped to this extraction.
+    pub derived_art: Arc<DerivedChipArt>,
     /// Its sound, extracted from its ROMs.
     pub sound: saito_audio::AudioBank,
     /// Optional EXE5DS NitroComposer (`SDAT`) battle music bank extracted when
@@ -313,6 +315,7 @@ impl ContentLoaded {
             content: Arc::new(content),
             dir,
             graphics: Arc::new(graphics),
+            derived_art: Default::default(),
             sound: match sound {
                 saito_extract::SoundBank::M4a(bank) => Arc::new(bank).into(),
                 saito_extract::SoundBank::Sdat(bank) => Arc::new(bank).into(),
@@ -365,7 +368,7 @@ impl Game {
             };
         }
         let bundle = Arc::new((*self.graphics).clone().for_language(lang));
-        Ok(Graphics { bundle, strings, others: self.others.clone(), numbers: self.numbers.clone(), report })
+        Ok(Graphics { bundle, strings, derived_art: self.derived_art.clone(), others: self.others.clone(), numbers: self.numbers.clone(), report })
     }
 
     /// The game's sound: its bank, and the content's songs.
@@ -386,6 +389,8 @@ impl Game {
 pub struct Graphics {
     /// The game's, in the language.
     pub bundle: Arc<Bundle>,
+    /// Shared with all other languages of this game.
+    pub derived_art: Arc<DerivedChipArt>,
     /// The background pool's backgrounds of other games, from their ROMs.
     pub others: Arc<OtherBackgrounds>,
     /// The content's strings in the language (none: the content's own).
@@ -398,7 +403,10 @@ pub struct Graphics {
 impl Graphics {
     /// The graphics, as a renderer holds them.
     pub fn game_graphics(&self) -> GameGraphics {
-        GameGraphics::new(self.bundle.clone()).with_others(self.others.clone()).with_numbers(self.numbers.clone())
+        GameGraphics::new(self.bundle.clone())
+            .with_derived_art(self.derived_art.clone())
+            .with_others(self.others.clone())
+            .with_numbers(self.numbers.clone())
     }
 
     /// A renderer of these graphics, drawing with `enhancements` (`font`:
