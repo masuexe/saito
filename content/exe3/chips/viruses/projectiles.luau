@@ -42,6 +42,7 @@ local WARP_RING_SPR = asset.sprite("immobilized") -- 14-09
 local FX = {
     warp_in = new.effect { sprite = WARP_RING_SPR, anim = 5, palette = 0, steps = 4 }, -- EffectObj[0] 0x07 (14-09 anim 5)
     warp_out = new.effect { sprite = WARP_RING_SPR, anim = 4, palette = 0, steps = 4 }, -- EffectObj[0] 0x06 (14-09 anim 4)
+    spikey_in = new.effect { sprite = WARP_RING_SPR, anim = 3, palette = 0, steps = 4 }, -- SimpleFx 0x05
     spikey_out = new.effect { sprite = WARP_RING_SPR, anim = 2, palette = 0, steps = 4 }, -- EffectObj[0] 0x04 (14-09 anim 2)
     long_slash = new.effect { sprite = asset.sprite("sword-slash"), anim = 1, palette = 0, steps = 15 }, -- EffectObj[0] 0x28 (0c-0c anim 1)
     heat_blast = new.effect { sprite = asset.sprite("heat-blast"), anim = 0, palette = 0, steps = 36 }, -- EffectObj[0] 0x10 (0c-15 anim 0)
@@ -50,6 +51,7 @@ local FX = {
 }
 
 local SFX = {
+    fall = asset.sound("metagel-fall"), -- 0xDA
     appear = asset.sound("appear"), -- 0x92
     shockwave = asset.sound("shockwave"), -- 0x7A
     zapring = asset.sound("zapring"), -- 0xB0

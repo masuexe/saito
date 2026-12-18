@@ -220,6 +220,121 @@ fn selection_marker(b: &Battle) -> bool {
 }
 
 #[test]
+fn virus_entrances_finish_before_selection() {
+    use saito_battle::object::flags::VISIBLE;
+    let base = fight();
+    for side in [0, 1] {
+        for (key, ready, height) in [
+            ("mettaur", 85, 30),
+            ("bunny", 48, 30),
+            ("spikey", 34, 30),
+            ("swordy", 48, 46),
+            ("jelly", 28, 50),
+            ("mushy", 32, 40),
+            ("momogra", 13, 30),
+            ("killreye", 28, 50),
+            ("scuttlst", 28, 50),
+        ] {
+            let mut b = base.clone();
+            equip(&mut b, side, key);
+            let mut elapsed: i32 = 0;
+            for frame in 0..200 {
+                tick(&mut b, side, if frame == 0 || elapsed == 7 { A } else { 0 });
+                let Some(r) = b.objects.in_order().find(|&r| {
+                    b.local_kind_key(r) == "viruses/virus-controller"
+                        && b.objects.sprite(r).id.is_some()
+                }) else {
+                    continue;
+                };
+                let t = elapsed;
+                let actor = b.objects.get(r);
+                let marker = b
+                    .objects
+                    .in_order()
+                    .find(|&o| sprite_named(&b, o, "virus-selection"));
+                assert_eq!(marker.is_some(), t == ready, "{key} tick {t}");
+                let hidden = matches!(key, "bunny" | "spikey") && t < 3;
+                assert_eq!(actor.flags & VISIBLE == 0, hidden, "{key} tick {t}");
+                if hidden {
+                    let ring = b
+                        .objects
+                        .in_order()
+                        .find(|&o| sprite_named(&b, o, "immobilized"))
+                        .unwrap();
+                    let fx = b.objects.get(ring);
+                    let (anim, z) = if key == "bunny" { (5, 16) } else { (3, 32) };
+                    assert_eq!((fx.anim, fx.pos.z), (anim, z << 16));
+                }
+                match key {
+                    "mettaur" => {
+                        assert_eq!(actor.anim, if t < 54 { 3 } else { 4 });
+                        let n = (t - 4).max(0);
+                        let z = (140 << 16) - n * (n + 1) * 0x2000;
+                        if (39..49).contains(&t) {
+                            assert!(matches!(actor.pos.z, 0 | 0x10000));
+                        } else {
+                            assert_eq!(actor.pos.z, z.max(0), "tick {t}");
+                        }
+                    }
+                    "bunny" => assert_eq!(
+                        actor.anim,
+                        if t < 10 {
+                            1
+                        } else if t < 17 {
+                            2
+                        } else {
+                            0
+                        }
+                    ),
+                    "mushy" => assert_eq!(
+                        actor.anim,
+                        if t < 5 {
+                            1
+                        } else if t < 11 {
+                            2
+                        } else {
+                            0
+                        }
+                    ),
+                    "momogra" => assert_eq!(actor.anim, 2),
+                    "spikey" => assert_eq!(actor.anim, 0),
+                    _ => {
+                        let look = b.objects.sprite(r).look;
+                        assert_eq!(look.alpha, (t < 16).then_some(t as u8), "{key} tick {t}");
+                        assert_eq!(look.mosaic.is_some(), key == "scuttlst" && t < 15);
+                    }
+                }
+                elapsed += 1;
+                if let Some(marker) = marker {
+                    assert_eq!(b.objects.get(marker).pos.z, height << 16);
+                    break;
+                }
+            }
+            assert_eq!(elapsed, ready + 1, "{key} side {side}");
+        }
+    }
+}
+
+#[test]
+fn blocked_helmet_and_mound_skip_the_entrance() {
+    let mut base = fight();
+    play(&mut base, "rockcube");
+    for key in ["mettaur", "momogra"] {
+        let mut b = base.clone();
+        equip(&mut b, 0, key);
+        let mut started = false;
+        for t in 0..180 {
+            tick(&mut b, 0, if t == 0 { A } else { 0 });
+            started |= b.is_dimmed();
+            assert!(!selection_marker(&b));
+            assert!(!b.objects.in_order().any(|r| sprite_named(&b, r, key)
+                && b.objects.get(r).flags & saito_battle::object::flags::VISIBLE != 0));
+        }
+        assert!(started && !b.is_dimmed());
+    }
+}
+
+#[test]
 fn scuttlst_attack_sprites_start_at_their_rom_offsets_on_both_sides() {
     let base = fight();
     for side in [0, 1] {
@@ -293,7 +408,7 @@ fn swordy_blade_tracks_the_body_and_disappears_with_it() {
         equip(&mut b, side, "swordy");
         let mut palettes = [false; 4];
         let mut swung = false;
-        for t in 0..550 {
+        for t in 0..620 {
             tick(&mut b, side, if t == 0 { A } else { 0 });
             let Some(blade) = b
                 .objects
@@ -316,6 +431,7 @@ fn swordy_blade_tracks_the_body_and_disappears_with_it() {
             assert_eq!(b.objects.get(blade).pos, actor.pos);
             assert_eq!(b.objects.get(blade).anim, actor.anim);
             assert_eq!(look.hflip, side == 0);
+            assert_eq!(look.alpha, b.objects.sprite(body).look.alpha);
             assert_eq!(look.palette, b.objects.sprite(body).look.palette);
             palettes[look.palette as usize] = true;
             swung |= actor.anim == 2;
@@ -347,14 +463,27 @@ fn lock_virus(base: &Battle, key: &str, palette: u8) -> u16 {
             let mut replay = b.clone();
             let target = b.player(1).unwrap();
             let mut hits = Vec::new();
+            let vines = (key, palette) == ("scuttlst", 3);
+            let mut vine_ticks = Vec::new();
+            let mut active_ticks = 0;
             for t in 0..250 {
                 let hp = b.objects.get(target).hp;
                 let input = if t == 0 { A } else { 0 };
                 tick(&mut b, 0, input);
                 tick(&mut replay, 0, input);
                 let left = b.objects.get(target).hp;
+                if !b.is_dimmed() {
+                    active_ticks += 1;
+                }
                 if left < hp {
                     hits.push(hp - left);
+                    if vines && hits.len() > 1 {
+                        assert!(!b.is_dimmed());
+                        vine_ticks.push(active_ticks);
+                    }
+                }
+                if vines && active_ticks == 125 {
+                    break;
                 }
             }
             assert!(
@@ -363,8 +492,9 @@ fn lock_virus(base: &Battle, key: &str, palette: u8) -> u16 {
             );
             assert!(!selection_marker(&b));
             assert_eq!(b.digest(), replay.digest());
-            if (key, palette) == ("scuttlst", 3) {
-                assert_eq!(hits, [100, 30], "vine damage ticks after dimming");
+            if vines {
+                assert_eq!(hits, [100, 30, 30], "vine damage ticks after dimming");
+                assert_eq!(vine_ticks[1] - vine_ticks[0], 60);
             }
             return hits.first().copied().unwrap_or_default();
         }
