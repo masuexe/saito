@@ -287,11 +287,12 @@ function ai.tick_charge(side: number, stance: number)
     local op = operation.of(side)
     local action = binding(side, stance)
     local current = navi:navi_action()
+    local active = current == "idle" or current == "move"
     local ticks, delay = 0, 0
-    if op.mode == chips.finalgun then
+    if active and op.mode == chips.finalgun then
         delay = operation.GUN_CHARGE
         ticks = delay - op.gun_ticks
-    elseif op.mode == nil and action ~= nil and (current == "idle" or current == "move") and navi:next_chip() == nil then
+    elseif active and op.mode == nil and action ~= nil and navi:next_chip() == nil then
         delay = skills.command(side, action).ticks
         ticks = math.min(delay, navi.charge_counter + 1)
     end

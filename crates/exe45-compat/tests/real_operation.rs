@@ -2206,3 +2206,43 @@ fn charge_glows_match_br4j_for_both_slots_and_viewpoints_when_available() {
         }
     }
 }
+
+#[test]
+fn finalgun_charge_stays_hidden_during_a_zero_damage_flinch() {
+    use saito_battle::kinds::player::NaviAction;
+
+    let mut b = fight_with("finalgun");
+    for _ in 0..60 {
+        step(&mut b, 0, 0);
+    }
+    assert_eq!(charge_anim(&b, 0), Some(0));
+    // Enter the reaction without invoking the damage hook that cancels FinalGun.
+    let owner = b.player(0).unwrap();
+    saito_battle::kinds::player::set_navi_action(&mut b, owner, NaviAction::Flinch);
+    b.objects.get_mut(owner).phase_init = 0;
+    for _ in 0..10 {
+        step(&mut b, 0, 0);
+        assert_eq!(b.actors.get(b.player_actor(0).unwrap()).navi_action, NaviAction::Flinch);
+        assert_eq!(charge_anim(&b, 0), None);
+    }
+}
+
+#[test]
+fn confirming_a_chip_while_moving_clears_charge_immediately() {
+    use saito_battle::kinds::player::{EngineAction, NaviAction};
+
+    let mut b = operator_battle("megaman");
+    step(&mut b, keys::R, 0);
+    for _ in 0..300 {
+        step(&mut b, 0, 0);
+        let actor = b.actors.get(b.player_actor(0).unwrap());
+        if actor.navi_action == NaviAction::Engine(EngineAction::Move) && actor.charge_counter >= 9 {
+            b.sides[0].gauge = 0x4000;
+            step(&mut b, keys::A, 0);
+            assert_eq!(b.real_op_hud[0].unwrap().deck_remaining, 29);
+            assert_eq!(charge_anim(&b, 0), None);
+            return;
+        }
+    }
+    panic!("expected movement while charging");
+}

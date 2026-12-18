@@ -479,6 +479,8 @@ function real_op.fight_tick(side: number)
                 local cost = chip_cost(chip)
                 if battle.side_gauge(side) >= cost and battle.hand_remaining(side) < HAND_MAX then
                     if battle.push_hand_chip(side, chip, chip_base_damage(side, chip), 0, 0) then
+                        -- A moving navi may not dispatch the queued chip until a later tick.
+                        ai.cancel_stance_charge(side)
                         -- BR4J 0x08024DC0: chip record +0x16 bit 0 requires threshold but deducts 0 gauge.
                         if (chip :: any).real_op_free ~= true then
                             add_gauge(side, -cost)
