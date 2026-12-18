@@ -1245,7 +1245,7 @@ export component PortraitPlate inherits Rectangle {
         stroke-width: 1px;
     }
     portrait := Image {
-        property <bool> tall: self.source.height * 2 > self.source.width;
+        property <bool> tall: self.source.height > 16 && self.source.height * 2 > self.source.width;
         // EXE1–3 and OSS have 42, 43 or 48 rows including form padding.
         // Bottom-align them at native scale in the space for the tallest (OSS Star).
         property <length> slot-h: self.tall ? 48px : 32px;

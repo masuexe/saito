@@ -7,7 +7,6 @@
 -- buster and fires from its attach point, EXE4's stands in animation 0x12 and fires from 40 pixels ahead, 20 up, with
 -- the cannon's sound (0x8C) each time.
 
-local layers = require("../../objects/idle_layers")
 local overlays = require("@exelib/overlays")
 local shot = require("./shot")
 local grab_shot_sprite = asset.sprite("grab-shot")
@@ -96,7 +95,7 @@ local function finish(me: Object)
     if t ~= 0 then
         return
     end
-    layers.remove(me, me.related1 :: Object)
+    overlays.remove_parts_of(me, me.related1 :: Object)
     me:set_lifecycle("destroy")
 end
 

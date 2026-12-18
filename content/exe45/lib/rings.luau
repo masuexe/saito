@@ -1,7 +1,7 @@
 --!strict
 -- EXE4's ring throw (action 0x47, 0x080EDC5A: EXE4's own), each user its own (`rings.action`): with its parameter 3
 -- (SandRing's) the navi throws in animation 0x12 holding nothing; with any other (the zap ring's, weapon routine 0x04)
--- in animation 13, holding the ring (attachment row 0x1D: 0c-36, by the navi's number), whose animation goes one on as
+-- in animation 13, holding the ring (attachment row 0x1D: 0c-36, animation 0), whose animation goes one on as
 -- the ring flies. A counter window; 6 ticks on the ring (../objects/ring) flies from the panel ahead, 26 pixels up,
 -- with the attack's element and damage word; 11 ticks, then 11 more, and back to idle (animation 0, its load not
 -- forced).
@@ -34,7 +34,7 @@ function rings.action(spec: Spec): Action
             me:open_counter_window()
             local held = spec.held
             if held then
-                attachment.attach(me, held, "related", attachment.navi_index(me))
+                attachment.attach(me, held, "related", 0)
             end
             s.timer = TICKS
             me.step_init = 4

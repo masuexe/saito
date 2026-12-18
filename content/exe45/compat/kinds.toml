@@ -243,6 +243,9 @@
 # and his shots.
 "bass/controller" = { pool = "effect", index = 0x76, scratch_position = true }
 "bass/navi" = { pool = "actor", index = 0x4F }
+"operator/star" = { pool = "attack", index = 0xA5 }
+"operator/metal-blade" = { pool = "attack", index = 0x8F }
+"operator/junk-press" = { pool = "attack", index = 0x69 }
 "bass/shot" = { pool = "attack", index = 0x72 }
 # BassAnly's chip (action 0x0C's variant 0x45, 0x080EA646): its controller (effect #0x77, 0x080EA598), BassAnly
 # (@exelib/bassanly) and his dark balls.

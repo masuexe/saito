@@ -41,12 +41,13 @@ local function target(me: Object): (number?, number?)
     return panels.x(p), panels.y(p)
 end
 
+function counter.throw(me: Object, x: number, y: number, damage: number)
+    shuriken.spawn(SHURIKEN, me, x, y, me.attack_element, HIT_MOD, damage)
+end
+
 counter.action = common.action_at {
     id = "antidmg/counter",
-    throw = function(me: Object, x: number, y: number, damage: number)
-        -- 0x080D90A4: the shuriken onto (x, y) with the attack's element and damage word.
-        shuriken.spawn(SHURIKEN, me, x, y, me.attack_element, HIT_MOD, damage)
-    end,
+    throw = counter.throw,
     target = target,
     vanish_sound = asset.sound("trap-vanish"),
     throw_sound = asset.sound("boomerang"),

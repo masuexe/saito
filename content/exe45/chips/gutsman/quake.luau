@@ -18,6 +18,7 @@ local quake = {}
 type State = {
     -- It cracks all the solid panels ahead, not six at random (Param1 2, not 1).
     cracks_all: boolean,
+    operator: boolean,
 }
 
 local SOUND = asset.sound("metal-punch")
@@ -77,7 +78,7 @@ end
 local function rock(me: Object, x: number, y: number)
     local o = ROCK.spawn(me, x, y, me.element, bit32.bor(me.damage, bit32.lshift(me.stamina, 16)))
     if o then
-        o.run_while_dimmed = true
+        o.run_while_dimmed = me.run_while_dimmed
     end
 end
 
@@ -118,12 +119,41 @@ local function drop(me: Object)
     end
 end
 
+-- Native command 44 (08097D4C): one rock over the current target,
+-- two over other opposing panels. The operator's quake runs in real time.
+local function operator_drop(me: Object)
+    local _, selected = battle.real_op_tactics(me.alliance)
+    local target = selected or battle.player(1 - me.alliance)
+    if not target then return end
+    local x, y = target.panel_x, target.panel_y
+    rock(me, x, y)
+    local list = panels.filtered(if me.alliance == 0 then 0x20 else 0, if me.alliance == 0 then 0x80 else 0xA0, me.alliance)
+    local p = table.find(list, panels.pack(x, y))
+    if p then table.remove(list, p) end
+    local n = #list
+    if n > 0 then
+        panels.shuffle(list, n, n)
+        for i = 1, math.min(2, n) do
+            rock(me, panels.x(list[i]), panels.y(list[i]))
+        end
+    end
+end
+
 -- 0x080D058E: the shake and its sound and the cracks; 30 ticks; then the rocks, and it goes.
 local function tick(me: Object)
     if me.phase_init == 0 then
         battle.play_sound(SOUND)
         battle.shake_camera(1, 40)
-        crack(me, (me.state :: State).cracks_all)
+        local s = me.state :: State
+        if s.operator then
+            local list = panels.filtered(if me.alliance == 0 then 0x30 else 0x10, if me.alliance == 0 then 0 else 0x20, me.alliance)
+            if #list > 0 then
+                panels.shuffle(list, #list, #list)
+                field.crack(panels.x(list[1]), panels.y(list[1]))
+            end
+        else
+            crack(me, s.cracks_all)
+        end
         me.timer = 30
         me.phase_init = 4
     end
@@ -132,14 +162,14 @@ local function tick(me: Object)
     if left > 0 then
         return
     end
-    drop(me)
+    if (me.state :: State).operator then operator_drop(me) else drop(me) end
     me:set_lifecycle("destroy")
 end
 
 quake.kind = new.kind {
     id = "gutsman/quake",
     pool = "attack",
-    state = { cracks_all = "bool" },
+    state = { cracks_all = "bool", operator = "bool" },
     -- 0x080D055C: by its state.
     update = function(me: Object)
         local l = me.lifecycle
@@ -157,7 +187,7 @@ quake.kind = new.kind {
 -- 0x080D0894: a quake on (x, y) of GutsMan's side, his, with his element and damage word, running while dimmed (his
 -- hammer's: 0x080B9AC8). (Its position is the spawner's registers: the row, the element and what the caller left in
 -- r3; it never sets one.)
-function quake.spawn(gutsman: Object, x: number, y: number, cracks_all: boolean): Object?
+function quake.spawn(gutsman: Object, x: number, y: number, cracks_all: boolean, power: number?): Object?
     local o = battle.spawn(quake.kind, Vec3.new(y, gutsman.element, 0))
     if not o then
         return nil
@@ -165,10 +195,11 @@ function quake.spawn(gutsman: Object, x: number, y: number, cracks_all: boolean)
     o.panel_x, o.panel_y = x, y
     o.element = gutsman.element
     o.related1 = gutsman
-    o:set_damage_word(bit32.bor(gutsman.damage, bit32.lshift(gutsman.stamina, 16)))
+    o:set_damage_word(power or bit32.bor(gutsman.damage, bit32.lshift(gutsman.stamina, 16)))
     o.alliance = gutsman.alliance
     ;(o.state :: State).cracks_all = cracks_all
-    o.run_while_dimmed = true
+    ;(o.state :: State).operator = power ~= nil
+    o.run_while_dimmed = power == nil
     return o
 end
 

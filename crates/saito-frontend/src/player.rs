@@ -1522,10 +1522,20 @@ mod tests {
     }
 
     fn operation_player(delay: u32) -> Player {
+        operation_player_on(delay, None)
+    }
+
+    fn operation_player_on(delay: u32, stage: Option<&str>) -> Player {
         use saito_render::compose::Size;
 
         let content = saito_match::testing::exe45_content();
-        let m = saito_match::pick::live(&content, "exe45", 11, None).unwrap();
+        let mut m = saito_match::pick::live(&content, "exe45", 11, None).unwrap();
+        if let Some(stage) = stage {
+            m.rounds = vec![saito_match::RoundSettings {
+                stage: Some(saito_match::link_stage(&content, "exe45", stage).unwrap()),
+                background: None,
+            }];
+        }
         let mut assets = saito_assets::Bundle::default();
         assets.hud.real_op_bar = Some(Default::default());
         let mut menu = saito_assets::TacticsScreen::default();
@@ -1735,20 +1745,17 @@ mod tests {
         use crate::pointer::{PointerButton, PointerEvent, PointerKind::*};
         use saito_battle::tactics::TacticsPhase;
 
-        let mut p = operation_player(3);
+        let mut p = operation_player_on(3, Some("netbattle-25"));
         wait_for_tactics(&mut p, TacticsPhase::Target);
-        let b = &mut p.session.battle;
-        let cube = saito_battle::behavior::spawn_kind(b, "rock", Default::default()).unwrap();
-        b.create_collision(cube);
-        b.field.objects.slots[3] = Some(cube);
-        b.objects.get_mut(cube).hp = 200;
-        b.tactics.as_mut().unwrap().sides[0].targets.push(cube);
+        let b = p.battle();
+        let [first, second] = [6, 7].map(|i| b.field.objects.slots[i].unwrap());
+        assert_eq!(b.tactics.as_ref().unwrap().sides[0].targets, [b.player(1).unwrap(), first, second]);
         p.frame();
         for kind in [Down, Up] {
             p.point(PointerEvent { kind, button: PointerButton::Primary, x: 36.0, y: 97.0 });
         }
         wait_for_tactics(&mut p, TacticsPhase::Distance);
-        assert_eq!(p.local_tactics().unwrap().pending_target, Some(cube));
+        assert_eq!(p.local_tactics().unwrap().pending_target, Some(first));
     }
 
     #[test]

@@ -112,6 +112,14 @@ end
 
 buster.shot = buster.shot_action("megaman/buster/shot", SHOT)
 
+-- BR4J 08023CE8 chooses row 16 at 080945DC: no flight sprite,
+-- breaking collision and spark 0A. The muzzle still uses navi index 9.
+local metal_shot = buster.shot_action("metalman/buster/shot", shot.variant {
+    id = "metalman/buster/shot",
+    collision = { is = collision.breaking, hits = collision.hits_navis },
+    hit_mod = 0, element = "null", spark = sparks.breaking,
+})
+
 -- 0x0800CC2E.
 function buster.setup(navi: Object): Action
     navi.attack_damage = if operation.of(navi.alliance).black_weapon then 8 else battle.navi(navi.alliance).attack + 1
@@ -120,7 +128,7 @@ function buster.setup(navi: Object): Action
     navi.extra = 0
     navi.hit_param = 0
     navi.attack_lockout = 0
-    return buster.shot
+    return if battle.navi(navi.alliance).navi.id == "metalman" then metal_shot else buster.shot
 end
 
 buster.weapon = new.weapon {

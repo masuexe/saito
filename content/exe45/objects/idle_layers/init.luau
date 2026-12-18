@@ -2,7 +2,6 @@
 -- BR4J 08091294: actor 5C shows these layers on idle animation 0.
 -- The navi chips and playable navis use the same sprites.
 local face = require("@exelib/numbrman/face")
-local overlays = require("@exelib/overlays")
 local follow_effect = require("@exelib/follow_effect")
 local looks = require("@exelib/looks")
 local visibility = require("@exelib/visibility")
@@ -56,18 +55,5 @@ layers.metalman = follow_effect.make {
         me.pos = Vec3.new(p.x, p.y - 0x10000, p.z)
     end,
 }
-
--- WindMan has two actor 5C objects. Remove both for players and stand-ins
--- before their owner is freed, even when the idle animation is hidden.
-function layers.remove(wearer: Object, owner: Object)
-    local first = wearer.related2
-    if first and battle.navi(owner.alliance).navi.id == "windman" then
-        local rotors = first.related2
-        if rotors then
-            rotors:set_lifecycle("destroy")
-        end
-    end
-    overlays.remove_parts_of(wearer, owner)
-end
 
 return layers

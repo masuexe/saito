@@ -323,8 +323,9 @@ local function fire(side: number, navi: Object, s: State, action: string)
         add_gauge(side, spec.gain)
     end
     clear_charge(navi)
-    -- Wind commands also release the stance when a fan already owns the slot.
-    if (action == "shield" and spec.move ~= "machine") or spec.move == "suction" then
+    -- 080283D4: command return r0 clears both buttons via 080284BC.
+    -- Only the busters and Guts Machine Gun return zero.
+    if spec.move ~= "buster" and spec.move ~= "machine" then
         s.stance = 0
     end
 end
@@ -369,6 +370,14 @@ end
 
 -- BR4J `0x08028254` (`Controller3AttackAI`, R-attack stance): 1-panel alignment, dodging, and firing.
 local function run_attack_ai(navi: Object, target: Object, distance: number, s: State, ready: boolean)
+    -- 080282AA skips CannonAim until 08028528 reports full charge.
+    -- The hazard check at 08028350 still runs while waiting.
+    if not ready then
+        if front_threatened(navi, navi.panel_x, navi.panel_y) then
+            dodge_4dir(navi, s)
+        end
+        return
+    end
     local aim_x, aim_y = cannon_aim(navi, target, math.max(1, distance))
     if navi.panel_x == aim_x and navi.panel_y == aim_y then
         if panel_threatened(navi, navi.panel_x, navi.panel_y, true) then
@@ -550,8 +559,9 @@ function ai.controller(side: number, navi: Object, s: State): "nothing" | "chip"
     local action = binding(side, s.stance)
     if action ~= nil then
         local spec = skills.command(side, action)
-        if spec.move == "guard" or spec.move == "barrier" or spec.move == "shadow"
-            or spec.move == "suction" or spec.move == "fan" or spec.move == "polter" then
+        -- 08028140: only guard and the two winds use 080284A8.
+        -- Barrier, invisibility and Poltergeist use the normal charge AI.
+        if spec.move == "guard" or spec.move == "suction" or spec.move == "fan" then
             if navi.charge_counter >= spec.ticks then
                 fire(side, navi, s, action)
                 s.attack_pending = false
@@ -588,7 +598,7 @@ function ai.controller(side: number, navi: Object, s: State): "nothing" | "chip"
                 dist = 2
             elseif move == "spin" or move == "fist" or move == "hammer" then
                 dist = 1
-            elseif move == "dice" or move == "ice" then
+            elseif move == "dice" or move == "ice" or move == "ball" then
                 dist = 3
             end
             run_attack_ai(navi, enemy, dist, s, navi.charge_counter >= spec.ticks)

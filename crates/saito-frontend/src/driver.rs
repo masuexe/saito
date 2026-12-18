@@ -1127,7 +1127,10 @@ fn real_op_fight_buttons(b: &Battle, side: usize, play_chips: bool, mashed: u16,
     }
     let (attack, shield) = real_op_practice_buttons(b, side as u8, hud.stance);
     if hud.stance == 0 {
-        return attack;
+        // Charged specials release the stance after each shot. Leave room for
+        // neutral formation steps between charges instead of immediately
+        // locking the practice opponent in place again.
+        return if ticks.is_multiple_of(30) { attack } else { 0 };
     }
     if !play_chips {
         return 0;

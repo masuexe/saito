@@ -665,8 +665,9 @@ fn neutral_and_r_stance_step_one_orthogonal_panel_at_a_time_and_r_persists_acros
     // Verifies BR4J `Controller3DefaultAI` (0x08027F6C) and `Controller3AttackAI` (0x08028254):
     //   1. Neutral & R-attack movement steps strictly 1 orthogonal panel at a time (no boss-style
     //      diagonal/multi-panel teleports).
-    //   2. R-attack stance fires Buster / Charged Shot (dealing damage) and persists across chip uses.
-    let mut b = start_battle(STARTER_FOLDER_TOML, 7);
+    //   2. Native slot 0 fires the buster continuously and persists across chips.
+    let loadout = STARTER_FOLDER_TOML.replace("[left]", "[left]\naction_r = \"buster\"\naction_l = \"charge\"");
+    let mut b = start_battle(&loadout, 7);
     advance_to_fight(&mut b);
 
     // Move side 1 manually off row 2 by relocating its panel to (6, 3) and side 0 to (1, 1)
@@ -1237,6 +1238,40 @@ fn tactics_distance_selection_cycles_and_drives_ai_formation() {
         }
     }
     assert!(reached_back, "distance=5 must drive side 0 back to column x=1");
+}
+
+#[test]
+fn tactics_can_select_either_of_the_two_starting_boulders() {
+    let desc = STARTER_FOLDER_TOML.replace("[[round]]", "[[round]]\nstage = \"netbattle-25\"");
+    let mut b = start_battle(&desc, 7);
+    advance_to_fight(&mut b);
+    let enemy = b.player(1).unwrap();
+    let rocks = [6, 7].map(|i| b.field.objects.slots[i].unwrap());
+    for side in 0..2 {
+        let list = saito_battle::tactics::collect_targets(&b, side);
+        assert_eq!(list, [b.player(1 - side).unwrap(), rocks[0], rocks[1]]);
+    }
+    step(&mut b, keys::UP, 0);
+    for i in 0..10 {
+        step(&mut b, 0, if i == 1 { keys::B } else { 0 });
+    }
+    assert_eq!(b.tactics.as_ref().unwrap().sides[0].targets, [enemy, rocks[0], rocks[1]]);
+    for rock in rocks {
+        for _ in 0..4 {
+            step(&mut b, keys::DOWN, 0);
+        }
+        step(&mut b, 0, 0);
+        assert_eq!(b.tactics_highlighted_target(0).map(|(r, _)| r), Some(rock));
+    }
+    step(&mut b, keys::A, 0);
+    for _ in 0..12 {
+        step(&mut b, 0, 0);
+    }
+    assert_eq!(b.real_op_tactics[0].target, Some(rocks[1]));
+    b.objects.get_mut(rocks[1]).hp = 0;
+    step(&mut b, 0, 0);
+    assert_eq!(b.real_op_tactics[0].target, None);
+    assert_eq!(saito_battle::tactics::collect_targets(&b, 0), [enemy, rocks[0]]);
 }
 
 #[test]
@@ -2232,6 +2267,8 @@ fn confirming_a_chip_while_moving_clears_charge_immediately() {
     use saito_battle::kinds::player::{EngineAction, NaviAction};
 
     let mut b = operator_battle("megaman");
+    // Force a formation change once CannonAim opens at full charge.
+    b.real_op_tactics[0].distance = 1;
     step(&mut b, keys::R, 0);
     for _ in 0..300 {
         step(&mut b, 0, 0);
@@ -2253,7 +2290,7 @@ fn player_layers_leave_with_the_deleted_navi() {
         let mut b = operator_battle(key);
         let owner = b.player(0).unwrap();
         let layer = b.objects.get(owner).related[1].unwrap();
-        let second = b.objects.get(layer).related[1];
+        let second = b.objects.get(owner).second_overlay;
         assert_eq!(second.is_some(), key == "windman");
         b.objects.get_mut(owner).hp = 1;
         let hit = b.content.defs.chip_by_key("protoman").unwrap();
@@ -2270,4 +2307,217 @@ fn player_layers_leave_with_the_deleted_navi() {
             assert!(!b.objects.is_allocated(extra), "{key}: orphaned second layer");
         }
     }
+}
+
+#[test]
+fn shadowman_vanish_throw_and_landing_cues_follow_the_jump() {
+    use saito_battle::SoundCue;
+    use saito_content_api::{AssetKind, keys::local};
+
+    let mut b = operator_battle("shadowman");
+    let player = b.player(0).unwrap();
+    let mut heard = Vec::new();
+    for tick in 0..180 {
+        step(&mut b, if tick == 0 { keys::R } else { 0 }, 0);
+        for cue in b.sound_cues_for(0) {
+            if let SoundCue::Effect(id) = cue {
+                let name = local(b.content.assets.name(AssetKind::Sound, id.0).unwrap());
+                if matches!(name, "trap-vanish" | "boomerang" | "panel-crack" | "minibomb-throw") {
+                    heard.push((tick, name.to_owned(), b.objects.get(player).pos.z >> 16));
+                }
+            }
+        }
+    }
+    let first = heard[0].0;
+    assert_eq!(heard, [
+        (first, "trap-vanish".into(), 0),
+        (first + 19, "boomerang".into(), 48),
+        // BR4J calls 08000534 twice for 95 on this tick (080A0AFE, 080A0B22).
+        (first + 35, "panel-crack".into(), 48),
+        (first + 35, "panel-crack".into(), 48),
+    ]);
+    assert_eq!(b.objects.get(player).pos.z, 0);
+}
+
+#[test]
+fn bass_rapid_fires_eight_pairs_and_replays_mid_volley() {
+    let mut b = operator_battle("bass");
+    let mut ticks = Vec::new();
+    let mut replay = None;
+    for tick in 0..171 {
+        step(&mut b, if tick == 0 { keys::L } else { 0 }, 0);
+        let live = b.objects.in_order().filter(|&r| b.local_kind_key(r) == "bass/shot" && b.objects.get(r).timer == 1).count();
+        if live > 0 {
+            assert_eq!(live, 2);
+            ticks.push(tick);
+            if ticks.len() == 4 {
+                replay = Some((b.clone(), tick));
+            }
+        }
+    }
+    assert_eq!(ticks.len(), 8);
+    assert!(ticks.windows(2).all(|t| t[1] - t[0] == 8));
+    let (mut restored, tick) = replay.unwrap();
+    for _ in tick + 1..171 {
+        step(&mut restored, 0, 0);
+    }
+    assert_eq!(restored.digest(), b.digest());
+}
+
+#[test]
+fn escape_warp_retires_both_windman_layers() {
+    let mut b = operator_battle("windman");
+    let mut input = [PlayerTick::buttons(0); 2];
+    input[0].escape = true;
+    b.tick(&input, TickEvents::default());
+    let mut layers = None;
+    for _ in 0..155 {
+        step(&mut b, 0, 0);
+        if let Some(warp) = b.objects.in_order().find(|&r| matches!(b.objects.get(r).vars, saito_battle::kinds::Vars::NaviWarp(_))) {
+            let image = b.objects.get(warp);
+            if let (Some(one), Some(two)) = (image.related[1], image.second_overlay) {
+                layers = Some((one, two));
+            }
+        }
+        if let Some((one, two)) = layers
+            && !b.objects.is_allocated(one) && !b.objects.is_allocated(two)
+        {
+            return;
+        }
+    }
+    panic!("warp did not create and release both layers: {layers:?}");
+}
+
+#[test]
+fn operator_specials_land_once_and_release_the_button_on_either_side() {
+    use saito_battle::collision::{f1, timer};
+    for (name, damage) in [("bass", 140), ("shadowman", 100), ("junkman", 100), ("metalman", 60)] {
+        let desc = STARTER_FOLDER_TOML.replace("megaman", name)
+            .replace("[[round]]", "[[round]]\nstage = \"netbattle-1\"");
+        for side in 0..2 {
+            let mut b = start_battle(&desc, 7);
+            advance_to_fight(&mut b);
+            let victim = b.player(1 - side).unwrap();
+            let c = b.objects.get(victim).collision.unwrap();
+            b.collision.get_mut(c).f1 |= f1::IMMOBILIZED;
+            b.collision.get_mut(c).status_timers[timer::IMMOBILIZE] = 600;
+            let hp = b.objects.get(victim).hp;
+            step(&mut b, if side == 0 { keys::R } else { 0 }, if side == 1 { keys::R } else { 0 });
+            for _ in 0..460 {
+                step(&mut b, 0, 0);
+            }
+            assert_eq!(b.real_op_hud[side as usize].unwrap().stance, 0, "{name} side {side}");
+            assert_eq!(hp - b.objects.get(victim).hp, damage, "{name} side {side}");
+        }
+    }
+}
+
+#[test]
+fn bass_burst_occupies_the_center_then_returns_and_cannot_land_on_a_body() {
+    use saito_battle::collision::{f1, timer};
+    for blocked in [false, true] {
+        let mut b = operator_battle("bass");
+        if blocked {
+            b.real_op_tactics[1].distance = 1;
+            for _ in 0..32 {
+                step(&mut b, 0, 0);
+            }
+        }
+        let own = b.player(0).unwrap();
+        let target = b.player(1).unwrap();
+        assert_eq!(b.objects.get(target).panel.x == 4, blocked);
+        let c = b.objects.get(target).collision.unwrap();
+        b.collision.get_mut(c).f1 |= f1::IMMOBILIZED;
+        b.collision.get_mut(c).status_timers[timer::IMMOBILIZE] = 500;
+        let before = b.objects.get(target).hp;
+        let mut landed = false;
+        let mut home = None;
+        for tick in 0..350 {
+            step(&mut b, if tick == 0 { keys::R } else { 0 }, 0);
+            let o = b.objects.get(own);
+            if o.anim == 10 {
+                home.get_or_insert((o.panel.x, o.panel.y));
+            }
+            if o.anim == 15 {
+                assert_eq!((o.panel.x, o.panel.y), (4, 2));
+                assert_eq!(home, Some((o.future_panel.x, o.future_panel.y)));
+                landed = true;
+            }
+            if home.is_some() && o.anim == 3 {
+                assert_eq!(home, Some((o.panel.x, o.panel.y)));
+                break;
+            }
+        }
+        assert!(home.is_some());
+        assert_ne!(landed, blocked);
+        assert_eq!(before - b.objects.get(target).hp, if blocked { 0 } else { 140 });
+    }
+}
+
+#[test]
+fn guard_offsets_follow_br4j_for_every_operator_on_both_sides() {
+    let Some(path) = std::env::var_os("SAITO_EXE45_ROM") else { return };
+    let rom = std::fs::read(path).unwrap();
+    for (index, (name, _, _)) in OPERATORS.into_iter().enumerate() {
+        let id = if index < 13 { index } else { index + 2 };
+        let offset = 0xb61d4 + id * 2;
+        let desc = STARTER_FOLDER_TOML.replace("megaman", name);
+        let mut b = start_battle(&desc, 7);
+        advance_to_fight(&mut b);
+        let guard = b.content.defs.chip_by_key("guard1").unwrap();
+        for side in 0..2 {
+            assert!(b.hands[side].push_real_op(guard, 10, 0, 0));
+        }
+        let mut raised = [false; 2];
+        for _ in 0..150 {
+            step(&mut b, 0, 0);
+            for side in 0..2 {
+                let user = b.objects.get(b.player(side).unwrap());
+                let Some(shield) = user.related[0] else { continue };
+                if b.local_kind_key(shield) != "guard-shield" || b.objects.sprite(shield).id.is_none() {
+                    continue;
+                }
+                let pos = b.objects.get(shield).pos;
+                let dir = if side == 0 { 1 } else { -1 };
+                assert_eq!((pos.x - user.pos.x) >> 16, dir * i32::from(rom[offset]), "{name} side {side}");
+                assert_eq!(pos.y, user.pos.y);
+                assert_eq!((pos.z - user.pos.z) >> 16, i32::from(rom[offset + 1]), "{name} side {side}");
+                raised[side as usize] = true;
+            }
+            if raised == [true; 2] { break }
+        }
+        assert_eq!(raised, [true; 2], "{name}");
+    }
+}
+
+#[test]
+fn elecman_sends_one_homing_ball_instead_of_three_row_hits() {
+    use saito_battle::collision::{f1, timer};
+
+    let mut b = operator_battle("elecman");
+    let enemy = b.player(1).unwrap();
+    let c = b.objects.get(enemy).collision.unwrap();
+    b.collision.get_mut(c).f1 |= f1::IMMOBILIZED;
+    b.collision.get_mut(c).status_timers[timer::IMMOBILIZE] = 500;
+    let hp = b.objects.get(enemy).hp;
+    let mut launch = None;
+    let mut hit = None;
+    for tick in 0..350 {
+        step(&mut b, if tick == 0 { keys::R } else { 0 }, 0);
+        let mut balls = b.objects.in_order().filter(|&r| b.local_kind_key(r) == "thunder/ball");
+        if let Some(ball) = balls.next() {
+            assert_eq!(balls.next(), None);
+            if launch.is_none() {
+                launch = Some(tick);
+                assert_eq!(b.objects.get(ball).pos.z >> 16, 20);
+                assert_eq!(b.objects.get(enemy).hp, hp);
+            }
+        }
+        if b.objects.get(enemy).hp < hp && hit.is_none() {
+            hit = Some(tick);
+            assert_ne!(b.collision.get(c).status_timers[timer::PARALYZE], 0);
+        }
+    }
+    assert!(hit.unwrap() > launch.unwrap() + 30);
+    assert_eq!(hp - b.objects.get(enemy).hp, 60);
 }

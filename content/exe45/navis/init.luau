@@ -30,7 +30,7 @@ local extras: { [string]: (Object) -> () } = {
         local head = idle.windman.spawn(owner)
         owner.related2 = head
         if head then
-            head.related2 = idle.rotors.spawn(owner)
+            owner.second_overlay = idle.rotors.spawn(owner)
         end
     end,
     metalman = function(owner: Object)

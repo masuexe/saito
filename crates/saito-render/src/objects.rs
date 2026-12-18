@@ -777,9 +777,8 @@ pub fn queue_objects<'a>(
                 }
                 // Only the worn layers, including WindMan's second one.
                 // Attacks and charge effects also point to their owner.
-                o.related[0] == Some(target) && b.objects.get(target).related[1].is_some_and(|first| {
-                    r == first || b.objects.get(first).related[1] == Some(r)
-                })
+                let owner = b.objects.get(target);
+                o.related[0] == Some(target) && (owner.related[1] == Some(r) || owner.second_overlay == Some(r))
             });
             let is_white = look.white || tactics_white;
             // The palette offset the sprite holds: the first part's of the

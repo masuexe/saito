@@ -236,6 +236,8 @@ named_fields! {
         SlideStep = "slide_step", enum_type(&SLIDE_STEPS), rw;
         /// It holds a panel reservation (released when it is destroyed).
         HoldsReservation = "holds_reservation", Bool, rw;
+        /// A second wearable layer, removed by the same hook as related2.
+        SecondOverlay = "second_overlay", Object, rw;
     }
 }
 

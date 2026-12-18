@@ -108,17 +108,21 @@ end
 
 -- 2D, 44, 46. The arrow breaks chips. GutsMan's two weapons use
 -- separate attack types, damage multipliers and recovery.
-attack("arrow", 7, 10, 1, 1, 20, function(me)
+attack("arrow", 7, 10, 1, 1, 37, function(me)
     local p = me.pos
     flying.launch(me, Vec3.new(p.x + me.facing * 0x8_0000, p.y - 0x1_0000, 0x24_0000), arrow, me.attack_damage)
     battle.play_sound(arrow_sound)
 end)
-attack("hammer", 10, 20, 1, 1, 20, function(me)
+local quake = require("../chips/gutsman/quake")
+attack("hammer", 10, 20, 1, 1, 50, function(me)
     local x, y = me.panel_x + me.facing, me.panel_y
-    strike(me, x, y, 0, true, 0x23)
-    explode(x, y)
-    battle.shake_camera(2, 10)
-    battle.play_sound(heavy)
+    if not field.valid(x, y) then return end
+    quake.spawn(me, x, y, false, me.attack_damage)
+    battle.hitbox(me, {
+        panel_x = x, panel_y = y, element = 0, z = 0x10_0000, region = regions.single,
+        target = collision.hits_navis, self_type = collision.attack, hit_effect = sparks.heavy,
+        damage = me.attack_damage, stamina = 0, hit_mod = 3,
+    })
 end)
 
 local function fire_row(me: Object)
@@ -128,33 +132,41 @@ local function fire_row(me: Object)
         if not field.valid(x, me.panel_y) then
             break
         end
-        if bit32.band(field.flags(x, me.panel_y), 0x0C000000) ~= 0 then
+        if bit32.btest(field.flags(x, me.panel_y), if me.alliance == 0 then 0x15800000 else 0x2A800000) then
             strike(me, x, me.panel_y, 0, false, 0)
             break
         end
     end
 end
-attack("machine", 7, 20, 5, 11, 17, fire_row)
+-- 080B9C14 uses B6 (080AA4AC) at the center of the square ahead.
+local rounds = asset.sprite("machine-round")
+local machine = flying.variant {
+    hit_mod = 0, element = 0, spark = sparks.plain,
+    sprite = rounds, range = 2, speed = 0x13_0000, highlight = true,
+    end_effect = new.effect { sprite = rounds, anim = 1, palette = 0, steps = 5 },
+}
+local gun = asset.sound("machine-gun")
+attack("machine", 7, 20, 5, 11, 18, function(me)
+    battle.play_sound(gun)
+    local x, y = me.panel_x + me.facing, me.panel_y
+    if field.valid(x, y) then
+        local cx, cy = field.center(x, y)
+        flying.launch(me, Vec3.new(cx, cy, 0x1C_0000), machine, me.attack_damage)
+    end
+end)
 
 -- 3C, 4B, 56. Scope Gun holds its lock through the five rounds.
 attack("scope", 15, 20, 5, 4, 16, function(me, s)
     strike(me, s.x, s.y, 0, false, 0)
     battle.play_sound(shoot)
 end)
-attack("flame", 15, 10, 1, 1, 60, function(me)
+attack("flame", 15, 11, 1, 1, 60, function(me)
     me:set_animation(10)
     flame.spawn(me, me.panel_x + me.facing, me.panel_y, 1, 0x22_0000, {
-        count = 5, spread = false, ticks = 60, offset = -16, paralyzes = false, attack_480 = false,
+        count = 3, spread = false, ticks = 60, offset = -16, paralyzes = false, attack_480 = false,
         while_dimmed = false, leaves = nil, palette = 0, hit = false, sent = false,
     }, me.attack_damage)
 end)
-attack("thunder", 10, 30, 1, 1, 30, function(me)
-    for i = 1, 5 do
-        strike(me, me.panel_x + me.facing * i, me.panel_y, 3, false, 3, statuses.paralyze_90)
-    end
-    battle.play_sound(shoot)
-end)
-
 -- 50, 68, 66, 6F. The die owns its own landing, HP and damage multiplier.
 attack("dice", 6, 10, 1, 1, 30, function(me)
     local p = me.pos
@@ -166,21 +178,81 @@ attack("dice", 6, 10, 1, 1, 30, function(me)
     })
     battle.play_sound(throw)
 end)
-attack("fist", 15, 12, 1, 1, 25, function(me)
-    local x, y = me.panel_x + me.facing, me.panel_y
-    strike(me, x, y, 0, true, 0x23)
-    explode(x, y)
-    battle.play_sound(heavy)
-end)
-attack("blade", 16, 25, 5, 3, 25, function(me, _, i)
-    strike(me, me.panel_x + me.facing * (i + 1), me.panel_y, 0, true)
-end)
-attack("press", 10, 40, 1, 1, 15, function(me, s)
-    for dy = -1, 1 do
-        strike(me, s.x, s.y + dy, 0, true)
-        explode(s.x, s.y + dy)
+-- BR4J's 66/68/6F all start with a four-tick departure and four-tick
+-- arrival. For Controller 3 the destination is the user's own square.
+local metal = require("./metal")
+local knuckle = asset.sound("metal-fist")
+local compress = asset.sound("junk-compress")
+local pierce = asset.sound("boomerang")
+local impact = new.effect { sprite = asset.sprite("strike-flash"), anim = 0, palette = 0, steps = 22 }
+local function sequence(name: string, anim: number, last: number, advance: Launch)
+    attack(name, anim, 0, last + 1, 1, 0, advance)
+end
+
+-- BR4J 080BB724. Each of the three bolts samples the selected
+-- target again. Unlike the navi chip they leave the panel intact.
+local lightning = require("../chips/thunman/thunder")
+sequence("thunder", 4, 150, function(me, _, t)
+    if t == 4 then me:set_animation(3)
+    elseif t == 8 or t == 130 then me:set_animation(0)
+    elseif t == 39 or t == 69 or t == 99 then
+        if t == 39 then me:set_animation(10) end
+        local enemy = target(me)
+        if enemy then
+            lightning.spawn(me, enemy.panel_x, enemy.panel_y, me.attack_damage, false)
+        end
     end
-    battle.play_sound(heavy)
+end)
+
+sequence("blade", 4, 94, function(me, _, t)
+    if t == 4 then me:set_animation(3)
+    elseif t == 8 then me:set_animation(7)
+    elseif t == 34 then me:set_animation(16)
+    elseif t == 44 then
+        battle.play_sound(pierce)
+        metal.launch(me, false)
+    end
+end)
+sequence("fist", 4, 109, function(me, _, t)
+    local x, y = me.panel_x + me.facing, me.panel_y
+    if t == 4 then me:set_animation(3)
+    elseif t == 8 then
+        me:set_animation(15)
+        battle.play_sound(knuckle)
+    elseif t > 8 and t <= 40 and (t - 9) % 8 < 4 and field.valid(x, y) then
+        field.highlight(x, y)
+    elseif t == 41 then
+        me:set_animation(10)
+    elseif t == 46 and field.valid(x, y) then
+        battle.hitbox(me, {
+            panel_x = x, panel_y = y, element = 0, z = 0, region = regions.single,
+            target = collision.hits_navis, self_type = collision.thrown_break, hit_effect = sparks.breaking,
+            damage = me.attack_damage, stamina = 0, hit_mod = 3,
+        })
+        if field.solid(x, y) then
+            field.break_panel(x, y)
+            local cx, cy = field.center(x, y)
+            battle.effect(Vec3.new(cx, cy, 0), impact, me.alliance)
+            battle.shake_camera(1, 40)
+            battle.play_sound(heavy)
+        end
+    elseif t == 102 then me:set_animation(4)
+    elseif t == 106 then me:set_animation(3)
+    end
+end)
+sequence("press", 4, 105, function(me, _, t)
+    if t == 4 then me:set_animation(3)
+    elseif t == 8 then me:set_animation(7)
+    elseif t == 49 then
+        me:set_animation(10)
+        battle.play_sound(compress)
+    elseif t == 55 then
+        me:set_animation(15)
+        metal.launch(me, true)
+    elseif t == 78 then
+        battle.shake_camera(1, 40)
+        battle.play_sound(heavy)
+    end
 end)
 
 -- 52, 6B, 6C. The water jet also hits the cell behind the first body.
@@ -188,7 +260,7 @@ attack("aqua", 15, 4, 1, 1, 16, function(me)
     for i = 1, 5 do
         local x = me.panel_x + i * me.facing
         if not field.valid(x, me.panel_y) then break end
-        if bit32.band(field.flags(x, me.panel_y), 0x0C000000) ~= 0 then
+        if bit32.btest(field.flags(x, me.panel_y), if me.alliance == 0 then 0x15800000 else 0x2A800000) then
             strike(me, x, me.panel_y, 2)
             strike(me, x + me.facing, me.panel_y, 2)
             break
@@ -198,19 +270,97 @@ attack("aqua", 15, 4, 1, 1, 16, function(me)
 end)
 attack("forest", 15, 20, 3, 12, 20, function(me, s, i)
     local y = (s.y - 1 + i) % 3 + 1
-    tower.spawn(me, s.x, y, 4, true, me.attack_damage)
+    if field.valid(s.x, y) then tower.spawn(me, s.x, y, 4, i == 2, me.attack_damage) end
 end)
 attack("leaves", 18, 3, 4, 10, 15, fire_row)
 
--- 8B and 76 target the selected panel, including an obstacle selected
--- on the tactics screen. Never keep an untracked actor pointer across ticks.
-attack("star", 16, 4, 1, 1, 16, function(me, s)
-    strike(me, s.x, s.y, 0)
-    explode(s.x, s.y)
+-- 080BEE86 acquires the target only at launch. Attack A5 waits
+-- eight ticks, then covers 128 horizontal and 160 vertical pixels.
+local star_sprite = asset.sprite("falling-star")
+local star_sound = asset.sound("falling-star")
+local star = new.kind {
+    id = "operator/star",
+    pool = "attack",
+    update = function(me: Object)
+        if me.lifecycle == "init" then
+            me.sprite:load(star_sprite)
+            me.sprite:set_flip(me.alliance)
+            me.anim, me.anim_loaded = 0, 0xFF
+            me.visible = true
+            me.timer = 40
+            local x, y = field.center(me.panel_x, me.panel_y)
+            me.pos = Vec3.new(x - me.facing * 0x80_0000, y, 0xA0_0000)
+            battle.play_sound(star_sound)
+            me:set_lifecycle("update")
+        elseif me.lifecycle == "update" then
+            field.highlight(me.panel_x, me.panel_y)
+            me.timer -= 1
+            if me.timer < 32 then
+                local p = me.pos
+                me.pos = Vec3.new(p.x + me.facing * 0x4_0000, p.y, p.z - 0x5_0000)
+            end
+            if me.timer == 0 then
+                battle.hitbox(me, {
+                    panel_x = me.panel_x, panel_y = me.panel_y, z = 0, element = 0, region = regions.single,
+                    self_type = collision.thrown, target = collision.hits_navis, hit_effect = sparks.plain,
+                    damage = me.damage, stamina = 0, hit_mod = 3,
+                })
+                explode(me.panel_x, me.panel_y)
+                me:set_lifecycle("destroy")
+            end
+        else
+            me:destroy()
+            return
+        end
+        me:update_sprite()
+    end,
+}
+attack("star", 16, 5, 1, 1, 16, function(me)
+    local enemy = target(me)
+    if not enemy then return end
+    local o = battle.spawn(star)
+    if o then
+        o.alliance = me.alliance
+        o.panel_x, o.panel_y = enemy.panel_x, enemy.panel_y
+        o:set_damage_word(me.attack_damage)
+    end
 end)
-attack("shuriken", 16, 15, 1, 1, 15, function(me, s)
-    strike(me, s.x, s.y, 0)
-    battle.play_sound(throw)
+
+-- 080BF068, variant 1. Reserve the original square during the jump.
+-- Only sample the selected panel when the 5C shuriken leaves his hand.
+local counter = require("../chips/anti/counter")
+local vanish = asset.sound("trap-vanish")
+local invisible = asset.sound("invisible")
+local puff = new.effect { sprite = asset.sprite("small-puff"), anim = 1, palette = 0, steps = 16 }
+sequence("shuriken", 0, 106, function(me, _, t)
+    if t == 0 then
+        battle.play_sound(vanish)
+        battle.effect(me.pos, puff)
+        me.future_panel_x, me.future_panel_y = me.panel_x, me.panel_y
+        me:reserve_panel(me.panel_x, me.panel_y)
+        me:set_status("moving", true)
+        me.collision:set_region(nil)
+    end
+    if t < 15 then
+        me.visible = false
+    elseif t == 15 then
+        me.visible = true
+        me:set_animation(3)
+        me.pos = Vec3.new(me.pos.x, me.pos.y, 0x30_0000)
+    elseif t == 19 then
+        me:set_animation(16)
+        battle.play_sound(pierce)
+        local enemy = target(me)
+        if enemy then
+            counter.throw(me, enemy.panel_x, enemy.panel_y, me.attack_damage)
+        end
+    elseif t == 56 then
+        me:set_animation(0)
+        me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
+        me.collision:set_region(regions.single)
+        me:unreserve_panel(me.panel_x, me.panel_y)
+        me:set_status("moving", false)
+    end
 end)
 
 -- 7F and 80. The rotating ball excludes the user. The forward
@@ -253,38 +403,125 @@ attack("ice", 6, 9, 1, 1, 20, function(me)
     end
     battle.play_sound(throw)
 end)
-attack("electric", 16, 1, 3, 16, 20, function(me)
-    for i = 1, 5 do
-        strike(me, me.panel_x + me.facing * i, me.panel_y, 3, false, 0)
+-- 080C02B8: one 2A homing ball, with a three-panel travel limit
+-- and status 10. The actor recovers independently of its projectile.
+local thunder = require("../chips/thunder/ball")
+local ball = require("@exelib/thunder/ball")
+attack("electric", 16, 0, 1, 1, 20, function(me)
+    local x, y = me.panel_x + me.facing, me.panel_y
+    if not field.valid(x, y) then return end
+    local orb = ball.spawn(thunder.kind, me, x, y, 3, me.attack_damage, {
+        panels = 3, status = statuses.paralyze_90,
+    })
+    if orb then
+        orb.pos = Vec3.new(orb.pos.x, orb.pos.y, 0x14_0000)
     end
-    battle.play_sound(shoot)
 end)
 attack("plant", 15, 10, 1, 1, 20, function(me, s)
     strike(me, s.x, s.y, 4, false, 1, statuses.immobilize_60_past_paralyze)
 end)
 
--- 8D (080C0BB4) issues two shots every eight ticks for eight volleys.
-attack("rapid", 17, 1, 8, 8, 20, function(me, s)
-    local enemy = target(me)
-    if enemy then
-        s.x, s.y = enemy.panel_x, enemy.panel_y
-    end
-    strike(me, s.x, s.y, 0, false, 0)
-    local y = (s.y + bit32.band(battle.rng_positive(), 1)) % 3 + 1
-    strike(me, s.x, y, 0, false, 0)
-    battle.play_sound(shoot)
-end)
-attack("burst", 10, 32, 1, 1, 20, function(me)
-    for i = 1, 5 do
-        for y = 1, 3 do
-            if i > 1 or y == me.panel_y then
-                local x = me.panel_x + me.facing * i
-                strike(me, x, y, 0, true)
-                explode(x, y)
+-- 080C0C6C and 080C0CB8. The first shot usually tracks the target;
+-- a miss samples its four neighbors. The other shot uses all eight.
+local volley = require("../chips/bass/shot")
+local offsets = { {0,-1}, {0,1}, {1,0}, {-1,0}, {1,-1}, {-1,1}, {1,1}, {-1,-1} }
+local muzzle = new.effect { sprite = asset.sprite("hit-sparks"), anim = 8, palette = 0, steps = 5 }
+local function aim(me: Object, enemy: Object, count: number)
+    local x, y = enemy.panel_x, enemy.panel_y
+    if (x - me.panel_x) * me.facing <= 0 then
+        local col = battle.rng_positive() % 9
+        x, y = (if me.alliance == 0 then 4 else 3) + me.facing * (col % 3), 1 + col // 3
+    elseif count == 8 or battle.rng_positive() % 16 >= 12 then
+        local choices = {}
+        for i = 1, count do
+            local d = offsets[i]
+            local px, py = x + d[1] * me.facing, y + d[2]
+            if field.valid(px, py) and bit32.btest(field.flags(px, py), 0x10000) then
+                table.insert(choices, i)
             end
         end
+        if #choices == 0 then return end
+        local d = offsets[choices[1 + battle.rng_positive() % #choices]]
+        x, y = x + d[1] * me.facing, y + d[2]
     end
-    battle.shake_camera(2, 10)
+    volley.spawn(me, x, y, me.attack_damage, true)
+end
+sequence("rapid", 17, 84, function(me, _, t)
+    if t < 64 and t % 8 == 1 then
+        local enemy = target(me)
+        if enemy then
+            aim(me, enemy, 4)
+            aim(me, enemy, 8)
+        end
+        local p = me.pos
+        battle.effect(Vec3.new(p.x + me.facing * 0x1A_0000, p.y, 0x28_0000), muzzle, me.alliance)
+    elseif t == 65 then
+        me:set_animation(0)
+    end
+end)
+
+-- 080C0D64. Dash to the opposing front center. Only 080C0F5E's
+-- two columns beyond the landing panel take damage.
+local attachment = require("../objects/attachment")
+local aura = attachment.look { sprite = asset.sprite("bass"), palette = 0 }
+local beam = new.effect { sprite = asset.sprite("bass"), anim = 35, palette = 0, steps = 60 }
+local rush = asset.sound("panel-hole")
+local blast_sound = asset.sound("bass-blast")
+sequence("burst", 10, 112, function(me, s, t)
+    local x = 4 - me.alliance
+    if t == 0 then
+        attachment.attach(me, aura, "related", 32)
+        battle.play_sound(rush)
+    elseif t >= 21 and t <= 28 then
+        if t == 21 then
+            me.future_panel_x, me.future_panel_y = me.panel_x, me.panel_y
+            me:reserve_panel(me.panel_x, me.panel_y)
+            me:set_status("moving", true)
+            me.collision:set_region(nil)
+        end
+        local from_x, from_y = field.center(me.panel_x, me.panel_y)
+        local to_x, to_y = field.center(x, 2)
+        me.pos = Vec3.new(from_x + (to_x - from_x) // 8 * (t - 20), from_y + (to_y - from_y) // 8 * (t - 20), 0)
+        if t == 28 then
+            me.related1 = nil
+            if bit32.btest(field.flags(x, 2), 0x0F80_0000) then
+                s.tick = 88
+            else
+                me.panel_x, me.panel_y = x, 2
+                me:update_collision_panels()
+                me.collision:set_region(regions.single)
+            end
+        end
+    elseif t == 29 then
+        me:set_animation(15)
+        battle.play_sound(blast_sound)
+        battle.effect(Vec3.new(0, 0x24_0000, 0x1_0000), beam, me.alliance)
+        for i = 1, 2 do
+            local px = x + i * me.facing
+            for y = 1, 3 do
+                battle.hitbox(me, {
+                    panel_x = px, panel_y = y, element = 0, z = 0x10_0000,
+                    region = regions.single, target = collision.hits_navis,
+                    self_type = collision.thrown_piercing_break, damage = me.attack_damage, stamina = 0, hit_mod = 3,
+                })
+                if not bit32.btest(field.flags(px, y), 0x40) then
+                    field.crack(px, y)
+                end
+            end
+        end
+    elseif t == 89 then
+        me:set_animation(4)
+    elseif t == 92 then
+        me.panel_x, me.panel_y = me.future_panel_x, me.future_panel_y
+        me:unreserve_panel(me.panel_x, me.panel_y)
+        me:set_status("moving", false)
+        me:set_coordinates_from_panel()
+        me:update_collision_panels()
+        me.collision:set_region(regions.single)
+        me:set_animation(3)
+    elseif t == 93 then
+        me:set_animation(0)
+    end
 end)
 
 local basic = { move = "buster", ticks = 0, gain = 0x100, scale = 1, base = 0 }
@@ -301,6 +538,7 @@ function skills.fire(me: Object, spec: typeof(roster.megaman.charge)): boolean
     if move == "fan" or move == "suction" then
         return battle.side_gauge(me.alliance) >= -spec.gain and wind.navi(me, move == "suction") ~= nil
     elseif move == "shadow" then
+        battle.play_sound(invisible)
         me:set_status_timer("flash", 120)
         me:set_status("invisible", true)
     elseif move == "barrier" or move == "polter" or move == "sword" then
