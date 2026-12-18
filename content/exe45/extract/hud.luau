@@ -4,8 +4,9 @@
 local colors = require("@exelib/extract/colors")
 local texts = require("@exelib/extract/texts")
 local glyphs = require("@exelib/extract/glyphs")
+local navis = require("./navis")
 
-local band, rshift = bit32.band, bit32.rshift
+local band, btest, rshift = bit32.band, bit32.btest, bit32.rshift
 
 local hud = {}
 
@@ -45,6 +46,43 @@ local COUNTS_PTR = 0x0801_577C
 local FACE_PALETTES_PTR = 0x0801_5730
 local OWN_FACES = 5
 local COUNT_MAX = 5
+local SPRITE_LIST_PTR = 0x0800_21FC
+local PORTRAITS_CATEGORY = 0x20
+
+local PART_SIZES: { { { number } } } = {
+    { { 8, 8 }, { 16, 16 }, { 32, 32 }, { 64, 64 } },
+    { { 16, 8 }, { 32, 8 }, { 32, 16 }, { 64, 32 } },
+    { { 8, 16 }, { 8, 32 }, { 16, 32 }, { 32, 64 } },
+}
+
+-- Vertical top of the 14px face window inside each 40x48 Tactics portrait (`0x08021AAC`),
+-- indexed by BR4J navi ID (`0..=22`, including unused slots 13 and 14 so `NAVI_MUGSHOTS + id`
+-- aligns directly with original navi IDs despite the gap at 13/14).
+local PORTRAIT_MUGSHOT_Y: { [number]: number } = {
+    [0] = 14,
+    [1] = 14,
+    [2] = 9,
+    [3] = 20,
+    [4] = 13,
+    [5] = 13,
+    [6] = 13,
+    [7] = 16,
+    [8] = 20,
+    [9] = 18,
+    [10] = 13,
+    [11] = 17,
+    [12] = 9,
+    [13] = 14,
+    [14] = 14,
+    [15] = 19,
+    [16] = 16,
+    [17] = 16,
+    [18] = 20,
+    [19] = 16,
+    [20] = 16,
+    [21] = 16,
+    [22] = 14,
+}
 
 local PAUSE_PTR = 0x0801_7694
 -- Real Operation waits on the tactics exchange (BR4J 0x080204A4).
@@ -163,6 +201,126 @@ local function mugshots(rom: Rom): ({ { any } }, { Tiles })
         table.insert(boxes, gba.tiles(rom, a + 0x100, 0x80))
     end
     return faces, boxes
+end
+
+local function to_i8(b: number): number
+    return if b >= 128 then b - 256 else b
+end
+
+-- Build a 32x16 (4x2 tile) mugshot from a BR4J Tactics portrait archive (`cat 0x20`), framed
+-- identically to MegaMan's native 32x16 emotion face (`0x0872249C`: 2px transparent left pad,
+-- 1px border on left/top/bottom using the portrait's own border color, 29x14 face interior).
+local function portrait_mugshot(rom: Rom, portraits_table: number, navi_id: number): { tiles: Tiles, palettes: { Palette } }
+    local pid = rom:u8(navis.PORTRAITS_TABLE + navi_id)
+    local archive = sprite.archive(rom, rom:u32(portraits_table + 4 * pid))
+    if archive == nil then
+        error(string.format("BR4J portrait 20-%02x (navi %d) archive is missing", pid, navi_id), 0)
+    end
+    local base = 4
+    local f = base + archive:u32(base)
+    local tiles_data = base + archive:u32(f) + 4
+    local pal_data = base + archive:u32(f + 4) + 4
+    local mini = base + archive:u32(f + 8)
+    local oam_table = base + archive:u32(f + 12)
+    local pal = colors.masked(gba.palette(archive, pal_data))
+
+    local list_index = archive:u8(mini + archive:u32(mini))
+    local p = oam_table + archive:u32(oam_table + 4 * list_index)
+    local parts: { { tile: number, x: number, y: number, w: number, h: number, hf: boolean, vf: boolean } } = {}
+    while archive:u8(p) ~= 0xFF and #parts < 128 do
+        local tile = archive:u8(p)
+        local x = to_i8(archive:u8(p + 1))
+        local y = to_i8(archive:u8(p + 2))
+        local b3 = archive:u8(p + 3)
+        local b4 = archive:u8(p + 4)
+        local shape = math.min(band(b4, 3), 2)
+        local sz = PART_SIZES[shape + 1][band(b3, 3) + 1]
+        table.insert(parts, {
+            tile = tile,
+            x = x,
+            y = y,
+            w = sz[1],
+            h = sz[2],
+            hf = btest(b3, 0x40),
+            vf = btest(b3, 0x80),
+        })
+        p += 5
+    end
+
+    local canvas: { number } = table.create(40 * 48, 0)
+    for idx = #parts, 1, -1 do
+        local part = parts[idx]
+        local tpr = part.w // 8
+        for py = 0, part.h - 1 do
+            local ty = if part.vf then part.h - 1 - py else py
+            local cy = part.y + 24 + py
+            if cy >= 0 and cy < 48 then
+                local row_base = cy * 40
+                local tile_row = (ty // 8) * tpr
+                local tile_y_off = (ty % 8) * 4
+                for px = 0, part.w - 1 do
+                    local cx = part.x + 20 + px
+                    if cx >= 0 and cx < 40 then
+                        local tx = if part.hf then part.w - 1 - px else px
+                        local ti = part.tile + tile_row + (tx // 8)
+                        local b = archive:u8(tiles_data + ti * 32 + tile_y_off + (tx % 8) // 2)
+                        local c = if tx % 2 == 0 then band(b, 0xF) else rshift(b, 4)
+                        if c ~= 0 then
+                            canvas[row_base + cx + 1] = c
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    local border = canvas[1]
+    if border == 0 then
+        border = 1
+    end
+    local y0 = PORTRAIT_MUGSHOT_Y[navi_id] or 14
+    local function sample(x: number, y: number): number
+        if x < 2 then
+            return 0
+        end
+        if x == 2 or y == 0 or y == 15 then
+            return border
+        end
+        return canvas[(y0 + y - 1) * 40 + (5 + x - 3) + 1]
+    end
+
+    local hex_bytes: { string } = table.create(256, "")
+    local out_i = 1
+    for ti = 0, 7 do
+        local tx0 = (ti % 4) * 8
+        local ty0 = (ti // 4) * 8
+        for py = 0, 7 do
+            local y = ty0 + py
+            for px = 0, 6, 2 do
+                local lo = sample(tx0 + px, y)
+                local hi = sample(tx0 + px + 1, y)
+                hex_bytes[out_i] = string.format("%02x", lo + hi * 16)
+                out_i += 1
+            end
+        end
+    end
+    local tiles = gba.tiles(bytes.hex(table.concat(hex_bytes)), 0, 0x100)
+    return { tiles = tiles, palettes = { pal, pal } }
+end
+
+-- All 23 navi mugshot slots (`NAVI_MUGSHOTS + id`, 0x80..=0x96), keeping the original BR4J ID
+-- positions even across the unused 13/14 gap so `assets.toml` can map each playable navi to
+-- `0x80 + id` directly.
+local function navi_mugshots(rom: Rom): { { tiles: Tiles, palettes: { Palette } } }
+    local out: { { tiles: Tiles, palettes: { Palette } } } = {}
+    local portraits_table = rom:u32(rom:u32(SPRITE_LIST_PTR) + PORTRAITS_CATEGORY)
+    local mm_tiles = gba.tiles(rom, rom:u32(FACES_PTR), 0x100)
+    local mm_pal = hud.palette(rom, rom:u32(FACE_PALETTES_PTR))
+    table.insert(out, { tiles = mm_tiles, palettes = { mm_pal, mm_pal } })
+    for id = 1, navis.COUNT - 1 do
+        table.insert(out, portrait_mugshot(rom, portraits_table, id))
+    end
+    return out
 end
 
 local function telop(rom: Rom): TelopLook
@@ -293,6 +451,7 @@ function hud.hud(rom: Rom, names: AssetNames): Hud
         icon_palette = hud.palette(rom, rom:u32(ICON_PALETTE_PTR)),
         mugshots = faces,
         mugshot_boxes = boxes,
+        navi_mugshots = navi_mugshots(rom),
         counts = counts,
         pause = pause,
         banners = banners,

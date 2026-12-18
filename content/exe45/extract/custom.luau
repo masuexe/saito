@@ -4,6 +4,7 @@
 -- `CustomScreen::is_empty()` is true and custom-window letter/shape passes skip).
 
 local hud = require("./hud")
+local navis = require("./navis")
 
 local custom = {}
 
@@ -20,8 +21,19 @@ local CODE_GLYPHS = 28
 local DIGITS_PTR = 0x0802_1594
 local DIGIT_GLYPHS = 11
 local EMPTY_ICON_ADDR = 0x0872_64B8
-local MEGAMAN_EMBLEM_PTR = 0x0802_1A50
-local MEGAMAN_EMBLEM_PAL_PTR = 0x0802_19F4
+
+local function emblems(rom: Rom): { Emblem }
+    local out: { Emblem } = {}
+    for _, entry in navis.playable do
+        local emblem: Emblem = {
+            navi = entry.key,
+            tiles = gba.tiles(rom, rom:u32(navis.EMBLEMS_TABLE + 4 * entry.id), 0x80),
+            palette = hud.palette(rom, rom:u32(navis.OBJ_PALETTES_TABLE + 4 * entry.id)),
+        }
+        table.insert(out, emblem)
+    end
+    return out
+end
 
 local function chip_art(rom: Rom, names: AssetNames): { ChipArt }
     local keys = names.chips or {}
@@ -52,11 +64,6 @@ function custom.custom(rom: Rom, names: AssetNames): CustomScreen
     for _ = ELEMENT_COUNT + 1, FAMILIES do
         table.insert(elem_parts, null_elem)
     end
-    local megaman_emblem: Emblem = {
-        navi = "megaman",
-        tiles = gba.tiles(rom, rom:u32(MEGAMAN_EMBLEM_PTR), 0x80),
-        palette = hud.palette(rom, rom:u32(MEGAMAN_EMBLEM_PAL_PTR)),
-    }
     return {
         chip_art = chip_art(rom, names),
         frame_palettes = { frame_pal, frame_pal, frame_pal, frame_pal },
@@ -68,7 +75,7 @@ function custom.custom(rom: Rom, names: AssetNames): CustomScreen
         elements = gba.join(elem_parts),
         element_sprite = { x = 24, y = 80, palette = hud.palette(rom, rom:u32(ELEMENT_PALETTE_PTR)) },
         empty_icon = gba.tiles(rom, EMPTY_ICON_ADDR, 0x80),
-        emblems = { megaman_emblem },
+        emblems = emblems(rom),
     }
 end
 
