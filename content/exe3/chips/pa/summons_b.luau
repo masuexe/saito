@@ -1,7 +1,6 @@
 --!strict
 
 local S = require("./shared")
-type CountState = { hits: number }
 local collision = S.collision
 local looks = S.looks
 local navi_helpers = S.navi_helpers
@@ -15,72 +14,54 @@ local VANISHING_WORLD_OFFSETS = S.VANISHING_WORLD_OFFSETS
 local VANISHING_WORLD_REGION = S.VANISHING_WORLD_REGION
 local dim_hitbox = S.dim_hitbox
 local anims = S.anims
-local attachment = S.attachment
+local trajectory = require("../../lib/trajectory")
+local panel_bursts = require("@exelib/panel_bursts")
 
 -- =============================================================================
 -- 25. MstrStyl (0x15F, `0x080FE0A0` -> ActorObj 0x66 `0x080D5620..0x080D5890`):
 --     NO AntiNavi; checks `panel_free_of_opp_actors` (`0x080FE158`).
 --     70t 3-clone Style split (`0x109`) -> 8 Style-clone strikes (`30t` apart, `100 + bonus` Null,
 --     `hit_mod=3`, SFX `0xC5`) -> 60t Style-cycling charge (`anim 0x3A`, SFX `0xB5`) ->
---     9th full-enemy-area `piercing_break` finisher (`SFX 0xE6`, `shake_camera(3, 90)`)!
+--     9th full-field `piercing_break` finisher (`SFX 0xE6`, `shake_camera(3, 90)`)!
 -- =============================================================================
-type OrbitCloneState = { idx: number, tick: number, cx: number, cy: number }
-local ORBIT_PALS: { number } = { 3, 6, 9 }
-local ORBIT_ANIMS: { number } = { 2, 3, 1 }
-local ORBIT_DIRS_X: { number } = { -1, 1, 0 }
-local ORBIT_DIRS_Y: { number } = { -1, -1, 1 }
+-- A6BE 0x080F0DC4: element palette and idle pose are independent.
+local ORBIT_PALS = { 6, 9, 3 }
+type OrbitCloneState = { idx: number }
 
 local MSTRSTYL_ORBIT_KIND = new.kind {
     id = "pa/mstrstyl-orbit-clone",
     pool = "effect",
-    state = { idx = "u8", tick = "u8", cx = "i32", cy = "i32" },
+    state = { idx = "u8" },
     update = function(me: Object)
-        local l = me.lifecycle
-        if l == "init" then
-            local s = me.state :: OrbitCloneState
-            local idx = math.clamp(s.idx, 1, 3)
+        local idx = (me.state :: OrbitCloneState).idx
+        if battle.over() or me.timer > 93 then
+            me:free()
+            return
+        end
+        if me.lifecycle == "init" then
             me.visible = true
             local sp = me.sprite
             sp:load(SPR.megaman)
             sp.shadow = "ground"
             sp.palette = ORBIT_PALS[idx]
             sp:set_flip(me.alliance)
-            me.anim, me.anim_loaded = ORBIT_ANIMS[idx], 0xFF
+            me.anim, me.anim_loaded = idx, 0xFF
             me:set_coordinates_from_panel()
-            s.cx, s.cy = me.pos.x, me.pos.y
-            s.tick = 0
-            me.pos = Vec3.new(s.cx, s.cy, 0)
             sp.color_shader = 31 * 0x0421
             me:set_lifecycle("update")
-            me:update_sprite_while_dimmed()
-        elseif l == "update" then
-            if battle.over() then
-                me.visible = false
-                me:set_lifecycle("destroy")
-                return
-            end
-            local s = me.state :: OrbitCloneState
-            s.tick += 1
-            local idx = math.clamp(s.idx, 1, 3)
-            if s.tick == 30 and idx == 1 then
-                battle.play_sound(SFX.fade)
-            end
-            if s.tick > 30 and s.tick <= 61 then
-                local dt = s.tick - 30
-                local lvl = math.clamp(31 - dt, 0, 31)
-                me.sprite.color_shader = lvl * 0x0421
-                local dx = ORBIT_DIRS_X[idx] * me.facing * dt * 0x01_4000
-                local dy = ORBIT_DIRS_Y[idx] * dt * 0x00_C000
-                me.pos = Vec3.new(int.i32(s.cx + dx), int.i32(s.cy + dy), 0)
-            elseif s.tick > 91 then
-                me.visible = false
-                me:set_lifecycle("destroy")
-                return
-            end
-            me:update_sprite_while_dimmed()
-        else
-            me:free()
+        elseif me.timer == 31 and idx == 1 then
+            battle.play_sound(SFX.fade)
+        elseif me.timer > 31 and me.timer <= 62 then
+            -- 0x080F0EF0: 31 steps out from the panel, half a pixel per step.
+            local step = me.timer - 31
+            local angle = ((idx - 1) * 0x555555 + 0x155555 + step * 0x2C0B0) // 0x10000
+            local dx, dy = trajectory.toward(angle % 256, step * 0x8000)
+            local cx, cy = field.center(me.panel_x, me.panel_y)
+            me.pos = Vec3.new(cx + dx, cy + dy, 0)
+            me.sprite.color_shader = (31 - step) * 0x0421
         end
+        me:update_sprite_while_dimmed()
+        me.timer += 1
     end,
 }
 
@@ -92,7 +73,11 @@ local STRIKES = {
     { anim = anims.SWORD_SWING, contact = 8, duration = 22 },
     { anim = anims.DASH, contact = 7, duration = 7 },
 }
-local FIST = attachment.look { sprite = asset.sprite("guts-punch"), palette = 0 }
+-- Rows 0x50 and 0x51 are separate one-shots, including the 23t fist on a 30t pose.
+local FIST = new.effect { sprite = asset.sprite("guts-punch"), anim = 0, palette = 0, steps = 23 }
+local BLADE = new.effect { sprite = asset.sprite("sword"), anim = 0, palette = 0, steps = 22 }
+local FINISH_STORM = panel_bursts.make_kind("pa/mstrstyl-storm")
+local FINISH_BLAST = new.effect { sprite = asset.sprite("explosion"), anim = 1, palette = 0, steps = 8 }
 local PUNCH_SOUND = asset.sound("mist-strike")
 type StrikeState = { index: number, target_x: number }
 
@@ -121,11 +106,12 @@ local STYLE_STRIKE = new.kind {
         local pattern = (s.index - 1) % 3 + 1
         local strike = STRIKES[pattern]
         local sword = pattern == 2
+        local flip = if s.target_x < me.panel_x then 1 else 0
         local t = me.timer - 4 -- 4t warp in
         if t == 0 then
             me.anim, me.anim_loaded = strike.anim, 0xFF
             if pattern ~= 3 then
-                attachment.attach(me, if sword then S.swords.blade else FIST, "related", 0, true)
+                navi_helpers.dim_effect(me.pos, if sword then BLADE else FIST, flip)
             end
             battle.play_sound(if sword then SFX.sword else PUNCH_SOUND)
         elseif t == strike.contact then
@@ -144,11 +130,10 @@ local STYLE_STRIKE = new.kind {
             })
             if sword then
                 local cx, cy = field.center(s.target_x, me.panel_y)
-                navi_helpers.dim_effect(Vec3.new(cx, cy, 0x10_0000), FX.wide_slash, if s.target_x < me.panel_x then 1 else 0)
+                navi_helpers.dim_effect(Vec3.new(cx, cy, 0), FX.wide_slash, flip)
             end
         end
         if t == strike.duration then
-            me.related1 = nil
             me.anim, me.anim_loaded = anims.MOVE_DEPART, 0xFF
         elseif t >= strike.duration + 4 then
             me:free()
@@ -178,7 +163,6 @@ end
 local MSTRSTYL_KIND = new.kind {
     id = "pa/mstrstyl-controller",
     pool = "effect",
-    state = { hits = "u8" },
     update = navi_helpers.navi_phases {
         name = "MstrStyl",
         no_anti_navi = true,
@@ -190,12 +174,12 @@ local MSTRSTYL_KIND = new.kind {
         appear = function(me: Object): boolean
             if me.phase_init == 0 then
                 local user = me.related1 or battle.player(me.alliance)
+                navi_helpers.begin_navi(me, SPR.megaman, anims.idle(me), true, true, true)
                 if user then
-                    dimming.hide_user(user)
+                    looks.copy(me.sprite, user.sprite, "palette")
                 end
-                navi_helpers.begin_navi(me, SPR.megaman, 0, true, true, true)
                 me.visible = false
-                for i = 1, 3 do
+                for i = 3, 1, -1 do
                     local c = battle.spawn(MSTRSTYL_ORBIT_KIND)
                     if c then
                         c.panel_x, c.panel_y = me.panel_x, me.panel_y
@@ -212,30 +196,27 @@ local MSTRSTYL_KIND = new.kind {
             return me.timer >= 70
         end,
         effect = function(me: Object)
-            local s = me.state :: CountState
             if me.phase_init == 0 then
-                me.timer = 0
-                s.hits = 0
+                me.timer = 1
                 me.phase_init = 4
             end
-            if me.timer > 0 and me.timer % 30 == 0 and s.hits < 8 then
-                s.hits += 1
-                battle.palette_flash(1, 4, true, true)
+            if me.timer <= 240 and me.timer % 30 == 0 then
+                battle.palette_flash(0, 4, true, false)
                 battle.play_sound(SFX.flash)
-                spawn_style_strike(me, s.hits)
+                spawn_style_strike(me, me.timer // 30)
             elseif me.timer == 300 then
-                -- ROM 0x080D577A: show MegaMan in anim 0x3A, charge glow at z=60px, SFX 0xB5, 60t palette cycle!
                 me.visible = true
                 navi_helpers.set_navi_anim(me, 0x3A)
-                me.sprite.palette = 12
-                local fx = battle.effect(Vec3.new(me.pos.x, me.pos.y, 0x3C_0000), FX.charge_glow)
-                if fx then
-                    fx.run_while_dimmed = true
-                end
+                me.timer2 = 12
+                navi_helpers.dim_effect(me.pos, FX.master_charge)
                 battle.play_sound(SFX.charge)
             elseif me.timer > 300 and me.timer < 360 then
-                local step = (me.timer - 300) // 4
-                me.sprite.palette = (12 - (step % 5) * 3)
+                -- 0x080D57B2 tests bit 1 of the remaining countdown *before*
+                -- decrementing. Two palette changes, then two ticks holding.
+                if bit32.btest(361 - me.timer, 2) then
+                    me.timer2 = if me.timer2 == 0 then 12 else me.timer2 - 3
+                    me.sprite.palette = me.timer2
+                end
             elseif me.timer == 360 then
                 -- ROM 0x080D57CC..0x080D5826: restore player palette + 9th full-field piercing+breaking finisher!
                 local user = me.related1 or battle.player(me.alliance)
@@ -244,22 +225,23 @@ local MSTRSTYL_KIND = new.kind {
                 else
                     me.sprite.palette = 0
                 end
-                local region = regions.other_area[me.alliance]
+                local region = regions.field
                 dim_hitbox(me, {
                     panel_x = me.panel_x,
                     panel_y = me.panel_y,
                     element = 0,
                     z = 0x10_0000,
                     region = region,
-                    hit_effect = sparks.blast,
+                    hit_effect = sparks.shock,
                     target = collision.hits_navis,
                     self_type = collision.piercing_break,
                     damage = me.damage,
                     stamina = me.stamina,
                     hit_mod = 3,
                 })
-                battle.region_effects(me.panel_x, me.panel_y, region, me.alliance, FX.blast, 0x10_0000)
-                battle.palette_flash(1, 32, true, true)
+                -- Effect 0x0E, row 1. A reload of four bursts every fifth tick.
+                panel_bursts.spawn(FINISH_STORM, me, region, 4, 0, FINISH_BLAST)
+                battle.palette_flash(0, 32, true, false)
                 battle.play_sound(SFX.mstrstyl_finish)
                 battle.shake_camera(3, 90)
             end
@@ -267,8 +249,12 @@ local MSTRSTYL_KIND = new.kind {
                 me:update_sprite_while_dimmed()
             end
             me.timer += 1
-            if me.timer >= 450 then
-                navi_helpers.abort_navi(me)
+            if me.timer > 450 then
+                local user = me.related1 or battle.player(me.alliance)
+                if user then
+                    dimming.show_user(user)
+                end
+                navi_helpers.done_navi(me)
             end
         end,
     },

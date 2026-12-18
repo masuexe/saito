@@ -781,6 +781,137 @@ fn zeta_countdown_belongs_to_the_user_and_expires() {
 }
 
 #[test]
+fn double_hero_fires_between_slashes_on_both_sides() {
+    let base = fight();
+    for (key, hits, interval, spark) in [
+        ("deuxhero", 7, 20, "hit-sparks"),
+        ("2xhero", 10, 10, "pink-flash"),
+    ] {
+        for side in [0, 1] {
+            let mut b = base.clone();
+            let user = b.player(side).unwrap();
+            let target = b.player(side ^ 1).unwrap();
+            let origin = b.objects.get(user).pos;
+            let dx = if side == 0 { 10 << 16 } else { -10 << 16 };
+            let mut hp = b.objects.get(target).hp;
+            let mut impacts = Vec::new();
+            let mut volleys = Vec::new();
+            let mut charges = Vec::new();
+            equip(&mut b, side, key);
+            for t in 0..550 {
+                tick(&mut b, side, if t == 0 { A } else { 0 });
+                let after = b.objects.get(target).hp;
+                if after != hp {
+                    assert_eq!(hp - after, 70);
+                    impacts.push(t);
+                    hp = after;
+                }
+                let Some(gunner) = b
+                    .objects
+                    .in_order()
+                    .find(|&r| b.local_kind_key(r) == "pa/2xhero-gunner")
+                else {
+                    continue;
+                };
+                assert!(!b.visible_to(user, side));
+                let proto = b
+                    .objects
+                    .in_order()
+                    .find(|&r| sprite_named(&b, r, "protoman"))
+                    .unwrap();
+                for (r, sign) in [(gunner, 1), (proto, -1)] {
+                    assert!(b.visible_to(r, side));
+                    let pos = b.objects.get(r).pos;
+                    assert_eq!(
+                        (pos.x - origin.x, pos.y - origin.y),
+                        (sign * dx, sign * (8 << 16))
+                    );
+                }
+                let glows: Vec<_> = b
+                    .objects
+                    .in_order()
+                    .filter(|&r| sprite_named(&b, r, "charge-glow"))
+                    .collect();
+                if let Some(&glow) = glows.first() {
+                    assert_eq!(glows.len(), 2);
+                    let anim = b.objects.get(glow).anim;
+                    assert!(glows.iter().all(|&r| b.objects.get(r).anim == anim));
+                    if charges.last() != Some(&anim) {
+                        charges.push(anim);
+                    }
+                }
+                if b.objects.get(gunner).anim == 0x0c && b.objects.sprite(gunner).steps == 1 {
+                    assert!(b.objects.in_order().any(|r| sprite_named(&b, r, spark)));
+                    assert!(
+                        b.objects
+                            .in_order()
+                            .any(|r| sprite_named(&b, r, "sword-slash"))
+                    );
+                    volleys.push(t);
+                }
+            }
+            assert_eq!(charges, [0, 1, 2]);
+            assert_eq!(impacts.len(), hits);
+            assert!(impacts.windows(2).all(|p| p[1] - p[0] == 25));
+            assert_eq!(
+                volleys.len(),
+                if hits == 7 { 7 } else { 22 },
+                "{key} {volleys:?}"
+            );
+            assert!(volleys.windows(2).all(|p| p[1] - p[0] == interval));
+            assert!(b.visible_to(user, side) && !b.is_dimmed());
+        }
+    }
+}
+
+#[test]
+fn master_style_splits_then_scatters_the_finisher_across_the_field() {
+    let mut b = fight();
+    let user = b.player(0).unwrap();
+    let origin = b.objects.get(user).pos;
+    let mut split = false;
+    let mut charge = Vec::new();
+    let mut blasts = std::collections::BTreeMap::new();
+    equip(&mut b, 0, "mstrstyl");
+    for t in 0..680 {
+        tick(&mut b, 0, if t == 0 { A } else { 0 });
+        for r in b.objects.in_order() {
+            let o = b.objects.get(r);
+            if b.local_kind_key(r) == "pa/mstrstyl-orbit-clone" {
+                assert_eq!(
+                    b.objects.sprite(r).look.palette,
+                    [6, 9, 3][o.anim as usize - 1]
+                );
+                if o.timer == 63 {
+                    let (x, y) = ((o.pos.x - origin.x) >> 8, (o.pos.y - origin.y) >> 8);
+                    assert!((3900 * 3900..=4000 * 4000).contains(&(x * x + y * y)));
+                    split = true;
+                }
+            }
+            if sprite_named(&b, r, "charge-glow") {
+                assert_eq!((o.anim, o.pos), (2, origin));
+                let actor = b
+                    .objects
+                    .in_order()
+                    .find(|&p| b.local_kind_key(p) == "pa/mstrstyl-controller")
+                    .unwrap();
+                charge.push(b.objects.sprite(actor).look.palette);
+            }
+            if sprite_named(&b, r, "explosion") && o.anim == 1 {
+                blasts.entry((o.pos.x, o.pos.y)).or_insert(t);
+            }
+        }
+    }
+    assert!(split);
+    assert_eq!(&charge[..8], &[0, 0, 9, 6, 6, 6, 3, 0]);
+    let mut ticks: Vec<_> = blasts.into_values().collect();
+    ticks.sort_unstable();
+    assert_eq!(ticks.len(), 18);
+    assert!(ticks.windows(2).all(|p| p[1] - p[0] == 5));
+    assert!(b.visible_to(user, 0) && !b.is_dimmed());
+}
+
+#[test]
 fn zeta_and_multi_hit_pas() {
     let base = fight();
     for (key, power) in [("z-canon1", 40), ("z-canon2", 60), ("z-canon3", 80)] {

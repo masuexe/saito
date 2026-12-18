@@ -21,7 +21,6 @@ local FX = S.FX
 local SFX = S.SFX
 local dim_hitbox = S.dim_hitbox
 local dim_spawn = S.dim_spawn
-local enemy_target = S.enemy_target
 local random_enemy_free_panel = S.random_enemy_free_panel
 
 -- =============================================================================
@@ -594,36 +593,56 @@ local EVILCUT_ACTION = new.action {
 }
 
 -- =============================================================================
--- 13 & 14. 2xHero (0x153, 10 hits, 10t slash FX) & DeuxHero (0x15C, 7 hits, 20t slash FX):
---   Family 0x0C (`eff 0x41`, `0x080FD2B8`, `0x080CF774..0x080CFC6A`, NO AntiNavi, checks
---   `panel_free_of_opp_actors` at `0x080FD382`): MegaMan stays visible alongside ProtoMan (`08-09`),
---   hitting ENTIRE ENEMY AREA (`regions.other_area`) every 25t (`0x19` at `0x080CFA8C`) with
---   `slash`, `hit_mod=3`!
--- =============================================================================
-type HeroState = { hits: number, max_hits: number }
+-- DeuxHero and 2xHero: the two actors at 0x080CF558 and 0x080CF860
+-- replace the user. Only one of them emits the 25-tick damage pulses.
+type HeroState = { max_hits: number, gunner: Object? }
 
-local function random_opp_area_panel(side: number): (number, number)
-    local opp_side = bit32.bxor(side, 1)
-    local list: { number } = {}
-    for y = 1, 3 do
-        for x = 1, 6 do
-            local p = field.panel(x, y)
-            if p and p.alliance == opp_side and p.kind ~= "missing" then
-                table.insert(list, bit32.bor(x, bit32.lshift(y, 4)))
-            end
+local HERO_GUNNER = new.kind {
+    id = "pa/2xhero-gunner",
+    pool = "effect",
+    update = function(me: Object)
+        local owner = me.related1
+        if not owner or not owner.active then
+            me:free()
+            return
         end
+        if me.lifecycle == "init" then
+            me:set_lifecycle("update")
+        end
+        me:update_sprite_while_dimmed()
+    end,
+}
+
+local HERO_GLOWS = { [42] = FX.charge_start, [63] = FX.charge_mid, [84] = FX.charge_full }
+local HERO_SPARK = new.effect { sprite = asset.sprite("hit-sparks"), anim = 0, palette = 0, steps = 5 }
+local HERO_CHARGED = new.effect { sprite = asset.sprite("pink-flash"), anim = 1, palette = 0, steps = 12 }
+
+-- Both actors draw a separate random target from the opponent's area.
+local function hero_volley(me: Object, gunner: Object?, powered: boolean)
+    local side = me.alliance
+    local targets = panels.filtered_except(me, if side == 0 then 0x20 else 0, if side == 0 then 0 else 0x20)
+    if #targets > 0 then
+        local function pick(): Vec3
+            local p = targets[battle.rng_positive() % #targets + 1]
+            local x, y = field.center(panels.x(p), panels.y(p))
+            return Vec3.new(x, y, 0)
+        end
+        local slash = pick()
+        local palette = if powered then bit32.rshift(battle.rng(), 29) + 1 else 0
+        battle.effect(slash, FX.wide_slash, side, palette)
+        battle.play_sound(SFX.sword)
+        navi_helpers.dim_effect(pick(), if powered then HERO_CHARGED else HERO_SPARK)
     end
-    if #list == 0 then
-        return enemy_target(side)
+    if gunner then
+        navi_helpers.set_navi_anim(gunner, anims.buster_shoot(gunner))
     end
-    local pick = list[(battle.rng_positive() % #list) + 1]
-    return bit32.band(pick, 7), bit32.rshift(pick, 4)
+    battle.play_sound(SFX.buster)
 end
 
 local HERO_COMBO_KIND = new.kind {
     id = "pa/2xhero-controller",
     pool = "effect",
-    state = { hits = "u8", max_hits = "u8" },
+    state = { max_hits = "u8", gunner = "object" },
     update = navi_helpers.navi_phases {
         name = "2xHero",
         no_anti_navi = true,
@@ -634,51 +653,65 @@ local HERO_COMBO_KIND = new.kind {
             return navi_helpers.panel_free_of_opp_actors(me.panel_x, me.panel_y, me.alliance)
         end,
         appear = function(me: Object): boolean
+            local s = me.state :: HeroState
             if me.phase_init == 0 then
-                navi_helpers.begin_navi(me, SPR.protoman, 4, false, true, false, 0, true)
-                me.pos = Vec3.new(int.i32(me.pos.x - me.facing * 0x0A_0000), int.i32(me.pos.y - 0x08_0000), 0)
-                navi_helpers.dim_effect(Vec3.new(me.pos.x, me.pos.y, 0x14_0000), navi_helpers.WARP_IN_FX)
+                local gunner = battle.spawn(HERO_GUNNER)
+                s.gunner = gunner
+                navi_helpers.begin_navi(me, SPR.protoman, 0, false, true, false, 0, gunner == nil)
+                local cx, cy = me.pos.x, me.pos.y
+                local dx = me.facing * 0x0A_0000
+                me.pos = Vec3.new(cx - dx, cy - 0x08_0000, 0)
+                navi_helpers.dim_effect(Vec3.new(me.pos.x, me.pos.y, 0x10_0000), navi_helpers.WARP_IN_FX)
+                if gunner then
+                    gunner.alliance = me.alliance
+                    gunner.panel_x, gunner.panel_y = me.panel_x, me.panel_y
+                    navi_helpers.begin_navi(gunner, SPR.megaman, anims.idle(me), true, true, true, 0, true)
+                    gunner.related1 = me
+                    gunner.pos = Vec3.new(cx + dx, cy + 0x08_0000, 0)
+                    local user = me.related1 or battle.player(me.alliance)
+                    if user then
+                        looks.copy(gunner.sprite, user.sprite, "palette")
+                    end
+                end
                 me.timer = 0
                 me.phase_init = 4
-            elseif me.timer == 2 then
-                navi_helpers.set_navi_anim(me, 0)
-            elseif me.timer == 41 then
-                battle.play_sound(SFX.charge)
-                battle.palette_flash(1, 14, true, true)
+            end
+            -- ProtoMan's 30t entrance, 10t settle, rendezvous, then three
+            -- timed glows. Each countdown starts on its own setup tick.
+            local glow = HERO_GLOWS[me.timer]
+            if glow then
+                if me.timer == 42 then
+                    battle.play_sound(SFX.charge)
+                end
+                navi_helpers.dim_effect(me.pos, glow)
+                local gunner = s.gunner
+                if gunner then
+                    navi_helpers.dim_effect(gunner.pos, glow)
+                end
             end
             me:update_sprite_while_dimmed()
             me.timer += 1
-            return me.timer >= 65
+            return me.timer >= 110
         end,
         effect = function(me: Object)
             local s = me.state :: HeroState
             if me.phase_init == 0 then
                 me.timer = 0
-                s.hits = 0
                 me.phase_init = 4
             end
-            local is_2x = s.max_hits >= 10
-            local fx_interval = if is_2x then 10 else 20
-            if me.timer > 0 and me.timer % fx_interval == 0 and s.hits < s.max_hits then
-                local rx, ry = random_opp_area_panel(me.alliance)
-                local cx, cy = field.center(rx, ry)
-                local pal = if is_2x then (battle.rng_positive() % 8) + 1 else 0
-                local fx_obj = battle.effect(Vec3.new(cx, cy, 0), FX.wide_slash, me.alliance, pal)
-                if fx_obj then
-                    fx_obj.run_while_dimmed = true
-                end
-                battle.play_sound(SFX.sword)
+            local last_hit = (s.max_hits - 1) * 25
+            local powered = s.max_hits == 10
+            if me.timer <= last_hit and (me.timer + 1) % (if powered then 10 else 20) == 0 then
+                hero_volley(me, s.gunner, powered)
             end
-            if me.timer % 25 == 0 and s.hits < s.max_hits then
-                s.hits += 1
-                local region = regions.other_area[me.alliance]
-                me.anim, me.anim_loaded = 5, 0xFF
+            if me.timer <= last_hit and me.timer % 25 == 0 then
+                navi_helpers.set_navi_anim(me, 5)
                 dim_hitbox(me, {
                     panel_x = me.panel_x,
                     panel_y = me.panel_y,
                     element = 0,
                     z = 0x10_0000,
-                    region = region,
+                    region = regions.other_area[me.alliance],
                     hit_effect = nil,
                     target = collision.hits_navis,
                     self_type = collision.slash,
@@ -686,15 +719,34 @@ local HERO_COMBO_KIND = new.kind {
                     stamina = me.stamina,
                     hit_mod = 3,
                 })
-                battle.play_sound(SFX.sword)
             end
             me:update_sprite_while_dimmed()
-            me.timer += 1
-            if s.hits >= s.max_hits and me.timer >= (s.max_hits - 1) * 25 + 30 then
+            if me.timer == last_hit + 31 then
+                local gunner = s.gunner
+                if gunner then
+                    gunner:free()
+                    s.gunner = nil
+                end
+                local user = me.related1 or battle.player(me.alliance)
+                if user then
+                    dimming.show_user(user)
+                end
                 navi_helpers.end_navi(me)
+                return
             end
+            me.timer += 1
         end,
-        leave = navi_helpers.leave_beam(3, 15),
+        leave = function(me: Object): boolean
+            if me.phase_init == 0 then
+                me.visible = false
+                navi_helpers.dim_effect(Vec3.new(me.pos.x, me.pos.y, 0x10_0000), navi_helpers.WARP_OUT_FX)
+                me.phase_init = 4
+                me.timer = 16 -- Check the last frame, then wait 15t (0x080CFB16).
+                return false
+            end
+            me.timer -= 1
+            return me.timer == 0
+        end,
     },
 }
 
