@@ -2,6 +2,7 @@
 -- Asset names for EXE4.5 (`BR4J`), read from `compat/`.
 
 local names = require("@exelib/extract/names")
+local navis = require("./navis")
 
 return function(): AssetNames
     local assets = data("compat/assets.toml")
@@ -12,11 +13,15 @@ return function(): AssetNames
     end, function(earlier: string, later: string, n: number): string
         return string.format("chips.toml: %s and %s are both chip 0x%03x", later, earlier, n)
     end)
+    names.unique("assets.toml: sprites", assets.sprites or {})
     local sprites = names.sprites(assets.sprites or {})
     local sounds: { [string]: number } = assets.sounds or {}
     names.unique("assets.toml: sounds", sounds, nil, function(earlier: string, later: string, n: number): string
         return string.format("assets.toml: sounds %s and %s are both 0x%03x", later, earlier, n)
     end)
+    names.unique("assets.toml: backgrounds", assets.backgrounds or {})
+    names.unique("assets.toml: banners", assets.banners or {})
+    names.unique("assets.toml: mugshots", assets.mugshots or {})
     local jp = text.jp or {}
     local jp_glyphs: { string } = jp.glyphs or text.glyphs or {}
     local jp_dialogue: { string } = jp.dialogue_glyphs or text.dialogue_glyphs or {}
@@ -37,6 +42,7 @@ return function(): AssetNames
         banners = names.by_number(assets.banners or {}),
         mugshots = names.by_number(assets.mugshots or {}),
         chips = chip_keys,
+        navis = navis.keys(),
         glyphs = jp_glyphs,
         dialogue_glyphs = jp_dialogue,
     }
