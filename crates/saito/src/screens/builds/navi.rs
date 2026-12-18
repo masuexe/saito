@@ -46,7 +46,7 @@ use saito_match::check::Problem;
 use saito_match::facts;
 use saito_match::ruleset::Item;
 use saito_ui::{BuildWords, EditorTab, NaviCard, NaviChoice, NaviForm, NaviFormGroup, NaviPatchCard, NaviView, SheetProgram, StatLine};
-use slint::{ComponentHandle, ModelRc, VecModel};
+use slint::{ComponentHandle, Model, ModelRc, VecModel};
 
 #[derive(Default)]
 pub struct Navi {
@@ -153,7 +153,8 @@ impl Tab for Navi {
         let chosen = draft.side().navi(&content);
         let ui = shell.ui();
         let view = ui.global::<NaviView>();
-        let face = draft.checked.face().map(|f| kit.pictures.shown(&f)).unwrap_or_else(|| kit.pictures.navi(chosen));
+        let face = draft.checked.face().unwrap_or(saito_match::build::Face::Navi(chosen));
+        let frames = kit.pictures.navi_idle(&face);
         // (Its stats as the overview says them: HP, then those of its game's rules' own it has.)
         let side = draft.side().clone();
         let overview = draft.checked.overview(&content, &side);
@@ -370,8 +371,8 @@ impl Tab for Navi {
         let (ruleset, missing) = draft.ruleset_shown(shell);
         view.set_ruleset(ruleset.into());
         view.set_ruleset_missing(missing);
-        view.set_face_offset(crate::builds::overview::mugshot_offset(&face));
-        view.set_face(face);
+        view.set_face_offset(crate::builds::overview::mugshot_offset(&frames.row_data(0).unwrap_or_default()));
+        view.set_frames(frames);
         let element = draft
             .checked
             .stats()

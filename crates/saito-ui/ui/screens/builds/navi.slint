@@ -17,7 +17,7 @@ import { Nav, NavKind, Focusable } from "../../nav.slint";
 import { Shell, Hint, PadButton } from "../../shell.slint";
 import { Cut, PanelBack, Rule, Label, Select, Seg, Button, Field, ProblemNote, AllNone, ScrollPage, ArrowDown } from "../../widgets.slint";
 import { Tween } from "../../motion.slint";
-import { VersionTag, StatLine, SheetProgram, PortraitHeader, SectionTitle, BusterMeter } from "../../build.slint";
+import { Idle, VersionTag, StatLine, SheetProgram, PortraitHeader, SectionTitle, BusterMeter } from "../../build.slint";
 
 // An installed patch card in top-to-bottom activation order (or slot order in EXE4), for the Navi tab's build overview (`S-175`).
 export struct NaviPatchCard {
@@ -112,7 +112,7 @@ export global NaviView {
     // rules' own with its own; what the build's installed parts added in cyan, as the overview says it), and its
     // element's icon. (No Attack or Charge: the user, "remove attack and charge from the navi sidebar".)
     in property <string> name;
-    in property <image> face;
+    in property <[image]> frames;
     in property <float> face-offset;
     in property <[StatLine]> stats;
     in property <image> element;
@@ -1494,7 +1494,7 @@ export component NaviTab inherits Rectangle {
         x: root.panel-x + 1px;
         width: root.panel-width - 2px;
         height: root.header-h;
-        face: NaviView.face;
+        face: Idle.frame(NaviView.frames, 0, 1);
         offset: NaviView.face-offset;
     }
 
@@ -1521,7 +1521,7 @@ export component NaviTab inherits Rectangle {
         y: self.tall ? root.facts-y : root.pad;
         width: 96px;
         height: self.tall ? 72px : self.width / 2;
-        source: NaviView.face;
+        source: Idle.frame(NaviView.frames, 0, 1);
         image-fit: contain;
         image-rendering: pixelated;
     }
