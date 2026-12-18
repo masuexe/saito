@@ -407,6 +407,7 @@ fn build_fixture(game: &str, content: Arc<Content>) -> GameFixture {
         content: content.clone(),
         dir: content_dir(),
         graphics: bundle,
+        derived_art: Default::default(),
         sound: Arc::new(empty_sound_bank()).into(),
         ds_sound: None,
         ds_voices: None,
@@ -443,6 +444,7 @@ fn loaded_for(fix: &GameFixture, lang: &str, enhancements: Enhancements) -> Load
     let lang_bundle = Arc::new((*fix.game.graphics).clone().for_language(lang));
     let graphics = Graphics {
         bundle: lang_bundle,
+        derived_art: fix.game.derived_art.clone(),
         others: fix.game.others.clone(),
         strings: fix.strings.get(lang).cloned().flatten(),
         numbers: fix.game.numbers.clone(),

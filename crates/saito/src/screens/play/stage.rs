@@ -1108,6 +1108,7 @@ mod tests {
                 content: content.clone(),
                 dir: saito_content::index::content(),
                 graphics: Default::default(),
+                derived_art: Default::default(),
                 sound: bank.clone().into(),
                 ds_sound: None,
                 ds_voices: None,

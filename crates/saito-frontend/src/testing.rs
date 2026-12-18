@@ -84,6 +84,7 @@ pub fn graphics(content: &Content, color: u16) -> Graphics {
     };
     Graphics {
         bundle: Arc::new(Bundle { field, ..Bundle::default() }),
+        derived_art: Default::default(),
         others: Default::default(),
         strings: None,
         numbers: Arc::new(numbered_by_handle(content)),
