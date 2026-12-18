@@ -23,6 +23,7 @@ local custswrd: Chip = {
         effect = SLASH,
         sound = swords.swing,
     },
+    real_op_direct = true,
     codes = { "A" },
     real_op_free = true,
     element = "null",
@@ -33,7 +34,7 @@ local custswrd: Chip = {
     hit_param = 40,
     lockout = 0,
     flags = { "has_damage", "standard_library", "damage_shown_variable", "library", "variable_damage" },
-    auto_battle = { class = "gauge_into_reach" },
+    auto_battle = { class = "into_reach", range = "two_columns_ahead" },
 }
 
 return { custswrd = custswrd }

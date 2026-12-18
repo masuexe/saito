@@ -24,6 +24,7 @@ local RAISE = towers.controller { id = "ligtnin/controller", strike = strike }
 
 local ligtnin1: Chip = {
     action = spawners.action { id = "ligtnin1/action", spawn = RAISE },
+    real_op_direct = true,
     codes = { "A" },
     element = "elec",
     family = "elec",
@@ -39,12 +40,13 @@ local ligtnin1: Chip = {
 
 local ligtnin2: Chip = {
     action = spawners.action { id = "ligtnin2/action", spawn = RAISE },
+    real_op_direct = true,
     codes = { "A" },
     element = "elec",
     family = "elec",
     class = "standard",
     rarity = 2,
-    mb = 45,
+    mb = 33,
     damage = 130,
     hit_param = 20,
     lockout = 0,
@@ -54,12 +56,13 @@ local ligtnin2: Chip = {
 
 local ligtnin3: Chip = {
     action = spawners.action { id = "ligtnin3/action", spawn = RAISE },
+    real_op_direct = true,
     codes = { "A" },
     element = "elec",
     family = "elec",
     class = "standard",
     rarity = 3,
-    mb = 53,
+    mb = 39,
     damage = 160,
     hit_param = 20,
     lockout = 0,

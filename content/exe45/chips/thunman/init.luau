@@ -14,6 +14,7 @@ local sp_chips = require("../rules/sp_chips")
 local ROW: { number } = { 220, 210, 200, 190, 180, 170, 160, 150, 140, 130, 120 }
 
 local thunman: Chip = {
+    real_op_direct = true,
     codes = { "A" },
     element = "elec",
     family = "elec",
@@ -30,6 +31,7 @@ local thunman: Chip = {
 }
 
 local thunmn_sp: Chip = {
+    real_op_direct = true,
     codes = { "A" },
     element = "elec",
     family = "elec",
@@ -47,6 +49,7 @@ local thunmn_sp: Chip = {
 }
 
 local thunmn_ds: Chip = {
+    real_op_direct = true,
     codes = { "A" },
     element = "elec",
     family = "elec",

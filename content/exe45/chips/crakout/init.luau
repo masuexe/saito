@@ -6,6 +6,7 @@
 local crack = require("../lib/crack")
 
 local crakout: Chip = {
+    real_op_direct = true,
     codes = { "A" },
     real_op_free = true,
     element = "null",
@@ -22,6 +23,7 @@ local crakout: Chip = {
 }
 
 local dublcrak: Chip = {
+    real_op_direct = true,
     codes = { "A" },
     real_op_free = true,
     element = "null",
@@ -38,6 +40,7 @@ local dublcrak: Chip = {
 }
 
 local tripcrak: Chip = {
+    real_op_direct = true,
     codes = { "A" },
     real_op_free = true,
     element = "null",

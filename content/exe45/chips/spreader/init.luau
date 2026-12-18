@@ -33,7 +33,7 @@ local chip: Chip = {
     hit_param = 20,
     lockout = 0,
     flags = { "has_damage", "standard_library", "library" },
-    auto_battle = { class = "behind_target" },
+    auto_battle = { class = "cannon_aim" },
 }
 
 return { spreader = chip }

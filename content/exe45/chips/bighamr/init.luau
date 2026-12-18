@@ -40,6 +40,7 @@ end
 
 -- BigHamr1 (EXE4 chip 0x068): its hammer in palette 0, shaking the camera by 1.
 local bighamr1: Chip = {
+    real_op_direct = true,
     codes = { "A" },
     element = "null",
     family = "metal",
@@ -56,6 +57,7 @@ local bighamr1: Chip = {
 
 -- BigHamr2 (EXE4 chip 0x069): its hammer in palette 4, shaking the camera by 2.
 local bighamr2: Chip = {
+    real_op_direct = true,
     codes = { "A" },
     element = "null",
     family = "metal",
@@ -72,6 +74,7 @@ local bighamr2: Chip = {
 
 -- BigHamr3 (EXE4 chip 0x06A): its hammer in palette 8, shaking the camera by 3.
 local bighamr3: Chip = {
+    real_op_direct = true,
     codes = { "A" },
     element = "null",
     family = "metal",
@@ -89,6 +92,7 @@ local bighamr3: Chip = {
 -- GodHammr (EXE4 chip 0x0D7): its hammer in palette 10, standing still as it winds up, shaking the camera by 3, its
 -- landing a quake.
 local godhammr: Chip = {
+    real_op_direct = true,
     codes = { "A" },
     element = "null",
     family = "summon",

@@ -87,6 +87,7 @@ local KIND = black_bomb.make_kind("blkbomb/bomb", LOOK)
 
 local blkbomb: Chip = {
     action = bombs.throw { id = "blkbomb/action", held = HELD, thrower = black_bomb.thrower(KIND) },
+    real_op_direct = true,
     codes = { "A" },
     element = "fire",
     family = "fire",

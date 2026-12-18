@@ -68,6 +68,7 @@ end
 
 -- MetlGer1 (EXE4 chip 0x0AF).
 local metlger1: Chip = {
+    real_op_direct = true,
     codes = { "A" },
     element = "null",
     family = "metal",
@@ -84,6 +85,7 @@ local metlger1: Chip = {
 
 -- MetlGer2 (EXE4 chip 0x0B0).
 local metlger2: Chip = {
+    real_op_direct = true,
     codes = { "A" },
     element = "null",
     family = "metal",
@@ -100,6 +102,7 @@ local metlger2: Chip = {
 
 -- MetlGer3 (EXE4 chip 0x0B1).
 local metlger3: Chip = {
+    real_op_direct = true,
     codes = { "A" },
     element = "null",
     family = "metal",

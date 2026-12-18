@@ -14,6 +14,7 @@ local statuses = require("../rules/status")
 local EFFECT = effects.drum(statuses.immobilize_4, collision.guard_breaking, collision.hits_navis)
 
 local chip: Chip = {
+    real_op_direct = true,
     codes = { "A" },
     element = "null",
     family = "summon",

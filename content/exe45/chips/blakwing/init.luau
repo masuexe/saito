@@ -14,6 +14,7 @@ local sparks = require("../lib/sparks")
 local black_wing_sprite = asset.sprite("black-wing")
 
 local chip: Chip = {
+    real_op_direct = true,
     codes = { "A" },
     element = "null",
     family = "null",

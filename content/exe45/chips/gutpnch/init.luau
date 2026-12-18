@@ -22,6 +22,7 @@ end
 
 -- GutPnch1 (EXE4 chip 0x09A).
 local gutpnch1: Chip = {
+    real_op_direct = true,
     codes = { "A" },
     element = "null",
     family = "null",
@@ -39,6 +40,7 @@ local gutpnch1: Chip = {
 
 -- GutPnch2 (EXE4 chip 0x09B).
 local gutpnch2: Chip = {
+    real_op_direct = true,
     codes = { "A" },
     element = "null",
     family = "null",
@@ -56,6 +58,7 @@ local gutpnch2: Chip = {
 
 -- GutPnch3 (EXE4 chip 0x09C).
 local gutpnch3: Chip = {
+    real_op_direct = true,
     codes = { "A" },
     element = "null",
     family = "null",

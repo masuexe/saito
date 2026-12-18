@@ -35,7 +35,7 @@ local sandring: Chip = {
     hit_param = 0,
     lockout = 0,
     flags = { "standard_library", "library" },
-    auto_battle = { class = "into_target_row" },
+    auto_battle = { class = "cannon_aim" },
 }
 
 return { sandring = sandring }

@@ -15,6 +15,7 @@ local sp_chips = require("../rules/sp_chips")
 local ROW: { number } = { 75, 70, 65, 60, 55, 50, 45, 40, 35, 30, 25 }
 
 local serchman: Chip = {
+    real_op_direct = true,
     codes = { "A" },
     element = "null",
     family = "invisible",
@@ -31,6 +32,7 @@ local serchman: Chip = {
 }
 
 local srchmn_sp: Chip = {
+    real_op_direct = true,
     codes = { "A" },
     element = "null",
     family = "invisible",
@@ -48,6 +50,7 @@ local srchmn_sp: Chip = {
 }
 
 local srchmn_ds: Chip = {
+    real_op_direct = true,
     codes = { "A" },
     element = "null",
     family = "invisible",

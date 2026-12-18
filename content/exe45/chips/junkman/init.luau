@@ -15,6 +15,7 @@ local sp_chips = require("../rules/sp_chips")
 local ROW: { number } = { 200, 190, 180, 170, 160, 150, 140, 130, 120, 110, 100 }
 
 local junkman: Chip = {
+    real_op_direct = true,
     codes = { "A" },
     element = "null",
     family = "summon",
@@ -31,6 +32,7 @@ local junkman: Chip = {
 }
 
 local junkmn_sp: Chip = {
+    real_op_direct = true,
     codes = { "A" },
     element = "null",
     family = "summon",
@@ -48,6 +50,7 @@ local junkmn_sp: Chip = {
 }
 
 local junkmn_ds: Chip = {
+    real_op_direct = true,
     codes = { "A" },
     element = "null",
     family = "summon",

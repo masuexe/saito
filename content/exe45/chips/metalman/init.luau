@@ -14,6 +14,7 @@ local sp_chips = require("../rules/sp_chips")
 local ROW: { number } = { 300, 290, 280, 270, 260, 250, 240, 230, 220, 210, 200 }
 
 local metalman: Chip = {
+    real_op_direct = true,
     codes = { "A" },
     element = "null",
     family = "metal",
@@ -30,6 +31,7 @@ local metalman: Chip = {
 }
 
 local metlmn_sp: Chip = {
+    real_op_direct = true,
     codes = { "A" },
     element = "null",
     family = "metal",
@@ -47,6 +49,7 @@ local metlmn_sp: Chip = {
 }
 
 local metlmn_ds: Chip = {
+    real_op_direct = true,
     codes = { "A" },
     element = "null",
     family = "metal",

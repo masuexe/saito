@@ -16,6 +16,7 @@ local sp_chips = require("../rules/sp_chips")
 local ROW: { number } = { 80, 75, 70, 65, 60, 55, 50, 45, 40, 35, 30 }
 
 local roll: Chip = {
+    real_op_direct = true,
     codes = { "A" },
     element = "null",
     family = "recovery",
@@ -32,6 +33,7 @@ local roll: Chip = {
 }
 
 local roll_sp: Chip = {
+    real_op_direct = true,
     codes = { "A" },
     element = "null",
     family = "recovery",
@@ -49,6 +51,7 @@ local roll_sp: Chip = {
 }
 
 local roll_ds: Chip = {
+    real_op_direct = true,
     codes = { "A" },
     element = "null",
     family = "recovery",

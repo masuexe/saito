@@ -14,6 +14,7 @@ local sp_chips = require("../rules/sp_chips")
 local ROW: { number } = { 250, 240, 230, 220, 210, 200, 190, 180, 170, 160, 150 }
 
 local woodman: Chip = {
+    real_op_direct = true,
     codes = { "A" },
     element = "wood",
     family = "wood",
@@ -30,6 +31,7 @@ local woodman: Chip = {
 }
 
 local woodmn_sp: Chip = {
+    real_op_direct = true,
     codes = { "A" },
     element = "wood",
     family = "wood",
@@ -47,6 +49,7 @@ local woodmn_sp: Chip = {
 }
 
 local woodmn_ds: Chip = {
+    real_op_direct = true,
     codes = { "A" },
     element = "wood",
     family = "wood",

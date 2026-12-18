@@ -164,6 +164,7 @@ local function hook(user: Object, spec: DimmingChipSpec): Object?
 end
 
 local chip: Chip = {
+    real_op_direct = true,
     codes = { "A" },
     element = "null",
     family = "null",

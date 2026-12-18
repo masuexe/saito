@@ -13,6 +13,7 @@ local north_wind = require("../objects/north_wind")
 local DIMMING = controller.make { id = "nrthwind/controller", wind = north_wind, side_only = true }
 
 local chip: Chip = {
+    real_op_direct = true,
     codes = { "A" },
     real_op_free = true,
     element = "null",

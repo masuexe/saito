@@ -12,6 +12,17 @@ language = "zh-Hans"
 "name" = "EXE4.5"
 
 [chips]
+"marking" = { name = "追踪标记", description = "前往最前排\n追踪敌人攻击" }
+"cannonmode" = { name = "加农炮模式", description = "自动对准敌人\n连续发射加农炮" }
+"ballmode" = { name = "炮弹模式", description = "自动对准敌人\n连续投掷炮弹" }
+"swordmode" = { name = "剑模式", description = "自动对准敌人\n连续使用长剑" }
+"fireplus" = { name = "火焰强化", description = "一定时间内\n火属性芯片\n攻击力＋40" }
+"thunderplus" = { name = "雷电强化", description = "一定时间内\n电属性芯片\n攻击力＋40" }
+"aquapower" = { name = "水流力量", description = "一定时间内\n水属性芯片\n攻击力翻倍" }
+"woodpower" = { name = "木之力量", description = "一定时间内\n木属性芯片\n攻击力翻倍" }
+"blackweapon" = { name = "黑暗武器", description = "强化射击能力\n但HP会持续减少" }
+"finalgun" = { name = "终极枪", description = "蓄力后向敌人\n连续射击12次" }
+"finalgunshot" = { name = "终极枪", description = "向敌人连续射击" }
 "cannon" = { name = "加农炮", description = "可攻击前方\n1名敌人的\n加农炮" }
 "airshot" = { name = "空气弹", description = "击中时\n敌人将后退1格的\n空气炮" }
 "crakout" = { name = "裂解", description = "地面破坏攻击！\n消去正前方的\n1格" }

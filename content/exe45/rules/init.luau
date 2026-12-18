@@ -9,13 +9,14 @@ local legality_check = require("@exelib/legality")
 local real_op = require("@self/real_op")
 local save = require("@self/save")
 local wind = require("@self/wind")
+local operation = require("@self/operation")
 
 -- Loaded with the rules so tools can read EXE4.5 builds and rulesets.
 require("@self/builds")
 require("@self/rulesets")
 
 local state: StateSchema = {}
-for _, part in { real_op.state, wind.state } do
+for _, part in { real_op.state, wind.state, operation.state } do
     for name, field in part do
         state[name] = field
     end
@@ -60,6 +61,8 @@ local rules: Rules = {
             collectible = "bool",
             -- BR4J chip record +0x16 bit 0: checks gauge threshold on confirm, but does not deduct gauge cost.
             real_op_free = "bool",
+            -- BR4J +0x16 bit 7 skips placement, even when the record has an aiming class.
+            real_op_direct = "bool",
             auto_battle = {
                 class = {
                     "into_reach", "into_target_row", "behind_target", "past_obstacle", "to_front", "at_once",
@@ -72,13 +75,14 @@ local rules: Rules = {
                     "when_enemy_on_grass", "hurt_into_reach", "when_bugged", "when_enemy_at_home", "two_solid_ahead",
                     "into_whole_row", "to_front_before_solid", "when_enemy_approachable",
                     "three_before_around_target", "three_before_target", "into_target_row_on_ground",
+                    "cannon_aim", "magbolt_aim",
                 },
                 range = {
                     "ahead_then_column", "two_ahead", "column_two_ahead", "three_in_row", "three_ahead",
                     "cross_two_ahead", "one_ahead", "column_ahead", "two_in_row", "column_three_ahead",
                     "two_columns_ahead", "columns_two_to_four", "columns_two_and_three", "ring_two_ahead",
                     "x_one_ahead", "ahead_in_row", "two_and_three_ahead",
-                    "ahead_within_a_row", "a_row_off", "on_far_ring",
+                    "ahead_within_a_row", "a_row_off", "on_far_ring", "fang_rows",
                 },
                 swings = {
                     {
@@ -95,6 +99,8 @@ local rules: Rules = {
         },
     },
     hooks = {
+        chip_prepared = operation.chip_prepared,
+        navi_hit_shown = operation.hit,
         round_setup = function(side: number)
             save.round_setup(side)
         end,

@@ -33,7 +33,7 @@ local suprvulc: Chip = {
     hit_param = 3,
     lockout = 0,
     flags = { "has_damage", "library" },
-    auto_battle = { class = "behind_target" },
+    auto_battle = { class = "cannon_aim" },
 }
 
 return { suprvulc = suprvulc }

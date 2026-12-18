@@ -9,6 +9,7 @@ local strike = require("@self/strike")
 
 local counter1: Chip = {
     action = spawners.action { id = "counter1/action", spawn = strike.spawner },
+    real_op_direct = true,
     codes = { "A" },
     real_op_free = true,
     element = "null",
@@ -25,6 +26,7 @@ local counter1: Chip = {
 
 local counter2: Chip = {
     action = spawners.action { id = "counter2/action", spawn = strike.spawner },
+    real_op_direct = true,
     codes = { "A" },
     real_op_free = true,
     element = "null",
@@ -41,6 +43,7 @@ local counter2: Chip = {
 
 local counter3: Chip = {
     action = spawners.action { id = "counter3/action", spawn = strike.spawner },
+    real_op_direct = true,
     codes = { "A" },
     real_op_free = true,
     element = "null",

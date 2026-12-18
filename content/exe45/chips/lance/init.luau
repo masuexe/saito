@@ -7,6 +7,7 @@ local lance = require("@self/lance")
 local spawners = require("../lib/spawners")
 
 local chip: Chip = {
+    real_op_direct = true,
     codes = { "A" },
     element = "wood",
     family = "wood",

@@ -33,7 +33,7 @@ local magshok1: Chip = {
     lockout = 0,
     flags = { "has_damage" },
     program_advances = { { order = 21, sequence = { breath.elecshok, breath.elecshok, magbolts.magbolt1 } } },
-    auto_battle = { class = "into_reach", range = "ahead_in_row" },
+    auto_battle = { class = "magbolt_aim" },
 }
 
 local magshok2: Chip = {
@@ -49,7 +49,7 @@ local magshok2: Chip = {
     lockout = 0,
     flags = { "has_damage" },
     program_advances = { { order = 22, sequence = { breath.elecshok, breath.elecshok, magbolts.magbolt2 } } },
-    auto_battle = { class = "into_reach", range = "ahead_in_row" },
+    auto_battle = { class = "magbolt_aim" },
 }
 
 local magshok3: Chip = {
@@ -65,7 +65,7 @@ local magshok3: Chip = {
     lockout = 0,
     flags = { "has_damage" },
     program_advances = { { order = 23, sequence = { breath.elecshok, breath.elecshok, magbolts.magbolt3 } } },
-    auto_battle = { class = "into_reach", range = "ahead_in_row" },
+    auto_battle = { class = "magbolt_aim" },
 }
 
 return { magshok1 = magshok1, magshok2 = magshok2, magshok3 = magshok3 }

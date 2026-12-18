@@ -47,6 +47,8 @@ data.ranges = {
     ahead_in_row = { { 1, 0 }, { 2, 0 }, { 3, 0 }, { 4, 0 }, { 5, 0 } },
     -- 18
     two_and_three_ahead = { { 2, 0 }, { 3, 0 } },
+    -- BR4J 0x21, the eight offsets read by the Controller-3 shape test.
+    fang_rows = { { 0, -1 }, { 1, -1 }, { 2, -1 }, { 3, -1 }, { 4, -1 }, { 5, -1 }, { 0, 1 }, { 1, 1 } },
 } :: { [string]: { { number } } }
 
 

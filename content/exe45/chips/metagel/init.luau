@@ -39,6 +39,7 @@ local CONTROLLER = common_controller.make {
 }
 
 local chip: Chip = {
+    real_op_direct = true,
     codes = { "A" },
     element = "aqua",
     family = "aqua",

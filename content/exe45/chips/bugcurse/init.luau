@@ -12,6 +12,7 @@ local bug_curse_sprite = asset.sprite("bug-curse")
 
 local chip: Chip = {
     -- The version whose saves hold it (rules/folder; rules/builds' groups).
+    real_op_direct = true,
     codes = { "A" },
     element = "null",
     family = "null",

@@ -755,8 +755,8 @@ fn neutral_and_r_stance_step_one_orthogonal_panel_at_a_time_and_r_persists_acros
 
 #[test]
 fn emotion_window_and_full_synchro_are_disabled_while_counter_paralysis_works() {
-    let mut b = start_battle(STARTER_FOLDER_TOML, 7);
-    advance_to_fight(&mut b);
+    // Keep the counter test's firing lane clear even after a change of row.
+    let mut b = open_field();
     assert!(!b.game_rules().emotion.enabled, "EXE4.5 disables Emotion Window / Full Synchro (BR4J 0x08045280, 0x08016EAA)");
     assert!(b.game_rules().counter_hits, "EXE4.5 retains Counter Hit 150-frame paralysis (BR4J 0x08013658)");
 
@@ -1553,4 +1553,300 @@ fn pa_shuffle_keeps_the_sequence_and_empty_timeout_preserves_gauge() {
     assert_eq!(hud.pa_count, 1);
     assert_eq!(hud.deck_remaining, 29);
     assert!(b.gauge_for(0) < 0x1500);
+}
+
+fn queue(b: &mut Battle, key: &str) {
+    let chip = b.content.defs.chip_by_key(key).unwrap();
+    assert!(b.hands[0].push_real_op(chip, b.content.chip(chip).damage, 0, 0));
+}
+
+fn open_field() -> Battle {
+    let template = STARTER_FOLDER_TOML.replace("[[round]]", "[[round]]\nstage = \"netbattle-1\"");
+    let mut b = start_battle(&template, 7);
+    advance_to_fight(&mut b);
+    b
+}
+
+fn fight_with(key: &str) -> Battle {
+    let mut b = open_field();
+    queue(&mut b, key);
+    b
+}
+
+#[test]
+fn operation_modes_use_their_own_attack_blocks_and_yield_to_confirmed_chips() {
+    for (mode, key, damage, hit_param) in [("cannonmode", "cannon", 40, 30), ("ballmode", "ball", 100, 30), ("swordmode", "longswrd", 80, 20)] {
+        let mut b = fight_with(mode);
+        let actor = b.player_actor(0).unwrap();
+        let target = b.content.defs.chip_by_key(key).unwrap();
+        let mut fired = false;
+        for _ in 0..150 {
+            step(&mut b, 0, 0);
+            let attack = &b.actors.get(actor).attack;
+            if attack.chip == Some(target) {
+                assert_eq!((attack.damage, attack.hit_param), (damage, hit_param), "{mode}");
+                fired = true;
+                break;
+            }
+        }
+        assert!(fired, "{mode}");
+        queue(&mut b, "airshot");
+        let next = b.content.defs.chip_by_key("airshot").unwrap();
+        let mut used = false;
+        for _ in 0..210 {
+            step(&mut b, 0, 0);
+            let attack = b.actors.get(actor).attack.chip;
+            used |= attack == Some(next);
+            assert!(!used || attack != Some(target), "{mode} resumed");
+        }
+        assert!(used, "{mode} never yielded");
+    }
+}
+
+#[test]
+fn elemental_powers_apply_to_matching_chips_only_and_replace_each_other() {
+    for (power, key, extra, double) in [
+        ("fireplus", "heatshot", 40, false),
+        ("thunderplus", "thunder1", 40, false),
+        ("woodpower", "woodpwdr", 0, true),
+        ("aquapower", "widesht1", 0, true),
+        ("aquapower", "heatshot", 0, false),
+    ] {
+        let mut b = fight_with("fireplus");
+        if power != "fireplus" {
+            queue(&mut b, power);
+        }
+        queue(&mut b, key);
+        let actor = b.player_actor(0).unwrap();
+        let target = b.content.defs.chip_by_key(key).unwrap();
+        let mut fired = false;
+        for _ in 0..600 {
+            step(&mut b, 0, 0);
+            let attack = &b.actors.get(actor).attack;
+            if attack.chip == Some(target) {
+                assert_eq!((attack.extra, attack.damage & 0x8000 != 0), (extra, double), "{power} {key}");
+                fired = true;
+                break;
+            }
+        }
+        assert!(fired, "{power} {key}");
+    }
+}
+
+#[test]
+fn marking_advances_and_black_weapon_trades_hp_for_buster_power() {
+    let mut b = fight_with("marking");
+    let me = b.player(0).unwrap();
+    let other = b.player(1).unwrap();
+    let hp = b.objects.get(other).hp;
+    for _ in 0..150 {
+        step(&mut b, 0, 0);
+    }
+    assert_eq!(b.objects.get(me).panel.x, 3);
+    assert!(b.objects.get(other).hp < hp);
+    queue(&mut b, "blackweapon");
+    let hp = b.objects.get(me).hp;
+    for _ in 0..350 {
+        step(&mut b, 0, 0);
+    }
+    assert_eq!((b.stats[0].rapid, b.stats[0].charge, b.stats[0].bugs.hp_drain), (4, 4, 6));
+    assert_eq!(b.stats[1].bugs.hp_drain, 0);
+    assert!(b.objects.get(me).hp < hp);
+}
+
+#[test]
+fn final_gun_charges_interruptibly_then_fires_twelve_shots() {
+    let mut b = fight_with("finalgun");
+    let me = b.player(0).unwrap();
+    let other = b.player(1).unwrap();
+    b.objects.get_mut(other).hp = 1000;
+    for _ in 0..70 {
+        step(&mut b, 0, 0);
+    }
+    let mut interrupted = b.clone();
+    let enemy_hit = b.content.defs.chip_by_key("protoman").unwrap();
+    assert!(interrupted.hands[1].push_real_op(enemy_hit, 100, 0, 0));
+    let mut replay = b.clone();
+    for _ in 0..440 {
+        for battle in [&mut b, &mut interrupted, &mut replay] {
+            step(battle, 0, 0);
+        }
+    }
+    assert_eq!(b.digest(), replay.digest());
+    assert!(interrupted.objects.get(me).hp < b.objects.get(me).hp);
+    assert_eq!(interrupted.objects.get(other).hp, 1000);
+    assert_eq!(b.objects.get(other).hp, 400);
+}
+
+#[test]
+fn folder_editor_lists_exactly_the_playable_br4j_library() {
+    use saito_battle::custom::FolderChip;
+    use saito_match::folders::{Folder, View};
+    let mut b = open_field();
+    let content = b.content.clone();
+    let compat = exe45_compat::Compat::from_toml(include_str!("../../../content/exe45/compat/chips.toml")).unwrap();
+    let library: toml::Value = toml::from_str(include_str!("../../../content/exe45/library.toml")).unwrap();
+    let mut folder = Folder::EMPTY;
+    let view = View::of(&content, "exe45", &mut b, 0, &folder).unwrap();
+    assert_eq!((view.size, view.mega.limit, view.giga.limit), (30, 5, 1));
+    assert_eq!(library["chips"].as_table().unwrap().len(), 4);
+    let mut ordered = std::collections::BTreeSet::new();
+    for (section, count) in [("standard", 190), ("mega", 85), ("giga", 11), ("program_advance", 30)] {
+        let entries = library["chips"][section].as_array().unwrap();
+        assert_eq!(entries.len(), count);
+        let mut last = 0;
+        for entry in entries {
+            let key = entry.as_str().unwrap();
+            let record = compat.chip(key).unwrap();
+            let id = content.defs.chip_by_key(key).unwrap();
+            assert!(record.library > last && ordered.insert(key), "{key}");
+            last = record.library;
+            assert_eq!(content.chip(id).element, record.element, "{key}");
+            assert_eq!(view.lists(id), section != "program_advance", "{key}");
+        }
+    }
+    let mut listed = 0;
+    for (key, record) in compat.chips() {
+        if (0x161..=0x16c).contains(&record.id) {
+            // The blank Soul slots have no battle definition.
+            assert!(compat.card(record.id).is_none());
+            continue;
+        }
+        let id = content.defs.chip_by_key(key).unwrap();
+        assert_eq!(view.lists(id), compat.card(record.id).is_some(), "{key}");
+        if view.lists(id) {
+            listed += 1;
+            assert!(ordered.contains(key));
+            assert_eq!(content.chip(id).codes, [saito_battle::content::ChipCode(0)], "{key}");
+        }
+    }
+    assert_eq!(listed, 286);
+    for (i, key) in ["marking", "marking", "marking", "fireplus", "thunderplus", "aquapower", "woodpower", "blackweapon", "finalgun"].iter().enumerate() {
+        let id = content.defs.chip_by_key(key).unwrap();
+        folder.chips[i] = Some(FolderChip::new(id, saito_battle::content::ChipCode(0)));
+    }
+    let full = View::of(&content, "exe45", &mut b, 0, &folder).unwrap();
+    assert!(full.problems.is_empty(), "{:?}", full.problems);
+    for key in ["marking", "fireplus", "roll", "finalgun", "deltaray"] {
+        assert!(full.refusal(content.defs.chip_by_key(key).unwrap()).is_some(), "{key}");
+    }
+}
+
+#[test]
+fn positioning_obeys_tactics_front_row_and_the_direct_use_flag() {
+    for (key, distance, blocked, x) in [
+        ("cannon", 1, false, 3),
+        ("cannon", 5, false, 1),
+        ("cannon", 5, true, 2),
+        ("magbolt1", 5, false, 3),
+        ("rollaro1", 1, false, 2),
+    ] {
+        let mut b = fight_with(key);
+        b.real_op_tactics[0].distance = distance;
+        if blocked {
+            // 0x08027ABC scans forward from the broken back panel to column 2.
+            let me = b.player(0).unwrap();
+            let actor = b.objects.get_mut(me);
+            actor.panel.x = 3;
+            actor.future_panel = actor.panel;
+            b.set_panel_type(1, 2, b.game_rules().panels.roles.broken);
+        }
+        for _ in 0..90 {
+            step(&mut b, 0, 0);
+            if b.hands[0].remaining() == 0 {
+                break;
+            }
+        }
+        assert_eq!(b.hands[0].remaining(), 0, "{key}");
+        assert_eq!(b.objects.get(b.player(0).unwrap()).panel.x, x, "{key} {distance} {blocked}");
+    }
+}
+
+/// Optional local cross-check. Only the content and compatibility data ship.
+#[test]
+fn chip_records_match_br4j_when_available() {
+    let Some(path) = std::env::var_os("SAITO_EXE45_ROM") else {
+        return;
+    };
+    let rom = saito_files::read(path).unwrap();
+    assert_eq!(&rom[0xac..0xb0], b"BR4J");
+    let content = saito_match::testing::exe45_content();
+    let compat = exe45_compat::Compat::from_toml(include_str!("../../../content/exe45/compat/chips.toml")).unwrap();
+    let mut offered = 0;
+    for (id, row) in rom[0x1af0c..].chunks_exact(44).take(0x186).enumerate() {
+        let half = |offset| u16::from_le_bytes([row[offset], row[offset + 1]]);
+        if row[8] < 3 && row[9] & 0x40 != 0 {
+            assert!(compat.card(id as u16).is_some(), "missing chip {id:#x}");
+            offered += 1;
+        }
+        let Some(key) = compat.key(id as u16) else {
+            continue;
+        };
+        let c = compat.chip(key).unwrap();
+        assert_eq!((c.element as u8, c.power, c.library), (row[4], half(26), half(28)), "{key}");
+        assert_eq!((c.ai_category, c.ai_range, c.use_cap), (row[31], row[23], row[30]), "{key}");
+        if compat.card(c.id).is_none() {
+            continue;
+        }
+        let chip = content.chip(content.defs.chip_by_key(key).unwrap());
+        assert_eq!(chip.class as u8, row[8], "{key}");
+        if chip.formula.is_none() {
+            assert_eq!(chip.damage, c.power, "{key}");
+        }
+        assert_eq!((chip.rarity, chip.mb, chip.hit_param, chip.flags.0), (row[5], row[6], row[10], row[9]), "{key}");
+    }
+    assert_eq!(offered, 286);
+}
+
+#[test]
+fn fire_plus_changes_both_areas_and_expires_on_the_battle_clock() {
+    let mut b = fight_with("fireplus");
+    for _ in 0..260 {
+        step(&mut b, 0, 0);
+    }
+    for x in 1..=6 {
+        for y in 1..=3 {
+            assert_eq!(b.game_rules().panels.name(b.field.panel(x, y).unwrap().kind), "grass");
+        }
+    }
+    let mut active = b.clone();
+    for _ in 0..500 {
+        step(&mut b, 0, 0);
+    }
+    for (battle, bonus) in [(&mut active, 40), (&mut b, 0)] {
+        let target = battle.player(1).unwrap();
+        let hp = battle.objects.get(target).hp;
+        let heat = battle.content.defs.chip_by_key("heatshot").unwrap();
+        let damage = battle.content.chip(heat).damage;
+        queue(battle, "heatshot");
+        for _ in 0..100 {
+            step(battle, 0, 0);
+            if battle.objects.get(target).hp < hp {
+                break;
+            }
+        }
+        assert_eq!(hp - battle.objects.get(target).hp, (damage + bonus) * 2);
+    }
+}
+
+#[test]
+fn every_playable_chip_can_leave_the_confirmed_hand_in_an_open_field() {
+    let base = open_field();
+    let compat = exe45_compat::Compat::from_toml(include_str!("../../../content/exe45/compat/chips.toml")).unwrap();
+    for (key, record) in compat.chips() {
+        if compat.card(record.id).is_none() {
+            continue;
+        }
+        let mut b = base.clone();
+        let chip = b.content.defs.chip_by_key(key).unwrap();
+        let damage = saito_battle::hand::chip_damage(&b, Some(chip), 0);
+        assert!(b.hands[0].push_real_op(chip, damage, 0, 0));
+        for _ in 0..240 {
+            step(&mut b, 0, 0);
+            if b.hands[0].remaining() == 0 {
+                break;
+            }
+        }
+        assert_eq!(b.hands[0].remaining(), 0, "{key}");
+    }
 }

@@ -23,6 +23,7 @@ local DIMMING = controller.make {
 }
 
 local chip: Chip = {
+    real_op_direct = true,
     codes = { "A" },
     element = "fire",
     family = "fire",

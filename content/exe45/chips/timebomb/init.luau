@@ -11,6 +11,7 @@ local BOMB = countdown.variant { appear_anim = 0, idle_anim = 1, hp = 50, class 
 
 -- TimeBomb (EXE4 chip 0x061).
 local timebomb: Chip = {
+    real_op_direct = true,
     codes = { "A" },
     element = "null",
     family = "summon",

@@ -145,6 +145,7 @@ end
 
 -- BoyBomb1 (EXE4 chip 0x055).
 local boybomb1: Chip = {
+    real_op_direct = true,
     codes = { "A" },
     element = "null",
     family = "summon",
@@ -161,6 +162,7 @@ local boybomb1: Chip = {
 
 -- BoyBomb2 (EXE4 chip 0x056).
 local boybomb2: Chip = {
+    real_op_direct = true,
     codes = { "A" },
     element = "null",
     family = "summon",
@@ -177,6 +179,7 @@ local boybomb2: Chip = {
 
 -- BoyBomb3 (EXE4 chip 0x057).
 local boybomb3: Chip = {
+    real_op_direct = true,
     codes = { "A" },
     element = "null",
     family = "summon",

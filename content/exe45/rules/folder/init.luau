@@ -6,7 +6,6 @@
 --   - Class 2 (Giga): max 1 copy per chip, max 1 Giga chip total.
 
 local folder_rules = require("@exelib/folder_rules")
-local chips = require("../chips")
 
 local folder = {}
 
@@ -19,7 +18,9 @@ folder.RULES = {
         return if c.class == "standard" then COPIES_STANDARD else COPIES_HIGH
     end,
     in_pack = function(c: Chip): boolean
-        if c == chips.zeroed or c == chips.invalid then
+        -- The eight battle-only dark records still carry Standard/Mega
+        -- class bytes. BR4J gives them no library entry.
+        if c.flags == nil or table.find(c.flags, "library") == nil then
             return false
         end
         return c.class == "standard" or c.class == "mega" or c.class == "giga"

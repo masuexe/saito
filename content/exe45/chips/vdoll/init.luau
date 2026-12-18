@@ -10,6 +10,7 @@ local doll = require("@self/doll")
 
 local vdoll: Chip = {
     action = bombs.throw { id = "vdoll/action", held = bombs.held, thrower = doll.thrower() },
+    real_op_direct = true,
     codes = { "A" },
     real_op_free = true,
     element = "null",

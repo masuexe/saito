@@ -8,6 +8,8 @@ local colorpt = require("@self/colorpt")
 -- panel, for Atk+10 a panel on the chip at the hand's cursor (./colorpt; the record's parameters: its points in
 -- palette 0, 10 each).
 local colorpt_chip: Chip = {
+    real_op_direct = true,
+    real_op_free = true,
     codes = { "A" },
     element = "null",
     family = "plus",
@@ -26,6 +28,7 @@ local colorpt_chip: Chip = {
 -- by panel, for Atk+20 a panel on the chip at the hand's cursor (./colorpt; the record's parameters: its points in
 -- palette 4, the record's 1 times 4 as the point's init reads it, 0x080E7D46; 20 each).
 local dblpoint: Chip = {
+    real_op_direct = true,
     codes = { "A" },
     real_op_free = true,
     element = "null",

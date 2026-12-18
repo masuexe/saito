@@ -36,6 +36,7 @@ local GUNNER = common_gunner.make {
 local CONTROLLER = common_controller.make { id = "magnum/controller", gunner = GUNNER.spawn }
 
 local chip: Chip = {
+    real_op_direct = true,
     codes = { "A" },
     element = "null",
     family = "break",

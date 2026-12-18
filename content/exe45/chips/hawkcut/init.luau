@@ -14,6 +14,7 @@ end
 
 -- HawkCut1 (EXE4 chip 0x0A9).
 local hawkcut1: Chip = {
+    real_op_direct = true,
     codes = { "A" },
     element = "null",
     family = "sword",
@@ -31,6 +32,7 @@ local hawkcut1: Chip = {
 
 -- HawkCut2 (EXE4 chip 0x0AA).
 local hawkcut2: Chip = {
+    real_op_direct = true,
     codes = { "A" },
     element = "null",
     family = "sword",
@@ -48,6 +50,7 @@ local hawkcut2: Chip = {
 
 -- HawkCut3 (EXE4 chip 0x0AB).
 local hawkcut3: Chip = {
+    real_op_direct = true,
     codes = { "A" },
     element = "null",
     family = "sword",

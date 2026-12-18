@@ -7,6 +7,7 @@
 local recov = require("@self/recov")
 
 local recov10: Chip = {
+    real_op_direct = true,
     codes = { "A" },
     element = "null",
     family = "recovery",
@@ -22,6 +23,7 @@ local recov10: Chip = {
 }
 
 local recov30: Chip = {
+    real_op_direct = true,
     codes = { "A" },
     element = "null",
     family = "recovery",
@@ -37,6 +39,7 @@ local recov30: Chip = {
 }
 
 local recov50: Chip = {
+    real_op_direct = true,
     codes = { "A" },
     element = "null",
     family = "recovery",
@@ -52,6 +55,7 @@ local recov50: Chip = {
 }
 
 local recov80: Chip = {
+    real_op_direct = true,
     codes = { "A" },
     element = "null",
     family = "recovery",
@@ -67,6 +71,7 @@ local recov80: Chip = {
 }
 
 local recov120: Chip = {
+    real_op_direct = true,
     codes = { "A" },
     element = "null",
     family = "recovery",
@@ -82,6 +87,7 @@ local recov120: Chip = {
 }
 
 local recov150: Chip = {
+    real_op_direct = true,
     codes = { "A" },
     element = "null",
     family = "recovery",
@@ -97,6 +103,7 @@ local recov150: Chip = {
 }
 
 local recov200: Chip = {
+    real_op_direct = true,
     codes = { "A" },
     element = "null",
     family = "recovery",
@@ -112,6 +119,7 @@ local recov200: Chip = {
 }
 
 local recov300: Chip = {
+    real_op_direct = true,
     codes = { "A" },
     element = "null",
     family = "recovery",

@@ -20,6 +20,7 @@ local SHIELD = shield.look { anim = 0 }
 
 local guard1: Chip = {
     action = guard.action { id = "guard1/action", ticks = TICKS, shield = SHIELD, counter = counter },
+    real_op_direct = true,
     codes = { "A" },
     real_op_free = true,
     element = "null",
@@ -36,6 +37,7 @@ local guard1: Chip = {
 
 local guard2: Chip = {
     action = guard.action { id = "guard2/action", ticks = TICKS, shield = SHIELD, counter = counter },
+    real_op_direct = true,
     codes = { "A" },
     real_op_free = true,
     element = "null",
@@ -52,6 +54,7 @@ local guard2: Chip = {
 
 local guard3: Chip = {
     action = guard.action { id = "guard3/action", ticks = TICKS, shield = SHIELD, counter = counter },
+    real_op_direct = true,
     codes = { "A" },
     real_op_free = true,
     element = "null",

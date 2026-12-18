@@ -421,42 +421,37 @@ local function into_target_row_on_ground(navi: Object, s: State)
     c.go_or(navi, s, px, py, c.give_up)
 end
 
--- Resolve Real Operation tactics distance (`op-state +0x0E`) and target (`op-state +0x44`),
--- matching `rules/real_op/ai.luau` (`tactics_of`).
-local function tactics_of(side: number, s: State): (number, Object?)
-    local dist, target = battle.real_op_tactics(side)
-    if dist < 1 or dist > 5 then
-        dist = math.max(1, s.distance)
-    end
-    if target == nil then
-        target = battle.player(1 - side)
-    end
-    return dist, target
-end
-
--- BR4J `0x08027A14` (`cannon_aim`, class 0x2E / 46): stand at `CannonAim` (`0x08025528`) using
--- tactics distance (`+0x0E`) and tactics target (`+0x44`). Already there: ready when the chip
--- target (slot `+0x08`) is hittable (`0x08025E3C`), else wander and retry; elsewhere: step there
--- if `step_condition` (`0x0800CF28`) allows (`0x0800A708`), else give up and wander.
+-- 0x08027A14: after a blocked formation cell, scan forward in
+-- the same row (0x08027ABC). If that fails, try any legal cell in
+-- that row. The fallback does not advance the chip target.
 local function cannon_aim(navi: Object, s: State)
-    local side = bit32.band(navi.alliance, 1)
-    local dist, aim_target = tactics_of(side, s)
-    local req, forbid = panels.step_condition(navi)
-    local tx, ty = c.cannon_aim_panel(navi, aim_target, dist)
-    if tx ~= nil and tx == navi.panel_x and ty == navi.panel_y then
+    local _, target = battle.real_op_tactics(navi.alliance)
+    local tx, ty = c.cannon_aim_panel(navi, target or battle.player(1 - navi.alliance), s.distance)
+    if tx == nil or ty == nil then
+        return c.settle(navi, s)
+    end
+    if tx == navi.panel_x and ty == navi.panel_y then
         if c.hittable(c.target_of(s)) then
             return c.in_place(s)
         end
-        return c.settle(navi, s)
+    else
+        local x = tx
+        local req, forbid = panels.step_condition(navi)
+        while field.valid(x, ty) do
+            if field.check(x, ty, req, forbid) then
+                return c.go(navi, s, x, ty)
+            end
+            x += panels.side_direction(navi.alliance)
+        end
     end
-    if tx ~= nil and field.check(tx, ty :: number, req, forbid) then
-        return c.go(navi, s, tx, ty :: number)
-    end
-    c.give_up(navi, s)
+    local x, y = c.step_in_rows(navi, function(row: number): boolean
+        return row == ty
+    end)
+    c.go_or(navi, s, x, y, c.settle)
 end
 
 -- BR4J `0x08027B10` (`magbolt_aim`, class 0x2F / 47): front-most owned panel in the chip target's
--- row via `MagboltAim` (`0x08027B72`). Same match/move/fallback structure as `cannon_aim` (`0x2E`).
+-- row via `MagboltAim` (`0x08027B72`). On failure wander without switching targets.
 local function magbolt_aim(navi: Object, s: State)
     local t = c.target_of(s)
     local req, forbid = panels.step_condition(navi)
@@ -470,7 +465,7 @@ local function magbolt_aim(navi: Object, s: State)
     if tx ~= nil then
         return c.go(navi, s, tx, ty :: number)
     end
-    c.give_up(navi, s)
+    c.settle(navi, s)
 end
 
 -- A two-step class: its first step, then `c.arrived`.

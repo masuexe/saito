@@ -32,6 +32,7 @@ local SNAKE = common.make_kind("snake/snake", {
 local MADE = batch.make { nest_id = "snake/nest", controller_id = "snake/controller", snake = SNAKE, best_row_slip = true }
 
 local chip: Chip = {
+    real_op_direct = true,
     codes = { "A" },
     element = "null",
     family = "null",
