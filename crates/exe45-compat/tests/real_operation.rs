@@ -932,7 +932,7 @@ fn action_choices_swap_and_round_trip_all_six_bindings() {
 #[test]
 fn shots_follow_each_sides_button_binding() {
     let swapped = STARTER_FOLDER_TOML.replace("[right]", "[right]\naction_r = \"buster\"\naction_l = \"charge\"");
-    for (key, expected) in [(keys::R, [10, 1]), (keys::L, [1, 10])] {
+    for (key, expected) in [(keys::R, [30, 3]), (keys::L, [3, 30])] {
         let mut b = start_battle(&swapped, 7);
         advance_to_fight(&mut b);
         let targets = [b.player(1).unwrap(), b.player(0).unwrap()];
@@ -948,6 +948,28 @@ fn shots_follow_each_sides_button_binding() {
             }
         }
         assert_eq!(damage, expected);
+    }
+}
+
+#[test]
+fn rockman_growth_changes_hit_damage_but_not_the_controller_charge_gate() {
+    for (hp, upgrades) in [(100, 0), (800, 1), (1000, 2)] {
+        let setup = STARTER_FOLDER_TOML.replace("[left]", &format!("[left]\nhp = {hp}\nbuster_attack = {upgrades}"));
+        for (key, scale) in [(keys::L, 1), (keys::R, 10)] {
+            let mut b = start_battle(&setup, 7);
+            advance_to_fight(&mut b);
+            assert_eq!(b.objects.get(b.player(0).unwrap()).hp, hp);
+            let target = b.player(1).unwrap();
+            let before = b.objects.get(target).hp;
+            assert_eq!(before, 1000);
+            step(&mut b, key, 0);
+            let hit = (1..=180).find(|_| {
+                step(&mut b, 0, 0);
+                b.objects.get(target).hp < before
+            }).expect("shot must connect");
+            assert_eq!(before - b.objects.get(target).hp, (upgrades + 1) * scale);
+            assert_eq!(hit >= 60, key == keys::R);
+        }
     }
 }
 
@@ -1891,7 +1913,7 @@ fn every_playable_chip_can_leave_the_confirmed_hand_in_an_open_field() {
 }
 
 const OPERATORS: [(&str, u16, usize); 21] = [
-    ("megaman", 800, 60), ("roll", 900, 20), ("gutsman", 1300, 100), ("windman", 1000, 0),
+    ("megaman", 1000, 60), ("roll", 900, 20), ("gutsman", 1300, 100), ("windman", 1000, 0),
     ("searchman", 1200, 80), ("fireman", 1400, 60), ("thunderman", 1400, 60), ("protoman", 1000, 40),
     ("numberman", 1000, 90), ("metalman", 1300, 60), ("junkman", 1100, 90), ("aquaman", 1000, 30),
     ("woodman", 1500, 70), ("starman", 900, 70), ("shadowman", 1200, 70), ("knightman", 1300, 180),
@@ -1938,9 +1960,9 @@ fn real_operation_roster() {
 
 #[test]
 fn operator_weapons_wait_for_their_slot_and_replay_from_mid_charge() {
-    // Attack level one. Zero means a non-damaging command.
-    let primary = [10, 10, 60, 0, 5, 30, 40, 40, 10, 20, 60, 20, 40, 30, 60, 80, 80, 50, 20, 20, 100];
-    let secondary = [0, 0, 5, 0, 0, 0, 0, 0, 0, 90, 60, 0, 10, 0, 0, 60, 30, 0, 0, 0, 3];
+    // All BusterUPs collected. Zero means a non-damaging command.
+    let primary = [30, 20, 100, 0, 15, 90, 60, 80, 30, 60, 100, 60, 80, 50, 100, 200, 120, 70, 60, 40, 140];
+    let secondary = [0, 0, 25, 0, 0, 0, 0, 0, 0, 150, 100, 0, 30, 0, 0, 100, 90, 0, 0, 0, 9];
     let delay = [0, 180, 0, 0, 0, 0, 0, 0, 0, 120, 90, 0, 80, 0, 120, 80, 90, 0, 0, 0, 80];
     for (i, (name, _, ticks)) in OPERATORS.into_iter().enumerate() {
         for (key, min_ticks, expected) in [(keys::R, ticks, primary[i]), (keys::L, delay[i], secondary[i])] {
@@ -1989,7 +2011,28 @@ fn changing_button_discards_an_unfinished_operator_charge() {
     for _ in 0..20 {
         step(&mut b, 0, 0);
     }
-    assert_eq!(b.actors.get(actor).attack.damage, 3);
+    assert_eq!(b.actors.get(actor).attack.damage, 9);
+}
+
+// BR4J 08073D0A filters fixed mystery data by the top five bits of byte 1.
+// Walk the map lists independently of the playable roster and skill tables.
+fn buster_ups(rom: &[u8]) -> [u8; 23] {
+    let word = |at: usize| u32::from_le_bytes(*rom[at..].first_chunk().unwrap());
+    let offset = |ptr: u32| (ptr - 0x0800_0000) as usize;
+    let mut counts = [0; 23];
+    for group in (0x739b0..).step_by(4).map(word).take_while(|&p| p != 1).filter(|&p| p != 0) {
+        for map in (offset(group)..).step_by(4).map(word).take_while(|&p| p != 0) {
+            for record in (offset(map)..).step_by(12).take_while(|&at| rom[at] != 0) {
+                if rom[record] == 3 {
+                    let reward = offset(word(record + 8));
+                    if rom[reward] == 4 && word(reward + 4) == 0x22 {
+                        counts[usize::from(rom[record + 1] >> 3)] += 1;
+                    }
+                }
+            }
+        }
+    }
+    counts
 }
 
 #[test]
@@ -1998,10 +2041,14 @@ fn operator_limits_and_charge_delays_match_br4j_when_available() {
     let rom = saito_files::read(path).unwrap();
     assert_eq!(&rom[0xac..0xb0], b"BR4J");
     let content = saito_match::testing::exe45_content();
-    for (index, (name, _, charge)) in OPERATORS.into_iter().enumerate() {
+    let upgrades = buster_ups(&rom);
+    for (index, (name, hp, charge)) in OPERATORS.into_iter().enumerate() {
         let id = if index < 13 { index } else { index + 2 };
         let hp_at = 0xf94 + 2 * id;
         let limit = u16::from_le_bytes([rom[hp_at], rom[hp_at + 1]]);
+        assert_eq!(hp, limit, "{name} HP");
+        let b = operator_battle(name);
+        assert_eq!(b.stats[0].attack, upgrades[id], "{name} BusterUP");
         let base = u32::from_le_bytes(*rom[0x3038c + 4 * id..].first_chunk().unwrap());
         assert_eq!(rom[0x24228 + 3 * id + 2] as usize, charge, "{name}");
         for (hp, valid) in [(base, true), (base - 1, false), (u32::from(limit), true), (u32::from(limit + 1), false)] {
