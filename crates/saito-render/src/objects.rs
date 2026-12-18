@@ -711,7 +711,7 @@ pub fn queue_objects<'a>(
     let pre_fight_tourney = b.tournament_intro_enabled() && b.round.battle_time == 0;
     // BR4J 08020EC4 highlights the target. Its form overlay copies the
     // same shading even in the tactics menu (080909EC, 08090A34).
-    let flash = b.tactics_highlighted_target(view.side()).and_then(|(target, on)| on.then_some(target));
+    let flash = b.tactics_highlighted_target(view.side()).filter(|&(_, shader)| shader != 0);
     let mut draw = SpriteDraw::new(b.game_rules().effects.sprite_budget, b.round.mode_copy);
     for pool in Pool::ALL {
         for r in draw_order(b, pool) {
@@ -771,7 +771,7 @@ pub fn queue_objects<'a>(
             let Some(frame) = frames.get(frame_idx).or(frames.last()) else { continue };
             let Some((parts, tiles, set)) = crate::lookups::frame_parts(sheet, frame) else { continue };
             let look = b.look_for(r, view.side());
-            let tactics_white = flash.is_some_and(|target| {
+            let shader = flash.filter(|&(target, _)| {
                 if r == target {
                     return true;
                 }
@@ -779,8 +779,8 @@ pub fn queue_objects<'a>(
                 // Attacks and charge effects also point to their owner.
                 let owner = b.objects.get(target);
                 o.related[0] == Some(target) && (owner.related[1] == Some(r) || owner.second_overlay == Some(r))
-            });
-            let is_white = look.white || tactics_white;
+            }).map_or(look.color_shader, |(_, shader)| shader);
+            let is_white = look.white;
             // The palette offset the sprite holds: the first part's of the
             // frame it last took one from (`Look::part_palette`; EXE5's
             // frame load leaves the last step's).
@@ -811,7 +811,7 @@ pub fn queue_objects<'a>(
             if !lookups_only {
                 let shown = (!is_white).then(|| {
                     let base = synced_palette.unwrap_or_else(|| set.get(palette_index).copied().unwrap_or([0; 16]));
-                    shade(base, look.color_shader)
+                    shade(base, shader)
                 });
                 if !draw.take(tiles, shown.as_ref()) {
                     draw.left_out.push(format!("{:?} {} {}", r.pool, r.slot, b.content.defs.kind(o.kind).key));
@@ -905,7 +905,7 @@ pub fn queue_objects<'a>(
                         crate::lookups::palette(set, &b.content, id, frame, palette_index, &what, problems).unwrap_or([0; 16])
                     }
                 };
-                shade(p, look.color_shader)
+                shade(p, shader)
             };
             if lookups_only {
                 continue;

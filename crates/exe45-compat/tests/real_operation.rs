@@ -2652,3 +2652,44 @@ fn real_op_avoids_aqua_warnings_when_choosing_a_step() {
         assert_eq!(first, Some(expected), "warning at ({col},{row})");
     }
 }
+
+#[test]
+fn target_shader_fades_for_31_ticks_and_restarts_on_cursor_movement() {
+    use saito_battle::tactics::TacticsPhase;
+    let desc = STARTER_FOLDER_TOML.replace("[[round]]", "[[round]]\nstage = \"netbattle-25\"");
+    let mut b = start_battle(&desc, 7);
+    for _ in 0..300 {
+        step(&mut b, 0, 0);
+        if b.tactics.as_ref().is_some_and(|t| t.sides[0].phase == TacticsPhase::Target) {
+            break;
+        }
+    }
+    let enemy = b.player(1).unwrap();
+    let rock = b.field.objects.slots[6].unwrap();
+    assert_eq!(b.tactics_highlighted_target(0), Some((enemy, 0)));
+    for level in (1..=30).rev().chain((1..=31).rev()) {
+        step(&mut b, 0, 0);
+        assert_eq!(b.tactics_highlighted_target(0), Some((enemy, level * 0x421)));
+    }
+    let mut replay = b.clone();
+    for game in [&mut b, &mut replay] {
+        // Inputs reach the menu after the match's input delay.
+        for _ in 0..5 {
+            let (_, prior) = game.tactics_highlighted_target(1).unwrap();
+            step(game, keys::DOWN, 0);
+            let next = if prior == 0x421 { 0x7fff } else { prior - 0x421 };
+            assert_eq!(game.tactics_highlighted_target(1), Some((game.player(0).unwrap(), next)));
+            if game.tactics_highlighted_target(0).unwrap().0 == rock {
+                break;
+            }
+        }
+        assert_eq!(game.tactics_highlighted_target(0), Some((rock, 30 * 0x421)));
+        for _ in 0..5 {
+            step(game, keys::A, 0);
+            if game.tactics_highlighted_target(0).is_none() {
+                break;
+            }
+        }
+        assert_eq!(game.tactics_highlighted_target(0), None);
+    }
+}
