@@ -2580,17 +2580,29 @@ fn aqua_shot_arcs_two_panels_then_cracks_only_the_landing_panel() {
         b.collision.get_mut(c).status_timers[timer::IMMOBILIZE] = 400;
         let hp = b.objects.get(victim).hp;
         let mut flight = Vec::new();
+        let mut warn_at = None;
+        let mut warnings = Vec::new();
         let mut landing = None;
         for tick in 0..170 {
             let input = if tick == 0 { keys::R } else { 0 };
             step(&mut b, if side == 0 { input } else { 0 }, if side == 1 { input } else { 0 });
+            if let Some(w) = b.objects.in_order().find(|&r| b.local_kind_key(r) == "operator/aqua-warning") {
+                let marker = b.objects.get(w);
+                assert_eq!(marker.alliance, side);
+                assert!(marker.collision.is_none());
+                warnings.push((flight.len(), marker.timer, marker.panel));
+            }
             if let Some(r) = b.objects.in_order().find(|&r| b.local_kind_key(r) == "operator/aqua-shot") {
+                assert_eq!(b.objects.sprite(r).look.hflip, side == 1);
                 let o = b.objects.get(r);
                 if o.action == 4 {
                     landing = Some(o.panel);
                 } else if landing.is_none() {
                     assert_eq!(b.objects.get(victim).hp, hp);
                     let dir = if side == 0 { 1 } else { -1 };
+                    if o.timer == 10 {
+                        warn_at = Some(o.panel);
+                    }
                     flight.push(((o.pos.x - b.objects.get(user).pos.x) * dir, o.pos.z));
                 }
             }
@@ -2598,6 +2610,10 @@ fn aqua_shot_arcs_two_panels_then_cracks_only_the_landing_panel() {
         assert_eq!(flight.len(), 20);
         assert!(flight.windows(2).all(|pair| pair[1].0 - pair[0].0 == 0x2cccc && pair[1].1 < pair[0].1));
         let p = landing.unwrap();
+        assert_eq!(warnings.len(), 21, "{warnings:?}");
+        assert_eq!((warnings[0].0, warnings[0].1), (10, 20));
+        assert_eq!(warnings[20].1, 0);
+        assert!(warnings.iter().all(|&(_, _, cell)| Some(cell) == warn_at && cell.y == p.y));
         let panel = |x| b.game_rules().panels.name(b.field.panel(x, p.y).unwrap().kind);
         assert_eq!(panel(p.x), "cracked");
         assert_eq!(panel(if side == 0 { p.x + 1 } else { p.x - 1 }), "normal");
