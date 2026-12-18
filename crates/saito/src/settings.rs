@@ -1500,6 +1500,21 @@ mod tests {
     }
 
     #[test]
+    fn trigger_bindings_survive_a_settings_roundtrip() {
+        use crate::input::{BACK_SPECIAL, MODERN, button_index};
+        use saito_gamepad::Button;
+        let mut settings = Settings::default();
+        let mut bindings = settings.bindings();
+        bindings.bind_pad(button_index(BACK_SPECIAL), Button::RightTrigger);
+        bindings.bind_pad(button_index(MODERN), Button::LeftTrigger);
+        settings.set_bindings(&bindings);
+        assert_eq!(settings.pad["back-special"], "right-trigger");
+        assert_eq!(settings.pad["modern-command"], "left-trigger");
+        let loaded: Settings = toml::from_str(&toml::to_string(&settings).unwrap()).unwrap();
+        assert_eq!(loaded.bindings(), bindings);
+    }
+
+    #[test]
     fn modern_settings_default_and_roundtrip() {
         let legacy: Settings = toml::from_str("music = 60\n").unwrap();
         assert!(!legacy.modern_enabled, "Modern Mode must default to off (Classic)");

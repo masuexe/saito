@@ -239,6 +239,8 @@ const PAD_BUTTONS: &[(Button, &str, &str)] = &[
     (Button::North, "north", ""),
     (Button::LeftShoulder, "left-shoulder", "L"),
     (Button::RightShoulder, "right-shoulder", "R"),
+    (Button::LeftTrigger, "left-trigger", "L2"),
+    (Button::RightTrigger, "right-trigger", "R2"),
     (Button::Start, "start", "START"),
     (Button::Back, "back", "SELECT"),
     (Button::DPadUp, "dpad-up", "↑"),
@@ -515,6 +517,8 @@ pub fn pad_face(button: Button) -> saito_ui::PadButton {
         Button::Start => PadButton::Start,
         Button::Back => PadButton::Select,
         Button::LeftShoulder | Button::RightShoulder => PadButton::Shoulders,
+        Button::LeftTrigger => PadButton::LeftTrigger,
+        Button::RightTrigger => PadButton::RightTrigger,
         Button::DPadUp | Button::DPadDown | Button::DPadLeft | Button::DPadRight => PadButton::Move,
         _ => PadButton::None,
     }
@@ -763,14 +767,31 @@ impl Pad {
 
     /// Take what the pads did since the last poll (the dummy's pad's presses aren't the menus').
     pub fn poll(&mut self, bindings: &Bindings, now: Instant) -> PadEvents {
+        self.poll_events(bindings, now, std::iter::from_fn(saito_gamepad::next_event))
+    }
+
+    fn poll_events(&mut self, bindings: &Bindings, now: Instant, events: impl IntoIterator<Item = saito_gamepad::Event>) -> PadEvents {
         let mut out = PadEvents::default();
-        while let Some(event) = saito_gamepad::next_event() {
+        for event in events {
             let id = event.id;
             if !matches!(event.kind, EventKind::Disconnected) && !self.pads.contains(&id) {
                 self.pads.push(id);
             }
             let dummys = self.dummys(id);
-            match event.kind {
+            // Separate press and release thresholds keep a half-held trigger
+            // from repeatedly firing a shortcut or binding the next control.
+            let kind = match event.kind {
+                EventKind::AxisMotion { axis: axis @ (Axis::TriggerLeft | Axis::TriggerRight), value } => {
+                    let button = if axis == Axis::TriggerLeft { Button::LeftTrigger } else { Button::RightTrigger };
+                    match self.down.contains(&(id, button)) {
+                        false if value >= 0.5 => EventKind::ButtonDown(button),
+                        true if value <= 0.3 => EventKind::ButtonUp(button),
+                        _ => continue,
+                    }
+                }
+                kind => kind,
+            };
+            match kind {
                 EventKind::ButtonDown(button) => {
                     if !self.down.contains(&(id, button)) {
                         self.down.push((id, button));
@@ -1499,6 +1520,53 @@ mod tests {
         assert_eq!(pad.scroll_speed(), Some(TILT_SPEED));
         pad.apart = true;
         assert_eq!(pad.scroll_speed(), None, "the dummy's");
+    }
+
+    #[test]
+    fn triggers_bind_and_fire_once_per_squeeze() {
+        let mut pad = Pad::default();
+        let mut bindings = Bindings::default();
+        let now = Instant::now();
+        let event = |axis, value| saito_gamepad::Event { id: Id(1), kind: EventKind::AxisMotion { axis, value } };
+        let right = |value| event(Axis::TriggerRight, value);
+        let capture = pad.poll_events(&bindings, now, [right(0.49), right(0.5), right(0.9), right(0.0)]);
+        assert_eq!(capture.buttons, [Button::RightTrigger]);
+        assert_eq!(capture.pressed, 0);
+        assert!(capture.actions.is_empty());
+        bindings.bind_pad(button_index(BACK_SPECIAL), capture.buttons[0]);
+        bindings.bind_pad(button_index(keys::A), Button::LeftTrigger);
+        assert_eq!(pad_cap(bindings.pad_button(BACK_SPECIAL)), "R2");
+        assert_eq!(pad_cap(bindings.pad_button(keys::A)), "L2");
+        assert_eq!(bindings.of_pad(Button::RightShoulder), keys::R);
+
+        let press = pad.poll_events(&bindings, now, [right(1.0), event(Axis::TriggerLeft, 1.0)]);
+        assert_eq!(press.pressed, BACK_SPECIAL | keys::A);
+        assert_eq!(press.actions, [Action::Confirm]);
+        let jitter = pad.poll_events(&bindings, now, [right(0.4), right(0.6), right(0.31)]);
+        assert!(jitter.buttons.is_empty());
+        assert_eq!(pad.held(&bindings), BACK_SPECIAL | keys::A);
+        pad.poll_events(&bindings, now, [right(0.3)]);
+        assert_eq!(pad.held(&bindings), keys::A);
+        assert_eq!(pad.poll_events(&bindings, now, [right(0.5)]).pressed, BACK_SPECIAL);
+        pad.poll_events(&bindings, now, [saito_gamepad::Event { id: Id(1), kind: EventKind::Disconnected }]);
+        assert_eq!(pad.held(&bindings), 0);
+        assert!(!pad.active());
+    }
+
+    #[test]
+    fn trigger_holds_are_separate_for_each_pad() {
+        let mut pad = Pad { apart: true, ..Default::default() };
+        let mut bindings = Bindings::default();
+        bindings.bind_pad(button_index(BACK_SPECIAL), Button::LeftTrigger);
+        let trigger = |id, value| saito_gamepad::Event { id: Id(id), kind: EventKind::AxisMotion { axis: Axis::TriggerLeft, value } };
+        let now = Instant::now();
+        let press = pad.poll_events(&bindings, now, [trigger(1, 1.0), trigger(2, 1.0)]);
+        assert_eq!(press.buttons, [Button::LeftTrigger]);
+        pad.poll_events(&bindings, now, [trigger(1, 0.0)]);
+        assert_eq!(pad.held(&bindings), 0);
+        assert_eq!(pad.second(&bindings), Some(BACK_SPECIAL));
+        pad.poll_events(&bindings, now, [trigger(2, 0.0)]);
+        assert_eq!(pad.second(&bindings), Some(0));
     }
 
     #[test]
