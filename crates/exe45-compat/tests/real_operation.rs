@@ -952,6 +952,33 @@ fn shots_follow_each_sides_button_binding() {
 }
 
 #[test]
+fn link_builds_enforce_each_navis_buster_up_limit_before_battle() {
+    use saito_battle::rules::Fact;
+    use saito_content_api::Value;
+    use saito_match::binary::{read_side, side_bytes};
+    use saito_match::build::{Builds, Checked};
+    use saito_match::ruleset::Rulesets;
+
+    let content = saito_match::testing::exe45_content();
+    let builds = Builds::of(&content, "exe45").unwrap();
+    let rules = Rulesets::of(&content, "exe45").unwrap();
+    for (name, maximum) in [("roll", 1), ("megaman", 2), ("gutsman", 4)] {
+        let mut side = builds.new_build(&content, "").unwrap();
+        builds.set_navi(&content, &mut side, content.defs.navi_by_key(name).unwrap()).unwrap();
+        for (field, limit) in [("buster_attack", maximum), ("buster_rapid", 0), ("buster_charge", 0)] {
+            for (value, legal) in [(0, true), (limit, true), (limit + 1, false), (254, false), (255, field == "buster_attack")] {
+                let mut sent = side.clone();
+                sent.set_fact(&content, field, &[Fact::Value(Value::Int(value))]).unwrap();
+                let peer = read_side(&content, &side_bytes(&content, &sent)).unwrap();
+                assert_eq!(peer, sent);
+                let checked = Checked::under(&content, "exe45", &peer, &rules, rules.first());
+                assert_eq!(checked.ready(), legal, "{name} {field}={value}");
+            }
+        }
+    }
+}
+
+#[test]
 fn rockman_growth_changes_hit_damage_but_not_the_controller_charge_gate() {
     for (hp, upgrades) in [(100, 0), (800, 1), (1000, 2)] {
         let setup = STARTER_FOLDER_TOML.replace("[left]", &format!("[left]\nhp = {hp}\nbuster_attack = {upgrades}"));
