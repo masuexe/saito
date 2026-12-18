@@ -699,6 +699,13 @@ fn stop_abd_drive(b: &mut Battle, side: u8) -> bool {
     let Some(r) = b.player(side) else { return true };
     let side_idx = side as usize & 1;
     if b.game_rules().intake.no_charge_drive {
+        // The chip can already be consumed while its stand-in still has
+        // to start the drive. Keep cleaning up until that cut-in finishes.
+        if b.dimming[side_idx].state != crate::dimming::DimmingState::Idle
+            || navi_action(b, r) == NaviAction::Engine(EngineAction::DimmingChip)
+        {
+            return false;
+        }
         if b.content.defs.chip_by_key("darkinvs").is_some_and(|c| b.hands[side_idx].next_chip() == Some(c)) {
             b.hands[side_idx] = crate::hand::ChipHand::empty(&b.content);
         }
@@ -708,7 +715,7 @@ fn stop_abd_drive(b: &mut Battle, side: u8) -> bool {
         return true;
     }
     if let Some(darksoul) = b.content.defs.form_by_key("darksoul") {
-        if changing_form(b, r) {
+        if changing_form(b, r) || reverting_form(b, r) {
             return false;
         }
         if let Some(rules_def) = b.content.defs.rules()
@@ -725,7 +732,10 @@ fn stop_abd_drive(b: &mut Battle, side: u8) -> bool {
         if b.stats[side_idx].form == darksoul {
             ai_mut(b, r).requests |= request::REVERT_FORM;
             b.rules[side_idx].muted &= !saito_content_api::RulesHook::NaviIntake.bit();
-        } else if b.turn_transforms[side_idx].form == Some(darksoul) {
+            // The revert settles the navi's mood. Restore it on the next tick.
+            return false;
+        }
+        if b.turn_transforms[side_idx].form == Some(darksoul) {
             ai_mut(b, r).requests &= !request::FORM_CHANGE;
             b.turn_transforms[side_idx].form = None;
         }

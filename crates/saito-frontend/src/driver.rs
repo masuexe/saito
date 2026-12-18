@@ -981,14 +981,7 @@ impl LivePlayer {
                 self.arranged[side] = self.training.chip_draw;
             }
         }
-        if self.opponent.in_fight == InFight::DarkInvs {
-            if b.round.mode == mode::FIGHTING && !over && b.player(other).is_some_and(|r| b.objects.get(r).hp > 0) {
-                const POOL: [&str; 5] = ["darkthnd", "darkthnd", "darkthnd", "darkthnd", "bignoise"];
-                if saito_battle::kinds::player::hold_dark_invs(b, other, &POOL) {
-                    self.dark_invs_active = true;
-                }
-            }
-        } else if self.dark_invs_active {
+        if self.opponent.in_fight != InFight::DarkInvs && self.dark_invs_active {
             saito_battle::kinds::player::release_dark_invs(b, other);
             self.dark_invs_active = false;
         }
@@ -1263,8 +1256,18 @@ impl Driver for LivePlayer {
         self.apply_training(b);
         // Menu steppers call apply_training while paused. Only a real tick
         // may replace a hand, request a transformation or change alignment.
+        let other = 1 - b.setup.local_side;
         if self.opponent.in_fight == InFight::AbdInspect {
-            self.abd_inspect_press_a = saito_battle::kinds::player::prepare_abd_inspect(b, 1 - b.setup.local_side, &mut self.abd_inspect);
+            self.abd_inspect_press_a = saito_battle::kinds::player::prepare_abd_inspect(b, other, &mut self.abd_inspect);
+        } else if self.opponent.in_fight == InFight::DarkInvs
+            && self.abd_inspect.is_none()
+            && b.round.mode == mode::FIGHTING && !b.is_battle_over()
+            && b.player(other).is_some_and(|r| b.objects.get(r).hp > 0)
+        {
+            const POOL: [&str; 5] = ["darkthnd", "darkthnd", "darkthnd", "darkthnd", "bignoise"];
+            if saito_battle::kinds::player::hold_dark_invs(b, other, &POOL) {
+                self.dark_invs_active = true;
+            }
         }
     }
 
@@ -2780,7 +2783,12 @@ mod tests {
                 let before = b.digest();
                 let hand = b.hands[1].clone();
                 let setup = b.setup.players[1].rules.clone();
-                for action in [InFight::AbdInspect, InFight::SecondPad] {
+                let actions = if game == "exe5" {
+                    &[InFight::DarkInvs, InFight::AbdInspect, InFight::SecondPad][..]
+                } else {
+                    &[InFight::AbdInspect, InFight::SecondPad][..]
+                };
+                for &action in actions {
                     live.set_opponent(Opponent { in_fight: action, ..Opponent::default() });
                     live.set_training(live.training(), &mut b);
                 }
@@ -2789,6 +2797,45 @@ mod tests {
                 assert_eq!(b.digest(), before);
             }
         }
+    }
+
+    #[test]
+    fn leaving_abd_inspect_during_the_dark_invs_cut_in_stops_the_drive() {
+        use saito_battle::dimming::DimmingState;
+        use saito_battle::rules::Fact;
+        use saito_content_api::Value;
+
+        let content = saito_match::testing::exe5_content();
+        let mut m = saito_match::pick::live(&content, "exe5", 7, None).unwrap();
+        m.sides[1].set_fact(&content, "karma", &[Fact::Value(Value::Int(1000))]).unwrap();
+        let opponent = Opponent { in_fight: InFight::AbdInspect, on_custom_screen: OnCustomScreen::PicksNothing };
+        let mut live = LivePlayer::against(Set::of(&content, &m, 7), opponent, 7);
+        let mut b = live.start();
+        for tick in 0..3000 {
+            live.prepare(&mut b);
+            if b.dimming[1].state == DimmingState::ShowingName {
+                break;
+            }
+            let step = live.next(&b, ok_tick(&b, 0, tick)).unwrap();
+            b.tick(&step.input, step.events);
+            live.follow(&b);
+        }
+        assert_eq!(b.dimming[1].state, DimmingState::ShowingName);
+        live.set_opponent(Opponent::default());
+        live.set_training(live.training(), &mut b);
+        for _ in 0..240 {
+            live.prepare(&mut b);
+            let step = live.next(&b, PlayerTick::default()).unwrap();
+            b.tick(&step.input, step.events);
+            live.follow(&b);
+            assert!(!b.is_stopped());
+        }
+        let dummy = b.objects.get(b.player(1).unwrap());
+        let actor = b.actors.get(dummy.actor.unwrap());
+        assert_eq!(actor.no_charge_timer, 0);
+        assert!(!actor.in_auto_battle);
+        assert_eq!(b.collision.get(dummy.collision.unwrap()).f1 & saito_battle::collision::f1::UNTOUCHABLE, 0);
+        assert_eq!(b.stats[1].mood, 190);
     }
 
     /// EXE5 `InFight::AbdInspect` (S-151): forces a Light dummy build (without
@@ -2898,7 +2945,7 @@ mod tests {
         assert_eq!(coll_f1 & f1::UNTOUCHABLE, 0);
         let (schema, setup) = b.rules_setup(1).unwrap();
         assert_eq!(setup.get_at(schema.place(schema.index_of("karma").unwrap())), FieldValue::U16(1000));
-        assert_ne!(b.stats[1].mood, 0, "leaving ABD Inspect must restore the light dummy's mood");
+        assert_eq!(b.stats[1].mood, 190, "leaving ABD Inspect must restore the light dummy's mood");
     }
 
     /// EXE4 `InFight::AbdInspect` (S-151): forces a Light dummy build to Evil
@@ -2997,7 +3044,7 @@ mod tests {
         assert_ne!(b.stats[1].form, darksoul, "leaving ABD Inspect must revert Dark Soul");
         let (schema, setup) = b.rules_setup(1).unwrap();
         assert_eq!(setup.get_at(schema.place(schema.index_of("karma").unwrap())), FieldValue::U16(1000));
-        assert_ne!(b.stats[1].mood, 0, "leaving ABD Inspect must restore the light dummy's mood");
+        assert_eq!(b.stats[1].mood, 190, "leaving ABD Inspect must restore the light dummy's mood");
     }
 
     /// Practice all-chips (`*`) catalog:
