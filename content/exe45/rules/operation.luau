@@ -59,14 +59,6 @@ function operation.tick(side: number)
     end
 end
 
--- A hit cancels Final Gun. HP loss from BlackWeapon is not a hit.
-function operation.hit(side: number, _navi: Object)
-    local s = operation.of(side)
-    if s.gun_ticks > 0 then
-        operation.cancel(s)
-    end
-end
-
 -- 0x080248C8 dispatches on the chip element. The additive bonus is
 -- independent of the damage halfword (which carries the doubling flag).
 local elements: { [string]: number } = { fire = 0, aqua = 1, elec = 2, wood = 3 }

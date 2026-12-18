@@ -7,6 +7,7 @@
 
 local ai = require("@self/ai")
 local pa = require("@self/pa")
+local chips = require("../chips")
 local operation = require("./operation")
 
 local real_op = {}
@@ -111,7 +112,7 @@ local BLUE = { 4, 8, 12, 16, 20, 24, 28, 31, 31, 28, 24, 20, 16, 12, 8, 4 }
 
 function real_op.navi_shader(side: number, navi: Object): number?
     local s = state()
-    if operation.of(side).gun_ticks > 0 and battle.player(side) == navi then
+    if operation.of(side).mode == chips.finalgun and battle.player(side) == navi then
         return BLUE[bit32.band(battle.battle_time(), 15) + 1]
     end
     if s.stance == 0 or s.pa_mode or battle.player(side) ~= navi then
@@ -367,6 +368,15 @@ end
 -- BR4J 0x08013E80 rewards the side that landed the counter.
 function real_op.countered(side: number, _victim: Object)
     battle.add_side_gauge(side, GAUGE_MEGA)
+end
+
+-- BR4J 0x08024D3E tests mode 3. A hit can still cancel a fully
+-- charged gun until idle starts the barrage and clears that mode.
+function real_op.hit(side: number, _navi: Object)
+    local op = operation.of(side)
+    if op.mode == chips.finalgun then
+        operation.cancel(op)
+    end
 end
 
 -- Per-tick Controller-3 HUD/gauge/input update (called from `hooks.fight_tick`).

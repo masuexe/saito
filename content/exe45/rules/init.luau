@@ -10,13 +10,14 @@ local real_op = require("@self/real_op")
 local save = require("@self/save")
 local wind = require("@self/wind")
 local operation = require("@self/operation")
+local navicust = require("@self/navicust")
 
 -- Loaded with the rules so tools can read EXE4.5 builds and rulesets.
 require("@self/builds")
 require("@self/rulesets")
 
 local state: StateSchema = {}
-for _, part in { real_op.state, wind.state, operation.state } do
+for _, part in { real_op.state, wind.state, operation.state, navicust.state } do
     for name, field in part do
         state[name] = field
     end
@@ -100,11 +101,12 @@ local rules: Rules = {
     },
     hooks = {
         chip_prepared = operation.chip_prepared,
-        navi_hit_shown = operation.hit,
+        navi_hit_shown = real_op.hit,
         round_setup = function(side: number)
             save.round_setup(side)
         end,
         round_start = function(side: number)
+            navicust.round_start(side)
             real_op.round_start(side)
         end,
         fight_tick = real_op.fight_tick,
