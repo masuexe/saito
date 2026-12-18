@@ -14,6 +14,7 @@
 
 local deletion_sprite = asset.sprite("deletion")
 local navi_status = require("@exelib/navi_status")
+local overlays = require("@exelib/overlays")
 
 local deletion = {}
 
@@ -91,6 +92,8 @@ local function fade(me: Object)
         battle.set_damage_carry(side, carry)
     end
     me.visible = false
+    -- BR4J 0800EFEE removes the player’s layers before releasing the actor.
+    overlays.remove_parts_of(me, me)
     me:set_lifecycle("destroy")
 end
 

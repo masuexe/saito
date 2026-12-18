@@ -2246,3 +2246,23 @@ fn confirming_a_chip_while_moving_clears_charge_immediately() {
     }
     panic!("expected movement while charging");
 }
+
+#[test]
+fn player_layers_leave_with_the_deleted_navi() {
+    for key in ["bass", "fireman", "knightman"] {
+        let mut b = operator_battle(key);
+        let owner = b.player(0).unwrap();
+        let layer = b.objects.get(owner).related[1].unwrap();
+        b.objects.get_mut(owner).hp = 1;
+        let hit = b.content.defs.chip_by_key("protoman").unwrap();
+        assert!(b.hands[1].push_real_op(hit, 100, 0, 0));
+        for _ in 0..600 {
+            step(&mut b, 0, 0);
+            if !b.objects.is_allocated(owner) {
+                break;
+            }
+        }
+        assert!(!b.objects.is_allocated(owner), "{key}: not deleted");
+        assert!(!b.objects.is_allocated(layer), "{key}: orphaned layer");
+    }
+}
