@@ -66,7 +66,9 @@ shot.kind = new.kind {
             local p = me.pos
             me.pos = Vec3.new(p.x, int.i32(p.y + 0x1_0000), p.z)
             me.timer = if me.action == 2 then 1 else WARNING
-            me:set_lifecycle("update")
+            -- The variant lives in action. A full progress reset would turn
+            -- the rapid volley into a chip hit after the first frame.
+            me.lifecycle = "update"
         elseif l == "update" then
             tick(me)
         else
