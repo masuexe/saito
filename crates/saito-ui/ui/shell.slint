@@ -38,6 +38,8 @@ export enum PadButton {
     west,
     north,
     shoulders,
+    left-trigger,
+    right-trigger,
     start,
     select,
 }
@@ -1714,7 +1716,11 @@ component Dpad inherits Rectangle {
 export component HintView inherits Rectangle {
     in property <Hint> hint;
     property <bool> face: root.hint.pad == PadButton.south || root.hint.pad == PadButton.east || root.hint.pad == PadButton.west || root.hint.pad == PadButton.north;
-    property <string> pad-cap: root.hint.pad == PadButton.start ? "START" : (root.hint.pad == PadButton.select ? "SELECT" : (root.hint.pad == PadButton.shoulders ? "L" : ""));
+    property <string> pad-cap: root.hint.pad == PadButton.start ? "START"
+        : root.hint.pad == PadButton.select ? "SELECT"
+        : root.hint.pad == PadButton.left-trigger ? "L2"
+        : root.hint.pad == PadButton.right-trigger ? "R2"
+        : root.hint.pad == PadButton.shoulders ? "L" : "";
     property <length> glyph: Nav.pad && (root.face || root.hint.pad == PadButton.move) ? 25px : 0px;
     property <bool> shown: Nav.pad ? root.hint.pad != PadButton.none : root.hint.key != "";
     width: root.shown ? label.x + label.preferred-width : 0px;
