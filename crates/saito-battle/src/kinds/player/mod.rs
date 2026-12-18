@@ -522,30 +522,67 @@ pub fn release_dark_invs(b: &mut Battle, side: u8) {
     clear_flag1(b, r, f1::UNTOUCHABLE);
 }
 
-/// Force `side` to Evil/Dark alignment in games whose rules setup carries a
-/// `karma` field (EXE4 and EXE5): sets `karma = 0`, clears anger, sets live
-/// mood to `0` (Evil), refreshes holy-panel listening and clears any cached
-/// rules palette. Returns `false` on games without `karma`. For practice mode
-/// alone (`InFight::AbdInspect`).
-pub fn force_evil_alignment(b: &mut Battle, side: u8) -> bool {
-    let side_idx = side as usize & 1;
-    let Some(rules_def) = b.content.defs.rules() else { return false };
-    let setup_schema = b.content.defs.schema(rules_def.setup);
-    let Some(karma_idx) = setup_schema.index_of("karma") else { return false };
-    if let Some(setup_block) = b.setup.players[side_idx].rules.as_mut() {
-        let _ = setup_block.set_at(setup_schema.place(karma_idx), saito_content_api::Value::Int(0));
+/// Practice-only overrides, saved once on entering ABD Inspect. Keep them
+/// in the driver, outside the battle's serialized state.
+pub struct AbdInspect {
+    karma: u16,
+    mood: u8,
+    panels: u128,
+    dark_soul_spent: Option<bool>,
+}
+
+impl AbdInspect {
+    fn begin(b: &Battle, side: u8) -> Option<Self> {
+        let (schema, setup) = b.rules_setup(side)?;
+        let saito_content_api::FieldValue::U16(karma) = setup.get_at(schema.place(schema.index_of("karma")?)) else { return None };
+        let dark_soul_spent = b.rules_state(side).and_then(|(schema, state)| {
+            let place = schema.place(schema.index_of("dark_soul_spent")?);
+            Some(state.get_at(place) == saito_content_api::FieldValue::Bool(true))
+        });
+        Some(Self { karma, mood: b.stats[side as usize].mood, panels: b.side_rules(side).panels, dark_soul_spent })
     }
+
+    fn restore(self, b: &mut Battle, side: u8) {
+        let idx = side as usize;
+        set_practice_karma(b, side, self.karma);
+        b.stats[idx].mood = self.mood;
+        b.rules[idx].panels = self.panels;
+        if let Some(spent) = self.dark_soul_spent
+            && let Some(def) = b.content.defs.rules()
+            && let Some(state) = b.rules[idx].state.as_mut()
+        {
+            let schema = b.content.defs.schema(def.state);
+            if let Some(i) = schema.index_of("dark_soul_spent") {
+                let _ = state.set_at(schema.place(i), saito_content_api::Value::Bool(spent));
+            }
+        }
+    }
+}
+
+fn set_practice_karma(b: &mut Battle, side: u8, karma: u16) {
+    let idx = side as usize;
+    let Some(def) = b.content.defs.rules() else { return };
+    let schema = b.content.defs.schema(def.setup);
+    if let Some(i) = schema.index_of("karma")
+        && let Some(setup) = b.setup.players[idx].rules.as_mut()
+    {
+        let _ = setup.set_at(schema.place(i), saito_content_api::Value::Int(karma.into()));
+    }
+    b.rules[idx].palette = None;
+}
+
+fn force_evil_alignment(b: &mut Battle, side: u8) {
+    let side_idx = side as usize;
+    set_practice_karma(b, side, 0);
     if let Some(holy) = b.game_rules().panels.names.iter().position(|n| n == "holy") {
         b.rules[side_idx].panels = 1u128 << holy;
     }
-    b.rules[side_idx].palette = None;
     if let Some(r) = b.player(side) {
         if ai(b, r).anger != 0 || flag1(b, r) & f1::ANGER != 0 {
             status::end_anger(b, r);
         }
     }
     b.stats[side_idx].mood = 0;
-    true
 }
 
 /// Drive one tick of practice "ABD Inspect" mode on `side` (EXE4 and EXE5):
@@ -562,10 +599,7 @@ pub fn force_evil_alignment(b: &mut Battle, side: u8) -> bool {
 ///      authentically (960 ticks on the build's own ABD -> `souls/revert` ->
 ///      immediately re-enter).
 /// Returns `true` when the driver should pulse `keys::A` on this side.
-pub fn prepare_abd_inspect(b: &mut Battle, side: u8) -> bool {
-    if !force_evil_alignment(b, side) {
-        return false;
-    }
+pub fn prepare_abd_inspect(b: &mut Battle, side: u8, active: &mut Option<AbdInspect>) -> bool {
     if b.round.mode != crate::battle::mode::FIGHTING
         || b.fight.state != crate::battle::fight::FIGHTING
         || b.is_battle_over()
@@ -582,6 +616,13 @@ pub fn prepare_abd_inspect(b: &mut Battle, side: u8) -> bool {
     if b.content.navi(b.stats[side_idx].navi).forms.is_none() {
         return false;
     }
+    if active.is_none() {
+        *active = AbdInspect::begin(b, side);
+        if active.is_none() {
+            return false;
+        }
+    }
+    force_evil_alignment(b, side);
     if b.game_rules().intake.no_charge_drive {
         let Some(darkinvs) = b.content.defs.chip_by_key("darkinvs") else { return false };
         if b.dimming[0].state != crate::dimming::DimmingState::Idle
@@ -645,9 +686,16 @@ pub fn prepare_abd_inspect(b: &mut Battle, side: u8) -> bool {
 
 /// Release practice "ABD Inspect" mode on `side`, stopping any active DarkInvs
 /// drive or requesting a clean Dark Soul revert when leaving the mode.
-/// Returns `true` once fully released, or `false` if a Dark Soul transformation
-/// cut-in is currently in flight (caller should retry on subsequent ticks).
-pub fn release_abd_inspect(b: &mut Battle, side: u8) -> bool {
+/// Keep the original alignment until any Dark Soul cut-in has finished.
+pub fn release_abd_inspect(b: &mut Battle, side: u8, active: &mut Option<AbdInspect>) {
+    if active.is_some() && stop_abd_drive(b, side)
+        && let Some(saved) = active.take()
+    {
+        saved.restore(b, side);
+    }
+}
+
+fn stop_abd_drive(b: &mut Battle, side: u8) -> bool {
     let Some(r) = b.player(side) else { return true };
     let side_idx = side as usize & 1;
     if b.game_rules().intake.no_charge_drive {
