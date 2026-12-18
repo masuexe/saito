@@ -1349,8 +1349,11 @@ export component NaviTab inherits Rectangle {
     property <length> stat-pitch: Theme.handheld ? 20px : 22px;
     property <length> element-y: root.facts-y + 28px + NaviView.stats.length * root.stat-pitch;
     property <length> weapons-y: root.element-y + root.stat-pitch;
-    property <length> fault-y: root.weapons-y + NaviView.weapons.length * root.stat-pitch + 4px;
-    property <length> body-y: root.fault-y + (Theme.sideways ? 24px : 28px);
+    property <length> header-h: root.weapons-y + NaviView.weapons.length * root.stat-pitch + 4px;
+    // PortraitHeader starts at 1px and draws a 1px rule below its bounds.
+    property <length> note-gap: Theme.phone ? 6px : 4px;
+    property <length> fault-y: root.header-h + (Theme.handheld ? 2px + root.note-gap : 0px);
+    property <length> body-y: root.fault-y + (Theme.phone ? 16px + root.note-gap + 8px : Theme.sideways ? 24px : 28px);
     property <length> label-width: Theme.handheld ? 84px : 110px;
     property <[string]> stat-labels: [@tr("HP")];
     property <length> fact-gap: Theme.sideways ? 14px : 20px;
@@ -1486,7 +1489,7 @@ export component NaviTab inherits Rectangle {
     if Theme.handheld: PortraitHeader {
         x: root.panel-x + 1px;
         width: root.panel-width - 2px;
-        height: root.fault-y;
+        height: root.header-h;
         face: NaviView.face;
         offset: NaviView.face-offset;
     }
@@ -1497,7 +1500,7 @@ export component NaviTab inherits Rectangle {
         x: root.panel-x + 1px;
         y: 2px;
         width: root.panel-width - 2px;
-        height: root.fault-y - 4px;
+        height: root.header-h - 4px;
         visible: Theme.phone;
         background: pick.pressed ? Theme.tint : transparent;
     }
@@ -1650,7 +1653,7 @@ export component NaviTab inherits Rectangle {
         x: root.panel-x;
         y: 0;
         width: root.panel-width;
-        height: root.fault-y;
+        height: root.header-h;
         enabled: Theme.phone;
         nav: Theme.phone ? "navi-pick" : "";
     }
