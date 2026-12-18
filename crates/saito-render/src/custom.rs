@@ -2485,7 +2485,7 @@ impl Window {
         let last_slot = if self.three_row { saito_battle::custom::screen::MAX_SLOTS - 1 } else { HAND_SLOTS - 1 };
         let (x1, y1) = slot_cell_in_row(last_slot, self.three_row, self.slot_row);
         let slot_h = if self.three_row { 2 } else { 3 };
-        boxes.push(inked([x0, y0, x1 + 2, y1 + slot_h]));
+        boxes.push(crate::seat::Block::whole(rect([x0, y0, x1 + 2, y1 + slot_h])));
         boxes.extend(self.buttons.iter().filter_map(|&(first, n)| tiles_box(first..first + n as u16)).map(inked));
         boxes.push(inked(cursor_cells(&l.ok_cursor)));
         for (k, label) in assets.labels.iter().enumerate() {
@@ -4743,5 +4743,105 @@ mod tests {
 
         // Empty fallback -> SlotCodes
         assert_eq!(slot_code_face(&saito_assets::letters::GlyphLetters::default()), crate::numbers::Face::SlotCodes);
+    }
+
+    #[test]
+    fn oss_mirrored_hand_block_keeps_full_width_when_edge_slots_are_empty() {
+        let rows = 22usize;
+        let slot_row = 15usize;
+        let mut map = vec![MapEntry::default(); COLUMNS * rows];
+        let mut tiles = LayerTiles::new();
+        let mut palettes = [[0u16; 16]; 16];
+        palettes[9][1] = 0x77BD; // tray light-gray
+        palettes[9][14] = 0x35AD; // empty slot dark interior
+        palettes[11][2] = 0x1084; // chip icon dark outline
+
+        // Tray background tile (color 1 everywhere).
+        let tray_tile = saito_assets::Tiles { pixels: vec![1u8; saito_assets::Tiles::TILE] };
+        tiles.put(1, &tray_tile);
+        for cell in &mut map {
+            *cell = MapEntry { tile: 1, hflip: false, vflip: false, palette: 9 };
+        }
+        // Empty slot icon (16x16 = 4 tiles): 1px tray-color border (color 1) around dark interior (color 14).
+        let mut empty_px = vec![14u8; 4 * saito_assets::Tiles::TILE];
+        for t in 0..4 {
+            let (tx, ty) = ((t % 2) * 8, (t / 2) * 8);
+            for y in 0..8 {
+                for x in 0..8 {
+                    let (gx, gy) = (tx + x, ty + y);
+                    if gx == 0 || gx == 15 || gy == 0 || gy == 15 {
+                        empty_px[t * saito_assets::Tiles::TILE + y * 8 + x] = 1;
+                    }
+                }
+            }
+        }
+        let empty_icon = saito_assets::Tiles { pixels: empty_px };
+        // Filled chip icon (16x16): dark border (color 2).
+        let chip_icon = saito_assets::Tiles { pixels: vec![2u8; 4 * saito_assets::Tiles::TILE] };
+        tiles.put(10, &chip_icon);
+        tiles.put(14, &empty_icon);
+        for s in 0..HAND_SLOTS {
+            let (cx, cy) = slot_cell_in_row(s, false, slot_row);
+            let (base, pal) = if s == 0 { (10u16, 11u8) } else { (14u16, 9u8) };
+            for dy in 0..2 {
+                for dx in 0..2 {
+                    map[(cy + dy) * COLUMNS + (cx + dx)] = MapEntry { tile: base + (dy * 2 + dx) as u16, hflip: false, vflip: false, palette: pal };
+                }
+            }
+        }
+
+        let w = Window {
+            rows,
+            slot_row,
+            map,
+            tiles,
+            palettes,
+            picture_known: None,
+            picture_mark: None,
+            record_mark: None,
+            name: None,
+            advance_names: Vec::new(),
+            help: None,
+            help_lines: Vec::new(),
+            hd_art: None,
+            hd_element: None,
+            hd_form_names: Vec::new(),
+            damage: None,
+            labels: Vec::new(),
+            codes: Vec::new(),
+            form_name_tiles: Vec::new(),
+            layout: saito_assets::CustomLayout {
+                name: 0x1AC,
+                art: 0x1BC,
+                code: 0x1AA,
+                element: 0x150,
+                digits: 0x154,
+                slots: 0x15A,
+                column_icons: 0x196,
+                slot_row: Some(slot_row as u8),
+                ..saito_assets::CustomLayout::default()
+            },
+            picture_tiles: 56,
+            shapes: Vec::new(),
+            drawn_cells: vec![false; COLUMNS * rows],
+            empty_icons: Vec::new(),
+            blank_plates: Vec::new(),
+            buttons_laid: Vec::new(),
+            buttons: Vec::new(),
+            element_framed: None,
+            form_list: None,
+            three_row: false,
+        };
+
+        let blocks = w.upright(&CustomScreen::default(), Placement::IN);
+        let hand = blocks.iter().find(|b| b.area.y == 8 * slot_row as i32).expect("hand block");
+        assert_eq!(hand.area, Rect::new(8, 120, 80, 48));
+        let mirror = crate::seat::Mirror::new(blocks).spanning(120);
+        // Slot 4's empty-icon shape must move intact to mirrored slot 4 (x=96..112) without emitting a flipped copy over slot 0 (x=32..48).
+        let drawn = crate::textlayer::Drawn { pieces: Vec::new(), cells: None, off: None, hash: 0 };
+        let slot4_empty = crate::shapes::item(drawn, (72, 120), (16, 16));
+        let out = mirror.item(slot4_empty);
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0].rect, Rect::new(96, 120, 16, 16));
     }
 }
