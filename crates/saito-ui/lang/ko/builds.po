@@ -1420,3 +1420,37 @@ msgstr "채우기"
 
 msgid "Apply name"
 msgstr "이름 적용"
+
+# Virus Breeder
+msgid "Virus Breeder"
+msgstr "바이러스 사육"
+
+msgid "Virus families"
+msgstr "바이러스 계열"
+
+msgid "Virus"
+msgstr "바이러스"
+
+msgid "Base + bonus"
+msgstr "기본 + 강화"
+
+msgid "BugFrags"
+msgstr "버그 조각"
+
+msgid "Power"
+msgstr "공격력"
+
+msgid "{} / 100 BugFrags"
+msgstr "버그 조각  {} / 100"
+
+msgid "{} left"
+msgstr "남은 조각 {}"
+
+msgid "5 BugFrags = +5 power"
+msgstr "조각 5개당 공격력 +5"
+
+msgid "Restore defaults"
+msgstr "기본 배분 복원"
+
+msgid "Take all back"
+msgstr "모두 회수"

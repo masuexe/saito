@@ -354,6 +354,27 @@ pub fn sprite_frame_anchored(
     palette_index: u8,
     min_height: Option<usize>,
 ) -> Option<Image> {
+    let (mut frame, _, _) = sprite_layer(graphics, c, sprite, anim, palette_index, true)?;
+    if let Some(h) = min_height.filter(|&h| h > frame.height as usize) {
+        let mut padded = vec![0; frame.width as usize * h * 4];
+        let start = padded.len() - frame.rgba.len();
+        padded[start..].copy_from_slice(&frame.rgba);
+        frame.height = h as u32;
+        frame.rgba = padded;
+    }
+    Some(frame)
+}
+
+/// A cropped sprite and its top-left corner relative to the battle anchor.
+/// Keeping that origin lets a preview align separate layers such as a held weapon.
+pub fn sprite_layer(
+    graphics: &Graphics,
+    c: &Content,
+    sprite: saito_battle::content::SpriteId,
+    anim: u8,
+    palette_index: u8,
+    ground_shadow: bool,
+) -> Option<(Image, i32, i32)> {
     let sheet = crate::lookups::sprite(graphics, c, sprite, &|| "for a preview".into(), &mut Problems::default())?;
     let frame = sheet.animations.get(anim as usize)?.first()?;
     let (parts, tiles, palette_set) = crate::lookups::frame_parts(sheet, frame)?;
@@ -367,7 +388,7 @@ pub fn sprite_frame_anchored(
     };
     let resolved = palette_index.wrapping_add(first_palette) as usize;
     let palette = palette_set.get(resolved).or_else(|| palette_set.first())?;
-    let drawn: &[saito_assets::SpritePart] = if parts.len() > 1 { &parts[1..] } else { parts };
+    let drawn: &[saito_assets::SpritePart] = if ground_shadow && parts.len() > 1 { &parts[1..] } else { parts };
     if drawn.is_empty() {
         return None;
     }
@@ -417,15 +438,13 @@ pub fn sprite_frame_anchored(
         return None;
     }
     let (cw, ch) = (right - left, bottom - top);
-    let out_h = min_height.map_or(ch, |m| m.max(ch));
-    let pad_top = out_h - ch;
-    let mut cropped = vec![0u8; cw * out_h * 4];
+    let mut cropped = vec![0u8; cw * ch * 4];
     for y in 0..ch {
         let src = ((top + y) * w + left) * 4;
-        let dst = (pad_top + y) * cw * 4;
+        let dst = y * cw * 4;
         cropped[dst..dst + cw * 4].copy_from_slice(&rgba[src..src + cw * 4]);
     }
-    Some(Image { width: cw as u32, height: out_h as u32, rgba: cropped })
+    Some((Image { width: cw as u32, height: ch as u32, rgba: cropped }, min_x + left as i32, min_y + top as i32))
 }
 
 #[cfg(test)]

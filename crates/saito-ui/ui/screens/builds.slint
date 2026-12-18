@@ -19,11 +19,12 @@ import { FolderView, FolderTab, FolderOverlay } from "builds/folder.slint";
 import { NavicustView, NavicustTab, NavicustOverlay, NavicustExOverlay, NavicustStyleOverlay } from "builds/navicust.slint";
 import { PatchCardsView, PatchCardsTab, PatchCardsOverlay } from "builds/patch_cards.slint";
 import { AutoBattleView, AutoBattleTab, AutoBattleOverlay } from "builds/auto_battle.slint";
+import { VirusesView, VirusesTab } from "builds/viruses.slint";
 import { PartyView, PartyTab, PartyOverlay } from "builds/party.slint";
 import { AbdGuideDialog } from "../abd_guide.slint";
 
 // Each tab's view reaches the app through here (app.slint exports what this file does).
-export { NaviView, FolderView, NavicustView, PatchCardsView, AutoBattleView, PartyView }
+export { NaviView, FolderView, NavicustView, PatchCardsView, AutoBattleView, PartyView, VirusesView }
 
 // The editor's tabs, in the bar's order. A game has those its builds have something for (auto battle data and a
 // party: some games').
@@ -34,6 +35,7 @@ export enum EditorTab {
     navicust,
     patch-cards,
     auto-battle,
+    viruses,
 }
 
 // A target or source build row shown in the cross-build Folder / ABD copy dialog (S-196).
@@ -81,7 +83,7 @@ export global BuildsView {
     in property <bool> can-undo;
     in property <bool> can-redo;
     // ---- Words the app asks for.
-    out property <[string]> tab-names: [I18n.upper(@tr("Navi")), I18n.upper(@tr("Party")), I18n.upper(@tr("Folder")), I18n.upper(@tr("NaviCust")), I18n.upper(@tr("Patch cards")), I18n.upper(@tr("Auto battle"))];
+    out property <[string]> tab-names: [I18n.upper(@tr("Navi")), I18n.upper(@tr("Party")), I18n.upper(@tr("Folder")), I18n.upper(@tr("NaviCust")), I18n.upper(@tr("Patch cards")), I18n.upper(@tr("Auto battle")), I18n.upper(@tr("Virus Breeder"))];
     // A tab's CLEAR's dialog's button (docs/design/app-ui.md §2.71).
     out property <string> clear-word: I18n.upper(@tr("Clear"));
     // Version profile copy/sync menu labels (S-124).
@@ -447,6 +449,7 @@ component EditorBody inherits Rectangle {
         if BuildsView.shown == EditorTab.auto-battle: AutoBattleTab {
             Rectangle { }  // (Copied in: docs/app.md §14.)
         }
+        if BuildsView.shown == EditorTab.viruses: VirusesTab { }
         if BuildsView.shown == EditorTab.party: PartyTab {
             Rectangle { }  // (Copied in: docs/app.md §14.)
         }
@@ -470,8 +473,8 @@ export component BuildsScreen inherits Page {
     back: BuildsView.to-practice ? I18n.upper(@tr("Practice")) : I18n.upper(@tr("Play"));
     // (A phone's header leaves the game out. A build has no version: docs/design/versions.md §3.3.)
     game: !Theme.phone;
-    hints: BuildsView.shown == EditorTab.navi ? NaviView.hints : BuildsView.shown == EditorTab.folder ? FolderView.hints : BuildsView.shown == EditorTab.navicust ? NavicustView.hints : BuildsView.shown == EditorTab.patch-cards ? PatchCardsView.hints : BuildsView.shown == EditorTab.party ? PartyView.hints : AutoBattleView.hints;
-    status: BuildsView.shown == EditorTab.navi ? NaviView.status : BuildsView.shown == EditorTab.folder ? FolderView.status : BuildsView.shown == EditorTab.navicust ? NavicustView.status : BuildsView.shown == EditorTab.patch-cards ? PatchCardsView.status : BuildsView.shown == EditorTab.party ? PartyView.status : AutoBattleView.status;
+    hints: BuildsView.shown == EditorTab.navi ? NaviView.hints : BuildsView.shown == EditorTab.folder ? FolderView.hints : BuildsView.shown == EditorTab.navicust ? NavicustView.hints : BuildsView.shown == EditorTab.patch-cards ? PatchCardsView.hints : BuildsView.shown == EditorTab.party ? PartyView.hints : BuildsView.shown == EditorTab.viruses ? VirusesView.hints : AutoBattleView.hints;
+    status: BuildsView.shown == EditorTab.navi ? NaviView.status : BuildsView.shown == EditorTab.folder ? FolderView.status : BuildsView.shown == EditorTab.navicust ? NavicustView.status : BuildsView.shown == EditorTab.patch-cards ? PatchCardsView.status : BuildsView.shown == EditorTab.party ? PartyView.status : BuildsView.shown == EditorTab.viruses ? VirusesView.status : AutoBattleView.status;
 
     // The tab bar, flush under the header, and the tab chosen.
     Rule {

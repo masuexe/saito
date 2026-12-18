@@ -1437,3 +1437,37 @@ msgstr "套用"
 
 msgid "Apply name"
 msgstr "应用名称"
+
+# Virus Breeder
+msgid "Virus Breeder"
+msgstr "饲养病毒"
+
+msgid "Virus families"
+msgstr "病毒家族"
+
+msgid "Virus"
+msgstr "病毒形态"
+
+msgid "Base + bonus"
+msgstr "基础 + 加成"
+
+msgid "BugFrags"
+msgstr "BUG 碎片"
+
+msgid "Power"
+msgstr "攻击力"
+
+msgid "{} / 100 BugFrags"
+msgstr "BUG 碎片  {} / 100"
+
+msgid "{} left"
+msgstr "剩余 {}"
+
+msgid "5 BugFrags = +5 power"
+msgstr "每 5 个碎片增加 5 点攻击力"
+
+msgid "Restore defaults"
+msgstr "恢复默认分配"
+
+msgid "Take all back"
+msgstr "全部收回"

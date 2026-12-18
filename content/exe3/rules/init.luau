@@ -5,6 +5,7 @@
 
 local add = require("@self/add")
 local api = require("@self/api")
+local breeder = require("./chips/viruses/breeder")
 local bug_style = require("@self/styles/bug_style")
 local crsshld_bite = require("./objects/crsshld_bite")
 local folder = require("@self/folder")
@@ -159,6 +160,7 @@ local rules: Rules = {
             compressed = "bool",
         }, 25),
         navicust_ex_code = "navicust_ex_codes",
+        virus_feed = schema.list("u8", breeder.slots),
     },
     setup_defaults = {
         version = "white",
@@ -362,6 +364,7 @@ local rules: Rules = {
                 table.insert(out, p)
             end
             save.validate(side, problem)
+            breeder.validate(side, problem)
             navicust.validate(side, problem)
             folder.validate(side, problem)
             return out

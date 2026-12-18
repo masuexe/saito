@@ -336,6 +336,7 @@ export enum BuildPart {
     navicust,
     patch-cards,
     auto-battle,
+    viruses,
     party,
 }
 
@@ -558,6 +559,9 @@ export global BuildWords {
         }
         if part == BuildPart.auto-battle {
             return @tr("the auto battle data");
+        }
+        if part == BuildPart.viruses {
+            return @tr("Virus Breeder");
         }
         if part == BuildPart.party {
             return @tr("the party");

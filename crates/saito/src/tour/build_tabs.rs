@@ -2417,3 +2417,41 @@ fn end() -> Step {
         app.go_now(ScreenId::Menu);
     })
 }
+
+/// Check the four-tier and six-tier layouts and a transfer between two tiers.
+pub(super) fn virus_steps(add: &mut dyn FnMut(u64, Step), shot: Shot, size: &str) {
+    // Keep the default name so creation opens the editor synchronously.
+    add(SETTLE, super::builds::fresh());
+    for id in ["new", "name.confirm"] {
+        add(SETTLE, Box::new(move |_, app, _| {
+            app.borrow_mut().with_screen(ScreenId::Play, |s, shell| s.activate(shell, id, 0));
+        }));
+    }
+    add(SETTLE, to_tab(EditorTab::Viruses));
+    add(SETTLE, on_tab(EditorTab::Viruses, "viruses"));
+    add(SETTLE, press("feed.less", 0));
+    shot(add, "virus-transfer", Pair::None);
+    add(SETTLE, press("feed.more", 3));
+    add(SETTLE, Box::new(|ui, _, tour| {
+        if !tour.passing.get() {
+            let view = ui.global::<saito_ui::VirusesView>();
+            if view.get_used() != 100 || view.get_tiers().row_data(3).is_none_or(|r| r.feed != 5) {
+                ui.global::<saito_ui::Audit>().invoke_clipped("Virus transfer failed".into());
+            }
+        }
+    }));
+    for (i, tag) in ["virus-1", "virus-2", "virus-3", "virus-4", "virus-5", "virus-6", "virus-7", "virus-8", "virus-9"].into_iter().enumerate() {
+        if size != "phone" {
+            add(SETTLE, press("feed.family", i as i32));
+        } else if i > 0 {
+            add(SETTLE, press("feed.next", 0));
+        }
+        add(SETTLE, Box::new(move |ui, _, _| {
+            if ui.global::<saito_ui::VirusesView>().get_selected() != i as i32 {
+                ui.global::<saito_ui::Audit>().invoke_clipped("Virus family selection failed".into());
+            }
+        }));
+        shot(add, tag, Pair::None);
+    }
+    add(SETTLE, end());
+}

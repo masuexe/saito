@@ -181,6 +181,64 @@ const VIRUSES: [&str; 9] = [
 ];
 
 #[test]
+fn virus_feed_survives_peer_and_replay_encoding_and_drives_each_side() {
+    use saito_battle::rules::Fact;
+    use saito_content_api::Value;
+    use saito_match::{Match, binary, build::Builds, check};
+
+    let c = load_content("exe3");
+    let builds = Builds::of(&c, "exe3").unwrap();
+    let mut m = Match::empty(&c, "exe3").unwrap();
+    m.seed = Some(42);
+    let facts = |amounts: &[u8]| amounts.iter().map(|&n| Fact::Value(Value::Int(n.into()))).collect::<Vec<_>>();
+    for (i, version) in ["white", "blue"].into_iter().enumerate() {
+        let mut side = builds.new_build(&c, version).unwrap();
+        let mut feed = [0; 38];
+        feed[0] = if i == 0 { 100 } else { 0 };
+        feed[3] = 100 - feed[0];
+        feed[32] = if i == 0 { 25 } else { 65 };
+        feed[37] = 100 - feed[32];
+        side.set_fact(&c, "virus_feed", &facts(&feed)).unwrap();
+        let bytes = binary::side_bytes(&c, &side);
+        m.sides[i] = binary::read_side(&c, &bytes).unwrap();
+        assert_eq!(m.sides[i], side);
+        let errors = check::check_side(&c, "exe3", &m.rounds, &side);
+        assert!(errors.is_empty(), "{errors:?}");
+    }
+    let bytes = binary::match_bytes(&c, &m).unwrap();
+    let replay = binary::read_match(&c, &bytes).unwrap();
+    assert_eq!(replay.sides, m.sides);
+    let base = chip_battle::ready_match(&c, replay, None);
+    assert_eq!(lock_virus(&base, "scuttlst", 5), 275);
+    for (side, helmet, beam) in [(0, 140, 125), (1, 40, 165)] {
+        for (key, power) in [("mettaur", helmet), ("scuttlst", beam)] {
+            let mut b = base.clone();
+            let target = b.player(side ^ 1).unwrap();
+            let hp = b.objects.get(target).hp;
+            equip(&mut b, side, key);
+            tick(&mut b, side, A);
+            let mut rollback = b.clone();
+            for _ in 0..570 {
+                tick(&mut b, side, 0);
+                tick(&mut rollback, side, 0);
+            }
+            assert_eq!(b.digest(), rollback.digest());
+            assert_eq!(hp - b.objects.get(target).hp, power, "side {side} {key}");
+        }
+    }
+    // Each amount must be a multiple of five, each family at most 100.
+    for (length, first, second) in [(37, 5, 0), (38, 12, 0), (38, 55, 50), (38, 255, 5)] {
+        let mut bad = m.sides[0].clone();
+        let mut feed = vec![0; length];
+        feed[32] = first;
+        feed[length - 1] = second;
+        bad.set_fact(&c, "virus_feed", &facts(&feed)).unwrap();
+        let errors = check::side_problems(&c, "exe3", &m.rounds, &bad);
+        assert!(errors.iter().any(|e| e.field.as_deref() == Some("virus_feed")), "{errors:?}");
+    }
+}
+
+#[test]
 fn virus_timeout_uses_first_capture_from_the_versions_full_save() {
     let c = load_content("exe3");
     for (group, powers) in [

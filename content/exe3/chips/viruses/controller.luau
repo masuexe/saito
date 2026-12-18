@@ -46,27 +46,20 @@ local SWORDS = {
     { region = regions.wide_long, element = 0, effect = new.effect { sprite = asset.sprite("big-slash"), anim = 0, palette = 0, steps = 15 } },
 }
 local JELLY_ELEMENTS = { 2, 1, 4, 2 }
-local EYE_IDLE = { 0, 2, 5, 0 } -- A6BE 0x080CC544
 local EYE_FIRE = { 7, 8, 9, 7 }
 
 local SELECT = new.effect { sprite = asset.sprite("virus-selection"), anim = 0, palette = 0, steps = 300 }
-local SCUTTLST_PALETTES = { 4, 0, 1, 2, 3, 5 }
 
 local function set_virus_anim(obj: Object, anim: number)
     obj.anim, obj.anim_loaded = anim, 0xFF
 end
 
 local function show_tier(obj: Object, s: VirusState)
-    local tier = s.tier
-    if s.vkind == 9 then
-        obj.sprite.palette = SCUTTLST_PALETTES[tier + 1]
-    elseif s.vkind == 8 then
-        obj.sprite.palette = tier * 3
-        if obj.anim ~= EYE_IDLE[tier + 1] then
-            set_virus_anim(obj, EYE_IDLE[tier + 1])
-        end
-    else
-        obj.sprite.palette = tier
+    local family = breeder.families[s.vkind]
+    local palettes, idle = family.palettes, family.idle
+    obj.sprite.palette = if palettes then palettes[s.tier + 1] else s.tier
+    if idle and obj.anim ~= idle[s.tier + 1] then
+        set_virus_anim(obj, idle[s.tier + 1])
     end
 end
 
@@ -232,7 +225,7 @@ local VIRUS_CTRL = new.kind {
                     local sp = obj.sprite
                     sp:load(SPR[vk] or SPR[1])
                     -- ROM `0x080BF942` (Spikey) & `0x080C01E6` (Swordy) use `"with_sprite"`; all other 7 use `"ground"`!
-                    sp.shadow = if vk == 3 or vk == 4 then "with_sprite" else "ground"
+                    sp.shadow = if breeder.families[vk].with_sprite then "with_sprite" else "ground"
                     s.tier, s.selection_ticks = 0, 0
                     show_tier(obj, s)
                     sp:set_flip(bit32.bxor(obj.alliance, 1))

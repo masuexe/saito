@@ -54,6 +54,7 @@ pub fn part_of(content: &saito_battle::Content, _builds: &saito_match::build::Bu
         Some(EditorTab::Navicust) => BuildPart::Navicust,
         Some(EditorTab::PatchCards) => BuildPart::PatchCards,
         Some(EditorTab::AutoBattle) => BuildPart::AutoBattle,
+        Some(EditorTab::Viruses) => BuildPart::Viruses,
         Some(EditorTab::Party) => BuildPart::Party,
         Some(EditorTab::Folder) => BuildPart::Folder,
         Some(EditorTab::Navi) => BuildPart::Navi,

@@ -1439,3 +1439,37 @@ msgstr "反映"
 
 msgid "Apply name"
 msgstr "名前を適用"
+
+# Virus Breeder
+msgid "Virus Breeder"
+msgstr "ウイルス飼育"
+
+msgid "Virus families"
+msgstr "ウイルスの系統"
+
+msgid "Virus"
+msgstr "ウイルス"
+
+msgid "Base + bonus"
+msgstr "基本 + 強化"
+
+msgid "BugFrags"
+msgstr "バグのかけら"
+
+msgid "Power"
+msgstr "攻撃力"
+
+msgid "{} / 100 BugFrags"
+msgstr "バグのかけら  {} / 100"
+
+msgid "{} left"
+msgstr "残り {}"
+
+msgid "5 BugFrags = +5 power"
+msgstr "5 個で攻撃力 +5"
+
+msgid "Restore defaults"
+msgstr "初期配分に戻す"
+
+msgid "Take all back"
+msgstr "すべて回収"
