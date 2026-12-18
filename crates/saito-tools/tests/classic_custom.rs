@@ -161,6 +161,18 @@ fn classic_panels_and_link_labels() {
                 assert!(!hidden.text.iter().any(|t| t.text == "剩余"));
             }
         }
+        if matches!(game, "exe2" | "exe3") {
+            for tick in 0..20 {
+                let held = if tick == 10 { keys::START } else { 0 };
+                layers.tick(&mut b, &[PlayerTick::buttons(held), PlayerTick::default()], Default::default());
+            }
+            let ok = renderer.render(&b, layers.layers.each_ref().map(Some));
+            let line = |words: &str| ok.text.iter().find(|t| t.text == words).unwrap_or_else(|| panic!("{game} missing {words}"));
+            let (first, second) = (line("请选择"), line("芯片！"));
+            assert_eq!(first.role, second.role, "{game} caption font and cap height");
+            assert_eq!((first.rect.x, first.rect.w), (second.rect.x, second.rect.w), "{game} caption span");
+            assert!(first.rect.y + first.rect.h <= second.rect.y);
+        }
         if matches!(game, "exe1" | "oss") {
             let mut renderer = loaded.graphics.renderer(options.enhancements, loaded.font.clone());
             for i in 0..42 {
