@@ -67,7 +67,7 @@ component TierLine inherits Rectangle {
         height: root.bheight;
         compact: true;
         tight: true;
-        nav: "feed.less";
+        nav: "feed.tier.less";
         nav-index: root.index;
         text: "−5";
         enabled: root.tier.feed >= 5;
@@ -87,7 +87,7 @@ component TierLine inherits Rectangle {
         height: root.bheight;
         compact: true;
         tight: true;
-        nav: "feed.more";
+        nav: "feed.tier.more";
         nav-index: root.index;
         kind: ButtonKind.main;
         text: "+5";
@@ -205,7 +205,7 @@ export component VirusesTab inherits Rectangle {
             heading: true;
         }
         scroll := ScrollPage {
-            nav: "feed.scroll";
+            nav: "feed.tier.";
             x: root.inset;
             y: pane.head + 18px;
             width: pane.inner;

@@ -2429,9 +2429,9 @@ pub(super) fn virus_steps(add: &mut dyn FnMut(u64, Step), shot: Shot, size: &str
     }
     add(SETTLE, to_tab(EditorTab::Viruses));
     add(SETTLE, on_tab(EditorTab::Viruses, "viruses"));
-    add(SETTLE, press("feed.less", 0));
+    add(SETTLE, press("feed.tier.less", 0));
     shot(add, "virus-transfer", Pair::None);
-    add(SETTLE, press("feed.more", 3));
+    add(SETTLE, press("feed.tier.more", 3));
     add(SETTLE, Box::new(|ui, _, tour| {
         if !tour.passing.get() {
             let view = ui.global::<saito_ui::VirusesView>();
@@ -2452,6 +2452,29 @@ pub(super) fn virus_steps(add: &mut dyn FnMut(u64, Step), shot: Shot, size: &str
             }
         }));
         shot(add, tag, Pair::None);
+    }
+    if size == "sideways" {
+        // On a short screen the last two tiers start below the viewport.
+        add(SETTLE, press("feed.clear", 0));
+        add(SETTLE, focus("feed.tier.more", 0));
+        for _ in 0..5 {
+            add(SETTLE, act(Action::Down));
+        }
+        add(SETTLE, Box::new(|ui, app, _| {
+            let app = app.borrow();
+            let nav = &app.shell.nav;
+            let registry = nav.registry();
+            let registry = registry.borrow();
+            let visible = nav.focused()
+                .filter(|key| key.id == "feed.tier.more" && key.index == 5)
+                .and_then(|key| registry.rect(key))
+                .zip(registry.view("feed.tier."))
+                .is_some_and(|(button, view)| button.y >= view.y - 1.0 && button.bottom() <= view.bottom() + 1.0);
+            if !visible {
+                ui.global::<saito_ui::Audit>().invoke_clipped("Last virus tier did not scroll into view".into());
+            }
+        }));
+        shot(add, "virus-last-tier", Pair::None);
     }
     add(SETTLE, end());
 }

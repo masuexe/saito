@@ -92,9 +92,9 @@ impl Layout {
         match id {
             "feed.reset" => feed.copy_from_slice(&self.defaults[range]),
             "feed.clear" => feed.fill(0),
-            "feed.less" | "feed.more" => {
+            "feed.tier.less" | "feed.tier.more" => {
                 let Some(n) = feed.get_mut(index) else { return false };
-                let next = if id == "feed.less" { n.checked_sub(STEP) } else { n.checked_add(STEP) };
+                let next = if id == "feed.tier.less" { n.checked_sub(STEP) } else { n.checked_add(STEP) };
                 let Some(next) = next else { return false };
                 *n = next;
             }
@@ -188,10 +188,10 @@ impl Tab for Viruses {
         // Keep the cursor on this tier when its last step disables the button.
         let ui = shell.ui();
         let view = ui.global::<VirusesView>();
-        if id == "feed.more" && view.get_used() == i32::from(LIMIT) {
-            shell.nav.focus("feed.less", index as i32);
-        } else if id == "feed.less" && view.get_tiers().row_data(index).is_some_and(|tier| tier.feed == 0) {
-            shell.nav.focus("feed.more", index as i32);
+        if id == "feed.tier.more" && view.get_used() == i32::from(LIMIT) {
+            shell.nav.focus("feed.tier.less", index as i32);
+        } else if id == "feed.tier.less" && view.get_tiers().row_data(index).is_some_and(|tier| tier.feed == 0) {
+            shell.nav.focus("feed.tier.more", index as i32);
         }
     }
 }
@@ -217,10 +217,10 @@ mod tests {
             assert!(!original.contains(FIELD));
             let side = &mut build.side;
             assert_eq!(layout.amounts(&content, side)[0], initial);
-            assert!(!layout.write(&content, side, 0, "feed.more", 3));
-            assert!(!layout.write(&content, side, 0, "feed.less", 3));
-            assert!(layout.write(&content, side, 0, "feed.less", 0));
-            assert!(layout.write(&content, side, 0, "feed.more", 3));
+            assert!(!layout.write(&content, side, 0, "feed.tier.more", 3));
+            assert!(!layout.write(&content, side, 0, "feed.tier.less", 3));
+            assert!(layout.write(&content, side, 0, "feed.tier.less", 0));
+            assert!(layout.write(&content, side, 0, "feed.tier.more", 3));
             assert!(layout.write(&content, side, 8, "feed.clear", 0));
             let stored = store::text(&content, game, &build);
             let mut reopened = store::read(&content, game, &stored).unwrap();
