@@ -222,6 +222,7 @@ export type TacticsScreen = {
     chip_card_map: Map?,
     chip_card_palettes: { Palette }?,
     window_palette: Palette?,
+    window_palettes: Named<Palette>?,
     obj_palette: Palette?,
     distance_cursor: Tiles?,
     target_cursor: Tiles?,

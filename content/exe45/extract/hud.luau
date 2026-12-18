@@ -289,7 +289,7 @@ local function portrait_mugshot(rom: Rom, portraits_table: number, navi_id: numb
         return canvas[(y0 + y - 1) * 40 + (5 + x - 3) + 1]
     end
 
-    local hex_bytes: { string } = table.create(256, "")
+    local hex_bytes: { string } = {}
     local out_i = 1
     for ti = 0, 7 do
         local tx0 = (ti % 4) * 8
@@ -360,7 +360,12 @@ local function read_tactics(rom: Rom, cell: { string }, dialogue: { string }): T
         hud.palette(rom, TACTICS_CHIP_CARD_PALS_ADDR + 0x20),
         hud.palette(rom, TACTICS_CHIP_CARD_PALS_ADDR + 0x40),
     }
+    local palettes: Named<Palette> = {}
+    for _, entry in navis.playable do
+        table.insert(palettes, { name = entry.key :: string, value = hud.palette(rom, rom:u32(navis.WINDOW_PALETTES_TABLE + 4 * entry.id)) })
+    end
     return {
+        window_palettes = palettes,
         window_tiles = gba.tiles(rom, TACTICS_WINDOW_TILES_ADDR, TACTICS_WINDOW_TILES_BYTES),
         header_map = gba.map(rom, TACTICS_HEADER_MAP_ADDR, 18, TACTICS_WINDOW_FIRST_TILE),
         target_map = gba.map(rom, TACTICS_TARGET_MAP_ADDR, 18 * 16, TACTICS_WINDOW_FIRST_TILE),

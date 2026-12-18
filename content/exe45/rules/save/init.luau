@@ -1,10 +1,10 @@
 --!strict
--- EXE4.5 player setup defaults for RockMan (BR4J 0x0800EEF0[0] = 800 HP, Buster 1/1/1).
+local roster = require("../navis/roster")
 
 local save = {}
 
-save.DEFAULT_HP = 800
-save.MAX_HP = 1000
+-- Zero selects the navi default. Preserve the 800 HP of existing RockMan builds.
+save.DEFAULT_HP = 0
 
 save.schema = {
     action_r = { "buster", "charge", "shield" },
@@ -27,7 +27,15 @@ save.defaults = {
 function save.round_setup(side: number)
     local setup = rules.setup_of(side)
     local stats = battle.navi(side)
-    local hp = math.clamp(setup.hp or save.DEFAULT_HP, 100, save.MAX_HP)
+    local key = stats.navi.id
+    local row = roster[key]
+    local default_hp = if key == "megaman" then 800 else row.limit
+    local hp = if setup.hp == 0 then default_hp else math.clamp(setup.hp :: number, row.initial, row.limit)
+    -- 0800E6C6..0800E720, the navi init hooks.
+    stats.super_armor = key == "gutsman" or key == "metalman"
+    stats.undershirt = key == "gutsman"
+    stats.float_shoes = key == "roll" or key == "windman" or key == "metalman"
+    stats.air_shoes = key == "windman"
     stats.hp = hp
     stats.max_hp = hp
     stats.attack = math.clamp(setup.buster_attack or 0, 0, 4)
@@ -43,15 +51,16 @@ function save.validate(side: number, problem: (p: SetupProblem) -> ())
     if setup.action_r == setup.action_l then
         problem({ kind = "twice", field = "action_l", text = "R and L must use different actions" })
     end
-    local hp = setup.hp or save.DEFAULT_HP
-    if hp < 100 or hp > save.MAX_HP then
+    local hp = setup.hp
+    local row = roster[battle.navi(side).navi.id]
+    if hp ~= 0 and (hp < row.initial or hp > row.limit) then
         problem({
             kind = "range",
             field = "hp",
             value = hp,
-            least = 100,
-            most = save.MAX_HP,
-            text = string.format("hp %d out of range (100..=%d)", hp, save.MAX_HP),
+            least = row.initial,
+            most = row.limit,
+            text = string.format("hp %d out of range (%d..=%d)", hp, row.initial, row.limit),
         })
     end
 end

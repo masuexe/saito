@@ -1,13 +1,11 @@
 --!strict
--- EXE4.5 Real Operation Controller-3 RockMan AI.
+-- EXE4.5 Real Operation Controller-3 navi AI.
 --
 -- Mirrors BR4J `Controller3Idle` (0x080B87A4), `Controller3DefaultAI` (0x08027F6C),
 -- `Controller3AttackAI` (0x080280A8 / 0x08028254), `Controller3ChipUse` (0x080B8990),
 -- `CannonAim` (0x08025528), and the 1-panel orthogonal stepping helpers (0x080256A0..0x08025764).
 
-local buster = require("../../navis/megaman/weapons/buster")
-local charged_shot = require("../../navis/megaman/weapons/charged_shot")
-local guards = require("../../navis/megaman/weapons/guards")
+local skills = require("../../navis/skills")
 local panels = require("@exelib/auto_battle/panels")
 local place = require("../auto_battle/place")
 
@@ -16,11 +14,7 @@ local operation = require("../operation")
 
 local ai = {}
 
--- BR4J 3-tier operation gauge cap and RockMan attack deltas (0x08023936 / 0x08023994 / 0x080239C4).
 local GAUGE_MAX = 0x4000
-local GAUGE_BUSTER_GAIN = 0x0200
-local GAUGE_CHARGE_GAIN = 0x0A00
-local GAUGE_GUARD_COST = 0x0B00
 
 -- BR4J `0x080B8A26`: after 5 failed chip positioning cycles, force-fire on the next idle tick.
 local MAX_PLACE_RETRIES = 5
@@ -40,6 +34,7 @@ local OFFSETS_VERTICAL: { { number } } = { { 0, -1 }, { 0, 1 } }
 
 export type State = {
     stance: number,
+    charge_ticks: number,
     ai_wait: number,
     attack_stuck: number,
     burst_mode: number,
@@ -258,7 +253,10 @@ local function dodge_ud_back(navi: Object, s: State): boolean
 end
 
 -- BR4J `0x080284D6`: pick next R-attack burst/pause step from `0x0802851C`.
-local function schedule_rockman_attack(s: State)
+local function schedule_attack(s: State, ready: boolean)
+    if not ready then
+        return
+    end
     local idx = s.burst_mode * 2 + (battle.rng_positive() % 4) + 1
     local next_mode = ATTACK_BURST_TABLE[idx] or 0
     s.burst_mode = next_mode
@@ -271,13 +269,18 @@ local function schedule_rockman_attack(s: State)
     end
 end
 
-local function fire_rockman_attack(side: number, navi: Object, action: string)
-    if action == "charge" then
-        add_gauge(side, GAUGE_CHARGE_GAIN)
-        navi:start_weapon(charged_shot.weapon, 1)
-    else
-        add_gauge(side, GAUGE_BUSTER_GAIN)
-        navi:start_weapon(buster.weapon, 1)
+local function fire(side: number, navi: Object, s: State, action: string)
+    local spec = skills.command(side, action)
+    if s.charge_ticks < spec.ticks then
+        return
+    end
+    if skills.fire(navi, spec) then
+        add_gauge(side, spec.gain)
+    end
+    s.charge_ticks = 0
+    -- Wind commands also release the stance when a fan already owns the slot.
+    if (action == "shield" and spec.move ~= "machine") or spec.move == "suction" then
+        s.stance = 0
     end
 end
 
@@ -320,7 +323,7 @@ local function run_default_ai(navi: Object, target: Object, distance: number, s:
 end
 
 -- BR4J `0x08028254` (`Controller3AttackAI`, R-attack stance): 1-panel alignment, dodging, and firing.
-local function run_attack_ai(navi: Object, target: Object, distance: number, s: State)
+local function run_attack_ai(navi: Object, target: Object, distance: number, s: State, ready: boolean)
     local aim_x, aim_y = cannon_aim(navi, target, math.max(1, distance))
     if navi.panel_x == aim_x and navi.panel_y == aim_y then
         if panel_threatened(navi, navi.panel_x, navi.panel_y, true) then
@@ -333,7 +336,7 @@ local function run_attack_ai(navi: Object, target: Object, distance: number, s: 
                 return
             end
         else
-            schedule_rockman_attack(s)
+            schedule_attack(s, ready)
             return
         end
     elseif not panel_threatened(navi, aim_x, aim_y, false) then
@@ -345,7 +348,7 @@ local function run_attack_ai(navi: Object, target: Object, distance: number, s: 
             s.attack_stuck += 1
             if s.attack_stuck > 5 then
                 s.attack_stuck = 0
-                schedule_rockman_attack(s)
+                schedule_attack(s, ready)
                 return
             end
             if dodge_vertical(navi, s) then
@@ -367,7 +370,7 @@ local function run_attack_ai(navi: Object, target: Object, distance: number, s: 
     end
 
     if enemy_ahead_in_row(navi) then
-        schedule_rockman_attack(s)
+        schedule_attack(s, ready)
     end
 end
 
@@ -420,11 +423,11 @@ local function mark(side: number, navi: Object, s: State, action: string?)
         or step_toward(navi, s, navi.panel_x, enemy.panel_y) then
         s.ai_wait += 12
     elseif navi.panel_y == enemy.panel_y then
-        fire_rockman_attack(side, navi, action or "buster")
+        fire(side, navi, s, action or "buster")
     end
 end
 
--- Idle controller hook (`hooks.controller`): drives RockMan automatically.
+-- Idle controller hook (`hooks.controller`): drives the operator automatically.
 function ai.controller(side: number, navi: Object, s: State): "nothing" | "chip" | "buster" | "moved"
     -- 1. Execute queued Battle Chips in hand (highest priority; preserves R stance per BR4J 0x08028100).
     local chip = navi:next_chip()
@@ -502,14 +505,17 @@ function ai.controller(side: number, navi: Object, s: State): "nothing" | "chip"
         local setup = rules.setup_of(side)
         action = if s.stance == 1 then setup.action_r else setup.action_l
     end
-    -- Guard returns to neutral after raising Shield.
-    if action == "shield" then
-        add_gauge(side, -GAUGE_GUARD_COST)
-        s.stance = 0
-        s.attack_pending = false
-        s.attack_stuck = 0
-        navi:start_weapon(guards.shield, 1)
-        return "nothing"
+    if action ~= nil then
+        local spec = skills.command(side, action)
+        if spec.move == "guard" or spec.move == "barrier" or spec.move == "shadow"
+            or spec.move == "suction" or spec.move == "fan" or spec.move == "polter" then
+            if s.charge_ticks >= spec.ticks then
+                fire(side, navi, s, action)
+                s.attack_pending = false
+                s.attack_stuck = 0
+                return "nothing"
+            end
+        end
     end
 
     -- Wait countdown between steps / attack bursts (`0x08028082` / `0x080283AE`).
@@ -528,12 +534,21 @@ function ai.controller(side: number, navi: Object, s: State): "nothing" | "chip"
         if s.attack_pending then
             s.attack_pending = false
             s.attack_stuck = 0
-            fire_rockman_attack(side, navi, action)
+            fire(side, navi, s, action)
             return "nothing"
         end
         local dist, enemy = tactics_of(side, s)
         if enemy ~= nil then
-            run_attack_ai(navi, enemy, dist, s)
+            local spec = skills.command(side, action)
+            local move = spec.move
+            if move == "sword" then
+                dist = 2
+            elseif move == "spin" or move == "fist" or move == "hammer" then
+                dist = 1
+            elseif move == "dice" or move == "ice" then
+                dist = 3
+            end
+            run_attack_ai(navi, enemy, dist, s, s.charge_ticks >= spec.ticks)
         end
         return "nothing"
     end

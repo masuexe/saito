@@ -354,6 +354,26 @@ language = "zh-Hans"
 
 [navis]
 "megaman" = { name = "洛克人", run_message = "热斗，现在可不是\n逃跑的时候！" }
+"roll" = { name = "萝露", run_message = "这里不能逃跑！" }
+"gutsman" = { name = "气力人", run_message = "这里不能逃跑！" }
+"windman" = { name = "风人", run_message = "这里不能逃跑！" }
+"searchman" = { name = "侦察人", run_message = "这里不能逃跑！" }
+"fireman" = { name = "火焰人", run_message = "这里不能逃跑！" }
+"thunderman" = { name = "闪电人", run_message = "这里不能逃跑！" }
+"protoman" = { name = "布鲁斯", run_message = "这里不能逃跑！" }
+"numberman" = { name = "数字人", run_message = "这里不能逃跑！" }
+"metalman" = { name = "金属人", run_message = "这里不能逃跑！" }
+"junkman" = { name = "废铁人", run_message = "这里不能逃跑！" }
+"aquaman" = { name = "水人", run_message = "这里不能逃跑！" }
+"woodman" = { name = "木头人", run_message = "这里不能逃跑！" }
+"starman" = { name = "星星人", run_message = "这里不能逃跑！" }
+"shadowman" = { name = "阴影人", run_message = "这里不能逃跑！" }
+"knightman" = { name = "骑士人", run_message = "这里不能逃跑！" }
+"napalmman" = { name = "烧夷弹人", run_message = "这里不能逃跑！" }
+"iceman" = { name = "冰冻人", run_message = "这里不能逃跑！" }
+"elecman" = { name = "电力人", run_message = "这里不能逃跑！" }
+"plantman" = { name = "植物人", run_message = "这里不能逃跑！" }
+"bass" = { name = "佛鲁迪", run_message = "这里不能逃跑！" }
 
 [backgrounds]
 internet-1 = { name = "互联网1" }
@@ -514,6 +534,66 @@ tournament-gold = { name = "锦标赛・金" }
 "action_l.buster" = "普通射击"
 "action_l.charge" = "蓄力射击"
 "action_l.shield" = "举盾防御"
+"roll.action_r.charge" = "萝露之箭"
+"roll.action_l.charge" = "萝露之箭"
+"roll.action_r.shield" = "防护罩"
+"roll.action_l.shield" = "防护罩"
+"gutsman.action_r.charge" = "气力重锤"
+"gutsman.action_l.charge" = "气力重锤"
+"gutsman.action_r.shield" = "气力机枪"
+"gutsman.action_l.shield" = "气力机枪"
+"windman.action_r.charge" = "吸风"
+"windman.action_l.charge" = "吸风"
+"windman.action_r.shield" = "吹风"
+"windman.action_l.shield" = "吹风"
+"searchman.action_r.charge" = "瞄准射击"
+"searchman.action_l.charge" = "瞄准射击"
+"fireman.action_r.charge" = "火焰喷射"
+"fireman.action_l.charge" = "火焰喷射"
+"thunderman.action_r.charge" = "电击光束"
+"thunderman.action_l.charge" = "电击光束"
+"protoman.action_r.charge" = "长剑"
+"protoman.action_l.charge" = "长剑"
+"numberman.action_r.charge" = "骰子炸弹"
+"numberman.action_l.charge" = "骰子炸弹"
+"metalman.action_r.charge" = "金属刃"
+"metalman.action_l.charge" = "金属刃"
+"metalman.action_r.shield" = "金属拳"
+"metalman.action_l.shield" = "金属拳"
+"junkman.action_r.charge" = "废铁重压"
+"junkman.action_l.charge" = "废铁重压"
+"junkman.action_r.shield" = "骚灵现象"
+"junkman.action_l.shield" = "骚灵现象"
+"aquaman.action_r.charge" = "水枪"
+"aquaman.action_l.charge" = "水枪"
+"woodman.action_r.charge" = "死亡森林"
+"woodman.action_l.charge" = "死亡森林"
+"woodman.action_r.shield" = "树叶枪"
+"woodman.action_l.shield" = "树叶枪"
+"starman.action_r.charge" = "流星"
+"starman.action_l.charge" = "流星"
+"shadowman.action_r.charge" = "手里剑"
+"shadowman.action_l.charge" = "手里剑"
+"shadowman.action_r.shield" = "影分身"
+"shadowman.action_l.shield" = "影分身"
+"knightman.action_r.charge" = "骑士铁球"
+"knightman.action_l.charge" = "骑士铁球"
+"knightman.action_r.shield" = "回旋铁球"
+"knightman.action_l.shield" = "回旋铁球"
+"napalmman.action_r.charge" = "烧夷弹"
+"napalmman.action_l.charge" = "烧夷弹"
+"napalmman.action_r.shield" = "烧夷射击"
+"napalmman.action_l.shield" = "烧夷射击"
+"iceman.action_r.charge" = "冰炸弹"
+"iceman.action_l.charge" = "冰炸弹"
+"elecman.action_r.charge" = "电击"
+"elecman.action_l.charge" = "电击"
+"plantman.action_r.charge" = "植物藤蔓"
+"plantman.action_l.charge" = "植物藤蔓"
+"bass.action_r.charge" = "空气爆破"
+"bass.action_l.charge" = "空气爆破"
+"bass.action_r.shield" = "连射破坏炮"
+"bass.action_l.shield" = "连射破坏炮"
 "versions" = "以该版本的灵魂开始。"
 "version.redsun" = "红日"
 "version.bluemoon" = "蓝月"
@@ -567,6 +647,22 @@ tournament-gold = { name = "锦标赛・金" }
 "banner.gutsman-deleted" = "GUTSMAN DELETED"
 "banner.junkman-win" = "JUNKMAN WIN!"
 "banner.junkman-deleted" = "JUNKMAN DELETED"
+"banner.starman-win" = "STARMAN WIN!"
+"banner.shadowman-win" = "SHADOWMAN WIN!"
+"banner.knightman-win" = "KNIGHTMAN WIN!"
+"banner.napalmman-win" = "NAPALMMAN WIN!"
+"banner.iceman-win" = "ICEMAN WIN!"
+"banner.elecman-win" = "ELECMAN WIN!"
+"banner.plantman-win" = "PLANTMAN WIN!"
+"banner.bass-win" = "FORTE WIN!"
+"banner.starman-deleted" = "STARMAN DELETED"
+"banner.shadowman-deleted" = "SHADOWMAN DELETED"
+"banner.knightman-deleted" = "KNIGHTMAN DELETED"
+"banner.napalmman-deleted" = "NAPALMMAN DELETED"
+"banner.iceman-deleted" = "ICEMAN DELETED"
+"banner.elecman-deleted" = "ELECMAN DELETED"
+"banner.plantman-deleted" = "PLANTMAN DELETED"
+"banner.bass-deleted" = "FORTE DELETED"
 "banner.megaman-win" = "ROCKMAN WIN!"
 "banner.megaman-deleted" = "ROCKMAN DELETED"
 "banner.metalman-win" = "METALMAN WIN!"
@@ -607,3 +703,23 @@ tournament-gold = { name = "锦标赛・金" }
 
 [abilities]
 "charge_shot.buster" = "蓄力射击"
+"charge_shot.roll" = "萝露之箭"
+"charge_shot.gutsman" = "气力重锤"
+"charge_shot.windman" = "吸风"
+"charge_shot.searchman" = "瞄准射击"
+"charge_shot.fireman" = "火焰喷射"
+"charge_shot.thunderman" = "电击光束"
+"charge_shot.protoman" = "长剑"
+"charge_shot.numberman" = "骰子炸弹"
+"charge_shot.metalman" = "金属刃"
+"charge_shot.junkman" = "废铁重压"
+"charge_shot.aquaman" = "水枪"
+"charge_shot.woodman" = "死亡森林"
+"charge_shot.starman" = "流星"
+"charge_shot.shadowman" = "手里剑"
+"charge_shot.knightman" = "骑士铁球"
+"charge_shot.napalmman" = "烧夷弹"
+"charge_shot.iceman" = "冰炸弹"
+"charge_shot.elecman" = "电击"
+"charge_shot.plantman" = "植物藤蔓"
+"charge_shot.bass" = "空气爆破"

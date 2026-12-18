@@ -610,6 +610,8 @@ pub struct TacticsScreen {
     pub chip_card_palettes: [Palette; 3],
     /// Window BG palette (`0x0872473C`, MegaMan blue).
     pub window_palette: Palette,
+    /// BR4J 08021998, selected by the operator on the local console.
+    pub window_palettes: Vec<(String, Palette)>,
     /// Tactics UI sprite palette (`0x0872475C`: cursors, reticle, scroll arrows).
     pub obj_palette: Palette,
     /// Distance down-arrow cursor: 3 frames of 16x16 (`0x087236FC`).

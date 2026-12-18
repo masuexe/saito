@@ -364,7 +364,7 @@ pub fn sheet_of(words: &Words, label: &str, name: &str, side: &Side, checked: &m
     // Its partners (a party battle's: EXE5's), a row each under the forms.
     let party = crate::builds::party::sheet_rows(kit, names, side);
     // The presets of its choices, after the navi (EXE4's and EXE5's MegaMan's Light or Dark).
-    let presets: Vec<String> = kit.builds.choices_of(content, side).iter().filter_map(|c| kit.builds.preset_of(content, side, &c.id).map(|p| crate::builds::preset_name(names, c, p))).collect();
+    let presets: Vec<String> = kit.builds.choices_of(content, side).iter().filter_map(|c| kit.builds.preset_of(content, side, &c.id).map(|p| crate::builds::preset_name(names, &content.defs.navi(navi).key, c, p))).collect();
     // What is the game's own navi's alone (its NaviCust, patch cards and auto battle data: the editor's tabs that are)
     // a build of another navi has none of.
     let own = content.navi(navi).changes_form();
