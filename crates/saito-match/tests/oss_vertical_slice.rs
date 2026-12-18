@@ -439,6 +439,28 @@ fn aim(b: &mut Battle, side: usize) {
 }
 
 #[test]
+fn ss_lock_on_reticle_flips_with_user_alliance_for_spectator_and_player_views() {
+    for side in 0..=1 {
+        let mut b = star_battle(side, 5);
+        // Move the opponent onto a different row so the reticle stays in anim 0 (scanning arrows).
+        let enemy = b.player(1 - side as u8).unwrap();
+        let row = b.objects.get(enemy).panel.y;
+        let other_row = if row == 2 { 1 } else { 2 };
+        b.objects.get_mut(enemy).panel.y = other_row;
+        give(&mut b, side, "sword");
+        fight_tick_on_side(&mut b, side, keys::X);
+        fight_tick_on_side(&mut b, side, 0);
+        let r = reticle(&b, side).expect("lock-on reticle spawned");
+        assert_eq!(b.objects.sprite(r).anim, 0, "scanning arrows anim");
+        // Side 0 faces right (hflip = false); side 1 faces left in world/spectator view (hflip = true)
+        // and faces right in side 1's mirrored view (hflip ^ mirror = true ^ true = false).
+        let expected_hflip = side == 1;
+        assert_eq!(b.look_for(r, 0).hflip, expected_hflip, "spectator/P1 view for side {side}");
+        assert_eq!(b.look_for(r, 1).hflip, expected_hflip, "P2 world look before view.mirror for side {side}");
+    }
+}
+
+#[test]
 fn x_locks_only_eligible_chips_and_the_second_press_resumes_charging() {
     for side in 0..=1 {
         let mut b = star_battle(side, 5);
