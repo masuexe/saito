@@ -1556,7 +1556,7 @@ impl Shell {
 }
 
 fn to_ui_pad_pos(pos: &TouchControlLayout) -> saito_ui::PadControlPos {
-    saito_ui::PadControlPos { dx: pos.dx, dy: pos.dy, scale: pos.scale }
+    saito_ui::PadControlPos { dx: pos.dx, dy: pos.dy, scale: pos.scale, hidden: false }
 }
 
 fn to_ui_pad_layout(layout: &TouchPadLayout) -> saito_ui::PadLayout {
@@ -1570,12 +1570,16 @@ fn to_ui_pad_layout(layout: &TouchPadLayout) -> saito_ui::PadLayout {
         start: to_ui_pad_pos(&layout.start),
         back_special: to_ui_pad_pos(&layout.back_special),
         modern: to_ui_pad_pos(&layout.modern),
+        pad_toggle: saito_ui::PadControlPos { hidden: layout.pad_toggle.hidden, ..to_ui_pad_pos(&layout.pad_toggle.pos) },
+        rotate: saito_ui::PadControlPos { hidden: layout.rotate.hidden, ..to_ui_pad_pos(&layout.rotate.pos) },
+        menu: saito_ui::PadControlPos { hidden: layout.menu.hidden, ..to_ui_pad_pos(&layout.menu.pos) },
     }
 }
 
 /// Interactive edits from `TouchLayoutEditor` (`SettingsView`).
 pub enum TouchLayoutEdit {
     Select(i32),
+    ToggleAction(i32),
     Move { landscape: bool, index: i32, dx: f32, dy: f32 },
     Scale { landscape: bool, index: i32, delta: f32 },
     Reset { landscape: bool },
@@ -2355,11 +2359,19 @@ impl App {
         }
         match edit {
             TouchLayoutEdit::Select(idx) => {
-                let clamped = idx.clamp(0, 8);
+                let clamped = idx.clamp(0, TouchPadLayout::LAST_CONTROL);
                 let ui = self.shell.ui();
                 let view = ui.global::<saito_ui::SettingsView>();
                 if view.get_touch_selected() != clamped {
                     view.set_touch_selected(clamped);
+                    crate::haptics::tap();
+                }
+            }
+            TouchLayoutEdit::ToggleAction(index) => {
+                if let Some(action) = self.shell.settings.touch_pad_layout.landscape.action_mut(index) {
+                    action.hidden = !action.hidden;
+                    self.shell.apply_touch_pad_layout();
+                    self.shell.save_settings();
                     crate::haptics::tap();
                 }
             }
@@ -3451,6 +3463,23 @@ fn discard_extra_gba_picks(root: &std::path::Path, paths: &[std::path::PathBuf])
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn landscape_action_positions_and_visibility_reach_the_ui() {
+        let mut layout = TouchPadLayout::default();
+        for index in 9..=11 {
+            let pos = layout.get_mut(index).unwrap();
+            pos.dy = (index - 10) as f32 * 0.25;
+            pos.scale = 1.2;
+            layout.action_mut(index).unwrap().hidden = index == 10;
+        }
+        let ui = to_ui_pad_layout(&layout);
+        assert_eq!([ui.pad_toggle.dy, ui.rotate.dy, ui.menu.dy], [-0.25, 0.0, 0.25]);
+        assert_eq!([ui.pad_toggle.hidden, ui.rotate.hidden, ui.menu.hidden], [false, true, false]);
+        assert_eq!([ui.pad_toggle.scale, ui.rotate.scale, ui.menu.scale], [1.2; 3]);
+        assert_eq!(ui.start.scale, 1.0);
+        assert!(!ui.start.hidden);
+    }
 
     #[test]
     fn extra_gba_picker_only_discards_temporary_copies() {

@@ -429,6 +429,10 @@ impl DsVoiceObserver {
     /// Observe `battle` from `side`'s console and pass each triggered
     /// `(ssar_clip_id, channel)` to `emit`.
     pub(crate) fn observe_with(&mut self, battle: &Battle, side: u8, emit: impl FnMut(u16, usize)) {
+        self.observe_playback(battle, side, false, emit);
+    }
+
+    pub(crate) fn observe_playback(&mut self, battle: &Battle, side: u8, replay: bool, emit: impl FnMut(u16, usize)) {
         match capabilities::for_game(battle.content.game()).ds_voice_profile {
             DsVoiceProfile::Exe5Ds => {
                 if enabled() {
@@ -437,7 +441,7 @@ impl DsVoiceObserver {
             }
             DsVoiceProfile::Oss => {
                 if oss_enabled() {
-                    self.observe_oss(battle, side, emit);
+                    self.observe_oss(battle, side, replay, emit);
                 }
             }
             DsVoiceProfile::None => {}
@@ -726,7 +730,7 @@ impl DsVoiceObserver {
         self.prev_transform_fade = in_transform_fade;
     }
 
-    fn observe_oss(&mut self, battle: &Battle, side: u8, mut emit: impl FnMut(u16, usize)) {
+    fn observe_oss(&mut self, battle: &Battle, side: u8, replay: bool, mut emit: impl FnMut(u16, usize)) {
         let s = side as usize & 1;
 
         let ticks = battle.round.ticks;
@@ -797,7 +801,10 @@ impl DsVoiceObserver {
         self.last_ticks = ticks;
 
         // 1. Battle Start (Turn 1 START_BANNER, OV0 `0x0206D400` / `0x02085508` & `0x02085510`):
-        if !self.started_round && battle.round.mode == mode::FIGHTING && battle.fight.state == fight::START_BANNER {
+        // A seek can reset the observer. Use the recorded score and turn to
+        // distinguish the set opening from subsequent banners.
+        let opening = !replay || (battle.setup.score.round == 0 && battle.round.turn == 1);
+        if opening && !self.started_round && battle.round.mode == mode::FIGHTING && battle.fight.state == fight::START_BANNER {
             self.started_round = true;
             let h = voice_hash(ticks, side, 0x11);
             emit(oss_battle_start_voice(is_ss, h), CH_NAVI);
@@ -1603,6 +1610,40 @@ mod tests {
             let peak_voiced = samples_voiced.iter().flat_map(|s| *s).map(f32::abs).fold(0.0_f32, f32::max);
             assert_eq!(peak_silent, 0.0, "{game}: silent bank without voices stays silent");
             assert!(peak_voiced > 0.1, "{game}: battle must trigger audible OSS voices, peak={peak_voiced}");
+        }
+    }
+
+    #[test]
+    fn oss_viewer_rewind_only_announces_the_opening_turn_of_the_set() {
+        set_oss_enabled(true);
+        let content = saito_match::testing::oss_content();
+        let m = saito_match::pick::live(&content, "oss", 11, None).unwrap();
+        let mut b = Battle::new(m.round(&content, 0x5EED), content);
+        let mut viewer = DsVoiceObserver::new();
+        for (round, turn, expected) in [(0, 1, 1), (1, 1, 0), (2, 1, 0), (0, 2, 0), (0, 1, 1)] {
+            viewer.reset();
+            b.setup.score.round = round;
+            b.round.turn = turn;
+            b.round.mode = mode::FIGHTING;
+            let mut player = DsVoiceObserver::new();
+            let mut calls = [0; 2];
+            // Play the banner, then rewind to just before it. A tick decrease
+            // resets the observer even without an explicit round transition.
+            for tick in [40, 41, 42, 40, 41, 42] {
+                b.round.ticks = tick;
+                b.fight.state = if tick == 40 { fight::FIGHTING } else { fight::START_BANNER };
+                for ((obs, replay), count) in [(&mut viewer, true), (&mut player, false)].into_iter().zip(&mut calls) {
+                    obs.observe_playback(&b, 0, replay, |clip, channel| {
+                        if channel == CH_NAVI && ((0x1C8..=0x1CB).contains(&clip) || (0x1FE..=0x201).contains(&clip)) {
+                            *count += 1;
+                        }
+                    });
+                }
+            }
+            assert_eq!(calls[0], 2 * expected, "viewer round={round} turn={turn}");
+            if turn == 1 {
+                assert_eq!(calls[1], 2, "players still hear each round's opening");
+            }
         }
     }
 

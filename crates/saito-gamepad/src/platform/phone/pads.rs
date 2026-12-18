@@ -5,7 +5,7 @@
 use crate::{Axis, Button, Event, EventKind, Id};
 use std::collections::{HashMap, VecDeque};
 
-/// Every button, in the order their changes are emitted: [`Button`]'s own order, so a button's place here is its
+/// The native buttons, in the order their changes are emitted: [`Button`]'s own order, so a button's place here is its
 /// discriminant (`tests`).
 pub(crate) const BUTTONS: [Button; 26] = [
     Button::South,
@@ -49,6 +49,8 @@ const AXIS_EPSILON: f32 = 1.0 / 512.0;
 pub(crate) struct Pad {
     held: [bool; BUTTONS.len()],
     axes: [f32; AXES.len()],
+    // Android can report a trigger as a key independently of its motion axis.
+    pub axis_keys: [bool; AXES.len()],
 }
 
 impl Pad {
@@ -61,7 +63,7 @@ impl Pad {
     }
 
     pub fn axis(&self, axis: Axis) -> f32 {
-        self.axes[axis as usize]
+        if self.axis_keys[axis as usize] { 1.0 } else { self.axes[axis as usize] }
     }
 
     /// An axis's value, held to its range.
@@ -125,11 +127,17 @@ impl<K: std::hash::Hash + Eq + Clone> Pads<K> {
         for axis in AXES {
             let (value, before) = (now.axis(axis), was.axis(axis));
             let settled = value != before && (value == 0.0 || value.abs() == 1.0);
-            if (value - before).abs() >= AXIS_EPSILON || settled {
+            let changed = (value - before).abs() >= AXIS_EPSILON || settled;
+            if changed {
                 self.queue.push_back(Event { id, kind: EventKind::AxisMotion { axis, value } });
-                was.set_axis(axis, value);
+            }
+            // Keep the raw motion value even while a digital press masks it.
+            let i = axis as usize;
+            if changed || was.axis_keys[i] || now.axis_keys[i] {
+                was.axes[i] = now.axes[i];
             }
         }
+        was.axis_keys = now.axis_keys;
     }
 
     /// The next event not handed out.

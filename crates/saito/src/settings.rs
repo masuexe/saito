@@ -54,6 +54,21 @@ impl TouchControlLayout {
     }
 }
 
+/// Landscape shortcuts can be hidden independently of the gameplay buttons.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TouchActionLayout {
+    #[serde(flatten)]
+    pub pos: TouchControlLayout,
+    pub hidden: bool,
+}
+
+impl TouchActionLayout {
+    fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
 /// Customizable virtual touch pad controls for one screen orientation.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -76,9 +91,26 @@ pub struct TouchPadLayout {
     pub back_special: TouchControlLayout,
     #[serde(skip_serializing_if = "TouchControlLayout::is_default")]
     pub modern: TouchControlLayout,
+    #[serde(skip_serializing_if = "TouchActionLayout::is_default")]
+    pub pad_toggle: TouchActionLayout,
+    #[serde(skip_serializing_if = "TouchActionLayout::is_default")]
+    pub rotate: TouchActionLayout,
+    #[serde(skip_serializing_if = "TouchActionLayout::is_default")]
+    pub menu: TouchActionLayout,
 }
 
 impl TouchPadLayout {
+    pub const LAST_CONTROL: i32 = 11;
+
+    pub fn action_mut(&mut self, index: i32) -> Option<&mut TouchActionLayout> {
+        match index {
+            9 => Some(&mut self.pad_toggle),
+            10 => Some(&mut self.rotate),
+            11 => Some(&mut self.menu),
+            _ => None,
+        }
+    }
+
     pub fn get_mut(&mut self, index: i32) -> Option<&mut TouchControlLayout> {
         Some(match index {
             0 => &mut self.dpad,
@@ -90,22 +122,17 @@ impl TouchPadLayout {
             6 => &mut self.start,
             7 => &mut self.back_special,
             8 => &mut self.modern,
-            _ => return None,
+            _ => &mut self.action_mut(index)?.pos,
         })
     }
 
-    pub fn sanitized(self) -> Self {
-        Self {
-            dpad: self.dpad.sanitized(),
-            a: self.a.sanitized(),
-            b: self.b.sanitized(),
-            l: self.l.sanitized(),
-            r: self.r.sanitized(),
-            select: self.select.sanitized(),
-            start: self.start.sanitized(),
-            back_special: self.back_special.sanitized(),
-            modern: self.modern.sanitized(),
+    pub fn sanitized(mut self) -> Self {
+        for index in 0..=Self::LAST_CONTROL {
+            if let Some(pos) = self.get_mut(index) {
+                *pos = pos.sanitized();
+            }
         }
+        self
     }
 
     pub fn is_default(&self) -> bool {
@@ -1500,6 +1527,21 @@ mod tests {
     }
 
     #[test]
+    fn trigger_bindings_survive_a_settings_roundtrip() {
+        use crate::input::{BACK_SPECIAL, MODERN, button_index};
+        use saito_gamepad::Button;
+        let mut settings = Settings::default();
+        let mut bindings = settings.bindings();
+        bindings.bind_pad(button_index(BACK_SPECIAL), Button::RightTrigger);
+        bindings.bind_pad(button_index(MODERN), Button::LeftTrigger);
+        settings.set_bindings(&bindings);
+        assert_eq!(settings.pad["back-special"], "right-trigger");
+        assert_eq!(settings.pad["modern-command"], "left-trigger");
+        let loaded: Settings = toml::from_str(&toml::to_string(&settings).unwrap()).unwrap();
+        assert_eq!(loaded.bindings(), bindings);
+    }
+
+    #[test]
     fn modern_settings_default_and_roundtrip() {
         let legacy: Settings = toml::from_str("music = 60\n").unwrap();
         assert!(!legacy.modern_enabled, "Modern Mode must default to off (Classic)");
@@ -1823,12 +1865,39 @@ mod tests {
     }
 
     #[test]
+    fn landscape_shortcuts_are_independent_and_default_to_visible() {
+        let old = "[touch_pad_layout.landscape.a]\ndx = 0.25\n";
+        let mut settings: Settings = toml::from_str(old).unwrap();
+        let layout = &mut settings.touch_pad_layout.landscape;
+        assert_eq!(layout.a.dx, 0.25);
+        assert!(layout.action_mut(8).is_none());
+        for index in 9..=11 {
+            assert_eq!(*layout.action_mut(index).unwrap(), TouchActionLayout::default());
+            layout.action_mut(index).unwrap().hidden = index != 10;
+            *layout.get_mut(index).unwrap() = TouchControlLayout { dx: (index - 10) as f32, dy: -1.2, scale: 2.0 };
+        }
+        let saved = toml::to_string(&settings).unwrap();
+        let loaded: Settings = toml::from_str(&saved).unwrap();
+        assert_eq!(loaded.touch_pad_layout, settings.touch_pad_layout);
+        let layouts = loaded.touch_pad_layout.sanitized();
+        assert!(layouts.portrait.is_default());
+        let l = layouts.landscape;
+        assert_eq!([l.pad_toggle.hidden, l.rotate.hidden, l.menu.hidden], [true, false, true]);
+        assert_eq!([l.pad_toggle.pos.dx, l.rotate.pos.dx, l.menu.pos.dx], [-1.0, 0.0, 1.0]);
+        for action in [l.pad_toggle, l.rotate, l.menu] {
+            assert_eq!((action.pos.dy, action.pos.scale), (-1.0, TOUCH_SCALE_MAX));
+        }
+        *settings.touch_pad_layout.for_orientation_mut(true) = TouchPadLayout::default();
+        assert!(!toml::to_string(&settings).unwrap().contains("touch_pad_layout"));
+    }
+
+    #[test]
     fn touch_pad_layout_includes_assist_controls() {
         let mut layout = TouchPadLayout::default();
         assert!(layout.is_default());
         assert!(layout.get_mut(7).is_some());
         assert!(layout.get_mut(8).is_some());
-        assert!(layout.get_mut(9).is_none());
+        assert!(layout.get_mut(TouchPadLayout::LAST_CONTROL + 1).is_none());
 
         *layout.get_mut(7).unwrap() = TouchControlLayout { dx: -0.25, dy: 0.15, scale: 1.2 };
         *layout.get_mut(8).unwrap() = TouchControlLayout { dx: 2.0, dy: -2.0, scale: 3.0 };

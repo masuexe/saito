@@ -330,14 +330,14 @@ msgstr "これは {} のリプレイです"
 msgid "Pick {} to watch it."
 msgstr "{} を選ぶと再生できます。"
 
-msgid "Video export needs ffmpeg. Install it, then try again."
-msgstr "動画の書き出しには ffmpeg が必要です。インストールしてから、もう一度お試しください。"
+msgid "Could not start ffmpeg. Check its path and permissions, then restart saito."
+msgstr "ffmpeg を起動できません。パスと実行権限を確認してから saito を再起動してください。"
 
-msgid "Video export needs ffmpeg"
-msgstr "動画の書き出しには ffmpeg が必要です"
+msgid "Could not start ffmpeg"
+msgstr "ffmpeg を起動できません"
 
-msgid "Install it, then try again."
-msgstr "インストールしてから、もう一度お試しください。"
+msgid "Check its path and permissions, then restart saito."
+msgstr "パスと実行権限を確認してから saito を再起動してください。"
 
 msgid "The video's file couldn't be written. Check the folder and the space left."
 msgstr "動画ファイルを書き込めませんでした。フォルダと空き容量を確認してください。"

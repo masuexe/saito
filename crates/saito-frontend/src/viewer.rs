@@ -1705,7 +1705,9 @@ impl Viewer {
                 }
                 sound.handle(&self.cues);
                 if k < 2 {
-                    self.ds_voices[k].observe(ticked, k as u8, sound);
+                    self.ds_voices[k].observe_playback(ticked, k as u8, !self.live.live_mode, |clip, channel| {
+                        sound.play_voice(clip, channel);
+                    });
                 }
             }
         }

@@ -465,6 +465,8 @@ fn wire(ui: &AppWindow, app: &Rc<RefCell<App>>) {
     let a = app.clone();
     sv.on_touch_select(move |idx| tell(&a, NavInput::TouchLayout(shell::TouchLayoutEdit::Select(idx))));
     let a = app.clone();
+    sv.on_touch_toggle_action(move |idx| tell(&a, NavInput::TouchLayout(shell::TouchLayoutEdit::ToggleAction(idx))));
+    let a = app.clone();
     sv.on_touch_move(move |landscape, index, dx, dy| tell(&a, NavInput::TouchLayout(shell::TouchLayoutEdit::Move { landscape, index, dx, dy })));
     let a = app.clone();
     sv.on_touch_scale(move |landscape, index, delta| tell(&a, NavInput::TouchLayout(shell::TouchLayoutEdit::Scale { landscape, index, delta })));

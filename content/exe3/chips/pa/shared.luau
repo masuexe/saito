@@ -62,7 +62,11 @@ local FX = {
     step_arrive = new.effect { sprite = asset.sprite("immobilized"), anim = 3, palette = 0, steps = 4 },
     vanish_flash = new.effect { sprite = asset.sprite("immobilized"), anim = 0, palette = 0, steps = 4 },
     shield_fade = new.effect { sprite = SPR.shield, anim = 7, palette = 0, steps = 7 },
-    charge_glow = new.effect { sprite = asset.sprite("charge-glow"), anim = 0, palette = 0, steps = 60 },
+    -- Simple effect rows 0x46..0x48. The high halfword is a lifetime, not altitude.
+    charge_start = new.effect { sprite = asset.sprite("charge-glow"), anim = 0, palette = 0, steps = 20 },
+    charge_mid = new.effect { sprite = asset.sprite("charge-glow"), anim = 1, palette = 0, steps = 20 },
+    charge_full = new.effect { sprite = asset.sprite("charge-glow"), anim = 2, palette = 0, steps = 20 },
+    master_charge = new.effect { sprite = asset.sprite("charge-glow"), anim = 2, palette = 0, steps = 60 },
 }
 
 local SFX = {

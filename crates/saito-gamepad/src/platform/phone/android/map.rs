@@ -40,7 +40,7 @@ pub(crate) fn key(code: u32) -> Option<Key> {
 pub(crate) fn keyed(mut pad: Pad, key: Key, down: bool) -> Pad {
     match key {
         Key::Button(button) => pad.set(button, down),
-        Key::Trigger(axis) => pad.set_axis(axis, if down { 1.0 } else { 0.0 }),
+        Key::Trigger(axis) => pad.axis_keys[axis as usize] = down,
     }
     pad
 }
@@ -101,6 +101,25 @@ mod tests {
         let pad = keyed(Pad::default(), Key::Trigger(Axis::TriggerLeft), true);
         assert_eq!(pad.axis(Axis::TriggerLeft), 1.0);
         assert_eq!(keyed(pad, Key::Trigger(Axis::TriggerLeft), false), Pad::default());
+    }
+
+    #[test]
+    fn digital_trigger_survives_stick_motion_and_releases_to_the_current_axis() {
+        use crate::platform::phone::pads::Pads;
+        let mut pads = Pads::default();
+        let trigger = key(105).unwrap();
+        pads.update(&1, keyed(Pad::default(), trigger, true));
+        pads.update(&1, moved(pads.state(&1), |a| if a == axis::X { 0.5 } else { 0.0 }));
+        assert_eq!(pads.state(&1).axis(Axis::TriggerRight), 1.0);
+        pads.update(&1, moved(pads.state(&1), |a| if a == axis::GAS { 0.75 } else { 0.0 }));
+        pads.update(&1, keyed(pads.state(&1), trigger, false));
+        assert_eq!(pads.state(&1).axis(Axis::TriggerRight), 0.75);
+        pads.update(&1, moved(pads.state(&1), |_| 0.0));
+        let values: Vec<_> = std::iter::from_fn(|| pads.next()).filter_map(|e| match e.kind {
+            crate::EventKind::AxisMotion { axis: Axis::TriggerRight, value } => Some(value),
+            _ => None,
+        }).collect();
+        assert_eq!(values, [1.0, 0.75, 0.0]);
     }
 
     /// A motion event's sticks, triggers (either pair) and hat.
