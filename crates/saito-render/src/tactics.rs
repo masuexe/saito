@@ -985,6 +985,9 @@ mod tests {
         let mut extracted = recipe.extract(&roms).expect("exe45 ROM extraction succeeds");
         extracted.attach_hd_chip_art(&source);
         let has_roll_art = extracted.graphics.custom.hd_chip_art.as_ref().is_some_and(|a| a.entries.contains_key("roll"));
+        let has_delta_art = extracted.graphics.custom.hd_chip_art.as_ref().is_some_and(|a| {
+            a.entries.contains_key("deltaray") || a.shared_pictures.contains_key("deltaray")
+        });
         // BR4J centers each bar on x=120. The two Program Advance logos have no bar.
         for (index, banner) in extracted.graphics.hud.banners.iter().enumerate() {
             let id = index * 4;
@@ -1593,6 +1596,16 @@ mod tests {
         dump(&mut renderer, &vulcan, "vulcan_art_hd");
         let art_frame = renderer.render(&b, [None, None]);
         assert_eq!(art_frame.text.iter().any(|t| t.raster.is_some() && t.rect == picture), has_roll_art);
+        let mut delta = b.clone();
+        delta.real_op_hud[0].as_mut().unwrap().slots[0] = Some(b.content.defs.chip_by_key("deltaray").unwrap());
+        let frame = renderer.render(&delta, [None, None]);
+        assert_eq!(frame.text.iter().any(|t| t.raster.is_some() && t.rect == picture), has_delta_art);
+        assert!(frame.text.iter().any(|t| t.text == "260"));
+        dump(&mut renderer, &delta, "deltaray_art_hd");
+        renderer.set_enhancements(hd, Some(vfont.clone()));
+        let frame = renderer.render(&delta, [None, None]);
+        assert!(!frame.text.iter().any(|t| t.raster.is_some() && t.rect == picture));
+        dump(&mut renderer, &delta, "deltaray_pixel_hd");
         renderer.set_enhancements(Enhancements { text: true, ..Enhancements::NONE }, Some(vfont.clone()));
         let mut inspecting = b.clone();
         let TacticsPhase::ChipInfo { slot, .. } = inspecting.tactics.as_ref().unwrap().sides[0].phase else { panic!("R opens chip info") };
