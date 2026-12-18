@@ -743,9 +743,9 @@ pub struct LivePlayer {
     catalog_applied: bool,
     /// Whether the practice DarkInvs drive is currently held on the opponent.
     dark_invs_active: bool,
-    /// Whether practice ABD Inspect mode is active on the opponent, and whether
+    /// Original alignment while ABD Inspect is active on the opponent, and whether
     /// it wants `keys::A` pulsed to cast DarkInvs (EXE5).
-    abd_inspect_active: bool,
+    abd_inspect: Option<saito_battle::kinds::player::AbdInspect>,
     abd_inspect_press_a: bool,
     /// What the host's second pad holds this tick, while it has one.
     second_pad: Option<u16>,
@@ -818,7 +818,7 @@ impl LivePlayer {
             catalog: None,
             catalog_applied: false,
             dark_invs_active: false,
-            abd_inspect_active: false,
+            abd_inspect: None,
             abd_inspect_press_a: false,
             second_pad: None,
             ai: None,
@@ -908,6 +908,11 @@ impl LivePlayer {
     /// The options on `b` as it stands: what [`Driver::prepare`] does, with
     /// no tick counted.
     fn apply_training(&mut self, b: &mut Battle) {
+        let other = 1 - b.setup.local_side;
+        if self.opponent.in_fight != InFight::AbdInspect {
+            saito_battle::kinds::player::release_abd_inspect(b, other, &mut self.abd_inspect);
+            self.abd_inspect_press_a = false;
+        }
         let over = b.is_battle_over();
         for side in 0..2 {
             let Some(r) = b.player(side as u8) else { continue };
@@ -976,7 +981,6 @@ impl LivePlayer {
                 self.arranged[side] = self.training.chip_draw;
             }
         }
-        let other = 1 - b.setup.local_side;
         if self.opponent.in_fight == InFight::DarkInvs {
             if b.round.mode == mode::FIGHTING && !over && b.player(other).is_some_and(|r| b.objects.get(r).hp > 0) {
                 const POOL: [&str; 5] = ["darkthnd", "darkthnd", "darkthnd", "darkthnd", "bignoise"];
@@ -987,15 +991,6 @@ impl LivePlayer {
         } else if self.dark_invs_active {
             saito_battle::kinds::player::release_dark_invs(b, other);
             self.dark_invs_active = false;
-        }
-        if self.opponent.in_fight == InFight::AbdInspect {
-            self.abd_inspect_active = true;
-            self.abd_inspect_press_a = saito_battle::kinds::player::prepare_abd_inspect(b, other);
-        } else if self.abd_inspect_active {
-            self.abd_inspect_press_a = false;
-            if saito_battle::kinds::player::release_abd_inspect(b, other) {
-                self.abd_inspect_active = false;
-            }
         }
     }
 
@@ -1239,7 +1234,7 @@ impl Driver for LivePlayer {
             state.reset_round();
         }
         self.dark_invs_active = false;
-        self.abd_inspect_active = false;
+        self.abd_inspect = None;
         self.abd_inspect_press_a = false;
         self.delayed.clear();
         self.layers = None;
@@ -1256,7 +1251,7 @@ impl Driver for LivePlayer {
             && !self.catalog_applied
             && !matches!(self.opponent.in_fight, InFight::DarkInvs | InFight::AbdInspect)
             && !self.dark_invs_active
-            && !self.abd_inspect_active
+            && self.abd_inspect.is_none()
         {
             return;
         }
@@ -1266,6 +1261,11 @@ impl Driver for LivePlayer {
             f.rest = if matches!((f.hp, hp), (Some(was), Some(now)) if now < was) { 0 } else { f.rest.saturating_add(1) };
         }
         self.apply_training(b);
+        // Menu steppers call apply_training while paused. Only a real tick
+        // may replace a hand, request a transformation or change alignment.
+        if self.opponent.in_fight == InFight::AbdInspect {
+            self.abd_inspect_press_a = saito_battle::kinds::player::prepare_abd_inspect(b, 1 - b.setup.local_side, &mut self.abd_inspect);
+        }
     }
 
     fn next(&mut self, b: &Battle, input: PlayerTick) -> Option<Step> {
@@ -1322,7 +1322,7 @@ impl Driver for LivePlayer {
                 state.reset_round();
             }
             self.dark_invs_active = false;
-            self.abd_inspect_active = false;
+            self.abd_inspect = None;
             self.abd_inspect_press_a = false;
             self.refill = Default::default();
             self.layers = None;
@@ -2755,6 +2755,42 @@ mod tests {
         assert!(ds_cd, "5DS mode respects 8-buster cooldown");
     }
 
+    #[test]
+    fn browsing_abd_inspect_leaves_the_dummy_unchanged() {
+        use saito_battle::rules::Fact;
+        use saito_content_api::Value;
+
+        for (game, content) in [("exe4", saito_match::testing::exe4_content()), ("exe5", saito_match::testing::exe5_content())] {
+            for karma in [1000, 460] {
+                let mut m = saito_match::pick::live(&content, game, 7, None).unwrap();
+                m.sides[1].set_fact(&content, "karma", &[Fact::Value(Value::Int(karma))]).unwrap();
+                let mut live = LivePlayer::new(Set::of(&content, &m, 7));
+                let mut b = live.start();
+                for tick in 0..3000 {
+                    live.prepare(&mut b);
+                    if fight_runs(&b) {
+                        break;
+                    }
+                    let step = live.next(&b, ok_tick(&b, 0, tick)).unwrap();
+                    b.tick(&step.input, step.events);
+                    live.follow(&b);
+                }
+                assert!(fight_runs(&b));
+                // The paused menu calls set_training for each step, without advancing a tick.
+                let before = b.digest();
+                let hand = b.hands[1].clone();
+                let setup = b.setup.players[1].rules.clone();
+                for action in [InFight::AbdInspect, InFight::SecondPad] {
+                    live.set_opponent(Opponent { in_fight: action, ..Opponent::default() });
+                    live.set_training(live.training(), &mut b);
+                }
+                assert_eq!(b.setup.players[1].rules, setup, "{game} karma {karma}");
+                assert_eq!(b.hands[1], hand);
+                assert_eq!(b.digest(), before);
+            }
+        }
+    }
+
     /// EXE5 `InFight::AbdInspect` (S-151): forces a Light dummy build (without
     /// DarkInvs in its folder) to Evil alignment, casts DarkInvs authentically
     /// to run the build's own ABD (both offensive dark chips and passive chips),
@@ -2860,6 +2896,9 @@ mod tests {
         assert_eq!(actor.status & actor_status::NO_CHARGE, 0);
         let coll_f1 = b.collision.get(b.objects.get(r).collision.unwrap()).f1;
         assert_eq!(coll_f1 & f1::UNTOUCHABLE, 0);
+        let (schema, setup) = b.rules_setup(1).unwrap();
+        assert_eq!(setup.get_at(schema.place(schema.index_of("karma").unwrap())), FieldValue::U16(1000));
+        assert_ne!(b.stats[1].mood, 0, "leaving ABD Inspect must restore the light dummy's mood");
     }
 
     /// EXE4 `InFight::AbdInspect` (S-151): forces a Light dummy build to Evil
@@ -2956,6 +2995,9 @@ mod tests {
             assert!(!b.is_stopped(), "leaving ABD Inspect must not stop");
         }
         assert_ne!(b.stats[1].form, darksoul, "leaving ABD Inspect must revert Dark Soul");
+        let (schema, setup) = b.rules_setup(1).unwrap();
+        assert_eq!(setup.get_at(schema.place(schema.index_of("karma").unwrap())), FieldValue::U16(1000));
+        assert_ne!(b.stats[1].mood, 0, "leaving ABD Inspect must restore the light dummy's mood");
     }
 
     /// Practice all-chips (`*`) catalog:
