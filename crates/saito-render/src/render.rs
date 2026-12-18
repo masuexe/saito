@@ -726,6 +726,9 @@ impl Renderer {
     /// lettering in the language shown (their fonts are another language's)
     /// in the pixel fonts, at the frame's resolution (`render`, `pixeltext`).
     pub fn set_enhancements(&mut self, enhancements: Enhancements, font: Option<Arc<VectorFont>>) {
+        if enhancements.hd_chip_art && !self.enhancements.hd_chip_art {
+            self.graphics.prepare_hd_chip_art();
+        }
         self.enhancements = enhancements;
         self.measure = font.clone().map(|f| std::cell::RefCell::new(crate::vfont::TextRenderer::new(f)));
         self.font = font;
@@ -784,6 +787,9 @@ impl Renderer {
     /// mid-battle is no reset. The frame's lookups are checked again
     /// against what is drawn from now.
     pub fn set_graphics(&mut self, graphics: GameGraphics) {
+        if self.enhancements.hd_chip_art {
+            graphics.prepare_hd_chip_art();
+        }
         self.drawings = graphics.drawings();
         self.graphics = graphics;
         self.problems.recheck();
