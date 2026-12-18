@@ -695,7 +695,7 @@ export global Errors {
             return @tr("The content this replay was made with isn't available, so it can't be played.");
         }
         if kind == ErrorKind.no-ffmpeg {
-            return @tr("Video export needs ffmpeg. Install it, then try again.");
+            return @tr("Could not start ffmpeg. Check its path and permissions, then restart saito.");
         }
         if kind == ErrorKind.cant-write-video {
             return @tr("The video's file couldn't be written. Check the folder and the space left.");
@@ -818,7 +818,7 @@ export global Errors {
             return @tr("Content not available");
         }
         if kind == ErrorKind.no-ffmpeg {
-            return @tr("Video export needs ffmpeg");
+            return @tr("Could not start ffmpeg");
         }
         if kind == ErrorKind.cant-write-video {
             return @tr("The video's file couldn't be written");
@@ -926,7 +926,7 @@ export global Errors {
             return @tr("The content this replay was made with isn't available, so it can't be played.");
         }
         if kind == ErrorKind.no-ffmpeg {
-            return @tr("Install it, then try again.");
+            return @tr("Check its path and permissions, then restart saito.");
         }
         if kind == ErrorKind.cant-write-video {
             return @tr("Check the folder and the space left.");
