@@ -9,21 +9,22 @@ use saito_content_api::{ChipHandle, FormHandle, NaviHandle, SpriteId};
 use saito_match::build::Face;
 use saito_match::capabilities;
 use saito_render::graphics::GameGraphics;
-use saito_render::pictures::{self, Image};
-use slint::{Rgba8Pixel, SharedPixelBuffer};
+use saito_render::pictures::{self, IdleLayer, Image};
+use slint::{ModelRc, Rgba8Pixel, SharedPixelBuffer, VecModel};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 
-/// The same pose, weapon and palette that the summon uses during battle.
+/// A battle preview with an optional independently animated weapon.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
-pub struct VirusPose {
+pub struct IdlePose {
     pub sprite: SpriteId,
     pub blade: Option<SpriteId>,
     pub anim: u8,
     pub palette: u8,
     pub flip: bool,
     pub ground_shadow: bool,
+    pub min_height: usize,
 }
 
 /// A game's pictures, made as they are asked for.
@@ -39,7 +40,7 @@ pub struct Pictures {
     navis: RefCell<HashMap<NaviHandle, slint::Image>>,
     shown: RefCell<HashMap<Face, slint::Image>>,
     preview_height: Cell<Option<usize>>,
-    viruses: RefCell<HashMap<VirusPose, slint::Image>>,
+    idle: RefCell<HashMap<IdlePose, ModelRc<slint::Image>>>,
 }
 
 /// An RGBA picture as the window shows one (none: an empty image).
@@ -47,6 +48,55 @@ fn image(p: Option<Image>) -> slint::Image {
     let Some(p) = p else { return slint::Image::default() };
     let buffer = SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(&p.rgba, p.width, p.height);
     slint::Image::from_rgba8(buffer)
+}
+
+/// Use one canvas for the entire cycle, including the weapon. Cropping
+/// each frame separately would make the sprite jump or change scale.
+fn compose_idle(body: &[IdleLayer], blade: &[IdleLayer], flip: bool, min_height: usize) -> Vec<slint::Image> {
+    let layers = body.iter().chain(blade);
+    let left = layers.clone().map(|p| p.x).min().unwrap();
+    let top = layers.clone().map(|p| p.y).min().unwrap();
+    let right = layers.clone().map(|p| p.x + p.image.width as i32).max().unwrap();
+    let bottom = layers.map(|p| p.y + p.image.height as i32).max().unwrap();
+    let width = (right - left) as usize;
+    let height = min_height.max((bottom - top) as usize);
+    // Swordy's body holds still while its blade loops. A single pose
+    // lasts the entire cycle of the other layer.
+    let duration = |parts: &[IdleLayer]| if parts.len() <= 1 { 1 } else { parts.iter().map(|p| p.ticks).sum() };
+    let ticks = duration(body).max(duration(blade));
+    let mut frames = Vec::with_capacity(ticks);
+    while frames.len() < ticks {
+        let mut hold = ticks - frames.len();
+        let mut rgba = vec![0; width * height * 4];
+        for parts in [body, blade] {
+            let mut at = frames.len() % duration(parts);
+            for part in parts {
+                if parts.len() > 1 {
+                    if at >= part.ticks {
+                        at -= part.ticks;
+                        continue;
+                    }
+                    hold = hold.min(part.ticks - at);
+                }
+                let w = part.image.width as usize;
+                let x = (part.x - left) as usize;
+                let y = height - (bottom - part.y) as usize;
+                for (i, pixel) in part.image.rgba.chunks_exact(4).enumerate() {
+                    if pixel[3] != 0 {
+                        let col = x + i % w;
+                        let col = if flip { width - 1 - col } else { col };
+                        let dst = ((y + i / w) * width + col) * 4;
+                        rgba[dst..dst + 4].copy_from_slice(pixel);
+                    }
+                }
+                break;
+            }
+        }
+        // Repeated handles share the same pixels for the ROM frame's duration.
+        let picture = image(Some(Image { width: width as u32, height: height as u32, rgba }));
+        frames.extend(std::iter::repeat_n(picture, hold));
+    }
+    frames
 }
 
 /// Match EXE5's normal mugshot even when only EXE6 is installed. The two
@@ -100,40 +150,38 @@ impl Pictures {
             navis: Default::default(),
             shown: Default::default(),
             preview_height: Cell::new(None),
-            viruses: Default::default(),
+            idle: Default::default(),
         }
     }
 
-    /// Compose the parts at their battle origins, facing the left of the editor.
-    pub fn virus(&self, pose: VirusPose) -> slint::Image {
-        kept(&self.viruses, pose, || {
-            let graphics = self.graphics.view();
-            let layer = |sprite, shadow| pictures::sprite_layer(&graphics, self.ready.content(), sprite, pose.anim, pose.palette, shadow);
-            let (mut body, x, y) = layer(pose.sprite, pose.ground_shadow)?;
-            if let Some((blade, bx, by)) = pose.blade.and_then(|s| layer(s, false)) {
-                let (left, top) = (x.min(bx), y.min(by));
-                let width = ((x - left) as u32 + body.width).max((bx - left) as u32 + blade.width);
-                let height = ((y - top) as u32 + body.height).max((by - top) as u32 + blade.height);
-                let mut rgba = vec![0; (width * height * 4) as usize];
-                for (part, px, py) in [(&body, x, y), (&blade, bx, by)] {
-                    for (i, pixel) in part.rgba.chunks_exact(4).enumerate() {
-                        if pixel[3] != 0 {
-                            let col = (px - left) as u32 + i as u32 % part.width;
-                            let row = (py - top) as u32 + i as u32 / part.width;
-                            let at = ((row * width + col) * 4) as usize;
-                            rgba[at..at + 4].copy_from_slice(pixel);
-                        }
-                    }
-                }
-                body = Image { width, height, rgba };
-            }
-            if pose.flip {
-                for row in body.rgba.as_chunks_mut::<4>().0.chunks_exact_mut(body.width as usize) {
-                    row.reverse();
-                }
-            }
-            Some(body)
+    /// The editor animates only the selected navi's battle preview. Other
+    /// portraits and the overview continue to use their ordinary still image.
+    pub fn navi_idle(&self, face: &Face) -> ModelRc<slint::Image> {
+        let &Face::Sprite(sprite, anim, palette) = face else {
+            return ModelRc::new(VecModel::from(vec![self.shown(face)]));
+        };
+        self.idle(IdlePose {
+            sprite, anim, palette, blade: None, flip: false, ground_shadow: true,
+            min_height: self.sprite_preview_height().unwrap_or(0),
         })
+    }
+
+    pub fn idle(&self, pose: IdlePose) -> ModelRc<slint::Image> {
+        if let Some(frames) = self.idle.borrow().get(&pose) {
+            return frames.clone();
+        }
+        let graphics = self.graphics.view();
+        let layers = |sprite, shadow| pictures::idle_layers(&graphics, self.ready.content(), sprite, pose.anim, pose.palette, shadow);
+        let frames = match layers(pose.sprite, pose.ground_shadow) {
+            Some(body) => {
+                let blade = pose.blade.and_then(|s| layers(s, false)).unwrap_or_default();
+                compose_idle(&body, &blade, pose.flip, pose.min_height)
+            }
+            None => vec![slint::Image::default()],
+        };
+        let frames = ModelRc::new(VecModel::from(frames));
+        self.idle.borrow_mut().insert(pose, frames.clone());
+        frames
     }
 
     /// Keep all forms on a common baseline. EXE1–3 and OSS share a canvas
@@ -254,6 +302,51 @@ impl Pictures {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn idle_uses_one_canvas_and_keeps_the_weapon_on_its_own_clock() {
+        let pixel = |x, y, color, ticks| IdleLayer {
+            x, y, ticks, image: Image { width: 1, height: 1, rgba: vec![color, 0, 0, 255] },
+        };
+        let frames = compose_idle(&[pixel(1, 0, 1, 1)], &[pixel(-1, -1, 2, 2), pixel(0, -1, 3, 1)], true, 3);
+        assert_eq!(frames.len(), 3);
+        for (tick, frame) in frames.iter().enumerate() {
+            let rgba = frame.to_rgba8().unwrap();
+            assert_eq!((rgba.width(), rgba.height()), (3, 3));
+            let pixels = rgba.as_slice();
+            assert_eq!(pixels[6].r, 1);
+            assert_eq!((pixels[4].r, pixels[5].r), if tick < 2 { (0, 2) } else { (3, 0) });
+        }
+    }
+
+    #[test]
+    #[ignore = "requires EXE1, EXE2 and OSS in SAITO_ROMS"]
+    fn navi_idle_plays_the_rom_blinks_and_holds_single_pose_styles() {
+        use saito_frontend::game;
+        use slint::Model;
+        for id in ["exe1", "exe2", "oss"] {
+            let loaded = game::load(id, &game::Options { sound: false, ..Default::default() }).unwrap();
+            let games = crate::games::Games::read_of(vec![(id, loaded)]);
+            let pictures = Pictures::new(games.read(id).unwrap());
+            for form in &pictures.ready.content().defs.forms {
+                let f = &form.record;
+                let face = Face::Sprite(f.sprite, f.idle_anim, f.palette);
+                let frames = pictures.navi_idle(&face);
+                let blink = id != "exe2" || f.idle_anim == 0;
+                assert_eq!(frames.row_count(), if blink { 148 } else { 1 }, "{id} {face:?}");
+                let at = |t| frames.row_data(t).unwrap().to_rgba8().unwrap();
+                let open = at(0);
+                assert_eq!(open.as_bytes(), pictures.shown(&face).to_rgba8().unwrap().as_bytes());
+                if blink {
+                    assert_eq!(open.as_bytes(), at(79).as_bytes());
+                    assert_ne!(open.as_bytes(), at(82).as_bytes());
+                    assert_eq!(open.as_bytes(), at(90).as_bytes());
+                    assert_eq!(at(82).as_bytes(), at(137).as_bytes());
+                    assert!(frames.iter().all(|frame| frame.size() == frames.row_data(0).unwrap().size()));
+                }
+            }
+        }
+    }
 
     #[test]
     #[ignore = "requires EXE5 and EXE6 in SAITO_ROMS"]

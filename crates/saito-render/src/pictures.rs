@@ -365,6 +365,40 @@ pub fn sprite_frame_anchored(
     Some(frame)
 }
 
+/// The opaque part of a pose, positioned relative to its battle anchor.
+pub struct IdleLayer {
+    pub image: Image,
+    pub x: i32,
+    pub y: i32,
+    pub ticks: usize,
+}
+
+/// Only loop when the animation itself loops. A preview pose may also be
+/// frame zero of a one-shot action, in which case the action must not play.
+pub fn idle_layers(
+    graphics: &Graphics,
+    c: &Content,
+    sprite: saito_battle::content::SpriteId,
+    anim: u8,
+    palette_index: u8,
+    ground_shadow: bool,
+) -> Option<Vec<IdleLayer>> {
+    let sheet = graphics.sprite(sprite)?;
+    let frames = sheet.animations.get(anim as usize)?;
+    let draw = |frame: &saito_assets::SpriteFrame| {
+        let (image, x, y) = draw_layer(c, sheet, frame, palette_index, ground_shadow)?;
+        Some(IdleLayer { image, x, y, ticks: frame.duration.into() })
+    };
+    let last = frames.last()?;
+    if frames.len() > 1 && last.flags & saito_assets::FRAME_LOOP != 0 {
+        let animated: Option<Vec<_>> = frames.iter().filter(|f| f.duration > 0).map(draw).collect();
+        if let Some(layers) = animated.filter(|layers| !layers.is_empty()) {
+            return Some(layers);
+        }
+    }
+    Some(vec![draw(frames.first()?)?])
+}
+
 /// A cropped sprite and its top-left corner relative to the battle anchor.
 /// Keeping that origin lets a preview align separate layers such as a held weapon.
 pub fn sprite_layer(
@@ -377,6 +411,16 @@ pub fn sprite_layer(
 ) -> Option<(Image, i32, i32)> {
     let sheet = crate::lookups::sprite(graphics, c, sprite, &|| "for a preview".into(), &mut Problems::default())?;
     let frame = sheet.animations.get(anim as usize)?.first()?;
+    draw_layer(c, sheet, frame, palette_index, ground_shadow)
+}
+
+fn draw_layer(
+    c: &Content,
+    sheet: &saito_assets::SpriteSheet,
+    frame: &saito_assets::SpriteFrame,
+    palette_index: u8,
+    ground_shadow: bool,
+) -> Option<(Image, i32, i32)> {
     let (parts, tiles, palette_set) = crate::lookups::frame_parts(sheet, frame)?;
     // Match battle sprite rendering (`crate::objects::queue_objects`): a sprite draws all of its parts in one palette,
     // adding part 0's palette offset when the game's rules set `load_sets_part_palette` (EXE3 sets it true so Bug
@@ -613,6 +657,19 @@ mod tests {
         assert_eq!((anchored.width, anchored.height), (1, 6));
         assert!(anchored.rgba[..5 * 4].iter().all(|&b| b == 0), "top padding rows must stay transparent");
         assert_eq!(&anchored.rgba[5 * 4..], &[0, 0xFF, 0, 0xFF], "sprite body must sit on the bottom baseline");
+
+        // The same pose can be the start of a one-shot attack or a looping idle.
+        let mut motion = bundle;
+        let frames = &mut motion.sprites[0].animations;
+        let first = SpriteFrame { duration: 8, ..frames[0][0] };
+        let last = SpriteFrame { duration: 3, flags: saito_assets::FRAME_LAST, ..first };
+        frames.push(vec![first, last]);
+        frames.push(vec![first, SpriteFrame { flags: last.flags | saito_assets::FRAME_LOOP, ..last }]);
+        let view = Graphics::of(&motion).with_numbers(&assets);
+        assert_eq!(idle_layers(&view, &c, sprite, 1, 1, true).unwrap().len(), 1);
+        let idle = idle_layers(&view, &c, sprite, 2, 1, true).unwrap();
+        assert_eq!(idle.iter().map(|p| p.ticks).collect::<Vec<_>>(), [8, 3]);
+        assert_eq!(idle[0].image, img);
     }
 
     #[test]

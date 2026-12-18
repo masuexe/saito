@@ -1,7 +1,7 @@
 //! Each family's tiers share 100 BugFrags. The rules own the order, base
 //! powers, version defaults and palette mappings used by both views.
 use super::editor::{Draft, Tab};
-use crate::builds::pictures::VirusPose;
+use crate::builds::pictures::IdlePose;
 use crate::shell::Shell;
 use crate::sound::Cue;
 use saito_battle::{Content, rules::Fact};
@@ -19,7 +19,7 @@ struct Family {
     chip: ChipHandle,
     start: usize,
     base: Vec<u8>,
-    poses: Vec<VirusPose>,
+    poses: Vec<IdlePose>,
 }
 
 struct Layout {
@@ -55,8 +55,9 @@ impl Layout {
             if idle.len() != base.len() || palettes.len() != base.len() {
                 return None;
             }
-            let poses = (0..base.len()).map(|i| VirusPose {
+            let poses = (0..base.len()).map(|i| IdlePose {
                 sprite: body,
+                min_height: 0,
                 blade,
                 flip: row.field("faces_right") != &Data::Bool(true),
                 ground_shadow: row.field("with_sprite") != &Data::Bool(true),
@@ -155,7 +156,7 @@ impl Tab for Viruses {
         let view = ui.global::<VirusesView>();
         let names: Vec<_> = draft.with_words(shell, |w| layout.families.iter().map(|f| w.names.chip(f.chip).into()).collect());
         let tiers: Vec<_> = family.poses.iter().enumerate().map(|(i, &pose)| VirusTier {
-            picture: draft.kit.pictures.virus(pose),
+            frames: draft.kit.pictures.idle(pose),
             label: if i + 1 == feed.len() { "Ω".into() } else { (i + 1).to_string().into() },
             base: family.base[i].into(),
             feed: feed[i].into(),
@@ -246,12 +247,21 @@ mod tests {
         let ready = games.read(game).unwrap();
         let layout = Layout::read(ready.content(), "white").unwrap();
         let pictures = crate::builds::pictures::Pictures::new(ready);
-        for family in layout.families {
+        // Body, or in Swordy's case the blade. A single tick means a still.
+        let lengths = [1, 1, 33, 30, 82, 34, 1, 58, 1];
+        for (family, ticks) in layout.families.iter().zip(lengths) {
             for &pose in &family.poses {
-                let image = pictures.virus(pose).to_rgba8().unwrap();
+                let frames = pictures.idle(pose);
+                assert_eq!(frames.row_count(), ticks, "{pose:?}");
+                let first = frames.row_data(0).unwrap();
+                let image = first.to_rgba8().unwrap();
+                assert!(frames.iter().all(|frame| frame.size() == first.size()));
+                if ticks > 1 {
+                    assert!(frames.iter().any(|frame| frame.to_rgba8().unwrap().as_bytes() != image.as_bytes()), "{pose:?}");
+                }
                 assert!(image.width() >= 8 && image.height() >= 8, "{pose:?}");
                 if pose.blade.is_some() {
-                    let body = pictures.virus(VirusPose { blade: None, ..pose }).to_rgba8().unwrap();
+                    let body = pictures.idle(IdlePose { blade: None, ..pose }).row_data(0).unwrap().to_rgba8().unwrap();
                     assert_ne!(image.as_bytes(), body.as_bytes());
                 }
             }

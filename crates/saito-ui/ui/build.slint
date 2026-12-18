@@ -9,6 +9,17 @@
 import { Theme, Audit, I18n } from "theme.slint";
 import { Label, Pill, PanelBack, Mono, RowTouch, ProblemMark, Thumb } from "widgets.slint";
 
+// One shared image handle per battle tick. Only visible, animated previews
+// read the clock. Stagger tiers without restarting them on each edit.
+export global Idle {
+    public pure function frame(frames: [image], tier: int, count: int) -> image {
+        if !Theme.motion || frames.length <= 1 {
+            return frames[0];
+        }
+        return frames[mod(floor(animation-tick() / 1s * 60) + floor(tier * frames.length / max(1, count)), frames.length)];
+    }
+}
+
 // A version's tag: the version's name as the game's strings have it, in capitals, in the version's own color
 // (the game's builds data's groups state both: `crate::builds::Kit::version_tags`). No text: no tag.
 export struct VersionTag {

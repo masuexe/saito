@@ -1,9 +1,10 @@
+import { Idle } from "../../build.slint";
 import { Theme } from "../../theme.slint";
 import { Shell, Hint, PadButton } from "../../shell.slint";
 import { PanelBack, Label, Button, ButtonKind, ListView, RowTouch, ScrollPage } from "../../widgets.slint";
 
 export struct VirusTier {
-    picture: image,
+    frames: [image],
     label: string,
     base: int,
     feed: int,
@@ -42,7 +43,7 @@ component TierLine inherits Rectangle {
         width: root.slot * 0.8;
         y: (parent.height - self.height) / 2;
         height: (parent.height - 4px) * 0.8;
-        source: root.tier.picture;
+        source: Idle.frame(root.tier.frames, root.index, VirusesView.tiers.length);
         image-fit: contain;
         image-rendering: pixelated;
     }
