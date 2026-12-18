@@ -2,6 +2,7 @@
 -- BR4J operation state. These clocks stop during time freeze, including the
 -- freeze of the chip that sets a power. Each side owns its own timers.
 local operation = {}
+operation.GUN_CHARGE = 120
 
 export type State = {
     mode: Chip?,

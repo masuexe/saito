@@ -22,7 +22,7 @@ local function command(id: string): Action
                 s.mode = user.attack_chip
                 s.mode_ticks = 360
                 if id == "finalgun" then
-                    s.gun_ticks = 120
+                    s.gun_ticks = operation.GUN_CHARGE
                 end
             end
         end,

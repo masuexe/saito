@@ -1747,6 +1747,7 @@ fn final_gun_can_be_interrupted_after_charging_before_idle() {
     for _ in 0..70 {
         step(&mut b, 0, 0);
     }
+    assert_eq!(charge_anim(&b, 0), Some(0));
     // The PA input window holds the controller while the charge clock runs out.
     step(&mut b, keys::SELECT, 0);
     for _ in 0..70 {
@@ -1754,6 +1755,7 @@ fn final_gun_can_be_interrupted_after_charging_before_idle() {
     }
     assert!(b.real_op_hud[0].unwrap().pa_mode);
     assert!(!b.is_dimmed());
+    assert_eq!(charge_anim(&b, 0), Some(2));
     let mut unhurt = b.clone();
     let enemy_hit = b.content.defs.chip_by_key("protoman").unwrap();
     assert!(b.hands[1].push_real_op(enemy_hit, 100, 0, 0));
@@ -1761,6 +1763,8 @@ fn final_gun_can_be_interrupted_after_charging_before_idle() {
         step(&mut b, 0, 0);
         step(&mut unhurt, 0, 0);
     }
+    assert_eq!(charge_anim(&unhurt, 0), None);
+    assert_eq!(charge_anim(&b, 0), None);
     assert_eq!(unhurt.objects.get(other).hp, hp - 600);
     assert!(b.objects.get(me).hp < mine);
     assert_eq!(b.objects.get(other).hp, hp);
@@ -2108,5 +2112,97 @@ fn operator_shots_reach_a_stationary_opponent() {
             step(&mut b, 0, 0);
         }
         assert!(b.objects.get(enemy).hp < before, "{name}");
+    }
+}
+
+fn charge_anim(b: &Battle, side: u8) -> Option<u8> {
+    use saito_content_api::{AssetKind, keys::local};
+
+    let actor = b.actors.get(b.player_actor(side).unwrap());
+    let glow = actor.charge_glow?;
+    let sprite = b.objects.sprite(glow);
+    assert_eq!(b.objects.get(glow).related[0], b.player(side));
+    assert_eq!(local(b.content.assets.name(AssetKind::Sprite, sprite.id.unwrap().0).unwrap()), "charge-glow");
+    assert_eq!(actor.charge_source, 2);
+    Some(sprite.anim)
+}
+
+#[test]
+fn rockman_glow_and_both_charge_cues_follow_the_active_slot() {
+    use saito_battle::SoundCue;
+    use saito_content_api::{AssetKind, keys::local};
+
+    let mut b = operator_battle("megaman");
+    step(&mut b, keys::R, 0);
+    for tick in 1..=60 {
+        step(&mut b, 0, 0);
+        let expected = match tick { 1..=9 => None, 10..=59 => Some(0), _ => Some(2) };
+        assert_eq!(charge_anim(&b, 0), expected, "tick {tick}");
+        assert_eq!(charge_anim(&b, 1), None);
+        for side in 0..2 {
+            let cues: Vec<_> = b.sound_cues_for(side).iter().filter_map(|cue| {
+                let SoundCue::Effect(id) = cue else { return None };
+                let name = local(b.content.assets.name(AssetKind::Sound, id.0)?);
+                name.starts_with("buster-charge").then_some(name)
+            }).collect();
+            let wanted: &[&str] = match tick { 10 => &["buster-charge"], 60 => &["buster-charged"], _ => &[] };
+            assert_eq!(cues, wanted, "side {side} tick {tick}");
+        }
+    }
+    let mut paused = b.clone();
+    step(&mut paused, keys::UP, 0);
+    assert!(paused.paused);
+    for _ in 0..20 {
+        step(&mut paused, 0, 0);
+        assert_eq!(charge_anim(&paused, 0), Some(2));
+    }
+    let mut interrupted = b.clone();
+    queue(&mut interrupted, "cannon");
+    step(&mut interrupted, 0, 0);
+    assert_eq!(charge_anim(&interrupted, 0), None);
+    assert_eq!(interrupted.actors.get(interrupted.player_actor(0).unwrap()).charge_counter, 0);
+
+    let mut released = b.clone();
+    for _ in 0..5 {
+        step(&mut released, 0, 0);
+    }
+    assert_eq!(charge_anim(&released, 0), None);
+    for cancel in [keys::R, keys::L, keys::SELECT] {
+        let mut changed = b.clone();
+        step(&mut changed, cancel, 0);
+        assert_eq!(charge_anim(&changed, 0), None, "button {cancel}");
+    }
+}
+
+#[test]
+fn charge_glows_match_br4j_for_both_slots_and_viewpoints_when_available() {
+    let Some(path) = std::env::var_os("SAITO_EXE45_ROM") else { return };
+    let rom = saito_files::read(path).unwrap();
+    assert_eq!(&rom[0xac..0xb0], b"BR4J");
+    for (index, (name, _, _)) in OPERATORS.into_iter().enumerate() {
+        let id = if index < 13 { index } else { index + 2 };
+        let description = STARTER_FOLDER_TOML.replace("megaman", name)
+            .replace("[left]", "[left]\naction_l = \"shield\"")
+            .replace("[right]", "[right]\naction_l = \"shield\"");
+        let mut base = start_battle(&description, 7);
+        advance_to_fight(&mut base);
+        for (key, slot) in [(keys::R, 2), (keys::L, 1)] {
+            let mut b = base.clone();
+            let ticks = rom[0x24228 + id * 3 + slot];
+            step(&mut b, key, key);
+            for _ in 0..12 {
+                step(&mut b, 0, 0);
+            }
+            for side in 0..2 {
+                assert_eq!(charge_anim(&b, side), (ticks != 0).then_some(0), "{name} slot {slot} side {side}");
+                if ticks == 0 { continue }
+                let glow = b.actors.get(b.player_actor(side).unwrap()).charge_glow.unwrap();
+                let p = b.objects.get(b.player(side).unwrap()).pos;
+                let g = b.objects.get(glow).pos;
+                let x = i32::from(rom[0xab220 + id * 2] as i8) * if side == 0 { 1 } else { -1 };
+                let z = i32::from(rom[0xab221 + id * 2] as i8);
+                assert_eq!((g.x - p.x, g.y - p.y, g.z - p.z), (x << 16, 0, z << 16), "{name} side {side}");
+            }
+        }
     }
 }
