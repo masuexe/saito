@@ -200,19 +200,73 @@ fn virus_timeout_uses_first_capture_from_the_versions_full_save() {
     }
 }
 
+fn sprite_named(b: &Battle, r: saito_battle::object::ObjectRef, name: &str) -> bool {
+    b.objects
+        .sprite(r)
+        .id
+        .and_then(|spr| {
+            b.content
+                .assets
+                .name(saito_content_api::AssetKind::Sprite, spr.0)
+        })
+        .map(ids::local)
+        == Some(name)
+}
+
 fn selection_marker(b: &Battle) -> bool {
-    b.objects.in_order().any(|r| {
-        b.objects
-            .sprite(r)
-            .id
-            .and_then(|spr| {
-                b.content
-                    .assets
-                    .name(saito_content_api::AssetKind::Sprite, spr.0)
-            })
-            .map(ids::local)
-            == Some("virus-selection")
-    })
+    b.objects
+        .in_order()
+        .any(|r| sprite_named(b, r, "virus-selection"))
+}
+
+#[test]
+fn scuttlst_attack_sprites_start_at_their_rom_offsets_on_both_sides() {
+    let base = fight();
+    for side in [0, 1] {
+        let direction = if side == 0 { 1 } else { -1 };
+        for (palette, sprite, offset) in [
+            (4, "scuttlst-beam", 96),
+            (0, "fire-pillar", 40),
+            (1, "rockcube-obj", 40),
+            (2, "lightning", 80),
+            (3, "rope-vine", 80),
+            (5, "scuttlst-beam", 96),
+        ] {
+            let mut b = base.clone();
+            equip(&mut b, side, "scuttlst");
+            tick(&mut b, side, A);
+            let mut origin = None;
+            let mut seen = false;
+            for _ in 0..200 {
+                let mut press = false;
+                if origin.is_none() && selection_marker(&b) {
+                    if let Some(r) = b.objects.in_order().find(|&r| {
+                        b.local_kind_key(r) == "viruses/virus-controller"
+                            && b.objects.sprite(r).look.palette == palette
+                    }) {
+                        origin = Some(b.objects.get(r).pos);
+                        press = true;
+                    }
+                }
+                tick(&mut b, side, if press { A } else { 0 });
+                if let Some(r) = b.objects.in_order().find(|&r| sprite_named(&b, r, sprite)) {
+                    let start = origin.expect("palette selected");
+                    let pos = b.objects.get(r).pos;
+                    assert_eq!(
+                        (pos.x - start.x, pos.y - start.y, pos.z),
+                        (direction * offset << 16, 0, 0),
+                        "side {side} palette {palette} {sprite}"
+                    );
+                    if matches!(sprite, "scuttlst-beam" | "rockcube-obj") {
+                        assert_eq!(b.objects.sprite(r).look.hflip, side == 0);
+                    }
+                    seen = true;
+                    break;
+                }
+            }
+            assert!(seen, "side {side} palette {palette} never showed {sprite}");
+        }
+    }
 }
 
 // Press A on a specific palette while the virus is cycling. Replaying from

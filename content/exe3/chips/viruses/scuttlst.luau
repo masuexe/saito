@@ -205,7 +205,9 @@ local function attack(obj: Object, s: { tier: number, sub_tick: number, step_idx
         end
     elseif t == 0 then
         battle.play_sound(proj.SFX.nobeam)
-        proj.dim_effect(Vec3.new(obj.pos.x, obj.pos.y, 0), proj.FX.eleball_beam, bit32.bxor(obj.alliance, 1))
+        -- 0x080E6AB4..0x080E6ACE centers 10-47 96 px ahead of the summon.
+        local x = int.i32(obj.pos.x + obj.facing * 0x60_0000)
+        proj.dim_effect(Vec3.new(x, obj.pos.y, 0), proj.FX.eleball_beam, bit32.bxor(obj.alliance, 1))
     elseif t == proj.SCUTTLST_BEAM_TICKS[s.step_idx + 1] then
         s.step_idx += 1
         local x = obj.panel_x + s.step_idx * obj.facing
