@@ -1174,7 +1174,7 @@ mod tests {
             if menu.sides[0].phase != TacticsPhase::Target { continue }
             assert_eq!(menu.sides[0].targets.len(), 3);
             menu.sides[0].target_cursor = 2;
-            let Some((target, false)) = stage.tactics_highlighted_target(0) else { continue };
+            let Some((target, 0)) = stage.tactics_highlighted_target(0) else { continue };
             assert_eq!(Some(target), stage.field.objects.slots[7]);
             renderer.set_strings(zh.clone());
             renderer.set_enhancements(hd, Some(vfont.clone()));
@@ -1198,11 +1198,24 @@ mod tests {
             }
             let mut game = Battle::new(round, content.clone());
             renderer.problems.recheck();
-            let mut seen = [false; 2];
+            let mut seen = [false; 3];
             for _ in 0..400 {
                 step(&mut game, 0, 0);
-                let Some((target, white)) = game.tactics_highlighted_target(0) else { continue };
-                if seen[white as usize] || game.tactics.as_ref().unwrap().sides[0].phase != TacticsPhase::Target {
+                let Some((target, shader)) = game.tactics_highlighted_target(0) else { continue };
+                if dump_dir.is_some() && key == "bass" && shader != 0 {
+                    renderer.set_strings(zh.clone());
+                    renderer.set_enhancements(Enhancements { text: true, ..Enhancements::NONE }, Some(vfont.clone()));
+                    dump(&mut renderer, &game, &format!("target_bass_level_{:02}", shader & 31));
+                    renderer.set_enhancements(Enhancements::NONE, None);
+                    renderer.set_strings(None);
+                }
+                let (index, phase) = match shader {
+                    0 => (0, "normal"),
+                    0x4210 => (1, "fade"),
+                    0x7fff => (2, "flash"),
+                    _ => continue,
+                };
+                if seen[index] || game.tactics.as_ref().unwrap().sides[0].phase != TacticsPhase::Target {
                     continue;
                 }
                 assert_eq!(Some(target), game.player(1));
@@ -1217,20 +1230,25 @@ mod tests {
                 // first digits appear only after the menu closes.
                 if key != "numberman" {
                     assert!(changed.peek().is_some(), "{key}: missing layer");
-                    assert_eq!(changed.all(|pixel| pixel & 0x7fff == 0x7fff), white, "{key}: target shade");
+                    let level = shader & 31;
+                    let mut has_detail = false;
+                    for pixel in changed {
+                        has_detail |= pixel & 0x7fff != 0x7fff;
+                        assert!([0, 5, 10].iter().all(|shift| (pixel >> shift) & 31 >= level), "{key}: target shade");
+                    }
+                    assert_eq!(has_detail, shader != 0x7fff, "{key}: target detail");
                 }
-                let phase = if white { "flash" } else { "normal" };
                 renderer.set_strings(zh.clone());
                 renderer.set_enhancements(Enhancements { text: true, ..Enhancements::NONE }, Some(vfont.clone()));
                 dump(&mut renderer, &game, &format!("target_{key}_{phase}"));
                 renderer.set_enhancements(Enhancements::NONE, None);
                 renderer.set_strings(None);
-                seen[white as usize] = true;
-                if seen == [true, true] {
+                seen[index] = true;
+                if seen == [true; 3] {
                     break;
                 }
             }
-            assert_eq!(seen, [true, true], "{key}: tactics highlight");
+            assert_eq!(seen, [true; 3], "{key}: tactics highlight");
             assert!(renderer.problems.is_empty(), "{key}: {:?}", renderer.problems.lines());
         }
 

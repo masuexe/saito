@@ -104,8 +104,10 @@ pub struct TacticsSideState {
     pub joypad: Joypad,
     /// 6-tick cursor animation counter (`0..18`, frames `0, 1, 2` per `0x0802107C`).
     pub cursor_tick: u8,
-    /// Target highlight blink & reticle/chip-arrow animation counter (`0..20`).
+    /// Reticle/chip-arrow animation counter (`0..20`).
     pub anim_tick: u8,
+    /// BR4J +0x7C. Add this RGB555 color only to the local cursor's target.
+    pub target_shader: Shown<u16>,
     /// Presentation only. The sync label blinks from the first waiting frame (BR4J 0x0801557C).
     pub waiting_tick: Shown<u8>,
     /// Interactive ticks spent in this Tactics session (checked against `RoundSetup::custom_screen_limit`).
@@ -130,11 +132,6 @@ impl TacticsSideState {
         matches!(self.phase, TacticsPhase::Target | TacticsPhase::Opening { to_target: true })
             .then(|| self.targets.get(self.target_cursor as usize).copied())
             .flatten()
-    }
-
-    /// Whether the highlighted target flashes solid white this tick (`BR4J 0x08020EC4`).
-    pub fn target_flash_on(&self) -> bool {
-        self.phase == TacticsPhase::Target && (self.anim_tick % 20) < 10
     }
 
     /// Deterministic button pulse for non-human Practice opponents (or a disconnected
@@ -318,6 +315,7 @@ impl TacticsScreenState {
                 joypad,
                 cursor_tick: 0,
                 anim_tick: 0,
+                target_shader: Shown(0),
                 waiting_tick: Shown(0),
                 elapsed_ticks: 0,
                 chatbox: None,
@@ -406,6 +404,7 @@ pub fn tick_tactics(b: &mut Battle) {
             TacticsPhase::Opening { to_target } => {
                 if st.window_height >= WINDOW_MAX_HEIGHT {
                     st.window_height = WINDOW_MAX_HEIGHT;
+                    st.target_shader.0 = 0;
                     st.phase = if to_target { TacticsPhase::Target } else { TacticsPhase::Distance };
                 } else {
                     st.window_height = (st.window_height + WINDOW_STEP).min(WINDOW_MAX_HEIGHT);
@@ -417,10 +416,12 @@ pub fn tick_tactics(b: &mut Battle) {
                     let cur = st.target_cursor as usize;
                     st.target_cursor = if cur == 0 { (len - 1) as u8 } else { (cur - 1) as u8 };
                     st.anim_tick = 0;
+                    st.target_shader.0 = 0;
                     b.sound_for(side, SoundRole::CustomCursor);
                 } else if len > 0 && repeat & keys::DOWN != 0 {
                     st.target_cursor = ((st.target_cursor as usize + 1) % len) as u8;
                     st.anim_tick = 0;
+                    st.target_shader.0 = 0;
                     b.sound_for(side, SoundRole::CustomCursor);
                 } else if len > TARGETS_PER_PAGE && repeat & (keys::LEFT | keys::RIGHT) != 0 {
                     let pages = len.div_ceil(TARGETS_PER_PAGE);
@@ -432,6 +433,7 @@ pub fn tick_tactics(b: &mut Battle) {
                     };
                     st.target_cursor = (next_page * TARGETS_PER_PAGE) as u8;
                     st.anim_tick = 0;
+                    st.target_shader.0 = 0;
                     b.sound_for(side, SoundRole::CustomCursor);
                 } else if pressed & keys::A != 0 {
                     st.pending_target = st.targets.get(st.target_cursor as usize).copied();
@@ -458,6 +460,15 @@ pub fn tick_tactics(b: &mut Battle) {
                 } else if pressed & keys::L != 0 {
                     st.chatbox = Some(run_message_chatbox(b, side));
                     st.phase = TacticsPhase::RunMessage { return_to_target: true };
+                }
+                if st.phase == TacticsPhase::Target {
+                    // 08020EE4 seeds white on entry and cursor movement.
+                    // 08020EC4 subtracts before drawing, wrapping 1 back to 31.
+                    st.target_shader.0 = match st.target_shader.0 {
+                        0 => 0x7FFF - 0x0421,
+                        0x0421 => 0x7FFF,
+                        c => c - 0x0421,
+                    };
                 }
             }
             TacticsPhase::Distance => {

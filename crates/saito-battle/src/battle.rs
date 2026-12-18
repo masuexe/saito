@@ -1360,10 +1360,10 @@ impl Battle {
     }
 
     /// The object currently highlighted by `side`'s Tactics target cursor, along
-    /// with whether its white target-flash phase is active this tick (`BR4J 0x08020EC4`).
-    pub fn tactics_highlighted_target(&self, side: u8) -> Option<(ObjectRef, bool)> {
+    /// with the additive RGB555 shader shown this tick (`BR4J 0x08020EC4`).
+    pub fn tactics_highlighted_target(&self, side: u8) -> Option<(ObjectRef, u16)> {
         let s = &self.tactics.as_ref()?.sides[side as usize & 1];
-        s.highlighted_target().map(|r| (r, s.target_flash_on()))
+        s.highlighted_target().map(|r| (r, s.target_shader.0))
     }
 
     /// One battle tick (one frame of the running battle). A battle the
