@@ -1,11 +1,12 @@
 --!strict
--- EXE4.5 auto-battle positioning classes (part 2: classes 15..45).
+-- EXE4.5 auto-battle positioning classes (part 2: classes 15..47).
 
 local c = require("./common")
 local navicust = require("../../navicust")
 local panels = require("@exelib/auto_battle/panels")
 
 type State = {
+    distance: number,
     place_step: number,
     place_busy: boolean,
     place_ready: boolean,
@@ -22,7 +23,6 @@ type ClassDef = { [number]: Step } | Step
 -- grass there (0x08024498, 0x08024510).
 local ENEMY_IN_AREA: { { number } } = { { 0x04000000, 0x20 }, { 0x08000020, 0 } }
 local HOLE_IN_AREA: { { number } } = { { 0, 0x30 }, { 0x20, 0x10 } }
-local OWN_AREA: { { number } } = { { 0, 0x20 }, { 0x20, 0 } }
 local ENEMY_AT_HOME: { { number } } = { { 0x04000020, 0 }, { 0x08000000, 0x20 } }
 local ENEMY_ON_CRACKED: { { number } } = { { 0x04000060, 0 }, { 0x08000040, 0x20 } }
 local ENEMY_ON_GRASS: { { number } } = { { 0x04000420, 0 }, { 0x08000400, 0x20 } }
@@ -120,10 +120,10 @@ end
 -- 0x08023EA0 (`when_area_lost`, class 22): the navi's area is 8 panels or fewer. 0x08023F5C (`when_area_whole`, class
 -- 24): 9 or more.
 local function area_lost(navi: Object): boolean
-    return c.count_panels(OWN_AREA, navi.alliance) <= 8
+    return c.count_panels(c.OWN_AREA, navi.alliance) <= 8
 end
 local function area_whole(navi: Object): boolean
-    return c.count_panels(OWN_AREA, navi.alliance) >= 9
+    return c.count_panels(c.OWN_AREA, navi.alliance) >= 9
 end
 
 -- 0x08023EFC (`when_panel_changed`, class 23): a panel the side holds is neither normal nor holy (0x08023F28).
@@ -205,27 +205,13 @@ local function any_obstacle(_navi: Object): boolean
     return false
 end
 
--- 0x0800A1AE: row `y`'s first panel meeting the conditions, from side `side`'s far edge back toward its own; none:
--- nil.
-local function first_in_row(side: number, y: number, require: number, forbid: number): number?
-    local back = -panels.side_direction(side)
-    local x = 6 - 5 * side
-    while field.valid(x, y) do
-        if field.check(x, y, require, forbid) then
-            return x
-        end
-        x += back
-    end
-    return nil
-end
-
 -- 0x0802425C (`into_open_row`, class 32): a step into a row whose first panel of the other side's, from the navi's
 -- side on, is one a body stands on and free of bodies (0x0802428A); else not ready and a step anywhere.
 local OTHERS_PANEL: { { number } } = { { 0x20, 0 }, { 0, 0x20 } }
 local function into_open_row(navi: Object, s: State)
     local cond = c.by_side(OTHERS_PANEL, navi.alliance)
     local x, y = c.step_in_rows(navi, function(y: number): boolean
-        local fx = first_in_row(bit32.bxor(navi.alliance, 1), y, cond[1], cond[2])
+        local fx = c.first_in_row(bit32.bxor(navi.alliance, 1), y, cond[1], cond[2])
         return fx ~= nil and field.check(fx, y, c.STANDABLE, c.ANY_BODY)
     end)
     c.go_or(navi, s, x, y, c.settle)
@@ -435,6 +421,58 @@ local function into_target_row_on_ground(navi: Object, s: State)
     c.go_or(navi, s, px, py, c.give_up)
 end
 
+-- Resolve Real Operation tactics distance (`op-state +0x0E`) and target (`op-state +0x44`),
+-- matching `rules/real_op/ai.luau` (`tactics_of`).
+local function tactics_of(side: number, s: State): (number, Object?)
+    local dist, target = battle.real_op_tactics(side)
+    if dist < 1 or dist > 5 then
+        dist = math.max(1, s.distance)
+    end
+    if target == nil then
+        target = battle.player(1 - side)
+    end
+    return dist, target
+end
+
+-- BR4J `0x08027A14` (`cannon_aim`, class 0x2E / 46): stand at `CannonAim` (`0x08025528`) using
+-- tactics distance (`+0x0E`) and tactics target (`+0x44`). Already there: ready when the chip
+-- target (slot `+0x08`) is hittable (`0x08025E3C`), else wander and retry; elsewhere: step there
+-- if `step_condition` (`0x0800CF28`) allows (`0x0800A708`), else give up and wander.
+local function cannon_aim(navi: Object, s: State)
+    local side = bit32.band(navi.alliance, 1)
+    local dist, aim_target = tactics_of(side, s)
+    local req, forbid = panels.step_condition(navi)
+    local tx, ty = c.cannon_aim_panel(navi, aim_target, dist)
+    if tx ~= nil and tx == navi.panel_x and ty == navi.panel_y then
+        if c.hittable(c.target_of(s)) then
+            return c.in_place(s)
+        end
+        return c.settle(navi, s)
+    end
+    if tx ~= nil and field.check(tx, ty :: number, req, forbid) then
+        return c.go(navi, s, tx, ty :: number)
+    end
+    c.give_up(navi, s)
+end
+
+-- BR4J `0x08027B10` (`magbolt_aim`, class 0x2F / 47): front-most owned panel in the chip target's
+-- row via `MagboltAim` (`0x08027B72`). Same match/move/fallback structure as `cannon_aim` (`0x2E`).
+local function magbolt_aim(navi: Object, s: State)
+    local t = c.target_of(s)
+    local req, forbid = panels.step_condition(navi)
+    local tx, ty = c.magbolt_aim_panel(navi, t, req, forbid)
+    if tx ~= nil and tx == navi.panel_x and ty == navi.panel_y then
+        if c.hittable(t) then
+            return c.in_place(s)
+        end
+        return c.settle(navi, s)
+    end
+    if tx ~= nil then
+        return c.go(navi, s, tx, ty :: number)
+    end
+    c.give_up(navi, s)
+end
+
 -- A two-step class: its first step, then `c.arrived`.
 
 local classes: { [string]: ClassDef } = {
@@ -469,6 +507,8 @@ local classes: { [string]: ClassDef } = {
     three_before_around_target = c.steps(three_before_around_target),
     three_before_target = c.steps(three_before_target),
     into_target_row_on_ground = c.steps(into_target_row_on_ground),
+    cannon_aim = c.steps(cannon_aim),
+    magbolt_aim = c.steps(magbolt_aim),
 }
 
 return classes
