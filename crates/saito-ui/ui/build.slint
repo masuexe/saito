@@ -9,14 +9,13 @@
 import { Theme, Audit, I18n } from "theme.slint";
 import { Label, Pill, PanelBack, Mono, RowTouch, ProblemMark, Thumb } from "widgets.slint";
 
-// One shared image handle per battle tick. Only visible, animated previews
-// read the clock. Stagger tiers without restarting them on each edit.
+// All tiers share the same battle tick, even when an edit refreshes the list.
 export global Idle {
-    public pure function frame(frames: [image], tier: int, count: int) -> image {
+    public pure function frame(frames: [image]) -> image {
         if !Theme.motion || frames.length <= 1 {
             return frames[0];
         }
-        return frames[mod(floor(animation-tick() / 1s * 60) + floor(tier * frames.length / max(1, count)), frames.length)];
+        return frames[mod(floor(animation-tick() / 1s * 60), frames.length)];
     }
 }
 

@@ -43,7 +43,7 @@ component TierLine inherits Rectangle {
         width: root.slot * 0.8;
         y: (parent.height - self.height) / 2;
         height: (parent.height - 4px) * 0.8;
-        source: Idle.frame(root.tier.frames, root.index, VirusesView.tiers.length);
+        source: Idle.frame(root.tier.frames);
         image-fit: contain;
         image-rendering: pixelated;
     }
