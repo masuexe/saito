@@ -2835,8 +2835,11 @@ impl Window {
         }
         // The short Chinese lines share the card center. The original
         // English and Japanese spans can be off-center and a pixel apart.
-        let centered_body = matches!(v.b.content.rules().custom_screen.add_mode, saito_battle::content::AddMode::TemporaryExpand { .. })
-            && text.strings.language().is_some_and(|l| l.starts_with("zh"));
+        // On the wide OK card (EXE2/3), "a chip!" also has taller
+        // capitals than "Choose". Both translated rows need the same cap.
+        let wide_ok = key == "pictures.ok" && self.picture_tiles as usize == CustomScreen::WIDE_PICTURE_TILES;
+        let centered_body = text.strings.language().is_some_and(|l| l.starts_with("zh"))
+            && (wide_ok || matches!(v.b.content.rules().custom_screen.add_mode, saito_battle::content::AddMode::TemporaryExpand { .. }));
         let title_lines = title.lines().count();
         let body_lines = found.lines.len() - title_lines;
         // The bottom rule on EXE1's two OK cards sits one pixel below
