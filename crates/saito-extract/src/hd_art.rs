@@ -312,6 +312,9 @@ pub fn vol_file_for_game(game: &str) -> Option<&'static str> {
 }
 
 const EXE3_BASE_HASH: u32 = 0xf188_d12f;
+const EXE4_BASE_HASH: u32 = 0x95e9_bce6;
+const EXE5_BASE_HASH: u32 = 0x8292_a8a5;
+const EXE6_BASE_HASH: u32 = 0xbb1f_9460;
 
 /// Known `000.png` ("NO DATA") CRC32 base hashes inside Legacy Collection `vol1.dat` and `vol2.dat`,
 /// paired with the volume archive that holds them. OSS shares EXE1's ROM chip IDs for all 175
@@ -323,15 +326,30 @@ fn art_table(game: &str) -> Option<(&'static str, u32)> {
         "exe2" => Some((VOL1_FILE, 0xe6f3_c56c)),
         "exe3" => Some((VOL1_FILE, EXE3_BASE_HASH)),
         // BR4J shares EXE4's chip IDs and pictures, but is not a Collection ROM.
-        "exe4" | "exe45" => Some((VOL2_FILE, 0x95e9_bce6)),
-        "exe5" => Some((VOL2_FILE, 0x8292_a8a5)),
-        "exe6" => Some((VOL2_FILE, 0xbb1f_9460)),
+        "exe4" | "exe45" => Some((VOL2_FILE, EXE4_BASE_HASH)),
+        "exe5" => Some((VOL2_FILE, EXE5_BASE_HASH)),
+        "exe6" => Some((VOL2_FILE, EXE6_BASE_HASH)),
         _ => None,
     }
 }
 
 fn base_hash(game: &str) -> Option<u32> {
     art_table(game).map(|(_, hash)| hash)
+}
+
+/// These missing illustrations have pixel-identical GBA pictures in EXE6.
+/// Match both the source table's ID and key: IDs move between games, and
+/// some chips with the same name (e.g. Bass) use different illustrations.
+fn shared_picture_hash(base: u32, rom_id: u16, local: &str) -> Option<u32> {
+    let exe6_id = match (base, rom_id, local) {
+        (EXE4_BASE_HASH | EXE5_BASE_HASH, 0x12e, "deltaray") => 0x12f,
+        (EXE5_BASE_HASH, 0x130, "metrknuk") => 0x133,
+        (EXE5_BASE_HASH, 0x134, "bighook") => 0x12e,
+        (EXE5_BASE_HASH, 0x135, "crossdiv") => 0x134,
+        (EXE5_BASE_HASH, 0x17e, "whicapsl") => 0x0b8,
+        _ => return None,
+    };
+    Some(chip_hash_from_base(EXE6_BASE_HASH, exe6_id))
 }
 
 /// Set of all chip artwork hashes for `games` (IDs `1..=512`).
@@ -582,23 +600,26 @@ fn read_table(mut reader: impl Read) -> std::io::Result<HashMap<u32, (u64, u32)>
 /// `vol2.dat` archive, mapping local chip keys to `(offset, size)`. Returns `None` if the game
 /// has no mapping, the archive cannot be read, or no chip entries match.
 pub fn index_from_vol_dat(vol_dat: &Path, game: &str, chips: &BTreeMap<u16, String>) -> Option<HdChipArtIndex> {
-    let (volume, _) = art_table(game)?;
+    let (volume, base) = art_table(game)?;
     let _ = saito_files::fetch(std::slice::from_ref(&vol_dat.to_path_buf()));
     let file = saito_files::File::open(vol_dat).ok()?;
     let table = read_table(file).ok()?;
     let mut entries = BTreeMap::new();
+    let mut shared_pictures = BTreeMap::new();
     for (&rom_id, key) in chips {
         if rom_id == 0 {
             continue;
         }
-        if let Some(hash) = chip_hash(game, rom_id)
+        let local = saito_content_api::keys::local(key);
+        if let Some(&loc) = table.get(&chip_hash_from_base(base, rom_id)) {
+            entries.insert(local.to_owned(), loc);
+        } else if let Some(hash) = shared_picture_hash(base, rom_id, local)
             && let Some(&loc) = table.get(&hash)
         {
-            let local = saito_content_api::keys::local(key).to_string();
-            entries.insert(local, loc);
+            shared_pictures.insert(local.to_owned(), loc);
         }
     }
-    if entries.is_empty() {
+    if entries.is_empty() && shared_pictures.is_empty() {
         return None;
     }
     let mut elements = BTreeMap::new();
@@ -616,7 +637,7 @@ pub fn index_from_vol_dat(vol_dat: &Path, game: &str, chips: &BTreeMap<u16, Stri
             }
         }
     }
-    Some(HdChipArtIndex { archive: vol_dat.to_path_buf(), entries, elements })
+    Some(HdChipArtIndex { archive: vol_dat.to_path_buf(), entries, shared_pictures, elements })
 }
 
 /// Alias for [`index_from_vol_dat`] kept for existing Vol. 2 callers.
@@ -693,6 +714,57 @@ mod tests {
         assert!(index_from_vol_dat(&path, "exe1", &chips).unwrap().elements.is_empty());
         // Even when framed icons are present, standalone Vol. 2 cards don't use them.
         assert!(index_from_vol_dat(&path, "exe45", &chips).unwrap().elements.is_empty());
+    }
+
+    #[test]
+    fn shared_vol2_pictures_fill_only_verified_gaps_and_never_supply_icons() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(VOL2_FILE);
+        let records = [
+            ("exe6", 0x12f), // DeltaRay
+            ("exe6", 0x133), // MetrKnuk
+            ("exe6", 0x12e), // BigHook (the older games' DeltaRay ID)
+            ("exe6", 0x134), // CrossDiv
+            ("exe6", 0x0b8), // WhiCapsl
+            ("exe6", 0x12d), // Bass has different art.
+        ];
+        let mut buf = (records.len() as u32).to_le_bytes().to_vec();
+        for (i, (game, id)) in records.into_iter().enumerate() {
+            buf.extend_from_slice(&chip_hash(game, id).unwrap().to_le_bytes());
+            buf.extend_from_slice(&(100 + i as u32 * 10).to_le_bytes());
+            buf.extend_from_slice(&10u32.to_le_bytes());
+        }
+        std::fs::write(&path, &buf).unwrap();
+        for game in ["exe4", "exe45", "exe5"] {
+            let chips = BTreeMap::from([
+                (0x12d, format!("{game}:bass")),
+                (0x12e, format!("{game}:deltaray")),
+                (0x130, format!("{game}:metrknuk")),
+                (0x134, format!("{game}:bighook")),
+                (0x135, format!("{game}:crossdiv")),
+                (0x17e, format!("{game}:whicapsl")),
+            ]);
+            let index = index_from_vol_dat(&path, game, &chips).unwrap();
+            assert!(index.entries.is_empty(), "keep borrowed bottom bars out of the icon lookup");
+            assert_eq!(index.shared_pictures["deltaray"], (100, 10));
+            assert_eq!(index.shared_pictures.len(), if game == "exe5" { 5 } else { 1 });
+            if game == "exe5" {
+                assert_eq!(index.shared_pictures["metrknuk"], (110, 10));
+                assert_eq!(index.shared_pictures["bighook"], (120, 10));
+                assert_eq!(index.shared_pictures["crossdiv"], (130, 10));
+                assert_eq!(index.shared_pictures["whicapsl"], (140, 10));
+            }
+        }
+        let chips = BTreeMap::from([(0x12e, "custom".to_string()), (0x12f, "deltaray".to_string())]);
+        assert!(index_from_vol_dat(&path, "exe45", &chips).is_none());
+
+        // A native card wins even if a compatible EXE6 entry is present.
+        buf[16..20].copy_from_slice(&chip_hash("exe4", 0x12e).unwrap().to_le_bytes());
+        std::fs::write(&path, buf).unwrap();
+        let chips = BTreeMap::from([(0x12e, "deltaray".to_string())]);
+        let index = index_from_vol_dat(&path, "exe45", &chips).unwrap();
+        assert_eq!(index.entries["deltaray"], (110, 10));
+        assert!(index.shared_pictures.is_empty());
     }
 
     #[test]

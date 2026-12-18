@@ -75,8 +75,12 @@ pub struct Emblem {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct HdChipArtIndex {
     pub archive: std::path::PathBuf,
-    /// Local chip key -> `(byte offset, byte length)` of the PNG entry inside `archive`.
+    /// Native PNG entries by local chip key, as (byte offset, byte length) in `archive`.
+    /// Their bottom bars can also supply this game's element icons.
     pub entries: std::collections::BTreeMap<String, (u64, u32)>,
+    /// Matching illustrations from other games in the same archive. Only the cropped
+    /// picture is shared: the bottom bar can represent a different chip family.
+    pub shared_pictures: std::collections::BTreeMap<String, (u64, u32)>,
     /// Chip family id (`ChipFamily.0`) -> `(byte offset, byte length)` of a representative
     /// 512×551 PNG entry in `archive` whose bottom bar holds that family's 108×108 HD element icon.
     pub elements: std::collections::BTreeMap<u8, (u64, u32)>,

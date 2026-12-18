@@ -391,7 +391,7 @@ impl<'a> Graphics<'a> {
         {
             return cached.clone();
         }
-        let decoded = match index.entries.get(local) {
+        let decoded = match index.entries.get(local).or_else(|| index.shared_pictures.get(local)) {
             Some(&(off, sz)) => crate::pictures::decode_hd_chip_art(&index.archive, off, sz),
             None if local == DARK_SWORD && self.chip_art(local).is_some() => {
                 self.hd_chip_art("sword").and_then(|sword| dark_sword::render(&sword))
