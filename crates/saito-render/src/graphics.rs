@@ -15,6 +15,10 @@ use saito_content_api::AssetKind;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
 
+mod dark_sword;
+
+const DARK_SWORD: &str = "drksword";
+
 /// What makes one game's backgrounds, by name: the host's extraction of
 /// that game's ROMs ([`OtherGame::new`]).
 pub type Extract = Box<dyn FnOnce() -> Result<BTreeMap<String, Background>, String> + Send>;
@@ -250,6 +254,14 @@ impl GameGraphics {
         }
     }
 
+    /// Render the derived card before a battle needs it. Dark chips can appear
+    /// outside the starting folders, so preloading folder entries alone misses it.
+    pub(crate) fn prepare_hd_chip_art(&self) {
+        if self.bundle.custom.hd_chip_art.is_some() && self.bundle.custom.chip_art(DARK_SWORD).is_some() {
+            self.view().hd_chip_art(DARK_SWORD);
+        }
+    }
+
     /// What a frame draws from.
     pub fn view(&self) -> Graphics<'_> {
         Graphics {
@@ -368,8 +380,8 @@ impl<'a> Graphics<'a> {
         self.bundle.custom.chip_art(saito_content_api::keys::local(key))
     }
 
-    /// A chip's Legacy Collection HD picture (512×432 RGBA8), decoded on demand from `vol2.dat`
-    /// and cached in memory; `None` if unavailable or not in the collection.
+    /// A chip's HD picture, cached under its own key. Prefer the Collection entry
+    /// and derive Dark Sword from the cropped Sword art only when it is absent.
     pub fn hd_chip_art(&self, key: &str) -> Option<Arc<crate::pictures::Image>> {
         let index = self.bundle.custom.hd_chip_art.as_ref()?;
         let local = saito_content_api::keys::local(key);
@@ -379,11 +391,14 @@ impl<'a> Graphics<'a> {
         {
             return cached.clone();
         }
-        let decoded = index
-            .entries
-            .get(local)
-            .and_then(|&(off, sz)| crate::pictures::decode_hd_chip_art(&index.archive, off, sz))
-            .map(Arc::new);
+        let decoded = match index.entries.get(local) {
+            Some(&(off, sz)) => crate::pictures::decode_hd_chip_art(&index.archive, off, sz),
+            None if local == DARK_SWORD && self.chip_art(local).is_some() => {
+                self.hd_chip_art("sword").and_then(|sword| dark_sword::render(&sword))
+            }
+            None => None,
+        }
+        .map(Arc::new);
         if let Some(cache) = self.hd_art
             && let Ok(mut guard) = cache.lock()
         {
@@ -594,6 +609,37 @@ mod tests {
         let mut b = Bundle { sprites: vec![sheet], ..Bundle::default() };
         b.hud.chip_icons.push(ChipIcon { key: chip.into(), tiles: Tiles { pixels: vec![tiles as u8; 4 * Tiles::TILE] } });
         b
+    }
+
+    #[test]
+    fn dark_sword_uses_its_own_cache_entry_only_with_hd_art() {
+        use crate::pictures::Image;
+        use crate::{Enhancements, Renderer};
+
+        let mut bundle = Bundle::default();
+        bundle.custom.hd_chip_art = Some(Default::default());
+        let mut art = saito_assets::ChipArt { key: "drksword".into(), ..Default::default() };
+        art.picture.tiles.pixels = vec![1; 42 * Tiles::TILE];
+        bundle.custom.chip_art.push(art);
+        let graphics = GameGraphics::new(Arc::new(bundle));
+        assert!(graphics.view().hd_chip_art("drksword").is_none(), "no HD Sword source");
+
+        let graphics = GameGraphics::new(graphics.bundle.clone());
+        let mut rgba = [255, 150, 60, 255].repeat(512 * 432);
+        let blade = (245 * 512 + 200) * 4;
+        rgba[blade..blade + 4].copy_from_slice(&[122, 251, 207, 255]);
+        let sword = Arc::new(Image { width: 512, height: 432, rgba });
+        graphics.hd_art.lock().unwrap().insert("sword".into(), Some(sword.clone()));
+        let mut renderer = Renderer::with_graphics(graphics.clone());
+        renderer.set_enhancements(Enhancements::NONE, None);
+        assert!(!graphics.hd_art.lock().unwrap().contains_key("drksword"));
+        renderer.set_enhancements(Enhancements { hd_chip_art: true, ..Enhancements::NONE }, None);
+        let prepared = graphics.hd_art.lock().unwrap()["drksword"].clone().unwrap();
+        let dark = graphics.view().hd_chip_art("exe5:drksword").unwrap();
+        assert!(Arc::ptr_eq(&prepared, &dark));
+        assert_eq!(&dark.rgba[blade..blade + 4], &[255, 175, 221, 255]);
+        assert!(Arc::ptr_eq(&sword, &graphics.view().hd_chip_art("sword").unwrap()));
+        assert!(graphics.view().hd_chip_art("unknown").is_none());
     }
 
     /// docs/design/rules-in-luau.md §7.4: an asset draws from the game's
