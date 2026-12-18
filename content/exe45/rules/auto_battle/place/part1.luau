@@ -6,6 +6,7 @@ local data = require("../data")
 local panels = require("@exelib/auto_battle/panels")
 
 type State = {
+    distance: number,
     place_step: number,
     place_busy: boolean,
     place_ready: boolean,

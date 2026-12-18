@@ -7,6 +7,7 @@ local part1 = require("@self/part1")
 local part2 = require("@self/part2")
 
 export type State = {
+    distance: number,
     place_step: number,
     place_busy: boolean,
     place_ready: boolean,
@@ -22,6 +23,7 @@ local CLASSES: { [string]: ClassDef } = merge { part1, part2 }
 local place = {}
 place.start = c.start
 place.skip_target = c.skip_target
+place.cannon_aim_panel = c.cannon_aim_panel
 
 function place.step(navi: Object, s: State): boolean
     s.place_busy = true

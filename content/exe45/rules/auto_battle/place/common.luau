@@ -6,6 +6,7 @@ local navi_list = require("../../../lib/navi_list")
 local panels = require("@exelib/auto_battle/panels")
 
 export type State = {
+    distance: number,
     place_step: number,
     place_busy: boolean,
     place_ready: boolean,
@@ -24,6 +25,7 @@ common.STANDABLE = 0x10
 common.ANY_BODY = 0x0F800000
 common.ENEMY_BODIES = { 0x04000000, 0x08000000 } :: { number }
 common.OWN_BODIES = { 0x01800000, 0x02800000 } :: { number }
+common.OWN_AREA = { { 0, 0x20 }, { 0x20, 0 } } :: { { number } }
 
 function common.start(s: State, chip: Chip, target: Object)
     s.place_chip, s.place_target = chip, target
@@ -223,6 +225,76 @@ function common.before_enemies(navi: Object, element: number?): (number?, number
         end
     end
     return panels.pick(found)
+end
+
+-- BR4J `0x0800AA0A` (EXE4 `0x0800A1AE`): row `y`'s first panel meeting `(require, forbid)`,
+-- scanning from side `side`'s far edge back toward its own (6->1 on side 0, 1->6 on side 1); nil if none.
+function common.first_in_row(side: number, y: number, require: number, forbid: number): number?
+    local s = bit32.band(side, 1)
+    local back = -panels.side_direction(s)
+    local x = 6 - 5 * s
+    while field.valid(x, y) do
+        if field.check(x, y, require, forbid) then
+            return x
+        end
+        x += back
+    end
+    return nil
+end
+
+-- BR4J `0x08025528` (`CannonAim`): desired formation cell `(target.x - dir * distance, target.y)`
+-- if owned by `navi`'s side; off-field clamps to back col (1 on side 0 for col <= 1, 6 on side 1
+-- for col > 1) with the same owner test; otherwise scans `target.y` via `0x0800AA0A` for the
+-- front-most owned panel. Returns `(nil, nil)` (`r0 = 0`) when `target` is nil or no panel in
+-- `target.y` is owned by `navi`'s side.
+function common.cannon_aim_panel(navi: Object, target: Object?, distance: number): (number?, number?)
+    if target == nil then
+        return nil, nil
+    end
+    local side = bit32.band(navi.alliance, 1)
+    local dir = panels.side_direction(side)
+    local ty = target.panel_y
+    local tx = target.panel_x - dir * distance
+
+    if field.valid(tx, ty) then
+        local p = field.panel(tx, ty)
+        if p ~= nil and p.alliance == side then
+            return tx, ty
+        end
+    else
+        local clamp_back = (side == 0 and tx <= 1) or (side == 1 and tx > 1)
+        if clamp_back then
+            local back_x = if side == 0 then 1 else 6
+            local back_p = field.panel(back_x, ty)
+            if back_p ~= nil and back_p.alliance == side then
+                return back_x, ty
+            end
+        end
+    end
+
+    local cond = common.by_side(common.OWN_AREA, side)
+    local fx = common.first_in_row(side, ty, cond[1], cond[2])
+    if fx == nil then
+        return nil, nil
+    end
+    return fx, ty
+end
+
+-- BR4J `0x08027B72` (`MagboltAim`): scan `target.panel_y` via `0x0800AA0A` (`first_in_row`) for
+-- the front-most panel owned by `navi`'s side, then verify `(col, row)` against `(req, forbid)`
+-- (`0x0800A708`). Returns `(nil, nil)` (`r0 = 0`) if none is owned or the check fails.
+function common.magbolt_aim_panel(navi: Object, target: Object, req: number, forbid: number): (number?, number?)
+    local side = bit32.band(navi.alliance, 1)
+    local ty = target.panel_y
+    local cond = common.by_side(common.OWN_AREA, side)
+    local fx = common.first_in_row(side, ty, cond[1], cond[2])
+    if fx == nil then
+        return nil, nil
+    end
+    if not field.check(fx, ty, req, forbid) then
+        return nil, nil
+    end
+    return fx, ty
 end
 
 return common
