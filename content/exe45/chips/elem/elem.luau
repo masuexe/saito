@@ -33,7 +33,6 @@ local FLAME = flame_common.make_kind {
 }
 
 -- The navi's number (NaviStats +0x23: MegaMan's 0) and its row of 0x080EE3D0: the flame's offset ahead and height.
-local NAVI_NUMBER = 0
 local OFFSET, HEIGHT = -4, 26
 
 local CLAW = attachment.look { sprite = rage_claw_sprite, palette = 0 }
@@ -106,7 +105,7 @@ function elem.action(spec: ElemSpec): Action
             }, damage)
             me.anim = ANIM
             me:open_counter_window()
-            attachment.attach(me, CLAW, "related", 3 * NAVI_NUMBER)
+            attachment.attach(me, CLAW, "related", 3 * attachment.navi_index(me))
             me:set_status("using_action", true)
             s.timer = 0
             me.step_init = 4

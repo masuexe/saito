@@ -206,9 +206,6 @@ function breath.make(look: BreathLook): (user: Object, x: number, y: number, ele
     end
 end
 
--- The navi's number: what it holds animates by it (NaviStats +0x23, MegaMan's 0).
-local NAVI_NUMBER = 0
-
 local ANIM, HOLD_TICKS, OUT_AT, RECOVER_TICKS = 13, 36, 30, 5
 
 type ActionState = { timer: number }
@@ -224,7 +221,7 @@ function breath.action(spec: {
         if me.step_init == 0 then
             me.anim = ANIM
             me:open_counter_window()
-            attachment.attach(me, spec.nozzle, "related", 3 * NAVI_NUMBER)
+            attachment.attach(me, spec.nozzle, "related", 3 * attachment.navi_index(me))
             me:set_status("using_action", true)
             s.timer = HOLD_TICKS
             me.step_init = 4

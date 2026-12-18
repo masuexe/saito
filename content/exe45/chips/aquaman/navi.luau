@@ -22,17 +22,12 @@ type State = {
 }
 
 local SPRITE = asset.sprite("aquaman")
-local aquaman_spout_sprite = asset.sprite("aquaman-spout")
 local navi_left = require("@exelib/navi_chips/left")
 local SOUND_APPEAR = asset.sound("appear")
 
 -- The spout on his head (actor #0x5C's sprite row 1, 10-0C; its Param2 1: with the fight on, it follows him from its
 -- first update).
-local SPOUT = require("@exelib/numbrman/face").make {
-    id = "aquaman/spout",
-    sprite = aquaman_spout_sprite,
-    follows_in_fight = true,
-}
+local SPOUT = require("../../objects/idle_layers").aquaman
 
 local APPEAR, STAND, ATTACK, LEAVE = 0x0, 0x4, 0x8, 0xC
 

@@ -12,14 +12,9 @@
 
 local dice = require("../../objects/dice")
 local navi_chips = require("../../lib/navi_chips")
-local numberman_face_sprite = asset.sprite("numberman-face")
 local numberman_sprite = asset.sprite("numberman")
 
-local FACE = require("@exelib/numbrman/face").make {
-    id = "numbrman/face",
-    sprite = numberman_face_sprite,
-    follows_in_fight = true,
-}
+local FACE = require("../../objects/idle_layers").numberman
 
 local NUMBERMAN = require("@exelib/numbrman/navi").make {
     id = "numbrman/navi",

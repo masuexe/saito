@@ -412,7 +412,7 @@ pub fn sheet_of(words: &Words, label: &str, name: &str, side: &Side, checked: &m
         }
         None => Vec::new(),
     };
-    let face = checked.face().map(|f| kit.pictures.shown(&f)).unwrap_or_else(|| kit.pictures.navi(navi));
+    let face = kit.pictures.shown(&kit.pictures.build_face(navi, checked));
     let chips: Vec<ChipCell> = (0..folder.chips.len()).map(|i| chip_cell(kit, names, &say, &folder, i, false, hd)).collect();
     BuildSheet {
         label: label.into(),

@@ -33,7 +33,6 @@ local SHOT = shot.variant {
     spark = sparks.plain,
 }
 -- The muzzle flash uses NaviStats +0x23, including the two unused slots.
-local roster = require("../../roster")
 -- Its sounds: the shot (0x6A) and a blank's click (0x1C0).
 local SHOT_SOUND = asset.sound("buster-shot")
 local BLANK_SOUND = asset.sound("buster-blank")
@@ -55,7 +54,7 @@ local function shoot(me: Object, s: State, variant: ProjectileVariant)
             battle.play_sound(SHOT_SOUND)
             local damage = bit32.bor(me.attack_damage, bit32.lshift(me.hit_param, 16))
             me.attack_count = projectile.fire(me, { variant = variant, damage = damage, z = SHOT_Z })
-            attachment.attach(me, attachment.muzzle_flash, "related", roster[battle.navi(me.alliance).navi.id].index)
+            attachment.attach(me, attachment.muzzle_flash, "related", attachment.navi_index(me))
         else
             battle.play_sound(BLANK_SOUND)
         end

@@ -20,18 +20,13 @@ type State = {
 }
 
 local SPRITE = asset.sprite("windman")
-local windman_swirl_sprite = asset.sprite("windman-swirl")
 local navi_left = require("@exelib/navi_chips/left")
 local SOUND_APPEAR = asset.sound("appear")
 
 -- The swirl on his head (actor #0x5C's sprite row 2, 10-28; its Param2 1: with the fight on, it follows him from its
 -- first update). (Row 2's follow sets its animation 1 while the object at its owner's +0x64 has Param1 0: WindMan
 -- never sets one, so it stays at 0, as rows 0 and 1 keep theirs.)
-local SWIRL = require("@exelib/numbrman/face").make {
-    id = "windman/swirl",
-    sprite = windman_swirl_sprite,
-    follows_in_fight = true,
-}
+local SWIRL = require("../../objects/idle_layers").windman
 
 local APPEAR, STAND, ATTACK, LEAVE = 0x0, 0x4, 0x8, 0xC
 -- His blows.

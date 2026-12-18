@@ -10,9 +10,6 @@ local attachment = require("../../objects/attachment")
 
 local fan = {}
 
--- The navi's number: what it holds animates by it (NaviStats +0x23, MegaMan's 0).
-local NAVI_NUMBER = 0
-
 local ANIM = 13
 local HOLD_TICKS, BLOW_AT, RECOVER_TICKS = 42, 32, 20
 local AHEAD = 2
@@ -29,7 +26,7 @@ function fan.action(id: string, look: AttachmentLook, blow: FanBlow): Action
         if me.step_init == 0 then
             me:set_animation(ANIM)
             me:open_counter_window()
-            attachment.attach(me, look, "related", 2 * NAVI_NUMBER)
+            attachment.attach(me, look, "related", 2 * attachment.navi_index(me))
             me:set_status("using_action", true)
             me.step_init = 4
             s.timer = HOLD_TICKS

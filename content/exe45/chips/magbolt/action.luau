@@ -33,9 +33,6 @@ local FIELD = common.make {
 local MAGNET = attachment.look { sprite = mag_bolt_sprite, palette = 0 }
 local PULL_SOUND, HUM = asset.sound("magnet-pull"), asset.sound("spark-charge")
 
--- The navi's number: what it holds animates by it (NaviStats +0x23, MegaMan's 0).
-local NAVI_NUMBER = 0
-
 local ANIM = 13
 local RAISE_TICKS, PULL_TICKS, RECOVER_TICKS = 6, 30, 10
 local HUM_EVERY = 16
@@ -71,7 +68,7 @@ function magbolt.action(spec: MagnetSpec): Action
             me:set_status("using_action", true)
             me:set_animation(ANIM)
             me:open_counter_window()
-            attachment.attach(me, MAGNET, "related", 3 * NAVI_NUMBER)
+            attachment.attach(me, MAGNET, "related", 3 * attachment.navi_index(me))
             s.timer = RAISE_TICKS
             me.step_init = 4
             return

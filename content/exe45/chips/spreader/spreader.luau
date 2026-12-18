@@ -12,13 +12,11 @@ local common = require("@exelib/spreadr/action")
 
 local spreader = {}
 
--- The navi's number: what it holds animates by it (NaviStats +0x23, MegaMan's 0).
-local NAVI_NUMBER = 0
 
 -- 0x080EC796: EXE4's own attachment in the slot (the related one), its animation twice the navi's number. (H-Burst
 -- holds its spreader the same way, 0x080EE96C.)
 function spreader.hold(me: Object, look: AttachmentLook, which: Slot)
-    attachment.attach(me, look, which, 2 * NAVI_NUMBER)
+    attachment.attach(me, look, which, 2 * attachment.navi_index(me))
 end
 
 local LOOK: SpreaderLook = {
