@@ -1299,14 +1299,19 @@ component LobbyBody inherits Rectangle {
     in property <length> viewport-height;
     property <length> vs-width: Theme.sideways ? 54px : 80px;
     property <length> place-width: Theme.phone ? self.width : Theme.sideways ? (self.width - self.vs-width) / 2 : 480px;
-    property <length> place-height: Theme.phone ? 126px : Theme.sideways ? 94px : 320px;
-    property <length> lobby-top: Theme.handheld ? 0px : (self.viewport-height - (PlayView.ruleset-tiered ? 588px : 548px)) / 2;
+    property <length> desktop-chrome: 128px + match-facts.height + pills.height;
+    property <length> desktop-min-place: PlayView.waiting ? 272px : 220px;
+    property <length> place-height: Theme.phone ? 126px : Theme.sideways ? 94px : clamp(self.viewport-height - self.desktop-chrome, self.desktop-min-place, 320px);
+    property <length> desktop-total: self.place-height + self.desktop-chrome;
+    property <length> lobby-top: Theme.handheld ? 0px : max(0px, (self.viewport-height - self.desktop-total) / 2);
     property <length> lobby-left: (self.width - 2 * self.place-width - self.vs-width) / 2;
     property <length> their-x: Theme.phone ? 0px : self.lobby-left + self.place-width + self.vs-width;
     property <length> their-y: Theme.phone ? self.place-height + 8px : self.lobby-top;
-    property <length> facts-top: Theme.phone ? 2 * self.place-height + 20px : Theme.sideways ? self.place-height + 8px : self.lobby-top + self.place-height + 24px;
-    property <length> buttons-top: Theme.phone ? connection.y + connection.height + 20px : Theme.sideways ? connection.y + connection.height - 52px : match-facts.y + match-facts.height + 24px;
-    out property <length> scroll-height: Theme.phone ? pills.y + pills.height + 42px : connection.y + connection.height + 16px;
+    property <length> facts-top: Theme.phone ? 2 * self.place-height + 20px : Theme.sideways ? self.place-height + 8px : self.lobby-top + self.place-height + 20px;
+    property <length> buttons-top: Theme.phone ? connection.y + connection.height + 20px : Theme.sideways ? connection.y + connection.height - 52px : match-facts.y + match-facts.height + 18px;
+    out property <length> scroll-height: Theme.phone ? pills.y + pills.height + 42px
+        : Theme.sideways ? connection.y + connection.height + 16px
+        : self.desktop-total <= self.viewport-height ? self.viewport-height : self.desktop-total + 8px;
 
     // The other player's card slides in as they join.
     joined := Tween {
@@ -1420,7 +1425,7 @@ component LobbyBody inherits Rectangle {
 
         match-facts := MatchFacts {
             x: Theme.phone ? 0px : Theme.sideways ? 0px : (root.width - self.natural-width - 24px - connection.natural-width) / 2;
-            y: Theme.phone ? root.facts-top : root.facts-top + 22px;
+            y: Theme.phone ? root.facts-top : root.facts-top + 20px;
             width: Theme.phone ? root.width : Theme.sideways ? max(self.natural-width, root.width) : self.natural-width;
 
             Rectangle { }  // (Copied in: docs/app.md §14.)
@@ -1666,7 +1671,7 @@ component LobbyBody inherits Rectangle {
             }
 
             x: 0px;
-            y: Theme.sideways ? match-facts.y + match-facts.height + 8px : Theme.phone ? match-facts.y + match-facts.height + connection.height + 160px : match-facts.y + match-facts.height + 116px;
+            y: Theme.sideways ? match-facts.y + match-facts.height + 8px : Theme.phone ? match-facts.y + match-facts.height + connection.height + 160px : match-facts.y + match-facts.height + 88px;
             width: root.width;
             height: self.r9 * self.row-step + self.btn-h;
 
@@ -1931,7 +1936,7 @@ component LobbyBody inherits Rectangle {
         // ended, or what keeps this player's build from being played.
         Message {
             x: Theme.sideways ? (connection.width + 14px) : 0px;
-            y: Theme.sideways ? connection.y + 4px : Theme.phone ? pills.y + pills.height + 10px : root.buttons-top + 56px;
+            y: Theme.sideways ? connection.y + 4px : Theme.phone ? pills.y + pills.height + 10px : root.buttons-top + 46px;
             width: Theme.sideways ? root.width - (connection.width + 14px) : root.width;
             text: PlayView.note == LobbyNote.reconnecting ? @tr("Reconnecting {} s", PlayView.note-seconds) : PlayView.note == LobbyNote.unusable ? PlayView.note-problem : PlayView.note-error != "" ? PlayView.note-error : PlayView.note == LobbyNote.you ? @tr("Waiting for you to ready up.") : PlayView.note == LobbyNote.them ? @tr("Waiting for your opponent to ready up.") : "";
             tone: PlayView.note-error != "" || PlayView.note == LobbyNote.reconnecting || PlayView.note == LobbyNote.unusable ? Theme.bad : Theme.muted;
@@ -2421,15 +2426,7 @@ export component PlayScreen inherits Page {
     // invite's code (`WaitCard`), the player's own the practice battle (on a phone their card, the battle asked for
     // with PRACTICE, filling the window), and the buttons are the way out alone; the match's settings are the
     // host's to set already (the user: "the host should be able to change settings before the joiner joins").
-    if PlayView.part == PlayPart.lobby && !Theme.handheld: LobbyBody {
-        x: 0;
-        y: 0;
-        width: root.body-width;
-        height: root.body-height;
-        viewport-height: root.body-height;
-    }
-
-    if PlayView.part == PlayPart.lobby && Theme.handheld: lobby-scroll := ScrollPage {
+    if PlayView.part == PlayPart.lobby: lobby-scroll := ScrollPage {
         x: 0;
         y: 0;
         width: root.body-width;
