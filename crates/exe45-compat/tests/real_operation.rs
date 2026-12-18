@@ -1371,6 +1371,7 @@ fn tactics_chip_info_run_message_two_player_chain_and_rollback_determinism() {
         step(b, 0, 0);
         step(b, keys::R, 0);
         assert_eq!(b.tactics.as_ref().unwrap().sides[0].phase, TacticsPhase::Target);
+        assert_eq!(b.tactics_highlighted_target(0), Some((b.player(1).unwrap(), 0)));
         step(b, 0, 0);
 
         // Side 0 presses L -> RunMessage chatbox; hold B to rush & dismiss back to Target.
@@ -1383,6 +1384,7 @@ fn tactics_chip_info_run_message_two_player_chain_and_rollback_determinism() {
             step(b, if i % 4 == 1 { keys::A } else { 0 }, 0);
         }
         assert_eq!(b.tactics.as_ref().unwrap().sides[0].phase, TacticsPhase::Target);
+        assert_eq!(b.tactics_highlighted_target(0), Some((b.player(1).unwrap(), 0)));
 
         // Side 0 confirms Target (A) -> enters Waiting; battle stays in TACTICS until side 1 finishes.
         step(b, keys::A, 0);
