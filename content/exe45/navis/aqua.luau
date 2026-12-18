@@ -45,9 +45,11 @@ local warning = new.kind {
     end,
 }
 
-local function threatened(side: number, x: number, y: number): boolean
+-- 080255E8 filters out friendly warnings when evaluating danger.
+-- Step candidates (080257EE, 08010610) reject any nonzero warning.
+local function warned(x: number, y: number, ignore_side: number?): boolean
     for _, w in battle.objects_of(warning) do
-        if w.alliance ~= side and w.panel_y == y and (w.panel_x == x or w.panel_x + w.facing == x) then
+        if w.alliance ~= ignore_side and w.panel_y == y and (w.panel_x == x or w.panel_x + w.facing == x) then
             return true
         end
     end
@@ -94,7 +96,7 @@ local shot = new.kind {
             if me.timer == 10 then
                 local w = battle.spawn(warning, me.pos)
                 if w then
-                    w.alliance = me.alliance
+                    w.alliance, w.flip = me.alliance, me.flip
                 end
             end
             local p, v = me.pos, me.vel
@@ -120,4 +122,4 @@ local function launch(me: Object)
     battle.effect(p, flash, bit32.bxor(me.alliance, me.flip))
 end
 
-return { launch = launch, threatened = threatened }
+return { launch = launch, warned = warned }
