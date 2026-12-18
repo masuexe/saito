@@ -517,6 +517,7 @@ declare extern type Object with
     slide_step: "start" | "sliding"
     -- It holds a panel reservation (released when it is destroyed).
     holds_reservation: boolean
+    second_overlay: Object?
     sprite: Sprite
     collision: Collision
     -- The kind's declared state (cast it to the kind's State type).

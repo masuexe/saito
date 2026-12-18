@@ -1944,6 +1944,7 @@ impl CoreApi for Battle {
             ObjectField::Vel => Value::Vec3(ob.vel),
             ObjectField::Related1 => ob.related[0].into(),
             ObjectField::Related2 => ob.related[1].into(),
+            ObjectField::SecondOverlay => ob.second_overlay.into(),
             ObjectField::DragStep => i(match ob.drag_step {
                 crate::object::DragStep::Start => 0,
                 crate::object::DragStep::Slide => 1,
@@ -2017,6 +2018,7 @@ impl CoreApi for Battle {
             (ObjectField::Vel, FieldValue::Vec3(p)) => ob.vel = p,
             (ObjectField::Related1, FieldValue::Object(r)) => ob.related[0] = r,
             (ObjectField::Related2, FieldValue::Object(r)) => ob.related[1] = r,
+            (ObjectField::SecondOverlay, FieldValue::Object(r)) => ob.second_overlay = r,
             (ObjectField::DragStep, FieldValue::Enum(i)) => {
                 use crate::object::DragStep;
                 ob.drag_step = [DragStep::Start, DragStep::Slide, DragStep::Recover][i as usize]

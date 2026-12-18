@@ -162,7 +162,10 @@ pub fn is_valid_target(b: &Battle, side: u8, r: ObjectRef) -> bool {
         return false;
     }
     let o = b.objects.get(r);
-    if o.flags & flags::ACTIVE == 0 || o.hp == 0 {
+    // BR4J 08020C24 lists registered obstacles. A stage boulder can
+    // lack ACTIVE despite owning a live slot (see exelib/boulder).
+    let stage = b.field.objects.slots[6..].contains(&Some(r));
+    if (o.flags & flags::ACTIVE == 0 && !stage) || o.hp == 0 {
         return false;
     }
     if o.collision.is_some_and(|c| b.collision.get(c).f1 & f1::DEAD != 0) {

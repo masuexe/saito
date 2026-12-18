@@ -33,9 +33,15 @@ export type State = {
     timer: number,
 }
 
--- The shield's offset from its navi by the navi's number (NaviStats +0x23, 0x080ECDF0): MegaMan's 16 pixels ahead,
--- level. (EXE4's content has no other navi.)
-local SHIELD_X, SHIELD_Z = 16, 0
+-- BR4J 080B60DC indexes 080B61D4 by NaviStats +23, including
+-- reserved rows 13 and 14. The second byte is height, not screen Y.
+local attachment = require("../objects/attachment")
+local offsets = {
+    [0] = {16, 0}, {16, 6}, {24, 0}, {14, 16}, {24, 0}, {16, 0},
+    {16, 0}, {16, 0}, {16, 0}, {16, 6}, {28, 0}, {20, 0},
+    {24, 6}, {16, 0}, {16, 0}, {16, 6}, {18, 6}, {18, 0},
+    {16, 0}, {16, 0}, {17, 6}, {18, 0}, {20, 6},
+}
 -- The guard byte's bit that takes the shield down.
 local DROPS = 0x2
 
@@ -50,7 +56,8 @@ function guard.action(spec: Spec): Action
 
     local function guarding(me: Object, s: State)
         if me.step_init == 0 then
-            shield.spawn(me, Vec3.px(SHIELD_X * me.facing, 0, SHIELD_Z), spec.shield)
+            local offset = offsets[attachment.navi_index(me)]
+            shield.spawn(me, Vec3.px(offset[1] * me.facing, 0, offset[2]), spec.shield)
             me:set_status("guard", true)
             me:set_status("using_action", true)
             me.anim = 0

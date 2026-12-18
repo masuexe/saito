@@ -192,6 +192,13 @@ fn target_display_name(b: &Battle, r: ObjectRef, sink: &TextSink) -> String {
         }
         other => other,
     };
+    // BR4J 08020C88 selects イワ1 or イワ2 by the original stage
+    // slot. Keep the number stable if the other boulder is destroyed.
+    if key == "boulder" {
+        if let Some(i) = b.field.objects.slots[6..].iter().position(|&slot| slot == Some(r)) {
+            return format!("{name}{}", i + 1);
+        }
+    }
     name.to_string()
 }
 
@@ -1102,6 +1109,32 @@ mod tests {
 
         let hd = Enhancements { hud: true, text: true, ..Enhancements::NONE };
 
+        // A stage boulder can be visible and targetable without ACTIVE.
+        let mut rocks = setup.clone();
+        rocks.settings.stage = content.stage_by_key("netbattle-25");
+        for stats in &mut rocks.navi_stats {
+            stats.navi = content.defs.navi_by_key("protoman").unwrap();
+        }
+        let mut stage = Battle::new(rocks, content.clone());
+        let mut saw_rocks = false;
+        for _ in 0..400 {
+            step(&mut stage, 0, 0);
+            let Some(menu) = stage.tactics.as_mut() else { continue };
+            if menu.sides[0].phase != TacticsPhase::Target { continue }
+            assert_eq!(menu.sides[0].targets.len(), 3);
+            menu.sides[0].target_cursor = 2;
+            let Some((target, false)) = stage.tactics_highlighted_target(0) else { continue };
+            assert_eq!(Some(target), stage.field.objects.slots[7]);
+            renderer.set_strings(zh.clone());
+            renderer.set_enhancements(hd, Some(vfont.clone()));
+            dump(&mut renderer, &stage, "target_boulders");
+            renderer.set_enhancements(Enhancements::NONE, None);
+            renderer.set_strings(None);
+            saw_rocks = true;
+            break;
+        }
+        assert!(saw_rocks);
+
         // In the target menu a navi's extra layer flashes with its body.
         // Compare against the same frame with only that layer hidden.
         for key in ["bass", "fireman", "knightman", "numberman", "aquaman", "windman", "metalman"] {
@@ -1188,6 +1221,22 @@ mod tests {
                 dump(&mut renderer, &idle, "numberman_digits");
             }
 
+            let mut guarding = game.clone();
+            let guard = content.defs.chip_by_key("guard1").unwrap();
+            assert!(guarding.hands[0].push_real_op(guard, 10, 0, 0));
+            let mut raised = false;
+            for _ in 0..180 {
+                step(&mut guarding, 0, 0);
+                let Some(shield) = guarding.objects.get(player).related[0] else { continue };
+                if guarding.local_kind_key(shield) != "guard-shield" || guarding.objects.sprite(shield).id.is_none() {
+                    continue;
+                }
+                dump(&mut renderer, &guarding, &format!("guard_{key}"));
+                raised = true;
+                break;
+            }
+            assert!(raised, "{key} shield");
+
             let mut firing = game.clone();
             let vulcan = content.defs.chip_by_key("vulcan1").unwrap();
             assert!(firing.hands[0].push_real_op(vulcan, 10, 0, 0));
@@ -1212,8 +1261,36 @@ mod tests {
             assert_eq!(phases, [true; 3], "{key}: Vulcan phases");
             let mut saw_charge = false;
             let mut saw_full = false;
-            for tick in 0..270 {
+            let projectile = match key {
+                "elecman" => Some("thunder/ball"),
+                "starman" => Some("operator/star"),
+                "metalman" => Some("operator/metal-blade"),
+                "junkman" => Some("operator/junk-press"),
+                "shadowman" => Some("antidmg/shuriken"),
+                _ => None,
+            };
+            let mut projectile_frames = 0;
+            let mut beam = 0;
+            for tick in 0..304 {
                 step(&mut game, match tick { 0 => keys::R, 235 => keys::L, _ => 0 }, 0);
+                if key == "bass" && game.objects.get(player).anim == 15 {
+                    beam += 1;
+                    if beam == 19 {
+                        dump(&mut renderer, &game, "bass_burst");
+                    }
+                }
+                if let Some(kind) = projectile.filter(|_| projectile_frames < 14) {
+                    for r in game.objects.in_order().filter(|&r| game.local_kind_key(r) == kind) {
+                        let mut hidden = game.clone();
+                        hidden.objects.get_mut(r).set_visible(false);
+                        if renderer.render(&game, [None, None]).pixels != renderer.render(&hidden, [None, None]).pixels {
+                            projectile_frames += 1;
+                            if projectile_frames == (if key == "shadowman" { 5 } else { 14 }) {
+                                dump(&mut renderer, &game, &format!("attack_{key}"));
+                            }
+                        }
+                    }
+                }
                 if tick % 3 == 0 {
                     renderer.render(&game, [None, None]);
                 }
@@ -1232,6 +1309,7 @@ mod tests {
                     }
                 }
             }
+            assert_eq!(projectile_frames > 0, projectile.is_some(), "{key} attack pixels");
             assert_eq!(saw_charge, key != "windman", "{key} charging pixels");
             assert_eq!(saw_full, key != "windman", "{key} full-charge pixels");
             assert!(renderer.problems.is_empty(), "{key}: {:?}", renderer.problems.lines());

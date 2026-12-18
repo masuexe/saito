@@ -18,18 +18,21 @@ local SOUND = asset.sound("vulcan")
 -- Bass's burst (effect row 0x57: his sheet 08-19, animation 28).
 local BURST = new.effect { sprite = bass_sprite, anim = 28, palette = 0, steps = 12 }
 local SOLID = 0x10
+-- BR4J 080A2414 variant 2 skips the warning and has a one-tick fuse.
+local RAPID = new.effect { sprite = asset.sprite("rapid-burst"), anim = 0, palette = 0, steps = 11 }
 local WARNING = 10
 
 -- 0x080DB742: its panel highlighted; after its ticks, on a solid panel, the burst, the hit and its sound; then gone.
 local function tick(me: Object)
-    field.highlight(me.panel_x, me.panel_y)
+    local rapid = me.action == 2
+    if not rapid then field.highlight(me.panel_x, me.panel_y) end
     local left = me.timer - 1
     me.timer = int.u16(left)
     if left > 0 then
         return
     end
     if bit32.btest(field.flags(me.panel_x, me.panel_y), SOLID) then
-        battle.effect(me.pos, BURST, me.alliance)
+        battle.effect(me.pos, if rapid then RAPID else BURST, me.alliance)
         local box = battle.hitbox(me, {
             panel_x = me.panel_x,
             panel_y = me.panel_y,
@@ -41,7 +44,7 @@ local function tick(me: Object)
             self_type = collision.thrown,
             damage = me.damage,
             stamina = me.stamina,
-            hit_mod = 3,
+            hit_mod = if rapid then 1 else 3,
         })
         if box then
             box.run_while_dimmed = me.run_while_dimmed
@@ -62,7 +65,7 @@ shot.kind = new.kind {
             me:set_coordinates_from_panel()
             local p = me.pos
             me.pos = Vec3.new(p.x, int.i32(p.y + 0x1_0000), p.z)
-            me.timer = WARNING
+            me.timer = if me.action == 2 then 1 else WARNING
             me:set_lifecycle("update")
         elseif l == "update" then
             tick(me)
@@ -76,7 +79,7 @@ shot.kind = new.kind {
 
 -- 0x080DB7D2: a shot on (x, y) of Bass's side, of no element, with his damage word, running while dimmed. (Its
 -- position is the spawner's registers: the row, the element 0 and 0.)
-function shot.spawn(bass: Object, x: number, y: number, damage: number): Object?
+function shot.spawn(bass: Object, x: number, y: number, damage: number, rapid: boolean?): Object?
     local o = battle.spawn(shot.kind, Vec3.new(y, 0, 0))
     if not o then
         return nil
@@ -85,7 +88,8 @@ function shot.spawn(bass: Object, x: number, y: number, damage: number): Object?
     o.element = 0
     o:set_damage_word(damage)
     o.alliance = bass.alliance
-    o.run_while_dimmed = true
+    o.action = if rapid then 2 else 1
+    o.run_while_dimmed = not rapid
     return o
 end
 

@@ -215,11 +215,9 @@ pub(crate) fn navi_death_hook(b: &mut Battle, r: ObjectRef, identity: Option<Ide
     }
     let first = b.objects.get_mut(r).related[1].take();
     take_down(b, first);
-    if matches!(identity.parts, Some(Parts::Bodies(..))) {
-        // sub_8011236
-        let second = b.objects.get_mut(r).second_overlay.take();
-        take_down(b, second);
-    }
+    // Both Parts::Bodies and scripted layers (EXE4.5 WindMan) own this slot.
+    let second = b.objects.get_mut(r).second_overlay.take();
+    take_down(b, second);
 }
 
 /// `sub_8011384(form)`: the form's take-off routine (EXE5's 0x0800F088 by

@@ -1694,12 +1694,19 @@ impl Battle {
             2 => {
                 if let Some(warp) = ef.warp {
                     if self.objects.is_allocated(warp) {
+                        // The warp can add its layers on entry or detach them
+                        // on departure. Detached layers still need a destroy tick.
+                        let image = self.objects.get(warp);
+                        let old = [image.related[1], image.second_overlay];
                         crate::kinds::update(self, warp);
-                        if self.objects.is_allocated(warp)
-                            && let Some(overlay) = self.objects.get(warp).related[1]
-                            && self.objects.is_allocated(overlay)
-                        {
-                            crate::kinds::update(self, overlay);
+                        if self.objects.is_allocated(warp) {
+                            let image = self.objects.get(warp);
+                            let layers = [image.related[1].or(old[0]), image.second_overlay.or(old[1])];
+                            for overlay in layers.into_iter().flatten() {
+                                if self.objects.is_allocated(overlay) {
+                                    crate::kinds::update(self, overlay);
+                                }
+                            }
                         }
                     } else {
                         ef.warp = None;
