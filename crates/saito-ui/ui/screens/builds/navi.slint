@@ -1494,7 +1494,7 @@ export component NaviTab inherits Rectangle {
         x: root.panel-x + 1px;
         width: root.panel-width - 2px;
         height: root.header-h;
-        face: Idle.frame(NaviView.frames, 0, 1);
+        face: Idle.frame(NaviView.frames);
         offset: NaviView.face-offset;
     }
 
@@ -1521,7 +1521,7 @@ export component NaviTab inherits Rectangle {
         y: self.tall ? root.facts-y : root.pad;
         width: 96px;
         height: self.tall ? 72px : self.width / 2;
-        source: Idle.frame(NaviView.frames, 0, 1);
+        source: Idle.frame(NaviView.frames);
         image-fit: contain;
         image-rendering: pixelated;
     }
