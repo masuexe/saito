@@ -1,0 +1,147 @@
+// Landscape battle actions and their draggable counterparts use the same geometry.
+import { Theme, I18n } from "../theme.slint";
+import { Nav } from "../nav.slint";
+import { Shell, PadControlPos, PadMath } from "../shell.slint";
+
+export component DraggablePadKey inherits Rectangle {
+    in property <int> index;
+    in property <string> nav;
+    in property <bool> editing: true;
+    property <bool> action: root.nav != "";
+    property <bool> pressed: root.dragging || (!root.editing && hit.pressed);
+    opacity: root.editing && root.pos.hidden ? 0.45 : 1;
+    in property <int> selected;
+    in property <string> label;
+    in property <bool> round;
+    in property <bool> over;
+    in property <length> container-w;
+    in property <length> container-h;
+    in property <length> min-y;
+    in property <length> base-x;
+    in property <length> base-y;
+    in property <length> base-w;
+    in property <length> base-h;
+    in property <PadControlPos> pos;
+    in property <length> font-size: 16px;
+    callback select(int);
+    callback dragged(int, float, float);
+    callback commit();
+
+    property <bool> is-selected: root.editing && root.selected == root.index;
+    property <length> avail-h: max(24px, root.container-h - root.min-y);
+    property <bool> dragging;
+    property <length> grab-x;
+    property <length> grab-y;
+    property <length> origin-x;
+    property <length> origin-y;
+
+    width: root.round ? PadMath.fit-square(root.base-w, root.pos.scale, root.container-w, root.avail-h) : PadMath.fit-w(root.base-w, root.pos.scale, root.container-w);
+    height: root.round ? self.width : PadMath.fit-h(root.base-h, root.pos.scale, root.avail-h);
+    x: PadMath.place-x(root.base-x, root.base-w, self.width, root.pos.dx, root.container-w);
+    y: PadMath.place-y(root.base-y, root.base-h, self.height, root.pos.dy, root.min-y, root.container-h);
+
+    Rectangle {
+        background: root.pressed ? Theme.line : Theme.raised;
+        border-width: root.is-selected ? 2px : 1px;
+        border-color: root.is-selected || (!root.editing && root.nav == "pad.toggle") ? Theme.cursor : Theme.line;
+        border-radius: root.round ? self.width / 2 : 0px;
+        opacity: !root.over ? 1 : root.pressed ? 0.8 : root.editing ? 0.45 : 0.35;
+    }
+
+    if root.is-selected: Rectangle {
+        background: Theme.tint;
+        border-radius: root.round ? self.width / 2 : 0px;
+    }
+
+    Text {
+        text: root.label;
+        color: Theme.text;
+        font-family: root.action ? Theme.display : "Chakra Petch";
+        font-size: root.font-size;
+        font-weight: root.action ? Theme.display-bold : 700;
+        opacity: root.editing ? 1 : 0.8;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    hit := TouchArea {
+        mouse-cursor: !root.editing ? MouseCursor.pointer : root.dragging ? MouseCursor.grabbing : MouseCursor.grab;
+        clicked => {
+            if !root.editing {
+                Nav.activate(root.nav, 0);
+            }
+        }
+        pointer-event(e) => {
+            if !root.editing { return; }
+            if e.kind == PointerEventKind.down {
+                root.select(root.index);
+                root.dragging = true;
+                root.grab-x = self.absolute-position.x + self.mouse-x;
+                root.grab-y = self.absolute-position.y + self.mouse-y;
+                root.origin-x = root.x;
+                root.origin-y = root.y;
+            } else if e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel {
+                if root.dragging {
+                    root.dragging = false;
+                    root.commit();
+                }
+            }
+        }
+        moved => {
+            if root.dragging {
+                root.dragged(
+                    root.index,
+                    PadMath.invert-dx(root.base-x, root.base-w, root.width, root.origin-x + (self.absolute-position.x + self.mouse-x) - root.grab-x, root.container-w),
+                    PadMath.invert-dy(root.base-y, root.base-h, root.height, root.origin-y + (self.absolute-position.y + self.mouse-y) - root.grab-y, root.min-y, root.container-h),
+                );
+            }
+        }
+    }
+}
+
+// These actions belong to the landscape pad. With the pad off the
+// separate gutter controls remain available to turn it back on.
+export component LandscapeActions inherits Rectangle {
+    in property <bool> editing;
+    in property <int> selected;
+    in property <length> left-gutter;
+    callback select(int);
+    callback dragged(int, float, float);
+    callback commit();
+
+    property <length> u: root.height / 100;
+    property <length> pad-u: min(root.u, PadMath.gutter-width(root.left-gutter, root.u) / 12);
+    property <length> pad-w: 12 * root.pad-u;
+    property <length> pad-h: max(24px, 8.5 * root.pad-u);
+    property <length> action-w: max(60px, 21 * root.u);
+    property <length> action-h: max(24px, 8.5 * root.u);
+    property <length> foot: root.height - 11.5 * root.u;
+    property <length> menu-x: (root.width - root.action-w) / 2;
+    // On narrow screens keep Portrait clear of the default SELECT position.
+    property <length> rotate-x: root.menu-x - root.action-w - 3 * root.u;
+    property <bool> narrow: root.rotate-x < 41 * root.u;
+
+    for i in [9, 10, 11]: DraggablePadKey {
+        index: i;
+        selected: root.selected;
+        editing: root.editing;
+        visible: (i != 10 || Shell.can-rotate) && (root.editing || !self.pos.hidden);
+        nav: i == 9 ? "pad.toggle" : i == 10 ? "pad.rotate" : "pad.menu";
+        label: I18n.upper(i == 9 ? @tr("Pad") : i == 10 ? @tr("Portrait") : @tr("Menu"));
+        over: true;
+        container-w: root.width;
+        container-h: root.height;
+        base-x: i == 9 ? PadMath.gutter-inset(root.left-gutter, root.pad-w, root.u)
+            : i == 10 ? (root.narrow ? 3 * root.u : root.rotate-x) : root.menu-x;
+        base-y: i == 9 ? root.height - 3 * root.u - root.pad-h
+            : i == 10 && root.narrow ? root.foot - root.action-h - 2 * root.u : root.foot;
+        base-w: i == 9 ? root.pad-w : root.action-w;
+        base-h: i == 9 ? root.pad-h : root.action-h;
+        pos: i == 9 ? Shell.landscape-pad-layout.pad-toggle
+            : i == 10 ? Shell.landscape-pad-layout.rotate : Shell.landscape-pad-layout.menu;
+        font-size: (i == 9 ? 3.4 * root.pad-u : max(11px, 3.6 * root.u)) * PadMath.safe-scale(self.pos.scale);
+        select(index) => { root.select(index); }
+        dragged(index, dx, dy) => { root.dragged(index, dx, dy); }
+        commit => { root.commit(); }
+    }
+}

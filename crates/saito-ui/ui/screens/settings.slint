@@ -351,6 +351,7 @@ export global SettingsView {
     in property <bool> touch-editor;
     in property <int> touch-selected: 0;
     callback touch-select(int);
+    callback touch-toggle-action(int);
     callback touch-move(bool, int, float, float);
     callback touch-scale(bool, int, float);
     callback touch-reset(bool);
@@ -2521,7 +2522,10 @@ export component SettingsScreen inherits Rectangle {
     if SettingsView.touch-editor && !SettingsView.about && !SettingsView.music-library: TouchLayoutEditor {
         width: parent.width;
         height: parent.height;
-        selected: SettingsView.touch-selected;
+        selected: Theme.phone && SettingsView.touch-selected >= 9 ? 0 : SettingsView.touch-selected;
+        toggle-action(i) => {
+            SettingsView.touch-toggle-action(i);
+        }
         select(i) => {
             SettingsView.touch-select(i);
         }

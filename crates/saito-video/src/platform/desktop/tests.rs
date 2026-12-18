@@ -21,42 +21,30 @@ fn the_command_lines_are_as_stated() {
     );
 }
 
-/// The ffmpeg found: `$SAITO_FFMPEG` as it is, else the one beside the
-/// program before the path's, else the path's; never one in a relative
-/// folder of the path; found nowhere, the place beside the program.
 #[test]
-fn ffmpeg_is_found_beside_the_program_first() {
+fn ffmpeg_search_respects_overrides_and_skips_relative_and_duplicate_paths() {
     let dir = scratch("find");
     let name = if cfg!(windows) { "ffmpeg.exe" } else { "ffmpeg" };
-    let (program, installed, here) = (dir.join("program"), dir.join("installed"), dir.join("here"));
-    for folder in [&program, &installed, &here] {
+    let (program, installed, usual) = (dir.join("program"), dir.join("installed"), dir.join("package manager"));
+    for folder in [&program, &installed, &usual] {
         std::fs::create_dir_all(folder).unwrap();
+        std::fs::write(folder.join(name), "").unwrap();
     }
-    std::fs::write(installed.join(name), "").unwrap();
-    std::fs::write(here.join(name), "").unwrap();
-    let path = |dirs: &[&Path]| std::env::join_paths(dirs).unwrap();
-    assert_eq!(found_ffmpeg(Some("mine".into()), Some(&program), &path(&[&installed]), &[]), PathBuf::from("mine"));
-    // Nothing beside the program: the path's.
-    assert_eq!(found_ffmpeg(None, Some(&program), &path(&[&installed]), &[]), installed.join(name));
-    // Bundled beside the program: that one, before the path's.
-    std::fs::write(program.join(name), "").unwrap();
-    assert_eq!(found_ffmpeg(None, Some(&program), &path(&[&installed]), &[]), program.join(name));
-    std::fs::remove_file(program.join(name)).unwrap();
-    // A relative folder of the path is passed by, though it has one (the
-    // scratch folder, from the working directory: up to the root and down).
+    let mut relative = PathBuf::from(".");
     #[cfg(unix)]
     {
         let cwd = std::env::current_dir().unwrap();
-        let mut relative: PathBuf = std::iter::repeat_n("..", cwd.components().count() - 1).collect();
-        relative.push(here.strip_prefix("/").unwrap());
+        relative.extend(std::iter::repeat_n("..", cwd.components().count() - 1));
+        relative.push(usual.strip_prefix("/").unwrap());
         assert!(relative.is_relative() && relative.join(name).is_file());
-        assert_eq!(found_ffmpeg(None, Some(&program), &path(&[&relative]), &[]), program.join(name));
     }
-    // A package manager's folder, after the path's.
-    let usual = installed.to_str().unwrap();
-    assert_eq!(found_ffmpeg(None, Some(&program), &path(&[]), &[usual]), installed.join(name));
-    // Found nowhere: the place beside the program.
-    assert_eq!(found_ffmpeg(None, Some(&program), &path(&[]), &[]), program.join(name));
+    let path = std::env::join_paths([Path::new(""), &relative, &program, &installed, &installed]).unwrap();
+    let candidates = |named| ffmpeg_candidates(named, Some(program.clone()), &path, vec![usual.clone()]).collect::<Vec<_>>();
+    assert_eq!(candidates(Some("mine".into())), [PathBuf::from("mine")]);
+    assert_eq!(candidates(None), [program.join(name), installed.join(name), usual.join(name)]);
+    std::fs::remove_file(program.join(name)).unwrap();
+    assert_eq!(candidates(None), [installed.join(name), usual.join(name)]);
+    assert!(ffmpeg_candidates(None, None, std::ffi::OsStr::new(""), vec![]).next().is_none());
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -98,6 +86,21 @@ fn scratch(name: &str) -> PathBuf {
 mod with_a_stand_in {
     use super::*;
     use std::os::unix::fs::PermissionsExt;
+
+    #[test]
+    fn installed_ffmpeg_can_start_when_the_bundle_cannot() {
+        let _turn = one_at_a_time();
+        let dir = scratch("fallback");
+        let broken = dir.join("ffmpeg");
+        std::fs::write(&broken, "not executable").unwrap();
+        let (video, audio) = small();
+        let Err(Error::NoFfmpeg(error)) = start_from([broken.clone()], video, audio) else { panic!("expected a spawn error") };
+        assert_eq!(error.kind(), io::ErrorKind::PermissionDenied);
+        assert!(error.to_string().contains(&broken.display().to_string()));
+        let installed = stand_in(&dir, "cat >/dev/null");
+        start_from([broken, installed], video, audio).unwrap().cancel();
+        let _ = std::fs::remove_dir_all(dir);
+    }
 
     /// A program in `dir` that runs `script` (a shell's, its arguments ffmpeg's), as ffmpeg.
     fn stand_in(dir: &Path, script: &str) -> PathBuf {
@@ -262,7 +265,15 @@ fn ffmpeg_makes_the_mp4() {
         .map(|s| f32::from_le_bytes(s[..4].try_into().unwrap()))
         .collect();
     let sound: Vec<f32> = given.track(0).iter().map(|s| s[0]).collect();
-    assert!(heard.len().abs_diff(sound.len()) <= 48, "{} samples decoded of {}", heard.len(), sound.len());
+    // Some ffmpeg versions return the complete last AAC frame on raw PCM
+    // output. Check the edit list's playback duration independently of padding.
+    let duration = run("ffprobe", &["-v", "error", "-select_streams", "a:0", "-show_entries", "stream=duration_ts", "-of", "csv=p=0", "part.mp4"]);
+    let shown: usize = std::str::from_utf8(&duration).unwrap().trim().parse().unwrap();
+    assert!(shown.abs_diff(sound.len()) <= 48, "{shown} samples presented of {}", sound.len());
+    assert!(
+        heard.len().abs_diff(sound.len()) <= 48 || heard.len() == sound.len().next_multiple_of(1024),
+        "{} samples decoded of {}", heard.len(), sound.len()
+    );
     let along = |lag: i64| -> f64 { (2000..sound.len() as i64 - 2000).map(|n| heard.get((n + lag) as usize).map_or(0.0, |&h| h as f64 * sound[n as usize] as f64)).sum() };
     let best = (-1100..=1100).max_by(|&a, &b| along(a).total_cmp(&along(b))).unwrap();
     assert_eq!(best, 0, "the decoded sound is {best} samples off the sound given");

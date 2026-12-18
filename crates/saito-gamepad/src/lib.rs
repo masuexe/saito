@@ -56,18 +56,10 @@ use platform::system;
 
 /// A gamepad button.
 ///
-/// Mirrors SDL3's standard layout 1:1, which the browser's "standard
-/// gamepad" mapping also follows — beyond the usual Xbox/PS
-/// face/shoulder/d-pad set this covers the extras on fancier pads: the
-/// `Misc*` share/capture-style buttons, the four back paddles, and the
-/// touchpad click. A browser only ever reports the first seventeen of
-/// these, since its standard mapping stops at `Guide`.
-///
-/// Triggers are **not** buttons here: SDL reports them as axes, so they
-/// come through [`Axis::TriggerLeft`] / [`Axis::TriggerRight`]. The web
-/// backend converts — the browser calls them buttons 6 and 7, but they
-/// carry an analog `value`, so they are forwarded as axis motion to keep
-/// one contract across backends.
+/// Covers SDL3's standard layout, including share/capture, back paddles
+/// and touchpad click. Backends report analog triggers through
+/// [`Axis::TriggerLeft`] and [`Axis::TriggerRight`]. The last two button
+/// names let callers bind those axes as digital inputs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Button {
     South, // A on Xbox, X on PS
@@ -96,6 +88,8 @@ pub enum Button {
     RightPaddle2,
     LeftPaddle2,
     Touchpad,
+    LeftTrigger,
+    RightTrigger,
 }
 
 /// A gamepad analog axis, mirroring SDL3's naming. Values are

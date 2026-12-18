@@ -4,89 +4,7 @@
 import { Theme, I18n } from "../../theme.slint";
 import { Shell, PadControlPos, PadLayout, PadMath } from "../../shell.slint";
 
-component DraggablePadKey inherits Rectangle {
-    in property <int> index;
-    in property <int> selected;
-    in property <string> label;
-    in property <bool> round;
-    in property <bool> over;
-    in property <length> container-w;
-    in property <length> container-h;
-    in property <length> min-y;
-    in property <length> base-x;
-    in property <length> base-y;
-    in property <length> base-w;
-    in property <length> base-h;
-    in property <PadControlPos> pos;
-    in property <length> font-size: 16px;
-    callback select(int);
-    callback dragged(int, float, float);
-    callback commit();
-
-    property <bool> is-selected: root.selected == root.index;
-    property <length> avail-h: max(24px, root.container-h - root.min-y);
-    property <bool> dragging;
-    property <length> grab-x;
-    property <length> grab-y;
-    property <length> origin-x;
-    property <length> origin-y;
-
-    width: root.round ? PadMath.fit-square(root.base-w, root.pos.scale, root.container-w, root.avail-h) : PadMath.fit-w(root.base-w, root.pos.scale, root.container-w);
-    height: root.round ? self.width : PadMath.fit-h(root.base-h, root.pos.scale, root.avail-h);
-    x: PadMath.place-x(root.base-x, root.base-w, self.width, root.pos.dx, root.container-w);
-    y: PadMath.place-y(root.base-y, root.base-h, self.height, root.pos.dy, root.min-y, root.container-h);
-
-    Rectangle {
-        background: root.dragging ? Theme.line : Theme.raised;
-        border-width: root.is-selected ? 2px : 1px;
-        border-color: root.is-selected ? Theme.cursor : Theme.line;
-        border-radius: root.round ? self.width / 2 : 0px;
-        opacity: !root.over ? 1 : root.dragging ? 0.8 : 0.45;
-    }
-
-    if root.is-selected: Rectangle {
-        background: Theme.tint;
-        border-radius: root.round ? self.width / 2 : 0px;
-    }
-
-    Text {
-        text: root.label;
-        color: Theme.text;
-        font-family: "Chakra Petch";
-        font-size: root.font-size;
-        font-weight: 700;
-        horizontal-alignment: center;
-        vertical-alignment: center;
-    }
-
-    hit := TouchArea {
-        mouse-cursor: root.dragging ? MouseCursor.grabbing : MouseCursor.grab;
-        pointer-event(e) => {
-            if e.kind == PointerEventKind.down {
-                root.select(root.index);
-                root.dragging = true;
-                root.grab-x = self.absolute-position.x + self.mouse-x;
-                root.grab-y = self.absolute-position.y + self.mouse-y;
-                root.origin-x = root.x;
-                root.origin-y = root.y;
-            } else if e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel {
-                if root.dragging {
-                    root.dragging = false;
-                    root.commit();
-                }
-            }
-        }
-        moved => {
-            if root.dragging {
-                root.dragged(
-                    root.index,
-                    PadMath.invert-dx(root.base-x, root.base-w, root.width, root.origin-x + (self.absolute-position.x + self.mouse-x) - root.grab-x, root.container-w),
-                    PadMath.invert-dy(root.base-y, root.base-h, root.height, root.origin-y + (self.absolute-position.y + self.mouse-y) - root.grab-y, root.min-y, root.container-h),
-                );
-            }
-        }
-    }
-}
+import { DraggablePadKey, LandscapeActions } from "../pad_controls.slint";
 
 component DraggableDPadKey inherits Rectangle {
     in property <length> glyph;
@@ -270,6 +188,9 @@ component EditorToolbar inherits Rectangle {
     in property <bool> landscape;
     in property <string> selected-name;
     in property <float> selected-scale;
+    in property <bool> action-selected;
+    in property <bool> action-hidden;
+    callback toggle-action();
     callback scale-by(float);
     callback reset();
     callback rotate();
@@ -330,6 +251,12 @@ component EditorToolbar inherits Rectangle {
                 vertical-alignment: center;
                 horizontal-stretch: 1;
                 overflow: elide;
+            }
+
+            if root.action-selected: EditorActionBtn {
+                width: 58px;
+                text: root.action-hidden ? @tr("Show") : @tr("Hide");
+                clicked => { root.toggle-action(); }
             }
 
             EditorActionBtn {
@@ -397,6 +324,7 @@ export component TouchLayoutEditor inherits Rectangle {
     callback select(int);
     callback move(bool, int, float, float);
     callback scale-by(bool, int, float);
+    callback toggle-action(int);
     callback reset(bool);
     callback rotate();
     callback commit();
@@ -431,6 +359,9 @@ export component TouchLayoutEditor inherits Rectangle {
         if idx == 7 {
             return "B+←";
         }
+        if idx == 9 { return @tr("Pad"); }
+        if idx == 10 { return @tr("Portrait"); }
+        if idx == 11 { return @tr("Menu"); }
         return "M";
     }
 
@@ -459,7 +390,12 @@ export component TouchLayoutEditor inherits Rectangle {
         if idx == 7 {
             return PadMath.safe-scale(lay.back-special.scale);
         }
+        if idx >= 9 { return PadMath.safe-scale(root.action-pos(idx).scale); }
         return PadMath.safe-scale(lay.modern.scale);
+    }
+
+    pure function action-pos(idx: int) -> PadControlPos {
+        return idx == 9 ? root.active-layout.pad-toggle : idx == 10 ? root.active-layout.rotate : root.active-layout.menu;
     }
 
     // ---- Portrait preview ---------------------------------------------------------------------------------
@@ -784,47 +720,6 @@ export component TouchLayoutEditor inherits Rectangle {
             border-color: Theme.line.with-alpha(0.7);
         }
 
-        // Anchored non-movable MENU & PAD placeholders matching `BattleScreen` / `TouchOverlay`.
-        Rectangle {
-            x: (parent.width - self.width) / 2;
-            y: over-area.foot-y;
-            width: 21 * over-area.u;
-            height: 8.5 * over-area.u;
-            background: Theme.raised.with-alpha(0.25);
-            border-width: 1px;
-            border-color: Theme.line.with-alpha(0.4);
-            Text {
-                text: I18n.upper(@tr("Menu"));
-                color: Theme.muted;
-                font-family: Theme.display;
-                font-size: over-area.text-size * 0.8;
-                font-weight: Theme.display-bold;
-                horizontal-alignment: center;
-                vertical-alignment: center;
-                opacity: 0.7;
-            }
-        }
-
-        Rectangle {
-            x: 3 * over-area.u;
-            y: parent.height - 3 * over-area.u - self.height;
-            width: 12 * over-area.u;
-            height: 8.5 * over-area.u;
-            background: Theme.raised.with-alpha(0.25);
-            border-width: 1px;
-            border-color: Theme.line.with-alpha(0.4);
-            Text {
-                text: I18n.upper(@tr("Pad"));
-                color: Theme.muted;
-                font-family: Theme.display;
-                font-size: 3.4 * over-area.u;
-                font-weight: Theme.display-bold;
-                horizontal-alignment: center;
-                vertical-alignment: center;
-                opacity: 0.7;
-            }
-        }
-
         DraggablePadKey {
             index: 3;
             selected: root.selected;
@@ -1049,12 +944,26 @@ export component TouchLayoutEditor inherits Rectangle {
             }
         }
 
+        LandscapeActions {
+            width: parent.width;
+            height: parent.height;
+            left-gutter: max(0px, (parent.width - parent.height * 3 / 2) / 2);
+            editing: true;
+            selected: root.selected;
+            select(i) => { root.select(i); }
+            dragged(i, dx, dy) => { root.move(true, i, dx, dy); }
+            commit => { root.commit(); }
+        }
+
         // Floating toolbar anchored at top center above the pad controls so Reset/Done stay reachable.
         EditorToolbar {
             width: min(336px, parent.width - 16px);
             x: (parent.width - self.width) / 2;
             y: 8px;
             landscape: true;
+            action-selected: root.selected >= 9;
+            action-hidden: root.action-pos(root.selected).hidden;
+            toggle-action => { root.toggle-action(root.selected); }
             selected-name: root.control-name(root.selected);
             selected-scale: root.control-scale(root.active-layout, root.selected);
             scale-by(d) => {

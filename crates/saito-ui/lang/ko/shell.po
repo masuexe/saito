@@ -330,14 +330,14 @@ msgstr "{}의 리플레이입니다"
 msgid "Pick {} to watch it."
 msgstr "시청하려면 {}을(를) 선택하세요."
 
-msgid "Video export needs ffmpeg. Install it, then try again."
-msgstr "동영상 내보내기에는 ffmpeg가 필요합니다. 설치한 후 다시 시도하세요."
+msgid "Could not start ffmpeg. Check its path and permissions, then restart saito."
+msgstr "ffmpeg를 시작할 수 없습니다. 경로와 실행 권한을 확인한 다음 saito를 다시 시작하세요."
 
-msgid "Video export needs ffmpeg"
-msgstr "ffmpeg가 필요합니다"
+msgid "Could not start ffmpeg"
+msgstr "ffmpeg를 시작할 수 없습니다"
 
-msgid "Install it, then try again."
-msgstr "설치한 후 다시 시도하세요."
+msgid "Check its path and permissions, then restart saito."
+msgstr "경로와 실행 권한을 확인한 다음 saito를 다시 시작하세요."
 
 msgid "The video's file couldn't be written. Check the folder and the space left."
 msgstr "동영상 파일을 저장할 수 없습니다. 폴더 권한과 남은 용량을 확인하세요."

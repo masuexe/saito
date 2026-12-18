@@ -38,6 +38,8 @@ export enum PadButton {
     west,
     north,
     shoulders,
+    left-trigger,
+    right-trigger,
     start,
     select,
 }
@@ -138,9 +140,10 @@ export struct PadControlPos {
     dx: float,
     dy: float,
     scale: float,
+    hidden: bool,
 }
 
-// Custom virtual touch pad layout for all nine movable controls in one orientation.
+// Custom virtual touch pad layout for one orientation.
 export struct PadLayout {
     dpad: PadControlPos,
     a: PadControlPos,
@@ -151,6 +154,9 @@ export struct PadLayout {
     start: PadControlPos,
     back-special: PadControlPos,
     modern: PadControlPos,
+    pad-toggle: PadControlPos,
+    rotate: PadControlPos,
+    menu: PadControlPos,
 }
 
 // Pure geometry helpers shared by the live battle pad and the Settings layout editor.
@@ -693,7 +699,7 @@ export global Errors {
             return @tr("The content this replay was made with isn't available, so it can't be played.");
         }
         if kind == ErrorKind.no-ffmpeg {
-            return @tr("Video export needs ffmpeg. Install it, then try again.");
+            return @tr("Could not start ffmpeg. Check its path and permissions, then restart saito.");
         }
         if kind == ErrorKind.cant-write-video {
             return @tr("The video's file couldn't be written. Check the folder and the space left.");
@@ -816,7 +822,7 @@ export global Errors {
             return @tr("Content not available");
         }
         if kind == ErrorKind.no-ffmpeg {
-            return @tr("Video export needs ffmpeg");
+            return @tr("Could not start ffmpeg");
         }
         if kind == ErrorKind.cant-write-video {
             return @tr("The video's file couldn't be written");
@@ -924,7 +930,7 @@ export global Errors {
             return @tr("The content this replay was made with isn't available, so it can't be played.");
         }
         if kind == ErrorKind.no-ffmpeg {
-            return @tr("Install it, then try again.");
+            return @tr("Check its path and permissions, then restart saito.");
         }
         if kind == ErrorKind.cant-write-video {
             return @tr("Check the folder and the space left.");
@@ -1714,7 +1720,11 @@ component Dpad inherits Rectangle {
 export component HintView inherits Rectangle {
     in property <Hint> hint;
     property <bool> face: root.hint.pad == PadButton.south || root.hint.pad == PadButton.east || root.hint.pad == PadButton.west || root.hint.pad == PadButton.north;
-    property <string> pad-cap: root.hint.pad == PadButton.start ? "START" : (root.hint.pad == PadButton.select ? "SELECT" : (root.hint.pad == PadButton.shoulders ? "L" : ""));
+    property <string> pad-cap: root.hint.pad == PadButton.start ? "START"
+        : root.hint.pad == PadButton.select ? "SELECT"
+        : root.hint.pad == PadButton.left-trigger ? "L2"
+        : root.hint.pad == PadButton.right-trigger ? "R2"
+        : root.hint.pad == PadButton.shoulders ? "L" : "";
     property <length> glyph: Nav.pad && (root.face || root.hint.pad == PadButton.move) ? 25px : 0px;
     property <bool> shown: Nav.pad ? root.hint.pad != PadButton.none : root.hint.key != "";
     width: root.shown ? label.x + label.preferred-width : 0px;
