@@ -60,6 +60,8 @@ local cursor = new.kind {
             c.mode = 2
             me:set_lifecycle("update")
         end
+        me.flip = user.flip
+        me.sprite:set_flip(bit32.bxor(me.alliance, user.flip))
         local other = target(user)
         local mode = if other then 1 else 0
         if c.mode ~= mode then
