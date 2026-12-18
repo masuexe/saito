@@ -137,6 +137,10 @@ function api.clear_guts_mg_armor(side: number)
     api.state(side).guts_mg_armor = 0
 end
 
+function api.virus_feed(side: number): { number }
+    return rules.setup_of(side).virus_feed
+end
+
 function api.version(side: number): string
     return rules.setup_of(side).version
 end

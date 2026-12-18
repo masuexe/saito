@@ -91,10 +91,15 @@ pub fn ready_battle_at(
     let side = builds
         .new_build(content, group)
         .unwrap_or_else(|e| panic!("new_build({game}, {group:?}): {e}"));
-    let mut m = Match {
+    let m = Match {
         sides: [side.clone(), side],
         ..Match::empty(content, game).unwrap()
     };
+    ready_match(content, m, starts)
+}
+
+pub fn ready_match(content: &Arc<Content>, mut m: Match, starts: Option<[(u8, u8); 2]>) -> Battle {
+    let game = &m.game;
     let stage = pick_flat_stage(content, game);
     m.rounds[0].stage = Some(stage);
     let mut arena = shooting_range(content, stage);

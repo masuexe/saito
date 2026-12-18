@@ -1,0 +1,253 @@
+import { Theme } from "../../theme.slint";
+import { Shell, Hint, PadButton } from "../../shell.slint";
+import { PanelBack, Label, Button, ButtonKind, ListView, RowTouch, ScrollPage } from "../../widgets.slint";
+
+export struct VirusTier {
+    picture: image,
+    label: string,
+    base: int,
+    feed: int,
+}
+
+export global VirusesView {
+    in property <[string]> families;
+    in property <int> selected;
+    in property <[VirusTier]> tiers;
+    in property <int> used;
+    in property <bool> at-default;
+    in property <string> problem;
+    out property <string> status: @tr("{} / 100 BugFrags", self.used);
+    out property <[Hint]> hints: [
+        { key: "↑↓←→", pad: PadButton.move, text: @tr("Move") },
+        { key: Shell.key-a, pad: Shell.pad-a, text: @tr("Select") },
+        { key: Shell.key-l, key2: Shell.key-r, pad: PadButton.shoulders, text: @tr("Tab") },
+        { key: Shell.key-b, pad: Shell.pad-b, text: @tr("Back") },
+    ];
+}
+
+component TierLine inherits Rectangle {
+    in property <VirusTier> tier;
+    in property <int> index;
+    in property <bool> heading;
+    property <bool> narrow: self.width < 510px;
+    property <length> slot: min(root.start * 0.52, 88px);
+    property <length> controls: root.narrow ? 136px : clamp(root.width * 0.27, 178px, 250px);
+    property <length> damage: root.narrow ? 66px : max(root.width * 0.17, 98px);
+    property <length> start: root.width - root.damage - root.controls;
+    property <length> btn: root.narrow ? 42px : 54px;
+    property <length> bheight: Theme.handheld ? 40px : 32px;
+    background: root.heading ? transparent : Theme.raised;
+    if !root.heading: Image {
+        x: 5px + (root.slot - self.width) / 2;
+        width: root.slot * 0.8;
+        y: (parent.height - self.height) / 2;
+        height: (parent.height - 4px) * 0.8;
+        source: root.tier.picture;
+        image-fit: contain;
+        image-rendering: pixelated;
+    }
+    Label {
+        x: root.heading ? 8px : root.slot + (root.narrow ? 10px : 16px);
+        width: (root.narrow || root.heading ? root.start : 138px) - self.x;
+        text: root.heading ? @tr("Virus") : root.tier.label;
+        font-size: root.heading ? 12px : 16px;
+        color: root.heading ? Theme.muted : Theme.text;
+    }
+    if !root.narrow: Label {
+        x: 138px;
+        width: root.start - self.x;
+        horizontal-alignment: center;
+        font-size: root.heading ? 12px : 16px;
+        text: root.heading ? @tr("Base + bonus") : root.tier.base + " + " + root.tier.feed;
+    }
+    if !root.heading: Button {
+        x: root.start;
+        y: (root.height - self.height) / 2 - 1px;
+        width: root.btn;
+        height: root.bheight;
+        compact: true;
+        tight: true;
+        nav: "feed.less";
+        nav-index: root.index;
+        text: "−5";
+        enabled: root.tier.feed >= 5;
+    }
+    Label {
+        x: root.start;
+        width: root.controls;
+        horizontal-alignment: center;
+        text: root.heading ? @tr("BugFrags") : root.tier.feed;
+        color: root.heading ? Theme.muted : Theme.text;
+        font-size: root.heading ? 12px : 18px;
+    }
+    if !root.heading: Button {
+        x: root.start + root.controls - root.btn;
+        y: (root.height - self.height) / 2 - 1px;
+        width: root.btn;
+        height: root.bheight;
+        compact: true;
+        tight: true;
+        nav: "feed.more";
+        nav-index: root.index;
+        kind: ButtonKind.main;
+        text: "+5";
+        enabled: VirusesView.used < 100;
+    }
+    Label {
+        x: root.width - root.damage;
+        width: root.damage;
+        text: root.heading ? @tr("Power") : root.tier.base + root.tier.feed;
+        color: root.heading ? Theme.muted : Theme.detail;
+        font-size: root.heading ? 12px : 21px;
+        horizontal-alignment: center;
+    }
+}
+
+export component VirusesTab inherits Rectangle {
+    property <bool> narrow: self.width < 660px;
+    property <length> sidebar: root.narrow ? 0px : min(218px, self.width * 0.23);
+    property <length> inset: root.narrow ? 6px : 14px;
+    if !root.narrow: Rectangle {
+        x: 0px;
+        y: 0px;
+        height: root.height;
+        width: root.sidebar - 10px;
+        PanelBack { }
+        Label {
+            x: 14px;
+            y: 0px;
+            width: parent.width - 22px;
+            height: 40px;
+            text: @tr("Virus families");
+            font-size: 15px;
+            color: Theme.text;
+        }
+        list := ListView {
+            x: 5px;
+            y: 39px;
+            width: parent.width - 10px;
+            height: parent.height - 45px;
+            nav: "feed.family";
+            count: VirusesView.families.length;
+            chosen: VirusesView.selected;
+            row-height: clamp((self.height - 16px) / 9, Theme.list-row, 57px);
+            for i in list.shown: Rectangle {
+                property <int> idx: i + list.first;
+                y: self.idx * list.pitch;
+                width: list.row-width;
+                height: list.row-height;
+                background: self.idx == VirusesView.selected ? Theme.raised-hover : touch.has-hover ? Theme.raised : transparent;
+                if self.idx == VirusesView.selected: Rectangle { x: 0px; width: 4px; background: Theme.detail; }
+                Label {
+                    x: 14px;
+                    width: parent.width - 20px;
+                    text: VirusesView.families[parent.idx];
+                    font-size: 16px;
+                    color: parent.idx == VirusesView.selected ? Theme.detail : Theme.text;
+                }
+                touch := RowTouch {
+                    nav: "feed.family";
+                    nav-index: parent.idx;
+                    height: list.row-hit-height(parent.idx);
+                }
+            }
+        }
+    }
+    pane := Rectangle {
+        x: root.sidebar;
+        width: root.width - self.x;
+        property <bool> short: !root.narrow && self.height < 400px;
+        property <length> head: root.narrow ? 94px : self.short ? 56px : 76px;
+        property <length> inner: self.width - 2 * root.inset;
+        PanelBack { }
+        if root.narrow: Button {
+            x: 9px; y: 5px; width: 46px; height: 36px;
+            text: "‹"; nav: "feed.prev"; compact: true;
+        }
+        if root.narrow: Button {
+            x: parent.width - self.width - 9px; y: 5px; width: 46px; height: 36px;
+            text: "›"; nav: "feed.next"; compact: true;
+        }
+        Label {
+            x: root.narrow ? 56px : root.inset;
+            y: 5px;
+            width: root.narrow ? parent.width - 112px : parent.width * 0.4;
+            height: 36px;
+            text: VirusesView.families[VirusesView.selected];
+            horizontal-alignment: root.narrow ? center : left;
+            font-size: 19px;
+            color: Theme.text;
+        }
+        Label {
+            x: root.inset;
+            y: root.narrow ? 43px : 5px;
+            width: pane.inner;
+            height: 32px;
+            horizontal-alignment: root.narrow ? center : right;
+            text: @tr("{} / 100 BugFrags", VirusesView.used) + "    " + @tr("{} left", 100 - VirusesView.used);
+            font-size: 15px;
+            color: Theme.secondary-text;
+        }
+        for i in 20: Rectangle {
+            x: root.inset + (pane.inner + 3px) / 20 * i;
+            y: pane.head - (pane.short ? 19px : 24px);
+            height: pane.short ? 7px : 11px;
+            width: (pane.inner + 3px) / 20 - 3px;
+            background: i * 5 < VirusesView.used ? @linear-gradient(180deg, Theme.bar-end, Theme.bar-start) : Theme.inset;
+            border-color: Theme.line;
+            border-width: 1px;
+        }
+        TierLine {
+            x: root.inset;
+            y: pane.head - 10px;
+            height: 28px;
+            width: scroll.view-width;
+            heading: true;
+        }
+        scroll := ScrollPage {
+            nav: "feed.scroll";
+            x: root.inset;
+            y: pane.head + 18px;
+            width: pane.inner;
+            height: parent.height - self.y - (pane.short ? 50px : 62px);
+            property <length> pitch: clamp((self.height - 1px) / max(1, VirusesView.tiers.length), pane.short ? 48px : 56px, 92px);
+            content-height: self.pitch * VirusesView.tiers.length;
+            for tier[i] in VirusesView.tiers: TierLine {
+                tier: tier;
+                index: i;
+                y: i * scroll.pitch;
+                width: scroll.view-width;
+                height: scroll.pitch - 5px;
+            }
+        }
+        if pane.inner > 570px: Label {
+            x: root.inset;
+            y: clear.y;
+            height: clear.height;
+            width: reset.x - 2 * root.inset;
+            text: VirusesView.problem != "" ? VirusesView.problem : @tr("5 BugFrags = +5 power");
+            color: VirusesView.problem != "" ? Theme.bad : Theme.muted;
+            font-size: 13px;
+        }
+        reset := Button {
+            x: clear.x - self.width - 10px;
+            y: clear.y;
+            width: min(pane.inner / 2 - 6px, 156px);
+            height: 38px;
+            text: @tr("Restore defaults");
+            nav: "feed.reset";
+            tight: true;
+            enabled: !VirusesView.at-default;
+        }
+        clear := Button {
+            x: parent.width - root.inset - self.width;
+            y: parent.height - (pane.short ? 44px : 51px);
+            width: min(pane.inner / 2 - 6px, 134px);
+            height: 38px;
+            text: @tr("Take all back");
+            nav: "feed.clear";
+            tight: true;
+            enabled: VirusesView.used > 0;
+        }
+    }
+}

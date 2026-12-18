@@ -615,6 +615,7 @@ fn all() -> Vec<Box<dyn Tab>> {
         Box::new(super::navicust::Navicust::default()),
         Box::new(super::patch_cards::PatchCards::default()),
         Box::new(super::auto_battle::AutoBattle::default()),
+        Box::new(super::viruses::Viruses::default()),
     ]
 }
 
@@ -651,6 +652,7 @@ fn name(tab: EditorTab) -> &'static str {
         EditorTab::PatchCards => "builds.patch-cards",
         EditorTab::AutoBattle => "builds.auto-battle",
         EditorTab::Party => "builds.party",
+        EditorTab::Viruses => "builds.viruses",
     }
 }
 
@@ -2229,6 +2231,7 @@ mod tests {
         let four = [EditorTab::Navi, EditorTab::Folder, EditorTab::Navicust, EditorTab::PatchCards];
         let five = [EditorTab::Navi, EditorTab::Folder, EditorTab::Navicust, EditorTab::PatchCards, EditorTab::AutoBattle];
         let six = [EditorTab::Navi, EditorTab::Party, EditorTab::Folder, EditorTab::Navicust, EditorTab::PatchCards, EditorTab::AutoBattle];
+        assert_eq!(tabs(&saito_match::testing::exe3_content()), [EditorTab::Navi, EditorTab::Folder, EditorTab::Navicust, EditorTab::Viruses]);
         assert_eq!(tabs(&exe6_content()), four);
         assert_eq!(tabs(&exe5_content()), six);
         assert_eq!(tabs(&exe4_content()), five);

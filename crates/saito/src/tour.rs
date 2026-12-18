@@ -389,6 +389,7 @@ fn walk(steps: &mut Vec<(u64, Step)>, lang: &'static str, size: &'static str) {
     match std::env::var("SAITO_TOUR_ONLY").as_deref() {
         Ok("play-overview") => return builds::overview(&mut add, &shot, size),
         Ok("quick-play") => return quick::steps(&mut add, &shot, size),
+        Ok("viruses") => return build_tabs::virus_steps(&mut add, &shot, size),
         Ok("play") => return crate::screens::play::tour::steps(&mut add, &shot, size == "phone"),
         Ok("replays") => return replays::steps(&mut add, lang, size),
         Ok("queue") => return replays::queue_steps(&mut add, lang, size),

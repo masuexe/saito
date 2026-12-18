@@ -28,6 +28,7 @@ pub mod navi;
 pub mod navicust;
 pub mod pa_recipes;
 pub mod party;
+pub mod viruses;
 pub mod patch_cards;
 
 #[derive(Default)]

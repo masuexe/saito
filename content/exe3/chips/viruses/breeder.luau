@@ -1,45 +1,48 @@
 --!strict
--- The GBA battle saves have all tiers captured, with 100 BugFrags per family.
--- Freeze the two distributions in content so both consoles and replays agree.
--- Rows follow controller vkind, not the order in the save. Each tier's damage
--- uses 0x0800D764 + 5 * floor(feed / 5). The weights are from 0x0800D793.
 local api = require("../../rules/api")
-
--- ready is the first selection tick, counting the first entrance update as
--- tick zero. Each ROM timer has an initialization tick before its countdown.
-type Family = {
-    base: { number }, white: { number }, blue: { number },
-    period: number, weights: { number }?, ready: number, marker_z: number,
-}
-
-local families: { Family } = {
-    -- Mettaur
-    { base = { 40, 80, 120, 150 }, white = { 60, 30, 10, 0 }, blue = { 80, 20, 0, 0 }, period = 4, weights = { 8, 4, 2, 1 }, ready = 85, marker_z = 30 },
-    -- Bunny
-    { base = { 60, 90, 140, 160 }, white = { 40, 20, 0, 40 }, blue = { 90, 10, 0, 0 }, period = 3, weights = { 4, 4, 4, 4 }, ready = 48, marker_z = 30 },
-    -- Spikey
-    { base = { 50, 80, 120, 170 }, white = { 50, 20, 0, 30 }, blue = { 50, 20, 0, 30 }, period = 2, weights = { 7, 4, 3, 2 }, ready = 34, marker_z = 30 },
-    -- Swordy
-    { base = { 120, 120, 120, 120 }, white = { 25, 25, 25, 25 }, blue = { 80, 20, 0, 0 }, period = 9, ready = 48, marker_z = 46 },
-    -- Jelly
-    { base = { 50, 80, 80, 150 }, white = { 60, 20, 20, 0 }, blue = { 60, 20, 20, 0 }, period = 4, ready = 28, marker_z = 50 },
-    -- Mushy
-    { base = { 60, 80, 100, 120 }, white = { 50, 30, 20, 0 }, blue = { 60, 40, 0, 0 }, period = 18, weights = { 4, 4, 4, 4 }, ready = 32, marker_z = 40 },
-    -- Momogra
-    { base = { 90, 120, 150, 200 }, white = { 30, 30, 30, 10 }, blue = { 70, 30, 0, 0 }, period = 8, weights = { 4, 4, 4, 4 }, ready = 13, marker_z = 30 },
-    -- KillrEye
-    { base = { 100, 100, 100, 150 }, white = { 0, 50, 50, 0 }, blue = { 100, 0, 0, 0 }, period = 10, ready = 28, marker_z = 50 },
-    -- Scuttlst
-    { base = { 100, 150, 200, 130, 100, 200 }, white = { 0, 0, 0, 0, 0, 100 }, blue = { 0, 50, 0, 0, 50, 0 }, period = 4, ready = 28, marker_z = 50 },
-}
-
+local families = require("./families")
 local breeder = {}
 breeder.families = families
+breeder.slots = 38
 
+function breeder.validate(side: number, problem: (p: SetupProblem) -> ())
+    local feed = api.virus_feed(side)
+    if #feed == 0 then
+        return
+    end
+    if #feed ~= breeder.slots then
+        problem({ kind = "invalid", field = "virus_feed", text = "virus_feed needs one amount per tier (38 total)" })
+        return
+    end
+    local index = 0
+    for _, family in families do
+        local total = 0
+        for _ in family.base do
+            index += 1
+            local amount = feed[index]
+            total += amount
+            if amount % 5 ~= 0 or total > 100 then
+                problem({ kind = "invalid", field = "virus_feed", entry = index,
+                    text = family.chip .. ": allocate BugFrags in steps of 5, up to 100 per family" })
+                return
+            end
+        end
+    end
+end
+
+-- A6BE 0x0800D764 + 5 * floor(feed / 5). An omitted list keeps the
+-- version default. An explicit all-zero allocation leaves every tier unfed.
 function breeder.damage(side: number, kind: number, tier: number): number
     local family = families[kind]
-    local feed = if api.version(side) == "blue" then family.blue else family.white
-    return family.base[tier + 1] + (feed[tier + 1] // 5) * 5
+    local feed = api.virus_feed(side)
+    local amount: number
+    if #feed == breeder.slots then
+        amount = feed[(kind - 1) * 4 + tier + 1]
+    else
+        local defaults = if api.version(side) == "blue" then family.blue else family.white
+        amount = defaults[tier + 1]
+    end
+    return family.base[tier + 1] + (amount // 5) * 5
 end
 
 function breeder.preview(kind: number): (number, Chip) -> number

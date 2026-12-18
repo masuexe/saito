@@ -5,7 +5,7 @@
 
 use crate::games::Ready;
 use saito_battle::content::{ChipClass, ChipFamily};
-use saito_content_api::{ChipHandle, FormHandle, NaviHandle};
+use saito_content_api::{ChipHandle, FormHandle, NaviHandle, SpriteId};
 use saito_match::build::Face;
 use saito_match::capabilities;
 use saito_render::graphics::GameGraphics;
@@ -14,6 +14,17 @@ use slint::{Rgba8Pixel, SharedPixelBuffer};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
+
+/// The same pose, weapon and palette that the summon uses during battle.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
+pub struct VirusPose {
+    pub sprite: SpriteId,
+    pub blade: Option<SpriteId>,
+    pub anim: u8,
+    pub palette: u8,
+    pub flip: bool,
+    pub ground_shadow: bool,
+}
 
 /// A game's pictures, made as they are asked for.
 pub struct Pictures {
@@ -28,6 +39,7 @@ pub struct Pictures {
     navis: RefCell<HashMap<NaviHandle, slint::Image>>,
     shown: RefCell<HashMap<Face, slint::Image>>,
     preview_height: Cell<Option<usize>>,
+    viruses: RefCell<HashMap<VirusPose, slint::Image>>,
 }
 
 /// An RGBA picture as the window shows one (none: an empty image).
@@ -88,7 +100,40 @@ impl Pictures {
             navis: Default::default(),
             shown: Default::default(),
             preview_height: Cell::new(None),
+            viruses: Default::default(),
         }
+    }
+
+    /// Compose the parts at their battle origins, facing the left of the editor.
+    pub fn virus(&self, pose: VirusPose) -> slint::Image {
+        kept(&self.viruses, pose, || {
+            let graphics = self.graphics.view();
+            let layer = |sprite, shadow| pictures::sprite_layer(&graphics, self.ready.content(), sprite, pose.anim, pose.palette, shadow);
+            let (mut body, x, y) = layer(pose.sprite, pose.ground_shadow)?;
+            if let Some((blade, bx, by)) = pose.blade.and_then(|s| layer(s, false)) {
+                let (left, top) = (x.min(bx), y.min(by));
+                let width = ((x - left) as u32 + body.width).max((bx - left) as u32 + blade.width);
+                let height = ((y - top) as u32 + body.height).max((by - top) as u32 + blade.height);
+                let mut rgba = vec![0; (width * height * 4) as usize];
+                for (part, px, py) in [(&body, x, y), (&blade, bx, by)] {
+                    for (i, pixel) in part.rgba.chunks_exact(4).enumerate() {
+                        if pixel[3] != 0 {
+                            let col = (px - left) as u32 + i as u32 % part.width;
+                            let row = (py - top) as u32 + i as u32 / part.width;
+                            let at = ((row * width + col) * 4) as usize;
+                            rgba[at..at + 4].copy_from_slice(pixel);
+                        }
+                    }
+                }
+                body = Image { width, height, rgba };
+            }
+            if pose.flip {
+                for row in body.rgba.as_chunks_mut::<4>().0.chunks_exact_mut(body.width as usize) {
+                    row.reverse();
+                }
+            }
+            Some(body)
+        })
     }
 
     /// Keep all forms on a common baseline. EXE1–3 and OSS share a canvas
