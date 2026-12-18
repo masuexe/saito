@@ -1559,8 +1559,10 @@ export component BattleScreen inherits Rectangle {
         nav: "pad.rotate";
     }
 
-    // Always offer the pad toggle when the virtual pad is off.
-    if root.overlay-no-pad: Rectangle {
+    // iOS has neither Android Back nor the portrait shortcut. If both exits
+    // are hidden, keep the gutter toggle so a tap can reveal the menu.
+    if root.overlay-no-pad || (root.overlay && !Shell.can-rotate
+        && Shell.landscape-pad-layout.pad-toggle.hidden && Shell.landscape-pad-layout.menu.hidden): Rectangle {
         property <length> u: min(root.overlay-u, PadMath.gutter-width(root.left-gutter, root.overlay-u) / 12);
         x: PadMath.gutter-inset(root.left-gutter, self.width, root.overlay-u);
         y: parent.height - 3 * root.overlay-u - self.height;
