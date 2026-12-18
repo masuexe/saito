@@ -1090,6 +1090,50 @@ mod tests {
 
         let hd = Enhancements { hud: true, text: true, ..Enhancements::NONE };
 
+        // In the target menu a navi's extra layer flashes with its body.
+        // Compare against the same frame with only that layer hidden.
+        for key in ["bass", "fireman", "knightman"] {
+            let mut round = setup.clone();
+            let navi = content.defs.navi_by_key(key).unwrap();
+            for stats in &mut round.navi_stats {
+                stats.navi = navi;
+                stats.hp = content.navi(navi).fresh.unwrap().hp;
+                stats.max_hp = stats.hp;
+            }
+            let mut game = Battle::new(round, content.clone());
+            renderer.problems.recheck();
+            let mut seen = [false; 2];
+            for _ in 0..400 {
+                step(&mut game, 0, 0);
+                let Some((target, white)) = game.tactics_highlighted_target(0) else { continue };
+                if seen[white as usize] || game.tactics.as_ref().unwrap().sides[0].phase != TacticsPhase::Target {
+                    continue;
+                }
+                assert_eq!(Some(target), game.player(1));
+                let overlay = game.objects.get(target).related[1].expect("navi overlay");
+                assert_eq!(game.objects.get(overlay).related[0], Some(target));
+                let mut hidden = game.clone();
+                hidden.objects.get_mut(overlay).set_visible(false);
+                let normal = renderer.render(&game, [None, None]).pixels;
+                let bare = renderer.render(&hidden, [None, None]).pixels;
+                let mut changed = normal.iter().zip(bare).filter_map(|(&a, b)| (a != b).then_some(a)).peekable();
+                assert!(changed.peek().is_some(), "{key}: missing layer");
+                assert_eq!(changed.all(|pixel| pixel & 0x7fff == 0x7fff), white, "{key}: target shade");
+                let phase = if white { "flash" } else { "normal" };
+                renderer.set_strings(zh.clone());
+                renderer.set_enhancements(Enhancements { text: true, ..Enhancements::NONE }, Some(vfont.clone()));
+                dump(&mut renderer, &game, &format!("target_{key}_{phase}"));
+                renderer.set_enhancements(Enhancements::NONE, None);
+                renderer.set_strings(None);
+                seen[white as usize] = true;
+                if seen == [true, true] {
+                    break;
+                }
+            }
+            assert_eq!(seen, [true, true], "{key}: tactics highlight");
+            assert!(renderer.problems.is_empty(), "{key}: {:?}", renderer.problems.lines());
+        }
+
         // Exercise the actual navi sheets, portraits, emblems and weapon animations.
         // IDs 13 and 14 have no playable sprite in BR4J.
         for key in [
