@@ -2,7 +2,7 @@
 -- The NaviCust programs' B+Left specials, EXE4's weapon routines NaviStats +0x0C names (the table at 0x0800CA7C):
 --
 -- - Shield (`megaman/shield`, routine 0x25, 0x0800CF88): EXE4's guard (action 0x25, lib/guard) as the Shield
---   program's (variant 3: it counters nothing), no damage, 20 ticks behind the shield's look row 2 (animation 4);
+--   program's (variant 3: it counters nothing), no damage, 60 ticks behind the shield's look row 2 (animation 4);
 -- - Reflect (`megaman/reflect`, routine 0x26, 0x0800CFA8): the guard as the Reflect program's (variant 4: a hit it
 --   turns aside is fired back as the charged shot's projectile), 100 damage, 20 ticks behind look row 1 (animation
 --   2); its routine sets the B+Left special's cooldown to 40 as it starts (AIAttackVars +0x1A: the attack's end hands
@@ -21,12 +21,19 @@ local sparks = require("../../../lib/sparks")
 
 local guards = {}
 
-local TICKS = 0x14
+-- Controller-3 supplies 0x023C or 0x013C (ProtoMan).
+local TICKS = 0x3C
 local REFLECT_COOLDOWN = 40
 -- The charge table's rows 0x25 to 0x27 (0x080180B8), by Charge 0 to 4, Charge 5 reading on into the next row's first
 -- entry: 60 ticks throughout. (B+Left specials, which nothing charges.)
 local CHARGE = { 60, 60, 60, 60, 60, 60 }
 
+local PROTO = guard.action {
+    id = "protoman/shield/action",
+    ticks = TICKS,
+    shield = shield.look { anim = 2 },
+    counter = nil,
+}
 local SHIELD = guard.action {
     id = "megaman/shield/action",
     ticks = TICKS,
@@ -44,7 +51,7 @@ local REFLECTED = projectile.variant {
 local REFLECTED_Z = 0x14_0000
 local REFLECT = guard.action {
     id = "megaman/reflect/action",
-    ticks = TICKS,
+    ticks = 0x14,
     shield = shield.look { anim = 2 },
     counter = function(me: Object, x: number, y: number, damage: number)
         projectile.spawn(me, x, y, { variant = REFLECTED, damage = damage, z = REFLECTED_Z })
@@ -67,7 +74,7 @@ guards.shield = new.weapon {
     charge_ticks = CHARGE,
     setup = function(navi: Object): Action
         raise(navi, 3, 0)
-        return SHIELD
+        return if battle.navi(navi.alliance).navi.id == "protoman" then PROTO else SHIELD
     end,
 }
 

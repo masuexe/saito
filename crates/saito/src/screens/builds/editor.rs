@@ -1390,7 +1390,7 @@ impl Editor {
                                 .kit
                                 .builds
                                 .preset_of(&content, &build.side, &c.id)
-                                .map(|p| crate::builds::preset_name(words.names, c, p))
+                                .map(|p| crate::builds::preset_name(words.names, &content.defs.navi(navi).key, c, p))
                         })
                         .collect();
                     let navi_meta = if presets.is_empty() {

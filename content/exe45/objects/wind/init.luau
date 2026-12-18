@@ -160,7 +160,7 @@ wind.kind = new.kind {
 -- 0x080E68F8: a navi's wind (WindSoul's, 0x0800E108): none while its side's wind is an obstacle's (a Fan's); else of
 -- the navi's side, its first parameter 1 (it pulls, seen), not running while dimmed (its header flag 0x10 cleared),
 -- registered as its side's wind, a navi's. (Its position is the spawner's registers.)
-function wind.navi(navi: Object): Object?
+function wind.navi(navi: Object, pulls: boolean?): Object?
     local slot = winds.of(navi.alliance)
     if slot.object ~= nil and slot.source == "obstacle" then
         return nil
@@ -171,7 +171,7 @@ function wind.navi(navi: Object): Object?
     end
     o.alliance = navi.alliance
     o.run_while_dimmed = false
-    state(o).pulls = true
+    state(o).pulls = pulls ~= false
     registry.set(winds.of, o, navi.alliance, "navi")
     return o
 end

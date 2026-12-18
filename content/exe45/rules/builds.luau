@@ -7,7 +7,6 @@ return {
     choices = {
         {
             id = "action_r",
-            navi = "megaman",
             fact = "action_r",
             swap_with = "action_l",
             presets = {
@@ -18,7 +17,6 @@ return {
         },
         {
             id = "action_l",
-            navi = "megaman",
             fact = "action_l",
             swap_with = "action_r",
             presets = {

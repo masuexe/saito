@@ -466,6 +466,24 @@ junkman-deleted = 0x98
 aquaman-deleted = 0x9c
 woodman-deleted = 0xa0
 
+starman-win = 0xa4
+shadowman-win = 0xa8
+knightman-win = 0xac
+napalmman-win = 0xb0
+iceman-win = 0xb4
+elecman-win = 0xb8
+plantman-win = 0xbc
+bass-win = 0xc0
+
+starman-deleted = 0xc4
+shadowman-deleted = 0xc8
+knightman-deleted = 0xcc
+napalmman-deleted = 0xd0
+iceman-deleted = 0xd4
+elecman-deleted = 0xd8
+plantman-deleted = 0xdc
+bass-deleted = 0xe0
+
 # Mugshots: the emotion window's faces (0x08014B78), by the number the recipe gives them (extract/hud.luau): MegaMan's
 # five (each brings its box) and Red Sun's six souls, in their own palettes (the face table's eleven pictures), then
 # Blue Moon's six souls (Blue Moon's ROM's same table).

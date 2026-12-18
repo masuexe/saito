@@ -1889,3 +1889,150 @@ fn every_playable_chip_can_leave_the_confirmed_hand_in_an_open_field() {
         assert_eq!(b.hands[0].remaining(), 0, "{key}");
     }
 }
+
+const OPERATORS: [(&str, u16, usize); 21] = [
+    ("megaman", 800, 60), ("roll", 900, 20), ("gutsman", 1300, 100), ("windman", 1000, 0),
+    ("searchman", 1200, 80), ("fireman", 1400, 60), ("thunderman", 1400, 60), ("protoman", 1000, 40),
+    ("numberman", 1000, 90), ("metalman", 1300, 60), ("junkman", 1100, 90), ("aquaman", 1000, 30),
+    ("woodman", 1500, 70), ("starman", 900, 70), ("shadowman", 1200, 70), ("knightman", 1300, 180),
+    ("napalmman", 1300, 180), ("iceman", 900, 60), ("elecman", 1400, 120), ("plantman", 1500, 60),
+    ("bass", 1300, 180),
+];
+
+fn operator_battle(name: &str) -> Battle {
+    let description = STARTER_FOLDER_TOML.replacen("megaman", name, 1)
+        .replace("[left]", "[left]\naction_l = \"shield\"")
+        .replace("[[round]]", "[[round]]\nstage = \"netbattle-1\"");
+    let mut b = start_battle(&description, 7);
+    advance_to_fight(&mut b);
+    b
+}
+
+#[test]
+fn real_operation_roster() {
+    use saito_match::binary::{read_side, side_bytes};
+    use saito_match::build::{Builds, Checked};
+
+    let content = saito_match::testing::exe45_content();
+    assert_eq!(saito_match::navis(&content, "exe45").len(), OPERATORS.len());
+    let builds = Builds::of(&content, "exe45").unwrap();
+    let mut side = builds.new_build(&content, "").unwrap();
+    assert_eq!(content.defs.navi(side.navi(&content)).key, "megaman");
+    builds.take_preset(&content, &mut side, "action_l", "shield").unwrap();
+    for (name, hp, _) in OPERATORS {
+        let navi = content.defs.navi_by_key(name).unwrap();
+        builds.set_navi(&content, &mut side, navi).unwrap();
+        assert_eq!(builds.preset_of(&content, &side, "action_l").unwrap().id, "shield", "{name}");
+        assert!(Checked::of(&content, "exe45", &side).ready(), "{name}");
+        assert_eq!(read_side(&content, &side_bytes(&content, &side)).unwrap(), side);
+        let b = operator_battle(name);
+        let stats = &b.stats[0];
+        assert_eq!(stats.navi, navi);
+        assert_eq!(b.objects.get(b.player(0).unwrap()).hp, hp, "{name}");
+        assert_eq!(stats.super_armor, matches!(name, "gutsman" | "metalman"), "{name}");
+        assert_eq!(stats.undershirt, name == "gutsman");
+        assert_eq!(stats.float_shoes, matches!(name, "roll" | "windman" | "metalman"), "{name}");
+        assert_eq!(stats.air_shoes, name == "windman");
+    }
+}
+
+#[test]
+fn operator_weapons_wait_for_their_slot_and_replay_from_mid_charge() {
+    // Attack level one. Zero means a non-damaging command.
+    let primary = [10, 10, 60, 0, 5, 30, 40, 40, 10, 20, 60, 20, 40, 30, 60, 80, 80, 50, 20, 20, 100];
+    let secondary = [0, 0, 5, 0, 0, 0, 0, 0, 0, 90, 60, 0, 10, 0, 0, 60, 30, 0, 0, 0, 3];
+    let delay = [0, 180, 0, 0, 0, 0, 0, 0, 0, 120, 90, 0, 80, 0, 120, 80, 90, 0, 0, 0, 80];
+    for (i, (name, _, ticks)) in OPERATORS.into_iter().enumerate() {
+        for (key, min_ticks, expected) in [(keys::R, ticks, primary[i]), (keys::L, delay[i], secondary[i])] {
+            let mut b = operator_battle(name);
+            let actor = b.player_actor(0).unwrap();
+            step(&mut b, key, 0);
+            for _ in 1..min_ticks {
+                step(&mut b, 0, 0);
+                assert_eq!(b.actors.get(actor).attack.damage, 0, "{name} fired early");
+            }
+            let mut snapshot = b.clone();
+            let mut fired = false;
+            for _ in 0..180 {
+                step(&mut b, 0, 0);
+                let attack = &b.actors.get(actor).attack;
+                if attack.damage != 0 {
+                    assert_eq!(attack.damage, expected, "{name} button {key}");
+                    fired = true;
+                }
+            }
+            assert_eq!(fired, expected != 0, "{name} button {key}");
+            if expected == 0 {
+                assert_eq!(b.real_op_hud[0].unwrap().stance, 0, "{name} button {key}");
+            }
+            for _ in 0..180 {
+                step(&mut snapshot, 0, 0);
+            }
+            assert_eq!(snapshot.digest(), b.digest(), "{name} button {key}");
+        }
+    }
+}
+
+#[test]
+fn changing_button_discards_an_unfinished_operator_charge() {
+    let mut b = operator_battle("bass");
+    step(&mut b, keys::R, 0);
+    for _ in 0..120 {
+        step(&mut b, 0, 0);
+    }
+    step(&mut b, keys::L, 0);
+    let actor = b.player_actor(0).unwrap();
+    for _ in 1..80 {
+        step(&mut b, 0, 0);
+        assert_eq!(b.actors.get(actor).attack.damage, 0);
+    }
+    for _ in 0..20 {
+        step(&mut b, 0, 0);
+    }
+    assert_eq!(b.actors.get(actor).attack.damage, 3);
+}
+
+#[test]
+fn operator_limits_and_charge_delays_match_br4j_when_available() {
+    let Some(path) = std::env::var_os("SAITO_EXE45_ROM") else { return };
+    let rom = saito_files::read(path).unwrap();
+    assert_eq!(&rom[0xac..0xb0], b"BR4J");
+    let content = saito_match::testing::exe45_content();
+    for (index, (name, _, charge)) in OPERATORS.into_iter().enumerate() {
+        let id = if index < 13 { index } else { index + 2 };
+        let hp_at = 0xf94 + 2 * id;
+        let limit = u16::from_le_bytes([rom[hp_at], rom[hp_at + 1]]);
+        let base = u32::from_le_bytes(*rom[0x3038c + 4 * id..].first_chunk().unwrap());
+        assert_eq!(rom[0x24228 + 3 * id + 2] as usize, charge, "{name}");
+        for (hp, valid) in [(base, true), (base - 1, false), (u32::from(limit), true), (u32::from(limit + 1), false)] {
+            let setup = STARTER_FOLDER_TOML.replacen("megaman", name, 1).replace("[left]", &format!("[left]\nhp = {hp}"));
+            assert_eq!(saito_match::file::parse(&content, &setup).is_ok(), valid, "{name} HP {hp}");
+        }
+    }
+}
+
+#[test]
+fn operator_shots_reach_a_stationary_opponent() {
+    use saito_battle::collision::{f1, timer};
+    for name in ["roll", "gutsman", "searchman", "fireman", "thunderman", "protoman", "numberman", "metalman", "junkman",
+        "aquaman", "woodman", "starman", "shadowman", "knightman", "napalmman", "iceman", "elecman", "plantman", "bass"] {
+        let mut b = operator_battle(name);
+        let enemy = b.player(1).unwrap();
+        if name == "gutsman" {
+            b.real_op_tactics[1].distance = 1;
+            for _ in 0..32 {
+                step(&mut b, 0, 0);
+            }
+            assert_eq!(b.objects.get(enemy).panel.x, 4);
+        }
+        let c = b.objects.get(enemy).collision.unwrap();
+        b.collision.get_mut(c).f1 |= f1::IMMOBILIZED;
+        b.collision.get_mut(c).status_timers[timer::IMMOBILIZE] = 500;
+        let before = b.objects.get(enemy).hp;
+        step(&mut b, keys::R, 0);
+        for _ in 0..320 {
+            step(&mut b, 0, 0);
+        }
+        assert!(b.objects.get(enemy).hp < before, "{name}");
+    }
+}

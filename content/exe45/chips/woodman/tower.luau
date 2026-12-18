@@ -149,7 +149,7 @@ tower.kind = new.kind {
 -- 0x080CE074: a tower on (x, y) of WoodMan's side, his, with `element` and his damage word, hit modifier 1, running
 -- while dimmed; rising with its sound if `sounds`. (Its position is the spawner's registers: the row, the element and
 -- 0.)
-function tower.spawn(woodman: Object, x: number, y: number, element: number, sounds: boolean): Object?
+function tower.spawn(woodman: Object, x: number, y: number, element: number, sounds: boolean, damage: number?): Object?
     local o = battle.spawn(tower.kind, Vec3.new(y, element, 0))
     if not o then
         return nil
@@ -157,9 +157,9 @@ function tower.spawn(woodman: Object, x: number, y: number, element: number, sou
     o.panel_x, o.panel_y = x, y
     o.element = element
     o.alliance = woodman.alliance
-    o:set_damage_word(bit32.bor(woodman.damage, bit32.lshift(woodman.stamina, 16)))
+    o:set_damage_word(damage or bit32.bor(woodman.damage, bit32.lshift(woodman.stamina, 16)))
     o.related1 = woodman
-    o.run_while_dimmed = true
+    o.run_while_dimmed = damage == nil
     local s = o.state :: State
     s.hit_mod, s.sounds = 1, sounds
     return o

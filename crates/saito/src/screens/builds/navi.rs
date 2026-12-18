@@ -186,7 +186,7 @@ impl Tab for Navi {
                     let now = kit.builds.preset_of(&content, draft.side(), &c.id)?;
                     let label = crate::builds::choice_label(names, c).unwrap_or_default();
                     let (columns, split, order, centered) = choice_layout(c);
-                    let presets: Vec<slint::SharedString> = order.iter().map(|&idx| crate::builds::preset_name(names, c, &c.presets[idx]).into()).collect();
+                    let presets: Vec<slint::SharedString> = order.iter().map(|&idx| crate::builds::preset_name(names, &content.defs.navi(chosen).key, c, &c.presets[idx]).into()).collect();
                     let chosen = order.iter().position(|&idx| c.presets[idx].id == now.id).unwrap_or(0) as i32;
                     Some(NaviChoice { label: label.into(), presets: ModelRc::new(VecModel::from(presets)), chosen, index: i as i32, columns, split, centered })
                 })

@@ -665,6 +665,7 @@ fn tactics_screen(v: &Value, path: &str) -> R<TacticsScreen> {
         f.set("chip_card_map", &mut t.chip_card_map, map)?;
         f.set("chip_card_palettes", &mut t.chip_card_palettes, |v, p| array(v, p, palette))?;
         f.set("window_palette", &mut t.window_palette, palette)?;
+        f.set("window_palettes", &mut t.window_palettes, |v, p| named(v, p, palette))?;
         f.set("obj_palette", &mut t.obj_palette, palette)?;
         f.set("distance_cursor", &mut t.distance_cursor, tiles)?;
         f.set("target_cursor", &mut t.target_cursor, tiles)?;

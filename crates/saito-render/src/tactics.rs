@@ -203,13 +203,15 @@ struct Menu {
     width: i32,
     anchor: Anchor,
     side: u8,
+    window: Palette,
+    cursor: Palette,
 }
 
 impl Menu {
-    fn new(seat: Seat, size: Size, sharp: bool) -> Self {
+    fn new(seat: Seat, size: Size, sharp: bool, window: Palette, cursor: Palette) -> Self {
         let width = (TacticsScreen::WINDOW_COLS * 8) as i32;
         let width = if seat.both() && sharp { width.min(size.middle()) } else { width };
-        Self { x: seat.x(0, width), width, anchor: seat.edge(Anchor::TOP_LEFT), side: seat.side }
+        Self { x: seat.x(0, width), width, anchor: seat.edge(Anchor::TOP_LEFT), side: seat.side, window, cursor }
     }
 }
 
@@ -235,14 +237,17 @@ pub fn draw<'a>(
     let st = &tactics_state.sides[seat.side as usize & 1];
     let strings = tactics_strings(text.strings.language());
 
-    let menu = Menu::new(seat, hud_layer.size(), text.draws_shapes());
+    let key = &b.content.defs.navi(b.stats[seat.side as usize & 1].navi).key;
+    let window = gfx.window_palettes.iter().find(|(navi, _)| navi == key).map_or(gfx.window_palette, |(_, p)| *p);
+    let cursor = assets.custom.emblem(key).map_or(gfx.obj_palette, |e| e.palette);
+    let menu = Menu::new(seat, hud_layer.size(), text.draws_shapes(), window, cursor);
     let panels = text.mark();
     match st.phase {
         TacticsPhase::OpponentPrompt { choice } => {
             if !seat.draws_shared() {
                 return;
             }
-            draw_opponent_prompt(b, assets, graphics, gfx, seat.side, choice, st.cursor_frame(), &strings, dialogue_layer, list, text, problems);
+            draw_opponent_prompt(b, assets, graphics, gfx, menu, choice, st.cursor_frame(), &strings, dialogue_layer, list, text, problems);
         }
         TacticsPhase::Opening { to_target } => {
             draw_window_frame(gfx, menu, to_target, st.window_height, hud_layer, text);
@@ -268,7 +273,7 @@ pub fn draw<'a>(
                 i32::MAX
             };
             if !seat.mirrored() {
-                draw_battlefield_reticle(b, gfx, edge, st, view, list, text);
+                draw_battlefield_reticle(b, gfx, menu, edge, st, view, list, text);
             }
         }
         TacticsPhase::Distance => {
@@ -286,7 +291,7 @@ pub fn draw<'a>(
             draw_prompt_text(assets, menu, prompt, hud_layer, text);
         }
         TacticsPhase::ChipInfo { slot, .. } => {
-            draw_chip_info_card(b, assets, graphics, gfx, seat, st, slot, hud_layer, list, text, problems);
+            draw_chip_info_card(b, assets, graphics, gfx, menu, seat, st, slot, hud_layer, list, text, problems);
         }
         TacticsPhase::Waiting => {
             draw_waiting(b, assets, seat, st.waiting_tick.0, hud_layer, text, problems);
@@ -358,29 +363,29 @@ fn draw_window_frame(gfx: &TacticsScreen, menu: Menu, is_target: bool, height: u
         let full = h == TacticsScreen::WINDOW_ROWS;
         let visible = 8 * (h + usize::from(full)) as i32;
         // Each piece has one row of overlap for the resampling filter.
-        panel(text, header, &gfx.window_palette, Rect::new(x0, y, menu.width, visible.min(64)), 0);
-        panel(text, body, &gfx.window_palette, Rect::new(x0, y + 64, menu.width, visible - 64), 1);
+        panel(text, header, &menu.window, Rect::new(x0, y, menu.width, visible.min(64)), 0);
+        panel(text, body, &menu.window, Rect::new(x0, y + 64, menu.width, visible - 64), 1);
         if !full {
             // The last row follows the lip even before the lower pane opens.
-            panel(text, body, &gfx.window_palette, Rect::new(x0, y + visible, menu.width, 8), (bottom_row as i32 - 7) * 8 + 1);
+            panel(text, body, &menu.window, Rect::new(x0, y + visible, menu.width, 8), (bottom_row as i32 - 7) * 8 + 1);
         }
         return;
     }
 
     // Top lip header (`0x087258F0`, 18x1).
-    draw_map_row(&gfx.window_tiles, &gfx.header_map, 0, TacticsScreen::WINDOW_COLS, &gfx.window_palette, x0, (y_header * 8) as i32, layer);
+    draw_map_row(&gfx.window_tiles, &gfx.header_map, 0, TacticsScreen::WINDOW_COLS, &menu.window, x0, (y_header * 8) as i32, layer);
 
     let body = if is_target { &gfx.target_map } else { &gfx.distance_map };
 
     if h >= WINDOW_MAX_HEIGHT as usize {
         for r in 0..TacticsScreen::WINDOW_ROWS {
-            draw_map_row(&gfx.window_tiles, body, r, TacticsScreen::WINDOW_COLS, &gfx.window_palette, x0, ((y_header + 1 + r) * 8) as i32, layer);
+            draw_map_row(&gfx.window_tiles, body, r, TacticsScreen::WINDOW_COLS, &menu.window, x0, ((y_header + 1 + r) * 8) as i32, layer);
         }
     } else {
         for r in 0..h.saturating_sub(1) {
-            draw_map_row(&gfx.window_tiles, body, r, TacticsScreen::WINDOW_COLS, &gfx.window_palette, x0, ((y_header + 1 + r) * 8) as i32, layer);
+            draw_map_row(&gfx.window_tiles, body, r, TacticsScreen::WINDOW_COLS, &menu.window, x0, ((y_header + 1 + r) * 8) as i32, layer);
         }
-        draw_map_row(&gfx.window_tiles, body, bottom_row, TacticsScreen::WINDOW_COLS, &gfx.window_palette, x0, ((y_header + h) * 8) as i32, layer);
+        draw_map_row(&gfx.window_tiles, body, bottom_row, TacticsScreen::WINDOW_COLS, &menu.window, x0, ((y_header + h) * 8) as i32, layer);
     }
 }
 
@@ -497,21 +502,21 @@ fn draw_target_list<'a>(
     if !st.targets.is_empty() {
         let row = (st.target_cursor as usize) % TARGETS_PER_PAGE;
         let frame = st.cursor_frame() as usize;
-        let part = sprite_part(&gfx.target_cursor, frame * 4, (x0 + 8, target_row_y(row)), (16, 16), gfx.obj_palette, false);
+        let part = sprite_part(&gfx.target_cursor, frame * 4, (x0 + 8, target_row_y(row)), (16, 16), menu.cursor, false);
         control(list, text, CURSOR_BUCKET, part, gfx.shapes.target_cursor.get(frame));
     }
 
     // Scroll arrows (`0x08723C7C`) when targets span multiple pages.
     if st.targets.len() > TARGETS_PER_PAGE {
         for (i, y) in [74, 128].into_iter().enumerate().rev() {
-            let part = sprite_part(&gfx.scroll_arrows, i, (x0 + 104, y), (8, 8), gfx.obj_palette, false);
+            let part = sprite_part(&gfx.scroll_arrows, i, (x0 + 104, y), (8, 8), menu.cursor, false);
             control(list, text, CURSOR_BUCKET, part, gfx.shapes.scroll.get(i));
         }
     }
 }
 
 /// Draw the 16x16 lock-on reticle over the currently highlighted target on the battlefield (`BR4J 0x08020F30`).
-fn draw_battlefield_reticle<'a>(b: &Battle, gfx: &'a TacticsScreen, edge: i32, st: &TacticsSideState, view: &View, list: &mut SpriteList<'a>, text: &mut TextSink) {
+fn draw_battlefield_reticle<'a>(b: &Battle, gfx: &'a TacticsScreen, menu: Menu, edge: i32, st: &TacticsSideState, view: &View, list: &mut SpriteList<'a>, text: &mut TextSink) {
     let Some(r) = st.highlighted_target() else { return };
     if !b.objects.is_allocated(r) {
         return;
@@ -532,7 +537,7 @@ fn draw_battlefield_reticle<'a>(b: &Battle, gfx: &'a TacticsScreen, edge: i32, s
         return;
     }
     list.anchor = Anchor::CENTER;
-    let part = sprite_part(&gfx.reticle, 0, (rx, ry), (16, 16), gfx.obj_palette, hflip);
+    let part = sprite_part(&gfx.reticle, 0, (rx, ry), (16, 16), menu.cursor, hflip);
     control(list, text, CURSOR_BUCKET, part, gfx.shapes.reticle.as_ref());
 }
 
@@ -541,7 +546,7 @@ fn draw_distance_cursor<'a>(gfx: &'a TacticsScreen, menu: Menu, distance: u8, fr
     let x0 = menu.x;
     list.anchor = menu.anchor;
     let cx = x0 + distance_x(distance.clamp(MIN_DISTANCE, MAX_DISTANCE));
-    let part = sprite_part(&gfx.distance_cursor, frame as usize * 4, (cx, 0x62), (16, 16), gfx.obj_palette, false);
+    let part = sprite_part(&gfx.distance_cursor, frame as usize * 4, (cx, 0x62), (16, 16), menu.cursor, false);
     control(list, text, CURSOR_BUCKET, part, gfx.shapes.distance_cursor.get(frame as usize));
 }
 
@@ -552,6 +557,7 @@ fn draw_chip_info_card<'a>(
     assets: &'a Bundle,
     graphics: &Graphics<'a>,
     gfx: &'a TacticsScreen,
+    menu: Menu,
     seat: Seat,
     st: &TacticsSideState,
     slot: u8,
@@ -706,7 +712,7 @@ fn draw_chip_info_card<'a>(
         let frame = st.chip_arrow_frame() as usize;
         let bounce = ((st.anim_tick / 4) % 4) as i32;
         let mut arrow = |x, flip| {
-            let part = sprite_part(&gfx.chip_arrow, frame * 4, (x, 64), (16, 16), gfx.obj_palette, flip);
+            let part = sprite_part(&gfx.chip_arrow, frame * 4, (x, 64), (16, 16), menu.cursor, flip);
             control(list, text, CURSOR_BUCKET, part, gfx.shapes.chip_arrow.get(frame));
         };
         if slot_idx < 2 {
@@ -730,7 +736,7 @@ fn draw_opponent_prompt<'a>(
     assets: &'a Bundle,
     graphics: &Graphics<'a>,
     gfx: &'a TacticsScreen,
-    side: u8,
+    menu: Menu,
     choice: u8,
     cursor_frame: u8,
     strings: &TacticsStrings,
@@ -739,6 +745,7 @@ fn draw_opponent_prompt<'a>(
     text: &mut TextSink,
     problems: &mut Problems,
 ) {
+    let side = menu.side;
     let g = &assets.hud.chatbox;
     if g.is_empty() {
         return;
@@ -774,7 +781,7 @@ fn draw_opponent_prompt<'a>(
     draw_dialogue_line(dialogue_layer, &assets.hud, strings.no, no_x, opt_y, 64, &g.text_palette, ink, None, false, Plane::Bg0, text);
 
     let cursor_x = if choice == 0 { yes_x - 16 } else { no_x - 16 };
-    let part = sprite_part(&gfx.target_cursor, (cursor_frame as usize) * 4, (cursor_x, opt_y - 2), (16, 16), gfx.obj_palette, false);
+    let part = sprite_part(&gfx.target_cursor, (cursor_frame as usize) * 4, (cursor_x, opt_y - 2), (16, 16), menu.cursor, false);
     control(list, text, 4, part, gfx.shapes.target_cursor.get(cursor_frame as usize));
 }
 
@@ -1043,7 +1050,7 @@ mod tests {
             }
         }
 
-        let mut b = Battle::new(setup, content);
+        let mut b = Battle::new(setup.clone(), content.clone());
         let step = |b: &mut Battle, l: u16, r: u16| b.tick(&[PlayerTick::buttons(l), PlayerTick::buttons(r)], TickEvents::default());
         let dump_dir = std::env::var("SAITO_TACTICS_DUMP_DIR").ok();
         let (numbers, _) = saito_content::load::asset_numbers(&b.content, &extracted.index).expect("asset numbers");
@@ -1079,6 +1086,39 @@ mod tests {
         };
 
         let hd = Enhancements { hud: true, text: true, ..Enhancements::NONE };
+
+        // Exercise the actual navi sheets, portraits, emblems and weapon animations.
+        // IDs 13 and 14 have no playable sprite in BR4J.
+        for key in [
+            "roll", "gutsman", "windman", "searchman", "fireman", "thunderman", "protoman", "numberman", "metalman",
+            "junkman", "aquaman", "woodman", "starman", "shadowman", "knightman", "napalmman", "iceman", "elecman", "plantman", "bass",
+        ] {
+            let navi = content.defs.navi_by_key(key).unwrap();
+            let mut round = setup.clone();
+            round.navi_stats[0].navi = navi;
+            let mut game = Battle::new(round, content.clone());
+            renderer.problems.recheck();
+            let mut shown = false;
+            for _ in 0..400 {
+                if game.round.battle_time > 0 {
+                    break;
+                }
+                if !shown && game.tactics.as_ref().is_some_and(|t| t.sides[0].phase == TacticsPhase::Distance) {
+                    dump(&mut renderer, &game, &format!("tactics_{key}"));
+                    shown = true;
+                }
+                let input = [0, 1].map(|side| game.tactics_auto_dismiss_keys(side).unwrap_or(0));
+                step(&mut game, input[0], input[1]);
+            }
+            assert!(shown, "{key}: opening tactics");
+            for tick in 0..270 {
+                step(&mut game, match tick { 0 => keys::R, 235 => keys::L, _ => 0 }, 0);
+                if tick % 3 == 0 {
+                    renderer.render(&game, [None, None]);
+                }
+            }
+            assert!(renderer.problems.is_empty(), "{key}: {:?}", renderer.problems.lines());
+        }
 
         // Capture both openings from the same round, including the wait for the slower side.
         let mut seen = Vec::new();

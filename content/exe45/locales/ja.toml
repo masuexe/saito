@@ -349,6 +349,26 @@ language = "ja"
 
 [navis]
 "megaman" = { name = "ロックマン", run_message = "熱斗くん、にげてるばあいじゃ\nないよ!" }
+"roll" = { name = "ロール", run_message = "ここではにげられない!" }
+"gutsman" = { name = "ガッツマン", run_message = "ここではにげられない!" }
+"windman" = { name = "ウインドマン", run_message = "ここではにげられない!" }
+"searchman" = { name = "サーチマン", run_message = "ここではにげられない!" }
+"fireman" = { name = "ファイアマン", run_message = "ここではにげられない!" }
+"thunderman" = { name = "サンダーマン", run_message = "ここではにげられない!" }
+"protoman" = { name = "ブルース", run_message = "ここではにげられない!" }
+"numberman" = { name = "ナンバーマン", run_message = "ここではにげられない!" }
+"metalman" = { name = "メタルマン", run_message = "ここではにげられない!" }
+"junkman" = { name = "ジャンクマン", run_message = "ここではにげられない!" }
+"aquaman" = { name = "アクアマン", run_message = "ここではにげられない!" }
+"woodman" = { name = "ウッドマン", run_message = "ここではにげられない!" }
+"starman" = { name = "スターマン", run_message = "ここではにげられない!" }
+"shadowman" = { name = "シャドーマン", run_message = "ここではにげられない!" }
+"knightman" = { name = "ナイトマン", run_message = "ここではにげられない!" }
+"napalmman" = { name = "ナパームマン", run_message = "ここではにげられない!" }
+"iceman" = { name = "アイスマン", run_message = "ここではにげられない!" }
+"elecman" = { name = "エレキマン", run_message = "ここではにげられない!" }
+"plantman" = { name = "プラントマン", run_message = "ここではにげられない!" }
+"bass" = { name = "フォルテ", run_message = "ここではにげられない!" }
 
 # The backgrounds' names by asset name: the game's menus' names of their areas (the verification's
 # tools/backgrounds/names.tsv, which its areas.py --check holds to the US and the Japanese ROMs).
@@ -508,13 +528,73 @@ tournament-gold = { name = "トーナメント・ゴールド" }
 # A build's versions and its choices' presets, by name (rules/builds): the Japanese games' own words.
 [builds]
 "action_r" = "R ボタン"
-"action_r.buster" = "ロックバスター"
+"action_r.buster" = "バスター"
 "action_r.charge" = "チャージショット"
 "action_r.shield" = "シールド"
 "action_l" = "L ボタン"
-"action_l.buster" = "ロックバスター"
+"action_l.buster" = "バスター"
 "action_l.charge" = "チャージショット"
 "action_l.shield" = "シールド"
+"roll.action_r.charge" = "ロールアロー"
+"roll.action_l.charge" = "ロールアロー"
+"roll.action_r.shield" = "バリア"
+"roll.action_l.shield" = "バリア"
+"gutsman.action_r.charge" = "ガッツハンマー"
+"gutsman.action_l.charge" = "ガッツハンマー"
+"gutsman.action_r.shield" = "ガッツマシンガン"
+"gutsman.action_l.shield" = "ガッツマシンガン"
+"windman.action_r.charge" = "スイコミ"
+"windman.action_l.charge" = "スイコミ"
+"windman.action_r.shield" = "トップウ"
+"windman.action_l.shield" = "トップウ"
+"searchman.action_r.charge" = "スコープガン"
+"searchman.action_l.charge" = "スコープガン"
+"fireman.action_r.charge" = "ファイアアーム"
+"fireman.action_l.charge" = "ファイアアーム"
+"thunderman.action_r.charge" = "エレキビーム"
+"thunderman.action_l.charge" = "エレキビーム"
+"protoman.action_r.charge" = "ロングソード"
+"protoman.action_l.charge" = "ロングソード"
+"numberman.action_r.charge" = "サイコロボム"
+"numberman.action_l.charge" = "サイコロボム"
+"metalman.action_r.charge" = "メタルブレード"
+"metalman.action_l.charge" = "メタルブレード"
+"metalman.action_r.shield" = "メタルフィスト"
+"metalman.action_l.shield" = "メタルフィスト"
+"junkman.action_r.charge" = "ジャンクプレス"
+"junkman.action_l.charge" = "ジャンクプレス"
+"junkman.action_r.shield" = "ポルターガイスト"
+"junkman.action_l.shield" = "ポルターガイスト"
+"aquaman.action_r.charge" = "アクアショット"
+"aquaman.action_l.charge" = "アクアショット"
+"woodman.action_r.charge" = "デスフォレスト"
+"woodman.action_l.charge" = "デスフォレスト"
+"woodman.action_r.shield" = "コノハガン"
+"woodman.action_l.shield" = "コノハガン"
+"starman.action_r.charge" = "シューティングスター"
+"starman.action_l.charge" = "シューティングスター"
+"shadowman.action_r.charge" = "シュリケン"
+"shadowman.action_l.charge" = "シュリケン"
+"shadowman.action_r.shield" = "カゲブンシン"
+"shadowman.action_l.shield" = "カゲブンシン"
+"knightman.action_r.charge" = "ナイトボール"
+"knightman.action_l.charge" = "ナイトボール"
+"knightman.action_r.shield" = "ロイヤルレッキングボール"
+"knightman.action_l.shield" = "ロイヤルレッキングボール"
+"napalmman.action_r.charge" = "ナパームボム"
+"napalmman.action_l.charge" = "ナパームボム"
+"napalmman.action_r.shield" = "ナパームショット"
+"napalmman.action_l.shield" = "ナパームショット"
+"iceman.action_r.charge" = "アイスボム"
+"iceman.action_l.charge" = "アイスボム"
+"elecman.action_r.charge" = "エレキショック"
+"elecman.action_l.charge" = "エレキショック"
+"plantman.action_r.charge" = "プラントウィード"
+"plantman.action_l.charge" = "プラントウィード"
+"bass.action_r.charge" = "エアバースト"
+"bass.action_l.charge" = "エアバースト"
+"bass.action_r.shield" = "シューティングバスター"
+"bass.action_l.shield" = "シューティングバスター"
 "versions" = "そのバージョンのソウルから始まります。"
 "version.redsun" = "レッドサン"
 "version.bluemoon" = "ブルームーン"
@@ -575,6 +655,22 @@ tournament-gold = { name = "トーナメント・ゴールド" }
 "banner.gutsman-deleted" = "GUTSMAN DELETED"
 "banner.junkman-win" = "JUNKMAN WIN!"
 "banner.junkman-deleted" = "JUNKMAN DELETED"
+"banner.starman-win" = "STARMAN WIN!"
+"banner.shadowman-win" = "SHADOWMAN WIN!"
+"banner.knightman-win" = "KNIGHTMAN WIN!"
+"banner.napalmman-win" = "NAPALMMAN WIN!"
+"banner.iceman-win" = "ICEMAN WIN!"
+"banner.elecman-win" = "ELECMAN WIN!"
+"banner.plantman-win" = "PLANTMAN WIN!"
+"banner.bass-win" = "FORTE WIN!"
+"banner.starman-deleted" = "STARMAN DELETED"
+"banner.shadowman-deleted" = "SHADOWMAN DELETED"
+"banner.knightman-deleted" = "KNIGHTMAN DELETED"
+"banner.napalmman-deleted" = "NAPALMMAN DELETED"
+"banner.iceman-deleted" = "ICEMAN DELETED"
+"banner.elecman-deleted" = "ELECMAN DELETED"
+"banner.plantman-deleted" = "PLANTMAN DELETED"
+"banner.bass-deleted" = "FORTE DELETED"
 "banner.megaman-win" = "ROCKMAN WIN!"
 "banner.megaman-deleted" = "ROCKMAN DELETED"
 "banner.metalman-win" = "METALMAN WIN!"
@@ -617,3 +713,23 @@ tournament-gold = { name = "トーナメント・ゴールド" }
 
 [abilities]
 "charge_shot.buster" = "チャージショット"
+"charge_shot.roll" = "ロールアロー"
+"charge_shot.gutsman" = "ガッツハンマー"
+"charge_shot.windman" = "スイコミ"
+"charge_shot.searchman" = "スコープガン"
+"charge_shot.fireman" = "ファイアアーム"
+"charge_shot.thunderman" = "エレキビーム"
+"charge_shot.protoman" = "ロングソード"
+"charge_shot.numberman" = "サイコロボム"
+"charge_shot.metalman" = "メタルブレード"
+"charge_shot.junkman" = "ジャンクプレス"
+"charge_shot.aquaman" = "アクアショット"
+"charge_shot.woodman" = "デスフォレスト"
+"charge_shot.starman" = "シューティングスター"
+"charge_shot.shadowman" = "シュリケン"
+"charge_shot.knightman" = "ナイトボール"
+"charge_shot.napalmman" = "ナパームボム"
+"charge_shot.iceman" = "アイスボム"
+"charge_shot.elecman" = "エレキショック"
+"charge_shot.plantman" = "プラントウィード"
+"charge_shot.bass" = "エアバースト"

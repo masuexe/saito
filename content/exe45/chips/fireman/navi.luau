@@ -251,4 +251,4 @@ local function controller(chip: ChipSpec): NaviChipController
     }
 end
 
-return { controller = controller }
+return { controller = controller, flame = FLAME }

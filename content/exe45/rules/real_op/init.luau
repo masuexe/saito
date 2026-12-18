@@ -3,7 +3,7 @@
 --
 -- Mirrors BR4J `Controller3Idle` (0x080B87A4), `RealOpChipSelect` (0x08020036),
 -- `RealOpShuffle` (0x08020704), `CheckProgramAdvance` (0x0801F7F8, list 2), and
--- RockMan's Controller-3 attack table (0x08023814, gCommandPause = 12 + (rng & 7)).
+-- the three Controller-3 command tables (0x08023814).
 
 local ai = require("@self/ai")
 local pa = require("@self/pa")
@@ -59,6 +59,7 @@ export type State = {
     pa_ticks: number,
     pa_slots: { Chip },
     stance: number,
+    charge_ticks: number,
     ai_wait: number,
     attack_stuck: number,
     burst_mode: number,
@@ -87,6 +88,7 @@ real_op.state = {
     pa_ticks = "u8",
     pa_slots = schema.list("chip", PA_MAX_SLOTS),
     stance = "u8",
+    charge_ticks = "u8",
     ai_wait = "u16",
     attack_stuck = "u8",
     burst_mode = "u8",
@@ -347,6 +349,7 @@ function real_op.round_start(side: number)
     s.shuffle_ticks = 0
     clear_pa(s)
     s.stance = 0
+    s.charge_ticks = 0
     s.ai_wait = 12
     s.attack_stuck = 0
     s.burst_mode = 0
@@ -388,6 +391,11 @@ function real_op.fight_tick(side: number)
     end
 
     operation.tick(side)
+    -- The longest Controller-3 charge is 180 ticks. Only the live
+    -- battle clock advances it, including the approach to firing range.
+    if s.stance ~= 0 and not s.pa_mode then
+        s.charge_ticks = math.min(180, s.charge_ticks + 1)
+    end
 
     -- 1. Advance this side's operation gauge (BR4J 0x0801F9FC), scaling by FstGauge/SloGauge.
     local g = battle.side_gauge(side)
@@ -445,6 +453,7 @@ function real_op.fight_tick(side: number)
                 s.pa_ticks = PA_TICKS
                 s.pa_slots = {}
                 s.stance = 0
+                s.charge_ticks = 0
                 battle.play_sound_for(side, SOUND_PICK)
             else
                 battle.play_sound_for(side, SOUND_REFUSED)
@@ -495,12 +504,14 @@ function real_op.fight_tick(side: number)
         if not s.pa_mode then
             if bit32.band(pressed, KEY_R) ~= 0 then
                 s.stance = if s.stance == 1 then 0 else 1
+                s.charge_ticks = 0
                 s.attack_stuck = 0
                 s.attack_pending = false
                 s.ai_wait = 0
                 battle.play_sound_for(side, SOUND_CURSOR)
             elseif bit32.band(pressed, KEY_L) ~= 0 then
                 s.stance = if s.stance == 2 then 0 else 2
+                s.charge_ticks = 0
                 s.attack_stuck = 0
                 s.attack_pending = false
                 s.ai_wait = 0

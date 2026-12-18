@@ -186,8 +186,9 @@ pub fn choice_label(names: &Names, choice: &Choice) -> Option<String> {
 
 /// Preset `preset` of choice `choice` (EXE5's Light or Dark), by its name in the game's strings in `names`' language
 /// (its id where they have none).
-pub fn preset_name(names: &Names, choice: &Choice, preset: &Preset) -> String {
-    names.text(TEXT_TABLE, &choice.text_key(preset)).unwrap_or_else(|| preset.id.clone())
+pub fn preset_name(names: &Names, navi: &str, choice: &Choice, preset: &Preset) -> String {
+    let key = choice.text_key(preset);
+    names.text(TEXT_TABLE, &format!("{navi}.{key}")).or_else(|| names.text(TEXT_TABLE, &key)).unwrap_or_else(|| preset.id.clone())
 }
 
 thread_local! {
