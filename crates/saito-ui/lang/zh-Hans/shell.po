@@ -330,14 +330,14 @@ msgstr "这是{}的录像"
 msgid "Pick {} to watch it."
 msgstr "选择{}即可播放。"
 
-msgid "Video export needs ffmpeg. Install it, then try again."
-msgstr "导出视频需要 ffmpeg。请安装后重试。"
+msgid "Could not start ffmpeg. Check its path and permissions, then restart saito."
+msgstr "无法启动 ffmpeg。请检查路径和运行权限，然后重启 saito。"
 
-msgid "Video export needs ffmpeg"
-msgstr "导出视频需要 ffmpeg"
+msgid "Could not start ffmpeg"
+msgstr "无法启动 ffmpeg"
 
-msgid "Install it, then try again."
-msgstr "请安装后重试。"
+msgid "Check its path and permissions, then restart saito."
+msgstr "请检查路径和运行权限，然后重启 saito。"
 
 msgid "The video's file couldn't be written. Check the folder and the space left."
 msgstr "无法写入视频文件。请检查文件夹和剩余空间。"

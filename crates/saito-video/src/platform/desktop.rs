@@ -39,7 +39,7 @@
 //!   from past.
 //! - **Errors** say which of two things went wrong ([`crate::Error`]): ffmpeg couldn't be started, or one of the
 //!   children failed (with what it said; one that said the disk is full is the disk's error).
-//! - **Which ffmpeg**: [`find_ffmpeg`]'s, the one saito's packages bundle, else one installed (`$SAITO_FFMPEG`
+//! - **Which ffmpeg**: try the bundle, then installed copies per [`ffmpeg_candidates`] (`$SAITO_FFMPEG`
 //!   says another). The bundled one is a minimal build with what these commands need and nothing more
 //!   (masuexe/ffmpeg-build: the rawvideo and pcm_f32le demuxers, libx264 and aac, and the h264 and adts muxers,
 //!   which its build at ffmpeg-9.0.2-2 hasn't: it has the mp4 muxer these commands used before; docs/app.md §19).
@@ -87,67 +87,40 @@ fn arguments(parts: &[&[&str]]) -> Vec<OsString> {
     ["-hide_banner", "-nostdin", "-loglevel", "error"].iter().chain(parts.iter().copied().flatten()).map(OsString::from).collect()
 }
 
-/// The `ffmpeg` to run: the first of
-///
-/// 1. `$SAITO_FFMPEG`, as it is (a path, or a name the system looks up);
-/// 2. `ffmpeg` beside the running program: the one a package bundles (beside
-///    `saito.exe`, in a macOS bundle's `Contents/MacOS`, in the AppImage's
-///    `usr/lib/saito`);
-/// 3. `ffmpeg` in a folder of the path, or where a package manager puts it
-///    (`/opt/homebrew/bin`, `/usr/local/bin`, `/opt/local/bin`: an app
-///    started from the desktop has a short path).
-///
-/// Only the path's absolute folders are looked in: a relative one (`.`, or
-/// an empty entry, which means the same) would run whatever `ffmpeg` the
-/// working directory has. Found nowhere, it is the bundled one's place,
-/// which then fails to start ([`Error::NoFfmpeg`]).
-pub fn find_ffmpeg() -> PathBuf {
-    let named = std::env::var_os("SAITO_FFMPEG").filter(|n| !n.is_empty());
-    let beside = std::env::current_exe()
-        .ok()
-        .and_then(|exe| exe.parent().map(Path::to_path_buf));
-    let usual: &[&str] = if cfg!(unix) {
-        &["/opt/homebrew/bin", "/usr/local/bin", "/opt/local/bin"]
-    } else {
-        &[]
-    };
-    found_ffmpeg(
-        named,
-        beside.as_deref(),
-        &std::env::var_os("PATH").unwrap_or_default(),
-        usual,
-    )
-}
-
-/// [`find_ffmpeg`] with what it reads given: the variable, the running
-/// program's folder, the path, and the package managers' folders.
-fn found_ffmpeg(
+/// An explicit override stays authoritative. Otherwise try the bundle, then
+/// installed copies in absolute PATH entries and package manager locations.
+/// A relative or empty PATH entry could load a program from a replay's folder.
+fn ffmpeg_candidates(
     named: Option<OsString>,
-    beside: Option<&Path>,
+    beside: Option<PathBuf>,
     path: &std::ffi::OsStr,
-    usual: &[&str],
-) -> PathBuf {
+    usual: Vec<PathBuf>,
+) -> Box<dyn Iterator<Item = PathBuf> + '_> {
     if let Some(named) = named {
-        return named.into();
+        return Box::new(std::iter::once(named.into()));
     }
-    let name = if cfg!(windows) {
-        "ffmpeg.exe"
-    } else {
-        "ffmpeg"
-    };
-    let path = std::env::split_paths(path).filter(|dir| dir.is_absolute());
-    let folders = beside
-        .map(Path::to_path_buf)
-        .into_iter()
-        .chain(path)
-        .chain(usual.iter().map(PathBuf::from));
-    let mut places = folders.map(|dir| dir.join(name));
-    places
-        .find(|p| p.is_file())
-        .or_else(|| beside.map(|dir| dir.join(name)))
-        .unwrap_or_default()
+    let name = if cfg!(windows) { "ffmpeg.exe" } else { "ffmpeg" };
+    let mut seen = std::collections::HashSet::new();
+    let installed = beside.into_iter().chain(std::env::split_paths(path)).chain(usual)
+        .filter(|dir| dir.is_absolute())
+        .map(move |dir| dir.join(name))
+        .filter(move |file| seen.insert(file.clone()) && file.is_file());
+    Box::new(installed)
 }
 
+fn package_dirs() -> Vec<PathBuf> {
+    #[cfg(windows)]
+    {
+        [("LOCALAPPDATA", "Microsoft/WinGet/Links"), ("USERPROFILE", "scoop/shims"), ("ProgramData", "chocolatey/bin"), ("ProgramFiles", "ffmpeg/bin")]
+            .into_iter()
+            .filter_map(|(base, dir)| std::env::var_os(base).map(|root| PathBuf::from(root).join(dir)))
+            .collect()
+    }
+    #[cfg(not(windows))]
+    {
+        ["/opt/homebrew/bin", "/usr/local/bin", "/opt/local/bin"].map(PathBuf::from).into()
+    }
+}
 
 /// How many frames may wait for the children to take them: the frames are drawn while ffmpeg reads and encodes
 /// those before, not in turns with it.
@@ -227,9 +200,32 @@ impl Writing {
     }
 }
 
-/// The desktop's codecs for a video of `video` and `audio`: ffmpeg's ([`find_ffmpeg`]).
+/// Start one copy for the whole export, including every audio track.
 pub(crate) fn start(video: Video, audio: Option<Audio>) -> Result<Box<dyn Codecs>, Error> {
-    Ok(Box::new(Ffmpeg::start(&find_ffmpeg(), video, audio)?))
+    let named = std::env::var_os("SAITO_FFMPEG").filter(|n| !n.is_empty());
+    let beside = std::env::current_exe().ok().and_then(|exe| exe.parent().map(Path::to_path_buf));
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    start_from(ffmpeg_candidates(named, beside, &path, package_dirs()), video, audio)
+}
+
+fn start_from(programs: impl IntoIterator<Item = PathBuf>, video: Video, audio: Option<Audio>) -> Result<Box<dyn Codecs>, Error> {
+    let mut failures = Vec::new();
+    let mut kind = io::ErrorKind::NotFound;
+    for program in programs {
+        match Ffmpeg::start(&program, video, audio) {
+            Ok(ffmpeg) => return Ok(Box::new(ffmpeg)),
+            Err(Error::NoFfmpeg(e)) => {
+                kind = e.kind();
+                failures.push(format!("{} ({e})", program.display()));
+            }
+            // Once encoding begins, preserve its actual error.
+            Err(e) => return Err(e),
+        }
+    }
+    if failures.is_empty() {
+        failures.push("ffmpeg not found beside saito, on PATH or in package manager directories".into());
+    }
+    Err(Error::NoFfmpeg(io::Error::new(kind, failures.join(", "))))
 }
 
 impl Ffmpeg {

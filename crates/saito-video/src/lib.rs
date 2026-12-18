@@ -330,8 +330,8 @@ pub enum Error {
     Write(io::Error),
     /// The file couldn't be made, or the disk is full.
     Disk(io::Error),
-    /// `ffmpeg` couldn't be started: it isn't installed, or isn't where
-    /// the settings say.
+    /// No ffmpeg could be launched. The error includes the attempted
+    /// program paths and OS errors when available.
     NoFfmpeg(io::Error),
     /// `ffmpeg` ran and failed: its exit code (none: a signal ended it)
     /// and the last of what it wrote to its standard error.
