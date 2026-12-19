@@ -8,7 +8,6 @@
 -- (`throw.action { held = ..., thrower = ... }`): what it holds, and what
 -- throws what it throws (docs/design/content-model-v2.md §5.1).
 
-local panels = require("@exelib/panels")
 local attachment = require("../attachment")
 
 local throw = {}
@@ -56,11 +55,11 @@ end
 -- landing later. saito's leaves right of the canonical side's navi and
 -- left of the other side's: docs/engine/side-symmetry.md.)
 local function release_point(me: Object, look: ThrowLook): Vec3
-    if not look.releases_by_side and not look.alliance_direction then
+    if not look.releases_by_side then
         return throw.release_point(me)
     end
     local p = me.pos
-    local toward = if look.alliance_direction then panels.side_direction(me.alliance) else field.side_sign(me.alliance)
+    local toward = field.side_sign(me.alliance)
     return Vec3.new(p.x + toward * RELEASE_AHEAD, p.y, p.z + RELEASE_UP)
 end
 
@@ -85,8 +84,12 @@ function throw.action(spec: ThrowSpec, look: ThrowLook): Action
             me.step_init = 4
         end
         if s.timer == RELEASE_TICK then
-            local o = spec.thrower.throw(me, release_point(me, look), throw.damage_word(me))
-            if o and look.alliance_direction then o.flip = 0 end
+            -- BR4J uses the alliance for both release and landing. Some
+            -- throwers read user.facing here, others inherit user.flip.
+            local flip = if look.alliance_direction then me.flip else 0
+            if flip ~= 0 then me.flip = 0 end
+            spec.thrower.throw(me, release_point(me, look), throw.damage_word(me))
+            if flip ~= 0 then me.flip = flip end
             -- Let go of what it held.
             me.related1 = nil
             me.overlay = nil

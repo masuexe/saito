@@ -3312,9 +3312,18 @@ fn fireman_roars_four_times_during_the_flame() {
     let user = b.player(0).unwrap();
     let mut start = None;
     let mut sounds = Vec::new();
+    let mut columns = std::collections::BTreeSet::new();
     for tick in 0..240 {
         step(&mut b, if tick == 0 { keys::R } else { 0 }, 0);
-        if b.objects.get(user).anim == 15 { start.get_or_insert(tick); }
+        if b.objects.get(user).anim == 15 && start.is_none() {
+            start = Some(tick);
+            b.objects.get_mut(user).flip = 1;
+        }
+        for r in b.objects.in_order().filter(|&r| b.local_kind_key(r) == "fireman/flame") {
+            let o = b.objects.get(r);
+            assert_eq!(o.flip, 0);
+            columns.insert(o.panel.x);
+        }
         for cue in b.sound_cues_for(0) {
             if let SoundCue::Effect(id) = cue
                 && local(b.content.assets.name(AssetKind::Sound, id.0).unwrap()) == "roar"
@@ -3324,6 +3333,7 @@ fn fireman_roars_four_times_during_the_flame() {
         }
     }
     assert_eq!(sounds, [11, 27, 43, 59]);
+    assert_eq!(columns.len(), 3);
 }
 
 #[test]
@@ -3377,5 +3387,31 @@ fn minibomb_uses_alliance_for_both_release_and_flight_even_when_turned_around() 
             assert_eq!(o.vel.x, direction * 0x2e666);
             assert_eq!(o.pos.z - p.z, (48 << 16) + 0x20666 - 0x2800);
         }
+    }
+}
+
+#[test]
+fn throws_that_choose_a_landing_panel_ignore_the_users_flip() {
+    for (chip, kind) in [
+        ("blkbomb", "blkbomb/bomb"), ("bugbomb", "bugbomb/bomb"), ("geyser", "geyser/bomb"),
+        ("ball", "ball/ball"), ("vdoll", "vdoll/doll"),
+    ] {
+        let mut base = fight_with(chip);
+        let user = base.player(0).unwrap();
+        for _ in 0..90 {
+            step(&mut base, 0, 0);
+            if base.objects.get(user).anim == 6 { break; }
+        }
+        assert_eq!(base.objects.get(user).anim, 6, "{chip}");
+        let flight = |flip| {
+            let mut b = base.clone();
+            b.objects.get_mut(user).flip = flip;
+            for _ in 0..14 { step(&mut b, 0, 0); }
+            assert_eq!(b.objects.get(user).flip, flip, "{chip}");
+            let r = b.objects.in_order().find(|&r| b.local_kind_key(r) == kind).expect(chip);
+            let o = b.objects.get(r);
+            (o.pos.x, o.vel.x, o.flip)
+        };
+        assert_eq!(flight(0), flight(1), "{chip}");
     }
 }
