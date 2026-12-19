@@ -165,7 +165,9 @@ component NaviCardView inherits Rectangle {
     in property <int> nav-index;
     in property <bool> compact;
     property <length> pad: Theme.handheld ? 8px : 12px;
-    property <length> face-width: root.compact ? 40px : Theme.handheld ? 64px : 96px;
+    property <bool> square-face: root.navi.face.height > 0 && root.navi.face.height * 2 > root.navi.face.width;
+    property <length> face-width: root.compact ? (root.square-face ? 20px : 40px) : Theme.handheld ? 64px : 96px;
+    property <length> compact-text-x: 8px + root.face-width + 6px;
     Cut {
         cut: root.compact ? 6px : 9px;
         background: root.navi.chosen ? Theme.raised : (hit.has-hover ? Theme.raised : Theme.panel);
@@ -182,11 +184,11 @@ component NaviCardView inherits Rectangle {
     }
 
     Image {
-        property <bool> tall: !root.compact && self.source.height * 2 > self.source.width;
+        property <bool> tall: !root.compact && root.square-face;
         x: root.compact ? 8px : (parent.width - self.width) / 2;
         y: root.compact ? (parent.height - self.height) / 2 : root.pad + (parent.height - 2 * root.pad - 24px - self.height) / 2;
         width: root.face-width;
-        height: self.tall ? min(root.face-width, max(root.face-width / 2, parent.height - 2 * root.pad - 24px)) : root.face-width / 2;
+        height: root.compact ? 20px : (self.tall ? min(root.face-width, max(root.face-width / 2, parent.height - 2 * root.pad - 24px)) : root.face-width / 2);
         source: root.navi.face;
         image-fit: contain;
         image-rendering: pixelated;
@@ -213,9 +215,9 @@ component NaviCardView inherits Rectangle {
     }
 
     Text {
-        x: root.compact ? 54px : root.pad;
+        x: root.compact ? root.compact-text-x : root.pad;
         y: root.compact ? 0px : parent.height - root.pad - 16px;
-        width: max(0px, root.compact ? parent.width - 62px : parent.width - 2 * root.pad);
+        width: max(0px, root.compact ? parent.width - root.compact-text-x - 8px : parent.width - 2 * root.pad);
         height: root.compact ? parent.height : 16px;
         text: root.navi.name;
         color: root.navi.banned ? (root.navi.chosen ? Theme.bad : Theme.dim) : Theme.text;
@@ -1322,7 +1324,7 @@ export component NaviTab inherits Rectangle {
     // Phone sideways: navi detail/forms on the left; ruleset bar over an Overview | Navi toggle (when >1 navi) on the right.
     property <bool> multi-navi: NaviView.navis.length > 1;
     property <bool> show-desktop-strip: !Theme.handheld && root.multi-navi;
-    property <int> strip-cols: 6;
+    property <int> strip-cols: NaviView.navis.length > 18 ? 7 : 6;
     property <length> strip-gap: 6px;
     property <length> strip-card-h: 36px;
     property <length> strip-natural-h: ceil(NaviView.navis.length / root.strip-cols) * (root.strip-card-h + root.strip-gap) - root.strip-gap;
