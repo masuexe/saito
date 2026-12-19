@@ -5,6 +5,7 @@
 -- `RealOpShuffle` (0x08020704), `CheckProgramAdvance` (0x0801F7F8, list 2), and
 -- the three Controller-3 command tables (0x08023814).
 
+local junk = require("../navis/junk")
 local ai = require("@self/ai")
 local pa = require("@self/pa")
 local chips = require("../chips")
@@ -73,6 +74,7 @@ export type State = {
     place_target: Object?,
     next_target: number,
     sword_pick: number,
+    junk_delay: number, junk_last: number, junk_prev: number, junk_oldest: number,
 }
 
 real_op.state = {
@@ -100,6 +102,7 @@ real_op.state = {
     place_target = "object",
     next_target = "u8",
     sword_pick = "u8",
+    junk_delay = "u8", junk_last = "u8", junk_prev = "u8", junk_oldest = "u8",
 } :: StateSchema
 
 local function state(): State
@@ -388,6 +391,7 @@ function real_op.fight_tick(side: number)
         return
     end
 
+    if battle.navi(side).navi.id == "junkman" then junk.tick(side, s) end
     operation.tick(side)
     ai.tick_charge(side, s.stance)
 

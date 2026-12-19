@@ -113,7 +113,7 @@ function dice.make(spec: DiceSpec): Dice
         me.vel = Vec3.new(v.x, v.y, vz)
         local p = me.pos
         me.pos = Vec3.new(int.i32(p.x + v.x), int.i32(p.y + v.y), int.i32(p.z + vz))
-        if bit32.band(bit32.rshift(me.pos.z, 16), 0xFFFF) < LOW then
+        if not spec.burst_only and bit32.band(bit32.rshift(me.pos.z, 16), 0xFFFF) < LOW then
             me.collision:set_region(regions.single)
         else
             me.collision:set_region(nil)
@@ -292,6 +292,7 @@ function dice.make(spec: DiceSpec): Dice
             c.status_base = s.status
         end
         c:set_hit_effect(nil)
+        if spec.burst_only then c:set_region(nil) end
         c:present()
         me:set_lifecycle("update")
         tick(me)

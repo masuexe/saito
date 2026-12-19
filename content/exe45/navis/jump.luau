@@ -4,16 +4,18 @@ local collision = require("../rules/collision")
 local regions = require("@exelib/regions")
 local impact = asset.sound("metal-punch")
 
-type State = { tick: number, from_x: number, from_y: number, floating: boolean }
+type State = { tick: number, to_x: number, to_y: number, from_x: number, from_y: number, floating: boolean }
 
 local function begin(me: Object, s: State)
-    if not me:can_move() then
+    -- WoodMan waits one tick before takeoff. Keep the destination private
+    -- until it is reserved, so an intervening flinch cannot snap to it.
+    if not me:can_move() or not me:can_step(s.to_x, s.to_y) or not me:reserve_panel(s.to_x, s.to_y) then
         me:exit_attack()
         return
     end
+    me.future_panel_x, me.future_panel_y = s.to_x, s.to_y
     s.from_x, s.from_y = me.panel_x, me.panel_y
     s.floating = me:status("float_shoe")
-    me:reserve_panel(me.future_panel_x, me.future_panel_y)
     me:set_status("moving", true)
     me:set_animation(4)
     s.tick = 1
@@ -22,7 +24,7 @@ end
 local function jump(id: string, knight: boolean): Action
     return new.action {
         id = id,
-        state = { tick = "u16", from_x = "u8", from_y = "u8", floating = "bool" },
+        state = { tick = "u16", to_x = "u8", to_y = "u8", from_x = "u8", from_y = "u8", floating = "bool" },
         update = function(me: Object, s: State)
             local t = s.tick
             if t == 0 then
@@ -82,9 +84,8 @@ local function start(me: Object, x: number, y: number)
     if x == 0 or not me:can_move() then return end
     local action = if name == "woodman" then wood else knight
     me:set_attack(action, 4)
-    me.future_panel_x, me.future_panel_y = x, y
     local s = me.attack_state :: State
-    s.tick = 0
+    s.to_x, s.to_y, s.tick = x, y, 0
     -- 08024C0C calls KnightMan's handler immediately. WoodMan starts next tick.
     if action == knight then begin(me, s) end
 end

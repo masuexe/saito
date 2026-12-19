@@ -2394,9 +2394,12 @@ fn escape_warp_retires_both_windman_layers() {
 fn operator_specials_land_once_and_release_the_button_on_either_side() {
     use saito_battle::collision::{f1, timer};
     for (name, damage) in [("bass", 140), ("shadowman", 100), ("junkman", 100), ("metalman", 60)] {
-        let desc = STARTER_FOLDER_TOML.replace("megaman", name)
-            .replace("[[round]]", "[[round]]\nstage = \"netbattle-1\"");
-        for side in 0..2 {
+        for (side, seat) in [(0, "left"), (1, "right")] {
+            // One JunkMan only. The mirror match can put the victim into
+            // invincibility from a 10-damage scrap before the press lands.
+            let desc = STARTER_FOLDER_TOML
+                .replace(&format!("[{seat}]\nnavi = \"megaman\""), &format!("[{seat}]\nnavi = \"{name}\""))
+                .replace("[[round]]", "[[round]]\nstage = \"netbattle-1\"");
             let mut b = start_battle(&desc, 7);
             advance_to_fight(&mut b);
             let victim = b.player(1 - side).unwrap();
@@ -2405,7 +2408,8 @@ fn operator_specials_land_once_and_release_the_button_on_either_side() {
             b.collision.get_mut(c).status_timers[timer::IMMOBILIZE] = 600;
             let hp = b.objects.get(victim).hp;
             step(&mut b, if side == 0 { keys::R } else { 0 }, if side == 1 { keys::R } else { 0 });
-            for _ in 0..460 {
+            let ticks = if name == "junkman" { 220 } else { 460 };
+            for _ in 0..ticks {
                 step(&mut b, 0, 0);
             }
             assert_eq!(b.real_op_hud[side as usize].unwrap().stance, 0, "{name} side {side}");
@@ -3074,4 +3078,304 @@ fn woodman_chip_keeps_its_own_tower_count_and_hit_modifier() {
         }
     }
     panic!("WoodMan chip did not raise any towers");
+}
+
+fn stationary_target(name: &str) -> Battle {
+    use saito_battle::collision::{f1, timer};
+    let mut b = operator_battle(name);
+    let c = b.objects.get(b.player(1).unwrap()).collision.unwrap();
+    b.collision.get_mut(c).f1 |= f1::IMMOBILIZED;
+    b.collision.get_mut(c).status_timers[timer::IMMOBILIZE] = 600;
+    b
+}
+
+#[test]
+fn junkman_starts_with_trash_and_releases_one_every_120_ticks_on_either_side() {
+    use saito_battle::collision::f1;
+    for (side, seat) in [(0, "left"), (1, "right")] {
+        let desc = STARTER_FOLDER_TOML
+            .replace("[[round]]", "[[round]]\nstage = \"netbattle-1\"")
+            .replace(&format!("[{seat}]\nnavi = \"megaman\""), &format!("[{seat}]\nnavi = \"junkman\""));
+        let mut b = start_battle(&desc, 7);
+        advance_to_fight(&mut b);
+        let mut launches = Vec::new();
+        let mut broken = None;
+        let mut start_x = 0;
+        for t in 0..=360 {
+            if t > 0 { step(&mut b, 0, 0); }
+            for r in b.objects.in_order().filter(|&r| b.local_kind_key(r) == "operator/junk-trash") {
+                let o = b.objects.get(r);
+                if o.timer == 1 {
+                    launches.push(t);
+                    assert_eq!((o.alliance, o.panel.x, o.hp, o.damage, o.stamina), (side, 2 + side * 3, 1, 10, 128));
+                    start_x = o.pos.x;
+                    if t == 0 { broken = Some((b.clone(), r)); }
+                }
+                if t % 120 < 21 {
+                    assert_eq!(o.pos.x, start_x);
+                    assert_eq!(o.anim, u8::from(t % 120 >= 7));
+                } else if t % 120 == 21 {
+                    let dx = (o.pos.x - start_x) * (1 - 2 * i32::from(side));
+                    assert!(matches!(dx, 0x20000 | 0x30000 | 0x3c000));
+                }
+            }
+        }
+        assert_eq!(launches, [0, 120, 240, 360]);
+        let (mut b, r) = broken.unwrap();
+        let c = b.objects.get(r).collision.unwrap();
+        b.collision.get_mut(c).acc.element_damage[0] = 1;
+        step(&mut b, 0, 0);
+        let o = b.objects.get(r);
+        assert_eq!((o.hp, o.anim, o.vel.x.abs()), (10, 2, 0xc000));
+        assert_ne!(b.collision.get(c).f1 & f1::GUARD, 0);
+        b.collision.get_mut(c).acc.element_damage[0] = 10;
+        step(&mut b, 0, 0);
+        assert!(!b.objects.is_allocated(r) || b.local_kind_key(r) != "operator/junk-trash");
+    }
+}
+
+#[test]
+fn junk_press_holds_the_last_frame_until_recovery_or_interruption() {
+    use saito_battle::kinds::player::{NaviAction, set_navi_action};
+    let mut b = stationary_target("junkman");
+    let user = b.player(0).unwrap();
+    let mut frames = 0;
+    for tick in 0..225 {
+        step(&mut b, if tick == 0 { keys::R } else { 0 }, 0);
+        let hand = b.objects.in_order().find(|&r| b.local_kind_key(r) == "operator/junk-press");
+        assert_eq!(hand.is_some(), b.objects.get(user).anim == 15);
+        if let Some(r) = hand {
+            frames += 1;
+            assert_eq!(b.objects.get(r).timer, frames.min(26));
+            assert!(b.visible_to(r, 0));
+            if frames == 35 {
+                let mut interrupted = b.clone();
+                set_navi_action(&mut interrupted, user, NaviAction::Flinch);
+                interrupted.objects.get_mut(user).phase_init = 0;
+                step(&mut interrupted, 0, 0);
+                assert!(!interrupted.objects.in_order().any(|q| interrupted.local_kind_key(q) == "operator/junk-press"));
+            }
+        }
+    }
+    assert_eq!(frames, 50);
+}
+
+#[test]
+fn ice_and_napalm_bombs_fly_before_impact_and_replay_midair() {
+    for (name, input, kind, anim, delay, flight, damage) in [
+        ("iceman", keys::R, "operator/ice-bomb", 6, 9, 50, 70),
+        ("napalmman", keys::R, "operator/napalm-bomb", 7, 21, 45, 120),
+        ("napalmman", keys::L, "operator/fire-bomb", 10, 2, 60, 90),
+    ] {
+        let mut b = stationary_target(name);
+        let enemy = b.player(1).unwrap();
+        let user = b.player(0).unwrap();
+        let hp = b.objects.get(enemy).hp;
+        let mut start = None;
+        let mut snapshot = None;
+        let mut shots = Vec::new();
+        let mut impacts = Vec::new();
+        let mut flame = None;
+        for tick in 0..300 {
+            step(&mut b, if tick == 0 { input } else { 0 }, 0);
+            if b.objects.get(user).anim == anim { start.get_or_insert(tick); }
+            let Some(t) = start.map(|s| tick - s - delay) else { continue };
+            for r in b.objects.in_order().filter(|&r| b.local_kind_key(r) == kind) {
+                let o = b.objects.get(r);
+                if i32::from(o.timer) == flight - 1 && o.action == 0 {
+                    shots.push(t);
+                    assert_eq!(o.damage, damage);
+                    assert!(o.pos.z > 48 << 16);
+                }
+                if o.action == 4 && o.timer == (if input == keys::L { 18 } else if name == "iceman" { 0 } else { 4 }) {
+                    assert_eq!(o.pos.z, 0);
+                    impacts.push(t);
+                }
+            }
+            if t == 24 { snapshot = Some((b.clone(), tick)); }
+            if t <= flight {
+                assert_eq!(hp - b.objects.get(enemy).hp, if t == flight { damage } else { 0 }, "{kind} t={t}");
+            }
+            if name == "iceman" {
+                if t == 0 {
+                    assert!(b.objects.in_order().any(|r| b.local_kind_key(r) == "operator/panel-warning" && b.objects.get(r).timer2 == 4));
+                }
+                if t == flight {
+                    assert_eq!(b.objects.in_order().filter(|&r| b.local_kind_key(r) == "operator/ice-pillar").count(), 3);
+                }
+                for y in 1..=3 {
+                    let kind = b.game_rules().panels.name(b.field.panel(5, y).unwrap().kind);
+                    assert_eq!(kind == "ice", t >= flight + 25, "t={t} row {y}");
+                }
+            } else if input == keys::R && t == flight - 2 {
+                assert!(b.objects.in_order().any(|r| b.local_kind_key(r) == "operator/panel-warning" && b.objects.get(r).timer2 == 15));
+            } else if b.objects.in_order().any(|r| b.local_kind_key(r) == "operator/bomb-flame") {
+                flame.get_or_insert(t);
+            }
+        }
+        if input == keys::L {
+            assert_eq!(shots, [0, 17]);
+            assert_eq!(impacts, [60, 77]);
+            assert_eq!(flame, Some(96));
+        } else {
+            assert_eq!(shots, [0]);
+            assert_eq!(impacts, [flight]);
+        }
+        let (mut replay, tick) = snapshot.unwrap();
+        for _ in tick + 1..300 { step(&mut replay, 0, 0); }
+        assert_eq!(b.digest(), replay.digest());
+    }
+}
+
+#[test]
+fn numberman_die_only_hits_on_the_final_burst() {
+    let mut b = stationary_target("numberman");
+    let enemy = b.player(1).unwrap();
+    let hp = b.objects.get(enemy).hp;
+    let mut face = 0;
+    let mut start = None;
+    let mut release = None;
+    let mut count = None;
+    for tick in 0..270 {
+        step(&mut b, if tick == 0 { keys::R } else { 0 }, 0);
+        if b.objects.get(b.player(0).unwrap()).anim == 6 { start.get_or_insert(tick); }
+        if let Some(r) = b.objects.in_order().find(|&r| b.local_kind_key(r) == "dice") {
+            let o = b.objects.get(r);
+            release.get_or_insert(tick);
+            if let Some(c) = o.collision { assert!(b.collision.get(c).region.is_none()); }
+            if o.action == 8 && o.anim < 6 {
+                count.get_or_insert(tick);
+                face = u16::from(o.anim + 1);
+            }
+        }
+        if b.objects.get(enemy).hp != hp {
+            assert_eq!(tick - count.unwrap(), 61);
+            assert_eq!(release.unwrap() - start.unwrap(), 10);
+            assert_eq!(hp - b.objects.get(enemy).hp, 30 * face);
+            return;
+        }
+    }
+    panic!("die never burst");
+}
+
+#[test]
+fn searchman_marks_once_and_fires_five_shots_ten_ticks_apart() {
+    let mut b = stationary_target("searchman");
+    let user = b.player(0).unwrap();
+    let enemy = b.player(1).unwrap();
+    let mut mark = None;
+    let mut shots = Vec::new();
+    for t in 0..220 {
+        step(&mut b, if t == 0 { keys::R } else { 0 }, 0);
+        if b.objects.in_order().any(|r| b.local_kind_key(r) == "operator/scope-mark") {
+            mark.get_or_insert(t);
+        }
+        for r in b.objects.in_order().filter(|&r| b.local_kind_key(r) == "serchman/shot") {
+            assert_eq!(b.objects.get(user).anim, 10);
+            assert_eq!(b.objects.get(r).panel, b.objects.get(enemy).panel);
+            shots.push(t - mark.unwrap());
+        }
+    }
+    assert_eq!(shots, [25, 35, 45, 55, 65]);
+}
+
+#[test]
+fn woodman_does_not_commit_the_landing_before_takeoff() {
+    use saito_battle::collision::{f1, timer};
+    use saito_battle::kinds::player::NaviAction;
+    let mut b = operator_battle("woodman");
+    let user = b.player(0).unwrap();
+    let origin = b.objects.get(user).panel;
+    b.real_op_tactics[0].distance = 1;
+    for _ in 0..30 {
+        step(&mut b, 0, 0);
+        if matches!(b.actors.get(b.player_actor(0).unwrap()).navi_action, NaviAction::Content(_)) {
+            assert_eq!(b.objects.get(user).future_panel, origin);
+            let c = b.objects.get(user).collision.unwrap();
+            b.collision.get_mut(c).f1 |= f1::IMMOBILIZED;
+            b.collision.get_mut(c).status_timers[timer::IMMOBILIZE] = 10;
+            step(&mut b, 0, 0);
+            assert_eq!(b.objects.get(user).future_panel, origin);
+            assert_eq!(b.objects.get(user).panel, origin);
+            assert_eq!(b.field.panel(3, 2).unwrap().reserver, None);
+            return;
+        }
+    }
+    panic!("no deferred jump");
+}
+
+#[test]
+fn fireman_roars_four_times_during_the_flame() {
+    use saito_battle::SoundCue;
+    use saito_content_api::{AssetKind, keys::local};
+    let mut b = stationary_target("fireman");
+    let user = b.player(0).unwrap();
+    let mut start = None;
+    let mut sounds = Vec::new();
+    for tick in 0..240 {
+        step(&mut b, if tick == 0 { keys::R } else { 0 }, 0);
+        if b.objects.get(user).anim == 15 { start.get_or_insert(tick); }
+        for cue in b.sound_cues_for(0) {
+            if let SoundCue::Effect(id) = cue
+                && local(b.content.assets.name(AssetKind::Sound, id.0).unwrap()) == "roar"
+            {
+                sounds.push(tick - start.unwrap());
+            }
+        }
+    }
+    assert_eq!(sounds, [11, 27, 43, 59]);
+}
+
+#[test]
+fn chip_throws_release_on_tick_nine() {
+    for (chip, kind) in [
+        ("minibomb", "bomb"), ("energbom", "bomb"), ("megenbom", "bomb"), ("darkbomb", "bomb"),
+        ("blkbomb", "blkbomb/bomb"), ("bugbomb", "bugbomb/bomb"), ("geyser", "geyser/bomb"),
+        ("seekbom1", "seekbom/bomb"), ("seekbom2", "seekbom/bomb"), ("seekbom3", "seekbom/bomb"),
+        ("binder1", "binder/binder"), ("binder2", "binder/binder"), ("binder3", "binder/binder"),
+        ("ball", "ball/ball"), ("vdoll", "vdoll/doll"),
+    ] {
+        let mut b = fight_with(chip);
+        let user = b.player(0).unwrap();
+        let mut start = None;
+        let mut release = None;
+        for tick in 0..150 {
+            step(&mut b, 0, 0);
+            if b.objects.get(user).anim == 6 {
+                start.get_or_insert(tick);
+            }
+            if b.objects.in_order().any(|r| b.local_kind_key(r) == kind) {
+                release = Some(tick);
+                break;
+            }
+        }
+        assert!(start.is_some(), "{chip} never started");
+        assert_eq!(release, start.map(|t| t + 9), "{chip}");
+    }
+}
+
+#[test]
+fn minibomb_uses_alliance_for_both_release_and_flight_even_when_turned_around() {
+    for (side, direction) in [(0, 1), (1, -1)] {
+        let mut base = open_field();
+        let chip = base.content.defs.chip_by_key("minibomb").unwrap();
+        assert!(base.hands[side as usize].push_real_op(chip, base.content.chip(chip).damage, 0, 0));
+        let user = base.player(side).unwrap();
+        for _ in 0..90 {
+            step(&mut base, 0, 0);
+            if base.objects.get(user).anim == 6 { break; }
+        }
+        assert_eq!(base.objects.get(user).anim, 6);
+        for flip in 0..=1 {
+            let mut b = base.clone();
+            b.objects.get_mut(user).flip = flip;
+            for _ in 0..9 { step(&mut b, 0, 0); }
+            let r = b.objects.in_order().find(|&r| b.local_kind_key(r) == "bomb").unwrap();
+            let o = b.objects.get(r);
+            let p = b.objects.get(user).pos;
+            assert_eq!(o.pos.x - p.x, direction * ((4 << 16) + 0x2e666));
+            assert_eq!(o.vel.x, direction * 0x2e666);
+            assert_eq!(o.pos.z - p.z, (48 << 16) + 0x20666 - 0x2800);
+        }
+    }
 }

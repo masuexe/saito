@@ -98,6 +98,15 @@ local crusher = new.kind {
             me:destroy()
             return
         end
+        -- 08094090 stops probing when animation 0 ends. The last frame
+        -- remains attached until action 6F releases it or is interrupted.
+        local owner = me.related1
+        if not owner or owner.anim ~= 15 or not owner:status("using_action") or owner:status("dead") then
+            me:destroy()
+            return
+        end
+        me.visible = owner.visible
+        if me.timer >= 26 then return end
         local offset = (48 + (me.timer + 1) * 10 + 20) // 40
         local x, y = me.panel_x + offset * me.facing, me.panel_y
         if field.valid(x, y) then
@@ -112,9 +121,6 @@ local crusher = new.kind {
             end
         end
         me.timer += 1
-        if me.timer >= 26 then
-            me:set_lifecycle("destroy")
-        end
         me:update_sprite()
     end,
 }
@@ -122,7 +128,8 @@ local crusher = new.kind {
 function metal.launch(me: Object, is_press: boolean)
     local o = battle.spawn(if is_press then crusher else disc)
     if o then
-        o.alliance, o.flip = me.alliance, me.flip
+        if is_press then o.related1 = me end
+        o.alliance, o.flip = me.alliance, if is_press then 0 else me.flip
         o.panel_x, o.panel_y = me.panel_x, me.panel_y
         o:set_damage_word(me.attack_damage)
     end

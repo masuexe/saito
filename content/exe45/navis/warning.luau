@@ -1,6 +1,7 @@
 --!strict
 -- BR4J effect 83. 080B41AC marks one panel, 080B41DA a region.
 -- The AI sees this independently of the visible floor highlight.
+-- Pool 4 defaults to flags 19 at 08002C8E. 080B4190 decrements even during dimming.
 local function marker(id: string, ticks: number): Kind
     return new.kind {
         id = id,
@@ -20,13 +21,16 @@ local function marker(id: string, ticks: number): Kind
 end
 
 local aqua = marker("operator/aqua-warning", 20)
-local single = marker("operator/panel-warning", 0)
+local marked = marker("operator/panel-warning", 0)
 
-local function panel(me: Object, x: number, y: number, ticks: number)
+-- Region 1 is a single panel, 4 a vertical three-panel strip, F a 3x3.
+local function panel(me: Object, x: number, y: number, ticks: number, region: number?)
+    if x < 1 or x > 6 or not field.valid(x, y) then return end
     local px, py = field.center(x, y)
-    local w = battle.spawn(single, Vec3.new(px, py, 0))
+    local w = battle.spawn(marked, Vec3.new(px, py, 0))
     if w then
         w.alliance, w.timer = me.alliance, ticks
+        w.timer2 = region or 1
     end
 end
 
@@ -39,8 +43,16 @@ end
 
 -- 080255E8 ignores friendly warnings. Step candidates reject either side.
 local function warned(x: number, y: number, ignore_side: number?): boolean
-    for _, w in battle.objects_of(single) do
-        if w.alliance ~= ignore_side and w.panel_y == y and w.panel_x == x then return true end
+    for _, w in battle.objects_of(marked) do
+        if w.alliance ~= ignore_side then
+            local region = w.timer2
+            local dx, dy = math.abs(w.panel_x - x), math.abs(w.panel_y - y)
+            if region == 8 then
+                if dy == 0 and (x - w.panel_x) * (1 - 2 * w.alliance) >= 0 then return true end
+            elseif dx <= (if region == 0xF then 1 else 0) and dy <= (if region == 1 then 0 else 1) then
+                return true
+            end
+        end
     end
     for _, w in battle.objects_of(aqua) do
         if w.alliance ~= ignore_side and w.panel_y == y and (w.panel_x == x or w.panel_x + w.facing == x) then

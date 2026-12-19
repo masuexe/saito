@@ -543,3 +543,10 @@
 "operator/knight-ball" = { pool = "attack", index = 0xAD }
 "operator/knight-spin" = { pool = "attack", index = 0xAE }
 "operator/panel-warning" = { pool = "effect", index = 0x83 }
+"operator/bomb-flame" = { pool = "attack", index = 0x0A }
+"operator/fire-bomb" = { pool = "attack", index = 0xA8 }
+"operator/napalm-bomb" = { pool = "attack", index = 0xAA }
+"operator/ice-bomb" = { pool = "attack", index = 0xAF }
+"operator/ice-pillar" = { pool = "attack", index = 0xB0 }
+"operator/junk-trash" = { pool = "attack", index = 0x96 }
+"operator/scope-mark" = { pool = "effect", index = 0x31 }

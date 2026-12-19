@@ -1,11 +1,7 @@
 --!strict
--- EXE4's die (attack object #5, 0x080CD9E8; its spawner 0x080CDCB8): EXE5's (@exelib/numbrman/dice: the same code)
--- with EXE4's differences: it states its own 40 HP and hit modifier 3 and no status (0x080CDA44, 0x080CDA74:
--- `dice.own`, which each thrower hands it), places itself on its panel in its init (0x080CDA4A), has no markers and no
--- face 9 of its own, and multiplies its damage's whole halfword by its face (0x080CDC6E); its effects are EXE4's rows
--- 0 (its explosion), 2 (off solid ground) and 0x15 (the battle's end), its sounds EXE4's (its bounce TopMan's spin's).
--- Its throwers: NumberMan (chips/numbrman: an attack at navis that runs while dimmed) and NumberSoul's charged shot
--- (action 0x15: a body the other side can hit).
+-- BR4J 08094E14 / 08094F46. Native battles keep the die off the
+-- collision map even when it descends below 25 pixels. Only the final
+-- burst can hit. Its warning still follows the flight and bounce.
 
 local collision = require("../rules/collision")
 local dice_sprite = asset.sprite("dice")
@@ -13,6 +9,7 @@ local explosion_sprite = asset.sprite("explosion")
 local puff_sprite = asset.sprite("puff")
 local small_puff_sprite = asset.sprite("small-puff")
 
+local warning = require("../navis/warning")
 local dice = {}
 
 dice.made = require("@exelib/numbrman/dice").make {
@@ -31,6 +28,13 @@ dice.made = require("@exelib/numbrman/dice").make {
     body = collision.own_object,
     hit_by = collision.hit_by_other_side_or_blockers,
     places_itself = true,
+    burst_only = true,
+    -- BR4J 08094F1A, 08094FD8 and 08095024. The opponent can dodge
+    -- the die in flight, on the bounce, and during its final count.
+    marker = function(me: Object, x: number, y: number, ticks: number, region: number, _flip: boolean): Object?
+        warning.panel(me, x, y, ticks, region)
+        return nil
+    end,
 }
 
 -- What the die states of itself, whoever throws it.

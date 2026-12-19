@@ -1264,11 +1264,11 @@ mod tests {
             let navi = content.defs.navi_by_key(key).unwrap();
             let mut round = setup.clone();
             round.navi_stats[0].navi = navi;
-            if matches!(key, "aquaman" | "knightman" | "plantman" | "woodman") {
+            if matches!(key, "aquaman" | "knightman" | "plantman" | "woodman" | "iceman" | "junkman" | "napalmman" | "numberman") {
                 // Solid panels for jump landings, vines and the water splash.
                 round.settings.stage = content.stage_by_key("netbattle-1");
             }
-            if matches!(key, "bass" | "knightman" | "woodman") {
+            if matches!(key, "bass" | "knightman" | "woodman" | "napalmman") {
                 // Equip the first special on L alongside the default R attack.
                 let schema = content.defs.schema(content.defs.rules().unwrap().setup);
                 let place = schema.place(schema.index_of("action_l").unwrap());
@@ -1405,7 +1405,24 @@ mod tests {
             assert_eq!(phases, [true; 3], "{key}: Vulcan phases");
             let mut saw_charge = false;
             let mut saw_full = false;
+            if key == "napalmman" {
+                let mut light = game.clone();
+                let mut both = false;
+                for t in 0..180 {
+                    step(&mut light, if t == 0 { keys::L } else { 0 }, 0);
+                    if light.objects.in_order().filter(|&r| light.local_kind_key(r) == "operator/fire-bomb").count() == 2 {
+                        dump(&mut renderer, &light, "napalmman_double");
+                        both = true;
+                        break;
+                    }
+                }
+                assert!(both);
+            }
             let projectile = match key {
+                "searchman" => Some("operator/scope-mark"),
+                "iceman" => Some("operator/ice-bomb"),
+                "napalmman" => Some("operator/napalm-bomb"),
+                "numberman" => Some("dice"),
                 "elecman" => Some("thunder/ball"),
                 "thunderman" => Some("operator/thunder-cloud"),
                 "knightman" => Some("operator/knight-spin"),
@@ -1444,6 +1461,12 @@ mod tests {
                 if key == "woodman" && game.objects.get(player).anim == 15 && game.objects.get(player).pos.z == 0x35_0000 {
                     dump(&mut renderer, &game, "woodman_descending");
                 }
+                if key == "junkman" && tick == 13 {
+                    dump(&mut renderer, &game, "junkman_trash");
+                }
+                if key == "iceman" && game.objects.in_order().any(|r| game.local_kind_key(r) == "operator/ice-pillar" && game.objects.get(r).timer == 10) {
+                    dump(&mut renderer, &game, "iceman_pillars");
+                }
                 if key == "thunderman" && tick == 114 {
                     dump(&mut renderer, &game, "thunderman_patrol");
                 }
@@ -1461,12 +1484,15 @@ mod tests {
                         dump(&mut renderer, &game, "bass_burst");
                     }
                 }
-                if let Some(kind) = projectile.filter(|_| projectile_frames < 14) {
+                if let Some(kind) = projectile.filter(|_| projectile_frames < if key == "junkman" { 40 } else { 14 }) {
                     for r in game.objects.in_order().filter(|&r| game.local_kind_key(r) == kind) {
                         let mut hidden = game.clone();
                         hidden.objects.get_mut(r).set_visible(false);
                         if renderer.render(&game, [None, None]).pixels != renderer.render(&hidden, [None, None]).pixels {
                             projectile_frames += 1;
+                            if key == "junkman" && projectile_frames == 40 {
+                                dump(&mut renderer, &game, "junkman_extended");
+                            }
                             if matches!(key, "starman" | "aquaman" | "junkman" | "knightman" | "plantman") {
                                 assert_eq!(game.objects.sprite(r).look.shadow, saito_battle::object::sprite::Shadow::WithSprite, "{key}: first piece is artwork");
                             }
@@ -1494,6 +1520,7 @@ mod tests {
                     }
                 }
             }
+            if key == "junkman" { assert_eq!(projectile_frames, 40); }
             assert_eq!(projectile_frames > 0, projectile.is_some(), "{key} attack pixels");
             assert_eq!(saw_charge, key != "windman", "{key} charging pixels");
             assert_eq!(saw_full, key != "windman", "{key} full-charge pixels");

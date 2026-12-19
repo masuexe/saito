@@ -28,7 +28,12 @@ local vine = new.kind {
             me.collision:present()
             me.timer = 0
             me:set_lifecycle("update")
-        elseif me.lifecycle ~= "update" or battle.over() then
+        elseif me.lifecycle == "update" and battle.over() then
+            me.collision:remove()
+            me.collision:set_region(nil)
+            me:destroy()
+            return
+        elseif me.lifecycle ~= "update" then
             me:destroy()
             return
         else
@@ -52,7 +57,7 @@ local vine = new.kind {
             if me.lifecycle == "destroy" then c:set_region(nil) end
             c:present()
         end
-        me:update_sprite()
+        if not battle.dimmed() then me:update_sprite() end
     end,
 }
 

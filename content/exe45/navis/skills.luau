@@ -5,6 +5,7 @@
 -- Controller-3 weapons are independent of hand slots and chip bonuses. The
 -- attack timer lives in the action block so rollback restores each volley.
 local collision = require("../rules/collision")
+local panels = require("@exelib/panels")
 local regions = require("@exelib/regions")
 local sparks = require("../lib/sparks")
 local roster = require("./roster")
@@ -18,13 +19,13 @@ local buster = require("./megaman/weapons/buster")
 local chips = require("../chips")
 
 local statuses = require("../rules/status")
+local warning = require("./warning")
 local wood = require("./wood")
 local skills = {}
 local arrow = flying.variant {
     is = collision.chip_destruction, hit_mod = 3, element = 0, spark = sparks.chip_destruction,
     sprite = asset.sprite("roll-arrow"), range = 8, speed = 0xA_0000,
 }
-local shoot = asset.sound("buster-shot")
 local throw = asset.sound("minibomb-throw")
 local heavy = asset.sound("metal-punch")
 local arrow_sound = asset.sound("roll-arrow")
@@ -34,18 +35,6 @@ local die_faces = { 1, 2, 2, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 6, 6, 6 }
 local function target(me: Object): Object?
     local _, selected = battle.real_op_tactics(me.alliance)
     return selected or battle.player(1 - me.alliance)
-end
-
-local function strike(me: Object, x: number, y: number, element: number, mod: number?)
-    if not field.valid(x, y) then
-        return
-    end
-    battle.hitbox(me, {
-        panel_x = x, panel_y = y, element = element, z = 0x14_0000,
-        region = regions.single, hit_effect = sparks.of_element(element),
-        target = collision.hits_navis, self_type = collision.attack,
-        damage = me.attack_damage, stamina = 0, hit_mod = mod or 3,
-    })
 end
 
 local function explode(x: number, y: number)
@@ -82,6 +71,8 @@ local function register(name: string, action: Action, element: number?)
     }
 end
 
+-- Attacks that open their window in a later phase handle it themselves.
+local custom_counter = { bomb = true, napalm = true, dice = true, scope = true, flame = true, press = true }
 local function attack(name: string, anim: number, first: number, count: number, spacing: number, recovery: number, launch: Launch)
     local id = "operator/" .. name
     local last = first + (count - 1) * spacing + recovery
@@ -92,9 +83,11 @@ local function attack(name: string, anim: number, first: number, count: number, 
             if me.step_init == 0 then
                 me:set_animation(anim)
                 me:set_status("using_action", true)
-                me:open_counter_window()
+                if not custom_counter[name] then
+                    me:open_counter_window()
+                end
                 local enemy = target(me)
-                s.x = if enemy then enemy.panel_x else me.panel_x + 3 * me.facing
+                s.x = if enemy then enemy.panel_x else me.panel_x + 3 * panels.side_direction(me.alliance)
                 s.y = if enemy then enemy.panel_y else me.panel_y
                 s.tick = 0
                 me.step_init = 4
@@ -149,29 +142,6 @@ attack("machine", 7, 20, 5, 11, 18, function(me)
     end
 end)
 
--- 3C, 4B, 56. Scope Gun holds its lock through the five rounds.
-attack("scope", 15, 20, 5, 4, 16, function(me, s)
-    strike(me, s.x, s.y, 0, 0)
-    battle.play_sound(shoot)
-end)
-attack("flame", 15, 11, 1, 1, 60, function(me)
-    me:set_animation(10)
-    flame.spawn(me, me.panel_x + me.facing, me.panel_y, 1, 0x22_0000, {
-        count = 3, spread = false, ticks = 60, offset = -16, paralyzes = false, attack_480 = false,
-        while_dimmed = false, leaves = nil, palette = 0, hit = false, sent = false,
-    }, me.attack_damage)
-end)
--- 50, 68, 66, 6F. The die owns its own landing, HP and damage multiplier.
-attack("dice", 6, 10, 1, 1, 30, function(me)
-    local p = me.pos
-    dice.made.spawn(me, Vec3.new(p.x, p.y, p.z + 0x18_0000), {
-        face = die_faces[bit32.band(battle.rng(), 15) + 1],
-        target_x = me.panel_x + 3 * me.facing, target_y = me.panel_y,
-        dimmed = false, hp = dice.own.hp, status = dice.own.status, hit_mod = dice.own.hit_mod,
-        damage = me.attack_damage, holder = nil,
-    })
-    battle.play_sound(throw)
-end)
 -- BR4J's 66/68/6F all start with a four-tick departure and four-tick
 -- arrival. For Controller 3 the destination is the user's own square.
 local metal = require("./metal")
@@ -182,6 +152,105 @@ local impact = new.effect { sprite = asset.sprite("strike-flash"), anim = 0, pal
 local function sequence(name: string, anim: number, last: number, advance: Launch)
     attack(name, anim, 0, last + 1, 1, 0, advance)
 end
+
+-- 080BA8DE locks once at the end of the step. Effect 31 variant 0
+-- (080AEA4C) changes from searching to locked after twenty updates.
+local scope = asset.sprite("scope-mark")
+local scan = asset.sound("scope-move")
+local lock = asset.sound("mark")
+local fire = asset.sound("vulcan")
+local shot = require("../chips/serchman/shot")
+local sight = new.kind {
+    id = "operator/scope-mark",
+    pool = "effect",
+    update = function(me: Object)
+        if me.lifecycle == "init" then
+            me.sprite:load(scope)
+            me.sprite.shadow = "with_sprite"
+            me.anim, me.anim_loaded, me.visible = 0, 0xFF, true
+            me:set_lifecycle("update")
+            me.timer = 20
+            battle.play_sound(scan)
+        end
+        if not battle.dimmed() then
+            me.timer -= 1
+            if me.timer == 0 then
+                if me.anim == 1 then
+                    me:free()
+                    return
+                end
+                me.anim, me.timer = 1, 30
+                battle.play_sound(lock)
+            end
+        end
+        me:update_sprite()
+    end,
+}
+
+-- 080BA7FE. Each ten-tick firing cycle restarts animation 10.
+-- The actual hit is attack 57, four ticks after the sound.
+sequence("scope", 4, 110, function(me, s, t)
+    if t == 0 then
+        me:set_status("moving", true)
+    elseif t == 4 then
+        me:set_animation(3)
+    elseif t == 7 then
+        me:set_status("moving", false)
+    elseif t == 8 then
+        me:set_animation(15)
+        me:open_counter_window(20)
+        local enemy = target(me)
+        if enemy then
+            s.x, s.y = enemy.panel_x, enemy.panel_y
+            warning.panel(me, s.x, s.y, 70)
+        end
+        local x, y = field.center(s.x, s.y)
+        battle.spawn(sight, Vec3.new(x, y, 0xA_0000))
+    elseif t >= 29 and t < 79 then
+        local phase = (t - 29) % 10
+        if phase == 0 then
+            me:set_animation(10)
+            battle.play_sound(fire)
+        elseif phase == 4 then
+            local o = shot.spawn(me, s.x, s.y, false, 3)
+            if o then o:set_damage_word(me.attack_damage) end
+        end
+    end
+end)
+
+-- 080BAE54. The 60-count includes zero. Sound A8 repeats whenever
+-- the low nibble is C, including the first tick of the flame.
+local roar = asset.sound("roar")
+sequence("flame", 15, 72, function(me, _, t)
+    if t == 0 then
+        me:open_counter_window(20)
+    elseif t == 11 then
+        me:set_animation(10)
+        flame.spawn(me, me.panel_x + panels.side_direction(me.alliance), me.panel_y, 1, 0x22_0000, {
+            count = 3, spread = false, ticks = 60, offset = -16, paralyzes = false, attack_480 = false,
+            while_dimmed = false, leaves = nil, palette = 0, hit = false, sent = false,
+        }, me.attack_damage)
+    end
+    if t >= 11 and (t - 11) % 16 == 0 then battle.play_sound(roar) end
+end)
+
+-- 080BC8A6. The die leaves ten ticks after the throwing sound.
+sequence("dice", 6, 51, function(me, _, t)
+    if t == 0 then
+        battle.play_sound(throw)
+        me:open_counter_window(20)
+    end
+    if t ~= 10 then return end
+    local p = me.pos
+    local x = me.panel_x + 3 * panels.side_direction(me.alliance)
+    if x < 0 or x > 7 then return end
+    dice.made.spawn(me, Vec3.new(p.x, p.y, p.z + 0x18_0000), {
+        face = die_faces[bit32.band(battle.rng(), 15) + 1],
+        target_x = x, target_y = me.panel_y,
+        dimmed = false, hp = dice.own.hp, status = dice.own.status, hit_mod = dice.own.hit_mod,
+        damage = me.attack_damage, holder = nil,
+    })
+end)
 
 -- BR4J 080BB724. Each of the three bolts samples the selected
 -- target again. Unlike the navi chip they leave the panel intact.
@@ -242,7 +311,9 @@ sequence("press", 4, 105, function(me, _, t)
         battle.play_sound(compress)
     elseif t == 55 then
         me:set_animation(15)
+        me:open_counter_window(16)
         metal.launch(me, true)
+        warning.panel(me, me.panel_x, me.panel_y, 50, 8)
     elseif t == 78 then
         battle.shake_camera(1, 40)
         battle.play_sound(heavy)
@@ -373,27 +444,47 @@ sequence("spin", 0, 59, function(me, _, t)
     end
 end)
 
-local function detonate(me: Object, x: number, y: number)
-    strike(me, x, y, 1)
-    explode(x, y)
-end
-attack("bomb", 15, 13, 1, 1, 20, function(me, s)
-    detonate(me, s.x, s.y)
-end)
-attack("napalm", 15, 36, 1, 1, 20, function(me, s)
-    detonate(me, s.x, s.y)
-    for d = -1, 1, 2 do
-        detonate(me, s.x + d, s.y)
-        detonate(me, s.x, s.y + d)
+local throws = require("./throws")
+local attachment = require("../objects/attachment")
+local held = require("../lib/bombs").held
+
+-- 080BFD42. The first light bomb samples the target upon firing.
+-- The second picks another panel relative to that first landing.
+sequence("bomb", 0, 49, function(me, s, t)
+    if t == 1 or t == 18 then
+        me:set_animation(10)
+    elseif t == 3 then
+        local enemy = target(me)
+        if enemy then s.x, s.y = enemy.panel_x, enemy.panel_y end
+        throws.launch(me, throws.bomb, s.x, s.y)
+    elseif t == 20 then
+        throws.second(me, s.x, s.y)
     end
-    battle.shake_camera(2, 10)
 end)
-attack("ice", 6, 9, 1, 1, 20, function(me)
-    local x = me.panel_x + 3 * me.facing
-    for y = 1, 3 do
-        strike(me, x, y, 2)
+
+-- 080BFCDC. The heavy shell locks the selected square on entry.
+sequence("napalm", 0, 54, function(me, s, t)
+    if t == 1 then
+        me:set_animation(7)
+        me:open_counter_window()
+    elseif t == 20 then
+        warning.panel(me, s.x, s.y, 2)
+    elseif t == 22 then
+        throws.launch(me, throws.napalm, s.x, s.y)
     end
-    battle.play_sound(throw)
+end)
+
+-- 080C01E0. IceMan holds attachment 4 until the tenth tick.
+sequence("ice", 6, 26, function(me, s, t)
+    if t == 0 then
+        s.x, s.y = me.panel_x + 3 * panels.side_direction(me.alliance), me.panel_y
+        attachment.attach(me, held, "related", 0)
+        battle.play_sound(throw)
+        warning.panel(me, s.x, s.y, 70, 4)
+    elseif t == 9 then
+        throws.launch(me, throws.ice, s.x, s.y)
+        me.related1 = nil
+    end
 end)
 -- 080C02B8: one 2A homing ball, with a three-panel travel limit
 -- and status 10. The actor recovers independently of its projectile.
@@ -412,7 +503,6 @@ end)
 -- 080C0808. Animation 15 lasts 2 + 6 + 3 + 2 steps. Hold animation
 -- 10 for a ten-count before locking the panel, then warn for twenty.
 local plant = require("./plant")
-local warning = require("./warning")
 sequence("plant", 15, 56, function(me, s, t)
     if t == 14 then
         me:set_animation(10)

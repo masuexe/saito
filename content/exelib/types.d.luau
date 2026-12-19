@@ -113,6 +113,8 @@ export type ThrowLook = {
     attachment: Kind,
     hold: ((me: Object, held: AttachmentLook, anim: number) -> ())?,
     releases_by_side: boolean?,
+    -- BR4J 0800B3E4 uses alliance for both release and flight, ignoring sprite flip.
+    alliance_direction: boolean?,
     -- Optional throw animation index override (default 6; EXE3 uses 0x22).
     anim: number?,
 }
@@ -2192,6 +2194,8 @@ export type DiceSpec = {
     marker: ((owner: Object, x: number, y: number, ticks: number, style: number, flip: boolean) -> Object?)?,
     keeps_top_bit: boolean?,
     places_itself: boolean?,
+    -- BR4J 08094E14/08094F46 keeps the die off the collision map until the burst.
+    burst_only: boolean?,
     -- What a quiet die (`DieThrow.quiet`) puffs away in (EXE5's effect row 0x12).
     quiet_puff: Effect?,
 }

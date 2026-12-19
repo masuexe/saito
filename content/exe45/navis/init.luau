@@ -2,6 +2,7 @@
 local roster = require("@self/roster")
 local buster = require("@self/megaman/weapons/buster")
 local skills = require("@self/skills")
+local junk = require("@self/junk")
 local cloud = require("@self/cloud")
 local idle = require("./objects/idle_layers")
 
@@ -54,7 +55,7 @@ for key, row in roster do
     navis[key] = {
         sprite = asset.sprite(if key == "bass" then "bass-navi" else key),
         element = row.element,
-        post_init = if key == "thunderman" then cloud.spawn else nil,
+        post_init = if key == "thunderman" then cloud.spawn elseif key == "junkman" then junk.init else nil,
         forms = if n == 0 then {} else nil,
         buster_bonus = 0,
         move_lag = { 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4 },
