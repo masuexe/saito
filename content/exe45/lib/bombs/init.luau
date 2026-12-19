@@ -1,13 +1,8 @@
 --!strict
--- EXE4's throw (the chips' action 0x09, 0x080EB3FE) and thrown bomb (attack object #8, 0x080CE0A4): EXE6's code
--- (@exelib/bombs/throw and bomb) with EXE4's look: the throw's sound (0x90), the navi holding what it throws in its
--- related slot as EXE4's own attachment (nothing in hand for a navi of number 5 or 10, NaviStats +0x23), the thrown
--- thing leaving 4 pixels toward the other side's area whichever way the navi faces (0x080EB47A works out the facing's
--- 4 and then loads the X over it: right of it, a side-1 navi's too; saito's mirrored for the other side than the
--- canonical, docs/engine/side-symmetry.md); the bomb, each variant a row of 0x080CE088 (what it is and hits, its hit modifier and palette), its
--- blast the region of 0x080CE270 and its explosion the effect row of 0x080CE277. Each chip composes its throw from
--- its variant's rows: what it holds (0x080EB4EC: an attachment row and its animation) and what throws it
--- (0x080EB4C4: the bomb's thrower, of the bomb variant its parameter +0x10 names).
+-- BR4J action 09 (080B4AE2). Release on tick nine using the side sign
+-- returned by 0800B3E4. The native branch at 080B4B70 keeps the sign
+-- when it computes the four-pixel offset. 080B4BB8 dispatches the
+-- thrower and 080B4BE0 supplies the held attachment and animation.
 
 local attachment = require("../objects/attachment")
 local bomb = require("@exelib/bombs/bomb")
@@ -38,7 +33,6 @@ local made = bomb.make {
     puff = new.effect { sprite = puff_sprite, anim = 2, palette = 0, steps = 4 },
 }
 
--- A thrower that throws a bomb of `variant` (0x080CE2B8), null-element.
 bombs.thrower = made.thrower
 
 -- The navis that throw with nothing in hand (NaviStats +0x23: 5 and 10).
@@ -46,15 +40,15 @@ local EMPTY_HANDED: { number } = { 5, 10 }
 
 local LOOK: ThrowLook = {
     sound = asset.sound("minibomb-throw"),
+    alliance_direction = true,
     attachment = attachment.kind,
-    -- 0x080EB436: EXE4's own attachment in the related slot, but in the hands of navis 5 and 10.
+    -- 080B4B1A skips the attachment for FireMan and JunkMan.
     hold = function(me: Object, held: AttachmentLook, anim: number)
         local index: number = attachment.navi_index(me)
         if not table.find(EMPTY_HANDED, index) then
             attachment.attach(me, held, "related", anim)
         end
     end,
-    releases_by_side = true,
 }
 
 -- A chip's throw.

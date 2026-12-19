@@ -90,7 +90,12 @@ local cloud = new.kind {
             me.collision.status_base = statuses.paralyze_90
             me.timer = 0
             me:set_lifecycle("update")
-        elseif me.lifecycle ~= "update" or battle.over() then
+        elseif me.lifecycle == "update" and battle.over() then
+            me.collision:remove()
+            me.collision:set_region(nil)
+            me:destroy()
+            return
+        elseif me.lifecycle ~= "update" then
             me:destroy()
             return
         elseif battle.fighting() then
@@ -100,6 +105,7 @@ local cloud = new.kind {
             me:hit_spark()
             if c.hit_flags ~= 0 then c:set_region(nil) end
             -- 080A1820 re-arms on a panel change or 100 ticks in place.
+            -- 080A17EA still reaches the timer at 080A1834 during dimming.
             me.timer += 1
             if not battle.dimmed() then
                 local x, y = me.panel_x, me.panel_y
@@ -110,11 +116,11 @@ local cloud = new.kind {
             end
             if me.timer >= 100 then
                 c:set_region(regions.single)
-                me.timer = 0
+                me.timer = 1
             end
             c:present()
         end
-        me:update_sprite()
+        if not battle.dimmed() then me:update_sprite() end
     end,
 }
 
