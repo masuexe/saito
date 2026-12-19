@@ -2578,3 +2578,97 @@ fn oss_remobit_cannot_apply_movement_damage_through_y_shield() {
         }
     }
 }
+
+#[test]
+fn oss_geddon2_skips_reserved_panels_without_hanging() {
+    use saito_battle::field::pflags;
+
+    // Mid-step reservation: side `mover` steps UP (reserving destination during Depart)
+    // while `caster` activates Geddon2. Before S-388, Geddon2's candidate scan ignored
+    // `pflags::RESERVED` while `field.break_empty` refused to break it, causing an infinite dim loop.
+    let c = oss();
+    for caster in 0..2 {
+        let mover = 1 - caster;
+        let mut b = setup(&c, [deck(&c), deck(&c)]);
+        confirm_picks(&mut b, 0, &[]);
+        give(&mut b, caster, "geddon2");
+        let mover_ref = b.player(mover as u8).unwrap();
+        let start = b.objects.get(mover_ref).panel;
+        let reserved = (start.x, start.y - 1);
+
+        let mut inputs = [PlayerTick::default(), PlayerTick::default()];
+        inputs[mover].held = keys::UP;
+        inputs[caster].held = keys::A;
+        b.tick(&inputs, TickEvents { link_closed: true, ..Default::default() });
+        assert_ne!(
+            b.field.panel(reserved.0, reserved.1).unwrap().flags & pflags::RESERVED,
+            0,
+            "mover side {mover} must reserve {reserved:?} during Depart"
+        );
+
+        let mut saw_dim = b.is_dimmed();
+        let mut finished = false;
+        for _ in 0..400 {
+            fight_tick_on_side(&mut b, caster, 0);
+            if b.is_dimmed() {
+                saw_dim = true;
+            } else if saw_dim {
+                finished = true;
+                break;
+            }
+        }
+        assert!(saw_dim && finished, "Geddon2 (caster {caster}) must finish dimming cleanly");
+        let roles = &b.content.rules().panels.roles;
+        let p0 = b.objects.get(b.player(0).unwrap()).panel;
+        let p1 = b.objects.get(b.player(1).unwrap()).panel;
+        for y in 1..=3 {
+            for x in 1..=6 {
+                let keep = (x, y) == reserved || (x, y) == (p0.x, p0.y) || (x, y) == (p1.x, p1.y);
+                let expected = if keep { roles.normal } else { roles.broken };
+                assert_eq!(
+                    b.field.panel(x, y).unwrap().kind,
+                    expected,
+                    "caster {caster} panel ({x}, {y})"
+                );
+            }
+        }
+    }
+
+    // Star Force MegaMan SS Lock-On warp reserves the home panel while attacking from
+    // `warp_dest`; an opposing Geddon2 must still finish cleanly without hanging on `warp_home`.
+    let mut b = star_battle(0, 5);
+    give(&mut b, 0, "sword");
+    give(&mut b, 1, "geddon2");
+    let p0_ref = b.player(0).unwrap();
+    let home = b.objects.get(p0_ref).panel;
+    fight_tick_on_side(&mut b, 0, keys::X);
+    fight_tick_on_side(&mut b, 0, keys::A);
+    let mut cast = false;
+    for _ in 0..16 {
+        let home_reserved = b.field.panel(home.x, home.y).unwrap().flags & pflags::RESERVED != 0;
+        if home_reserved && b.objects.get(p0_ref).panel != home {
+            fight_tick_on_side(&mut b, 1, keys::A);
+            cast = true;
+            break;
+        }
+        fight_tick_on_side(&mut b, 0, 0);
+    }
+    assert!(cast, "expected SS Lock-On warp to reserve home panel while displaced");
+    let mut saw_dim = b.is_dimmed();
+    let mut finished = false;
+    for _ in 0..400 {
+        fight_tick_on_side(&mut b, 1, 0);
+        if b.is_dimmed() {
+            saw_dim = true;
+        } else if saw_dim {
+            finished = true;
+            break;
+        }
+    }
+    assert!(saw_dim && finished, "Geddon2 must finish dimming cleanly during SS Lock-On warp");
+    assert_eq!(
+        b.field.panel(home.x, home.y).unwrap().kind,
+        b.content.rules().panels.roles.normal,
+        "reserved SS Lock-On home panel must remain intact"
+    );
+}

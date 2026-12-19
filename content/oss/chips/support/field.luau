@@ -1,6 +1,7 @@
 --!strict
 local attachment = require("@exelib/attachment")
 local dimming = require("@exelib/dimming")
+local panels = require("@exelib/panels")
 local obj_attachment = require("../../objects/attachment")
 local effects = require("../../lib/effects")
 local strike = require("../../lib/strike")
@@ -88,7 +89,7 @@ local function geddon(id: string, destroy: boolean): (Object, DimmingChipSpec) -
                             continue
                         end
                         if destroy then
-                            if not strike.occupied(x, y) then
+                            if not bit32.btest(field.flags(x, y), panels.OCCUPIED) then
                                 table.insert(cands, { x = x, y = y })
                             end
                         elseif not bit32.btest(field.flags(x, y), 0x40) then
