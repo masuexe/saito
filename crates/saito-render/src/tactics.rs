@@ -274,7 +274,7 @@ pub fn draw<'a>(
                 return;
             }
             let strings = TacticsStrings { opponent_prompt: prompt("opponent", strings.opponent_prompt), ..strings };
-            draw_opponent_prompt(b, assets, graphics, gfx, menu, choice, st.cursor_frame(), &strings, dialogue_layer, list, text, problems);
+            draw_opponent_prompt(b, assets, graphics, gfx, menu, choice, st.cursor_frame(), st.portrait_tick.0, &strings, dialogue_layer, list, text, problems);
         }
         TacticsPhase::Opening { to_target } => {
             draw_window_frame(gfx, menu, to_target, st.window_height, hud_layer, text);
@@ -284,7 +284,7 @@ pub fn draw<'a>(
         }
         TacticsPhase::Target => {
             draw_window_frame(gfx, menu, true, WINDOW_MAX_HEIGHT, hud_layer, text);
-            draw_window_header_sprites(b, assets, graphics, gfx, menu, list, text, problems);
+            draw_window_header_sprites(b, assets, graphics, gfx, menu, st.portrait_tick.0, list, text, problems);
             draw_prompt_text(assets, menu, &target, hud_layer, text);
             draw_target_list(b, assets, gfx, menu, st, hud_layer, list, text);
             // A field arrow must not cover the other player's choices.
@@ -305,7 +305,7 @@ pub fn draw<'a>(
         }
         TacticsPhase::Distance => {
             draw_window_frame(gfx, menu, false, WINDOW_MAX_HEIGHT, hud_layer, text);
-            draw_window_header_sprites(b, assets, graphics, gfx, menu, list, text, problems);
+            draw_window_header_sprites(b, assets, graphics, gfx, menu, st.portrait_tick.0, list, text, problems);
             draw_prompt_text(assets, menu, &distance, hud_layer, text);
             let distance = if seat.both() { st.distance } else { distance_preview.unwrap_or(st.distance) };
             draw_distance_cursor(gfx, menu, distance, st.cursor_frame(), list, text);
@@ -313,7 +313,7 @@ pub fn draw<'a>(
         TacticsPhase::RunMessage { return_to_target } => {
             // Keep the top half of the Tactics window visible behind the chatbox (`BR4J 0x080205DC`).
             draw_window_frame(gfx, menu, return_to_target, WINDOW_MAX_HEIGHT, hud_layer, text);
-            draw_window_header_sprites(b, assets, graphics, gfx, menu, list, text, problems);
+            draw_window_header_sprites(b, assets, graphics, gfx, menu, st.portrait_tick.0, list, text, problems);
             let prompt = if return_to_target { &target } else { &distance };
             draw_prompt_text(assets, menu, prompt, hud_layer, text);
         }
@@ -443,6 +443,33 @@ fn control<'a>(list: &mut SpriteList<'a>, text: &mut TextSink, bucket: usize, mu
     list.insert_tagged(FRONT_LAYER, bucket, vec![part], Some(tag));
 }
 
+/// Draw the animated idle portrait (`BR4J 0x08020AB2` sets animation 1; `0x08020B08`
+/// advances it each frame while visible).
+#[allow(clippy::too_many_arguments)]
+fn draw_portrait<'a>(
+    b: &Battle,
+    graphics: &Graphics<'a>,
+    navi: saito_content_api::NaviHandle,
+    portrait_tick: u32,
+    at: (i32, i32),
+    bucket: usize,
+    who: &dyn Fn() -> String,
+    list: &mut SpriteList<'a>,
+    problems: &mut Problems,
+) {
+    if let Some(portrait_id) = b.content.navi(navi).run_message.portrait
+        && let Some(sheet) = crate::lookups::sprite(graphics, &b.content, portrait_id, who, problems)
+    {
+        let anim = u8::from(sheet.animations.len() > 1);
+        let frame = sheet.frame_index(anim, portrait_tick, true);
+        let look = PortraitLook { anim, updates: portrait_tick as u16, tint: 0 };
+        let parts = crate::chatbox::portrait_parts_at(sheet, look, frame, at);
+        if !parts.is_empty() {
+            list.insert_at(FRONT_LAYER, bucket, parts);
+        }
+    }
+}
+
 /// Draw the per-Navi 16x16 emblem at `(48, 16)` and portrait at `(28, 46)` inside the open Tactics window.
 #[allow(clippy::too_many_arguments)]
 fn draw_window_header_sprites<'a>(
@@ -451,6 +478,7 @@ fn draw_window_header_sprites<'a>(
     graphics: &Graphics<'a>,
     gfx: &TacticsScreen,
     menu: Menu,
+    portrait_tick: u32,
     list: &mut SpriteList<'a>,
     text: &mut TextSink,
     problems: &mut Problems,
@@ -467,16 +495,7 @@ fn draw_window_header_sprites<'a>(
         control(list, text, WINDOW_SPRITE_BUCKET, part, drawing);
     }
 
-    if let Some(portrait_id) = b.content.navi(navi).run_message.portrait {
-        let who = || "(tactics portrait)".to_string();
-        if let Some(sheet) = crate::lookups::sprite(graphics, &b.content, portrait_id, &who, problems) {
-            let look = PortraitLook { anim: 0, updates: 0, tint: 0 };
-            let parts = crate::chatbox::portrait_parts_at(sheet, look, 0, (x0 + 28, 46));
-            if !parts.is_empty() {
-                list.insert_at(FRONT_LAYER, PORTRAIT_BUCKET, parts);
-            }
-        }
-    }
+    draw_portrait(b, graphics, navi, portrait_tick, (x0 + 28, 46), PORTRAIT_BUCKET, &|| "(tactics portrait)".to_string(), list, problems);
 }
 
 fn needs_compact_prompt(text: &TextSink, lines: [&str; 2]) -> bool {
@@ -778,6 +797,7 @@ fn draw_opponent_prompt<'a>(
     menu: Menu,
     choice: u8,
     cursor_frame: u8,
+    portrait_tick: u32,
     strings: &TacticsStrings<'_>,
     dialogue_layer: &mut Layer,
     list: &mut SpriteList<'a>,
@@ -796,16 +816,7 @@ fn draw_opponent_prompt<'a>(
     crate::chatbox::draw_box(g, &assets.hud.shapes.chatbox, 0, 3, dialogue_layer, text);
 
     let navi = b.stats[side as usize & 1].navi;
-    if let Some(portrait_id) = b.content.navi(navi).run_message.portrait {
-        let who = || "(tactics prompt portrait)".to_string();
-        if let Some(sheet) = crate::lookups::sprite(graphics, &b.content, portrait_id, &who, problems) {
-            let look = PortraitLook { anim: 0, updates: 0, tint: 0 };
-            let parts = crate::chatbox::portrait_parts_at(sheet, look, 0, (0x19, 0x80));
-            if !parts.is_empty() {
-                list.insert_at(FRONT_LAYER, 4, parts);
-            }
-        }
-    }
+    draw_portrait(b, graphics, navi, portrait_tick, (0x19, 0x80), 4, &|| "(tactics prompt portrait)".to_string(), list, problems);
 
     let (tx, ty) = crate::chatbox::text_at(&assets.hud);
     let ink = g.text_palette[assets.hud.dialogue_font.ink() as usize];
@@ -974,6 +985,51 @@ mod tests {
     use saito_battle::input::{PlayerTick, keys};
     use std::path::Path;
     use std::sync::Arc;
+
+    #[test]
+    fn tactics_portrait_plays_idle_animation_and_loops() {
+        use saito_assets::{FRAME_LAST, FRAME_LOOP, SpriteFrame, SpritePart as AssetPart, SpriteSheet};
+        use saito_battle::content::{AssetNumbers, SpriteId, testing};
+        use saito_content_api::SpriteNumber;
+
+        let mut content = (*testing::content()).clone();
+        let navi = content.defs.navi_by_key("megaman").unwrap();
+        content.defs.navis[navi.0 as usize].record.run_message.portrait = Some(SpriteId(0));
+        let content = Arc::new(content);
+        let mut setup = testing::round_setup(testing::LINK_BATTLE, testing::stats(100));
+        testing::on(&mut setup, &content);
+        let b = Battle::new(setup, content);
+
+        let part = |tile| vec![AssetPart { tile, x: 0, y: 0, width: 8, height: 8, hflip: false, vflip: false, palette: 0 }];
+        let frame = |parts, duration, flags| SpriteFrame { tileset: 0, palette_set: 0, parts, duration, flags };
+        let sheet = SpriteSheet {
+            category: 0x20,
+            index: 0x17,
+            tilesets: vec![Tiles { pixels: vec![1; 3 * Tiles::TILE] }],
+            palette_sets: vec![vec![[0x7FFF; 16]]],
+            part_lists: vec![part(0), part(1), part(2)],
+            animations: vec![
+                vec![frame(0, 6, FRAME_LAST)],
+                vec![frame(1, 2, 0), frame(2, 2, FRAME_LAST | FRAME_LOOP)],
+            ],
+        };
+        let mut bundle = Bundle::default();
+        bundle.sprites.push(sheet);
+        let numbers = AssetNumbers { sprites: vec![SpriteNumber { category: 0x20, index: 0x17 }], ..Default::default() };
+        let graphics = crate::graphics::GameGraphics::new(Arc::new(bundle)).with_numbers(Arc::new(numbers));
+        let gfx = graphics.view();
+
+        let tile_at = |tick: u32| {
+            let mut list = SpriteList::default();
+            let mut problems = Problems::default();
+            draw_portrait(&b, &gfx, navi, tick, (28, 46), PORTRAIT_BUCKET, &|| "test".to_string(), &mut list, &mut problems);
+            let parts = list.into_parts();
+            assert_eq!(parts.len(), 1);
+            parts[0].first_tile
+        };
+        // Anim 1 (not static anim 0): tile 1 for ticks 1..=2, tile 2 for ticks 3..=4, then loops to tile 1 on tick 5.
+        assert_eq!([1, 2, 3, 4, 5, 6, 7].map(tile_at), [1, 1, 2, 2, 1, 1, 2]);
+    }
 
     #[test]
     fn tactics_strings_cover_ja_zh_en_ko() {
@@ -1844,6 +1900,21 @@ mod tests {
         for i in 0..10 {
             step(&mut b, 0, if i == 1 { keys::B } else { 0 });
         }
+        // MegaMan's Tactics portrait (20-17) runs idle anim 1: open eyes at tick 1, closed at tick 42, open again at tick 49.
+        {
+            let portrait_box = |frame: &crate::render::Frame| -> Vec<u16> {
+                (22..70).flat_map(|y| (8..48).map(move |x| frame.pixels[y * frame.size.width + x])).collect()
+            };
+            let mut anim = b.clone();
+            anim.tactics.as_mut().unwrap().sides[0].portrait_tick.0 = 1;
+            let open = portrait_box(&renderer.render(&anim, [None, None]));
+            anim.tactics.as_mut().unwrap().sides[0].portrait_tick.0 = 42;
+            let closed = portrait_box(&renderer.render(&anim, [None, None]));
+            anim.tactics.as_mut().unwrap().sides[0].portrait_tick.0 = 49;
+            let reopened = portrait_box(&renderer.render(&anim, [None, None]));
+            assert_ne!(open, closed, "MegaMan Tactics portrait must blink in anim 1");
+            assert_eq!(open, reopened, "MegaMan Tactics portrait must return to open eyes after blinking");
+        }
         dump(&mut renderer, &b, "tactics_target_ja");
         renderer.set_enhancements(Enhancements { hud: true, ..Enhancements::NONE }, Some(vfont.clone()));
         dump(&mut renderer, &b, "tactics_target_hud");
@@ -2076,6 +2147,20 @@ mod tests {
         step(&mut b, 0, keys::UP);
         for _ in 0..10 {
             step(&mut b, 0, 0);
+        }
+        {
+            let prompt_portrait = |frame: &crate::render::Frame| -> Vec<u16> {
+                (104..152).flat_map(|y| (5..45).map(move |x| frame.pixels[y * frame.size.width + x])).collect()
+            };
+            let mut anim = b.clone();
+            anim.tactics.as_mut().unwrap().sides[0].portrait_tick.0 = 1;
+            let open = prompt_portrait(&renderer.render(&anim, [None, None]));
+            anim.tactics.as_mut().unwrap().sides[0].portrait_tick.0 = 42;
+            let closed = prompt_portrait(&renderer.render(&anim, [None, None]));
+            anim.tactics.as_mut().unwrap().sides[0].portrait_tick.0 = 49;
+            let reopened = prompt_portrait(&renderer.render(&anim, [None, None]));
+            assert_ne!(open, closed, "MegaMan OpponentPrompt portrait must blink in anim 1");
+            assert_eq!(open, reopened, "MegaMan OpponentPrompt portrait must return to open eyes after blinking");
         }
         dump(&mut renderer, &b, "tactics_prompt_ja");
         renderer.set_strings(zh);
