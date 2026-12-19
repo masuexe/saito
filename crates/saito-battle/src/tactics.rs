@@ -110,6 +110,8 @@ pub struct TacticsSideState {
     pub target_shader: Shown<u16>,
     /// Presentation only. The sync label blinks from the first waiting frame (BR4J 0x0801557C).
     pub waiting_tick: Shown<u8>,
+    /// Presentation only. Portrait animation updates since it appeared (`BR4J 0x08020AB2` / `0x08020B08`).
+    pub portrait_tick: Shown<u32>,
     /// Interactive ticks spent in this Tactics session (checked against `RoundSetup::custom_screen_limit`).
     pub elapsed_ticks: u16,
     /// Active chatbox during `RunMessage`.
@@ -317,6 +319,7 @@ impl TacticsScreenState {
                 anim_tick: 0,
                 target_shader: Shown(0),
                 waiting_tick: Shown(0),
+                portrait_tick: Shown(0),
                 elapsed_ticks: 0,
                 chatbox: None,
             }
@@ -363,6 +366,7 @@ pub fn tick_tactics(b: &mut Battle) {
             st.elapsed_ticks = st.elapsed_ticks.saturating_add(1);
             if b.setup.custom_screen_limit.is_some_and(|limit| st.elapsed_ticks >= limit) {
                 st.chatbox = None;
+                st.portrait_tick.0 = 0;
                 match st.phase {
                     TacticsPhase::OpponentPrompt { .. } => {
                         st.phase = TacticsPhase::Waiting;
@@ -557,6 +561,20 @@ pub fn tick_tactics(b: &mut Battle) {
             }
             TacticsPhase::Waiting => st.waiting_tick.0 = (st.waiting_tick.0 + 1) & 0x3F,
         }
+
+        // BR4J 0x0801FE30 calls 0x08020B08 after the active sub-state handler to step the
+        // Tactics portrait sprite once per frame while visible (first visible tick = 1).
+        if matches!(
+            st.phase,
+            TacticsPhase::OpponentPrompt { .. }
+                | TacticsPhase::Target
+                | TacticsPhase::Distance
+                | TacticsPhase::RunMessage { .. }
+        ) {
+            st.portrait_tick.0 = st.portrait_tick.0.wrapping_add(1);
+        } else {
+            st.portrait_tick.0 = 0;
+        }
     }
 
     if state.both_waiting() {
@@ -568,5 +586,72 @@ pub fn tick_tactics(b: &mut Battle) {
         }
     } else {
         b.tactics = Some(state);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::battle::Battle;
+    use crate::content::testing;
+    use crate::input::keys;
+
+    #[test]
+    fn portrait_tick_advances_while_visible_and_resets_across_transitions() {
+        let mut setup = testing::round_setup(testing::LINK_BATTLE, testing::stats(100));
+        setup.settings.effects |= effects::SET;
+        let mut b = Battle::new(setup, testing::content());
+        b.tactics = Some(TacticsScreenState::open(&b, 0b0011));
+        assert_eq!(b.tactics.as_ref().unwrap().sides[0].portrait_tick.0, 0);
+        assert_eq!(b.tactics.as_ref().unwrap().sides[1].portrait_tick.0, 0);
+
+        let step = |b: &mut Battle, l: u16, r: u16| {
+            b.inputs[0].held = l;
+            b.inputs[1].held = r;
+            tick_tactics(b);
+        };
+
+        // Side 0 opens over 8 ticks (window_height 2..=16, then enters Target); side 1 is on OpponentPrompt.
+        for expected_p1 in 1..=7 {
+            step(&mut b, 0, 0);
+            let t = b.tactics.as_ref().unwrap();
+            assert!(matches!(t.sides[0].phase, TacticsPhase::Opening { to_target: true }));
+            assert_eq!(t.sides[0].portrait_tick.0, 0);
+            assert!(matches!(t.sides[1].phase, TacticsPhase::OpponentPrompt { .. }));
+            assert_eq!(t.sides[1].portrait_tick.0, expected_p1);
+        }
+        // Tick 8 transitions side 0 from Opening -> Target; portrait_tick becomes 1 on the first Target tick.
+        step(&mut b, 0, 0);
+        assert_eq!(b.tactics.as_ref().unwrap().sides[0].phase, TacticsPhase::Target);
+        assert_eq!(b.tactics.as_ref().unwrap().sides[0].portrait_tick.0, 1);
+
+        // Advances while in Target.
+        step(&mut b, 0, 0);
+        assert_eq!(b.tactics.as_ref().unwrap().sides[0].portrait_tick.0, 2);
+
+        // Continues advancing during RunMessage (L) while the header remains visible.
+        step(&mut b, keys::L, 0);
+        assert!(matches!(b.tactics.as_ref().unwrap().sides[0].phase, TacticsPhase::RunMessage { return_to_target: true }));
+        assert_eq!(b.tactics.as_ref().unwrap().sides[0].portrait_tick.0, 3);
+        // Return to Target and confirm (A) -> Closing resets portrait_tick to 0.
+        b.tactics.as_mut().unwrap().sides[0].chatbox = None;
+        step(&mut b, 0, 0);
+        assert_eq!(b.tactics.as_ref().unwrap().sides[0].phase, TacticsPhase::Target);
+        assert_eq!(b.tactics.as_ref().unwrap().sides[0].portrait_tick.0, 4);
+
+        // Confirming Target enters Closing (portrait hidden -> 0), then Opening Distance (0), then Distance (1).
+        step(&mut b, keys::A, 0);
+        assert!(matches!(b.tactics.as_ref().unwrap().sides[0].phase, TacticsPhase::Closing { .. }));
+        assert_eq!(b.tactics.as_ref().unwrap().sides[0].portrait_tick.0, 0);
+        for _ in 0..30 {
+            step(&mut b, 0, 0);
+            let s0 = &b.tactics.as_ref().unwrap().sides[0];
+            if s0.phase == TacticsPhase::Distance {
+                assert_eq!(s0.portrait_tick.0, 1);
+                return;
+            }
+            assert_eq!(s0.portrait_tick.0, 0);
+        }
+        panic!("side 0 never reached Distance phase");
     }
 }
