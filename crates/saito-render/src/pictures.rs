@@ -313,6 +313,16 @@ pub fn element_icon_svg(graphics: &Graphics, family: saito_battle::content::Chip
     Some(format!("{}<g shape-rendering=\"crispEdges\">{rects}</g>\n{}", &frame[..end], &frame[end..]))
 }
 
+/// An EXE4.5 tactics emblem as an SVG of 16x16 frame pixels, recolored in the
+/// navi's own emblem palette so it stays smooth at any UI scale when sharp HUD
+/// graphics are enabled. None when no vectorized emblem or palette exists.
+pub fn emblem_svg(graphics: &Graphics, navi_key: &str) -> Option<String> {
+    let emblem = graphics.bundle().custom.emblem(navi_key)?;
+    let tactics = graphics.bundle().hud.tactics.as_ref()?;
+    let (_, drawing) = tactics.shapes.emblems.iter().find(|(k, _)| k == navi_key)?;
+    Some(saito_assets::shapes::recolor(&drawing.source, &|_, k| emblem.palette[k as usize & 15]))
+}
+
 /// A form's face in the emotion window (its definition's mugshot, the
 /// plain emotion's), 32x16, in its first palette: a soul's or a Cross's
 /// picture for a tool.
@@ -396,8 +406,19 @@ pub fn idle_layers(
     };
     let last = frames.last()?;
     if frames.len() > 1 && last.flags & saito_assets::FRAME_LOOP != 0 {
-        let animated: Option<Vec<_>> = frames.iter().filter(|f| f.duration > 0).map(draw).collect();
-        if let Some(layers) = animated.filter(|layers| !layers.is_empty()) {
+        let layers: Vec<_> = frames
+            .iter()
+            .filter(|f| f.duration > 0)
+            .map(|f| {
+                draw(f).unwrap_or(IdleLayer {
+                    image: Image { width: 0, height: 0, rgba: Vec::new() },
+                    x: 0,
+                    y: 0,
+                    ticks: f.duration.into(),
+                })
+            })
+            .collect();
+        if layers.iter().any(|l| l.image.width > 0 && l.image.height > 0) {
             return Some(layers);
         }
     }
@@ -712,5 +733,31 @@ mod tests {
         let pal11_graphics = Graphics::of(&pal11_bundle);
         let pal11_img = element_icon(&pal11_graphics, ChipFamily(0)).expect("renders palette-11 element icon");
         assert_eq!(&pal11_img.rgba[..4], &[0xFF, 0, 0, 0xFF], "palette-11 element icon keeps icon_palette");
+    }
+
+    #[test]
+    fn emblem_svg_recolors_tactics_drawing_with_navi_palette() {
+        use saito_assets::{Bundle, CustomScreen, Emblem, Hud, TacticsScreen, shapes};
+
+        let mut palette = [0u16; 16];
+        palette[4] = 0x001F; // pure red in BGR555 -> #ff0000
+        let drawing = shapes::from_svg(
+            r##"<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 16 16"><circle cx="8" cy="8" r="7" fill="#000000" data-color="4"/></svg>"##,
+        )
+        .expect("valid emblem svg");
+        let mut tactics = TacticsScreen::default();
+        tactics.shapes.emblems.push(("megaman".into(), drawing));
+        let bundle = Bundle {
+            custom: CustomScreen {
+                emblems: vec![Emblem { navi: "megaman".into(), tiles: Tiles::default(), palette }],
+                ..CustomScreen::default()
+            },
+            hud: Hud { tactics: Some(tactics), ..Hud::default() },
+            ..Bundle::default()
+        };
+        let graphics = Graphics::of(&bundle);
+        let svg = emblem_svg(&graphics, "megaman").expect("recolored emblem svg");
+        assert!(svg.contains(r##"fill="#ff0000""##), "expected palette color in SVG: {svg}");
+        assert!(emblem_svg(&graphics, "missing").is_none());
     }
 }
