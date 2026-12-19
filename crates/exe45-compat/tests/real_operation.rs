@@ -2524,16 +2524,49 @@ fn elecman_sends_one_homing_ball_instead_of_three_row_hits() {
     assert_eq!(hp - b.objects.get(enemy).hp, 60);
 }
 
-#[test]
-fn bass_rapid_keeps_its_variant_and_pairs_each_muzzle_flash_with_two_bursts() {
-    use saito_content_api::{AssetKind, keys::local};
+fn bass_rapid_battle() -> Battle {
     let desc = STARTER_FOLDER_TOML.replace("megaman", "bass")
         .replace("[left]", "[left]\naction_l = \"shield\"")
         .replace("[right]", "[right]\naction_l = \"shield\"")
         .replace("[[round]]", "[[round]]\nstage = \"netbattle-1\"");
+    let mut b = start_battle(&desc, 7);
+    advance_to_fight(&mut b);
+    b
+}
+
+#[test]
+fn bass_rapid_flinches_without_mercy_flash() {
+    use saito_battle::collision::{f1, timer};
     for side in 0..2 {
-        let mut b = start_battle(&desc, 7);
-        advance_to_fight(&mut b);
+        let mut b = bass_rapid_battle();
+        let target = b.player(1 - side).unwrap();
+        let c = b.objects.get(target).collision.unwrap();
+        let mut hp = b.objects.get(target).hp;
+        let mut hits = 0;
+        let mut flinched = false;
+        for tick in 0..200 {
+            let press = if tick == 0 { keys::L } else { 0 };
+            step(&mut b, if side == 0 { press } else { 0 }, if side == 1 { press } else { 0 });
+            let col = b.collision.get(c);
+            let after = b.objects.get(target).hp;
+            if after < hp {
+                assert_eq!(hp - after, 9, "side {side}, tick {tick}");
+                hits += 1;
+                hp = after;
+            }
+            flinched |= col.f1 & f1::FLINCHING != 0;
+            assert_eq!(col.status_timers[timer::FLASH], 0, "side {side}, tick {tick}");
+            assert_eq!(col.f1 & (f1::FLASHING | f1::INVISIBLE), 0);
+        }
+        assert!(flinched && hits > 1, "side {side}: {hits} hits");
+    }
+}
+
+#[test]
+fn bass_rapid_keeps_its_variant_and_pairs_each_muzzle_flash_with_two_bursts() {
+    use saito_content_api::{AssetKind, keys::local};
+    for side in 0..2 {
+        let mut b = bass_rapid_battle();
         let user = b.player(side).unwrap();
         let mut flashes = Vec::new();
         let mut bursts = 0;
