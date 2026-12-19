@@ -27,34 +27,7 @@ local function land(me: Object)
     me.action = 4
 end
 
--- 08098A18 -> 080B41DA. Effect 83 marks the AI warning grid, not
--- the visible panel highlight. Its countdown outlives the projectile.
-local warning = new.kind {
-    id = "operator/aqua-warning",
-    pool = "effect",
-    update = function(me: Object)
-        if me.lifecycle == "init" then
-            me:set_panel_from_coordinates()
-            me.timer = 20
-            me:set_lifecycle("update")
-        elseif me.timer == 0 or me.lifecycle ~= "update" then
-            me:free()
-        else
-            me.timer -= 1
-        end
-    end,
-}
-
--- 080255E8 filters out friendly warnings when evaluating danger.
--- Step candidates (080257EE, 08010610) reject any nonzero warning.
-local function warned(x: number, y: number, ignore_side: number?): boolean
-    for _, w in battle.objects_of(warning) do
-        if w.alliance ~= ignore_side and w.panel_y == y and (w.panel_x == x or w.panel_x + w.facing == x) then
-            return true
-        end
-    end
-    return false
-end
+local warning = require("./warning")
 
 local shot = new.kind {
     id = "operator/aqua-shot",
@@ -94,10 +67,7 @@ local shot = new.kind {
             land(me)
         else
             if me.timer == 10 then
-                local w = battle.spawn(warning, me.pos)
-                if w then
-                    w.alliance, w.flip = me.alliance, me.flip
-                end
+                warning.splash(me)
             end
             local p, v = me.pos, me.vel
             me.pos = Vec3.new(p.x + v.x, p.y, p.z + v.z)
@@ -122,4 +92,4 @@ local function launch(me: Object)
     battle.effect(p, flash, bit32.bxor(me.alliance, me.flip))
 end
 
-return { launch = launch, warned = warned }
+return { launch = launch }

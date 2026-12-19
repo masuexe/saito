@@ -1111,6 +1111,9 @@ mod tests {
         setup.settings.effects |= saito_battle::setup::effects::SET;
         for side in 0..2 {
             setup.navi_stats[side].navi = megaman;
+            // Match EXE4.5's normal build. A zero trail deletes the panel
+            // under a dodging target before PlantMan's vine can emerge.
+            setup.navi_stats[side].bugs.panel_trail_kind = 0xFF;
             setup.navi_stats[side].hp = 800;
             setup.navi_stats[side].max_hp = 800;
             for i in 0..30 {
@@ -1261,12 +1264,12 @@ mod tests {
             let navi = content.defs.navi_by_key(key).unwrap();
             let mut round = setup.clone();
             round.navi_stats[0].navi = navi;
-            if key == "aquaman" {
-                // Give the shot two solid panels to splash across.
+            if matches!(key, "aquaman" | "knightman" | "plantman" | "woodman") {
+                // Solid panels for jump landings, vines and the water splash.
                 round.settings.stage = content.stage_by_key("netbattle-1");
             }
-            if key == "bass" {
-                // The second native command is on R, equip the first (Rapid) on L.
+            if matches!(key, "bass" | "knightman" | "woodman") {
+                // Equip the first special on L alongside the default R attack.
                 let schema = content.defs.schema(content.defs.rules().unwrap().setup);
                 let place = schema.place(schema.index_of("action_l").unwrap());
                 let saito_content_api::FieldType::Enum(names) = place.ty() else { unreachable!() };
@@ -1317,6 +1320,37 @@ mod tests {
                 dump(&mut renderer, &idle, "numberman_digits");
             }
 
+            if key == "woodman" {
+                let mut volley = game.clone();
+                let mut visible = false;
+                for t in 0..180 {
+                    step(&mut volley, if t == 0 { keys::L } else { 0 }, 0);
+                    let mut hidden = volley.clone();
+                    let mut count = 0;
+                    for r in volley.objects.in_order().filter(|&r| volley.local_kind_key(r) == "flying-shot") {
+                        assert_eq!(volley.objects.sprite(r).look.shadow, saito_battle::object::sprite::Shadow::Ground);
+                        hidden.objects.get_mut(r).set_visible(false);
+                        count += 1;
+                    }
+                    if count == 2 && renderer.render(&volley, [None, None]).pixels != renderer.render(&hidden, [None, None]).pixels {
+                        dump(&mut renderer, &volley, "woodman_volley");
+                        visible = true;
+                        break;
+                    }
+                }
+                assert!(visible, "WoodMan volley");
+            }
+            if key == "knightman" {
+                let mut throw = game.clone();
+                for t in 0..160 {
+                    step(&mut throw, if t == 0 { keys::L } else { 0 }, 0);
+                    if throw.objects.in_order().any(|r| throw.local_kind_key(r) == "operator/knight-ball") {
+                        dump(&mut renderer, &throw, "knightman_throw");
+                        break;
+                    }
+                }
+                assert!(throw.objects.in_order().any(|r| throw.local_kind_key(r) == "operator/knight-ball"));
+            }
             if key == "bass" {
                 let mut rapid = game.clone();
                 let mut frames = 0;
@@ -1373,6 +1407,10 @@ mod tests {
             let mut saw_full = false;
             let projectile = match key {
                 "elecman" => Some("thunder/ball"),
+                "thunderman" => Some("operator/thunder-cloud"),
+                "knightman" => Some("operator/knight-spin"),
+                "plantman" => Some("operator/plant-vine"),
+                "woodman" => Some("woodman/tower"),
                 "starman" => Some("operator/star"),
                 "aquaman" => Some("operator/aqua-shot"),
                 "metalman" => Some("operator/metal-blade"),
@@ -1388,9 +1426,27 @@ mod tests {
                 game.collision.get_mut(c).f1 |= f1::IMMOBILIZED;
                 game.collision.get_mut(c).status_timers[timer::IMMOBILIZE] = 160;
             }
+            if matches!(key, "knightman" | "woodman") {
+                let mut jump = game.clone();
+                jump.real_op_tactics[0].distance = 1;
+                for _ in 0..60 {
+                    step(&mut jump, 0, 0);
+                    if jump.objects.get(player).pos.z >= 0x28_0000 {
+                        dump(&mut renderer, &jump, &format!("jump_{key}"));
+                        break;
+                    }
+                }
+                assert!(jump.objects.get(player).pos.z > 0, "{key} jump");
+            }
             let mut water = 0;
             for tick in 0..304 {
-                step(&mut game, match tick { 0 => keys::R, 235 => keys::L, _ => 0 }, 0);
+                step(&mut game, match tick { 0 => keys::R, 235 if key != "knightman" => keys::L, _ => 0 }, 0);
+                if key == "woodman" && game.objects.get(player).anim == 15 && game.objects.get(player).pos.z == 0x35_0000 {
+                    dump(&mut renderer, &game, "woodman_descending");
+                }
+                if key == "thunderman" && tick == 114 {
+                    dump(&mut renderer, &game, "thunderman_patrol");
+                }
                 if key == "aquaman" && (water > 0 || game.objects.get(player).anim == 7) {
                     water += 1;
                     match water {
@@ -1411,7 +1467,7 @@ mod tests {
                         hidden.objects.get_mut(r).set_visible(false);
                         if renderer.render(&game, [None, None]).pixels != renderer.render(&hidden, [None, None]).pixels {
                             projectile_frames += 1;
-                            if matches!(key, "starman" | "aquaman" | "junkman") {
+                            if matches!(key, "starman" | "aquaman" | "junkman" | "knightman" | "plantman") {
                                 assert_eq!(game.objects.sprite(r).look.shadow, saito_battle::object::sprite::Shadow::WithSprite, "{key}: first piece is artwork");
                             }
                             if projectile_frames == (if key == "shadowman" { 5 } else { 14 }) {

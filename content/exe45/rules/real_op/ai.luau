@@ -5,7 +5,8 @@
 -- `Controller3AttackAI` (0x080280A8 / 0x08028254), `Controller3ChipUse` (0x080B8990),
 -- `CannonAim` (0x08025528), and the 1-panel orthogonal stepping helpers (0x080256A0..0x08025764).
 
-local aqua = require("../../navis/aqua")
+local warning = require("../../navis/warning")
+local jump = require("../../navis/jump")
 local skills = require("../../navis/skills")
 local panels = require("@exelib/auto_battle/panels")
 local place = require("../auto_battle/place")
@@ -126,7 +127,7 @@ local function panel_threatened(navi: Object, x: number, y: number, check_floor_
         return false
     end
     local side = bit32.band(navi.alliance, 1)
-    if bit32.band(field.flags(x, y), ENEMY_THREAT[side]) ~= 0 or aqua.warned(x, y, side) then
+    if bit32.band(field.flags(x, y), ENEMY_THREAT[side]) ~= 0 or warning.warned(x, y, side) then
         return true
     end
     if check_floor_hazard and not navi:status("float_shoe") then
@@ -178,7 +179,7 @@ local function commit_step(navi: Object, s: State, tx: number, ty: number): bool
     if not navi:can_move() then
         return false
     end
-    navi:start_move_to(tx, ty, 0)
+    jump.start(navi, tx, ty)
     -- BR4J `0x080241D8` + `0x08028082` (`sub #1; bge` counts down `wait + 1` idle ticks: 1..=8).
     s.ai_wait = 1 + bit32.band(battle.rng_positive(), 7)
     return true
@@ -198,11 +199,11 @@ local function step_toward(navi: Object, s: State, tx: number, ty: number): bool
     local req, forbid = safe_step_condition(navi)
     local cand_x: { number } = {}
     local cand_y: { number } = {}
-    if dx ~= 0 and field.check(cx + dx, cy, req, forbid) and not aqua.warned(cx + dx, cy, nil) then
+    if dx ~= 0 and field.check(cx + dx, cy, req, forbid) and not warning.warned(cx + dx, cy, nil) then
         table.insert(cand_x, cx + dx)
         table.insert(cand_y, cy)
     end
-    if dy ~= 0 and field.check(cx, cy + dy, req, forbid) and not aqua.warned(cx, cy + dy, nil) then
+    if dy ~= 0 and field.check(cx, cy + dy, req, forbid) and not warning.warned(cx, cy + dy, nil) then
         table.insert(cand_x, cx)
         table.insert(cand_y, cy + dy)
     end
@@ -225,7 +226,7 @@ local function step_adjacent(navi: Object, s: State, offsets: { { number } }): b
     local cand_y: { number } = {}
     for _, d in offsets do
         local nx, ny = cx + d[1], cy + d[2]
-        if field.valid(nx, ny) and field.check(nx, ny, req, forbid) and not aqua.warned(nx, ny, nil) then
+        if field.valid(nx, ny) and field.check(nx, ny, req, forbid) and not warning.warned(nx, ny, nil) then
             table.insert(cand_x, nx)
             table.insert(cand_y, ny)
         end
@@ -288,7 +289,7 @@ function ai.tick_charge(side: number, stance: number)
     local op = operation.of(side)
     local action = binding(side, stance)
     local current = navi:navi_action()
-    local active = current == "idle" or current == "move"
+    local active = current == "idle" or current == "move" or current == jump.wood or current == jump.knight
     local ticks, delay = 0, 0
     if active and op.mode == chips.finalgun then
         delay = operation.GUN_CHARGE

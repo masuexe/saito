@@ -18,7 +18,7 @@ local buster = require("./megaman/weapons/buster")
 local chips = require("../chips")
 
 local statuses = require("../rules/status")
-local tower = require("../chips/woodman/tower")
+local wood = require("./wood")
 local skills = {}
 local arrow = flying.variant {
     is = collision.chip_destruction, hit_mod = 3, element = 0, spark = sparks.chip_destruction,
@@ -36,15 +36,15 @@ local function target(me: Object): Object?
     return selected or battle.player(1 - me.alliance)
 end
 
-local function strike(me: Object, x: number, y: number, element: number, breaking: boolean?, mod: number?, status: Status?)
+local function strike(me: Object, x: number, y: number, element: number, mod: number?)
     if not field.valid(x, y) then
         return
     end
     battle.hitbox(me, {
         panel_x = x, panel_y = y, element = element, z = 0x14_0000,
-        region = regions.single, hit_effect = if breaking then sparks.heavy else sparks.of_element(element),
-        target = collision.hits_navis, self_type = if breaking then collision.breaking else collision.attack,
-        damage = me.attack_damage, stamina = 0, hit_mod = mod or 3, status = status,
+        region = regions.single, hit_effect = sparks.of_element(element),
+        target = collision.hits_navis, self_type = collision.attack,
+        damage = me.attack_damage, stamina = 0, hit_mod = mod or 3,
     })
 end
 
@@ -66,8 +66,25 @@ end
 
 -- BR4J action handlers at 080B4550[action]. Keep wind-up and recovery
 -- separate from the command's charge gate, which runs while approaching.
+local function register(name: string, action: Action, element: number?)
+    weapons[name] = new.weapon {
+        id = "operator/" .. name,
+        charge_ticks = { 0, 0, 0, 0, 0 },
+        setup = function(me: Object): Action
+            local stats = battle.navi(me.alliance)
+            local row = roster[stats.navi.id]
+            local spec = if row.charge.move == name then row.charge else row.shield
+            me.attack_damage = spec.base + (stats.attack + 1) * spec.scale
+            me.attack_element = element or 0
+            me.attack_lockout, me.charged, me.extra, me.hit_param = 0, 0, 0, 0
+            return action
+        end,
+    }
+end
+
 local function attack(name: string, anim: number, first: number, count: number, spacing: number, recovery: number, launch: Launch)
     local id = "operator/" .. name
+    local last = first + (count - 1) * spacing + recovery
     local action = new.action {
         id = id .. "/action",
         state = { tick = "u16", x = "i8", y = "i8" },
@@ -86,24 +103,14 @@ local function attack(name: string, anim: number, first: number, count: number, 
             if t >= 0 and t % spacing == 0 and t < count * spacing then
                 launch(me, s, t // spacing)
             end
-            s.tick += 1
-            if t >= (count - 1) * spacing + recovery then
+            if s.tick >= last then
                 me:exit_attack()
+            else
+                s.tick += 1
             end
         end,
     }
-    weapons[name] = new.weapon {
-        id = id,
-        charge_ticks = { 0, 0, 0, 0, 0 },
-        setup = function(me: Object): Action
-            local stats = battle.navi(me.alliance)
-            local row = roster[stats.navi.id]
-            local spec = if row.charge.move == name then row.charge else row.shield
-            me.attack_damage = spec.base + (stats.attack + 1) * spec.scale
-            me.attack_element, me.attack_lockout, me.charged, me.extra, me.hit_param = 0, 0, 0, 0, 0
-            return action
-        end,
-    }
+    register(name, action)
 end
 
 -- 2D, 44, 46. The arrow breaks chips. GutsMan's two weapons use
@@ -125,19 +132,6 @@ attack("hammer", 10, 20, 1, 1, 50, function(me)
     })
 end)
 
-local function fire_row(me: Object)
-    battle.play_sound(shoot)
-    for i = 1, 5 do
-        local x = me.panel_x + i * me.facing
-        if not field.valid(x, me.panel_y) then
-            break
-        end
-        if bit32.btest(field.flags(x, me.panel_y), if me.alliance == 0 then 0x15800000 else 0x2A800000) then
-            strike(me, x, me.panel_y, 0, false, 0)
-            break
-        end
-    end
-end
 -- 080B9C14 uses B6 (080AA4AC) at the center of the square ahead.
 local rounds = asset.sprite("machine-round")
 local machine = flying.variant {
@@ -157,7 +151,7 @@ end)
 
 -- 3C, 4B, 56. Scope Gun holds its lock through the five rounds.
 attack("scope", 15, 20, 5, 4, 16, function(me, s)
-    strike(me, s.x, s.y, 0, false, 0)
+    strike(me, s.x, s.y, 0, 0)
     battle.play_sound(shoot)
 end)
 attack("flame", 15, 11, 1, 1, 60, function(me)
@@ -265,11 +259,8 @@ sequence("aqua", 15, 48, function(me, _, t)
         me:set_animation(0)
     end
 end)
-attack("forest", 15, 20, 3, 12, 20, function(me, s, i)
-    local y = (s.y - 1 + i) % 3 + 1
-    if field.valid(s.x, y) then tower.spawn(me, s.x, y, 4, i == 2, me.attack_damage) end
-end)
-attack("leaves", 18, 3, 4, 10, 15, fire_row)
+register("forest", wood.forest, 4)
+register("leaves", wood.leaves)
 
 -- 080BEE86 acquires the target only at launch. Attack A5 waits
 -- eight ticks, then covers 128 horizontal and 160 vertical pixels.
@@ -368,22 +359,18 @@ sequence("shuriken", 0, 106, function(me, _, t)
     end
 end)
 
--- 7F and 80. The rotating ball excludes the user. The forward
--- ball can hit through an intervening breakable object.
-attack("spin", 10, 16, 1, 1, 26, function(me)
-    for dx = -1, 1 do
-        for dy = -1, 1 do
-            if dx ~= 0 or dy ~= 0 then
-                strike(me, me.panel_x + dx, me.panel_y + dy, 0, true)
-            end
-        end
+-- BR4J 080BF74E / 080BF826. Variant 1 skips the boss wind-up.
+-- The second slot throws the ball. The stronger third slot swings it.
+local knight = require("./knight")
+sequence("ball", 0, 92, function(me, _, t)
+    if t == 1 then knight.launch(me, false)
+    elseif t == 86 then knight.restore(me)
     end
-    battle.play_sound(heavy)
 end)
-attack("ball", 15, 16, 3, 4, 34, function(me, _, i)
-    local x = me.panel_x + (i + 1) * me.facing
-    strike(me, x, me.panel_y, 0, true)
-    explode(x, me.panel_y)
+sequence("spin", 0, 59, function(me, _, t)
+    if t == 1 then knight.launch(me, true)
+    elseif t == 59 then knight.restore(me)
+    end
 end)
 
 local function detonate(me: Object, x: number, y: number)
@@ -422,8 +409,25 @@ attack("electric", 16, 0, 1, 1, 20, function(me)
         orb.pos = Vec3.new(orb.pos.x, orb.pos.y, 0x14_0000)
     end
 end)
-attack("plant", 15, 10, 1, 1, 20, function(me, s)
-    strike(me, s.x, s.y, 4, false, 1, statuses.immobilize_60_past_paralyze)
+-- 080C0808. Animation 15 lasts 2 + 6 + 3 + 2 steps. Hold animation
+-- 10 for a ten-count before locking the panel, then warn for twenty.
+local plant = require("./plant")
+local warning = require("./warning")
+sequence("plant", 15, 56, function(me, s, t)
+    if t == 14 then
+        me:set_animation(10)
+    elseif t == 25 then
+        local x, y = plant.aim(me, target(me))
+        if not x or not y then
+            s.tick = 56
+            return
+        end
+        s.x, s.y = x, y
+    elseif t >= 26 and t <= 45 then
+        if (t - 26) % 11 < 6 then field.highlight(s.x, s.y) end
+        if t == 36 then warning.panel(me, s.x, s.y, 10) end
+        if t == 45 then plant.spawn(me, s.x, s.y) end
+    end
 end)
 
 -- 080C0C6C and 080C0CB8. The first shot usually tracks the target;
