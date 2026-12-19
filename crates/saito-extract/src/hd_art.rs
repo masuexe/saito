@@ -287,22 +287,25 @@ pub const VOL2_FILE: &str = "vol2.dat";
 
 /// Games shipped in Battle Network Legacy Collection Vol. 1 (`vol1.dat`).
 const VOL1_GAMES: [&str; 3] = ["exe1", "exe2", "exe3"];
-const EXE4: &str = "exe4";
 /// Games shipped in Battle Network Legacy Collection Vol. 2 (`vol2.dat`).
-const VOL2_GAMES: [&str; 3] = [EXE4, "exe5", "exe6"];
-/// ROM ID, chip key and full-size patch-card page in Vol. 2. Neither
-/// thumbnail has the same framing as its 1920×1080 page.
-const GALLERY_CARDS: [(u16, &str, u32); 2] = [
+const VOL2_GAMES: [&str; 3] = ["exe4", "exe5", "exe6"];
+
+/// ROM ID, chip key and full-size 1920×1080 gallery page in this volume.
+type GalleryCard = (u16, &'static str, u32);
+const EXE1_GALLERY: &[GalleryCard] = &[(0x0c7, "bass", 0x5fe3_6dd8)];
+const EXE3_GALLERY: &[GalleryCard] = &[(0x110, "punk", 0x078f_d419), (0x138, "bassgs", 0x402f_aec9)];
+const EXE4_GALLERY: &[GalleryCard] = &[
     (0x137, "duo", 0x6914_bb4a),      // 134-C002
     (0x138, "prixpowr", 0x2eb4_c19a), // 134-C001
 ];
+const EXE5_GALLERY: &[GalleryCard] = &[(0x137, "leadraid", 0xef3a_1e5a), (0x138, "chaoslrd", 0xa89a_648a)];
 /// Upper bound (inclusive) on ROM chip IDs to scan when compacting `vol1.dat` / `vol2.dat`.
 const MAX_ROM_CHIP_ID: u16 = 512;
 
-/// Older compact archives omit the patch-card pages. Keep reimport available
+/// Older compact archives omit the gallery pages. Keep reimport available
 /// for the affected game without opening the archive on the settings thread.
 pub fn missing_gallery_art(game: &str, index: Option<&HdChipArtIndex>) -> bool {
-    game == EXE4 && GALLERY_CARDS.iter().any(|&(_, key, _)| {
+    gallery_cards(game).iter().any(|&(_, key, _)| {
         index.is_none_or(|i| !i.gallery_pictures.contains_key(key) && !i.entries.contains_key(key))
     })
 }
@@ -323,9 +326,10 @@ pub fn collection_vol_for_game(game: &str) -> Option<&'static str> {
 /// including games whose ROM chip IDs reuse a Legacy Collection title's artwork (e.g. DS OSS
 /// sharing EXE1's `vol1.dat` chip artwork).
 pub fn vol_file_for_game(game: &str) -> Option<&'static str> {
-    art_table(game).map(|(vol, _)| vol)
+    art_table(game).map(|table| table.volume)
 }
 
+const EXE1_BASE_HASH: u32 = 0xdf7e_f9a9;
 const EXE3_BASE_HASH: u32 = 0xf188_d12f;
 const EXE4_BASE_HASH: u32 = 0x95e9_bce6;
 const EXE5_BASE_HASH: u32 = 0x8292_a8a5;
@@ -335,21 +339,33 @@ const EXE6_BASE_HASH: u32 = 0xbb1f_9460;
 /// paired with the volume archive that holds them. OSS shares EXE1's ROM chip IDs for all 175
 /// Legacy Collection Vol. 1 chips; its DS-only chips occupy IDs absent from `vol1.dat` and fall
 /// back cleanly to DS pixel art.
-fn art_table(game: &str) -> Option<(&'static str, u32)> {
-    match game {
-        "exe1" | "oss" => Some((VOL1_FILE, 0xdf7e_f9a9)),
-        "exe2" => Some((VOL1_FILE, 0xe6f3_c56c)),
-        "exe3" => Some((VOL1_FILE, EXE3_BASE_HASH)),
-        // BR4J shares EXE4's chip IDs and pictures, but is not a Collection ROM.
-        EXE4 | "exe45" => Some((VOL2_FILE, EXE4_BASE_HASH)),
-        "exe5" => Some((VOL2_FILE, EXE5_BASE_HASH)),
-        "exe6" => Some((VOL2_FILE, EXE6_BASE_HASH)),
-        _ => None,
-    }
+struct ArtTable {
+    volume: &'static str,
+    base: u32,
+    gallery: &'static [GalleryCard],
+}
+
+fn art_table(game: &str) -> Option<ArtTable> {
+    let (volume, base, gallery): (_, _, &[GalleryCard]) = match game {
+        "exe1" | "oss" => (VOL1_FILE, EXE1_BASE_HASH, EXE1_GALLERY),
+        "exe2" => (VOL1_FILE, 0xe6f3_c56c, &[]),
+        "exe3" => (VOL1_FILE, EXE3_BASE_HASH, EXE3_GALLERY),
+        "exe4" | "exe45" => (VOL2_FILE, EXE4_BASE_HASH, EXE4_GALLERY),
+        "exe5" => (VOL2_FILE, EXE5_BASE_HASH, EXE5_GALLERY),
+        "exe6" => (VOL2_FILE, EXE6_BASE_HASH, &[]),
+        _ => return None,
+    };
+    // Standalone titles reuse native chip IDs but have no Collection gallery.
+    let gallery = if collection_vol_for_game(game).is_some() { gallery } else { &[] };
+    Some(ArtTable { volume, base, gallery })
+}
+
+fn gallery_cards(game: &str) -> &'static [GalleryCard] {
+    art_table(game).map_or(&[], |table| table.gallery)
 }
 
 fn base_hash(game: &str) -> Option<u32> {
-    art_table(game).map(|(_, hash)| hash)
+    art_table(game).map(|table| table.base)
 }
 
 /// These missing illustrations have pixel-identical GBA pictures in EXE6.
@@ -432,9 +448,9 @@ pub fn compact_vol1(src: &Path, dst: &Path) -> std::io::Result<usize> {
     compact_vol(src, dst, &VOL1_GAMES, VOL1_FILE, "Vol. 1")
 }
 
-/// Compact a full Legacy Collection `vol2.dat` (~1.2 GB) into a chip-art-only `vol2.dat` (~165 MB)
+/// Compact a full Legacy Collection `vol2.dat` (~1.2 GB) into a chip-art-only `vol2.dat` (~167 MB)
 /// at `dst`, preserving the exact `vol2.dat` binary format so [`index_from_vol2`] reads both
-/// identically. Includes the two gallery sources for e-Reader chips when available.
+/// identically. Includes the gallery sources for e-Reader chips when available.
 /// Streams entry payloads without loading the archive into RAM. Returns the entry count.
 pub fn compact_vol2(src: &Path, dst: &Path) -> std::io::Result<usize> {
     compact_vol(src, dst, &VOL2_GAMES, VOL2_FILE, "Vol. 2")
@@ -462,15 +478,13 @@ fn compact_vol_to_writer<W: Write>(
         ));
     }
     // Supplements alone must not make an otherwise invalid volume valid.
-    if games.contains(&EXE4) {
-        let len = reader.seek(SeekFrom::End(0))?;
-        for (_, _, hash) in GALLERY_CARDS {
-            if let Some(&(off, size)) = table.get(&hash)
-                && (1..=16 * 1024 * 1024).contains(&size)
-                && off + u64::from(size) <= len
-            {
-                keep.push((hash, off, size));
-            }
+    let len = reader.seek(SeekFrom::End(0))?;
+    for &(_, _, hash) in games.iter().flat_map(|game| gallery_cards(game)) {
+        if let Some(&(off, size)) = table.get(&hash)
+            && (1..=16 * 1024 * 1024).contains(&size)
+            && off + u64::from(size) <= len
+        {
+            keep.push((hash, off, size));
         }
     }
     // Sort by source offset so reads are sequential.
@@ -627,7 +641,7 @@ fn read_table(mut reader: impl Read) -> std::io::Result<HashMap<u32, (u64, u32)>
 /// `vol2.dat` archive, mapping local chip keys to `(offset, size)`. Returns `None` if the game
 /// has no mapping, the archive cannot be read, or no chip entries match.
 pub fn index_from_vol_dat(vol_dat: &Path, game: &str, chips: &BTreeMap<u16, String>) -> Option<HdChipArtIndex> {
-    let (volume, base) = art_table(game)?;
+    let ArtTable { volume, base, gallery } = art_table(game)?;
     let _ = saito_files::fetch(std::slice::from_ref(&vol_dat.to_path_buf()));
     let file = saito_files::File::open(vol_dat).ok()?;
     let table = read_table(file).ok()?;
@@ -647,15 +661,13 @@ pub fn index_from_vol_dat(vol_dat: &Path, game: &str, chips: &BTreeMap<u16, Stri
             shared_pictures.insert(local.to_owned(), loc);
         }
     }
-    if game == EXE4 {
-        for (id, key, hash) in GALLERY_CARDS {
-            if chips.get(&id).is_some_and(|k| saito_content_api::keys::local(k) == key)
-                && !entries.contains_key(key)
-                && let Some(&loc) = table.get(&hash)
-                && loc.1 > 0
-            {
-                gallery_pictures.insert(key.to_owned(), loc);
-            }
+    for &(id, key, hash) in gallery {
+        if chips.get(&id).is_some_and(|k| saito_content_api::keys::local(k) == key)
+            && !entries.contains_key(key)
+            && let Some(&loc) = table.get(&hash)
+            && loc.1 > 0
+        {
+            gallery_pictures.insert(key.to_owned(), loc);
         }
     }
     if entries.is_empty() && shared_pictures.is_empty() && gallery_pictures.is_empty() {
@@ -829,6 +841,45 @@ mod tests {
         let idx = index_from_vol2(&path, "exe6", &chips).expect("should find cannon");
         assert_eq!(idx.entries.len(), 1);
         assert_eq!(idx.entries.get("cannon"), Some(&(200, 1234)));
+    }
+
+    #[test]
+    fn gallery_cards_follow_their_game_even_when_ids_or_keys_overlap() {
+        let dir = tempfile::tempdir().unwrap();
+        let full = dir.path().join("all.dat");
+        let hashes = [
+            chip_hash("exe1", 1).unwrap(), chip_hash("exe5", 1).unwrap(),
+            0x5fe3_6dd8, 0x078f_d419, 0x402f_aec9, 0xef3a_1e5a, 0xa89a_648a,
+        ];
+        let mut buf = (hashes.len() as u32).to_le_bytes().to_vec();
+        for (i, hash) in hashes.into_iter().enumerate() {
+            buf.extend(hash.to_le_bytes());
+            buf.extend((4 + 12 * hashes.len() as u32 + i as u32).to_le_bytes());
+            buf.extend(1u32.to_le_bytes());
+        }
+        buf.extend(0..hashes.len() as u8);
+        std::fs::write(&full, &buf).unwrap();
+        let v1 = dir.path().join(VOL1_FILE);
+        let v2 = dir.path().join(VOL2_FILE);
+        assert_eq!(compact_vol1(&full, &v1).unwrap(), 4);
+        assert_eq!(compact_vol2(&full, &v2).unwrap(), 3);
+        for (volume, game, id, key, marker) in [
+            (&v1, "exe1", 0xc7, "bass", 2),
+            (&v1, "exe3", 0x110, "punk", 3),
+            (&v1, "exe3", 0x138, "bassgs", 4),
+            (&v2, "exe5", 0x137, "leadraid", 5),
+            (&v2, "exe5", 0x138, "chaoslrd", 6),
+        ] {
+            let chips = BTreeMap::from([(id, format!("{game}:{key}"))]);
+            let index = index_from_vol_dat(volume, game, &chips).unwrap();
+            let (off, _) = index.gallery_pictures[key];
+            assert_eq!(std::fs::read(volume).unwrap()[off as usize], marker);
+            for other in ["exe1", "exe2", "exe3", "exe4", "exe45", "exe5", "exe6", "oss"] {
+                if game != other {
+                    assert!(index_from_vol_dat(&full, other, &chips).is_none_or(|i| i.gallery_pictures.is_empty()));
+                }
+            }
+        }
     }
 
     #[test]
