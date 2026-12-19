@@ -9,6 +9,7 @@ description = "Chip tables and ROM/save compatibility helpers for Rockman EXE 4.
 saito-battle.workspace = true
 saito-content-api = { path = "../saito-content-api" }
 saito-files = { path = "../saito-files" }
+saito-match = { path = "../saito-match" }
 serde = { version = "1", features = ["derive"] }
 toml = "0.8"
 

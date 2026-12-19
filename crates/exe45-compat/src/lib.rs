@@ -5,6 +5,9 @@
 //! and 34 code-independent Program Advance sequences.
 #![forbid(unsafe_code)]
 
+pub mod import;
+pub mod save;
+
 use saito_battle::content::{ChipCode, Element};
 use serde::Deserialize;
 use std::collections::BTreeMap;
@@ -12,6 +15,62 @@ use std::path::Path;
 
 pub const ROOT: &str = "exe45";
 pub const GAME_CODE: &str = "BR4J";
+
+/// Map a BR4J roster index (`0..=22`, excluding unused 13 and 14) to its content navi key.
+pub fn navi_key(id: u8) -> Option<&'static str> {
+    match id {
+        0 => Some("megaman"),
+        1 => Some("roll"),
+        2 => Some("gutsman"),
+        3 => Some("windman"),
+        4 => Some("searchman"),
+        5 => Some("fireman"),
+        6 => Some("thunderman"),
+        7 => Some("protoman"),
+        8 => Some("numberman"),
+        9 => Some("metalman"),
+        10 => Some("junkman"),
+        11 => Some("aquaman"),
+        12 => Some("woodman"),
+        15 => Some("starman"),
+        16 => Some("shadowman"),
+        17 => Some("knightman"),
+        18 => Some("napalmman"),
+        19 => Some("iceman"),
+        20 => Some("elecman"),
+        21 => Some("plantman"),
+        22 => Some("bass"),
+        _ => None,
+    }
+}
+
+/// Map a content navi key back to its BR4J roster index.
+pub fn navi_id(key: &str) -> Option<u8> {
+    match key {
+        "megaman" => Some(0),
+        "roll" => Some(1),
+        "gutsman" => Some(2),
+        "windman" => Some(3),
+        "searchman" => Some(4),
+        "fireman" => Some(5),
+        "thunderman" => Some(6),
+        "protoman" => Some(7),
+        "numberman" => Some(8),
+        "metalman" => Some(9),
+        "junkman" => Some(10),
+        "aquaman" => Some(11),
+        "woodman" => Some(12),
+        "starman" => Some(15),
+        "shadowman" => Some(16),
+        "knightman" => Some(17),
+        "napalmman" => Some(18),
+        "iceman" => Some(19),
+        "elecman" => Some(20),
+        "plantman" => Some(21),
+        "bass" => Some(22),
+        _ => None,
+    }
+}
 
 /// Chip class as recorded in `content/exe45/compat/chips.toml`.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
@@ -144,5 +203,20 @@ ai_category = 0
 ai_range = 0
 "#;
         assert!(Compat::from_toml(toml).is_err());
+    }
+
+    #[test]
+    fn navi_id_and_key_round_trip_all_21_playable_navis() {
+        let mut count = 0;
+        for id in 0..=25u8 {
+            if let Some(key) = navi_key(id) {
+                assert_eq!(navi_id(key), Some(id));
+                count += 1;
+            }
+        }
+        assert_eq!(count, 21);
+        assert_eq!(navi_key(13), None);
+        assert_eq!(navi_key(14), None);
+        assert_eq!(navi_id("unknown"), None);
     }
 }
