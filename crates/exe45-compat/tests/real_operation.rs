@@ -2000,6 +2000,7 @@ fn operator_battle(name: &str) -> Battle {
 
 #[test]
 fn real_operation_roster() {
+    use saito_battle::collision::f1;
     use saito_match::binary::{read_side, side_bytes};
     use saito_match::build::{Builds, Checked};
 
@@ -2019,10 +2020,73 @@ fn real_operation_roster() {
         let stats = &b.stats[0];
         assert_eq!(stats.navi, navi);
         assert_eq!(b.objects.get(b.player(0).unwrap()).hp, hp, "{name}");
-        assert_eq!(stats.super_armor, matches!(name, "gutsman" | "metalman"), "{name}");
-        assert_eq!(stats.undershirt, name == "gutsman");
-        assert_eq!(stats.float_shoes, matches!(name, "roll" | "windman" | "metalman"), "{name}");
-        assert_eq!(stats.air_shoes, name == "windman");
+        let col = b.collision.get(b.objects.get(b.player(0).unwrap()).collision.unwrap());
+        let expected = match name {
+            "roll" | "starman" | "shadowman" | "elecman" | "bass" => f1::FLOATSHOE,
+            "gutsman" => f1::UNDERSHIRT,
+            "windman" => f1::FLOATSHOE | f1::AIRSHOE,
+            "metalman" => f1::FLOATSHOE | f1::SUPERARMOR,
+            "junkman" | "knightman" => f1::SUPERARMOR,
+            _ => 0,
+        };
+        let innate = f1::FLOATSHOE | f1::AIRSHOE | f1::SUPERARMOR | f1::UNDERSHIRT;
+        assert_eq!(col.f1 & innate, expected, "{name}");
+        assert_eq!(stats.super_armor, expected & f1::SUPERARMOR != 0, "{name}");
+        assert_eq!(stats.undershirt, expected & f1::UNDERSHIRT != 0, "{name}");
+        assert_eq!(stats.float_shoes, expected & f1::FLOATSHOE != 0, "{name}");
+        assert_eq!(stats.air_shoes, expected & f1::AIRSHOE != 0, "{name}");
+        let barrier_hp = match name { "roll" => 10, "bass" => 100, _ => 0 };
+        assert_eq!(col.barrier_hp, barrier_hp, "{name}");
+    }
+}
+
+#[test]
+fn native_float_shoes_prevent_poison_panel_damage() {
+    use saito_battle::collision::{f1, timer};
+    for name in ["megaman", "roll", "windman", "metalman", "starman", "shadowman", "elecman", "bass"] {
+        let mut b = operator_battle(name);
+        let victim = b.player(0).unwrap();
+        let obj = b.objects.get(victim);
+        let (c, pos, hp) = (obj.collision.unwrap(), obj.panel, obj.hp);
+        b.collision.get_mut(c).f1 |= f1::IMMOBILIZED;
+        b.collision.get_mut(c).status_timers[timer::IMMOBILIZE] = 90;
+        b.set_panel_type(pos.x, pos.y, b.game_rules().panels.named("poison").unwrap());
+        for _ in 0..30 {
+            step(&mut b, 0, 0);
+        }
+        assert_eq!(b.objects.get(victim).panel, pos, "{name}");
+        assert_eq!(b.objects.get(victim).hp == hp, name != "megaman", "{name}");
+    }
+}
+
+#[test]
+fn native_armor_undershirt_and_opening_barriers_against_cannon() {
+    use saito_battle::collision::{f1, timer};
+    for (name, armor, barrier) in [
+        ("metalman", true, 0), ("junkman", true, 0), ("knightman", true, 0),
+        ("gutsman", false, 0), ("roll", false, 10), ("bass", false, 100),
+    ] {
+        let mut b = operator_battle(name);
+        let victim = b.player(0).unwrap();
+        let c = b.objects.get(victim).collision.unwrap();
+        if name == "gutsman" {
+            b.objects.get_mut(victim).hp = 40; // Lethal without Undershirt.
+        }
+        let hp = b.objects.get(victim).hp;
+        assert_eq!(b.collision.get(c).barrier_hp, barrier, "{name}");
+        b.collision.get_mut(c).f1 |= f1::IMMOBILIZED;
+        b.collision.get_mut(c).status_timers[timer::IMMOBILIZE] = 180;
+        let shot = b.content.defs.chip_by_key("cannon").unwrap();
+        assert!(b.hands[1].push_real_op(shot, 40, 0, 0));
+        let mut flinched = false;
+        for _ in 0..100 {
+            step(&mut b, 0, 0);
+            flinched |= b.collision.get(c).f1 & f1::FLINCHING != 0;
+        }
+        let damage = if barrier > 0 { 0 } else if name == "gutsman" { 39 } else { 40 };
+        assert_eq!(hp - b.objects.get(victim).hp, damage, "{name}");
+        assert_eq!(flinched, !armor && barrier == 0, "{name}");
+        assert_eq!(b.collision.get(c).barrier_hp, barrier.saturating_sub(40), "{name}");
     }
 }
 
@@ -2103,8 +2167,41 @@ fn buster_ups(rom: &[u8]) -> [u8; 23] {
     counts
 }
 
+// Controller 3 hooks load the field and value into r1/r2 immediately
+// before calling the NaviStats setter at 0800E3BC. Read those writes
+// independently of the names in the roster, including the empty hook.
+fn check_native_abilities(rom: &[u8], id: usize, name: &str, b: &Battle) {
+    let hook = u32::from_le_bytes(*rom[0xe784 + 4 * id..].first_chunk().unwrap());
+    let start = (hook - 0x0800_0001) as usize;
+    let half = |at: usize| u16::from_le_bytes([rom[at], rom[at + 1]]);
+    let mut fields = [0; 0x22];
+    for pc in (start..start + 64).step_by(2) {
+        if matches!(half(pc), 0x46f7 | 0xbd00) {
+            break;
+        }
+        // All these Thumb BLs have a negative displacement within 4 KiB.
+        if half(pc) != 0xf7ff || half(pc + 2) & 0xf800 != 0xf800 {
+            continue;
+        }
+        let target = pc + 4 - 0x1000 + 2 * usize::from(half(pc + 2) & 0x7ff);
+        if target == 0xe3bc {
+            assert_eq!((rom[pc - 3], rom[pc - 1]), (0x21, 0x22), "{name}");
+            fields[rom[pc - 4] as usize] = rom[pc - 2];
+        }
+    }
+    let stats = &b.stats[0];
+    let flags = [stats.super_armor, stats.float_shoes, stats.air_shoes, stats.undershirt];
+    assert_eq!(flags.map(u8::from), fields[1..=4], "{name}");
+    let barrier = fields[0x21] as usize;
+    let hp = if barrier == 0 { 0 } else { half(0x19d28 + 6 * barrier) };
+    let col = b.objects.get(b.player(0).unwrap()).collision.unwrap();
+    assert_eq!(b.collision.get(col).barrier_hp, hp, "{name}");
+    // 0800D4DC sets the body element separately from the weapons.
+    assert_eq!(b.collision.get(col).element, rom[0xd504 + id], "{name}");
+}
+
 #[test]
-fn operator_limits_and_charge_delays_match_br4j_when_available() {
+fn operator_limits_abilities_and_charge_delays_match_br4j_when_available() {
     let Some(path) = std::env::var_os("SAITO_EXE45_ROM") else { return };
     let rom = saito_files::read(path).unwrap();
     assert_eq!(&rom[0xac..0xb0], b"BR4J");
@@ -2116,6 +2213,7 @@ fn operator_limits_and_charge_delays_match_br4j_when_available() {
         let limit = u16::from_le_bytes([rom[hp_at], rom[hp_at + 1]]);
         assert_eq!(hp, limit, "{name} HP");
         let b = operator_battle(name);
+        check_native_abilities(&rom, id, name, &b);
         assert_eq!(b.stats[0].attack, upgrades[id], "{name} BusterUP");
         let base = u32::from_le_bytes(*rom[0x3038c + 4 * id..].first_chunk().unwrap());
         assert_eq!(rom[0x24228 + 3 * id + 2] as usize, charge, "{name}");
@@ -2296,6 +2394,10 @@ fn player_layers_leave_with_the_deleted_navi() {
         assert_eq!(second.is_some(), key == "windman");
         b.objects.get_mut(owner).hp = 1;
         let hit = b.content.defs.chip_by_key("protoman").unwrap();
+        if key == "bass" {
+            // The first strike takes down his 100 HP opening barrier.
+            assert!(b.hands[1].push_real_op(hit, 100, 0, 0));
+        }
         assert!(b.hands[1].push_real_op(hit, 100, 0, 0));
         for _ in 0..600 {
             step(&mut b, 0, 0);
@@ -2528,10 +2630,11 @@ fn elecman_sends_one_homing_ball_instead_of_three_row_hits() {
     assert_eq!(hp - b.objects.get(enemy).hp, 60);
 }
 
-fn bass_rapid_battle() -> Battle {
-    let desc = STARTER_FOLDER_TOML.replace("megaman", "bass")
-        .replace("[left]", "[left]\naction_l = \"shield\"")
-        .replace("[right]", "[right]\naction_l = \"shield\"")
+fn bass_rapid_battle(side: u8) -> Battle {
+    // Shoot an unshielded opponent so flinch and flash remain observable.
+    let seat = if side == 0 { "left" } else { "right" };
+    let desc = STARTER_FOLDER_TOML
+        .replace(&format!("[{seat}]\nnavi = \"megaman\""), &format!("[{seat}]\naction_l = \"shield\"\nnavi = \"bass\""))
         .replace("[[round]]", "[[round]]\nstage = \"netbattle-1\"");
     let mut b = start_battle(&desc, 7);
     advance_to_fight(&mut b);
@@ -2542,7 +2645,7 @@ fn bass_rapid_battle() -> Battle {
 fn bass_rapid_flinches_without_mercy_flash() {
     use saito_battle::collision::{f1, timer};
     for side in 0..2 {
-        let mut b = bass_rapid_battle();
+        let mut b = bass_rapid_battle(side);
         let target = b.player(1 - side).unwrap();
         let c = b.objects.get(target).collision.unwrap();
         let mut hp = b.objects.get(target).hp;
@@ -2570,7 +2673,7 @@ fn bass_rapid_flinches_without_mercy_flash() {
 fn bass_rapid_keeps_its_variant_and_pairs_each_muzzle_flash_with_two_bursts() {
     use saito_content_api::{AssetKind, keys::local};
     for side in 0..2 {
-        let mut b = bass_rapid_battle();
+        let mut b = bass_rapid_battle(side);
         let user = b.player(side).unwrap();
         let mut flashes = Vec::new();
         let mut bursts = 0;
