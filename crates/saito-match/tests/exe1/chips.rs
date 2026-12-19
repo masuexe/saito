@@ -261,6 +261,56 @@ fn panel_out_and_geddon_obey_range_and_occupancy() {
 }
 
 #[test]
+fn geddon2_skips_reserved_panels_without_hanging() {
+    use saito_battle::field::pflags;
+
+    for caster in 0..2 {
+        let mover = 1 - caster;
+        let mut b = deal("geddon2", caster);
+        let mover_ref = b.player(mover as u8).unwrap();
+        let start = b.objects.get(mover_ref).panel;
+        let reserved = (start.x, start.y - 1);
+
+        let mut inputs = [PlayerTick::default(), PlayerTick::default()];
+        inputs[mover].held = keys::UP;
+        inputs[caster].held = keys::A;
+        b.tick(&inputs, TickEvents::default());
+        assert_ne!(
+            b.field.panel(reserved.0, reserved.1).unwrap().flags & pflags::RESERVED,
+            0,
+            "mover side {mover} must reserve {reserved:?} during Depart"
+        );
+
+        let mut saw_dim = b.is_dimmed();
+        let mut finished = false;
+        for _ in 0..400 {
+            fight_tick_on_side(&mut b, caster, 0);
+            if b.is_dimmed() {
+                saw_dim = true;
+            } else if saw_dim {
+                finished = true;
+                break;
+            }
+        }
+        assert!(saw_dim && finished, "EXE1 Geddon2 (caster {caster}) must finish dimming cleanly");
+        let roles = &b.content.rules().panels.roles;
+        let p0 = b.objects.get(b.player(0).unwrap()).panel;
+        let p1 = b.objects.get(b.player(1).unwrap()).panel;
+        for y in 1..=3 {
+            for x in 1..=6 {
+                let keep = (x, y) == reserved || (x, y) == (p0.x, p0.y) || (x, y) == (p1.x, p1.y);
+                let expected = if keep { roles.normal } else { roles.broken };
+                assert_eq!(
+                    b.field.panel(x, y).unwrap().kind,
+                    expected,
+                    "caster {caster} panel ({x}, {y})"
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn buster_overrides_repeat_on_press_without_using_the_hand() {
     use saito_battle::collision::f1;
     for side in 0..2 {
