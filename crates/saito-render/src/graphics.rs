@@ -18,6 +18,7 @@ use std::sync::{Arc, Condvar, Mutex, OnceLock};
 
 mod dark_chips;
 mod dark_sword;
+mod navi_chips;
 
 /// What makes one game's backgrounds, by name: the host's extraction of
 /// that game's ROMs ([`OtherGame::new`]).
@@ -284,8 +285,17 @@ impl GameGraphics {
 
     #[cfg(any(test, not(target_os = "wasi")))]
     fn derived_keys(&self) -> impl Iterator<Item = &str> {
-        let gallery = self.bundle.custom.hd_chip_art.iter().flat_map(|index| index.gallery_pictures.keys().map(String::as_str));
-        gallery.chain(dark_chips::CARDS.iter().map(|&(key, _)| key)).filter(|key| self.bundle.custom.chip_art(key).is_some())
+        let index = self.bundle.custom.hd_chip_art.as_ref();
+        let gallery = index.into_iter().flat_map(|index| index.gallery_pictures.keys().map(String::as_str));
+        let dark = dark_chips::CARDS.iter().map(|&(key, _)| key);
+        let navi = navi_chips::CARDS
+            .iter()
+            .map(|&(key, _, _)| key)
+            .filter(move |key| {
+                index.is_none_or(|i| !i.entries.contains_key(*key) && !i.shared_pictures.contains_key(*key))
+                    && navi_chips::matches_bundle(&self.bundle, key)
+            });
+        gallery.chain(dark).filter(|key| self.bundle.custom.chip_art(key).is_some()).chain(navi)
     }
 
     #[cfg(any(test, not(target_os = "wasi")))]
@@ -425,9 +435,14 @@ impl<'a> Graphics<'a> {
         let index = self.bundle.custom.hd_chip_art.as_ref()?;
         let local = saito_content_api::keys::local(key);
         let source = index.entries.get(local).or_else(|| index.shared_pictures.get(local));
-        let recipe = if source.is_none() { dark_chips::CARDS.iter().find(|(key, _)| *key == local) } else { None };
+        let dark = if source.is_none() { dark_chips::CARDS.iter().find(|(key, _)| *key == local) } else { None };
+        let navi = if source.is_none() && dark.is_none() && navi_chips::matches_bundle(self.bundle, local) {
+            Some(local)
+        } else {
+            None
+        };
         let gallery = index.gallery_pictures.get(local);
-        let cache = if recipe.is_some() || gallery.is_some() { self.derived } else { self.hd_art };
+        let cache = if dark.is_some() || navi.is_some() || gallery.is_some() { self.derived } else { self.hd_art };
         if let Some(cache) = cache
             && let Ok(guard) = saito_threads::lock(cache)
             && let Some(cached) = guard.get(local)
@@ -438,7 +453,7 @@ impl<'a> Graphics<'a> {
             Some(&(off, sz)) => crate::pictures::decode_hd_chip_art(&index.archive, off, sz),
             None => self.chip_art(local).and_then(|_| match gallery {
                 Some(&(off, sz)) => crate::pictures::gallery::render(&index.archive, off, sz, local),
-                None => recipe.and_then(|(_, render)| render(self)),
+                None => dark.and_then(|(_, render)| render(self)).or_else(|| navi.and_then(|key| navi_chips::render(self, key))),
             }),
         }
         .map(Arc::new);
