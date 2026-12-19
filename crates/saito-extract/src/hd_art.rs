@@ -287,10 +287,25 @@ pub const VOL2_FILE: &str = "vol2.dat";
 
 /// Games shipped in Battle Network Legacy Collection Vol. 1 (`vol1.dat`).
 const VOL1_GAMES: [&str; 3] = ["exe1", "exe2", "exe3"];
+const EXE4: &str = "exe4";
 /// Games shipped in Battle Network Legacy Collection Vol. 2 (`vol2.dat`).
-const VOL2_GAMES: [&str; 3] = ["exe4", "exe5", "exe6"];
+const VOL2_GAMES: [&str; 3] = [EXE4, "exe5", "exe6"];
+/// ROM ID, chip key and full-size patch-card page in Vol. 2. Neither
+/// thumbnail has the same framing as its 1920×1080 page.
+const GALLERY_CARDS: [(u16, &str, u32); 2] = [
+    (0x137, "duo", 0x6914_bb4a),      // 134-C002
+    (0x138, "prixpowr", 0x2eb4_c19a), // 134-C001
+];
 /// Upper bound (inclusive) on ROM chip IDs to scan when compacting `vol1.dat` / `vol2.dat`.
 const MAX_ROM_CHIP_ID: u16 = 512;
+
+/// Older compact archives omit the patch-card pages. Keep reimport available
+/// for the affected game without opening the archive on the settings thread.
+pub fn missing_gallery_art(game: &str, index: Option<&HdChipArtIndex>) -> bool {
+    game == EXE4 && GALLERY_CARDS.iter().any(|&(_, key, _)| {
+        index.is_none_or(|i| !i.gallery_pictures.contains_key(key) && !i.entries.contains_key(key))
+    })
+}
 
 /// Legacy Collection volume (`vol1.dat` or `vol2.dat`) that ships `game`'s own ROMs
 /// (`None` for standalone titles not included in the Legacy Collection, such as DS OSS).
@@ -326,7 +341,7 @@ fn art_table(game: &str) -> Option<(&'static str, u32)> {
         "exe2" => Some((VOL1_FILE, 0xe6f3_c56c)),
         "exe3" => Some((VOL1_FILE, EXE3_BASE_HASH)),
         // BR4J shares EXE4's chip IDs and pictures, but is not a Collection ROM.
-        "exe4" | "exe45" => Some((VOL2_FILE, EXE4_BASE_HASH)),
+        EXE4 | "exe45" => Some((VOL2_FILE, EXE4_BASE_HASH)),
         "exe5" => Some((VOL2_FILE, EXE5_BASE_HASH)),
         "exe6" => Some((VOL2_FILE, EXE6_BASE_HASH)),
         _ => None,
@@ -417,10 +432,10 @@ pub fn compact_vol1(src: &Path, dst: &Path) -> std::io::Result<usize> {
     compact_vol(src, dst, &VOL1_GAMES, VOL1_FILE, "Vol. 1")
 }
 
-/// Compact a full Legacy Collection `vol2.dat` (~1.2 GB) into a chip-art-only `vol2.dat` (~163 MB)
+/// Compact a full Legacy Collection `vol2.dat` (~1.2 GB) into a chip-art-only `vol2.dat` (~165 MB)
 /// at `dst`, preserving the exact `vol2.dat` binary format so [`index_from_vol2`] reads both
-/// identically. Streams entry payloads without loading the archive into RAM.
-/// Returns the number of chip entries written.
+/// identically. Includes the two gallery sources for e-Reader chips when available.
+/// Streams entry payloads without loading the archive into RAM. Returns the entry count.
 pub fn compact_vol2(src: &Path, dst: &Path) -> std::io::Result<usize> {
     compact_vol(src, dst, &VOL2_GAMES, VOL2_FILE, "Vol. 2")
 }
@@ -436,18 +451,30 @@ fn compact_vol_to_writer<W: Write>(
     let table = read_table(&mut *reader)?;
     let wanted = chip_hashes_for(games);
     let mut keep: Vec<(u32, u64, u32)> = table
-        .into_iter()
-        .filter(|(h, (_, sz))| wanted.contains(h) && *sz > 0)
-        .map(|(h, (off, sz))| (h, off, sz))
+        .iter()
+        .filter(|(h, (_, sz))| wanted.contains(*h) && *sz > 0)
+        .map(|(&h, &(off, sz))| (h, off, sz))
         .collect();
-    // Sort by source offset so reads are sequential.
-    keep.sort_by_key(|&(_, off, _)| off);
     if keep.is_empty() {
         return Err(std::io::Error::new(
             std::io::ErrorKind::InvalidData,
             format!("{file_label} contains no {vol_label} chip artwork entries"),
         ));
     }
+    // Supplements alone must not make an otherwise invalid volume valid.
+    if games.contains(&EXE4) {
+        let len = reader.seek(SeekFrom::End(0))?;
+        for (_, _, hash) in GALLERY_CARDS {
+            if let Some(&(off, size)) = table.get(&hash)
+                && (1..=16 * 1024 * 1024).contains(&size)
+                && off + u64::from(size) <= len
+            {
+                keep.push((hash, off, size));
+            }
+        }
+    }
+    // Sort by source offset so reads are sequential.
+    keep.sort_by_key(|&(_, off, _)| off);
     let header_len = 4u64 + (keep.len() as u64) * 12;
     writer.write_all(&(keep.len() as u32).to_le_bytes())?;
     let mut cur_off = header_len;
@@ -606,6 +633,7 @@ pub fn index_from_vol_dat(vol_dat: &Path, game: &str, chips: &BTreeMap<u16, Stri
     let table = read_table(file).ok()?;
     let mut entries = BTreeMap::new();
     let mut shared_pictures = BTreeMap::new();
+    let mut gallery_pictures = BTreeMap::new();
     for (&rom_id, key) in chips {
         if rom_id == 0 {
             continue;
@@ -619,7 +647,18 @@ pub fn index_from_vol_dat(vol_dat: &Path, game: &str, chips: &BTreeMap<u16, Stri
             shared_pictures.insert(local.to_owned(), loc);
         }
     }
-    if entries.is_empty() && shared_pictures.is_empty() {
+    if game == EXE4 {
+        for (id, key, hash) in GALLERY_CARDS {
+            if chips.get(&id).is_some_and(|k| saito_content_api::keys::local(k) == key)
+                && !entries.contains_key(key)
+                && let Some(&loc) = table.get(&hash)
+                && loc.1 > 0
+            {
+                gallery_pictures.insert(key.to_owned(), loc);
+            }
+        }
+    }
+    if entries.is_empty() && shared_pictures.is_empty() && gallery_pictures.is_empty() {
         return None;
     }
     let mut elements = BTreeMap::new();
@@ -637,7 +676,7 @@ pub fn index_from_vol_dat(vol_dat: &Path, game: &str, chips: &BTreeMap<u16, Stri
             }
         }
     }
-    Some(HdChipArtIndex { archive: vol_dat.to_path_buf(), entries, shared_pictures, elements })
+    Some(HdChipArtIndex { archive: vol_dat.to_path_buf(), entries, shared_pictures, gallery_pictures, elements })
 }
 
 /// Alias for [`index_from_vol_dat`] kept for existing Vol. 2 callers.
@@ -790,6 +829,52 @@ mod tests {
         let idx = index_from_vol2(&path, "exe6", &chips).expect("should find cannon");
         assert_eq!(idx.entries.len(), 1);
         assert_eq!(idx.entries.get("cannon"), Some(&(200, 1234)));
+    }
+
+    #[test]
+    fn gallery_pages_survive_compaction_only_as_matching_exe4_illustrations() {
+        let dir = tempfile::tempdir().unwrap();
+        let src = dir.path().join("full.dat");
+        let dst = dir.path().join("compact.dat");
+        let hashes = [chip_hash("exe4", 1).unwrap(), 0x6914_bb4a, 0x2eb4_c19a, 0xdead_beef];
+        let mut buf = (hashes.len() as u32).to_le_bytes().to_vec();
+        for (i, hash) in hashes.into_iter().enumerate() {
+            buf.extend(hash.to_le_bytes());
+            buf.extend((4 + 12 * hashes.len() as u32 + i as u32).to_le_bytes());
+            buf.extend(1u32.to_le_bytes());
+        }
+        buf.extend([1, 2, 3, 4]);
+        std::fs::write(&src, &buf).unwrap();
+        assert_eq!(compact_vol2(&src, &dst).unwrap(), 3);
+        let chips = BTreeMap::from([(0x137, "exe4:duo".to_string()), (0x138, "prixpowr".to_string())]);
+        for path in [&src, &dst] {
+            let index = index_from_vol_dat(path, "exe4", &chips).unwrap();
+            assert!(!missing_gallery_art("exe4", Some(&index)));
+            assert!(index.entries.is_empty() && index.elements.is_empty() && index.shared_pictures.is_empty());
+            let data = std::fs::read(path).unwrap();
+            for (key, expected) in [("duo", 2), ("prixpowr", 3)] {
+                let (off, len) = index.gallery_pictures[key];
+                assert_eq!((len, data[off as usize]), (1, expected));
+            }
+            for game in ["exe3", "exe45", "exe5", "exe6"] {
+                assert!(index_from_vol_dat(path, game, &chips).is_none());
+            }
+            let wrong_ids = BTreeMap::from([(0x137, "prixpowr".to_string()), (0x138, "duo".to_string())]);
+            assert!(index_from_vol_dat(path, "exe4", &wrong_ids).is_none());
+        }
+        // A truncated optional page must not prevent importing the other art.
+        std::fs::write(&src, &buf[..buf.len() - 2]).unwrap();
+        assert_eq!(compact_vol2(&src, &dst).unwrap(), 2);
+        let index = index_from_vol_dat(&dst, "exe4", &chips).unwrap();
+        assert!(index.gallery_pictures.contains_key("duo") && !index.gallery_pictures.contains_key("prixpowr"));
+        assert!(missing_gallery_art("exe4", Some(&index)));
+        assert!(missing_gallery_art("exe4", Some(&HdChipArtIndex::default())));
+        assert!(!missing_gallery_art("exe45", None));
+        buf[4..8].copy_from_slice(&chip_hash("exe4", 0x137).unwrap().to_le_bytes());
+        std::fs::write(&src, buf).unwrap();
+        let index = index_from_vol_dat(&src, "exe4", &chips).unwrap();
+        assert!(index.entries.contains_key("duo") && !index.gallery_pictures.contains_key("duo"));
+        assert!(!missing_gallery_art("exe4", Some(&index)));
     }
 
     #[test]

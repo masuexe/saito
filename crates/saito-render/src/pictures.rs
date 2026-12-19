@@ -11,6 +11,8 @@ use saito_assets::{Palette, Tiles};
 use saito_battle::Content;
 use saito_content_api::ChipHandle;
 
+pub(crate) mod gallery;
+
 /// An RGBA image, row by row; index 0 of a palette is see-through.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Image {
@@ -85,7 +87,7 @@ fn read_vol2_entry(archive: &std::path::Path, offset: u64, size: u32) -> Option<
 
 /// Decode raw PNG bytes of a Legacy Collection chip artwork, cropping to [`HD_CHIP_ART_CROP_HEIGHT`].
 pub fn decode_hd_chip_art_bytes(png_bytes: &[u8]) -> Option<Image> {
-    let (w, h, color_type, buf) = decode_png_raw(png_bytes)?;
+    let (w, h, color_type, buf) = decode_png_raw(png_bytes, None)?;
     let ch = h.min(HD_CHIP_ART_CROP_HEIGHT);
     let rgba = slice_rgba(&buf, w, color_type, 0, 0, w, ch)?;
     Some(Image { width: w, height: ch, rgba })
@@ -95,7 +97,7 @@ pub fn decode_hd_chip_art_bytes(png_bytes: &[u8]) -> Option<Image> {
 /// element icon from [`HD_ELEMENT_ICON_RECT`], clearing the dark gray bar corners outside the
 /// rounded icon border to transparent.
 pub fn decode_hd_element_icon_bytes(png_bytes: &[u8]) -> Option<Image> {
-    let (w, h, color_type, buf) = decode_png_raw(png_bytes)?;
+    let (w, h, color_type, buf) = decode_png_raw(png_bytes, None)?;
     let (rx, ry, rw, rh) = HD_ELEMENT_ICON_RECT;
     if w < rx + rw || h < ry + rh {
         return None;
@@ -105,10 +107,13 @@ pub fn decode_hd_element_icon_bytes(png_bytes: &[u8]) -> Option<Image> {
     Some(Image { width: rw, height: rh, rgba })
 }
 
-fn decode_png_raw(png_bytes: &[u8]) -> Option<(u32, u32, png::ColorType, Vec<u8>)> {
+fn decode_png_raw(png_bytes: &[u8], expected: Option<(u32, u32)>) -> Option<(u32, u32, png::ColorType, Vec<u8>)> {
     let mut decoder = png::Decoder::new(std::io::Cursor::new(png_bytes));
     decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16 | png::Transformations::ALPHA);
     let mut reader = decoder.read_info().ok()?;
+    if expected.is_some_and(|size| reader.info().size() != size) {
+        return None;
+    }
     let mut buf = vec![0u8; reader.output_buffer_size()];
     let info = reader.next_frame(&mut buf).ok()?;
     buf.truncate(info.buffer_size());

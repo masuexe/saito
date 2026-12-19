@@ -751,9 +751,9 @@ impl Games {
         saito_extract::hd_art::has_cross_sheets(self.source.as_ref(), &copies())
     }
 
-    /// Whether all Legacy Collection HD assets for the available volume(s) are present
+    /// Whether the Legacy Collection HD archives for the available volume(s) are present
     /// (`vol1.dat` when a Vol. 1 game is playable; `vol2.dat` + EXE6 Gregar/Falzar cross sheets for Vol. 2).
-    pub fn has_all_hd_art(&self) -> bool {
+    pub fn has_hd_archives(&self) -> bool {
         let needs_vol1 = self.list.iter().any(|e| {
             !matches!(e.state, State::NoRoms | State::Failed | State::NoContent { .. })
                 && saito_extract::hd_art::vol_file_for_game(&e.id) == Some(saito_extract::hd_art::VOL1_FILE)
@@ -765,6 +765,15 @@ impl Games {
         let vol1_ok = !needs_vol1 || self.has_vol1_dat();
         let vol2_ok = (!needs_vol2 && needs_vol1) || (self.has_vol2_dat() && self.has_hd_cross_art());
         vol1_ok && vol2_ok
+    }
+
+    /// Only the settings file picker recompacts an already present volume
+    /// and reloads the game. Dropping a collection merges missing archives.
+    pub fn has_all_hd_art(&self) -> bool {
+        self.has_hd_archives() && !self.list.iter().any(|e| match &e.state {
+            State::Ready(ready) => saito_extract::hd_art::missing_gallery_art(&e.id, ready.loaded.graphics.bundle.custom.hd_chip_art.as_ref()),
+            _ => false,
+        })
     }
 
     /// Mark every currently loaded game for reload (e.g. after importing `vol2.dat` for HD chip art).
