@@ -5,7 +5,7 @@
 
 use crate::games::Ready;
 use saito_battle::content::{ChipClass, ChipFamily};
-use saito_content_api::{ChipHandle, FormHandle, NaviHandle, SpriteId};
+use saito_content_api::{AssetKind, ChipHandle, FormHandle, NaviHandle, SpriteId};
 use saito_match::build::Face;
 use saito_match::capabilities;
 use saito_render::graphics::GameGraphics;
@@ -38,9 +38,11 @@ pub struct Pictures {
     hd_elements: Cell<bool>,
     faces: RefCell<HashMap<FormHandle, slint::Image>>,
     navis: RefCell<HashMap<NaviHandle, slint::Image>>,
+    sharp_emblems: Cell<bool>,
     shown: RefCell<HashMap<Face, slint::Image>>,
     preview_height: Cell<Option<usize>>,
     idle: RefCell<HashMap<IdlePose, ModelRc<slint::Image>>>,
+    exe45_idle: RefCell<HashMap<NaviHandle, ModelRc<slint::Image>>>,
 }
 
 /// An RGBA picture as the window shows one (none: an empty image).
@@ -50,25 +52,83 @@ fn image(p: Option<Image>) -> slint::Image {
     slint::Image::from_rgba8(buffer)
 }
 
-/// Use one canvas for the entire cycle, including the weapon. Cropping
-/// each frame separately would make the sprite jump or change scale.
-fn compose_idle(body: &[IdleLayer], blade: &[IdleLayer], flip: bool, min_height: usize) -> Vec<slint::Image> {
-    let layers = body.iter().chain(blade);
-    let left = layers.clone().map(|p| p.x).min().unwrap();
-    let top = layers.clone().map(|p| p.y).min().unwrap();
-    let right = layers.clone().map(|p| p.x + p.image.width as i32).max().unwrap();
-    let bottom = layers.map(|p| p.y + p.image.height as i32).max().unwrap();
+/// Baseline canvas height for EXE4.5 battle idle previews: covers 19 of 21
+/// navis (32..=73 px) on one shared scale while letting the two extreme tall
+/// outliers (FireMan 91 px, KnightMan 92 px) fit cleanly without shrinking
+/// the rest of the roster or ever scaling below 1× native pixels.
+const EXE45_IDLE_BASELINE: usize = 74;
+
+/// Additional battle idle layers worn by EXE4.5 operators (`content/exe45/navis/init.luau`
+/// and `content/exe45/objects/idle_layers/init.luau`): `(sprite_key, dy, behind_body)`.
+fn exe45_idle_overlays(navi_key: &str) -> &'static [(&'static str, i32, bool)] {
+    match navi_key {
+        "fireman" => &[("fireman-flame", 0, false)],
+        "knightman" => &[("knightman-ball", 0, false)],
+        "bass" => &[("bass-cape", 0, false)],
+        "numberman" => &[("numberman-face", 0, false)],
+        "aquaman" => &[("aquaman-spout", 0, false)],
+        "windman" => &[("windman-swirl", 0, false), ("windman-rotors", 0, false)],
+        "metalman" => &[("metalman-fist", -1, true)],
+        _ => &[],
+    }
+}
+
+/// Cap precomputed multi-layer idle cycles so custom `sprites.toml` timings
+/// with large coprime periods cannot explode frame memory (10 s at 60 Hz).
+const MAX_IDLE_TICKS: usize = 600;
+
+fn gcd(mut a: usize, mut b: usize) -> usize {
+    while b != 0 {
+        let r = a % b;
+        a = b;
+        b = r;
+    }
+    a
+}
+
+fn bounded_cycle(durations: impl IntoIterator<Item = usize>) -> usize {
+    let mut max_d = 1usize;
+    let mut cycle: Option<usize> = Some(1);
+    for d in durations {
+        let d = d.max(1);
+        max_d = max_d.max(d);
+        cycle = cycle.and_then(|c| {
+            let next = (c / gcd(c, d)).checked_mul(d)?;
+            (next <= MAX_IDLE_TICKS).then_some(next)
+        });
+    }
+    cycle.unwrap_or_else(|| max_d.min(MAX_IDLE_TICKS))
+}
+
+/// Use one canvas for the entire cycle, including overlay layers drawn in
+/// back-to-front order. Cropping each frame separately would make the sprite
+/// jump or change scale.
+fn compose_idle(stacks: &[&[IdleLayer]], flip: bool, min_height: usize) -> Vec<slint::Image> {
+    let mut non_empty = stacks.iter().copied().filter(|s| !s.is_empty());
+    let Some(first) = non_empty.next() else {
+        return vec![slint::Image::default()];
+    };
+    let all_layers: Vec<&[IdleLayer]> = std::iter::once(first).chain(non_empty).collect();
+    let bounds = all_layers
+        .iter()
+        .flat_map(|s| s.iter())
+        .filter(|p| p.image.width > 0 && p.image.height > 0);
+    let Some(left) = bounds.clone().map(|p| p.x).min() else {
+        return vec![slint::Image::default()];
+    };
+    let top = bounds.clone().map(|p| p.y).min().unwrap();
+    let right = bounds.clone().map(|p| p.x + p.image.width as i32).max().unwrap();
+    let bottom = bounds.map(|p| p.y + p.image.height as i32).max().unwrap();
     let width = (right - left) as usize;
     let height = min_height.max((bottom - top) as usize);
-    // Swordy's body holds still while its blade loops. A single pose
-    // lasts the entire cycle of the other layer.
-    let duration = |parts: &[IdleLayer]| if parts.len() <= 1 { 1 } else { parts.iter().map(|p| p.ticks).sum() };
-    let ticks = duration(body).max(duration(blade));
+    // A single-pose layer holds still across the entire cycle of any animated layers.
+    let duration = |parts: &[IdleLayer]| if parts.len() <= 1 { 1 } else { parts.iter().map(|p| p.ticks).sum::<usize>().max(1) };
+    let ticks = bounded_cycle(all_layers.iter().map(|s| duration(s)));
     let mut frames = Vec::with_capacity(ticks);
     while frames.len() < ticks {
         let mut hold = ticks - frames.len();
         let mut rgba = vec![0; width * height * 4];
-        for parts in [body, blade] {
+        for &parts in &all_layers {
             let mut at = frames.len() % duration(parts);
             for part in parts {
                 if parts.len() > 1 {
@@ -77,6 +137,9 @@ fn compose_idle(body: &[IdleLayer], blade: &[IdleLayer], flip: bool, min_height:
                         continue;
                     }
                     hold = hold.min(part.ticks - at);
+                }
+                if part.image.width == 0 || part.image.height == 0 {
+                    break;
                 }
                 let w = part.image.width as usize;
                 let x = (part.x - left) as usize;
@@ -148,15 +211,22 @@ impl Pictures {
             hd_elements: Cell::new(false),
             faces: Default::default(),
             navis: Default::default(),
+            sharp_emblems: Cell::new(false),
             shown: Default::default(),
             preview_height: Cell::new(None),
             idle: Default::default(),
+            exe45_idle: Default::default(),
         }
     }
 
     /// The editor animates only the selected navi's battle preview. Other
     /// portraits and the overview continue to use their ordinary still image.
     pub fn navi_idle(&self, face: &Face) -> ModelRc<slint::Image> {
+        if self.ready.content().game() == "exe45"
+            && let &Face::Navi(navi) = face
+        {
+            return self.exe45_navi_idle(navi);
+        }
         let &Face::Sprite(sprite, anim, palette) = face else {
             return ModelRc::new(VecModel::from(vec![self.shown(face)]));
         };
@@ -164,6 +234,52 @@ impl Pictures {
             sprite, anim, palette, blade: None, flip: false, ground_shadow: true,
             min_height: self.sprite_preview_height().unwrap_or(0),
         })
+    }
+
+    /// Full multi-layer battle idle animation for an EXE4.5 operator, anchored
+    /// to [`EXE45_IDLE_BASELINE`] so regular-height navis share one scale while
+    /// extreme tall outliers (FireMan, KnightMan) expand cleanly.
+    fn exe45_navi_idle(&self, navi: NaviHandle) -> ModelRc<slint::Image> {
+        if let Some(frames) = self.exe45_idle.borrow().get(&navi) {
+            return frames.clone();
+        }
+        let content = self.ready.content();
+        let graphics = self.graphics.view();
+        let body_sprite = content.navi(navi).sprite;
+        let key = &content.defs.navi(navi).key;
+        let frames = match pictures::idle_layers(&graphics, content, body_sprite, 0, 0, true) {
+            Some(body) => {
+                let mut behind: Vec<Vec<IdleLayer>> = Vec::new();
+                let mut front: Vec<Vec<IdleLayer>> = Vec::new();
+                for &(sprite_key, dy, is_behind) in exe45_idle_overlays(key) {
+                    let Some(id) = content.assets.handle(AssetKind::Sprite, sprite_key).map(SpriteId) else {
+                        continue;
+                    };
+                    let Some(mut layers) = pictures::idle_layers(&graphics, content, id, 0, 0, false) else {
+                        continue;
+                    };
+                    if dy != 0 {
+                        for layer in &mut layers {
+                            layer.y += dy;
+                        }
+                    }
+                    if is_behind {
+                        behind.push(layers);
+                    } else {
+                        front.push(layers);
+                    }
+                }
+                let mut stacks: Vec<&[IdleLayer]> = Vec::with_capacity(behind.len() + 1 + front.len());
+                stacks.extend(behind.iter().map(Vec::as_slice));
+                stacks.push(&body);
+                stacks.extend(front.iter().map(Vec::as_slice));
+                compose_idle(&stacks, false, EXE45_IDLE_BASELINE)
+            }
+            None => vec![self.navi(navi)],
+        };
+        let frames = ModelRc::new(VecModel::from(frames));
+        self.exe45_idle.borrow_mut().insert(navi, frames.clone());
+        frames
     }
 
     pub fn idle(&self, pose: IdlePose) -> ModelRc<slint::Image> {
@@ -175,7 +291,7 @@ impl Pictures {
         let frames = match layers(pose.sprite, pose.ground_shadow) {
             Some(body) => {
                 let blade = pose.blade.and_then(|s| layers(s, false)).unwrap_or_default();
-                compose_idle(&body, &blade, pose.flip, pose.min_height)
+                compose_idle(&[&body, &blade], pose.flip, pose.min_height)
             }
             None => vec![slint::Image::default()],
         };
@@ -281,31 +397,59 @@ impl Pictures {
     /// A navi's emblem in EXE4.5, otherwise its 32x16 face: its own, else its starting form's mugshot, else its
     /// starting form's battle sprite frame (for games without emotion-window mugshots).
     pub fn navi(&self, navi: NaviHandle) -> slint::Image {
+        self.navi_with_sharp(navi, false)
+    }
+
+    /// Like [`navi`], using vectorized tactics emblem SVGs in EXE4.5 when `sharp` is true.
+    pub fn navi_with_sharp(&self, navi: NaviHandle, sharp: bool) -> slint::Image {
         let content = self.ready.content();
-        kept(&self.navis, navi, || {
-            let graphics = self.graphics.view();
-            if content.game() == "exe45"
-                && let Some(emblem) = graphics.bundle().custom.emblem(&content.defs.navi(navi).key)
-                && let Some(image) = pictures::image(&emblem.tiles, 2, 2, &emblem.palette)
-            {
-                return Some(image);
-            }
+        if content.game() == "exe45" && self.sharp_emblems.get() != sharp {
+            self.navis.borrow_mut().clear();
+            self.sharp_emblems.set(sharp);
+        }
+        if let Some(i) = self.navis.borrow().get(&navi) {
+            return i.clone();
+        }
+        let graphics = self.graphics.view();
+        let img = if content.game() == "exe45" {
+            let key = &content.defs.navi(navi).key;
+            let vector = sharp
+                .then(|| pictures::emblem_svg(&graphics, key))
+                .flatten()
+                .and_then(|svg| slint::Image::load_from_svg_data(svg.as_bytes()).ok());
+            vector.unwrap_or_else(|| {
+                image(
+                    graphics
+                        .bundle()
+                        .custom
+                        .emblem(key)
+                        .and_then(|emblem| pictures::image(&emblem.tiles, 2, 2, &emblem.palette)),
+                )
+            })
+        } else {
             let own = saito_render::lookups::navi_face(&graphics, content, navi, &mut Default::default());
-            own.and_then(|(tiles, palettes, _)| pictures::image(tiles, 4, 2, palettes.first()?)).or_else(|| {
+            image(own.and_then(|(tiles, palettes, _)| pictures::image(tiles, 4, 2, palettes.first()?)).or_else(|| {
                 let form_handle = saito_match::Side::fresh_stats(content, navi).starting_form;
                 self.plain_face(form_handle).or_else(|| {
                     let form = content.form(form_handle);
                     pictures::sprite_frame_anchored(&graphics, content, form.sprite, form.idle_anim, form.palette, self.sprite_preview_height())
                 })
-            })
-        })
+            }))
+        };
+        self.navis.borrow_mut().insert(navi, img.clone());
+        img
     }
 
     /// The face the emotion window shows as a round starts (`saito_match::build::Checked::face`): a form's
     /// for an emotion, a navi's own, or its battle sprite preview.
     pub fn shown(&self, face: &Face) -> slint::Image {
+        self.shown_with_sharp(face, false)
+    }
+
+    /// Like [`shown`], using vectorized emblems in EXE4.5 when `sharp` is true.
+    pub fn shown_with_sharp(&self, face: &Face, sharp: bool) -> slint::Image {
         match face {
-            Face::Navi(n) => self.navi(*n),
+            Face::Navi(n) => self.navi_with_sharp(*n, sharp),
             Face::Form(form, emotion, 0) if emotion == self.ready.content().rules().emotion.name(Default::default()) => self.face(*form),
             Face::Form(form, emotion, variant) => kept(&self.shown, face.clone(), || pictures::face(&self.graphics.view(), self.ready.content(), *form, emotion, *variant)),
             Face::Sprite(sprite, anim, palette) => kept(&self.shown, face.clone(), || {
@@ -324,7 +468,7 @@ mod tests {
         let pixel = |x, y, color, ticks| IdleLayer {
             x, y, ticks, image: Image { width: 1, height: 1, rgba: vec![color, 0, 0, 255] },
         };
-        let frames = compose_idle(&[pixel(1, 0, 1, 1)], &[pixel(-1, -1, 2, 2), pixel(0, -1, 3, 1)], true, 3);
+        let frames = compose_idle(&[&[pixel(1, 0, 1, 1)], &[pixel(-1, -1, 2, 2), pixel(0, -1, 3, 1)]], true, 3);
         assert_eq!(frames.len(), 3);
         for (tick, frame) in frames.iter().enumerate() {
             let rgba = frame.to_rgba8().unwrap();
@@ -336,8 +480,37 @@ mod tests {
     }
 
     #[test]
+    fn idle_lcm_syncs_multiple_animated_layers_and_respects_back_to_front_order() {
+        let pixel = |x, y, color, ticks| IdleLayer {
+            x, y, ticks, image: Image { width: 1, height: 1, rgba: vec![color, 0, 0, 255] },
+        };
+        let back = [pixel(0, 0, 10, 2), pixel(0, 0, 20, 2)]; // 4 ticks
+        let body = [pixel(0, 0, 99, 1)]; // static, covers back at (0, 0)
+        let front = [pixel(0, -1, 30, 3), pixel(0, -1, 40, 3)]; // 6 ticks
+        let frames = compose_idle(&[&back, &body, &front], false, 2);
+        // lcm(4, 6) = 12 ticks
+        assert_eq!(frames.len(), 12);
+        for (tick, frame) in frames.iter().enumerate() {
+            let rgba = frame.to_rgba8().unwrap();
+            assert_eq!((rgba.width(), rgba.height()), (1, 2));
+            let pixels = rgba.as_slice();
+            assert_eq!(pixels[0].r, if (tick % 6) < 3 { 30 } else { 40 });
+            // Body is drawn after `back`, so body color 99 wins over back at (0, 1).
+            assert_eq!(pixels[1].r, 99);
+        }
+    }
+
+    #[test]
+    fn idle_cycle_is_bounded_for_large_coprime_periods() {
+        assert_eq!(bounded_cycle([44, 12]), 132);
+        assert_eq!(bounded_cycle([97, 101, 103]), 103);
+        assert_eq!(bounded_cycle([1000, 3]), MAX_IDLE_TICKS);
+    }
+
+    #[test]
     fn exe45_builds_use_the_selected_operators_emblem() {
         use saito_frontend::game;
+        use slint::Model;
         if std::env::var_os("SAITO_EXE45_ROM").is_none() {
             return;
         }
@@ -354,6 +527,28 @@ mod tests {
             let actual = pictures.navi(navi).to_rgba8().unwrap();
             assert_eq!((actual.width(), actual.height()), (16, 16), "{key}");
             assert_eq!(actual.as_bytes(), expected.rgba.as_slice(), "{key}");
+
+            // Sharp mode loads vectorized 128×128 emblem SVG for every operator.
+            let sharp = pictures.navi_with_sharp(navi, true);
+            assert_eq!((sharp.size().width, sharp.size().height), (128, 128), "{key}");
+
+            // Battle idle preview covers all 21 operators with baseline >= 74 and multi-layer overlays.
+            let idle = pictures.navi_idle(&Face::Navi(navi));
+            assert!(idle.row_count() >= 1, "{key}");
+            let first = idle.row_data(0).unwrap();
+            assert!(first.size().height >= EXE45_IDLE_BASELINE as u32, "{key}: {:?}", first.size());
+            if key == "aquaman" {
+                assert_eq!(idle.row_count(), 132, "aquaman body(44) + spout(12) LCM");
+            }
+            if key == "numberman" {
+                assert_eq!(idle.row_count(), 93, "numberman face blink animation (including empty frame 0)");
+            }
+            if key == "fireman" {
+                assert!(first.size().height >= 90, "fireman must include head flame");
+            }
+            if key == "knightman" {
+                assert!(first.size().width >= 70 && first.size().height >= 90, "knightman must include ball");
+            }
         }
     }
 

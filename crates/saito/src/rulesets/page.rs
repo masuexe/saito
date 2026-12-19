@@ -721,7 +721,7 @@ impl Page {
                 let h = item.def;
                 let picture = match category.registry {
                     Registry::Chip => kit.pictures.icon(ChipHandle(h)),
-                    Registry::Navi => kit.pictures.navi(NaviHandle(h)),
+                    Registry::Navi => kit.pictures.navi_with_sharp(NaviHandle(h), shell.settings.sharp_hud),
                     Registry::Form => kit.pictures.face(FormHandle(h)),
                     _ => Default::default(),
                 };
@@ -808,7 +808,11 @@ impl Page {
             let allowed = ruleset.allows_item(&outer.fact, item);
             rows.push(RulesetKey {
                 all: false,
-                picture: if outer.registry == Registry::Navi { kit.pictures.navi(NaviHandle(item.def)) } else { Default::default() },
+                picture: if outer.registry == Registry::Navi {
+                    kit.pictures.navi_with_sharp(NaviHandle(item.def), shell.settings.sharp_hud)
+                } else {
+                    Default::default()
+                },
                 name: key_name(item.def).into(),
                 allowed,
                 note: if allowed { view.invoke_banned_count(own_bans(item.def)) } else { view.get_not_allowed_word() },

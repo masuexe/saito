@@ -326,7 +326,7 @@ component ItemRow inherits Rectangle {
         width: 2 * root.picture-height;
         height: root.picture-height;
         source: root.line.picture;
-        image-rendering: pixelated;
+        image-rendering: self.source.width >= 128 && self.source.width == self.source.height ? smooth : pixelated;
         image-fit: contain;
         opacity: root.line.allowed ? 1 : 0.45;
     }
@@ -384,7 +384,7 @@ component KeyRow inherits Rectangle {
         width: root.line.all ? 0px : 2 * root.picture-height;
         height: root.picture-height;
         source: root.line.picture;
-        image-rendering: pixelated;
+        image-rendering: self.source.width >= 128 && self.source.width == self.source.height ? smooth : pixelated;
         image-fit: contain;
         opacity: root.line.allowed ? 1 : 0.45;
     }

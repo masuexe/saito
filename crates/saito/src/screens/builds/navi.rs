@@ -154,6 +154,12 @@ impl Tab for Navi {
         let view = ui.global::<NaviView>();
         let face = kit.pictures.build_face(chosen, &draft.checked);
         let frames = kit.pictures.navi_idle(&face);
+        let sharp = shell.settings.sharp_hud;
+        let compact_face = if content.game() == "exe45" {
+            kit.pictures.shown_with_sharp(&face, sharp)
+        } else {
+            Default::default()
+        };
         // (Its stats as the overview says them: HP, then those of its game's rules' own it has.)
         let side = draft.side().clone();
         let overview = draft.checked.overview(&content, &side);
@@ -162,8 +168,16 @@ impl Tab for Navi {
             let names = words.names;
             // (A navi the build's ruleset doesn't allow is marked: the navi fact's category.)
             let navi_fact = content.defs.fact_name(PlayerFact::Navi).unwrap_or_default();
-            let cards: Vec<NaviCard> =
-                self.navis.iter().map(|&n| NaviCard { name: names.navi(n).into(), face: kit.pictures.navi(n), chosen: n == chosen, banned: !draft.allows(navi_fact, n.0) }).collect();
+            let cards: Vec<NaviCard> = self
+                .navis
+                .iter()
+                .map(|&n| NaviCard {
+                    name: names.navi(n).into(),
+                    face: kit.pictures.navi_with_sharp(n, sharp),
+                    chosen: n == chosen,
+                    banned: !draft.allows(navi_fact, n.0),
+                })
+                .collect();
             view.set_navis(ModelRc::new(VecModel::from(cards)));
             view.set_name(names.navi(chosen).into());
             let stats: Vec<StatLine> = match &overview {
@@ -372,6 +386,7 @@ impl Tab for Navi {
         view.set_ruleset_missing(missing);
         view.set_face_offset(crate::builds::overview::mugshot_offset(&frames.row_data(0).unwrap_or_default()));
         view.set_frames(frames);
+        view.set_compact_face(compact_face);
         let element = draft
             .checked
             .stats()
