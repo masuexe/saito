@@ -226,10 +226,11 @@ sequence("flame", 15, 72, function(me, _, t)
         me:open_counter_window(20)
     elseif t == 11 then
         me:set_animation(10)
-        flame.spawn(me, me.panel_x + panels.side_direction(me.alliance), me.panel_y, 1, 0x22_0000, {
+        local first = flame.spawn(me, me.panel_x + panels.side_direction(me.alliance), me.panel_y, 1, 0x22_0000, {
             count = 3, spread = false, ticks = 60, offset = -16, paralyzes = false, attack_480 = false,
             while_dimmed = false, leaves = nil, palette = 0, hit = false, sent = false,
         }, me.attack_damage)
+        if first then first.flip = 0 end -- Each subsequent flame inherits this direction.
     end
     if t >= 11 and (t - 11) % 16 == 0 then battle.play_sound(roar) end
 end)
