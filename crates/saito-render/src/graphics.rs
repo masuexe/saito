@@ -276,19 +276,23 @@ impl GameGraphics {
             return;
         }
         #[cfg(not(target_os = "wasi"))]
-        if dark_chips::CARDS.iter().any(|&(key, _)| self.bundle.custom.chip_art(key).is_some()) {
+        if self.derived_keys().next().is_some() {
             let graphics = self.clone();
             let _ = saito_threads::spawn("HD chip art", move || graphics.warm_derived_art());
         }
     }
 
     #[cfg(any(test, not(target_os = "wasi")))]
+    fn derived_keys(&self) -> impl Iterator<Item = &str> {
+        let gallery = self.bundle.custom.hd_chip_art.iter().flat_map(|index| index.gallery_pictures.keys().map(String::as_str));
+        gallery.chain(dark_chips::CARDS.iter().map(|&(key, _)| key)).filter(|key| self.bundle.custom.chip_art(key).is_some())
+    }
+
+    #[cfg(any(test, not(target_os = "wasi")))]
     fn warm_derived_art(&self) {
         let view = self.view();
-        for &(key, _) in dark_chips::CARDS {
-            if view.chip_art(key).is_some() {
-                view.hd_chip_art(key);
-            }
+        for key in self.derived_keys() {
+            view.hd_chip_art(key);
         }
     }
 
@@ -416,13 +420,14 @@ impl<'a> Graphics<'a> {
     }
 
     /// A chip's HD picture, cached under its own key. Prefer the Collection entry
-    /// and derive missing DarkChips only for games that include them.
+    /// and derive missing artwork only for chips in this game.
     pub fn hd_chip_art(&self, key: &str) -> Option<Arc<crate::pictures::Image>> {
         let index = self.bundle.custom.hd_chip_art.as_ref()?;
         let local = saito_content_api::keys::local(key);
         let source = index.entries.get(local).or_else(|| index.shared_pictures.get(local));
         let recipe = if source.is_none() { dark_chips::CARDS.iter().find(|(key, _)| *key == local) } else { None };
-        let cache = if recipe.is_some() { self.derived } else { self.hd_art };
+        let gallery = index.gallery_pictures.get(local);
+        let cache = if recipe.is_some() || gallery.is_some() { self.derived } else { self.hd_art };
         if let Some(cache) = cache
             && let Ok(guard) = saito_threads::lock(cache)
             && let Some(cached) = guard.get(local)
@@ -431,7 +436,10 @@ impl<'a> Graphics<'a> {
         }
         let decoded = match source {
             Some(&(off, sz)) => crate::pictures::decode_hd_chip_art(&index.archive, off, sz),
-            None => recipe.and_then(|(_, render)| self.chip_art(local).and_then(|_| render(self))),
+            None => self.chip_art(local).and_then(|_| match gallery {
+                Some(&(off, sz)) => crate::pictures::gallery::render(&index.archive, off, sz, local),
+                None => recipe.and_then(|(_, render)| render(self)),
+            }),
         }
         .map(Arc::new);
         if let Some(cache) = cache

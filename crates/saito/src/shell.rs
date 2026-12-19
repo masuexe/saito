@@ -3405,7 +3405,7 @@ impl App {
             return;
         }
         let wants_collection = self.shell.games.wants_source()
-            || (!self.shell.games.has_all_hd_art() && saito_files::is_dir(path) && saito_extract::Install::at(path).is_some());
+            || (!self.shell.games.has_hd_archives() && saito_files::is_dir(path) && saito_extract::Install::at(path).is_some());
         if (asking || self.shell.dialog.is_none()) && wants_collection && saito_files::is_dir(path) {
             if asking {
                 self.shell.close_dialog();
