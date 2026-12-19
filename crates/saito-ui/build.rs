@@ -115,6 +115,18 @@ fn main() {
     // so the tree is given a time before any run's.)
     backdate(&bundle);
 
+    // Slint's recursive passes over the full component tree can exhaust
+    // the Windows build script's main stack. Size only the compiler thread.
+    std::thread::Builder::new()
+        .name("slint-compiler".into())
+        .stack_size(16 * 1024 * 1024)
+        .spawn(move || compile_ui(bundle))
+        .expect("start the Slint compiler")
+        .join()
+        .unwrap_or_else(|panic| std::panic::resume_unwind(panic));
+}
+
+fn compile_ui(bundle: PathBuf) {
     let config = slint_build::CompilerConfiguration::new()
         .with_bundled_translations(bundle)
         .with_default_translation_context(slint_build::DefaultTranslationContext::None);
