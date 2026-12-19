@@ -178,9 +178,9 @@ language = "zh-Hans"
 "gundels1" = { name = "太阳铳1", description = "持续按住Ⓐ\n向前方2格处发射\n纵向3格的日光" }
 "gundels2" = { name = "太阳铳2", description = "持续按住Ⓐ\n向前方2格处发射\n纵向3格的日光" }
 "gundels3" = { name = "太阳铳3", description = "持续按住Ⓐ\n向前方2格处发射\n纵向3格的日光" }
-"gyroman" = { name = "旋翼人", description = "变成直升机型态\n向同一列的前方\n进行爆击！！" }
-"gyroman-ds" = { name = "旋翼人\uE008", description = "变成直升机型态\n向同一列的前方\n进行爆击！！" }
-"gyroman-sp" = { name = "旋翼人\uE003", description = "变成直升机型态\n向同一列的前方\n进行爆击！！" }
+"gyroman" = { name = "旋翼人", description = "变成直升机形态\n向同一列的前方\n进行爆击！！" }
+"gyroman-ds" = { name = "旋翼人\uE008", description = "变成直升机形态\n向同一列的前方\n进行爆击！！" }
+"gyroman-sp" = { name = "旋翼人\uE003", description = "变成直升机形态\n向同一列的前方\n进行爆击！！" }
 "h-burst" = { name = "超级爆破", description = "击中后\n会扩散至周围的\n连续炸裂攻击" }
 "hicannon" = { name = "高超加农炮", description = "可攻击前方\n1名敌人的\n加农炮" }
 "holydrem" = { name = "神圣梦幻", description = "吸收神圣地面\n向前方发射\n神圣射击！" }
