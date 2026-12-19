@@ -153,6 +153,7 @@ fn the_strings_name_the_contents_definitions_and_are_not_hashed() {
     // nothing has.
     use saito_content::library::{Library, Section};
     let wrong = Library {
+        navis: vec!["megaman".into(), "megaman".into(), "nosuch".into()],
         chip_icons_by_element: false,
         chips: vec![(Section::Mega, vec!["cannon".into(), "roll".into(), "roll".into(), "nosuch".into()])],
         collections: [("navicust_programs".to_string(), vec!["nosuch".to_string()]), ("navicust".to_string(), Vec::new())].into(),
@@ -163,6 +164,8 @@ fn the_strings_name_the_contents_definitions_and_are_not_hashed() {
             "chips.mega: cannon is a Standard chip",
             "chips.mega: roll is in chips.mega already",
             "chips.mega: no chip has the key nosuch",
+            "navis: megaman twice",
+            "navis: no navi has the key nosuch",
             "navicust: the game's root holds no such collection (its are chips and navicust_programs, patch_cards)",
             "navicust_programs: nothing has the key nosuch",
         ]

@@ -147,9 +147,8 @@ impl Tab for Navi {
         }
         let content = draft.content().clone();
         let kit = draft.kit.clone();
-        // (The game's own navi first: the content states no order of the others, which are by their keys.)
         self.navis = saito_match::navis(&content, &kit.game);
-        self.navis.sort_by_key(|&n| !content.navi(n).changes_form());
+        self.navis.sort_by_key(|&n| kit.order.navi_rank(&content, n));
         let chosen = draft.side().navi(&content);
         let ui = shell.ui();
         let view = ui.global::<NaviView>();

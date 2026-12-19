@@ -1,6 +1,12 @@
+# BR4J 080394A4, Navi Select from left to right across the three rows.
+navis = [
+    "megaman", "roll", "gutsman", "numberman", "fireman", "woodman",
+    "windman", "searchman", "aquaman", "thunderman", "metalman", "junkman", "protoman",
+    "starman", "napalmman", "iceman", "elecman", "plantman", "knightman", "shadowman", "bass",
+]
+
 # BR4J orders each class by the library halfword at +0x1C. Former Secret chips
 # belong to their native classes. Unnumbered battle-only records stay out.
-
 [chips]
 standard = [
     "cannon",
