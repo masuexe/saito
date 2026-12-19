@@ -1,4 +1,5 @@
 --!strict
+local barriers = require("../lib/barriers")
 local roster = require("../navis/roster")
 
 local save = {}
@@ -32,11 +33,16 @@ function save.round_setup(side: number)
     local key = stats.navi.id
     local row = roster[key]
     local hp = if setup.hp == save.DEFAULT_HP then row.limit else math.clamp(setup.hp :: number, row.initial, row.limit)
-    -- 0800E6C6..0800E720, the navi init hooks.
-    stats.super_armor = key == "gutsman" or key == "metalman"
+    -- BR4J 0800E448 dispatches Controller 3 through 0800E74A to
+    -- 0800E784. The older 0800E668 table only applies to Controller 2.
+    stats.super_armor = key == "metalman" or key == "junkman" or key == "knightman"
     stats.undershirt = key == "gutsman"
     stats.float_shoes = key == "roll" or key == "windman" or key == "metalman"
+        or key == "starman" or key == "shadowman" or key == "elecman" or key == "bass"
     stats.air_shoes = key == "windman"
+    -- 0800E4AC consumes NaviStats +21 once on entry. The idle hook
+    -- reapplies the innate flags without raising another barrier.
+    stats.first_barrier = if key == "roll" then barriers.barrier_10 elseif key == "bass" then barriers.barrier_100 else nil
     stats.hp = hp
     stats.max_hp = hp
     -- BR4J 080305C0 copies the current navi's item count to +5 before
