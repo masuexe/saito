@@ -7,6 +7,7 @@
 <circle cx="8.5" cy="7.5" r="5.56" fill="#7b7b73" data-color="3"/>
 <circle cx="8.5" cy="7.5" r="5.37" fill="#424242" data-color="4"/>
 <circle cx="8.5" cy="7.5" r="4.84" fill="#ffce00" data-color="8"/>
-<path d="M8.5 2.66L9.55 6.88L12.69 9.92L8.5 8.73L4.31 9.92L7.45 6.88Z" fill="#f79419" data-color="10"/>
-<path d="M8.5 2.66L9.14 7.12L12.69 9.92L8.5 8.24L4.31 9.92L7.86 7.12Z" fill="#292929" data-color="9"/>
+<defs><clipPath id="in"><circle cx="8.5" cy="7.5" r="4.84"/></clipPath></defs>
+<path d="M8.5 2.66L9.95 6.82L13.3 10.3L8.5 9.05L3.7 10.3L7.05 6.82Z" clip-path="url(#in)" fill="#f79419" data-color="10"/>
+<path d="M8.5 3.15L9.45 7.08L12.75 10.05L8.5 8.55L4.25 10.05L7.55 7.08Z" clip-path="url(#in)" fill="#292929" data-color="9"/>
 </svg>

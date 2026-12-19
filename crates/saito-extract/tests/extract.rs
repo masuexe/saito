@@ -225,6 +225,24 @@ fn custom_emblems_and_versioned_beast_buttons_have_matching_drawings() {
     }
 }
 
+#[test]
+#[ignore = "requires the original ROMs: $SAITO_ROMS, else the Legacy Collection installed through Steam"]
+fn exe45_tactics_emblems_have_matching_drawings() {
+    let loaded = saito_frontend::game::Game::load(&roms(), Some(&content()), "exe45", &[]).unwrap_or_else(|e| panic!("exe45: {e}\n{}", e.report));
+    assert!(!loaded.report.has_errors(), "exe45: {}", loaded.report);
+    let c = &loaded.graphics.custom;
+    let t = loaded.graphics.hud.tactics.as_ref().expect("exe45 tactics");
+    assert_eq!(c.emblems.len(), 21);
+    assert_eq!(t.shapes.emblems.len(), 21);
+    for e in &c.emblems {
+        let Some((_, drawing)) = t.shapes.emblems.iter().find(|(key, _)| key == &e.navi) else {
+            panic!("exe45: missing tactics emblem for {}", e.navi);
+        };
+        assert_eq!(drawing.size, [16, 16], "{}", e.navi);
+        assert!(drawing.colors.iter().all(|&(_, k)| e.tiles.pixels.contains(&k)), "{}", e.navi);
+    }
+}
+
 /// EXE3 extracts its Program Advance cycling text palettes (BG9 white / BG10 lime green / BG11 coral),
 /// its NetBattle "Customizing" / "カスタム中…" waiting label + palette + parsed letters (so sharp HUD
 /// renders localized "改装中…" after confirming / PA), and its real 5x2 "PAUSE" graphic.

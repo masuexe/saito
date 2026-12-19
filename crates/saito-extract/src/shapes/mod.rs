@@ -522,7 +522,7 @@ impl Views {
         match name {
             "tactics/header" | "tactics/target" | "tactics/distance" => self.tactics[k],
             "tactics/card" => self.card[k],
-            "tactics/emblem" => self.cursor[k],
+            n if n.starts_with("tactics/emblem-") => self.emblems.get(&n["tactics/emblem-".len()..]).unwrap_or(&self.cursor)[k],
             n if n.starts_with("tactics/element-") => self.element[k],
             n if n.starts_with("tactics/hand-") => self.hand[k],
             n if n.starts_with("tactics/") => self.controls[k],
@@ -626,8 +626,13 @@ fn tactics_shapes(t: &saito_assets::TacticsScreen, custom: &CustomScreen, bar: O
     if t.chip_card_map.len() == T::CHIP_CARD_COLS * T::CHIP_CARD_ROWS {
         s.card = panel("tactics/card", &t.chip_card_tiles, &t.chip_card_map, T::CHIP_CARD_COLS, 0..8 * T::CHIP_CARD_ROWS);
     }
-    if let Some(e) = custom.emblem("megaman") {
-        s.emblem = sh.tiles("tactics/emblem", &e.tiles, 0, 2, 2);
+    for emblem in &custom.emblems {
+        let file = format!("tactics/emblem-{}", emblem.navi);
+        if sh.file(&file).is_some()
+            && let Some(d) = sh.tiles(&file, &emblem.tiles, 0, 2, 2)
+        {
+            s.emblems.push((emblem.navi.clone(), d));
+        }
     }
     s.reticle = sh.tiles("tactics/reticle", &t.reticle, 0, 2, 2);
     let mut frames = |name: &str, tiles: &Tiles, side: usize, count: usize| {

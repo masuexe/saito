@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 16 16">
+<circle cx="8.5" cy="7.5" r="7.46" fill="#424242" data-color="4"/>
+<path d="M1.04 7.5A7.46 7.46 0 0 1 15.96 7.5L15.38 8.38A6.94 6.94 0 0 1 1.62 8.38Z" fill="#7b7b73" data-color="3"/>
+<path d="M2.107 9.32A6.706 6.706 0 1 1 14.893 9.32L13.11 8.95H3.89Z" fill="#bdbdbd" data-color="12"/>
+<path d="M2.79 3.96A6.72 6.72 0 0 1 5.08 1.72L5.78 2.91A5.34 5.34 0 0 0 3.98 4.65Z" fill="#f7f7e7" data-color="6"/>
+<path d="M5.62 1.43A6.72 6.72 0 0 1 8.04 .8Q6.92 1.09 6.04 2.13Z" fill="#f7f7e7" data-color="6"/>
+<circle cx="8.5" cy="7.5" r="5.56" fill="#7b7b73" data-color="3"/>
+<circle cx="8.5" cy="7.5" r="5.37" fill="#424242" data-color="4"/>
+<circle cx="8.5" cy="7.5" r="4.84" fill="#292929" data-color="9"/>
+<path d="M11.39 6.89L12.88 6.69L12.88 8.31L11.39 8.11L10.97 9.11L12.17 10.02L11.02 11.17L10.11 9.97L9.11 10.39L9.31 11.88L7.69 11.88L7.89 10.39L6.89 9.97L5.98 11.17L4.83 10.02L6.03 9.11L5.61 8.11L4.12 8.31L4.12 6.69L5.61 6.89L6.03 5.89L4.83 4.98L5.98 3.83L6.89 5.03L7.89 4.61L7.69 3.12L9.31 3.12L9.11 4.61L10.11 5.03L11.02 3.83L12.17 4.98L10.97 5.89Z" fill="#bdceb5" stroke="#7b7b73" stroke-width="0.35" stroke-linejoin="miter" data-color="2" data-stroke="3"/>
+<circle cx="8.5" cy="7.5" r="0.98" fill="#292929" data-color="9"/>
+</svg>
