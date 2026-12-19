@@ -55,23 +55,30 @@ fn render_page(raw: &[u8], key: &str) -> Option<Image> {
     Some(resize(pixels, WIDTH, HEIGHT + extra))
 }
 
-// Map contours across the EXE5 footer between rows 909 and 944. On
-// LeadRaid the lower row is shaded, so carry the upper colors through
-// to the bottom, tapering the gold panel to a point.
+// Map contours across the EXE5 footer. LeadRaid has usable artwork
+// between the letters, including a short piece of the knuckle outline.
 fn bridge_caption(card: &mut [Pixel], left: usize, top: usize, width: usize, key: &str) {
     let raid = key == "leadraid";
+    let index = |x: usize, y: usize| (y - top) * width + x - left;
+    let mask = raid.then(|| leadraid_mask(card, index));
     let edges: &[(usize, usize)] = if raid {
         &[
-            (668, 678),
-            (685, 696),
+            (661, 663),
+            (666, 674),
+            (669, 677),
+            (669, 689),
+            (684, 694),
             (689, 707),
-            (715, 715),
-            (720, 719),
-            (734, 736),
-            (752, 791),
+            (715, 716),
+            (720, 720),
+            (734, 734),
+            (750, 791),
+            (755, 804),
             (831, 846),
             (861, 846),
-            (919, 901),
+            (913, 876),
+            (918, 912),
+            (919, 917),
             (932, 932),
         ]
     } else {
@@ -88,64 +95,130 @@ fn bridge_caption(card: &mut [Pixel], left: usize, top: usize, width: usize, key
             (932, 932),
         ]
     };
-    let last = if raid { 944 } else { 943 };
-    for y in 910..=last {
-        let t = (y - 909) as f64 / 35.;
+    let bottom = if raid { 938 } else { 944 };
+    for y in 910..bottom {
+        let t = (y - 909) as f64 / (bottom - 909) as f64;
         let at = |(a, b): (usize, usize)| {
-            let f = if raid && b == 846 { (t * 6.).min(1.) } else { t };
+            let f = match (raid, b) {
+                // The red cuff flares out below the Ls. The white gap
+                // closes more abruptly beneath the R, at the elbow.
+                (true, 674 | 677) => t * (0.42 + 0.58 * t),
+                (true, 846) => (t * 6.).min(1.),
+                (true, 707) => 0.62 * t + 0.38 * smooth(t, 0.88, 1.),
+                (true, 791) => (t * 1.32).min(1.),
+                (true, 876) => t * (0.63 + 0.37 * t),
+                _ => t,
+            };
             a as f64 + f * (b as f64 - a as f64)
         };
         let sample = |card: &[Pixel], x: f64, row: usize| {
-            let i = (row - top) * width + x.floor() as usize - left;
+            let i = index(x.floor() as usize, row);
             mix(color(card[i]), color(card[i + 1]), x.fract())
         };
-        let offset = (y - top) * width - left;
-        if raid {
-            let cuff = at(edges[0]);
-            for x in left..cuff.ceil() as usize {
-                let c = leadraid_fist(x as f64, y, cuff, |sx, sy| sample(card, sx, sy));
-                card[offset + x] = pixel(c);
+        if let Some(mask) = &mask {
+            for x in left..at(edges[0]).ceil() as usize {
+                if mask[index(x, y)] {
+                    card[index(x, y)] = pixel(leadraid_fist(x as f64, y, |sx, sy| sample(card, sx, sy)));
+                }
             }
         }
         for pair in edges.windows(2) {
             let (start, end) = (at(pair[0]), at(pair[1]));
             for x in start.ceil() as usize..end.ceil() as usize {
+                if mask.as_ref().is_some_and(|mask| !mask[index(x, y)]) {
+                    continue;
+                }
                 let u = (x as f64 - start) / (end - start);
                 let sx = |a: usize, b: usize| a as f64 + (b - a) as f64 * u;
                 let a = sample(card, sx(pair[0].0, pair[1].0), 909);
-                let c = if raid {
-                    a
-                } else {
-                    mix(a, sample(card, sx(pair[0].1, pair[1].1), 944), t)
+                let b = sample(card, sx(pair[0].1, pair[1].1), bottom);
+                // Keep the two shades of red separate along the cuff.
+                let blend = match (raid, pair[0].1) {
+                    (true, 677) => 1.,
+                    (true, 689) => 0.,
+                    (true, 694 | 707) => smooth(t, 0.81, 1.),
+                    (true, 791) => smooth(t, 0.72, 1.),
+                    _ => t,
                 };
-                card[offset + x] = pixel(c);
+                card[index(x, y)] = pixel(mix(a, b, blend));
+            }
+        }
+    }
+    if let Some(mask) = mask {
+        // Smooth the joins from both sides, keeping all original pixels fixed.
+        for y in 910..bottom {
+            for x in left..932 {
+                let i = index(x, y);
+                if mask[i] {
+                    let adjacent = [i - width, i + width, i + 1, if x == left { i } else { i - 1 }];
+                    for k in 0..3 {
+                        let sum = adjacent.iter().map(|&j| u16::from(card[j][k])).sum::<u16>();
+                        card[i][k] = ((sum + 4 * u16::from(card[i][k]) + 4) / 8) as u8;
+                    }
+                }
             }
         }
     }
 }
 
-// The footer crosses two glove seams. The first runs off the left edge;
-// the next curls back around the knuckle, ending at the red cuff.
-fn leadraid_fist(x: f64, y: usize, cuff: f64, sample: impl Fn(f64, usize) -> Color) -> Color {
-    let dy = (y - 909) as f64;
-    let crease = 641.5 + 0.48 * dy;
-    if y >= 915 && x >= 595. && x < crease + 3. {
-        // The intact knuckle's ridge at (624, 885) repeats at (640, 916).
-        // Fit the new curve to the seam visible just below the caption.
-        let sy = 885. + (y as f64 - 916.) * 24. / 28.;
-        let sx = 624. + (x - 640.) * 1.09;
-        let finger = mix(sample(sx, sy.floor() as usize), sample(sx, sy.ceil() as usize), sy.fract());
-        let shadow = mix(sample(654., 909), sample(660., 909), smooth(x, crease + 0.5, crease + 3.));
-        mix(finger, shadow, smooth(x, crease - 2., crease))
-    } else if x < 610. {
-        sample((x + 1.43 * dy).min(610.), 909)
-    } else if x < crease + 1. {
-        sample((x - 0.48 * dy).max(610.), 909)
-    } else {
-        // The short crease under the thumb closes against the curled fingers.
-        let thumb = sample((x + 4. * dy).min(660.), 909);
-        mix(thumb, sample(668. + x - cuff, 909), smooth(cuff - x, 7., 3.))
+// White type with a dark stroke covers only part of the lower-left corner.
+// Include the antialiased stroke, leaving visible artwork in the gaps.
+fn leadraid_mask(card: &[Pixel], index: impl Fn(usize, usize) -> usize) -> Vec<bool> {
+    let mut mask = vec![false; card.len()];
+    for y in 913usize..=934 {
+        for x in 569usize..=927 {
+            let [r, g, b, _] = card[index(x, y)];
+            // The white gap between the red cuff and the chest is not lettering.
+            if (689..=696).contains(&x) || r.min(g).min(b) < 128 || r.max(g).max(b) - r.min(g).min(b) > 9 {
+                continue;
+            }
+            for v in (y - 4).max(910)..=(y + 4).min(937) {
+                for u in (x - 4).max(569)..=x + 4 {
+                    let d2 = u.abs_diff(x).pow(2) + v.abs_diff(y).pow(2);
+                    if d2 <= 13 || (d2 <= 17 && !(914..=927).contains(&v)) {
+                        mask[index(u, v)] = true;
+                    }
+                }
+            }
+        }
     }
+    // The first vertical stroke extends past the left edge of the crop.
+    if mask[index(569, 915)] && mask[index(569, 932)] {
+        for y in 915..=932 {
+            mask[index(569, y)..index(571, y)].fill(true);
+        }
+    }
+    mask
+}
+
+// The lower profile gives the direction and width of each finger seam.
+// Continue the two halves of the knuckle up to the ridge between 5 and A.
+fn leadraid_fist(x: f64, y: usize, sample: impl Fn(f64, usize) -> Color) -> Color {
+    let dy = (y - 909) as f64;
+    let t = dy / 29.;
+    let base = mix(sample(610., 909), sample(632., 938), t);
+    if x < 600. {
+        // The seam exits the left edge just below the gap inside the D.
+        let u = x + (1.46 + 0.017 * dy) * dy;
+        return mix(sample(u.min(605.), 909), sample(x, 938), t * smooth(u, 592., 600.));
+    }
+    let above = mix(sample((x - 0.23 * dy).min(643.), 909), base, smooth(x, 643., 645.));
+    if y <= 915 {
+        return above;
+    }
+    let h = (938 - y) as f64;
+    let right = 658. - 0.47 * h - 0.014 * h * h;
+    // Run the lower diagonal straight to the junction at (639, 917).
+    let left = 611. + 1.325 * h;
+    let side = sample((658. + (x - right) * (1. - 0.15 * smooth(h, 6., 14.))).clamp(649., 663.), 938);
+    let ridge = sample((611. + x - left).clamp(602., 622.), 938);
+    let join = (right + left) / 2.;
+    let finger = mix(ridge, side, smooth(x, join - 1., join + 3.));
+    let tone = sample(632., 938);
+    let finger = std::array::from_fn(|i| finger[i] + base[i] - tone[i]);
+    let tip = smooth(h, 19., 21.) * smooth(x, 636., 641.) * smooth(x, 644., 642.);
+    let edge = mix(finger, sample(642., 909), tip);
+    mix(above, edge, smooth(y as f64, 915., 917.))
 }
 
 fn color([r, g, b, _]: Pixel) -> Color {
@@ -215,11 +288,15 @@ fn extend_helmet(margin: &mut [Pixel], first: &[Pixel]) {
         let rose = mix([236., 115., 167.], [242., 174., 203.], smooth(x, 290., 418.));
         let bg = mix(bg, rose, smooth(-y, 0., 22.) * smooth(x, 287., 325.) * smooth(x, 440., 408.) * 0.79);
         *dest = if x > 306. && x < 405. {
-            let d = y - (-0.187 * (x - 355.)).max(0.69 * (x - 385.5));
-            let top = mix([153., 187., 222.], [177., 207., 235.], smooth(x, 345., 373.));
-            let top = mix(top, [97., 152., 211.], smooth(x, 374., 381.));
-            let enamel = mix([44., 84., 165.], top, smooth(d, 0., 4.4));
-            pixel(mix(mix(bg, enamel, smooth(d, -5.9, 0.23)), original, smooth(y, -4., 0.) * 0.43))
+            // Shift the gallery's edge profiles along the two bevel slopes.
+            // Ease the join into the original row while keeping the one-row GBA gap.
+            let rise = y + 0.7 * smooth(-y, 0., 6.);
+            let u = (x + rise / 0.19).max(311.);
+            let v = (x - rise / 0.69).min(404.);
+            let sample = |s: f64| mix(color(first[s.floor() as usize]), color(first[s.ceil() as usize]), s.fract());
+            let edge = mix(sample(u), sample(v), smooth(x, 377., 381.));
+            let alpha = smooth(u, 311., 332.) * smooth(v, 400., 392.) * smooth(y, -11., -6.);
+            pixel(mix(bg, edge, alpha))
         } else {
             pixel(bg)
         };
@@ -331,8 +408,12 @@ mod tests {
         ] {
             let mut page = vec![0; 1920 * 1080 * 3];
             for row in y..y + h {
-                let start = if y > 300 && (910..944).contains(&row) { 932 } else { x };
+                let start = if key == "chaoslrd" && (910..944).contains(&row) { 932 } else { x };
                 page[(1920 * row + start) * 3..(1920 * row + x + w) * 3].fill(200);
+                if key == "leadraid" && (914..=933).contains(&row) {
+                    page[(1920 * row + 627) * 3..(1920 * row + 634) * 3].fill(30);
+                    page[(1920 * row + 629) * 3..(1920 * row + 632) * 3].fill(255);
+                }
             }
             let image = render_page(&png(1920, 1080, &page), key).unwrap();
             assert_eq!((image.width, image.height), (512, 432));
@@ -341,22 +422,62 @@ mod tests {
     }
 
     #[test]
-    fn leadraid_repeats_the_glove_ridge_below_the_thumb_only() {
-        let mut card = vec![[52, 39, 49, 255]; 808 * 626];
+    fn leadraid_preserves_thumb_and_artwork_between_letters() {
         let index = |x: usize, y: usize| (y - 319) * 808 + x - 569;
-        let highlight = [118, 109, 104, 255];
-        for y in 884..=889 {
-            for x in 621..=626 {
-                card[index(x, y)] = highlight;
+        let base = [52, 39, 49, 255];
+        let mut card = vec![base; 808 * 626];
+        let ink = [35, 24, 21, 255];
+        for y in 914..=933 {
+            for x in [636, 652, 665, 679] {
+                card[index(x - 2, y)..=index(x + 2, y)].fill(ink);
+                card[index(x, y)] = [255; 4];
             }
         }
-        let cuff = [230, 25, 30, 255];
-        card[index(668, 909)..index(686, 909)].fill(cuff);
+        let highlight = [118, 109, 104, 255];
+        card[index(645, 880)] = highlight;
+        card[index(644, 922)] = highlight;
+        card[index(672, 923)] = [230, 25, 30, 255];
+        card[index(693, 919)] = [255; 4];
+        let original = card.clone();
+        let mask = leadraid_mask(&card, index);
         bridge_caption(&mut card, 569, 319, 808, "leadraid");
-        assert_eq!(card[index(640, 917)], highlight);
-        assert_eq!(card[index(640, 928)], [52, 39, 49, 255]);
-        assert_eq!(card[index(682, 917)], cuff);
-        assert_eq!(card[index(624, 885)], highlight);
+        for (x, y) in [(645, 880), (644, 922), (672, 923), (693, 919)] {
+            assert!(!mask[index(x, y)]);
+        }
+        for (i, &masked) in mask.iter().enumerate() {
+            if !masked {
+                assert_eq!(card[i], original[i]);
+            }
+        }
+        assert_eq!(card[index(652, 923)], base);
+        assert_eq!(card[index(654, 923)], base);
+    }
+
+    #[test]
+    fn leadraid_does_not_patch_an_unlettered_page() {
+        let mut card = vec![[52, 39, 49, 255]; 808 * 626];
+        card[(922 - 319) * 808] = [17, 13, 10, 255];
+        let original = card.clone();
+        bridge_caption(&mut card, 569, 319, 808, "leadraid");
+        assert_eq!(card, original);
+    }
+
+    #[test]
+    fn chaoslrd_keeps_the_gallery_hand_intact() {
+        // Use a contrasting pattern around the glove and a flat footer so
+        // the entire rendered picture must match a plain crop and resize.
+        let mut page = [48, 27, 17].repeat(1920 * 1080);
+        let mut crop = vec![[48, 27, 17, 255]; 784 * 630];
+        for y in 735..810 {
+            for x in 1120..1190 {
+                let rgb = [x as u8, y as u8, (x + y) as u8];
+                let i = (1920 * y + x) * 3;
+                page[i..i + 3].copy_from_slice(&rgb);
+                crop[(y - 318) * 784 + x - 577][..3].copy_from_slice(&rgb);
+            }
+        }
+        let image = render_page(&png(1920, 1080, &page), "chaoslrd").unwrap();
+        assert!(image == resize(&crop, 784, 630));
     }
 
     #[test]
@@ -371,6 +492,15 @@ mod tests {
                         let i = ((top + y) * 1920 + left + x) * 3;
                         page[i..i + 3].copy_from_slice(&[242, 174, 203]);
                     }
+                }
+            }
+            if key == "prixpowr" {
+                // The extension follows the blue bevel visible in the first intact row.
+                for x in 330..400 {
+                    let i = (1920 * top + left + x) * 3;
+                    let strength = smooth(x as f64, 331., 355.) * smooth(x as f64, 394., 385.);
+                    let rim = pixel(mix([242., 174., 203.], [43., 84., 164.], strength));
+                    page[i..i + 3].copy_from_slice(&rim[..3]);
                 }
             }
             let image = render_page(&png(1920, 1080, &page), key).unwrap();
