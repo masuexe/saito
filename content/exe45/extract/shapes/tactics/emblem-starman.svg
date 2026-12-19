@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 16 16">
+<defs><clipPath id="bot"><rect x="0" y="9.65" width="16" height="6.35"/></clipPath></defs>
+<circle cx="8.5" cy="7.5" r="7.46" fill="#731829" data-color="4"/>
+<path d="M1.04 7.5A7.46 7.46 0 0 1 15.96 7.5L15.38 8.38A6.94 6.94 0 0 1 1.62 8.38Z" fill="#b52921" data-color="3"/>
+<path d="M2.107 9.32A6.706 6.706 0 1 1 14.893 9.32L13.11 8.95H3.89Z" fill="#ef3918" data-color="12"/>
+<path d="M2.79 3.96A6.72 6.72 0 0 1 5.08 1.72L5.78 2.91A5.34 5.34 0 0 0 3.98 4.65Z" fill="#f78429" data-color="6"/>
+<path d="M5.62 1.43A6.72 6.72 0 0 1 8.04 .8Q6.92 1.09 6.04 2.13Z" fill="#f78429" data-color="6"/>
+<circle cx="8.5" cy="7.5" r="5.56" fill="#b52921" data-color="3"/>
+<circle cx="8.5" cy="7.5" r="5.37" fill="#731829" data-color="4"/>
+<g clip-path="url(#bot)">
+<circle cx="8.5" cy="7.5" r="7.46" fill="#08216b" data-color="5"/>
+<circle cx="8.5" cy="7.5" r="6.71" fill="#2942a5" data-color="2"/>
+<circle cx="8.5" cy="7.5" r="5.37" fill="#08216b" data-color="5"/>
+</g>
+<circle cx="8.5" cy="7.5" r="4.84" fill="#181818" data-color="9"/>
+<path d="M8.50 2.95L9.65 6.02L12.92 6.16L10.35 8.20L11.23 11.36L8.50 9.55L5.77 11.36L6.65 8.20L4.08 6.16L7.35 6.02Z" fill="#ffe739" data-color="13"/>
+</svg>

@@ -463,7 +463,8 @@ fn draw_window_header_sprites<'a>(
         && emblem.tiles.len() >= 4
     {
         let part = sprite_part(&emblem.tiles, 0, (x0 + 48, 16), (16, 16), emblem.palette, false);
-        control(list, text, WINDOW_SPRITE_BUCKET, part, gfx.shapes.emblem.as_ref().filter(|_| emblem.navi == "megaman"));
+        let drawing = gfx.shapes.emblems.iter().find(|(key, _)| key == &emblem.navi).map(|(_, d)| d);
+        control(list, text, WINDOW_SPRITE_BUCKET, part, drawing);
     }
 
     if let Some(portrait_id) = b.content.navi(navi).run_message.portrait {
@@ -1090,7 +1091,8 @@ mod tests {
         assert_eq!(tactics.chip_card_map.len(), 10 * 17);
         let art = tactics.shapes.clone();
         assert_eq!(tactics.chip_card_font.glyph_size(), (8, 16));
-        assert_eq!(art.drawings().count(), 32);
+        assert_eq!(art.emblems.len(), 21);
+        assert_eq!(art.drawings().count(), 52);
         assert!(art.damage.is_some());
         let shows = |f: &crate::render::Frame, d: &Drawing| {
             f.text.iter().any(|item| item.drawn.as_ref().is_some_and(|drawn| drawn.pieces.iter().any(|p| p.drawing.hash == d.hash)))
@@ -1913,7 +1915,8 @@ mod tests {
                 let f = renderer.render(&sample, [None, None]);
                 let cursors = if target { &art.target_cursor } else { &art.distance_cursor };
                 assert!(shows(&f, &cursors[i as usize]));
-                assert!(shows(&f, art.emblem.as_ref().unwrap()));
+                let megaman_emblem = art.emblems.iter().find(|(k, _)| k == "megaman").map(|(_, d)| d).unwrap();
+                assert!(shows(&f, megaman_emblem));
                 assert!(shows(&f, lower.as_ref().unwrap()));
             }
         }

@@ -6,8 +6,7 @@
 <path d="M5.62 1.43A6.72 6.72 0 0 1 8.04 .8Q6.92 1.09 6.04 2.13Z" fill="#f7f7e6" data-color="6"/>
 <circle cx="8.5" cy="7.5" r="5.56" fill="#7b7b73" data-color="3"/>
 <circle cx="8.5" cy="7.5" r="5.37" fill="#424242" data-color="4"/>
+<defs><clipPath id="in"><circle cx="8.5" cy="7.5" r="4.84"/></clipPath></defs>
 <circle cx="8.5" cy="7.5" r="4.84" fill="#292929" data-color="9"/>
-<path d="M4.88 4.37L5.46 3.79L12.12 10.63L11.54 11.21Z M11.54 3.79L12.12 4.37L5.46 11.21L4.88 10.63Z" fill="#529c00" data-color="5"/>
-<path d="M5.06 4.11L6.76 4.73L8.51 7.49L11.95 10.94L10.24 10.27L8.51 7.49Z M11.94 4.11L11.31 5.86L8.5 7.5L5.06 10.94L5.73 9.22L8.5 7.5Z" fill="#8cce00" data-color="8"/>
-<circle cx="8.5" cy="7.5" r="0.64" fill="#426b10" data-color="7"/>
+<path clip-path="url(#in)" d="M9.00 7.50L13.01 10.62L11.62 12.01L8.50 8.00L5.38 12.01L3.99 10.62L8.00 7.50L3.99 4.38L5.38 2.99L8.50 7.00L11.62 2.99L13.01 4.38Z" fill="#8cce00" data-color="8"/>
 </svg>

@@ -128,7 +128,7 @@ pub struct TacticsShapes {
     pub target: Option<Drawing>,
     pub distance: Option<Drawing>,
     pub card: Option<Drawing>,
-    pub emblem: Option<Drawing>,
+    pub emblems: Vec<(String, Drawing)>,
     pub reticle: Option<Drawing>,
     pub target_cursor: Vec<Drawing>,
     pub distance_cursor: Vec<Drawing>,
@@ -142,8 +142,16 @@ pub struct TacticsShapes {
 
 impl TacticsShapes {
     pub fn drawings(&self) -> impl Iterator<Item = &Drawing> {
-        let one = [&self.header, &self.target, &self.distance, &self.card, &self.emblem, &self.reticle, &self.element_frame];
-        one.into_iter().flatten().chain(&self.target_cursor).chain(&self.distance_cursor).chain(&self.chip_arrow).chain(&self.scroll).chain(&self.hand).chain(self.elements.iter().flatten())
+        let one = [&self.header, &self.target, &self.distance, &self.card, &self.reticle, &self.element_frame];
+        one.into_iter()
+            .flatten()
+            .chain(self.emblems.iter().map(|(_, d)| d))
+            .chain(&self.target_cursor)
+            .chain(&self.distance_cursor)
+            .chain(&self.chip_arrow)
+            .chain(&self.scroll)
+            .chain(&self.hand)
+            .chain(self.elements.iter().flatten())
     }
 }
 
