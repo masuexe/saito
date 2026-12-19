@@ -26,9 +26,9 @@ component Card inherits Rectangle {
 
     Value {
         x: root.pad;
-        y: root.pad + 22px;
+        y: root.pad + 19px;
         width: parent.width - 2 * root.pad;
-        height: 36px;
+        height: 42px;
         text: root.card.name;
         font-size: 28px;
         font-weight: 900;
@@ -36,9 +36,9 @@ component Card inherits Rectangle {
 
     HorizontalLayout {
         x: root.pad;
-        y: root.pad + 66px;
+        y: root.pad + 65px;
         width: parent.width - 2 * root.pad;
-        height: 22px;
+        height: 24px;
         alignment: start;
         Value {
             text: root.card.build;
@@ -48,9 +48,9 @@ component Card inherits Rectangle {
 
     Value {
         x: root.pad;
-        y: root.pad + 95px;
+        y: root.pad + 94px;
         width: parent.width - 2 * root.pad;
-        height: 16px;
+        height: 18px;
         text: root.card.navi;
         color: Theme.muted;
         font-size: 12px;
