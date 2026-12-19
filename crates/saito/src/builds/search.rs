@@ -359,6 +359,16 @@ impl Query {
     }
 
     fn matches_fuzzy_name(&self, target: &str) -> bool {
+        if self.matches_fuzzy_name_raw(target) {
+            return true;
+        }
+        if let Some(aliased) = zh_target_alias(target) {
+            return self.matches_direct(&aliased) || self.matches_fuzzy_name_raw(&aliased);
+        }
+        false
+    }
+
+    fn matches_fuzzy_name_raw(&self, target: &str) -> bool {
         let norm = normalize_text(target);
         if self.matches_pinyin(target) || self.matches_romaji(&norm) || self.matches_english_fuzzy(&norm) {
             return true;
@@ -373,6 +383,18 @@ impl Query {
     }
 
     fn matches_description_text(&self, desc: &str) -> bool {
+        if self.matches_description_raw(desc) {
+            return true;
+        }
+        if self.opts.fuzzy_multilang
+            && let Some(aliased) = zh_target_alias(desc)
+        {
+            return self.matches_description_raw(&aliased);
+        }
+        false
+    }
+
+    fn matches_description_raw(&self, desc: &str) -> bool {
         let desc_norm = normalize_text(desc);
         let desc_compact = strip_separators(&desc_norm);
         if desc_norm.contains(&self.norm) || desc_compact.contains(&self.compact) {
@@ -554,6 +576,29 @@ fn is_subsequence(needle: &str, haystack: &str) -> bool {
         }
     }
     false
+}
+
+/// Legacy Collection / typo / regional zh-Hans aliases mapped from canonical
+/// wording in Saito's zh-Hans locales back to historical forms players still
+/// search for (`流星指节`→`流星铁拳`, `滚动记录`→`滚动圆木`, `型态`→`形态`,
+/// `钻椎`→`钻锥`, `反安装`→`卸载`).
+const ZH_TARGET_ALIASES: &[(&str, &str)] = &[("铁拳", "指节"), ("圆木", "记录"), ("形态", "型态"), ("钻锥", "钻椎"), ("卸载", "反安装")];
+
+/// Rewrite canonical zh-Hans terms in `target` to their historical Legacy
+/// Collection / typo aliases so searches using Hanzi, subsequences, or pinyin
+/// of the old term still match. Returns `None` without allocating when `target`
+/// contains none of the canonical terms.
+fn zh_target_alias(target: &str) -> Option<String> {
+    if !ZH_TARGET_ALIASES.iter().any(|&(canon, _)| target.contains(canon)) {
+        return None;
+    }
+    let mut out = target.to_string();
+    for &(canon, alias) in ZH_TARGET_ALIASES {
+        if out.contains(canon) {
+            out = out.replace(canon, alias);
+        }
+    }
+    Some(out)
 }
 
 /// High-frequency GBA Mega Man Battle Network 8-character English abbreviations
@@ -1238,5 +1283,75 @@ mod tests {
         assert_eq!(q_desc.match_chip(&zh_names, &extra, varswrd), Some(Tier::DisplayName));
         assert_eq!(q_desc.match_chip(&zh_names, &extra, holypanl), Some(Tier::Description));
         assert_eq!(q_desc.match_chip(&zh_names, &extra, lavastge), Some(Tier::Description));
+    }
+
+    #[test]
+    fn zh_legacy_translation_aliases_match_names_pinyin_and_descriptions() {
+        let with_desc = SearchOptions { match_description: true, fuzzy_multilang: true };
+        let strict = SearchOptions { match_description: false, fuzzy_multilang: false };
+
+        // `指节` → `铁拳` (Hanzi, subsequence, pinyin, and cross-language under ja UI).
+        for q in ["指节", "流星指节", "流指", "lxzj", "zhijie"] {
+            assert_eq!(Query::new(q).match_item("流星铁拳", &["メテオナックル", "MetrKnuk", "metrknuk"], None, &[]), Some(Tier::DisplayFuzzy), "zh UI query={q}");
+            assert_eq!(Query::new(q).match_item("メテオナックル", &["流星铁拳", "MetrKnuk", "metrknuk"], None, &[]), Some(Tier::OtherLanguage), "ja UI query={q}");
+        }
+        assert_eq!(Query::with_options("指节", strict).match_item("流星铁拳", &["メテオナックル"], None, &[]), None);
+
+        // `记录` → `圆木`.
+        for q in ["记录", "滚动记录", "滚动记录1", "滚记", "gdjl"] {
+            assert_eq!(Query::new(q).match_item("滚动圆木1", &["ローリングログ1", "RlngLog1", "rlnglog1"], None, &[]), Some(Tier::DisplayFuzzy), "query={q}");
+        }
+
+        // `型态` → `形态` (names and opt-in descriptions).
+        assert_eq!(Query::new("型态").match_item("大师形态", &["マスタースタイル", "mstrstyl"], None, &[]), Some(Tier::DisplayFuzzy));
+        assert_eq!(Query::new("大师型态").match_item("大师形态", &["マスタースタイル", "mstrstyl"], None, &[]), Some(Tier::DisplayFuzzy));
+        assert_eq!(
+            Query::with_options("直升机型态", with_desc).match_item("旋翼人", &["ジャイロマン", "gyroman"], Some("变成直升机形态 向同一列的前方 进行爆击！！"), &[]),
+            Some(Tier::Description)
+        );
+        assert_eq!(
+            Query::with_options("流星指节", with_desc).match_item("迪欧", &["デューオ", "duo"], Some("降下无数的正义铁拳 流星铁拳！"), &[]),
+            Some(Tier::Description)
+        );
+
+        // `钻椎` → `钻锥`.
+        for q in ["钻椎", "钻椎臂", "集气钻椎"] {
+            assert_eq!(Query::new(q).match_item("Ⓑ集气钻锥臂", &[], None, &[]), Some(Tier::DisplayFuzzy), "query={q}");
+        }
+
+        // `反安装` → `卸载`.
+        for q in ["反安装", "反装", "faz", "fananzhuang"] {
+            assert_eq!(Query::new(q).match_item("卸载", &["アンインストール", "Uninstll", "uninstll"], None, &[]), Some(Tier::DisplayFuzzy), "query={q}");
+            assert_eq!(Query::new(q).match_item("アンインストール", &["卸载", "Uninstll", "uninstll"], None, &[]), Some(Tier::OtherLanguage), "ja UI query={q}");
+        }
+
+        // Verify against real EXE6 zh-Hans locale entries.
+        let content = saito_match::testing::exe6_content();
+        let zh_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../content/exe6/locales/zh-Hans.toml");
+        let zh = Arc::new(saito_content::locale::parse(&std::fs::read_to_string(&zh_path).unwrap(), "zh-Hans.toml").unwrap());
+        let extra = vec![zh.clone()];
+        let zh_names = Names { content: &content, strings: Some(zh.as_ref()) };
+        let find_chip = |id: &str| {
+            content
+                .defs
+                .chips
+                .iter()
+                .enumerate()
+                .find(|(_, d)| saito_match::ids::local(&d.key) == id)
+                .map(|(i, _)| ChipHandle(i as u16))
+                .expect(id)
+        };
+        let metrknuk = find_chip("metrknuk");
+        let rlnglog1 = find_chip("rlnglog1");
+        let drilarm = find_chip("drilarm");
+        let uninstll = find_chip("uninstll");
+
+        assert_eq!(zh_names.chip(metrknuk), "流星铁拳");
+        assert_eq!(Query::new("指节").match_chip(&zh_names, &extra, metrknuk), Some(Tier::DisplayFuzzy));
+        assert_eq!(Query::new("流星指节").match_chip(&zh_names, &extra, metrknuk), Some(Tier::DisplayFuzzy));
+        assert_eq!(Query::new("记录").match_chip(&zh_names, &extra, rlnglog1), Some(Tier::DisplayFuzzy));
+        assert_eq!(Query::new("滚动记录").match_chip(&zh_names, &extra, rlnglog1), Some(Tier::DisplayFuzzy));
+        assert_eq!(Query::new("钻椎").match_chip(&zh_names, &extra, drilarm), Some(Tier::DisplayFuzzy));
+        assert_eq!(Query::new("反安装").match_chip(&zh_names, &extra, uninstll), Some(Tier::DisplayFuzzy));
     }
 }

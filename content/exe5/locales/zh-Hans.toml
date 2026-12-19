@@ -235,7 +235,7 @@ language = "zh-Hans"
 "megenbom" = { name = "MEGA能量炸弹", description = "在前方3格处\n丢下连续爆发的\n炸弹" }
 "metagel" = { name = "偷窃凝胶", description = "将敌方区域左侧地面\n加以转换的\n凝胶攻击！" }
 "meteors" = { name = "流星群", description = "在对方区域\n降下无数流星！" }
-"metrknuk" = { name = "流星指节", description = "从宇宙落下\n无数的\n正义之拳攻击！" }
+"metrknuk" = { name = "流星铁拳", description = "从宇宙落下\n无数的\n正义之拳攻击！" }
 "mine" = { name = "隐形地雷", description = "在敌方区域某处\n设置看不见的\n地雷！" }
 "minibomb" = { name = "迷你炸弹", description = "在前方3格处\n丢下炸弹" }
 "moonbld1" = { name = "圆月苦无1", description = "在自身周围\n施展回旋斩！\n使敌方重伤" }

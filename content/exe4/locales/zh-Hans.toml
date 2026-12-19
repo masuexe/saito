@@ -350,7 +350,7 @@ language = "zh-Hans"
 "redsun" = { name = "流星红日", description = "瞄准3格前方\n降下红日的陨石\n攻击！" }
 "bluemoon" = { name = "蓝月射线", description = "瞄准3格前方\n释放蓝月之力的\n掠夺光线！" }
 "holydrem" = { name = "神圣梦幻", description = "吸收神圣地面\n向前方发射\n神圣射击！" }
-"duo" = { name = "迪欧", description = "降下无数的正义铁拳\n流星指节！" }
+"duo" = { name = "迪欧", description = "降下无数的正义铁拳\n流星铁拳！" }
 "prixpowr" = { name = "胜者之力", description = "3位获得冠军的领航员间的\n梦幻合作！" }
 "invalid" = { name = " ", description = "" }
 "zeroed" = { name = "", description = "" }
