@@ -2,6 +2,7 @@
 local roster = require("@self/roster")
 local buster = require("@self/megaman/weapons/buster")
 local skills = require("@self/skills")
+local cloud = require("@self/cloud")
 local idle = require("./objects/idle_layers")
 
 -- BR4J 0800E938: these three navis wear actor 57 on top of their body.
@@ -53,6 +54,7 @@ for key, row in roster do
     navis[key] = {
         sprite = asset.sprite(if key == "bass" then "bass-navi" else key),
         element = row.element,
+        post_init = if key == "thunderman" then cloud.spawn else nil,
         forms = if n == 0 then {} else nil,
         buster_bonus = 0,
         move_lag = { 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4 },
@@ -68,7 +70,7 @@ for key, row in roster do
             ai_index = n,
             parts = if equip then { own = equip } else nil,
             -- 0800EB40: FireMan and Bass reload the animation, KnightMan keeps his.
-            overlay_hooks = if overlay and key ~= "knightman" then { "death", "refresh" } elseif equip then { "death" } else nil,
+            overlay_hooks = if key == "knightman" then { "death", "lets_go" } elseif overlay then { "death", "refresh" } elseif equip then { "death" } else nil,
             aura_anim = n,
             chip_icons_at = row.icons,
             status_mark = { 8, -row.icons[2] - 5 },

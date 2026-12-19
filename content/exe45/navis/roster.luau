@@ -75,7 +75,7 @@ local roster: { [string]: {
     },
     knightman = {
         index = 17, element = "null", initial = 300, limit = 1300, buster_ups = 4, icons = { 0, -84 },
-        charge = skill("ball", 180, 10, 30, 50), shield = skill("spin", 80, 10, 10, 50),
+        charge = skill("spin", 180, 10, 30, 50), shield = skill("ball", 80, 10, 10, 50),
     },
     napalmman = {
         index = 18, element = "fire", initial = 300, limit = 1300, buster_ups = 2, icons = { 0, -75 },

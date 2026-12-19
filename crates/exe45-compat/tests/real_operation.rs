@@ -2133,7 +2133,7 @@ fn operator_shots_reach_a_stationary_opponent() {
         "aquaman", "woodman", "starman", "shadowman", "knightman", "napalmman", "iceman", "elecman", "plantman", "bass"] {
         let mut b = operator_battle(name);
         let enemy = b.player(1).unwrap();
-        if name == "gutsman" {
+        if matches!(name, "gutsman" | "knightman") {
             b.real_op_tactics[1].distance = 1;
             for _ in 0..32 {
                 step(&mut b, 0, 0);
@@ -2727,4 +2727,351 @@ fn target_shader_fades_for_31_ticks_and_restarts_on_cursor_movement() {
         }
         assert_eq!(game.tactics_highlighted_target(0), None);
     }
+}
+
+#[test]
+fn heavy_operators_jump_for_35_ticks_and_restore_their_collision_on_landing() {
+    use saito_battle::collision::f1;
+    for name in ["knightman", "woodman"] {
+        let mut b = operator_battle(name);
+        let user = b.player(0).unwrap();
+        let c = b.objects.get(user).collision.unwrap();
+        let start = b.objects.get(user).pos;
+        b.real_op_tactics[0].distance = 1;
+        for _ in 0..30 {
+            step(&mut b, 0, 0);
+            if b.objects.get(user).anim == 4 {
+                break;
+            }
+        }
+        let dest = b.objects.get(user).future_panel;
+        assert_eq!((dest.x, dest.y), (3, 2), "{name}");
+        let mut replay = None;
+        for t in 0..=51 {
+            if t > 0 {
+                step(&mut b, if t == 1 { keys::R } else { 0 }, 0);
+            }
+            let o = b.objects.get(user);
+            let col = b.collision.get(c);
+            assert_eq!(b.field.panel(3, 2).unwrap().reserver, (t < 41).then_some(user), "{name} t={t}");
+            assert_eq!(col.f1 & f1::MOVING != 0, t < 50);
+            assert_eq!(col.f1 & f1::FLOATSHOE != 0, (7..41).contains(&t));
+            assert_eq!(col.region.is_none(), (7..41).contains(&t));
+            assert_eq!(
+                o.anim,
+                if t < 41 {
+                    4
+                } else if t < 51 {
+                    3
+                } else {
+                    0
+                }
+            );
+            let n = (t - 6).clamp(0, 35);
+            assert_eq!(o.pos.z, n * (35 - n) * 0x4000);
+            assert_eq!(o.pos.x - start.x, if t < 41 { n * 0x12492 } else { 40 << 16 });
+            if t == 24 {
+                replay = Some(b.clone());
+            }
+        }
+        assert!(b.actors.get(b.player_actor(0).unwrap()).charge_counter >= 45, "{name}");
+        let mut replay = replay.unwrap();
+        for _ in 25..=51 {
+            step(&mut replay, 0, 0);
+        }
+        assert_eq!(b.digest(), replay.digest());
+    }
+}
+
+#[test]
+fn knightman_throws_with_l_and_swings_with_r() {
+    use saito_battle::collision::{f1, timer};
+    for (input, kind, anim, damage) in
+        [(keys::L, "operator/knight-ball", 10, 100), (keys::R, "operator/knight-spin", 15, 200)]
+    {
+        let mut b = operator_battle("knightman");
+        let user = b.player(0).unwrap();
+        let worn = b.objects.get(user).related[1].unwrap();
+        let enemy = b.player(1).unwrap();
+        if input == keys::R {
+            b.real_op_tactics[1].distance = 1;
+            for _ in 0..32 {
+                step(&mut b, 0, 0);
+            }
+        }
+        let c = b.objects.get(enemy).collision.unwrap();
+        b.collision.get_mut(c).f1 |= f1::IMMOBILIZED;
+        b.collision.get_mut(c).status_timers[timer::IMMOBILIZE] = 500;
+        let hp = b.objects.get(enemy).hp;
+        let mut positions = Vec::new();
+        let mut hidden = 0;
+        for tick in 0..360 {
+            step(&mut b, if tick == 0 { input } else { 0 }, 0);
+            if !b.visible_to(worn, 0) {
+                hidden += 1;
+            }
+            if let Some(r) = b.objects.in_order().find(|&r| b.local_kind_key(r) == kind) {
+                let o = b.objects.get(r);
+                assert_eq!(o.anim, 19);
+                assert_eq!(b.objects.get(user).anim, anim);
+                assert!(!b.visible_to(worn, 0));
+                if positions.is_empty() {
+                    use saito_battle::kinds::player::{NaviAction, set_navi_action};
+                    let mut interrupted = b.clone();
+                    set_navi_action(&mut interrupted, user, NaviAction::Flinch);
+                    interrupted.objects.get_mut(user).phase_init = 0;
+                    step(&mut interrupted, 0, 0);
+                    assert!(interrupted.visible_to(worn, 0));
+                }
+                let p = b.objects.get(user).pos;
+                positions.push(((o.pos.x - p.x) >> 16, (o.pos.y - p.y) >> 16, o.pos.z >> 16));
+            }
+        }
+        assert_eq!(hp - b.objects.get(enemy).hp, damage);
+        assert!(b.visible_to(worn, 0));
+        if input == keys::L {
+            assert_eq!(hidden, 85);
+            assert_eq!(positions[0], (44, 0, 42));
+            assert!(positions.iter().any(|&(x, _, _)| x > 160));
+        } else {
+            assert_eq!(hidden, 58);
+            assert_eq!(positions[7], (0, 30, 16));
+            assert_eq!(positions[15], (30, 0, 16));
+            assert_eq!(positions[23], (0, -30, 16));
+        }
+    }
+}
+
+#[test]
+fn plantman_warns_before_the_vine_grows_and_paralyzes_once() {
+    use saito_battle::collision::{f1, timer};
+    let mut b = operator_battle("plantman");
+    let user = b.player(0).unwrap();
+    let enemy = b.player(1).unwrap();
+    let c = b.objects.get(enemy).collision.unwrap();
+    b.collision.get_mut(c).f1 |= f1::IMMOBILIZED;
+    b.collision.get_mut(c).status_timers[timer::IMMOBILIZE] = 500;
+    let hp = b.objects.get(enemy).hp;
+    let p = b.objects.get(enemy).panel;
+    let mut start = None;
+    let mut caught = false;
+    let mut second = false;
+    for tick in 0..210 {
+        step(&mut b, if tick == 0 { keys::R } else { 0 }, 0);
+        if b.objects.get(user).anim == 15 {
+            start.get_or_insert(tick);
+        }
+        let Some(t) = start.map(|s| tick - s) else { continue };
+        let marker = b.objects.in_order().find(|&r| b.local_kind_key(r) == "operator/panel-warning");
+        assert_eq!(marker.is_some(), (36..=46).contains(&t), "t={t}");
+        let vine = b.objects.in_order().find(|&r| b.local_kind_key(r) == "operator/plant-vine");
+        let grass = b.game_rules().panels.name(b.field.panel(p.x, p.y).unwrap().kind) == "grass";
+        assert_eq!(grass, t >= 45);
+        if t < 45 {
+            assert!(vine.is_none());
+            assert_eq!(b.objects.get(enemy).hp, hp);
+        }
+        if let Some(r) = vine {
+            assert_eq!(b.objects.get(r).panel, p);
+            second |= b.objects.get(r).anim == 1;
+        }
+        caught |= b.collision.get(c).status_timers[timer::PARALYZE] > 0;
+    }
+    assert!(caught && second);
+    assert_eq!(hp - b.objects.get(enemy).hp, 40);
+    assert!(!b.objects.in_order().any(|r| b.local_kind_key(r) == "operator/plant-vine"));
+}
+
+#[test]
+fn thunderman_cloud_patrols_from_the_top_and_paralyzes_on_contact_without_damage() {
+    use saito_battle::collision::{f1, timer};
+    for side in 0..2 {
+        let seat = if side == 0 { "left" } else { "right" };
+        let desc = STARTER_FOLDER_TOML
+            .replace("[[round]]", "[[round]]\nstage = \"netbattle-1\"")
+            .replace(&format!("[{seat}]\nnavi = \"megaman\""), &format!("[{seat}]\nnavi = \"thunderman\""));
+        let mut b = start_battle(&desc, 7);
+        advance_to_fight(&mut b);
+        let cloud = b.objects.in_order().find(|&r| b.local_kind_key(r) == "operator/thunder-cloud").unwrap();
+        let o = b.objects.get(cloud);
+        assert_eq!(o.alliance, side);
+        assert_eq!((o.panel.x, o.panel.y), (if side == 0 { 2 } else { 5 }, 1));
+        let enemy = b.player(1 - side).unwrap();
+        let hp = b.objects.get(enemy).hp;
+        let c = b.objects.get(enemy).collision.unwrap();
+        b.collision.get_mut(c).f1 |= f1::IMMOBILIZED;
+        b.collision.get_mut(c).status_timers[timer::IMMOBILIZE] = 500;
+        let victim = b.objects.get_mut(enemy);
+        victim.panel.y = 3;
+        victim.future_panel = victim.panel;
+        victim.pos.y = saito_battle::kinds::player::panel_coordinates(victim.panel.x, 3).1;
+        b.update_collision_panels(enemy);
+        let mut contact = false;
+        for _ in 0..215 {
+            step(&mut b, 0, 0);
+            let o = b.objects.get(cloud);
+            if b.collision.get(c).status_timers[timer::PARALYZE] > 0 {
+                assert_eq!(o.panel, b.objects.get(enemy).panel);
+                contact = true;
+                break;
+            }
+        }
+        assert!(contact, "side {side}");
+        assert_eq!(b.objects.get(enemy).hp, hp);
+    }
+}
+
+#[test]
+fn woodman_leaps_in_place_then_warns_and_raises_one_set_of_towers() {
+    use saito_battle::collision::{f1, timer};
+    let mut b = operator_battle("woodman");
+    let user = b.player(0).unwrap();
+    let enemy = b.player(1).unwrap();
+    let hp = b.objects.get(enemy).hp;
+    let c = b.objects.get(enemy).collision.unwrap();
+    b.collision.get_mut(c).f1 |= f1::IMMOBILIZED;
+    b.collision.get_mut(c).status_timers[timer::IMMOBILIZE] = 500;
+    let p = b.objects.get(user).panel;
+    let mut start = None;
+    let mut replay = None;
+    for tick in 0..250 {
+        step(&mut b, if tick == 0 { keys::R } else { 0 }, 0);
+        let o = b.objects.get(user);
+        if o.anim == 4 {
+            start.get_or_insert(tick);
+        }
+        let Some(t) = start.map(|s| tick - s) else { continue };
+        if t <= 89 {
+            let col = b.collision.get(o.collision.unwrap());
+            assert_eq!(o.panel, p);
+            assert_eq!(b.field.panel(p.x, p.y).unwrap().reserver, (t < 60).then_some(user));
+            assert_eq!(col.f1 & f1::MOVING != 0, t < 60);
+            assert_eq!(col.f1 & f1::FLOATSHOE != 0, (7..60).contains(&t));
+            assert_eq!(col.region.is_none(), (7..60).contains(&t));
+            let n = if (7..60).contains(&t) { t - 6 } else { 0 };
+            assert_eq!(o.pos.z, n * (55 - n) * 0x8000, "t={t}");
+            assert_eq!(
+                o.anim,
+                match t {
+                    0..=32 => 4,
+                    33..=59 => 15,
+                    60..=66 => 7,
+                    67..=88 => 10,
+                    _ => 0,
+                },
+                "t={t}"
+            );
+        }
+        if t == 33 {
+            replay = Some(b.clone());
+        }
+        if t <= 110 {
+            let mut positions = Vec::new();
+            for r in b.objects.in_order().filter(|&r| b.local_kind_key(r) == "woodman/tower") {
+                let tower = b.objects.get(r);
+                assert_eq!((tower.element, tower.damage), (4, 80));
+                assert_eq!(b.collision.get(tower.collision.unwrap()).hit_mod_base, 3);
+                assert_eq!(b.visible_to(r, 0), t == 110, "t={t}");
+                assert!(!positions.contains(&tower.panel));
+                positions.push(tower.panel);
+            }
+            if t < 79 {
+                assert!(positions.is_empty());
+            } else {
+                assert!((3..=4).contains(&positions.len()));
+                assert!(positions.contains(&b.objects.get(enemy).panel));
+                assert_eq!(
+                    positions.len(),
+                    b.objects.in_order().filter(|&r| b.local_kind_key(r) == "operator/panel-warning").count()
+                );
+            }
+        }
+        if t == 120 {
+            let mut replay = replay.unwrap();
+            for _ in 34..=120 {
+                step(&mut replay, 0, 0);
+            }
+            assert_eq!(b.digest(), replay.digest());
+            assert_eq!(hp - b.objects.get(enemy).hp, 80);
+            return;
+        }
+    }
+    panic!("WoodMan did not finish the high jump");
+}
+
+#[test]
+fn woodman_machine_gun_fires_three_traveling_wood_rounds() {
+    use saito_battle::collision::{f1, timer};
+    for side in 0..2 {
+        let seat = if side == 0 { "left" } else { "right" };
+        let desc = STARTER_FOLDER_TOML.replace("[[round]]", "[[round]]\nstage = \"netbattle-1\"").replace(
+            &format!("[{seat}]\nnavi = \"megaman\""),
+            &format!("[{seat}]\naction_l = \"shield\"\nnavi = \"woodman\""),
+        );
+        let mut b = start_battle(&desc, 7);
+        advance_to_fight(&mut b);
+        let user = b.player(side).unwrap();
+        let enemy = b.player(1 - side).unwrap();
+        let c = b.objects.get(enemy).collision.unwrap();
+        b.collision.get_mut(c).f1 |= f1::IMMOBILIZED;
+        b.collision.get_mut(c).status_timers[timer::IMMOBILIZE] = 500;
+        let hp = b.objects.get(enemy).hp;
+        let mut start = None;
+        let mut launches = Vec::new();
+        let sign = if side == 0 { 1 } else { -1 };
+        for tick in 0..220 {
+            let key = if tick == 0 { keys::L } else { 0 };
+            if side == 0 {
+                step(&mut b, key, 0);
+            } else {
+                step(&mut b, 0, key);
+            }
+            let o = b.objects.get(user);
+            if o.anim == 18 {
+                start.get_or_insert(tick);
+            }
+            let Some(t) = start.map(|s| tick - s) else { continue };
+            if t <= 56 {
+                assert_eq!(o.anim == 18, t < 56, "t={t}");
+            }
+            if t <= 11 {
+                assert_eq!(b.objects.sprite(user).steps, 1);
+            }
+            for r in b.objects.in_order().filter(|&r| b.local_kind_key(r) == "flying-shot") {
+                let shot = b.objects.get(r);
+                assert_eq!((shot.element, shot.damage), (4, 30));
+                assert_eq!(shot.vel.x, sign * 0x40000);
+                assert_eq!(shot.pos.z, 0x200000);
+                if shot.pos.x - o.pos.x == sign * 0x240000 {
+                    launches.push(t);
+                }
+            }
+            if t <= 26 {
+                assert_eq!(b.objects.get(enemy).hp, hp);
+            }
+        }
+        assert_eq!(launches, [11, 28, 45]);
+        assert_eq!(hp - b.objects.get(enemy).hp, 90);
+    }
+}
+
+#[test]
+fn woodman_chip_keeps_its_own_tower_count_and_hit_modifier() {
+    let mut b = fight_with("woodman");
+    for _ in 0..360 {
+        step(&mut b, 0, 0);
+        let mut count = 0;
+        for r in b.objects.in_order().filter(|&r| b.local_kind_key(r) == "woodman/tower") {
+            let tower = b.objects.get(r);
+            assert_eq!(b.collision.get(tower.collision.unwrap()).hit_mod_base, 1);
+            assert_eq!(tower.damage, 130);
+            count += 1;
+        }
+        if count > 0 {
+            assert!((4..=5).contains(&count));
+            assert!(!b.objects.in_order().any(|r| b.local_kind_key(r) == "operator/panel-warning"));
+            return;
+        }
+    }
+    panic!("WoodMan chip did not raise any towers");
 }

@@ -8,6 +8,7 @@ local collision = require("../../rules/collision")
 local regions = require("@exelib/regions")
 local sparks = require("../../lib/sparks")
 
+local warning = require("../../navis/warning")
 local thunder = {}
 
 export type State = {
@@ -28,6 +29,8 @@ local MARK, STRIKE = 0x0, 0x4
 -- 0x080DB620: 4 rounds of 8 ticks, the panel highlighted in each round's first 4 (but its first); then the strike.
 local function mark(me: Object)
     if me.phase == 0 then
+        -- 080A22E2 registers the bolt before the first flash.
+        warning.panel(me, me.panel_x, me.panel_y, 40)
         me.timer = 4
         me.phase = 1
         me.timer2 = 8

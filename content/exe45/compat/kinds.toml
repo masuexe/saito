@@ -538,3 +538,8 @@
 "prixpowr/laserman" = { pool = "actor", index = 0x54 }
 "prixpowr/kendoman" = { pool = "actor", index = 0x55 }
 "prixpowr/rush-hit" = { pool = "attack", index = 0x7C, scratch_position = true }
+"operator/thunder-cloud" = { pool = "attack", index = 0x6A }
+"operator/plant-vine" = { pool = "attack", index = 0xB5 }
+"operator/knight-ball" = { pool = "attack", index = 0xAD }
+"operator/knight-spin" = { pool = "attack", index = 0xAE }
+"operator/panel-warning" = { pool = "effect", index = 0x83 }

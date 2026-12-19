@@ -268,3 +268,10 @@
 "souls/revert" = 0x11
 # H-Burst (the chips' action 0x71, 0x080EE93A).
 "h-burst/action" = 0x71
+"operator/wood-jump" = 0x6A
+"operator/forest/action" = 0x6B
+"operator/leaves/action" = 0x6C
+"operator/knight-jump" = 0x7D
+"operator/ball/action" = 0x7F
+"operator/spin/action" = 0x80
+"operator/plant/action" = 0x83

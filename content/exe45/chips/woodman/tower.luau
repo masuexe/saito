@@ -161,7 +161,8 @@ function tower.spawn(woodman: Object, x: number, y: number, element: number, sou
     o.related1 = woodman
     o.run_while_dimmed = damage == nil
     local s = o.state :: State
-    s.hit_mod, s.sounds = 1, sounds
+    -- BR4J 080BE71E passes modifier 3 for the operator, 1 for the dimming chip.
+    s.hit_mod, s.sounds = if damage ~= nil then 3 else 1, sounds
     return o
 end
 

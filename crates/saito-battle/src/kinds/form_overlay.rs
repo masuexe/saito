@@ -225,7 +225,11 @@ fn tick(b: &mut Battle, r: ObjectRef) {
         b.objects.sprite_mut(r).set_animation(anim, &b.content);
     }
     let nudge = if nudged { 0x1_0000 } else { 0 };
-    b.set_visible_by_viewer(r, owner_shown);
+    // BR4J 08090B70 hides the worn ball while KnightMan attacks.
+    // Use the same visibility hold and reaction release as body overlays.
+    if b.objects.get(r).phase_init == 0 {
+        b.set_visible_by_viewer(r, owner_shown);
+    }
     let o = b.objects.get_mut(r);
     o.pos = Vec3 { x: owner_pos.x, y: owner_pos.y.wrapping_sub(nudge), z: owner_pos.z.wrapping_sub(nudge) };
     if rules.facing_each_tick {
