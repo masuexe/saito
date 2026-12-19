@@ -205,7 +205,7 @@ impl Tab for Navi {
             }
             let own = saito_match::first_navi(&content, &kit.game);
             view.set_own(own.map(|n| names.navi(n)).unwrap_or_default().into());
-            view.set_other_navi(own.is_some_and(|n| n != chosen));
+            view.set_other_navi(show_other_navi_note(&content, &kit.game, chosen));
 
             // Combined build overview (NaviCust + Patch cards merged, S-175).
             let say = ui.global::<BuildWords>();
@@ -602,6 +602,14 @@ impl Tab for Navi {
     }
 }
 
+/// Whether the Navi tab should show the "NaviCust and patch cards are <own> only." note (`S-390`).
+/// Only applies to games that actually support NaviCust or patch cards and have a non-own navi chosen.
+fn show_other_navi_note(content: &Content, game: &str, chosen: NaviHandle) -> bool {
+    let has_own_only_customization =
+        facts::takes(content, grid::PIECES_FIELD) || facts::takes(content, facts::PATCH_CARDS);
+    has_own_only_customization && saito_match::first_navi(content, game).is_some_and(|n| n != chosen)
+}
+
 /// Visual layout for a build choice: `(columns, split, preset_order, centered)`.
 /// EXE2's `style_type` groups the four elemental styles (`guts`, `custom`, `team`, `shield`) into a 2×2 left box
 /// and `normal` / `hub` into a 1×2 right box, while keeping `presets[0]` (`normal`) as the build default.
@@ -849,5 +857,26 @@ mod tests {
         let builds4 = Builds::of(&exe4, "exe4").unwrap();
         let karma = builds4.choices.iter().find(|c| c.id == "light_dark").expect("EXE4 has light_dark choice");
         assert_eq!(choice_layout(karma), (0, 0, vec![0, 1], false));
+    }
+
+    #[test]
+    fn other_navi_note_only_shows_in_games_with_navicust_or_patch_cards() {
+        let exe45 = saito_match::testing::exe45_content();
+        let megaman45 = saito_match::ids::navi(&exe45, "exe45", "megaman").unwrap();
+        let protoman45 = saito_match::ids::navi(&exe45, "exe45", "protoman").unwrap();
+        assert!(!show_other_navi_note(&exe45, "exe45", megaman45));
+        assert!(!show_other_navi_note(&exe45, "exe45", protoman45));
+
+        let exe5 = saito_match::testing::exe5_content();
+        let megaman5 = saito_match::ids::navi(&exe5, "exe5", "megaman").unwrap();
+        let protoman5 = saito_match::ids::navi(&exe5, "exe5", "protoman").unwrap();
+        assert!(!show_other_navi_note(&exe5, "exe5", megaman5));
+        assert!(show_other_navi_note(&exe5, "exe5", protoman5));
+
+        let exe6 = saito_match::testing::exe6_content();
+        let megaman6 = saito_match::ids::navi(&exe6, "exe6", "megaman").unwrap();
+        let heatman6 = saito_match::ids::navi(&exe6, "exe6", "heatman").unwrap();
+        assert!(!show_other_navi_note(&exe6, "exe6", megaman6));
+        assert!(show_other_navi_note(&exe6, "exe6", heatman6));
     }
 }
