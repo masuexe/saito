@@ -23,6 +23,7 @@ pub enum Compat {
     Exe2(Box<exe2_compat::Compat>),
     Exe3(Box<exe3_compat::Compat>),
     Exe4(Box<exe4_compat::Compat>),
+    Exe45(Box<exe45_compat::Compat>),
     Exe5(Box<exe5_compat::Compat>),
     Exe6(Box<exe6_compat::Compat>),
 }
@@ -38,6 +39,7 @@ impl Compat {
             exe2_compat::ROOT => exe2_compat::Compat::of_content(content).map(|c| Compat::Exe2(Box::new(c))).map_err(said),
             exe3_compat::ROOT => exe3_compat::Compat::of_content(content).map(|c| Compat::Exe3(Box::new(c))).map_err(said),
             exe4_compat::ROOT => exe4_compat::Compat::of_content(content).map(|c| Compat::Exe4(Box::new(c))).map_err(said),
+            exe45_compat::ROOT => exe45_compat::Compat::of_content(content).map(|c| Compat::Exe45(Box::new(c))).map_err(said),
             exe5_compat::ROOT => exe5_compat::Compat::of_content(content).map(|c| Compat::Exe5(Box::new(c))).map_err(said),
             exe6_compat::ROOT => exe6_compat::Compat::of_content(content).map(|c| Compat::Exe6(Box::new(c))).map_err(said),
             _ => return None,
@@ -95,6 +97,10 @@ fn side_of_save_inner(compat: &Compat, content: &Content, builds: &Builds, file:
         Compat::Exe4(compat) if game == exe4_compat::ROOT => {
             let save = read(game, file, exe4_compat::import::read, log_wrong_game)?;
             exe4_compat::import::import(compat, content, game, &mut side, &save)
+        }
+        Compat::Exe45(compat) if game == exe45_compat::ROOT => {
+            let save = read(game, file, exe45_compat::import::read, log_wrong_game)?;
+            exe45_compat::import::import(compat, content, &mut side, &save).map_err(failed)?
         }
         Compat::Exe3(compat) if game == exe3_compat::ROOT => {
             let save = read(game, file, exe3_compat::import::read, log_wrong_game)?;
@@ -156,7 +162,7 @@ pub fn card_number(compat: &Compat, id: &str) -> Option<u8> {
         Compat::Exe6(compat) => compat.patch_card_number(id),
         Compat::Exe5(compat) => compat.patch_card_number(id),
         Compat::Exe4(compat) => compat.patch_card_number(id),
-        Compat::Exe3(_) | Compat::Exe2(_) | Compat::Exe1(_) | Compat::Oss(_) => None,
+        Compat::Exe3(_) | Compat::Exe2(_) | Compat::Exe1(_) | Compat::Oss(_) | Compat::Exe45(_) => None,
     }
 }
 
@@ -361,5 +367,63 @@ pub(crate) mod tests {
 
         let six = exe6_content();
         assert_eq!(side_of_save(&compat("exe6"), &six, &Builds::of(&six, "exe6").unwrap(), &white), Err(Refused::NotThisGames));
+    }
+
+    #[test]
+    fn exe45_save_imports_active_navi_actions_and_folder_and_refuses_other_games() {
+        let forty_five = saito_match::testing::exe45_content();
+        let builds = Builds::of(&forty_five, "exe45").unwrap();
+        let tables = compat("exe45");
+        assert_eq!(card_number(&tables, "any"), None);
+
+        let mut file = vec![0u8; 0x10010];
+        file[0x4BA8..0x4BA8 + exe45_compat::save::NAME.len()].copy_from_slice(exe45_compat::save::NAME);
+        file[0x4AD1] = 7; // ProtoMan
+        // Build a valid 30-chip folder from EXE4.5's starter folder.
+        let c = exe45_compat::Compat::of_content(&saito_content::index::content()).unwrap();
+        for (slot, entry) in builds.new_folder.chips.iter().enumerate() {
+            let chip = entry.expect("starter chip");
+            let key = saito_match::ids::local(&forty_five.defs.chip(chip.id).key);
+            let id = c.chip(key).unwrap().id;
+            let at = 0x7500 + 7 * 0x3C + 2 * slot;
+            file[at..at + 2].copy_from_slice(&id.to_le_bytes());
+        }
+        let sbase = 0x8530 + 7 * 0x40;
+        file[sbase + 0x05] = 2;
+        file[sbase + 0x23] = 7;
+        file[sbase + 0x32..sbase + 0x34].copy_from_slice(&600u16.to_le_bytes());
+        file[sbase + 0x38] = 1; // R = shield
+        file[sbase + 0x39] = 2; // L = charge
+        file[0x61CC + 7 * 0x30 + 0x22] = 1;
+        let mask_word = [0x4D, 0x7C, 0xB2, 0x5F];
+        file[0x3C84..0x3C88].copy_from_slice(&mask_word);
+        let csum = exe45_compat::save::compute_checksum(&file, 0);
+        file[0x4B88..0x4B8C].copy_from_slice(&csum.to_le_bytes());
+        for b in &mut file[..exe45_compat::save::IMAGE_SIZE] {
+            *b ^= mask_word[0];
+        }
+        file[0x3C84..0x3C88].copy_from_slice(&mask_word);
+
+        let imported = side_of_save(&tables, &forty_five, &builds, &file).unwrap();
+        assert!(imported.taken.is_empty());
+        assert_eq!(imported.side.stated_navi(&forty_five), saito_match::ids::navi(&forty_five, "exe45", "protoman"));
+        assert_eq!(imported.side.facts.get(&forty_five, "action_r"), Some(Stated::Variant(Some("shield".into()))));
+        assert_eq!(imported.side.facts.get(&forty_five, "action_l"), Some(Stated::Variant(Some("charge".into()))));
+        // `as_built` resets `hp` and `buster_attack` to competitive defaults.
+        assert_eq!(imported.side.facts.get(&forty_five, "hp"), Some(Stated::Number(0)));
+        assert_eq!(imported.side.facts.get(&forty_five, "buster_attack"), Some(Stated::Number(0xFF)));
+        assert_eq!(imported.side.folder(&forty_five), builds.new_folder);
+        let checked = Checked::of(&forty_five, "exe45", &imported.side);
+        assert!(checked.problems.is_empty(), "{:?}", checked.problems);
+
+        // Unmasked raw image (e.g. `Save::image()` carrying a non-zero mask byte) also imports cleanly.
+        let raw_image = exe45_compat::save::Save::read(&file).unwrap().image().to_vec();
+        assert_eq!(side_of_save(&tables, &forty_five, &builds, &raw_image).unwrap(), imported);
+
+        // Cross-game refusal: EXE1 save refused for EXE4.5, EXE4.5 save refused for EXE4.
+        let exe1 = exe1_save(exe1_compat::save::NAME_JP);
+        assert_eq!(side_of_save_quiet(&tables, &forty_five, &builds, &exe1), Err(Refused::NotThisGames));
+        let four = exe4_content();
+        assert_eq!(side_of_save_quiet(&compat("exe4"), &four, &Builds::of(&four, "exe4").unwrap(), &file), Err(Refused::NotThisGames));
     }
 }
