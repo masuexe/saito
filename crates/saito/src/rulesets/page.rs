@@ -649,8 +649,7 @@ impl Page {
                     items.sort_by_key(place(sorted.into_iter().map(|(_, h)| h.0).collect()));
                 }
             }
-            // (The game's own navi first, as the Navi tab has them.)
-            Registry::Navi => items.sort_by_key(|i| !content.navi(NaviHandle(i.def)).changes_form()),
+            Registry::Navi => items.sort_by_key(|i| kit.order.navi_rank(content, NaviHandle(i.def))),
             _ => {}
         }
         let query = Query::with_options(&self.search, shell.settings.search_options());

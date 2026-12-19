@@ -88,6 +88,8 @@ impl Section {
 /// A game's library order.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Library {
+    /// Optional character selection order, independent of battle handles.
+    pub navis: Vec<String>,
     /// Use the primary element for chip icons and element sorting.
     pub chip_icons_by_element: bool,
     /// The chip sections, in the game's tab order, each its chips' keys in
@@ -162,6 +164,7 @@ pub fn parse(text: &str, file: &str) -> Result<Library, String> {
     let mut out = Library::default();
     for (k, item) in doc.iter() {
         match k {
+            "navis" => out.navis = keys(item, k)?,
             "chip_icons_by_element" => {
                 out.chip_icons_by_element = item.as_bool().ok_or_else(|| format!("{file}: `{k}` must be a boolean"))?;
             }
@@ -218,6 +221,14 @@ pub fn check(lib: &Library, defs: &Defs) -> Vec<String> {
                 let what = if *section == Section::Dark { "not a dark chip".to_string() } else { format!("a {:?} chip", record.class) };
                 out.push(format!("{at}: {key} is {what}"));
             }
+        }
+    }
+    let mut seen = std::collections::HashSet::new();
+    for key in &lib.navis {
+        if !seen.insert(key) {
+            out.push(format!("navis: {key} twice"));
+        } else if defs.navi_by_key(key).is_none() {
+            out.push(format!("navis: no navi has the key {key}"));
         }
     }
     for (collection, ids) in &lib.collections {
