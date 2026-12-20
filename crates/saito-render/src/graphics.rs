@@ -287,7 +287,10 @@ impl GameGraphics {
     fn derived_keys(&self) -> impl Iterator<Item = &str> {
         let index = self.bundle.custom.hd_chip_art.as_ref();
         let gallery = index.into_iter().flat_map(|index| index.gallery_pictures.keys().map(String::as_str));
-        let dark = dark_chips::CARDS.iter().map(|&(key, _)| key);
+        let dark = dark_chips::CARDS
+            .iter()
+            .map(|&(key, _)| key)
+            .filter(|key| self.bundle.custom.chip_art(key).is_some());
         let navi = navi_chips::CARDS
             .iter()
             .map(|&(key, _, _)| key)
@@ -295,7 +298,7 @@ impl GameGraphics {
                 index.is_none_or(|i| !i.entries.contains_key(*key) && !i.shared_pictures.contains_key(*key))
                     && navi_chips::matches_bundle(&self.bundle, key)
             });
-        gallery.chain(dark).filter(|key| self.bundle.custom.chip_art(key).is_some()).chain(navi)
+        gallery.chain(dark).chain(navi)
     }
 
     #[cfg(any(test, not(target_os = "wasi")))]
@@ -451,10 +454,12 @@ impl<'a> Graphics<'a> {
         }
         let decoded = match source {
             Some(&(off, sz)) => crate::pictures::decode_hd_chip_art(&index.archive, off, sz),
-            None => self.chip_art(local).and_then(|_| match gallery {
+            None => match gallery {
                 Some(&(off, sz)) => crate::pictures::gallery::render(&index.archive, off, sz, local),
-                None => dark.and_then(|(_, render)| render(self)).or_else(|| navi.and_then(|key| navi_chips::render(self, key))),
-            }),
+                None => self.chip_art(local).and_then(|_| {
+                    dark.and_then(|(_, render)| render(self)).or_else(|| navi.and_then(|key| navi_chips::render(self, key)))
+                }),
+            },
         }
         .map(Arc::new);
         if let Some(cache) = cache
@@ -700,6 +705,32 @@ mod tests {
         assert_eq!(&dark.rgba[blade..blade + 4], &[255, 175, 221, 255]);
         assert!(Arc::ptr_eq(&sword, &graphics.view().hd_chip_art("sword").unwrap()));
         assert!(graphics.view().hd_chip_art("unknown").is_none());
+    }
+
+    #[test]
+    fn versioned_gallery_keys_render_and_warm_without_matching_chip_art_entry() {
+        let archive = std::env::temp_dir().join(format!("saito-beastout-gallery-test-{}.dat", std::process::id()));
+        let page = vec![180u8; 1920 * 1080 * 3];
+        let mut png_bytes = Vec::new();
+        let mut encoder = png::Encoder::new(&mut png_bytes, 1920, 1080);
+        encoder.set_color(png::ColorType::Rgb);
+        encoder.write_header().unwrap().write_image_data(&page).unwrap();
+        std::fs::write(&archive, &png_bytes).unwrap();
+
+        let mut bundle = Bundle::default();
+        let mut hd = saito_assets::HdChipArtIndex { archive: archive.clone(), ..Default::default() };
+        hd.gallery_pictures.insert("beastout-gregar".into(), (0, png_bytes.len() as u32));
+        hd.gallery_pictures.insert("beastout-falzar".into(), (0, png_bytes.len() as u32));
+        bundle.custom.hd_chip_art = Some(hd);
+        let graphics = GameGraphics::new(Arc::new(bundle));
+        let keys: Vec<&str> = graphics.derived_keys().collect();
+        assert!(keys.contains(&"beastout-gregar") && keys.contains(&"beastout-falzar"));
+        let gregar = graphics.view().hd_chip_art("beastout-gregar").expect("renders Gregar Beast Out");
+        let falzar = graphics.view().hd_chip_art("beastout-falzar").expect("renders Falzar Beast Out");
+        let _ = std::fs::remove_file(&archive);
+        assert_eq!((gregar.width, gregar.height), (512, 432));
+        assert_eq!((falzar.width, falzar.height), (512, 432));
+        assert_eq!(&gregar.rgba[..4], &[180, 180, 180, 255]);
     }
 
     /// docs/design/rules-in-luau.md §7.4: an asset draws from the game's

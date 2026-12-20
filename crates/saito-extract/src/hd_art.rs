@@ -290,23 +290,50 @@ const VOL1_GAMES: [&str; 3] = ["exe1", "exe2", "exe3"];
 /// Games shipped in Battle Network Legacy Collection Vol. 2 (`vol2.dat`).
 const VOL2_GAMES: [&str; 3] = ["exe4", "exe5", "exe6"];
 
-/// ROM ID, chip key and full-size 1920×1080 gallery page in this volume.
-type GalleryCard = (u16, &'static str, u32);
-const EXE1_GALLERY: &[GalleryCard] = &[(0x0c7, "bass", 0x5fe3_6dd8)];
-const EXE3_GALLERY: &[GalleryCard] = &[(0x110, "punk", 0x078f_d419), (0x138, "bassgs", 0x402f_aec9)];
-const EXE4_GALLERY: &[GalleryCard] = &[
-    (0x137, "duo", 0x6914_bb4a),      // 134-C002
-    (0x138, "prixpowr", 0x2eb4_c19a), // 134-C001
+/// ROM ID, expected local chip key, gallery picture key, and full-size 1920×1080 gallery page in this volume.
+#[derive(Clone, Copy)]
+struct GalleryCard {
+    rom_id: u16,
+    chip_key: &'static str,
+    art_key: &'static str,
+    hash: u32,
+}
+
+impl GalleryCard {
+    const fn chip(rom_id: u16, key: &'static str, hash: u32) -> Self {
+        Self { rom_id, chip_key: key, art_key: key, hash }
+    }
+
+    const fn versioned(rom_id: u16, chip_key: &'static str, art_key: &'static str, hash: u32) -> Self {
+        Self { rom_id, chip_key, art_key, hash }
+    }
+}
+
+const EXE1_GALLERY: &[GalleryCard] = &[GalleryCard::chip(0x0c7, "bass", 0x5fe3_6dd8)];
+const EXE3_GALLERY: &[GalleryCard] = &[
+    GalleryCard::chip(0x110, "punk", 0x078f_d419),
+    GalleryCard::chip(0x138, "bassgs", 0x402f_aec9),
 ];
-const EXE5_GALLERY: &[GalleryCard] = &[(0x137, "leadraid", 0xef3a_1e5a), (0x138, "chaoslrd", 0xa89a_648a)];
+const EXE4_GALLERY: &[GalleryCard] = &[
+    GalleryCard::chip(0x137, "duo", 0x6914_bb4a),      // 134-C002
+    GalleryCard::chip(0x138, "prixpowr", 0x2eb4_c19a), // 134-C001
+];
+const EXE5_GALLERY: &[GalleryCard] = &[
+    GalleryCard::chip(0x137, "leadraid", 0xef3a_1e5a),
+    GalleryCard::chip(0x138, "chaoslrd", 0xa89a_648a),
+];
+const EXE6_GALLERY: &[GalleryCard] = &[
+    GalleryCard::versioned(0x13f, "beastout", "beastout-gregar", 0x26b0_f025),
+    GalleryCard::versioned(0x13f, "beastout", "beastout-falzar", 0x55a4_244b),
+];
 /// Upper bound (inclusive) on ROM chip IDs to scan when compacting `vol1.dat` / `vol2.dat`.
 const MAX_ROM_CHIP_ID: u16 = 512;
 
 /// Older compact archives omit the gallery pages. Keep reimport available
 /// for the affected game without opening the archive on the settings thread.
 pub fn missing_gallery_art(game: &str, index: Option<&HdChipArtIndex>) -> bool {
-    gallery_cards(game).iter().any(|&(_, key, _)| {
-        index.is_none_or(|i| !i.gallery_pictures.contains_key(key) && !i.entries.contains_key(key))
+    gallery_cards(game).iter().any(|card| {
+        index.is_none_or(|i| !i.gallery_pictures.contains_key(card.art_key) && !i.entries.contains_key(card.art_key))
     })
 }
 
@@ -352,7 +379,7 @@ fn art_table(game: &str) -> Option<ArtTable> {
         "exe3" => (VOL1_FILE, EXE3_BASE_HASH, EXE3_GALLERY),
         "exe4" | "exe45" => (VOL2_FILE, EXE4_BASE_HASH, EXE4_GALLERY),
         "exe5" => (VOL2_FILE, EXE5_BASE_HASH, EXE5_GALLERY),
-        "exe6" => (VOL2_FILE, EXE6_BASE_HASH, &[]),
+        "exe6" => (VOL2_FILE, EXE6_BASE_HASH, EXE6_GALLERY),
         _ => return None,
     };
     // Standalone titles reuse native chip IDs but have no Collection gallery.
@@ -479,12 +506,12 @@ fn compact_vol_to_writer<W: Write>(
     }
     // Supplements alone must not make an otherwise invalid volume valid.
     let len = reader.seek(SeekFrom::End(0))?;
-    for &(_, _, hash) in games.iter().flat_map(|game| gallery_cards(game)) {
-        if let Some(&(off, size)) = table.get(&hash)
+    for card in games.iter().flat_map(|game| gallery_cards(game)) {
+        if let Some(&(off, size)) = table.get(&card.hash)
             && (1..=16 * 1024 * 1024).contains(&size)
             && off + u64::from(size) <= len
         {
-            keep.push((hash, off, size));
+            keep.push((card.hash, off, size));
         }
     }
     // Sort by source offset so reads are sequential.
@@ -661,13 +688,13 @@ pub fn index_from_vol_dat(vol_dat: &Path, game: &str, chips: &BTreeMap<u16, Stri
             shared_pictures.insert(local.to_owned(), loc);
         }
     }
-    for &(id, key, hash) in gallery {
-        if chips.get(&id).is_some_and(|k| saito_content_api::keys::local(k) == key)
-            && !entries.contains_key(key)
-            && let Some(&loc) = table.get(&hash)
+    for &card in gallery {
+        if chips.get(&card.rom_id).is_some_and(|k| saito_content_api::keys::local(k) == card.chip_key)
+            && !entries.contains_key(card.art_key)
+            && let Some(&loc) = table.get(&card.hash)
             && loc.1 > 0
         {
-            gallery_pictures.insert(key.to_owned(), loc);
+            gallery_pictures.insert(card.art_key.to_owned(), loc);
         }
     }
     if entries.is_empty() && shared_pictures.is_empty() && gallery_pictures.is_empty() {
@@ -816,6 +843,44 @@ mod tests {
         let index = index_from_vol_dat(&path, "exe45", &chips).unwrap();
         assert_eq!(index.entries["deltaray"], (110, 10));
         assert!(index.shared_pictures.is_empty());
+    }
+
+    #[test]
+    fn exe6_beast_out_gallery_pages_survive_compaction_and_require_both_versions() {
+        let dir = tempfile::tempdir().unwrap();
+        let src = dir.path().join("full.dat");
+        let dst = dir.path().join("compact.dat");
+        let hashes = [chip_hash("exe6", 1).unwrap(), 0x26b0_f025, 0x55a4_244b, 0xdead_beef];
+        let mut buf = (hashes.len() as u32).to_le_bytes().to_vec();
+        for (i, hash) in hashes.into_iter().enumerate() {
+            buf.extend(hash.to_le_bytes());
+            buf.extend((4 + 12 * hashes.len() as u32 + i as u32).to_le_bytes());
+            buf.extend(1u32.to_le_bytes());
+        }
+        buf.extend([1, 2, 3, 4]);
+        std::fs::write(&src, &buf).unwrap();
+        assert_eq!(compact_vol2(&src, &dst).unwrap(), 3);
+        let chips = BTreeMap::from([(0x13f, "exe6:beastout".to_string())]);
+        for path in [&src, &dst] {
+            let index = index_from_vol_dat(path, "exe6", &chips).unwrap();
+            assert!(!missing_gallery_art("exe6", Some(&index)));
+            assert!(index.entries.is_empty() && index.elements.is_empty());
+            let data = std::fs::read(path).unwrap();
+            for (key, expected) in [("beastout-gregar", 2), ("beastout-falzar", 3)] {
+                let (off, len) = index.gallery_pictures[key];
+                assert_eq!((len, data[off as usize]), (1, expected));
+            }
+            for other in ["exe1", "exe2", "exe3", "exe4", "exe45", "exe5", "oss"] {
+                assert!(index_from_vol_dat(path, other, &chips).is_none());
+            }
+        }
+        // Only one Beast Out page present still flags missing gallery art for re-import.
+        std::fs::write(&src, &buf[..buf.len() - 2]).unwrap();
+        assert_eq!(compact_vol2(&src, &dst).unwrap(), 2);
+        let partial = index_from_vol_dat(&dst, "exe6", &chips).unwrap();
+        assert!(partial.gallery_pictures.contains_key("beastout-gregar") && !partial.gallery_pictures.contains_key("beastout-falzar"));
+        assert!(missing_gallery_art("exe6", Some(&partial)));
+        assert!(missing_gallery_art("exe6", Some(&HdChipArtIndex::default())));
     }
 
     #[test]

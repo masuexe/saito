@@ -755,6 +755,15 @@ impl<'a> View<'a> {
         Some(ButtonLook { pack, count: pack.width as usize * pack.height as usize * d.cells.max(1) as usize })
     }
 
+    /// The HD gallery picture for the versioned button chip (EXE6's Beast Out button & chip),
+    /// matching whichever Beast version `button_pictures` draws for this side.
+    fn button_chip_hd_art(&self) -> Option<std::sync::Arc<crate::pictures::Image>> {
+        let chip = self.b.roles().try_chip(saito_battle::content::ChipRole::ButtonChip)?;
+        let local = saito_content_api::keys::local(&self.b.content.defs.chip(chip).key);
+        let version = button_version(self.b, self.side).unwrap_or(&self.assets.versioned.base_version);
+        self.graphics.hd_chip_art(&format!("{local}-{version}"))
+    }
+
     /// What the special slot shows with no button in it: the hidden set of
     /// a button its content registers there, if the game's look has one
     /// (EXE6's Beast Out button's fourth; EXE5's soul button has none: the
@@ -2048,6 +2057,9 @@ impl Window {
                         0
                     };
                     blank_details(self, &look.details(palette));
+                    if v.b.content.defs.button(button).view == Some(ButtonView::ChipPicture) && text.draws_hd_chip_art() {
+                        self.hd_art = v.button_chip_hd_art();
+                    }
                     let name = saito_content_api::keys::local(&v.b.content.defs.button(button).name);
                     // (The letters of the picture the look's is: the
                     // version's own button's, else the game's.)
@@ -2217,8 +2229,8 @@ impl Window {
                 _ => None,
             };
             let local = saito_content_api::keys::local(&v.b.content.defs.chip(c).key);
-            if !beast_out && text.draws_hd_chip_art() {
-                self.hd_art = v.graphics.hd_chip_art(local);
+            if text.draws_hd_chip_art() {
+                self.hd_art = if beast_out { v.button_chip_hd_art() } else { v.graphics.hd_chip_art(local) };
             }
             let what = format!("chip:{local}");
             if art.is_some() && problems.wants(&what) {
@@ -4843,5 +4855,98 @@ mod tests {
         let out = mirror.item(slot4_empty);
         assert_eq!(out.len(), 1);
         assert_eq!(out[0].rect, Rect::new(96, 120, 16, 16));
+    }
+
+    #[test]
+    fn exe6_beast_out_button_and_chip_preview_follow_active_beast_version_hd_art() {
+        use saito_battle::content::{ChipCode, testing};
+
+        let mut b = Battle::new(testing::round_setup(testing::LINK_BATTLE, testing::stats(1000)), testing::content());
+        for _ in 0..240 {
+            if b.custom.sides[0].screen.is_some() {
+                break;
+            }
+            b.tick(&[saito_battle::input::PlayerTick::default(); 2], Default::default());
+        }
+        let mut screen = b.custom.sides[0].screen.expect("custom screen");
+        let beast_button = b.content.defs.buttons.iter().position(|d| d.view == Some(ButtonView::ChipPicture)).expect("beast_out button");
+        let beast_chip = b.roles().try_chip(saito_battle::content::ChipRole::ButtonChip).expect("beastout chip");
+
+        let make_png = |rgb: [u8; 3]| {
+            let page = rgb.repeat(1920 * 1080);
+            let mut bytes = Vec::new();
+            let mut encoder = png::Encoder::new(&mut bytes, 1920, 1080);
+            encoder.set_color(png::ColorType::Rgb);
+            encoder.write_header().unwrap().write_image_data(&page).unwrap();
+            bytes
+        };
+        let gregar_png = make_png([40, 120, 220]);
+        let falzar_png = make_png([220, 60, 40]);
+        let archive = std::env::temp_dir().join(format!("saito-custom-beastout-hd-{}.dat", std::process::id()));
+        let mut archive_bytes = Vec::with_capacity(gregar_png.len() + falzar_png.len());
+        archive_bytes.extend_from_slice(&gregar_png);
+        archive_bytes.extend_from_slice(&falzar_png);
+        std::fs::write(&archive, &archive_bytes).unwrap();
+
+        let mut bundle = Bundle::default();
+        let make_btn = || saito_assets::ButtonPictures {
+            width: 4,
+            height: 2,
+            picture: Picture { tiles: Tiles { pixels: vec![1; 42 * Tiles::TILE] }, palette: [0x1111; 16] },
+            ..Default::default()
+        };
+        bundle.custom.versioned.base_version = "falzar".into();
+        bundle.custom.versioned.base.buttons.push(("beast_out".into(), make_btn()));
+        bundle.custom.versioned.versions.push((
+            "gregar".into(),
+            VersionPictures { buttons: vec![("beast_out".into(), make_btn())], ..Default::default() },
+        ));
+        let mut hd = saito_assets::HdChipArtIndex { archive: archive.clone(), ..Default::default() };
+        hd.gallery_pictures.insert("beastout-gregar".into(), (0, gregar_png.len() as u32));
+        hd.gallery_pictures.insert("beastout-falzar".into(), (gregar_png.len() as u64, falzar_png.len() as u32));
+        bundle.custom.hd_chip_art = Some(hd);
+
+        let game = crate::graphics::GameGraphics::new(bundle.into());
+        let assets = game.view().bundle();
+        let hd_off = TextSink::new(crate::textlayer::Enhancements::NONE, None);
+        let hd_on = TextSink::new(crate::textlayer::Enhancements { hd_chip_art: true, ..crate::textlayer::Enhancements::NONE }, None);
+        let mut layer = ScreenLayer::new(0, &b);
+
+        // 1. Hovering Beast Out button (base version = Falzar): OFF -> None, ON -> Falzar red.
+        screen.slots[SPECIAL_SLOT as usize].kind = SlotKind::Button { button: saito_battle::content::ButtonHandle(beast_button as u16), cell: ButtonCell::Only };
+        layer.chip_window.slot = SPECIAL_SLOT;
+        let build = |b: &Battle, screen: &Screen, layer: &ScreenLayer, text: &TextSink| {
+            let view = View {
+                b,
+                side: 0,
+                screen,
+                layer: Some(layer),
+                assets: &assets.custom,
+                hud: &assets.hud,
+                buttons: button_pictures(b, &assets.custom, 0),
+                button_letters: button_letters(b, &assets.custom, 0),
+                emblem_palette: [0; 16],
+                graphics: game.view(),
+            };
+            Window::build(&view, text, &mut Problems::default())
+        };
+        assert!(build(&b, &screen, &layer, &hd_off).hd_art.is_none());
+        let falzar_btn = build(&b, &screen, &layer, &hd_on).hd_art.expect("Falzar HD art on Beast Out button");
+        assert_eq!(&falzar_btn.rgba[..4], &[220, 60, 40, 255]);
+
+        // 2. Switching the side's active version to Gregar switches Beast Out button HD art to Gregar blue.
+        b.setup.players[0]
+            .set_fact(&b.content, "version", &[saito_battle::rules::Fact::Name("gregar")])
+            .expect("set gregar version");
+        let gregar_btn = build(&b, &screen, &layer, &hd_on).hd_art.expect("Gregar HD art on Beast Out button");
+        assert_eq!(&gregar_btn.rgba[..4], &[40, 120, 220, 255]);
+
+        // 3. Viewing the BeastOut chip itself via chip_name_and_art also uses the active Beast version.
+        screen.slots[0].kind = SlotKind::Chip { index: 0, regular: false };
+        layer.chip_window.slot = 0;
+        layer.chip_window.last_chip = Some(FolderChip::new(beast_chip, ChipCode(26)));
+        let gregar_chip = build(&b, &screen, &layer, &hd_on).hd_art.expect("Gregar HD art on BeastOut chip");
+        assert_eq!(&gregar_chip.rgba[..4], &[40, 120, 220, 255]);
+        let _ = std::fs::remove_file(&archive);
     }
 }
