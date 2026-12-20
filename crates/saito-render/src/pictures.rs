@@ -380,12 +380,40 @@ pub fn sprite_frame_anchored(
     Some(frame)
 }
 
+/// Like [`sprite_frame_anchored`], keeping part 0 (the ground shadow) in the
+/// rendered frame so idle previews match the battle/status-screen look.
+pub fn sprite_frame_with_shadow_anchored(
+    graphics: &Graphics,
+    c: &Content,
+    sprite: saito_battle::content::SpriteId,
+    anim: u8,
+    palette_index: u8,
+    min_height: Option<usize>,
+) -> Option<Image> {
+    let (mut frame, _, _) = sprite_layer(graphics, c, sprite, anim, palette_index, false)?;
+    if let Some(h) = min_height.filter(|&h| h > frame.height as usize) {
+        let mut padded = vec![0; frame.width as usize * h * 4];
+        let start = padded.len() - frame.rgba.len();
+        padded[start..].copy_from_slice(&frame.rgba);
+        frame.height = h as u32;
+        frame.rgba = padded;
+    }
+    Some(frame)
+}
+
 /// The opaque part of a pose, positioned relative to its battle anchor.
 pub struct IdleLayer {
     pub image: Image,
     pub x: i32,
     pub y: i32,
     pub ticks: usize,
+}
+
+#[derive(Clone, Copy)]
+enum PartSlice {
+    All,
+    WithoutShadow,
+    ShadowOnly,
 }
 
 /// Only loop when the animation itself loops. A preview pose may also be
@@ -398,10 +426,35 @@ pub fn idle_layers(
     palette_index: u8,
     ground_shadow: bool,
 ) -> Option<Vec<IdleLayer>> {
+    let slice = if ground_shadow { PartSlice::WithoutShadow } else { PartSlice::All };
+    idle_layers_slice(graphics, c, sprite, anim, palette_index, slice)
+}
+
+/// Only the ground-shadow part (part 0) of a multi-part battle sprite, so
+/// previews with behind-body overlays (e.g. MetalMan's back fist) can draw the
+/// shadow behind every body/overlay layer just like battle rendering does.
+pub fn shadow_layers(
+    graphics: &Graphics,
+    c: &Content,
+    sprite: saito_battle::content::SpriteId,
+    anim: u8,
+    palette_index: u8,
+) -> Option<Vec<IdleLayer>> {
+    idle_layers_slice(graphics, c, sprite, anim, palette_index, PartSlice::ShadowOnly)
+}
+
+fn idle_layers_slice(
+    graphics: &Graphics,
+    c: &Content,
+    sprite: saito_battle::content::SpriteId,
+    anim: u8,
+    palette_index: u8,
+    slice: PartSlice,
+) -> Option<Vec<IdleLayer>> {
     let sheet = graphics.sprite(sprite)?;
     let frames = sheet.animations.get(anim as usize)?;
     let draw = |frame: &saito_assets::SpriteFrame| {
-        let (image, x, y) = draw_layer(c, sheet, frame, palette_index, ground_shadow)?;
+        let (image, x, y) = draw_layer(c, sheet, frame, palette_index, slice)?;
         Some(IdleLayer { image, x, y, ticks: frame.duration.into() })
     };
     let last = frames.last()?;
@@ -437,7 +490,8 @@ pub fn sprite_layer(
 ) -> Option<(Image, i32, i32)> {
     let sheet = crate::lookups::sprite(graphics, c, sprite, &|| "for a preview".into(), &mut Problems::default())?;
     let frame = sheet.animations.get(anim as usize)?.first()?;
-    draw_layer(c, sheet, frame, palette_index, ground_shadow)
+    let slice = if ground_shadow { PartSlice::WithoutShadow } else { PartSlice::All };
+    draw_layer(c, sheet, frame, palette_index, slice)
 }
 
 fn draw_layer(
@@ -445,7 +499,7 @@ fn draw_layer(
     sheet: &saito_assets::SpriteSheet,
     frame: &saito_assets::SpriteFrame,
     palette_index: u8,
-    ground_shadow: bool,
+    slice: PartSlice,
 ) -> Option<(Image, i32, i32)> {
     let (parts, tiles, palette_set) = crate::lookups::frame_parts(sheet, frame)?;
     // Match battle sprite rendering (`crate::objects::queue_objects`): a sprite draws all of its parts in one palette,
@@ -458,7 +512,11 @@ fn draw_layer(
     };
     let resolved = palette_index.wrapping_add(first_palette) as usize;
     let palette = palette_set.get(resolved).or_else(|| palette_set.first())?;
-    let drawn: &[saito_assets::SpritePart] = if ground_shadow && parts.len() > 1 { &parts[1..] } else { parts };
+    let drawn: &[saito_assets::SpritePart] = match slice {
+        PartSlice::All => parts,
+        PartSlice::WithoutShadow => if parts.len() > 1 { &parts[1..] } else { parts },
+        PartSlice::ShadowOnly => if parts.len() > 1 { &parts[..1] } else { &[] },
+    };
     if drawn.is_empty() {
         return None;
     }
@@ -696,6 +754,18 @@ mod tests {
         let idle = idle_layers(&view, &c, sprite, 2, 1, true).unwrap();
         assert_eq!(idle.iter().map(|p| p.ticks).collect::<Vec<_>>(), [8, 3]);
         assert_eq!(idle[0].image, img);
+
+        // Including ground shadow keeps part 0 (color 1 -> transparent? pal1[1] is 0 -> test with opaque shadow).
+        let mut pal1_with_shadow = pal1;
+        pal1_with_shadow[1] = 0x001F; // red shadow in palette 1
+        let mut shadow_bundle = motion;
+        shadow_bundle.sprites[0].palette_sets[0][1] = pal1_with_shadow;
+        let shadow_view = Graphics::of(&shadow_bundle).with_numbers(&assets);
+        let with_shadow = sprite_frame_with_shadow_anchored(&shadow_view, &c, sprite, 0, 1, None).expect("with shadow");
+        assert!(with_shadow.height > img.height, "shadow extends frame below body");
+        let sh_only = shadow_layers(&shadow_view, &c, sprite, 0, 1).expect("shadow only");
+        assert_eq!(sh_only.len(), 1);
+        assert_eq!((sh_only[0].image.width, sh_only[0].image.height), (8, 8));
     }
 
     #[test]

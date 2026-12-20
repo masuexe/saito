@@ -52,11 +52,19 @@ fn image(p: Option<Image>) -> slint::Image {
     slint::Image::from_rgba8(buffer)
 }
 
-/// Baseline canvas height for EXE4.5 battle idle previews: covers 19 of 21
-/// navis (32..=73 px) on one shared scale while letting the two extreme tall
-/// outliers (FireMan 91 px, KnightMan 92 px) fit cleanly without shrinking
-/// the rest of the roster or ever scaling below 1× native pixels.
-const EXE45_IDLE_BASELINE: usize = 74;
+/// Battle-panel anchor box for EXE4.5 idle previews: fixes battle panel center
+/// `(0, 0)` at a shared ground plane (`y ∈ [-74, +10]` -> 84 px height for 19
+/// regular navis) while keeping horizontal center `x = 0` aligned inside the
+/// desktop `108×110` slot without shrinking scale.
+#[derive(Clone, Copy)]
+struct PanelAnchor {
+    top: i32,
+    bottom: i32,
+    slot_w: usize,
+    slot_h: usize,
+}
+
+const EXE45_PANEL_ANCHOR: PanelAnchor = PanelAnchor { top: -74, bottom: 10, slot_w: 108, slot_h: 110 };
 
 /// Additional battle idle layers worn by EXE4.5 operators (`content/exe45/navis/init.luau`
 /// and `content/exe45/objects/idle_layers/init.luau`): `(sprite_key, dy, behind_body)`.
@@ -102,8 +110,9 @@ fn bounded_cycle(durations: impl IntoIterator<Item = usize>) -> usize {
 
 /// Use one canvas for the entire cycle, including overlay layers drawn in
 /// back-to-front order. Cropping each frame separately would make the sprite
-/// jump or change scale.
-fn compose_idle(stacks: &[&[IdleLayer]], flip: bool, min_height: usize) -> Vec<slint::Image> {
+/// jump or change scale. When `anchor` is set, frames align to the battle
+/// panel origin `(0, 0)` instead of cropping tightly to the lowest pixel.
+fn compose_idle(stacks: &[&[IdleLayer]], flip: bool, min_height: usize, anchor: Option<PanelAnchor>) -> Vec<slint::Image> {
     let mut non_empty = stacks.iter().copied().filter(|s| !s.is_empty());
     let Some(first) = non_empty.next() else {
         return vec![slint::Image::default()];
@@ -113,14 +122,34 @@ fn compose_idle(stacks: &[&[IdleLayer]], flip: bool, min_height: usize) -> Vec<s
         .iter()
         .flat_map(|s| s.iter())
         .filter(|p| p.image.width > 0 && p.image.height > 0);
-    let Some(left) = bounds.clone().map(|p| p.x).min() else {
+    let Some(min_x) = bounds.clone().map(|p| p.x).min() else {
         return vec![slint::Image::default()];
     };
-    let top = bounds.clone().map(|p| p.y).min().unwrap();
-    let right = bounds.clone().map(|p| p.x + p.image.width as i32).max().unwrap();
-    let bottom = bounds.map(|p| p.y + p.image.height as i32).max().unwrap();
-    let width = (right - left) as usize;
-    let height = min_height.max((bottom - top) as usize);
+    let min_y = bounds.clone().map(|p| p.y).min().unwrap();
+    let max_x = bounds.clone().map(|p| p.x + p.image.width as i32).max().unwrap();
+    let max_y = bounds.map(|p| p.y + p.image.height as i32).max().unwrap();
+    let (left, top, width, height) = match anchor {
+        Some(a) => {
+            let top = a.top.min(min_y);
+            let bottom = a.bottom.max(max_y);
+            let height = (bottom - top) as usize;
+            let max_w = ((height * a.slot_w) / a.slot_h) as i32;
+            let need_half = (-min_x).max(max_x);
+            let (left, right) = if 2 * need_half <= max_w {
+                (-need_half, need_half)
+            } else {
+                let w_box = max_w.max(max_x - min_x);
+                let left = (-(w_box / 2)).clamp(max_x - w_box, min_x);
+                (left, left + w_box)
+            };
+            (left, top, (right - left) as usize, height)
+        }
+        None => {
+            let width = (max_x - min_x) as usize;
+            let height = min_height.max((max_y - min_y) as usize);
+            (min_x, max_y - height as i32, width, height)
+        }
+    };
     // A single-pose layer holds still across the entire cycle of any animated layers.
     let duration = |parts: &[IdleLayer]| if parts.len() <= 1 { 1 } else { parts.iter().map(|p| p.ticks).sum::<usize>().max(1) };
     let ticks = bounded_cycle(all_layers.iter().map(|s| duration(s)));
@@ -143,7 +172,7 @@ fn compose_idle(stacks: &[&[IdleLayer]], flip: bool, min_height: usize) -> Vec<s
                 }
                 let w = part.image.width as usize;
                 let x = (part.x - left) as usize;
-                let y = height - (bottom - part.y) as usize;
+                let y = (part.y - top) as usize;
                 for (i, pixel) in part.image.rgba.chunks_exact(4).enumerate() {
                     if pixel[3] != 0 {
                         let col = x + i % w;
@@ -231,14 +260,14 @@ impl Pictures {
             return ModelRc::new(VecModel::from(vec![self.shown(face)]));
         };
         self.idle(IdlePose {
-            sprite, anim, palette, blade: None, flip: false, ground_shadow: true,
+            sprite, anim, palette, blade: None, flip: false, ground_shadow: false,
             min_height: self.sprite_preview_height().unwrap_or(0),
         })
     }
 
-    /// Full multi-layer battle idle animation for an EXE4.5 operator, anchored
-    /// to [`EXE45_IDLE_BASELINE`] so regular-height navis share one scale while
-    /// extreme tall outliers (FireMan, KnightMan) expand cleanly.
+    /// Full multi-layer battle idle animation for an EXE4.5 operator, including
+    /// its ground shadow and anchored to [`EXE45_PANEL_ANCHOR`] so feet,
+    /// hovering height, and horizontal centers match battle panel positions.
     fn exe45_navi_idle(&self, navi: NaviHandle) -> ModelRc<slint::Image> {
         if let Some(frames) = self.exe45_idle.borrow().get(&navi) {
             return frames.clone();
@@ -247,33 +276,42 @@ impl Pictures {
         let graphics = self.graphics.view();
         let body_sprite = content.navi(navi).sprite;
         let key = &content.defs.navi(navi).key;
-        let frames = match pictures::idle_layers(&graphics, content, body_sprite, 0, 0, true) {
-            Some(body) => {
-                let mut behind: Vec<Vec<IdleLayer>> = Vec::new();
-                let mut front: Vec<Vec<IdleLayer>> = Vec::new();
-                for &(sprite_key, dy, is_behind) in exe45_idle_overlays(key) {
-                    let Some(id) = content.assets.handle(AssetKind::Sprite, sprite_key).map(SpriteId) else {
-                        continue;
-                    };
-                    let Some(mut layers) = pictures::idle_layers(&graphics, content, id, 0, 0, false) else {
-                        continue;
-                    };
-                    if dy != 0 {
-                        for layer in &mut layers {
-                            layer.y += dy;
-                        }
-                    }
-                    if is_behind {
-                        behind.push(layers);
-                    } else {
-                        front.push(layers);
-                    }
+        let mut behind: Vec<Vec<IdleLayer>> = Vec::new();
+        let mut front: Vec<Vec<IdleLayer>> = Vec::new();
+        for &(sprite_key, dy, is_behind) in exe45_idle_overlays(key) {
+            let Some(id) = content.assets.handle(AssetKind::Sprite, sprite_key).map(SpriteId) else {
+                continue;
+            };
+            let Some(mut layers) = pictures::idle_layers(&graphics, content, id, 0, 0, false) else {
+                continue;
+            };
+            if dy != 0 {
+                for layer in &mut layers {
+                    layer.y += dy;
                 }
-                let mut stacks: Vec<&[IdleLayer]> = Vec::with_capacity(behind.len() + 1 + front.len());
+            }
+            if is_behind {
+                behind.push(layers);
+            } else {
+                front.push(layers);
+            }
+        }
+        let has_behind = !behind.is_empty();
+        let shadow = if has_behind {
+            pictures::shadow_layers(&graphics, content, body_sprite, 0, 0).unwrap_or_default()
+        } else {
+            Vec::new()
+        };
+        let frames = match pictures::idle_layers(&graphics, content, body_sprite, 0, 0, has_behind) {
+            Some(body) => {
+                let mut stacks: Vec<&[IdleLayer]> = Vec::with_capacity(usize::from(!shadow.is_empty()) + behind.len() + 1 + front.len());
+                if !shadow.is_empty() {
+                    stacks.push(&shadow);
+                }
                 stacks.extend(behind.iter().map(Vec::as_slice));
                 stacks.push(&body);
                 stacks.extend(front.iter().map(Vec::as_slice));
-                compose_idle(&stacks, false, EXE45_IDLE_BASELINE)
+                compose_idle(&stacks, false, 0, Some(EXE45_PANEL_ANCHOR))
             }
             None => vec![self.navi(navi)],
         };
@@ -291,7 +329,7 @@ impl Pictures {
         let frames = match layers(pose.sprite, pose.ground_shadow) {
             Some(body) => {
                 let blade = pose.blade.and_then(|s| layers(s, false)).unwrap_or_default();
-                compose_idle(&[&body, &blade], pose.flip, pose.min_height)
+                compose_idle(&[&body, &blade], pose.flip, pose.min_height, None)
             }
             None => vec![slint::Image::default()],
         };
@@ -312,7 +350,7 @@ impl Pictures {
         let mut max_h = capabilities::for_game(content.game()).min_sprite_preview_height;
         for f in &content.defs.forms {
             let f = &f.record;
-            if let Some(img) = pictures::sprite_frame(&graphics, content, f.sprite, f.idle_anim, f.palette) {
+            if let Some(img) = pictures::sprite_frame_with_shadow_anchored(&graphics, content, f.sprite, f.idle_anim, f.palette, None) {
                 max_h = max_h.max(img.height as usize);
             }
         }
@@ -432,7 +470,7 @@ impl Pictures {
                 let form_handle = saito_match::Side::fresh_stats(content, navi).starting_form;
                 self.plain_face(form_handle).or_else(|| {
                     let form = content.form(form_handle);
-                    pictures::sprite_frame_anchored(&graphics, content, form.sprite, form.idle_anim, form.palette, self.sprite_preview_height())
+                    pictures::sprite_frame_with_shadow_anchored(&graphics, content, form.sprite, form.idle_anim, form.palette, self.sprite_preview_height())
                 })
             }))
         };
@@ -453,7 +491,7 @@ impl Pictures {
             Face::Form(form, emotion, 0) if emotion == self.ready.content().rules().emotion.name(Default::default()) => self.face(*form),
             Face::Form(form, emotion, variant) => kept(&self.shown, face.clone(), || pictures::face(&self.graphics.view(), self.ready.content(), *form, emotion, *variant)),
             Face::Sprite(sprite, anim, palette) => kept(&self.shown, face.clone(), || {
-                pictures::sprite_frame_anchored(&self.graphics.view(), self.ready.content(), *sprite, *anim, *palette, self.sprite_preview_height())
+                pictures::sprite_frame_with_shadow_anchored(&self.graphics.view(), self.ready.content(), *sprite, *anim, *palette, self.sprite_preview_height())
             }),
         }
     }
@@ -468,7 +506,7 @@ mod tests {
         let pixel = |x, y, color, ticks| IdleLayer {
             x, y, ticks, image: Image { width: 1, height: 1, rgba: vec![color, 0, 0, 255] },
         };
-        let frames = compose_idle(&[&[pixel(1, 0, 1, 1)], &[pixel(-1, -1, 2, 2), pixel(0, -1, 3, 1)]], true, 3);
+        let frames = compose_idle(&[&[pixel(1, 0, 1, 1)], &[pixel(-1, -1, 2, 2), pixel(0, -1, 3, 1)]], true, 3, None);
         assert_eq!(frames.len(), 3);
         for (tick, frame) in frames.iter().enumerate() {
             let rgba = frame.to_rgba8().unwrap();
@@ -487,7 +525,7 @@ mod tests {
         let back = [pixel(0, 0, 10, 2), pixel(0, 0, 20, 2)]; // 4 ticks
         let body = [pixel(0, 0, 99, 1)]; // static, covers back at (0, 0)
         let front = [pixel(0, -1, 30, 3), pixel(0, -1, 40, 3)]; // 6 ticks
-        let frames = compose_idle(&[&back, &body, &front], false, 2);
+        let frames = compose_idle(&[&back, &body, &front], false, 2, None);
         // lcm(4, 6) = 12 ticks
         assert_eq!(frames.len(), 12);
         for (tick, frame) in frames.iter().enumerate() {
@@ -505,6 +543,25 @@ mod tests {
         assert_eq!(bounded_cycle([44, 12]), 132);
         assert_eq!(bounded_cycle([97, 101, 103]), 103);
         assert_eq!(bounded_cycle([1000, 3]), MAX_IDLE_TICKS);
+    }
+
+    #[test]
+    fn panel_anchor_aligns_ground_plane_and_centers_battle_origin() {
+        let pixel = |x, y, color| IdleLayer {
+            x,
+            y,
+            ticks: 1,
+            image: Image { width: 1, height: 1, rgba: vec![color, 0, 0, 255] },
+        };
+        let anchor = PanelAnchor { top: -20, bottom: 5, slot_w: 108, slot_h: 110 };
+        // Asymmetric sprite (left overhang x = -8, right x = 2) still centers battle origin x = 0.
+        let frames = compose_idle(&[&[pixel(-8, -10, 11), pixel(2, 0, 22)][..1], &[pixel(2, 0, 22)]], false, 0, Some(anchor));
+        let rgba = frames[0].to_rgba8().unwrap();
+        assert_eq!((rgba.width(), rgba.height()), (16, 25));
+        // Battle origin y = 0 sits at row (0 - top) = 20; x = 2 sits at col (2 - (-8)) = 10.
+        assert_eq!(rgba.as_slice()[20 * 16 + 10].r, 22);
+        // x = -8, y = -10 sits at row 10, col 0.
+        assert_eq!(rgba.as_slice()[10 * 16].r, 11);
     }
 
     #[test]
@@ -536,7 +593,8 @@ mod tests {
             let idle = pictures.navi_idle(&Face::Navi(navi));
             assert!(idle.row_count() >= 1, "{key}");
             let first = idle.row_data(0).unwrap();
-            assert!(first.size().height >= EXE45_IDLE_BASELINE as u32, "{key}: {:?}", first.size());
+            let baseline = (EXE45_PANEL_ANCHOR.bottom - EXE45_PANEL_ANCHOR.top) as u32;
+            assert!(first.size().height >= baseline, "{key}: {:?}", first.size());
             if key == "aquaman" {
                 assert_eq!(idle.row_count(), 132, "aquaman body(44) + spout(12) LCM");
             }
@@ -557,19 +615,22 @@ mod tests {
     fn navi_idle_plays_the_rom_blinks_and_holds_single_pose_styles() {
         use saito_frontend::game;
         use slint::Model;
-        for id in ["exe1", "exe2", "oss"] {
+        for id in ["exe1", "exe2", "exe3", "oss"] {
             let loaded = game::load(id, &game::Options { sound: false, ..Default::default() }).unwrap();
             let games = crate::games::Games::read_of(vec![(id, loaded)]);
             let pictures = Pictures::new(games.read(id).unwrap());
+            assert_eq!(pictures.sprite_preview_height(), Some(50), "{id}");
             for form in &pictures.ready.content().defs.forms {
                 let f = &form.record;
                 let face = Face::Sprite(f.sprite, f.idle_anim, f.palette);
                 let frames = pictures.navi_idle(&face);
-                let blink = id != "exe2" || f.idle_anim == 0;
-                assert_eq!(frames.row_count(), if blink { 148 } else { 1 }, "{id} {face:?}");
+                let blink = id == "exe1" || id == "oss" || (id == "exe2" && f.idle_anim == 0);
+                if id != "exe3" {
+                    assert_eq!(frames.row_count(), if blink { 148 } else { 1 }, "{id} {face:?}");
+                }
                 let at = |t| frames.row_data(t).unwrap().to_rgba8().unwrap();
                 let open = at(0);
-                assert_eq!(open.as_bytes(), pictures.shown(&face).to_rgba8().unwrap().as_bytes());
+                assert_eq!(open.as_bytes(), pictures.shown(&face).to_rgba8().unwrap().as_bytes(), "{id} {face:?}");
                 if blink {
                     assert_eq!(open.as_bytes(), at(79).as_bytes());
                     assert_ne!(open.as_bytes(), at(82).as_bytes());
