@@ -241,12 +241,11 @@ pub fn sheet_for(shell: &Shell, kit: &Kit, label: &str, name: &str, side: &Side,
     let names = Names::of(kit.content(), &graphics);
     let words = Words { ui: &ui, kit, names: &names, i18n: &shell.i18n };
     let hd = shell.settings.hd_chip_art;
-    let sharp = shell.settings.sharp_hud;
     if let Some(rank) = random_rank {
         return sheet_random(&words, label, name, side, rank, hd);
     }
     let _timing = super::Timing::start("overview");
-    kit.with_checked(side, |checked| sheet_of(&words, label, name, side, checked, hd, sharp))
+    kit.with_checked(side, |checked| sheet_of(&words, label, name, side, checked, hd))
 }
 
 fn sheet_random(words: &Words, label: &str, name: &str, side: &Side, rank: saito_match::RandomRank, hd: bool) -> BuildSheet {
@@ -349,7 +348,7 @@ pub fn overview_stats(words: &Words, overview: Option<&Overview>) -> Vec<StatLin
 }
 
 /// [`sheet`], of a build already checked.
-pub fn sheet_of(words: &Words, label: &str, name: &str, side: &Side, checked: &mut Checked, hd: bool, sharp: bool) -> BuildSheet {
+pub fn sheet_of(words: &Words, label: &str, name: &str, side: &Side, checked: &mut Checked, hd: bool) -> BuildSheet {
     let (kit, names) = (words.kit, words.names);
     let content = kit.content();
     let navi = side.navi(content);
@@ -424,7 +423,7 @@ pub fn sheet_of(words: &Words, label: &str, name: &str, side: &Side, checked: &m
         }
         None => Vec::new(),
     };
-    let face = kit.pictures.shown_with_sharp(&kit.pictures.build_face(navi, checked), sharp);
+    let face = kit.pictures.shown(&kit.pictures.build_face(navi, checked));
     let chips: Vec<ChipCell> = (0..folder.chips.len()).map(|i| chip_cell(kit, names, &say, &folder, i, false, hd)).collect();
     BuildSheet {
         label: label.into(),

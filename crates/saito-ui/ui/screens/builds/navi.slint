@@ -113,7 +113,8 @@ export global NaviView {
     // element's icon. (No Attack or Charge: the user, "remove attack and charge from the navi sidebar".)
     in property <string> name;
     in property <[image]> frames;
-    in property <image> compact-face;
+    in property <[image]> compact-frames;
+    in property <image> emblem;
     in property <float> face-offset;
     in property <[StatLine]> stats;
     in property <image> element;
@@ -1353,6 +1354,11 @@ export component NaviTab inherits Rectangle {
     property <length> sideways-body-y: 36px + 8px + root.sideways-toggle-h;
 
     property <length> pad: 16px;
+    property <bool> has-emblem: NaviView.emblem.width > 0;
+    property <bool> vector-emblem: NaviView.emblem.width >= 128 && NaviView.emblem.width == NaviView.emblem.height;
+    property <length> emblem-size: !root.has-emblem ? 0px : Theme.handheld ? 32px : (root.vector-emblem ? 36px : 32px);
+    property <length> emblem-right: Theme.phone ? 24px : 0px;
+    property <length> name-right-reserve: root.has-emblem ? root.emblem-right + root.emblem-size + 8px : (Theme.phone ? 20px : 0px);
     property <bool> large-sprite: NaviView.frames.length > 0 && NaviView.frames[0].height > 64 && NaviView.frames[0].height * 2 > NaviView.frames[0].width;
     property <length> facts-x: root.panel-x + (Theme.handheld ? 96px : root.large-sprite ? 136px : 128px);
     property <length> facts-y: Theme.phone ? 16px : 12px;
@@ -1500,8 +1506,8 @@ export component NaviTab inherits Rectangle {
         x: root.panel-x + 1px;
         width: root.panel-width - 2px;
         height: root.header-h;
-        face: NaviView.compact-face.width > 0 ? NaviView.compact-face : Idle.frame(NaviView.frames);
-        offset: NaviView.compact-face.width > 0 ? 0 : NaviView.face-offset;
+        face: NaviView.compact-frames.length > 0 ? Idle.frame(NaviView.compact-frames) : Idle.frame(NaviView.frames);
+        offset: NaviView.compact-frames.length > 0 ? 0 : NaviView.face-offset;
     }
 
     // (On a phone the navi's card, its face and its facts, opens the grid's sheet: tinted while pressed, an arrow at
@@ -1532,10 +1538,20 @@ export component NaviTab inherits Rectangle {
         image-rendering: pixelated;
     }
 
+    if root.has-emblem: Image {
+        x: root.panel-x + root.panel-width - root.pad - root.emblem-right - root.emblem-size;
+        y: root.facts-y;
+        width: root.emblem-size;
+        height: root.emblem-size;
+        source: NaviView.emblem;
+        image-fit: contain;
+        image-rendering: root.vector-emblem ? smooth : pixelated;
+    }
+
     Text {
         x: root.facts-x;
         y: root.facts-y;
-        width: root.panel-x + root.panel-width - root.pad - self.x - (Theme.phone ? 20px : 0px);
+        width: max(0px, root.panel-x + root.panel-width - root.pad - self.x - root.name-right-reserve);
         height: 20px;
         text: NaviView.name;
         color: Theme.text;

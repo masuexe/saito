@@ -155,8 +155,13 @@ impl Tab for Navi {
         let face = kit.pictures.build_face(chosen, &draft.checked);
         let frames = kit.pictures.navi_idle(&face);
         let sharp = shell.settings.sharp_hud;
-        let compact_face = if content.game() == "exe45" {
-            kit.pictures.shown_with_sharp(&face, sharp)
+        let compact_frames = if content.game() == "exe45" {
+            kit.pictures.navi_portrait_idle(chosen)
+        } else {
+            ModelRc::new(VecModel::default())
+        };
+        let emblem = if content.game() == "exe45" {
+            kit.pictures.navi_with_sharp(chosen, sharp)
         } else {
             Default::default()
         };
@@ -386,7 +391,8 @@ impl Tab for Navi {
         view.set_ruleset_missing(missing);
         view.set_face_offset(crate::builds::overview::mugshot_offset(&frames.row_data(0).unwrap_or_default()));
         view.set_frames(frames);
-        view.set_compact_face(compact_face);
+        view.set_compact_frames(compact_frames);
+        view.set_emblem(emblem);
         let element = draft
             .checked
             .stats()

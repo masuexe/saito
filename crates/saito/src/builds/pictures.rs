@@ -38,6 +38,8 @@ pub struct Pictures {
     hd_elements: Cell<bool>,
     faces: RefCell<HashMap<FormHandle, slint::Image>>,
     navis: RefCell<HashMap<NaviHandle, slint::Image>>,
+    portraits: RefCell<HashMap<NaviHandle, slint::Image>>,
+    portrait_idle: RefCell<HashMap<NaviHandle, ModelRc<slint::Image>>>,
     sharp_emblems: Cell<bool>,
     shown: RefCell<HashMap<Face, slint::Image>>,
     preview_height: Cell<Option<usize>>,
@@ -240,6 +242,8 @@ impl Pictures {
             hd_elements: Cell::new(false),
             faces: Default::default(),
             navis: Default::default(),
+            portraits: Default::default(),
+            portrait_idle: Default::default(),
             sharp_emblems: Cell::new(false),
             shown: Default::default(),
             preview_height: Cell::new(None),
@@ -478,16 +482,38 @@ impl Pictures {
         img
     }
 
-    /// The face the emotion window shows as a round starts (`saito_match::build::Checked::face`): a form's
-    /// for an emotion, a navi's own, or its battle sprite preview.
-    pub fn shown(&self, face: &Face) -> slint::Image {
-        self.shown_with_sharp(face, false)
+    /// A navi's dialogue portrait (`40×48` in EXE4.5), falling back to its emblem/face.
+    pub fn navi_portrait(&self, navi: NaviHandle) -> slint::Image {
+        if let Some(i) = self.portraits.borrow().get(&navi) {
+            return i.clone();
+        }
+        let img = pictures::navi_portrait(&self.graphics.view(), self.ready.content(), navi)
+            .map(|p| image(Some(p)))
+            .unwrap_or_else(|| self.navi(navi));
+        self.portraits.borrow_mut().insert(navi, img.clone());
+        img
     }
 
-    /// Like [`shown`], using vectorized emblems in EXE4.5 when `sharp` is true.
-    pub fn shown_with_sharp(&self, face: &Face, sharp: bool) -> slint::Image {
+    /// Looping idle blink animation for a navi's dialogue portrait (`40×48` in EXE4.5).
+    pub fn navi_portrait_idle(&self, navi: NaviHandle) -> ModelRc<slint::Image> {
+        if let Some(frames) = self.portrait_idle.borrow().get(&navi) {
+            return frames.clone();
+        }
+        let frames = match pictures::navi_portrait_layers(&self.graphics.view(), self.ready.content(), navi) {
+            Some(layers) => compose_idle(&[&layers], false, 0, None),
+            None => vec![self.navi_portrait(navi)],
+        };
+        let frames = ModelRc::new(VecModel::from(frames));
+        self.portrait_idle.borrow_mut().insert(navi, frames.clone());
+        frames
+    }
+
+    /// The face the emotion window shows as a round starts (`saito_match::build::Checked::face`): a form's
+    /// for an emotion, a navi's own (`40×48` dialogue portrait in EXE4.5), or its battle sprite preview.
+    pub fn shown(&self, face: &Face) -> slint::Image {
         match face {
-            Face::Navi(n) => self.navi_with_sharp(*n, sharp),
+            Face::Navi(n) if self.ready.content().game() == "exe45" => self.navi_portrait(*n),
+            Face::Navi(n) => self.navi(*n),
             Face::Form(form, emotion, 0) if emotion == self.ready.content().rules().emotion.name(Default::default()) => self.face(*form),
             Face::Form(form, emotion, variant) => kept(&self.shown, face.clone(), || pictures::face(&self.graphics.view(), self.ready.content(), *form, emotion, *variant)),
             Face::Sprite(sprite, anim, palette) => kept(&self.shown, face.clone(), || {
@@ -588,6 +614,21 @@ mod tests {
             // Sharp mode loads vectorized 128×128 emblem SVG for every operator.
             let sharp = pictures.navi_with_sharp(navi, true);
             assert_eq!((sharp.size().width, sharp.size().height), (128, 128), "{key}");
+
+            // Build overviews / PortraitPlate show the original 40×48 dialogue portrait (+ idle blink frames).
+            let portrait = pictures.shown(&Face::Navi(navi)).to_rgba8().unwrap();
+            assert_eq!((portrait.width(), portrait.height()), (40, 48), "{key}");
+            let portrait_idle = pictures.navi_portrait_idle(navi);
+            assert!(portrait_idle.row_count() >= 1, "{key}");
+            let first_portrait = portrait_idle.row_data(0).unwrap().to_rgba8().unwrap();
+            assert_eq!((first_portrait.width(), first_portrait.height()), (40, 48), "{key}");
+            if key == "megaman" {
+                assert!(portrait_idle.row_count() > 49, "megaman portrait must include idle blink loop");
+                let closed = portrait_idle.row_data(42).unwrap().to_rgba8().unwrap();
+                let reopened = portrait_idle.row_data(49).unwrap().to_rgba8().unwrap();
+                assert_ne!(first_portrait.as_bytes(), closed.as_bytes(), "megaman portrait must blink at tick 42");
+                assert_eq!(first_portrait.as_bytes(), reopened.as_bytes(), "megaman portrait must reopen by tick 49");
+            }
 
             // Battle idle preview covers all 21 operators with baseline >= 74 and multi-layer overlays.
             let idle = pictures.navi_idle(&Face::Navi(navi));
