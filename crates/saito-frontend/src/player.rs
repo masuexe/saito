@@ -969,7 +969,15 @@ impl Player {
                 self.chip_action = None;
             }
             let next_phase = self.local_tactics().map(|st| st.phase);
-            if phase != next_phase {
+            let same_screen = phase == next_phase
+                || matches!(
+                    (phase, next_phase),
+                    (
+                        Some(saito_battle::tactics::TacticsPhase::OpponentPrompt { .. }),
+                        Some(saito_battle::tactics::TacticsPhase::OpponentPrompt { .. }),
+                    )
+                );
+            if !same_screen {
                 use saito_battle::tactics::TacticsPhase;
                 self.reset_pointer();
                 if matches!(phase, Some(TacticsPhase::Target | TacticsPhase::Distance))
@@ -1300,6 +1308,7 @@ impl Player {
         self.renderer.set_custom_peek(self.pointer.peek_scroll());
         self.renderer.set_tactics_distance_preview(self.tactics_input.distance_preview());
         self.renderer.set_tactics_target_preview(self.tactics_input.target_preview());
+        self.renderer.set_tactics_prompt_preview(self.tactics_input.prompt_preview());
         let frame = self.renderer.render(&self.session.battle, self.session.driver.layers());
         self.tactics_input.mark_rendered(&mut self.pointer);
         frame
@@ -1606,6 +1615,7 @@ mod tests {
         }
         let mut assets = saito_assets::Bundle::default();
         assets.hud.real_op_bar = Some(Default::default());
+        assets.hud.chatbox.tiles.pixels = vec![0; 64];
         let mut menu = saito_assets::TacticsScreen::default();
         menu.window_tiles.pixels = vec![0; 64];
         // A solid arrow in all three animation frames for pixel assertions.
@@ -2294,6 +2304,130 @@ mod tests {
         assert!(p.tick(0));
         assert_eq!(p.local_tactics().map(|s| s.phase), Some(TacticsPhase::Waiting));
         assert_eq!(p.tactics_back_state(), TacticsBack::Unhandled);
+    }
+
+    #[test]
+    fn tactics_opponent_prompt_hover_click_and_cancel() {
+        use crate::pointer::{PointerButton, PointerEvent, PointerKind::*};
+        use saito_battle::tactics::{TacticsPhase, TacticsScreenState};
+        use saito_render::tactics::Choice;
+
+        let click = |p: &mut Player, x, y| {
+            for kind in [Down, Up] {
+                p.point(PointerEvent { kind, button: PointerButton::Primary, x, y });
+            }
+        };
+        let right_click = |p: &mut Player, x, y| {
+            p.point(PointerEvent { kind: Down, button: PointerButton::Secondary, x, y });
+            p.point(PointerEvent { kind: Up, button: PointerButton::Secondary, x, y });
+        };
+        let open_prompt = |delay| {
+            let mut p = operation_bar(delay);
+            p.session.battle.tactics = Some(TacticsScreenState::open(&p.session.battle, 0b1100));
+            p.session.battle.fight.state = saito_battle::battle::fight::TACTICS;
+            p.frame();
+            assert!(p.takes_pointer());
+            assert_eq!(p.local_tactics().map(|s| s.phase), Some(TacticsPhase::OpponentPrompt { choice: 0 }));
+            p
+        };
+        let hit_center = |p: &mut Player, choice: Choice| {
+            let rect = p
+                .renderer()
+                .tactics_targets()
+                .iter()
+                .find_map(|&(c, r)| (c == choice).then_some(r))
+                .expect("prompt option hitbox");
+            ((rect.x + rect.w / 2) as f32, (rect.y + rect.h / 2) as f32)
+        };
+        // In 320x200 (CENTER origin = (40, 20)), Yes cursor is at (95, 156) and No cursor is at (171, 156).
+        let cursor_choices = |p: &mut Player| {
+            let frame = p.frame();
+            [(0u8, 95usize), (1u8, 171usize)]
+                .into_iter()
+                .filter_map(|(choice, x)| (frame.pixels[160 * frame.size.width + x + 4] == 0x51AF).then_some(choice))
+                .collect::<Vec<_>>()
+        };
+
+        for delay in [0, 3] {
+            // 1. Hover previews immediately, settles without confirming, and clicking Yes opens chained Target.
+            let mut p = open_prompt(delay);
+            let (yes_x, yes_y) = hit_center(&mut p, Choice::OpponentPrompt(0));
+            let (no_x, no_y) = hit_center(&mut p, Choice::OpponentPrompt(1));
+            assert_eq!(cursor_choices(&mut p), [0]);
+
+            // Hovering No previews immediately and steps underlying choice to 1 without confirming.
+            p.point(PointerEvent { kind: Moved, button: PointerButton::Primary, x: no_x, y: no_y });
+            assert!(p.pointer_on_target());
+            assert_eq!(cursor_choices(&mut p), [1]);
+            for _ in 0..16 {
+                assert!(p.tick(0));
+                assert_eq!(p.last_effective_buttons() & keys::A, 0);
+            }
+            assert_eq!(p.local_tactics().map(|s| s.phase), Some(TacticsPhase::OpponentPrompt { choice: 1 }));
+
+            // Dead space inside the chatbox (portrait / prompt question) shows arrow cursor and does not cancel.
+            p.point(PointerEvent { kind: Moved, button: PointerButton::Primary, x: 120.0, y: 130.0 });
+            assert!(!p.pointer_on_target());
+            click(&mut p, 120.0, 130.0);
+            for _ in 0..10 {
+                assert!(p.tick(0));
+            }
+            assert_eq!(p.local_tactics().map(|s| s.phase), Some(TacticsPhase::OpponentPrompt { choice: 1 }));
+
+            // Clicking Yes from choice == 1 steps left and confirms -> chained Target (mask == 3).
+            click(&mut p, yes_x, yes_y);
+            wait_for_tactics(&mut p, TacticsPhase::Target);
+            assert_eq!(p.local_tactics().unwrap().mask, 3);
+
+            // 2. Clicking No directly from choice == 0 steps right and confirms -> Waiting.
+            let mut p = open_prompt(delay);
+            let (no_x, no_y) = hit_center(&mut p, Choice::OpponentPrompt(1));
+            click(&mut p, no_x, no_y);
+            for _ in 0..24 {
+                if p.local_tactics().is_some_and(|s| s.phase == TacticsPhase::Waiting) {
+                    break;
+                }
+                assert!(p.tick(0));
+            }
+            assert_eq!(p.local_tactics().map(|s| s.phase), Some(TacticsPhase::Waiting));
+
+            // 3. Hovering No + fresh keyboard A confirms No -> Waiting (even before cursor catches up).
+            let mut p = open_prompt(delay);
+            let (no_x, no_y) = hit_center(&mut p, Choice::OpponentPrompt(1));
+            p.point(PointerEvent { kind: Moved, button: PointerButton::Primary, x: no_x, y: no_y });
+            assert!(p.tick(keys::A));
+            for _ in 0..24 {
+                if p.local_tactics().is_some_and(|s| s.phase == TacticsPhase::Waiting) {
+                    break;
+                }
+                assert!(p.tick(0));
+            }
+            assert_eq!(p.local_tactics().map(|s| s.phase), Some(TacticsPhase::Waiting));
+
+            // 4. Blank click outside the chatbox (above y = cy + 96 = 116) cancels -> Waiting.
+            let mut p = open_prompt(delay);
+            p.point(PointerEvent { kind: Moved, button: PointerButton::Primary, x: 160.0, y: 50.0 });
+            assert!(!p.pointer_on_target());
+            click(&mut p, 160.0, 50.0);
+            for _ in 0..16 {
+                if p.local_tactics().is_some_and(|s| s.phase == TacticsPhase::Waiting) {
+                    break;
+                }
+                assert!(p.tick(0));
+            }
+            assert_eq!(p.local_tactics().map(|s| s.phase), Some(TacticsPhase::Waiting));
+
+            // 5. Right-click inside the chatbox cancels -> Waiting.
+            let mut p = open_prompt(delay);
+            right_click(&mut p, 120.0, 130.0);
+            for _ in 0..16 {
+                if p.local_tactics().is_some_and(|s| s.phase == TacticsPhase::Waiting) {
+                    break;
+                }
+                assert!(p.tick(0));
+            }
+            assert_eq!(p.local_tactics().map(|s| s.phase), Some(TacticsPhase::Waiting));
+        }
     }
 
     #[test]

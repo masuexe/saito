@@ -34,6 +34,8 @@ pub enum Choice {
     /// Step the target list by `-1` (previous page) or `+1` (next page).
     TargetPage(i8),
     Distance(u8),
+    /// Link Battle opponent-join prompt (`0` = Yes, `1` = No).
+    OpponentPrompt(u8),
     Chip(u8),
     CloseChip,
 }
@@ -120,6 +122,7 @@ pub(crate) struct HitLayout {
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn hit_boxes(
     b: &Battle,
+    hud: &saito_assets::Hud,
     view: &View,
     size: Size,
     jitter: (i32, i32),
@@ -220,6 +223,22 @@ pub(crate) fn hit_boxes(
                 field_rect: None,
                 viewport: Some(viewport),
                 menu_rect: Some(menu_rect),
+                scroll_rect: None,
+            }
+        }
+        TacticsPhase::OpponentPrompt { .. } => {
+            let (cx, cy) = size.origin(Anchor::CENTER);
+            let (tx, ty) = crate::chatbox::text_at(hud);
+            let yes_x = tx + 20;
+            let no_x = tx + 96;
+            let opt_y = ty + 30;
+            out.push((Choice::OpponentPrompt(0), Rect::new(cx + yes_x - 16, cy + opt_y - 2, 72, 16)));
+            out.push((Choice::OpponentPrompt(1), Rect::new(cx + no_x - 16, cy + opt_y - 2, 76, 16)));
+            HitLayout {
+                field_start: out.len(),
+                field_rect: None,
+                viewport: Some(viewport),
+                menu_rect: Some(Rect::new(cx, cy + 96, 240, 64)),
                 scroll_rect: None,
             }
         }
@@ -360,6 +379,7 @@ pub fn draw<'a>(
     seat: Seat,
     distance_preview: Option<u8>,
     target_preview: Option<ObjectRef>,
+    prompt_preview: Option<u8>,
     view: &View,
     hud_layer: &mut Layer,
     dialogue_layer: &mut Layer,
@@ -403,6 +423,7 @@ pub fn draw<'a>(
                 return;
             }
             let strings = TacticsStrings { opponent_prompt: prompt("opponent", strings.opponent_prompt), ..strings };
+            let choice = if seat.both() { choice } else { prompt_preview.map_or(choice, |p| p.min(1)) };
             draw_opponent_prompt(b, assets, graphics, gfx, menu, choice, st.cursor_frame(), st.portrait_tick.0, &strings, dialogue_layer, list, text, problems);
         }
         TacticsPhase::Opening { to_target } => {
