@@ -894,4 +894,20 @@ mod tests {
         assert!(!show_other_navi_note(&exe6, "exe6", megaman6));
         assert!(show_other_navi_note(&exe6, "exe6", heatman6));
     }
+
+    #[test]
+    fn exe45_overview_omits_redundant_charge_shot_header() {
+        let exe45 = saito_match::testing::exe45_content();
+        let builds = Builds::of(&exe45, "exe45").unwrap();
+        let mut side = builds.new_build(&exe45, "").unwrap();
+        for key in ["megaman", "protoman", "bass"] {
+            let navi = saito_match::ids::navi(&exe45, "exe45", key).unwrap();
+            builds.set_navi(&exe45, &mut side, navi).unwrap();
+            let mut checked = Checked::of(&exe45, "exe45", &side);
+            let overview = checked.overview(&exe45, &side).expect("EXE4.5 overview");
+            assert!(overview.charge_shot.is_none(), "{key}: R/L action choices already list every navi skill");
+            assert!(overview.b_button.is_none());
+            assert!(overview.back_special.is_none());
+        }
+    }
 }
