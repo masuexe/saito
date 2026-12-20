@@ -21,7 +21,7 @@ language = "zh-Hans"
 "aquapower" = { name = "水流力量", description = "一定时间内\n水属性芯片\n攻击力翻倍" }
 "woodpower" = { name = "木之力量", description = "一定时间内\n木属性芯片\n攻击力翻倍" }
 "blackweapon" = { name = "黑暗武器", description = "强化射击能力\n但HP会持续减少" }
-"finalgun" = { name = "终极枪", description = "蓄力后向敌人\n连续射击12次" }
+"finalgun" = { name = "终极枪", description = "集气后向敌人\n连续射击12次" }
 "finalgunshot" = { name = "终极枪", description = "向敌人连续射击" }
 "cannon" = { name = "加农炮", description = "可攻击前方\n1名敌人的\n加农炮" }
 "airshot" = { name = "空气弹", description = "击中时\n敌人将后退1格的\n空气炮" }
@@ -526,8 +526,8 @@ tournament-gold = { name = "锦标赛・金" }
 "soul.woodsoul" = "以木之魂开始"
 
 [builds]
-# BR4J weapon names (080D38A0), using the Chinese patch’s equipment menu.
-# Match WindMan’s pull and KnightMan’s forward strike to the moves in navis/roster.
+# BR4J weapon names (080D38A0), aligned with Legacy Collection zh-Hans where matched.
+# Match WindMan’s pull and KnightMan’s spin/ball slots to the moves in navis/roster.
 "action_r" = "R 键行动"
 "action_r.buster" = "子弹"
 "action_r.charge" = "集气射击"
@@ -538,8 +538,8 @@ tournament-gold = { name = "锦标赛・金" }
 "action_l.shield" = "盾"
 "megaman.action_r.buster" = "洛克炮"
 "megaman.action_l.buster" = "洛克炮"
-"roll.action_r.charge" = "萝露箭"
-"roll.action_l.charge" = "萝露箭"
+"roll.action_r.charge" = "萝露之箭"
+"roll.action_l.charge" = "萝露之箭"
 "roll.action_r.shield" = "防护罩"
 "roll.action_l.shield" = "防护罩"
 "gutsman.action_r.charge" = "气力锤"
@@ -560,14 +560,14 @@ tournament-gold = { name = "锦标赛・金" }
 "protoman.action_l.charge" = "长剑"
 "numberman.action_r.charge" = "骰子炸弹"
 "numberman.action_l.charge" = "骰子炸弹"
-"metalman.action_r.buster" = "破碎飞弹"
-"metalman.action_l.buster" = "破碎飞弹"
-"metalman.action_r.charge" = "金属刀片"
-"metalman.action_l.charge" = "金属刀片"
+"metalman.action_r.buster" = "破碎子弹"
+"metalman.action_l.buster" = "破碎子弹"
+"metalman.action_r.charge" = "金属刃"
+"metalman.action_l.charge" = "金属刃"
 "metalman.action_r.shield" = "金属拳"
 "metalman.action_l.shield" = "金属拳"
-"junkman.action_r.charge" = "废铁压缩"
-"junkman.action_l.charge" = "废铁压缩"
+"junkman.action_r.charge" = "废铁重压"
+"junkman.action_l.charge" = "废铁重压"
 "junkman.action_r.shield" = "骚灵"
 "junkman.action_l.shield" = "骚灵"
 "aquaman.action_r.charge" = "水管"
@@ -582,10 +582,10 @@ tournament-gold = { name = "锦标赛・金" }
 "shadowman.action_l.charge" = "手里剑"
 "shadowman.action_r.shield" = "隐身"
 "shadowman.action_l.shield" = "隐身"
-"knightman.action_r.charge" = "粉碎球"
-"knightman.action_l.charge" = "粉碎球"
-"knightman.action_r.shield" = "皇家旋风"
-"knightman.action_l.shield" = "皇家旋风"
+"knightman.action_r.charge" = "皇家碎裂球"
+"knightman.action_l.charge" = "皇家碎裂球"
+"knightman.action_r.shield" = "王国粉碎者"
+"knightman.action_l.shield" = "王国粉碎者"
 "napalmman.action_r.charge" = "烧夷炸弹"
 "napalmman.action_l.charge" = "烧夷炸弹"
 "napalmman.action_r.shield" = "火焰炸弹"
@@ -787,7 +787,7 @@ tournament-gold = { name = "锦标赛・金" }
 
 [abilities]
 "charge_shot.buster" = "集气射击"
-"charge_shot.roll" = "萝露箭"
+"charge_shot.roll" = "萝露之箭"
 "charge_shot.gutsman" = "气力锤"
 "charge_shot.windman" = "吸风"
 "charge_shot.searchman" = "狙击枪"
@@ -795,13 +795,13 @@ tournament-gold = { name = "锦标赛・金" }
 "charge_shot.thunderman" = "闪电霹雳"
 "charge_shot.protoman" = "长剑"
 "charge_shot.numberman" = "骰子炸弹"
-"charge_shot.metalman" = "金属刀片"
-"charge_shot.junkman" = "废铁压缩"
+"charge_shot.metalman" = "金属刃"
+"charge_shot.junkman" = "废铁重压"
 "charge_shot.aquaman" = "水管"
 "charge_shot.woodman" = "死亡森林"
 "charge_shot.starman" = "闪耀流星"
 "charge_shot.shadowman" = "手里剑"
-"charge_shot.knightman" = "粉碎球"
+"charge_shot.knightman" = "皇家碎裂球"
 "charge_shot.napalmman" = "烧夷炸弹"
 "charge_shot.iceman" = "结冻炸弹"
 "charge_shot.elecman" = "雷电球"
