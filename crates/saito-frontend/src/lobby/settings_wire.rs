@@ -79,8 +79,11 @@ impl Settings {
         if self.dark_cut_in_fix && caps.dark_cut_in_fix {
             w.put(&0x41u8);
         }
-        if self.cut_in_enabled && caps.cut_in_toggle {
+        if self.cut_in_enabled && caps.cut_in_toggle && !caps.legacy_cut_in {
             w.put(&0x4Bu8);
+        } else if caps.legacy_cut_in && !self.cut_in_enabled {
+            // Explicit off so older clients reject a rule they cannot simulate.
+            w.put(&0x60u8);
         }
         if self.prism_flash && caps.prism_flash_toggle {
             w.put(&0x4Du8);
@@ -252,7 +255,8 @@ impl Settings {
         let mut cs_prob_fix = saito_match::CsProbFix::NONE;
         let mut all_guard_disabled = false;
         let mut dark_cut_in_fix = false;
-        let mut cut_in_enabled = false;
+        let caps = saito_match::capabilities::for_game(&game);
+        let mut cut_in_enabled = caps.legacy_cut_in; // Legacy EXE1 rooms always enabled it.
         let mut prism_flash = false;
         let mut balloon_999 = false;
         let mut dimming_counter = saito_match::DimmingCounterMode::TimingGuard;
@@ -330,10 +334,12 @@ impl Settings {
                 }
                 dark_cut_in_fix = true;
             } else if v == 0x4B {
-                if !saito_match::capabilities::for_game(&game).cut_in_toggle {
+                if !caps.cut_in_toggle || caps.legacy_cut_in {
                     return Err(format!("cut-in option is not supported for {game}"));
                 }
                 cut_in_enabled = true;
+            } else if v == 0x60 && caps.legacy_cut_in {
+                cut_in_enabled = false;
             } else if v == 0x4D {
                 if !saito_match::capabilities::for_game(&game).prism_flash_toggle {
                     return Err(format!("prism flash option is not supported for {game}"));
