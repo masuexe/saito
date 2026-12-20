@@ -478,6 +478,46 @@ fn idle_layers_slice(
     Some(vec![draw(frames.first()?)?])
 }
 
+/// A navi's dialogue portrait (`run_message.portrait`, 40×48 in EXE4.5), still
+/// frame 0 in exact portrait painter's order (first part behind, last part in front).
+pub fn navi_portrait(graphics: &Graphics, c: &Content, navi: saito_content_api::NaviHandle) -> Option<Image> {
+    let sprite = c.navi(navi).run_message.portrait?;
+    let sheet = crate::lookups::sprite(graphics, c, sprite, &|| "for a portrait preview".into(), &mut Problems::default())?;
+    let frame = sheet.animations.first().and_then(|a| a.first())?;
+    draw_portrait_frame(sheet, frame).map(|(img, _, _)| img)
+}
+
+/// All frames of a navi's looping idle portrait animation (`anim 1` when present,
+/// matching `tactics.rs` / `BR4J 0x08020AB2`), for animated UI headers.
+pub fn navi_portrait_layers(graphics: &Graphics, c: &Content, navi: saito_content_api::NaviHandle) -> Option<Vec<IdleLayer>> {
+    let sprite = c.navi(navi).run_message.portrait?;
+    let sheet = crate::lookups::sprite(graphics, c, sprite, &|| "for a portrait preview".into(), &mut Problems::default())?;
+    let anim = usize::from(sheet.animations.len() > 1);
+    let frames = sheet.animations.get(anim)?;
+    let layers: Vec<IdleLayer> = frames
+        .iter()
+        .filter(|f| f.duration > 0)
+        .filter_map(|f| {
+            let (image, x, y) = draw_portrait_frame(sheet, f)?;
+            Some(IdleLayer { image, x, y, ticks: f.duration.into() })
+        })
+        .collect();
+    if !layers.is_empty() {
+        return Some(layers);
+    }
+    let (image, x, y) = draw_portrait_frame(sheet, frames.first()?)?;
+    Some(vec![IdleLayer { image, x, y, ticks: 1 }])
+}
+
+fn draw_portrait_frame(sheet: &saito_assets::SpriteSheet, frame: &saito_assets::SpriteFrame) -> Option<(Image, i32, i32)> {
+    let (parts, tiles, palette_set) = crate::lookups::frame_parts(sheet, frame)?;
+    let first_palette = parts.first().map_or(0, |p| p.palette) as usize;
+    let palette = palette_set.get(first_palette).or_else(|| palette_set.first())?;
+    // Portrait sheets store parts back-to-front (last part in front, e.g. blink
+    // overlays; `chatbox::portrait_parts_at` reverses them for front-first OAM).
+    rasterize_parts(parts, tiles, palette)
+}
+
 /// A cropped sprite and its top-left corner relative to the battle anchor.
 /// Keeping that origin lets a preview align separate layers such as a held weapon.
 pub fn sprite_layer(
@@ -517,6 +557,12 @@ fn draw_layer(
         PartSlice::WithoutShadow => if parts.len() > 1 { &parts[1..] } else { parts },
         PartSlice::ShadowOnly => if parts.len() > 1 { &parts[..1] } else { &[] },
     };
+    rasterize_parts(drawn, tiles, palette)
+}
+
+/// Rasterize `drawn` OAM parts back-to-front in `palette` and crop transparent
+/// margins, returning `(image, anchor_x, anchor_y)`.
+fn rasterize_parts(drawn: &[saito_assets::SpritePart], tiles: &Tiles, palette: &Palette) -> Option<(Image, i32, i32)> {
     if drawn.is_empty() {
         return None;
     }
@@ -829,5 +875,61 @@ mod tests {
         let svg = emblem_svg(&graphics, "megaman").expect("recolored emblem svg");
         assert!(svg.contains(r##"fill="#ff0000""##), "expected palette color in SVG: {svg}");
         assert!(emblem_svg(&graphics, "missing").is_none());
+    }
+
+    #[test]
+    fn navi_portrait_draws_back_to_front_with_first_part_palette() {
+        use saito_assets::{Bundle, SpriteFrame, SpritePart, SpriteSheet};
+        use saito_battle::content::testing;
+        let mut c = testing::build();
+        c.define().unwrap();
+        let sprite = testing::sprite_named(&c, "test-navi");
+        let navi = saito_content_api::NaviHandle(0);
+        c.defs.navis[navi.0 as usize].record.run_message.portrait = Some(sprite);
+        let assets = testing::asset_numbers(&c);
+
+        // Tile 0 (back, part 0): solid green 8x8; tile 1 (front, part 1): single red pixel at (0,0).
+        let back_tile = vec![2u8; Tiles::TILE];
+        let mut front_tile = vec![0u8; Tiles::TILE];
+        front_tile[0] = 1;
+        let mut pixels = back_tile;
+        pixels.extend_from_slice(&front_tile);
+
+        let pal0 = [0u16; 16];
+        let mut pal1 = [0u16; 16];
+        pal1[1] = 0x001F; // red
+        pal1[2] = 0x03E0; // green
+        let sheet = SpriteSheet {
+            category: testing::NAVI_SPRITE.category,
+            index: testing::NAVI_SPRITE.index,
+            animations: vec![
+                vec![SpriteFrame { tileset: 0, palette_set: 0, parts: 0, duration: 1, flags: 0x80 }],
+                vec![
+                    SpriteFrame { tileset: 0, palette_set: 0, parts: 0, duration: 40, flags: 0 },
+                    SpriteFrame { tileset: 0, palette_set: 0, parts: 1, duration: 6, flags: 0x80 },
+                ],
+            ],
+            tilesets: vec![Tiles { pixels }],
+            palette_sets: vec![vec![pal0, pal1]],
+            part_lists: vec![
+                vec![
+                    SpritePart { tile: 0, x: -4, y: -4, width: 8, height: 8, hflip: false, vflip: false, palette: 1 },
+                    SpritePart { tile: 1, x: -4, y: -4, width: 8, height: 8, hflip: false, vflip: false, palette: 0 },
+                ],
+                vec![SpritePart { tile: 0, x: -4, y: -4, width: 8, height: 8, hflip: false, vflip: false, palette: 1 }],
+            ],
+        };
+        let bundle = Bundle { sprites: vec![sheet], ..Bundle::default() };
+        let graphics = Graphics::of(&bundle).with_numbers(&assets);
+
+        let still = navi_portrait(&graphics, &c, navi).expect("still portrait");
+        assert_eq!((still.width, still.height), (8, 8));
+        // Last part (part 1) sits in front of part 0; pixel (1,0) falls through to part 0.
+        assert_eq!(&still.rgba[0..4], &[0xFF, 0, 0, 0xFF]);
+        assert_eq!(&still.rgba[4..8], &[0, 0xFF, 0, 0xFF]);
+
+        let layers = navi_portrait_layers(&graphics, &c, navi).expect("blink layers");
+        assert_eq!(layers.iter().map(|l| l.ticks).collect::<Vec<_>>(), [40, 6]);
+        assert_eq!(&layers[1].image.rgba[0..4], &[0, 0xFF, 0, 0xFF]);
     }
 }
