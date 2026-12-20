@@ -570,10 +570,8 @@ pub struct Renderer {
     /// Keep the battlefield visible under the practice setup menu, including the first opening frame.
     pub hide_tactics: bool,
     tactics_targets: Vec<(crate::tactics::Choice, Rect)>,
-    tactics_field_start: usize,
-    tactics_field_rect: Option<Rect>,
+    tactics_layout: crate::tactics::HitLayout,
     tactics_masks: Vec<crate::tactics::TargetMask>,
-    tactics_scroll_rect: Option<Rect>,
     tactics_distance_preview: Option<u8>,
     tactics_target_preview: Option<saito_battle::object::ObjectRef>,
     /// Anchors the smooth 31-frame white highlight pulse when hover switches
@@ -671,10 +669,8 @@ impl Renderer {
             real_op_row: None,
             hide_tactics: false,
             tactics_targets: Vec::new(),
-            tactics_field_start: 0,
-            tactics_field_rect: None,
+            tactics_layout: crate::tactics::HitLayout::default(),
             tactics_masks: Vec::new(),
-            tactics_scroll_rect: None,
             tactics_distance_preview: None,
             tactics_target_preview: None,
             tactics_flash_anchor: None,
@@ -822,10 +818,8 @@ impl Renderer {
     pub fn reset(&mut self) {
         self.real_op_row = None;
         self.tactics_targets.clear();
-        self.tactics_field_start = 0;
-        self.tactics_field_rect = None;
+        self.tactics_layout = crate::tactics::HitLayout::default();
         self.tactics_masks.clear();
-        self.tactics_scroll_rect = None;
         self.tactics_distance_preview = None;
         self.tactics_target_preview = None;
         self.tactics_flash_anchor = None;
@@ -927,16 +921,15 @@ impl Renderer {
         if self.consoles != Consoles::One {
             return None;
         }
-        let contains = |r: Rect| x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h;
-        let ui_end = self.tactics_field_start.min(self.tactics_targets.len());
-        if let Some(&(choice, _)) = self.tactics_targets[..ui_end].iter().find(|&&(_, r)| contains(r)) {
+        let ui_end = self.tactics_layout.field_start.min(self.tactics_targets.len());
+        if let Some(&(choice, _)) = self.tactics_targets[..ui_end].iter().find(|&&(_, r)| r.contains(x, y)) {
             return Some(choice);
         }
-        if let Some(field) = self.tactics_field_rect && contains(field) {
+        if let Some(field) = self.tactics_layout.field_rect && field.contains(x, y) {
             if let Some(mask) = self.tactics_masks.iter().find(|m| m.contains(x, y)) {
                 return Some(crate::tactics::Choice::Target(mask.target));
             }
-            if let Some(&(choice, _)) = self.tactics_targets[ui_end..].iter().find(|&&(_, r)| contains(r)) {
+            if let Some(&(choice, _)) = self.tactics_targets[ui_end..].iter().find(|&&(_, r)| r.contains(x, y)) {
                 return Some(choice);
             }
         }
@@ -945,7 +938,17 @@ impl Renderer {
 
     /// Region of the last frame where wheel scrolling pages the local Tactics target list.
     pub fn tactics_scroll_rect(&self) -> Option<Rect> {
-        self.tactics_scroll_rect.filter(|_| self.consoles == Consoles::One)
+        self.tactics_layout.scroll_rect.filter(|_| self.consoles == Consoles::One)
+    }
+
+    /// Full viewport bounds of the last frame while an interactive local Tactics menu is drawn.
+    pub fn tactics_viewport(&self) -> Option<Rect> {
+        self.tactics_layout.viewport.filter(|_| self.consoles == Consoles::One)
+    }
+
+    /// Bounding rectangle of the left Tactics window body (`Target` / `Distance`) in last-frame pixels.
+    pub fn tactics_menu_rect(&self) -> Option<Rect> {
+        self.tactics_layout.menu_rect.filter(|_| self.consoles == Consoles::One)
     }
 
     /// Clickable single-console operation bar in the last frame's pixels.
@@ -1049,10 +1052,8 @@ impl Renderer {
         self.column_rect = None;
         self.real_op_row = None;
         self.tactics_targets.clear();
-        self.tactics_field_start = 0;
-        self.tactics_field_rect = None;
+        self.tactics_layout = crate::tactics::HitLayout::default();
         self.tactics_masks.clear();
-        self.tactics_scroll_rect = None;
         // (Every layer as large as the frame; what is drawn on the
         // original's screen in the middle of it, the background on to all
         // four edges, the HUD's pieces each where it keeps to: `hud::draw`,
@@ -1328,7 +1329,7 @@ impl Renderer {
         if !both && show_tactics && !tournament.is_some_and(|t| t.hides_hud())
             && own_game.hud.tactics.as_ref().is_some_and(|gfx| !gfx.is_empty())
         {
-            let (field_start, field_rect) = crate::tactics::hit_boxes(
+            self.tactics_layout = crate::tactics::hit_boxes(
                 b,
                 &view,
                 size,
@@ -1336,10 +1337,7 @@ impl Renderer {
                 local_target_preview,
                 &self.tactics_masks,
                 &mut self.tactics_targets,
-                &mut self.tactics_scroll_rect,
             );
-            self.tactics_field_start = field_start;
-            self.tactics_field_rect = field_rect;
         }
         self.hud.shift(-jx, -jy);
         let (bx, by) = size.origin(compose::Anchor::BOTTOM);

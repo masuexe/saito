@@ -101,9 +101,22 @@ fn distance_x(distance: u8) -> i32 {
     0x58 - i32::from(distance) * 16
 }
 
+/// Geometry collected alongside Tactics hitboxes in last-frame pixels.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct HitLayout {
+    /// First index in `tactics_targets` that belongs to battlefield sprites.
+    pub field_start: usize,
+    /// Clipped battlefield region right of the Tactics menu (Target phase only).
+    pub field_rect: Option<Rect>,
+    /// Full last-frame viewport in frame pixels while an interactive Tactics screen is drawn.
+    pub viewport: Option<Rect>,
+    /// Left Tactics window body (`Target` / `Distance`), where dead space must not dismiss the menu.
+    pub menu_rect: Option<Rect>,
+    /// Wheel-scrollable target list region when more than four targets are present.
+    pub scroll_rect: Option<Rect>,
+}
+
 /// Match the top-left menu and the centered battlefield in last-frame pixels.
-/// Returns `(field_start, field_rect)` where `out[field_start..]` holds battlefield
-/// target hitboxes clipped to `field_rect`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn hit_boxes(
     b: &Battle,
@@ -113,9 +126,8 @@ pub(crate) fn hit_boxes(
     target_preview: Option<ObjectRef>,
     masks: &[TargetMask],
     out: &mut Vec<(Choice, Rect)>,
-    scroll_rect: &mut Option<Rect>,
-) -> (usize, Option<Rect>) {
-    let Some(tactics) = &b.tactics else { return (out.len(), None) };
+) -> HitLayout {
+    let Some(tactics) = &b.tactics else { return HitLayout { field_start: out.len(), ..Default::default() } };
     let st = &tactics.sides[view.side() as usize];
     // The hand is bottom-centered even when the menu is at the top left.
     // Test it first so a panel actor behind it cannot take the click.
@@ -132,8 +144,10 @@ pub(crate) fn hit_boxes(
             out.push((choice, Rect::new(x + slot as i32 * 80 - jitter.0, y + 144 - jitter.1, 80, 16)));
         }
     }
+    let viewport = Rect::new(0, 0, size.width as i32, size.height as i32);
     let (x, y) = size.origin(Anchor::TOP_LEFT);
     let (x, y) = (x - jitter.0, y - jitter.1);
+    let menu_rect = Rect::new(x, y + 8, 116, 136);
     match st.phase {
         TacticsPhase::Target => {
             let cursor = preview_cursor(st, target_preview);
@@ -141,12 +155,14 @@ pub(crate) fn hit_boxes(
             for (row, &obj) in st.targets.iter().skip(start).take(TARGETS_PER_PAGE).enumerate() {
                 out.push((Choice::Target(obj), Rect::new(x + 8, y + target_row_y(row), 96, 16)));
             }
-            if st.targets.len() > TARGETS_PER_PAGE {
+            let scroll_rect = if st.targets.len() > TARGETS_PER_PAGE {
                 // Up/down scroll arrows sit in the right gutter (`x + 104`, `y = 74 / 128`).
                 out.push((Choice::TargetPage(-1), Rect::new(x + 104, y + 70, 12, 16)));
                 out.push((Choice::TargetPage(1), Rect::new(x + 104, y + 124, 12, 16)));
-                *scroll_rect = Some(Rect::new(x, y + 8, 116, 136));
-            }
+                Some(menu_rect)
+            } else {
+                None
+            };
             // The body of the menu covers the first 116 pixels. Targets
             // behind it remain selectable by name. Front rows win overlaps.
             let (cx, cy) = size.origin(Anchor::CENTER);
@@ -186,22 +202,40 @@ pub(crate) fn hit_boxes(
             }
             field_entries.sort_by_key(|&(order, _, _)| std::cmp::Reverse(order));
             out.extend(field_entries.into_iter().map(|(_, choice, rect)| (choice, rect)));
-            (field_start, (!field.is_empty()).then_some(field))
+            HitLayout {
+                field_start,
+                field_rect: (!field.is_empty()).then_some(field),
+                viewport: Some(viewport),
+                menu_rect: Some(menu_rect),
+                scroll_rect,
+            }
         }
         TacticsPhase::Distance => {
             for distance in MIN_DISTANCE..=MAX_DISTANCE {
                 // One column includes the numeral, arrow and panel.
                 out.push((Choice::Distance(distance), Rect::new(x + distance_x(distance), y + 84, 16, 36)));
             }
-            (out.len(), None)
+            HitLayout {
+                field_start: out.len(),
+                field_rect: None,
+                viewport: Some(viewport),
+                menu_rect: Some(menu_rect),
+                scroll_rect: None,
+            }
         }
         TacticsPhase::ChipInfo { .. } => {
             // Hand slots win above. A click anywhere else in this viewport
             // dismisses the card without activating the menu behind it.
-            out.push((Choice::CloseChip, Rect::new(0, 0, size.width as i32, size.height as i32)));
-            (out.len(), None)
+            out.push((Choice::CloseChip, viewport));
+            HitLayout {
+                field_start: out.len(),
+                field_rect: None,
+                viewport: Some(viewport),
+                menu_rect: None,
+                scroll_rect: None,
+            }
         }
-        _ => (out.len(), None),
+        _ => HitLayout { field_start: out.len(), ..Default::default() },
     }
 }
 
