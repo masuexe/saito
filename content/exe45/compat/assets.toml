@@ -406,6 +406,7 @@ gauge-full = 0x1e4
 "tournament-gold" = 34
 eltwr-comp = 0x00  # ElTwrComp1 and 2
 toyrobo-comp = 0x01  # ToyRoboComp1 to 3
+toyrobo-comp4 = 0x12  # ToyRoboComp4 (0x01 is ToyRoboComp1 to 3); ShadeMan's battle states it too
 lans-hp = 0x02  # Lan's HP
 # the default (every real-world map); the 44 comps of map groups 0x8c to 0x8e draw it too (MicrowvComp to VendMchComp,
 # CardComp to CookComp, WtrGodComp1 to 16), and every netbattle's settings state it
@@ -426,7 +427,6 @@ hotel-hp = 0x0e  # Hotel HP
 castillo-hp = 0x0f  # Castillo HP
 jomonelec-hp = 0x10  # JomonElec HP
 black-earth = 0x11  # BlackEarth1 and 2
-toyrobo-comp4 = 0x12  # ToyRoboComp4 (0x01 is ToyRoboComp1 to 3); ShadeMan's battle states it too
 netopia-area = 0x13  # Netopia Area
 netfrica-area = 0x14  # NetFricaArea
 sharo-area = 0x15  # Sharo Area
