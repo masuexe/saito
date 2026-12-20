@@ -141,7 +141,6 @@ pub const EXE3_BACKGROUNDS: &[ExtraBackgroundSpec] = &[
     ExtraBackgroundSpec { id: 11, key: "breeder-comp-1", music: "virus-battle" },
     ExtraBackgroundSpec { id: 12, key: "breeder-comp-2", music: "virus-battle" },
     ExtraBackgroundSpec { id: 13, key: "sci-lab-net", music: "virus-battle" },
-    ExtraBackgroundSpec { id: 14, key: "sci-lab-square", music: "virus-battle" },
     ExtraBackgroundSpec { id: 15, key: "mayls-hp", music: "virus-battle" },
     ExtraBackgroundSpec { id: 16, key: "undernet", music: "virus-battle" },
     ExtraBackgroundSpec { id: 17, key: "www-comp-1", music: "boss-battle" },
@@ -680,7 +679,7 @@ mod tests {
         assert_eq!(EXEGP_BACKGROUNDS.iter().map(|b| b.id).collect::<Vec<_>>(), [16, 31, 56]);
         assert_eq!(EXE1_BACKGROUNDS.len(), 17);
         assert_eq!(EXE2_BACKGROUNDS.len(), 33);
-        assert_eq!(EXE3_BACKGROUNDS.len(), 30);
+        assert_eq!(EXE3_BACKGROUNDS.len(), 29);
         assert_eq!(EXE45_BACKGROUNDS.iter().map(|b| b.id).collect::<Vec<_>>(), [27, 28, 29, 30, 32, 33, 34]);
     }
 

@@ -386,7 +386,6 @@ language = "zh-Hans"
 "breeder-comp-1" = { name = "饲育机的电脑1" }
 "breeder-comp-2" = { name = "饲育机的电脑2" }
 "sci-lab-net" = { name = "科学省区域" }
-"sci-lab-square" = { name = "科学省广场" }
 "mayls-hp" = { name = "美露的首页" }
 "undernet" = { name = "里网络" }
 "www-comp-1" = { name = "WWW的电脑1" }

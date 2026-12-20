@@ -63,12 +63,14 @@ pub fn name_backgrounds<'a>(games: impl IntoIterator<Item = &'a str>, lang: &str
         }
     }
     for &(extra_game, specs) in saito_extract::EXTRA_BG_GAMES {
-        let game_order = order.entry(extra_game.to_string()).or_default();
-        for spec in specs {
+        let game_order = order
+            .entry(extra_game.to_string())
+            .or_insert_with(|| load_game_rom_order(extra_game));
+        for (pos, spec) in specs.iter().enumerate() {
             names
                 .entry((extra_game.to_string(), spec.key.to_string()))
                 .or_insert_with(|| extra_background_name(extra_game, spec.key, lang).unwrap_or(spec.key).to_string());
-            game_order.entry(spec.key.to_string()).or_insert(u32::from(spec.id));
+            game_order.entry(spec.key.to_string()).or_insert(pos as u32);
         }
     }
     NAMES.with(|n| *n.borrow_mut() = names);
@@ -174,7 +176,6 @@ fn extra_background_name(game: &str, key: &str, lang: &str) -> Option<&'static s
             "breeder-comp-1" => pick(lang, "Virus Breeder 1", "ウイルス育成機1の電脳", "饲育机的电脑1", "바이러스 육성기 1의 전뇌"),
             "breeder-comp-2" => pick(lang, "Virus Breeder 2", "ウイルス育成機2の電脳", "饲育机的电脑2", "바이러스 육성기 2의 전뇌"),
             "sci-lab-net" => pick(lang, "SciLab Area", "科学省エリア", "科学省区域", "과학성 에어리어"),
-            "sci-lab-square" => pick(lang, "SciLab Square", "科学省スクエア", "科学省广场", "과학성 스퀘어"),
             "mayls-hp" => pick(lang, "Mayl's HP", "メイルのHP", "美露的首页", "메이루의 HP"),
             "undernet" => pick(lang, "Undernet", "ウラインターネット", "里网络", "우라 인터넷"),
             "www-comp-1" => pick(lang, "WWW Comp 1", "WWWの電脳1", "WWW的电脑1", "WWW의 전뇌 1"),
@@ -298,19 +299,21 @@ mod tests {
         }
         assert_eq!(pools[0], saito_battle::content::BackgroundPool::new(expected));
 
-        // Internal ROM background ID order is loaded for every game (including multi-ID EXE5 entries and EXEGP).
+        // Display order follows compat/assets.toml (ROM order with same-dungeon variants grouped).
         assert_eq!(rom_order("exe1", "school-comp"), 0);
         assert_eq!(rom_order("exe1", "oven-comp"), 1);
         assert_eq!(rom_order("exe2", "den-area"), 0);
         assert_eq!(rom_order("exe2", "dexs-hp"), 11);
         assert_eq!(rom_order("exe2", "yais-hp"), 12);
         assert_eq!(rom_order("exe3", "acdc-net"), 0);
-        assert_eq!(rom_order("exe3", "mayls-hp"), 15);
-        assert_eq!(rom_order("exe5", "acdc-area"), 0x08);
+        assert!(rom_order("exe3", "zoo-comp") + 1 == rom_order("exe3", "zoo-comp-2"));
+        assert!(rom_order("exe3", "zoo-comp-2") + 1 == rom_order("exe3", "zoo-comp-3"));
+        assert!(rom_order("exe3", "zoo-comp-3") + 1 == rom_order("exe3", "zoo-comp-4"));
+        assert!(rom_order("exe3", "hospital-comp") + 1 == rom_order("exe3", "hospital-comp-2"));
+        assert!(rom_order("exe3", "alpha-core") + 1 == rom_order("exe3", "alpha-core-fast"));
         assert_eq!(rom_order("exe6", "lans-hp"), 0);
-        assert_eq!(rom_order("exegp", "bears"), 16);
-        assert_eq!(rom_order("exegp", "waves"), 31);
-        assert_eq!(rom_order("exegp", "battle-grid"), 56);
+        assert!(rom_order("exegp", "bears") < rom_order("exegp", "waves"));
+        assert!(rom_order("exegp", "waves") < rom_order("exegp", "battle-grid"));
         assert_eq!(rom_order("exe6", "custom-unknown"), u32::MAX);
     }
 

@@ -386,7 +386,6 @@ language = "ja"
 "breeder-comp-1" = { name = "ウイルス育成機1の電脳" }
 "breeder-comp-2" = { name = "ウイルス育成機2の電脳" }
 "sci-lab-net" = { name = "科学省エリア" }
-"sci-lab-square" = { name = "科学省スクエア" }
 "mayls-hp" = { name = "メイルのHP" }
 "undernet" = { name = "ウラインターネット" }
 "www-comp-1" = { name = "WWWの電脳1" }
