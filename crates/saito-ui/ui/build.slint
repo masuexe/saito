@@ -713,7 +713,8 @@ export component ChipRow inherits Rectangle {
     property <length> pad: root.numbered ? 8px : 4px;
     property <length> icon-x: root.has-lead ? root.pad + 22px + root.gap : root.pad;
     property <length> code-x: self.width - root.pad - 18px;
-    property <length> element-x: root.code-x - root.gap - 16px;
+    property <bool> has-trailing: root.chip.code != "" || root.trailing-number;
+    property <length> element-x: (root.has-trailing ? root.code-x - root.gap : self.width - root.pad) - 16px;
     property <bool> compact-mb: self.width < 280px;
     property <bool> has-mb: root.chip.there && root.chip.megabytes != "";
     property <length> mb-width: root.has-mb ? (root.overview ? 42px : root.compact-mb ? 36px : 42px) : 0px;

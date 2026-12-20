@@ -45,7 +45,7 @@ pub fn chip_cell(kit: &Kit, names: &Names, say: &saito_ui::BuildWords<'_>, folde
             None => ChipMark::None,
         },
         element: kit.pictures.chip_element(chip.id, hd),
-        code: chip.code.letter().to_string().into(),
+        code: kit.chip_code_text(chip.code),
         megabytes: chip_mb_text(record.mb, |n| say.invoke_megabytes(n)),
         flagged,
         // (The editor marks a version's own chips: the overview doesn't.)

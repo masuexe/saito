@@ -1580,6 +1580,7 @@ impl Settings {
         search::Availability {
             can_update: saito_updater::supported(),
             custom_themes_allowed: shell.custom_themes_allowed,
+            has_chip_codes: shell.game().is_none_or(|id| !saito_match::capabilities::for_game(id).no_chip_codes),
             is_android: cfg!(target_os = "android"),
             show_exe1_oss_settings: crate::contents::exe1_enabled() || crate::contents::oss_enabled(),
             show_exe3_settings: crate::contents::exe3_enabled(),
@@ -1599,6 +1600,7 @@ impl Settings {
         self.search_result = search::evaluate(&self.search_query, &avail);
         let ui = shell.ui();
         let view = ui.global::<SettingsView>();
+        view.set_has_chip_codes(avail.has_chip_codes);
         view.set_search_query(self.search_query.as_str().into());
         view.set_search_row_visible(ModelRc::new(VecModel::from(self.search_result.row_visible.to_vec())));
         view.set_search_group_visible(ModelRc::new(VecModel::from(self.search_result.group_visible.to_vec())));
