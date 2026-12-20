@@ -213,6 +213,34 @@ pub fn background_names(dir: &Path, game: &str, lang: &str) -> std::collections:
     out
 }
 
+/// Game `game`'s ROM background IDs from `compat/assets.toml`'s `[backgrounds]` table,
+/// used to order background pickers in each game's internal ROM order. For multi-ID
+/// entries (such as EXE5's `[0x08, 0x0c]`), returns the lowest ID.
+pub fn background_rom_ids(dir: &Path, game: &str) -> std::collections::BTreeMap<String, u32> {
+    let Ok(text) = saito_files::read_to_string(&dir.join(game).join("compat/assets.toml")) else {
+        return Default::default();
+    };
+    let Ok(toml::Value::Table(mut tables)) = toml::from_str::<toml::Value>(&text) else {
+        return Default::default();
+    };
+    let Some(toml::Value::Table(bgs)) = tables.remove("backgrounds") else {
+        return Default::default();
+    };
+    bgs.into_iter()
+        .filter_map(|(k, v)| {
+            let id = match v {
+                toml::Value::Integer(n) => u32::try_from(n).ok(),
+                toml::Value::Array(arr) => arr
+                    .into_iter()
+                    .filter_map(|item| item.as_integer().and_then(|n| u32::try_from(n).ok()))
+                    .min(),
+                _ => None,
+            }?;
+            Some((k, id))
+        })
+        .collect()
+}
+
 /// Game `game`'s text table `table` (the battle themes' names,
 /// [`BATTLE_THEMES`]) in `lang`, from the locales of content `dir`
 /// alone (a game without its pack has it too): each key's text in `lang`,
