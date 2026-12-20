@@ -3033,7 +3033,7 @@ mod tests {
             assert_eq!(places.backgrounds.len(), expected_len, "{game}");
             assert_eq!(
                 (backgrounds[0].as_str(), backgrounds.last().unwrap().as_str()),
-                ("EXE1 ミユキの電脳", "EXEGP 青い波"),
+                ("EXE1 こっとうひんてんの電脳", "EXEGP 青い波"),
                 "{game}"
             );
             assert!(

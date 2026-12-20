@@ -15,23 +15,23 @@ net-battle = "ネットバトル"
 final-battle = "VS. ドリームウイルス"
 
 [backgrounds]
-comp = { name = "でんのうせかい" }
-school-comp = { name = "がっこうのパソコン" }
-waterworks-comp = { name = "すいどうきょく" }
-traffic-comp = { name = "しんごうき" }
-power-plant-comp = { name = "はつでんしょ" }
-www-comp = { name = "WWWのサーバー" }
+comp = { name = "電脳" }
+school-comp = { name = "学校の電脳" }
+waterworks-comp = { name = "水道局の電脳" }
+traffic-comp = { name = "しんごうきの電脳" }
+power-plant-comp = { name = "はつでんしょの電脳" }
+www-comp = { name = "WWWの電脳" }
 internet = { name = "インターネット" }
-lans-pc = { name = "ねっとのパソコン" }
-dexs-pc = { name = "デカオのパソコン" }
-mayls-pc = { name = "メイルのパソコン" }
-yais-pc = { name = "やいとのパソコン" }
-sals-comp = { name = "サロマのサーバー" }
-gov-comp = { name = "かがくしょう" }
-restaurant-comp = { name = "レストラン" }
-antique-comp = { name = "こっとうひんてん" }
-fish-stand-comp = { name = "さかなや" }
-rocket-comp = { name = "ロケット" }
+small-comp = { name = "小型電脳" }
+lans-pc = { name = "熱斗のPC" }
+mayls-pc = { name = "メイルのPC" }
+yais-pc = { name = "やいとのPC" }
+sals-comp = { name = "サロマの電脳" }
+gov-comp = { name = "官庁街の電脳" }
+restaurant-comp = { name = "レストランの電脳" }
+antique-comp = { name = "こっとうひんてんの電脳" }
+fish-stand-comp = { name = "さかなやの電脳" }
+rocket-comp = { name = "ロケットの電脳" }
 
 [builds]
 "armor" = "アーマー"

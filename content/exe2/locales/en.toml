@@ -309,7 +309,7 @@ language = "en"
 "darkness" = { name = "Darkness", long_name = "Darkness", description = "Double\ndarkness\nattack!" }
 
 [backgrounds]
-"comp" = { name = "Comp" }
+"den-area" = { name = "Den Area" }
 "gas-comp" = { name = "Gas Comp" }
 "bomb-comp" = { name = "Bomb Comp" }
 "mother-comp" = { name = "Mother Comp" }
@@ -320,26 +320,26 @@ language = "en"
 "airplane-comp" = { name = "Airplane Comp" }
 "lans-hp" = { name = "Lan's HP" }
 "mayls-hp" = { name = "Mayl's HP" }
-"yais-hp" = { name = "Yai's HP" }
 "dexs-hp" = { name = "Dex's HP" }
+"yais-hp" = { name = "Yai's HP" }
 "ribittas-comp" = { name = "News Van Comp" }
-"stereo-comp" = { name = "Stereo Comp" }
-"vase-comp" = { name = "Vase Comp" }
-"official-square" = { name = "Official Square" }
-"official-comp" = { name = "Official Comp" }
-"den-area" = { name = "Den Area" }
-"koto-area" = { name = "Koto Area" }
-"koto-undernet" = { name = "Koto Undernet" }
-"yumland-area" = { name = "Yumland Area" }
-"netopia-area" = { name = "Netopia Area" }
-"undernet" = { name = "Undernet" }
-"netopia-square" = { name = "Netopia Square" }
+"stereo-comp" = { name = "Raoul's Radio Comp" }
+"millions-bag" = { name = "Millionaire's Bag" }
+"comp" = { name = "Comp" }
 "den-square" = { name = "Den Square" }
+"koto-area" = { name = "Koto Area" }
+"koto-square" = { name = "Koto Square" }
+"koto-square-2" = { name = "Koto Square 2" }
+"yumland-area" = { name = "Yumland Area" }
+"yumland-square" = { name = "Yumland Square" }
+"treasure-room" = { name = "Treasure Room" }
+"netopia-area" = { name = "Netopia Area" }
+"netopia-square" = { name = "Netopia Square" }
+"undernet" = { name = "Undernet" }
 "apart-comp" = { name = "Apartment Comp" }
-"under-square" = { name = "Under Square" }
 "gospel-server" = { name = "Gospel Server" }
-"gospel-server-dark" = { name = "Gospel Server (Dark)" }
-"bug-comp" = { name = "Bug Space" }
+"gospel-hq" = { name = "Gospel HQ" }
+"under-square" = { name = "Under Square" }
 "www-area" = { name = "WWW Area" }
 "gospel-core" = { name = "Gospel Core" }
 
