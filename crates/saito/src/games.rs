@@ -155,6 +155,8 @@ impl Downloads {
 }
 
 /// Display order shared by the practice pickers and the music library.
+/// Full target series order: EXE1, EXE2, EXE3, EXE4, EXE4.5, EXE5, EXE6, OSS, GP
+/// (followed by future titles: N1, PoN, LoN, Transmission, WS, SF1, SF2, SF3).
 pub(crate) fn media_order(game: &str) -> usize {
     const GAMES: &[&str] = &[
         exe1_compat::ROOT,
@@ -162,10 +164,10 @@ pub(crate) fn media_order(game: &str) -> usize {
         exe3_compat::ROOT,
         exe4_compat::ROOT,
         EXE45.game,
-        EXEGP.game,
         exe5_compat::ROOT,
         exe6_compat::ROOT,
         oss_compat::ROOT,
+        EXEGP.game,
     ];
     GAMES.iter().position(|&id| id == game).unwrap_or(GAMES.len())
 }
@@ -2104,8 +2106,8 @@ mod tests {
     }
 
     #[test]
-    fn media_order_keeps_optional_titles_between_four_and_five() {
-        let order = ["exe1", "exe2", "exe3", "exe4", "exe45", "exegp", "exe5", "exe6", "oss", "unknown"];
+    fn media_order_follows_series_order() {
+        let order = ["exe1", "exe2", "exe3", "exe4", "exe45", "exe5", "exe6", "oss", "exegp", "unknown"];
         for (index, id) in order.into_iter().enumerate() {
             assert_eq!(media_order(id), index, "{id}");
         }

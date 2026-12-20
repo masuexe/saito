@@ -3028,12 +3028,12 @@ mod tests {
             for (name, key) in backgrounds.iter().zip(&places.backgrounds) {
                 assert!(!name.is_empty() && name != key && !name.contains(" / ") && !name.contains('-'), "{game}: {key} has a name");
             }
-            // The pool: EXE1's first, OSS's last, every game's in any game's practice, named by its game.
+            // The pool: EXE1's first, EXEGP's last, every game's in any game's practice, named by its game.
             let expected_len = content.background_pool.len();
             assert_eq!(places.backgrounds.len(), expected_len, "{game}");
             assert_eq!(
                 (backgrounds[0].as_str(), backgrounds.last().unwrap().as_str()),
-                ("EXE1 ミユキの電脳", "OSS やいとのパソコン"),
+                ("EXE1 ミユキの電脳", "EXEGP 青い波"),
                 "{game}"
             );
             assert!(
