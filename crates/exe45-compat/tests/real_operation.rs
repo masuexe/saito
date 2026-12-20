@@ -1752,6 +1752,7 @@ fn marking_advances_and_black_weapon_trades_hp_for_buster_power() {
 
 #[test]
 fn final_gun_charges_interruptibly_then_fires_twelve_shots() {
+    use saito_content_api::{AssetKind, keys::local};
     let mut b = fight_with("finalgun");
     let me = b.player(0).unwrap();
     let other = b.player(1).unwrap();
@@ -1763,15 +1764,31 @@ fn final_gun_charges_interruptibly_then_fires_twelve_shots() {
     let enemy_hit = b.content.defs.chip_by_key("protoman").unwrap();
     assert!(interrupted.hands[1].push_real_op(enemy_hit, 100, 0, 0));
     let mut replay = b.clone();
+    let mut flashes = 0usize;
+    let mut impacts = 0usize;
     for _ in 0..440 {
         for battle in [&mut b, &mut interrupted, &mut replay] {
             step(battle, 0, 0);
+        }
+        for r in b.objects.in_order() {
+            let s = b.objects.sprite(r);
+            let Some(id) = s.id.filter(|_| s.steps == 1) else { continue };
+            match local(b.content.assets.name(AssetKind::Sprite, id.0).unwrap()) {
+                "pink-flash" if s.anim == 0 => {
+                    let z = b.objects.get(r).pos.z >> 16;
+                    assert!((9..=24).contains(&z), "expected FinalGun spark z near 16px, got {z}");
+                    flashes += 1;
+                }
+                "impact" => impacts += 1,
+                _ => {}
+            }
         }
     }
     assert_eq!(b.digest(), replay.digest());
     assert!(interrupted.objects.get(me).hp < b.objects.get(me).hp);
     assert_eq!(interrupted.objects.get(other).hp, 1000);
     assert_eq!(b.objects.get(other).hp, 400);
+    assert_eq!((flashes, impacts), (12, 0));
 }
 
 #[test]
