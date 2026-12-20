@@ -2616,6 +2616,48 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires EXE1, OSS, EXE4, EXE4.5 and EXE5 in SAITO_ROMS plus SAITO_EXE5DS_ROM"]
+    fn shared_background_arrangements_play_from_their_own_banks() {
+        use saito_audio::{BattleAudio, SoundCue};
+
+        let mut games = Games::of(Vec::new());
+        games.source = Some(RomSource::from_env().unwrap());
+        for game in ["exe1", "oss", "exe4", "exe45", "exe5"] {
+            load_for_practice(&mut games, game);
+        }
+        for (game, name, count) in [
+            ("exe1", "school-comp", 3), ("oss", "school-comp", 3),
+            ("exe4", "comp", 4), ("exe45", "comp", 4),
+            ("exe45", "internet-1", 2), ("exe4", "duo", 2),
+        ] {
+            let ready = games.read(game).unwrap();
+            let bg = ready.content().background_handle(game, name).unwrap();
+            let pool = crate::music::Arrangements::for_background(&games, &ready, bg).unwrap();
+            let cue = ready.content().defs.roles().link_battle_music(true);
+            let mut seen = std::collections::BTreeSet::new();
+            for seed in 0..64 {
+                let track = pool.pick(seed, 0);
+                if !seen.insert((track.game, track.song)) {
+                    continue;
+                }
+                let (banks, songs) = track.parts.clone();
+                let expected = games.read(track.game).unwrap().loaded.theme(track.song).unwrap();
+                let target = songs.0[cue.0 as usize];
+                assert!(banks[target.bank.index()].ptr_eq(&expected.bank));
+                let mut audio = BattleAudio::with_banks(banks, songs);
+                audio.handle(&[SoundCue::Music(cue)]);
+                let mut samples = Vec::new();
+                for _ in 0..90 {
+                    audio.tick(&mut samples);
+                }
+                assert_eq!(audio.playing_music_of(target.bank), Some(expected.song), "{game}:{name} {seen:?}");
+                assert!(samples.iter().flatten().any(|v| v.abs() > 0.001), "{game}:{name} {seen:?}");
+            }
+            assert_eq!(seen.len(), count, "{game}:{name} {seen:?}");
+        }
+    }
+
+    #[test]
     #[ignore = "requires SAITO_ROMS with OSS and EXE6, and SAITO_ENABLE_OSS"]
     fn oss_practice_draws_exe6_backgrounds_and_plays_their_music() {
         use crate::music::{self, Music};

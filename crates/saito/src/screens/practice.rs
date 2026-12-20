@@ -857,7 +857,7 @@ pub fn start(shell: &mut Shell, mut start: Start) -> Result<(), UserError> {
         (start.opponent, start.level, start.options, start.ds_sea_step_cry) = (k.opponent, k.level, k.options, k.ds_sea_step_cry);
         shell.set_battle_music(&k.music);
     } else if start.from.is_some() {
-        shell.set_battle_music(&crate::music::Music::Background);
+        shell.set_battle_music(&crate::music::Music::default());
     }
     let Some(ready) = shell.games.ready(&start.game) else {
         crate::errors::log("starting practice", &format_args!("{} isn't ready", start.game));
@@ -1096,25 +1096,7 @@ pub fn start(shell: &mut Shell, mut start: Start) -> Result<(), UserError> {
     #[cfg(feature = "ai")]
     ai::replug(&mut driver, &mut session, &mut shell.practice.weights);
     view.set_getting_ready(GettingReady::default());
-    // Only explicit `Music::Favorites` activates favorites rotation; `Music::Background` ("Follow background")
-    // always plays the selected background's own paired BGM (`S-145`).
-    let presentation = if shell.battle_music() == crate::music::Music::Favorites {
-        let mode = match shell.settings.favorite_battle_bgm {
-            crate::settings::FavoriteBgmMode::Sequential => crate::settings::FavoriteBgmMode::Sequential,
-            _ => crate::settings::FavoriteBgmMode::Random,
-        };
-        shell.games.read(&start.game).and_then(|ready| {
-            crate::music::practice_favorites_presentation(
-                &shell.games,
-                &ready,
-                mode,
-                &shell.settings.favorite_music,
-                start.seed ^ crate::music::next_practice_fav_seed(),
-            )
-        })
-    } else {
-        None
-    };
+    let presentation = crate::music::practice_presentation(shell, &ready, start.seed);
     shell.start_battle(BattleStart {
         owner: ScreenId::Practice,
         kind: BattleKind::Practice,
@@ -1163,7 +1145,7 @@ pub fn end(shell: &mut Shell) {
         return;
     };
     if ended.from.is_some() {
-        shell.set_battle_music(&crate::music::Music::Background);
+        shell.set_battle_music(&crate::music::Music::default());
     }
     if shell.loading_of(ScreenId::Practice) {
         shell.cancel_loading();
@@ -1339,7 +1321,9 @@ fn redraw_on_background(shell: &mut Shell, session: &mut Session) {
     apply_place(&session.places, ready.content(), &mut session.m, session.place, session.seed);
     let set = set_of(ready.content(), &session.m, session.seed);
     if let Some(b) = shell.battle.as_mut().filter(|b| b.owner == ScreenId::Practice) {
-        b.stage.player.set_backgrounds(set);
+        if b.stage.player.set_backgrounds(set) && shell.practice.visit.music == crate::music::Music::Arranged {
+            crate::music::retheme(shell, clock_seed());
+        }
     }
 }
 
@@ -2156,7 +2140,7 @@ impl Practice {
                         }
                     }
                     shell.set_battle_music(&crate::music::Music::Theme { game: g.clone(), song: s.clone() });
-                    crate::music::retheme(shell);
+                    crate::music::retheme(shell, clock_seed());
                     session.music = crate::music::shown(shell);
                     let track = crate::music::track_full_name(&g, &s);
                     session.favorite_combo = match bound.as_deref().and_then(|c| c.split_once(':')) {
@@ -2180,7 +2164,7 @@ impl Practice {
                     }
                 }
             }
-            crate::music::retheme(shell);
+            crate::music::retheme(shell, clock_seed());
             session.music = crate::music::shown(shell);
             tell_rows(shell, &session, &[PracticeOption::Music]);
             shell.practice.session = Some(session);
@@ -2735,8 +2719,10 @@ impl Screen for Practice {
             && session.music_revision != shell.games.music_revision
         {
             session.music_revision = shell.games.music_revision;
-            if shell.practice.visit.music == crate::music::Music::Background {
-                crate::music::retheme(shell);
+            if matches!(shell.practice.visit.music, crate::music::Music::Background | crate::music::Music::Arranged) {
+                // Reuse the initial draw when an unrelated sound bank finishes loading.
+                let seed = session.seed;
+                crate::music::retheme(shell, seed);
             }
         }
         // With its Action "a second pad", the second pad used is the dummy's (none of the player's or the menus'):
@@ -3159,7 +3145,7 @@ mod tests {
         let mut visit = Visit::new("exe6", "Swords", None);
         assert!(!visit.arrive(), "the editor's PRACTICE started it");
         assert_eq!((visit.build("exe6", 0), visit.build("exe6", 1), visit.build("exe5", 0)), (Some("Swords"), None, None));
-        assert_eq!((visit.place("exe6", &places), &visit.music), ([0, 0], &Music::Background), "Random, Random, the backgrounds'");
+        assert_eq!((visit.place("exe6", &places), &visit.music), ([0, 0], &Music::Arranged), "Random, Random, the backgrounds'");
         assert_eq!((&visit.menu, &visit.dummys_build), (&MenuChoices::default(), &None), "the menu's defaults, the dummy on your build");
         visit.leave();
         assert!(visit.arrive(), "from elsewhere, a visit starts");
@@ -3181,7 +3167,7 @@ mod tests {
         for elsewhere in [ScreenId::Menu, ScreenId::Play] {
             visit.shown(elsewhere);
             assert!(visit.arrive(), "{elsewhere:?}: a new visit");
-            assert_eq!((visit.place("exe6", &places), &visit.music), ([0, 0], &Music::Background), "{elsewhere:?}: the defaults again");
+            assert_eq!((visit.place("exe6", &places), &visit.music), ([0, 0], &Music::Arranged), "{elsewhere:?}: the defaults again");
             assert_eq!((&visit.menu, &visit.dummys_build), (&MenuChoices::default(), &None), "{elsewhere:?}: the menu's too");
             visit.set_place("exe6", [1, 1]);
             visit.music = theme.clone();

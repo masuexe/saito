@@ -472,6 +472,9 @@ msgstr "本机地址：{}"
 msgid "By background"
 msgstr "随背景"
 
+msgid "By background (random arrangement)"
+msgstr "随背景（随机编曲）"
+
 # ---- An update of the app: the loading screen's lines as the app starts, and the footer's if it fails ----
 
 msgid "Checking for updates"

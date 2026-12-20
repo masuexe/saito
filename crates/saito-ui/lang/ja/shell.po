@@ -472,6 +472,9 @@ msgstr "この端末：{}"
 msgid "By background"
 msgstr "背景に合わせる"
 
+msgid "By background (random arrangement)"
+msgstr "背景連動（ランダムアレンジ）"
+
 # ---- An update of the app: the loading screen's lines as the app starts, and the footer's if it fails ----
 
 msgid "Checking for updates"
