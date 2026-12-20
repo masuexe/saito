@@ -41,6 +41,7 @@ impl Chip {
                 || matches(&format!("{:03}", self.id))
                 || self.zh_hans().is_some_and(|text| {
                     matches(&text.name)
+                        || (!term.bytes().all(|b| b.is_ascii_digit()) && matches(&text.effect))
                         || text.action.as_deref().is_some_and(matches)
                         || text.alias.as_deref().is_some_and(matches)
                 })

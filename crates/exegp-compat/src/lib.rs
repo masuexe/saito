@@ -105,6 +105,17 @@ impl Deck {
         self
     }
 
+    /// Move into an empty socket or exchange two chips. Only the final layout
+    /// has to fit, even when the wired sockets are already at capacity.
+    pub fn swapping(mut self, catalog: &Catalog, from: usize, to: usize) -> Result<Self, Error> {
+        if !(1..=L).contains(&from) || !(1..=L).contains(&to) {
+            return Err(Error::Slot);
+        }
+        self.slots.swap(from, to);
+        self.validate(catalog)?;
+        Ok(self)
+    }
+
     /// The same operation drives previews, placement, clearing and Navi changes.
     pub fn replacing(mut self, catalog: &Catalog, slot: usize, id: u8) -> Result<Self, Error> {
         *self.slots.get_mut(slot).ok_or(Error::Slot)? = id;
