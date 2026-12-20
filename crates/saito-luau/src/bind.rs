@@ -2665,6 +2665,31 @@ fn battle_lib(lua: &Lua) -> mlua::Result<mlua::Table> {
         }
         Ok(out)
     });
+    lib_fn!(lua, t, "practice_folder_order", |_, ()| with(|api, _| Ok(api.practice_folder_order())));
+    lib_fn!(lua, t, "take_practice_deck_change", |_, side: LuaValue| {
+        let side = u8_arg(side, "side")? & 1;
+        with(|api, _| Ok(api.take_practice_deck_change(side)))
+    });
+    lib_fn!(lua, t, "practice_catalog", |lua, side: LuaValue| {
+        let side = u8_arg(side, "side")? & 1;
+        let Some((chips, remaining)) = with(|api, _| Ok(api.practice_catalog(side)))? else {
+            return Ok((None, 0));
+        };
+        let out = lua.create_table_with_capacity(3, 0)?;
+        for (i, chip) in chips.into_iter().enumerate() {
+            out.raw_set(i + 1, bound(|b| chip_value(b, chip))?)?;
+        }
+        Ok((Some(out), remaining))
+    });
+    lib_fn!(lua, t, "consume_practice_slot", |_, (side, slot): (LuaValue, LuaValue)| {
+        let side = u8_arg(side, "side")? & 1;
+        let slot = u8_arg(slot, "slot")?;
+        with(|api, _| Ok(api.consume_practice_slot(side, slot)))
+    });
+    lib_fn!(lua, t, "shuffle_practice_catalog", |_, side: LuaValue| {
+        let side = u8_arg(side, "side")? & 1;
+        with(|api, _| Ok(api.shuffle_practice_catalog(side)))
+    });
     lib_fn!(lua, t, "set_real_op_hud", |_, (side, spec): (LuaValue, LuaValue)| {
         let side = u8_arg(side, "side")? & 1;
         let hud = match spec {

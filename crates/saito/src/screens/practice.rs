@@ -3286,7 +3286,7 @@ mod tests {
     }
 
     /// `CatalogDeck::of` builds library-ID-ordered chip catalogs across EXE1–EXE6, including
-    /// Program Advances for every game and Dark Chips for both EXE4 (extra dark chips outside
+    /// Program Advances for every game and Dark Chips for EXE4 and EXE4.5 (extra dark chips outside
     /// `library.toml`) and EXE5 (`dark` section).
     #[test]
     fn catalog_deck_covers_all_games_in_library_order() {
@@ -3296,6 +3296,7 @@ mod tests {
             ("exe2", saito_match::testing::exe2_content(), false),
             ("exe3", saito_match::testing::exe3_content(), false),
             ("exe4", saito_match::testing::exe4_content(), true),
+            ("exe45", saito_match::testing::exe45_content(), true),
             ("exe5", saito_match::testing::exe5_content(), true),
             ("exe6", saito_match::testing::exe6_content(), false),
         ];
@@ -3315,6 +3316,10 @@ mod tests {
             if game == "exe4" {
                 let dark = deck.sections.iter().find(|(s, _)| *s == LibrarySection::Dark).map(|(_, v)| v.len()).unwrap_or(0);
                 assert_eq!(dark, 8, "EXE4 includes all 8 Dark Chips");
+            }
+            if game == "exe45" {
+                let (_, giga) = deck.sections.iter().find(|(s, _)| *s == LibrarySection::Giga).unwrap();
+                assert_eq!(content.defs.chip(giga[9]).key, "deltaray");
             }
             let first_label = deck.label_for(&deck.all, 0);
             assert!(first_label.starts_with("#001 "), "{game}: {first_label}");

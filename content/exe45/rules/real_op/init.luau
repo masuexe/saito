@@ -127,7 +127,10 @@ function real_op.navi_shader(side: number, navi: Object): number?
     return bit32.lshift(BLUE[bit32.band(battle.battle_time(), 15) + 1], 10)
 end
 
-local function get_slot(s: State, idx: number): Chip?
+local function get_slot(s: State, idx: number, catalog: { Chip? }?): Chip?
+    if catalog then
+        return catalog[idx + 1]
+    end
     if idx == 0 then
         return s.slot_1
     elseif idx == 1 then
@@ -192,6 +195,7 @@ local function add_gauge(side: number, delta: number)
 end
 
 local function publish_hud(side: number, s: State)
+    -- Keep the normal deal available for an instant restore while Tactics is paused.
     battle.set_real_op_hud(side, {
         slots = { s.slot_1, s.slot_2, s.slot_3 },
         cursor = s.cursor,
@@ -204,11 +208,11 @@ local function publish_hud(side: number, s: State)
 end
 
 -- Advance cursor in `dir` (+1 right, -1 left) to the next occupied slot.
-local function move_cursor(s: State, dir: number): boolean
+local function move_cursor(s: State, dir: number, catalog: { Chip? }?): boolean
     local cur = s.cursor
     for step = 1, 2 do
         local cand = (cur + dir * step + 3) % 3
-        if get_slot(s, cand) ~= nil then
+        if get_slot(s, cand, catalog) ~= nil then
             s.cursor = cand
             return true
         end
@@ -225,10 +229,14 @@ local function snap_cursor(s: State)
 end
 
 -- Pull chip from visible slot `idx` (0..=2) and refill from the front of `s.draw`.
-local function consume_slot(s: State, idx: number): Chip?
+local function consume_slot(side: number, s: State, idx: number)
+    -- Practice supplies a rolling window independent of the normal draw pile.
+    if battle.consume_practice_slot(side, idx) then
+        return
+    end
     local chip = get_slot(s, idx)
     if chip == nil then
-        return nil
+        return
     end
     local draw_n = #s.draw
     if draw_n > 0 then
@@ -242,7 +250,6 @@ local function consume_slot(s: State, idx: number): Chip?
         set_slot(s, idx, nil)
         snap_cursor(s)
     end
-    return chip
 end
 
 -- Collect all remaining chips (visible slots + draw pile), shuffle, and re-deal.
@@ -295,7 +302,7 @@ local function confirm_pa(side: number, s: State, chip: Chip)
     if #s.pa_slots >= PA_MAX_SLOTS then
         return
     end
-    consume_slot(s, slot)
+    consume_slot(side, s, slot)
     local seq: { Chip } = {}
     for i = 1, #s.pa_slots do
         seq[i] = s.pa_slots[i]
@@ -311,7 +318,7 @@ local function confirm_pa(side: number, s: State, chip: Chip)
     -- The original refills the same slot twice on a match, first for the
     -- ingredient (0x080251F2), then for the queued result (0x080251A6).
     if battle.push_hand_chip(side, result, chip_base_damage(side, result), 0, 0) then
-        consume_slot(s, slot)
+        consume_slot(side, s, slot)
     end
     battle.set_side_gauge(side, 0)
     clear_pa(s)
@@ -330,9 +337,12 @@ function real_op.round_start(side: number)
     s.draw = {}
     if n > 0 then
         local order = battle.shuffle_order(n, math.max(n, 1))
+        -- Keep the round's RNG draws even when Practice deals in saved order.
+        local ordered = if battle.practice_folder_order() then custom.folder(side) else nil
         local rest: { Chip } = {}
         for i = 1, n do
-            local chip = folder[order[i]]
+            local entry = if ordered then ordered[i] else nil
+            local chip = if entry then entry.chip else folder[order[i]]
             if i == 1 then
                 s.slot_1 = chip
             elseif i == 2 then
@@ -386,6 +396,15 @@ end
 -- Per-tick Controller-3 HUD/gauge/input update (called from `hooks.fight_tick`).
 function real_op.fight_tick(side: number)
     local s = state()
+    if battle.take_practice_deck_change(side) then
+        clear_pa(s)
+        s.shuffling = false
+        s.shuffle_ticks = 0
+        s.cursor = 0
+        if not battle.practice_catalog(side) then
+            snap_cursor(s)
+        end
+    end
     if battle.dimmed() then
         publish_hud(side, s)
         return
@@ -419,7 +438,9 @@ function real_op.fight_tick(side: number)
         if s.shuffle_ticks > 0 then
             s.shuffle_ticks -= 1
             if s.shuffle_ticks % SHUFFLE_INTERVAL == 9 then
-                shuffle_deck(s)
+                if not battle.shuffle_practice_catalog(side) then
+                    shuffle_deck(s)
+                end
                 battle.play_sound_for(side, SOUND_CURSOR)
             end
         end
@@ -433,20 +454,22 @@ function real_op.fight_tick(side: number)
     -- 3. Decode this side's edge-triggered button presses.
     local _held, pressed, _released = battle.side_input(side)
     if pressed ~= 0 then
+        local catalog, count = battle.practice_catalog(side)
+        local remaining = if catalog then count else total_remaining(s)
         -- Cursor left / right.
         if bit32.band(pressed, KEY_LEFT) ~= 0 then
-            if move_cursor(s, -1) then
+            if move_cursor(s, -1, catalog) then
                 battle.play_sound_for(side, SOUND_CURSOR)
             end
         elseif bit32.band(pressed, KEY_RIGHT) ~= 0 then
-            if move_cursor(s, 1) then
+            if move_cursor(s, 1, catalog) then
                 battle.play_sound_for(side, SOUND_CURSOR)
             end
         end
 
         -- SELECT: enter PA input mode (requires gauge >= 0x1500 and at least one chip).
         if bit32.band(pressed, KEY_SELECT) ~= 0 and not s.pa_mode then
-            if battle.side_gauge(side) >= GAUGE_STD and total_remaining(s) > 0 then
+            if battle.side_gauge(side) >= GAUGE_STD and remaining > 0 then
                 s.pa_mode = true
                 s.pa_ticks = PA_TICKS
                 s.pa_slots = {}
@@ -460,7 +483,7 @@ function real_op.fight_tick(side: number)
 
         -- BR4J 0x08025140: B can shuffle during PA input. A takes priority.
         if bit32.band(pressed, KEY_B) ~= 0 and bit32.band(pressed, KEY_A) == 0 then
-            if battle.side_gauge(side) >= GAUGE_STD and total_remaining(s) > 2 then
+            if battle.side_gauge(side) >= GAUGE_STD and remaining > 2 then
                 add_gauge(side, -GAUGE_STD)
                 s.shuffling = true
                 s.shuffle_ticks = SHUFFLE_TICKS
@@ -474,7 +497,7 @@ function real_op.fight_tick(side: number)
 
         -- A: confirm chip (normal mode or PA mode).
         if bit32.band(pressed, KEY_A) ~= 0 then
-            local chip = get_slot(s, s.cursor)
+            local chip = get_slot(s, s.cursor, catalog)
             if chip == nil then
                 battle.play_sound_for(side, SOUND_REFUSED)
             elseif s.pa_mode then
@@ -489,7 +512,7 @@ function real_op.fight_tick(side: number)
                         if (chip :: any).real_op_free ~= true then
                             add_gauge(side, -cost)
                         end
-                        consume_slot(s, s.cursor)
+                        consume_slot(side, s, s.cursor)
                         battle.play_sound_for(side, SOUND_OK)
                     else
                         battle.play_sound_for(side, SOUND_REFUSED)

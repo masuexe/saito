@@ -1382,6 +1382,11 @@ declare battle: {
     gauge_rate: () -> number,
     side_input: (side: number) -> (number, number, number),
     player_folder: (side: number) -> { Chip },
+    practice_folder_order: () -> boolean,
+    take_practice_deck_change: (side: number) -> boolean,
+    practice_catalog: (side: number) -> ({ Chip? }?, number),
+    consume_practice_slot: (side: number, slot: number) -> boolean,
+    shuffle_practice_catalog: (side: number) -> boolean,
     set_real_op_hud: (side: number, hud: {
         slots: { Chip? },
         cursor: number?,

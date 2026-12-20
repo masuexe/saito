@@ -1409,7 +1409,39 @@ impl CoreApi for Battle {
             .collect()
     }
 
-    fn set_real_op_hud(&mut self, side: u8, hud: Option<saito_content_api::RealOpHud>) {
+    fn practice_folder_order(&self) -> bool {
+        self.real_op_practice.folder_order
+    }
+
+    fn take_practice_deck_change(&mut self, side: u8) -> bool {
+        side == self.setup.local_side && std::mem::take(&mut self.real_op_practice.deck_changed)
+    }
+
+    fn practice_catalog(&self, side: u8) -> Option<([Option<ChipHandle>; 3], u8)> {
+        if side != self.setup.local_side {
+            return None;
+        }
+        Some(self.real_op_practice.catalog.as_ref()?.deal())
+    }
+
+    fn consume_practice_slot(&mut self, side: u8, slot: u8) -> bool {
+        let Some(catalog) = self.real_op_practice.catalog.as_mut().filter(|_| side == self.setup.local_side) else { return false };
+        catalog.consume(slot as usize);
+        true
+    }
+
+    fn shuffle_practice_catalog(&mut self, side: u8) -> bool {
+        let Some(catalog) = self.real_op_practice.catalog.as_mut().filter(|_| side == self.setup.local_side) else { return false };
+        let n = catalog.window_len();
+        crate::custom::folder::shuffle(&mut catalog.queue.make_contiguous()[..n], 2 * n, || self.rng.next_positive().into());
+        true
+    }
+
+    fn set_real_op_hud(&mut self, side: u8, mut hud: Option<saito_content_api::RealOpHud>) {
+        if let Some(h) = &mut hud && let Some(deal) = self.practice_catalog(side) {
+            self.real_op_practice.normal_deal = Some((h.slots, h.deck_remaining));
+            (h.slots, h.deck_remaining) = deal;
+        }
         self.real_op_hud[side as usize & 1] = hud;
     }
 
