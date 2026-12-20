@@ -16,6 +16,32 @@ use std::collections::HashMap;
 thread_local! {
     /// The backgrounds' names in the language shown, by game and name in its game: [`name_backgrounds`]'.
     static NAMES: RefCell<HashMap<(String, String), String>> = RefCell::new(HashMap::new());
+    /// Each background's internal ROM ID for display ordering (`compat/assets.toml` or `EXTRA_BG_GAMES`).
+    static ORDER: RefCell<HashMap<String, HashMap<String, u32>>> = RefCell::new(HashMap::new());
+}
+
+fn load_game_rom_order(game: &str) -> HashMap<String, u32> {
+    let mut map = HashMap::new();
+    if let Some(dir) = crate::contents::dir(game) {
+        for (bg, id) in saito_content::locale::background_rom_ids(&dir, game) {
+            map.insert(bg, id);
+        }
+    }
+    if let Some(&(_, specs)) = saito_extract::EXTRA_BG_GAMES.iter().find(|&&(g, _)| g == game) {
+        for spec in specs {
+            map.entry(spec.key.to_string()).or_insert(u32::from(spec.id));
+        }
+    }
+    map
+}
+
+/// Internal ROM background ID for `(game, background)`, or `u32::MAX` for custom/unknown backgrounds.
+pub fn rom_order(game: &str, background: &str) -> u32 {
+    ORDER.with(|o| {
+        let mut o = o.borrow_mut();
+        let entry = o.entry(game.to_string()).or_insert_with(|| load_game_rom_order(game));
+        entry.get(background).copied().unwrap_or(u32::MAX)
+    })
 }
 
 /// Read the backgrounds' names of `games` in `lang`, for [`name`]: from the content's locales alone, at start-up
@@ -25,20 +51,28 @@ thread_local! {
 /// built-in localized titles whenever no playable `content/<game>` pack already supplied names for that game.
 pub fn name_backgrounds<'a>(games: impl IntoIterator<Item = &'a str>, lang: &str) {
     let mut names = HashMap::new();
+    let mut order: HashMap<String, HashMap<String, u32>> = HashMap::new();
     for game in games {
         let Some(dir) = crate::contents::dir(game) else { continue };
         for (background, name) in saito_content::locale::background_names(&dir, game, lang) {
             names.insert((game.to_string(), background), name);
         }
+        let ids = saito_content::locale::background_rom_ids(&dir, game);
+        if !ids.is_empty() {
+            order.insert(game.to_string(), ids.into_iter().collect());
+        }
     }
     for &(extra_game, specs) in saito_extract::EXTRA_BG_GAMES {
+        let game_order = order.entry(extra_game.to_string()).or_default();
         for spec in specs {
             names
                 .entry((extra_game.to_string(), spec.key.to_string()))
                 .or_insert_with(|| extra_background_name(extra_game, spec.key, lang).unwrap_or(spec.key).to_string());
+            game_order.entry(spec.key.to_string()).or_insert(u32::from(spec.id));
         }
     }
     NAMES.with(|n| *n.borrow_mut() = names);
+    ORDER.with(|o| *o.borrow_mut() = order);
 }
 
 fn pick<'a>(lang: &str, en: &'a str, ja: &'a str, zh: &'a str, ko: &'a str) -> &'a str {
@@ -263,6 +297,21 @@ mod tests {
             }
         }
         assert_eq!(pools[0], saito_battle::content::BackgroundPool::new(expected));
+
+        // Internal ROM background ID order is loaded for every game (including multi-ID EXE5 entries and EXEGP).
+        assert_eq!(rom_order("exe1", "school-comp"), 0);
+        assert_eq!(rom_order("exe1", "oven-comp"), 1);
+        assert_eq!(rom_order("exe2", "den-area"), 0);
+        assert_eq!(rom_order("exe2", "dexs-hp"), 11);
+        assert_eq!(rom_order("exe2", "yais-hp"), 12);
+        assert_eq!(rom_order("exe3", "acdc-net"), 0);
+        assert_eq!(rom_order("exe3", "mayls-hp"), 15);
+        assert_eq!(rom_order("exe5", "acdc-area"), 0x08);
+        assert_eq!(rom_order("exe6", "lans-hp"), 0);
+        assert_eq!(rom_order("exegp", "bears"), 16);
+        assert_eq!(rom_order("exegp", "waves"), 31);
+        assert_eq!(rom_order("exegp", "battle-grid"), 56);
+        assert_eq!(rom_order("exe6", "custom-unknown"), u32::MAX);
     }
 
     #[test]

@@ -1705,7 +1705,10 @@ impl Places {
             }
         }
         let mut backgrounds: Vec<String> = saito_match::ids::pool_backgrounds(content).into_iter().map(str::to_string).collect();
-        backgrounds.sort_by_cached_key(|b| pool_background(content, game, b).map(|(of, name)| (crate::games::media_order(of), natural(name))));
+        backgrounds.sort_by_cached_key(|b| {
+            pool_background(content, game, b)
+                .map(|(of, name)| (crate::games::media_order(of), crate::backgrounds::rom_order(of, name), natural(name)))
+        });
         Places { arenas, arena_weights, backgrounds }
     }
 
@@ -3033,7 +3036,7 @@ mod tests {
             assert_eq!(places.backgrounds.len(), expected_len, "{game}");
             assert_eq!(
                 (backgrounds[0].as_str(), backgrounds.last().unwrap().as_str()),
-                ("EXE1 こっとうひんてんの電脳", "EXEGP 青い波"),
+                ("EXE1 学校の電脳", "EXEGP バトルグリッド"),
                 "{game}"
             );
             assert!(
