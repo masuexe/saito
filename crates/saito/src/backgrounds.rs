@@ -220,15 +220,19 @@ pub fn shared_counterpart_game(game: &str) -> Option<&'static str> {
     }
 }
 
-/// Whether `(bg_game, bg_name)` duplicates an EXE1/OSS scene that is already offered in the
-/// locally available background pool.
+/// Whether `(bg_game, bg_name)` duplicates a shared scene from a sibling title that is already
+/// offered in the locally available background pool.
 ///
-/// OSS shares EXE1's 17 battle backgrounds and adds its own exclusive `clock-comp`. When both
-/// titles' ROMs are locally available:
-/// - While playing OSS, keep OSS's own 18 backgrounds (so per-arena panel styles work) and hide
-///   the 17 duplicate `exe1` entries.
-/// - While playing any other game, keep EXE1's 17 backgrounds and hide the 17 duplicate `oss`
-///   entries so OSS contributes only its exclusive scene(s) (`clock-comp`).
+/// Covered pairs `(primary, derivative)`:
+/// - `(exe1, oss)`: OSS shares EXE1's 17 battle backgrounds and adds its exclusive `clock-comp`.
+/// - `(exe4, exe45)`: EXE4.5 shares EXE4's 27 battle backgrounds (`0x00..=0x1A`) and adds 7
+///   exclusive backgrounds (`internet-1..3`, `undernet-45`, `tournament-green/blue/gold`).
+///
+/// When both titles' ROMs are locally available:
+/// - While playing the derivative title, keep its own backgrounds (preserving its native panel
+///   styles and battle music) and hide the duplicate `primary` entries.
+/// - While playing any other game, keep the `primary` title's backgrounds and hide the duplicate
+///   `derivative` entries so the derivative title contributes only its exclusive scenes.
 /// - When only one of the two titles is available locally, keep all of its backgrounds.
 pub fn is_redundant_in_pool(
     content: &saito_battle::Content,
@@ -237,17 +241,25 @@ pub fn is_redundant_in_pool(
     bg_game: &str,
     bg_name: &str,
 ) -> bool {
-    let exe1 = exe1_compat::ROOT;
-    let oss = oss_compat::ROOT;
+    const SHARED_PAIRS: [(&str, &str); 2] = [
+        (exe1_compat::ROOT, oss_compat::ROOT),
+        (exe4_compat::ROOT, exe45_compat::ROOT),
+    ];
     let available = |g: &str| current_game == g || others.game(g).is_some();
-    if !(available(exe1) && available(oss)) {
-        return false;
+    for (primary, derivative) in SHARED_PAIRS {
+        if !(available(primary) && available(derivative)) {
+            continue;
+        }
+        let redundant = if current_game == derivative {
+            bg_game == primary && content.background_handle(derivative, bg_name).is_some()
+        } else {
+            bg_game == derivative && content.background_handle(primary, bg_name).is_some()
+        };
+        if redundant {
+            return true;
+        }
     }
-    if current_game == oss {
-        bg_game == exe1 && content.background_handle(oss, bg_name).is_some()
-    } else {
-        bg_game == oss && content.background_handle(exe1, bg_name).is_some()
-    }
+    false
 }
 
 #[cfg(test)]

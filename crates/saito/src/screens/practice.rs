@@ -3288,6 +3288,52 @@ mod tests {
         assert!(oss_both.backgrounds.iter().any(|b| b == "www-comp"));
     }
 
+    #[test]
+    fn available_places_deduplicates_exe4_and_exe45_shared_backgrounds() {
+        let dummy = || saito_render::graphics::OtherGame::new(Box::new(|| Ok(Default::default())));
+
+        // 1. Playing EXE6 with BOTH EXE4 and EXE4.5 available: keep EXE4's 27 and only EXE4.5's 7 exclusives.
+        let exe6 = saito_match::testing::exe6_content();
+        let mut both = saito_render::graphics::OtherBackgrounds::default();
+        for g in ["exe4", "exe45", "exe6"] {
+            both.insert(g, dummy());
+        }
+        let exe6_both = Places::available(&exe6, "exe6", &both);
+        let exe4_in_exe6: Vec<&str> = exe6_both.backgrounds.iter().filter(|b| b.starts_with("exe4:")).map(String::as_str).collect();
+        let exe45_in_exe6: Vec<&str> = exe6_both.backgrounds.iter().filter(|b| b.starts_with("exe45:")).map(String::as_str).collect();
+        assert_eq!(exe4_in_exe6.len(), 27);
+        assert_eq!(
+            exe45_in_exe6,
+            vec![
+                "exe45:internet-1",
+                "exe45:internet-2",
+                "exe45:internet-3",
+                "exe45:undernet-45",
+                "exe45:tournament-green",
+                "exe45:tournament-blue",
+                "exe45:tournament-gold",
+            ]
+        );
+
+        // 2. Playing EXE6 with ONLY EXE4.5 (no EXE4 ROM): keep all 34 EXE4.5 backgrounds.
+        let mut exe45_only = saito_render::graphics::OtherBackgrounds::default();
+        for g in ["exe45", "exe6"] {
+            exe45_only.insert(g, dummy());
+        }
+        let exe6_exe45_only = Places::available(&exe6, "exe6", &exe45_only);
+        assert_eq!(exe6_exe45_only.backgrounds.iter().filter(|b| b.starts_with("exe45:")).count(), 34);
+        assert_eq!(exe6_exe45_only.backgrounds.iter().filter(|b| b.starts_with("exe4:")).count(), 0);
+
+        // 3. Playing EXE4.5 with BOTH EXE4 and EXE4.5 available: keep EXE4.5's own 34 (preserving
+        //    EXE4.5 battle music) and hide all 27 duplicate EXE4 entries.
+        let exe45 = saito_match::testing::exe45_content();
+        let exe45_both = Places::available(&exe45, "exe45", &both);
+        assert_eq!(exe45_both.backgrounds.iter().filter(|b| b.starts_with("exe4:")).count(), 0);
+        assert_eq!(exe45_both.backgrounds.iter().filter(|b| !b.contains(':')).count(), 34);
+        assert!(exe45_both.backgrounds.iter().any(|b| b == "internet-1"));
+        assert!(exe45_both.backgrounds.iter().any(|b| b == "acdc-area"));
+    }
+
     /// `CatalogDeck::of` builds library-ID-ordered chip catalogs across EXE1–EXE6, including
     /// Program Advances for every game and Dark Chips for EXE4 and EXE4.5 (extra dark chips outside
     /// `library.toml`) and EXE5 (`dark` section).
