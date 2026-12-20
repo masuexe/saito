@@ -204,7 +204,7 @@ pub fn bug(words: &Words, bug: &Bug) -> (String, String) {
 /// and EXE5/EXE6 buster blank charged-shot ("crit") odds (`S-395`).
 pub(crate) fn bug_note_for(game: &str, lang: &str, overview: &Overview, bug: &Bug) -> Option<String> {
     match bug {
-        Bug::Named { key, .. } if key == "buster_blanks" && matches!(game, "exe5" | "exe6") => {
+        Bug::Named { key, .. } if key == "buster_blanks" => {
             Some(crate::lang::buster_crit_note(overview.buster_charged as u32, lang))
         }
         Bug::Named { key, extent: saito_match::build::Extent::Level(level) } => {
