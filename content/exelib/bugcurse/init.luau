@@ -123,6 +123,11 @@ function bugcurse.make(look: BugCurseLook): (user: Object, spec: DimmingChipSpec
         me.visible = true
         sprite:set_flip(bit32.bxor(me.alliance, me.flip))
         me:set_coordinates_from_panel()
+        if look.offset then
+            local dx, dz = look.offset(me)
+            local p = me.pos
+            me.pos = Vec3.new(p.x + dx * 0x10000, p.y, p.z + dz * 0x10000)
+        end
         battle.play_sound(look.sound)
         me:set_lifecycle("update")
         tick(me)

@@ -9,18 +9,35 @@
 -- or 0x080E2558 for an aura, type 6 on), not an attach point, and its spawn (0x080E2622) taking its navi's side
 -- alone. Its looks' parts another navi than MegaMan hides (0x080E247A: 0x02000000) no netbattle reaches.
 
+local attachment = require("./attachment")
 local common = require("@exelib/barriers/visual")
 
 local visual = {}
+
+-- BR4J 0x080AB56C (barrier type >= 6, auras) and 0x080AB59A (barrier type < 6):
+-- signed (forward, height) pixel offsets by NaviStats +0x23, keeping reserved rows 13 and 14.
+local AURA_OFFSETS = {
+    [0] = { 0, 0 }, { 0, 8 }, { 0, 0 }, { 0, 16 }, { 0, 6 }, { 0, 8 },
+    { 0, 8 }, { 0, 0 }, { 0, 8 }, { 0, 16 }, { 3, 8 }, { 0, 0 },
+    { 0, 10 }, { 0, 0 }, { 0, 0 }, { 0, 12 }, { 0, 32 }, { 0, 24 },
+    { 0, 14 }, { 3, 0 }, { 0, 16 }, { 0, 14 }, { 0, 13 },
+}
+local BARRIER_OFFSETS = {
+    [0] = { 0, 0 }, { 0, 8 }, { 0, 0 }, { 0, 16 }, { 0, 0 }, { 0, 8 },
+    { 0, 8 }, { 0, 0 }, { 0, 8 }, { 0, 12 }, { 3, 0 }, { 0, 0 },
+    { 0, 10 }, { 0, 0 }, { 0, 0 }, { 0, 12 }, { 0, 20 }, { 0, 24 },
+    { 0, 10 }, { 3, -3 }, { 0, 16 }, { 0, 12 }, { 0, 13 },
+}
 
 local made = common.make {
     id = "barrier-visual",
     blows = false,
     hides_off_field = false,
-    -- 0x080E2572 and 0x080E2558 by the navi's number: MegaMan's rows are none, and EXE4's netbattles have no other
-    -- navi.
-    offset = function(_owner: Object, _b: Barrier): (number, number)
-        return 0, 0
+    -- BR4J 0x080AB518..0x080AB54A: x uses ActorSideSign (1 - 2 * alliance), independent of flip.
+    offset = function(owner: Object, b: Barrier): (number, number)
+        local table = if b.threshold > 0 then AURA_OFFSETS else BARRIER_OFFSETS
+        local o = table[attachment.navi_index(owner)]
+        return (1 - 2 * owner.alliance) * o[1], o[2]
     end,
     stops_running_paused_in_fight = true,
     steps_paused = true,

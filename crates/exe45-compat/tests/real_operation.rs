@@ -3535,3 +3535,131 @@ fn throws_that_choose_a_landing_panel_ignore_the_users_flip() {
         assert_eq!(flight(0), flight(1), "{chip}");
     }
 }
+
+#[test]
+fn barrier_and_aura_visual_offsets_match_br4j_per_navi_tables() {
+    for (navi, chip, exp_dx, exp_dz) in [
+        ("shadowman", "barrier", 0, 20),
+        ("shadowman", "lifeaura", 0, 32),
+        ("iceman", "barrier", 3, -3),
+        ("iceman", "lifeaura", 3, 0),
+        ("bass", "lifeaura", 0, 13),
+    ] {
+        let desc = STARTER_FOLDER_TOML.replace("megaman", navi);
+        for side in 0..2u8 {
+            let mut b = start_battle(&desc, 7);
+            advance_to_fight(&mut b);
+            let id = b.content.defs.chip_by_key(chip).unwrap();
+            assert!(b.hands[side as usize].push_real_op(id, 0, 0, 0));
+            let user = b.player(side).unwrap();
+            let mut visual = None;
+            for _ in 0..100 {
+                step(&mut b, 0, 0);
+                visual = b.objects.in_order().find(|&r| {
+                    b.local_kind_key(r) == "barrier-visual" && b.objects.get(r).alliance == side
+                });
+                if visual.is_some() {
+                    break;
+                }
+            }
+            let v = visual.unwrap_or_else(|| panic!("{navi} {chip} side {side} barrier-visual"));
+            let op = b.objects.get(user).pos;
+            let vp = b.objects.get(v).pos;
+            let sign = if side == 0 { 1 } else { -1 };
+            assert_eq!((vp.x - op.x) >> 16, sign * exp_dx, "{navi} {chip} side {side} dx");
+            assert_eq!((vp.y - op.y) >> 16, -2, "{navi} {chip} side {side} dy");
+            assert_eq!((vp.z - op.z) >> 16, exp_dz - 2, "{navi} {chip} side {side} dz");
+        }
+    }
+}
+
+#[test]
+fn status_mark_bugchain_bugcurse_and_elem_offsets_match_br4j_tables() {
+    // 1. status_mark table (BR4J 0x080AB394)
+    let b0 = start_battle(STARTER_FOLDER_TOML, 7);
+    let c = &b0.content;
+    for (navi, expected) in [
+        ("megaman", (8, 50)),
+        ("windman", (-4, 74)),
+        ("aquaman", (0, 40)),
+        ("shadowman", (0, 84)),
+        ("iceman", (4, 41)),
+        ("bass", (10, 64)),
+    ] {
+        let n = c.defs.navi_by_key(navi).unwrap();
+        let id = c.identity(c.navi(n).identity);
+        assert_eq!(id.status_mark, Some(expected), "{navi} status_mark");
+    }
+
+    // 2. BugChain mark (BR4J 0x080AF9F4): ShadowMan (+4, +26), Bass (+9, +20)
+    {
+        let desc = STARTER_FOLDER_TOML
+            .replacen("megaman", "shadowman", 1)
+            .replacen("megaman", "bass", 1);
+        let mut b = start_battle(&desc, 7);
+        advance_to_fight(&mut b);
+        let id = b.content.defs.chip_by_key("bugchain").unwrap();
+        assert!(b.hands[0].push_real_op(id, 0, 0, 0));
+        let mut marks = Vec::new();
+        for _ in 0..100 {
+            step(&mut b, 0, 0);
+            marks = b.objects.in_order().filter(|&r| b.local_kind_key(r) == "bugchain/mark").collect();
+            if marks.len() == 2 {
+                break;
+            }
+        }
+        assert_eq!(marks.len(), 2);
+        for (side, exp_dx, exp_dz) in [(0u8, 4, 26), (1u8, 9, 20)] {
+            let m = marks.iter().copied().find(|&r| b.objects.get(r).alliance == side).unwrap();
+            let u = b.player(side).unwrap();
+            let sign = if side == 0 { 1 } else { -1 };
+            let mp = b.objects.get(m).pos;
+            let up = b.objects.get(u).pos;
+            assert_eq!((mp.x - up.x) >> 16, sign * exp_dx, "bugchain side {side} dx");
+            assert_eq!((mp.z - up.z) >> 16, exp_dz, "bugchain side {side} dz");
+        }
+    }
+
+    // 3. BugCurse (BR4J 0x080A427C): enemy WindMan (-4 * caster_sign, +24)
+    {
+        let desc = STARTER_FOLDER_TOML.replacen("megaman", "shadowman", 1).replacen("megaman", "windman", 1);
+        let mut b = start_battle(&desc, 7);
+        advance_to_fight(&mut b);
+        let id = b.content.defs.chip_by_key("bugcurse").unwrap();
+        assert!(b.hands[0].push_real_op(id, 0, 0, 0));
+        let enemy = b.player(1).unwrap();
+        let mut curse = None;
+        for _ in 0..100 {
+            step(&mut b, 0, 0);
+            curse = b.objects.in_order().find(|&r| b.local_kind_key(r) == "bugcurse/curse");
+            if curse.is_some() {
+                break;
+            }
+        }
+        let r = curse.expect("bugcurse/curse");
+        let cp = b.objects.get(r).pos;
+        let ep = b.objects.get(enemy).pos;
+        assert_eq!((cp.x - ep.x) >> 16, -4, "bugcurse dx");
+        assert_eq!((cp.z - ep.z) >> 16, 24, "bugcurse dz");
+    }
+
+    // 4. Elem flame (BR4J 0x080B77EC): ShadowMan (-7, 57)
+    {
+        let desc = STARTER_FOLDER_TOML.replacen("megaman", "shadowman", 1);
+        let mut b = start_battle(&desc, 7);
+        advance_to_fight(&mut b);
+        let id = b.content.defs.chip_by_key("elemflar").unwrap();
+        assert!(b.hands[0].push_real_op(id, 100, 0, 0));
+        let mut flame = None;
+        for _ in 0..120 {
+            step(&mut b, 0, 0);
+            flame = b.objects.in_order().find(|&r| b.local_kind_key(r) == "elem/flame");
+            if flame.is_some() {
+                break;
+            }
+        }
+        let r = flame.expect("elem/flame");
+        let fp = b.objects.get(r).pos;
+        assert_eq!(fp.z >> 16, 57, "ShadowMan elem/flame z");
+    }
+}
