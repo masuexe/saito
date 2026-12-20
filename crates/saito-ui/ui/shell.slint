@@ -448,6 +448,7 @@ export global Shell {
     // secondary, 2 middle, 3 another).
     in property <bool> screen-pointer;
     callback picture-pointer(int, int, length, length);
+    callback picture-scroll(length, length, length);
     // The mouse's cursor is a hand over the battle's picture where a click takes what is under it (a target of
     // the local player's custom screen, while the picture takes the pointer), as over the app's controls.
     in property <bool> picture-hand;

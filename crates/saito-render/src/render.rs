@@ -570,7 +570,15 @@ pub struct Renderer {
     /// Keep the battlefield visible under the practice setup menu, including the first opening frame.
     pub hide_tactics: bool,
     tactics_targets: Vec<(crate::tactics::Choice, Rect)>,
+    tactics_field_start: usize,
+    tactics_field_rect: Option<Rect>,
+    tactics_masks: Vec<crate::tactics::TargetMask>,
+    tactics_scroll_rect: Option<Rect>,
     tactics_distance_preview: Option<u8>,
+    tactics_target_preview: Option<saito_battle::object::ObjectRef>,
+    /// Anchors the smooth 31-frame white highlight pulse when hover switches
+    /// the local Tactics target so underlying cursor catch-up doesn't double-flash.
+    tactics_flash_anchor: Option<(saito_battle::object::ObjectRef, u16)>,
     /// Optional floating chip ghost and drop target indicator overlaid on the
     /// rendered frame during desktop drag-and-drop (`Renderer::set_drag_overlay`).
     drag_overlay: Option<crate::custom::DragOverlay>,
@@ -663,7 +671,13 @@ impl Renderer {
             real_op_row: None,
             hide_tactics: false,
             tactics_targets: Vec::new(),
+            tactics_field_start: 0,
+            tactics_field_rect: None,
+            tactics_masks: Vec::new(),
+            tactics_scroll_rect: None,
             tactics_distance_preview: None,
+            tactics_target_preview: None,
+            tactics_flash_anchor: None,
             drag_overlay: None,
             custom_peek: 0,
             console_version: None,
@@ -808,7 +822,13 @@ impl Renderer {
     pub fn reset(&mut self) {
         self.real_op_row = None;
         self.tactics_targets.clear();
+        self.tactics_field_start = 0;
+        self.tactics_field_rect = None;
+        self.tactics_masks.clear();
+        self.tactics_scroll_rect = None;
         self.tactics_distance_preview = None;
+        self.tactics_target_preview = None;
+        self.tactics_flash_anchor = None;
         self.hud_state = HudState::default();
         self.other_hud = HudState::default();
         self.scenery = StageClock::default();
@@ -890,9 +910,42 @@ impl Renderer {
         self.tactics_distance_preview = distance;
     }
 
+    /// Show the local pointer's target while the menu processes its input.
+    pub fn set_tactics_target_preview(&mut self, target: Option<saito_battle::object::ObjectRef>) {
+        self.tactics_target_preview = target;
+    }
+
     /// Local Tactics choices in the last frame. Only a single console accepts input.
     pub fn tactics_targets(&self) -> &[(crate::tactics::Choice, Rect)] {
         if self.consoles == Consoles::One { &self.tactics_targets } else { &[] }
+    }
+
+    /// The local Tactics choice at `(x, y)` in the last frame's pixels.
+    /// UI controls win first; on the battlefield, opaque sprite pixels in
+    /// front-to-back render order win before falling back to tight bounds.
+    pub fn tactics_at(&self, x: i32, y: i32) -> Option<crate::tactics::Choice> {
+        if self.consoles != Consoles::One {
+            return None;
+        }
+        let contains = |r: Rect| x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h;
+        let ui_end = self.tactics_field_start.min(self.tactics_targets.len());
+        if let Some(&(choice, _)) = self.tactics_targets[..ui_end].iter().find(|&&(_, r)| contains(r)) {
+            return Some(choice);
+        }
+        if let Some(field) = self.tactics_field_rect && contains(field) {
+            if let Some(mask) = self.tactics_masks.iter().find(|m| m.contains(x, y)) {
+                return Some(crate::tactics::Choice::Target(mask.target));
+            }
+            if let Some(&(choice, _)) = self.tactics_targets[ui_end..].iter().find(|&&(_, r)| contains(r)) {
+                return Some(choice);
+            }
+        }
+        None
+    }
+
+    /// Region of the last frame where wheel scrolling pages the local Tactics target list.
+    pub fn tactics_scroll_rect(&self) -> Option<Rect> {
+        self.tactics_scroll_rect.filter(|_| self.consoles == Consoles::One)
     }
 
     /// Clickable single-console operation bar in the last frame's pixels.
@@ -949,6 +1002,44 @@ impl Renderer {
         frame
     }
 
+    /// Keep a hovered Tactics target on one continuous 31-frame fade cycle
+    /// while the underlying direction pulses catch up (preventing a second
+    /// white flash when `tick_tactics` resets `target_shader` on arrival).
+    fn update_tactics_flash_override(
+        anchor: &mut Option<(saito_battle::object::ObjectRef, u16)>,
+        b: &Battle,
+        local: usize,
+        preview: Option<saito_battle::object::ObjectRef>,
+    ) -> Option<(saito_battle::object::ObjectRef, u16)> {
+        let Some(st) = b
+            .tactics
+            .as_ref()
+            .map(|t| &t.sides[local])
+            .filter(|st| st.phase == saito_battle::tactics::TacticsPhase::Target)
+        else {
+            *anchor = None;
+            return None;
+        };
+        let actual = st.highlighted_target()?;
+        let preview = preview.filter(|r| st.targets.contains(r));
+        let displayed = preview.unwrap_or(actual);
+        match *anchor {
+            Some((anchored, _)) if anchored == displayed => {}
+            Some(_) => {
+                *anchor = preview.map(|r| (r, st.elapsed_ticks));
+            }
+            None => {
+                if let Some(r) = preview.filter(|&r| r != actual) {
+                    *anchor = Some((r, st.elapsed_ticks));
+                }
+            }
+        }
+        let (target, start_tick) = (*anchor)?;
+        let rem = u32::from(st.elapsed_ticks.saturating_sub(start_tick)) % 31;
+        let level = if rem == 30 { 31 } else { 30 - rem };
+        Some((target, level as u16 * 0x0421))
+    }
+
     /// Draw a battle as a frame with its text items, its motion as `smooth`
     /// says.
     fn draw(&mut self, b: &Battle, screen_layers: Layers, smooth: Smooth) -> Frame {
@@ -958,6 +1049,10 @@ impl Renderer {
         self.column_rect = None;
         self.real_op_row = None;
         self.tactics_targets.clear();
+        self.tactics_field_start = 0;
+        self.tactics_field_rect = None;
+        self.tactics_masks.clear();
+        self.tactics_scroll_rect = None;
         // (Every layer as large as the frame; what is drawn on the
         // original's screen in the middle of it, the background on to all
         // four edges, the HUD's pieces each where it keeps to: `hud::draw`,
@@ -1130,7 +1225,17 @@ impl Renderer {
         let mut list = SpriteList::default();
         // (On a screen of both, what either player sees.)
         let viewers: Vec<u8> = seats.iter().map(|s| s.side).collect();
-        self.sprite_drawn = objects::queue_objects(
+        let local_target_preview = if self.consoles == Consoles::One { self.tactics_target_preview } else { None };
+        let tactics_flash_override = if !both && show_tactics && draw {
+            Self::update_tactics_flash_override(&mut self.tactics_flash_anchor, b, local, local_target_preview)
+        } else {
+            if !show_tactics || both {
+                self.tactics_flash_anchor = None;
+            }
+            None
+        };
+        let collect_masks = !both && show_tactics && draw && !tournament.is_some_and(|t| t.hides_hud());
+        self.sprite_drawn = objects::queue_objects_with_masks(
             b,
             &graphics,
             &view,
@@ -1140,6 +1245,8 @@ impl Renderer {
             &mut self.problems,
             !draw,
             self.enhancements,
+            tactics_flash_override,
+            collect_masks.then_some(&mut self.tactics_masks),
         );
         let mut targets = Vec::new();
         let mut raw_column: Option<(u8, Rect)> = None;
@@ -1175,7 +1282,7 @@ impl Renderer {
                 crate::hud::draw(b, own_game, &graphics, hud_of(seat), &shared[k], (seat, &view, screen_layer, peek), self.custom_gauge, smooth, (&mut *hud, &mut self.scratch), &mut list, &mut text, &mut self.problems);
                 self.real_op_row = crate::hud::real_op::draw(b, &own_game.hud, seat, hud_of(seat), (&mut *hud, &mut *names), &mut list, &mut text, &mut self.problems);
                 if show_tactics {
-                    crate::tactics::draw(b, own_game, &graphics, seat, self.tactics_distance_preview, &view, &mut *hud, &mut self.dialogue, &mut list, &mut text, &mut self.problems);
+                    crate::tactics::draw(b, own_game, &graphics, seat, self.tactics_distance_preview, local_target_preview, &view, &mut *hud, &mut self.dialogue, &mut list, &mut text, &mut self.problems);
                 }
                 list.clip = None;
                 if let Some([x0, x1]) = clip {
@@ -1221,7 +1328,18 @@ impl Renderer {
         if !both && show_tactics && !tournament.is_some_and(|t| t.hides_hud())
             && own_game.hud.tactics.as_ref().is_some_and(|gfx| !gfx.is_empty())
         {
-            crate::tactics::hit_boxes(b, &view, size, (jx, jy), &mut self.tactics_targets);
+            let (field_start, field_rect) = crate::tactics::hit_boxes(
+                b,
+                &view,
+                size,
+                (jx, jy),
+                local_target_preview,
+                &self.tactics_masks,
+                &mut self.tactics_targets,
+                &mut self.tactics_scroll_rect,
+            );
+            self.tactics_field_start = field_start;
+            self.tactics_field_rect = field_rect;
         }
         self.hud.shift(-jx, -jy);
         let (bx, by) = size.origin(compose::Anchor::BOTTOM);
@@ -1840,7 +1958,7 @@ mod tests {
             b.objects.sprite_mut(r).load(sprite_id);
             let mut list = SpriteList::default();
             let mut problems = Problems::default();
-            objects::queue_objects(&b, &graphics, &View::default(), &[0], compose::Size::ORIGINAL, &mut list, &mut problems, false, Enhancements { hide_aura_number: hide, ..Enhancements::NONE });
+            objects::queue_objects(&b, &graphics, &View::default(), &[0], compose::Size::ORIGINAL, &mut list, &mut problems, false, Enhancements { hide_aura_number: hide, ..Enhancements::NONE }, None);
             list.into_parts()
         };
 
@@ -1960,7 +2078,7 @@ mod tests {
             sp.anim = arm_anim;
             let mut list = SpriteList::default();
             let mut problems = Problems::default();
-            objects::queue_objects(&b, &graphics, &View::default(), &[0], compose::Size::ORIGINAL, &mut list, &mut problems, false, Enhancements { sync_dark_buster_arm: sync, ..Enhancements::NONE });
+            objects::queue_objects(&b, &graphics, &View::default(), &[0], compose::Size::ORIGINAL, &mut list, &mut problems, false, Enhancements { sync_dark_buster_arm: sync, ..Enhancements::NONE }, None);
             list.into_parts().into_iter().find(|p| p.x == 120 + 42).expect("buster-arm queued").palette
         };
 
@@ -2044,7 +2162,7 @@ mod tests {
             sp.look.shadow = saito_battle::object::sprite::Shadow::WithSprite;
             let mut list = SpriteList::default();
             let mut problems = Problems::default();
-            objects::queue_objects(&b, &graphics, &View::default(), &[0], compose::Size::ORIGINAL, &mut list, &mut problems, false, Enhancements { classic_deletion_firework: classic, ..Enhancements::NONE });
+            objects::queue_objects(&b, &graphics, &View::default(), &[0], compose::Size::ORIGINAL, &mut list, &mut problems, false, Enhancements { classic_deletion_firework: classic, ..Enhancements::NONE }, None);
             list.into_parts().into_iter().next().map(|p| p.x)
         };
 
@@ -2632,7 +2750,7 @@ mod tests {
         let collect_parts = |b: &Battle| {
             let mut list = objects::SpriteList::default();
             let mut problems = Problems::default();
-            objects::queue_objects(b, &graphics, &View::default(), &[0], compose::Size::ORIGINAL, &mut list, &mut problems, false, crate::Enhancements::NONE);
+            objects::queue_objects(b, &graphics, &View::default(), &[0], compose::Size::ORIGINAL, &mut list, &mut problems, false, crate::Enhancements::NONE, None);
             list.into_parts()
         };
 
@@ -2745,7 +2863,7 @@ mod tests {
         let collect = |b: &Battle, size: compose::Size| {
             let mut list = objects::SpriteList::default();
             let mut problems = Problems::default();
-            objects::queue_objects(b, &graphics, &View::default(), &[0, 1], size, &mut list, &mut problems, false, Enhancements::ALL);
+            objects::queue_objects(b, &graphics, &View::default(), &[0, 1], size, &mut list, &mut problems, false, Enhancements::ALL, None);
             list.into_parts()
         };
 
@@ -2818,7 +2936,7 @@ mod tests {
             }
         }
         let mut problems = Problems::default();
-        objects::queue_objects(&b, &graphics, &View::default(), &[0, 1], compose::Size::new(347, 160), &mut near_full, &mut problems, false, Enhancements::ALL);
+        objects::queue_objects(&b, &graphics, &View::default(), &[0, 1], compose::Size::new(347, 160), &mut near_full, &mut problems, false, Enhancements::ALL, None);
         // 1 GBA part used -> count is 127, so 1 HUD slot still remains!
         near_full.insert_at(0, 0, vec![SpritePart { x: 77, ..dummy }]);
         let parts = near_full.into_parts();
@@ -2900,7 +3018,7 @@ mod tests {
         let collect = |b: &Battle, size: compose::Size, mirror: bool| {
             let mut list = objects::SpriteList::default();
             let mut problems = Problems::default();
-            objects::queue_objects(b, &graphics, &View { mirror, ..View::default() }, &[0, 1], size, &mut list, &mut problems, false, Enhancements::ALL);
+            objects::queue_objects(b, &graphics, &View { mirror, ..View::default() }, &[0, 1], size, &mut list, &mut problems, false, Enhancements::ALL, None);
             list.into_parts()
         };
 
@@ -2923,7 +3041,7 @@ mod tests {
         let mut list = objects::SpriteList::default();
         let mut problems = Problems::default();
         let shaken = View { camera: (6 << 16, -6 << 16, 0), ..View::default() };
-        objects::queue_objects(&b, &graphics, &shaken, &[0, 1], compose::Size::new(427, 160), &mut list, &mut problems, false, Enhancements::ALL);
+        objects::queue_objects(&b, &graphics, &shaken, &[0, 1], compose::Size::new(427, 160), &mut list, &mut problems, false, Enhancements::ALL, None);
         assert_eq!(list.into_parts().len(), 3, "returned combatant + overlay + field effect all draw");
 
         // An actively charging combatant with a live collision region (e.g. ChargeMan at wx = 120..138)

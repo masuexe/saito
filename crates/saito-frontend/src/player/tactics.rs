@@ -2,13 +2,20 @@
 use crate::pointer::{PointerEvent, PointerKind, ScreenPointer};
 use saito_battle::custom::layer::{Gesture, Target};
 use saito_battle::input::keys;
-use saito_battle::tactics::{MAX_DISTANCE, MIN_DISTANCE, TacticsPhase, TacticsSideState};
+use saito_battle::object::ObjectRef;
+use saito_battle::tactics::{MAX_DISTANCE, MIN_DISTANCE, TARGETS_PER_PAGE, TacticsPhase, TacticsSideState};
 use saito_render::Renderer;
 use saito_render::tactics::Choice;
+
+/// How far a wheel or trackpad scroll must accumulate before turning a target page.
+const WHEEL_NOTCH: f32 = 40.0;
 
 fn index(st: &TacticsSideState, choice: Choice) -> Option<u8> {
     match (st.phase, choice) {
         (TacticsPhase::Target, Choice::Target(obj)) => st.targets.iter().position(|&r| r == obj).map(|i| i as u8),
+        (TacticsPhase::Target, Choice::TargetPage(delta)) if st.targets.len() > TARGETS_PER_PAGE && delta != 0 => {
+            Some(u8::from(delta > 0))
+        }
         (TacticsPhase::Distance, Choice::Distance(d)) => Some(d),
         (TacticsPhase::Target | TacticsPhase::Distance | TacticsPhase::ChipInfo { .. }, Choice::Chip(slot)) => Some(slot),
         (TacticsPhase::ChipInfo { slot, .. }, Choice::CloseChip) => Some(slot),
@@ -16,14 +23,58 @@ fn index(st: &TacticsSideState, choice: Choice) -> Option<u8> {
     }
 }
 
+fn page_step_target(st: &TacticsSideState, preview: Option<ObjectRef>, delta: i8) -> Option<ObjectRef> {
+    let len = st.targets.len();
+    if st.phase != TacticsPhase::Target || len <= TARGETS_PER_PAGE || delta == 0 {
+        return None;
+    }
+    let pages = len.div_ceil(TARGETS_PER_PAGE);
+    let cur = preview
+        .and_then(|obj| st.targets.iter().position(|&r| r == obj))
+        .unwrap_or(st.target_cursor as usize);
+    let cur_page = cur / TARGETS_PER_PAGE;
+    let next_page = if delta < 0 {
+        (cur_page + pages - 1) % pages
+    } else {
+        (cur_page + 1) % pages
+    };
+    st.targets.get(next_page * TARGETS_PER_PAGE).copied()
+}
+
+fn ring_distance(from: u8, to: u8, count: u8) -> u8 {
+    let forward = (to + count - from) % count;
+    forward.min((from + count - to) % count)
+}
+
+fn target_direction(current: u8, goal: u8, count: u8) -> u16 {
+    let mut best_steps = ring_distance(current, goal, count);
+    let forward = (goal + count - current) % count;
+    let mut best_dir = if forward <= count / 2 { keys::DOWN } else { keys::UP };
+    if usize::from(count) > TARGETS_PER_PAGE {
+        let page_size = TARGETS_PER_PAGE as u8;
+        let pages = count.div_ceil(page_size);
+        let cur_page = current / page_size;
+        for (dir, next_page) in [
+            (keys::RIGHT, (cur_page + 1) % pages),
+            (keys::LEFT, (cur_page + pages - 1) % pages),
+        ] {
+            let landed = next_page * page_size;
+            let steps = 1 + ring_distance(landed, goal, count);
+            if steps < best_steps {
+                best_steps = steps;
+                best_dir = dir;
+            }
+        }
+    }
+    best_dir
+}
+
 pub(super) fn active(renderer: &Renderer, st: &TacticsSideState) -> bool {
     renderer.tactics_targets().iter().any(|&(choice, _)| index(st, choice).is_some())
 }
 
 pub(super) fn at(renderer: &Renderer, st: &TacticsSideState, x: i32, y: i32) -> Option<Choice> {
-    renderer.tactics_targets().iter().find_map(|&(choice, r)| {
-        (x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h && index(st, choice).is_some()).then_some(choice)
-    })
+    renderer.tactics_at(x, y).filter(|&choice| index(st, choice).is_some())
 }
 
 #[derive(Clone, Copy)]
@@ -37,14 +88,36 @@ pub(super) struct Input {
     request: Option<Request>,
     first: u16,
     wait: u32,
+    wheel: f32,
+    /// Ignore stale hover hits on the old target page until `Player::frame()`
+    /// refreshes `Renderer::tactics_targets` for the newly requested page.
+    stale_page_hover: bool,
+    /// Tracks physical A state separately from synthesized direction frames so
+    /// an already-held A button cannot confirm a newly hovered target/distance.
+    phys_a_held: bool,
 }
 
 impl Input {
+    /// Called once `Renderer::render` has refreshed hitboxes for the current preview.
+    pub(super) fn mark_rendered(&mut self, pointer: &mut ScreenPointer) {
+        if std::mem::take(&mut self.stale_page_hover) {
+            pointer.clear_over();
+        }
+    }
     /// The local arrow follows the pointer while the ordinary direction
     /// inputs catch up. The battle and replay still see the same buttons.
     pub(super) fn distance_preview(&self) -> Option<u8> {
         match self.request?.choice {
             Choice::Distance(d) => Some(d),
+            _ => None,
+        }
+    }
+
+    /// The local target cursor, reticle and highlight follow the pointer
+    /// while the ordinary direction inputs catch up.
+    pub(super) fn target_preview(&self) -> Option<ObjectRef> {
+        match self.request?.choice {
+            Choice::Target(obj) => Some(obj),
             _ => None,
         }
     }
@@ -55,6 +128,7 @@ impl Input {
         // identity matters here. No gesture reaches the custom-screen layer.
         let slot = choice.and_then(|c| index(st, c).map(|i| match c {
             Choice::Chip(_) | Choice::CloseChip => Target::Pick(i),
+            Choice::TargetPage(_) => Target::Form(i),
             _ => Target::Slot(i),
         }));
         let gesture = pointer.event(e, |_, _| slot);
@@ -62,15 +136,69 @@ impl Input {
             return;
         }
         match (gesture, choice) {
-            (Some(Gesture::Click(Some(_))), Some(choice)) => self.request = Some(Request { choice, confirm: true }),
+            (Some(Gesture::Click(Some(_))), Some(Choice::TargetPage(delta))) => {
+                if let Some(target) = page_step_target(st, self.target_preview(), delta) {
+                    self.request = Some(Request { choice: Choice::Target(target), confirm: false });
+                    self.wheel = 0.0;
+                    self.stale_page_hover = true;
+                    pointer.clear_over();
+                }
+            }
+            (Some(Gesture::Click(Some(_))), Some(choice)) => {
+                self.request = Some(Request { choice, confirm: true });
+                self.wheel = 0.0;
+                self.stale_page_hover = false;
+            }
+            (Some(Gesture::Over(_)), Some(choice @ Choice::Target(_))) if e.kind == PointerKind::Moved => {
+                if !self.stale_page_hover {
+                    self.request = Some(Request { choice, confirm: false });
+                }
+            }
             (Some(Gesture::Over(_)), Some(choice @ Choice::Distance(_))) if e.kind == PointerKind::Moved => {
                 self.request = Some(Request { choice, confirm: false });
             }
-            // Leaving the ruler keeps the last indicated distance, even
+            // Leaving a target or ruler keeps the last indicated choice, even
             // halfway through a multi-step move.
-            _ if e.kind == PointerKind::Cancel => self.request = None,
+            _ if e.kind == PointerKind::Cancel => {
+                self.request = None;
+                self.wheel = 0.0;
+                self.stale_page_hover = false;
+            }
+            _ if e.kind == PointerKind::Left => {
+                self.wheel = 0.0;
+            }
             _ => {}
         }
+    }
+
+    /// Wheel or trackpad scroll over the left target list pages through targets
+    /// when more than one page is present.
+    pub(super) fn scroll(&mut self, pointer: &mut ScreenPointer, x: f32, y: f32, delta_y: f32, st: &TacticsSideState, renderer: &Renderer) -> bool {
+        if self.request.is_some_and(|r| r.confirm) || delta_y == 0.0 {
+            return false;
+        }
+        let Some(rect) = renderer.tactics_scroll_rect() else {
+            self.wheel = 0.0;
+            return false;
+        };
+        let (px, py) = (x.floor() as i32, y.floor() as i32);
+        if px < rect.x || px >= rect.x + rect.w || py < rect.y || py >= rect.y + rect.h {
+            self.wheel = 0.0;
+            return false;
+        }
+        self.wheel += delta_y;
+        if self.wheel.abs() < WHEEL_NOTCH {
+            return true;
+        }
+        // Negative `delta_y` scrolls down (next page); positive scrolls up (previous page).
+        let delta = if self.wheel < 0.0 { 1 } else { -1 };
+        self.wheel = 0.0;
+        if let Some(target) = page_step_target(st, self.target_preview(), delta) {
+            self.request = Some(Request { choice: Choice::Target(target), confirm: false });
+            self.stale_page_hover = true;
+            pointer.clear_over();
+        }
+        true
     }
 
     /// R opens the current chip first. Only this request needs to survive
@@ -82,13 +210,17 @@ impl Input {
     /// Only commit this plan when the driver accepts the tick. Tactics
     /// moves on the second held frame and checks A separately from movement.
     pub(super) fn buttons(&mut self, st: &TacticsSideState, held: u16, delay: impl FnOnce() -> u32) -> u16 {
-        // A confirms the indicated distance, even if the underlying
-        // menu hasn't reached it yet. Other controls take over normally.
-        if held == keys::A && let Some(Request { choice: Choice::Distance(_), confirm }) = &mut self.request {
+        // Require a fresh physical A press to confirm the indicated target or
+        // distance, even if the underlying menu hasn't reached it yet.
+        let fresh_a = held == keys::A && !self.phys_a_held && st.joypad.held & keys::A == 0;
+        self.phys_a_held = held & keys::A != 0;
+        if fresh_a && let Some(Request { choice: Choice::Distance(_) | Choice::Target(_), confirm }) = &mut self.request {
             *confirm = true;
         } else if held != 0 {
             self.request = None;
             self.first = 0;
+            self.wheel = 0.0;
+            self.stale_page_hover = false;
             self.wait = delay();
             return held;
         }
@@ -102,11 +234,15 @@ impl Input {
             self.request = None;
             return 0;
         };
-        let (current, count, forward, back) = match request.choice {
+        let direction = match request.choice {
             Choice::CloseChip => {
                 self.request = None;
                 self.wait = delay();
                 return keys::B;
+            }
+            Choice::TargetPage(_) => {
+                self.request = None;
+                return 0;
             }
             Choice::Chip(_) => {
                 let TacticsPhase::ChipInfo { slot, .. } = st.phase else {
@@ -114,21 +250,40 @@ impl Input {
                     self.wait = delay();
                     return keys::R;
                 };
-                (slot, 3, keys::RIGHT, keys::LEFT)
+                if goal == slot {
+                    self.request = None;
+                    return 0;
+                }
+                let steps = (goal + 3 - slot) % 3;
+                if steps <= 1 { keys::RIGHT } else { keys::LEFT }
             }
-            Choice::Target(_) => (st.target_cursor, st.targets.len() as u8, keys::DOWN, keys::UP),
-            Choice::Distance(_) => (st.distance, MAX_DISTANCE - MIN_DISTANCE + 1, keys::LEFT, keys::RIGHT),
+            Choice::Target(_) => {
+                let current = st.target_cursor;
+                if goal == current {
+                    self.request = None;
+                    if request.confirm {
+                        self.wait = delay();
+                        return keys::A;
+                    }
+                    return 0;
+                }
+                target_direction(current, goal, st.targets.len() as u8)
+            }
+            Choice::Distance(_) => {
+                let current = st.distance;
+                if goal == current {
+                    self.request = None;
+                    if request.confirm {
+                        self.wait = delay();
+                        return keys::A;
+                    }
+                    return 0;
+                }
+                let count = MAX_DISTANCE - MIN_DISTANCE + 1;
+                let steps = (goal + count - current) % count;
+                if steps <= count / 2 { keys::LEFT } else { keys::RIGHT }
+            }
         };
-        if goal == current {
-            self.request = None;
-            if request.confirm && !matches!(request.choice, Choice::Chip(_)) {
-                self.wait = delay();
-                return keys::A;
-            }
-            return 0;
-        }
-        let steps = (goal + count - current) % count;
-        let direction = if steps <= count / 2 { forward } else { back };
         if first == direction {
             // Let the direction release and the displayed cursor catch up
             // before computing the next step, including on delayed peers.

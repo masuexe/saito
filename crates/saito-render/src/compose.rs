@@ -482,6 +482,74 @@ impl SpritePart<'_> {
         };
         ([c0, c1], origin)
     }
+
+    /// Visit each opaque pixel `(fx, fy)` this part draws in frame coordinates.
+    pub(crate) fn for_each_opaque_pixel(&self, size: Size, mut visit: impl FnMut(i32, i32)) {
+        let (w, h) = (self.width as i32, self.height as i32);
+        let tiles_per_row = (self.width / 8) as usize;
+        let ([c0, c1], (origin, top)) = self.placed(size);
+        if let Some(m) = self.affine {
+            let (bw, bh) = if m.double { (2 * w, 2 * h) } else { (w, h) };
+            let x0 = sprite_x(self.x, bw, size);
+            for by in 0..bh {
+                let fy = sprite_row(self.y, by, size) + top;
+                if !(0..size.height as i32).contains(&fy) {
+                    continue;
+                }
+                let dy = by - bh / 2;
+                for bx in 0..bw {
+                    let fx = x0 + bx + origin;
+                    if !(c0..c1).contains(&fx) {
+                        continue;
+                    }
+                    let dx = bx - bw / 2;
+                    let tx = ((m.pa * dx + m.pb * dy) >> 8) + w / 2;
+                    let ty = ((m.pc * dx + m.pd * dy) >> 8) + h / 2;
+                    if !(0..w).contains(&tx) || !(0..h).contains(&ty) {
+                        continue;
+                    }
+                    let t = self.first_tile + (ty as usize / 8) * tiles_per_row + tx as usize / 8;
+                    if let Some(tile) = self.tiles.get(t)
+                        && tile[(ty as usize % 8) * 8 + tx as usize % 8] != 0
+                    {
+                        visit(fx, fy);
+                    }
+                }
+            }
+            return;
+        }
+        let x0 = sprite_x(self.x, w, size);
+        for row in 0..h {
+            let fy = sprite_row(self.y, row, size) + top;
+            if !(0..size.height as i32).contains(&fy) {
+                continue;
+            }
+            let row = match self.vscale {
+                Some(pd) => {
+                    let r = ((pd * (row - h / 2)) >> 8) + h / 2;
+                    if !(0..h).contains(&r) {
+                        continue;
+                    }
+                    r
+                }
+                None => row,
+            };
+            let ty = if self.vflip { h - 1 - row } else { row } as usize;
+            for col in 0..w {
+                let fx = x0 + col + origin;
+                if !(c0..c1).contains(&fx) {
+                    continue;
+                }
+                let tx = if self.hflip { w - 1 - col } else { col } as usize;
+                let t = self.first_tile + (ty / 8) * tiles_per_row + tx / 8;
+                if let Some(tile) = self.tiles.get(t)
+                    && tile[(ty % 8) * 8 + tx % 8] != 0
+                {
+                    visit(fx, fy);
+                }
+            }
+        }
+    }
 }
 
 /// An affine sprite's matrix (8.8 fixed point) and its box: each pixel of

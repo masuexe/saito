@@ -31,9 +31,66 @@ const PORTRAIT_BUCKET: usize = 3;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Choice {
     Target(ObjectRef),
+    /// Step the target list by `-1` (previous page) or `+1` (next page).
+    TargetPage(i8),
     Distance(u8),
     Chip(u8),
     CloseChip,
+}
+
+/// Front-to-back compositing order matching `compose::draw_part`:
+/// lower numerical sprite `priority` wins first, then larger depth `bucket`,
+/// then later `draw_seq`.
+pub(crate) type MaskOrder = (std::cmp::Reverse<u8>, i32, usize);
+
+/// Opaque sprite-pixel hit mask for a battlefield Tactics target in frame pixels.
+#[derive(Clone, Debug)]
+pub(crate) struct TargetMask {
+    pub target: ObjectRef,
+    pub order: MaskOrder,
+    /// Tight bounding box of opaque drawn pixels in frame coordinates.
+    pub bounds: Rect,
+    /// Packed 1-bit row-major opacity bitmap (`bounds.w * bounds.h` bits).
+    bits: Vec<u64>,
+}
+
+impl TargetMask {
+    pub(crate) fn from_points(target: ObjectRef, order: MaskOrder, points: &[(i16, i16)]) -> Option<Self> {
+        let &(x0, y0) = points.first()?;
+        let (mut min_x, mut max_x, mut min_y, mut max_y) = (x0, x0, y0, y0);
+        for &(x, y) in &points[1..] {
+            min_x = min_x.min(x);
+            max_x = max_x.max(x);
+            min_y = min_y.min(y);
+            max_y = max_y.max(y);
+        }
+        let w = i32::from(max_x) - i32::from(min_x) + 1;
+        let h = i32::from(max_y) - i32::from(min_y) + 1;
+        let mut bits = vec![0u64; ((w * h) as usize).div_ceil(64)];
+        for &(x, y) in points {
+            let idx = ((i32::from(y) - i32::from(min_y)) * w + (i32::from(x) - i32::from(min_x))) as usize;
+            bits[idx / 64] |= 1u64 << (idx % 64);
+        }
+        Some(Self { target, order, bounds: Rect::new(i32::from(min_x), i32::from(min_y), w, h), bits })
+    }
+
+    pub(crate) fn contains(&self, x: i32, y: i32) -> bool {
+        if x < self.bounds.x
+            || x >= self.bounds.x + self.bounds.w
+            || y < self.bounds.y
+            || y >= self.bounds.y + self.bounds.h
+        {
+            return false;
+        }
+        let idx = ((y - self.bounds.y) * self.bounds.w + (x - self.bounds.x)) as usize;
+        (self.bits[idx / 64] & (1u64 << (idx % 64))) != 0
+    }
+}
+
+pub(crate) fn preview_cursor(st: &TacticsSideState, target_preview: Option<ObjectRef>) -> usize {
+    target_preview
+        .and_then(|obj| st.targets.iter().position(|&r| r == obj))
+        .unwrap_or(st.target_cursor as usize)
 }
 
 fn target_row_y(row: usize) -> i32 {
@@ -45,14 +102,20 @@ fn distance_x(distance: u8) -> i32 {
 }
 
 /// Match the top-left menu and the centered battlefield in last-frame pixels.
+/// Returns `(field_start, field_rect)` where `out[field_start..]` holds battlefield
+/// target hitboxes clipped to `field_rect`.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn hit_boxes(
     b: &Battle,
     view: &View,
     size: Size,
     jitter: (i32, i32),
+    target_preview: Option<ObjectRef>,
+    masks: &[TargetMask],
     out: &mut Vec<(Choice, Rect)>,
-) {
-    let Some(tactics) = &b.tactics else { return };
+    scroll_rect: &mut Option<Rect>,
+) -> (usize, Option<Rect>) {
+    let Some(tactics) = &b.tactics else { return (out.len(), None) };
     let st = &tactics.sides[view.side() as usize];
     // The hand is bottom-centered even when the menu is at the top left.
     // Test it first so a panel actor behind it cannot take the click.
@@ -73,41 +136,72 @@ pub(crate) fn hit_boxes(
     let (x, y) = (x - jitter.0, y - jitter.1);
     match st.phase {
         TacticsPhase::Target => {
-            let start = st.target_cursor as usize / TARGETS_PER_PAGE * TARGETS_PER_PAGE;
+            let cursor = preview_cursor(st, target_preview);
+            let start = cursor / TARGETS_PER_PAGE * TARGETS_PER_PAGE;
             for (row, &obj) in st.targets.iter().skip(start).take(TARGETS_PER_PAGE).enumerate() {
                 out.push((Choice::Target(obj), Rect::new(x + 8, y + target_row_y(row), 96, 16)));
+            }
+            if st.targets.len() > TARGETS_PER_PAGE {
+                // Up/down scroll arrows sit in the right gutter (`x + 104`, `y = 74 / 128`).
+                out.push((Choice::TargetPage(-1), Rect::new(x + 104, y + 70, 12, 16)));
+                out.push((Choice::TargetPage(1), Rect::new(x + 104, y + 124, 12, 16)));
+                *scroll_rect = Some(Rect::new(x, y + 8, 116, 136));
             }
             // The body of the menu covers the first 116 pixels. Targets
             // behind it remain selectable by name. Front rows win overlaps.
             let (cx, cy) = size.origin(Anchor::CENTER);
-            let field = Rect::new(x + 116, 0, size.width as i32, size.height as i32);
-            let first = out.len();
+            let field_x = (x + 116).max(0);
+            let field = Rect::new(field_x, 0, (size.width as i32 - field_x).max(0), size.height as i32);
+            let field_start = out.len();
+            let mut field_entries: Vec<(MaskOrder, Choice, Rect)> = Vec::new();
             for &obj in &st.targets {
                 if !b.objects.is_allocated(obj) {
                     continue;
                 }
-                let pos = b.objects.get(obj).pos;
-                let p = objects::project((pos.x, pos.y, pos.z), view);
-                // One panel wide, from the head down through the HP label.
-                let rect = Rect::new(cx + p.x - 20, cy + p.y - 42, 40, 54).intersect(field);
+                let mut masked: Option<(MaskOrder, i32, i32, i32, i32)> = None;
+                for mask in masks.iter().filter(|m| m.target == obj) {
+                    let b = mask.bounds;
+                    masked = Some(match masked {
+                        None => (mask.order, b.x, b.y, b.x + b.w, b.y + b.h),
+                        Some((ord, x0, y0, x1, y1)) => (
+                            ord.max(mask.order),
+                            x0.min(b.x),
+                            y0.min(b.y),
+                            x1.max(b.x + b.w),
+                            y1.max(b.y + b.h),
+                        ),
+                    });
+                }
+                let (order, rect) = if let Some((order, x0, y0, x1, y1)) = masked {
+                    (order, Rect::new(x0, y0, x1 - x0, y1 - y0).intersect(field))
+                } else {
+                    let pos = b.objects.get(obj).pos;
+                    let p = objects::project((pos.x, pos.y, pos.z), view);
+                    // Fallback when a target has no visible sprite pixels (e.g. invisible or headless).
+                    ((std::cmp::Reverse(2), p.ground + 0x40, 0), Rect::new(cx + p.x - 20, cy + p.y - 42, 40, 54).intersect(field))
+                };
                 if !rect.is_empty() {
-                    out.push((Choice::Target(obj), rect));
+                    field_entries.push((order, Choice::Target(obj), rect));
                 }
             }
-            out[first..].sort_by_key(|(_, r)| std::cmp::Reverse(r.y + r.h));
+            field_entries.sort_by_key(|&(order, _, _)| std::cmp::Reverse(order));
+            out.extend(field_entries.into_iter().map(|(_, choice, rect)| (choice, rect)));
+            (field_start, (!field.is_empty()).then_some(field))
         }
         TacticsPhase::Distance => {
             for distance in MIN_DISTANCE..=MAX_DISTANCE {
                 // One column includes the numeral, arrow and panel.
                 out.push((Choice::Distance(distance), Rect::new(x + distance_x(distance), y + 84, 16, 36)));
             }
+            (out.len(), None)
         }
         TacticsPhase::ChipInfo { .. } => {
             // Hand slots win above. A click anywhere else in this viewport
             // dismisses the card without activating the menu behind it.
             out.push((Choice::CloseChip, Rect::new(0, 0, size.width as i32, size.height as i32)));
+            (out.len(), None)
         }
-        _ => {}
+        _ => (out.len(), None),
     }
 }
 
@@ -231,6 +325,7 @@ pub fn draw<'a>(
     graphics: &Graphics<'a>,
     seat: Seat,
     distance_preview: Option<u8>,
+    target_preview: Option<ObjectRef>,
     view: &View,
     hud_layer: &mut Layer,
     dialogue_layer: &mut Layer,
@@ -283,10 +378,11 @@ pub fn draw<'a>(
             draw_window_frame(gfx, menu, from_target, st.window_height, hud_layer, text);
         }
         TacticsPhase::Target => {
+            let target_cursor = if seat.both() { st.target_cursor as usize } else { preview_cursor(st, target_preview) };
             draw_window_frame(gfx, menu, true, WINDOW_MAX_HEIGHT, hud_layer, text);
             draw_window_header_sprites(b, assets, graphics, gfx, menu, st.portrait_tick.0, list, text, problems);
             draw_prompt_text(assets, menu, &target, hud_layer, text);
-            draw_target_list(b, assets, gfx, menu, st, hud_layer, list, text);
+            draw_target_list(b, assets, gfx, menu, st, target_cursor, hud_layer, list, text);
             // A field arrow must not cover the other player's choices.
             let other = &tactics_state.sides[(seat.side ^ 1) as usize];
             let edge = if seat.both() && text.draws_shapes() {
@@ -300,7 +396,7 @@ pub fn draw<'a>(
                 i32::MAX
             };
             if !seat.mirrored() {
-                draw_battlefield_reticle(b, gfx, menu, edge, st, view, list, text);
+                draw_battlefield_reticle(b, gfx, menu, edge, st, target_cursor, view, list, text);
             }
         }
         TacticsPhase::Distance => {
@@ -534,6 +630,7 @@ fn draw_target_list<'a>(
     gfx: &'a TacticsScreen,
     menu: Menu,
     st: &TacticsSideState,
+    target_cursor: usize,
     layer: &mut Layer,
     list: &mut SpriteList<'a>,
     text: &mut TextSink,
@@ -544,7 +641,7 @@ fn draw_target_list<'a>(
     list.anchor = anchor;
     text.anchor = anchor;
 
-    let page = (st.target_cursor as usize) / TARGETS_PER_PAGE;
+    let page = target_cursor / TARGETS_PER_PAGE;
     let page_start = page * TARGETS_PER_PAGE;
     let page_end = (page_start + TARGETS_PER_PAGE).min(st.targets.len());
     let name_pal = assets.hud.hp_palettes[0];
@@ -558,7 +655,7 @@ fn draw_target_list<'a>(
 
     // 3-frame animated right-arrow cursor (`BR4J 0x08020EF4`: x = 8, y = 0x49 + row * 16).
     if !st.targets.is_empty() {
-        let row = (st.target_cursor as usize) % TARGETS_PER_PAGE;
+        let row = target_cursor % TARGETS_PER_PAGE;
         let frame = st.cursor_frame() as usize;
         let part = sprite_part(&gfx.target_cursor, frame * 4, (x0 + 8, target_row_y(row)), (16, 16), menu.cursor, false);
         control(list, text, CURSOR_BUCKET, part, gfx.shapes.target_cursor.get(frame));
@@ -574,8 +671,9 @@ fn draw_target_list<'a>(
 }
 
 /// Draw the 16x16 lock-on reticle over the currently highlighted target on the battlefield (`BR4J 0x08020F30`).
-fn draw_battlefield_reticle<'a>(b: &Battle, gfx: &'a TacticsScreen, menu: Menu, edge: i32, st: &TacticsSideState, view: &View, list: &mut SpriteList<'a>, text: &mut TextSink) {
-    let Some(r) = st.highlighted_target() else { return };
+#[allow(clippy::too_many_arguments)]
+fn draw_battlefield_reticle<'a>(b: &Battle, gfx: &'a TacticsScreen, menu: Menu, edge: i32, st: &TacticsSideState, target_cursor: usize, view: &View, list: &mut SpriteList<'a>, text: &mut TextSink) {
+    let Some(&r) = st.targets.get(target_cursor) else { return };
     if !b.objects.is_allocated(r) {
         return;
     }
@@ -2180,5 +2278,235 @@ mod tests {
         assert_eq!(row(strings.no), row(strings.yes));
         renderer.set_enhancements(Enhancements { text: true, ..Enhancements::NONE }, Some(vfont.clone()));
         assert_eq!(row_names(&mut renderer, &b), [false; 3]);
+    }
+
+    #[test]
+    fn field_hit_test_prefers_opaque_pixels_and_tight_bounds_for_stacked_targets() {
+        use saito_assets::{FRAME_LAST, SpriteFrame, SpritePart as AssetPart, SpriteSheet};
+        use saito_battle::content::{AssetNumbers, SpriteId, testing};
+        use saito_battle::kinds::Vars;
+        use saito_battle::object::{New, Pool, Vec3, flags};
+        use saito_battle::tactics::{TacticsPhase, TacticsScreenState};
+        use saito_content_api::SpriteNumber;
+
+        let content = testing::content();
+        let mut setup = testing::round_setup(testing::LINK_BATTLE, testing::stats(100));
+        testing::on(&mut setup, &content);
+        let mut b = Battle::new(setup, content.clone());
+        b.round.mode = mode::FIGHTING;
+        b.round.intro_bits = 1;
+        b.spawn_actors();
+        let navi = b.player(1).unwrap();
+        let boulder_kind = b.objects.get(navi).kind;
+        let boulder = b
+            .objects
+            .spawn(New { pool: Pool::Actor, kind: boulder_kind, vars: Vars::None, state_size: 0, pos: Vec3::px(60, 24, 0), params: [0; 4] })
+            .unwrap();
+        let behind_menu = b
+            .objects
+            .spawn(New { pool: Pool::Actor, kind: boulder_kind, vars: Vars::None, state_size: 0, pos: Vec3::px(-80, 0, 0), params: [0; 4] })
+            .unwrap();
+        for &r in &[navi, boulder, behind_menu] {
+            let o = b.objects.get_mut(r);
+            o.flags = (o.flags | flags::ACTIVE) & !flags::NO_SPRITE_UPDATE;
+            o.set_visible(true);
+            let s = b.objects.sprite_mut(r);
+            s.anim = 0;
+            s.look.shadow = saito_battle::object::sprite::Shadow::WithSprite;
+        }
+        b.objects.sprite_mut(navi).id = Some(SpriteId(0));
+        b.objects.sprite_mut(boulder).id = Some(SpriteId(1));
+        b.objects.sprite_mut(behind_menu).id = Some(SpriteId(1));
+
+        // Navi sprite (id 0): narrow 16x24 head (y = -48..-24) + wide 32x24 body (y = -24..0)
+        // with one transparent tile gap between boots at tile (row 2, col 1) -> screen x = -8..0, y = -8..0.
+        let mut navi_tiles = vec![1u8; (6 + 12) * Tiles::TILE];
+        let gap_tile = 6 + 2 * 4 + 1;
+        navi_tiles[gap_tile * Tiles::TILE..(gap_tile + 1) * Tiles::TILE].fill(0);
+        let navi_sheet = SpriteSheet {
+            category: 0x20,
+            index: 0x01,
+            tilesets: vec![Tiles { pixels: navi_tiles }],
+            palette_sets: vec![vec![[0x7FFF; 16]]],
+            part_lists: vec![vec![
+                AssetPart { tile: 0, x: -8, y: -48, width: 16, height: 24, hflip: false, vflip: false, palette: 0 },
+                AssetPart { tile: 6, x: -16, y: -24, width: 32, height: 24, hflip: false, vflip: false, palette: 0 },
+            ]],
+            animations: vec![vec![SpriteFrame { tileset: 0, palette_set: 0, parts: 0, duration: 1, flags: FRAME_LAST }]],
+        };
+        // Short boulder sprite (id 1): solid 32x24 (y = -24..0).
+        let boulder_sheet = SpriteSheet {
+            category: 0x20,
+            index: 0x02,
+            tilesets: vec![Tiles { pixels: vec![1u8; 12 * Tiles::TILE] }],
+            palette_sets: vec![vec![[0x7FFF; 16]]],
+            part_lists: vec![vec![
+                AssetPart { tile: 0, x: -16, y: -24, width: 32, height: 24, hflip: false, vflip: false, palette: 0 },
+            ]],
+            animations: vec![vec![SpriteFrame { tileset: 0, palette_set: 0, parts: 0, duration: 1, flags: FRAME_LAST }]],
+        };
+
+        let mut bundle = Bundle::default();
+        bundle.sprites.push(navi_sheet);
+        bundle.sprites.push(boulder_sheet);
+        let mut tactics_gfx = TacticsScreen::default();
+        tactics_gfx.window_tiles.pixels = vec![0; 64];
+        bundle.hud.tactics = Some(tactics_gfx);
+        let numbers = AssetNumbers {
+            sprites: vec![
+                SpriteNumber { category: 0x20, index: 0x01 },
+                SpriteNumber { category: 0x20, index: 0x02 },
+            ],
+            ..Default::default()
+        };
+        let graphics = crate::graphics::GameGraphics::new(Arc::new(bundle)).with_numbers(Arc::new(numbers));
+        let mut renderer = Renderer::with_graphics(graphics);
+
+        let mut menu = TacticsScreenState::open(&b, 0b0010);
+        menu.sides[0].phase = TacticsPhase::Target;
+        menu.sides[0].targets = vec![navi, boulder, behind_menu];
+        b.tactics = Some(menu);
+
+        // Case 1: Boulder on bottom row (y=+24 -> screen 80..104) below tall Navi (y=0 -> screen 32..80).
+        b.objects.get_mut(navi).pos = Vec3::px(60, 0, 0);
+        b.objects.get_mut(boulder).pos = Vec3::px(60, 24, 0);
+        renderer.render(&b, [None, None]);
+        // Boulder's field hitbox must match its tight 32x24 sprite, not extend 42px up onto Navi.
+        let boulder_rect = renderer
+            .tactics_targets()
+            .iter()
+            .find_map(|&(c, r)| (c == Choice::Target(boulder) && r.x >= 116).then_some(r))
+            .expect("boulder field rect");
+        assert_eq!(boulder_rect, Rect::new(164, 80, 32, 24));
+        // Navi's boots (y=76) sit above the boulder; must select Navi, not the boulder below.
+        assert_eq!(renderer.tactics_at(184, 76), Some(Choice::Target(navi)));
+        // Transparent gap between Navi's boots still falls back to Navi's tight bbox.
+        assert_eq!(renderer.tactics_at(176, 76), Some(Choice::Target(navi)));
+        // Opaque boulder body selects the boulder.
+        assert_eq!(renderer.tactics_at(180, 92), Some(Choice::Target(boulder)));
+        // Target hidden behind the left Tactics menu must not leak through blank menu pixels.
+        assert_eq!(renderer.tactics_at(40, 50), None);
+
+        // Case 2: Boulder on top row (y=-24 -> screen 32..56) behind tall Navi (y=0 -> screen 32..80).
+        b.objects.get_mut(boulder).pos = Vec3::px(60, -24, 0);
+        renderer.render(&b, [None, None]);
+        // Front-row Navi's opaque head (x=172..188, y=32..56) wins over the boulder behind it.
+        assert_eq!(renderer.tactics_at(180, 44), Some(Choice::Target(navi)));
+        // Boulder pixels peeking out in Navi's transparent top-left / top-right corners hit the boulder.
+        assert_eq!(renderer.tactics_at(168, 44), Some(Choice::Target(boulder)));
+        assert_eq!(renderer.tactics_at(192, 44), Some(Choice::Target(boulder)));
+
+        // Case 3: Lower numerical sprite priority wins over a later/front-row higher priority,
+        // matching `compose::draw_part` (`priority 1` boulder beats `priority 2` Navi at overlap).
+        b.objects.sprite_mut(navi).look.priority = 2;
+        b.objects.sprite_mut(boulder).look.priority = 1;
+        renderer.render(&b, [None, None]);
+        assert_eq!(renderer.tactics_at(180, 44), Some(Choice::Target(boulder)));
+    }
+
+    #[test]
+    fn hover_target_highlight_fades_once_without_reflashing_when_cursor_arrives() {
+        use saito_assets::{FRAME_LAST, SpriteFrame, SpritePart as AssetPart, SpriteSheet};
+        use saito_battle::content::{AssetNumbers, SpriteId, testing};
+        use saito_battle::kinds::Vars;
+        use saito_battle::object::{New, Pool, Vec3, flags};
+        use saito_battle::tactics::{TacticsPhase, TacticsScreenState};
+        use saito_content_api::SpriteNumber;
+
+        let content = testing::content();
+        let mut setup = testing::round_setup(testing::LINK_BATTLE, testing::stats(100));
+        testing::on(&mut setup, &content);
+        let mut b = Battle::new(setup, content.clone());
+        b.round.mode = mode::FIGHTING;
+        b.round.intro_bits = 1;
+        b.spawn_actors();
+        let navi = b.player(1).unwrap();
+        let boulder_kind = b.objects.get(navi).kind;
+        let boulder = b
+            .objects
+            .spawn(New { pool: Pool::Actor, kind: boulder_kind, vars: Vars::None, state_size: 0, pos: Vec3::px(60, 24, 0), params: [0; 4] })
+            .unwrap();
+        b.objects.get_mut(navi).pos = Vec3::px(20, 0, 0);
+        for &r in &[navi, boulder] {
+            let o = b.objects.get_mut(r);
+            o.flags = (o.flags | flags::ACTIVE) & !flags::NO_SPRITE_UPDATE;
+            o.set_visible(true);
+            let s = b.objects.sprite_mut(r);
+            s.id = Some(SpriteId(0));
+            s.anim = 0;
+            s.look.shadow = saito_battle::object::sprite::Shadow::WithSprite;
+        }
+
+        // Base color 0x0000 (black) so additive RGB555 shading directly exposes the 0..=31 flash level.
+        let sheet = SpriteSheet {
+            category: 0x20,
+            index: 0x01,
+            tilesets: vec![Tiles { pixels: vec![1u8; 4 * Tiles::TILE] }],
+            palette_sets: vec![vec![[0x0000; 16]]],
+            part_lists: vec![vec![
+                AssetPart { tile: 0, x: -8, y: -16, width: 16, height: 16, hflip: false, vflip: false, palette: 0 },
+            ]],
+            animations: vec![vec![SpriteFrame { tileset: 0, palette_set: 0, parts: 0, duration: 1, flags: FRAME_LAST }]],
+        };
+        let mut bundle = Bundle::default();
+        bundle.sprites.push(sheet);
+        let mut tactics_gfx = TacticsScreen::default();
+        tactics_gfx.window_tiles.pixels = vec![0; 64];
+        bundle.hud.tactics = Some(tactics_gfx);
+        let numbers = AssetNumbers {
+            sprites: vec![SpriteNumber { category: 0x20, index: 0x01 }],
+            ..Default::default()
+        };
+        let mut renderer = Renderer::with_graphics(crate::graphics::GameGraphics::new(Arc::new(bundle)).with_numbers(Arc::new(numbers)));
+
+        let mut menu = TacticsScreenState::open(&b, 0b0010);
+        menu.sides[0].phase = TacticsPhase::Target;
+        menu.sides[0].targets = vec![navi, boulder];
+        menu.sides[0].target_cursor = 0;
+        menu.sides[0].elapsed_ticks = 10;
+        menu.sides[0].target_shader.0 = 15 * 0x0421;
+        b.tactics = Some(menu);
+
+        let level_at = |renderer: &mut Renderer, b: &Battle, x: usize, y: usize| -> u16 {
+            let frame = renderer.render(b, [None, None]);
+            frame.pixels[y * frame.size.width + x] & 31
+        };
+
+        // Start hovering boulder while underlying cursor is still on navi (elapsed_ticks = 10).
+        renderer.set_tactics_target_preview(Some(boulder));
+        assert_eq!(level_at(&mut renderer, &b, 180, 96), 30);
+
+        // Next tick (elapsed_ticks = 11), cursor still catching up.
+        b.tactics.as_mut().unwrap().sides[0].elapsed_ticks = 11;
+        b.tactics.as_mut().unwrap().sides[0].target_shader.0 = 14 * 0x0421;
+        assert_eq!(level_at(&mut renderer, &b, 180, 96), 29);
+
+        // Underlying cursor lands on boulder and `tick_tactics` resets `target_shader` to 30;
+        // preview clears to `None`. Boulder must keep fading smoothly (28, then 27) with no re-flash.
+        {
+            let st = &mut b.tactics.as_mut().unwrap().sides[0];
+            st.elapsed_ticks = 12;
+            st.target_cursor = 1;
+            st.target_shader.0 = 30 * 0x0421;
+        }
+        renderer.set_tactics_target_preview(None);
+        assert_eq!(level_at(&mut renderer, &b, 180, 96), 28);
+
+        {
+            let st = &mut b.tactics.as_mut().unwrap().sides[0];
+            st.elapsed_ticks = 13;
+            st.target_shader.0 = 29 * 0x0421;
+        }
+        assert_eq!(level_at(&mut renderer, &b, 180, 96), 27);
+
+        // Keyboard moves back to navi: boulder unshades and navi starts its fresh vanilla flash.
+        {
+            let st = &mut b.tactics.as_mut().unwrap().sides[0];
+            st.elapsed_ticks = 14;
+            st.target_cursor = 0;
+            st.target_shader.0 = 30 * 0x0421;
+        }
+        assert_eq!(level_at(&mut renderer, &b, 180, 96), 0);
+        assert_eq!(level_at(&mut renderer, &b, 140, 72), 30);
     }
 }

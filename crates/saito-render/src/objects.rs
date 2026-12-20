@@ -87,15 +87,19 @@ impl<'a> SpriteList<'a> {
     /// [`insert_group`](Self::insert_group), each part with its [`Fine`]
     /// offset.
     pub fn insert_placed_group(&mut self, group: Vec<(usize, i32, SpritePart<'a>, Fine)>) {
-        self.insert_placed_group_budgeted(group.into_iter().map(|(l, b, p, f)| (l, b, p, f, false)).collect());
+        self.insert_placed_group_budgeted(group.into_iter().map(|(l, b, p, f)| (l, b, p, f, false)).collect(), |_, _, _| {});
     }
 
     /// Like [`insert_placed_group`](Self::insert_placed_group), but parts marked
     /// `extra = true` (restored only for Fill Screen margins past the GBA
     /// 240x160 culling window) do not count against `MAX_PARTS`, so restoring
     /// peripheral parts never drops the sprite itself or displaces later HUD
-    /// parts.
-    fn insert_placed_group_budgeted(&mut self, group: Vec<(usize, i32, SpritePart<'a>, Fine, bool)>) {
+    /// parts. Calls `on_admit` only for parts actually accepted into the list.
+    fn insert_placed_group_budgeted(
+        &mut self,
+        group: Vec<(usize, i32, SpritePart<'a>, Fine, bool)>,
+        mut on_admit: impl FnMut(usize, i32, &SpritePart<'a>),
+    ) {
         let gba_parts = group.iter().filter(|(_, _, _, _, extra)| !*extra).count();
         if gba_parts > 0 && self.count + gba_parts >= MAX_PARTS {
             return;
@@ -105,6 +109,7 @@ impl<'a> SpriteList<'a> {
                 return;
             }
             let part = self.clipped(part);
+            on_admit(layer, bucket, &part);
             self.layers[layer][bucket as usize].push((part, None, fine));
             if !extra {
                 self.count += 1;
@@ -694,6 +699,7 @@ fn is_parked_offscreen(
 }
 
 #[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments)]
 pub fn queue_objects<'a>(
     b: &Battle,
     graphics: &crate::graphics::Graphics<'a>,
@@ -704,6 +710,24 @@ pub fn queue_objects<'a>(
     problems: &mut Problems,
     lookups_only: bool,
     enhancements: crate::Enhancements,
+    tactics_flash_override: Option<(ObjectRef, u16)>,
+) -> SpriteDrawn {
+    queue_objects_with_masks(b, graphics, view, viewers, size, list, problems, lookups_only, enhancements, tactics_flash_override, None)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn queue_objects_with_masks<'a>(
+    b: &Battle,
+    graphics: &crate::graphics::Graphics<'a>,
+    view: &View,
+    viewers: &[u8],
+    size: crate::compose::Size,
+    list: &mut SpriteList<'a>,
+    problems: &mut Problems,
+    lookups_only: bool,
+    enhancements: crate::Enhancements,
+    tactics_flash_override: Option<(ObjectRef, u16)>,
+    mut tactics_masks: Option<&mut Vec<crate::tactics::TargetMask>>,
 ) -> SpriteDrawn {
     let game_id = b.content.scripts.packs.iter().find(|p| p.kind == saito_content_api::PackKind::Game).map(|p| p.id.as_str());
     let allow_hide_aura_number = enhancements.hide_aura_number && !matches!(game_id, Some("exe1" | "exe2" | "exe3" | "oss"));
@@ -711,7 +735,20 @@ pub fn queue_objects<'a>(
     let pre_fight_tourney = b.tournament_intro_enabled() && b.round.battle_time == 0;
     // BR4J 08020EC4 highlights the target. Its form overlay copies the
     // same shading even in the tactics menu (080909EC, 08090A34).
-    let flash = b.tactics_highlighted_target(view.side()).filter(|&(_, shader)| shader != 0);
+    let flash = tactics_flash_override
+        .or_else(|| b.tactics_highlighted_target(view.side()))
+        .filter(|&(_, shader)| shader != 0);
+    let mask_targets: &[ObjectRef] = if !lookups_only && tactics_masks.is_some() {
+        b.tactics
+            .as_ref()
+            .map(|t| &t.sides[view.side() as usize & 1])
+            .filter(|st| st.phase == saito_battle::tactics::TacticsPhase::Target)
+            .map_or(&[], |st| st.targets.as_slice())
+    } else {
+        &[]
+    };
+    let mut mask_builders: Vec<(ObjectRef, crate::tactics::MaskOrder, Vec<(i16, i16)>)> = Vec::new();
+    let mut draw_seq = 0usize;
     let mut draw = SpriteDraw::new(b.game_rules().effects.sprite_budget, b.round.mode_copy);
     for pool in Pool::ALL {
         for r in draw_order(b, pool) {
@@ -997,8 +1034,49 @@ pub fn queue_objects<'a>(
                     }
                 }
             }
-            list.insert_placed_group_budgeted(group);
+            let mask_owner = if !mask_targets.is_empty() {
+                draw_seq += 1;
+                if mask_targets.contains(&r) {
+                    Some(r)
+                } else {
+                    o.related[0].filter(|&parent| {
+                        mask_targets.contains(&parent) && {
+                            let target_obj = b.objects.get(parent);
+                            target_obj.related[1] == Some(r) || target_obj.second_overlay == Some(r)
+                        }
+                    })
+                }
+            } else {
+                None
+            };
+            list.insert_placed_group_budgeted(group, |layer, bucket, sprite| {
+                let Some(target) = mask_owner else { return };
+                if layer == 3 {
+                    return;
+                }
+                let mut pts = Vec::new();
+                sprite.for_each_opaque_pixel(size, |fx, fy| pts.push((fx as i16, fy as i16)));
+                if pts.is_empty() {
+                    return;
+                }
+                let order = (std::cmp::Reverse(sprite.priority), bucket, draw_seq);
+                if let Some(existing) = mask_builders.iter_mut().find(|(t, o, _)| *t == target && o.0 == order.0 && o.1 == order.1) {
+                    existing.1.2 = existing.1.2.max(draw_seq);
+                    existing.2.extend(pts);
+                } else {
+                    mask_builders.push((target, order, pts));
+                }
+            });
         }
+    }
+    if let Some(out) = tactics_masks.as_deref_mut() {
+        out.clear();
+        for (target, order, pts) in mask_builders {
+            if let Some(mask) = crate::tactics::TargetMask::from_points(target, order, &pts) {
+                out.push(mask);
+            }
+        }
+        out.sort_by_key(|m| std::cmp::Reverse(m.order));
     }
     draw.drawn()
 }
