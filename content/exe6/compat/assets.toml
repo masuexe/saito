@@ -752,13 +752,13 @@ sky-area = 0x0E  # Sky Area1 and 2
 undernet = 0x0F  # Undernet1 to 3 and UndernetZero
 # MrWeathrCmp1 to 3 ("Mr.Weather" in dialogue) once the comp's storm is cleared; PavilonComp3 too
 mr-weather-comp = 0x10
+# MrWeathrCmp1 to 3 and PavilonComp3 in place of 0x10, until the comp's event flag is set (its typhoon virus beaten:
+# 0x0BE1 to 0x0BE3, 0x0FD2); 0x10's picture with animations of its own
+mr-weather-comp-storm = 0x15
 underground = 0x11  # Underground1 and 2
 copybot-comp = 0x12  # CopyBotComp
 acdc-area = 0x13  # ACDC Area
 graveyard = 0x14  # Graveyard1 and Graveyard; ImmortalArea too
-# MrWeathrCmp1 to 3 and PavilonComp3 in place of 0x10, until the comp's event flag is set (its typhoon virus beaten:
-# 0x0BE1 to 0x0BE3, 0x0FD2); 0x10's picture with animations of its own
-mr-weather-comp-storm = 0x15
 
 # Banners: banner ids (`pt_801EF84`).
 [banners]
