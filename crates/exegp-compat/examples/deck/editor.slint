@@ -87,8 +87,7 @@ component Board inherits Rectangle {
     property <length> dx: (self.width + 36px) / 4;
     property <length> dy: self.height / 4;
     property <length> cw: dx - 36px;
-    // The 1, 2, 3, 4 sockets in each column share the same vertical pitch.
-    // Draw only the exposed part of each fork. R/L have no path.
+    // Only the Navi connects to the first fork. R and L sit above and below it.
     for col in 3: Rectangle {
         x: root.dx * col + root.cw;
         width: root.dx - root.cw;
@@ -104,7 +103,7 @@ component Board inherits Rectangle {
         }
     }
     for card[i] in root.slots: Socket {
-        property <int> lane: i == 0 ? 0 : i <= 2 || i >= 10 ? 1 : i <= 5 ? 2 : 3;
+        property <int> lane: i == 0 || i >= 10 ? 0 : i <= 2 ? 1 : i <= 5 ? 2 : 3;
         property <float> level: i == 0 ? 1.5 : i == 10 ? 0 : i == 11 ? 3 : i <= 2 ? i : i <= 5 ? i - 2.5 : i - 6;
         x: lane * root.dx; y: level * root.dy + (root.dy - self.height) / 2;
         width: root.cw; height: min(106px, root.dy - 14px);
