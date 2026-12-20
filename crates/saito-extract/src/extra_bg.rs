@@ -69,8 +69,8 @@ pub const EXE45_BACKGROUNDS: &[ExtraBackgroundSpec] = &[
 
 /// Complete EXE1 (BN1) battle background catalog (17 entries, Area `0xF0` IDs `0..=16`, AREE `0x0800468C`).
 pub const EXE1_BACKGROUNDS: &[ExtraBackgroundSpec] = &[
-    ExtraBackgroundSpec { id: 0, key: "comp", music: "operation" },
-    ExtraBackgroundSpec { id: 1, key: "school-comp", music: "operation" },
+    ExtraBackgroundSpec { id: 0, key: "school-comp", music: "operation" },
+    ExtraBackgroundSpec { id: 1, key: "oven-comp", music: "operation" },
     ExtraBackgroundSpec { id: 2, key: "waterworks-comp", music: "operation" },
     ExtraBackgroundSpec { id: 3, key: "traffic-comp", music: "operation" },
     ExtraBackgroundSpec { id: 4, key: "power-plant-comp", music: "operation" },
@@ -728,7 +728,7 @@ mod tests {
             if game == "exe1" {
                 assert_eq!(bgs["internet"].scroll, (-8, -4));
                 assert_eq!(bgs["rocket-comp"].scroll, (-32, 0));
-                assert!(!bgs["school-comp"].anims.is_empty());
+                assert!(!bgs["oven-comp"].anims.is_empty());
                 assert!(!bgs["power-plant-comp"].anims.is_empty());
             } else if game == "exe2" {
                 assert_eq!(bgs["koto-area"].scroll, (-8, -4));

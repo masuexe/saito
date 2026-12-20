@@ -15,8 +15,8 @@ net-battle = "Net Battle"
 final-battle = "VS. LifeVirus"
 
 [backgrounds]
-comp = { name = "Comp" }
 school-comp = { name = "School Comp" }
+oven-comp = { name = "Oven Comp" }
 waterworks-comp = { name = "Waterworks Comp" }
 traffic-comp = { name = "Traffic Light Comp" }
 power-plant-comp = { name = "Power Plant Comp" }

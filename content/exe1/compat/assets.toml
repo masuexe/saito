@@ -211,8 +211,8 @@ hero-charge = 0xd3
 hero-ready = 0xd4
 
 [backgrounds]
-comp = 0
-school-comp = 1
+school-comp = 0
+oven-comp = 1
 waterworks-comp = 2
 traffic-comp = 3
 power-plant-comp = 4

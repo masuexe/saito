@@ -15,8 +15,8 @@ net-battle = "ネットバトル"
 final-battle = "VS. ドリームウイルス"
 
 [backgrounds]
-comp = { name = "電脳" }
 school-comp = { name = "学校の電脳" }
+oven-comp = { name = "レンジの電脳" }
 waterworks-comp = { name = "水道局の電脳" }
 traffic-comp = { name = "しんごうきの電脳" }
 power-plant-comp = { name = "はつでんしょの電脳" }

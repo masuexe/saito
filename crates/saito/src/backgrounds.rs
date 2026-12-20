@@ -70,8 +70,8 @@ fn extra_background_name(game: &str, key: &str, lang: &str) -> Option<&'static s
             _ => return None,
         }),
         "exe1" => Some(match key {
-            "comp" => pick(lang, "Comp", "電脳", "电脑", "전뇌"),
             "school-comp" => pick(lang, "School Comp", "学校の電脳", "学校的电脑", "학교의 전뇌"),
+            "oven-comp" => pick(lang, "Oven Comp", "レンジの電脳", "烤箱的电脑", "오븐의 전뇌"),
             "waterworks-comp" => pick(lang, "Waterworks Comp", "水道局の電脳", "水道局的电脑", "수도국의 전뇌"),
             "traffic-comp" => pick(lang, "Traffic Light Comp", "しんごうきの電脳", "信号灯的电脑", "신호등의 전뇌"),
             "power-plant-comp" => pick(lang, "Power Plant Comp", "はつでんしょの電脳", "发电厂的电脑", "발전소의 전뇌"),
@@ -81,7 +81,7 @@ fn extra_background_name(game: &str, key: &str, lang: &str) -> Option<&'static s
             "lans-pc" => pick(lang, "Lan's PC", "熱斗のPC", "热斗的电脑", "넷토의 PC"),
             "mayls-pc" => pick(lang, "Mayl's PC", "メイルのPC", "美露的电脑", "메이루의 PC"),
             "yais-pc" => pick(lang, "Yai's PC", "やいとのPC", "雅伊朵的电脑", "야이토의 PC"),
-            "sals-comp" => pick(lang, "Sal's Comp", "サロマの電脳", "萨洛马的电脑", "사로마의 전뇌"),
+            "sals-comp" => pick(lang, "Sal's Comp", "サロマの電脳", "萨洛玛的电脑", "사로마의 전뇌"),
             "gov-comp" => pick(lang, "Govt Complex Comp", "官庁街の電脳", "科学省的电脑", "관청가의 전뇌"),
             "restaurant-comp" => pick(lang, "Restaurant Comp", "レストランの電脳", "餐厅的电脑", "레스토랑의 전뇌"),
             "antique-comp" => pick(lang, "Antique Comp", "こっとうひんてんの電脳", "古董店的电脑", "골동품점의 전뇌"),
