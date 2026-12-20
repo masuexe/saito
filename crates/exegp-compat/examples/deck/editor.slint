@@ -3,7 +3,8 @@ import { ListView } from "std-widgets.slint";
 
 export struct Card {
     id: int, name: string, hp: int, ap: int, mb: int, sp: int,
-    element: string, issue: string,
+    element: string, issue: string, japanese: string,
+    stats: string, effect: string, action: string,
 }
 
 component Caption inherits Text {
@@ -112,6 +113,38 @@ component Board inherits Rectangle {
     }
 }
 
+component Details inherits Rectangle {
+    in property <Card> card;
+    in property <bool> preview;
+    background: Theme.inset;
+    border-radius: 8px;
+    if card.id == 0: Caption {
+        horizontal-alignment: center;
+        text: "移到芯片上查看效果";
+    }
+    if card.id != 0: VerticalLayout {
+        padding: 12px; spacing: 4px;
+        HorizontalLayout {
+            height: 26px; spacing: 8px;
+            Caption {
+                text: root.preview ? "预览" : "已装备";
+                color: root.preview ? Theme.cursor : Theme.good;
+                font-size: 13px; width: root.preview ? 28px : 40px;
+            }
+            Caption {text: root.card.name; color: Theme.text; font-size: 17px; font-weight: 600;}
+            Caption {text: root.card.japanese; horizontal-alignment: right; font-size: 13px;}
+        }
+        Caption {text: root.card.stats; color: Theme.cursor; height: 21px;}
+        if root.card.action != "": Caption {
+            text: "专属攻击    " + root.card.action; color: Theme.secondary; height: 21px;
+        }
+        Text {
+            text: root.card.effect; color: Theme.text; font-size: 14px;
+            wrap: word-wrap; vertical-alignment: top;
+        }
+    }
+}
+
 export component Editor inherits Window {
     title: "Saito  /  GP Program Deck";
     min-width: 1160px; min-height: 660px;
@@ -121,6 +154,10 @@ export component Editor inherits Window {
     in property <[Card]> slots;
     in property <[Card]> library;
     in property <int> current: 1;
+    private property <int> hovered: -1;
+    private property <bool> has-hovered: hovered >= 0 && hovered < library.length;
+    private property <Card> equipped: slots[current];
+    private property <bool> preview: has-hovered || equipped.id == 0;
     in property <int> used;
     in property <int> capacity;
     in property <int> limit;
@@ -207,7 +244,7 @@ export component Editor inherits Window {
                     Rectangle {
                         height: 42px; border-radius: 6px; background: Theme.inset;
                         border-width: 1px; border-color: search.has-focus ? Theme.cursor : Theme.dim;
-                        if search.text == "": Caption {x: 12px; text: "搜索日文名称或编号"; width: parent.width - 24px;}
+                        if search.text == "": Caption {x: 12px; text: "搜索中日文名称、招式或编号"; width: parent.width - 24px;}
                         search := TextInput {
                             x: 12px; width: parent.width - 48px; height: parent.height;
                             enabled: !root.confirm;
@@ -233,7 +270,7 @@ export component Editor inherits Window {
                     }
                     list := ListView {
                         vertical-stretch: 1;
-                        for chip in root.library: Rectangle {
+                        for chip[i] in root.library: Rectangle {
                             height: 64px;
                             background: area.has-hover ? Theme.raised-hover : Theme.panel;
                             Rectangle { height: 1px; y: parent.height - 1px; background: Theme.dim.with-alpha(0.32); }
@@ -256,11 +293,20 @@ export component Editor inherits Window {
                                 }
                             }
                             area := TouchArea {
-                                enabled: chip.issue == "";
-                                mouse-cursor: pointer;
-                                clicked => {root.place(chip.id);}
+                                mouse-cursor: chip.issue == "" ? MouseCursor.pointer : MouseCursor.default;
+                                changed has-hover => {
+                                    if self.has-hover { root.hovered = i; }
+                                    else if root.hovered == i { root.hovered = -1; }
+                                }
+                                clicked => { if chip.issue == "" { root.place(chip.id); } }
                             }
                         }
+                    }
+                    Details {
+                        height: 134px;
+                        preview: root.preview;
+                        card: root.has-hovered ? root.library[root.hovered] :
+                            root.equipped.id == 0 && root.library.length > 0 ? root.library[0] : root.equipped;
                     }
                 }
             }

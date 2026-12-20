@@ -24,9 +24,20 @@ fn reason(error: Error) -> String {
 }
 
 fn card(chip: &Chip) -> Card {
+    let text = chip.zh_hans();
     Card {
         id: chip.id.into(),
-        name: chip.name.as_str().into(),
+        name: chip.display_name().into(),
+        japanese: chip.name.as_str().into(),
+        stats: text
+            .map_or("", |t| t.stats.as_str())
+            .replace(' ', "    ")
+            .into(),
+        effect: text.map_or("", |t| t.effect.as_str()).into(),
+        action: text
+            .and_then(|t| t.action.as_deref())
+            .unwrap_or_default()
+            .into(),
         hp: chip.hp.into(),
         sp: chip.sp.into(),
         ap: chip.ap.into(),
@@ -135,15 +146,11 @@ impl Session {
             .catalog
             .entries()
             .filter(|c| NAVIS.contains(&c.id) == (self.current == 0))
-            .filter(|c| {
-                self.query.is_empty()
-                    || c.name.to_lowercase().contains(&self.query)
-                    || format!("{:03}", c.id).contains(&self.query)
-            })
+            .filter(|c| c.matches_query(&self.query))
             .collect();
         chips.sort_by(|a, b| {
             let order = match self.sort {
-                1 => a.name.cmp(&b.name),
+                1 => a.display_name().cmp(b.display_name()),
                 2 => a.hp.cmp(&b.hp),
                 3 => a.ap.cmp(&b.ap),
                 4 => a.mb.cmp(&b.mb),
@@ -267,7 +274,7 @@ fn run() -> Result<(), String> {
         s.place(id as u8);
     });
     bind!(on_filter, |s, text| {
-        s.query = text.trim().to_lowercase();
+        s.query = text.into();
     });
     bind!(on_sort, |s, i| {
         s.descending = if s.sort == i as usize {

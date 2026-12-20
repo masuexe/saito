@@ -19,9 +19,19 @@ Select a socket and click a library entry. Selecting NAVI switches the library t
 
 ## Scope
 
-- The example uses Chinese controls and reads names from the Japanese name table. The draft stores only the twelve numeric IDs, the capacity bonus, and the per-slot budget. This experimental format is separate from playable `.saitotactic` files.
+- The board and library display Simplified Chinese names. Hover over a candidate to preview its Japanese name, hit rating and effect. Navi previews also show evasion and the special attack. Search accepts space-separated combinations of Chinese names, Japanese names, Chinese attack names and numeric IDs. The draft stores only the twelve numeric IDs, the capacity bonus, and the per-slot budget. This experimental format is separate from playable `.saitotactic` files.
 - New drafts use the research sample's +160 MB and 80 MB per R/L slot. Imported drafts keep their own values. The picker checks chip class, total wired capacity and separate R/L ceilings. It does not enforce inventory counts or PvP rules.
 - [A89J notes](https://github.com/masuexe/rockmanexe-reverse/tree/a0f6da9/docs/exegp) document the chip tables and the reproducible 270/330 MB sample. The [Trill BCC editor](https://github.com/HCTOrganization/trill/tree/caa9b37f0be69906196f66f7e234eb6798030ee5/trill-gamesupport-bcc-ui) and its [data model](https://github.com/HCTOrganization/trill/tree/caa9b37f0be69906196f66f7e234eb6798030ee5/trill-gamesupport-bcc-dataview) informed the slot layout, ID ranges, save format and field interpretations. The wiring and SP column are displayed for reference. No battle order or targeting is simulated.
+
+## Chinese text
+
+The GP Simplified Chinese translation project provided these editor strings with the author's permission. The table in `locales/zh-Hans.toml` contains the 190 selectable chips and 49 Navis. It uses the supplied Chinese names and compact descriptions, expands version marks for display and preserves two short attack labels as search aliases. Ratings are descriptive text only. The Japanese names and numeric parameters still come from A89J.
+
+To refresh the table, run this from the workspace root with the translation project's source archive. Remove `--check` to write the file. The importer reads JSON data only. No patcher, ROM, font, story script or source archive is required in the repository.
+
+```sh
+python3 crates/exegp-compat/tools/import_zh_hans.py /path/to/source.zip --check
+```
 
 ## Checks
 

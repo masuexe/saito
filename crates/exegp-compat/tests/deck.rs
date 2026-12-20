@@ -112,6 +112,36 @@ fn research_deck() {
     let d = Deck::import_sram(&c, &s, 0).unwrap();
     assert_eq!(d.slots(), &[200, 4, 31, 52, 6, 36, 68, 8, 30, 85, 4, 9]);
     assert_eq!((d.used(&c), d.capacity(&c), d.limit()), (270, 330, 80));
+    for chip in c.entries() {
+        let text = chip.zh_hans().unwrap();
+        let element = ["无属性", "火属性", "水属性", "木属性", "电属性"][chip.element as usize];
+        assert!(
+            text.stats.starts_with(element),
+            "element mismatch for {}",
+            chip.id
+        );
+    }
     assert_eq!(c.get(4).unwrap().name, "ショットガン");
+    assert!(c.get(52).unwrap().matches_query("三重 トリプル 052"));
     assert!(c.get(248).unwrap().name.ends_with('X'));
+}
+
+#[test]
+fn bilingual_filters_keep_original_names_and_numeric_drafts() {
+    let catalog = Catalog::read(&rom()).unwrap();
+    let program = catalog.get(4).unwrap();
+    assert_eq!(program.name, "ア");
+    assert_eq!(program.display_name(), "散弹枪");
+    assert!(program.matches_query(" 散弹  ア 004 "));
+    assert!(!program.matches_query("散弹 005"));
+    assert!(catalog.get(3).unwrap().matches_query("mega加农炮"));
+    assert!(catalog.get(205).unwrap().matches_query("圆环镖"));
+    let navi = catalog.get(206).unwrap();
+    assert!(navi.matches_query("戈斯炮 gs"));
+    assert!(navi.matches_query("戈斯巴鲁加农炮"));
+    assert!(!navi.matches_query("洛克人"));
+    let deck = Deck::default().replacing(&catalog, 1, program.id).unwrap();
+    let draft = toml::to_string(&deck).unwrap();
+    assert!(draft.is_ascii());
+    assert_eq!(toml::from_str::<Deck>(&draft).unwrap().slots()[1], 4);
 }
