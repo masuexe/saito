@@ -1974,6 +1974,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "exegp-compat"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "slint",
+ "tempfile",
+ "toml 0.8.23",
+]
+
+[[package]]
 name = "fastrand"
 version = "2.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"

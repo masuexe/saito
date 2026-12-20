@@ -1,0 +1,289 @@
+import { Theme } from "../../../saito-ui/ui/theme.slint";
+import { ListView } from "std-widgets.slint";
+
+export struct Card {
+    id: int, name: string, hp: int, ap: int, mb: int, sp: int,
+    element: string, issue: string,
+}
+
+component Caption inherits Text {
+    color: Theme.muted;
+    font-size: 14px;
+    vertical-alignment: center;
+    overflow: elide;
+}
+
+component Action inherits Rectangle {
+    in property <string> label;
+    in property <bool> active;
+    in property <bool> enabled: true;
+    callback clicked();
+    min-height: 34px;
+    min-width: 56px;
+    background: root.active ? Theme.action : area.has-hover ? Theme.raised-hover : Theme.raised;
+    border-radius: 6px;
+    opacity: root.enabled ? 1 : 0.45;
+    Caption {
+        text: root.label;
+        color: root.active ? Theme.action-ink : Theme.text;
+        horizontal-alignment: center;
+        font-weight: 600;
+    }
+    area := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => {root.clicked();}
+    }
+}
+
+component Socket inherits Rectangle {
+    in property <Card> card;
+    in property <int> slot;
+    in property <bool> selected;
+    callback pick();
+    property <bool> empty: card.id == 0;
+    property <color> accent: slot == 0 ? Theme.secondary : slot >= 10 ? Theme.bug : Theme.cursor;
+    background: selected ? Theme.slot-bg : hit.has-hover ? Theme.raised-hover : empty ? Theme.inset : Theme.raised;
+    border-color: selected ? Theme.cursor : empty ? Theme.dim.with-alpha(0.48) : Theme.slot-border.with-alpha(0.68);
+    border-width: selected ? 2px : 1px;
+    border-radius: 8px;
+    VerticalLayout {
+        padding: 10px;
+        HorizontalLayout {
+            Caption {
+                text: root.slot == 0 ? "NAVI" : root.slot == 10 ? "R" : root.slot == 11 ? "L" : "0" + root.slot;
+                font-family: "Chakra Petch"; font-weight: 700; font-size: 16px; color: root.accent;
+            }
+            Caption {
+                text: root.empty ? "" : root.card.mb + " MB";
+                color: Theme.text; horizontal-alignment: right;
+                font-family: "Chakra Petch"; font-weight: 600;
+            }
+        }
+        Caption {
+            text: root.empty ? "＋" : root.card.name;
+            color: root.empty ? (root.selected ? Theme.cursor : Theme.dim) : Theme.text;
+            font-weight: 700;
+            font-size: root.empty ? 24px : min(16px,root.width / 11);
+            horizontal-alignment: center;
+        }
+        if !root.empty: Caption {
+            text: root.card.element + "   HP " + root.card.hp + "   AP " + root.card.ap;
+            horizontal-alignment: center;
+            font-size: 12px;
+        }
+    }
+    hit := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {root.pick();}
+    }
+}
+
+component Board inherits Rectangle {
+    in property <[Card]> slots;
+    in property <int> current;
+    callback select(int);
+    property <length> dx: (self.width + 36px) / 4;
+    property <length> dy: self.height / 4;
+    property <length> cw: dx - 36px;
+    // The 1, 2, 3, 4 sockets in each column share the same vertical pitch.
+    // Draw only the exposed part of each fork. R/L have no path.
+    for col in 3: Rectangle {
+        x: root.dx * col + root.cw;
+        width: root.dx - root.cw;
+        height: parent.height;
+        for row in col + 1: Path {
+            x: 0;
+            y: root.dy * (1.5 - col * 0.5 + row);
+            width: parent.width;
+            height: root.dy;
+            stroke: Theme.cursor.with-alpha(0.65); stroke-width: 2px;
+            viewbox-width: 36; viewbox-height: 100;
+            commands: "M 0 50 L 11 50 L 25 0 H 36 M 11 50 L 25 100 H 36";
+        }
+    }
+    for card[i] in root.slots: Socket {
+        property <int> lane: i == 0 ? 0 : i <= 2 || i >= 10 ? 1 : i <= 5 ? 2 : 3;
+        property <float> level: i == 0 ? 1.5 : i == 10 ? 0 : i == 11 ? 3 : i <= 2 ? i : i <= 5 ? i - 2.5 : i - 6;
+        x: lane * root.dx; y: level * root.dy + (root.dy - self.height) / 2;
+        width: root.cw; height: min(106px, root.dy - 14px);
+        slot: i; card: card; selected: root.current == i;
+        pick => {root.select(i);}
+    }
+}
+
+export component Editor inherits Window {
+    title: "Saito  /  GP Program Deck";
+    min-width: 1160px; min-height: 660px;
+    preferred-width: 1320px; preferred-height: 800px;
+    background: @linear-gradient(155deg, Theme.ground-top, Theme.ground-bottom);
+    default-font-family: "Noto Sans CJK SC";
+    in property <[Card]> slots;
+    in property <[Card]> library;
+    in property <int> current: 1;
+    in property <int> used;
+    in property <int> capacity;
+    in property <int> limit;
+    in property <string> status;
+    in property <bool> dirty;
+    in property <bool> can-undo;
+    in property <string> file;
+    in property <int> sort-key;
+    in property <bool> reverse;
+    private property <bool> choosing-navi: current == 0;
+    changed choosing-navi => {
+        search.text = "";
+        list.content-y = 0px;
+        root.filter("");
+    }
+    callback select(int);
+    callback place(int);
+    callback save();
+    callback undo();
+    callback clear-board();
+    callback filter(string);
+    callback sort(int);
+
+    VerticalLayout {
+        padding: 22px; spacing: 16px;
+        HorizontalLayout {
+            height: 46px; spacing: 12px;
+            Text {text: "SAITO"; color: Theme.cursor; font-size: 30px; font-family: "Chakra Petch"; font-weight: 700; vertical-alignment: center;}
+            Text {text: "GP  /  程序卡组"; color: Theme.text; font-size: 23px; font-weight: 700; vertical-alignment: center;}
+            Caption { horizontal-stretch: 1; text: root.file + (root.dirty ? "  •  未保存" : ""); horizontal-alignment: right; }
+            Action {width: 86px; label: "撤销"; enabled: root.can-undo; clicked => { root.undo(); }}
+            Action {width: 116px; label: "保存构筑"; active: true; clicked => { root.save(); }}
+        }
+        HorizontalLayout {
+            spacing: 16px;
+            Rectangle {
+                background: Theme.panel; border-radius: 12px;
+                horizontal-stretch: 1;
+                VerticalLayout {
+                    padding: 20px; spacing: 12px;
+                    HorizontalLayout {
+                        height: 32px; spacing: 10px;
+                        Caption {text: "PROGRAM DECK"; font-family: "Chakra Petch"; font-weight: 700; font-size: 21px; color: Theme.cursor;}
+                        Caption {text: root.used + " / " + root.capacity + " MB"; font-family: "Chakra Petch"; font-size: 21px; font-weight: 700; color: Theme.text;}
+                        Caption {text: "R / L   各 " + root.limit + " MB"; horizontal-alignment: right; color: Theme.bug;}
+                    }
+                    Rectangle {
+                        height: 6px; border-radius: 3px; background: Theme.inset;
+                        Rectangle {
+                            x: 0; width: parent.width * root.used / max(root.capacity,1);
+                            background: @linear-gradient(90deg,Theme.bar-start,Theme.bar-end); border-radius: 3px;
+                        }
+                    }
+                    Board {
+                        vertical-stretch: 1;
+                        slots: root.slots; current: root.current;
+                        select(i) => {
+                            root.select(i);
+                        }
+                    }
+                    HorizontalLayout {
+                        height: 40px; spacing: 10px;
+                        Caption {
+                            text: root.current == 0 ? "更换领航员会重新计算容量" : "选择槽位，再从右侧装入芯片";
+                            horizontal-stretch: 1;
+                        }
+                        Action {width: 96px; label: "移除芯片"; enabled: root.current != 0 && root.slots[root.current].id != 0; clicked => {root.place(0);}}
+                        Action {width: 96px; label: "清空芯片"; clicked => {root.clear-board();}}
+                    }
+                }
+            }
+            Rectangle {
+                width: 414px; background: Theme.panel; border-radius: 12px;
+                VerticalLayout {
+                    padding: 16px; spacing: 10px;
+                    HorizontalLayout {
+                        height: 34px;
+                        Caption {text: (root.current == 0 ? "领航员" : "芯片库") + "   /   " + root.library.length; color: Theme.text; font-weight: 700; font-size: 19px;}
+                        Caption {
+                            text: root.current == 0 ? "NAVI" : "槽位  " + (root.current == 10 ? "R" : root.current == 11 ? "L" : "0" + root.current);
+                            color: Theme.cursor; horizontal-alignment: right; font-weight: 600;
+                        }
+                    }
+                    Rectangle {
+                        height: 42px; border-radius: 6px; background: Theme.inset;
+                        border-width: 1px; border-color: search.has-focus ? Theme.cursor : Theme.dim;
+                        if search.text == "": Caption {x: 12px; text: "搜索日文名称或编号"; width: parent.width - 24px;}
+                        search := TextInput {
+                            x: 12px; width: parent.width - 48px; height: parent.height;
+                            enabled: !root.confirm;
+                            color: Theme.text; font-size: 16px; single-line: true; vertical-alignment: center;
+                            edited => {root.filter(self.text); list.content-y = 0px;}
+                        }
+                        if search.text != "": Rectangle {
+                            width: 34px; x: parent.width - self.width;
+                            Caption {text: "×"; color: Theme.cursor; font-size: 20px; horizontal-alignment: center;}
+                            TouchArea {mouse-cursor: pointer; clicked => {search.text = ""; root.filter(""); list.content-y = 0px;}}
+                        }
+                    }
+                    HorizontalLayout {
+                        height: 34px; spacing: 5px;
+                        for label[i] in ["ID","名称","HP","AP","MB","SP","属性"]: Action {
+                            min-width: 38px; active: i == root.sort-key;
+                            label: label + (self.active ? (root.reverse ? "↓" : "↑") : "");
+                            clicked => {root.sort(i); list.content-y = 0px;}
+                        }
+                    }
+                    if root.library.length == 0: Caption {
+                        text: "没有匹配的条目"; height: 48px; horizontal-alignment: center;
+                    }
+                    list := ListView {
+                        vertical-stretch: 1;
+                        for chip in root.library: Rectangle {
+                            height: 64px;
+                            background: area.has-hover ? Theme.raised-hover : Theme.panel;
+                            Rectangle { height: 1px; y: parent.height - 1px; background: Theme.dim.with-alpha(0.32); }
+                            HorizontalLayout {
+                                padding-left: 6px; padding-right: 8px; spacing: 10px;
+                                Caption {
+                                    width: 38px; text: chip.id < 10 ? "00" + chip.id : chip.id < 100 ? "0" + chip.id : "" + chip.id;
+                                    color: Theme.muted; font-family: "Chakra Petch"; font-size: 17px; font-weight: 600;
+                                }
+                                VerticalLayout {
+                                    padding-top: 7px; padding-bottom: 7px;
+                                    Caption {text: chip.name; font-weight: 600; font-size: 16px; color: chip.issue == "" ? Theme.text : Theme.muted;}
+                                    Caption {text: chip.issue != "" ? chip.issue : chip.element + "    HP " + chip.hp + "    AP " + chip.ap + "    SP " + chip.sp;
+                                        font-size: 13px; color: chip.issue == "" ? Theme.muted : Theme.bad;}
+                                }
+                                Caption {
+                                    width: 78px; text: chip.mb + " MB"; font-weight: 600; font-size: 16px;
+                                    font-family: "Chakra Petch"; horizontal-alignment: right;
+                                    color: chip.issue == "" ? Theme.cursor : Theme.bad;
+                                }
+                            }
+                            area := TouchArea {
+                                enabled: chip.issue == "";
+                                mouse-cursor: pointer;
+                                clicked => {root.place(chip.id);}
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Caption { height: 23px; text: root.status; color: Theme.text; }
+    }
+    in-out property <bool> confirm;
+    callback discard();
+    if root.confirm: Rectangle {
+        background: Theme.shade;
+        TouchArea { scroll-event(_) => { return accept; } }
+        Rectangle {
+            width: 380px; height: 150px; background: Theme.panel;
+            border-width: 1px; border-color: Theme.cursor; border-radius: 10px;
+            VerticalLayout {
+                padding: 22px; spacing: 14px;
+                Caption {text: "构筑尚未保存，确定退出？"; color: Theme.text; font-size: 19px;}
+                HorizontalLayout {
+                    height: 40px; spacing: 12px;
+                    Action {label: "放弃修改"; clicked => { root.discard(); }}
+                    Action {label: "继续编辑"; active: true; clicked => { root.confirm = false; }}
+                }
+            }
+        }
+    }
+}
