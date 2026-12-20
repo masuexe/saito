@@ -1611,6 +1611,8 @@ pub enum NavInput {
     /// The pointer on the battle's picture, for the custom screen (`Shell.picture-pointer`): its kind, its button,
     /// its place in the picture (logical pixels), whether it is a finger.
     Picture { kind: i32, button: i32, x: f32, y: f32 },
+    /// Mouse wheel or trackpad scroll on the battle's picture (`Shell.picture-scroll`).
+    PictureScroll { x: f32, y: f32, delta_y: f32 },
     /// On-screen EXE5DS Crisis Shout HUD button clicked/tapped.
     QuickShout,
     /// On-screen Modern Mode command HUD button pressed/released.
@@ -2345,6 +2347,7 @@ impl App {
             }
             NavInput::PadKey(bit, rect) => self.shell.touch.place(bit.clamp(0, 15) as u8, rect),
             NavInput::Picture { kind, button, x, y } => self.shell.picture_pointer(kind, button, x, y),
+            NavInput::PictureScroll { x, y, delta_y } => self.shell.picture_scroll(x, y, delta_y),
             NavInput::QuickShout => self.shell.quick_shout(),
             NavInput::TouchModern(down) => self.shell.set_touch_modern(down),
             NavInput::TouchBackSpecial(down) => self.shell.set_touch_back_special(down),

@@ -312,6 +312,11 @@ impl ScreenPointer {
         self.press = None;
     }
 
+    /// Forget the last hovered target without losing the cursor position.
+    pub(crate) fn clear_over(&mut self) {
+        self.over = None;
+    }
+
     /// Cancel an in-progress drag (for example when leaving `Phase::Choosing`).
     pub fn cancel_drag(&mut self) {
         if self.press.is_some_and(|p| p.dragging) {

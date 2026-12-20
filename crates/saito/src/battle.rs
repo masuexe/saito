@@ -1055,6 +1055,25 @@ impl Shell {
         b.stage.player.point(PointerEvent { kind, button, x, y });
     }
 
+    /// Wheel or trackpad scroll on the battle's picture (`Shell.picture-scroll`),
+    /// forwarded to the local player's active Tactics target list.
+    pub fn picture_scroll(&mut self, x: f32, y: f32, delta_y: f32) {
+        if self.settings.keyboard_only_custom {
+            return;
+        }
+        let ui = self.ui();
+        let shell = ui.global::<saito_ui::Shell>();
+        let (width, height) = (shell.get_picture_width(), shell.get_picture_height());
+        let dialog = self.dialog.is_some();
+        let Some(b) = self.battle.as_mut().filter(|b| b.playing() && !b.kept && !dialog) else { return };
+        if width <= 0.0 || height <= 0.0 {
+            return;
+        }
+        let size = b.stage.player.renderer().frame_size();
+        let (x, y) = (x / width * size.width as f32, y / height * size.height as f32);
+        b.stage.player.scroll(x, y, delta_y);
+    }
+
     fn fill_mobile_aspect(&self, fit: stage::Fit) -> bool {
         if self.settings.fill_window {
             return false;

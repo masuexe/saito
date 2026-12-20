@@ -1109,6 +1109,13 @@ export component BattleScreen inherits Rectangle {
                 self.send(4, 0);
             }
         }
+        scroll-event(e) => {
+            if !Theme.phone-app && e.delta-y != 0px {
+                Shell.picture-scroll(self.mouse-x, self.mouse-y, e.delta-y);
+                return accept;
+            }
+            return reject;
+        }
     }
 
     // (A phone held sideways: with virtual pad on, at the foot right of MENU; with virtual pad hidden,

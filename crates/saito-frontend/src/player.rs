@@ -819,6 +819,19 @@ impl Player {
         }
     }
 
+    /// Mouse wheel or trackpad scroll in the last frame's pixels. Returns
+    /// whether the battle consumed the scroll (for example, paging the EXE4.5
+    /// Tactics target list).
+    pub fn scroll(&mut self, x: f32, y: f32, delta_y: f32) -> bool {
+        let side = self.session.battle.setup.local_side;
+        if let Some(menu) = &self.session.battle.tactics {
+            if !self.paused && !self.held && self.session.driver.layer_mut(side).is_some() {
+                return self.tactics_input.scroll(&mut self.pointer, x, y, delta_y, &menu.sides[side as usize & 1], &self.renderer);
+            }
+        }
+        false
+    }
+
     /// Whether the pointer is over a chip, Tactics or custom screen target in
     /// the last frame drawn, a host's cue for a hand cursor.
     pub fn pointer_on_target(&self) -> bool {
@@ -1234,7 +1247,10 @@ impl Player {
         self.renderer.set_drag_overlay(overlay);
         self.renderer.set_custom_peek(self.pointer.peek_scroll());
         self.renderer.set_tactics_distance_preview(self.tactics_input.distance_preview());
-        self.renderer.render(&self.session.battle, self.session.driver.layers())
+        self.renderer.set_tactics_target_preview(self.tactics_input.target_preview());
+        let frame = self.renderer.render(&self.session.battle, self.session.driver.layers());
+        self.tactics_input.mark_rendered(&mut self.pointer);
+        frame
     }
 
     /// The picture into the host's pixels: `buffer` holds `width` x
@@ -1541,6 +1557,7 @@ mod tests {
         let mut menu = saito_assets::TacticsScreen::default();
         menu.window_tiles.pixels = vec![0; 64];
         // A solid arrow in all three animation frames for pixel assertions.
+        menu.target_cursor.pixels = vec![1; 3 * 4 * 64];
         menu.distance_cursor.pixels = vec![1; 3 * 4 * 64];
         menu.obj_palette[1] = 0x51AF;
         assets.hud.tactics = Some(menu);
@@ -1756,6 +1773,214 @@ mod tests {
         }
         wait_for_tactics(&mut p, TacticsPhase::Distance);
         assert_eq!(p.local_tactics().unwrap().pending_target, Some(first));
+    }
+
+    #[test]
+    fn tactics_target_hover_moves_cursor_from_list_and_field_and_confirms_with_a_or_click() {
+        use crate::pointer::{PointerButton, PointerEvent, PointerKind::*};
+        use saito_battle::tactics::TacticsPhase;
+        use saito_render::tactics::Choice;
+
+        let event = |kind, x, y| PointerEvent { kind, button: PointerButton::Primary, x, y };
+        let cursor_rows = |p: &mut Player| {
+            let frame = p.frame();
+            (0..4usize)
+                .filter(|&row| frame.pixels[(73 + row * 16 + 4) * frame.size.width + 12] == 0x51AF)
+                .collect::<Vec<_>>()
+        };
+
+        for (delay, keyboard) in [(0, false), (3, true)] {
+            let mut p = operation_player_on(delay, Some("netbattle-25"));
+            wait_for_tactics(&mut p, TacticsPhase::Target);
+            let b = p.battle();
+            let enemy = b.player(1).unwrap();
+            let [first, second] = [6, 7].map(|i| b.field.objects.slots[i].unwrap());
+            assert_eq!(b.tactics.as_ref().unwrap().sides[0].targets, [enemy, first, second]);
+            assert_eq!(cursor_rows(&mut p), [0]);
+            // <= 4 targets: no scroll area and wheel scrolling is ignored.
+            assert_eq!(p.renderer().tactics_scroll_rect(), None);
+            assert!(!p.scroll(36.0, 97.0, -60.0));
+
+            // Hovering row 1 ("巨岩1") previews immediately and settles without confirming.
+            p.point(event(Moved, 36.0, 97.0));
+            assert!(p.pointer_on_target());
+            assert_eq!(cursor_rows(&mut p), [1]);
+            for _ in 0..18 {
+                assert!(p.tick(0));
+                assert_eq!(p.last_effective_buttons() & keys::A, 0);
+            }
+            assert_eq!(p.local_tactics().unwrap().phase, TacticsPhase::Target);
+            assert_eq!(p.local_tactics().unwrap().target_cursor, 1);
+
+            // Holding A continuously from before Target opens while hovering another
+            // target must NOT auto-confirm it.
+            let mut held_a = operation_player_on(delay, Some("netbattle-25"));
+            for _ in 0..600 {
+                if held_a.local_tactics().is_some_and(|st| st.phase == TacticsPhase::Target) {
+                    held_a.frame();
+                    break;
+                }
+                let hold = if held_a.local_tactics().is_some() { keys::A } else { 0 };
+                assert!(held_a.tick(hold));
+            }
+            held_a.point(event(Moved, 36.0, 97.0));
+            for _ in 0..12 {
+                assert!(held_a.tick(keys::A));
+            }
+            assert_eq!(held_a.local_tactics().unwrap().phase, TacticsPhase::Target);
+
+            // Hovering the second boulder directly on the battlefield immediately moves
+            // the left list cursor to row 2 without confirming.
+            let field_rect = p
+                .renderer()
+                .tactics_targets()
+                .iter()
+                .find_map(|&(choice, r)| (choice == Choice::Target(second) && r.x >= 116).then_some(r))
+                .expect("second boulder field hitbox");
+            let (fx, fy) = ((field_rect.x + field_rect.w / 2) as f32, (field_rect.y + field_rect.h / 2) as f32);
+            p.point(event(Moved, fx, fy));
+            assert!(p.pointer_on_target());
+            assert_eq!(cursor_rows(&mut p), [2]);
+            assert_eq!(p.local_tactics().unwrap().phase, TacticsPhase::Target);
+
+            // Confirm either immediately via keyboard A (even mid-delay) or via click.
+            if keyboard {
+                assert!(p.tick(keys::A));
+            } else {
+                p.point(event(Down, fx, fy));
+                p.point(event(Up, fx, fy));
+            }
+            wait_for_tactics(&mut p, TacticsPhase::Distance);
+            assert_eq!(p.local_tactics().unwrap().pending_target, Some(second));
+        }
+    }
+
+    #[test]
+    fn tactics_target_wheel_and_arrows_page_through_more_than_four_targets() {
+        use crate::pointer::{PointerButton, PointerEvent, PointerKind::*};
+        use saito_battle::kinds::Vars;
+        use saito_battle::object::{New, Pool, Vec3};
+        use saito_battle::tactics::TacticsPhase;
+        use saito_render::tactics::Choice;
+
+        let event = |kind, x, y| PointerEvent { kind, button: PointerButton::Primary, x, y };
+        let list_targets = |p: &mut Player| {
+            p.renderer()
+                .tactics_targets()
+                .iter()
+                .filter_map(|&(c, r)| match c {
+                    Choice::Target(obj) if r.x < 104 => Some(obj),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        };
+
+        for delay in [0, 3] {
+            let mut p = operation_player_on(delay, Some("netbattle-25"));
+            wait_for_tactics(&mut p, TacticsPhase::Target);
+            // Append 3 extra allocated field targets so the list spans 2 pages (6 targets).
+            let boulder_kind = p.session.battle.objects.get(p.session.battle.field.objects.slots[6].unwrap()).kind;
+            let mut extras = Vec::new();
+            for (dx, dy) in [(40, 20), (80, 0), (80, 32)] {
+                let obj = p
+                    .session
+                    .battle
+                    .objects
+                    .spawn(New {
+                        pool: Pool::Actor,
+                        kind: boulder_kind,
+                        vars: Vars::None,
+                        state_size: 0,
+                        pos: Vec3::px(dx, dy, 0),
+                        params: [0; 4],
+                    })
+                    .expect("extra target slot");
+                extras.push(obj);
+            }
+            p.session.battle.tactics.as_mut().unwrap().sides[0].targets.extend_from_slice(&extras);
+            let targets = p.local_tactics().unwrap().targets.clone();
+            assert_eq!(targets.len(), 6);
+            p.frame();
+
+            assert!(p.renderer().tactics_scroll_rect().is_some());
+            assert_eq!(list_targets(&mut p), targets[0..4]);
+
+            // Wheel outside the left Tactics menu (over the battlefield) is ignored.
+            assert!(!p.scroll(220.0, 97.0, -60.0));
+            assert_eq!(list_targets(&mut p), targets[0..4]);
+
+            // Hover row 1 on page 0, then accumulate small trackpad wheel deltas to turn to page 1.
+            p.point(event(Moved, 36.0, 97.0));
+            assert!(p.scroll(36.0, 97.0, -15.0));
+            assert!(p.scroll(36.0, 97.0, -15.0));
+            p.frame();
+            assert_eq!(list_targets(&mut p), targets[0..4]);
+            assert!(p.scroll(36.0, 97.0, -15.0));
+            // A stale 1px mouse move arriving before `frame()` refreshes hitboxes
+            // must not undo the pending page turn.
+            p.point(event(Moved, 37.0, 97.0));
+            p.frame();
+            // Immediately previews page 1 rows (`targets[4..6]`) and settles via RIGHT without confirming.
+            assert_eq!(list_targets(&mut p), targets[4..6]);
+            for _ in 0..18 {
+                assert!(p.tick(0));
+                assert_eq!(p.last_effective_buttons() & keys::A, 0);
+            }
+            assert_eq!(p.local_tactics().unwrap().phase, TacticsPhase::Target);
+            assert_eq!(p.local_tactics().unwrap().target_cursor, 4);
+
+            // Hovering the up scroll arrow shows a hand cursor without paging; clicking it pages back to 0.
+            let prev_arrow = p
+                .renderer()
+                .tactics_targets()
+                .iter()
+                .find_map(|&(c, r)| (c == Choice::TargetPage(-1)).then_some(r))
+                .expect("prev page arrow hitbox");
+            let (ax, ay) = ((prev_arrow.x + prev_arrow.w / 2) as f32, (prev_arrow.y + prev_arrow.h / 2) as f32);
+            p.point(event(Moved, ax, ay));
+            assert!(p.pointer_on_target());
+            p.frame();
+            assert_eq!(list_targets(&mut p), targets[4..6]);
+            p.point(event(Down, ax, ay));
+            p.point(event(Up, ax, ay));
+            p.frame();
+            assert_eq!(list_targets(&mut p), targets[0..4]);
+            for _ in 0..18 {
+                assert!(p.tick(0));
+                assert_eq!(p.last_effective_buttons() & keys::A, 0);
+            }
+            assert_eq!(p.local_tactics().unwrap().target_cursor, 0);
+
+            // Hovering a battlefield target on page 1 previews page 1 and steps there cleanly.
+            let page2_target = targets[5];
+            let field_rect = p
+                .renderer()
+                .tactics_targets()
+                .iter()
+                .find_map(|&(c, r)| (c == Choice::Target(page2_target) && r.x >= 116).then_some(r))
+                .expect("page 2 battlefield hitbox");
+            let (fx, fy) = ((field_rect.x + field_rect.w / 2) as f32, (field_rect.y + field_rect.h / 2) as f32);
+            p.point(event(Moved, fx, fy));
+            p.frame();
+            assert_eq!(list_targets(&mut p), targets[4..6]);
+            for _ in 0..24 {
+                assert!(p.tick(0));
+                assert_eq!(p.last_effective_buttons() & keys::A, 0);
+            }
+            assert_eq!(p.local_tactics().unwrap().target_cursor, 5);
+
+            // Wheel back to page 0, then wheel to page 1 and click in place over row 1 (`targets[5]`) to confirm.
+            assert!(p.scroll(36.0, 97.0, 60.0));
+            p.frame();
+            assert_eq!(list_targets(&mut p), targets[0..4]);
+            assert!(p.scroll(36.0, 97.0, -60.0));
+            p.frame();
+            assert_eq!(list_targets(&mut p), targets[4..6]);
+            p.point(event(Down, 36.0, 97.0));
+            p.point(event(Up, 36.0, 97.0));
+            wait_for_tactics(&mut p, TacticsPhase::Distance);
+            assert_eq!(p.local_tactics().unwrap().pending_target, Some(page2_target));
+        }
     }
 
     #[test]
