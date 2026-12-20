@@ -87,7 +87,11 @@ local function animated(id: string, tick: (Object) -> ()): (Object) -> ()
     }
     return function(me: Object)
         if me.phase_init == 0 then
-            actor.spawn(me, me)
+            local spawned = actor.spawn(me, me)
+            if spawned then
+                spawned.damage = me.damage
+                spawned.stamina = me.stamina
+            end
             me.phase_init = 4
         end
         if not (me.state :: { busy: boolean }).busy then
@@ -116,8 +120,7 @@ end
 -- then wait for the eight-tick counter to underflow.
 local shot = asset.sound("buster-shot")
 local function barrage(me: Object)
-    local enemy = battle.player(1 - me.alliance)
-    if enemy == nil or me.timer >= 12 * 14 then
+    if me.timer >= 12 * 14 then
         (me.state :: { held: Object? }).held = nil
         glow.back(me)
         glow.done(me)
@@ -128,23 +131,26 @@ local function barrage(me: Object)
         me:set_animation(0x12)
     elseif t == 1 then
         battle.play_sound(shot)
-        attachment.attach(me, attachment.muzzle_flash, "held", attachment.navi_index(me), true)
-        local box = battle.hitbox(me, {
-            panel_x = enemy.panel_x,
-            panel_y = enemy.panel_y,
-            element = 0,
-            z = 0,
-            region = regions.single,
-            hit_effect = sparks.impact,
-            target = collision.hits_navis,
-            self_type = collision.breaking,
-            damage = 50,
-            stamina = 0,
-            hit_mod = 3,
-        })
-        if box then
-            box.run_while_dimmed = true
+        local enemy = battle.player(1 - me.alliance)
+        if enemy ~= nil then
+            local box = battle.hitbox(me, {
+                panel_x = enemy.panel_x,
+                panel_y = enemy.panel_y,
+                element = 0,
+                z = 0x10_0000,
+                region = regions.single,
+                hit_effect = sparks.charged,
+                target = collision.hits_navis,
+                self_type = collision.breaking,
+                damage = me.damage,
+                stamina = me.stamina,
+                hit_mod = 3,
+            })
+            if box then
+                box.run_while_dimmed = true
+            end
         end
+        attachment.attach(me, attachment.muzzle_flash, "held", attachment.navi_index(me), true)
     elseif t == 4 then
         (me.state :: { held: Object? }).held = nil
     end
