@@ -205,9 +205,10 @@ pub fn match_bytes(content: &Content, m: &Match) -> Result<Vec<u8>, String> {
         out.push(b'D');
         out.push(1);
     }
-    if m.cut_in_enabled && crate::capabilities::for_game(&m.game).cut_in_toggle {
+    let caps = crate::capabilities::for_game(&m.game);
+    if caps.cut_in_toggle && m.cut_in_enabled != caps.legacy_cut_in {
         out.push(b'U');
-        out.push(1);
+        out.push(u8::from(m.cut_in_enabled));
     }
     if m.prism_flash && crate::capabilities::for_game(&m.game).prism_flash_toggle {
         out.push(b'X');
@@ -287,7 +288,8 @@ pub fn read_match(content: &Content, bytes: &[u8]) -> Result<Match, String> {
     let mut cs_prob_fix = crate::CsProbFix::NONE;
     let mut all_guard_disabled = false;
     let mut dark_cut_in_fix = false;
-    let mut cut_in_enabled = false;
+    // Untagged EXE1 recordings predate the toggle and always allowed cut-ins.
+    let mut cut_in_enabled = crate::capabilities::for_game(content.game()).legacy_cut_in;
     let mut prism_flash = false;
     let mut balloon_999 = false;
     let mut dimming_counter = crate::DimmingCounterMode::TimingGuard;
@@ -861,6 +863,23 @@ mod tests {
     }
 
     #[test]
+    fn exe1_cut_in_defaults_off_but_untagged_recordings_keep_it_on() {
+        use saito_battle::setup::effects;
+        let c = crate::testing::exe1_content();
+        let mut m = crate::pick::live(&c, "exe1", 19, None).unwrap();
+        assert!(!m.cut_in_enabled);
+        let off = match_bytes(&c, &m).unwrap();
+        let legacy = off.strip_suffix(&[b'U', 0]).unwrap();
+        assert_ne!(read_match(&c, &off).unwrap().round(&c, 19).settings.effects & effects::NO_CUT_IN, 0);
+        m.cut_in_enabled = true;
+        let on = match_bytes(&c, &m).unwrap();
+        assert_eq!(on, legacy);
+        let back = read_match(&c, legacy).unwrap();
+        assert!(back.cut_in_enabled);
+        assert_eq!(back.round(&c, 19).settings.effects & effects::NO_CUT_IN, 0);
+    }
+
+    #[test]
     fn exe2_cut_in_toggle_roundtrip_and_effects() {
         use saito_battle::setup::effects;
 
@@ -889,7 +908,7 @@ mod tests {
             "EXE2 Cut-In clears NO_CUT_IN"
         );
 
-        // Non-EXE2 games reject the `b'U'` cut-in trailer tag.
+        // Games without the toggle reject the `b'U'` cut-in trailer tag.
         let exe6 = crate::testing::exe6_content();
         let live6 = crate::pick::live(&exe6, "exe6", 5, None).unwrap();
         let mut bad6 = match_bytes(&exe6, &live6).unwrap();
