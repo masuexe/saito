@@ -113,7 +113,7 @@ const EXE1: GameCapabilities = GameCapabilities {
     ds_sun_toggle: false,
     ds_shout_toggle: false,
     no_chip_codes: false,
-    min_sprite_preview_height: 48,
+    min_sprite_preview_height: 50,
     correct_base_portrait: false,
     ds_voice_profile: DsVoiceProfile::Oss,
 };
@@ -123,7 +123,7 @@ const OSS: GameCapabilities = GameCapabilities {
     default_standard_copies: 5,
     default_mega_copies: 1,
     default_giga_copies: 0,
-    min_sprite_preview_height: 48,
+    min_sprite_preview_height: 50,
     ds_voice_profile: DsVoiceProfile::Oss,
     ..UNKNOWN
 };
@@ -155,7 +155,7 @@ const EXE2: GameCapabilities = GameCapabilities {
     ds_sun_toggle: false,
     ds_shout_toggle: false,
     no_chip_codes: false,
-    min_sprite_preview_height: 48,
+    min_sprite_preview_height: 50,
     correct_base_portrait: false,
     ds_voice_profile: DsVoiceProfile::None,
 };
@@ -187,7 +187,7 @@ const EXE3: GameCapabilities = GameCapabilities {
     ds_sun_toggle: false,
     ds_shout_toggle: false,
     no_chip_codes: false,
-    min_sprite_preview_height: 48,
+    min_sprite_preview_height: 50,
     correct_base_portrait: false,
     ds_voice_profile: DsVoiceProfile::None,
 };
@@ -424,7 +424,7 @@ mod tests {
     fn build_previews_keep_their_canvas_and_portrait_corrections() {
         for game in ["exe1", "oss", "exe2", "exe3", "exe4", "exe45", "exe5", "exe6", "unknown"] {
             let caps = for_game(game);
-            let height = if matches!(game, "exe1" | "oss" | "exe2" | "exe3") { 48 } else { 0 };
+            let height = if matches!(game, "exe1" | "oss" | "exe2" | "exe3") { 50 } else { 0 };
             assert_eq!(caps.min_sprite_preview_height, height, "{game}");
             assert_eq!(caps.landscape_sprite_shift, if game == "exe3" { Some(("shadow", -4)) } else { None }, "{game}");
             assert_eq!(caps.correct_base_portrait, game == "exe6", "{game}");

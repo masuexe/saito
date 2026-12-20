@@ -1248,9 +1248,9 @@ export component PortraitPlate inherits Rectangle {
     portrait := Image {
         property <bool> vector-emblem: self.source.width >= 128 && self.source.width == self.source.height;
         property <bool> tall: !self.vector-emblem && self.source.height > 16 && self.source.height * 2 > self.source.width;
-        // EXE1–3 and OSS have 42, 43 or 48 rows including form padding.
+        // EXE1–3 and OSS have 44, 45 or 50 rows including ground shadow and form padding.
         // Bottom-align them at native scale in the space for the tallest (OSS Star).
-        property <length> slot-h: self.vector-emblem ? 40px : self.tall ? 48px : 32px;
+        property <length> slot-h: self.vector-emblem ? 40px : self.tall ? 50px : 32px;
         x: (parent.width - self.width) / 2 + root.offset * 2px;
         y: floor((parent.height - self.slot-h) / 2px) * 1px + self.slot-h - self.height;
         width: 64px;
