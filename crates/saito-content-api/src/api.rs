@@ -1833,6 +1833,16 @@ pub trait CoreApi {
     fn side_input(&self, side: u8) -> (u16, u16, u16);
     /// Initial folder chips configured for `side` in `RoundSetup`.
     fn player_folder(&self, side: u8) -> Vec<crate::ChipHandle>;
+    /// Whether the real-time opening deal uses the arranged practice folder.
+    fn practice_folder_order(&self) -> bool;
+    /// Acknowledge a pending real-time practice deck switch for this side.
+    fn take_practice_deck_change(&mut self, side: u8) -> bool;
+    /// Visible slots and size of the active real-time practice deck.
+    fn practice_catalog(&self, side: u8) -> Option<([Option<crate::ChipHandle>; 3], u8)>;
+    /// Confirm a real-time slot (0..=2). False when using the normal deck.
+    fn consume_practice_slot(&mut self, side: u8, slot: u8) -> bool;
+    /// Shuffle the catalog's current window. False when using the normal deck.
+    fn shuffle_practice_catalog(&mut self, side: u8) -> bool;
     /// Publish `side`'s EXE4.5 real-time operation HUD snapshot (presentation only).
     fn set_real_op_hud(&mut self, side: u8, hud: Option<RealOpHud>);
     /// Active EXE4.5 Real Operation tactics for `side`: `(distance, target)`.

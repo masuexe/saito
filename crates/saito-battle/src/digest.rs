@@ -229,6 +229,7 @@ impl Hash for Battle {
             tournament_intro,
             die_bomb: _,
             infinite_hp: _,
+            real_op_practice,
             escape_forfeit,
         } = self;
         setup.hash(h);
@@ -280,6 +281,9 @@ impl Hash for Battle {
         if self.game_rules().flow.tactics() {
             real_op_hud.hash(h);
             real_op_tactics.hash(h);
+        }
+        if real_op_practice != &Default::default() {
+            real_op_practice.hash(h);
         }
         if let Some(t) = tactics {
             t.hash(h);

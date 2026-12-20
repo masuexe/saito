@@ -578,9 +578,10 @@ pub struct Training {
     /// The custom gauge is full whenever it runs: L or R opens the custom
     /// screen at any time in the fight. The engine sets the gauge's full
     /// flag and plays its sound as it fills to it, on the next tick that
-    /// fills it (none while the battle is paused or dimmed).
+    /// fills it (none while the battle is paused or dimmed). Real Operation
+    /// instead keeps both players' independent gauges full.
     pub full_gauge: bool,
-    /// The order both sides' custom screens deal their folders in.
+    /// The order both sides deal their folders in, including Real Operation.
     pub chip_draw: ChipDraw,
     /// By side: an emotion of its game its navi is held in, whatever would
     /// change it (a chip that spends Full Synchro, anger running out), from
@@ -607,7 +608,7 @@ pub enum ChipDraw {
     FolderOrder,
 }
 
-/// How the Practice all-chips (`*`) catalog advances after a custom screen closes.
+/// How the Practice all-chips (`*`) catalog advances on a custom screen or real-time pick.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum CatalogAdvance {
     /// Picked chips rotate to the back of the catalog queue so subsequent custom
@@ -941,11 +942,57 @@ impl LivePlayer {
                 saito_battle::kinds::player::hold_emotion(b, side as u8, e);
             }
         }
-        // (The gauge runs from each custom screen's end until the next opens, and not after the round is decided.)
-        if self.training.full_gauge && b.gauge.enabled && b.gauge.value < CustomGauge::FULL {
-            b.gauge.value = CustomGauge::FULL;
-        }
         let local = b.setup.local_side as usize;
+        let real_op = b.game_rules().flow.real_operation();
+        if real_op {
+            self.apply_real_op_training(b);
+        } else {
+            if self.training.full_gauge && b.gauge.enabled && b.gauge.value < CustomGauge::FULL {
+                b.gauge.value = CustomGauge::FULL;
+            }
+            self.apply_custom_catalog(b, local);
+        }
+        for side in 0..2 {
+            if !real_op && side == local && self.catalog.is_some() {
+                continue;
+            }
+            if self.arranged[side] != self.training.chip_draw && b.round.mode != mode::CUSTOM {
+                arrange(b, side, self.training.chip_draw, &self.set.folders()[side]);
+                self.arranged[side] = self.training.chip_draw;
+            }
+        }
+        if self.opponent.in_fight != InFight::DarkInvs && self.dark_invs_active {
+            saito_battle::kinds::player::release_dark_invs(b, other);
+            self.dark_invs_active = false;
+        }
+    }
+
+    fn apply_real_op_training(&mut self, b: &mut Battle) {
+        b.real_op_practice.folder_order = self.training.chip_draw == ChipDraw::FolderOrder;
+        b.real_op_practice.full_gauge = self.training.full_gauge;
+        if self.training.full_gauge {
+            for side in &mut b.sides {
+                side.gauge = CustomGauge::FULL;
+            }
+        }
+        // Leave the normal deal intact. Disabling the catalog resumes its
+        // three slots and remaining draw pile, even after a manual shuffle.
+        let Some(state) = &mut self.catalog else {
+            b.set_real_op_catalog(None);
+            return;
+        };
+        if !state.synced {
+            let mut queue: std::collections::VecDeque<_> = state.catalog.chips.iter().copied().enumerate().collect();
+            queue.rotate_left(state.catalog.cursor);
+            b.set_real_op_catalog(Some(saito_battle::battle::RealOpCatalog {
+                queue,
+                keep: state.catalog.advance == CatalogAdvance::Keep,
+            }));
+            state.synced = true;
+        }
+    }
+
+    fn apply_custom_catalog(&mut self, b: &mut Battle, local: usize) {
         if let Some(state) = &mut self.catalog {
             b.custom.sides[local].unrestricted_chips = true;
             self.catalog_applied = true;
@@ -970,20 +1017,6 @@ impl LivePlayer {
                 self.arranged[local] = ChipDraw::Shuffled;
                 self.catalog_applied = false;
             }
-        }
-        // (A custom screen being shown deals from where its folder's chips are: it keeps them there.)
-        for side in 0..2 {
-            if side == local && self.catalog.is_some() {
-                continue;
-            }
-            if self.arranged[side] != self.training.chip_draw && b.round.mode != mode::CUSTOM {
-                arrange(b, side, self.training.chip_draw, &self.set.folders()[side]);
-                self.arranged[side] = self.training.chip_draw;
-            }
-        }
-        if self.opponent.in_fight != InFight::DarkInvs && self.dark_invs_active {
-            saito_battle::kinds::player::release_dark_invs(b, other);
-            self.dark_invs_active = false;
         }
     }
 
@@ -1306,6 +1339,11 @@ impl Driver for LivePlayer {
     }
 
     fn follow(&mut self, b: &Battle) {
+        if let (Some(state), Some(deck)) = (&mut self.catalog, &b.real_op_practice.catalog)
+            && let Some(&(head, _)) = deck.queue.front()
+        {
+            state.catalog.cursor = head;
+        }
         for layer in self.layers.iter_mut().flatten() {
             layer.follow(b);
         }
@@ -3251,6 +3289,141 @@ mod tests {
         let s1 = b1.custom.sides[0].screen.as_ref().unwrap();
         assert_eq!(s1.hand_size, 15, "EXE1 auto-expands to 15 slots across 3 rows");
         assert_eq!(s1.chip_in(16, &b1.custom.sides[0].folder), Some(FolderChip::new(chips1[14], ChipCode::ASTERISK)));
+    }
+
+    fn exe45_practice(training: Training, catalog: Option<ChipCatalog>) -> (LivePlayer, Battle) {
+        let content = saito_match::testing::exe45_content();
+        let m = saito_match::pick::live(&content, "exe45", 11, None).unwrap();
+        let mut live = LivePlayer::new(Set::of(&content, &m, 11))
+            .with_training(training)
+            .with_chip_catalog(catalog);
+        let mut b = live.start();
+        for _ in 0..600 {
+            let keys = b.tactics_auto_dismiss_keys(0).unwrap_or(0);
+            real_op_step(&mut live, &mut b, keys);
+            if b.round.battle_time > 0 {
+                return (live, b);
+            }
+        }
+        panic!("did not enter Real Operation");
+    }
+
+    fn real_op_step(live: &mut LivePlayer, b: &mut Battle, keys: u16) {
+        live.prepare(b);
+        step(live, b, PlayerTick::buttons(keys));
+    }
+
+    #[test]
+    fn exe45_practice_catalog_updates_the_paused_tactics_viewer() {
+        use saito_battle::tactics::TacticsPhase;
+        let content = saito_match::testing::exe45_content();
+        let m = saito_match::pick::live(&content, "exe45", 11, None).unwrap();
+        let mut live = LivePlayer::new(Set::of(&content, &m, 11));
+        let mut b = live.start();
+        for _ in 0..600 {
+            real_op_step(&mut live, &mut b, 0);
+            if b.tactics.as_ref().is_some_and(|t| t.sides[0].phase == TacticsPhase::Target) {
+                break;
+            }
+        }
+        let original = b.real_op_hud;
+        real_op_step(&mut live, &mut b, keys::R);
+        // The viewer moves on the first repeat tick of a held direction.
+        real_op_step(&mut live, &mut b, keys::RIGHT);
+        real_op_step(&mut live, &mut b, keys::RIGHT);
+        assert!(matches!(b.tactics.as_ref().unwrap().sides[0].phase, TacticsPhase::ChipInfo { slot: 1, .. }));
+        let delta = content.defs.chip_by_key("deltaray").unwrap();
+        live.set_chip_catalog(Some(ChipCatalog { chips: vec![delta], cursor: 0, advance: CatalogAdvance::Keep }), &mut b);
+        assert_eq!(b.real_op_hud[0].unwrap().slots, [Some(delta), None, None]);
+        assert_eq!(b.real_op_hud[0].unwrap().deck_remaining, 1);
+        assert!(matches!(b.tactics.as_ref().unwrap().sides[0].phase, TacticsPhase::ChipInfo { slot: 0, .. }));
+        live.set_chip_catalog(None, &mut b);
+        assert_eq!(b.real_op_hud, original);
+        assert_eq!(b.round.battle_time, 0);
+    }
+
+    #[test]
+    fn exe45_practice_folder_order_and_full_gauge() {
+        let options = Training { chip_draw: ChipDraw::FolderOrder, ..Training::default() };
+        let (mut live, mut b) = exe45_practice(options, None);
+        for side in 0..2 {
+            let saved = &live.set().folders()[side].chips;
+            assert_eq!(b.real_op_hud[side].unwrap().slots, [0, 1, 2].map(|i| Some(saved[i].id)));
+            assert!(b.gauge_for(side as u8) < CustomGauge::FULL);
+        }
+        live.set_training(Training { full_gauge: true, ..options }, &mut b);
+        assert_eq!([b.gauge_for(0), b.gauge_for(1)], [CustomGauge::FULL; 2]);
+        real_op_step(&mut live, &mut b, keys::A);
+        let hud = b.real_op_hud[0].unwrap();
+        assert_eq!(hud.deck_remaining, 29);
+        assert_eq!(hud.slots[0], Some(live.set().folders()[0].chips[3].id));
+        assert_eq!(b.gauge_for(0), CustomGauge::FULL);
+        live.set_training(options, &mut b);
+        real_op_step(&mut live, &mut b, 0);
+        real_op_step(&mut live, &mut b, keys::B);
+        assert!(b.gauge_for(0) < CustomGauge::FULL);
+    }
+
+    #[test]
+    fn exe45_practice_catalog_replaces_only_local_slots_and_refills_on_confirm() {
+        let content = saito_match::testing::exe45_content();
+        let giga = ["redsun", "holydrem", "bass", "bugcharg", "blakbarr", "bluemoon", "signlred", "bassanly", "bugcurse", "deltaray", "finalgun"]
+            .map(|key| content.defs.chip_by_key(key).unwrap());
+        let catalog = ChipCatalog { chips: giga.to_vec(), cursor: 9, advance: CatalogAdvance::Sequential };
+        let (_, normal) = exe45_practice(Training::default(), None);
+        let (mut live, mut b) = exe45_practice(Training::default(), Some(catalog));
+        assert_eq!(b.real_op_hud[1], normal.real_op_hud[1]);
+        let opening = [9, 10, 0].map(|i| Some(giga[i]));
+        assert_eq!(b.real_op_hud[0].unwrap().slots, opening);
+        real_op_step(&mut live, &mut b, keys::A);
+        assert_eq!(b.real_op_hud[0].unwrap().slots, opening, "insufficient gauge");
+        live.set_training(Training { full_gauge: true, ..Training::default() }, &mut b);
+        real_op_step(&mut live, &mut b, 0);
+        real_op_step(&mut live, &mut b, keys::A);
+        assert_eq!(b.real_op_hud[0].unwrap().slots, [1, 10, 0].map(|i| Some(giga[i])));
+        assert_eq!(live.chip_catalog().unwrap().cursor, 1);
+        assert_eq!(b.gauge_for(0), CustomGauge::FULL);
+
+        // DeltaRay freezes chip input during its cut-in.
+        for _ in 0..600 {
+            real_op_step(&mut live, &mut b, 0);
+            if !b.is_dimmed() && !b.paused {
+                break;
+            }
+        }
+        let standard = ["cannon", "hicannon", "m-cannon", "airshot"].map(|key| content.defs.chip_by_key(key).unwrap());
+        live.set_chip_catalog(Some(ChipCatalog { chips: standard.to_vec(), cursor: 0, advance: CatalogAdvance::Keep }), &mut b);
+        real_op_step(&mut live, &mut b, 0);
+        real_op_step(&mut live, &mut b, keys::RIGHT | keys::A | keys::SELECT);
+        let hud = b.real_op_hud[0].unwrap();
+        assert_eq!(hud.pa_count, 1);
+        assert_eq!(hud.cursor, 1);
+        assert_eq!(hud.slots, [0, 1, 2].map(|i| Some(standard[i])));
+        real_op_step(&mut live, &mut b, keys::B);
+        assert!(b.real_op_hud[0].unwrap().shuffling);
+        let mut changed = false;
+        for _ in 0..50 {
+            real_op_step(&mut live, &mut b, 0);
+            let shuffled = b.real_op_hud[0].unwrap();
+            changed |= shuffled.slots != hud.slots;
+            assert!(shuffled.slots.iter().all(|c| c.is_some_and(|c| standard.contains(&c))));
+        }
+        assert!(changed && !b.real_op_hud[0].unwrap().shuffling);
+        real_op_step(&mut live, &mut b, keys::B);
+        assert!(b.real_op_hud[0].unwrap().shuffling);
+        live.set_chip_catalog(Some(ChipCatalog { chips: vec![standard[0]], cursor: 0, advance: CatalogAdvance::Keep }), &mut b);
+        assert!(!b.real_op_hud[0].unwrap().pa_mode);
+        assert_eq!(b.real_op_hud[0].unwrap().pa_count, 0);
+        real_op_step(&mut live, &mut b, 0);
+        assert!(!b.real_op_hud[0].unwrap().pa_mode);
+        assert_eq!(b.real_op_hud[0].unwrap().pa_count, 0);
+        assert!(!b.real_op_hud[0].unwrap().shuffling);
+        assert_eq!(b.real_op_hud[0].unwrap().cursor, 0);
+        assert_eq!(b.real_op_hud[0].unwrap().slots, [Some(standard[0]), None, None]);
+        live.set_chip_catalog(None, &mut b);
+        assert_eq!(b.real_op_hud[0].unwrap().slots, normal.real_op_hud[0].unwrap().slots);
+        real_op_step(&mut live, &mut b, 0);
+        assert_eq!(b.real_op_hud[0].unwrap().slots, normal.real_op_hud[0].unwrap().slots);
     }
 
     /// EXE4.5 Controller-3 Practice opponents: `StandsStill` stays neutral (holding

@@ -595,10 +595,95 @@ pub struct Battle {
     pub die_bomb: [Option<crate::hud::DieBombBanner>; 2],
     /// Practice-only infinite-HP & damage-counter state per side (not hashed into digest).
     pub infinite_hp: [InfiniteHpState; 2],
+    /// Practice settings for games that deal chips and spend gauge in real time.
+    pub real_op_practice: RealOpPractice,
     /// Active disconnect/forfeit escape sequence (`None` in normal matches;
     /// hashed into `Battle::digest()` only when active so normal matches keep
     /// identical digests).
     pub escape_forfeit: Option<EscapeForfeit>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct RealOpPractice {
+    pub full_gauge: bool,
+    pub folder_order: bool,
+    /// Pending menu change. The real-time controller resets selection and
+    /// cancels any shuffle of the previous deck before it accepts input.
+    pub deck_changed: bool,
+    /// The local player's virtual deck. The normal deck stays in the rules' state.
+    pub catalog: Option<RealOpCatalog>,
+    /// Normal slots and count hidden by the catalog while the fight is paused.
+    pub(crate) normal_deal: Option<([Option<ChipHandle>; 3], u8)>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct RealOpCatalog {
+    /// Library indices and chips, with the three visible slots first.
+    pub queue: std::collections::VecDeque<(usize, ChipHandle)>,
+    pub keep: bool,
+}
+
+impl RealOpCatalog {
+    pub(crate) fn deal(&self) -> ([Option<ChipHandle>; 3], u8) {
+        (std::array::from_fn(|i| self.queue.get(i).map(|&(_, chip)| chip)), self.window_len() as u8)
+    }
+
+    pub(crate) fn window_len(&self) -> usize {
+        self.queue.len().min(crate::custom::folder::FOLDER_SIZE)
+    }
+
+    pub(crate) fn consume(&mut self, slot: usize) {
+        if self.keep || slot >= 3 {
+            return;
+        }
+        // Refill only the confirmed slot. With no draw pile, rotate the
+        // confirmed chip behind the other visible chips.
+        let used_slot = if self.queue.len() > 3 {
+            self.queue.swap(slot, 3);
+            3
+        } else {
+            slot
+        };
+        if let Some(used) = self.queue.remove(used_slot) {
+            self.queue.push_back(used);
+        }
+    }
+}
+
+impl Battle {
+    /// Tactics and its chip viewer can stay open for many ticks before the
+    /// next controller update. Show the new deal as soon as the menu changes.
+    pub fn set_real_op_catalog(&mut self, catalog: Option<RealOpCatalog>) {
+        use crate::tactics::TacticsPhase;
+        let local = self.setup.local_side as usize;
+        let practice = &mut self.real_op_practice;
+        if practice.catalog.is_none() && catalog.is_none() {
+            return;
+        }
+        practice.catalog = catalog;
+        practice.deck_changed = true;
+        let Some(hud) = &mut self.real_op_hud[local] else { return };
+        if let Some(deck) = &practice.catalog {
+            practice.normal_deal.get_or_insert((hud.slots, hud.deck_remaining));
+            (hud.slots, hud.deck_remaining) = deck.deal();
+        } else if let Some(normal) = practice.normal_deal.take() {
+            (hud.slots, hud.deck_remaining) = normal;
+        }
+        hud.shuffling = false;
+        hud.pa_mode = false;
+        hud.pa_count = 0;
+        let first = hud.slots.iter().position(Option::is_some);
+        hud.cursor = first.unwrap_or(0) as u8;
+        if let Some(tactics) = &mut self.tactics
+            && let TacticsPhase::ChipInfo { return_to_target, .. } = tactics.sides[local].phase
+        {
+            tactics.sides[local].phase = match first {
+                Some(_) => TacticsPhase::ChipInfo { slot: hud.cursor, return_to_target },
+                None if return_to_target => TacticsPhase::Target,
+                None => TacticsPhase::Distance,
+            };
+        }
+    }
 }
 
 /// Active disconnect/forfeit escape sequence triggered by `PlayerTick::escape`.
@@ -998,6 +1083,7 @@ impl Battle {
             tournament_intro: None,
             die_bomb: [None; 2],
             infinite_hp: [InfiniteHpState::default(); 2],
+            real_op_practice: RealOpPractice::default(),
             escape_forfeit: None,
             setup,
         };
@@ -1396,6 +1482,12 @@ impl Battle {
         self.keep_panel_looks();
         self.end_console_frames();
         self.tick_infinite_hp();
+        // A real-time chip can spend gauge during the tick, before the HUD is drawn.
+        if self.real_op_practice.full_gauge {
+            for side in &mut self.sides {
+                side.gauge = CustomGauge::FULL;
+            }
+        }
         self.round.frames = self.round.frames.wrapping_add(1);
         self.fade.step(self.content.rules().effects.fade_clear);
         if let Some(ti) = self.tournament_intro.as_mut()
