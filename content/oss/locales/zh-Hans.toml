@@ -28,8 +28,8 @@ final-battle = "VS 生命病毒"
 
 [backgrounds]
 clock-comp = { name = "时钟的电脑" }
-comp = { name = "电脑" }
 school-comp = { name = "学校的电脑" }
+oven-comp = { name = "烤箱的电脑" }
 waterworks-comp = { name = "水道局的电脑" }
 traffic-comp = { name = "信号灯的电脑" }
 power-plant-comp = { name = "发电厂的电脑" }
@@ -39,7 +39,7 @@ small-comp = { name = "小型电脑" }
 lans-pc = { name = "热斗的电脑" }
 mayls-pc = { name = "美露的电脑" }
 yais-pc = { name = "雅伊朵的电脑" }
-sals-comp = { name = "萨洛马的电脑" }
+sals-comp = { name = "萨洛玛的电脑" }
 gov-comp = { name = "科学省的电脑" }
 restaurant-comp = { name = "餐厅的电脑" }
 antique-comp = { name = "古董店的电脑" }

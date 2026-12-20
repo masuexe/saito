@@ -1,10 +1,10 @@
 # Wireless NetBattle picks from the arenas in the OV0 stage table.
 
-stage = "comp"
+stage = "school-comp"
 
 link_battle = [
-    "comp",
     "school-comp",
+    "oven-comp",
     "waterworks-comp",
     "traffic-comp",
     "power-plant-comp",
@@ -18,8 +18,8 @@ link_battle = [
 ]
 
 [backgrounds]
-comp = { music = "operation" }
 school-comp = { music = "operation" }
+oven-comp = { music = "operation" }
 waterworks-comp = { music = "operation" }
 traffic-comp = { music = "operation" }
 power-plant-comp = { music = "operation" }
