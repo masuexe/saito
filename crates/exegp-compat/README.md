@@ -32,6 +32,8 @@ Open 卡组管理 to see the drafts and SRAM files beside the current draft. Sel
 | 导入卡组 | Bring the deck and capacity settings from a draft or a read-only `.sav` into the current document. For SRAM choose file 1 or 2 and either 已装备 or a numbered deck. Undo restores the previous deck. |
 | 导出副本 | Write the current state to a new draft. This preserves the active filename, undo history and unsaved changes. Existing files are refused. |
 
+The [desktop integration plan](../../docs/exegp-editor-integration.md) covers the proposed Saito entry points and window lifecycle.
+
 ## Scope
 
 - The list and sockets show 16×16 icons. The detail panel shows the 64×56 illustration. The editor reads both from the supplied A89J in memory using the [Trill BCC graphics layout](https://github.com/HCTOrganization/trill/blob/caa9b37f0be69906196f66f7e234eb6798030ee5/trill-gamesupport-bcc-dataview/src/rom.rs). Invalid graphics offsets leave the corresponding preview empty. Drafts contain no graphics.
