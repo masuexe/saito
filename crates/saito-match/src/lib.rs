@@ -266,7 +266,7 @@ pub struct Match {
     pub all_guard_disabled: bool,
     /// EXE5 Legacy Collection rule: consume a refused dimming dark chip cut-in after one trigger (`false` = Original GBA).
     pub dark_cut_in_fix: bool,
-    /// EXE2 screen-dimming Cut-In rule (`false` = Original EXE2 without Cut-In, `true` = EXE4/5/6-style Cut-In enabled).
+    /// EXE1/EXE2 screen-dimming Cut-In rule (`false` = Original without Cut-In, `true` = Cut-In enabled).
     pub cut_in_enabled: bool,
     /// EXE2 Prism splash mercy-flashing rule (`false` = Original GBA no flash, `true` = Legacy Collection PvP flashing).
     pub prism_flash: bool,

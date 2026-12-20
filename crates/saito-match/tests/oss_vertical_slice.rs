@@ -1665,7 +1665,9 @@ fn gen1_quake_center_flashes_on_despawn_but_only_sparks_on_contact() {
 /// its B6XJ cut-in service, and EXE1 opts into that service for netplay.
 fn chain_battle(game: &str) -> Battle {
     let c = chip_battle::load_content(game);
-    let mut b = chip_battle::ready_battle(&c, game);
+    let mut m = saito_match::pick::live(&c, game, 1, None).unwrap();
+    m.cut_in_enabled = game == "exe1";
+    let mut b = chip_battle::ready_match(&c, m, None);
     for side in 0..2 {
         let r = b.player(side).unwrap();
         b.objects.get_mut(r).hp = 400;
@@ -1679,6 +1681,20 @@ fn chain_hand(b: &mut Battle, game: &str, side: usize, first: &str, next: &str) 
     let second = ids::chip(&c, game, next).unwrap();
     b.hands[side].ids[1] = Some(second);
     b.hands[side].damage[1] = c.chip(second).damage;
+}
+
+#[test]
+fn exe1_default_blocks_an_otherwise_valid_cut_in() {
+    let c = chip_battle::load_content("exe1");
+    let mut b = chip_battle::ready_battle(&c, "exe1");
+    chain_hand(&mut b, "exe1", 0, "recov10", "recov50");
+    chain_hand(&mut b, "exe1", 1, "recov30", "recov80");
+    fight_tick_on_side(&mut b, 0, keys::A);
+    for tick in 1..=58 {
+        fight_tick_on_side(&mut b, 1, if tick == 27 { keys::A } else { 0 });
+        assert!(visible_sprites(&b, "cut-in-flash").is_empty());
+    }
+    assert_eq!(b.hands[1].cursor, 0);
 }
 
 #[test]

@@ -487,7 +487,7 @@ pub struct Settings {
     pub all_guard_disabled: bool,
     /// EXE5 Legacy Collection rule: consume a refused dimming dark chip cut-in after one trigger.
     pub dark_cut_in_fix: bool,
-    /// EXE2 screen-dimming Cut-In rule (`false` = Original EXE2 without Cut-In, `true` = Cut-In enabled).
+    /// EXE1/EXE2 screen-dimming Cut-In rule (`false` = Original without Cut-In, `true` = Cut-In enabled).
     pub cut_in_enabled: bool,
     /// EXE2 Prism splash mercy-flashing rule (`false` = Original GBA no flash, `true` = Legacy Collection PvP flashing).
     pub prism_flash: bool,
@@ -1237,7 +1237,7 @@ impl Lobby {
         self.propose(Settings { dark_cut_in_fix, ..self.mine.clone() })
     }
 
-    /// Change whether EXE2 screen-dimming Cut-In is enabled (`false` = Original, `true` = Cut-In), the host alone.
+    /// Change whether EXE1/EXE2 screen-dimming Cut-In is enabled (`false` = Original, `true` = Cut-In), the host alone.
     pub fn set_cut_in_enabled(&mut self, cut_in_enabled: bool) -> bool {
         if !saito_match::capabilities::for_game(&self.mine.game).cut_in_toggle {
             return false;
@@ -1695,7 +1695,7 @@ impl Lobby {
         // higher stamp, or any that differ from its own (its own first ones,
         // before it heard the host's); the host takes none of the joiner's,
         // which only say whether the joiner holds the host's yet.
-        if self.compat.role == Role::Join && (stamp > self.stamp || settings != self.mine) {
+        if self.compat.role == Role::Join && (stamp > self.stamp || settings != self.mine || self.legacy_join_probe()) {
             let differ = settings != self.mine;
             self.stamp = stamp;
             self.mine = settings.clone();
@@ -1998,14 +1998,29 @@ impl Lobby {
         }
     }
 
+    // Exchange content hashes before we know the host's rules. Older hosts
+    // only understand untagged settings. Never commit to this provisional
+    // reply, and bump the revision on adoption even if our local rule matches.
+    fn legacy_join_probe(&self) -> bool {
+        self.compat.role == Role::Join && self.theirs.is_none() && !self.mine.cut_in_enabled
+            && saito_match::capabilities::for_game(&self.mine.game).legacy_cut_in
+    }
+
     fn lobby_datagram(&self, now: Instant) -> Vec<u8> {
         let mut out = vec![Kind::Lobby as u8];
         let mut w = Writer(&mut out);
         self.compat.write(&mut w);
         w.put(&self.revision);
-        w.put(&self.ready);
+        let probe = self.legacy_join_probe();
+        w.put(&(self.ready && !probe));
         w.put(&self.stamp);
-        w.bytes(&self.mine.to_bytes(&self.content));
+        if probe {
+            let mut initial = self.mine.clone();
+            initial.cut_in_enabled = true;
+            w.bytes(&initial.to_bytes(&self.content));
+        } else {
+            w.bytes(&self.mine.to_bytes(&self.content));
+        }
         w.put(&self.name);
         // The round trip: this peer's clock, and the other's latest said
         // back with how long it was held here.
