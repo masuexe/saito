@@ -36,11 +36,11 @@ enum Filter {
     Exe3,
     Exe4,
     Exe45,
-    ExeGp,
     Exe5,
     Exe5Ds,
     Exe6,
     Oss,
+    ExeGp,
 }
 
 impl Filter {
@@ -52,11 +52,11 @@ impl Filter {
         Filter::Exe3,
         Filter::Exe4,
         Filter::Exe45,
-        Filter::ExeGp,
         Filter::Exe5,
         Filter::Exe5Ds,
         Filter::Exe6,
         Filter::Oss,
+        Filter::ExeGp,
     ];
 
     fn matches(self, entry: &CatalogEntry, shell: &Shell) -> bool {

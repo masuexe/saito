@@ -1391,6 +1391,15 @@ mod tests {
         assert_eq!(track_title("exe6", "event-occurance"), "疑惑");
         assert_eq!(saito_extract::gba_bgm_track("exe6", "event-occurance").unwrap().song_id, 0x00B);
         assert_eq!(track_title("exe6", "school"), "才叶学园");
+        assert_eq!(track_title("exe45", "title-screen"), "Theme of ROCKMAN EXE 4.5");
+        assert_eq!(track_title("exe45", "internet"), "Life in the Network");
+        assert_eq!(track_title("exe45", "virus-battle"), "战场");
+        assert_eq!(track_title("exe45", "boss-battle"), "斗士之魂");
+        assert_eq!(track_title("exe45", "tournament-battle"), "淘汰赛对战");
+        assert_eq!(track_title("exe45", "thunderman-theme"), "闪电人的主题曲");
+        assert_eq!(track_title("exe45", "windman-theme"), "风人的主题曲");
+        assert_eq!(track_title("exegp", "title-screen"), "主题曲（标题）");
+        assert_eq!(track_title("exegp", "credits"), "制作人员名单");
 
         // Sequential rotation advances round-by-round wrapping cleanly.
         reset_favorite_cursor();
