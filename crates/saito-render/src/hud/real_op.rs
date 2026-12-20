@@ -222,10 +222,10 @@ pub(crate) fn draw<'a>(
         // BR4J uses the same two plates in three class colors. The Standard
         // plate uses indices 9..12, Mega 1..4, Giga 5..8. The metal ends stay.
         let plate = hud.tactics.as_ref().and_then(|t| t.shapes.hand.get(start / 20));
-        let sharp = b.tactics.is_some() && text.draws_shapes();
+        let drawn_plate = plate.filter(|_| text.draws_shapes());
         let mark = text.mark();
         let hidden = b.tactics.is_some() && state.inspected_chip.is_some_and(|(slot, tick)| slot as usize == i && tick & 32 != 0);
-        if let Some(d) = plate.filter(|_| sharp) {
+        if let Some(d) = drawn_plate {
             let color = |_: u8, c: u8| {
                 let index = match (class, c) {
                     (1 | 2, 9..=12) => (class - 1) * 4 + usize::from(c - 8).min(if start == 0 { 2 } else { 4 }),
@@ -251,6 +251,7 @@ pub(crate) fn draw<'a>(
         // The name has eight cells between the cursor caps. Keep localized
         // names inside that same box, including SP and DS suffixes.
         let pal = &hud.hp_palettes[0];
+        let mut drew_foreground = false;
         if text.takes(words, Role::FittedCell) {
             let rect = Rect::new(x + 8, y, 64, HEIGHT);
             let item = TextItem {
@@ -271,15 +272,17 @@ pub(crate) fn draw<'a>(
                     }
                 }
             }
-            if sharp && let Some((_, item)) = text.since(mark).next() {
-                crate::tactics::keep_foreground(item, layer, y);
-            }
+            drew_foreground = true;
         }
         let selected = b.tactics.is_none() && i == hand.cursor as usize && !hand.shuffling;
         if seat.both() {
             column_mark(layer, x, y, seat.mirrored(), selected);
+            drew_foreground = true;
         } else if selected {
             cursor(bar, list, x, state.real_op_tick / 6);
+        }
+        if drawn_plate.is_some() && drew_foreground && let Some((_, item)) = text.since(mark).next() {
+            crate::tactics::keep_foreground(item, layer, y);
         }
     }
     // The menu owns all input and the space above the row.
@@ -425,5 +428,63 @@ mod tests {
         b.paused = true;
         state.tick(&b, 0);
         assert_eq!(state.real_op_tick, 1);
+    }
+
+    #[test]
+    fn battle_hand_plate_stays_vector_and_preserves_column_mark() {
+        use crate::compose::Layer;
+        use crate::seat::At;
+        use crate::textlayer::Enhancements;
+        use crate::vfont::VectorFont;
+        use saito_assets::shapes::{Drawing, TacticsShapes};
+        use saito_assets::{TacticsScreen, Tiles};
+
+        let mut b = battle();
+        let chip = saito_content_api::ChipHandle(0);
+        b.real_op_hud[0] = Some(RealOpHud { slots: [Some(chip), None, None], cursor: 0, ..RealOpHud::default() });
+        assert!(b.tactics.is_none());
+
+        let mut bar = RealOpBar::default();
+        bar.palette[1] = 0x7FFF;
+        bar.frames[0] = Tiles { pixels: vec![1; 40 * Tiles::TILE] };
+
+        let plate = Drawing { size: [WIDTH as u16, HEIGHT as u16], ..Drawing::default() };
+        let mut hud = Hud::default();
+        hud.real_op_bar = Some(bar);
+        hud.tactics = Some(TacticsScreen {
+            shapes: Box::new(TacticsShapes { hand: vec![plate.clone(), plate], ..TacticsShapes::default() }),
+            ..TacticsScreen::default()
+        });
+
+        let font = VectorFont::bundled();
+        let state = HudState::default();
+
+        // Single-console battle: hand plate is queued as a vector drawing instead of pixel tiles.
+        let mut hud_layer = Layer::new(0, 3);
+        let mut names = Layer::new(0, 0);
+        let mut list = SpriteList::default();
+        let mut text = TextSink::new(Enhancements::ALL, Some(&font));
+        let mut problems = Problems::default();
+        let row = draw(&b, &hud, Seat::alone(0), &state, (&mut hud_layer, &mut names), &mut list, &mut text, &mut problems);
+        assert_eq!(row, Some(Rect::new(0, ROW_Y, 3 * WIDTH, HEIGHT)));
+        assert!(hud_layer.pixels.iter().all(|&px| px == crate::compose::CLEAR));
+        let items = text.into_items();
+        assert!(items.iter().any(|(plane, item)| *plane == Plane::Hud && item.drawn.is_some() && item.rect == Rect::new(0, ROW_Y, WIDTH, HEIGHT)));
+
+        // Dual-console battle: vector hand plate keeps column_mark pixels visible through `drawn.off`.
+        let mut hud_layer = Layer::new(0, 3);
+        let mut names = Layer::new(0, 0);
+        let mut list = SpriteList::default();
+        let mut text = TextSink::new(Enhancements::ALL, Some(&font));
+        let mut problems = Problems::default();
+        let seat = Seat { side: 0, at: At::Left, shows: Shows::Own };
+        draw(&b, &hud, seat, &state, (&mut hud_layer, &mut names), &mut list, &mut text, &mut problems);
+        let items = text.into_items();
+        let (_, plate_item) = items
+            .iter()
+            .find(|(plane, item)| *plane == Plane::Bg0 && item.drawn.is_some())
+            .expect("vector hand plate in dual-console battle");
+        let off = plate_item.drawn.as_ref().and_then(|d| d.off.as_ref()).expect("column_mark cutout mask");
+        assert!(off.1.iter().any(|&keep| keep));
     }
 }
