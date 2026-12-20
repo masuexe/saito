@@ -240,7 +240,7 @@ impl Tab for Navi {
             view.set_overview_stats(ModelRc::new(VecModel::from(overview_stats(words, overview.as_ref()))));
             let overview_abilities: Vec<String> = overview.as_ref().map_or_else(Vec::new, |o| ability_list(words, &o.abilities));
             view.set_overview_abilities(items(overview_abilities));
-            let overview_bugs: Vec<String> = overview.iter().flat_map(|o| o.bugs.iter()).map(|b| bug_line(words, b)).collect();
+            let overview_bugs: Vec<String> = overview.iter().flat_map(|o| o.bugs.iter().map(move |b| bug_line(words, o, b))).collect();
             view.set_overview_bugs(items(overview_bugs));
 
             let own_navi = content.navi(chosen).changes_form();

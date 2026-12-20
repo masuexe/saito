@@ -234,13 +234,14 @@ pub(super) fn effect_panels(shell: &Shell, draft: &Draft, alone: Option<&Overvie
         }
         let bugs: Vec<(String, String, String)> = alone
             .iter()
-            .flat_map(|o| o.bugs.iter())
-            .map(|b| {
-                let (name, extent) = overview::bug(words, b);
-                let note = overview::bug_note(words, b);
-                let row_text = crate::lang::format_bug_with_note(&name, note, words.i18n.code);
-                let full_line = overview::bug_line(words, b);
-                (row_text, extent, full_line)
+            .flat_map(|o| {
+                o.bugs.iter().map(move |b| {
+                    let (name, extent) = overview::bug(words, b);
+                    let note = overview::bug_note(words, o, b);
+                    let row_text = crate::lang::format_bug_with_note(&name, note.as_deref(), words.i18n.code);
+                    let full_line = overview::bug_line(words, o, b);
+                    (row_text, extent, full_line)
+                })
             })
             .collect();
         (effects, bugs)

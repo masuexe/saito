@@ -66,13 +66,13 @@ fn effect_line(words: &Words, entry: EntryHandle, index: usize) -> Option<String
     let named = cards::named_by(kit);
     let text = |key: &str| names.text(cards::TABLE, key);
     let inner: Vec<String> = match effect {
-        Data::Map(fields) => fields.iter().filter_map(|(_, v)| if let Data::List(e) = v.field(cards::FIELD) { Some(e) } else { None }).flatten().filter_map(|e| cards::line(e, text, &named)).map(|l| l.text).collect(),
+        Data::Map(fields) => fields.iter().filter_map(|(_, v)| if let Data::List(e) = v.field(cards::FIELD) { Some(e) } else { None }).flatten().filter_map(|e| cards::line(e, text, &named)).map(|l| cards::display_text(&l, &kit.game, words.i18n.code)).collect(),
         _ => Vec::new(),
     };
     if !inner.is_empty() {
         return Some(words.i18n.list(&inner));
     }
-    cards::line(effect, text, &named).map(|l| l.text)
+    cards::line(effect, text, &named).map(|l| cards::display_text(&l, &kit.game, words.i18n.code))
 }
 
 /// Things a line lists, for the UI to put one after the other by the language's own separator (`I18n.join`: the user,
@@ -200,21 +200,32 @@ pub fn bug(words: &Words, bug: &Bug) -> (String, String) {
     }
 }
 
-/// Optional concrete behavior note for a bug in EXE3/EXE4 (`S-154`).
-pub fn bug_note(words: &Words, bug: &Bug) -> Option<&'static str> {
+/// Optional concrete behavior note for a bug by `(game, lang, overview, bug)`: EXE3/EXE4 bug descriptions (`S-154`)
+/// and EXE5/EXE6 buster blank charged-shot ("crit") odds (`S-395`).
+pub(crate) fn bug_note_for(game: &str, lang: &str, overview: &Overview, bug: &Bug) -> Option<String> {
     match bug {
+        Bug::Named { key, .. } if key == "buster_blanks" && matches!(game, "exe5" | "exe6") => {
+            Some(crate::lang::buster_crit_note(overview.buster_charged as u32, lang))
+        }
         Bug::Named { key, extent: saito_match::build::Extent::Level(level) } => {
-            crate::lang::bug_description(&words.kit.game, key, *level as u32, words.i18n.code)
+            crate::lang::bug_description(game, key, *level as u32, lang).map(str::to_string)
         }
         _ => None,
     }
 }
 
-/// A bug formatted as one readable line, appending concrete EXE3/EXE4 behavior in parentheses (`S-154`).
-pub fn bug_line(words: &Words, b: &Bug) -> String {
+/// Optional concrete behavior note for a bug: EXE3/EXE4 bug descriptions (`S-154`) and
+/// EXE5/EXE6 buster blank charged-shot ("crit") odds (`S-395`).
+pub fn bug_note(words: &Words, overview: &Overview, bug: &Bug) -> Option<String> {
+    bug_note_for(&words.kit.game, words.i18n.code, overview, bug)
+}
+
+/// A bug formatted as one readable line, appending concrete behavior or crit-rate notes in parentheses (`S-154`, `S-395`).
+pub fn bug_line(words: &Words, overview: &Overview, b: &Bug) -> String {
     let (name, extent) = bug(words, b);
     let base = if extent.is_empty() { name } else { format!("{name} {extent}") };
-    crate::lang::format_bug_with_note(&base, bug_note(words, b), words.i18n.code)
+    let note = bug_note(words, overview, b);
+    crate::lang::format_bug_with_note(&base, note.as_deref(), words.i18n.code)
 }
 
 /// The overview of `side`, a build named `name` (a player's name, in a match, under `label`: YOU, OPPONENT),
@@ -347,7 +358,7 @@ pub fn sheet_of(words: &Words, label: &str, name: &str, side: &Side, checked: &m
     let say = words.ui.global::<saito_ui::BuildWords>();
     let stats = overview_stats(words, overview.as_ref());
     let abilities: Vec<String> = overview.as_ref().map_or_else(Vec::new, |o| ability_list(words, &o.abilities));
-    let bugs: Vec<String> = overview.iter().flat_map(|o| o.bugs.iter()).map(|b| bug_line(words, b)).collect();
+    let bugs: Vec<String> = overview.iter().flat_map(|o| o.bugs.iter().map(move |b| bug_line(words, o, b))).collect();
     // The build's forms (the user: "is there a way to fit selected crosses and souls and beast form into the stats
     // view for a build?"): each fact of forms it chooses, in the setup's order (the side's version's form first), in
     // its own order (the battle's: the Cross window's, the soul button's), each with its version's mark; none for a
@@ -439,7 +450,7 @@ pub fn sheet_of(words: &Words, label: &str, name: &str, side: &Side, checked: &m
 
 #[cfg(test)]
 mod tests {
-    use super::{chip_mb_text, expand_entry_abilities, mugshot_offset};
+    use super::{bug_note_for, chip_mb_text, expand_entry_abilities, mugshot_offset};
 
     #[test]
     fn only_mugshots_shift_to_balance_transparent_columns() {
@@ -494,6 +505,64 @@ mod tests {
             assert_eq!(expand_entry_abilities(&names, bodypack), Some(expected), "{game}: bodypack should expand");
             // Single-ability program does not expand.
             assert_eq!(expand_entry_abilities(&names, prog("undersht")), None, "{game}: undersht stays single");
+        }
+    }
+
+    /// EXE5/EXE6 build overviews annotate `buster_blanks` bugs with their exact compiled crit odds (`S-395`).
+    #[test]
+    fn overview_bug_note_annotates_exe5_and_exe6_buster_blanks_crit_rate() {
+        use saito_match::build::{Bug, Builds, Checked};
+        use saito_match::testing::{PlacedProgram, exe5_content, exe6_content, patch_cards, set_navicust};
+
+        // EXE6 patch cards (KnigtMan 1/16, ScarCrow 2/16) and NaviCust Lv 3 (3/16).
+        let exe6 = exe6_content();
+        let builds6 = Builds::of(&exe6, "exe6").unwrap();
+        let mut base6 = builds6.new_build(&exe6, "gregar").unwrap();
+        set_navicust(&exe6, &mut base6, &[], 2);
+
+        for (cards, expected_zh, expected_ja) in [
+            ("knigtman", "暴击率1/16", "チャージショット1/16"),
+            ("scarcrow", "暴击率2/16", "チャージショット2/16"),
+        ] {
+            let mut side = base6.clone();
+            side.set_fact(&exe6, "patch_cards", &patch_cards(&exe6, "exe6", cards)).unwrap();
+            let o = Checked::of(&exe6, "exe6", &side).overview(&exe6, &side).unwrap();
+            let b = o.bugs.iter().find(|b| matches!(b, Bug::Named { key, .. } if key == "buster_blanks")).unwrap();
+            assert_eq!(bug_note_for("exe6", "zh-Hans", &o, b).as_deref(), Some(expected_zh));
+            assert_eq!(bug_note_for("exe6", "ja", &o, b).as_deref(), Some(expected_ja));
+        }
+
+        let atk = saito_match::ids::entry(&exe6, "exe6", "navicust_programs", "attack-1").unwrap();
+        let mut nc_lv3 = base6.clone();
+        set_navicust(
+            &exe6,
+            &mut nc_lv3,
+            &[
+                PlacedProgram { program: atk, color: 0, x: 1, y: 3, rotation: 0, compressed: false },
+                PlacedProgram { program: atk, color: 0, x: 3, y: 3, rotation: 0, compressed: false },
+                PlacedProgram { program: atk, color: 0, x: 5, y: 3, rotation: 0, compressed: false },
+            ],
+            2,
+        );
+        let o_lv3 = Checked::of(&exe6, "exe6", &nc_lv3).overview(&exe6, &nc_lv3).unwrap();
+        let b_lv3 = o_lv3.bugs.iter().find(|b| matches!(b, Bug::Named { key, .. } if key == "buster_blanks")).unwrap();
+        assert_eq!(bug_note_for("exe6", "zh-Hans", &o_lv3, b_lv3).as_deref(), Some("暴击率3/16"));
+
+        // EXE5 patch cards: Zomon (2/16), Appley (2/16), JunkMan (4/16).
+        let exe5 = exe5_content();
+        let builds5 = Builds::of(&exe5, "exe5").unwrap();
+        let mut base5 = builds5.new_build(&exe5, "protoman").unwrap();
+        set_navicust(&exe5, &mut base5, &[], 2);
+        for (cards, expected_zh) in [
+            ("zomon", "暴击率2/16"),
+            ("appley", "暴击率2/16"),
+            ("junkman", "暴击率4/16"),
+        ] {
+            let mut side = base5.clone();
+            side.set_fact(&exe5, "patch_cards", &patch_cards(&exe5, "exe5", cards)).unwrap();
+            let o = Checked::of(&exe5, "exe5", &side).overview(&exe5, &side).unwrap();
+            let b = o.bugs.iter().find(|b| matches!(b, Bug::Named { key, .. } if key == "buster_blanks")).unwrap();
+            assert_eq!(bug_note_for("exe5", "zh-Hans", &o, b).as_deref(), Some(expected_zh));
         }
     }
 }

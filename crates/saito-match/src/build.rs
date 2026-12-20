@@ -1225,6 +1225,7 @@ impl Checked {
             b_button: source(answer.field("b_button")),
             back_special: source(answer.field("back_special")),
             bugs,
+            buster_charged: with.bugs.buster_charged,
             lists,
             switches: answer.field("switches").int().and_then(|n| u32::try_from(n).ok()),
             members: items(answer.field("members"))
@@ -1452,6 +1453,9 @@ pub struct Overview {
     /// The navi's bugs, as the NaviCust and the patch cards together leave
     /// them: a bug that both bring is there once.
     pub bugs: Vec<Bug>,
+    /// Buster slots (of 16) that fire a charged shot from the buster blank
+    /// bug or a patch card (`NaviCustBugs::buster_charged`, EXE5/EXE6).
+    pub buster_charged: u8,
     /// The budgets of the build's lists (the patch cards' MB; a party's
     /// partners' PartyCust gauges, each of its entry).
     pub lists: Vec<Budget>,
@@ -4638,6 +4642,67 @@ mod tests {
             assert_eq!(o.back_special, Some(named("back_special.tenguman")));
             assert!(content.strings.text(ABILITIES_TABLE, "charge_shot.tenguman").is_some());
             assert!(content.strings.text(ABILITIES_TABLE, "back_special.tenguman").is_some());
+        }
+    }
+
+    /// EXE5/EXE6 overview reports the exact compiled `buster_charged` count for NaviCust buster bugs,
+    /// patch card buster blank bugs, and overrides (`S-395`).
+    #[test]
+    fn overview_reports_buster_charged_for_exe5_and_exe6() {
+        // EXE6: NaviCust buster bug Lv 1/2/3 -> charged 1/2/3; patch card overrides (KnigtMan 1, ScarCrow 2, TopMan 2, AirMan 0).
+        {
+            let content = exe6_content();
+            let builds = Builds::of(&content, "exe6").unwrap();
+            let mut clean = builds.new_build(&content, "gregar").unwrap();
+            set_navicust(&content, &mut clean, &[], 2);
+            let prog = |id: &str| ids::entry(&content, "exe6", "navicust_programs", id).unwrap();
+            let atk = prog("attack-1");
+            let color = 0u8;
+            // Placing 1, 2, 3 plus parts on the command line triggers buster bug Lv 1, 2, 3.
+            for (count, expected_level, expected_charged) in [(1usize, 1u8, 1u8), (2, 2, 2), (3, 3, 3)] {
+                let mut side = clean.clone();
+                let placed: Vec<PlacedProgram> = (0..count)
+                    .map(|i| PlacedProgram { program: atk, color, x: (i * 2 + 1) as u8, y: 3, rotation: 0, compressed: false })
+                    .collect();
+                set_navicust(&content, &mut side, &placed, 2);
+                let o = Checked::of(&content, "exe6", &side).overview(&content, &side).unwrap();
+                assert!(o.bugs.contains(&level("buster_blanks", expected_level)), "lv{expected_level}: {:?}", o.bugs);
+                assert_eq!(o.buster_charged, expected_charged, "lv{expected_level}");
+            }
+            for (cards, expected_bug, expected_charged) in [
+                ("knigtman", Some(amount("buster_blanks", 4, Some(16))), 1u8),
+                ("scarcrow", Some(amount("buster_blanks", 4, Some(16))), 2u8),
+                ("topman", None, 2u8),
+                ("knigtman, airman", None, 0u8),
+                ("scarcrow, knigtman", Some(amount("buster_blanks", 4, Some(16))), 1u8),
+            ] {
+                let mut side = clean.clone();
+                side.set_fact(&content, "patch_cards", &patch_cards(&content, "exe6", cards)).unwrap();
+                let o = Checked::of(&content, "exe6", &side).overview(&content, &side).unwrap();
+                let has_blanks = o.bugs.iter().find(|b| matches!(b, Bug::Named { key, .. } if key == "buster_blanks")).cloned();
+                assert_eq!(has_blanks, expected_bug, "exe6 {cards}");
+                assert_eq!(o.buster_charged, expected_charged, "exe6 {cards}");
+            }
+        }
+        // EXE5: NaviCust buster bug -> charged 2; Zomon (4,2 -> Lv1, charged 2), Appley (1,2 -> 1/16, charged 2), JunkMan (4,4 -> 4/16, charged 4), VolGear (0,0 -> cleared).
+        {
+            let content = exe5_content();
+            let builds = Builds::of(&content, "exe5").unwrap();
+            let mut clean = builds.new_build(&content, "protoman").unwrap();
+            set_navicust(&content, &mut clean, &[], 2);
+            for (cards, expected_bug, expected_charged) in [
+                ("zomon", Some(level("buster_blanks", 1)), 2u8),
+                ("appley", Some(amount("buster_blanks", 1, Some(16))), 2u8),
+                ("junkman", Some(amount("buster_blanks", 4, Some(16))), 4u8),
+                ("junkman, volgear", None, 0u8),
+            ] {
+                let mut side = clean.clone();
+                side.set_fact(&content, "patch_cards", &patch_cards(&content, "exe5", cards)).unwrap();
+                let o = Checked::of(&content, "exe5", &side).overview(&content, &side).unwrap();
+                let has_blanks = o.bugs.iter().find(|b| matches!(b, Bug::Named { key, .. } if key == "buster_blanks")).cloned();
+                assert_eq!(has_blanks, expected_bug, "exe5 {cards}");
+                assert_eq!(o.buster_charged, expected_charged, "exe5 {cards}");
+            }
         }
     }
 }
