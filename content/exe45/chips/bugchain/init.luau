@@ -18,6 +18,7 @@
 -- of type under 0x46, not a netbattle's, the effect ends at once: 0x080E6630.) Its record is written by
 -- tools/exe4/gen_content.py (bn6battle-verify) from the EXE4 ROMs.
 
+local attachment = require("../objects/attachment")
 local dimming_chips = require("@exelib/dimming")
 -- The taunt (weapon routine 0x21).
 local TAUNT: Weapon = require("../navis/megaman/weapons/taunt").weapon
@@ -27,8 +28,15 @@ local SOUND = asset.sound("bug-chain")
 local MARK_TICKS, SOUND_AT = 50, 42
 local WAIT = 60
 
--- 0x080E6782: 51 ticks, its sound as 42 are left; at its navi's position (and an offset by the navi, 0x080E67F0:
--- MegaMan's none).
+-- BR4J 0x080AF9F4: signed (forward, height) pixel offsets by NaviStats +0x23.
+local OFFSETS = {
+    [0] = { 0, 0 }, { -2, 12 }, { -4, 3 }, { -5, 21 }, { 0, 6 }, { 0, 12 },
+    { -2, 8 }, { 0, 3 }, { 0, 3 }, { -3, 18 }, { 0, 0 }, { 0, -5 },
+    { -2, 13 }, { 0, 0 }, { 0, 0 }, { 0, 10 }, { 4, 26 }, { 0, 16 },
+    { 0, 13 }, { 0, -6 }, { 20, 9 }, { 0, 13 }, { 9, 20 },
+}
+
+-- BR4J 0x080AF986: 51 ticks, its sound as 42 are left; at its navi's position plus 0x080AF9F4.
 local function mark_tick(me: Object)
     if me.phase_init == 0 then
         me.timer = MARK_TICKS
@@ -46,7 +54,10 @@ local function mark_tick(me: Object)
     if not navi then
         error("BugChain's mark has no navi (0x080E67AC reads through a null pointer)")
     end
-    me.pos = navi.pos
+    local o = OFFSETS[attachment.navi_index(navi)]
+    local p = navi.pos
+    local dir = 1 - 2 * me.alliance
+    me.pos = Vec3.new(p.x + dir * o[1] * 0x10000, p.y, p.z + o[2] * 0x10000)
 end
 
 local MARK = new.kind {

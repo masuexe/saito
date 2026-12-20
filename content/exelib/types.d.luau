@@ -806,6 +806,7 @@ export type BugCurseLook = {
     bugs: { number },
     operation_battle: (() -> boolean)?,
     operation_bugs: { number }?,
+    offset: ((me: Object) -> (number, number))?,
     is: CollisionType,
     hits: CollisionType,
 }

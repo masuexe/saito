@@ -8,7 +8,16 @@
 
 local collision = require("../rules/collision")
 local common = require("@exelib/bugcurse")
+local roster = require("../navis/roster")
 local bug_curse_sprite = asset.sprite("bug-curse")
+
+-- BR4J 0x080A427C: signed (forward, height) pixel offsets by the opposing navi's NaviStats +0x23.
+local OFFSETS = {
+    [0] = { 0, 0 }, { 0, 10 }, { 0, 0 }, { -4, 24 }, { 0, 8 }, { 0, 16 },
+    { 0, 10 }, { 0, 4 }, { 0, 4 }, { 0, 18 }, { 0, 0 }, { 0, -8 },
+    { -2, 13 }, { 0, 0 }, { 0, 0 }, { 0, 10 }, { 0, 18 }, { 0, 10 },
+    { 0, 10 }, { 0, -5 }, { 0, 10 }, { 0, 13 }, { 0, 10 },
+}
 
 local chip: Chip = {
     -- The version whose saves hold it (rules/folder; rules/builds' groups).
@@ -29,6 +38,11 @@ local chip: Chip = {
         sound = asset.sound("curse"),
         untouched = { "invisible", "submerged", "flashing" },
         bugs = { 0x02FF, 0x03FF, 0x04FF, 0x06FF },
+        offset = function(me: Object): (number, number)
+            local enemy_side = bit32.bxor(me.alliance, 1)
+            local o = OFFSETS[roster[battle.navi(enemy_side).navi.id].index]
+            return (1 - 2 * me.alliance) * o[1], o[2]
+        end,
         is = collision.breaking,
         hits = collision.hits_navis,
     },

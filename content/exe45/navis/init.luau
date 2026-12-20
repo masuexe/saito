@@ -45,6 +45,14 @@ local extras: { [string]: (Object) -> () } = {
     end,
 }
 
+-- BR4J Effect 6 status visual offsets (0x080AB394), signed (forward, height) by NaviStats +0x23.
+local status_marks: { [number]: { number } } = {
+    [0] = { 8, 50 }, { 0, 56 }, { 0, 48 }, { -4, 74 }, { 8, 56 }, { 0, 64 },
+    { 0, 56 }, { 4, 48 }, { 0, 56 }, { 0, 64 }, { 8, 48 }, { 0, 40 },
+    { 0, 72 }, { 0, 0 }, { 0, 0 }, { 0, 64 }, { 0, 84 }, { 0, 75 },
+    { 0, 64 }, { 4, 41 }, { 0, 72 }, { 0, 64 }, { 10, 64 },
+}
+
 -- All operators share one controller. Only RockMan uses the emotion variants
 -- of the base form. Other players wear their own navi sprite and portrait.
 local navis: { [string]: NaviDef } = {}
@@ -74,7 +82,7 @@ for key, row in roster do
             overlay_hooks = if key == "knightman" then { "death", "lets_go" } elseif overlay then { "death", "refresh" } elseif equip then { "death" } else nil,
             aura_anim = n,
             chip_icons_at = row.icons,
-            status_mark = { 8, -row.icons[2] - 5 },
+            status_mark = status_marks[n],
         },
     }
 end

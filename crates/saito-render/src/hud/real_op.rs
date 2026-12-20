@@ -35,6 +35,20 @@ pub(super) fn bar<'a>(b: &Battle, hud: &'a Hud, seat: Seat) -> Option<&'a RealOp
     Some(bar)
 }
 
+// BR4J 0x080B40FC: signed vertical offset per NaviStats +0x23 for the battlefield reticle.
+const RETICLE_Y: [i8; 23] = [
+    -55, -67, -59, -84, -64, -72, -60, -62, -70, -79, -60, -60,
+    -77, -59, -59, -60, -88, -84, -75, -48, -78, -82, -80,
+];
+
+// BR4J 0x08016620: signed (dx, dy) per NaviStats +0x23 for the Controller-3 Atk+/Navi+ label.
+const BONUS_OFFSETS: [(i8, i8); 23] = [
+    (-8, -55), (-8, -67), (-8, -59), (-12, -84), (0, -64), (-5, -72),
+    (-4, -72), (-1, -62), (-5, -70), (-9, -79), (-4, -60), (-6, -60),
+    (-9, -77), (-8, -59), (-8, -59), (-8, -75), (-8, -88), (-8, -84),
+    (-8, -75), (-4, -48), (-8, -78), (-8, -82), (-8, -80),
+];
+
 // BR4J actor 0x82 (0x080B401C / 0x080B4052). Each console sees its own
 // committed target. Both consoles use the same field projection in spectator mode.
 pub(super) fn draw_reticle<'a>(b: &Battle, assets: &'a Bundle, side: u8, view: &View, list: &mut SpriteList<'a>) {
@@ -45,9 +59,15 @@ pub(super) fn draw_reticle<'a>(b: &Battle, assets: &'a Bundle, side: u8, view: &
     let targets = [b.real_op_tactics[side as usize].target, b.player(other)];
     let Some(r) = targets.into_iter().flatten().find(|&r| is_valid_target(b, side, r)) else { return };
     let o = b.objects.get(r);
-    // MegaMan's signed Y at 0x080B40FC is his chip-icon offset (-55).
+    // BR4J 0x080B4092..0x080B40AE: player targets lift by (-0x080B40FC[idx].y - 16) << 15.
     // Keep the half pixel in Z. Nameless field objects use their own origin.
-    let lift = b.content.identity(o.identity).chip_icons_at.map_or(0, |(_, y)| (-i32::from(y) - 16) << 15);
+    let id = b.content.identity(o.identity);
+    let y = if id.chip_icons_at.is_some() {
+        RETICLE_Y.get(usize::from(id.record.ai_index)).copied().or_else(|| id.chip_icons_at.map(|(_, y)| y))
+    } else {
+        None
+    };
+    let lift = y.map_or(0, |y| (-i32::from(y) - 16) << 15);
     let pos = (o.pos.x, o.pos.y, o.pos.z.wrapping_add(lift));
     let p = project(pos, view);
     let fine = project_fine(pos, view);
@@ -106,14 +126,20 @@ pub(super) fn draw_bonus<'a>(
     }
     let Some(r) = b.player(seat.side) else { return };
     let o = b.objects.get(r);
-    let Some((dx, dy)) = b.content.identity(o.identity).chip_icons_at else { return };
+    let id = b.content.identity(o.identity);
+    let Some((dx, dy)) = BONUS_OFFSETS
+        .get(usize::from(id.record.ai_index))
+        .copied()
+        .or_else(|| id.chip_icons_at.map(|(dx, dy)| (dx - 8, dy)))
+    else {
+        return;
+    };
     let pos = (o.pos.x, o.pos.y, o.pos.z);
     let p = project_hud(pos, view);
     if !on_screen(p) || crate::objects::combatant_parked_offscreen(b, r) {
         return;
     }
-    // 0x08016620: RockMan's (-8, -55), eight pixels left of his chip icon.
-    let x = seat.about(p.x, i32::from(dx) - 8, 24);
+    let x = seat.about(p.x, i32::from(dx), 24);
     let y = p.y + i32::from(dy);
     let fine = project_hud_fine(pos, view);
     let pal = bar.cursor_palette;

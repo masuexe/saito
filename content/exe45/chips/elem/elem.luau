@@ -32,8 +32,13 @@ local FLAME = flame_common.make_kind {
     spark = sparks.of_element,
 }
 
--- The navi's number (NaviStats +0x23: MegaMan's 0) and its row of 0x080EE3D0: the flame's offset ahead and height.
-local OFFSET, HEIGHT = -4, 26
+-- BR4J 0x080B77EC: signed forward offset and unsigned height in pixels by NaviStats +0x23.
+local OFFSETS = {
+    [0] = { -4, 26 }, { -13, 36 }, { -4, 27 }, { -10, 34 }, { -4, 32 }, { -10, 30 },
+    { -10, 32 }, { -7, 27 }, { -10, 25 }, { -7, 34 }, { -3, 16 }, { -13, 12 },
+    { -3, 36 }, { 0, 0 }, { 0, 0 }, { -17, 35 }, { -7, 57 }, { -8, 45 },
+    { -4, 40 }, { -10, 16 }, { -10, 46 }, { -10, 42 }, { -7, 42 },
+}
 
 local CLAW = attachment.look { sprite = rage_claw_sprite, palette = 0 }
 local ROAR, RAGE_ROAR = asset.sound("roar"), asset.sound("rage-roar")
@@ -90,11 +95,13 @@ function elem.action(spec: ElemSpec): Action
             end
             s.raged = raged
             local damage = int.u32(me.attack_damage + me.hit_param * 0x10000 + me.extra)
-            FLAME.spawn(me, me.panel_x + me.facing, me.panel_y, me.attack_element, HEIGHT * 0x10000, {
+            local navi_index = attachment.navi_index(me)
+            local offset = OFFSETS[navi_index]
+            FLAME.spawn(me, me.panel_x + me.facing, me.panel_y, me.attack_element, offset[2] * 0x10000, {
                 count = bit32.band(count, 0x7F),
                 spread = bit32.btest(count, 0x80),
                 ticks = spec.ticks,
-                offset = OFFSET,
+                offset = offset[1],
                 paralyzes = raged,
                 attack_480 = spec.attack_480 == true,
                 while_dimmed = false,
@@ -105,7 +112,7 @@ function elem.action(spec: ElemSpec): Action
             }, damage)
             me.anim = ANIM
             me:open_counter_window()
-            attachment.attach(me, CLAW, "related", 3 * attachment.navi_index(me))
+            attachment.attach(me, CLAW, "related", 3 * navi_index)
             me:set_status("using_action", true)
             s.timer = 0
             me.step_init = 4
