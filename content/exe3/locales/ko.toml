@@ -373,35 +373,35 @@ language = "ko"
 
 [backgrounds]
 "acdc-net" = { name = "아키하라 에어리어" }
-"acdc-net-dark" = { name = "아키하라 에어리어(암)" }
+"acdc-square" = { name = "아키하라 스퀘어" }
 "lan-hp" = { name = "열투의 HP" }
-"school-comp" = { name = "학교의 전뇌" }
+"yais-hp" = { name = "야이토의 HP" }
+"principals-pc" = { name = "교장의 PC" }
+"zoo-comp" = { name = "동물원의 전뇌 1" }
+"hospital-comp" = { name = "병원의 전뇌" }
+"tamakos-hp" = { name = "타마코의 HP" }
+"dexs-hp" = { name = "데카오의 HP" }
+"hospital-comp-2" = { name = "병원의 전뇌 2" }
+"comp" = { name = "전뇌" }
+"breeder-comp-1" = { name = "바이러스 육성기 1의 전뇌" }
+"breeder-comp-2" = { name = "바이러스 육성기 2의 전뇌" }
 "sci-lab-net" = { name = "과학성 에어리어" }
+"sci-lab-square" = { name = "과학성 스퀘어" }
+"mayls-hp" = { name = "메이루의 HP" }
+"undernet" = { name = "우라 인터넷" }
+"www-comp-1" = { name = "WWW의 전뇌 1" }
+"www-comp-2" = { name = "WWW의 전뇌 2" }
+"www-comp-3" = { name = "WWW의 전뇌 3" }
+"www-comp-4" = { name = "WWW의 전뇌 4" }
+"alpha-core" = { name = "프로토의 전뇌" }
+"secret-area" = { name = "시크릿 에어리어" }
+"hadess-isle" = { name = "지옥섬" }
 "yoka-net" = { name = "요카요카 에어리어" }
 "beach-net" = { name = "비치 에어리어" }
-"zoo-comp" = { name = "동물원의 전뇌" }
-"inn-comp" = { name = "여관의 전뇌" }
-"yoka-net-alt" = { name = "요카요카 에어리어(별)" }
-"hospital-comp" = { name = "병원의 전뇌" }
-"n1-grand-prix" = { name = "N1 그랑프리" }
-"n1-grand-prix-alt" = { name = "N1 그랑프리 결승" }
-"hadess-isle" = { name = "지옥섬" }
-"hadess-isle-alt" = { name = "지옥섬 심부" }
-"www-comp" = { name = "WWW의 전뇌" }
-"undernet" = { name = "우라 인터넷" }
-"undernet-1" = { name = "우라 인터넷 1" }
-"undernet-2" = { name = "우라 인터넷 2" }
-"undernet-3" = { name = "우라 인터넷 3" }
-"undernet-4" = { name = "우라 인터넷 4" }
-"alpha-core" = { name = "프로토의 전뇌" }
-"alpha-final" = { name = "프로토 최심부" }
-"secret-area" = { name = "시크릿 에어리어" }
-"generic-comp" = { name = "전뇌 공간" }
-"serenade-area" = { name = "세레나데의 영역" }
-"yoka-net-2" = { name = "요카요카 에어리어 2" }
-"yoka-net-3" = { name = "요카요카 에어리어 3" }
-"yoka-net-4" = { name = "요카요카 에어리어 4" }
-"alpha-core-fast" = { name = "프로토의 전뇌(고속)" }
+"zoo-comp-2" = { name = "동물원의 전뇌 2" }
+"zoo-comp-3" = { name = "동물원의 전뇌 3" }
+"zoo-comp-4" = { name = "동물원의 전뇌 4" }
+"alpha-core-fast" = { name = "프로토의 전뇌 (고속)" }
 
 [navicust_programs]
 "sprarmor" = { name = "슈퍼아머", description = "공격을 받아도\n경직되지 않는다!" }

@@ -309,7 +309,7 @@ language = "ko"
 "darkness" = { name = "다크메시아", description = "어둠의 세계 최강의 콤비!\n더블 연속 공격!" }
 
 [backgrounds]
-"comp" = { name = "전뇌" }
+"den-area" = { name = "덴산 에리어" }
 "gas-comp" = { name = "가스온수기의 전뇌" }
 "bomb-comp" = { name = "폭탄의 전뇌" }
 "mother-comp" = { name = "마더 컴퓨터의 전뇌" }
@@ -320,26 +320,26 @@ language = "ko"
 "airplane-comp" = { name = "비행기의 전뇌" }
 "lans-hp" = { name = "넷토의 HP" }
 "mayls-hp" = { name = "메이루의 HP" }
-"yais-hp" = { name = "야이토의 HP" }
 "dexs-hp" = { name = "데카오의 HP" }
+"yais-hp" = { name = "야이토의 HP" }
 "ribittas-comp" = { name = "중계차의 전뇌" }
-"stereo-comp" = { name = "스테레오의 전뇌" }
-"vase-comp" = { name = "항아리의 전뇌" }
-"official-square" = { name = "오피셜 스퀘어" }
-"official-comp" = { name = "오피셜의 전뇌" }
-"den-area" = { name = "덴산 에리어" }
-"koto-area" = { name = "코토부키 에리어" }
-"koto-undernet" = { name = "코토부키 우라" }
-"yumland-area" = { name = "아지나 에리어" }
-"netopia-area" = { name = "아메로파 에리어" }
-"undernet" = { name = "우라 인터넷" }
-"netopia-square" = { name = "아메로파 스퀘어" }
+"stereo-comp" = { name = "라디오의 전뇌" }
+"millions-bag" = { name = "밀리언즈의 가방" }
+"comp" = { name = "전뇌" }
 "den-square" = { name = "덴산 스퀘어" }
+"koto-area" = { name = "코토부키 에리어" }
+"koto-square" = { name = "코토부키 스퀘어" }
+"koto-square-2" = { name = "코토부키 스퀘어 2" }
+"yumland-area" = { name = "아지나 에리어" }
+"yumland-square" = { name = "아지나 스퀘어" }
+"treasure-room" = { name = "보물고" }
+"netopia-area" = { name = "아메로파 에리어" }
+"netopia-square" = { name = "아메로파 스퀘어" }
+"undernet" = { name = "우라 인터넷" }
 "apart-comp" = { name = "아파트의 전뇌" }
-"under-square" = { name = "우라 스퀘어" }
 "gospel-server" = { name = "고스펠 서버" }
-"gospel-server-dark" = { name = "고스펠 서버 (암)" }
-"bug-comp" = { name = "버그 공간" }
+"gospel-hq" = { name = "고스펠 본부" }
+"under-square" = { name = "우라 스퀘어" }
 "www-area" = { name = "WWW 에리어" }
 "gospel-core" = { name = "고스펠 최심부" }
 

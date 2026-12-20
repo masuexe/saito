@@ -31,7 +31,7 @@ fn full_sets_pass_the_content_audit() {
             let styles = view.panel_styles(c).into_iter().map(|id| c.background_of(id).unwrap().1).collect::<Vec<_>>();
             assert_eq!(
                 styles,
-                ["comp", "school-comp", "waterworks-comp", "traffic-comp", "power-plant-comp", "www-comp", "internet", "lans-pc", "dexs-pc", "rocket-comp"],
+                ["comp", "school-comp", "waterworks-comp", "traffic-comp", "power-plant-comp", "www-comp", "internet", "small-comp", "lans-pc", "rocket-comp"],
                 "{game}: preserve all ten distinct panel sets in cartridge order"
             );
             let own = c.game_pool_backgrounds();

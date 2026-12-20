@@ -10,8 +10,8 @@ link_battle = [
     "power-plant-comp",
     "www-comp",
     "internet",
+    "small-comp",
     "lans-pc",
-    "dexs-pc",
     "mayls-pc",
     "yais-pc",
     "rocket-comp",
@@ -25,8 +25,8 @@ traffic-comp = { music = "operation" }
 power-plant-comp = { music = "operation" }
 www-comp = { music = "net-battle" }
 internet = { music = "operation" }
+small-comp = { music = "operation" }
 lans-pc = { music = "operation" }
-dexs-pc = { music = "operation" }
 mayls-pc = { music = "operation" }
 yais-pc = { music = "operation" }
 sals-comp = { music = "net-battle" }
