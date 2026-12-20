@@ -1092,7 +1092,7 @@ component BuildNameDialog inherits DialogFrame {
         y: root.custom-y;
         width: root.inner-width;
         height: 16px;
-        text: @tr("Custom format ({})", "{navi} {hp} {date} {ruleset} {codes}");
+        text: @tr("Custom format ({})", FolderView.has-chip-codes ? "{navi} {hp} {date} {ruleset} {codes}" : "{navi} {hp} {date} {ruleset}");
         color: Theme.muted;
         font-family: Theme.body;
         font-size: 11px;

@@ -99,7 +99,7 @@ impl BuildFacts {
             (navi, reg)
         });
 
-        let codes = top_folder_codes(&folder);
+        let codes = if draft.kit.has_chip_codes() { top_folder_codes(&folder) } else { String::new() };
         Self { hp, navi, ruleset, codes, reg, date, date_full }
     }
 }
@@ -193,8 +193,9 @@ impl PresetKind {
         PresetKind::Snapshot,
     ];
 
-    pub fn from_index(i: usize) -> Option<Self> {
-        Self::ALL.get(i).copied()
+    // Without codes the Folder template is identical to Snapshot.
+    pub fn available(has_codes: bool) -> impl Iterator<Item = (usize, Self)> {
+        Self::ALL.into_iter().enumerate().filter(move |&(_, preset)| has_codes || preset != Self::Folder)
     }
 
     pub fn blocks(self) -> &'static [TokenKind] {
@@ -321,6 +322,12 @@ mod tests {
             date: "1208".into(),
             date_full: "2026-12-08".into(),
         }
+    }
+
+    #[test]
+    fn games_without_codes_offer_snapshot_instead_of_a_duplicate_folder_preset() {
+        assert_eq!(PresetKind::available(false).nth(2), Some((3, PresetKind::Snapshot)));
+        assert_eq!(PresetKind::available(true).nth(2), Some((2, PresetKind::Folder)));
     }
 
     #[test]

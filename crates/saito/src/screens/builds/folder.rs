@@ -79,6 +79,16 @@ const FOLDER_SORTS: [FolderSort; 7] = [
     FolderSort::Count,
 ];
 
+// Keep the original translation index alongside each visible sort. Picker positions and
+// keyboard steps use the filtered order, including the two directions after the folder sorts.
+fn library_sorts(has_codes: bool) -> impl Iterator<Item = (usize, Sort)> {
+    SORTS.into_iter().enumerate().filter(move |&(_, sort)| has_codes || sort != Sort::Code)
+}
+
+fn folder_sorts(has_codes: bool) -> impl Iterator<Item = (usize, FolderSort)> {
+    FOLDER_SORTS.into_iter().enumerate().filter(move |&(_, sort)| has_codes || !matches!(sort, FolderSort::Code))
+}
+
 /// The most letters a search has.
 const SEARCH_LENGTH: usize = MAX_QUERY_LEN;
 
@@ -442,7 +452,9 @@ impl Folder {
             && let Some(view) = &self.held
         {
             self.chips = build::library(content, &kit.game, view, draft.checked.given(), &|key| kit.order.chip_rank(key));
-            self.code_run_chips = code_run_pa_chips(content);
+            if kit.has_chip_codes() {
+                self.code_run_chips = code_run_pa_chips(content);
+            }
         }
         let allow_ds = draft.allow_ds();
         if self.pa_catalog_allow_ds != Some(allow_ds) {
@@ -471,8 +483,8 @@ impl Folder {
                 })
                 .cloned()
                 .collect();
-            let sort = SORTS[self.sort.min(SORTS.len() - 1)];
-            let mut rows = if shell.settings.folder_merge_codes {
+            let (_, sort) = library_sorts(kit.has_chip_codes()).nth(self.sort).unwrap_or((0, Sort::Library));
+            let mut rows = if kit.has_chip_codes() && shell.settings.folder_merge_codes {
                 // For `Sort::Code`, gather chips in library order first so ties keep library order after
                 // sorting by each merged row's primary code (`*` first, then `A..Z`).
                 let (base_sort, base_desc) = if sort == Sort::Code { (Sort::Library, false) } else { (sort, self.descending) };
@@ -622,7 +634,7 @@ impl Folder {
                         .map(|&(fc, owned)| PaIngredient {
                             icon: kit.pictures.icon(fc.id),
                             name: words.names.chip(fc.id).into(),
-                            code: fc.code.letter().to_string().into(),
+                            code: kit.chip_code_text(fc.code),
                             kind: kind(content.chip(fc.id).class),
                             owned,
                         })
@@ -786,7 +798,7 @@ impl Folder {
         let rows = ui.global::<FolderView>().get_rows();
         if let Some(mut line) = rows.row_data(row) {
             line.active_code = code_idx as i32;
-            line.code = code.letter().to_string().into();
+            line.code = draft.kit.chip_code_text(code);
             rows.set_row_data(row, line);
         }
         self.show_detail(shell, draft);
@@ -864,7 +876,7 @@ impl Folder {
         let ui = shell.ui();
         let view = ui.global::<FolderView>();
         let say = ui.global::<saito_ui::BuildWords>();
-        let merged = shell.settings.folder_merge_codes;
+        let merged = kit.has_chip_codes() && shell.settings.folder_merge_codes;
         let rows: Vec<LibraryRow> = draft.with_words(shell, |words| {
             self.rows
                 .iter()
@@ -907,7 +919,7 @@ impl Folder {
                         megabytes: if record.mb > 0 { say.invoke_megabytes(record.mb as i32) } else { Default::default() },
                         attack: build::chip_attack(content, draft.checked.given(), entry.id).display().unwrap_or_default().into(),
                         element: kit.pictures.chip_element(entry.id, shell.settings.hd_chip_art),
-                        code: active_code.letter().to_string().into(),
+                        code: kit.chip_code_text(active_code),
                         codes: ModelRc::new(VecModel::from(pills)),
                         active_code: active_idx as i32,
                         code_run_pa: merged && entry.code_run_pa && has_star,
@@ -938,7 +950,7 @@ impl Folder {
         view.set_most_codes(most_codes);
         view.set_rows(ModelRc::new(VecModel::from(rows)));
         view.set_search(self.search.as_str().into());
-        view.set_sort(self.sort as i32);
+        view.set_sort(library_sorts(kit.has_chip_codes()).nth(self.sort).map_or(0, |(label, _)| label as i32));
         view.set_descending(self.descending);
         view.set_in_library(self.in_library);
         self.show_pa_library(shell, draft);
@@ -969,7 +981,10 @@ impl Folder {
                 let recipe_text: String = variant
                     .items
                     .iter()
-                    .map(|c| format!("{} {}", words.names.chip(c.id), c.code.letter()))
+                    .map(|c| {
+                        let name = words.names.chip(c.id);
+                        if kit.has_chip_codes() { format!("{name} {}", c.code.letter()) } else { name }
+                    })
                     .collect::<Vec<_>>()
                     .join(" + ");
                 let mut facts = vec![view.invoke_pa_detail_recipe(recipe_text.into())];
@@ -980,6 +995,7 @@ impl Folder {
                     facts.push(say.invoke_attack(attack.into()));
                 }
                 let kind_label = match variant.kind {
+                    _ if !kit.has_chip_codes() => Default::default(),
                     VariantKind::CodeRun => view.invoke_pa_detail_kind_run(),
                     VariantKind::Sequence => view.invoke_pa_detail_kind_seq(),
                 };
@@ -1043,7 +1059,7 @@ impl Folder {
                 art: kit.pictures.art(chip.id, shell.settings.hd_chip_art),
                 name: words.names.chip(chip.id).into(),
                 kind: kind(record.class),
-                code: chip.code.letter().to_string().into(),
+                code: words.kit.chip_code_text(chip.code),
                 description: description(words, chip.id).into(),
                 element: kit.pictures.chip_element(chip.id, shell.settings.hd_chip_art),
                 facts: ModelRc::new(VecModel::from(facts)),
@@ -1206,7 +1222,7 @@ impl Folder {
             name: words.names.chip(chip.id).into(),
             kind: kind(record.class),
             element: words.kit.pictures.chip_element(chip.id, shell.settings.hd_chip_art),
-            code: chip.code.letter().to_string().into(),
+            code: words.kit.chip_code_text(chip.code),
             megabytes: if record.mb > 0 { say.invoke_megabytes(record.mb as i32) } else { Default::default() },
             version: words.kit.version_tag_of(words.names, Registry::Chip, &Item::of(chip.id.0)),
             align: chip_align(content, &words.kit.game, chip.id),
@@ -1362,7 +1378,7 @@ impl Folder {
     }
 
     fn sort_by(&mut self, shell: &mut Shell, draft: &mut Draft, sort: usize) {
-        self.sort = sort.min(SORTS.len() - 1);
+        self.sort = sort.min(library_sorts(draft.kit.has_chip_codes()).count() - 1);
         self.row = 0;
         self.list(shell, draft);
         self.show_library(shell, draft);
@@ -1371,16 +1387,18 @@ impl Folder {
     }
 
     fn sort_folder(&mut self, shell: &mut Shell, draft: &mut Draft, choice: usize) {
-        if choice < FOLDER_SORTS.len() {
+        let has_codes = draft.kit.has_chip_codes();
+        let count = folder_sorts(has_codes).count();
+        if choice < count {
             self.folder_sort = choice;
-        } else if choice == FOLDER_SORTS.len() {
+        } else if choice == count {
             self.folder_descending = false;
-        } else if choice == FOLDER_SORTS.len() + 1 {
+        } else if choice == count + 1 {
             self.folder_descending = true;
         } else {
             return;
         }
-        let mode = FOLDER_SORTS[self.folder_sort];
+        let Some((_, mode)) = folder_sorts(has_codes).nth(self.folder_sort) else { return };
         let descending = self.folder_descending;
         let content = draft.content().clone();
         let before = draft.side().folder(&content);
@@ -1609,7 +1627,10 @@ impl Tab for Folder {
                 }
             }
             "lib.sort" => {
-                let options = view.get_sorts().iter().map(|s| s.to_string()).collect();
+                let labels = view.get_sorts();
+                let options = library_sorts(draft.kit.has_chip_codes())
+                    .map(|(i, _)| labels.row_data(i).unwrap_or_default().to_string())
+                    .collect();
                 shell.pick(id, 0, options, self.sort);
             }
             "lib.direction" => {
@@ -1635,7 +1656,7 @@ impl Tab for Folder {
                 self.show_detail(shell, draft);
                 shell.nav.list_to_top(&ui, "lib.rows");
             }
-            "lib.merge-codes" => {
+            "lib.merge-codes" if draft.kit.has_chip_codes() => {
                 shell.set_folder_merge_codes(!shell.settings.folder_merge_codes);
                 self.row = 0;
                 self.hovered_code = None;
@@ -1706,13 +1727,12 @@ impl Tab for Folder {
                 if draft.side().folder(draft.content()).chips().count() <= 1 {
                     return shell.sound.play(Cue::Refused);
                 }
-                let mut rows: Vec<(String, saito_ui::PickMark)> = view
-                    .get_folder_sorts()
-                    .iter()
+                let labels = view.get_folder_sorts();
+                let mut rows: Vec<(String, saito_ui::PickMark)> = folder_sorts(draft.kit.has_chip_codes())
                     .enumerate()
-                    .map(|(i, s)| {
+                    .map(|(i, (label, _))| {
                         (
-                            s.to_string(),
+                            labels.row_data(label).unwrap_or_default().to_string(),
                             saito_ui::PickMark { check: i == self.folder_sort, dim: false, line: false, value: Default::default() },
                         )
                     })
@@ -1741,7 +1761,8 @@ impl Tab for Folder {
 
     fn step(&mut self, shell: &mut Shell, draft: &mut Draft, id: &str, _index: i32, by: i32) {
         if id == "lib.sort" {
-            self.sort_by(shell, draft, (self.sort as i32 + by).rem_euclid(SORTS.len() as i32) as usize);
+            let count = library_sorts(draft.kit.has_chip_codes()).count() as i32;
+            self.sort_by(shell, draft, (self.sort as i32 + by).rem_euclid(count) as usize);
         }
     }
 
@@ -1749,8 +1770,8 @@ impl Tab for Folder {
         match id {
             "lib.sort" => self.sort_by(shell, draft, choice.max(0) as usize),
             "folder.sort" => self.sort_folder(shell, draft, choice.max(0) as usize),
-            "code-select" if index >= 0 && choice >= 0 => self.select_code(shell, draft, index as usize, choice as usize),
-            "code-hover" if index >= 0 => {
+            "code-select" if draft.kit.has_chip_codes() && index >= 0 && choice >= 0 => self.select_code(shell, draft, index as usize, choice as usize),
+            "code-hover" if draft.kit.has_chip_codes() && index >= 0 => {
                 let next = (choice >= 0).then_some((index as usize, choice as usize));
                 if self.hovered_code != next {
                     self.hovered_code = next;
@@ -1840,7 +1861,7 @@ impl Tab for Folder {
             self.step_pa_variant(shell, draft, pa_row, step);
             return true;
         }
-        if focused.id != "lib.rows" {
+        if focused.id != "lib.rows" || !draft.kit.has_chip_codes() {
             return false;
         }
         let row = focused.index.max(0) as usize;
@@ -1964,6 +1985,23 @@ mod tests {
     use super::{AlignFilter, next_empty_slot};
     use crate::builds::chip_align;
     use saito_ui::ChipAlign;
+
+    #[test]
+    fn exe45_sorts_skip_code_and_keep_each_modes_label() {
+        use super::{FolderSort, Sort, folder_sorts, library_sorts};
+
+        let codes = |game| !saito_match::capabilities::for_game(game).no_chip_codes;
+        assert_eq!(
+            library_sorts(codes("exe45")).collect::<Vec<_>>(),
+            [(0, Sort::Library), (1, Sort::Name), (3, Sort::Mb), (4, Sort::Element), (5, Sort::Attack)]
+        );
+        let folder = folder_sorts(codes("exe45")).collect::<Vec<_>>();
+        assert_eq!(folder.len(), 6);
+        assert!(matches!(folder[1], (2, FolderSort::Name)));
+        assert!(matches!(folder[5], (6, FolderSort::Count)));
+        assert_eq!(library_sorts(codes("exe4")).nth(2), Some((2, Sort::Code)));
+        assert!(matches!(folder_sorts(codes("exe4")).nth(1), Some((1, FolderSort::Code))));
+    }
 
     #[test]
     fn next_empty_slot_prefers_forward_then_backward_then_none() {

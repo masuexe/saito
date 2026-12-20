@@ -91,6 +91,15 @@ pub struct Kit {
 }
 
 impl Kit {
+    /// EXE4.5 keeps the fixed A in the shared folder format, but never offers a code choice.
+    pub fn has_chip_codes(&self) -> bool {
+        !saito_match::capabilities::for_game(&self.game).no_chip_codes
+    }
+
+    pub fn chip_code_text(&self, code: saito_battle::content::ChipCode) -> slint::SharedString {
+        if self.has_chip_codes() { code.letter().to_string().into() } else { Default::default() }
+    }
+
     pub fn content(&self) -> &Arc<Content> {
         self.ready.content()
     }

@@ -13,6 +13,7 @@ pub const ROW_COUNT: usize = 70;
 pub struct Availability {
     pub can_update: bool,
     pub custom_themes_allowed: bool,
+    pub has_chip_codes: bool,
     pub is_android: bool,
     pub show_exe1_oss_settings: bool,
     pub show_exe3_settings: bool,
@@ -29,6 +30,7 @@ enum Cond {
     Always,
     CanUpdate,
     CustomThemes,
+    ChipCodes,
     IsAndroid,
     ShowExe1Oss,
     ShowExe3,
@@ -46,6 +48,7 @@ impl Cond {
             Self::Always => true,
             Self::CanUpdate => a.can_update,
             Self::CustomThemes => a.custom_themes_allowed,
+            Self::ChipCodes => a.has_chip_codes,
             Self::IsAndroid => a.is_android,
             Self::ShowExe1Oss => a.show_exe1_oss_settings,
             Self::ShowExe3 => a.show_exe3_settings,
@@ -93,7 +96,7 @@ const ROWS: [RowMeta; ROW_COUNT] = [
     // ---- 1. Builds ----------------------------------------------------------------------------
     RowMeta { group: 1, nav: "set.search-fuzzy", top_room: 40.0, cond: Cond::Always, en: "Fuzzy cross-language search pinyin romaji abbreviations", keywords: "模糊 跨语言 搜索 检索 拼音 罗马音 配卡库 あいまい検索 퍼지 검색" },
     RowMeta { group: 1, nav: "set.search-desc", top_room: 40.0, cond: Cond::Always, en: "Search descriptions chip program patch card", keywords: "搜索说明 说明文本 效果 芯片 改造卡 配卡库 説明文検索 설명 검색" },
-    RowMeta { group: 1, nav: "set.folder-merge-codes", top_room: 40.0, cond: Cond::Always, en: "Merge chip codes in folder classic list", keywords: "合并芯片代码 同名代码 文件夹 配卡库 チップコード統合 칩 코드 병합" },
+    RowMeta { group: 1, nav: "set.folder-merge-codes", top_room: 40.0, cond: Cond::ChipCodes, en: "Merge chip codes in folder classic list", keywords: "合并芯片代码 同名代码 文件夹 配卡库 チップコード統合 칩 코드 병합" },
     // ---- 2. Video -----------------------------------------------------------------------------
     RowMeta { group: 2, nav: "set.ui-theme", top_room: 72.0, cond: Cond::CustomThemes, en: "UI theme skin plugin saitotheme interface", keywords: "界面外观 UI主题 主题 皮肤 插件 テーマ 테마" },
     RowMeta { group: 2, nav: "set.ui-theme-import", top_room: 72.0, cond: Cond::CustomThemes, en: "Import theme saitotheme", keywords: "导入主题 主题 テーマ読込 테마 가져오기" },
@@ -260,6 +263,7 @@ mod tests {
         Availability {
             can_update: true,
             custom_themes_allowed: false,
+            has_chip_codes: true,
             is_android: false,
             show_exe1_oss_settings: true,
             show_exe3_settings: true,
@@ -336,6 +340,14 @@ mod tests {
         assert!(evaluate("左对齐", &desktop).row_visible[69]);
         assert!(evaluate("对手配色", &desktop).row_visible[64]);
         assert!(!evaluate("对手配色", &no_exe1_oss).row_visible[64]);
+    }
+
+    #[test]
+    fn merge_codes_search_requires_chip_codes() {
+        let mut avail = desktop_avail();
+        assert!(evaluate("合并芯片代码", &avail).row_visible[6]);
+        avail.has_chip_codes = false;
+        assert!(!evaluate("合并芯片代码", &avail).row_visible[6]);
     }
 
     #[test]

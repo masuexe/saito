@@ -192,6 +192,8 @@ export global FolderView {
     in property <bool> has-align-hints;
     // Maximum number of legal codes on any chip in the active game (keeps desktop library columns aligned).
     in property <int> most-codes: 1;
+    in property <bool> has-chip-codes: true;
+    out property <bool> merge-codes: self.has-chip-codes && Shell.folder-merge-codes;
     // Program Advance (P.A.) recipe importer state.
     in property <bool> has-pa;
     in property <bool> pa-mode;
@@ -568,7 +570,7 @@ component LibraryRowView inherits Rectangle {
     in property <LibraryRow> line;
     in property <int> nav-index;
     in property <length> dx;
-    property <bool> merged: Shell.folder-merge-codes;
+    property <bool> merged: FolderView.merge-codes;
     property <bool> row-focused: Nav.id == "lib.rows" && Nav.index == root.nav-index;
     property <int> hover-code: -1;
     property <length> top-y: (Theme.handheld && root.merged) ? 4px : 0px;
@@ -582,7 +584,8 @@ component LibraryRowView inherits Rectangle {
     property <length> codes-x: Theme.handheld ? 32px : self.width - 8px - root.codes-col-w;
     property <length> codes-y: Theme.handheld ? 33px : (self.height - root.pill-h) / 2;
     property <length> code-x: self.width - 8px - 18px;
-    property <length> element-x: !root.merged ? (root.code-x - 8px - 16px) : (Theme.handheld ? self.width - 8px - 16px : root.codes-x - 8px - 16px);
+    property <length> element-x: !FolderView.has-chip-codes || (root.merged && Theme.handheld)
+        ? self.width - 8px - 16px : (root.merged ? root.codes-x : root.code-x) - 8px - 16px;
     // On handheld, place a compact MB column right before the element icon on the top line, and
     // place any alignment badge to its left (reclaiming unused width per row).
     // On desktop, keep [MB] [Attack] [Align] [Element] [Code(s)] aligned across rows.
@@ -776,7 +779,7 @@ component LibraryRowView inherits Rectangle {
         opacity: root.line.refused ? 0.5 : 1;
     }
 
-    if !root.merged: Text {
+    if !root.merged && FolderView.has-chip-codes: Text {
         x: root.code-x + root.dx;
         width: 18px;
         height: parent.height;
@@ -1711,7 +1714,7 @@ component LibraryPane inherits Rectangle {
             }
 
             // Toggle between merged inline code pills (default) and classic one-row-per-code list (S-240).
-            merge-pill := Rectangle {
+            if FolderView.has-chip-codes: Rectangle {
                 width: (Shell.folder-merge-codes ? 22px : 10px) + merge-lbl.preferred-width + 10px;
                 height: parent.height;
                 border-radius: 4px;
@@ -1897,7 +1900,7 @@ component LibraryPane inherits Rectangle {
         height: parent.height - root.effective-list-top;
         nav: FolderView.pa-mode ? "" : "lib.rows";
         count: FolderView.rows.length;
-        row-height: Theme.handheld ? (Shell.folder-merge-codes ? 62px : Theme.list-row) : Theme.chip-row;
+        row-height: Theme.handheld ? (FolderView.merge-codes ? 62px : Theme.list-row) : Theme.chip-row;
         chosen: self.focused-row;
         // (A mouse's drag on a row takes its chip into the folder: the wheel scrolls.)
         mouse-pan: Theme.phone;
@@ -2004,7 +2007,7 @@ export component FolderTab inherits Rectangle {
             overflow: elide;
         }
 
-        Text {
+        if FolderView.detail.code != "": Text {
             text: FolderView.detail.code;
             color: Theme.code;
             font-family: Theme.mono;

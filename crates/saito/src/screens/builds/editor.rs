@@ -904,6 +904,7 @@ impl Editor {
     fn show_frame(&self, shell: &Shell) {
         let ui = shell.ui();
         let view = ui.global::<BuildsView>();
+        ui.global::<saito_ui::FolderView>().set_has_chip_codes(self.draft.kit.has_chip_codes());
         let names = view.get_tab_names();
         let problems = &self.draft.checked.problems;
         let shown_on: Vec<Vec<usize>> = problems.iter().map(|p| self.tabs_of(p)).collect();
@@ -2067,10 +2068,8 @@ impl Editor {
             })
             .collect();
 
-        let templates: Vec<NameTemplateItem> = PresetKind::ALL
-            .iter()
-            .enumerate()
-            .map(|(i, &preset)| {
+        let templates: Vec<NameTemplateItem> = PresetKind::available(self.draft.kit.has_chip_codes())
+            .map(|(i, preset)| {
                 let label = slint::Model::row_data(&preset_labels, i).unwrap_or_default();
                 let preview = preset.render(&state.facts, state.sep);
                 NameTemplateItem { label, preview: preview.into() }
@@ -2121,7 +2120,7 @@ impl Editor {
                 }
             }
             "name-helper.preset" => {
-                let Some(preset) = PresetKind::from_index(index.max(0) as usize) else { return };
+                let Some((_, preset)) = PresetKind::available(self.draft.kit.has_chip_codes()).nth(index.max(0) as usize) else { return };
                 let mode = self.name_helper.as_ref().map(|s| s.mode);
                 match mode {
                     Some(HelperMode::Popup) => {

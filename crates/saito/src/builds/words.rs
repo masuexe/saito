@@ -125,6 +125,7 @@ impl Words<'_> {
             // (A chip the auto battle data can't hold is one its navi can't play.)
             Wrong::ChipNotAllowed { chip: c } if part == BuildPart::AutoBattle => say.invoke_chip_not_playable(chip(c)),
             Wrong::ChipNotAllowed { chip: c } => say.invoke_chip_not_allowed(chip(c)),
+            Wrong::ChipCode { chip: c, .. } if !self.kit.has_chip_codes() => say.invoke_chip_not_allowed(chip(c)),
             Wrong::ChipCode { chip: c, code } => say.invoke_chip_code(chip(c), code.letter().to_string().into()),
             Wrong::Copies { chip: c, count } => say.invoke_copies(chip(c), n(count.used), n(count.limit)),
             Wrong::Class { class, count } => say.invoke_class_over(kind(*class), n(count.used), n(count.limit)),
