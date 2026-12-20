@@ -1337,6 +1337,8 @@ fn tactics_chip_info_run_message_two_player_chain_and_rollback_determinism() {
     use saito_battle::tactics::TacticsPhase;
 
     let mut b = start_battle(STARTER_FOLDER_TOML, 7);
+    // Let the game handle L for this RunMessage sequence. Saito matches normally suppress it.
+    b.setup.host_keys.run = false;
     advance_to_fight(&mut b);
 
     // Snapshot right before opening Tactics to test rollback determinism across the entire flow.
@@ -1374,7 +1376,7 @@ fn tactics_chip_info_run_message_two_player_chain_and_rollback_determinism() {
         assert_eq!(b.tactics_highlighted_target(0), Some((b.player(1).unwrap(), 0)));
         step(b, 0, 0);
 
-        // Side 0 presses L -> RunMessage chatbox; hold B to rush & dismiss back to Target.
+        // Side 0 presses L to open RunMessage, then taps A to dismiss it back to Target.
         step(b, keys::L, 0);
         assert!(matches!(b.tactics.as_ref().unwrap().sides[0].phase, TacticsPhase::RunMessage { return_to_target: true }));
         for i in 0..80 {
