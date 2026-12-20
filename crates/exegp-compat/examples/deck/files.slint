@@ -1,0 +1,154 @@
+import { Theme } from "../../../saito-ui/ui/theme.slint";
+import { ListView } from "std-widgets.slint";
+import { Caption, Action } from "controls.slint";
+
+export enum FileTask { open, create, import-deck, export-copy }
+export struct FileRequest {
+    task: FileTask, name: string, file: int, deck: int, discard: bool,
+}
+
+export component Manager inherits Rectangle {
+    in property <bool> enabled;
+    in property <string> current;
+    in property <bool> dirty;
+    in property <string> directory;
+    in property <[string]> neighbors;
+    callback close();
+    callback browse(FileTask) -> string;
+    callback apply(FileRequest) -> string;
+    private property <FileTask> task: FileTask.open;
+    private property <bool> switching: task == FileTask.open || task == FileTask.create;
+    private property <bool> writing: task == FileTask.create || task == FileTask.export-copy;
+    private property <bool> discard;
+    private property <int> file;
+    private property <int> deck;
+    private property <string> error;
+    background: Theme.shade;
+    TouchArea {scroll-event(_) => {return accept;}}
+    Rectangle {
+        width: 700px; height: 564px;
+        border-radius: 12px; border-color: Theme.slot-border; border-width: 1px;
+        background: Theme.panel;
+        VerticalLayout {
+            padding: 24px; spacing: 12px;
+            HorizontalLayout {
+                height: 32px; spacing: 18px;
+                Caption {text: "卡组管理"; font-size: 21px; font-weight: 700; color: Theme.text;}
+                Caption {text: root.current + (root.dirty ? "  •  未保存" : ""); horizontal-alignment: right;}
+            }
+            HorizontalLayout {
+                height: 38px; spacing: 8px;
+                for mode[i] in [FileTask.open, FileTask.create, FileTask.import-deck, FileTask.export-copy]: Action {
+                    label: ["打开构筑", "新建构筑", "导入卡组", "导出副本"][i];
+                    active: root.task == mode;
+                    clicked => {
+                        root.task = mode;
+                        root.error = "";
+                        root.discard = false;
+                        name.text = "";
+                    }
+                }
+            }
+            Caption {text: root.directory; height: 22px; color: Theme.cursor;}
+            Rectangle {
+                vertical-stretch: 1; background: Theme.inset; border-radius: 6px;
+                if root.neighbors.length == 0: Caption {
+                    text: "当前目录没有构筑或存档"; horizontal-alignment: center;
+                }
+                ListView {
+                    for entry in root.neighbors: Rectangle {
+                        height: 38px;
+                        property <bool> save: entry.to-lowercase().ends-with(".sav");
+                        background: name.text == entry ? Theme.slot-bg : choose.has-hover ? Theme.raised-hover : transparent;
+                        HorizontalLayout {
+                            property <bool> save: parent.save;
+                            padding-left: 12px; padding-right: 12px; spacing: 12px;
+                            Caption {text: parent.save ? "存档" : "构筑"; width: 40px; color: parent.save ? Theme.secondary : Theme.cursor;}
+                            Caption {text: entry; color: Theme.text;}
+                            Caption {text: entry == root.current ? "当前" : parent.save ? "只读" : ""; width: 60px; horizontal-alignment: right;}
+                        }
+                        choose := TouchArea {
+                            enabled: !(parent.save && root.writing);
+                            mouse-cursor: self.enabled ? MouseCursor.pointer : MouseCursor.default;
+                            clicked => {
+                                if parent.save { root.task = FileTask.import-deck; }
+                                name.text = entry;
+                                root.error = "";
+                                root.discard = false;
+                            }
+                        }
+                    }
+                }
+            }
+            HorizontalLayout {
+                height: 40px; spacing: 8px;
+                Rectangle {
+                    horizontal-stretch: 1;
+                    border-radius: 6px; border-width: 1px;
+                    border-color: name.has-focus ? Theme.cursor : Theme.dim;
+                    background: Theme.inset;
+                    if name.text == "": Caption {
+                        x: 12px; width: parent.width - 24px;
+                        text: root.writing ? "输入新名称，默认加上 .gp.toml" : "选择上方文件，或粘贴文件路径";
+                    }
+                    name := TextInput {
+                        x: 12px; width: parent.width - 24px; height: parent.height;
+                        enabled: root.enabled;
+                        color: Theme.text; font-size: 16px; single-line: true; vertical-alignment: center;
+                        edited => {root.error = ""; root.discard = false;}
+                    }
+                }
+                Action {
+                    width: 88px; label: "浏览…";
+                    clicked => {
+                        let path = root.browse(root.task);
+                        if path != "" {name.text = path; root.error = ""; root.discard = false;}
+                    }
+                }
+            }
+            if root.task == FileTask.import-deck && name.text.to-lowercase().ends-with(".sav"): HorizontalLayout {
+                height: 36px; spacing: 8px;
+                Caption {text: "仅 .sav"; width: 62px;}
+                for i in 2: Action {
+                    label: "存档 " + (i+1); active: root.file == i;
+                    clicked => {root.file = i; root.error = "";}
+                }
+                Rectangle {width: 12px;}
+                for label[i] in ["已装备","卡组 1","卡组 2","卡组 3"]: Action {
+                    label: label; active: root.deck == i;
+                    clicked => {root.deck = i; root.error = "";}
+                }
+            }
+            if root.switching && root.dirty: Action {
+                height: 36px;
+                label: root.discard ? "已确认放弃未保存的修改" : "切换前请先返回保存，或点此确认放弃修改";
+                active: root.discard;
+                clicked => {root.discard = !root.discard; root.error = "";}
+            }
+            Caption {
+                height: 26px;
+                color: root.error != "" ? Theme.bad : Theme.muted;
+                text: root.error != "" ? root.error :
+                    root.task == FileTask.open ? "打开已有的 .gp.toml 构筑，切换后撤销历史将重置。" :
+                    root.task == FileTask.create ? "使用默认领航员和空槽位，点击保存构筑后写入文件。" :
+                    root.task == FileTask.import-deck ? "替换当前卡组与容量设置，可撤销。导入时只读取源文件。" :
+                    "导出当前编辑内容到新文件，保留当前构筑的保存位置。";
+            }
+            HorizontalLayout {
+                height: 40px; spacing: 10px;
+                Rectangle {}
+                Action {width: 102px; label: "返回"; clicked => {root.close();}}
+                Action {
+                    width: 142px; active: true;
+                    label: root.task == FileTask.open ? "打开" : root.task == FileTask.create ? "新建" :
+                        root.task == FileTask.import-deck ? "导入" : "导出";
+                    enabled: name.text != "" && (!root.switching || !root.dirty || root.discard);
+                    clicked => {
+                        root.error = root.apply({task: root.task, name: name.text, discard: root.discard, file: root.file, deck: root.deck});
+                        if root.error == "" {root.close();}
+                    }
+                }
+            }
+        }
+    }
+}

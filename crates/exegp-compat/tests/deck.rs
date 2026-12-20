@@ -133,6 +133,12 @@ fn sram_mirror_navi_precedence_and_bad_slots() {
         &Deck::import_sram(&c, &s, 1).unwrap().slots()[..2],
         &[200, 1]
     );
+    assert_eq!(
+        Deck::import_sram_deck(&c, &s, 1, Some(2)),
+        Deck::import_sram(&c, &s, 1)
+    );
+    assert!(Deck::import_sram_deck(&c, &s, 1, Some(0)).is_err());
+    assert_eq!(Deck::import_sram_deck(&c, &s, 1, Some(3)), Err(Error::Save));
     assert_eq!(Deck::import_sram(&c, &s, 0), Err(Error::Save));
     assert_eq!(Deck::import_sram(&c, &sample_save(30), 1), Err(Error::Save));
     assert_eq!(Deck::import_sram(&c, &sample_save(0), 1), Err(Error::Save));
