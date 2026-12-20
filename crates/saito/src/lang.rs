@@ -296,6 +296,16 @@ pub fn format_colon(label: &str, value: &str, lang: &str) -> String {
     }
 }
 
+/// Format the EXE5/EXE6 buster blank bug's charged-shot ("crit") odds out of 16 (`S-395`).
+pub fn buster_crit_note(charged: u32, lang: &str) -> String {
+    match lang {
+        "zh-Hans" => format!("暴击率{charged}/16"),
+        "ja" => format!("チャージショット{charged}/16"),
+        "ko" => format!("차지 샷 {charged}/16"),
+        _ => format!("Charge shot {charged}/16"),
+    }
+}
+
 /// Append a parenthetical note to a bug label using locale-appropriate parentheses (`S-154`).
 pub fn format_bug_with_note(base: &str, note: Option<&str>, lang: &str) -> String {
     match note {
@@ -400,5 +410,15 @@ mod tests {
         assert_eq!(format_colon("トーナメント演出", "自動", "ja"), "トーナメント演出：自動");
         assert_eq!(format_colon("토너먼트 연출", "자동", "ko"), "토너먼트 연출: 자동");
         assert_eq!(format_colon("Tournament Intro", "Auto", "en"), "Tournament Intro: Auto");
+    }
+
+    #[test]
+    fn buster_crit_note_formats_odds_for_all_languages() {
+        assert_eq!(buster_crit_note(1, "zh-Hans"), "暴击率1/16");
+        assert_eq!(buster_crit_note(2, "zh-Hans"), "暴击率2/16");
+        assert_eq!(buster_crit_note(3, "ja"), "チャージショット3/16");
+        assert_eq!(buster_crit_note(4, "ko"), "차지 샷 4/16");
+        assert_eq!(buster_crit_note(1, "en"), "Charge shot 1/16");
+        assert_eq!(format_bug_with_note("空包弹BUG 4/16", Some(&buster_crit_note(1, "zh-Hans")), "zh-Hans"), "空包弹BUG 4/16（暴击率1/16）");
     }
 }

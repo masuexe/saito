@@ -91,7 +91,8 @@ pub fn is_parameter_kind(kind: &str) -> bool {
 
 /// One effect as a line: its text, whether the card shows it as a bug,
 /// the group the card screen lists it in, optional `(bug_key, level)` for EXE3/EXE4 bug annotations,
-/// and optional `chip_recovery` amount for EXE5/EXE6 chip recovery annotations (`S-318`).
+/// optional `chip_recovery` amount for EXE5/EXE6 chip recovery annotations (`S-318`),
+/// and optional `(blanks, charged)` counts (out of 16) for EXE5/EXE6 buster blank annotations (`S-395`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Line {
     pub text: String,
@@ -99,6 +100,7 @@ pub struct Line {
     pub group: Option<String>,
     pub bug_info: Option<(String, u32)>,
     pub chip_recovery: Option<u32>,
+    pub buster_blanks: Option<(u32, u32)>,
 }
 
 /// Split a card's lines into two columns matching original Mod Cards:
@@ -413,11 +415,17 @@ pub fn expand_search_aliases(raw_query: &str) -> Vec<String> {
 }
 
 /// Format a card line for display, appending parenthetical concrete bug behavior for EXE3/EXE4 bug effects
-/// (`S-154`) and recovery amount for EXE5/EXE6 chip recovery effects (`S-318`).
+/// (`S-154`), recovery amount for EXE5/EXE6 chip recovery effects (`S-318`), and blank/crit odds for EXE5/EXE6
+/// buster blank effects (`S-395`).
 pub fn display_text(line: &Line, game: &str, lang: &str) -> String {
     if let Some((key, level)) = &line.bug_info {
         let note = crate::lang::bug_description(game, key, *level, lang);
         return crate::lang::format_bug_with_note(&line.text, note, lang);
+    }
+    if let Some((blanks, charged)) = line.buster_blanks {
+        let base = format!("{} {blanks}/16", line.text);
+        let note = crate::lang::buster_crit_note(charged, lang);
+        return crate::lang::format_bug_with_note(&base, Some(&note), lang);
     }
     if let Some(amount) = line.chip_recovery {
         return crate::lang::format_parens(&line.text, &amount.to_string(), lang);
@@ -546,7 +554,15 @@ pub fn line(r: &Data, text: impl Fn(&str) -> Option<String>, named: Named) -> Op
     } else {
         None
     };
-    Some(Line { text: fill(&template, r, named), bug: matches!(r.field("bug"), Data::Bool(true)), group, bug_info, chip_recovery })
+    let buster_blanks = if kind == Some("buster_blanks") {
+        match (r.field("blanks"), r.field("charged")) {
+            (Data::Int(blanks), Data::Int(charged)) if *blanks > 0 || *charged > 0 => Some((*blanks as u32, *charged as u32)),
+            _ => None,
+        }
+    } else {
+        None
+    };
+    Some(Line { text: fill(&template, r, named), bug: matches!(r.field("bug"), Data::Bool(true)), group, bug_info, chip_recovery, buster_blanks })
 }
 
 /// `template` with each `{name}` what `named` makes of the record's value
@@ -621,11 +637,11 @@ mod tests {
         };
         let none: Named = &|_, _| None;
         let hp = record(&[("kind", Data::Str("hp_add".into())), ("amount", Data::Int(150)), ("group", Data::Str("parameter".into()))]);
-        assert_eq!(line(&hp, table, none), Some(Line { text: "HP+150".into(), bug: false, group: Some("parameter".into()), bug_info: None, chip_recovery: None }));
+        assert_eq!(line(&hp, table, none), Some(Line { text: "HP+150".into(), bug: false, group: Some("parameter".into()), bug_info: None, chip_recovery: None, buster_blanks: None }));
         let body = record(&[("kind", Data::Str("body".into())), ("element", Data::Str("fire".into()))]);
         assert_eq!(key(&body).as_deref(), Some("body.fire"));
         let off = record(&[("kind", Data::Str("air_shoes".into())), ("on", Data::Bool(false)), ("bug", Data::Bool(true))]);
-        assert_eq!(line(&off, table, none), Some(Line { text: "AirShoe".into(), bug: true, group: Some("ability".into()), bug_info: None, chip_recovery: None }));
+        assert_eq!(line(&off, table, none), Some(Line { text: "AirShoe".into(), bug: true, group: Some("ability".into()), bug_info: None, chip_recovery: None, buster_blanks: None }));
         let hub = record(&[("kind", Data::Str("hub_style".into())), ("amount", Data::Int(1))]);
         assert_eq!(line(&hub, table, none), None);
         assert_eq!(fill("{x} and {amount}%", &hp, none), "{x} and 150%");
@@ -766,6 +782,59 @@ mod tests {
         let ser_recov = serenade_lines.iter().find(|l| l.chip_recovery.is_some()).expect("serenade chip_recovery");
         assert_eq!(ser_recov.chip_recovery, Some(100));
         assert_eq!(display_text(&Line { text: "芯片回复".into(), ..ser_recov.clone() }, "exe5", "zh-Hans"), "芯片回复（100）");
+    }
+
+    /// EXE5/EXE6 buster blank patch card effects display both blank and charged-shot ("crit") odds (`S-395`),
+    /// while bug-clearing `(0, 0)` entries remain unannotated.
+    #[test]
+    fn buster_blanks_displays_blank_and_crit_odds_across_exe5_and_exe6() {
+        let none: Named = &|_, _| None;
+        let dir = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../content"));
+
+        let exe6 = saito_match::testing::exe6_content();
+        let zh6 = saito_content::locale::load_for(dir, &["exe6".into()], "zh-Hans").unwrap().unwrap();
+        let names6 = Names { content: &exe6, strings: Some(&zh6) };
+        for (id, expected_pair, expected_text, is_bug) in [
+            ("knigtman", Some((4, 1)), "空包弹BUG 4/16（暴击率1/16）", true),
+            ("slashman", Some((4, 1)), "空包弹BUG 4/16（暴击率1/16）", true),
+            ("kendoman", Some((4, 1)), "空包弹BUG 4/16（暴击率1/16）", true),
+            ("octon", Some((4, 1)), "空包弹BUG 4/16（暴击率1/16）", true),
+            ("scarcrow", Some((4, 2)), "空包弹BUG 4/16（暴击率2/16）", true),
+            ("topman", Some((0, 2)), "空包弹BUG 0/16（暴击率2/16）", false),
+            ("airman", None, "空包弹BUG", false),
+        ] {
+            let h = saito_match::ids::entry(&exe6, "exe6", "patch_cards", id).unwrap();
+            let got = lines(&names6, h, None, none).unwrap();
+            let entry = got.iter().find(|l| l.text == "空包弹BUG").unwrap_or_else(|| panic!("exe6 {id}: missing buster_blanks line"));
+            assert_eq!(entry.buster_blanks, expected_pair, "exe6 {id}");
+            assert_eq!(entry.bug, is_bug, "exe6 {id}");
+            assert_eq!(display_text(entry, "exe6", "zh-Hans"), expected_text, "exe6 {id}");
+        }
+
+        let exe5 = saito_match::testing::exe5_content();
+        let zh5 = saito_content::locale::load_for(dir, &["exe5".into()], "zh-Hans").unwrap().unwrap();
+        let names5 = Names { content: &exe5, strings: Some(&zh5) };
+        for (id, expected_pair, expected_text, is_bug) in [
+            ("zomon", Some((4, 2)), "空包弹BUG 4/16（暴击率2/16）", true),
+            ("appley", Some((1, 2)), "空包弹BUG 1/16（暴击率2/16）", true),
+            ("junkman", Some((4, 4)), "空包弹BUG 4/16（暴击率4/16）", true),
+            ("volgear", None, "空包弹BUG", false),
+        ] {
+            let h = saito_match::ids::entry(&exe5, "exe5", "patch_cards", id).unwrap();
+            let got = lines(&names5, h, None, none).unwrap();
+            let entry = got.iter().find(|l| l.text == "空包弹BUG").unwrap_or_else(|| panic!("exe5 {id}: missing buster_blanks line"));
+            assert_eq!(entry.buster_blanks, expected_pair, "exe5 {id}");
+            assert_eq!(entry.bug, is_bug, "exe5 {id}");
+            assert_eq!(display_text(entry, "exe5", "zh-Hans"), expected_text, "exe5 {id}");
+        }
+
+        // Japanese & Korean formatting for KnigtMan.
+        let knigt = saito_match::ids::entry(&exe6, "exe6", "patch_cards", "knigtman").unwrap();
+        let ja6 = saito_content::locale::load_for(dir, &["exe6".into()], "ja").unwrap().unwrap();
+        let names6_ja = Names { content: &exe6, strings: Some(&ja6) };
+        let knigt_ja = lines(&names6_ja, knigt, None, none).unwrap().into_iter().find(|l| l.buster_blanks.is_some()).unwrap();
+        assert_eq!(display_text(&knigt_ja, "exe6", "ja"), "バスターからうち 4/16（チャージショット1/16）");
+        assert_eq!(display_text(&knigt_ja, "exe6", "ko"), "バスターからうち 4/16 (차지 샷 1/16)");
     }
 
     /// Special ability search aliases map to filter tags and compound effect queries (`S-319`).
