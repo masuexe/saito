@@ -1193,6 +1193,8 @@ pub struct DirectoryClient {
 impl DirectoryClient {
     pub fn open(&mut self, server: &str) {
         self.dir = Some(SpectateDirectory::connect(server));
+        // Keep stale rooms out of the list and code lookup until the new snapshot arrives.
+        self.rooms.clear();
         self.loading = true;
     }
 
@@ -1263,6 +1265,36 @@ pub(crate) fn spectate_held_order(raw: [u16; 2], view: u8, both: bool, buttons: 
 mod tests {
     use super::*;
     use saito_signaling::spectate::base64_encode;
+
+    #[test]
+    fn reopening_room_list_hides_old_rooms_until_the_new_snapshot() {
+        let server = saito_signaling::testing::Server::start();
+        let mut host = SpectateHost::connect(&server.url(), "ABC234", "host1");
+        host.update_meta(RoomMeta { visibility: Visibility::Public, ..Default::default() });
+        let mut directory = DirectoryClient::default();
+        directory.open(&server.url());
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while directory.rooms().is_empty() {
+            assert!(Instant::now() < deadline, "public room never appeared");
+            host.poll(Instant::now());
+            directory.poll(Instant::now());
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(directory.rooms()[0].code, "ABC234");
+        directory.close();
+        server.drop_spectate_room("ABC234");
+
+        directory.open(&server.url());
+        assert!(directory.loading());
+        assert!(directory.rooms().is_empty());
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while !directory.poll(Instant::now()) {
+            assert!(Instant::now() < deadline, "missing initial room list on reopen");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(!directory.loading());
+        assert!(directory.rooms().is_empty());
+    }
 
     #[test]
     fn only_normal_transitions_wait_for_the_last_buffered_ticks() {
