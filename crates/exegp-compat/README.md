@@ -9,7 +9,7 @@ export SAITO_EXEGP_ROM=/path/to/exegp.gba
 cargo run --locked -p exegp-compat --example deck -- practice.gp.toml
 ```
 
-To start from a 32 KiB SRAM copy, give a **new** draft filename, the save path, and the file number (1 or 2, default 1). The editor imports only the equipped deck. It checks the block header and byte sum and tries the mirror if the first block fails those checks.
+To start from a 32 KiB SRAM copy, give a **new** draft filename, the save path, and the file number (1 or 2, default 1). The command line imports the equipped deck. The window can also read any of the three decks in either file. It checks the block header and byte sum and tries the mirror if the first block fails those checks.
 
 ```sh
 cargo run --locked -p exegp-compat --example deck -- imported.gp.toml /path/to/copy.sav 1
@@ -21,8 +21,20 @@ Use the element buttons to narrow the list. 仅看可装 keeps entries that fit 
 
 To rearrange chips, select an occupied socket, click 移动 / 互换 and choose a destination. Hover over a target to preview the resulting capacity. An occupied target exchanges the two chips. An empty target receives the chip. Click the source again to cancel. Each move or exchange is a single edit for 撤销 (undo) and 重做 (redo).
 
+## Managing decks
+
+Open 卡组管理 to see the drafts and SRAM files beside the current draft. Select a file, paste a path, or choose 浏览 to use the system file picker. Relative paths start at the current draft's directory. New names without an extension receive the suffix `.gp.toml`.
+
+| Action | Result |
+| --- | --- |
+| 打开构筑 | Open another draft. Save first or explicitly discard pending edits. |
+| 新建构筑 | Start a blank deck with a new filename. 保存构筑 writes the file. |
+| 导入卡组 | Bring the deck and capacity settings from a draft or a read-only `.sav` into the current document. For SRAM choose file 1 or 2 and either 已装备 or a numbered deck. Undo restores the previous deck. |
+| 导出副本 | Write the current state to a new draft. This preserves the active filename, undo history and unsaved changes. Existing files are refused. |
+
 ## Scope
 
+- The list and sockets show 16×16 icons. The detail panel shows the 64×56 illustration. The editor reads both from the supplied A89J in memory using the [Trill BCC graphics layout](https://github.com/HCTOrganization/trill/blob/caa9b37f0be69906196f66f7e234eb6798030ee5/trill-gamesupport-bcc-dataview/src/rom.rs). Invalid graphics offsets leave the corresponding preview empty. Drafts contain no graphics.
 - The board and library display Simplified Chinese names. Hover over a candidate to preview its Japanese name, hit rating and effect. Navi previews also show evasion and the special attack. Search accepts space-separated combinations of Chinese names, Japanese names, Chinese attack names, effect descriptions and numeric IDs. The draft stores only the twelve numeric IDs, the capacity bonus, and the per-slot budget. This experimental format is separate from playable `.saitotactic` files.
 - New drafts use the research sample's +160 MB and 80 MB per R/L slot. Imported drafts keep their own values. The picker checks chip class, total wired capacity and separate R/L ceilings. It does not enforce inventory counts or PvP rules.
 - [A89J notes](https://github.com/masuexe/rockmanexe-reverse/tree/a0f6da9/docs/exegp) document the chip tables and the reproducible 270/330 MB sample. The [Trill BCC editor](https://github.com/HCTOrganization/trill/tree/caa9b37f0be69906196f66f7e234eb6798030ee5/trill-gamesupport-bcc-ui) and its [data model](https://github.com/HCTOrganization/trill/tree/caa9b37f0be69906196f66f7e234eb6798030ee5/trill-gamesupport-bcc-dataview) informed the slot layout, ID ranges, save format and field interpretations. The wiring and SP column are displayed for reference. No battle order or targeting is simulated.

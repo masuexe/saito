@@ -1977,6 +1977,7 @@ dependencies = [
 name = "exegp-compat"
 version = "0.1.0"
 dependencies = [
+ "rfd",
  "serde",
  "slint",
  "tempfile",

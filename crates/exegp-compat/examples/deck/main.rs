@@ -1,16 +1,12 @@
 //! Desktop workbench. See ../../README.md for the draft format and invocation.
+mod art;
+mod files;
 use exegp_compat::{Catalog, Chip, Deck, Error, L, NAVIS, R};
+use files::Draft;
 use slint::{CloseRequestResponse, ComponentHandle, ModelRc, VecModel};
-use std::{
-    cell::RefCell,
-    env, fs,
-    io::{self, Write},
-    path::PathBuf,
-    rc::Rc,
-};
-use tempfile::NamedTempFile;
+use std::{cell::RefCell, collections::BTreeMap, env, fs, path::PathBuf, rc::Rc};
 
-slint::slint! { export { Editor, Card } from "editor.slint"; }
+slint::slint! { export { Editor, Card, FileTask, FileRequest } from "editor.slint"; }
 
 fn reason(error: Error) -> String {
     match error {
@@ -23,10 +19,12 @@ fn reason(error: Error) -> String {
     }
 }
 
-fn card(chip: &Chip) -> Card {
+fn card(chip: &Chip, rom: &[u8]) -> Card {
     let text = chip.zh_hans();
     Card {
         id: chip.id.into(),
+        icon: art::icon(rom, chip.id).unwrap_or_default(),
+        art: art::artwork(rom, chip.id).unwrap_or_default(),
         name: chip.display_name().into(),
         japanese: chip.name.as_str().into(),
         stats: text
@@ -44,57 +42,6 @@ fn card(chip: &Chip) -> Card {
         mb: chip.mb.into(),
         element: ["无", "火", "水", "木", "电"][usize::from(chip.element)].into(),
         ..Card::default()
-    }
-}
-
-struct Draft {
-    path: PathBuf,
-    saved: Option<Deck>,
-}
-
-impl Draft {
-    fn open(path: PathBuf, catalog: &Catalog) -> Result<Self, String> {
-        if !path
-            .file_name()
-            .is_some_and(|s| s.to_string_lossy().ends_with(".gp.toml"))
-        {
-            return Err("构筑文件名应以 .gp.toml 结尾".into());
-        }
-        let draft = Self { path, saved: None };
-        let saved = draft.read()?;
-        if let Some(d) = saved {
-            d.validate(catalog).map_err(reason)?;
-        }
-        Ok(Self { saved, ..draft })
-    }
-
-    fn read(&self) -> Result<Option<Deck>, String> {
-        match fs::read_to_string(&self.path) {
-            Ok(text) => toml::from_str(&text).map(Some).map_err(|e| e.to_string()),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
-            Err(e) => Err(e.to_string()),
-        }
-    }
-
-    fn save(&mut self, deck: Deck) -> Result<(), String> {
-        if self.read()? != self.saved {
-            return Err("文件已被其他程序修改，请重新打开".into());
-        }
-        let text = toml::to_string_pretty(&deck).map_err(|e| e.to_string())?;
-        let write = || -> io::Result<()> {
-            let mut tmp = NamedTempFile::new_in(self.path.parent().unwrap())?;
-            tmp.write_all(text.as_bytes())?;
-            tmp.as_file().sync_all()?;
-            if self.saved.is_some() {
-                tmp.persist(&self.path)?;
-            } else {
-                tmp.persist_noclobber(&self.path)?;
-            }
-            Ok(())
-        };
-        write().map_err(|e| e.to_string())?;
-        self.saved = Some(deck);
-        Ok(())
     }
 }
 
@@ -125,6 +72,7 @@ impl History {
 }
 
 struct Session {
+    cards: BTreeMap<u8, Card>,
     catalog: Catalog,
     draft: Draft,
     deck: Deck,
@@ -139,8 +87,12 @@ struct Session {
 }
 
 impl Session {
-    fn new(catalog: Catalog, draft: Draft, deck: Deck) -> Self {
+    fn new(catalog: Catalog, draft: Draft, deck: Deck, rom: &[u8]) -> Self {
         Self {
+            cards: catalog
+                .entries()
+                .map(|chip| (chip.id, card(chip, rom)))
+                .collect(),
             catalog,
             draft,
             deck,
@@ -240,7 +192,7 @@ impl Session {
         chips
             .into_iter()
             .map(|chip| {
-                let mut row = card(chip);
+                let mut row = self.cards[&chip.id].clone();
                 let result = self.deck.replacing(&self.catalog, self.current, chip.id);
                 self.preview(&mut row, result, self.current >= R);
                 row
@@ -256,7 +208,7 @@ impl Session {
             .iter()
             .enumerate()
             .map(|(slot, &id)| {
-                let mut row = self.catalog.get(id).map(card).unwrap_or_default();
+                let mut row = self.cards.get(&id).cloned().unwrap_or_default();
                 if self.current != 0 && slot != 0 {
                     let result = self.deck.swapping(&self.catalog, self.current, slot);
                     self.preview(&mut row, result, false);
@@ -272,6 +224,15 @@ impl Session {
         ui.set_sort_key(self.sort as i32);
         ui.set_reverse(self.descending);
         ui.set_library(ModelRc::new(VecModel::from(self.library())));
+        ui.set_file(
+            self.draft
+                .path
+                .file_name()
+                .unwrap()
+                .to_string_lossy()
+                .as_ref()
+                .into(),
+        );
         ui.set_dirty(Some(self.deck) != self.draft.saved);
         ui.set_can_undo(!self.history.past.is_empty());
         ui.set_can_redo(!self.history.future.is_empty());
@@ -295,7 +256,9 @@ fn run() -> Result<(), String> {
         return Ok(());
     }
     let rom = env::var_os("SAITO_EXEGP_ROM").ok_or_else(|| reason(Error::Rom))?;
-    let catalog = Catalog::read(&fs::read(rom).map_err(|e| e.to_string())?).map_err(reason)?;
+    let rom = fs::read(rom).map_err(|e| e.to_string())?;
+    let catalog = Catalog::read(&rom).map_err(reason)?;
+    let path = env::current_dir().map_err(|e| e.to_string())?.join(path);
     let draft = Draft::open(path, &catalog)?;
     let deck = if let Some(sav) = args.next() {
         if draft.saved.is_some() {
@@ -315,16 +278,7 @@ fn run() -> Result<(), String> {
         return Err("用法：deck [文件.gp.toml [存档.sav [1|2]]]".into());
     }
     let ui = Editor::new().map_err(|e| e.to_string())?;
-    ui.set_file(
-        draft
-            .path
-            .file_name()
-            .unwrap()
-            .to_string_lossy()
-            .as_ref()
-            .into(),
-    );
-    let session = Rc::new(RefCell::new(Session::new(catalog, draft, deck)));
+    let session = Rc::new(RefCell::new(Session::new(catalog, draft, deck, &rom)));
     session.borrow().render(&ui);
     macro_rules! bind {
         ($callback:ident, |$s:ident $(,$arg:ident)*| $body:block) => {{
@@ -375,6 +329,31 @@ fn run() -> Result<(), String> {
             Ok(()) => format!("已保存到 {}", s.draft.path.display()),
             Err(e) => format!("保存失败  {e}"),
         };
+    });
+    let weak = ui.as_weak();
+    let state = session.clone();
+    ui.on_list_files(move || {
+        let state = state.borrow();
+        let ui = weak.unwrap();
+        let dir = state.draft.directory();
+        ui.set_directory(dir.to_string_lossy().as_ref().into());
+        ui.set_neighbors(ModelRc::new(VecModel::from(files::neighbors(dir))));
+    });
+    let state = session.clone();
+    ui.on_browse(move |task| {
+        let dir = state.borrow().draft.directory().to_owned();
+        files::browse(&dir, task)
+    });
+    let weak = ui.as_weak();
+    ui.on_manage(move |request| {
+        let mut state = session.borrow_mut();
+        match state.manage(request) {
+            Ok(()) => {
+                state.render(&weak.unwrap());
+                slint::SharedString::default()
+            }
+            Err(error) => error.into(),
+        }
     });
     let weak = ui.as_weak();
     ui.window().on_close_requested(move || {
@@ -431,7 +410,7 @@ mod tests {
             path: PathBuf::new(),
             saved: Some(deck),
         };
-        let mut s = Session::new(catalog, draft, deck);
+        let mut s = Session::new(catalog, draft, deck, &[]);
         s.query = "172".into();
         s.element = Some(1);
         let rows = s.library();

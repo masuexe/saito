@@ -1,17 +1,14 @@
+import { Caption, Action } from "controls.slint";
+import { Manager, FileTask, FileRequest } from "files.slint";
+export { FileTask, FileRequest }
 import { Theme } from "../../../saito-ui/ui/theme.slint";
 import { ListView } from "std-widgets.slint";
 
 export struct Card {
+    icon: image, art: image,
     id: int, name: string, hp: int, ap: int, mb: int, sp: int,
     element: string, budget: string, issue: string, japanese: string,
     stats: string, effect: string, action: string,
-}
-
-component Caption inherits Text {
-    color: Theme.muted;
-    font-size: 14px;
-    vertical-alignment: center;
-    overflow: elide;
 }
 
 component ElementMark inherits Rectangle {
@@ -49,29 +46,6 @@ component Delta inherits Caption {
     font-weight: 600;
 }
 
-component Action inherits Rectangle {
-    in property <string> label;
-    in property <bool> active;
-    in property <bool> enabled: true;
-    callback clicked();
-    min-height: 34px;
-    min-width: 56px;
-    background: root.active ? Theme.action : area.has-hover ? Theme.raised-hover : Theme.raised;
-    border-radius: 6px;
-    opacity: root.enabled ? 1 : 0.45;
-    Caption {
-        text: root.label;
-        color: root.active ? Theme.action-ink : Theme.text;
-        horizontal-alignment: center;
-        font-weight: 600;
-    }
-    area := TouchArea {
-        enabled: root.enabled;
-        mouse-cursor: pointer;
-        clicked => {root.clicked();}
-    }
-}
-
 component Socket inherits Rectangle {
     in property <Card> card;
     in property <int> slot;
@@ -104,12 +78,22 @@ component Socket inherits Rectangle {
                 font-family: "Chakra Petch"; font-weight: 600;
             }
         }
-        Caption {
-            text: root.empty ? "＋" : root.card.name;
-            color: root.empty ? (root.selected ? Theme.cursor : Theme.dim) : Theme.text;
-            font-weight: 700;
-            font-size: root.empty ? 24px : min(16px,root.width / 11);
-            horizontal-alignment: center;
+        HorizontalLayout {
+            spacing: 4px;
+            if !root.empty && root.card.icon.width > 0: Rectangle {
+                width: root.height >= 94px ? 32px : 20px;
+                Image {
+                    width: parent.width; height: self.width; source: root.card.icon;
+                    image-rendering: pixelated;
+                }
+            }
+            Caption {
+                text: root.empty ? "＋" : root.card.name;
+                color: root.empty ? (root.selected ? Theme.cursor : Theme.dim) : Theme.text;
+                font-weight: 700;
+                font-size: root.empty ? 24px : min(16px,root.width / 11);
+                horizontal-alignment: center;
+            }
         }
         if !root.empty: Caption {
             text: "HP " + root.card.hp + "   AP " + root.card.ap;
@@ -184,13 +168,23 @@ component Details inherits Rectangle {
             Caption {text: root.card.name; color: Theme.text; font-size: 17px; font-weight: 600;}
             Caption {text: root.card.japanese; horizontal-alignment: right; font-size: 13px;}
         }
-        Caption {text: root.card.stats; color: Theme.cursor; height: 21px;}
-        if root.card.action != "": Caption {
-            text: "专属攻击    " + root.card.action; color: Theme.secondary; height: 21px;
-        }
-        Text {
-            text: root.card.effect; color: Theme.text; font-size: 14px;
-            wrap: word-wrap; vertical-alignment: top;
+        HorizontalLayout {
+            spacing: 10px;
+            if root.card.art.width > 0: Image {
+                width: 88px; height: 77px; source: root.card.art;
+                image-rendering: pixelated;
+            }
+            VerticalLayout {
+                spacing: 2px;
+                Caption {text: root.card.stats; color: Theme.cursor; height: 21px;}
+                if root.card.action != "": Caption {
+                    text: "专属攻击    " + root.card.action; color: Theme.secondary; height: 21px;
+                }
+                Text {
+                    text: root.card.effect; color: Theme.text; font-size: 14px;
+                    wrap: word-wrap; vertical-alignment: top;
+                }
+            }
         }
     }
 }
@@ -219,6 +213,12 @@ export component Editor inherits Window {
     in property <bool> can-undo;
     in property <bool> can-redo;
     in property <string> file;
+    in property <string> directory;
+    in property <[string]> neighbors;
+    private property <bool> managing;
+    callback list-files();
+    callback browse(FileTask) -> string;
+    callback manage(FileRequest) -> string;
     in property <int> sort-key;
     in property <bool> reverse;
     private property <bool> choosing-navi: current == 0;
@@ -248,6 +248,10 @@ export component Editor inherits Window {
             Text {text: "SAITO"; color: Theme.cursor; font-size: 30px; font-family: "Chakra Petch"; font-weight: 700; vertical-alignment: center;}
             Text {text: "GP  /  程序卡组"; color: Theme.text; font-size: 23px; font-weight: 700; vertical-alignment: center;}
             Caption { horizontal-stretch: 1; text: root.file + (root.dirty ? "  •  未保存" : ""); horizontal-alignment: right; }
+            Action {
+                width: 104px; label: "卡组管理";
+                clicked => {root.moving = false; root.list-files(); root.managing = true;}
+            }
             Action {width: 72px; label: "撤销"; enabled: root.can-undo; clicked => { root.moving = false; root.history(false); }}
             Action {width: 72px; label: "重做"; enabled: root.can-redo; clicked => { root.moving = false; root.history(true); }}
             Action {width: 116px; label: "保存构筑"; active: true; clicked => { root.save(); }}
@@ -326,7 +330,7 @@ export component Editor inherits Window {
                         if search.text == "": Caption {x: 12px; text: "搜索中日文名称、效果、招式或编号"; width: parent.width - 24px;}
                         search := TextInput {
                             x: 12px; width: parent.width - 48px; height: parent.height;
-                            enabled: !root.confirm && !root.moving;
+                            enabled: !root.confirm && !root.moving && !root.managing;
                             color: Theme.text; font-size: 16px; single-line: true; vertical-alignment: center;
                             edited => {root.refresh();}
                         }
@@ -380,6 +384,10 @@ export component Editor inherits Window {
                                 Caption {
                                     width: 38px; text: chip.id < 10 ? "00" + chip.id : chip.id < 100 ? "0" + chip.id : "" + chip.id;
                                     color: Theme.muted; font-family: "Chakra Petch"; font-size: 17px; font-weight: 600;
+                                }
+                                if chip.icon.width > 0: Rectangle {
+                                    width: 32px;
+                                    Image {width: 32px; height: 32px; source: chip.icon; image-rendering: pixelated;}
                                 }
                                 VerticalLayout {
                                     padding-top: 7px; padding-bottom: 7px;
@@ -456,6 +464,23 @@ export component Editor inherits Window {
                 color: parent.candidate.issue == "" ? Theme.cursor : Theme.bad;
             }
         }
+    }
+    if root.managing: Manager {
+        enabled: !root.confirm;
+        dirty: root.dirty; current: root.file;
+        directory: root.directory; neighbors: root.neighbors;
+        browse(task) => {return root.browse(task);}
+        apply(req) => {
+            let error = root.manage(req);
+            if error == "" && (req.task == FileTask.open || req.task == FileTask.create) {
+                search.text = "";
+                root.element = -1;
+                root.only-fitting = false;
+                root.refresh();
+            }
+            return error;
+        }
+        close => {root.managing = false;}
     }
     in-out property <bool> confirm;
     callback discard();

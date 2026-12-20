@@ -22,6 +22,16 @@ fn payload(block: &[u8], file: u8) -> Option<&[u8]> {
 impl Deck {
     /// Import the equipped deck of one of the two files (zero-based).
     pub fn import_sram(catalog: &Catalog, sram: &[u8], file: u8) -> Result<Self, Error> {
+        Self::import_sram_deck(catalog, sram, file, None)
+    }
+
+    /// File and optional deck index are zero-based. None selects the equipped deck.
+    pub fn import_sram_deck(
+        catalog: &Catalog,
+        sram: &[u8],
+        file: u8,
+        deck: Option<u8>,
+    ) -> Result<Self, Error> {
         if sram.len() != BLOCK * 4 || file > 1 {
             return Err(Error::Save);
         }
@@ -32,7 +42,7 @@ impl Deck {
                 payload(&sram[start..start + BLOCK], file)
             })
             .ok_or(Error::Save)?;
-        let index = usize::from(data[DECKS + 3 * STRIDE]);
+        let index = usize::from(deck.unwrap_or(data[DECKS + 3 * STRIDE]));
         if index >= 3 {
             return Err(Error::Save);
         }
