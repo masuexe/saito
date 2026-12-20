@@ -132,13 +132,11 @@ local rules: Rules = {
         end,
         folder_check = folder.check,
         folder_view = folder.view,
-        overview = function(side: number): SetupOverview?
-            local key = battle.navi(side).navi.id :: string
+        overview = function(_side: number): SetupOverview?
             return {
                 abilities = {},
                 bugs = {},
                 lists = {},
-                charge_shot = { name = "charge_shot." .. (if key == "megaman" then "buster" else key) },
             }
         end,
     },
