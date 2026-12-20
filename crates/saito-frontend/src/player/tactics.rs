@@ -69,6 +69,17 @@ fn target_direction(current: u8, goal: u8, count: u8) -> u16 {
     best_dir
 }
 
+pub(super) fn can_back(st: &TacticsSideState) -> bool {
+    match st.phase {
+        TacticsPhase::Target => st.mask & 1 == 0,
+        TacticsPhase::Distance
+        | TacticsPhase::ChipInfo { .. }
+        | TacticsPhase::OpponentPrompt { .. }
+        | TacticsPhase::RunMessage { .. } => true,
+        TacticsPhase::Opening { .. } | TacticsPhase::Closing { .. } | TacticsPhase::Waiting => false,
+    }
+}
+
 pub(super) fn active(renderer: &Renderer, st: &TacticsSideState) -> bool {
     renderer.tactics_targets().iter().any(|&(choice, _)| index(st, choice).is_some())
 }
@@ -78,8 +89,14 @@ pub(super) fn at(renderer: &Renderer, st: &TacticsSideState, x: i32, y: i32) -> 
 }
 
 #[derive(Clone, Copy)]
+enum Action {
+    Choice(Choice),
+    Back,
+}
+
+#[derive(Clone, Copy)]
 struct Request {
-    choice: Choice,
+    action: Action,
     confirm: bool,
 }
 
@@ -107,8 +124,8 @@ impl Input {
     /// The local arrow follows the pointer while the ordinary direction
     /// inputs catch up. The battle and replay still see the same buttons.
     pub(super) fn distance_preview(&self) -> Option<u8> {
-        match self.request?.choice {
-            Choice::Distance(d) => Some(d),
+        match self.request?.action {
+            Action::Choice(Choice::Distance(d)) => Some(d),
             _ => None,
         }
     }
@@ -116,46 +133,86 @@ impl Input {
     /// The local target cursor, reticle and highlight follow the pointer
     /// while the ordinary direction inputs catch up.
     pub(super) fn target_preview(&self) -> Option<ObjectRef> {
-        match self.request?.choice {
-            Choice::Target(obj) => Some(obj),
+        match self.request?.action {
+            Action::Choice(Choice::Target(obj)) => Some(obj),
             _ => None,
         }
     }
 
+    pub(super) fn has_back(&self) -> bool {
+        matches!(self.request, Some(Request { action: Action::Back, .. }))
+    }
+
+    /// Queue a `B` (cancel / go back) input if the current Tactics sub-menu accepts it.
+    pub(super) fn back(&mut self, st: &TacticsSideState) -> bool {
+        if !can_back(st) {
+            return false;
+        }
+        if self.request.is_some_and(|r| r.confirm) {
+            return true;
+        }
+        self.request = Some(Request { action: Action::Back, confirm: true });
+        self.first = 0;
+        self.wheel = 0.0;
+        self.stale_page_hover = false;
+        true
+    }
+
     pub(super) fn point(&mut self, pointer: &mut ScreenPointer, e: PointerEvent, st: &TacticsSideState, renderer: &Renderer) {
-        let choice = at(renderer, st, e.x.floor() as i32, e.y.floor() as i32);
+        let (px, py) = (e.x.floor() as i32, e.y.floor() as i32);
+        let choice = at(renderer, st, px, py);
+        let in_viewport = renderer.tactics_viewport().is_some_and(|r| r.contains(px, py));
+        let in_menu = renderer.tactics_menu_rect().is_some_and(|r| r.contains(px, py));
+        let blank_back = choice.is_none() && in_viewport && !in_menu && can_back(st);
         // ScreenPointer handles press, slide-off and release. Only the slot
         // identity matters here. No gesture reaches the custom-screen layer.
-        let slot = choice.and_then(|c| index(st, c).map(|i| match c {
-            Choice::Chip(_) | Choice::CloseChip => Target::Pick(i),
-            Choice::TargetPage(_) => Target::Form(i),
-            _ => Target::Slot(i),
-        }));
+        let slot = if let Some(c) = choice {
+            index(st, c).map(|i| match c {
+                Choice::Chip(_) | Choice::CloseChip => Target::Pick(i),
+                Choice::TargetPage(_) => Target::Form(i),
+                _ => Target::Slot(i),
+            })
+        } else if blank_back {
+            Some(Target::FormExit)
+        } else {
+            None
+        };
         let gesture = pointer.event(e, |_, _| slot);
         if self.request.is_some_and(|r| r.confirm) {
             return;
         }
         match (gesture, choice) {
+            (Some(Gesture::Click(Some(Target::FormExit))), None) if blank_back => {
+                self.back(st);
+            }
+            (Some(Gesture::Describe(_) | Gesture::TakeBack), Some(choice @ (Choice::Chip(_) | Choice::CloseChip))) if in_viewport => {
+                self.request = Some(Request { action: Action::Choice(choice), confirm: true });
+                self.wheel = 0.0;
+                self.stale_page_hover = false;
+            }
+            (Some(Gesture::Describe(_) | Gesture::TakeBack), _) if in_viewport => {
+                self.back(st);
+            }
             (Some(Gesture::Click(Some(_))), Some(Choice::TargetPage(delta))) => {
                 if let Some(target) = page_step_target(st, self.target_preview(), delta) {
-                    self.request = Some(Request { choice: Choice::Target(target), confirm: false });
+                    self.request = Some(Request { action: Action::Choice(Choice::Target(target)), confirm: false });
                     self.wheel = 0.0;
                     self.stale_page_hover = true;
                     pointer.clear_over();
                 }
             }
             (Some(Gesture::Click(Some(_))), Some(choice)) => {
-                self.request = Some(Request { choice, confirm: true });
+                self.request = Some(Request { action: Action::Choice(choice), confirm: true });
                 self.wheel = 0.0;
                 self.stale_page_hover = false;
             }
             (Some(Gesture::Over(_)), Some(choice @ Choice::Target(_))) if e.kind == PointerKind::Moved => {
                 if !self.stale_page_hover {
-                    self.request = Some(Request { choice, confirm: false });
+                    self.request = Some(Request { action: Action::Choice(choice), confirm: false });
                 }
             }
             (Some(Gesture::Over(_)), Some(choice @ Choice::Distance(_))) if e.kind == PointerKind::Moved => {
-                self.request = Some(Request { choice, confirm: false });
+                self.request = Some(Request { action: Action::Choice(choice), confirm: false });
             }
             // Leaving a target or ruler keeps the last indicated choice, even
             // halfway through a multi-step move.
@@ -182,7 +239,7 @@ impl Input {
             return false;
         };
         let (px, py) = (x.floor() as i32, y.floor() as i32);
-        if px < rect.x || px >= rect.x + rect.w || py < rect.y || py >= rect.y + rect.h {
+        if !rect.contains(px, py) {
             self.wheel = 0.0;
             return false;
         }
@@ -194,7 +251,7 @@ impl Input {
         let delta = if self.wheel < 0.0 { 1 } else { -1 };
         self.wheel = 0.0;
         if let Some(target) = page_step_target(st, self.target_preview(), delta) {
-            self.request = Some(Request { choice: Choice::Target(target), confirm: false });
+            self.request = Some(Request { action: Action::Choice(Choice::Target(target)), confirm: false });
             self.stale_page_hover = true;
             pointer.clear_over();
         }
@@ -204,7 +261,7 @@ impl Input {
     /// R opens the current chip first. Only this request needs to survive
     /// the change of menu so it can step to the clicked slot.
     pub(super) fn switching_chip(&self, slot: u8) -> bool {
-        matches!(self.request, Some(Request { choice: Choice::Chip(goal), .. }) if goal != slot)
+        matches!(self.request, Some(Request { action: Action::Choice(Choice::Chip(goal)), .. }) if goal != slot)
     }
 
     /// Only commit this plan when the driver accepts the tick. Tactics
@@ -214,7 +271,21 @@ impl Input {
         // distance, even if the underlying menu hasn't reached it yet.
         let fresh_a = held == keys::A && !self.phys_a_held && st.joypad.held & keys::A == 0;
         self.phys_a_held = held & keys::A != 0;
-        if fresh_a && let Some(Request { choice: Choice::Distance(_) | Choice::Target(_), confirm }) = &mut self.request {
+        if self.has_back() {
+            if !can_back(st) {
+                self.request = None;
+            } else if self.wait != 0 {
+                self.wait -= 1;
+                return 0;
+            } else if st.joypad.held & keys::B != 0 {
+                return 0;
+            } else {
+                self.request = None;
+                self.wait = delay();
+                return keys::B;
+            }
+        }
+        if fresh_a && let Some(Request { action: Action::Choice(Choice::Distance(_) | Choice::Target(_)), confirm }) = &mut self.request {
             *confirm = true;
         } else if held != 0 {
             self.request = None;
@@ -230,12 +301,19 @@ impl Input {
         }
         let first = std::mem::take(&mut self.first);
         let Some(request) = self.request else { return 0 };
-        let Some(goal) = index(st, request.choice) else {
+        let Action::Choice(choice) = request.action else {
             self.request = None;
             return 0;
         };
-        let direction = match request.choice {
+        let Some(goal) = index(st, choice) else {
+            self.request = None;
+            return 0;
+        };
+        let direction = match choice {
             Choice::CloseChip => {
+                if st.joypad.held & keys::B != 0 {
+                    return 0;
+                }
                 self.request = None;
                 self.wait = delay();
                 return keys::B;

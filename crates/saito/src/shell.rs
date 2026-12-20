@@ -2120,8 +2120,9 @@ impl App {
         self.settle();
     }
 
-    /// Android system Back button / gesture: opens the battle menu in-fight, dismisses overlays/edits/sub-views
-    /// or returns to the main menu, and returns `false` at the root menu so Android can move the task to background.
+    /// Android system Back button / gesture: steps back in EXE4.5 Tactics when supported, opens the battle menu
+    /// in-fight, dismisses overlays/edits/sub-views or returns to the main menu, and returns `false` at the root
+    /// menu so Android can move the task to background.
     #[cfg_attr(not(target_os = "android"), allow(dead_code))]
     pub fn system_back(&mut self) -> bool {
         self.shell.finish_swap();
@@ -2137,7 +2138,22 @@ impl App {
             let shell_ui = ui.global::<saito_ui::Shell>();
             (shell_ui.get_versus(), shell_ui.get_loading())
         };
-        match decide_system_back(self.shell.battle_has_keys(), has_overlay, versus, loading, self.shell.screen) {
+        let battle_has_keys = self.shell.battle_has_keys();
+        let tactics_back = if battle_has_keys && !self.shell.keys_kept() {
+            self.shell
+                .battle
+                .as_ref()
+                .map_or(saito_frontend::player::TacticsBack::Unhandled, |b| b.stage.player.tactics_back_state())
+        } else {
+            saito_frontend::player::TacticsBack::Unhandled
+        };
+        match decide_system_back(battle_has_keys, tactics_back, has_overlay, versus, loading, self.shell.screen) {
+            SystemBackAction::TacticsBack => {
+                if let Some(b) = self.shell.battle.as_mut() {
+                    b.stage.player.press_tactics_back();
+                }
+                true
+            }
             SystemBackAction::OpenBattleMenu => {
                 self.shell.open_menu();
                 self.settle();
@@ -2560,9 +2576,9 @@ impl App {
             let full = self.shell.battle.as_ref().is_some_and(|b| b.full);
             let ui = self.shell.ui();
             let shell = ui.global::<saito_ui::Shell>();
-            // A bound left button must not send A on press before Slint
-            // can confirm the chosen Tactics row or distance on release.
-            let tactics_click = button == MouseButton::Left && shell.get_screen_pointer()
+            // Bound left/right mouse buttons must not fire battle inputs while
+            // Slint's pointer handler owns Tactics clicks and right-click back.
+            let tactics_click = matches!(button, MouseButton::Left | MouseButton::Right) && shell.get_screen_pointer()
                 && self.shell.battle.as_ref().is_some_and(|b| b.stage.player.battle().tactics.is_some());
             if !self.shell.keys_kept() && !custom_open && !tactics_click && !shell.get_connection_open() && (full || self.shell.in_battle_picture()) {
                 self.shell.keys.mouse(&self.shell.bindings, button, true, now);
@@ -3429,6 +3445,7 @@ impl App {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(not(target_os = "android"), allow(dead_code))]
 enum SystemBackAction {
+    TacticsBack,
     OpenBattleMenu,
     Back,
     Ignore,
@@ -3436,9 +3453,20 @@ enum SystemBackAction {
 }
 
 #[cfg_attr(not(target_os = "android"), allow(dead_code))]
-fn decide_system_back(battle_has_keys: bool, has_overlay: bool, versus: bool, loading: bool, screen: ScreenId) -> SystemBackAction {
+fn decide_system_back(
+    battle_has_keys: bool,
+    tactics_back: saito_frontend::player::TacticsBack,
+    has_overlay: bool,
+    versus: bool,
+    loading: bool,
+    screen: ScreenId,
+) -> SystemBackAction {
     if battle_has_keys {
-        SystemBackAction::OpenBattleMenu
+        match tactics_back {
+            saito_frontend::player::TacticsBack::Back => SystemBackAction::TacticsBack,
+            saito_frontend::player::TacticsBack::Busy => SystemBackAction::Ignore,
+            saito_frontend::player::TacticsBack::Unhandled => SystemBackAction::OpenBattleMenu,
+        }
     } else if has_overlay {
         SystemBackAction::Back
     } else if versus {
@@ -3502,14 +3530,17 @@ mod tests {
 
     #[test]
     fn system_back_routing_matches_screen_and_overlay_state() {
-        assert_eq!(decide_system_back(true, false, false, false, ScreenId::Play), SystemBackAction::OpenBattleMenu);
-        assert_eq!(decide_system_back(false, true, false, false, ScreenId::Menu), SystemBackAction::Back);
-        assert_eq!(decide_system_back(false, true, false, true, ScreenId::Menu), SystemBackAction::Back);
-        assert_eq!(decide_system_back(false, false, true, false, ScreenId::Play), SystemBackAction::Ignore);
-        assert_eq!(decide_system_back(false, false, false, true, ScreenId::Menu), SystemBackAction::Background);
-        assert_eq!(decide_system_back(false, false, false, false, ScreenId::Menu), SystemBackAction::Background);
+        use saito_frontend::player::TacticsBack;
+        assert_eq!(decide_system_back(true, TacticsBack::Back, false, false, false, ScreenId::Play), SystemBackAction::TacticsBack);
+        assert_eq!(decide_system_back(true, TacticsBack::Busy, false, false, false, ScreenId::Play), SystemBackAction::Ignore);
+        assert_eq!(decide_system_back(true, TacticsBack::Unhandled, false, false, false, ScreenId::Play), SystemBackAction::OpenBattleMenu);
+        assert_eq!(decide_system_back(false, TacticsBack::Unhandled, true, false, false, ScreenId::Menu), SystemBackAction::Back);
+        assert_eq!(decide_system_back(false, TacticsBack::Unhandled, true, false, true, ScreenId::Menu), SystemBackAction::Back);
+        assert_eq!(decide_system_back(false, TacticsBack::Unhandled, false, true, false, ScreenId::Play), SystemBackAction::Ignore);
+        assert_eq!(decide_system_back(false, TacticsBack::Unhandled, false, false, true, ScreenId::Menu), SystemBackAction::Background);
+        assert_eq!(decide_system_back(false, TacticsBack::Unhandled, false, false, false, ScreenId::Menu), SystemBackAction::Background);
         for screen in [ScreenId::Play, ScreenId::Practice, ScreenId::Builds, ScreenId::Replays, ScreenId::Settings] {
-            assert_eq!(decide_system_back(false, false, false, false, screen), SystemBackAction::Back, "{screen:?}");
+            assert_eq!(decide_system_back(false, TacticsBack::Unhandled, false, false, false, screen), SystemBackAction::Back, "{screen:?}");
         }
     }
 

@@ -460,7 +460,7 @@ pub fn tick_tactics(b: &mut Battle) {
                     } else {
                         b.sound_for(side, SoundRole::Refused);
                     }
-                } else if pressed & keys::L != 0 {
+                } else if pressed & keys::L != 0 && !b.setup.host_keys.run {
                     st.chatbox = Some(run_message_chatbox(b, side));
                     st.phase = TacticsPhase::RunMessage { return_to_target: true };
                 }
@@ -507,7 +507,7 @@ pub fn tick_tactics(b: &mut Battle) {
                     } else {
                         b.sound_for(side, SoundRole::Refused);
                     }
-                } else if pressed & keys::L != 0 {
+                } else if pressed & keys::L != 0 && !b.setup.host_keys.run {
                     st.chatbox = Some(run_message_chatbox(b, side));
                     st.phase = TacticsPhase::RunMessage { return_to_target: false };
                 }

@@ -57,6 +57,10 @@ impl Rect {
     pub fn is_empty(self) -> bool {
         self.w <= 0 || self.h <= 0
     }
+
+    pub fn contains(self, x: i32, y: i32) -> bool {
+        x >= self.x && x < self.x + self.w && y >= self.y && y < self.y + self.h
+    }
 }
 
 /// Where a string sits in its box.

@@ -159,6 +159,18 @@ pub type RoundResolver = Box<dyn FnMut(RoundContext) -> RoundLook + Send>;
 
 const CHIP_CONTROLS: u16 = keys::A | keys::B | keys::LEFT | keys::RIGHT | keys::UP | keys::DOWN | keys::SELECT | keys::START;
 
+/// How a host system-back action (such as Android's Back button or gesture)
+/// should interact with an active EXE4.5 Tactics menu.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TacticsBack {
+    /// The current Tactics sub-menu accepts `B` (cancel / go back).
+    Back,
+    /// The Tactics window is mid-open/close animation; absorb stray taps.
+    Busy,
+    /// Not in a back-able Tactics state; let the host handle Back (e.g. pause menu).
+    Unhandled,
+}
+
 #[derive(Clone, Copy)]
 enum ChipAction {
     Hover(u8),
@@ -832,6 +844,43 @@ impl Player {
         false
     }
 
+    /// How a host system-back action should interact with the local player's
+    /// active EXE4.5 Tactics menu right now.
+    pub fn tactics_back_state(&self) -> TacticsBack {
+        let side = self.session.battle.setup.local_side;
+        if self.paused || self.held || self.session.driver.layers()[side as usize & 1].is_none() {
+            return TacticsBack::Unhandled;
+        }
+        let Some(st) = self.local_tactics() else {
+            return TacticsBack::Unhandled;
+        };
+        if tactics::can_back(st) {
+            TacticsBack::Back
+        } else if matches!(
+            st.phase,
+            saito_battle::tactics::TacticsPhase::Opening { .. }
+                | saito_battle::tactics::TacticsPhase::Closing { .. }
+        ) {
+            TacticsBack::Busy
+        } else {
+            TacticsBack::Unhandled
+        }
+    }
+
+    /// Send a `B` (cancel / go back) press to the local player's active EXE4.5
+    /// Tactics menu when its current sub-menu accepts it. Returns `true` if
+    /// Tactics consumed the back action.
+    pub fn press_tactics_back(&mut self) -> bool {
+        if self.tactics_back_state() != TacticsBack::Back {
+            return false;
+        }
+        let side = self.session.battle.setup.local_side;
+        let Some(st) = self.session.battle.tactics.as_ref().map(|t| &t.sides[side as usize & 1]) else {
+            return false;
+        };
+        self.tactics_input.back(st)
+    }
+
     /// Whether the pointer is over a chip, Tactics or custom screen target in
     /// the last frame drawn, a host's cue for a hand cursor.
     pub fn pointer_on_target(&self) -> bool {
@@ -891,7 +940,10 @@ impl Player {
         };
         let mut tactics_input = self.tactics_input;
         let phase = self.local_tactics().map(|st| st.phase);
-        let eff_buttons = if let Some(st) = self.local_tactics().filter(|st| live_control && tactics::active(&self.renderer, st)) {
+        let eff_buttons = if let Some(st) = self
+            .local_tactics()
+            .filter(|st| live_control && (tactics::active(&self.renderer, st) || tactics_input.has_back()))
+        {
             tactics_input.buttons(st, eff_buttons, || self.pointer_delay(local_side))
         } else {
             eff_buttons
@@ -2012,6 +2064,236 @@ mod tests {
         }
         assert!(p.battle().tactics.is_none());
         assert_eq!(p.battle().real_op_tactics[0].distance, 1);
+    }
+
+    #[test]
+    fn tactics_blank_click_right_click_and_system_back() {
+        use crate::pointer::{PointerButton, PointerEvent, PointerKind::*};
+        use saito_battle::tactics::TacticsPhase;
+
+        let click = |p: &mut Player, x, y| {
+            for kind in [Down, Up] {
+                p.point(PointerEvent { kind, button: PointerButton::Primary, x, y });
+            }
+        };
+        let right_click = |p: &mut Player, x, y| {
+            p.point(PointerEvent { kind: Down, button: PointerButton::Secondary, x, y });
+            p.point(PointerEvent { kind: Up, button: PointerButton::Secondary, x, y });
+        };
+        let wait_battle = |p: &mut Player| {
+            for _ in 0..80 {
+                if p.battle().tactics.is_none() {
+                    return;
+                }
+                assert!(p.tick(0));
+            }
+            panic!("tactics did not close back to battle");
+        };
+
+        for delay in [0, 3] {
+            // 1. Opening chained Target (`mask == 3`): B is refused by BR4J, so blank clicks,
+            //    non-chip right-clicks, and system back stay silent/unhandled.
+            let mut p = operation_player(delay);
+            wait_for_tactics(&mut p, TacticsPhase::Target);
+            assert_eq!(p.local_tactics().unwrap().mask, 3);
+            assert_eq!(p.tactics_back_state(), TacticsBack::Unhandled);
+            assert!(!p.press_tactics_back());
+
+            // Hovering empty battlefield shows arrow cursor, not hand.
+            p.point(PointerEvent { kind: Moved, button: PointerButton::Primary, x: 300.0, y: 20.0 });
+            assert!(!p.pointer_on_target());
+            click(&mut p, 300.0, 20.0);
+            right_click(&mut p, 300.0, 20.0);
+            for _ in 0..10 {
+                assert!(p.tick(0));
+                assert_eq!(p.last_effective_buttons() & keys::B, 0);
+            }
+            assert_eq!(p.local_tactics().unwrap().phase, TacticsPhase::Target);
+
+            // Right-clicking a bottom chip slot still inspects it, and right-clicking closes it.
+            right_click(&mut p, 80.0, 192.0);
+            wait_for_tactics(&mut p, TacticsPhase::ChipInfo { slot: 0, return_to_target: true });
+            assert_eq!(p.tactics_back_state(), TacticsBack::Back);
+            right_click(&mut p, 300.0, 20.0);
+            wait_for_tactics(&mut p, TacticsPhase::Target);
+
+            // Confirm Target -> chained Distance (`mask == 3`).
+            click(&mut p, 36.0, 81.0);
+            wait_for_tactics(&mut p, TacticsPhase::Distance);
+            assert_eq!(p.tactics_back_state(), TacticsBack::Back);
+
+            // Blank click inside the left Tactics panel, or dragging across the panel border, must NOT go back.
+            click(&mut p, 28.0, 46.0);
+            click(&mut p, 108.0, 130.0);
+            click(&mut p, -1.0, 10.0);
+            p.point(PointerEvent { kind: Down, button: PointerButton::Primary, x: 40.0, y: 40.0 });
+            p.point(PointerEvent { kind: Moved, button: PointerButton::Primary, x: 300.0, y: 40.0 });
+            p.point(PointerEvent { kind: Up, button: PointerButton::Primary, x: 300.0, y: 40.0 });
+            p.point(PointerEvent { kind: Down, button: PointerButton::Primary, x: 300.0, y: 40.0 });
+            p.point(PointerEvent { kind: Moved, button: PointerButton::Primary, x: 40.0, y: 40.0 });
+            p.point(PointerEvent { kind: Up, button: PointerButton::Primary, x: 40.0, y: 40.0 });
+            for _ in 0..10 {
+                assert!(p.tick(0));
+                assert_eq!(p.last_effective_buttons() & keys::B, 0);
+            }
+            assert_eq!(p.local_tactics().unwrap().phase, TacticsPhase::Distance);
+
+            // Blank click outside the Tactics panel returns to Target.
+            p.point(PointerEvent { kind: Moved, button: PointerButton::Primary, x: 300.0, y: 20.0 });
+            assert!(!p.pointer_on_target());
+            click(&mut p, 300.0, 20.0);
+            // Mid-closing animation absorbs stray system-back taps (`Busy`).
+            for _ in 0..10 {
+                assert!(p.tick(0));
+                if matches!(p.local_tactics().map(|s| s.phase), Some(TacticsPhase::Closing { .. })) {
+                    assert_eq!(p.tactics_back_state(), TacticsBack::Busy);
+                    assert!(!p.press_tactics_back());
+                    break;
+                }
+            }
+            wait_for_tactics(&mut p, TacticsPhase::Target);
+
+            // Re-enter Distance, verify right-click over the menu panel returns to Target.
+            click(&mut p, 36.0, 81.0);
+            wait_for_tactics(&mut p, TacticsPhase::Distance);
+            right_click(&mut p, 40.0, 100.0);
+            wait_for_tactics(&mut p, TacticsPhase::Target);
+
+            // Re-enter Distance, inspect a chip, then use Android system back twice:
+            // ChipInfo -> Distance -> Target.
+            click(&mut p, 36.0, 81.0);
+            wait_for_tactics(&mut p, TacticsPhase::Distance);
+            click(&mut p, 80.0, 192.0);
+            wait_for_tactics(&mut p, TacticsPhase::ChipInfo { slot: 0, return_to_target: false });
+            assert!(p.press_tactics_back());
+            wait_for_tactics(&mut p, TacticsPhase::Distance);
+            assert!(p.press_tactics_back());
+            wait_for_tactics(&mut p, TacticsPhase::Target);
+
+            // Finish opening Tactics to enter live Real Operation battle (past the BATTLE START banner).
+            click(&mut p, 36.0, 81.0);
+            wait_for_tactics(&mut p, TacticsPhase::Distance);
+            click(&mut p, 48.0, 100.0);
+            wait_battle(&mut p);
+            for _ in 0..300 {
+                if p.battle().round.battle_time > 5 {
+                    break;
+                }
+                assert!(p.tick(0));
+            }
+            assert!(p.battle().round.battle_time > 5);
+            assert_eq!(p.tactics_back_state(), TacticsBack::Unhandled);
+
+            // 2. Mid-battle standalone Target (`mask == 2`, opened with UP):
+            //    blank click outside panel, right-click, and system back all cancel back to battle.
+            for mode in 0..3 {
+                assert!(p.tick(keys::UP));
+                wait_for_tactics(&mut p, TacticsPhase::Target);
+                assert_eq!(p.local_tactics().unwrap().mask, 2);
+                assert_eq!(p.tactics_back_state(), TacticsBack::Back);
+                // Dead space inside the left panel (below the last target row) must not cancel.
+                click(&mut p, 40.0, 124.0);
+                for _ in 0..8 {
+                    assert!(p.tick(0));
+                }
+                assert_eq!(p.local_tactics().unwrap().phase, TacticsPhase::Target);
+                match mode {
+                    0 => click(&mut p, 300.0, 20.0),
+                    1 => right_click(&mut p, 40.0, 81.0),
+                    _ => assert!(p.press_tactics_back()),
+                }
+                wait_battle(&mut p);
+                for _ in 0..5 {
+                    assert!(p.tick(0));
+                }
+            }
+
+            // 3. Mid-battle standalone Distance (`mask == 1`, opened with DOWN):
+            //    cancelling restores the snapshot distance, even while DOWN stays held.
+            let before_dist = p.battle().real_op_tactics[0].distance;
+            for mode in 0..3 {
+                assert!(p.tick(keys::DOWN));
+                wait_for_tactics(&mut p, TacticsPhase::Distance);
+                assert_eq!(p.local_tactics().unwrap().mask, 1);
+                // Hover another distance before cancelling to verify preview is overridden.
+                p.point(PointerEvent { kind: Moved, button: PointerButton::Primary, x: 80.0, y: 100.0 });
+                assert!(p.tick(0));
+                match mode {
+                    0 => {
+                        click(&mut p, 300.0, 20.0);
+                        wait_battle(&mut p);
+                    }
+                    1 => {
+                        assert!(p.press_tactics_back());
+                        wait_battle(&mut p);
+                    }
+                    _ => {
+                        // Holding DOWN while triggering right-click or system back must not discard Back.
+                        right_click(&mut p, 40.0, 100.0);
+                        for _ in 0..80 {
+                            if p.battle().tactics.is_none() {
+                                break;
+                            }
+                            assert!(p.tick(keys::DOWN));
+                        }
+                        assert!(p.battle().tactics.is_none());
+                    }
+                }
+                assert_eq!(p.battle().real_op_tactics[0].distance, before_dist);
+                for _ in 0..5 {
+                    assert!(p.tick(0));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn tactics_system_back_handles_opponent_prompt_and_host_run_key() {
+        use saito_battle::tactics::{TacticsPhase, TacticsScreenState};
+
+        // Matches with `HostKeys::run` silence L (no run message) in both Target and Distance.
+        let mut p = operation_player(0);
+        wait_for_tactics(&mut p, TacticsPhase::Target);
+        assert!(p.battle().setup.host_keys.run);
+        assert!(p.tick(keys::L));
+        assert_eq!(p.local_tactics().unwrap().phase, TacticsPhase::Target);
+
+        // When `host_keys.run` is off (console recording), L opens RunMessage and system back dismisses it.
+        p.session.battle.setup.host_keys.run = false;
+        assert!(p.tick(0));
+        assert!(p.tick(keys::L));
+        for _ in 0..10 {
+            if matches!(p.local_tactics().map(|s| s.phase), Some(TacticsPhase::RunMessage { .. })) {
+                break;
+            }
+            assert!(p.tick(0));
+        }
+        assert!(matches!(p.local_tactics().map(|s| s.phase), Some(TacticsPhase::RunMessage { return_to_target: true })));
+        assert_eq!(p.tactics_back_state(), TacticsBack::Back);
+        for _ in 0..4 {
+            if p.local_tactics().is_some_and(|s| s.phase == TacticsPhase::Target) {
+                break;
+            }
+            assert!(p.press_tactics_back());
+            for _ in 0..10 {
+                assert!(p.tick(0));
+                if p.local_tactics().is_some_and(|s| s.phase == TacticsPhase::Target) {
+                    break;
+                }
+            }
+        }
+        assert_eq!(p.local_tactics().unwrap().phase, TacticsPhase::Target);
+
+        // OpponentPrompt: system back selects No (Waiting) and exits when opponent finishes.
+        let mut p = operation_bar(0);
+        p.session.battle.tactics = Some(TacticsScreenState::open(&p.session.battle, 0b1100));
+        p.session.battle.fight.state = saito_battle::battle::fight::TACTICS;
+        assert!(matches!(p.local_tactics().map(|s| s.phase), Some(TacticsPhase::OpponentPrompt { .. })));
+        assert_eq!(p.tactics_back_state(), TacticsBack::Back);
+        assert!(p.press_tactics_back());
+        assert!(p.tick(0));
+        assert_eq!(p.local_tactics().map(|s| s.phase), Some(TacticsPhase::Waiting));
+        assert_eq!(p.tactics_back_state(), TacticsBack::Unhandled);
     }
 
     #[test]
