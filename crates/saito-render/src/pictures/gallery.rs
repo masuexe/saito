@@ -28,6 +28,8 @@ fn render_page(raw: &[u8], key: &str) -> Option<Image> {
         "punk" | "bassgs" => Some((405, 64, 1108, 952)),
         "leadraid" => Some((569, 319, 808, 626)),
         "chaoslrd" => Some((577, 318, 784, 630)),
+        "beastout-gregar" => Some((833, 423, 250, 212)),
+        "beastout-falzar" => Some((881, 431, 284, 240)),
         _ => None,
     };
     if let Some((x, y, w, h)) = rect {
@@ -307,14 +309,15 @@ fn extend_helmet(margin: &mut [Pixel], first: &[Pixel]) {
 // and normalize each footprint at the image boundary, never sampling the frame.
 fn weights(input: usize, output: usize) -> Vec<Vec<(usize, f64)>> {
     let scale = input as f64 / output as f64;
+    let support = scale.max(1.0);
     (0..output)
         .map(|i| {
             let center = (i as f64 + 0.5) * scale - 0.5;
-            let start = (center - 2. * scale).ceil() as usize;
-            let end = ((center + 2. * scale).floor() as usize + 1).min(input);
+            let start = (center - 2. * support).ceil().max(0.0) as usize;
+            let end = ((center + 2. * support).floor() as isize + 1).clamp(0, input as isize) as usize;
             let mut taps: Vec<_> = (start..end)
                 .map(|j| {
-                    let x = (j as f64 - center).abs() / scale;
+                    let x = (j as f64 - center).abs() / support;
                     let w = if x < 1. {
                         (21. * x - 36.) * x * x + 16.
                     } else {
@@ -405,6 +408,8 @@ mod tests {
             ("bassgs", 405, 64, 1108, 952),
             ("leadraid", 569, 319, 808, 626),
             ("chaoslrd", 577, 318, 784, 630),
+            ("beastout-gregar", 833, 423, 250, 212),
+            ("beastout-falzar", 881, 431, 284, 240),
         ] {
             let mut page = vec![0; 1920 * 1080 * 3];
             for row in y..y + h {
@@ -419,6 +424,30 @@ mod tests {
             assert_eq!((image.width, image.height), (512, 432));
             assert!(image.rgba.chunks_exact(4).all(|p| p == [200, 200, 200, 255]), "{key}");
         }
+    }
+
+    #[test]
+    fn upscaling_gallery_crops_interpolates_smoothly() {
+        let mut ramp = vec![[0, 0, 0, 255]; 250 * 212];
+        for y in 0..212 {
+            for x in 0..250 {
+                let v = (x * 255 / 249) as u8;
+                ramp[y * 250 + x] = [v, v, v, 255];
+            }
+        }
+        let out = resize(&ramp, 250, 212);
+        assert_eq!((out.width, out.height), (512, 432));
+        let row = &out.rgba[216 * 512 * 4..217 * 512 * 4];
+        let mut diffs = 0usize;
+        for pair in row.chunks_exact(4).collect::<Vec<_>>().windows(2) {
+            assert_eq!(pair[0][3], 255);
+            assert!(pair[1][0] >= pair[0][0], "monotonic ramp: {} -> {}", pair[0][0], pair[1][0]);
+            assert!(pair[1][0] - pair[0][0] <= 2, "no staircasing jump: {} -> {}", pair[0][0], pair[1][0]);
+            if pair[1][0] > pair[0][0] {
+                diffs += 1;
+            }
+        }
+        assert!(diffs >= 200, "smoothly interpolated across output width (steps={diffs})");
     }
 
     #[test]
