@@ -136,13 +136,17 @@ const REMEMBERED_WATCH_INPUTS: &str = "play.watch-inputs";
 const REMEMBERED_RANDOM_BATTLE: &str = "play.random-battle";
 const REMEMBERED_SUN_ENABLED: &str = "play.sun-enabled";
 const REMEMBERED_DS_SHOUT_MAX_ONLY: &str = "play.ds-shout-max-only";
-const REMEMBERED_CUT_IN_ENABLED: &str = "play.cut-in-enabled";
 const REMEMBERED_PRISM_FLASH: &str = "play.prism-flash";
 const REMEMBERED_BALLOON_999: &str = "play.balloon-999";
 const REMEMBERED_DIMMING_COUNTER: &str = "play.dimming-counter";
 const REMEMBERED_STAGE_WEIGHT_CLASS: &str = "play.stage-weight-class";
 const REMEMBERED_TOURNAMENT_INTRO: &str = "play.tournament-intro";
 const UNLIMITED: &str = "unlimited";
+
+// Preserve the original EXE2 key without inheriting its value in EXE1.
+fn remembered_cut_in(game: &str) -> &'static str {
+    if saito_match::capabilities::for_game(game).legacy_cut_in { "play.cut-in-enabled.exe1" } else { "play.cut-in-enabled" }
+}
 
 fn remembered_abd_mode(game: &str) -> String {
     format!("play.abd-mode.{game}")
@@ -327,7 +331,7 @@ struct Live {
     all_guard_disabled: bool,
     /// EXE5 Legacy Collection Light MegaMan dimming dark chip cut-in fix.
     dark_cut_in_fix: bool,
-    /// EXE2 screen-dimming Cut-In rule (`false` = Original, `true` = Cut-In).
+    /// EXE1/EXE2 screen-dimming Cut-In rule (`false` = Original, `true` = Cut-In).
     cut_in_enabled: bool,
     /// EXE2 Prism splash mercy-flashing rule (`false` = Original GBA, `true` = Legacy Collection).
     prism_flash: bool,
@@ -1018,7 +1022,7 @@ impl Play {
             settings.dark_cut_in_fix = true;
         }
         if caps.cut_in_toggle {
-            settings.cut_in_enabled = remembered(REMEMBERED_CUT_IN_ENABLED).and_then(|r| r.parse().ok()).unwrap_or(false);
+            settings.cut_in_enabled = remembered(remembered_cut_in(game)).and_then(|r| r.parse().ok()).unwrap_or(false);
         }
         if caps.prism_flash_toggle {
             settings.prism_flash = remembered(REMEMBERED_PRISM_FLASH).and_then(|r| r.parse().ok()).unwrap_or(false);
@@ -1082,7 +1086,7 @@ impl Play {
             remembered.insert(REMEMBERED_DS_SHOUT_MAX_ONLY.into(), settings.ds_shout_max_only.to_string());
         }
         if caps.cut_in_toggle {
-            remembered.insert(REMEMBERED_CUT_IN_ENABLED.into(), settings.cut_in_enabled.to_string());
+            remembered.insert(remembered_cut_in(&settings.game).into(), settings.cut_in_enabled.to_string());
         }
         if caps.prism_flash_toggle {
             remembered.insert(REMEMBERED_PRISM_FLASH.into(), settings.prism_flash.to_string());

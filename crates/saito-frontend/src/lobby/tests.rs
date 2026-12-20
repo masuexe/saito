@@ -1653,6 +1653,50 @@ fn exe3_dimming_counter_syncs_in_lobby_and_propagates_effects() {
 }
 
 #[test]
+fn exe1_cut_in_syncs_in_lobby_and_propagates_effects() {
+    let c = saito_match::testing::exe1_content();
+    let rules = Arc::new(Rulesets::of(&c, "exe1").unwrap());
+    let base = Settings::new("exe1", TRIPLE_BATTLE, rules.presets[0].clone());
+    assert!(!base.cut_in_enabled);
+    let side = saito_match::build::Builds::of(&c, "exe1").unwrap().new_build(&c, "").unwrap();
+    let mut lobbies = [
+        Lobby::new(Role::Host, &c, rules.clone(), base.clone(), side.clone(), 111, Duration::from_secs(10)),
+        Lobby::new(Role::Join, &c, rules, base, side, 222, Duration::from_secs(10)),
+    ];
+    let off = lobbies[0].settings().to_bytes(&c);
+    let legacy = off.strip_suffix(&[0x60]).unwrap();
+    let now = Instant::now();
+    for lobby in &mut lobbies {
+        lobby.wait_on_content(true);
+    }
+    lobbies[1].compat.backgrounds ^= 1;
+    run(&mut lobbies, now, 10, &mut |_, _| {});
+    assert_eq!(lobbies[0].their_backgrounds(), Some(lobbies[1].compat.backgrounds));
+    assert_eq!(lobbies[1].their_backgrounds(), Some(lobbies[0].compat.backgrounds));
+    lobbies[1].compat.backgrounds ^= 1;
+    run(&mut lobbies, now, 10, &mut |_, _| {});
+    assert!(!lobbies[1].settings().cut_in_enabled);
+    for enabled in [true, false, true] {
+        assert!(!lobbies[1].set_cut_in_enabled(enabled));
+        assert!(lobbies[0].set_cut_in_enabled(enabled));
+        run(&mut lobbies, now, 4, &mut |_, _| {});
+        assert_eq!(lobbies[1].settings().cut_in_enabled, enabled);
+        if enabled {
+            assert_eq!(lobbies[1].settings().to_bytes(&c), legacy);
+        }
+    }
+    for lobby in &mut lobbies {
+        assert!(lobby.set_ready(true));
+    }
+    run(&mut lobbies, now, 20, &mut |_, _| {});
+    load(&mut lobbies, now);
+    for lobby in &mut lobbies {
+        let agreed = started(lobby, now);
+        assert_eq!(agreed.set.start().setup.settings.effects & saito_battle::setup::effects::NO_CUT_IN, 0);
+    }
+}
+
+#[test]
 fn exe2_cut_in_syncs_in_lobby_and_propagates_effects() {
     use saito_battle::setup::effects;
 
