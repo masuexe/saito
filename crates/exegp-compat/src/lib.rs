@@ -4,6 +4,8 @@
 
 mod catalog;
 mod save;
+mod text;
+pub use text::ZhHans;
 
 pub use catalog::{Catalog, Chip};
 use serde::{Deserialize, Serialize};

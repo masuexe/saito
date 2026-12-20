@@ -7,8 +7,8 @@ description = "A89J chip catalog and Program Deck editor model for Saito"
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
+toml = "0.8"
 
 [dev-dependencies]
-toml = "0.8"
 slint = { version = "1.18", default-features = false, features = ["std", "backend-winit", "compat-1-2", "renderer-femtovg"] }
 tempfile = "3"
