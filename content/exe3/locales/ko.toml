@@ -386,7 +386,6 @@ language = "ko"
 "breeder-comp-1" = { name = "바이러스 육성기 1의 전뇌" }
 "breeder-comp-2" = { name = "바이러스 육성기 2의 전뇌" }
 "sci-lab-net" = { name = "과학성 에어리어" }
-"sci-lab-square" = { name = "과학성 스퀘어" }
 "mayls-hp" = { name = "메이루의 HP" }
 "undernet" = { name = "우라 인터넷" }
 "www-comp-1" = { name = "WWW의 전뇌 1" }

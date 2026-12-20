@@ -6,6 +6,11 @@ local names = require("@exelib/extract/names")
 
 local JAPANESE = "ja"
 
+-- A background's numbers (assets.toml: one, or a list of the numbers that are one background), the first first.
+local function numbers(v: any): { number }
+    return if type(v) == "number" then { v } else v
+end
+
 return function(): AssetNames
     local assets = data("compat/assets.toml")
     local chips = data("compat/chips.toml")
@@ -31,10 +36,27 @@ return function(): AssetNames
     for _, key in names.sorted(chips) do
         chip_keys[chips[key].id] = key
     end
+    local backgrounds = assets.backgrounds or {}
+    local background_of: { [number]: string } = {}
+    local first_bg: { [number]: string } = {}
+    for _, name in names.sorted(backgrounds) do
+        local all = numbers(backgrounds[name])
+        if #all == 0 then
+            error(string.format("assets.toml: background %s has no number", name), 0)
+        end
+        for _, n in all do
+            local other = background_of[n]
+            if other ~= nil then
+                error(string.format("assets.toml: backgrounds %s and %s are both 0x%02x", name, other, n), 0)
+            end
+            background_of[n] = name
+        end
+        first_bg[all[1]] = name
+    end
     return {
         sprites = sprites,
         songs = names.by_number(sounds),
-        backgrounds = names.by_number(assets.backgrounds or {}),
+        backgrounds = first_bg,
         banners = names.by_number(assets.banners or {}),
         chips = chip_keys,
         glyphs = text.glyphs,

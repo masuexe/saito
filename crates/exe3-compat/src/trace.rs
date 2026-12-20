@@ -517,7 +517,7 @@ pub fn setup_of(setup: &Setup, content: &Content, compat: &Compat) -> Result<Rou
         .assets
         .backgrounds
         .iter()
-        .find(|&(_, &n)| n == setup.background)
+        .find(|&(_, n)| n.all().contains(&setup.background))
         .map(|(name, _)| name.as_str())
         .ok_or_else(|| format!("EXE3 compat has no background {:#04x}", setup.background))?;
     let background = content

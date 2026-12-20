@@ -16,6 +16,7 @@
 
 local place = require("@exelib/extract/place")
 local colors = require("@exelib/extract/colors")
+local names = require("@exelib/extract/names")
 
 local band, bor, lshift = bit32.band, bit32.bor, bit32.lshift
 local at = place.at
@@ -282,6 +283,29 @@ function stage.backgrounds(rom: Rom): { [number]: Background, n: number }
         local b = decode_background(rom, table_ptr + 12 * id, handler, anim_fn, scroll_fn, scrollers)
         if b ~= nil then
             out[id] = b
+        end
+    end
+    -- Deduplicate backgrounds that share one name in compat/assets.toml (e.g. sci-lab-net = [13, 14]): keep the
+    -- first ID's picture and drop alias IDs after verifying they share the same tiles and map.
+    local all = data("compat/assets.toml").backgrounds or {}
+    for _, name in names.sorted(all) do
+        local ids: { number } = if type(all[name]) == "number" then { all[name] } else all[name]
+        local first = out[ids[1]]
+        for i = 2, #ids do
+            local n = ids[i]
+            local dup = out[n]
+            if
+                first == nil
+                or dup == nil
+                or dup.tiles ~= first.tiles
+                or dup.first_tile ~= first.first_tile
+                or dup.map ~= first.map
+                or dup.map_width ~= first.map_width
+                or dup.map_height ~= first.map_height
+            then
+                error(string.format("background %s: 0x%02x doesn't match 0x%02x's tiles/map", name, n, ids[1]), 0)
+            end
+            out[n] = nil
         end
     end
     return out

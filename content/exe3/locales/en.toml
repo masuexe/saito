@@ -386,7 +386,6 @@ language = "en"
 "breeder-comp-1" = { name = "Virus Breeder 1" }
 "breeder-comp-2" = { name = "Virus Breeder 2" }
 "sci-lab-net" = { name = "SciLab Area" }
-"sci-lab-square" = { name = "SciLab Square" }
 "mayls-hp" = { name = "Mayl's HP" }
 "undernet" = { name = "Undernet" }
 "www-comp-1" = { name = "WWW Comp 1" }

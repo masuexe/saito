@@ -277,9 +277,27 @@ pub struct AssetNames {
     #[serde(default)]
     pub sounds: BTreeMap<String, u16>,
     #[serde(default)]
-    pub backgrounds: BTreeMap<String, u8>,
+    pub backgrounds: BTreeMap<String, Numbers>,
     #[serde(default)]
     pub banners: BTreeMap<String, u8>,
+}
+
+/// One number, or several that are one thing (`13`, `[13, 14]`).
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(untagged)]
+pub enum Numbers {
+    One(u8),
+    Many(Vec<u8>),
+}
+
+impl Numbers {
+    /// Every number, the first first.
+    pub fn all(&self) -> &[u8] {
+        match self {
+            Numbers::One(n) => std::slice::from_ref(n),
+            Numbers::Many(v) => v,
+        }
+    }
 }
 
 /// EXE3's text encodings (`text.toml`): US (`glyphs`: 0x00..0x6F) and JP
@@ -807,7 +825,7 @@ mod tests {
 
         // Assets: Battle MegaMan is 00-00
         assert_eq!(c.assets.sprites.get("megaman").map(String::as_str), Some("00-00"));
-        assert_eq!(c.assets.backgrounds.len(), 30);
+        assert_eq!(c.assets.backgrounds.len(), 29);
         assert_eq!(c.assets.banners.len(), 13);
         assert_eq!(c.assets.banners.get("turn-start"), Some(&0x0c));
         assert_eq!(c.assets.banners.get("hit-damage"), Some(&0x10));
