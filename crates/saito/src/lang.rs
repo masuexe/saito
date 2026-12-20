@@ -171,7 +171,7 @@ pub fn bug_description(game: &str, key: &str, level: u32, lang: &str) -> Option<
         ("auto_chip", _) if game == "exe3" => "战斗中自动连续使用芯片",
         ("panel_trail", _) if game == "exe3" => "移动后地面变为毒沼",
         ("custom_down", _) if game == "exe3" => "选卡数-1",
-        ("weapon", 1) => "集气射击变为岩石方块",
+        ("weapon", 1) => "集气射击变为石头方块",
         ("weapon", 2) => "集气射击变为泡沫",
         ("weapon", 3) => "集气射击变为挑衅",
         ("hub", _) => "基础最大HP减半",

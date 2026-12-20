@@ -48,9 +48,9 @@ rocket-comp = { name = "火箭电脑" }
 "armor.aqua" = "水流装甲"
 "armor.wood" = "木叶装甲"
 "hp" = "最大HP"
-"buster_attack" = "威力"
+"buster_attack" = "攻击"
 "buster_rapid" = "连射"
-"buster_charge" = "蓄力"
+"buster_charge" = "集气"
 
 [rulesets]
 "category.folder" = "芯片"
@@ -565,13 +565,13 @@ description = "按A依次投掷三档地震动，每档3次"
 [chips.pwr-canon]
 name = "强力加农炮"
 long_name = "强力加农炮"
-description = "蓄力后发射加农炮，命中后攻击3×3范围"
+description = "集气后发射加农炮，命中后攻击3×3范围"
 
 [abilities]
 "armor.heat" = "除水属性外伤害减半"
 "armor.aqua" = "除雷属性外伤害减半"
 "armor.wood" = "除火属性外伤害减半"
-"charge_shot.buster" = "蓄力射击"
+"charge_shot.buster" = "集气射击"
 
 [chips.ftrsword]
 name = "斗士剑"
