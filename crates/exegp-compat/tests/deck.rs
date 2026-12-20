@@ -67,6 +67,43 @@ fn limits_apply_after_replacement_and_navi_switch() {
     assert_eq!(d, toml::from_str(&toml::to_string(&d).unwrap()).unwrap());
 }
 
+#[test]
+fn rearrange_checks_only_the_final_layout_and_preserves_the_navi() {
+    let c = Catalog::read(&rom()).unwrap();
+    let mut d = Deck::default().replacing(&c, 1, 3).unwrap();
+    for slot in 2..=9 {
+        d = d.replacing(&c, slot, 1).unwrap();
+    }
+    assert_eq!(d.used(&c), 320);
+    assert!(matches!(d.replacing(&c, 2, 3), Err(Error::Capacity { .. })));
+    let reordered = d.swapping(&c, 1, 2).unwrap();
+    assert_eq!(&reordered.slots()[..3], &[200, 1, 3]);
+    assert_eq!(reordered.used(&c), 320);
+    let moved = reordered.swapping(&c, 2, R).unwrap();
+    assert_eq!(
+        (moved.slots()[2], moved.slots()[R], moved.used(&c)),
+        (0, 3, 240)
+    );
+    assert_eq!(moved.swapping(&c, R, 2).unwrap(), reordered);
+    assert_eq!(moved.swapping(&c, R, L).unwrap().slots()[L], 3);
+    let full = reordered.replacing(&c, L, 3).unwrap();
+    assert_eq!(
+        full.swapping(&c, L, 1),
+        Err(Error::Capacity {
+            used: 370,
+            max: 330
+        })
+    );
+    let heavy = full.replacing(&c, 2, 2).unwrap();
+    assert_eq!(
+        heavy.swapping(&c, 2, L),
+        Err(Error::SlotIn { used: 81, max: 80 })
+    );
+    for (a, b) in [(0, 1), (R, 0), (1, 12), (usize::MAX, L)] {
+        assert_eq!(d.swapping(&c, a, b), Err(Error::Slot));
+    }
+}
+
 fn sample_save(entry: u8) -> Vec<u8> {
     let mut s = vec![0; 32768];
     // Only file 2's mirror is valid. Its equipped deck is the third.
@@ -134,6 +171,8 @@ fn bilingual_filters_keep_original_names_and_numeric_drafts() {
     assert_eq!(program.display_name(), "散弹枪");
     assert!(program.matches_query(" 散弹  ア 004 "));
     assert!(!program.matches_query("散弹 005"));
+    assert!(program.matches_query("后排 004"));
+    assert!(!program.matches_query("散弹 30"));
     assert!(catalog.get(3).unwrap().matches_query("mega加农炮"));
     assert!(catalog.get(205).unwrap().matches_query("圆环镖"));
     let navi = catalog.get(206).unwrap();

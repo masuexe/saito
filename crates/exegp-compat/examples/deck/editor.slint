@@ -3,7 +3,7 @@ import { ListView } from "std-widgets.slint";
 
 export struct Card {
     id: int, name: string, hp: int, ap: int, mb: int, sp: int,
-    element: string, issue: string, japanese: string,
+    element: string, budget: string, issue: string, japanese: string,
     stats: string, effect: string, action: string,
 }
 
@@ -12,6 +12,41 @@ component Caption inherits Text {
     font-size: 14px;
     vertical-alignment: center;
     overflow: elide;
+}
+
+component ElementMark inherits Rectangle {
+    in property <string> kind;
+    width: 18px; height: 18px;
+    if kind == "无": Path {
+        viewbox-width: 24; viewbox-height: 24; fill: Theme.muted;
+        commands: "M12 1 L23 12 L12 23 L1 12 Z M12 6 L6 12 L12 18 L18 12 Z";
+    }
+    if kind == "火": Path {
+        viewbox-width: 24; viewbox-height: 24; fill: #ff8972;
+        commands: "M10 1 Q18 5 16 12 L20 8 Q26 20 13 23 Q18 19 12 13 Q12 16 9 18 Q8 20 11 23 Q-1 20 5 9 L8 13 Q12 9 10 1 Z";
+    }
+    if kind == "水": Path {
+        viewbox-width: 24; viewbox-height: 24; fill: #65ccff;
+        commands: "M12 1 Q21 11 21 15 A9 8 0 0 1 3 15 Q3 11 12 1 Z M7 13 Q4 19 12 20 Q8 18 7 13 Z";
+    }
+    if kind == "木": Path {
+        viewbox-width: 24; viewbox-height: 24; fill: Theme.good;
+        commands: "M3 18 Q0 6 12 5 Q19 4 22 1 Q23 22 7 20 L18 8 L3 23 L1 21 L14 9 Z";
+    }
+    if kind == "电": Path {
+        viewbox-width: 24; viewbox-height: 24; fill: Theme.secondary;
+        commands: "M12 1 H21 L14 10 H21 L6 24 L10 14 H3 Z";
+    }
+}
+
+component Delta inherits Caption {
+    in property <string> stat;
+    in property <int> difference;
+    in property <bool> lower-better;
+    width: 88px;
+    text: stat + "  " + (difference > 0 ? "+" : "") + difference;
+    color: difference == 0 ? Theme.muted : (difference > 0) != lower-better ? Theme.good : Theme.bad;
+    font-weight: 600;
 }
 
 component Action inherits Rectangle {
@@ -41,11 +76,15 @@ component Socket inherits Rectangle {
     in property <Card> card;
     in property <int> slot;
     in property <bool> selected;
+    in property <bool> moving;
+    property <bool> blocked: moving && (slot == 0 || card.issue != "");
+    opacity: blocked ? 0.55 : 1;
     callback pick();
+    callback hover(bool);
     property <bool> empty: card.id == 0;
     property <color> accent: slot == 0 ? Theme.secondary : slot >= 10 ? Theme.bug : Theme.cursor;
     background: selected ? Theme.slot-bg : hit.has-hover ? Theme.raised-hover : empty ? Theme.inset : Theme.raised;
-    border-color: selected ? Theme.cursor : empty ? Theme.dim.with-alpha(0.48) : Theme.slot-border.with-alpha(0.68);
+    border-color: selected ? Theme.cursor : moving && slot != 0 ? (blocked ? Theme.bad : Theme.good) : empty ? Theme.dim.with-alpha(0.48) : Theme.slot-border.with-alpha(0.68);
     border-width: selected ? 2px : 1px;
     border-radius: 8px;
     VerticalLayout {
@@ -54,6 +93,10 @@ component Socket inherits Rectangle {
             Caption {
                 text: root.slot == 0 ? "NAVI" : root.slot == 10 ? "R" : root.slot == 11 ? "L" : "0" + root.slot;
                 font-family: "Chakra Petch"; font-weight: 700; font-size: 16px; color: root.accent;
+            }
+            if !root.empty: Rectangle {
+                width: 18px;
+                ElementMark {kind: root.card.element;}
             }
             Caption {
                 text: root.empty ? "" : root.card.mb + " MB";
@@ -69,13 +112,15 @@ component Socket inherits Rectangle {
             horizontal-alignment: center;
         }
         if !root.empty: Caption {
-            text: root.card.element + "   HP " + root.card.hp + "   AP " + root.card.ap;
+            text: "HP " + root.card.hp + "   AP " + root.card.ap;
             horizontal-alignment: center;
             font-size: 12px;
         }
     }
     hit := TouchArea {
-        mouse-cursor: pointer;
+        enabled: !(root.moving && root.slot == 0);
+        mouse-cursor: root.blocked ? MouseCursor.default : MouseCursor.pointer;
+        changed has-hover => {root.hover(self.has-hover);}
         clicked => {root.pick();}
     }
 }
@@ -83,7 +128,9 @@ component Socket inherits Rectangle {
 component Board inherits Rectangle {
     in property <[Card]> slots;
     in property <int> current;
+    in property <bool> moving;
     callback select(int);
+    out property <int> target: -1;
     property <length> dx: (self.width + 36px) / 4;
     property <length> dy: self.height / 4;
     property <length> cw: dx - 36px;
@@ -107,7 +154,11 @@ component Board inherits Rectangle {
         property <float> level: i == 0 ? 1.5 : i == 10 ? 0 : i == 11 ? 3 : i <= 2 ? i : i <= 5 ? i - 2.5 : i - 6;
         x: lane * root.dx; y: level * root.dy + (root.dy - self.height) / 2;
         width: root.cw; height: min(106px, root.dy - 14px);
-        slot: i; card: card; selected: root.current == i;
+        slot: i; card: card; moving: root.moving; selected: root.current == i;
+        hover(inside) => {
+            if inside { root.target = i; }
+            else if root.target == i { root.target = -1; }
+        }
         pick => {root.select(i);}
     }
 }
@@ -154,7 +205,10 @@ export component Editor inherits Window {
     in property <[Card]> library;
     in property <int> current: 1;
     private property <int> hovered: -1;
-    private property <bool> has-hovered: hovered >= 0 && hovered < library.length;
+    private property <bool> moving;
+    private property <int> element: -1;
+    private property <bool> only-fitting;
+    private property <bool> has-hovered: !moving && hovered >= 0 && hovered < library.length;
     private property <Card> equipped: slots[current];
     private property <bool> preview: has-hovered || equipped.id == 0;
     in property <int> used;
@@ -163,21 +217,28 @@ export component Editor inherits Window {
     in property <string> status;
     in property <bool> dirty;
     in property <bool> can-undo;
+    in property <bool> can-redo;
     in property <string> file;
     in property <int> sort-key;
     in property <bool> reverse;
     private property <bool> choosing-navi: current == 0;
     changed choosing-navi => {
         search.text = "";
+        root.element = -1;
+        root.refresh();
+    }
+    function refresh() {
+        root.hovered = -1;
         list.content-y = 0px;
-        root.filter("");
+        root.filter(search.text, root.element, root.only-fitting);
     }
     callback select(int);
     callback place(int);
     callback save();
-    callback undo();
+    callback history(bool);
+    callback swap(int);
     callback clear-board();
-    callback filter(string);
+    callback filter(string, int, bool);
     callback sort(int);
 
     VerticalLayout {
@@ -187,7 +248,8 @@ export component Editor inherits Window {
             Text {text: "SAITO"; color: Theme.cursor; font-size: 30px; font-family: "Chakra Petch"; font-weight: 700; vertical-alignment: center;}
             Text {text: "GP  /  程序卡组"; color: Theme.text; font-size: 23px; font-weight: 700; vertical-alignment: center;}
             Caption { horizontal-stretch: 1; text: root.file + (root.dirty ? "  •  未保存" : ""); horizontal-alignment: right; }
-            Action {width: 86px; label: "撤销"; enabled: root.can-undo; clicked => { root.undo(); }}
+            Action {width: 72px; label: "撤销"; enabled: root.can-undo; clicked => { root.moving = false; root.history(false); }}
+            Action {width: 72px; label: "重做"; enabled: root.can-redo; clicked => { root.moving = false; root.history(true); }}
             Action {width: 116px; label: "保存构筑"; active: true; clicked => { root.save(); }}
         }
         HorizontalLayout {
@@ -210,21 +272,35 @@ export component Editor inherits Window {
                             background: @linear-gradient(90deg,Theme.bar-start,Theme.bar-end); border-radius: 3px;
                         }
                     }
-                    Board {
+                    board := Board {
                         vertical-stretch: 1;
-                        slots: root.slots; current: root.current;
+                        slots: root.slots; current: root.current; moving: root.moving;
                         select(i) => {
-                            root.select(i);
+                            if root.moving {
+                                root.moving = root.slots[i].issue != "";
+                                root.swap(i);
+                            } else {
+                                root.select(i);
+                            }
                         }
                     }
                     HorizontalLayout {
                         height: 40px; spacing: 10px;
                         Caption {
-                            text: root.current == 0 ? "更换领航员会重新计算容量" : "选择槽位，再从右侧装入芯片";
+                            text: root.moving ? "点空槽移动，点已装芯片互换" : root.current == 0 ? "更换领航员会重新计算容量" : "选择槽位，再从右侧装入芯片";
                             horizontal-stretch: 1;
                         }
-                        Action {width: 96px; label: "移除芯片"; enabled: root.current != 0 && root.slots[root.current].id != 0; clicked => {root.place(0);}}
-                        Action {width: 96px; label: "清空芯片"; clicked => {root.clear-board();}}
+                        Action {
+                            width: 96px; label: root.moving ? "取消移动" : "移动 / 互换";
+                            enabled: root.current != 0 && root.equipped.id != 0;
+                            active: root.moving;
+                            clicked => {
+                                root.moving = !root.moving;
+                                root.select(root.current);
+                            }
+                        }
+                        Action {width: 96px; label: "移除芯片"; enabled: !root.moving && root.current != 0 && root.equipped.id != 0; clicked => {root.place(0);}}
+                        Action {width: 96px; label: "清空芯片"; enabled: !root.moving; clicked => {root.clear-board();}}
                     }
                 }
             }
@@ -235,6 +311,10 @@ export component Editor inherits Window {
                     HorizontalLayout {
                         height: 34px;
                         Caption {text: (root.current == 0 ? "领航员" : "芯片库") + "   /   " + root.library.length; color: Theme.text; font-weight: 700; font-size: 19px;}
+                        Action {
+                            label: "仅看可装"; width: 88px; active: root.only-fitting;
+                            clicked => { root.only-fitting = !root.only-fitting; root.refresh(); }
+                        }
                         Caption {
                             text: root.current == 0 ? "NAVI" : "槽位  " + (root.current == 10 ? "R" : root.current == 11 ? "L" : "0" + root.current);
                             color: Theme.cursor; horizontal-alignment: right; font-weight: 600;
@@ -243,17 +323,39 @@ export component Editor inherits Window {
                     Rectangle {
                         height: 42px; border-radius: 6px; background: Theme.inset;
                         border-width: 1px; border-color: search.has-focus ? Theme.cursor : Theme.dim;
-                        if search.text == "": Caption {x: 12px; text: "搜索中日文名称、招式或编号"; width: parent.width - 24px;}
+                        if search.text == "": Caption {x: 12px; text: "搜索中日文名称、效果、招式或编号"; width: parent.width - 24px;}
                         search := TextInput {
                             x: 12px; width: parent.width - 48px; height: parent.height;
-                            enabled: !root.confirm;
+                            enabled: !root.confirm && !root.moving;
                             color: Theme.text; font-size: 16px; single-line: true; vertical-alignment: center;
-                            edited => {root.filter(self.text); list.content-y = 0px;}
+                            edited => {root.refresh();}
                         }
                         if search.text != "": Rectangle {
                             width: 34px; x: parent.width - self.width;
                             Caption {text: "×"; color: Theme.cursor; font-size: 20px; horizontal-alignment: center;}
-                            TouchArea {mouse-cursor: pointer; clicked => {search.text = ""; root.filter(""); list.content-y = 0px;}}
+                            TouchArea {mouse-cursor: pointer; clicked => {search.text = ""; root.refresh();}}
+                        }
+                    }
+                    HorizontalLayout {
+                        height: 32px; spacing: 5px;
+                        for kind[i] in ["全部", "无", "火", "水", "木", "电"]: Rectangle {
+                            property <bool> chosen: root.element == i - 1;
+                            border-radius: 6px;
+                            background: chosen ? Theme.slot-bg : filter-hit.has-hover ? Theme.raised-hover : Theme.inset;
+                            border-color: chosen ? Theme.cursor : transparent; border-width: 1px;
+                            if i > 0: ElementMark {x: 10px; kind: kind;}
+                            Caption {
+                                x: i == 0 ? 0px : 26px; width: parent.width - self.x;
+                                text: kind; color: parent.chosen ? Theme.cursor : Theme.text;
+                                horizontal-alignment: center;
+                            }
+                            filter-hit := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => {
+                                    root.element = root.element == i - 1 ? -1 : i - 1;
+                                    root.refresh();
+                                }
+                            }
                         }
                     }
                     HorizontalLayout {
@@ -308,9 +410,52 @@ export component Editor inherits Window {
                             root.equipped.id == 0 && root.library.length > 0 ? root.library[0] : root.equipped;
                     }
                 }
+                if root.moving: Rectangle {
+                    background: Theme.panel.with-alpha(0.86);
+                    border-radius: 12px;
+                    move-info := Rectangle {
+                        width: parent.width - 40px; height: 138px;
+                        background: Theme.inset; border-radius: 8px;
+                        property <bool> checking: board.target > 0 && board.target != root.current;
+                        property <Card> dest: root.slots[max(0, board.target)];
+                        VerticalLayout {
+                            padding: 18px;
+                            Caption {
+                                text: move-info.checking ?
+                                    root.equipped.name + (move-info.dest.id == 0 ? "  →  空槽" : "  ⇄  " + move-info.dest.name) :
+                                    "移动  " + root.equipped.name;
+                                font-size: 18px; font-weight: 600; color: Theme.text;
+                            }
+                            Caption {
+                                text: move-info.checking ? (move-info.dest.issue == "" ? move-info.dest.budget : move-info.dest.issue) :
+                                    "选择绿色边框的目标槽位";
+                                color: move-info.checking && move-info.dest.issue != "" ? Theme.bad : Theme.good;
+                            }
+                            Caption {text: "空槽可直接移入，已有芯片时两者互换。";}
+                        }
+                    }
+                    TouchArea { scroll-event(_) => { return accept; } }
+                }
             }
         }
-        Caption { height: 23px; text: root.status; color: Theme.text; }
+        if !root.has-hovered: Caption { height: 23px; text: root.status; color: Theme.text; }
+        if root.has-hovered: HorizontalLayout {
+            height: 23px; spacing: 10px;
+            property <Card> candidate: root.library[root.hovered];
+            Caption {
+                text: (root.equipped.id == 0 ? "空槽" : root.equipped.name) + "  →  " + parent.candidate.name;
+                color: Theme.text; horizontal-stretch: 1;
+            }
+            Delta {stat: "HP"; difference: parent.candidate.hp - root.equipped.hp;}
+            Delta {stat: "AP"; difference: parent.candidate.ap - root.equipped.ap;}
+            Delta {stat: "SP"; difference: parent.candidate.sp - root.equipped.sp;}
+            Delta {stat: "MB"; difference: parent.candidate.mb - root.equipped.mb; lower-better: !root.choosing-navi;}
+            Caption {
+                width: 222px; horizontal-alignment: right;
+                text: parent.candidate.issue == "" ? parent.candidate.budget : parent.candidate.issue;
+                color: parent.candidate.issue == "" ? Theme.cursor : Theme.bad;
+            }
+        }
     }
     in-out property <bool> confirm;
     callback discard();

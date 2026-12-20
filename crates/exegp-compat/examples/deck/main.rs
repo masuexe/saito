@@ -43,7 +43,7 @@ fn card(chip: &Chip) -> Card {
         ap: chip.ap.into(),
         mb: chip.mb.into(),
         element: ["无", "火", "水", "木", "电"][usize::from(chip.element)].into(),
-        issue: Default::default(),
+        ..Card::default()
     }
 }
 
@@ -98,11 +98,39 @@ impl Draft {
     }
 }
 
+type Snapshot = (Deck, usize);
+
+#[derive(Default)]
+struct History {
+    past: Vec<Snapshot>,
+    future: Vec<Snapshot>,
+}
+
+impl History {
+    fn record(&mut self, current: Snapshot) {
+        self.past.push(current);
+        self.future.clear();
+    }
+
+    fn step(&mut self, current: Snapshot, redo: bool) -> Option<Snapshot> {
+        let (from, to) = if redo {
+            (&mut self.future, &mut self.past)
+        } else {
+            (&mut self.past, &mut self.future)
+        };
+        let next = from.pop()?;
+        to.push(current);
+        Some(next)
+    }
+}
+
 struct Session {
     catalog: Catalog,
     draft: Draft,
     deck: Deck,
-    history: Vec<(Deck, usize)>,
+    history: History,
+    element: Option<u8>,
+    only_fitting: bool,
     current: usize,
     query: String,
     sort: usize,
@@ -111,6 +139,22 @@ struct Session {
 }
 
 impl Session {
+    fn new(catalog: Catalog, draft: Draft, deck: Deck) -> Self {
+        Self {
+            catalog,
+            draft,
+            deck,
+            history: History::default(),
+            element: None,
+            only_fitting: false,
+            current: 1,
+            query: String::new(),
+            sort: 0,
+            descending: false,
+            message: String::new(),
+        }
+    }
+
     fn place(&mut self, id: u8) {
         match self.deck.replacing(&self.catalog, self.current, id) {
             Err(e) => self.message = reason(e),
@@ -135,9 +179,37 @@ impl Session {
 
     fn change(&mut self, next: Deck) {
         if self.deck != next {
-            self.history.push((self.deck, self.current));
+            self.history.record((self.deck, self.current));
             self.deck = next;
             self.message.clear();
+        }
+    }
+
+    fn rearrange(&mut self, target: usize) {
+        match self.deck.swapping(&self.catalog, self.current, target) {
+            Ok(next) => {
+                self.change(next);
+                self.current = target;
+                self.message.clear();
+            }
+            Err(e) => self.message = reason(e),
+        }
+    }
+
+    fn preview(&self, row: &mut Card, result: Result<Deck, Error>, single_slot: bool) {
+        match result {
+            Ok(next) if single_slot => {
+                row.budget = format!("单槽  {} / {} MB", row.mb, next.limit()).into();
+            }
+            Ok(next) => {
+                row.budget = format!(
+                    "主槽  {} / {} MB",
+                    next.used(&self.catalog),
+                    next.capacity(&self.catalog)
+                )
+                .into();
+            }
+            Err(e) => row.issue = reason(e).into(),
         }
     }
 
@@ -146,6 +218,7 @@ impl Session {
             .catalog
             .entries()
             .filter(|c| NAVIS.contains(&c.id) == (self.current == 0))
+            .filter(|c| self.element.is_none_or(|element| c.element == element))
             .filter(|c| c.matches_query(&self.query))
             .collect();
         chips.sort_by(|a, b| {
@@ -168,11 +241,11 @@ impl Session {
             .into_iter()
             .map(|chip| {
                 let mut row = card(chip);
-                if let Err(e) = self.deck.replacing(&self.catalog, self.current, chip.id) {
-                    row.issue = reason(e).into();
-                }
+                let result = self.deck.replacing(&self.catalog, self.current, chip.id);
+                self.preview(&mut row, result, self.current >= R);
                 row
             })
+            .filter(|row| !self.only_fitting || row.issue.is_empty())
             .collect()
     }
 
@@ -181,7 +254,15 @@ impl Session {
             .deck
             .slots()
             .iter()
-            .map(|&id| self.catalog.get(id).map(card).unwrap_or_default())
+            .enumerate()
+            .map(|(slot, &id)| {
+                let mut row = self.catalog.get(id).map(card).unwrap_or_default();
+                if self.current != 0 && slot != 0 {
+                    let result = self.deck.swapping(&self.catalog, self.current, slot);
+                    self.preview(&mut row, result, false);
+                }
+                row
+            })
             .collect();
         ui.set_slots(ModelRc::new(VecModel::from(slots)));
         ui.set_current(self.current as i32);
@@ -192,7 +273,8 @@ impl Session {
         ui.set_reverse(self.descending);
         ui.set_library(ModelRc::new(VecModel::from(self.library())));
         ui.set_dirty(Some(self.deck) != self.draft.saved);
-        ui.set_can_undo(!self.history.is_empty());
+        ui.set_can_undo(!self.history.past.is_empty());
+        ui.set_can_redo(!self.history.future.is_empty());
         ui.set_status(if self.message.is_empty() {
             format!(
                 "A89J    /    领航员容量加成 +{} MB    ·    R 和 L 不计入主槽容量",
@@ -242,17 +324,7 @@ fn run() -> Result<(), String> {
             .as_ref()
             .into(),
     );
-    let session = Rc::new(RefCell::new(Session {
-        catalog,
-        draft,
-        deck,
-        history: vec![],
-        current: 1,
-        query: String::new(),
-        sort: 0,
-        descending: false,
-        message: String::new(),
-    }));
+    let session = Rc::new(RefCell::new(Session::new(catalog, draft, deck)));
     session.borrow().render(&ui);
     macro_rules! bind {
         ($callback:ident, |$s:ident $(,$arg:ident)*| $body:block) => {{
@@ -270,10 +342,15 @@ fn run() -> Result<(), String> {
         s.current = i as usize;
         s.message.clear();
     });
+    bind!(on_swap, |s, i| {
+        s.rearrange(i as usize);
+    });
     bind!(on_place, |s, id| {
         s.place(id as u8);
     });
-    bind!(on_filter, |s, text| {
+    bind!(on_filter, |s, text, element, fitting| {
+        s.only_fitting = fitting;
+        s.element = u8::try_from(element).ok();
         s.query = text.into();
     });
     bind!(on_sort, |s, i| {
@@ -284,11 +361,10 @@ fn run() -> Result<(), String> {
         };
         s.sort = i as usize;
     });
-    bind!(on_undo, |s| {
-        if let Some((deck, slot)) = s.history.pop() {
-            s.deck = deck;
-            s.current = slot;
-            s.message = "已撤销".into();
+    bind!(on_history, |s, redo| {
+        if let Some(next) = s.history.step((s.deck, s.current), redo) {
+            (s.deck, s.current) = next;
+            s.message = if redo { "已重做" } else { "已撤销" }.into();
         }
     });
     bind!(on_clear_board, |s| {
@@ -329,6 +405,53 @@ fn main() -> std::process::ExitCode {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn history_restores_selection_and_discards_the_abandoned_branch() {
+        let mut history = History::default();
+        let first = (Deck::default(), 1);
+        let second = (Deck::default(), R);
+        assert_eq!(history.step(first, false), None);
+        history.record(first);
+        assert_eq!(history.step(second, false), Some(first));
+        assert_eq!(history.step(first, true), Some(second));
+        assert_eq!(history.step(second, false), Some(first));
+        history.record(first);
+        assert_eq!(history.step((Deck::default(), L), true), None);
+    }
+
+    #[test]
+    #[ignore = "local A89J and the disposable round-2 research save"]
+    fn picker_and_moves_share_the_same_budget() {
+        let catalog =
+            Catalog::read(&fs::read(env::var_os("SAITO_EXEGP_ROM").unwrap()).unwrap()).unwrap();
+        let save = fs::read(env::var_os("SAITO_EXEGP_TEST_SAVE").unwrap()).unwrap();
+        let deck = Deck::import_sram(&catalog, &save, 0).unwrap();
+        let draft = Draft {
+            path: PathBuf::new(),
+            saved: Some(deck),
+        };
+        let mut s = Session::new(catalog, draft, deck);
+        s.query = "172".into();
+        s.element = Some(1);
+        let rows = s.library();
+        assert_eq!(rows.len(), 1);
+        assert!(rows[0].issue.contains("340 / 330"));
+        s.only_fitting = true;
+        assert!(s.library().is_empty());
+        s.current = R;
+        assert!(s.library()[0].budget.contains("80 / 80"));
+        s.element = Some(2);
+        assert!(s.library().is_empty());
+        s.place(172);
+        let before = s.deck;
+        s.rearrange(1);
+        assert_eq!((s.deck, s.current), (before, R));
+        assert_eq!(s.history.past.len(), 1);
+        s.rearrange(3);
+        assert_eq!((s.deck.used(&s.catalog), s.current), (330, 3));
+        assert_eq!(s.history.past.last(), Some(&(before, R)));
+    }
 
     #[test]
     fn save_roundtrip_and_conflicts() {
