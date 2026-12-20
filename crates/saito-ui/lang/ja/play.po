@@ -409,8 +409,8 @@ msgstr "ラウンド"
 msgid "BGM"
 msgstr "BGM"
 
-msgid "Matches GBA link battle rules (random link battle stage background and default link battle BGM)."
-msgstr "GBA原作の通信対戦仕様に合わせます（ランダム背景と標準BGM）。"
+msgid "Each round uses a link battle background and a random arrangement of its theme."
+msgstr "ラウンドごとに原作の通信対戦背景を使用し、背景曲のアレンジをランダムに選びます。"
 
 msgid "Every round picks a random background from the full pool and a random battle BGM."
 msgstr "毎ラウンド、全プールからランダムな背景とランダムなバトルBGMを選びます。"

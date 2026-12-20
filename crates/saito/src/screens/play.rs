@@ -1164,11 +1164,12 @@ impl Play {
             shell.nav.close("abd-guide.");
             shell.ui().global::<PlayView>().set_abd_guide_dialog(false);
         }
-        let (presentation, recorded_presentation) = self.stage_config.resolve_presentation_with_favorites(
+        let (presentation, recorded_presentation) = self.stage_config.resolve_for_set(
             &shell.games,
             &ready,
             agreed.seed,
             agreed.settings.first_to(),
+            &agreed.set,
             stage::FavoriteBgmConfig {
                 mode: shell.settings.favorite_battle_bgm,
                 favorites: &shell.settings.favorite_music,
@@ -2433,11 +2434,12 @@ impl Play {
         let first_to = self.lobby_first_to().clamp(1, saito_match::MAX_FIRST_TO);
         let max_rounds = saito_match::rounds_for(first_to);
         let random_label = view.get_stage_random().to_string();
+        let arranged_label = ui.global::<saito_ui::Shell>().get_arranged_music().to_string();
         let by_bg_label = ui.global::<saito_ui::Shell>().get_background_music().to_string();
         let entries: Vec<StageRoundEntry> = (0..max_rounds)
             .map(|i| StageRoundEntry {
                 bg: stage::round_bg_label(self.stage_config.round_bg(i), &random_label).into(),
-                bgm: stage::round_bgm_label(self.stage_config.round_bgm(i), &by_bg_label, &random_label).into(),
+                bgm: stage::round_bgm_label(self.stage_config.round_bgm(i), &arranged_label, &by_bg_label, &random_label).into(),
             })
             .collect();
         view.set_stage_rounds(ModelRc::new(VecModel::from(entries)));
@@ -2529,8 +2531,9 @@ impl Play {
         let at = stage::bgm_choice_index(&choices, self.stage_config.round_bgm(row));
         let ui = shell.ui();
         let random_label = ui.global::<PlayView>().get_stage_random().to_string();
+        let arranged_label = ui.global::<saito_ui::Shell>().get_arranged_music().to_string();
         let by_bg_label = ui.global::<saito_ui::Shell>().get_background_music().to_string();
-        let labels: Vec<String> = choices.iter().map(|c| stage::round_bgm_label(c, &by_bg_label, &random_label)).collect();
+        let labels: Vec<String> = choices.iter().map(|c| stage::round_bgm_label(c, &arranged_label, &by_bg_label, &random_label)).collect();
         self.stage_tracks = choices;
         shell.pick("stage.list.bgm", row as i32, labels, at);
     }

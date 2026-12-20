@@ -345,6 +345,7 @@ export global Shell {
     in property <[InputHistoryItem]> battle-input-history;
     // The battle's music a player picks (Practice): its list's first choice, each round's background's music; the
     // rest are the games' battle themes, which the content names.
+    out property <string> arranged-music: @tr("By background (random arrangement)");
     out property <string> background-music: @tr("By background");
     // The connection's corner: shown online; its bars (0 to 4), the round trip in ms, and the seconds the link
     // has been down while it is (-1: it is up).

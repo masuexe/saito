@@ -498,6 +498,9 @@ msgstr "이 기기: {}"
 msgid "By background"
 msgstr "배경에 맞추기"
 
+msgid "By background (random arrangement)"
+msgstr "배경에 맞추기 (무작위 편곡)"
+
 # ---- An update of the app ----
 
 msgid "Checking for updates"

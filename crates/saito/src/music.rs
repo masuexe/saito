@@ -7,7 +7,7 @@
 //!
 //! What the themes are is each game's content: its rules' `battle_themes`, songs of its game's sound, and their names in
 //! its locales (`battle_themes`, by the song's asset name); a background's is its definition's `music`
-//! (`Content::music_of_background`), one of its game's themes. This names no song and no game. A theme is offered
+//! (`Content::music_of_background`), one of its game's themes. Alternate versions are listed in `arrangements`. A theme is offered
 //! once its game's parts are read (its content and its sound, `Games::read`: no runtime is needed), whichever
 //! game is selected. The pick is one, the player's own, Practice's for one visit (`practice::Visit`: the user,
 //! "going into practice should reset all the arena settings"): the practice menu shows and changes that one,
@@ -15,7 +15,10 @@
 //! battle, its cues, a replay and its rollback are the same whatever plays (`saito_audio::with_theme`,
 //! `saito_audio::RoundMusic`).
 
+mod arrangements;
 mod titles;
+
+pub(crate) use arrangements::Arrangements;
 
 use crate::games::{Games, Ready};
 use crate::settings::FavoriteBgmMode;
@@ -45,8 +48,10 @@ pub fn set_prefer_ds_music(enabled: bool) {
 /// A battle's music.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub enum Music {
-    /// Each round's background's ([`round_music`]): what it plays without a pick.
+    /// Follow the background and draw one of its available arrangements each round.
     #[default]
+    Arranged,
+    /// Follow the original pairing, including the EXE5DS preference.
     Background,
     /// Auto-rotate through the player's favorited tracks each round (`S-145`, `S-146`).
     Favorites,
@@ -78,7 +83,7 @@ pub fn offered(games: &Games) -> Vec<Music> {
     }
     out.sort_by_key(|m| match m {
         Music::Theme { game, .. } => Some(crate::games::media_order(game)),
-        Music::Background | Music::Favorites => None,
+        Music::Arranged | Music::Background | Music::Favorites => None,
     });
     out
 }
@@ -387,11 +392,11 @@ pub fn available_favorites(games: &Games, favorites: &[String]) -> Vec<(String, 
     out
 }
 
-/// Music options offered in Practice mode: `Background`, optional `Favorites` (when favorites are
+/// Music options offered in Practice mode: `Arranged`, `Background`, optional `Favorites` (when favorites are
 /// available), each read game's battle themes, plus any additional favorited looping tracks.
 pub fn offered_for_practice(games: &Games, favorites: &[String]) -> Vec<Music> {
     let avail_favs = available_favorites(games, favorites);
-    let mut out = vec![Music::Background];
+    let mut out = vec![Music::Arranged, Music::Background];
     if !avail_favs.is_empty() {
         out.push(Music::Favorites);
     }
@@ -413,12 +418,13 @@ pub fn offered_for_practice(games: &Games, favorites: &[String]) -> Vec<Music> {
 /// Battle", "EXE4 トーナメントバトル"); a theme its locales don't name is its song's asset name. The backgrounds'
 /// is `own`, the UI's words for it.
 pub fn name(music: &Music, own: &str) -> String {
-    name_with_favorites(music, own, "Favorites")
+    name_with_favorites(music, own, "By background (random arrangement)", "Favorites")
 }
 
 /// Like [`name`], supplying the localized label for [`Music::Favorites`].
-pub fn name_with_favorites(music: &Music, own: &str, fav: &str) -> String {
+fn name_with_favorites(music: &Music, own: &str, arranged: &str, fav: &str) -> String {
     match music {
+        Music::Arranged => arranged.to_string(),
         Music::Background => own.to_string(),
         Music::Favorites => fav.to_string(),
         Music::Theme { game, song } => {
@@ -458,9 +464,11 @@ fn list(shell: &Shell) -> (Vec<Music>, usize) {
     (offered, at)
 }
 
-/// The UI's words for the backgrounds' music: the list's first choice.
-fn own_words(shell: &Shell) -> String {
-    shell.ui().global::<saito_ui::Shell>().get_background_music().to_string()
+/// The two localized choices that follow the background.
+fn background_words(shell: &Shell) -> (String, String) {
+    let ui = shell.ui();
+    let labels = ui.global::<saito_ui::Shell>();
+    (labels.get_background_music().to_string(), labels.get_arranged_music().to_string())
 }
 
 /// The UI's words for the favorites rotation option in Practice.
@@ -471,15 +479,16 @@ fn fav_words(shell: &Shell) -> String {
 /// The pick as a select shows it (one not offered now shows as the backgrounds', which it plays as).
 pub fn shown(shell: &Shell) -> String {
     let (offered, at) = list(shell);
-    name_with_favorites(&offered[at], &own_words(shell), &fav_words(shell))
+    let (own, arranged) = background_words(shell);
+    name_with_favorites(&offered[at], &own, &arranged, &fav_words(shell))
 }
 
 /// Return the exact choices shown, since other ROMs can finish loading while the picker is open.
 pub fn open(shell: &mut Shell, id: &str, index: i32) -> Vec<Music> {
     let (offered, at) = list(shell);
-    let own = own_words(shell);
+    let (own, arranged) = background_words(shell);
     let fav = fav_words(shell);
-    let names = offered.iter().map(|m| name_with_favorites(m, &own, &fav)).collect();
+    let names = offered.iter().map(|m| name_with_favorites(m, &own, &arranged, &fav)).collect();
     shell.pick(id, index, names, at);
     offered
 }
@@ -515,29 +524,15 @@ pub fn step(shell: &mut Shell, by: i32) {
 /// should be able to change the bgm in the practice menu"): its music, if the battle's own is playing, starts
 /// again at once as the new song (`Player::set_sound_parts`); the result's music, or a round's end, stays, and
 /// the next round starts with it. Presentation alone, as the pick is.
-pub fn retheme(shell: &mut Shell) {
+pub fn retheme(shell: &mut Shell, seed: u32) {
     let Some(game) = shell.battle.as_ref().map(|b| b.game.clone()) else { return };
     let Some(ready) = shell.games.read(&game) else { return };
     let music = shell.battle_music();
-    // Only explicit `Music::Favorites` rotates favorite tracks; `Music::Background` ("Follow background")
-    // always plays the selected background's own paired BGM (`S-145`).
-    if music == Music::Favorites {
-        let mode = match shell.settings.favorite_battle_bgm {
-            FavoriteBgmMode::Sequential => FavoriteBgmMode::Sequential,
-            _ => FavoriteBgmMode::Random,
-        };
-        if let Some(pres) = practice_favorites_presentation(
-            &shell.games,
-            &ready,
-            mode,
-            &shell.settings.favorite_music,
-            next_practice_fav_seed(),
-        ) {
-            if let Some(b) = &mut shell.battle {
-                b.stage.player.set_round_presentation(Some(pres.resolver));
-            }
-            return;
+    if let Some(pres) = practice_presentation(shell, &ready, seed) {
+        if let Some(b) = &mut shell.battle {
+            b.stage.player.set_round_presentation(Some(pres.resolver));
         }
+        return;
     }
     let effective = if music == Music::Favorites { Music::Background } else { music };
     let Some(parts) = sound(&shell.games, &ready, &effective) else { return };
@@ -620,6 +615,36 @@ pub fn pick_favorite_index(mode: FavoriteBgmMode, pool_len: usize, seed: u32, ro
     }
 }
 
+/// Practice can change backgrounds while paused, or restart on the same background.
+pub fn practice_presentation(shell: &Shell, ready: &Ready, seed: u32) -> Option<crate::battle::BattlePresentation> {
+    match shell.battle_music() {
+        Music::Arranged => practice_arrangements(&shell.games, ready, seed),
+        Music::Favorites => {
+            let mode = match shell.settings.favorite_battle_bgm {
+                FavoriteBgmMode::Sequential => FavoriteBgmMode::Sequential,
+                _ => FavoriteBgmMode::Random,
+            };
+            practice_favorites_presentation(&shell.games, ready, mode, &shell.settings.favorite_music, seed ^ next_practice_fav_seed())
+        }
+        _ => None,
+    }
+}
+
+fn practice_arrangements(games: &Games, ready: &Ready, seed: u32) -> Option<crate::battle::BattlePresentation> {
+    let paired = round_music(games, ready, &Music::Background)?;
+    let variants = Arrangements::for_practice(games, ready);
+    let mut draws = saito_match::pick::Picks::new(seed);
+    let resolver = Box::new(move |ctx: RoundContext| {
+        let bg = ctx.default_background;
+        let parts = match variants.get(&bg) {
+            Some(pool) => &pool.pick(draws.next() as u32, ctx.round as usize).parts,
+            None => paired.parts(bg),
+        };
+        RoundLook { background: None, sound: Some(parts.clone()) }
+    });
+    Some(crate::battle::BattlePresentation { extra_backgrounds: Vec::new(), first_background: None, resolver })
+}
+
 /// Build a per-round presentation resolver for Practice mode when Favorite Battle BGM is active:
 /// keeps the battle's chosen background intact (`background: None`) while switching to a favorite
 /// track every round.
@@ -657,7 +682,7 @@ pub fn practice_favorites_presentation(
 pub fn sound(games: &Games, ready: &Ready, music: &Music) -> Option<SoundParts> {
     let sound = ready.loaded.sound.as_ref()?;
     let theme = match music {
-        Music::Background | Music::Favorites => prefer_ds_music()
+        Music::Arranged | Music::Background | Music::Favorites => prefer_ds_music()
             .then(|| ready.loaded.ds_counterpart("virus-battle"))
             .flatten()
             .and_then(|ds| ready.loaded.theme(ds)),
@@ -1096,14 +1121,8 @@ mod tests {
         assert_eq!(player.ticks(), ticks, "held: the battle didn't step");
     }
 
-    /// When an EXE5DS SDAT bank is attached to EXE5, all 10 DS battle themes
-    /// appear in `offered()`, localize cleanly, play via SDAT alongside GBA SFX,
-    /// and `set_prefer_ds_music` controls whether `By background` defaults to DS
-    /// or GBA tracks.
-    #[test]
-    fn exe5ds_themes_offer_localize_and_play_via_sdat() {
-        use saito_audio::{BankId, sdat};
-
+    fn loaded_with_remixes() -> Loaded {
+        use saito_audio::sdat;
         let samples: Vec<i16> = (0..64)
             .map(|i| (((i as f64 / 64.0) * std::f64::consts::TAU).sin() * 20000.0) as i16)
             .collect();
@@ -1144,6 +1163,104 @@ mod tests {
         exe5.game.ds_sound = Some(ds_bank.clone());
         exe5.sound.as_mut().unwrap().ds_bank = Some(ds_bank);
 
+        exe5
+    }
+
+    #[test]
+    fn background_arrangements_group_versions_and_skip_missing_banks() {
+        let all = Games::read_of(vec![
+            ("exe1", loaded(saito_match::testing::exe1_content())),
+            ("exe2", loaded(saito_match::testing::exe2_content())),
+            ("exe3", loaded(saito_match::testing::exe3_content())),
+            ("oss", loaded(saito_match::testing::oss_content())),
+            ("exe4", loaded(saito_match::testing::exe4_content())),
+            ("exe45", loaded(saito_match::testing::exe45_content())),
+            ("exe5", loaded_with_remixes()),
+        ]);
+        let draws = |g: &str, name: &str| {
+            let ready = all.read(g).unwrap();
+            let bg = ready.content().background_handle(g, name).unwrap();
+            let pool = Arrangements::for_background(&all, &ready, bg).unwrap();
+            let mut counts = std::collections::BTreeMap::new();
+            for seed in 0..4096 {
+                let track = pool.pick(seed, 0);
+                *counts.entry((track.game, track.song)).or_insert(0) += 1;
+            }
+            counts
+        };
+        let first = draws("exe1", "school-comp");
+        assert_eq!(first, draws("oss", "school-comp"));
+        assert_eq!(first.len(), 3);
+        assert!((1900..2200).contains(&first[&("exe5", "ds-exe1-battle")]));
+        for game in ["exe1", "oss"] {
+            assert!((900..1150).contains(&first[&(game, "operation")]));
+        }
+        for (game, bg, ds) in [("exe2", "den-area", "ds-exe2-battle"), ("exe3", "acdc-net", "ds-exe3-battle")] {
+            let pair = draws(game, bg);
+            assert_eq!(pair.len(), 2);
+            assert!(pair.contains_key(&(game, "virus-battle")));
+            assert!(pair.contains_key(&("exe5", ds)));
+        }
+        for (bg, song) in [("comp", "virus-battle"), ("drill-comp", "boss-battle"), ("nebulagray", "final-battle")] {
+            let pair = draws("exe5", bg);
+            assert_eq!(pair.len(), 2);
+            assert!(pair.contains_key(&("exe5", song)));
+            assert!(pair.contains_key(&("exe5", all.read("exe5").unwrap().loaded.ds_counterpart(song).unwrap())));
+        }
+        let fourth = draws("exe4", "acdc-area");
+        assert_eq!(fourth, draws("exe45", "acdc-area"));
+        assert_eq!(fourth.len(), 4);
+        assert!(fourth.values().all(|n| (900..1150).contains(n)));
+        for (bg, song) in [("stadium", "tournament-battle"), ("darksoul", "boss-battle"), ("duo", "final-battle")] {
+            let pair = draws("exe4", bg);
+            assert_eq!(pair, draws("exe45", bg));
+            assert_eq!(pair.len(), 2);
+            assert!(pair.contains_key(&("exe4", song)));
+            assert!(pair.contains_key(&("exe45", if bg == "duo" { "boss-battle" } else { song })));
+        }
+        let exclusive = draws("exe45", "internet-1");
+        assert_eq!(exclusive.len(), 2);
+        assert!(exclusive.contains_key(&("exe45", "virus-battle")));
+        assert!(exclusive.contains_key(&("exe5", "ds-exe45-battle")));
+        for (g, bg) in [("oss", "clock-comp"), ("exe45", "undernet-45"), ("exe45", "tournament-gold")] {
+            let ready = all.read(g).unwrap();
+            assert!(Arrangements::for_background(&all, &ready, ready.content().background_handle(g, bg).unwrap()).is_none());
+        }
+        // Practice redraws on restart even when the same background stays selected.
+        let four = all.read("exe4").unwrap();
+        let mut practice = practice_arrangements(&all, &four, 42).unwrap();
+        let ctx = RoundContext {
+            round: 0, wins: 0, losses: 0, max_rounds: 1, first_to: 1,
+            default_background: four.content().background_handle("exe4", "comp").unwrap(),
+        };
+        let cue = four.content().defs.roles().link_battle_music(true);
+        let mut versions = std::collections::BTreeSet::new();
+        for _ in 0..64 {
+            let look = (practice.resolver)(ctx);
+            assert_eq!(look.background, None);
+            let target = look.sound.unwrap().1.0[cue.0 as usize];
+            versions.insert((target.bank.index(), target.song));
+        }
+        assert_eq!(versions.len(), 4);
+
+        let only = games(&["exe4"]);
+        let four = only.read("exe4").unwrap();
+        let pool = Arrangements::for_background(&only, &four, four.content().stage_background().unwrap()).unwrap();
+        for round in 0..16 {
+            let chosen = pool.pick(7, round);
+            assert_eq!((chosen.game, chosen.song), ("exe4", "virus-battle"));
+        }
+    }
+
+    /// When an EXE5DS SDAT bank is attached to EXE5, all 10 DS battle themes
+    /// appear in `offered()`, localize cleanly, play via SDAT alongside GBA SFX,
+    /// and `set_prefer_ds_music` controls whether `By background` defaults to DS
+    /// or GBA tracks.
+    #[test]
+    fn exe5ds_themes_offer_localize_and_play_via_sdat() {
+        use saito_audio::BankId;
+
+        let exe5 = loaded_with_remixes();
         let all = Games::read_of(vec![("exe5", exe5)]);
         let five = all.read("exe5").unwrap();
 
@@ -1427,14 +1544,13 @@ mod tests {
 
         // Without favorites, Practice does not offer Music::Favorites.
         let without_favs = offered_for_practice(&all, &[]);
-        assert_eq!(without_favs.first(), Some(&Music::Background));
+        assert_eq!(without_favs[..2], [Music::Arranged, Music::Background]);
         assert!(!without_favs.contains(&Music::Favorites));
 
         // With looping favorites, Music::Favorites is offered right after Music::Background.
         let favs = vec!["exe6/boss-battle".to_string(), "exe5/virus-battle".to_string()];
         let with_favs = offered_for_practice(&all, &favs);
-        assert_eq!(with_favs.get(0), Some(&Music::Background));
-        assert_eq!(with_favs.get(1), Some(&Music::Favorites));
+        assert_eq!(with_favs[..3], [Music::Arranged, Music::Background, Music::Favorites]);
         assert!(with_favs.contains(&Music::Theme { game: "exe6".into(), song: "boss-battle".into() }));
         assert!(with_favs.contains(&Music::Theme { game: "exe5".into(), song: "virus-battle".into() }));
 
