@@ -17,6 +17,7 @@ fn index(st: &TacticsSideState, choice: Choice) -> Option<u8> {
             Some(u8::from(delta > 0))
         }
         (TacticsPhase::Distance, Choice::Distance(d)) => Some(d),
+        (TacticsPhase::OpponentPrompt { .. }, Choice::OpponentPrompt(c)) if c <= 1 => Some(c),
         (TacticsPhase::Target | TacticsPhase::Distance | TacticsPhase::ChipInfo { .. }, Choice::Chip(slot)) => Some(slot),
         (TacticsPhase::ChipInfo { slot, .. }, Choice::CloseChip) => Some(slot),
         _ => None,
@@ -139,6 +140,14 @@ impl Input {
         }
     }
 
+    /// The local OpponentPrompt Yes/No cursor follows the pointer while input catches up.
+    pub(super) fn prompt_preview(&self) -> Option<u8> {
+        match self.request?.action {
+            Action::Choice(Choice::OpponentPrompt(c)) => Some(c),
+            _ => None,
+        }
+    }
+
     pub(super) fn has_back(&self) -> bool {
         matches!(self.request, Some(Request { action: Action::Back, .. }))
     }
@@ -211,7 +220,9 @@ impl Input {
                     self.request = Some(Request { action: Action::Choice(choice), confirm: false });
                 }
             }
-            (Some(Gesture::Over(_)), Some(choice @ Choice::Distance(_))) if e.kind == PointerKind::Moved => {
+            (Some(Gesture::Over(_)), Some(choice @ (Choice::Distance(_) | Choice::OpponentPrompt(_))))
+                if e.kind == PointerKind::Moved =>
+            {
                 self.request = Some(Request { action: Action::Choice(choice), confirm: false });
             }
             // Leaving a target or ruler keeps the last indicated choice, even
@@ -285,7 +296,12 @@ impl Input {
                 return keys::B;
             }
         }
-        if fresh_a && let Some(Request { action: Action::Choice(Choice::Distance(_) | Choice::Target(_)), confirm }) = &mut self.request {
+        if fresh_a
+            && let Some(Request {
+                action: Action::Choice(Choice::Distance(_) | Choice::Target(_) | Choice::OpponentPrompt(_)),
+                confirm,
+            }) = &mut self.request
+        {
             *confirm = true;
         } else if held != 0 {
             self.request = None;
@@ -346,6 +362,21 @@ impl Input {
                     return 0;
                 }
                 target_direction(current, goal, st.targets.len() as u8)
+            }
+            Choice::OpponentPrompt(_) => {
+                let TacticsPhase::OpponentPrompt { choice: current } = st.phase else {
+                    self.request = None;
+                    return 0;
+                };
+                if goal == current {
+                    self.request = None;
+                    if request.confirm {
+                        self.wait = delay();
+                        return keys::A;
+                    }
+                    return 0;
+                }
+                if goal == 0 { keys::LEFT } else { keys::RIGHT }
             }
             Choice::Distance(_) => {
                 let current = st.distance;
