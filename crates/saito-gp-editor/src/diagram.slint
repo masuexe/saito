@@ -1,0 +1,82 @@
+import { Theme } from "../../saito-ui/ui/theme.slint";
+import { Caption } from "controls.slint";
+
+export struct SlotRow {
+    label: string, name: string, icon: image, hp: int, ap: int, sp: int, uses: int,
+    selected: bool, verified: bool, recent: bool, current: bool,
+}
+
+export component Diagram inherits Rectangle {
+    in property <[SlotRow]> rows;
+    in property <color> accent;
+    in property <bool> live;
+    callback pick(int);
+    property <length> gap: self.width < 300px ? 11px : 17px;
+    property <length> dx: (self.width + gap) / 4;
+    property <length> dy: self.height / 4;
+    property <length> cw: dx - gap;
+    // Opponent records start at the root (#11). Only connect its three path
+    // nodes. Slot-In (#21) and the player's R/L are outside this tree.
+    for col in 3: Rectangle {
+        x: root.dx * col + root.cw;
+        width: root.gap; height: parent.height;
+        for row in col + 1: Rectangle {
+            x: 0; y: root.dy * (1.5 - col * 0.5 + row);
+            width: parent.width; height: root.dy;
+            property <int> from-slot: col == 0 ? 0 : (col == 1 ? 1 : 3) + row;
+            property <int> next-slot: (col == 0 ? 1 : col == 1 ? 3 : 6) + row;
+            Path {
+                width: parent.width; height: parent.height;
+                stroke: Theme.slot-border; stroke-width: 1.5px;
+                viewbox-width: 36; viewbox-height: 100;
+                commands: "M 0 50 H 10 L 26 0 H 36 M 10 50 L 26 100 H 36";
+            }
+            for fork in 2: Path {
+                width: parent.width; height: parent.height;
+                visible: (col == 0 || root.rows[parent.from-slot].selected) && root.rows[parent.next-slot + fork].selected;
+                stroke: root.accent; stroke-width: 2.5px;
+                viewbox-width: 36; viewbox-height: 100;
+                commands: fork == 0 ? "M 0 50 H 10 L 26 0 H 36" : "M 0 50 H 10 L 26 100 H 36";
+            }
+        }
+    }
+    for row[i] in root.rows: cell := Rectangle {
+        property <int> lane: i == 0 || i >= 10 ? 0 : i <= 2 ? 1 : i <= 5 ? 2 : 3;
+        property <float> level: i == 0 ? 1.5 : i == 10 ? 0 : i == 11 ? 3 : i <= 2 ? i : i <= 5 ? i - 2.5 : i - 6;
+        property <bool> small: self.height < 82px || self.width < 65px;
+        property <bool> clickable: root.live && row.name != "";
+        x: lane * root.dx; y: level * root.dy + (root.dy - self.height) / 2;
+        width: root.cw; height: min(100px, root.dy - 6px);
+        opacity: clickable && !row.verified ? 0.52 : 1;
+        background: row.current ? root.accent : clickable && hit.has-hover ? Theme.raised-hover : row.recent ? root.accent.with-alpha(0.16) : row.name == "" ? Theme.inset : Theme.raised;
+        border-color: row.selected || row.current ? root.accent : Theme.slot-border;
+        border-width: row.selected ? 2px : 1px; border-radius: 7px;
+        VerticalLayout {
+            padding: parent.small ? 3px : 6px; spacing: 1px;
+            Caption {
+                text: (root.rows.length != 12 && i == 10 ? "R " : "") + row.label;
+                color: row.current ? Theme.action-ink : i >= 10 ? Theme.bug : row.selected ? root.accent : Theme.muted;
+                font-weight: 700; font-size: cell.small ? 11px : 13px;
+                horizontal-alignment: center;
+            }
+            Rectangle {
+                vertical-stretch: 1;
+                if row.icon.width > 0: Image {
+                    source: row.icon; width: min(36px, parent.height, parent.width);
+                    height: self.width; image-rendering: pixelated;
+                }
+            }
+            Caption {
+                text: row.name == "" ? "空" : row.name;
+                color: row.current ? Theme.action-ink : row.name == "" ? Theme.dim : Theme.text;
+                font-size: i == 0 ? min(13px, (cell.width - (cell.small ? 7px : 13px)) / 5) : cell.small ? 11px : 13px;
+                horizontal-alignment: center;
+            }
+        }
+        if row.recent && !row.current: Rectangle {
+            x: parent.width - 11px; y: 5px; width: 6px; height: 6px;
+            border-radius: 3px; background: root.accent;
+        }
+        hit := TouchArea { enabled: parent.clickable; mouse-cursor: pointer; clicked => {root.pick(i);} }
+    }
+}
