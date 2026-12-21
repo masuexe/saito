@@ -1,0 +1,193 @@
+import { Theme } from "../../saito-ui/ui/theme.slint";
+import { Caption, Action } from "controls.slint";
+import { ListView } from "std-widgets.slint";
+
+export enum InspectOp { open, manual, reference, use-left, use-right, advance, back, reset, mark, restore, opponent, mirror }
+export struct SlotRow { label: string, name: string, icon: image, hp: int, verified: bool, ap: int, sp: int, uses: int, recent: bool }
+export struct PanelData { caption: string, hp: int, rows: [SlotRow] }
+export struct LogRow {
+    turn: int, frame: int, label: string, delta: string, hp: string,
+    observed: bool, boundary: bool, gain: bool,
+}
+export struct InspectorData {
+    left: PanelData, right: PanelData, events: [LogRow],
+    sample: bool, finished: bool, mirroring: bool, turn: int, frame: int, steps: int, mark: int, error: string,
+}
+
+component Number inherits Caption {
+    font-family: "Chakra Petch";
+    font-weight: 700;
+    horizontal-alignment: right;
+}
+
+component DeckPanel inherits Rectangle {
+    in property <PanelData> data;
+    in property <bool> opponent;
+    in property <bool> live;
+    in property <bool> compact;
+    callback pick(int);
+    property <color> accent: opponent ? Theme.secondary : Theme.cursor;
+    background: Theme.panel; border-radius: 12px;
+    VerticalLayout {
+        padding: root.compact ? 9px : 16px;
+        spacing: root.compact ? 4px : 9px;
+        HorizontalLayout {
+            height: root.compact ? 24px : 32px; spacing: 8px;
+            Caption { text: root.opponent ? "对手" : "我方"; color: root.accent; font-size: 18px; font-weight: 700; }
+            Caption { text: root.data.caption; horizontal-alignment: right; horizontal-stretch: 1; }
+        }
+        HorizontalLayout {
+            height: root.compact ? 26px : 36px; spacing: 6px;
+            Number { text: "HP"; color: root.accent; font-size: 17px; horizontal-alignment: left; horizontal-stretch: 1; }
+            Number { text: root.data.hp; color: root.data.hp == 0 ? Theme.bad : Theme.text; font-size: root.compact ? 24px : 32px; }
+            Number { text: "/ 500"; font-size: 17px; }
+        }
+        Rectangle {
+            height: 6px; background: Theme.inset; border-radius: 3px;
+            Rectangle { x: 0; width: parent.width * root.data.hp / 500; background: root.accent; border-radius: 3px; }
+        }
+        HorizontalLayout {
+            height: 20px; padding-left: 5px; padding-right: 5px; spacing: 4px;
+            Caption { text: root.data.rows.length == 12 ? "槽位   /   芯片" : "记录   /   芯片"; horizontal-stretch: 1; font-size: 12px; }
+            Caption { text: root.data.rows.length == 12 ? "HP" : "初始 HP"; width: root.data.rows.length == 12 ? 29px : 54px; font-size: 12px; horizontal-alignment: right; }
+            Number { text: "AP"; width: 29px; font-size: 12px; }
+            Number { text: "SP"; width: 29px; font-size: 12px; }
+            if root.data.rows.length == 12: Caption { text: "次数"; width: 26px; font-size: 12px; horizontal-alignment: right; }
+        }
+        VerticalLayout {
+            vertical-stretch: 1; spacing: root.compact ? 2px : 4px;
+            for row[i] in root.data.rows: Rectangle {
+                vertical-stretch: 1;
+                min-height: 16px;
+                max-height: 60px;
+                opacity: root.live && occupied && !row.verified ? 0.5 : 1;
+                property <bool> occupied: row.name != "";
+                property <bool> clickable: root.live && occupied;
+                background: clickable && hit.has-hover ? Theme.raised-hover : row.recent ? root.accent.with-alpha(0.14) : i == 0 || mod(i,2) == 0 ? Theme.inset : Theme.raised;
+                border-radius: 5px;
+                if row.recent: Rectangle { x: 0; width: 3px; background: root.accent; border-radius: 1px; }
+                HorizontalLayout {
+                    padding-left: 5px; padding-right: 5px; spacing: 4px;
+                    Number { text: row.label; width: root.data.rows.length == 12 ? 18px : 26px; color: i >= 10 ? Theme.bug : root.accent; horizontal-alignment: center; }
+                    if row.icon.width > 0 && root.width >= 290px: Rectangle {
+                        width: root.compact ? 16px : 22px;
+                        Image { width: parent.width; height: self.width; source: row.icon; image-rendering: pixelated; }
+                    }
+                    Caption { text: row.name == "" ? "—" : row.name; color: row.name == "" ? Theme.dim : Theme.text; horizontal-stretch: 1; font-size: root.compact ? 13px : 15px; }
+                    Number { text: row.name == "" ? "" : row.hp; width: 29px; }
+                    Number { text: row.name == "" ? "" : row.ap; width: 29px; color: Theme.text; }
+                    Number { text: row.name == "" ? "" : row.sp; width: 29px; }
+                    if root.data.rows.length == 12: Number { text: row.uses > 0 ? row.uses : "·"; width: 26px; color: row.uses > 0 ? root.accent : Theme.dim; }
+                }
+                hit := TouchArea { enabled: parent.clickable; mouse-cursor: pointer; clicked => {root.pick(i);} }
+            }
+            if root.data.rows.length != 12: Rectangle {
+                vertical-stretch: 4;
+                Caption { text: "其余槽位未知"; horizontal-alignment: center; }
+            }
+        }
+    }
+}
+
+export component Inspector inherits Rectangle {
+    in property <InspectorData> data;
+    in property <bool> compact;
+    callback command(InspectOp, int);
+    callback close();
+    property <bool> live: !data.sample && !data.finished;
+    background: @linear-gradient(155deg,Theme.ground-top,Theme.ground-bottom);
+    TouchArea { scroll-event(_) => { return accept; } }
+    VerticalLayout {
+        padding: root.compact ? 10px : 22px; spacing: root.compact ? 8px : 16px;
+        HorizontalLayout {
+            height: root.compact ? 36px : 44px; spacing: 10px;
+            Number { text: "GP"; color: Theme.cursor; font-size: 27px; }
+            Caption { text: "战斗调试"; color: Theme.text; font-size: 21px; font-weight: 700; width: 108px; }
+            Action { label: "手动结算"; width: 100px; active: !root.data.sample; clicked => {root.command(InspectOp.manual,0);} }
+            Action { label: "样本回放"; width: 100px; active: root.data.sample; clicked => {root.command(InspectOp.reference,0);} }
+            Caption { text: root.data.sample ? "R4-S01   /   原版时序" : "双方初始 HP 500"; horizontal-stretch: 1; horizontal-alignment: right; }
+            if !root.data.sample: Action { label: "载入对手"; width: 94px; enabled: root.data.events.length == 0; clicked => {root.command(InspectOp.opponent,0);} }
+            if !root.data.sample && !root.data.mirroring: Action { label: "恢复镜像"; width: 88px; enabled: root.data.events.length == 0; clicked => {root.command(InspectOp.mirror,0);} }
+            Action { label: "返回编辑"; width: 100px; clicked => {root.close();} }
+        }
+        HorizontalLayout {
+            vertical-stretch: 1; spacing: root.compact ? 8px : 16px;
+            DeckPanel {
+                data: root.data.left; width: root.width * 0.28;
+                live: root.live; compact: root.compact;
+                pick(i) => {root.command(InspectOp.use-left,i);}
+            }
+            Rectangle {
+                horizontal-stretch: 1;
+                background: Theme.panel; border-radius: 12px;
+                VerticalLayout {
+                    padding: root.compact ? 10px : 18px; spacing: root.compact ? 6px : 12px;
+                    HorizontalLayout {
+                        height: 28px; spacing: 8px;
+                        Caption { text: "第 " + root.data.turn + " 回合"; font-size: 19px; font-weight: 700; color: Theme.text; horizontal-stretch: 1; }
+                        Caption { text: root.data.sample ? "帧 " + root.data.frame : "手动"; color: Theme.cursor; }
+                        Caption { text: root.data.events.length + (root.data.sample ? " / " + root.data.steps : "") + " 步"; }
+                    }
+                    Rectangle {
+                        height: 5px; background: Theme.inset; border-radius: 2px;
+                        Rectangle { x: 0; width: root.data.sample ? parent.width * root.data.events.length / max(root.data.steps,1) : parent.width; background: root.data.sample ? Theme.cursor : Theme.slot-border; border-radius: 2px; }
+                    }
+                    HorizontalLayout {
+                        height: 20px;
+                        Caption { text: "行动记录"; color: Theme.text; font-weight: 600; font-size: 15px; horizontal-stretch: 1; }
+                        Caption { text: "最新在上"; font-size: 12px; }
+                    }
+                    Rectangle {
+                        vertical-stretch: 1;
+                        if root.data.events.length == 0: VerticalLayout {
+                            alignment: center; spacing: 8px;
+                            Caption { text: root.data.sample ? "已加载原版样本" : "选择任一方的芯片"; horizontal-alignment: center; color: Theme.text; font-size: 18px; font-weight: 600; }
+                            Caption { text: root.data.sample ? "点击「下一步」查看首次行动" : "点击亮色槽位，按命中结算一次"; horizontal-alignment: center; }
+                        }
+                        list := ListView {
+                            for row[i] in root.data.events: Rectangle {
+                                height: root.compact ? 54px : 62px;
+                                background: i == 0 ? Theme.raised : mod(i,2) == 1 ? Theme.inset : transparent;
+                                border-radius: 6px;
+                                VerticalLayout {
+                                    padding: 7px; spacing: 2px;
+                                    HorizontalLayout {
+                                        spacing: 5px;
+                                        Caption { text: row.label; color: row.boundary ? Theme.cursor : Theme.text; font-weight: 600; horizontal-stretch: 1; }
+                                        Caption { text: row.delta; color: row.gain ? Theme.good : Theme.bad; font-weight: 700; }
+                                    }
+                                    HorizontalLayout {
+                                        spacing: 8px;
+                                        Caption { text: row.boundary ? "回合" : row.observed ? "实测" : "计算"; font-size: 12px; color: row.observed ? Theme.secondary : Theme.cursor; }
+                                        Caption { text: "T" + row.turn + (root.data.sample ? "   F" + row.frame : "   第 " + row.frame + " 步"); font-size: 12px; horizontal-stretch: 1; }
+                                        Number { text: "HP   " + row.hp; font-size: 13px; }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            DeckPanel {
+                data: root.data.right; width: root.width * 0.28; opponent: true;
+                live: root.live; compact: root.compact;
+                pick(i) => {root.command(InspectOp.use-right,i);}
+            }
+        }
+        HorizontalLayout {
+            height: root.compact ? 35px : 42px; spacing: 8px;
+            Action { label: "重置"; width: 72px; enabled: root.data.events.length > 0; clicked => {root.command(InspectOp.reset,0);} }
+            Action { label: "上一步"; width: 84px; enabled: root.data.events.length > 0; clicked => {root.command(InspectOp.back,0);} }
+            Action { label: "记录快照"; width: 94px; clicked => {root.command(InspectOp.mark,0);} }
+            Action { label: "恢复快照"; width: 94px; enabled: root.data.mark >= 0; clicked => {root.command(InspectOp.restore,0);} }
+            Caption { text: root.data.mark < 0 ? "未记录快照" : "快照   /   第 " + root.data.mark + " 步"; horizontal-stretch: 1; }
+            Caption { text: root.data.finished ? "HP 归零" : ""; color: Theme.bad; }
+            Action { label: root.data.sample ? "下一步" : "下一回合"; width: 124px; active: true; enabled: !root.data.finished; clicked => {root.command(InspectOp.advance,0);} }
+        }
+        Caption {
+            height: 21px; color: root.data.error != "" ? Theme.bad : Theme.muted;
+            text: root.data.error != "" ? root.data.error : root.data.sample ? "按原版记录顺序回放   ·   12 次计算，5 次实测，2 次回合切换   ·   仅列出已确认的对手记录" : "点击槽位结算一次   ·   暗色芯片规则待验证   ·   重置后可更换对手   ·   调试不会修改构筑";
+        }
+    }
+    changed data => { list.content-y = 0px; }
+}

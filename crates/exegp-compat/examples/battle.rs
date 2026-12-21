@@ -3,8 +3,7 @@ use exegp_compat::{
     Catalog, Deck,
     battle::{
         Battle,
-        Side::{self, Left, Right},
-        Source::{self, Chip, Slot},
+        sample::{BASELINE, DECK, START},
     },
 };
 use serde::Deserialize;
@@ -37,33 +36,6 @@ struct Row {
     left_delta: i32,
     right_delta: i32,
 }
-
-const START: [u16; 2] = [500, 500];
-const DECK: [u8; 12] = [200, 4, 31, 52, 6, 36, 68, 8, 30, 85, 4, 9];
-
-// Frame one follows one warm-up frame after natural entry. Source assignments
-// come from turn1-actions.md, attribution-status.md and navi-ap.md.
-// None means the amount must be observed even if the screen names the action.
-type Step = (u32, [u16; 2], Option<(Side, Source)>);
-const BASELINE: [Step; 17] = [
-    (388, [500, 470], Some((Left, Slot(1)))),
-    (936, [470, 470], Some((Right, Chip(4)))),
-    (1494, [470, 410], Some((Left, Slot(3)))),
-    (1866, [470, 460], Some((Right, Chip(119)))),
-    (2176, [470, 400], Some((Left, Slot(6)))),
-    (2832, [440, 400], Some((Right, Chip(239)))),
-    (3136, [440, 350], None),
-    (4139, [410, 350], None),
-    (4687, [410, 320], Some((Left, Chip(4)))),
-    (5245, [410, 260], Some((Left, Chip(52)))),
-    (5617, [360, 260], None),
-    (6175, [360, 200], Some((Left, Chip(68)))),
-    (6800, [330, 200], None),
-    (7136, [330, 150], Some((Left, Slot(0)))),
-    (8002, [320, 150], None),
-    (9068, [320, 60], Some((Left, Slot(2)))),
-    (9585, [320, 0], Some((Left, Slot(4)))),
-];
 
 fn verify(catalog: &Catalog, deck: Deck, trace: &Trace) -> Result<usize, String> {
     if trace.schema != "exegp-r4-replay-v1" || trace.entry != "natural" {

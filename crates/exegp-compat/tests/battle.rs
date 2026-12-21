@@ -71,7 +71,7 @@ fn actor_selects_the_deck_and_duplicate_chips_keep_their_source() {
         (3, Right, Slot(0)),
         (4, Left, Slot(0)),
     ];
-    let run = |state: &mut Battle<'_>| {
+    let run = |state: &mut Battle| {
         actions.map(|(frame, actor, source)| state.resolve(frame, actor, source).unwrap())
     };
     let events = run(&mut battle);
@@ -181,4 +181,139 @@ fn swap_evidence_does_not_determine_rounding_for_modified_ap() {
         );
     }
     assert_eq!(battle.hp(), [500; 2]);
+}
+
+#[test]
+fn snapshots_freeze_both_decks_and_replay_tied_frames() {
+    use exegp_compat::battle::Input::*;
+    let mut data = common::rom();
+    let hp = 0x2a1ae0 + 4 * 16;
+    data[hp..hp + 2].copy_from_slice(&40u16.to_le_bytes());
+    let cat = Catalog::read(&data).unwrap();
+    let deck = Deck::default()
+        .replacing(&cat, 1, 4)
+        .unwrap()
+        .replacing(&cat, R, 4)
+        .unwrap();
+    let mut state = Battle::new(&cat, [Some(deck); 2], [320, 500]).unwrap();
+    state.apply(8, Action(Left, Slot(1))).unwrap();
+    let saved = state.clone();
+    let run = |s: &mut Battle| {
+        [
+            (8, ObserveChip(Left, R, 12)),
+            (8, NextTurn),
+            (9, Action(Right, Slot(R))),
+            (9, Observe([280, 450])),
+            (10, Action(Left, Slot(R))),
+        ]
+        .map(|(frame, input)| s.apply(frame, input).unwrap())
+    };
+    let steps = run(&mut state);
+    assert_eq!(state.hp(), [280, 420]);
+    assert_eq!(state.turn(), 2);
+    let slots = state.slots(Left).unwrap();
+    assert_eq!((slots[0].hp, slots[1].hp, slots[R].hp), (280, 40, 12));
+    assert_eq!((slots[1].last_turn, slots[R].last_turn), (Some(1), Some(2)));
+    assert_eq!(state.slots(Right).unwrap()[0].hp, 420);
+    assert_eq!(state.slots(Right).unwrap()[R].hp, 40);
+    assert_eq!(saved.slots(Left).unwrap()[R].uses, 0);
+    assert_eq!(
+        (saved.hp(), saved.turn(), saved.frame()),
+        ([320, 470], 1, 8)
+    );
+    let mut replay = saved;
+    assert_eq!(run(&mut replay), steps);
+    for side in [Left, Right] {
+        assert_eq!(replay.slots(side), state.slots(side));
+    }
+}
+
+#[test]
+fn invalid_transitions_never_change_clock_or_revive_finished_encounters() {
+    use exegp_compat::battle::Input::*;
+    let cat = catalog(&[]);
+    let deck = Deck::default().replacing(&cat, 1, 4).unwrap();
+    let mut state = Battle::new(&cat, [Some(deck), None], [500, 30]).unwrap();
+    state.apply(9, NextTurn).unwrap();
+    for (input, error) in [
+        (ObserveChip(Left, 1, u16::MAX), Error::InvalidChipHp(1)),
+        (ObserveChip(Left, 0, 40), Error::InvalidChipHp(0)),
+        (ObserveChip(Left, 2, 0), Error::EmptySlot(2)),
+        (ObserveChip(Right, 1, 0), Error::MissingDeck(Right)),
+    ] {
+        assert_eq!(state.apply(20, input), Err(error));
+    }
+    assert_eq!(state.apply(8, NextTurn), Err(Error::OutOfOrder));
+    assert_eq!((state.turn(), state.frame()), (2, 9));
+    state.apply(10, Action(Left, Slot(1))).unwrap();
+    for input in [
+        NextTurn,
+        Observe([500, 30]),
+        ObserveChip(Left, 1, 0),
+        Action(Right, Chip(119)),
+    ] {
+        assert_eq!(state.apply(11, input), Err(Error::KnockedOut(Right)));
+    }
+    assert_eq!((state.hp(), state.turn(), state.frame()), ([500, 0], 2, 10));
+}
+
+#[test]
+fn sample_replays_every_suffix_from_its_own_snapshot() {
+    use exegp_compat::battle::{Input, sample};
+    let mut battle = sample::start(&catalog(&[])).unwrap();
+    let mut snapshots = vec![];
+    let mut events = vec![];
+    for _ in 0..sample::STEPS {
+        snapshots.push(battle.clone());
+        events.push(sample::advance(&mut battle).unwrap().unwrap());
+    }
+    assert_eq!(battle.hp(), [320, 0]);
+    assert_eq!(sample::advance(&mut battle), Ok(None));
+    assert_eq!(
+        events
+            .iter()
+            .filter(|s| matches!(s.input, Input::Action(..)))
+            .count(),
+        12
+    );
+    assert_eq!(
+        events
+            .iter()
+            .filter(|s| matches!(s.input, Input::Observe(..)))
+            .count(),
+        5
+    );
+    assert_eq!(
+        events
+            .iter()
+            .filter(|s| s.input == Input::NextTurn)
+            .map(|s| (s.turn, s.frame))
+            .collect::<Vec<_>>(),
+        [(2, 3825), (3, 8780)]
+    );
+    for (i, mut restored) in snapshots.into_iter().enumerate() {
+        for &expected in &events[i..] {
+            assert_eq!(sample::advance(&mut restored), Ok(Some(expected)));
+        }
+        assert_eq!(restored.slots(Left), battle.slots(Left));
+        assert_eq!(restored.hp(), battle.hp());
+    }
+}
+
+#[test]
+fn sample_stops_before_applying_a_divergent_action() {
+    use exegp_compat::battle::sample;
+    let mut battle = sample::start(&catalog(&[(52, 30)])).unwrap();
+    sample::advance(&mut battle).unwrap();
+    sample::advance(&mut battle).unwrap();
+    assert_eq!(
+        sample::advance(&mut battle),
+        Err(sample::Mismatch::Hp {
+            frame: 1494,
+            expected: [470, 410],
+            actual: [470, 380]
+        })
+    );
+    assert_eq!((battle.frame(), battle.hp()), (936, [470, 470]));
+    assert_eq!(battle.slots(Left).unwrap()[3].uses, 0);
 }

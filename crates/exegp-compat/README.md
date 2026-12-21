@@ -61,9 +61,18 @@ To refresh the table, run this from the workspace root with the translation proj
 python3 crates/exegp-compat/tools/import_zh_hans.py /path/to/source.zip --check
 ```
 
+## Desktop battle inspector
+
+Choose **战斗调试** in the deck editor. Both modes keep their own history and one in-memory checkpoint. **上一步** replays the retained inputs from the initial state. **重置** clears the current history while keeping the checkpoint. **记录快照** captures the current turn, clock, HP, slot state and log. **恢复快照** restores that exact branch. Closing the window or reopening the inspector with a different deck discards the session. Loading a new opponent starts a fresh manual session.
+
+- **手动结算** uses the current draft and a mirrored opponent. At step zero, **载入对手** opens a second validated `.gp.toml` read-only. Each side starts at 500 HP for testing. Click either side's slot to supply a successful action. Dimmed chips lack a verified formula. **下一回合** explicitly changes the turn. The step counter in this mode is independent of emulator time.
+- **样本回放** loads the R4-S01 setup independently of the draft. **下一步** advances through 17 HP changes and two measured turn boundaries at frames 3825 and 8780. The inspector stops before committing a calculated HP mismatch. Only known opponent records are listed. Their HP column shows initial catalog values.
+
+Per-slot counts include only actions attributed to a specific position. The model accepts explicit chip HP observations, with no inference about destruction, consumption or eligibility. Debugging never writes to the draft or SRAM.
+
 ## Checking battle HP changes
 
-The [battle module](src/battle.rs) settles a successful action supplied by the caller. Give it the starting HP ceilings, available decks, frame, actor and either a deck position or a catalog chip ID. It returns an event with both HP pairs. It does not choose a route, resolve hit chance, schedule a turn or trigger R/L. The editor remains independent of this module.
+The [battle module](src/battle.rs) settles a successful action supplied by the caller. Give it the starting HP ceilings, available decks, frame, actor and either a deck position or a catalog chip ID. It returns an event with both HP pairs. It does not choose a route, resolve hit chance, schedule a turn or trigger R/L. The editor uses it only in the battle inspector.
 
 - Chips 4 and 68 deal AP rounded down to a multiple of ten. Chip 52 triples that rounded amount. Damage stops at zero HP.
 - Chip 119 restores raw AP up to the supplied ceiling. The two Navi attacks accept only the AP values tested for 200 and 239.

@@ -4,6 +4,8 @@
 //! SP determines an action here. See rockmanexe-reverse docs/exegp/notes/
 //! {ap-quantize,ap-quantize-predict,navi-ap,heal-raw,heal-ceiling}.md.
 
+pub mod sample;
+
 use crate::{Catalog, Deck, L};
 
 impl Deck {
@@ -49,6 +51,8 @@ pub enum Error {
     UnverifiedAp { chip_id: u8, ap: u16 },
     InvalidHp(Side),
     OutOfOrder,
+    TurnOverflow,
+    InvalidChipHp(usize),
     KnockedOut(Side),
 }
 
@@ -70,6 +74,13 @@ enum Effect {
     Recover(u16),
 }
 
+impl crate::Chip {
+    /// Whether the HP effect is known for a caller-confirmed hit.
+    pub fn has_verified_effect(&self) -> bool {
+        effect(self.id, self.ap).is_ok()
+    }
+}
+
 fn effect(id: u8, ap: u16) -> Result<Effect, Error> {
     // Quantize before multiplying. All three hits of 52 settle together.
     let tens = u32::from(ap / 10);
@@ -89,21 +100,49 @@ fn effect(id: u8, ap: u16) -> Result<Effect, Error> {
     }
 }
 
-/// One encounter. Keep the catalog borrowed and the selected decks frozen.
-/// The research trace identifies only one deck. Never invent the other one.
+/// Mutable state of a physical socket. Usage never implies automatic consumption.
+#[derive(Default, Clone, Copy, Debug, Eq, PartialEq)]
+pub struct SlotState {
+    pub id: u8,
+    pub hp: u16,
+    pub uses: u32,
+    pub last_turn: Option<u32>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Input {
+    Action(Side, Source),
+    Observe([u16; 2]),
+    ObserveChip(Side, usize, u16),
+    NextTurn,
+}
+
+/// A replayable transition. Turns start at one and are advanced by explicit input.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Step {
+    pub frame: u32,
+    pub turn: u32,
+    pub input: Input,
+    pub before: [u16; 2],
+    pub after: [u16; 2],
+}
+
+/// Cloning captures the entire encounter, including its clock, turn and slots.
+/// Only the read-only cartridge catalog is shared between snapshots.
 #[derive(Clone, Debug)]
-pub struct Battle<'a> {
-    catalog: &'a Catalog,
-    decks: [Option<Deck>; 2],
+pub struct Battle {
+    catalog: Catalog,
+    slots: [Option<[SlotState; 12]>; 2],
     maximum: [u16; 2],
     hp: [u16; 2],
     last_frame: u32,
+    turn: u32,
 }
 
-impl<'a> Battle<'a> {
+impl Battle {
     /// HP ceilings come from the encounter, independently of the Navi record.
     pub fn new(
-        catalog: &'a Catalog,
+        catalog: &Catalog,
         decks: [Option<Deck>; 2],
         maximum: [u16; 2],
     ) -> Result<Self, Error> {
@@ -116,9 +155,21 @@ impl<'a> Battle<'a> {
                     .map_err(|err| Error::Deck(side, err))?;
             }
         }
+        let slots = std::array::from_fn(|side| {
+            decks[side].map(|deck| {
+                let mut slots = deck.slots().map(|id| SlotState {
+                    id,
+                    hp: catalog.get(id).map_or(0, |chip| chip.hp),
+                    ..SlotState::default()
+                });
+                slots[0].hp = maximum[side];
+                slots
+            })
+        });
         Ok(Self {
-            catalog,
-            decks,
+            catalog: catalog.clone(),
+            slots,
+            turn: 1,
             maximum,
             hp: maximum,
             last_frame: 0,
@@ -129,18 +180,91 @@ impl<'a> Battle<'a> {
         self.hp
     }
 
-    /// Synchronize with an external observation after an unmodelled action.
-    /// This produces no simulated event and is never called by resolve().
-    pub fn observe(&mut self, frame: u32, hp: [u16; 2]) -> Result<(), Error> {
+    pub fn turn(&self) -> u32 {
+        self.turn
+    }
+
+    pub fn frame(&self) -> u32 {
+        self.last_frame
+    }
+
+    pub fn slots(&self, side: Side) -> Option<&[SlotState; 12]> {
+        self.slots[side as usize].as_ref()
+    }
+
+    fn slot(&self, side: Side, index: usize) -> Result<&SlotState, Error> {
+        let slot = self
+            .slots(side)
+            .ok_or(Error::MissingDeck(side))?
+            .get(index)
+            .ok_or(Error::InvalidSlot(index))?;
+        if slot.id == 0 {
+            return Err(Error::EmptySlot(index));
+        }
+        Ok(slot)
+    }
+
+    fn check_frame(&self, frame: u32) -> Result<(), Error> {
         if frame < self.last_frame {
             return Err(Error::OutOfOrder);
         }
+        for side in [Side::Left, Side::Right] {
+            if self.hp[side as usize] == 0 {
+                return Err(Error::KnockedOut(side));
+            }
+        }
+        Ok(())
+    }
+
+    fn set_hp(&mut self, side: Side, hp: u16) {
+        self.hp[side as usize] = hp;
+        if let Some(slots) = &mut self.slots[side as usize] {
+            slots[0].hp = hp;
+        }
+    }
+
+    /// Apply one external input in caller order. An error leaves the state intact.
+    pub fn apply(&mut self, frame: u32, input: Input) -> Result<Step, Error> {
+        let before = self.hp;
+        match input {
+            Input::Action(actor, source) => {
+                self.resolve(frame, actor, source)?;
+            }
+            Input::Observe(hp) => self.observe(frame, hp)?,
+            Input::NextTurn => {
+                self.check_frame(frame)?;
+                self.turn = self.turn.checked_add(1).ok_or(Error::TurnOverflow)?;
+            }
+            Input::ObserveChip(side, index, hp) => {
+                self.check_frame(frame)?;
+                let slot = self.slot(side, index)?;
+                if index == 0 || hp > self.catalog.get(slot.id).unwrap().hp {
+                    return Err(Error::InvalidChipHp(index));
+                }
+                self.slots[side as usize].as_mut().unwrap()[index].hp = hp;
+            }
+        }
+        self.last_frame = frame;
+        Ok(Step {
+            frame,
+            turn: self.turn,
+            input,
+            before,
+            after: self.hp,
+        })
+    }
+
+    /// Synchronize with an external observation after an unmodelled action.
+    /// This produces no simulated event and is never called by resolve().
+    pub fn observe(&mut self, frame: u32, hp: [u16; 2]) -> Result<(), Error> {
+        self.check_frame(frame)?;
         for side in [Side::Left, Side::Right] {
             if hp[side as usize] > self.maximum[side as usize] {
                 return Err(Error::InvalidHp(side));
             }
         }
-        self.hp = hp;
+        self.set_hp(Side::Left, hp[0]);
+        self.set_hp(Side::Right, hp[1]);
         self.last_frame = frame;
         Ok(())
     }
@@ -148,25 +272,9 @@ impl<'a> Battle<'a> {
     /// Resolve one successful action in caller order, including same-frame ties.
     /// Failed requests leave the HP and clock unchanged.
     pub fn resolve(&mut self, frame: u32, actor: Side, source: Source) -> Result<Event, Error> {
-        if frame < self.last_frame {
-            return Err(Error::OutOfOrder);
-        }
-        for side in [actor, actor.other()] {
-            if self.hp[side as usize] == 0 {
-                return Err(Error::KnockedOut(side));
-            }
-        }
+        self.check_frame(frame)?;
         let chip_id = match source {
-            Source::Slot(slot) => {
-                let deck = self.decks[actor as usize]
-                    .as_ref()
-                    .ok_or(Error::MissingDeck(actor))?;
-                let id = *deck.slots().get(slot).ok_or(Error::InvalidSlot(slot))?;
-                if id == 0 {
-                    return Err(Error::EmptySlot(slot));
-                }
-                id
-            }
+            Source::Slot(index) => self.slot(actor, index)?.id,
             Source::Chip(id) => id,
         };
         let chip = self
@@ -177,18 +285,28 @@ impl<'a> Battle<'a> {
         let target = match effect(chip_id, chip.ap)? {
             Effect::Damage(amount) => {
                 let target = actor.other();
-                let hp = &mut self.hp[target as usize];
-                *hp = u32::from(*hp).saturating_sub(amount) as u16;
+                self.set_hp(
+                    target,
+                    u32::from(self.hp[target as usize]).saturating_sub(amount) as u16,
+                );
                 target
             }
             Effect::Recover(amount) => {
                 let index = actor as usize;
-                self.hp[index] = self.hp[index]
-                    .saturating_add(amount)
-                    .min(self.maximum[index]);
+                self.set_hp(
+                    actor,
+                    self.hp[index]
+                        .saturating_add(amount)
+                        .min(self.maximum[index]),
+                );
                 actor
             }
         };
+        if let Source::Slot(index) = source {
+            let slot = &mut self.slots[actor as usize].as_mut().unwrap()[index];
+            slot.uses = slot.uses.saturating_add(1);
+            slot.last_turn = Some(self.turn);
+        }
         self.last_frame = frame;
         Ok(Event {
             frame,
