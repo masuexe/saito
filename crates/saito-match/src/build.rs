@@ -879,6 +879,7 @@ impl Builds {
 pub struct Checked {
     preview: Option<Box<(Side, Overview)>>,
     face: std::sync::OnceLock<Option<Face>>,
+    battle_preview: std::sync::OnceLock<Option<BattlePreview>>,
     game: String,
     /// What is wrong with the build, typed; empty: it can be played.
     pub problems: Vec<Problem>,
@@ -895,6 +896,7 @@ impl Checked {
         let base = |problems, battle| Checked {
             preview: None,
             face: Default::default(),
+            battle_preview: Default::default(),
             game: game.to_string(),
             problems,
             battle,
@@ -1146,6 +1148,71 @@ impl Checked {
         .flatten()
     }
 
+    /// The starting battle idle sprite and any visible attached overlays for
+    /// this build's navi (used by the Navi editor so every game displays the
+    /// live battle sprite while build overviews keep their compact portrait).
+    pub fn battle_preview(&self) -> Option<BattlePreview> {
+        self.battle_preview.get_or_init(|| self.starting_battle_preview()).clone()
+    }
+
+    fn starting_battle_preview(&self) -> Option<BattlePreview> {
+        use saito_battle::object::flags;
+        let mut b = self.battle.clone()?;
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
+            // Tick twice so both the navi's init/put_on hook and any spawned
+            // overlay object's own first update have initialized sprites & offsets.
+            b.tick(&Default::default(), Default::default());
+            b.tick(&Default::default(), Default::default());
+            let p = b.player(0)?;
+            let po = b.objects.get(p);
+            let ps = b.objects.sprite(p);
+            let body_sprite = ps.id?;
+            let body = PreviewLayer {
+                sprite: body_sprite,
+                anim: ps.anim,
+                palette: ps.look.palette,
+                dx: 0,
+                dy: 0,
+                behind: false,
+            };
+            let mut overlays = Vec::new();
+            for r in b.objects.in_order() {
+                if r == p {
+                    continue;
+                }
+                let o = b.objects.get(r);
+                if o.alliance != po.alliance || !b.visible_to(r, 0) || o.flags & flags::NO_SPRITE_UPDATE != 0 {
+                    continue;
+                }
+                let attached = po.related.contains(&Some(r))
+                    || po.second_overlay == Some(r)
+                    || o.related.contains(&Some(p));
+                if !attached {
+                    continue;
+                }
+                let s = b.objects.sprite(r);
+                let Some(sprite) = s.id else { continue };
+                if s.look.screen_space {
+                    continue;
+                }
+                let dx = o.pos.x.wrapping_sub(po.pos.x) >> 16;
+                let dy = (o.pos.y.wrapping_sub(po.pos.y) >> 16) - (o.pos.z.wrapping_sub(po.pos.z) >> 16);
+                let behind = s.look.under_objects || o.pos.y < po.pos.y;
+                overlays.push(PreviewLayer {
+                    sprite,
+                    anim: s.anim,
+                    palette: s.look.palette,
+                    dx,
+                    dy,
+                    behind,
+                });
+            }
+            Some(BattlePreview { body, overlays })
+        }))
+        .ok()
+        .flatten()
+    }
+
     /// The build's overview. None: the round doesn't start.
     pub fn overview(&mut self, content: &Arc<Content>, side: &Side) -> Option<Overview> {
         if let Some((previous, value)) = self.preview.as_deref()
@@ -1258,6 +1325,27 @@ pub enum Face {
     Form(FormHandle, String, u8),
     Navi(NaviHandle),
     Sprite(saito_battle::content::SpriteId, u8, u8),
+}
+
+/// One sprite layer of a build's starting battle idle pose (body or attached
+/// overlay), positioned relative to the navi's battle origin.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct PreviewLayer {
+    pub sprite: saito_battle::content::SpriteId,
+    pub anim: u8,
+    pub palette: u8,
+    pub dx: i32,
+    pub dy: i32,
+    pub behind: bool,
+}
+
+/// A build's starting battle idle pose: its body sprite plus any visible
+/// attached overlays (e.g. HubShade, Colonel's cape, KnightMan's ball,
+/// GyroMan's propeller, NapalmMan's cannon, NumberMan's face, HeatMan's flame).
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct BattlePreview {
+    pub body: PreviewLayer,
+    pub overlays: Vec<PreviewLayer>,
 }
 
 /// `side` with nothing installed: each of its lists of entries of the game's
@@ -2706,6 +2794,35 @@ mod tests {
         let side = builds.new_build(&six, "gregar").unwrap();
         assert!(builds.choices.is_empty() && builds.preset_of(&six, &side, "light_dark").is_none());
         assert!(matches!(Checked::of(&six, "exe6", &side).face(), Some(Face::Form(..))));
+    }
+
+    #[test]
+    fn battle_preview_returns_body_and_overlays_for_exe456() {
+        for (content, game, group) in [(exe4_content(), "exe4", "redsun"), (exe5_content(), "exe5", "protoman")] {
+            let builds = Builds::of(&content, game).unwrap();
+            let mut side = builds.new_build(&content, group).unwrap();
+            let light = Checked::of(&content, game, &side).battle_preview().expect(game);
+            builds.take_preset(&content, &mut side, "light_dark", "dark").unwrap();
+            let dark = Checked::of(&content, game, &side).battle_preview().expect(game);
+            assert_eq!(light.body.sprite, dark.body.sprite, "{game}");
+            assert_ne!(light.body.palette, dark.body.palette, "{game}: dark MegaMan uses dark battle palette");
+        }
+        // EXE5 Colonel wears his cape overlay; EXE6 HeatMan wears his flame overlay.
+        let five = exe5_content();
+        let builds5 = Builds::of(&five, "exe5").unwrap();
+        let mut colonel = builds5.new_build(&five, "colonel").unwrap();
+        let colonel_h = five.defs.navi_by_key("colonel").unwrap();
+        builds5.set_navi(&five, &mut colonel, colonel_h).unwrap();
+        let col_preview = Checked::of(&five, "exe5", &colonel).battle_preview().unwrap();
+        assert!(!col_preview.overlays.is_empty(), "EXE5 Colonel battle preview should include cape overlay");
+
+        let six = exe6_content();
+        let builds6 = Builds::of(&six, "exe6").unwrap();
+        let mut heatman = builds6.new_build(&six, "gregar").unwrap();
+        let heatman_h = six.defs.navi_by_key("heatman").unwrap();
+        builds6.set_navi(&six, &mut heatman, heatman_h).unwrap();
+        let heat_preview = Checked::of(&six, "exe6", &heatman).battle_preview().unwrap();
+        assert!(!heat_preview.overlays.is_empty(), "EXE6 HeatMan battle preview should include flame overlay");
     }
 
     /// A build read from a file or made from a save whose light/dark value

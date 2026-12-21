@@ -6,7 +6,7 @@
 use crate::games::Ready;
 use saito_battle::content::{ChipClass, ChipFamily};
 use saito_content_api::{AssetKind, ChipHandle, FormHandle, NaviHandle, SpriteId};
-use saito_match::build::Face;
+use saito_match::build::{BattlePreview, Face};
 use saito_match::capabilities;
 use saito_render::graphics::GameGraphics;
 use saito_render::pictures::{self, IdleLayer, Image};
@@ -44,6 +44,7 @@ pub struct Pictures {
     shown: RefCell<HashMap<Face, slint::Image>>,
     preview_height: Cell<Option<usize>>,
     idle: RefCell<HashMap<IdlePose, ModelRc<slint::Image>>>,
+    battle_idle: RefCell<HashMap<(BattlePreview, bool), ModelRc<slint::Image>>>,
     exe45_idle: RefCell<HashMap<NaviHandle, ModelRc<slint::Image>>>,
 }
 
@@ -248,8 +249,69 @@ impl Pictures {
             shown: Default::default(),
             preview_height: Cell::new(None),
             idle: Default::default(),
+            battle_idle: Default::default(),
             exe45_idle: Default::default(),
         }
+    }
+
+    /// Multi-layer battle idle animation for a build's starting battle pose
+    /// (body + any visible attached overlays). When `anchored` is true, frames
+    /// share the [`EXE45_PANEL_ANCHOR`] ground plane (`108×110` desktop slot)
+    /// so multi-navi rosters stay bottom-aligned; otherwise frames use a
+    /// compact `min_height = 50` canvas matching EXE1–3/OSS and handheld headers.
+    pub fn battle_idle(&self, preview: &BattlePreview, anchored: bool) -> ModelRc<slint::Image> {
+        let key = (preview.clone(), anchored);
+        if let Some(frames) = self.battle_idle.borrow().get(&key) {
+            return frames.clone();
+        }
+        let content = self.ready.content();
+        let graphics = self.graphics.view();
+        let mut behind: Vec<Vec<IdleLayer>> = Vec::new();
+        let mut front: Vec<Vec<IdleLayer>> = Vec::new();
+        for ov in &preview.overlays {
+            let Some(mut layers) = pictures::idle_layers(&graphics, content, ov.sprite, ov.anim, ov.palette, false) else {
+                continue;
+            };
+            if ov.dx != 0 || ov.dy != 0 {
+                for layer in &mut layers {
+                    layer.x += ov.dx;
+                    layer.y += ov.dy;
+                }
+            }
+            if ov.behind {
+                behind.push(layers);
+            } else {
+                front.push(layers);
+            }
+        }
+        let has_behind = !behind.is_empty();
+        let body = preview.body;
+        let shadow = if has_behind {
+            pictures::shadow_layers(&graphics, content, body.sprite, body.anim, body.palette).unwrap_or_default()
+        } else {
+            Vec::new()
+        };
+        let frames = match pictures::idle_layers(&graphics, content, body.sprite, body.anim, body.palette, has_behind) {
+            Some(body_layers) => {
+                let mut stacks: Vec<&[IdleLayer]> = Vec::with_capacity(usize::from(!shadow.is_empty()) + behind.len() + 1 + front.len());
+                if !shadow.is_empty() {
+                    stacks.push(&shadow);
+                }
+                stacks.extend(behind.iter().map(Vec::as_slice));
+                stacks.push(&body_layers);
+                stacks.extend(front.iter().map(Vec::as_slice));
+                let (min_height, anchor) = if anchored {
+                    (0, Some(EXE45_PANEL_ANCHOR))
+                } else {
+                    (self.sprite_preview_height().unwrap_or(50).max(50), None)
+                };
+                compose_idle(&stacks, false, min_height, anchor)
+            }
+            None => vec![slint::Image::default()],
+        };
+        let frames = ModelRc::new(VecModel::from(frames));
+        self.battle_idle.borrow_mut().insert(key, frames.clone());
+        frames
     }
 
     /// The editor animates only the selected navi's battle preview. Other

@@ -153,12 +153,22 @@ impl Tab for Navi {
         let ui = shell.ui();
         let view = ui.global::<NaviView>();
         let face = kit.pictures.build_face(chosen, &draft.checked);
-        let frames = kit.pictures.navi_idle(&face);
         let sharp = shell.settings.sharp_hud;
-        let compact_frames = if content.game() == "exe45" {
-            kit.pictures.navi_portrait_idle(chosen)
+        let (frames, compact_frames) = if content.game() == "exe45" {
+            (kit.pictures.navi_idle(&face), kit.pictures.navi_portrait_idle(chosen))
+        } else if matches!(face, saito_match::build::Face::Sprite(..)) {
+            (kit.pictures.navi_idle(&face), ModelRc::new(VecModel::default()))
+        } else if let Some(preview) = draft.checked.battle_preview() {
+            let anchored = self.navis.len() > 1;
+            let main = kit.pictures.battle_idle(&preview, anchored);
+            let compact = if anchored {
+                kit.pictures.battle_idle(&preview, false)
+            } else {
+                ModelRc::new(VecModel::default())
+            };
+            (main, compact)
         } else {
-            ModelRc::new(VecModel::default())
+            (kit.pictures.navi_idle(&face), ModelRc::new(VecModel::default()))
         };
         let emblem = if content.game() == "exe45" {
             kit.pictures.navi_with_sharp(chosen, sharp)
