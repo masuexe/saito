@@ -274,14 +274,14 @@ fn sample_replays_every_suffix_from_its_own_snapshot() {
             .iter()
             .filter(|s| matches!(s.input, Input::Action(..)))
             .count(),
-        12
+        16
     );
     assert_eq!(
         events
             .iter()
             .filter(|s| matches!(s.input, Input::Observe(..)))
             .count(),
-        5
+        1
     );
     assert_eq!(
         events
@@ -316,4 +316,77 @@ fn sample_stops_before_applying_a_divergent_action() {
     );
     assert_eq!((battle.frame(), battle.hp()), (936, [470, 470]));
     assert_eq!(battle.slots(Left).unwrap()[3].uses, 0);
+}
+
+#[test]
+fn observed_selections_are_distinct_from_actual_actions() {
+    use exegp_compat::battle::{Input, Source::Record, sample};
+    let mut battle = sample::start(&catalog(&[])).unwrap();
+    let mut right = vec![];
+    let mut observations = vec![];
+    while let Some(step) = sample::advance(&mut battle).unwrap() {
+        let selection = sample::selection(step.turn).unwrap();
+        match step.input {
+            Input::Action(Right, Record { index, chip_id }) if step.turn == 2 => {
+                right.push((index, chip_id, selection.opponent_records.contains(&index)));
+            }
+            Input::Action(Left, Slot(index)) if index != 0 => {
+                assert!(selection.player_slots.contains(&index));
+            }
+            Input::Observe(_) => observations.push(step.frame),
+            _ => {}
+        }
+    }
+    assert_eq!(
+        right,
+        [
+            (13, 4, true),
+            (15, 5, true),
+            (11, 239, true),
+            (21, 16, false)
+        ]
+    );
+    assert_eq!(observations, [3136]);
+    assert_eq!(
+        sample::selection(2).unwrap().opponent_records,
+        [11, 13, 15, 19]
+    );
+    assert_eq!(sample::selection(3).unwrap().player_slots, [2, 4, 8]);
+    assert_eq!(sample::selection(4), None);
+    let slots = battle.slots(Left).unwrap();
+    for i in [1, 3, 6] {
+        assert_eq!((slots[i].uses, slots[i].last_turn), (2, Some(2)));
+    }
+    assert_eq!(slots[8].uses, 0);
+}
+
+#[test]
+fn opponent_record_probes_quantize_only_measured_ap_values() {
+    for (id, ap, damage) in [
+        (5u8, 39, 30),
+        (5, 67, 60),
+        (16, 19, 10),
+        (16, 37, 30),
+        (16, 58, 50),
+        (239, 28, 20),
+        (239, 57, 50),
+    ] {
+        let cat = catalog(&[(id.into(), ap)]);
+        let mut battle = Battle::new(&cat, [None; 2], [500; 2]).unwrap();
+        assert_eq!(
+            battle.resolve(1, Right, Chip(id)).unwrap().after,
+            [500 - damage, 500]
+        );
+    }
+    for id in [5u8, 16, 239] {
+        let cat = catalog(&[(id.into(), 33)]);
+        let mut battle = Battle::new(&cat, [None; 2], [500; 2]).unwrap();
+        assert_eq!(
+            battle.resolve(1, Right, Chip(id)),
+            Err(Error::UnverifiedAp {
+                chip_id: id,
+                ap: 33
+            })
+        );
+    }
 }

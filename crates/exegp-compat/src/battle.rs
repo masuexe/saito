@@ -39,6 +39,9 @@ pub enum Source {
     Slot(usize),
     /// A catalog chip ID with no confirmed slot, e.g. the opponent's recovery.
     Chip(u8),
+    /// Recorded table index plus its decoded catalog ID. The index is provenance,
+    /// not a physical slot on the actor's deck.
+    Record { index: u8, chip_id: u8 },
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -86,6 +89,9 @@ fn effect(id: u8, ap: u16) -> Result<Effect, Error> {
     let tens = u32::from(ap / 10);
     match id {
         4 | 68 => Ok(Effect::Damage(10 * tens)),
+        // Round five isolated record AP changes. Limit these to tested values.
+        5 if matches!(ap, 39 | 44 | 50 | 67) => Ok(Effect::Damage(10 * tens)),
+        16 if matches!(ap, 10 | 19 | 37 | 42 | 58) => Ok(Effect::Damage(10 * tens)),
         52 => Ok(Effect::Damage(30 * tens)),
         119 => Ok(Effect::Recover(ap)),
         // The slot 2/4 swap in round4-blind.md verifies both amounts.
@@ -94,8 +100,8 @@ fn effect(id: u8, ap: u16) -> Result<Effect, Error> {
         31 if ap == 90 => Ok(Effect::Damage(u32::from(ap))),
         // Keep Navi damage within the measured AP values (navi-ap and turn1-actions).
         200 if matches!(ap, 0 | 50 | 100) => Ok(Effect::Damage(u32::from(ap))),
-        239 if matches!(ap, 0 | 30) => Ok(Effect::Damage(u32::from(ap))),
-        6 | 31 | 200 | 239 => Err(Error::UnverifiedAp { chip_id: id, ap }),
+        239 if matches!(ap, 0 | 28 | 30 | 44 | 57) => Ok(Effect::Damage(10 * tens)),
+        5 | 6 | 16 | 31 | 200 | 239 => Err(Error::UnverifiedAp { chip_id: id, ap }),
         _ => Err(Error::UnsupportedChip(id)),
     }
 }
@@ -275,7 +281,7 @@ impl Battle {
         self.check_frame(frame)?;
         let chip_id = match source {
             Source::Slot(index) => self.slot(actor, index)?.id,
-            Source::Chip(id) => id,
+            Source::Chip(id) | Source::Record { chip_id: id, .. } => id,
         };
         let chip = self
             .catalog

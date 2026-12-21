@@ -169,20 +169,33 @@ impl Inspector {
             &self.manual
         };
         let Position { battle, log } = &run.pos;
+        let selection = if self.sample {
+            sample::selection(battle.turn())
+        } else {
+            None
+        };
         let panel = |side: Side, caption: &str| {
             let mut rows = Vec::new();
             if let Some(slots) = battle.slots(side) {
                 for (i, slot) in slots.iter().enumerate() {
                     let mut row = slot_row(s, slot.id, slot_label(i));
                     row.hp = i32::from(slot.hp);
+                    row.selected = selection.is_some_and(|sel| sel.player_slots.contains(&i));
                     row.uses = slot.uses as i32;
                     row.recent = slot.last_turn == Some(battle.turn());
                     rows.push(row);
                 }
             } else {
                 // Verified opponent records, not inferred physical deck positions.
-                for (record, id) in [(11, 239), (12, 4), (14, 119)] {
-                    rows.push(slot_row(s, id, format!("#{record}")));
+                for (i, id) in sample::OPPONENT_IDS.into_iter().enumerate() {
+                    let record = sample::OPPONENT_FIRST + i as u8;
+                    let mut row = slot_row(s, id, format!("#{record}"));
+                    row.selected =
+                        selection.is_some_and(|sel| sel.opponent_records.contains(&record));
+                    row.recent = log.iter().rev().take_while(|step| step.turn == battle.turn()).any(|step| {
+                        matches!(step.input, Input::Action(Right, Source::Record {index,..}) if index == record)
+                    });
+                    rows.push(row);
                 }
             }
             PanelData {
@@ -200,7 +213,7 @@ impl Inspector {
             left: panel(
                 Left,
                 if self.sample {
-                    "R4-S01"
+                    "R5-S01"
                 } else {
                     "当前构筑"
                 },
@@ -208,11 +221,16 @@ impl Inspector {
             right: panel(
                 Right,
                 if self.sample {
-                    "已知记录"
+                    "战斗记录"
                 } else {
                     self.rival.as_deref().unwrap_or("镜像构筑")
                 },
             ),
+            selection: selection.map_or_else(Default::default, |sel| {
+                let [a, b, c] = sel.player_slots;
+                let [w, x, y, z] = sel.opponent_records;
+                format!("我方槽位  {a} · {b} · {c}      对手记录  {w} · {x} · {y} · {z}").into()
+            }),
             sample: self.sample,
             turn: battle.turn() as i32,
             frame: battle.frame() as i32,
@@ -280,6 +298,7 @@ fn log_row(s: &Session, battle: &Battle, step: &Step) -> LogRow {
             let (slot, id) = match source {
                 Source::Slot(i) => (slot_label(i), battle.slots(actor).unwrap()[i].id),
                 Source::Chip(id) => (format!("ID {id}"), id),
+                Source::Record { index, chip_id } => (format!("#{index}"), chip_id),
             };
             format!("{} {}  {}", side(actor), slot, s.cards[&id].name)
         }
