@@ -13,7 +13,8 @@ local GUNNER = common_gunner.make {
     id = "magnum/gunner",
     pool = "attack",
     wear = function(me: Object, _user: Object)
-        layers.equip_copy(me)
+        -- The gunner switches from aiming to firing during the freeze.
+        layers.equip_copy(me, "while_dimmed")
     end,
     unwear = layers.remove_copy_layer,
     step_sound = asset.sound("scope-move"),
