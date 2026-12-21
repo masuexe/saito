@@ -354,7 +354,27 @@ impl PixelText {
         }.intersect(clip);
         let mut backings: Vec<_> = earlier.iter_mut()
             .filter(|p| p.depth == item.depth && !p.rect.intersect(p.clip).intersect(bounds).is_empty())
-            .filter_map(|p| Some((p.rect, p.drawn.as_mut()?)))
+            .filter_map(|p| {
+                let drawing = p.drawn.as_mut()?;
+                // Existing cutouts can cover just part of the panel. Keep their
+                // coordinates when widening the mask for the label.
+                if let Some((stride, mask)) = &mut drawing.off {
+                    let (w, h) = (p.rect.w as usize, p.rect.h as usize);
+                    if *stride < w {
+                        let mut expanded = vec![false; w * h];
+                        if *stride != 0 {
+                            for (src, dst) in mask.chunks(*stride).zip(expanded.chunks_mut(w)) {
+                                dst[..src.len()].copy_from_slice(src);
+                            }
+                        }
+                        *stride = w;
+                        *mask = expanded;
+                    } else if mask.len() / *stride < h {
+                        mask.resize(*stride * h, false);
+                    }
+                }
+                Some((p.rect, drawing))
+            })
             .collect();
         let fade = |c: u16| apply_fade(apply_fade(c, item.fades[0]), item.fades[1]);
         let colors = [0, fade(item.face), edge.map_or(0, fade)];
@@ -369,7 +389,7 @@ impl PixelText {
             write_pixel(i, colors[v as usize]);
             for (rect, drawing) in &mut backings {
                 if rect.contains(x, y) {
-                    let (stride, mask) = drawing.off.get_or_insert_with(|| (rect.w as usize, vec![false; (rect.w * rect.h) as usize]));
+                    let (stride, mask) = drawing.off.get_or_insert_with(|| (rect.w as usize, vec![false; rect.w as usize * rect.h as usize]));
                     mask[(y - rect.y) as usize * *stride + (x - rect.x) as usize] = true;
                 }
             }
@@ -446,6 +466,20 @@ mod tests {
         backing.depth = 100;
         let mut label = TextItem::new("加农炮", Role::FittedCell, Rect::new(16, 12, 48, 16), 0x7FFF, Some(0));
         label.depth = backing.depth;
+        for (stride, len) in [(0, 0), (4, 7), (64, 67)] {
+            let mut partial = backing.clone();
+            partial.drawn.as_mut().unwrap().off = Some((stride, vec![true; len]));
+            let mut f = frame(vec![partial, label.clone()]);
+            pixels.draw(&mut f);
+            let (width, mask) = f.text[0].drawn.as_ref().unwrap().off.as_ref().unwrap();
+            if len > 0 {
+                assert!(mask[width + 2], "retain the partial second row");
+                assert!(!mask[width + 3], "do not extend the cutout");
+            }
+            for i in (0..f.pixels.len()).filter(|&i| f.pixels[i] == label.face) {
+                assert!(mask[(i / WIDTH - 8) * width + i % WIDTH - 8]);
+            }
+        }
         let mut render = |items: Vec<TextItem>, standalone: bool| {
             let mut f = frame(items);
             if standalone {
