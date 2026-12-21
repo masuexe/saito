@@ -1,12 +1,7 @@
 --!strict
--- EXE4's netbattle stages: the battle settings records its netbattles take (the first 96 of 0x080FC138's 12-byte
--- records, by the pick 0x0803AA6C), each distinct one a stage: its panel layout (+1, 0x0800A424) and its actor list
--- (+8: 4-byte entries, a side or argument, x, y, the kind; 0 a navi). Every record's background is 3 (comp) and its
--- battle type 0x46 (+4, which the battle state's +0x0F takes: 0x48 in the lab's netbattles; its battle flags go by
--- it), EXE4's own numbering. Nearest the engine can say (exe4-map.md §18): the engine's battle mode is EXE6's
--- numbering, its netbattle 0; EXE4's records have no effects word nor EXE6's panel pattern, so each states EXE5's
--- netbattle's (0x88C, 0x38: no turning, each navi facing its side). A record's numbers are compat's.
--- Written by tools/exe4/gen_rules.py (bn6battle-verify) from the EXE4 ROM; people own it now.
+-- EXE4.5's netbattle stages (part 2: records 48–95 of 0x080C7598 in BR4J).
+-- Diffs vs EXE4 in part 2: records 76–87 (netbattle-77..88, flag stages) still exist in the ROM table but are excluded
+-- by PickLinkStageAndBg (0x0803C8A8, remapped to 0–11); records 88–95 (netbattle-89..96) have all wind objects removed.
 
 local boulder = require("../objects/boulder")
 local flag = require("../objects/flag")
@@ -564,12 +559,7 @@ local stages: { [string]: StageDef } = {
         mode = 0,
         battle_number = 0,
         effects = 0x0000088C,
-        actors = {
-            { place = "navi", side = 0, x = 1, y = 2 },
-            { place = "navi", side = 1, x = 6, y = 2 },
-            { place = wind.kind, side = 0, x = 0, y = 0 },
-            { place = wind.kind, side = 1, x = 0, y = 0 },
-        },
+        actors = { { place = "navi", side = 0, x = 1, y = 2 }, { place = "navi", side = 1, x = 6, y = 2 } },
     },
     ["netbattle-90"] = {
         layout = {
@@ -581,12 +571,7 @@ local stages: { [string]: StageDef } = {
         mode = 0,
         battle_number = 0,
         effects = 0x0000088C,
-        actors = {
-            { place = "navi", side = 1, x = 6, y = 2 },
-            { place = "navi", side = 0, x = 1, y = 2 },
-            { place = wind.kind, side = 1, x = 0, y = 0 },
-            { place = wind.kind, side = 0, x = 0, y = 0 },
-        },
+        actors = { { place = "navi", side = 1, x = 6, y = 2 }, { place = "navi", side = 0, x = 1, y = 2 } },
     },
     ["netbattle-91"] = {
         layout = {
@@ -598,12 +583,7 @@ local stages: { [string]: StageDef } = {
         mode = 0,
         battle_number = 0,
         effects = 0x0000088C,
-        actors = {
-            { place = "navi", side = 0, x = 1, y = 2 },
-            { place = "navi", side = 1, x = 6, y = 2 },
-            { place = wind.kind, side = 0, x = 0, y = 0 },
-            { place = wind.kind, side = 1, x = 0, y = 0 },
-        },
+        actors = { { place = "navi", side = 0, x = 1, y = 2 }, { place = "navi", side = 1, x = 6, y = 2 } },
     },
     ["netbattle-92"] = {
         layout = {
@@ -615,12 +595,7 @@ local stages: { [string]: StageDef } = {
         mode = 0,
         battle_number = 0,
         effects = 0x0000088C,
-        actors = {
-            { place = "navi", side = 1, x = 6, y = 2 },
-            { place = "navi", side = 0, x = 1, y = 2 },
-            { place = wind.kind, side = 1, x = 0, y = 0 },
-            { place = wind.kind, side = 0, x = 0, y = 0 },
-        },
+        actors = { { place = "navi", side = 1, x = 6, y = 2 }, { place = "navi", side = 0, x = 1, y = 2 } },
     },
     ["netbattle-93"] = {
         layout = {
@@ -632,12 +607,7 @@ local stages: { [string]: StageDef } = {
         mode = 0,
         battle_number = 0,
         effects = 0x0000088C,
-        actors = {
-            { place = "navi", side = 0, x = 2, y = 1 },
-            { place = "navi", side = 1, x = 5, y = 1 },
-            { place = wind.kind, side = 0, x = 0, y = 0 },
-            { place = wind.kind, side = 1, x = 0, y = 0 },
-        },
+        actors = { { place = "navi", side = 0, x = 2, y = 1 }, { place = "navi", side = 1, x = 5, y = 1 } },
     },
     ["netbattle-94"] = {
         layout = {
@@ -649,12 +619,7 @@ local stages: { [string]: StageDef } = {
         mode = 0,
         battle_number = 0,
         effects = 0x0000088C,
-        actors = {
-            { place = "navi", side = 1, x = 5, y = 1 },
-            { place = "navi", side = 0, x = 2, y = 1 },
-            { place = wind.kind, side = 1, x = 0, y = 0 },
-            { place = wind.kind, side = 0, x = 0, y = 0 },
-        },
+        actors = { { place = "navi", side = 1, x = 5, y = 1 }, { place = "navi", side = 0, x = 2, y = 1 } },
     },
     ["netbattle-95"] = {
         layout = {
@@ -666,12 +631,7 @@ local stages: { [string]: StageDef } = {
         mode = 0,
         battle_number = 0,
         effects = 0x0000088C,
-        actors = {
-            { place = "navi", side = 0, x = 2, y = 1 },
-            { place = "navi", side = 1, x = 5, y = 1 },
-            { place = wind.kind, side = 0, x = 0, y = 0 },
-            { place = wind.kind, side = 1, x = 0, y = 0 },
-        },
+        actors = { { place = "navi", side = 0, x = 2, y = 1 }, { place = "navi", side = 1, x = 5, y = 1 } },
     },
     ["netbattle-96"] = {
         layout = {
@@ -683,12 +643,7 @@ local stages: { [string]: StageDef } = {
         mode = 0,
         battle_number = 0,
         effects = 0x0000088C,
-        actors = {
-            { place = "navi", side = 1, x = 5, y = 1 },
-            { place = "navi", side = 0, x = 2, y = 1 },
-            { place = wind.kind, side = 1, x = 0, y = 0 },
-            { place = wind.kind, side = 0, x = 0, y = 0 },
-        },
+        actors = { { place = "navi", side = 1, x = 5, y = 1 }, { place = "navi", side = 0, x = 2, y = 1 } },
     },
 }
 

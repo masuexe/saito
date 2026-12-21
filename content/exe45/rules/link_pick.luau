@@ -1,11 +1,10 @@
 --!strict
--- What an EXE4 netbattle picks at random with its settings (0x0803AA6C: `PosRNG2() % count` into the settings, the
--- count by match type at 0x0803AA98, 0x44 for a single battle (battle type 0x46 and under, 0x08007D68), 0x60 for a
--- triple one (0x48 and 0x4A); then the background by another `PosRNG2() % 24` from 0x0803AAA4). A set's first battle
--- picks its rounds' places at once (0x08007D68, four of them); a random match is a triple battle's: every round
--- among the first 0x60 records. The stages by the pick's index, those the engine has (the others wait: stages.luau);
--- the backgrounds are ../backgrounds.toml's `link_battle`.
--- Written by tools/exe4/gen_rules.py (bn6battle-verify) from the EXE4 ROM; people own it now.
+-- What an EXE4.5 netbattle picks at random with its settings (BR4J 0x0803C8A8: `rand() % count` into 0x080C7598,
+-- count at 0x0803C8E0: 0x44 for single, 0x60 for triple; when the roll is in 0x4C..0x57 (flag stages netbattle-77..88),
+-- it subtracts 0x4C to remap them onto 0x00..0x0B (netbattle-1..12), doubling those 12 stages' odds and excluding flag
+-- stages from the pool; then the background by `rand() % 24` from 0x0803C8E8). A set's first battle picks its rounds'
+-- places at once (0x0800837C, four of them); a random match is a triple battle's: every round among the 96 slots.
+-- `match_stages` lists the 84 reachable stages (excluding the unreachable flag stages netbattle-77..88).
 
 local stages = require("../stages")
 
@@ -87,18 +86,19 @@ return {
         stages["netbattle-74"],
         stages["netbattle-75"],
         stages["netbattle-76"],
-        stages["netbattle-77"],
-        stages["netbattle-78"],
-        stages["netbattle-79"],
-        stages["netbattle-80"],
-        stages["netbattle-81"],
-        stages["netbattle-82"],
-        stages["netbattle-83"],
-        stages["netbattle-84"],
-        stages["netbattle-85"],
-        stages["netbattle-86"],
-        stages["netbattle-87"],
-        stages["netbattle-88"],
+        -- Records 0x4C..0x57 (flag stages netbattle-77..88) are remapped by 0x0803C8A8 (`sub r1, #0x4C`) to 0x00..0x0B.
+        stages["netbattle-1"],
+        stages["netbattle-2"],
+        stages["netbattle-3"],
+        stages["netbattle-4"],
+        stages["netbattle-5"],
+        stages["netbattle-6"],
+        stages["netbattle-7"],
+        stages["netbattle-8"],
+        stages["netbattle-9"],
+        stages["netbattle-10"],
+        stages["netbattle-11"],
+        stages["netbattle-12"],
         stages["netbattle-89"],
         stages["netbattle-90"],
         stages["netbattle-91"],
@@ -186,18 +186,6 @@ return {
         stages["netbattle-74"],
         stages["netbattle-75"],
         stages["netbattle-76"],
-        stages["netbattle-77"],
-        stages["netbattle-78"],
-        stages["netbattle-79"],
-        stages["netbattle-80"],
-        stages["netbattle-81"],
-        stages["netbattle-82"],
-        stages["netbattle-83"],
-        stages["netbattle-84"],
-        stages["netbattle-85"],
-        stages["netbattle-86"],
-        stages["netbattle-87"],
-        stages["netbattle-88"],
         stages["netbattle-89"],
         stages["netbattle-90"],
         stages["netbattle-91"],
