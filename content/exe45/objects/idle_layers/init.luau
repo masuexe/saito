@@ -65,13 +65,13 @@ layers.overlays = {
 
 -- BR4J 0800C192 / 0800C1D0. A chip's copy has its own layer, even while
 -- the original player and its equipment are hidden. WindMan gets only the swirl.
-function layers.equip_copy(owner: Object)
+function layers.equip_copy(owner: Object, stepping: FormOverlayStepping?)
     local key = battle.navi(owner.alliance).navi.id or ""
     local sprite = layers.overlays[key]
     if sprite then
         owner.related2 = battle.form_overlay(owner, {
             sprite = sprite,
-            stepping = if key == "knightman" then "normal" else "while_dimmed",
+            stepping = stepping or (if key == "knightman" then "normal" else "while_dimmed"),
             owner_palette = true,
         })
     elseif key == "windman" then

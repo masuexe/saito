@@ -3894,3 +3894,22 @@ fn slasher_strikes_an_existing_intruder_without_waiting_for_a() {
     }
     assert_eq!(hp - b.objects.get(enemy).hp, 240);
 }
+
+#[test]
+fn magnum_changes_knightmans_layer_from_aim_to_fire_during_the_freeze() {
+    let mut b = operator_battle("knightman");
+    queue(&mut b, "magnum");
+    let mut poses = Vec::new();
+    for _ in 0..360 {
+        step(&mut b, 0, 0);
+        for gunner in b.objects.in_order().filter(|&r| b.local_kind_key(r) == "magnum/gunner" && b.visible_to(r, 0)) {
+            let layer = b.objects.get(gunner).related[1].unwrap();
+            let anim = b.objects.sprite(gunner).anim;
+            assert_eq!(b.objects.sprite(layer).anim, anim);
+            if poses.last() != Some(&anim) {
+                poses.push(anim);
+            }
+        }
+    }
+    assert_eq!(poses, [0, 0x10]);
+}
