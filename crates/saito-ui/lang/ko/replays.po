@@ -476,3 +476,12 @@ msgstr "무승부 {}–{} · 탈출"
 
 msgid "Escaped · {}–{}"
 msgstr "탈출 · {}–{}"
+
+msgid "Auto Charge: P1 · P2"
+msgstr "자동 차지: P1 · P2"
+
+msgid "Auto Charge: P1"
+msgstr "자동 차지: P1"
+
+msgid "Auto Charge: P2"
+msgstr "자동 차지: P2"

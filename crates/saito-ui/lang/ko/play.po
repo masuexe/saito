@@ -756,3 +756,9 @@ msgstr "가운데"
 msgctxt "chip names"
 msgid "Left"
 msgstr "왼쪽"
+
+msgid "Auto Charge: {}"
+msgstr "자동 차지: {}"
+
+msgid "My Auto Charge: {}"
+msgstr "내 자동 차지: {}"

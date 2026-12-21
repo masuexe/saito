@@ -91,6 +91,9 @@ impl Settings {
         if self.balloon_999 && caps.balloon_999_toggle {
             w.put(&0x4Eu8);
         }
+        if self.real_op_auto_charge && caps.real_op_auto_charge_toggle {
+            w.put(&0x61u8);
+        }
         if !self.sun_enabled && caps.ds_sun_toggle {
             w.put(&0x43u8);
         }
@@ -259,6 +262,7 @@ impl Settings {
         let mut cut_in_enabled = caps.legacy_cut_in; // Legacy EXE1 rooms always enabled it.
         let mut prism_flash = false;
         let mut balloon_999 = false;
+        let mut real_op_auto_charge = false;
         let mut dimming_counter = saito_match::DimmingCounterMode::TimingGuard;
         let mut stage_weight_class = saito_match::StageWeightClass::TriBattle;
         let mut sun_enabled = true;
@@ -350,6 +354,11 @@ impl Settings {
                     return Err(format!("balloon 999 option is not supported for {game}"));
                 }
                 balloon_999 = true;
+            } else if v == 0x61 {
+                if !saito_match::capabilities::for_game(&game).real_op_auto_charge_toggle {
+                    return Err(format!("auto charge option is not supported for {game}"));
+                }
+                real_op_auto_charge = true;
             } else if v & 0xF0 == 0x50 {
                 let cap = v & 0x0F;
                 if !saito_match::abd_mode::chip_cap_allowed(&game, Some(cap)) {
@@ -443,7 +452,7 @@ impl Settings {
         if let Some(problem) = saito_match::check::check_rounds(content, &game, &rounds).into_iter().next() {
             return Err(problem);
         }
-        Ok(Settings { game, rounds, backgrounds, ruleset, open_setups, custom_screen_time, random_battle, abd_mode, abd_chip_cap, cs_prob_fix, all_guard_disabled, dark_cut_in_fix, cut_in_enabled, prism_flash, balloon_999, dimming_counter, stage_weight_class, sun_enabled, ds_shout_max_only, tournament_intro, modern_mode })
+        Ok(Settings { game, rounds, backgrounds, ruleset, open_setups, custom_screen_time, random_battle, abd_mode, abd_chip_cap, cs_prob_fix, all_guard_disabled, dark_cut_in_fix, cut_in_enabled, prism_flash, balloon_999, real_op_auto_charge, dimming_counter, stage_weight_class, sun_enabled, ds_shout_max_only, tournament_intro, modern_mode })
     }
 
     /// The settings' hash, of their bytes.

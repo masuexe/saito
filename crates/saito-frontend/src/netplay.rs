@@ -95,20 +95,46 @@ pub const AUTO_MIN_INPUT_DELAY: u32 = 1;
 /// alike, so the set, its first round's digest and the match a recording
 /// keeps all hold the sides as they are played.
 pub fn netplay_setup(content: &Arc<Content>, seed: u32, settings: &crate::lobby::Settings, sides: [Side; 2]) -> Result<(Set, Match), String> {
+    netplay_setup_with_auto_charge(content, seed, settings, sides, [false, false])
+}
+
+/// [`netplay_setup`] with per-side EXE4.5 Real Operation Auto Charge selections (`[side0, side1]`).
+pub fn netplay_setup_with_auto_charge(
+    content: &Arc<Content>,
+    seed: u32,
+    settings: &crate::lobby::Settings,
+    sides: [Side; 2],
+    auto_charge_players: [bool; 2],
+) -> Result<(Set, Match), String> {
     let sides = match settings.random_battle {
         Some(rank) => saito_match::random_battle::build_match_sides(content, rank, seed)?,
         None => sides,
     };
-    netplay_setup_sides(content, seed, settings, sides)
+    netplay_setup_sides_with_auto_charge(content, seed, settings, sides, auto_charge_players)
 }
 
 /// [`netplay_setup`] using already-constructed `sides` (used by Random Battle prep where each player
 /// has chosen their own Regular/Tag marks on the shared random folder).
 pub fn netplay_setup_sides(content: &Arc<Content>, seed: u32, settings: &crate::lobby::Settings, sides: [Side; 2]) -> Result<(Set, Match), String> {
+    netplay_setup_sides_with_auto_charge(content, seed, settings, sides, [false, false])
+}
+
+fn netplay_setup_sides_with_auto_charge(
+    content: &Arc<Content>,
+    seed: u32,
+    settings: &crate::lobby::Settings,
+    sides: [Side; 2],
+    auto_charge_players: [bool; 2],
+) -> Result<(Set, Match), String> {
     let caps = saito_match::capabilities::for_game(&settings.game);
     let ds_shout_enabled = settings.ruleset.allow_ds && caps.ds_shout_toggle;
     let foldrbak_once = settings.ruleset.foldrbak_once && caps.foldrbak_once_toggle;
     let pa_limit = if caps.pa_limit_toggle { settings.ruleset.pa_limit } else { saito_battle::setup::PaLimit::Default };
+    let allow_auto_charge = settings.real_op_auto_charge && caps.real_op_auto_charge_toggle;
+    let real_op_auto_charge = [
+        allow_auto_charge && auto_charge_players[0],
+        allow_auto_charge && auto_charge_players[1],
+    ];
     let m = Match {
         game: settings.game.clone(),
         seed: Some(seed),
@@ -125,6 +151,7 @@ pub fn netplay_setup_sides(content: &Arc<Content>, seed: u32, settings: &crate::
         cut_in_enabled: settings.cut_in_enabled,
         prism_flash: settings.prism_flash,
         balloon_999: settings.balloon_999,
+        real_op_auto_charge,
         dimming_counter: settings.dimming_counter,
         stage_weight_class: settings.stage_weight_class,
         foldrbak_once,

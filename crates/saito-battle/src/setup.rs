@@ -44,6 +44,13 @@ pub mod effects {
     pub const BOSS_RANK: u32 = 0x1;
     /// Link battle between two players.
     pub const LINK: u32 = 0x8;
+    /// EXE4.5 Real Operation rule: after firing an attack charge command on side 0 (P1),
+    /// keep the R/L stance active so the navi automatically recharges the next attack until
+    /// toggled off (excludes Guard, Barrier, ShadowMan Invisibility, WindMan winds,
+    /// and JunkMan Poltergeist).
+    pub const REAL_OP_AUTO_CHARGE_P1: u32 = 0x0000_0040;
+    /// Same as [`REAL_OP_AUTO_CHARGE_P1`] for side 1 (P2).
+    pub const REAL_OP_AUTO_CHARGE_P2: u32 = 0x0000_0020;
     /// Multi-round set.
     pub const SET: u32 = 0x400;
     /// EXE2 Legacy Collection PvP rule: Prism splash damage causes mercy

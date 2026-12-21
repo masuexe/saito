@@ -138,6 +138,7 @@ const REMEMBERED_SUN_ENABLED: &str = "play.sun-enabled";
 const REMEMBERED_DS_SHOUT_MAX_ONLY: &str = "play.ds-shout-max-only";
 const REMEMBERED_PRISM_FLASH: &str = "play.prism-flash";
 const REMEMBERED_BALLOON_999: &str = "play.balloon-999";
+const REMEMBERED_REAL_OP_AUTO_CHARGE: &str = "play.real-op-auto-charge";
 const REMEMBERED_DIMMING_COUNTER: &str = "play.dimming-counter";
 const REMEMBERED_STAGE_WEIGHT_CLASS: &str = "play.stage-weight-class";
 const REMEMBERED_TOURNAMENT_INTRO: &str = "play.tournament-intro";
@@ -337,6 +338,12 @@ struct Live {
     prism_flash: bool,
     /// EXE2 Balloon 999 rule (`false` = Off, `true` = SonicBoom lingers on Balloons only).
     balloon_999: bool,
+    /// EXE4.5 Real Operation Auto Charge room toggle (`false` = Off, `true` = Allowed).
+    real_op_auto_charge: bool,
+    /// Whether this player has EXE4.5 Auto Charge active in this room.
+    my_real_op_auto_charge: bool,
+    /// Whether the opponent has EXE4.5 Auto Charge active in this room.
+    their_real_op_auto_charge: bool,
     /// EXE3 screen-dimming counter rule (Timing Guard / Cut-In / Both).
     dimming_counter: saito_match::DimmingCounterMode,
     /// EXE3 NetBattle stage weight-class pool (Tri-Battle / Light / Middle / Heavy / All).
@@ -949,6 +956,9 @@ impl Play {
         start.sun_enabled = self.waiting.as_ref().map_or(true, |s| s.sun_enabled);
         start.ds_shout_enabled = caps.ds_shout_toggle && self.waiting.as_ref().is_some_and(|s| s.ruleset.allow_ds);
         start.ds_shout_max_only = start.ds_shout_enabled && self.waiting.as_ref().is_some_and(|s| s.ds_shout_max_only);
+        start.real_op_auto_charge = caps.real_op_auto_charge_toggle
+            && self.waiting.as_ref().is_some_and(|s| s.real_op_auto_charge)
+            && shell.settings.real_op_auto_charge_enabled;
         start.tournament_intro = self.waiting.as_ref().map_or(saito_battle::setup::TournamentIntroMode::Off, |s| s.tournament_intro);
         start.foldrbak_once = caps.foldrbak_once_toggle && self.waiting.as_ref().is_some_and(|s| s.ruleset.foldrbak_once);
         start.pa_limit = if caps.pa_limit_toggle {
@@ -1030,6 +1040,9 @@ impl Play {
         if caps.balloon_999_toggle {
             settings.balloon_999 = remembered(REMEMBERED_BALLOON_999).and_then(|r| r.parse().ok()).unwrap_or(false);
         }
+        if caps.real_op_auto_charge_toggle {
+            settings.real_op_auto_charge = remembered(REMEMBERED_REAL_OP_AUTO_CHARGE).and_then(|r| r.parse().ok()).unwrap_or(false);
+        }
         if caps.dimming_counter_toggle {
             settings.dimming_counter = remembered(REMEMBERED_DIMMING_COUNTER)
                 .and_then(|r| r.parse::<u8>().ok())
@@ -1094,6 +1107,9 @@ impl Play {
         if caps.balloon_999_toggle {
             remembered.insert(REMEMBERED_BALLOON_999.into(), settings.balloon_999.to_string());
         }
+        if caps.real_op_auto_charge_toggle {
+            remembered.insert(REMEMBERED_REAL_OP_AUTO_CHARGE.into(), settings.real_op_auto_charge.to_string());
+        }
         if caps.dimming_counter_toggle {
             remembered.insert(REMEMBERED_DIMMING_COUNTER.into(), settings.dimming_counter.as_u8().to_string());
         }
@@ -1124,6 +1140,7 @@ impl Play {
         }
         if let Some(lobby) = self.session.as_mut().and_then(Session::lobby) {
             lobby.set_modern_active(lobby.settings().modern_mode && shell.settings.modern_enabled);
+            lobby.set_auto_charge_active(lobby.settings().real_op_auto_charge && shell.settings.real_op_auto_charge_enabled);
         }
         // (The wait is over: its practice session ends. The keys were its battle's, and the cursor on nothing:
         // it is the lobby's again.)
@@ -1269,6 +1286,7 @@ impl Play {
         if let Some(lobby) = self.session.as_mut().and_then(Session::lobby) {
             lobby.reopen();
             lobby.set_modern_active(lobby.settings().modern_mode && shell.settings.modern_enabled);
+            lobby.set_auto_charge_active(lobby.settings().real_op_auto_charge && shell.settings.real_op_auto_charge_enabled);
         }
         if let Some(host) = &mut self.host_spectate {
             host.end_set("reopen");
@@ -1541,6 +1559,62 @@ impl Play {
                 s.balloon_999 = !s.balloon_999;
             }
         });
+    }
+
+    fn toggle_real_op_auto_charge(&mut self, shell: &mut Shell) {
+        if !self.is_host() {
+            return;
+        }
+        let my_pref = shell.settings.real_op_auto_charge_enabled;
+        let changed = if let Some(lobby) = self.session.as_mut().and_then(Session::lobby) {
+            if !saito_match::capabilities::for_game(&lobby.settings().game).real_op_auto_charge_toggle {
+                return;
+            }
+            let next = !lobby.settings().real_op_auto_charge;
+            if lobby.set_real_op_auto_charge(next) {
+                lobby.set_auto_charge_active(next && my_pref);
+                Some(lobby.settings().clone())
+            } else {
+                None
+            }
+        } else if let Some(waiting) = &mut self.waiting {
+            if saito_match::capabilities::for_game(&waiting.game).real_op_auto_charge_toggle {
+                waiting.real_op_auto_charge = !waiting.real_op_auto_charge;
+                practice::set_real_op_auto_charge(shell, waiting.real_op_auto_charge && my_pref);
+                Some(waiting.clone())
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+        if let Some(settings) = changed {
+            Self::remember_settings(shell, &settings);
+            shell.sound.play(Cue::Pick);
+        }
+        self.ended = None;
+        self.show_live(shell);
+    }
+
+    fn toggle_my_real_op_auto_charge(&mut self, shell: &mut Shell) {
+        let Some(settings) = self.match_settings() else { return };
+        if !settings.real_op_auto_charge
+            || self.live.ready
+            || !saito_match::capabilities::for_game(&settings.game).real_op_auto_charge_toggle
+        {
+            shell.sound.play(Cue::Refused);
+            return;
+        }
+        shell.settings.real_op_auto_charge_enabled = !shell.settings.real_op_auto_charge_enabled;
+        shell.save_settings();
+        if let Some(lobby) = self.session.as_mut().and_then(Session::lobby) {
+            lobby.set_auto_charge_active(shell.settings.real_op_auto_charge_enabled);
+        } else if self.waiting.as_ref().is_some_and(|w| w.real_op_auto_charge) {
+            practice::set_real_op_auto_charge(shell, shell.settings.real_op_auto_charge_enabled);
+        }
+        shell.sound.play(Cue::Pick);
+        self.ended = None;
+        self.show_live(shell);
     }
 
     fn cycle_stage_weight_class(&mut self, shell: &mut Shell) {
@@ -2190,12 +2264,16 @@ impl Play {
             if desired != lobby.my_modern_active() && (!lobby.ready() || !lobby.settings().modern_mode) {
                 lobby.set_modern_active(desired);
             }
+            let desired_ac = lobby.settings().real_op_auto_charge && shell.settings.real_op_auto_charge_enabled;
+            if desired_ac != lobby.my_auto_charge_active() && (!lobby.ready() || !lobby.settings().real_op_auto_charge) {
+                lobby.set_auto_charge_active(desired_ac);
+            }
         }
         let reconnecting = session.reconnecting();
         let ping = session.ping();
         // (The screenshot pass shows one round trip: what two players of one process measure moves about.)
         let steady = tour::steady_ping(shell.still).filter(|_| ping.is_some());
-        let (settings, rulesets, problems, host, (ready, their_ready), their, (my_modern_active, their_modern_active)) = match (session.lobby(), waited) {
+        let (settings, rulesets, problems, host, (ready, their_ready), their, (my_modern_active, their_modern_active), (my_real_op_auto_charge, their_real_op_auto_charge)) = match (session.lobby(), waited) {
             (Some(lobby), _) => (
                 lobby.settings().clone(),
                 lobby.rulesets().clone(),
@@ -2204,10 +2282,12 @@ impl Play {
                 (lobby.ready(), lobby.their_ready()),
                 lobby.their_present().then(|| lobby.their_name().unwrap_or_default().to_string()),
                 (lobby.my_modern_active(), lobby.their_modern_active()),
+                (lobby.my_auto_charge_active(), lobby.their_auto_charge_active()),
             ),
             (None, Some((settings, rulesets, problems))) => {
                 let my_modern = settings.modern_mode && shell.settings.modern_enabled;
-                (settings, rulesets, problems, true, (false, false), None, (my_modern, false))
+                let my_ac = settings.real_op_auto_charge && shell.settings.real_op_auto_charge_enabled;
+                (settings, rulesets, problems, true, (false, false), None, (my_modern, false), (my_ac, false))
             }
             (None, None) => return,
         };
@@ -2236,6 +2316,9 @@ impl Play {
             cut_in_enabled: settings.cut_in_enabled,
             prism_flash: settings.prism_flash,
             balloon_999: settings.balloon_999,
+            real_op_auto_charge: settings.real_op_auto_charge,
+            my_real_op_auto_charge,
+            their_real_op_auto_charge,
             dimming_counter: settings.dimming_counter,
             stage_weight_class: settings.stage_weight_class,
             sun_enabled: settings.sun_enabled,
@@ -2370,6 +2453,10 @@ impl Play {
         view.set_prism_flash(live.prism_flash);
         view.set_balloon_999_supported(caps.balloon_999_toggle);
         view.set_balloon_999(live.balloon_999);
+        view.set_real_op_auto_charge_supported(caps.real_op_auto_charge_toggle);
+        view.set_real_op_auto_charge(live.real_op_auto_charge);
+        view.set_my_real_op_auto_charge(live.my_real_op_auto_charge);
+        view.set_their_real_op_auto_charge(live.their_real_op_auto_charge);
         view.set_dimming_counter_supported(caps.dimming_counter_toggle);
         view.set_dimming_counter_mode(live.dimming_counter.as_u8() as i32);
         view.set_stage_weight_class_supported(caps.stage_weight_class);
@@ -3505,7 +3592,7 @@ impl Screen for Play {
             "builds" | "build" | "new" | "search.open" | "search.close" | "search.clear" | "search" | "edit" | "practice" | "duplicate" | "export" | "delete" | "more" | "folder.pick" | "folder.refresh" | "folder.clear" | "invite" | "rooms" | "direct" => part == PlayPart::Builds,
             "wait.copy" | "wait.cancel" | "wait.train" => matches!(self.stage, Stage::Waiting),
             // (The match's settings and the player's own are the host's to set while it waits too.)
-            "lobby.first-to" | "lobby.open" | "lobby.custom-time" | "lobby.ruleset" | "lobby.ruleset-sub" | "lobby.ruleset-mixed" | "lobby.rules" | "lobby.delay" | "lobby.spectate" | "lobby.spectate-delay" | "lobby.stage" | "lobby.random-battle" | "lobby.abd-mode" | "lobby.abd-guide" | "lobby.abd-cap" | "lobby.cs-prob" | "lobby.extra-rule" | "lobby.prism-flash" | "lobby.balloon-999" | "lobby.weight-class" | "lobby.sun" | "lobby.shout-mode" | "lobby.tournament-intro" | "lobby.tournament-intro-color" | "lobby.modern-mode" | "lobby.my-modern" | "lobby.my-modern-preset" | "lobby.change" | "lobby.card-change" => matches!(self.stage, Stage::Lobby | Stage::Waiting),
+            "lobby.first-to" | "lobby.open" | "lobby.custom-time" | "lobby.ruleset" | "lobby.ruleset-sub" | "lobby.ruleset-mixed" | "lobby.rules" | "lobby.delay" | "lobby.spectate" | "lobby.spectate-delay" | "lobby.stage" | "lobby.random-battle" | "lobby.abd-mode" | "lobby.abd-guide" | "lobby.abd-cap" | "lobby.cs-prob" | "lobby.extra-rule" | "lobby.prism-flash" | "lobby.balloon-999" | "lobby.auto-charge" | "lobby.my-auto-charge" | "lobby.weight-class" | "lobby.sun" | "lobby.shout-mode" | "lobby.tournament-intro" | "lobby.tournament-intro-color" | "lobby.modern-mode" | "lobby.my-modern" | "lobby.my-modern-preset" | "lobby.change" | "lobby.card-change" => matches!(self.stage, Stage::Lobby | Stage::Waiting),
             _ if id.starts_with("abd-guide.") => self.abd_guide_dialog,
             _ if id.starts_with("stage.") => self.stage_dialog,
             _ if id.starts_with("cs-prob.") => self.cs_prob_dialog,
@@ -3704,6 +3791,8 @@ impl Screen for Play {
             "lobby.extra-rule" => self.toggle_extra_rule(shell),
             "lobby.prism-flash" => self.toggle_prism_flash(shell),
             "lobby.balloon-999" => self.toggle_balloon_999(shell),
+            "lobby.auto-charge" => self.toggle_real_op_auto_charge(shell),
+            "lobby.my-auto-charge" => self.toggle_my_real_op_auto_charge(shell),
             "lobby.weight-class" => self.cycle_stage_weight_class(shell),
             "lobby.sun" => self.toggle_sun_enabled(shell),
             "lobby.shout-mode" => self.toggle_ds_shout_max_only(shell),
@@ -3916,6 +4005,12 @@ impl Screen for Play {
             "lobby.ruleset" => self.pick_ruleset(shell, 0, by),
             "lobby.ruleset-sub" => self.set_ruleset_sub(shell, by > 0),
             "lobby.ruleset-mixed" => self.set_ruleset_mixed(shell, by > 0),
+            "lobby.my-auto-charge" => {
+                let desired = by > 0;
+                if self.live.real_op_auto_charge && !self.live.ready && shell.settings.real_op_auto_charge_enabled != desired {
+                    self.toggle_my_real_op_auto_charge(shell);
+                }
+            }
             "lobby.my-modern" => {
                 let desired = by > 0;
                 if self.live.modern_mode && !self.live.ready && shell.settings.modern_enabled != desired {

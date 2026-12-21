@@ -756,3 +756,9 @@ msgstr "中央"
 msgctxt "chip names"
 msgid "Left"
 msgstr "左寄せ"
+
+msgid "Auto Charge: {}"
+msgstr "オートチャージ：{}"
+
+msgid "My Auto Charge: {}"
+msgstr "自分のオートチャージ：{}"
