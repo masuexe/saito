@@ -2688,3 +2688,78 @@ fn oss_geddon2_skips_reserved_panels_without_hanging() {
         "reserved SS Lock-On home panel must remain intact"
     );
 }
+
+#[test]
+fn navi_charge_effects_sort_in_front_even_when_reusing_a_lower_effect_slot() {
+    use saito_battle::object::{Pool, sprite::Shadow};
+
+    let c = oss();
+    for (chip, actor_sprite, fx_sprite) in [
+        ("bass", "bass", "bass-aura"),
+        ("magicman", "magicman", "magic-orb"),
+        ("iceman", "iceman", "ice-cube"),
+        ("numbrman", "numberman", "dice-charge"),
+    ] {
+        for side in 0..2 {
+            let other = 1 - side;
+            let mut b = setup(&c, [deck(&c), deck(&c)]);
+            confirm_picks(&mut b, side, &[]);
+            give(&mut b, other, "recov10");
+            give(&mut b, side, chip);
+
+            // Opponent activates a dimming chip first (occupying Pool::Effect slot 0),
+            // and `side` cuts in on tick 31 (taking a higher slot after the opponent's
+            // controller / cut-in-flash). Once a lower slot is freed before the summoned
+            // Navi spawns its charge/cast effect, the effect reuses slot < actor.slot.
+            let mut saw_overlay = false;
+            let mut reused_lower_slot = false;
+            for t in 0..420 {
+                let mut inputs = [PlayerTick::default(), PlayerTick::default()];
+                if t == 0 {
+                    inputs[other].held = keys::A;
+                } else if t == 31 {
+                    inputs[side].held = keys::A;
+                }
+                b.tick(&inputs, TickEvents { link_closed: true, ..Default::default() });
+                assert!(!b.is_stopped(), "battle stopped: {:?}", b.round_end());
+
+                let actor = visible_sprites(&b, actor_sprite).into_iter().next();
+                let fx = visible_sprites(&b, fx_sprite).into_iter().next();
+                if let (Some(actor_ref), Some(fx_ref)) = (actor, fx) {
+                    saw_overlay = true;
+                    assert_eq!(actor_ref.pool, Pool::Effect);
+                    assert_eq!(fx_ref.pool, Pool::Effect);
+                    if fx_ref.slot < actor_ref.slot {
+                        reused_lower_slot = true;
+                    }
+                    let ap = b.objects.get(actor_ref).pos;
+                    let fp = b.objects.get(fx_ref).pos;
+                    assert_eq!(fp.x, ap.x, "{chip} side {side}: effect X must match actor");
+                    assert!(
+                        fp.y > ap.y,
+                        "{chip} side {side}: effect ground Y ({:#x}) must sort strictly in front of actor ({:#x}) (slots fx={} actor={})",
+                        fp.y,
+                        ap.y,
+                        fx_ref.slot,
+                        actor_ref.slot,
+                    );
+                    assert_eq!(
+                        fp.y - fp.z,
+                        ap.y - ap.z,
+                        "{chip} side {side}: effect screen Y must match actor exactly",
+                    );
+                    assert_eq!(b.objects.sprite(fx_ref).look.shadow, Shadow::WithSprite);
+                    assert_eq!(
+                        b.objects.sprite(fx_ref).look.priority,
+                        b.objects.sprite(actor_ref).look.priority,
+                    );
+                }
+            }
+            assert!(saw_overlay, "{chip} side {side}: summoned Navi must show its overlay effect");
+            assert!(
+                reused_lower_slot,
+                "{chip} side {side}: test must exercise overlay reusing a lower Pool::Effect slot than actor",
+            );
+        }
+    }
+}
