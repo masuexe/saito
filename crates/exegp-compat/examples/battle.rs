@@ -3,7 +3,7 @@ use exegp_compat::{
     Catalog, Deck,
     battle::{
         Battle,
-        sample::{BASELINE, DECK, START},
+        sample::{self, BASELINE, DECK, START},
     },
 };
 use serde::Deserialize;
@@ -18,6 +18,13 @@ struct Trace {
     #[serde(default)]
     sample_id: Sample,
     player_records: Option<[u8; 11]>,
+    selection: Option<Observed>,
+}
+
+#[derive(Deserialize)]
+struct Observed {
+    opponent: [u8; 11],
+    turns: [([usize; 3], [u8; 4]); 3],
 }
 
 #[derive(Default, Deserialize, Clone, Copy, PartialEq)]
@@ -59,6 +66,22 @@ fn verify(catalog: &Catalog, deck: Deck, trace: &Trace) -> Result<usize, String>
         }
     } else if trace.sample_id == Sample::Swap {
         return Err("R4-B01 requires the player setup records".into());
+    }
+    if let Some(observed) = &trace.selection {
+        if trace.sample_id != Sample::Baseline || observed.opponent != sample::OPPONENT_IDS {
+            return Err("R5-S01 opponent records or sample mismatch".into());
+        }
+        for (i, &(player_slots, opponent_records)) in observed.turns.iter().enumerate() {
+            let turn = i as u32 + 1;
+            if sample::selection(turn)
+                != Some(sample::Selection {
+                    player_slots,
+                    opponent_records,
+                })
+            {
+                return Err(format!("R5-S01 selection mismatch on turn {turn}"));
+            }
+        }
     }
     if trace.hp_events.len() != BASELINE.len() {
         return Err(format!(
@@ -148,6 +171,7 @@ fn baseline_checks_computed_and_observed_rows() {
         hp_events: Vec::new(),
         sample_id: Sample::Baseline,
         player_records: None,
+        selection: None,
     };
     let mut prev = START;
     let presses = [
@@ -162,7 +186,7 @@ fn baseline_checks_computed_and_observed_rows() {
         });
         prev = hp;
     }
-    assert_eq!(verify(&catalog, deck, &trace), Ok(12));
+    assert_eq!(verify(&catalog, deck, &trace), Ok(16));
 
     // A matching HP trace cannot conceal a wrong setup record or vice versa.
     trace.sample_id = Sample::Swap;
@@ -181,7 +205,7 @@ fn baseline_checks_computed_and_observed_rows() {
     trace.hp_events[15].hp = [320, 90];
     trace.hp_events[15].right_delta = -60;
     trace.hp_events[16].right_delta = -90;
-    assert_eq!(verify(&catalog, deck, &trace), Ok(12));
+    assert_eq!(verify(&catalog, deck, &trace), Ok(16));
 
     // A changed AP must break the computed hit even with a perfect trace.
     rom[0x2a1ae0 + 4 * 16 + 4] = 40;

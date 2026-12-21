@@ -1,5 +1,6 @@
 """Run the four DSH samples and the held-out swap against disposable A89J copies."""
 
+import argparse
 import json
 import os
 from pathlib import Path
@@ -19,7 +20,18 @@ def check(actual, expected, label):
         raise ValueError(f"{label} expected {expected!r}, got {actual!r}")
 
 
-def capture(rom, save, initial, edits):
+def selected(core, address, count):
+    result = []
+    for i in range(count):
+        offset = core.r32(address + 4 * i) - RECORDS
+        index, remainder = divmod(offset, 12)
+        if remainder or not 0 <= index < 22:
+            raise ValueError(f"invalid record pointer at {address + 4 * i:#x}")
+        result.append(index)
+    return result
+
+
+def capture(rom, save, initial, edits, reference=None):
     core = dyn.Core(rom, save)
     core.run(200)
     check(core.record(), dyn.REPLAY_START, "initial scene")
@@ -56,6 +68,13 @@ def capture(rom, save, initial, edits):
     def hp():
         return [core.r16(0x0200B832), core.r16(0x0200B8C2)]
 
+    observed = None
+    if reference:
+        # R5-S01 counts complete press cycles after one warm-up frame.
+        core.run(1)
+        observed = dict(opponent=[core.r8(RECORDS + 12 * i) for i in range(11, 22)], turns=[])
+        check(core.frames(), reference["initial_state"]["frame"], "R5 start frame")
+        check(records, reference["player_deck"][1:], "R5 deck")
     previous = hp()
     check(previous, [500, 500], "initial HP")
     events = []
@@ -63,13 +82,36 @@ def capture(rom, save, initial, edits):
         core.press("A")
         current = hp()
         if current != previous:
+            if reference:
+                event = reference["events"][len(events)]
+                turn = core.r16(0x0200B82C)
+                check((press, core.frames(), turn, previous, current),
+                      tuple(event[k] for k in ("press", "frame", "turn", "hp_before", "hp_after")),
+                      f"R5 event {len(events)}")
+                player = selected(core, 0x0200B96C, 3)
+                opponent = selected(core, 0x0200B984, 4)
+                ref = reference["turns"][turn - 1]
+                check(dict(player=player, opponent=opponent), ref["selected_records"], f"turn {turn}")
+                slots = [i + 1 for i in player]
+                check(slots, ref["selected_slots"]["player"], f"turn {turn} slots")
+                if turn > len(observed["turns"]):
+                    observed["turns"].append([slots, opponent])
             events.append(dict(press=press, hp=current, left_delta=current[0] - previous[0],
                                right_delta=current[1] - previous[1]))
             previous = current
-    return records, events
+    if reference:
+        check(len(events), len(reference["events"]), "R5 count")
+    return records, events, observed
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--round5", action="store_true", help="also compare the R5-S01 selection and frame trace")
+    reference = None
+    if parser.parse_args().round5:
+        reference = json.loads((SAMPLES.parents[1] / "round5/samples.json").read_text(encoding="utf-8"))
+        check(reference["schema"], "exegp-round5-sample-v1", "schema")
+        check(reference["sample_id"], "R5-S01", "sample")
     samples = json.loads(SAMPLES.read_text(encoding="utf-8"))
     check(samples["schema"], "exegp-round4-sample-v1", "schema")
     cases = {case["sample_id"]: case for case in samples["samples"]}
@@ -85,14 +127,15 @@ def main():
             rom, save = Path(folder) / "copy.gba", Path(folder) / "copy.sav"
             rom.write_bytes(rom_data)
             save.write_bytes(save_data)
-            records, events = capture(rom, save, initial, edits)
+            records, events, observed = capture(rom, save, initial, edits,
+                                                 reference if name == "R4-S01" else None)
             if rom.read_bytes() != rom_data or save.read_bytes() != save_data:
                 raise ValueError(f"{name} input copy changed")
             if name in ("R4-S01", "R4-B01"):
                 trace = Path(folder) / "trace.json"
                 trace.write_text(json.dumps(dict(schema="exegp-r4-replay-v1", entry="natural",
                                                  sample_id=name, player_records=records,
-                                                 hp_events=events)), encoding="utf-8")
+                                                 hp_events=events, selection=observed)), encoding="utf-8")
                 subprocess.run(["cargo", "run", "--quiet", "--locked", "-p", "exegp-compat",
                                 "--example", "battle", "--", str(trace)], check=True,
                                stdout=sys.stderr)

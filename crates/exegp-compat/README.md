@@ -66,7 +66,7 @@ python3 crates/exegp-compat/tools/import_zh_hans.py /path/to/source.zip --check
 Choose **战斗调试** in the deck editor. Both modes keep their own history and one in-memory checkpoint. **上一步** replays the retained inputs from the initial state. **重置** clears the current history while keeping the checkpoint. **记录快照** captures the current turn, clock, HP, slot state and log. **恢复快照** restores that exact branch. Closing the window or reopening the inspector with a different deck discards the session. Loading a new opponent starts a fresh manual session.
 
 - **手动结算** uses the current draft and a mirrored opponent. At step zero, **载入对手** opens a second validated `.gp.toml` read-only. Each side starts at 500 HP for testing. Click either side's slot to supply a successful action. Dimmed chips lack a verified formula. **下一回合** explicitly changes the turn. The step counter in this mode is independent of emulator time.
-- **样本回放** loads the R4-S01 setup independently of the draft. **下一步** advances through 17 HP changes and two measured turn boundaries at frames 3825 and 8780. The inspector stops before committing a calculated HP mismatch. Only known opponent records are listed. Their HP column shows initial catalog values.
+- **样本回放** loads R5-S01, the R4-S01 baseline with measured turn selections, independently of the draft. **下一步** advances through 17 HP changes and two measured turn boundaries at frames 3825 and 8780. The inspector stops before committing a calculated HP mismatch. Vertical bars identify selected slots and records. Shading shows which have acted during the turn. Opponent rows show initial catalog HP. Empty records keep their indices. On turn two record 21 acts despite being outside the selection list.
 
 Per-slot counts include only actions attributed to a specific position. The model accepts explicit chip HP observations, with no inference about destruction, consumption or eligibility. Debugging never writes to the draft or SRAM.
 
@@ -78,9 +78,9 @@ The [battle module](src/battle.rs) settles a successful action supplied by the c
 - Chip 119 restores raw AP up to the supplied ceiling. The two Navi attacks accept only the AP values tested for 200 and 239.
 - Unsupported actions return an error. Call `observe` explicitly to continue from an external HP reading.
 
-The [battle example](examples/battle.rs) checks the equipped deck in file 1 of the R4-S01 research save. It compares all 17 HP pairs, signed deltas and zero-based press indices against an independent capture. Twelve amounts are computed with known inputs. Five come from observations, including the charge shot at press 101. The capture counts frames from one after a warm-up frame at battle entry. The replay samples once per 31-frame press cycle, so the check cannot detect timing differences within a cycle.
+The [battle example](examples/battle.rs) checks the equipped deck in file 1 of the R4-S01 research save. It compares all 17 HP pairs, signed deltas and zero-based press indices against an independent capture. Sixteen amounts are computed given the actions and timing. Only the charge shot at press 101 requires an external HP observation. The capture counts frames from one after a warm-up frame at battle entry. The replay samples once per 31-frame press cycle, so the check cannot detect timing differences within a cycle.
 
-Use disposable A89J and SRAM copies, a sibling checkout of [rockmanexe-reverse](https://github.com/masuexe/rockmanexe-reverse/tree/379bdf8/docs/exegp/notes) with its mGBA dependency, and a fresh output directory. See `turn1-actions.md`, `attribution-status.md`, `navi-ap.md` and `round4-blind.md` for the action assignments. The final two hits come from slots 2 and 4. Only the measured AP values for chips 31 and 6 are accepted.
+Use disposable A89J and SRAM copies, a sibling checkout of [rockmanexe-reverse](https://github.com/masuexe/rockmanexe-reverse/tree/452ad63/docs/exegp/notes) with its mGBA dependency, and a fresh output directory. See `turn1-actions.md`, `attribution-status.md`, `navi-ap.md` and `round4-blind.md` for the action assignments. The final two hits come from slots 2 and 4. For the second turn see [isolated AP changes](https://github.com/masuexe/rockmanexe-reverse/blob/452ad63/docs/exegp/notes/round5-turn2-ap.md). Chips 5, 6, 16, 31 and 239 accept only measured AP values.
 
 ```sh
 export SAITO_EXEGP_ROM=/path/to/copy.gba
@@ -97,8 +97,10 @@ cargo run --locked -p exegp-compat --example battle -- "$out/replay.json"
 Run this optional check from the workspace root with the same environment variables and the DSH Python scripts available.
 
 ```sh
-PYTHONPATH=../rockmanexe-reverse/scripts python3 -B crates/exegp-compat/tools/check_round4.py
+PYTHONPATH=../rockmanexe-reverse/scripts python3 -B crates/exegp-compat/tools/check_round4.py --round5
 ```
+
+With `--round5`, the checker additionally compares both pointer lists, turn index and cycle-end frame with the fifth-round JSON at each baseline HP event. It passes the observed selections and opponent setup IDs to the Rust verifier. Omit the flag for older fourth-round data.
 
 The checker runs mGBA on temporary copies. It applies the four variants in emulator RAM at the chip folder before taking the normal battle entry route. It checks all eleven player records against the equipped entries and catalog, preserving empty slots and duplicate IDs. The Rust example checks the baseline and the held-out slot 2/4 swap using the same action schedule. The two hits at press indices 292 and 309 reverse their amounts. For R4-S02 through R4-S04 the checker compares the observed HP changes to the DSH JSON samples only. No case predicts which route the game chooses.
 
