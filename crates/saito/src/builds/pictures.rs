@@ -702,10 +702,9 @@ mod tests {
     fn exe45_builds_use_the_selected_operators_emblem() {
         use saito_frontend::game;
         use slint::Model;
-        if std::env::var_os("SAITO_EXE45_ROM").is_none() {
-            return;
-        }
-        let loaded = game::load("exe45", &game::Options { sound: false, ..Default::default() }).unwrap();
+        let Some(path) = std::env::var_os("SAITO_EXE45_ROM") else { return };
+        let roms = saito_extract::RomSource::Files(vec![path.into()]);
+        let loaded = game::load("exe45", &game::Options { roms: Some(roms), sound: false, ..Default::default() }).unwrap();
         let games = crate::games::Games::read_of(vec![("exe45", loaded)]);
         let pictures = Pictures::new(games.read("exe45").unwrap());
         let content = pictures.ready.content();

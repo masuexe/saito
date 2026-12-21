@@ -515,6 +515,15 @@ impl Games {
     }
 
     fn replace_extra_gba(&mut self, title: ExtraGba, path: Option<PathBuf>) {
+        let fallback = if path.is_none() && self.source.is_some() && std::env::var_os(saito_extract::source::ROMS).is_some() {
+            RomSource::from_env().ok()
+        } else {
+            None
+        };
+        self.replace_extra_gba_with_fallback(title, path, fallback.as_ref());
+    }
+
+    fn replace_extra_gba_with_fallback(&mut self, title: ExtraGba, path: Option<PathBuf>, fallback: Option<&RomSource>) {
         if let Some(old) = self.extra_gba.remove(title.code)
             && let Some(RomSource::Files(files) | RomSource::WithFiles { files, .. }) = &mut self.source
         {
@@ -522,19 +531,13 @@ impl Games {
         }
         if let Some(path) = path {
             self.extra_gba.insert(title.code, path);
-        } else if self.source.is_some() && std::env::var_os(saito_extract::source::ROMS).is_some()
-            && let Ok(base) = RomSource::from_env()
+        } else if let Some(base) = fallback
             && let Ok(roms) = base.find(&[title.code.to_string()])
             && let saito_extract::source::RomAt::File(file) = &roms[0].at
         {
             self.source = Self::with_images(self.source.take(), vec![file.clone()]);
         }
-        let base = match self.source.take() {
-            Some(RomSource::Files(files)) if files.is_empty() => None,
-            Some(RomSource::WithFiles { base, files }) if files.is_empty() => Some(*base),
-            other => other,
-        };
-        self.source = self.with_extra_gba(base);
+        self.refresh_extra_gba_source();
         self.reload_all();
         // Reevaluate EXE4.5 availability when its BR4J image is added, replaced, or cleared,
         // without disturbing unrelated games that are still waiting for a collection.
@@ -542,14 +545,11 @@ impl Games {
             && let Some(entry) = self.list.iter_mut().find(|e| e.id == exe45_compat::ROOT)
         {
             let has_exe45 = self.source.as_ref().is_some_and(|source| source.find(&[EXE45.code.into()]).is_ok());
-            if has_exe45 {
-                if matches!(entry.state, State::NoRoms | State::Failed) {
-                    entry.state = State::NotLoaded;
-                    entry.reload_pending = false;
-                }
-            } else {
+            // Keep reload_pending until the previous worker finishes, even across a re-selection.
+            if has_exe45 && matches!(entry.state, State::NoRoms | State::Failed) {
+                entry.state = State::NotLoaded;
+            } else if !has_exe45 && matches!(entry.state, State::NotLoaded | State::Loading(_) | State::Failed) {
                 entry.state = State::NoRoms;
-                entry.reload_pending = false;
             }
         }
     }
@@ -627,15 +627,19 @@ impl Games {
             return;
         }
         files.retain(|p| p != path);
-        // Optional GBA audio alone must not turn this device into a Nearby sender,
-        // while an enabled standalone EXE4.5 image remains playable.
+        self.refresh_extra_gba_source();
+        self.oss_removed();
+    }
+
+    // After clearing a game, reapply per-title files to the remaining base.
+    // Standalone EXE4.5 can supply a game, while GP media alone must allow Nearby discovery.
+    fn refresh_extra_gba_source(&mut self) {
         let base = match self.source.take() {
             Some(RomSource::Files(files)) if files.iter().all(|p| self.extra_gba.values().any(|extra| extra == p)) => None,
             Some(RomSource::WithFiles { base, files }) if files.is_empty() => Some(*base),
             other => other,
         };
         self.source = self.with_extra_gba(base);
-        self.oss_removed();
     }
 
     fn oss_removed(&mut self) {
@@ -1969,8 +1973,10 @@ mod tests {
         assert_eq!(games.without_roms(), !exe45_playable);
         assert_eq!(games.rom_source().is_some(), exe45_playable);
         assert!(games.media_source().is_some());
-        games.replace_extra_gba(EXE45, None);
-        games.replace_extra_gba(EXEGP, None);
+        games.replace_extra_gba_with_fallback(EXE45, None, None);
+        assert!(games.without_roms(), "GP media alone must still allow Nearby discovery after clearing EXE4.5");
+        assert!(games.media_source().is_some());
+        games.replace_extra_gba_with_fallback(EXEGP, None, None);
         assert!(games.without_roms());
         assert!(games.media_source().is_none());
     }
@@ -1987,9 +1993,23 @@ mod tests {
         header[0xAC..0xB0].copy_from_slice(b"BR4J");
         std::fs::write(&fake_rom, &header).unwrap();
         games.list[0].state = State::Failed;
-        games.source = Some(RomSource::Files(vec![fake_rom.clone()]));
-        games.replace_extra_gba(EXE45, Some(fake_rom));
+        // Keep an independent base so this fixture also works in builds with standalone EXE4.5 disabled.
+        let base = RomSource::Collection(Install { data: temp.path().into(), archives: vec![] });
+        games.source = Some(base.clone());
+        games.replace_extra_gba(EXE45, Some(fake_rom.clone()));
         assert!(matches!(games.list[0].state, State::NotLoaded));
+
+        games.list[0].state = State::Loading(0.4);
+        games.replace_extra_gba_with_fallback(EXE45, None, None);
+        games.step(EXE45.game, Step::Progress(0.9));
+        assert!(matches!(games.list[0].state, State::NoRoms));
+        assert!(games.list[0].reload_pending);
+        assert_eq!(games.source, Some(base));
+        games.replace_extra_gba(EXE45, Some(fake_rom));
+        games.step(EXE45.game, Step::Done(Err("stale read".into())));
+        assert!(matches!(games.list[0].state, State::NotLoaded));
+        assert!(!games.list[0].reload_pending);
+        assert_eq!(games.take_notice(), None);
     }
 
     #[test]
@@ -2570,13 +2590,17 @@ mod tests {
         let ready = games.read("exe6").unwrap();
         let backgrounds = crate::screens::practice::background_list(&ready, "exe6");
         let graphics = ready.loaded.graphics.game_graphics();
-        for (game, count) in [("exe45", 7), ("exegp", 3)] {
+        let full_exe45 = ready.content().background_handle("exe45", "undernet-45").is_some();
+        let shared = full_exe45 && ready.loaded.game.others.game("exe4").is_none();
+        for (game, count) in [("exe45", if shared { 34 } else { 7 }), ("exegp", 3)] {
             let prefix = format!("{game}:");
             assert_eq!(backgrounds.iter().filter(|b| b.starts_with(&prefix)).count(), count);
             for spec in saito_extract::extra_backgrounds(game) {
-                let key = format!("{game}:{}", spec.key);
+                // The playable pack distinguishes BR4J's own Undernet from EXE4's shared scene.
+                let name = if full_exe45 && game == "exe45" && spec.key == "undernet" { "undernet-45" } else { spec.key };
+                let key = format!("{game}:{name}");
                 assert!(backgrounds.contains(&key), "{key}");
-                let id = ready.content().background_handle(game, spec.key).unwrap();
+                let id = ready.content().background_handle(game, name).unwrap();
                 graphics.wait_backgrounds(ready.content(), [id]);
                 assert!(saito_render::still::background(&graphics, ready.content(), id, 120, 80).is_some(), "{key}");
             }

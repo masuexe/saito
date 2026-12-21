@@ -694,6 +694,19 @@ pub fn sound(games: &Games, ready: &Ready, music: &Music) -> Option<SoundParts> 
     Some(sound.parts(ready.content(), theme.as_ref()))
 }
 
+// Before the playable pack finishes loading, the extra sound bank still uses the
+// seven-scene catalog. Its "undernet" is BR4J's exclusive scene (30), not EXE4's (8).
+fn extra_background_song(ready: &Ready, game: &str, name: &str) -> Option<&'static str> {
+    if game == exe45_compat::ROOT && ready.content().background_handle(game, "undernet-45").is_some() {
+        match name {
+            "undernet-45" => return saito_extract::extra_background_music(game, "undernet"),
+            "undernet" => return Some("virus-battle"),
+            _ => {}
+        }
+    }
+    saito_extract::extra_background_music(game, name)
+}
+
 /// The music by the round's background of a battle of game `ready` with `music` (the backgrounds'; none for a
 /// theme, which plays every round): each background a round of the game may be drawn on (the game's own and the
 /// pool's) with its music in place of the game's own, its definition's (`Content::music_of_background`, its
@@ -742,7 +755,7 @@ pub fn round_music(games: &Games, ready: &Ready, music: &Music) -> Option<Arc<Ro
                 by_background.insert(id, made[&key].clone());
             }
             None => {
-                let Some(song) = saito_extract::extra_background_music(game, name) else { continue };
+                let Some(song) = extra_background_song(ready, game, name) else { continue };
                 let key = (game.to_string(), song.to_string());
                 if !made.contains_key(&key) {
                     let Some(theme) = resolve_extra_theme(games, game, song) else { continue };
@@ -850,8 +863,17 @@ mod tests {
             assert_eq!(entries.len(), count);
             assert_eq!(entries.iter().filter(|e| e.is_battle_theme).count(), 3);
             let rounds = round_music(&all, &ready, &Music::Background).unwrap();
+            if game == "exe45" && ready.content().background_handle(game, "undernet-45").is_some() {
+                assert_eq!(extra_background_song(&ready, game, "undernet"), Some("virus-battle"));
+                assert_eq!(extra_background_song(&ready, game, "undernet-45"), Some("boss-battle"));
+            }
             for spec in saito_extract::extra_backgrounds(game) {
-                let id = ready.content().background_handle(game, spec.key).unwrap();
+                let name = if game == "exe45" && spec.key == "undernet" && ready.content().background_handle(game, "undernet-45").is_some() {
+                    "undernet-45"
+                } else {
+                    spec.key
+                };
+                let id = ready.content().background_handle(game, name).unwrap();
                 let (banks, songs) = rounds.parts(id).clone();
                 let expected = saito_extract::gba_bgm_track(game, spec.music).unwrap().song_id;
                 let mut audio = BattleAudio::with_banks(banks, songs);

@@ -106,6 +106,9 @@ msgstr "EXE6中，芯片替身至少需要10点伤害才会触发，程序替身
 msgid "In EXE6, a 10-damage Buster shot triggers AntiDmg before Holy Panels halve damage."
 msgstr "EXE6中，10攻洛克炮能触发圣地上对手的芯片替身，因为替身判定早于圣地减伤。"
 
+msgid "Choose a Legacy Collection folder or a Japanese EXEOSS or EXE4.5 image. To transfer the collection over Wi-Fi, open saito on a computer with the collection on the same network."
+msgstr "请选择《洛克人EXE 合集》文件夹，或单独选择日版 EXEOSS、EXE4.5 镜像。如需通过 Wi-Fi 传输合集，请在同一网络下装有合集的电脑上打开 saito。"
+
 msgid "Loading {}"
 msgstr "正在加载 {}"
 # A game's content being downloaded (the app has none of it yet): {} is the game, as the header shows it.

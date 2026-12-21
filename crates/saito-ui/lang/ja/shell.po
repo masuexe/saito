@@ -106,6 +106,9 @@ msgstr "エグゼ6のカワリミはチップなら10ダメージ以上、ナビ
 msgid "In EXE6, a 10-damage Buster shot triggers AntiDmg before Holy Panels halve damage."
 msgstr "エグゼ6ではホーリーパネルの半減より先にカワリミを判定するので、威力10のバスターでもチップのカワリミが発動する。"
 
+msgid "Choose a Legacy Collection folder or a Japanese EXEOSS or EXE4.5 image. To transfer the collection over Wi-Fi, open saito on a computer with the collection on the same network."
+msgstr "アドバンスドコレクションのフォルダー、または日本版 EXEOSS・EXE4.5 のイメージを選択してください。コレクションを転送するには、同じ Wi-Fi に接続した所持元の PC で saito を開いてください。"
+
 msgid "Loading {}"
 msgstr "{} を読み込み中"
 # A game's content being downloaded (the app has none of it yet): {} is the game, as the header shows it.
