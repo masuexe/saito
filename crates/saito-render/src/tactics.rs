@@ -1017,6 +1017,7 @@ fn draw_opponent_prompt<'a>(
     list.anchor = Anchor::CENTER;
     text.anchor = Anchor::CENTER;
 
+    let panel = text.mark();
     crate::chatbox::draw_box(g, &assets.hud.shapes.chatbox, 0, 3, dialogue_layer, text);
 
     let navi = b.stats[side as usize & 1].navi;
@@ -1024,15 +1025,30 @@ fn draw_opponent_prompt<'a>(
 
     let (tx, ty) = crate::chatbox::text_at(&assets.hud);
     let ink = g.text_palette[assets.hud.dialogue_font.ink() as usize];
-    draw_dialogue_line(dialogue_layer, &assets.hud, strings.opponent_prompt[0], tx, ty, 180, &g.text_palette, ink, None, false, Plane::Bg0, text);
-    draw_dialogue_line(dialogue_layer, &assets.hud, strings.opponent_prompt[1], tx, ty + 14, 180, &g.text_palette, ink, None, false, Plane::Bg0, text);
-
     // Leave two extra pixels between the question and the choices.
     let yes_x = tx + 20;
     let no_x = tx + 96;
     let opt_y = ty + 30;
-    draw_dialogue_line(dialogue_layer, &assets.hud, strings.yes, yes_x, opt_y, 64, &g.text_palette, ink, None, false, Plane::Bg0, text);
-    draw_dialogue_line(dialogue_layer, &assets.hud, strings.no, no_x, opt_y, 64, &g.text_palette, ink, None, false, Plane::Bg0, text);
+    let lines = [
+        (strings.opponent_prompt[0], tx, ty, 180),
+        (strings.opponent_prompt[1], tx, ty + 14, 180),
+        (strings.yes, yes_x, opt_y, 64),
+        (strings.no, no_x, opt_y, 64),
+    ];
+    // Unlike a normal chatbox, the prompt writes ROM glyphs onto BG0 itself.
+    // Leave the flat interior tiles visible under them, keeping the vector rim.
+    if text.draws_shapes() && lines.iter().any(|(line, ..)| !text.takes(line, Role::Dialogue)) {
+        for (_, item) in text.since(panel) {
+            if let Some(cells) = item.drawn.as_mut().and_then(|d| d.cells.as_mut()) {
+                cells.retain(|&[x, y]| {
+                    x == 0 || y == 0 || x as usize + 1 == saito_assets::Chatbox::COLUMNS || y as usize + 1 == saito_assets::Chatbox::ROWS
+                });
+            }
+        }
+    }
+    for (line, x, y, width) in lines {
+        draw_dialogue_line(dialogue_layer, &assets.hud, line, x, y, width, &g.text_palette, ink, None, false, Plane::Bg0, text);
+    }
 
     let cursor_x = if choice == 0 { yes_x - 16 } else { no_x - 16 };
     let part = sprite_part(&gfx.target_cursor, (cursor_frame as usize) * 4, (cursor_x, opt_y - 2), (16, 16), menu.cursor, false);
@@ -1339,6 +1355,12 @@ mod tests {
         let gauge_frame = gauge.gauge_frame.as_ref().expect("BR4J gauge frame").parts[0].drawing.clone();
         let gauge_cells = gauge.gauge_cells.clone().expect("BR4J gauge fill");
         assert!(gauge_cells.cut && gauge_cells.full.is_empty() && gauge_cells.l_or_r.is_empty());
+        let boxes = &extracted.graphics.hud.shapes.chatbox;
+        for (step, rows) in [2, 4, 6, 8].into_iter().enumerate() {
+            let map = boxes[step].as_ref().expect("BR4J chatbox opening step");
+            assert_eq!(map.parts.iter().map(|p| p.cells.len()).sum::<usize>(), rows * saito_assets::Chatbox::COLUMNS);
+        }
+        let prompt_box = boxes[3].as_ref().unwrap().parts[0].drawing.clone();
         let bar = extracted.graphics.hud.real_op_bar.as_ref().expect("BR4J chip bar");
         assert!(bar.frames.iter().all(|pair| pair.len() == 40));
         assert_eq!((bar.cursor_top.len(), bar.cursor_sides.len()), (24, 4));
@@ -2495,11 +2517,31 @@ mod tests {
             assert_eq!(open, reopened, "MegaMan OpponentPrompt portrait must return to open eyes after blinking");
         }
         dump(&mut renderer, &b, "tactics_prompt_ja");
+        let original = renderer.render(&b, [None, None]);
+        renderer.set_enhancements(Enhancements { hud: true, ..Enhancements::NONE }, Some(vfont.clone()));
+        dump(&mut renderer, &b, "tactics_prompt_ja_hud");
+        // Check the composited picture: BG0 can still hold the ROM glyphs
+        // even if the enhanced box paints over every one of them.
+        let hud_only = renderer.render(&b, [None, None]);
+        assert!(shows(&hud_only, &prompt_box));
+        let mut output = vec![0; 480 * 320];
+        let mut scaled = crate::vfont::TextRenderer::new(vfont.clone());
+        crate::present::present(&hud_only, Some(&mut scaled), &mut output, 480, 320);
+        for y in 108..152 {
+            // Skip the independently drawn arrow before the first choice.
+            for x in (if y < 136 { 51 } else { 71 })..231 {
+                assert_eq!(output[2 * y * 480 + 2 * x], crate::compose::to_rgb(original.pixels[y * 240 + x]), "prompt text at {x},{y}");
+            }
+        }
         renderer.set_strings(zh);
         renderer.set_enhancements(Enhancements { text: true, ..Enhancements::NONE }, Some(vfont.clone()));
         dump(&mut renderer, &b, "tactics_prompt_zh");
         renderer.set_enhancements(hd, Some(vfont.clone()));
         dump(&mut renderer, &b, "tactics_prompt_hd");
+        let mut cancel = b.clone();
+        step(&mut cancel, keys::RIGHT, 0);
+        step(&mut cancel, keys::RIGHT, 0);
+        dump(&mut renderer, &cancel, "tactics_prompt_cancel_hd");
         let mut aqua = b.clone();
         aqua.stats[0].navi = content.defs.navi_by_key("aquaman").unwrap();
         let question = renderer.render(&aqua, [None, None]);
@@ -2510,6 +2552,13 @@ mod tests {
         let row = |word: &str| prompt.text.iter().find(|t| t.text == word).unwrap().rect.y;
         assert_eq!(row(strings.yes), row(strings.opponent_prompt[1]) + 16);
         assert_eq!(row(strings.no), row(strings.yes));
+        let other = renderer.render(&cancel, [None, None]);
+        for (frame, label) in [(&prompt, strings.yes), (&other, strings.no)] {
+            assert!(shows(frame, &prompt_box));
+            let option = frame.text.iter().find(|t| t.text == label).unwrap();
+            let cursor = Rect::new(option.rect.x - 16, option.rect.y - 2, 16, 16);
+            assert!(frame.text.iter().any(|t| t.rect == cursor && t.drawn.is_some()), "cursor at {label}");
+        }
         renderer.set_enhancements(Enhancements { text: true, ..Enhancements::NONE }, Some(vfont.clone()));
         assert_eq!(row_names(&mut renderer, &b), [false; 3]);
     }
