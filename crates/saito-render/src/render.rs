@@ -575,6 +575,7 @@ pub struct Renderer {
     tactics_distance_preview: Option<u8>,
     tactics_target_preview: Option<saito_battle::object::ObjectRef>,
     tactics_prompt_preview: Option<u8>,
+    tactics_chip_preview: Option<u8>,
     /// Anchors the smooth 31-frame white highlight pulse when hover switches
     /// the local Tactics target so underlying cursor catch-up doesn't double-flash.
     tactics_flash_anchor: Option<(saito_battle::object::ObjectRef, u16)>,
@@ -675,6 +676,7 @@ impl Renderer {
             tactics_distance_preview: None,
             tactics_target_preview: None,
             tactics_prompt_preview: None,
+            tactics_chip_preview: None,
             tactics_flash_anchor: None,
             drag_overlay: None,
             custom_peek: 0,
@@ -825,6 +827,7 @@ impl Renderer {
         self.tactics_distance_preview = None;
         self.tactics_target_preview = None;
         self.tactics_prompt_preview = None;
+        self.tactics_chip_preview = None;
         self.tactics_flash_anchor = None;
         self.hud_state = HudState::default();
         self.other_hud = HudState::default();
@@ -915,6 +918,11 @@ impl Renderer {
     /// Show the local pointer's OpponentPrompt choice (`0` = Yes, `1` = No) while input catches up.
     pub fn set_tactics_prompt_preview(&mut self, choice: Option<u8>) {
         self.tactics_prompt_preview = choice;
+    }
+
+    /// Show the local pointer's inspected chip slot (`0..=2`) while `R` + `LEFT`/`RIGHT` catches up.
+    pub fn set_tactics_chip_preview(&mut self, slot: Option<u8>) {
+        self.tactics_chip_preview = slot;
     }
 
     /// Local Tactics choices in the last frame. Only a single console accepts input.
@@ -1291,7 +1299,13 @@ impl Renderer {
                 crate::hud::draw(b, own_game, &graphics, hud_of(seat), &shared[k], (seat, &view, screen_layer, peek), self.custom_gauge, smooth, (&mut *hud, &mut self.scratch), &mut list, &mut text, &mut self.problems);
                 self.real_op_row = crate::hud::real_op::draw(b, &own_game.hud, seat, hud_of(seat), (&mut *hud, &mut *names), &mut list, &mut text, &mut self.problems);
                 if show_tactics {
-                    crate::tactics::draw(b, own_game, &graphics, seat, self.tactics_distance_preview, local_target_preview, self.tactics_prompt_preview, &view, &mut *hud, &mut self.dialogue, &mut list, &mut text, &mut self.problems);
+                    let previews = crate::tactics::Previews {
+                        distance: self.tactics_distance_preview,
+                        target: local_target_preview,
+                        prompt: self.tactics_prompt_preview,
+                        chip: self.tactics_chip_preview,
+                    };
+                    crate::tactics::draw(b, own_game, &graphics, seat, previews, &view, &mut *hud, &mut self.dialogue, &mut list, &mut text, &mut self.problems);
                 }
                 list.clip = None;
                 if let Some([x0, x1]) = clip {
@@ -1344,6 +1358,7 @@ impl Renderer {
                 size,
                 (jx, jy),
                 local_target_preview,
+                self.tactics_chip_preview,
                 &self.tactics_masks,
                 &mut self.tactics_targets,
             );

@@ -103,6 +103,24 @@ fn distance_x(distance: u8) -> i32 {
     0x58 - i32::from(distance) * 16
 }
 
+/// Local pointer previews shown while ordinary GBA button pulses catch up.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Previews {
+    pub distance: Option<u8>,
+    pub target: Option<ObjectRef>,
+    pub prompt: Option<u8>,
+    pub chip: Option<u8>,
+}
+
+fn preview_chip(b: &Battle, side: u8, actual: u8, preview: Option<u8>) -> u8 {
+    preview
+        .filter(|&p| {
+            b.real_op_hud[side as usize & 1]
+                .is_some_and(|h| h.slots.get(p as usize).copied().flatten().is_some())
+        })
+        .unwrap_or(actual)
+}
+
 /// Geometry collected alongside Tactics hitboxes in last-frame pixels.
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct HitLayout {
@@ -127,11 +145,16 @@ pub(crate) fn hit_boxes(
     size: Size,
     jitter: (i32, i32),
     target_preview: Option<ObjectRef>,
+    chip_preview: Option<u8>,
     masks: &[TargetMask],
     out: &mut Vec<(Choice, Rect)>,
 ) -> HitLayout {
     let Some(tactics) = &b.tactics else { return HitLayout { field_start: out.len(), ..Default::default() } };
     let st = &tactics.sides[view.side() as usize];
+    let displayed_chip = match st.phase {
+        TacticsPhase::ChipInfo { slot, .. } => Some(preview_chip(b, view.side(), slot, chip_preview)),
+        _ => None,
+    };
     // The hand is bottom-centered even when the menu is at the top left.
     // Test it first so a panel actor behind it cannot take the click.
     if matches!(st.phase, TacticsPhase::Target | TacticsPhase::Distance | TacticsPhase::ChipInfo { .. })
@@ -142,7 +165,7 @@ pub(crate) fn hit_boxes(
             if chip.is_none() {
                 continue;
             }
-            let open = matches!(st.phase, TacticsPhase::ChipInfo { slot: current, .. } if current as usize == slot);
+            let open = displayed_chip.is_some_and(|current| current as usize == slot);
             let choice = if open { Choice::CloseChip } else { Choice::Chip(slot as u8) };
             out.push((choice, Rect::new(x + slot as i32 * 80 - jitter.0, y + 144 - jitter.1, 80, 16)));
         }
@@ -243,14 +266,38 @@ pub(crate) fn hit_boxes(
             }
         }
         TacticsPhase::ChipInfo { .. } => {
-            // Hand slots win above. A click anywhere else in this viewport
-            // dismisses the card without activating the menu behind it.
-            out.push((Choice::CloseChip, viewport));
+            let (cx, cy) = size.origin(Anchor::CENTER);
+            let menu_rect = displayed_chip.map(|slot| Rect::new(cx + i32::from(slot) * 80, cy + 8, 80, 136));
+            if let Some(slot) = displayed_chip
+                && let Some(hand) = b.real_op_hud[view.side() as usize]
+                && hand.slots.iter().enumerate().any(|(i, s)| i != slot as usize && s.is_some())
+            {
+                let x0 = i32::from(slot) * 80;
+                let next_in = |dir: i8| {
+                    (1..=2i8)
+                        .map(|step| (slot as i8 + dir * step).rem_euclid(3) as usize)
+                        .find(|&cand| hand.slots[cand].is_some())
+                        .map(|cand| cand as u8)
+                };
+                if slot < 2
+                    && let Some(next) = next_in(1)
+                {
+                    out.push((Choice::Chip(next), Rect::new(cx + x0 + 77, cy + 64, 19, 16)));
+                }
+                if slot > 0
+                    && let Some(prev) = next_in(-1)
+                {
+                    out.push((Choice::Chip(prev), Rect::new(cx + x0 - 16, cy + 64, 19, 16)));
+                }
+            }
+            // Hand slots and card arrows win above. Clicking inside the cartridge
+            // card itself (`menu_rect`) does nothing; clicking blank space outside
+            // it dismisses the card via `B` without activating the menu behind it.
             HitLayout {
                 field_start: out.len(),
                 field_rect: None,
                 viewport: Some(viewport),
-                menu_rect: None,
+                menu_rect,
                 scroll_rect: None,
             }
         }
@@ -377,9 +424,7 @@ pub fn draw<'a>(
     assets: &'a Bundle,
     graphics: &Graphics<'a>,
     seat: Seat,
-    distance_preview: Option<u8>,
-    target_preview: Option<ObjectRef>,
-    prompt_preview: Option<u8>,
+    previews: Previews,
     view: &View,
     hud_layer: &mut Layer,
     dialogue_layer: &mut Layer,
@@ -423,7 +468,7 @@ pub fn draw<'a>(
                 return;
             }
             let strings = TacticsStrings { opponent_prompt: prompt("opponent", strings.opponent_prompt), ..strings };
-            let choice = if seat.both() { choice } else { prompt_preview.map_or(choice, |p| p.min(1)) };
+            let choice = if seat.both() { choice } else { previews.prompt.map_or(choice, |p| p.min(1)) };
             draw_opponent_prompt(b, assets, graphics, gfx, menu, choice, st.cursor_frame(), st.portrait_tick.0, &strings, dialogue_layer, list, text, problems);
         }
         TacticsPhase::Opening { to_target } => {
@@ -433,7 +478,7 @@ pub fn draw<'a>(
             draw_window_frame(gfx, menu, from_target, st.window_height, hud_layer, text);
         }
         TacticsPhase::Target => {
-            let target_cursor = if seat.both() { st.target_cursor as usize } else { preview_cursor(st, target_preview) };
+            let target_cursor = if seat.both() { st.target_cursor as usize } else { preview_cursor(st, previews.target) };
             draw_window_frame(gfx, menu, true, WINDOW_MAX_HEIGHT, hud_layer, text);
             draw_window_header_sprites(b, assets, graphics, gfx, menu, st.portrait_tick.0, list, text, problems);
             draw_prompt_text(assets, menu, &target, hud_layer, text);
@@ -458,7 +503,7 @@ pub fn draw<'a>(
             draw_window_frame(gfx, menu, false, WINDOW_MAX_HEIGHT, hud_layer, text);
             draw_window_header_sprites(b, assets, graphics, gfx, menu, st.portrait_tick.0, list, text, problems);
             draw_prompt_text(assets, menu, &distance, hud_layer, text);
-            let distance = if seat.both() { st.distance } else { distance_preview.unwrap_or(st.distance) };
+            let distance = if seat.both() { st.distance } else { previews.distance.unwrap_or(st.distance) };
             draw_distance_cursor(gfx, menu, distance, st.cursor_frame(), list, text);
         }
         TacticsPhase::RunMessage { return_to_target } => {
@@ -469,6 +514,7 @@ pub fn draw<'a>(
             draw_prompt_text(assets, menu, prompt, hud_layer, text);
         }
         TacticsPhase::ChipInfo { slot, .. } => {
+            let slot = if seat.both() { slot } else { preview_chip(b, seat.side, slot, previews.chip) };
             draw_chip_info_card(b, assets, graphics, gfx, seat, st, slot, hud_layer, list, text, problems);
         }
         TacticsPhase::Waiting => {
