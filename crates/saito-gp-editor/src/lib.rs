@@ -2,12 +2,13 @@
 #![cfg(not(any(target_arch = "wasm32", target_os = "android", target_os = "ios")))]
 mod art;
 mod files;
+mod inspector;
 use exegp_compat::{Catalog, Chip, Deck, Error, L, NAVIS, R};
 use files::Draft;
 use slint::{CloseRequestResponse, ComponentHandle, ModelRc, VecModel};
 use std::{cell::RefCell, collections::BTreeMap, env, fs, path::PathBuf, rc::Rc};
 
-slint::slint! { export { Editor, Card, FileTask, FileRequest } from "editor.slint"; }
+slint::slint! { export { Editor, Card, FileTask, FileRequest, InspectOp, InspectorData, SlotRow, PanelData, LogRow } from "editor.slint"; }
 
 fn reason(error: Error) -> String {
     match error {
@@ -333,6 +334,7 @@ fn build(
     let ui = Editor::new().map_err(|e| e.to_string())?;
     let session = Rc::new(RefCell::new(Session::new(catalog, draft, deck, rom)));
     session.borrow().render(&ui);
+    inspector::bind(&ui, session.clone());
     macro_rules! bind {
         ($callback:ident, |$s:ident $(,$arg:ident)*| $body:block) => {{
             let state=session.clone();

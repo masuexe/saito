@@ -1,0 +1,394 @@
+//! In-memory battle inspection. No writes to the draft, its history or SRAM.
+use super::{
+    Draft, Editor, FileTask, InspectOp, InspectorData, LogRow, PanelData, Session, SlotRow, files,
+};
+use exegp_compat::{
+    Catalog, Deck,
+    battle::{
+        Battle, Error, Input,
+        Side::{self, Left, Right},
+        Source, Step, sample,
+    },
+};
+use slint::{ComponentHandle, ModelRc, VecModel};
+use std::{cell::RefCell, rc::Rc};
+
+#[derive(Clone)]
+struct Position {
+    battle: Battle,
+    log: Vec<Step>,
+}
+
+struct Run {
+    start: Battle,
+    pos: Position,
+    saved: Option<Position>,
+}
+
+impl Run {
+    fn new(start: Battle) -> Self {
+        Self {
+            pos: Position {
+                battle: start.clone(),
+                log: vec![],
+            },
+            start,
+            saved: None,
+        }
+    }
+
+    fn reset(&mut self) {
+        self.pos.battle = self.start.clone();
+        self.pos.log.clear();
+    }
+
+    fn back(&mut self) {
+        if self.pos.log.pop().is_some() {
+            let mut state = self.start.clone();
+            for step in &self.pos.log {
+                let replayed = state.apply(step.frame, step.input).expect("accepted input");
+                debug_assert_eq!(replayed, *step);
+            }
+            self.pos.battle = state;
+        }
+    }
+
+    fn manual(&mut self, input: Input) -> Result<(), Error> {
+        let frame = self.pos.battle.frame() + 1;
+        self.pos.log.push(self.pos.battle.apply(frame, input)?);
+        Ok(())
+    }
+
+    fn advance(&mut self) -> Result<(), String> {
+        match sample::advance(&mut self.pos.battle) {
+            Ok(Some(step)) => self.pos.log.push(step),
+            Ok(None) => (),
+            Err(sample::Mismatch::Hp {
+                frame,
+                expected,
+                actual,
+            }) => {
+                return Err(format!(
+                    "第 {frame} 帧出现偏差，实测 {expected:?}，计算 {actual:?}"
+                ));
+            }
+            Err(sample::Mismatch::Invalid(error)) => return Err(problem(error)),
+        }
+        Ok(())
+    }
+}
+
+fn problem(error: Error) -> String {
+    match error {
+        Error::UnsupportedChip(id) | Error::UnverifiedAp { chip_id: id, .. } => {
+            format!("芯片 #{id} 的结算规则尚未验证，状态未改变")
+        }
+        Error::KnockedOut(_) => "一方 HP 已归零，请回退或重置".into(),
+        _ => format!("无法执行  {error:?}"),
+    }
+}
+
+struct Inspector {
+    deck: Deck,
+    manual: Run,
+    reference: Run,
+    sample: bool,
+    rival: Option<String>,
+}
+
+impl Inspector {
+    fn new(catalog: &Catalog, deck: Deck) -> Result<Self, Error> {
+        Ok(Self {
+            deck,
+            manual: Run::new(Battle::new(catalog, [Some(deck); 2], sample::START)?),
+            reference: Run::new(sample::start(catalog)?),
+            sample: false,
+            rival: None,
+        })
+    }
+
+    fn command(
+        &mut self,
+        catalog: &Catalog,
+        op: InspectOp,
+        index: i32,
+        path: String,
+    ) -> Result<(), String> {
+        use InspectOp::*;
+        let run = if self.sample {
+            &mut self.reference
+        } else {
+            &mut self.manual
+        };
+        match op {
+            Open | Manual => self.sample = false,
+            Reference => self.sample = true,
+            Back => run.back(),
+            Reset => run.reset(),
+            Mark => run.saved = Some(run.pos.clone()),
+            Restore => {
+                if let Some(snapshot) = &run.saved {
+                    run.pos = snapshot.clone();
+                }
+            }
+            Advance if self.sample => run.advance()?,
+            Advance => run.manual(Input::NextTurn).map_err(problem)?,
+            UseLeft | UseRight if !self.sample => {
+                let side = if op == UseLeft { Left } else { Right };
+                run.manual(Input::Action(side, Source::Slot(index as usize)))
+                    .map_err(problem)?;
+            }
+            Opponent | Mirror if !self.sample && run.pos.log.is_empty() => {
+                let (deck, name) = if op == Mirror {
+                    (self.deck, None)
+                } else {
+                    if path.is_empty() {
+                        return Ok(());
+                    }
+                    let other = Draft::open(path.into(), catalog)?;
+                    let deck = other.saved.ok_or("找不到对手构筑")?;
+                    let name = other
+                        .path
+                        .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()));
+                    (deck, name)
+                };
+                let battle = Battle::new(catalog, [Some(self.deck), Some(deck)], sample::START)
+                    .map_err(problem)?;
+                self.manual = Run::new(battle);
+                self.rival = name;
+            }
+            _ => (),
+        }
+        Ok(())
+    }
+
+    fn view(&self, s: &Session) -> InspectorData {
+        let run = if self.sample {
+            &self.reference
+        } else {
+            &self.manual
+        };
+        let Position { battle, log } = &run.pos;
+        let panel = |side: Side, caption: &str| {
+            let mut rows = Vec::new();
+            if let Some(slots) = battle.slots(side) {
+                for (i, slot) in slots.iter().enumerate() {
+                    let mut row = slot_row(s, slot.id, slot_label(i));
+                    row.hp = i32::from(slot.hp);
+                    row.uses = slot.uses as i32;
+                    row.recent = slot.last_turn == Some(battle.turn());
+                    rows.push(row);
+                }
+            } else {
+                // Verified opponent records, not inferred physical deck positions.
+                for (record, id) in [(11, 239), (12, 4), (14, 119)] {
+                    rows.push(slot_row(s, id, format!("#{record}")));
+                }
+            }
+            PanelData {
+                caption: caption.into(),
+                hp: battle.hp()[side as usize].into(),
+                rows: ModelRc::new(VecModel::from(rows)),
+            }
+        };
+        let events: Vec<_> = log
+            .iter()
+            .rev()
+            .map(|step| log_row(s, battle, step))
+            .collect();
+        InspectorData {
+            left: panel(
+                Left,
+                if self.sample {
+                    "R4-S01"
+                } else {
+                    "当前构筑"
+                },
+            ),
+            right: panel(
+                Right,
+                if self.sample {
+                    "已知记录"
+                } else {
+                    self.rival.as_deref().unwrap_or("镜像构筑")
+                },
+            ),
+            sample: self.sample,
+            turn: battle.turn() as i32,
+            frame: battle.frame() as i32,
+            finished: battle.hp().contains(&0),
+            mark: run.saved.as_ref().map_or(-1, |p| p.log.len() as i32),
+            events: ModelRc::new(VecModel::from(events)),
+            mirroring: self.rival.is_none(),
+            steps: sample::STEPS as i32,
+            ..Default::default()
+        }
+    }
+}
+
+fn slot_label(slot: usize) -> String {
+    match slot {
+        0 => "N".into(),
+        10 => "R".into(),
+        11 => "L".into(),
+        _ => format!("{slot:02}"),
+    }
+}
+
+fn slot_row(s: &Session, id: u8, label: String) -> SlotRow {
+    let mut row = SlotRow {
+        label: label.into(),
+        ..Default::default()
+    };
+    if let Some(card) = s.cards.get(&id) {
+        row.icon = card.icon.clone();
+        row.name = card.name.clone();
+        row.verified = s.catalog.get(id).is_some_and(|c| c.has_verified_effect());
+        row.hp = card.hp;
+        row.ap = card.ap;
+        row.sp = card.sp;
+    }
+    row
+}
+
+fn log_row(s: &Session, battle: &Battle, step: &Step) -> LogRow {
+    let side = |side| if side == Left { "我方" } else { "对手" };
+    let mut row = LogRow {
+        turn: step.turn as i32,
+        frame: step.frame as i32,
+        hp: format!("{} / {}", step.after[0], step.after[1]).into(),
+        ..Default::default()
+    };
+    let label = match step.input {
+        Input::NextTurn => {
+            row.boundary = true;
+            format!("第 {} 回合开始", step.turn)
+        }
+        Input::Observe(_) => {
+            row.observed = true;
+            if step.frame == 3136 {
+                "我方  蓄力射击".into()
+            } else {
+                "来源待确认".into()
+            }
+        }
+        Input::ObserveChip(..) => {
+            row.observed = true;
+            "芯片 HP".into()
+        }
+        Input::Action(actor, source) => {
+            let (slot, id) = match source {
+                Source::Slot(i) => (slot_label(i), battle.slots(actor).unwrap()[i].id),
+                Source::Chip(id) => (format!("ID {id}"), id),
+            };
+            format!("{} {}  {}", side(actor), slot, s.cards[&id].name)
+        }
+    };
+    row.label = label.into();
+    for target in [Left, Right] {
+        let i = target as usize;
+        let delta = i32::from(step.after[i]) - i32::from(step.before[i]);
+        if delta != 0 {
+            row.delta = format!("{} {delta:+}", side(target)).into();
+            row.gain = delta > 0;
+        }
+    }
+    row
+}
+
+pub(super) fn bind(ui: &Editor, session: Rc<RefCell<Session>>) {
+    let window = ui.as_weak();
+    let state: RefCell<Option<Inspector>> = RefCell::new(None);
+    ui.on_inspect(move |op, index| {
+        let ui = window.unwrap();
+        let path = if op == InspectOp::Opponent {
+            let dir = session.borrow().draft.directory();
+            files::browse(&dir, FileTask::Open).to_string()
+        } else {
+            String::new()
+        };
+        let s = session.borrow();
+        let mut state = state.borrow_mut();
+        if state
+            .as_ref()
+            .is_none_or(|inspector| inspector.deck != s.deck)
+        {
+            match Inspector::new(&s.catalog, s.deck) {
+                Ok(inspector) => *state = Some(inspector),
+                Err(e) => {
+                    ui.set_status(problem(e).into());
+                    return;
+                }
+            }
+        }
+        let inspector = state.as_mut().unwrap();
+        let result = inspector.command(&s.catalog, op, index, path);
+        let mut data = inspector.view(&s);
+        if let Err(e) = result {
+            data.error = e.into();
+        }
+        ui.set_inspector(data);
+        ui.set_debugging(true);
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use InspectOp::*;
+    use std::{env, fs};
+
+    #[test]
+    #[ignore = "local A89J"]
+    fn switching_sources_and_restoring_a_snapshot_leave_the_editor_untouched() {
+        let cat =
+            Catalog::read(&fs::read(env::var_os("SAITO_EXEGP_ROM").unwrap()).unwrap()).unwrap();
+        let deck = Deck::default()
+            .replacing(&cat, 1, 4)
+            .unwrap()
+            .replacing(&cat, 2, 36)
+            .unwrap();
+        let other = Deck::default().replacing(&cat, 1, 52).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("other.gp.toml");
+        let text = toml::to_string(&other).unwrap();
+        fs::write(&path, &text).unwrap();
+        let session = Session::new(cat, Draft::untitled(), deck, &[]);
+        let cat = &session.catalog;
+        let mut ui = Inspector::new(cat, session.deck).unwrap();
+        let act = |ui: &mut Inspector, op| ui.command(cat, op, 1, String::new()).unwrap();
+        assert!(
+            ui.command(cat, Opponent, 0, "missing.gp.toml".into())
+                .is_err()
+        );
+        assert_eq!(ui.manual.pos.battle.slots(Right).unwrap()[1].id, 4);
+        ui.command(cat, Opponent, 0, path.to_str().unwrap().into())
+            .unwrap();
+        assert_eq!(ui.manual.pos.battle.slots(Right).unwrap()[1].id, 52);
+        act(&mut ui, UseLeft);
+        act(&mut ui, Mark);
+        act(&mut ui, Advance);
+        act(&mut ui, UseRight);
+        assert_eq!(ui.manual.pos.battle.hp(), [440, 470]);
+        let last = ui.manual.pos.log.clone();
+        act(&mut ui, Back);
+        assert_eq!(ui.manual.pos.battle.hp(), [500, 470]);
+        act(&mut ui, UseRight);
+        assert_eq!(ui.manual.pos.log, last);
+        act(&mut ui, Reference);
+        for _ in 0..sample::STEPS {
+            act(&mut ui, Advance);
+        }
+        assert_eq!(ui.reference.pos.battle.hp(), [320, 0]);
+        act(&mut ui, Manual);
+        act(&mut ui, Reset);
+        act(&mut ui, Restore);
+        assert_eq!(ui.manual.pos.battle.turn(), 1);
+        assert_eq!(ui.manual.pos.battle.hp(), [500, 470]);
+        assert!(ui.command(cat, UseLeft, 2, String::new()).is_err());
+        assert_eq!(ui.manual.pos.log.len(), 1);
+        assert_eq!(session.deck, deck);
+        assert!(session.history.past.is_empty());
+        assert_eq!(fs::read_to_string(path).unwrap(), text);
+    }
+}

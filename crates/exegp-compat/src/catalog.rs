@@ -13,8 +13,9 @@ pub struct Chip {
     pub element: u8,
 }
 
-#[derive(Debug)]
-pub struct Catalog(Vec<Chip>);
+/// Immutable cartridge data shared by the editor and battle snapshots.
+#[derive(Clone, Debug)]
+pub struct Catalog(std::sync::Arc<[Chip]>);
 
 impl Catalog {
     pub fn read(rom: &[u8]) -> Result<Self, Error> {
@@ -45,7 +46,7 @@ impl Catalog {
                 element,
             });
         }
-        Ok(Self(chips))
+        Ok(Self(chips.into()))
     }
 
     pub fn get(&self, id: u8) -> Option<&Chip> {
