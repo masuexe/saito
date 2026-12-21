@@ -69,9 +69,9 @@ The [battle module](src/battle.rs) settles a successful action supplied by the c
 - Chip 119 restores raw AP up to the supplied ceiling. The two Navi attacks accept only the AP values tested for 200 and 239.
 - Unsupported actions return an error. Call `observe` explicitly to continue from an external HP reading.
 
-The [battle example](examples/battle.rs) checks the equipped deck in file 1 of the R4-S01 research save. It compares all 17 HP pairs, signed deltas and zero-based press indices against an independent capture. Ten amounts are computed with known inputs. Seven come from observations, including the charge shot at press 101. The capture counts frames from one after a warm-up frame at battle entry. The replay samples once per 31-frame press cycle, so the check cannot detect timing differences within a cycle.
+The [battle example](examples/battle.rs) checks the equipped deck in file 1 of the R4-S01 research save. It compares all 17 HP pairs, signed deltas and zero-based press indices against an independent capture. Twelve amounts are computed with known inputs. Five come from observations, including the charge shot at press 101. The capture counts frames from one after a warm-up frame at battle entry. The replay samples once per 31-frame press cycle, so the check cannot detect timing differences within a cycle.
 
-Use disposable A89J and SRAM copies, a sibling checkout of [rockmanexe-reverse](https://github.com/masuexe/rockmanexe-reverse/tree/e7c1cec/docs/exegp/notes) with its mGBA dependency, and a fresh output directory. See `turn1-actions.md`, `attribution-status.md` and `navi-ap.md` for the action assignments. They apply only to this baseline.
+Use disposable A89J and SRAM copies, a sibling checkout of [rockmanexe-reverse](https://github.com/masuexe/rockmanexe-reverse/tree/379bdf8/docs/exegp/notes) with its mGBA dependency, and a fresh output directory. See `turn1-actions.md`, `attribution-status.md`, `navi-ap.md` and `round4-blind.md` for the action assignments. The final two hits come from slots 2 and 4. Only the measured AP values for chips 31 and 6 are accepted.
 
 ```sh
 export SAITO_EXEGP_ROM=/path/to/copy.gba
@@ -82,6 +82,16 @@ python3 ../rockmanexe-reverse/scripts/exegp_r4_replay.py \
     --fight 310 --out "$out/replay.json"
 cargo run --locked -p exegp-compat --example battle -- "$out/replay.json"
 ```
+
+### Replaying all five decks
+
+Run this optional check from the workspace root with the same environment variables and the DSH Python scripts available.
+
+```sh
+PYTHONPATH=../rockmanexe-reverse/scripts python3 -B crates/exegp-compat/tools/check_round4.py
+```
+
+The checker runs mGBA on temporary copies. It applies the four variants in emulator RAM at the chip folder before taking the normal battle entry route. It checks all eleven player records against the equipped entries and catalog, preserving empty slots and duplicate IDs. The Rust example checks the baseline and the held-out slot 2/4 swap using the same action schedule. The two hits at press indices 292 and 309 reverse their amounts. For R4-S02 through R4-S04 the checker compares the observed HP changes to the DSH JSON samples only. No case predicts which route the game chooses.
 
 ## Checks
 

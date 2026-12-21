@@ -4,7 +4,17 @@
 //! SP determines an action here. See rockmanexe-reverse docs/exegp/notes/
 //! {ap-quantize,ap-quantize-predict,navi-ap,heal-raw,heal-ceiling}.md.
 
-use crate::{Catalog, Deck};
+use crate::{Catalog, Deck, L};
+
+impl Deck {
+    /// Chip IDs of the player's setup records 0..=10 in table order.
+    /// Exclude the Navi and preserve empty slots, duplicates, R and L.
+    /// These indices say nothing about action order.
+    pub fn battle_record_ids(&self) -> [u8; L] {
+        let [_, records @ ..] = *self.slots();
+        records
+    }
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Side {
@@ -67,10 +77,14 @@ fn effect(id: u8, ap: u16) -> Result<Effect, Error> {
         4 | 68 => Ok(Effect::Damage(10 * tens)),
         52 => Ok(Effect::Damage(30 * tens)),
         119 => Ok(Effect::Recover(ap)),
+        // The slot 2/4 swap in round4-blind.md verifies both amounts.
+        // Rounding for other AP values on these chips is still unknown.
+        6 if ap == 60 => Ok(Effect::Damage(u32::from(ap))),
+        31 if ap == 90 => Ok(Effect::Damage(u32::from(ap))),
         // Keep Navi damage within the measured AP values (navi-ap and turn1-actions).
         200 if matches!(ap, 0 | 50 | 100) => Ok(Effect::Damage(u32::from(ap))),
         239 if matches!(ap, 0 | 30) => Ok(Effect::Damage(u32::from(ap))),
-        200 | 239 => Err(Error::UnverifiedAp { chip_id: id, ap }),
+        6 | 31 | 200 | 239 => Err(Error::UnverifiedAp { chip_id: id, ap }),
         _ => Err(Error::UnsupportedChip(id)),
     }
 }
