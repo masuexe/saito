@@ -7,7 +7,8 @@ use exegp_compat::{
     battle::{
         Battle, Error, Input,
         Side::{self, Left, Right},
-        Source, Step, sample,
+        Source, Step,
+        sample::{self, Variant},
     },
 };
 use slint::{ComponentHandle, ModelRc, VecModel};
@@ -59,8 +60,21 @@ impl Run {
         Ok(())
     }
 
-    fn advance(&mut self) -> Result<(), String> {
-        match sample::advance(&mut self.pos.battle) {
+    fn seek(&mut self, variant: Variant, target: usize) -> Result<(), String> {
+        if target > sample::STEPS {
+            return Err("超出样本范围".into());
+        }
+        if target < self.pos.log.len() {
+            self.reset();
+        }
+        for _ in self.pos.log.len()..target {
+            self.advance(variant)?;
+        }
+        Ok(())
+    }
+
+    fn advance(&mut self, variant: Variant) -> Result<(), String> {
+        match variant.advance(&mut self.pos.battle) {
             Ok(Some(step)) => self.pos.log.push(step),
             Ok(None) => (),
             Err(sample::Mismatch::Hp {
@@ -91,7 +105,8 @@ fn problem(error: Error) -> String {
 struct Inspector {
     deck: Deck,
     manual: Run,
-    reference: Run,
+    samples: [Run; 2],
+    variant: Variant,
     sample: bool,
     rival: Option<String>,
 }
@@ -101,7 +116,11 @@ impl Inspector {
         Ok(Self {
             deck,
             manual: Run::new(Battle::new(catalog, [Some(deck); 2], sample::START)?),
-            reference: Run::new(sample::start(catalog)?),
+            samples: [
+                Run::new(Variant::Baseline.start(catalog)?),
+                Run::new(Variant::Swap.start(catalog)?),
+            ],
+            variant: Variant::Baseline,
             sample: false,
             rival: None,
         })
@@ -115,8 +134,17 @@ impl Inspector {
         path: String,
     ) -> Result<(), String> {
         use InspectOp::*;
+        if self.sample && matches!(op, Baseline | Swap) {
+            let target = self.samples[self.variant as usize].pos.log.len();
+            self.variant = if op == Swap {
+                Variant::Swap
+            } else {
+                Variant::Baseline
+            };
+            return self.samples[self.variant as usize].seek(self.variant, target);
+        }
         let run = if self.sample {
-            &mut self.reference
+            &mut self.samples[self.variant as usize]
         } else {
             &mut self.manual
         };
@@ -131,7 +159,8 @@ impl Inspector {
                     run.pos = snapshot.clone();
                 }
             }
-            Advance if self.sample => run.advance()?,
+            Seek if self.sample => run.seek(self.variant, index as usize)?,
+            Advance if self.sample => run.advance(self.variant)?,
             Advance => run.manual(Input::NextTurn).map_err(problem)?,
             UseLeft | UseRight if !self.sample => {
                 let side = if op == UseLeft { Left } else { Right };
@@ -164,7 +193,7 @@ impl Inspector {
 
     fn view(&self, s: &Session) -> InspectorData {
         let run = if self.sample {
-            &self.reference
+            &self.samples[self.variant as usize]
         } else {
             &self.manual
         };
@@ -218,11 +247,30 @@ impl Inspector {
             .rev()
             .map(|step| log_row(s, battle, step))
             .collect();
+        let (difference, comparison) =
+            sample::first_difference().map_or((-1, String::new()), |(step, base, swap)| {
+                let label = if self.sample && log.len() == step {
+                    format!("对手 HP   原始 {}   /   换槽 {}", base[1], swap[1])
+                } else {
+                    String::new()
+                };
+                (step as i32, label)
+            });
         InspectorData {
+            swapped: self.variant == Variant::Swap,
+            turn_starts: ModelRc::new(VecModel::from(
+                sample::turn_starts().map(|n| n as i32).to_vec(),
+            )),
+            difference,
+            comparison: comparison.into(),
             left: panel(
                 Left,
                 if self.sample {
-                    "R6-S01"
+                    if self.variant == Variant::Swap {
+                        "R4-B01"
+                    } else {
+                        "R6-S01"
+                    }
                 } else {
                     "当前构筑"
                 },
@@ -369,6 +417,57 @@ mod tests {
 
     #[test]
     #[ignore = "local A89J"]
+    fn comparing_samples_keeps_the_step_and_separates_checkpoints() {
+        use slint::Model;
+        let cat =
+            Catalog::read(&fs::read(env::var_os("SAITO_EXEGP_ROM").unwrap()).unwrap()).unwrap();
+        let session = Session::new(cat, Draft::untitled(), Deck::default(), &[]);
+        let mut inspector = Inspector::new(&session.catalog, session.deck).unwrap();
+        let mut act = |op, index| {
+            inspector
+                .command(&session.catalog, op, index, String::new())
+                .unwrap();
+            inspector.view(&session)
+        };
+        let data = act(Reference, 0);
+        assert_eq!(data.difference, 18);
+        let base = act(Seek, data.difference);
+        assert_eq!((base.frame, base.right.hp), (9068, 60));
+        assert!(base.comparison.contains("60") && base.comparison.contains("90"));
+        act(Mark, 0);
+        let swap = act(Swap, 0);
+        assert_eq!((swap.frame, swap.right.hp, swap.mark), (9068, 90, -1));
+        assert_eq!(
+            swap.left.rows.row_data(2).unwrap().name,
+            base.left.rows.row_data(4).unwrap().name
+        );
+        assert!(swap.left.rows.row_data(2).unwrap().current);
+        assert!(act(Advance, 0).finished);
+        let turn = act(Seek, data.turn_starts.row_data(1).unwrap());
+        assert_eq!((turn.turn, turn.frame, turn.finished), (2, 3825, false));
+        assert_eq!(turn.left.rows.row_data(2).unwrap().uses, 0);
+        assert_eq!(turn.comparison, "");
+        act(Mark, 0);
+        assert_eq!(act(Baseline, 0).frame, 3825);
+        assert_eq!(act(Restore, 0).right.hp, 60);
+        assert_eq!(act(Swap, 0).mark, 8);
+        assert_eq!(act(Restore, 0).frame, 3825);
+        assert_eq!(act(Seek, 0).events.row_count(), 0);
+        assert_eq!(act(Manual, 0).events.row_count(), 0);
+        assert_eq!(act(Seek, 18).events.row_count(), 0);
+        act(Reference, 0);
+        for invalid in [-1, 20] {
+            assert!(
+                inspector
+                    .command(&session.catalog, Seek, invalid, String::new())
+                    .is_err()
+            );
+            assert_eq!(inspector.view(&session).frame, 0);
+        }
+    }
+
+    #[test]
+    #[ignore = "local A89J"]
     fn playback_highlights_sources_and_hp_across_boundaries() {
         use slint::Model;
         let cat =
@@ -479,7 +578,10 @@ mod tests {
         for _ in 0..sample::STEPS {
             act(&mut ui, Advance);
         }
-        assert_eq!(ui.reference.pos.battle.hp(), [320, 0]);
+        assert_eq!(
+            ui.samples[Variant::Baseline as usize].pos.battle.hp(),
+            [320, 0]
+        );
         act(&mut ui, Manual);
         act(&mut ui, Reset);
         act(&mut ui, Restore);

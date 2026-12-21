@@ -88,21 +88,28 @@ def capture(rom, save, initial, edits, reference=None):
     if reference:
         # R5-S01 counts complete press cycles after one warm-up frame.
         core.run(1)
-        observed = dict(opponent=[core.r8(RECORDS + 12 * i) for i in range(11, 22)], turns=[], states=states)
+        observed = dict(opponent=[core.r8(RECORDS + 12 * i) for i in range(11, 22)], turns=[], states=states, hit_frames=[])
         check(core.frames(), reference["initial_state"]["frame"], "R5 start frame")
-        check(records, reference["player_deck"][1:], "R5 deck")
+        expected = reference["player_deck"][1:]
+        if edits:
+            expected[1], expected[3] = expected[3], expected[1]
+        check(records, expected, "sample deck")
     previous = hp()
     check(previous, [500, 500], "initial HP")
     events = []
-    boundaries = dict(divmod(frame, 31) for frame in (3825, 8780))
     for press in range(310):
-        # Split the two 31-frame presses that straddle a selection, keeping
-        # the exact same one-frame A input and 30 released frames.
-        if reference and press in boundaries:
-            boundary = boundaries[press]
-            core.press("A", after=boundary - 2)
-            selection_frame()
-            core.run(31 - boundary)
+        if reference:
+            # The two comparison traces must also match inside each press cycle.
+            for tick in range(31):
+                frame = press * 31 + tick + 1
+                core.set_keys(int(tick == 0))
+                before = hp()
+                if frame in (3825, 8780):
+                    selection_frame()
+                else:
+                    core.run(1)
+                if hp() != before:
+                    observed["hit_frames"].append(frame)
         else:
             core.press("A")
         current = hp()
@@ -110,9 +117,10 @@ def capture(rom, save, initial, edits, reference=None):
             if reference:
                 event = reference["events"][len(events)]
                 turn = core.r16(0x0200B82C)
-                check((press, core.frames(), turn, previous, current),
-                      tuple(event[k] for k in ("press", "frame", "turn", "hp_before", "hp_after")),
+                check((press, core.frames(), turn), (event["press"], event["frame"], event["turn"]),
                       f"R5 event {len(events)}")
+                if not edits:
+                    check((previous, current), (event["hp_before"], event["hp_after"]), f"R5 HP {len(events)}")
                 player = selected(core, 0x0200B96C, 3)
                 opponent = selected(core, 0x0200B984, 4)
                 ref = reference["turns"][turn - 1]
@@ -153,7 +161,7 @@ def main():
             rom.write_bytes(rom_data)
             save.write_bytes(save_data)
             records, events, observed = capture(rom, save, initial, edits,
-                                                 reference if name == "R4-S01" else None)
+                                                 reference if name in ("R4-S01", "R4-B01") else None)
             if rom.read_bytes() != rom_data or save.read_bytes() != save_data:
                 raise ValueError(f"{name} input copy changed")
             if name in ("R4-S01", "R4-B01"):
@@ -167,8 +175,8 @@ def main():
             else:
                 expected = cases[name]["hp_events"]
                 check(len(events), len(expected), name)
-                for i, (actual, reference) in enumerate(zip(events, expected)):
-                    check(actual, reference, f"{name} HP event {i}")
+                for i, (actual, expected_row) in enumerate(zip(events, expected)):
+                    check(actual, expected_row, f"{name} HP event {i}")
                 say(f"{name} matched {len(events)} recorded HP changes")
 
 

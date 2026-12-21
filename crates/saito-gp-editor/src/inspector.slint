@@ -5,7 +5,7 @@ import { ListView } from "std-widgets.slint";
 import { Diagram, SlotRow } from "diagram.slint";
 export { SlotRow }
 
-export enum InspectOp { open, manual, reference, use-left, use-right, advance, back, reset, mark, restore, opponent, mirror }
+export enum InspectOp { open, manual, reference, baseline, swap, seek, use-left, use-right, advance, back, reset, mark, restore, opponent, mirror }
 export struct PanelData { caption: string, hp: int, previous-hp: int, rows: [SlotRow] }
 export struct LogRow {
     turn: int, frame: int, label: string, delta: string, hp: string,
@@ -13,6 +13,7 @@ export struct LogRow {
 }
 export struct InspectorData {
     left: PanelData, right: PanelData, events: [LogRow],
+    swapped: bool, turn-starts: [int], difference: int, comparison: string,
     sample: bool, finished: bool, mirroring: bool, selection: string, turn: int, frame: int, steps: int, mark: int, error: string,
 }
 
@@ -107,6 +108,42 @@ component DeckPanel inherits Rectangle {
     }
 }
 
+component Timeline inherits Rectangle {
+    in property <int> steps;
+    in property <int> current;
+    in property <int> difference;
+    callback seek(int);
+    height: 24px;
+    property <length> pitch: (self.width - 14px) / max(steps, 1);
+    Rectangle {
+        x: 7px; width: parent.width - 14px; height: 4px;
+        border-radius: 2px; background: Theme.raised-hover;
+        Rectangle {
+            x: 0; width: root.current * root.pitch;
+            border-radius: 2px; background: Theme.cursor;
+        }
+    }
+    for i in root.steps + 1: Rectangle {
+        width: i == root.current ? 14px : i == root.difference ? 10px : 6px;
+        height: self.width; border-radius: self.width / 2;
+        x: 7px + i * root.pitch - self.width / 2;
+        background: i == root.difference ? Theme.secondary : i <= root.current ? Theme.cursor : Theme.muted;
+        if i == root.current: Rectangle {
+            width: 6px; height: 6px; border-radius: 3px; background: Theme.panel;
+        }
+    }
+    TouchArea {
+        mouse-cursor: pointer;
+        function pick() {
+            root.seek(round(clamp((self.mouse-x - 7px) / max(root.pitch, 1px), 0, root.steps)));
+        }
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down && e.button == PointerEventButton.left { self.pick(); }
+        }
+        moved => { if self.pressed { self.pick(); } }
+    }
+}
+
 export component Inspector inherits Rectangle {
     in property <InspectorData> data;
     in property <bool> compact;
@@ -153,26 +190,44 @@ export component Inspector inherits Rectangle {
                 background: Theme.panel; border-radius: 12px;
                 VerticalLayout {
                     padding: root.compact ? 10px : 18px; spacing: root.compact ? 6px : 12px;
+                    if root.data.sample: HorizontalLayout {
+                        height: 34px; spacing: 6px;
+                        Action { label: "原始卡组"; active: !root.data.swapped; clicked => {root.act(InspectOp.baseline,0);} }
+                        Action { label: "交换 02 / 04"; active: root.data.swapped; clicked => {root.act(InspectOp.swap,0);} }
+                        Action { label: "跳到差异"; enabled: root.data.difference >= 0; clicked => {root.act(InspectOp.seek,root.data.difference);} }
+                    }
                     HorizontalLayout {
-                        height: 28px; spacing: 8px;
-                        Caption { text: "第 " + root.data.turn + " 回合"; font-size: 19px; font-weight: 700; color: Theme.text; horizontal-stretch: 1; }
-                        Caption { text: root.data.sample ? "帧 " + root.data.frame : "手动"; color: Theme.cursor; }
+                        height: root.data.sample ? 34px : 28px; spacing: 6px;
+                        if !root.data.sample: Caption { text: "第 " + root.data.turn + " 回合"; font-size: 19px; font-weight: 700; color: Theme.text; horizontal-stretch: 1; }
+                        if root.data.sample: HorizontalLayout {
+                            spacing: 4px;
+                            for step[i] in root.data.turn-starts: Action {
+                                width: root.compact ? 62px : 76px;
+                                label: "第" + (i + 1) + "回合"; active: i + 1 == root.data.turn;
+                                clicked => {root.act(InspectOp.seek, step);}
+                            }
+                        }
+                        Caption { text: root.data.sample ? "帧 " + root.data.frame : "手动"; color: Theme.cursor; horizontal-stretch: 1; horizontal-alignment: right; }
                         Caption { text: root.data.events.length + (root.data.sample ? " / " + root.data.steps : "") + " 步"; }
                     }
-                    Rectangle {
-                        height: 5px; background: Theme.inset; border-radius: 2px;
-                        Rectangle { x: 0; width: root.data.sample ? parent.width * root.data.events.length / max(root.data.steps,1) : parent.width; background: root.data.sample ? Theme.cursor : Theme.slot-border; border-radius: 2px; }
+                    if root.data.sample: Timeline {
+                        steps: root.data.steps; current: root.data.events.length; difference: root.data.difference;
+                        seek(step) => {root.act(InspectOp.seek,step);}
                     }
+                    if !root.data.sample: Rectangle { height: 4px; background: Theme.slot-border; border-radius: 2px; }
                     HorizontalLayout {
                         height: 20px;
                         Caption { text: "行动记录"; color: Theme.text; font-weight: 600; font-size: 15px; horizontal-stretch: 1; }
-                        Caption { text: "最新在上"; font-size: 12px; }
+                        Caption {
+                            text: root.data.comparison != "" ? root.data.comparison : root.data.sample ? "拖动定位  ·  黄点为首次差异" : "最新在上";
+                            color: root.data.comparison != "" ? Theme.secondary : Theme.muted; font-size: 12px;
+                        }
                     }
                     Rectangle {
                         vertical-stretch: 1;
                         if root.data.events.length == 0: VerticalLayout {
                             alignment: center; spacing: 8px;
-                            Caption { text: root.data.sample ? "已加载原版样本" : "选择任一方的芯片"; horizontal-alignment: center; color: Theme.text; font-size: 18px; font-weight: 600; }
+                            Caption { text: root.data.sample ? (root.data.swapped ? "已交换第 2、4 槽" : "已加载原始卡组") : "选择任一方的芯片"; horizontal-alignment: center; color: Theme.text; font-size: 18px; font-weight: 600; }
                             Caption { text: root.data.sample ? "点击播放，或用「下一步」逐步查看" : "点击亮色槽位，按命中结算一次"; horizontal-alignment: center; }
                         }
                         list := ListView {
@@ -181,7 +236,7 @@ export component Inspector inherits Rectangle {
                                 background: i == 0 ? Theme.raised : mod(i,2) == 1 ? Theme.inset : transparent;
                                 border-radius: 6px;
                                 VerticalLayout {
-                                    padding: 7px; spacing: 2px;
+                                    padding: 7px; padding-right: 20px; spacing: 2px;
                                     HorizontalLayout {
                                         spacing: 5px;
                                         Caption { text: row.label; color: row.boundary ? Theme.cursor : Theme.text; font-weight: 600; horizontal-stretch: 1; }

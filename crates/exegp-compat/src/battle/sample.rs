@@ -1,4 +1,4 @@
-//! R6-S01 (R5-S01 with pre-selection states) reference data shared by the CLI verifier and the desktop inspector.
+//! R6-S01 and R4-B01 reference data shared by the CLI verifier and desktop inspector.
 //! Selection and action order are independent inputs to the inspector.
 
 use super::{
@@ -59,12 +59,31 @@ pub const BASELINE: [SampleRow; 17] = [
 const TURNS: [u32; 2] = [3825, 8780];
 pub const STEPS: usize = BASELINE.len() + TURNS.len();
 
-pub fn start(catalog: &Catalog) -> Result<Battle, Error> {
-    let deck = Deck {
-        slots: DECK,
-        ..Deck::default()
-    };
-    Battle::new(catalog, [Some(deck), None], START)
+fn step_at(frame: u32) -> usize {
+    BASELINE.partition_point(|row| row.0 <= frame) + TURNS.partition_point(|&turn| turn <= frame)
+}
+
+/// Steps include the start of the trace and both turn boundaries.
+pub fn turn_starts() -> [usize; 3] {
+    [0, step_at(TURNS[0]), step_at(TURNS[1])]
+}
+
+/// First different HP pair and its step, in baseline / swapped order.
+pub fn first_difference() -> Option<(usize, [u16; 2], [u16; 2])> {
+    Variant::Baseline.rows().zip(Variant::Swap.rows()).find_map(
+        |((frame, before, _), (_, after, _))| {
+            (before != after).then(|| (step_at(frame), before, after))
+        },
+    )
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, serde::Deserialize)]
+pub enum Variant {
+    #[default]
+    #[serde(rename = "R4-S01")]
+    Baseline,
+    #[serde(rename = "R4-B01")]
+    Swap,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -77,30 +96,55 @@ pub enum Mismatch {
     },
 }
 
-/// Stop before a divergent action. Advancing a restored snapshot uses its own clock.
-pub fn advance(battle: &mut Battle) -> Result<Option<Step>, Mismatch> {
-    let Some(&(frame, hp, action)) = BASELINE.iter().find(|row| row.0 > battle.frame()) else {
-        return Ok(None);
-    };
-    if let Some(&turn) = TURNS.iter().find(|&&t| t > battle.frame() && t < frame) {
-        return battle
-            .apply(turn, Input::NextTurn)
-            .map(Some)
-            .map_err(Mismatch::Invalid);
+impl Variant {
+    pub fn start(self, catalog: &Catalog) -> Result<Battle, Error> {
+        let mut slots = DECK;
+        if self == Self::Swap {
+            slots.swap(2, 4);
+        }
+        let deck = Deck {
+            slots,
+            ..Deck::default()
+        };
+        Battle::new(catalog, [Some(deck), None], START)
     }
-    let input = match action {
-        Some((actor, source)) => Input::Action(actor, source),
-        None => Input::Observe(hp),
-    };
-    let mut next = battle.clone();
-    let step = next.apply(frame, input).map_err(Mismatch::Invalid)?;
-    if step.after != hp {
-        return Err(Mismatch::Hp {
-            frame,
-            expected: hp,
-            actual: step.after,
-        });
+
+    /// The two captures have identical frame numbers. The swap changes
+    /// damage on both final hits and HP only between them.
+    pub fn rows(self) -> impl Iterator<Item = SampleRow> {
+        BASELINE.into_iter().map(move |(frame, mut hp, source)| {
+            if self == Self::Swap && frame == 9068 {
+                hp = [320, 90];
+            }
+            (frame, hp, source)
+        })
     }
-    *battle = next;
-    Ok(Some(step))
+
+    /// Stop before a divergent action. Advancing a restored snapshot uses its own clock.
+    pub fn advance(self, battle: &mut Battle) -> Result<Option<Step>, Mismatch> {
+        let Some((frame, hp, action)) = self.rows().find(|row| row.0 > battle.frame()) else {
+            return Ok(None);
+        };
+        if let Some(&turn) = TURNS.iter().find(|&&t| t > battle.frame() && t < frame) {
+            return battle
+                .apply(turn, Input::NextTurn)
+                .map(Some)
+                .map_err(Mismatch::Invalid);
+        }
+        let input = match action {
+            Some((actor, source)) => Input::Action(actor, source),
+            None => Input::Observe(hp),
+        };
+        let mut next = battle.clone();
+        let step = next.apply(frame, input).map_err(Mismatch::Invalid)?;
+        if step.after != hp {
+            return Err(Mismatch::Hp {
+                frame,
+                expected: hp,
+                actual: step.after,
+            });
+        }
+        *battle = next;
+        Ok(Some(step))
+    }
 }

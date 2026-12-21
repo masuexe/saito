@@ -3,7 +3,7 @@ use exegp_compat::{
     Catalog, Deck,
     battle::{
         Battle,
-        sample::{self, BASELINE, DECK, START},
+        sample::{self, BASELINE, DECK, START, Variant},
     },
 };
 use serde::Deserialize;
@@ -16,7 +16,7 @@ struct Trace {
     hp_events: Vec<Row>,
     // The original exegp_r4_replay.py output only covers the baseline.
     #[serde(default)]
-    sample_id: Sample,
+    sample_id: Variant,
     player_records: Option<[u8; 11]>,
     selection: Option<Observed>,
 }
@@ -26,15 +26,7 @@ struct Observed {
     opponent: [u8; 11],
     turns: [([usize; 3], [u8; 4]); 3],
     states: Option<[u16; 3]>,
-}
-
-#[derive(Default, Deserialize, Clone, Copy, PartialEq)]
-enum Sample {
-    #[default]
-    #[serde(rename = "R4-S01")]
-    Baseline,
-    #[serde(rename = "R4-B01")]
-    Swap,
+    hit_frames: Option<[u32; BASELINE.len()]>,
 }
 
 #[derive(Deserialize)]
@@ -53,8 +45,8 @@ fn verify(catalog: &Catalog, deck: Deck, trace: &Trace) -> Result<usize, String>
         return Err("save file 1 must have the R4-S01 deck equipped".into());
     }
     let deck = match trace.sample_id {
-        Sample::Baseline => deck,
-        Sample::Swap => deck
+        Variant::Baseline => deck,
+        Variant::Swap => deck
             .swapping(catalog, 2, 4)
             .map_err(|e| format!("swap failed with {e:?}"))?,
     };
@@ -65,17 +57,22 @@ fn verify(catalog: &Catalog, deck: Deck, trace: &Trace) -> Result<usize, String>
                 deck.battle_record_ids()
             ));
         }
-    } else if trace.sample_id == Sample::Swap {
+    } else if trace.sample_id == Variant::Swap {
         return Err("R4-B01 requires the player setup records".into());
     }
     if let Some(observed) = &trace.selection {
-        if trace.sample_id != Sample::Baseline || observed.opponent != sample::OPPONENT_IDS {
+        if observed.opponent != sample::OPPONENT_IDS {
             return Err("R5-S01 opponent records or sample mismatch".into());
         }
         if let Some(states) = observed.states
             && states != sample::SELECTION_STATES
         {
             return Err(format!("R6-S01 selection state mismatch: {states:04X?}"));
+        }
+        if let Some(frames) = observed.hit_frames
+            && frames != BASELINE.map(|row| row.0)
+        {
+            return Err(format!("HP change frame mismatch: {frames:?}"));
         }
         for (i, &(player_slots, opponent_records)) in observed.turns.iter().enumerate() {
             let turn = i as u32 + 1;
@@ -99,15 +96,15 @@ fn verify(catalog: &Catalog, deck: Deck, trace: &Trace) -> Result<usize, String>
     let mut battle =
         Battle::new(catalog, [Some(deck), None], START).map_err(|e| format!("{e:?}"))?;
     let mut computed = 0;
-    for ((frame, hp, action), row) in BASELINE.into_iter().zip(&trace.hp_events) {
+    for ((frame, hp, action), row) in trace.sample_id.rows().zip(&trace.hp_events) {
         // Replay samples once after each A press (one frame on, 30 off).
         let press = (frame - 1) / 31;
         let before = battle.hp();
-        // The blind sample shares timing and the first 15 outcomes. Compute
-        // its final two outcomes from the swapped deck without a second HP table.
-        let between_hits = trace.sample_id == Sample::Swap && press == 292;
-        if !between_hits && row.hp != hp {
-            return Err(format!("frame {frame} expected {hp:?}, got {:?}", row.hp));
+        if row.hp != hp {
+            return Err(format!(
+                "press {press} frame {frame} expected {hp:?}, got {:?}",
+                row.hp
+            ));
         }
         let delta = |i: usize| i32::from(row.hp[i]) - i32::from(before[i]);
         let expected = (press, delta(0), delta(1));
@@ -149,8 +146,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let computed = verify(&catalog, deck, &trace)?;
     let total = trace.hp_events.len();
     let name = match trace.sample_id {
-        Sample::Baseline => "R4-S01",
-        Sample::Swap => "R4-B01",
+        Variant::Baseline => "R4-S01",
+        Variant::Swap => "R4-B01",
     };
     println!(
         "{name} matched {total} HP events ({computed} computed, {} observed)",
@@ -175,7 +172,7 @@ fn baseline_checks_computed_and_observed_rows() {
         schema: "exegp-r4-replay-v1".into(),
         entry: "natural".into(),
         hp_events: Vec::new(),
-        sample_id: Sample::Baseline,
+        sample_id: Variant::Baseline,
         player_records: None,
         selection: None,
     };
@@ -195,7 +192,7 @@ fn baseline_checks_computed_and_observed_rows() {
     assert_eq!(verify(&catalog, deck, &trace), Ok(16));
 
     // A matching HP trace cannot conceal a wrong setup record or vice versa.
-    trace.sample_id = Sample::Swap;
+    trace.sample_id = Variant::Swap;
     trace.player_records = Some(deck.battle_record_ids());
     assert!(
         verify(&catalog, deck, &trace)
@@ -211,6 +208,33 @@ fn baseline_checks_computed_and_observed_rows() {
     trace.hp_events[15].hp = [320, 90];
     trace.hp_events[15].right_delta = -60;
     trace.hp_events[16].right_delta = -90;
+    assert_eq!(verify(&catalog, deck, &trace), Ok(16));
+
+    // The press-cycle summaries stay identical if a hit is one frame late.
+    let mut hit_frames = BASELINE.map(|row| row.0);
+    hit_frames[15] += 1;
+    trace.selection = Some(Observed {
+        opponent: sample::OPPONENT_IDS,
+        states: Some(sample::SELECTION_STATES),
+        hit_frames: Some(hit_frames),
+        turns: [
+            ([1, 3, 6], [11, 12, 14, 18]),
+            ([1, 3, 6], [11, 13, 15, 19]),
+            ([2, 4, 8], [11, 13, 15, 18]),
+        ],
+    });
+    assert!(
+        verify(&catalog, deck, &trace)
+            .unwrap_err()
+            .contains("frame mismatch")
+    );
+    trace
+        .selection
+        .as_mut()
+        .unwrap()
+        .hit_frames
+        .as_mut()
+        .unwrap()[15] -= 1;
     assert_eq!(verify(&catalog, deck, &trace), Ok(16));
 
     // A changed AP must break the computed hit even with a perfect trace.
