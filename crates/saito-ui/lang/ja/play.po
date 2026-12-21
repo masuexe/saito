@@ -322,8 +322,8 @@ msgstr "ドリームオーラの数値非表示（EXE4-5）"
 msgid "Dark buster arm (EXE5)"
 msgstr "悪ロックマンのバスター配色同期（EXE5）"
 
-msgid "Deletion firework (EXE1 / OSS)"
-msgstr "デリート演出（EXE1 / OSS）"
+msgid "Deletion firework (EXE1 / EXEOSS)"
+msgstr "デリート演出（EXE1 / EXEOSS）"
 
 msgctxt "deletion firework"
 msgid "Original"
@@ -729,8 +729,8 @@ msgstr "あり (アドコレ)"
 msgid "Balloon 999: {}"
 msgstr "バルーン999：{}"
 
-msgid "Opponent colors (EXE1 / OSS)"
-msgstr "相手の色（EXE1 / OSS）"
+msgid "Opponent colors (EXE1 / EXEOSS)"
+msgstr "相手の色（EXE1 / EXEOSS）"
 
 msgctxt "opponent colors"
 msgid "Original"

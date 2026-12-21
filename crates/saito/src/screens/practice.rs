@@ -3029,7 +3029,7 @@ mod tests {
                 backgrounds.contains(&"EXE1 学校の電脳".to_string())
                     && backgrounds.contains(&"EXE2 ゴスペル最深部".to_string())
                     && backgrounds.contains(&"EXE6 ウラインターネット".to_string())
-                    && backgrounds.contains(&"OSS とけいの電脳".to_string())
+                    && backgrounds.contains(&"EXEOSS とけいの電脳".to_string())
                     && backgrounds.contains(&"EXE5 ネビュラグレイ".to_string())
                     && backgrounds.contains(&"EXE4.5 秋原エリア".to_string())
                     && backgrounds.contains(&"EXE4 デューオ".to_string()),

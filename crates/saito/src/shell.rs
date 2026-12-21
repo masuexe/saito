@@ -1945,7 +1945,7 @@ impl App {
                     "pad.rotate" => self.shell.toggle_battle_orientation(),
                     "pad.toggle" => self.shell.set_landscape_touch_pad(!self.shell.settings.landscape_touch_pad),
                     CHOOSE_SOURCE | "set.collection" => self.choose_source(),
-                    CHOOSE_OSS | "set.oss-rom" => self.shell.choose_files("OSS (B6XJ)", &["nds"], CHOOSE_OSS),
+                    CHOOSE_OSS | "set.oss-rom" => self.shell.choose_files("EXEOSS (B6XJ)", &["nds"], CHOOSE_OSS),
                     "game" | "" => {}
                     id if id.starts_with("tcolor.") => {
                         crate::screens::settings::activate_tournament_color(&mut self.shell, id, key.index);

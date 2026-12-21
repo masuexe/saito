@@ -322,8 +322,8 @@ msgstr "隐藏梦之灵数字（EXE4-5）"
 msgid "Dark buster arm (EXE5)"
 msgstr "恶洛克人手炮同步配色（EXE5）"
 
-msgid "Deletion firework (EXE1 / OSS)"
-msgstr "玩家击破烟花（EXE1 / OSS）"
+msgid "Deletion firework (EXE1 / EXEOSS)"
+msgstr "玩家击破烟花（EXE1 / EXEOSS）"
 
 msgctxt "deletion firework"
 msgid "Original"
@@ -729,8 +729,8 @@ msgstr "开启（合集）"
 msgid "Balloon 999: {}"
 msgstr "气球叠999：{}"
 
-msgid "Opponent colors (EXE1 / OSS)"
-msgstr "对手配色（EXE1 / OSS）"
+msgid "Opponent colors (EXE1 / EXEOSS)"
+msgstr "对手配色（EXE1 / EXEOSS）"
 
 msgctxt "opponent colors"
 msgid "Original"

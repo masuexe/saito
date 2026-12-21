@@ -159,14 +159,14 @@ const ROWS: [RowMeta; ROW_COUNT] = [
     RowMeta { group: 8, nav: "set.about", top_room: 92.0, cond: Cond::Always, en: "Made with Show licenses open source credits", keywords: "开源许可 许可 致谢 ライセンス 오픈소스 라이선스" },
     // Appended slot (60) rendered in group 2 directly below `set.animated-backdrop` (`S-311`).
     RowMeta { group: 2, nav: "set.animated-backdrop-in-battle", top_room: 72.0, cond: Cond::Always, en: "Animated backdrop in battle keep playing pause", keywords: "界面外观 动态背景 对战动态背景 对战中不暂停 暂停 背景 视频 バトル中動的背景 배틀 중 동적 배경" },
-    RowMeta { group: 7, nav: "set.oss-rom", top_room: 72.0, cond: Cond::ShowOss, en: "OSS Operate Shooting Star NDS ROM B6XJ", keywords: "游戏资源 流星洛克人 镜像 ロックマン エグゼ オペレート シューティングスター 록맨 에그제" },
-    RowMeta { group: 3, nav: "set.classic-deletion-firework", top_room: 72.0, cond: Cond::ShowExe1Oss, en: "Deletion firework EXE1 OSS spiral classic radial orbs", keywords: "玩家击破烟花 死亡烟花 烟花 特效 螺旋 元祖 直线 EXE1 OSS デリート演出 渦巻き 初代風 삭제 폭죽 나선 클래식" },
-    RowMeta { group: 4, nav: "set.oss-voices", top_room: 72.0, cond: Cond::ShowExe1Oss, en: "OSS battle voices EXE1 Lan MegaMan Shooting Star", keywords: "各作音频 OSS对战语音 EXE1语音 流星洛克人 DS语音 语音 ボイス 음성" },
-    RowMeta { group: 3, nav: "set.same-opponent-colors", top_room: 72.0, cond: Cond::ShowExe1Oss, en: "Opponent colors EXE1 OSS original same palette", keywords: "对手配色 对手颜色 同色 原版 相手の色 同じ色 상대 색상 같은 색" },
+    RowMeta { group: 7, nav: "set.oss-rom", top_room: 72.0, cond: Cond::ShowOss, en: "EXEOSS OSS Operate Shooting Star NDS ROM B6XJ", keywords: "游戏资源 流星洛克人 镜像 ロックマン エグゼ オペレート シューティングスター 록맨 에그제" },
+    RowMeta { group: 3, nav: "set.classic-deletion-firework", top_room: 72.0, cond: Cond::ShowExe1Oss, en: "Deletion firework EXE1 EXEOSS OSS spiral classic radial orbs", keywords: "玩家击破烟花 死亡烟花 烟花 特效 螺旋 元祖 直线 EXE1 EXEOSS OSS デリート演出 渦巻き 初代風 삭제 폭죽 나선 클래식" },
+    RowMeta { group: 4, nav: "set.oss-voices", top_room: 72.0, cond: Cond::ShowExe1Oss, en: "EXEOSS OSS battle voices EXE1 Lan MegaMan Shooting Star", keywords: "各作音频 EXEOSS对战语音 OSS对战语音 EXE1语音 流星洛克人 DS语音 语音 ボイス 음성" },
+    RowMeta { group: 3, nav: "set.same-opponent-colors", top_room: 72.0, cond: Cond::ShowExe1Oss, en: "Opponent colors EXE1 EXEOSS OSS original same palette", keywords: "对手配色 对手颜色 同色 原版 相手の色 同じ色 상대 색상 같은 색" },
     RowMeta { group: 7, nav: "set.exe45-rom", top_room: 72.0, cond: Cond::Always, en: "EXE4.5 EXE45 GBA ROM BR4J SAITO_EXE45_ROM music BGM backgrounds", keywords: "游戏资源 背景 音乐 曲库 镜像 音楽 배경 음악" },
     RowMeta { group: 7, nav: "set.exegp-rom", top_room: 72.0, cond: Cond::Always, en: "EXEGP Battle Chip GP GBA ROM A89J SAITO_EXEGP_ROM music BGM backgrounds", keywords: "游戏资源 背景 音乐 曲库 镜像 音楽 배경 음악" },
     RowMeta { group: 0, nav: "set.name-code.import", top_room: 40.0, cond: Cond::Always, en: "ID recovery code 2FA restore transfer token unique player name", keywords: "恢复码 身份码 密钥 导入 重置 唯一ID 找回 换机 復旧コード リカバリーコード 복구 코드" },
-    RowMeta { group: 5, nav: "set.oss-shield-shortcut", top_room: 72.0, cond: Cond::ShowOss, en: "OSS Star MegaMan Y shield B+← shortcut", keywords: "流星洛克人 举盾 护盾 一键 B+左 シールド 실드" },
+    RowMeta { group: 5, nav: "set.oss-shield-shortcut", top_room: 72.0, cond: Cond::ShowOss, en: "EXEOSS OSS Star MegaMan Y shield B+← shortcut", keywords: "流星洛克人 举盾 护盾 一键 B+左 シールド 실드" },
     RowMeta { group: 3, nav: "set.left-align-chip-names", top_room: 72.0, cond: Cond::Always, en: "EXE4.5 chip name alignment hand left center", keywords: "手牌 芯片名称 对齐 居中 左对齐 チップ名 左寄せ 中央 칩 이름 정렬" },
 ];
 
