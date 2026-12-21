@@ -449,7 +449,7 @@ pub fn draw<'a>(
         let lines = |id: &str| text.strings.lettering(&b.content, id).and_then(|s| s.split_once('\n'));
         let Some((top, bottom)) = lines(&id) else { return fallback };
         // The pixel font cannot narrow a line like the sharp font can.
-        if needs_compact_prompt(text, [top, bottom])
+        if matches!(action, "target" | "distance") && needs_compact_prompt(text, [top, bottom])
             && let Some((a, b)) = lines(&format!("{id}.pixel"))
         {
             return [a, b];
@@ -481,7 +481,7 @@ pub fn draw<'a>(
             let target_cursor = if seat.both() { st.target_cursor as usize } else { preview_cursor(st, previews.target) };
             draw_window_frame(gfx, menu, true, WINDOW_MAX_HEIGHT, hud_layer, text);
             draw_window_header_sprites(b, assets, graphics, gfx, menu, st.portrait_tick.0, list, text, problems);
-            draw_prompt_text(assets, menu, &target, hud_layer, text);
+            draw_prompt_text(assets, gfx, menu, &target, hud_layer, text);
             draw_target_list(b, assets, gfx, menu, st, target_cursor, hud_layer, list, text);
             // A field arrow must not cover the other player's choices.
             let other = &tactics_state.sides[(seat.side ^ 1) as usize];
@@ -502,7 +502,7 @@ pub fn draw<'a>(
         TacticsPhase::Distance => {
             draw_window_frame(gfx, menu, false, WINDOW_MAX_HEIGHT, hud_layer, text);
             draw_window_header_sprites(b, assets, graphics, gfx, menu, st.portrait_tick.0, list, text, problems);
-            draw_prompt_text(assets, menu, &distance, hud_layer, text);
+            draw_prompt_text(assets, gfx, menu, &distance, hud_layer, text);
             let distance = if seat.both() { st.distance } else { previews.distance.unwrap_or(st.distance) };
             draw_distance_cursor(gfx, menu, distance, st.cursor_frame(), list, text);
         }
@@ -511,7 +511,7 @@ pub fn draw<'a>(
             draw_window_frame(gfx, menu, return_to_target, WINDOW_MAX_HEIGHT, hud_layer, text);
             draw_window_header_sprites(b, assets, graphics, gfx, menu, st.portrait_tick.0, list, text, problems);
             let prompt = if return_to_target { &target } else { &distance };
-            draw_prompt_text(assets, menu, prompt, hud_layer, text);
+            draw_prompt_text(assets, gfx, menu, prompt, hud_layer, text);
         }
         TacticsPhase::ChipInfo { slot, .. } => {
             let slot = if seat.both() { slot } else { preview_chip(b, seat.side, slot, previews.chip) };
@@ -525,7 +525,7 @@ pub fn draw<'a>(
     // are tiles on the same layer. Leave their ink visible through the panel.
     let top = match st.phase {
         TacticsPhase::ChipInfo { .. } => 16,
-        TacticsPhase::Target | TacticsPhase::Distance | TacticsPhase::RunMessage { .. } => 34,
+        TacticsPhase::Target | TacticsPhase::Distance | TacticsPhase::RunMessage { .. } => PROMPT_Y,
         _ => return,
     };
     for (plane, item) in text.since(panels) {
@@ -700,19 +700,47 @@ fn draw_window_header_sprites<'a>(
     draw_portrait(b, graphics, navi, portrait_tick, (x0 + 28, 46), PORTRAIT_BUCKET, &|| "(tactics portrait)".to_string(), list, problems);
 }
 
+// BR4J 0x08020B48 draws five 8x16 cells per row at BG3 column 7, row 4.
+// The map at 0x08021840 uses palette A, the active operator's window palette.
+const PROMPT_X: i32 = 56;
+const PROMPT_Y: i32 = 32;
+const PROMPT_CELLS: usize = 5;
+const PROMPT_WIDTH: i32 = PROMPT_CELLS as i32 * 8;
+
 fn needs_compact_prompt(text: &TextSink, lines: [&str; 2]) -> bool {
-    lines.into_iter().any(|line| {
-        text.fitted_width(line, Role::Dialogue, 56).is_some_and(|w| w > 56.0)
-            && text.ink_extent(line, Role::Dialogue, 56).is_some_and(|(_, end)| end > 56.0)
-    })
+    text.uses_pixel_font() && lines.into_iter().any(|line| line.chars().count() > PROMPT_CELLS)
 }
 
-/// Draw the 2-line question inside the Tactics window's blue speech box (`cols 6..12, r02..r05`).
-fn draw_prompt_text(assets: &Bundle, menu: Menu, lines: &[&str; 2], layer: &mut Layer, text: &mut TextSink) {
+fn draw_prompt_text(assets: &Bundle, gfx: &TacticsScreen, menu: Menu, lines: &[&str; 2], layer: &mut Layer, text: &mut TextSink) {
     let x0 = menu.x;
     let anchor = menu.anchor;
     layer.keep_to(anchor);
     text.anchor = anchor;
+    let font = &gfx.chip_card_font;
+    let original = !text.lays_out_strings() && !font.is_empty() && text.strings.language().is_none_or(|l| l.starts_with("ja"));
+    if original || text.uses_pixel_font() {
+        for (row, &line) in lines.iter().enumerate() {
+            let x = x0 + PROMPT_X;
+            let y = PROMPT_Y + 16 * row as i32;
+            if text.takes(line, Role::Cell) {
+                let rect = Rect::new(x, y, PROMPT_WIDTH, 16);
+                let item = TextItem::new(line, Role::Cell, rect, menu.window[3], Some(menu.window[4]));
+                text.push(Plane::Hud, TextItem { clip: rect, ..item });
+                continue;
+            }
+            let (glyphs, _) = font.glyphs(line);
+            for (col, &glyph) in glyphs.iter().take(PROMPT_CELLS).enumerate() {
+                let Some(pixels) = font.glyph(glyph as usize) else { continue };
+                for (half, tile) in pixels.as_chunks::<{ Tiles::TILE }>().0.iter().enumerate() {
+                    // Leave the window visible through the glyph's ground.
+                    let tile = tile.map(|v| if v == 1 { 0 } else { v });
+                    layer.draw_tile(&tile, &menu.window, x + 8 * col as i32, y + 8 * half as i32, false, false);
+                }
+            }
+        }
+        return;
+    }
+
     // White ink + dark shadow over the medium-blue Tactics speech box (ground plate stripped).
     let mut white_pal = assets.hud.chatbox.text_palette;
     let ink_idx = assets.hud.dialogue_font.ink() as usize;
@@ -1269,6 +1297,10 @@ mod tests {
         let measure = std::cell::RefCell::new(crate::vfont::TextRenderer::new(font.clone()));
         let pixel = TextSink::original().with_pixels(Some(&pixels));
         let sharp = TextSink::new(Enhancements::ALL, Some(&font)).measuring(Some(&measure));
+        let assets = Bundle::default();
+        let gfx = TacticsScreen::default();
+        let menu = Menu::new(Seat::alone(0), Size::new(240, 160), false, [0; 16], [0; 16]);
+        let mut layer = Layer::new(1, 3);
         let mut checked = 0;
         for key in zh.navis.keys() {
             for page in ["target", "distance"] {
@@ -1281,10 +1313,19 @@ mod tests {
                 } else {
                     full
                 };
-                for line in shown.lines() {
-                    assert!(pixel.takes(line, Role::Dialogue), "{id}");
-                    let (start, end) = pixel.ink_extent(line, Role::Dialogue, 56).unwrap();
-                    assert!(start >= 0.0 && end <= 56.0, "{id}: {line} {start}..{end}");
+                let (top, bottom) = shown.split_once('\n').unwrap();
+                let mut sink = TextSink::original().with_pixels(Some(&pixels));
+                draw_prompt_text(&assets, &gfx, menu, &[top, bottom], &mut layer, &mut sink);
+                let items = sink.into_items();
+                assert_eq!(items.len(), 2, "{id}");
+                for ((_, item), y) in items.iter().zip([32, 48]) {
+                    assert_eq!(item.role, Role::Cell, "{id}");
+                    assert_eq!(item.rect, Rect::new(56, y, 40, 16), "{id}");
+                    assert_eq!(item.clip, item.rect, "{id}");
+                    let line = &item.text;
+                    assert!(pixel.fitted_width(line, Role::Cell, PROMPT_WIDTH).unwrap() <= 40.0, "{id}: {line}");
+                    let (start, end) = pixel.ink_extent(line, Role::Cell, PROMPT_WIDTH).unwrap();
+                    assert!(start >= 0.0 && end <= 40.0, "{id}: {line} {start}..{end}");
                 }
                 checked += 1;
             }
@@ -1377,6 +1418,19 @@ mod tests {
         assert_eq!(tactics.chip_card_map.len(), 10 * 17);
         let art = tactics.shapes.clone();
         assert_eq!(tactics.chip_card_font.glyph_size(), (8, 16));
+        let ja = saito_content::locale::load(&content_dir.join("exe45"), "ja").unwrap().unwrap();
+        for key in ja.navis.keys() {
+            for page in ["target", "distance"] {
+                let id = format!("tactics.{key}.{page}");
+                let Some(prompt) = ja.text("lettering", &id) else { continue };
+                assert_eq!(prompt.lines().count(), 2, "{id}");
+                for line in prompt.lines() {
+                    let (glyphs, missing) = tactics.chip_card_font.glyphs(line);
+                    assert!(missing.is_empty(), "{id}: {missing:?}");
+                    assert!((1..=5).contains(&glyphs.len()), "{id}: {line}");
+                }
+            }
+        }
         assert_eq!(art.emblems.len(), 21);
         assert_eq!((art.cursor_top.len(), art.cursor_sides.len(), art.lock_on.len()), (3, 2, 3));
         assert_eq!(art.drawings().count(), 60);
@@ -1582,6 +1636,8 @@ mod tests {
                     let page = if phase == TacticsPhase::Target { "target" } else { "distance" };
                     renderer.set_strings(zh.clone());
                     dump(&mut renderer, &game, &format!("pixel_{key}_{page}"));
+                    renderer.set_enhancements(Enhancements { hud: true, ..Enhancements::NONE }, Some(vfont.clone()));
+                    dump(&mut renderer, &game, &format!("pixel_hud_{key}_{page}"));
                     renderer.set_enhancements(Enhancements { text: true, ..Enhancements::NONE }, Some(vfont.clone()));
                     dump(&mut renderer, &game, &format!("zh_{key}_{page}"));
                     renderer.set_enhancements(Enhancements::NONE, None);

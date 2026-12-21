@@ -356,6 +356,11 @@ impl<'f> TextSink<'f> {
         self.sharp || self.pixels.is_some()
     }
 
+    /// Whether localized strings use the frame's unscaled pixel fonts.
+    pub(crate) fn uses_pixel_font(&self) -> bool {
+        self.pixels.is_some()
+    }
+
     /// Whether a picture's lettering that says `text` goes to the text
     /// layer: with the sharp HUD, when the lettering font draws every
     /// character of it ([`crate::vfont::lettering_font_of`] the text font's
