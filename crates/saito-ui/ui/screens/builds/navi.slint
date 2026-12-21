@@ -1359,7 +1359,7 @@ export component NaviTab inherits Rectangle {
     property <length> emblem-size: !root.has-emblem ? 0px : Theme.handheld ? 32px : (root.vector-emblem ? 36px : 32px);
     property <length> emblem-right: Theme.phone ? 24px : 0px;
     property <length> name-right-reserve: root.has-emblem ? root.emblem-right + root.emblem-size + 8px : (Theme.phone ? 20px : 0px);
-    property <bool> large-sprite: NaviView.frames.length > 0 && NaviView.frames[0].height > 64 && NaviView.frames[0].height * 2 > NaviView.frames[0].width;
+    property <bool> large-sprite: root.has-emblem && NaviView.frames.length > 0 && NaviView.frames[0].height > 64 && NaviView.frames[0].height * 2 > NaviView.frames[0].width;
     property <length> facts-x: root.panel-x + (Theme.handheld ? 96px : root.large-sprite ? 136px : 128px);
     property <length> facts-y: Theme.phone ? 16px : 12px;
     property <length> stat-pitch: Theme.handheld ? 20px : 22px;

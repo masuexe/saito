@@ -696,8 +696,8 @@ language = "zh-Hans"
 "versions" = "以该版本的灵魂开始。"
 "version.redsun" = "红日"
 "version.bluemoon" = "蓝月"
-"light_dark.light" = "光明"
-"light_dark.dark" = "黑暗"
+"light_dark.light" = "善"
+"light_dark.dark" = "恶"
 
 [rulesets]
 "category.folder" = "芯片"
