@@ -61,6 +61,28 @@ To refresh the table, run this from the workspace root with the translation proj
 python3 crates/exegp-compat/tools/import_zh_hans.py /path/to/source.zip --check
 ```
 
+## Checking battle HP changes
+
+The [battle module](src/battle.rs) settles a successful action supplied by the caller. Give it the starting HP ceilings, available decks, frame, actor and either a deck position or a catalog chip ID. It returns an event with both HP pairs. It does not choose a route, resolve hit chance, schedule a turn or trigger R/L. The editor remains independent of this module.
+
+- Chips 4 and 68 deal AP rounded down to a multiple of ten. Chip 52 triples that rounded amount. Damage stops at zero HP.
+- Chip 119 restores raw AP up to the supplied ceiling. The two Navi attacks accept only the AP values tested for 200 and 239.
+- Unsupported actions return an error. Call `observe` explicitly to continue from an external HP reading.
+
+The [battle example](examples/battle.rs) checks the equipped deck in file 1 of the R4-S01 research save. It compares all 17 HP pairs, signed deltas and zero-based press indices against an independent capture. Ten amounts are computed with known inputs. Seven come from observations, including the charge shot at press 101. The capture counts frames from one after a warm-up frame at battle entry. The replay samples once per 31-frame press cycle, so the check cannot detect timing differences within a cycle.
+
+Use disposable A89J and SRAM copies, a sibling checkout of [rockmanexe-reverse](https://github.com/masuexe/rockmanexe-reverse/tree/e7c1cec/docs/exegp/notes) with its mGBA dependency, and a fresh output directory. See `turn1-actions.md`, `attribution-status.md` and `navi-ap.md` for the action assignments. They apply only to this baseline.
+
+```sh
+export SAITO_EXEGP_ROM=/path/to/copy.gba
+export SAITO_EXEGP_TEST_SAVE=/path/to/fixture.sav
+out=$(mktemp -d)
+python3 ../rockmanexe-reverse/scripts/exegp_r4_replay.py \
+    --rom "$SAITO_EXEGP_ROM" --save "$SAITO_EXEGP_TEST_SAVE" \
+    --fight 310 --out "$out/replay.json"
+cargo run --locked -p exegp-compat --example battle -- "$out/replay.json"
+```
+
 ## Checks
 
 ```sh
