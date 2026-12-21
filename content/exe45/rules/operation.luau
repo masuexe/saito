@@ -76,4 +76,8 @@ function operation.chip_prepared(side: number, navi: Object, chip: Chip)
     end
 end
 
+function operation.sword_pick(side: number): number
+    return (rules.state_of(side) :: { sword_pick: number }).sword_pick
+end
+
 return operation

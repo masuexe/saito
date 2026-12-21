@@ -1,9 +1,5 @@
 --!strict
--- VarSwrd (EXE4 chip 0x037; its record at 0x080197EC + 0x37 * 0x2C): the navi holds A and enters a direction sequence:
--- a quarter circle forward (down, down-forward, forward) gives LongSwrd, a half circle from back FtrSword, up-forward-
--- down WideSwrd, down-back-up-forward-down LifeSrd, and back, A+B, forward, A+B SonicBom; letting go of A, or 48 ticks,
--- gives a Sword: action 0x36 (0x080ED6BE, ./action). EXE4 has no flip: its one set of sequences, forward the right.
--- Its record is written by tools/exe4/gen_content.py (bn6battle-verify) from the EXE4 ROMs.
+-- Real Operation selects the swing during positioning (sword_swing).
 
 local action = require("@self/action")
 local ftrsword = require("./ftrsword").ftrsword

@@ -1,10 +1,6 @@
 --!strict
--- NumbrBl1 to NumbrBl3: the dimming chips' variant 0x3A, EXE5's NumbrBl. A controller (effect object #0x69, 0x080E9838:
--- @exelib/numbrbl/controller, its effect EXE5's, 0x080E9754, with EXE4's warp: lib/navi_chips) on which the user warps
--- out, NumberMan himself (actor object #0x45, 0x080C8CC4: @exelib/numbrbl/numberman) sets the chip's balls (its first
--- parameter and three: 3, 4, 5) rolling down the row (attack object #0x91, 0x080DF4E4: @exelib/numbrbl/ball), and the
--- user warps back in. Their damage is the last two digits of the user's HP (power 1049: formula 49, 0x0801963E).
--- Their records are written by tools/exe4/gen_content.py (bn6battle-verify) from the EXE4 ROMs.
+-- BR4J 0808D6CC adds two to the variant in Real Operation. Each ball deals
+-- damage equal to the last two digits of the user's HP.
 
 local collision = require("../rules/collision")
 local common = require("@exelib/numbrbl/controller")
@@ -55,7 +51,6 @@ local CONTROLLER = common.make(
     true
 )
 
--- NumbrBl1 (EXE4 chip 0x0AC): three balls.
 local numbrbl1: Chip = {
     damage = { formula = "hp_last_digits" },
     real_op_direct = true,
@@ -68,12 +63,11 @@ local numbrbl1: Chip = {
     hit_param = 148,
     lockout = 0,
     flags = { "dimming", "has_damage", "library", "variable_damage" },
-    dimming = common.hook(CONTROLLER, 3),
+    dimming = common.hook(CONTROLLER, 2),
     megaman = "light",
     auto_battle = { class = "cannon_aim" },
 }
 
--- NumbrBl2 (EXE4 chip 0x0AD): four balls.
 local numbrbl2: Chip = {
     damage = { formula = "hp_last_digits" },
     real_op_direct = true,
@@ -86,12 +80,11 @@ local numbrbl2: Chip = {
     hit_param = 148,
     lockout = 0,
     flags = { "dimming", "has_damage", "library", "variable_damage" },
-    dimming = common.hook(CONTROLLER, 4),
+    dimming = common.hook(CONTROLLER, 3),
     megaman = "light",
     auto_battle = { class = "cannon_aim" },
 }
 
--- NumbrBl3 (EXE4 chip 0x0AE): five balls.
 local numbrbl3: Chip = {
     damage = { formula = "hp_last_digits" },
     real_op_direct = true,
@@ -104,7 +97,7 @@ local numbrbl3: Chip = {
     hit_param = 148,
     lockout = 0,
     flags = { "dimming", "has_damage", "library", "variable_damage" },
-    dimming = common.hook(CONTROLLER, 5),
+    dimming = common.hook(CONTROLLER, 4),
     megaman = "light",
     auto_battle = { class = "cannon_aim" },
 }

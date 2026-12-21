@@ -57,6 +57,8 @@ export type Spec = {
     -- EXE5's: in the own-gauges mode he aims at the enemy navi his
     -- side tracks (attack phase 0x1C).
     tracks: boolean,
+    -- EXE4.5 uses the operator's target in phase 0x1C and chains automatically.
+    operation_target: ((side: number) -> Object?)?,
     -- EXE4's (nil: EXE6's and EXE5's). His spawner (0x080C76CE) keeps
     -- neither his user, nor its facing, nor the element, and his height is
     -- his side, which his init keeps.
@@ -217,7 +219,7 @@ function deltaray.make(spec: Spec): {
         end
         st(me).facing = bit32.bxor(me.alliance, me.flip)
         me:set_action(4)
-        if spec.tracks and battle.own_gauges() then
+        if spec.operation_target or (spec.tracks and battle.own_gauges()) then
             me.phase = 0x1C
         end
     end
@@ -290,7 +292,8 @@ function deltaray.make(spec: Spec): {
     local function track(me: Object)
         local s = st(me)
         s.first_found, s.first_x, s.first_y = 0, 0, 0
-        local t = battle.tracked(me.alliance)
+        local target = spec.operation_target
+        local t = if target then target(me.alliance) else battle.tracked(me.alliance)
         if not t then
             return not_found(me)
         end
@@ -395,6 +398,9 @@ function deltaray.make(spec: Spec): {
 
     -- `sub_80C2EB0`: his side's player pressed A while dimmed.
     local function asked_again(me: Object): boolean
+        if spec.operation_target then
+            return true
+        end
         local p = battle.player(me.alliance) :: Object
         return p:dimmed_pressed("a")
     end
@@ -529,7 +535,7 @@ function deltaray.make(spec: Spec): {
         [0x14] = home,
         [0x18] = finish,
     }
-    if spec.tracks then
+    if spec.tracks or spec.operation_target then
         ATTACK_PHASES[0x1C] = track
     end
 

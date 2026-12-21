@@ -1,7 +1,5 @@
 --!strict
--- BR4J 0x12E: Giga, without the Navi flag. The dimming controller (./navi) brings
--- DeltaRay, who strikes an enemy navi at the delta's corners, once more each time his user presses A during a strike.
--- Its record is written by tools/exe4/gen_content.py (bn6battle-verify) from the EXE4 ROMs.
+-- BR4J 0x12E: up to three automatic strikes around the selected target.
 
 local navi = require("@self/navi")
 

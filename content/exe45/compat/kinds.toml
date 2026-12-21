@@ -140,9 +140,8 @@
 "sidbmbo/bamboo" = { pool = "attack", index = 0x44, scratch_position = true }
 # The WhitWebs' webs (action 0x20's variants 8 to 10, 0x080D4E9C).
 "whitweb/web" = { pool = "attack", index = 0x3D, scratch_position = true }
-# The navi chips (the dimming chips' navi variants): the user's warp (0x080E2D26's effect #0x0C, 0x080E2C24) and each
-# navi's controller and objects.
-"navi-chip-warp" = { pool = "effect", index = 0x0C }
+# BR4J 080ABD4A, native link: actor 68 copies the operator and its layer.
+"navi-chip-warp" = { pool = "actor", index = 0x68 }
 # Roll's chips (action 0x0C's variant 0x14, 0x080E5516): each chip's controller (the content's own; the original's one
 # object, effect #0x2D, its palette and the like by the chip's first parameter), Roll and her heart.
 "roll/controller" = { pool = "effect", index = 0x2D, scratch_position = true }

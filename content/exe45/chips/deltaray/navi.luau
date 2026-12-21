@@ -1,12 +1,5 @@
 --!strict
--- DeltaRay, the navi of EXE4's DeltaRay chip (EXE4's actor object #0x3D, 0x080C7238), and its controller, which brings
--- him: EXE6's and EXE5's (@exelib/deltaray/navi; the same code) with EXE4's constants (ProtoMan's sprite 08-07 in the
--- chip's palette, 0x0800B950: two palettes a variant; his sounds; his flash, effect row 3; his mark, row 0x60; his
--- slash, row 0x5E; his sword, attachment row 3, in its animation 7; his finish's animation 15; the follow effect's look
--- 4 for his burst) and its differences: his spawner (0x080C76CE) keeps neither his user, nor its facing, nor the
--- element, his height his side; his search starts at column 2, or 5 for side 1 (0x080C73D6), his first candidate behind
--- the enemy navi (EXE6's); his strike is ProtoMan's slash (0x080C71AA), all at once, his sword away as it ends; no
--- white flashes.
+-- BR4J 0808BBD8 selects phase 1C and 0808BEB0 allows automatic follow-ups.
 
 local attachment = require("../../objects/attachment")
 local collision = require("../../rules/collision")
@@ -51,6 +44,10 @@ local deltaray = common.make {
     flashes = false,
     candidate_x = common.behind,
     tracks = false,
+    operation_target = function(side: number): Object?
+        local _, target = battle.real_op_tactics(side)
+        return target or battle.player(1 - side)
+    end,
     summoned_alone = true,
     first_column = function(me: Object): number
         return if me.alliance == 0 then 2 else 5

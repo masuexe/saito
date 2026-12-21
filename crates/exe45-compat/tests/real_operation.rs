@@ -1936,6 +1936,30 @@ fn positioning_obeys_tactics_front_row_and_the_direct_use_flag() {
     }
 }
 
+// The name and description archives split at chip 0x100. Each starts with
+// relative u16 offsets. Only the descriptions have a seven-byte prologue.
+fn chip_text(rom: &[u8], jp: &toml::Value, id: usize, description: bool) -> String {
+    let base = if description { [0x76937c, 0x76bc60] } else { [0x765190, 0x765b18] }[id >> 8];
+    let offset = base + (id & 255) * 2;
+    let start = base + u16::from_le_bytes([rom[offset], rom[offset + 1]]) as usize;
+    let mut script = &rom[start..];
+    if description {
+        script = script.strip_prefix(&[0xfc, 6, 0xe7, 2, 0xf0, 0, 0]).unwrap();
+    }
+    let mut text = String::new();
+    let mut bytes = script.iter().copied();
+    while let Some(b) = bytes.next() {
+        match b {
+            0xe5 | 0xe6 => return text,
+            0xe8 => text.push('\n'),
+            0xe4 => text.push_str(jp["dialogue_glyphs"][bytes.next().unwrap() as usize].as_str().unwrap()),
+            0..=0xe3 => text.push_str(jp["glyphs"][b as usize].as_str().unwrap()),
+            _ => panic!("chip {id:#x} unexpected control byte {b:#x}"),
+        }
+    }
+    panic!("unterminated chip text {id:#x}")
+}
+
 /// Optional local cross-check. Only the content and compatibility data ship.
 #[test]
 fn chip_records_match_br4j_when_available() {
@@ -1946,6 +1970,9 @@ fn chip_records_match_br4j_when_available() {
     assert_eq!(&rom[0xac..0xb0], b"BR4J");
     let content = saito_match::testing::exe45_content();
     let compat = exe45_compat::Compat::from_toml(include_str!("../../../content/exe45/compat/chips.toml")).unwrap();
+    let text: toml::Value = toml::from_str(include_str!("../../../content/exe45/compat/text.toml")).unwrap();
+    let ja: toml::Value = toml::from_str(include_str!("../../../content/exe45/locales/ja.toml")).unwrap();
+    let mut checked = 0;
     let mut offered = 0;
     for (id, row) in rom[0x1af0c..].chunks_exact(44).take(0x186).enumerate() {
         let half = |offset| u16::from_le_bytes([row[offset], row[offset + 1]]);
@@ -1959,10 +1986,18 @@ fn chip_records_match_br4j_when_available() {
         let c = compat.chip(key).unwrap();
         assert_eq!((c.element as u8, c.power, c.library), (row[4], half(26), half(28)), "{key}");
         assert_eq!((c.ai_category, c.ai_range, c.use_cap), (row[31], row[23], row[30]), "{key}");
-        if compat.card(c.id).is_none() {
+        if compat.card(c.id).is_none() && c.class != exe45_compat::CompatChipClass::ProgramAdvance {
             continue;
         }
+        checked += 1;
+        let name = chip_text(&rom, &text["jp"], id, false);
+        assert_eq!(c.name, name, "{key}");
+        assert_eq!(ja["chips"][key]["name"].as_str().unwrap(), name, "{key}");
+        assert_eq!(ja["chips"][key]["description"].as_str().unwrap(), chip_text(&rom, &text["jp"], id, true), "{key}");
         let chip = content.chip(content.defs.chip_by_key(key).unwrap());
+        assert_eq!(chip.family.0, row[7], "{key}");
+        let codes: Vec<_> = row[..4].iter().copied().filter(|&c| c != 0xff).collect();
+        assert_eq!(chip.codes.iter().map(|c| c.0).collect::<Vec<_>>(), codes, "{key}");
         assert_eq!(chip.class as u8, row[8], "{key}");
         if chip.formula.is_none() {
             assert_eq!(chip.damage, c.power, "{key}");
@@ -1970,6 +2005,7 @@ fn chip_records_match_br4j_when_available() {
         assert_eq!((chip.rarity, chip.mb, chip.hit_param, chip.flags.0), (row[5], row[6], row[10], row[9]), "{key}");
     }
     assert_eq!(offered, 286);
+    assert_eq!(checked, 316);
 }
 
 #[test]
@@ -2004,24 +2040,62 @@ fn fire_plus_changes_both_areas_and_expires_on_the_battle_clock() {
 }
 
 #[test]
-fn every_playable_chip_can_leave_the_confirmed_hand_in_an_open_field() {
+fn all_library_chips_and_advances_run_from_either_side() {
     let base = open_field();
-    let compat = exe45_compat::Compat::from_toml(include_str!("../../../content/exe45/compat/chips.toml")).unwrap();
-    for (key, record) in compat.chips() {
-        if compat.card(record.id).is_none() {
-            continue;
+    let library: toml::Value = toml::from_str(include_str!("../../../content/exe45/library.toml")).unwrap();
+    for entry in library["chips"].as_table().unwrap().values().flat_map(|v| v.as_array().unwrap()) {
+        let key = entry.as_str().unwrap();
+        let chip = base.content.defs.chip_by_key(key).unwrap();
+        for side in 0..2 {
+            let mut b = base.clone();
+            let damage = saito_battle::hand::chip_damage(&b, Some(chip), side as u8);
+            assert!(b.hands[side].push_real_op(chip, damage, 0, 0));
+            // Run past hand consumption, through the summon and the user's return.
+            for tick in 0..1400 {
+                step(&mut b, 0, 0);
+                if let Some(saito_battle::battle::RoundEnd::Error(msg)) = b.round_end() {
+                    panic!("{key} side {side} tick {tick}: {msg:?}");
+                }
+                if b.round_end().is_some() || (tick >= 260 && !b.is_dimmed() && b.hands[side].remaining() == 0) {
+                    break;
+                }
+            }
+            assert_eq!(b.hands[side].remaining(), 0, "{key} side {side}");
+            assert!(!b.is_dimmed(), "{key} side {side} stuck in time freeze");
         }
+    }
+}
+
+#[test]
+fn operated_chips_follow_their_own_attack_counts_without_button_input() {
+    let base = stationary_target("megaman");
+    for (key, hits, damage) in [
+        ("bugcharg", 5, 80), ("deltaray", 3, 260),
+        ("numbrbl1", 2, 37), ("numbrbl2", 3, 37), ("numbrbl3", 4, 37),
+        // This stage is sunny.
+        ("gunsol1", 60, 4), ("gunsol2", 90, 4), ("gunsol3", 120, 4), ("gunsolex", 120, 4),
+        // Seed 7 chooses SonicBoom for VarSwrd, outside a plain sword's reach.
+        ("varswrd", 1, 150), ("neovari", 1, 240),
+    ] {
         let mut b = base.clone();
+        let user = b.player(0).unwrap();
+        b.objects.get_mut(user).hp = 937;
         let chip = b.content.defs.chip_by_key(key).unwrap();
-        let damage = saito_battle::hand::chip_damage(&b, Some(chip), 0);
-        assert!(b.hands[0].push_real_op(chip, damage, 0, 0));
-        for _ in 0..240 {
+        let power = saito_battle::hand::chip_damage(&b, Some(chip), 0);
+        assert!(b.hands[0].push_real_op(chip, power, 0, 0));
+        let target = b.player(1).unwrap();
+        let mut hp = b.objects.get(target).hp;
+        let mut count = 0;
+        for _ in 0..420 {
             step(&mut b, 0, 0);
-            if b.hands[0].remaining() == 0 {
-                break;
+            let next = b.objects.get(target).hp;
+            if next != hp {
+                assert_eq!(hp - next, damage, "{key}");
+                count += 1;
+                hp = next;
             }
         }
-        assert_eq!(b.hands[0].remaining(), 0, "{key}");
+        assert_eq!(count, hits, "{key}");
     }
 }
 
@@ -3689,5 +3763,53 @@ fn status_mark_bugchain_bugcurse_and_elem_offsets_match_br4j_tables() {
         let r = flame.expect("elem/flame");
         let fp = b.objects.get(r).pos;
         assert_eq!(fp.z >> 16, 57, "ShadowMan elem/flame z");
+    }
+}
+
+#[test]
+fn navi_chip_warps_keep_the_operators_layer_on_both_sides() {
+    use saito_content_api::{AssetKind, keys::local};
+    for (name, layer) in [("bass", "bass-cape"), ("fireman", "fireman-flame"), ("knightman", "knightman-ball")] {
+        let template = STARTER_FOLDER_TOML.replace("megaman", name).replace("[[round]]", "[[round]]\nstage = \"netbattle-1\"");
+        for side in 0..2 {
+            let mut b = start_battle(&template, 7);
+            advance_to_fight(&mut b);
+            let player = b.player(side).unwrap();
+            let original = b.objects.get(player).related[1].unwrap();
+            let chip = b.content.defs.chip_by_key("bass").unwrap();
+            assert!(b.hands[side as usize].push_real_op(chip, 60, 0, 0));
+            let mut seen = [false; 2];
+            let mut bursts = 0;
+            for tick in 0..540 {
+                step(&mut b, 0, 0);
+                for r in b.objects.in_order() {
+                    let sprite = b.objects.sprite(r);
+                    if sprite.steps == 1 && sprite.id.is_some_and(|id| {
+                        local(b.content.assets.name(AssetKind::Sprite, id.0).unwrap()) == "rapid-burst"
+                    }) {
+                        bursts += 1;
+                    }
+                    if b.local_kind_key(r) != "navi-chip-warp" || !b.visible_to(r, side) {
+                        continue;
+                    }
+                    let warp = b.objects.get(r);
+                    let part = warp.related[1].unwrap_or_else(|| panic!("{name} side {side} missing warp layer at {tick}"));
+                    assert_ne!(part, original);
+                    assert_eq!(b.objects.get(part).related[0], Some(r));
+                    assert_eq!(b.objects.get(part).pos, warp.pos);
+                    let overlay = b.objects.sprite(part);
+                    assert_eq!(local(b.content.assets.name(AssetKind::Sprite, overlay.id.unwrap().0).unwrap()), layer);
+                    assert_eq!(overlay.anim, sprite.anim);
+                    for viewer in 0..2 {
+                        assert!(b.visible_to(part, viewer), "{name} side {side} hidden warp layer at {tick}");
+                    }
+                    seen[(sprite.anim - 3) as usize] = true;
+                }
+            }
+            assert_eq!(seen, [true, true], "{name} side {side}");
+            assert_eq!(bursts, 48);
+            assert!(!b.is_dimmed() && b.visible_to(player, side) && b.visible_to(original, side));
+            assert_eq!(b.objects.in_order().filter(|&r| b.local_kind_key(r) == "engine/form-overlay").count(), 2);
+        }
     }
 }
