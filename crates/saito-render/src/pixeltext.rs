@@ -214,23 +214,22 @@ impl PixelText {
     /// it only the sharp HUD's items. Also draws string items inside any
     /// standalone custom panels into each panel's pixels.
     pub fn draw(&mut self, frame: &mut Frame) {
-        // (The strings alone: the sharp HUD's items stay for the text layer.)
-        let (mut items, hud): (Vec<_>, Vec<_>) = std::mem::take(&mut frame.text).into_iter().partition(|item| item.is_string());
-        frame.text = hud;
-        items.sort_by_key(|item| std::cmp::Reverse(item.depth));
         let (fw, fh) = (frame.width(), frame.height());
-        for item in &items {
-            self.draw_item_onto(item, fw, fh, &mut frame.depth, |i, c| frame.pixels[i] = c);
-        }
+        self.draw_items(&mut frame.text, fw, fh, &mut frame.depth, |i, c| frame.pixels[i] = c);
         for panel in &mut frame.custom_panels {
-            let (mut pitems, phud): (Vec<_>, Vec<_>) = std::mem::take(&mut panel.text).into_iter().partition(|item| item.is_string());
-            panel.text = phud;
-            pitems.sort_by_key(|item| std::cmp::Reverse(item.depth));
-            let (pw, ph) = (panel.width, panel.height);
-            for item in &pitems {
-                self.draw_item_onto(item, pw, ph, &mut panel.depth, |i, c| panel.pixels[i] = Some(c));
-            }
+            self.draw_items(&mut panel.text, panel.width, panel.height, &mut panel.depth, |i, c| panel.pixels[i] = Some(c));
         }
+    }
+
+    fn draw_items(&mut self, items: &mut Vec<TextItem>, width: usize, height: usize, depth: &mut [u32], mut write: impl FnMut(usize, u16)) {
+        // Keep the original order available for ties, just as TextRenderer::draw_over does.
+        let mut strings: Vec<_> = (0..items.len()).filter(|&i| items[i].is_string()).collect();
+        strings.sort_by_key(|&i| std::cmp::Reverse(items[i].depth));
+        for i in strings {
+            let (earlier, rest) = items.split_at_mut(i);
+            self.draw_item_onto(&rest[0], earlier, width, height, depth, &mut write);
+        }
+        items.retain(|item| !item.is_string());
     }
 
     fn face(&self, role: Role) -> &Face {
@@ -284,7 +283,7 @@ impl PixelText {
         g
     }
 
-    fn draw_item_onto(&mut self, item: &TextItem, width: usize, height: usize, depth: &mut [u32], mut write_pixel: impl FnMut(usize, u16)) {
+    fn draw_item_onto(&mut self, item: &TextItem, earlier: &mut [TextItem], width: usize, height: usize, depth: &mut [u32], mut write_pixel: impl FnMut(usize, u16)) {
         let laid = self.lay(&item.text, item.role);
         let r = item.rect;
         let x0 = r.x
@@ -346,6 +345,17 @@ impl PixelText {
             }
         }
         let clip = item.clip.intersect(Rect::new(0, 0, width as i32, height as i32));
+        // Sharp panels are painted after the frame is scaled. Depth alone cannot
+        // distinguish a label's backing from a later window on the same layer.
+        // Mask just the visible ink in drawings that preceded the label.
+        let bounds = match item.vscale {
+            Some(_) => Rect::new(cx, r.y, cw as i32, r.h),
+            None => Rect::new(cx, cy, cw as i32, ch as i32),
+        }.intersect(clip);
+        let mut backings: Vec<_> = earlier.iter_mut()
+            .filter(|p| p.depth == item.depth && !p.rect.intersect(p.clip).intersect(bounds).is_empty())
+            .filter_map(|p| Some((p.rect, p.drawn.as_mut()?)))
+            .collect();
         let fade = |c: u16| apply_fade(apply_fade(c, item.fades[0]), item.fades[1]);
         let colors = [0, fade(item.face), edge.map_or(0, fade)];
         let mut put = |x: i32, y: i32, v: u8| {
@@ -357,6 +367,12 @@ impl PixelText {
                 return;
             }
             write_pixel(i, colors[v as usize]);
+            for (rect, drawing) in &mut backings {
+                if rect.contains(x, y) {
+                    let (stride, mask) = drawing.off.get_or_insert_with(|| (rect.w as usize, vec![false; (rect.w * rect.h) as usize]));
+                    mask[(y - rect.y) as usize * *stride + (x - rect.x) as usize] = true;
+                }
+            }
             // (Its depth too: what the output draws over the frame later, the
             // sharp HUD's drawings, the background's glide, keeps off it.)
             if let Some(d) = depth.get_mut(i) {
@@ -412,6 +428,55 @@ mod tests {
         assert!(changed.iter().all(|&i| (16..16 + 64 + 2).contains(&(i % WIDTH)) && (6..8 + 16 + 2).contains(&(i / WIDTH))));
         assert!(changed.iter().all(|&i| f.pixels[i] == face || f.pixels[i] == shadow));
         assert!(f.pixels.contains(&face) && f.pixels.contains(&shadow));
+    }
+
+    #[test]
+    fn pixel_ink_survives_its_sharp_backing_but_not_a_covering_panel() {
+        use crate::custom::CustomPanel;
+        use crate::vfont::{TextRenderer, VectorFont};
+
+        let mut pixels = PixelText::new(Cut::Simplified).unwrap();
+        let mut renderer = TextRenderer::new(std::sync::Arc::new(VectorFont::bundled()));
+        let rect = Rect::new(8, 8, 64, 24);
+        let drawing = saito_assets::shapes::from_svg(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 24"><rect width="64" height="24" data-color="1"/></svg>"#,
+        ).unwrap();
+        let plate = crate::shapes::drawn(&drawing, |_, _| 0x03E0, (false, false), None);
+        let mut backing = crate::shapes::item(plate, (rect.x, rect.y), (rect.w, rect.h));
+        backing.depth = 100;
+        let mut label = TextItem::new("加农炮", Role::FittedCell, Rect::new(16, 12, 48, 16), 0x7FFF, Some(0));
+        label.depth = backing.depth;
+        let mut render = |items: Vec<TextItem>, standalone: bool| {
+            let mut f = frame(items);
+            if standalone {
+                f.custom_panels.push(CustomPanel {
+                    width: 120, height: 176, pixels: vec![None; 120 * 176], depth: vec![u32::MAX; 120 * 176],
+                    text: std::mem::take(&mut f.text), right_aligned: false, clip_x: None, depth_key: 100,
+                });
+            }
+            pixels.draw(&mut f);
+            let mut out = vec![0; 480 * 320];
+            crate::present::present(&f, Some(&mut renderer), &mut out, 480, 320);
+            out
+        };
+        for standalone in [false, true] {
+            let ink = render(vec![label.clone()], standalone);
+            let shown = render(vec![backing.clone(), label.clone()], standalone);
+            let covered = render(vec![label.clone(), backing.clone()], standalone);
+            let front = TextItem { depth: 99, ..backing.clone() };
+            let occluded = render(vec![front, label.clone()], standalone);
+            let green = crate::compose::to_rgb(0x03E0);
+            assert!(shown.contains(&green), "the plate should still be visible around the ink");
+            for color in [0x7FFF, 0] {
+                let rgb = crate::compose::to_rgb(color);
+                assert!(ink.contains(&rgb));
+                for i in (0..ink.len()).filter(|&i| ink[i] == rgb) {
+                    assert_eq!(shown[i], rgb, "lost {color:#x} ink, standalone={standalone}");
+                    assert_eq!(covered[i], green, "a later panel must still cover the label");
+                    assert_eq!(occluded[i], green, "a nearer panel wins regardless of order");
+                }
+            }
+        }
     }
 
     /// The box is as wide as the text in its role's font, and its ink
