@@ -4,6 +4,8 @@ language = "ja"
 name = "EXE1"
 
 [lettering]
+"gauge.custom" = "·CUSTOM·"
+"gauge.l-or-r" = "L or R"
 "waiting" = "カスタム中…"
 "window.chip-select" = "CHIP SELECT"
 "window.ok" = "OK"
