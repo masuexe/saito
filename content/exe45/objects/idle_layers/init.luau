@@ -56,4 +56,37 @@ layers.metalman = follow_effect.make {
     end,
 }
 
+-- The playable navi and its temporary images share these sprite pairs.
+layers.overlays = {
+    fireman = asset.sprite("fireman-flame"),
+    knightman = asset.sprite("knightman-ball"),
+    bass = asset.sprite("bass-cape"),
+} :: { [string]: SpriteAsset }
+
+-- BR4J 0800C192 / 0800C1D0. A chip's copy has its own layer, even while
+-- the original player and its equipment are hidden. WindMan gets only the swirl.
+function layers.equip_copy(owner: Object)
+    local key = battle.navi(owner.alliance).navi.id or ""
+    local sprite = layers.overlays[key]
+    if sprite then
+        owner.related2 = battle.form_overlay(owner, {
+            sprite = sprite,
+            stepping = if key == "knightman" then "normal" else "while_dimmed",
+            owner_palette = true,
+        })
+    elseif key == "windman" then
+        owner.related2 = layers.windman.spawn(owner)
+    elseif key == "aquaman" then
+        owner.related2 = layers.aquaman.spawn(owner)
+    end
+end
+
+function layers.remove_copy_layer(owner: Object)
+    local layer = owner.related2
+    if layer then
+        owner.related2 = nil
+        layer:set_lifecycle("destroy")
+    end
+end
+
 return layers

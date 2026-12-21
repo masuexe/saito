@@ -1,16 +1,6 @@
 --!strict
--- EXE4's GunSol (action 0x58, 0x080EDE0E: EXE5's GunDelSol, action 0x2F, grew from it): GunSol1 to 3's and GunSolEX's,
--- each chip's own (`gunsol.action`: its gun, firing time, beams, region and the columns it lights). The navi
--- (animation 13, a counter window) holds out the gun (its attachment row, 0x1F and the variant: its animation three
--- times the navi's number) with its sound; 6 ticks later, A held or not, the gun's animation goes one on and the sun
--- beam lights up 80 pixels ahead (@exelib/gundels/beam, effect 0x48, watching the gun's slot; the attack keeps it,
--- AIAttackVars +0x1C), and then each tick, while the navi's player holds A (a navi in auto battle, NaviStats +0x26,
--- needn't; nor one in the dark soul, +0x24 15, whose AI holds nothing) and the chip's firing time lasts, a drain hit (element 5, no
--- spark, hit modifier 0, a thrown piercing break hitting navis) of 2 damage (4 in the sun, NaviStats +0x29) on the
--- column two panels ahead, whose holes the light fills (the Hole chip's, type 11, turned normal), and GunSolEX's the
--- column past it too. Then the beam goes, and 11 ticks later (the gun's animation one more on as they start) the navi
--- puts the gun away and is back to idle. EXE5's but: no test of A as the beam lights, nor of the battle's end as it
--- fires; the gun in the navi's first related slot; the holes filled.
+-- BR4J 080B731C: Real Operation skips the held-A check. The light drains
+-- 2 HP per tick (4 in sunlight) and fills holes until the timer expires.
 
 local attachment = require("../../objects/attachment")
 local collision = require("../../rules/collision")
@@ -23,7 +13,7 @@ local gunsol = {}
 local BEAM = common.make_kind("gunsol/beam", asset.sound("sun-beam"))
 
 -- A chip's GunSol: its key; its gun (attachment rows 0x1F to 0x22: 0c-3b in palettes 0, 3, 6, 9); how long it fires
--- at most (0x080EDEFC); its beam in the shade and in the sun (0x080EDEEC's looks: 0x080E7130's sprite and a palette);
+-- at most (0x080B7318); its beam in the shade and in the sun (0x080EDEEC's looks: 0x080E7130's sprite and a palette);
 -- its hits' region (0x080EDFD4's, 0x080EDFD8's); the columns whose holes it fills, from the one it hits.
 export type Spec = {
     id: string,
@@ -53,17 +43,6 @@ local DAMAGE, SUN_DAMAGE = 2, 4
 local HOLE: PanelType, NORMAL: PanelType = "hole", "normal"
 
 local WIND_UP, FIRING, RECOVER = 0x0, 0x4, 0x8
-
--- The form whose navi needn't hold A (0x080EDF12: soul 15, the dark soul, which the auto battle AI drives).
-local DRIVEN = "darksoul"
-
--- 0x080EDF00's test: a player who must hold A to keep firing has let go of it.
-local function let_go(me: Object): boolean
-    if me.actor_type ~= "player" or battle.navi(me.alliance).form.id == DRIVEN then
-        return false
-    end
-    return not me:held("a")
-end
 
 -- 0x080EDF68: the holes in column x, its three rows, turned normal.
 local function fill(x: number, y: number)
@@ -103,15 +82,10 @@ function gunsol.action(spec: Spec): Action
         me.step, me.step_init = FIRING, 0
     end
 
-    -- 0x080EDF00: a hit this tick, the holes filled, until A is let go or the time runs out; then the beam goes.
     local function fire(me: Object, s: State)
-        local stop = let_go(me)
-        if not stop then
-            local t = s.timer - 1
-            s.timer = int.u16(t)
-            stop = t < 0
-        end
-        if stop then
+        local t = s.timer - 1
+        s.timer = int.u16(t)
+        if t < 0 then
             local b = s.beam
             if b then
                 common.stop(b)

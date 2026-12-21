@@ -1,9 +1,5 @@
 --!strict
--- NeoVari (EXE4 chip 0x0D9; its record at 0x080197EC + 0xD9 * 0x2C): the navi holds A and enters a direction sequence:
--- down, forward, up gives CrosSwrd; back, forward, back, A+B SprSonic; up, A+B, down, A+B, up, A+B DblDream; letting go
--- of A, or 48 ticks, gives a Sword: action 0x5A (0x080EE1A2), VarSwrd's (../varswrd/action) with its own sequences and
--- picks.
--- Its record is written by tools/exe4/gen_content.py (bn6battle-verify) from the EXE4 ROMs.
+-- Real Operation selects the swing during positioning (sword_swing).
 
 local action = require("./varswrd/action")
 local crosswrd = require("./crosswrd").crosswrd

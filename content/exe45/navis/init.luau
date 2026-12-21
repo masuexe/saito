@@ -8,12 +8,6 @@ local idle = require("./objects/idle_layers")
 
 -- BR4J 0800E938: these three navis wear actor 57 on top of their body.
 -- The chip summon of Bass instead uses a second animation bank on 08-19.
-local overlays: { [string]: SpriteAsset } = {
-    fireman = asset.sprite("fireman-flame"),
-    knightman = asset.sprite("knightman-ball"),
-    bass = asset.sprite("bass-cape"),
-}
-
 local function wear(sprite: SpriteAsset)
     return function(owner: Object)
         owner.related2 = battle.form_overlay(owner, { sprite = sprite, stepping = "normal", owner_palette = true })
@@ -58,7 +52,7 @@ local status_marks: { [number]: { number } } = {
 local navis: { [string]: NaviDef } = {}
 for key, row in roster do
     local n = row.index
-    local overlay = overlays[key]
+    local overlay = idle.overlays[key]
     local equip = if overlay then wear(overlay) else extras[key]
     navis[key] = {
         sprite = asset.sprite(if key == "bass" then "bass-navi" else key),

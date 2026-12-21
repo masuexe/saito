@@ -44,7 +44,7 @@ jobs:
           cargo test --locked -p saito-match --test all_chips_no_crash --test exe1_vertical_slice --test oss_vertical_slice
           --test exe3_chip_audit --test boybomb --test no_game_hardcoding
       - name: Compat crate tests
-        run: cargo test --locked -p exe1-compat -p exe2-compat -p exe3-compat -p exe4-compat -p exe5-compat -p exe6-compat -p oss-compat
+        run: cargo test --locked -p exe1-compat -p exe2-compat -p exe3-compat -p exe4-compat -p exe45-compat -p exe5-compat -p exe6-compat -p oss-compat
 
   signaling:
     name: Signaling and replay services
