@@ -148,6 +148,15 @@ impl Input {
         }
     }
 
+    /// The local inspected chip card jumps directly to the clicked slot while
+    /// `R` + `LEFT`/`RIGHT` catches up, avoiding a flash of slot 0.
+    pub(super) fn chip_preview(&self) -> Option<u8> {
+        match self.request?.action {
+            Action::Choice(Choice::Chip(slot)) => Some(slot),
+            _ => None,
+        }
+    }
+
     pub(super) fn has_back(&self) -> bool {
         matches!(self.request, Some(Request { action: Action::Back, .. }))
     }
