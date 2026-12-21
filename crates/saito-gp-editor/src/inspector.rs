@@ -9,6 +9,7 @@ use exegp_compat::{
         Side::{self, Left, Right},
         Source, Step,
         sample::{self, Variant},
+        selection::slot_paths,
     },
 };
 use slint::{ComponentHandle, ModelRc, VecModel};
@@ -102,12 +103,127 @@ fn problem(error: Error) -> String {
     }
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum Mode {
+    Manual,
+    Reference,
+    Experiment,
+}
+
+fn load_opponent(catalog: &Catalog, path: String) -> Result<(Deck, String), String> {
+    let draft = Draft::open(path.into(), catalog)?;
+    let deck = draft.saved.ok_or("找不到对手构筑")?;
+    let name = draft
+        .path
+        .as_deref()
+        .and_then(|p| p.file_name())
+        .ok_or("找不到对手构筑文件名")?
+        .to_string_lossy()
+        .into_owned();
+    Ok((deck, name))
+}
+
+struct SelectionExperiment {
+    word: u16,
+    rival: Option<(Deck, String)>,
+}
+
+impl SelectionExperiment {
+    fn parse(text: &str) -> Result<u16, String> {
+        let text = text.trim();
+        let digits = text
+            .strip_prefix("0x")
+            .or_else(|| text.strip_prefix("0X"))
+            .unwrap_or(text);
+        if !(1..=4).contains(&digits.len()) || !digits.bytes().all(|c| c.is_ascii_hexdigit()) {
+            return Err("请输入 1 至 4 位十六进制数，例如 0xE2EA。当前路径保持不变。".into());
+        }
+        u16::from_str_radix(digits, 16).map_err(|_| "无效的选槽状态".into())
+    }
+
+    fn command(
+        &mut self,
+        catalog: &Catalog,
+        op: InspectOp,
+        index: i32,
+        text: String,
+    ) -> Result<(), String> {
+        match op {
+            InspectOp::ApplyState => {
+                let word = Self::parse(&text)?;
+                self.word = match index {
+                    -1 => word.wrapping_sub(1),
+                    0 => word,
+                    1 => word.wrapping_add(1),
+                    _ => return Err("无效的状态步长".into()),
+                };
+            }
+            InspectOp::Preset => {
+                self.word = *sample::SELECTION_STATES
+                    .get(index as usize)
+                    .ok_or("无效的样本编号")?;
+            }
+            InspectOp::Opponent if !text.is_empty() => {
+                self.rival = Some(load_opponent(catalog, text)?)
+            }
+            InspectOp::Mirror => self.rival = None,
+            // Battle and replay commands cannot modify either run in this mode.
+            _ => (),
+        }
+        Ok(())
+    }
+
+    fn view(&self, s: &Session) -> InspectorData {
+        let [left, right] = slot_paths(self.word);
+        let panel = |deck: Deck, caption: &str, path: [usize; 3]| {
+            let rows: Vec<_> = deck
+                .slots()
+                .iter()
+                .enumerate()
+                .map(|(i, &id)| {
+                    let mut row = slot_row(s, id, slot_label(i));
+                    row.selected = path.contains(&i);
+                    row
+                })
+                .collect();
+            let selected = path.map(|i| rows[i].clone());
+            PanelData {
+                caption: caption.into(),
+                path: ModelRc::new(VecModel::from(Vec::from(selected))),
+                rows: ModelRc::new(VecModel::from(rows)),
+                ..Default::default()
+            }
+        };
+        let (other, name) = self
+            .rival
+            .as_ref()
+            .map_or((s.deck, "镜像构筑"), |(deck, name)| {
+                (*deck, name.as_str())
+            });
+        InspectorData {
+            experiment: true,
+            state_word: format!("0x{:04X}", self.word).into(),
+            presets: ModelRc::new(VecModel::from(
+                sample::SELECTION_STATES
+                    .iter()
+                    .map(|word| format!("0x{word:04X}").into())
+                    .collect::<Vec<_>>(),
+            )),
+            left: panel(s.deck, "当前构筑", left),
+            right: panel(other, name, right),
+            mirroring: self.rival.is_none(),
+            ..Default::default()
+        }
+    }
+}
+
 struct Inspector {
     deck: Deck,
     manual: Run,
     samples: [Run; 2],
     variant: Variant,
-    sample: bool,
+    mode: Mode,
+    experiment: SelectionExperiment,
     rival: Option<String>,
 }
 
@@ -121,7 +237,11 @@ impl Inspector {
                 Run::new(Variant::Swap.start(catalog)?),
             ],
             variant: Variant::Baseline,
-            sample: false,
+            mode: Mode::Manual,
+            experiment: SelectionExperiment {
+                word: sample::SELECTION_STATES[0],
+                rival: None,
+            },
             rival: None,
         })
     }
@@ -131,10 +251,20 @@ impl Inspector {
         catalog: &Catalog,
         op: InspectOp,
         index: i32,
-        path: String,
+        text: String,
     ) -> Result<(), String> {
         use InspectOp::*;
-        if self.sample && matches!(op, Baseline | Swap) {
+        match op {
+            Open | Manual => self.mode = Mode::Manual,
+            Reference => self.mode = Mode::Reference,
+            Experiment => self.mode = Mode::Experiment,
+            _ => (),
+        }
+        if self.mode == Mode::Experiment {
+            return self.experiment.command(catalog, op, index, text);
+        }
+        let replay = self.mode == Mode::Reference;
+        if replay && matches!(op, Baseline | Swap) {
             let target = self.samples[self.variant as usize].pos.log.len();
             self.variant = if op == Swap {
                 Variant::Swap
@@ -143,14 +273,12 @@ impl Inspector {
             };
             return self.samples[self.variant as usize].seek(self.variant, target);
         }
-        let run = if self.sample {
+        let run = if replay {
             &mut self.samples[self.variant as usize]
         } else {
             &mut self.manual
         };
         match op {
-            Open | Manual => self.sample = false,
-            Reference => self.sample = true,
             Back => run.back(),
             Reset => run.reset(),
             Mark => run.saved = Some(run.pos.clone()),
@@ -159,27 +287,23 @@ impl Inspector {
                     run.pos = snapshot.clone();
                 }
             }
-            Seek if self.sample => run.seek(self.variant, index as usize)?,
-            Advance if self.sample => run.advance(self.variant)?,
+            Seek if replay => run.seek(self.variant, index as usize)?,
+            Advance if replay => run.advance(self.variant)?,
             Advance => run.manual(Input::NextTurn).map_err(problem)?,
-            UseLeft | UseRight if !self.sample => {
+            UseLeft | UseRight if !replay => {
                 let side = if op == UseLeft { Left } else { Right };
                 run.manual(Input::Action(side, Source::Slot(index as usize)))
                     .map_err(problem)?;
             }
-            Opponent | Mirror if !self.sample && run.pos.log.is_empty() => {
+            Opponent | Mirror if !replay && run.pos.log.is_empty() => {
                 let (deck, name) = if op == Mirror {
                     (self.deck, None)
                 } else {
-                    if path.is_empty() {
+                    if text.is_empty() {
                         return Ok(());
                     }
-                    let other = Draft::open(path.into(), catalog)?;
-                    let deck = other.saved.ok_or("找不到对手构筑")?;
-                    let name = other
-                        .path
-                        .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()));
-                    (deck, name)
+                    let (deck, name) = load_opponent(catalog, text)?;
+                    (deck, Some(name))
                 };
                 let battle = Battle::new(catalog, [Some(self.deck), Some(deck)], sample::START)
                     .map_err(problem)?;
@@ -192,13 +316,17 @@ impl Inspector {
     }
 
     fn view(&self, s: &Session) -> InspectorData {
-        let run = if self.sample {
+        if self.mode == Mode::Experiment {
+            return self.experiment.view(s);
+        }
+        let replay = self.mode == Mode::Reference;
+        let run = if replay {
             &self.samples[self.variant as usize]
         } else {
             &self.manual
         };
         let Position { battle, log } = &run.pos;
-        let selection = if self.sample {
+        let selection = if replay {
             sample::selection(battle.turn())
         } else {
             None
@@ -240,6 +368,7 @@ impl Inspector {
                 previous_hp: log.last().map_or(battle.hp(), |step| step.before)[side as usize]
                     .into(),
                 rows: ModelRc::new(VecModel::from(rows)),
+                ..Default::default()
             }
         };
         let events: Vec<_> = log
@@ -249,7 +378,7 @@ impl Inspector {
             .collect();
         let (difference, comparison) =
             sample::first_difference().map_or((-1, String::new()), |(step, base, swap)| {
-                let label = if self.sample && log.len() == step {
+                let label = if replay && log.len() == step {
                     format!("对手 HP   原始 {}   /   换槽 {}", base[1], swap[1])
                 } else {
                     String::new()
@@ -265,7 +394,7 @@ impl Inspector {
             comparison: comparison.into(),
             left: panel(
                 Left,
-                if self.sample {
+                if replay {
                     if self.variant == Variant::Swap {
                         "R4-B01"
                     } else {
@@ -277,7 +406,7 @@ impl Inspector {
             ),
             right: panel(
                 Right,
-                if self.sample {
+                if replay {
                     "记录 #11–21"
                 } else {
                     self.rival.as_deref().unwrap_or("镜像构筑")
@@ -288,7 +417,7 @@ impl Inspector {
                 let [w, x, y, z] = sel.opponent_records;
                 format!("我方槽位  {a}·{b}·{c}    对手记录  {w}·{x}·{y}·{z}").into()
             }),
-            sample: self.sample,
+            sample: replay,
             turn: battle.turn() as i32,
             frame: battle.frame() as i32,
             finished: battle.hp().contains(&0),
@@ -376,13 +505,13 @@ fn log_row(s: &Session, battle: &Battle, step: &Step) -> LogRow {
 pub(super) fn bind(ui: &Editor, session: Rc<RefCell<Session>>) {
     let window = ui.as_weak();
     let state: RefCell<Option<Inspector>> = RefCell::new(None);
-    ui.on_inspect(move |op, index| {
+    ui.on_inspect(move |op, index, input| {
         let ui = window.unwrap();
-        let path = if op == InspectOp::Opponent {
+        let text = if op == InspectOp::Opponent {
             let dir = session.borrow().draft.directory();
             files::browse(&dir, FileTask::Open).to_string()
         } else {
-            String::new()
+            input.to_string()
         };
         let s = session.borrow();
         let mut state = state.borrow_mut();
@@ -399,7 +528,7 @@ pub(super) fn bind(ui: &Editor, session: Rc<RefCell<Session>>) {
             }
         }
         let inspector = state.as_mut().unwrap();
-        let result = inspector.command(&s.catalog, op, index, path);
+        let result = inspector.command(&s.catalog, op, index, text);
         let mut data = inspector.view(&s);
         if let Err(e) = result {
             data.error = e.into();
@@ -414,6 +543,111 @@ mod tests {
     use super::*;
     use InspectOp::*;
     use std::{env, fs};
+
+    #[test]
+    fn selection_word_accepts_only_one_to_four_hex_digits() {
+        for (text, word) in [
+            ("0", 0),
+            (" fFff ", 65535),
+            ("0XaB", 171),
+            ("0xe2EA", 0xe2ea),
+        ] {
+            assert_eq!(SelectionExperiment::parse(text), Ok(word));
+        }
+        for invalid in [
+            "", "0x", "10000", "0x00000", "G123", "-1", "+1", "１２", "1 2",
+        ] {
+            assert!(SelectionExperiment::parse(invalid).is_err(), "{invalid}");
+        }
+    }
+
+    #[test]
+    #[ignore = "local A89J"]
+    fn selection_experiment_is_read_only_and_independent_of_both_runs() {
+        use slint::Model;
+        let cat =
+            Catalog::read(&fs::read(env::var_os("SAITO_EXEGP_ROM").unwrap()).unwrap()).unwrap();
+        let deck = Deck::default().replacing(&cat, 1, 4).unwrap();
+        let rival = Deck::default().replacing(&cat, 1, 52).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("rival.gp.toml");
+        let original = toml::to_string(&rival).unwrap();
+        fs::write(&path, &original).unwrap();
+        let session = Session::new(cat, Draft::untitled(), deck, &[]);
+        let mut ui = Inspector::new(&session.catalog, deck).unwrap();
+        let mut act = |op, i, text: &str| {
+            ui.command(&session.catalog, op, i, text.into())?;
+            Ok::<_, String>(ui.view(&session))
+        };
+        act(UseLeft, 1, "").unwrap();
+        act(Mark, 0, "").unwrap();
+        act(Reference, 0, "").unwrap();
+        act(Seek, 18, "").unwrap();
+        let first = act(Experiment, 0, "").unwrap();
+        assert!(first.experiment && first.mirroring && !first.sample);
+        assert_eq!(first.state_word, "0xE2EA");
+        let selected = |panel: &PanelData| {
+            panel
+                .rows
+                .iter()
+                .enumerate()
+                .filter_map(|(i, row)| row.selected.then_some(i))
+                .collect::<Vec<_>>()
+        };
+        for (i, (left, right)) in [
+            ([1, 3, 6], [1, 3, 7]),
+            ([1, 3, 6], [2, 4, 8]),
+            ([2, 4, 8], [2, 4, 7]),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let data = act(Preset, i as i32, "").unwrap();
+            assert_eq!(selected(&data.left), left);
+            assert_eq!(selected(&data.right), right);
+            assert_eq!(data.left.path.row_count(), 3);
+            assert_eq!(data.left.path.row_data(1).unwrap().name, "");
+            assert_eq!(data.state_word, data.presets.row_data(i).unwrap());
+        }
+        assert_eq!(act(ApplyState, -1, "0").unwrap().state_word, "0xFFFF");
+        assert_eq!(act(ApplyState, 1, "FFFF").unwrap().state_word, "0x0000");
+        assert!(act(ApplyState, 0, "10000").is_err());
+        assert_eq!(act(Experiment, 0, "").unwrap().state_word, "0x0000");
+        act(ApplyState, 0, "e2ea").unwrap();
+        let loaded = act(Opponent, 0, path.to_str().unwrap()).unwrap();
+        assert!(!loaded.mirroring);
+        assert_eq!(
+            loaded.left.path.row_data(0).unwrap().name,
+            session.cards[&4].name
+        );
+        assert_eq!(
+            loaded.right.path.row_data(0).unwrap().name,
+            session.cards[&52].name
+        );
+        assert!(
+            act(
+                Opponent,
+                0,
+                dir.path().join("missing.gp.toml").to_str().unwrap()
+            )
+            .is_err()
+        );
+        assert_eq!(act(Opponent, 0, "").unwrap().right.caption, "rival.gp.toml");
+        for op in [UseLeft, UseRight, Advance, Seek, Reset, Mark, Restore] {
+            assert_eq!(act(op, 1, "").unwrap().events.row_count(), 0);
+        }
+        let manual = act(Manual, 0, "").unwrap();
+        assert_eq!(
+            (manual.mark, manual.right.hp, manual.mirroring),
+            (1, 470, true)
+        );
+        assert_eq!(act(Reference, 0, "").unwrap().frame, 9068);
+        assert!(!act(Experiment, 0, "").unwrap().mirroring);
+        assert!(act(Mirror, 0, "").unwrap().mirroring);
+        assert_eq!(session.deck, deck);
+        assert!(session.history.past.is_empty());
+        assert_eq!(fs::read_to_string(path).unwrap(), original);
+    }
 
     #[test]
     #[ignore = "local A89J"]

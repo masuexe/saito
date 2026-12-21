@@ -253,7 +253,7 @@ export component Editor inherits Window {
     }
     in-out property <bool> debugging;
     in property <InspectorData> inspector;
-    callback inspect(InspectOp, int);
+    callback inspect(InspectOp, int, string);
     callback list-files();
     callback browse(FileTask) -> string;
     callback manage(FileRequest) -> string;
@@ -286,7 +286,7 @@ export component Editor inherits Window {
             Text {text: "SAITO"; color: Theme.cursor; font-size: 30px; font-family: "Chakra Petch"; font-weight: 700; vertical-alignment: center;}
             Text {text: "GP  /  程序卡组"; color: Theme.text; font-size: 23px; font-weight: 700; vertical-alignment: center;}
             Caption { horizontal-stretch: 1; text: root.file + (root.dirty ? "  •  未保存" : ""); horizontal-alignment: right; }
-            Action {width: 96px; label: "战斗调试"; clicked => {root.moving = false; root.inspect(InspectOp.open,0);}}
+            Action {width: 96px; label: "战斗调试"; clicked => {root.moving = false; root.inspect(InspectOp.open,0,"");}}
             Action {
                 width: 104px; label: "卡组管理";
                 clicked => {root.moving = false; root.list-files(); root.managing = true;}
@@ -506,7 +506,8 @@ export component Editor inherits Window {
     }
     if root.debugging: Inspector {
         data: root.inspector; compact: root.compact;
-        command(op,index) => {root.inspect(op,index);}
+        command(op,index) => {root.inspect(op,index,"");}
+        apply-state(text,delta) => {root.inspect(InspectOp.apply-state,delta,text);}
         close => {root.debugging = false;}
     }
     if root.managing: Manager {
