@@ -6,16 +6,16 @@ language = "zh-Hans"
 "name" = "EXE4.5"
 
 [chips]
-"marking" = { name = "标记", description = "紧贴锁定的目标\n发动攻击！" }
+"marking" = { name = "标记", description = "紧贴瞄准的对手\n进行攻击！" }
 "cannonmode" = { name = "加农炮模式", description = "一定时间内\n连续发射加农炮！" }
 "ballmode" = { name = "炮丸模式", description = "一定时间内\n连续投掷炮丸！" }
-"swordmode" = { name = "剑模式", description = "一定时间内\n连续挥动长剑！" }
-"fireplus" = { name = "火焰加成", description = "一定时间内\n火属性芯片\n攻击力＋40" }
-"thunderplus" = { name = "雷电加成", description = "一定时间内\n电属性芯片\n攻击力＋40" }
-"aquapower" = { name = "水之力", description = "一定时间内\n水属性芯片\n攻击力翻倍" }
-"woodpower" = { name = "木之力", description = "一定时间内\n木属性芯片\n攻击力翻倍" }
-"blackweapon" = { name = "黑色武器", description = "强化射击能力\n但HP会持续减少" }
-"finalgun" = { name = "最后一枪", description = "集气后向敌人\n连续射击12次" }
+"swordmode" = { name = "剑模式", description = "一定时间内\n用长剑\n连续斩击！" }
+"fireplus" = { name = "火焰加成", description = "一定时间内\n火属性芯片\n攻击力+40" }
+"thunderplus" = { name = "雷电加成", description = "一定时间内\n电属性芯片\n攻击力+40" }
+"aquapower" = { name = "水之力", description = "一定时间内\n水属性芯片\n攻击力翻倍！" }
+"woodpower" = { name = "木之力", description = "一定时间内\n木属性芯片\n攻击力翻倍！" }
+"blackweapon" = { name = "黑色武器", description = "将自身HP\n转化为攻击力\n强化子弹攻击" }
+"finalgun" = { name = "最后一枪", description = "蓄积全部力量\n发射的\n究极攻击！" }
 "finalgunshot" = { name = "最后一枪", description = "向敌人连续射击" }
 "cannon" = { name = "加农炮", description = "可攻击前方\n1名敌人的\n加农炮" }
 "airshot" = { name = "空气弹", description = "击中时\n敌人将后退1格的\n空气炮" }
@@ -52,8 +52,8 @@ language = "zh-Hans"
 "vulcan1" = { name = "火神炮1", description = "3连射火神炮\n击中时可贯穿\n后方1格！" }
 "vulcan2" = { name = "火神炮2", description = "5连射火神炮\n击中时可贯穿\n后方1格！" }
 "vulcan3" = { name = "火神炮3", description = "7连射火神炮\n击中时可贯穿\n后方1格！" }
-"atk-10" = { name = "攻击+10", description = "下一张芯片的\n攻击力+10！" }
-"atk-30" = { name = "攻击+30", description = "下一张芯片的\n攻击力+30！" }
+"atk-10" = { name = "攻击+10", description = "预先使用后\n下一张芯片的\n攻击力将+10！" }
+"atk-30" = { name = "攻击+30", description = "预先使用后\n下一张芯片的\n攻击力将+30！" }
 "spreader" = { name = "散射枪", description = "击中后\n在周围1格范围内\n引发爆炸！" }
 "heatshot" = { name = "热焰散弹", description = "击中后\n在后方1格范围内\n引发爆炸！" }
 "heat-v" = { name = "热焰V字", description = "击中后\n在斜后方2格范围内\n引发爆炸" }
@@ -61,7 +61,7 @@ language = "zh-Hans"
 "bubbler" = { name = "泡沫散弹", description = "击中后\n在后方1格范围内\n引发爆炸！" }
 "bub-v" = { name = "泡沫V字", description = "击中后\n在斜后方2格范围内\n引发爆炸" }
 "bublside" = { name = "泡沫侧击", description = "击中后\n在上下2格范围内\n引发爆炸" }
-"navi-20" = { name = "领航员+20", description = "下一张领航员芯片\n攻击力+20！" }
+"navi-20" = { name = "领航员+20", description = "下一张使用的\n领航员芯片\n攻击力将+20！" }
 "meteors1" = { name = "流星雨1", description = "对距离前方最近的\n敌方所在格子\n落下5发流星！" }
 "meteors2" = { name = "流星雨2", description = "对距离前方最近的\n敌方所在格子\n落下5发流星！" }
 "meteors3" = { name = "流星雨3", description = "对距离前方最近的\n敌方所在格子\n落下5发流星！" }
@@ -97,7 +97,7 @@ language = "zh-Hans"
 "protoman" = { name = "布鲁斯", description = "移动到敌人面前\n进行斩击\n也有无法移动的状况" }
 "protom-sp" = { name = "布鲁斯SP", description = "移动到敌人面前\n进行斩击\n也有无法移动的状况" }
 "protom-ds" = { name = "布鲁斯DS", description = "移动到敌人面前\n进行斩击\n也有无法移动的状况" }
-"deltaray" = { name = "三角刀锋", description = "从三个方向\n向敌人发动\n三段斩击！" }
+"deltaray" = { name = "三角刀锋", description = "从3个方向\n围绕斩击对手的\n3段剑攻击" }
 "elemflar" = { name = "烈焰元素", description = "攻击横向3格\n若在岩浆上\n则威力提升！" }
 "elemice" = { name = "冰元素", description = "攻击横向3格\n若在冰上\n则威力提升！" }
 "elemleaf" = { name = "叶元素", description = "横向3格的攻击\n若在草丛上\n则威力提升！" }
@@ -158,9 +158,9 @@ language = "zh-Hans"
 "flmline1" = { name = "烈焰线1", description = "向前方2格的\n纵向3格\n施展火柱攻击！" }
 "flmline2" = { name = "烈焰线2", description = "向前方2格的\n纵向3格\n施展火柱攻击！" }
 "flmline3" = { name = "烈焰线3", description = "向前方2格的\n纵向3格\n施展火柱攻击！" }
-"gunsol1" = { name = "太阳铳1", description = "向前方2格处发射\n纵向3格的日光！" }
-"gunsol2" = { name = "太阳铳2", description = "向前方2格处发射\n纵向3格的日光！" }
-"gunsol3" = { name = "太阳铳3", description = "向前方2格处发射\n纵向3格的日光！" }
+"gunsol1" = { name = "太阳铳1", description = "向前方2格处发射\n纵向3格的\n太阳光线！" }
+"gunsol2" = { name = "太阳铳2", description = "向前方2格处发射\n纵向3格的\n太阳光线！" }
+"gunsol3" = { name = "太阳铳3", description = "向前方2格处发射\n纵向3格的\n太阳光线！" }
 "gunsolex" = { name = "太阳铳EX", description = "照射\n更加广范围的\n太阳光线！" }
 "fireman" = { name = "火焰人", description = "向前方水平1列\n放出贯通火焰！\n火焰臂！" }
 "firemn-sp" = { name = "火焰人SP", description = "向前方水平1列\n放出贯通火焰！\n火焰臂！" }
@@ -193,8 +193,8 @@ language = "zh-Hans"
 "grabrvng" = { name = "偷窃复仇", description = "按被偷走的地面数量\n向敌方降下\n天谴攻击！" }
 "grabbnsh" = { name = "偷窃惩罚", description = "按被偷走的地面数量\n向敌方降下\n天罚攻击！" }
 "custswrd" = { name = "改装剑", description = "改装计量表\n计量越高\n攻击力越高！" }
-"muramasa" = { name = "妖刀村正", description = "横斩前方2格！\n攻击力等于\n已损失的HP" }
-"slasher" = { name = "居合架式", description = "斩击进入\n我方区域的敌人！" }
+"muramasa" = { name = "妖刀村正", description = "斩击横向2格！\n减少的HP\n将转化为攻击力" }
+"slasher" = { name = "居合架式", description = "对进入我方区域的\n敌人进行斩击！" }
 "suprvulc" = { name = "超级火神炮", description = "充满威胁的\n12连射\n火神炮！" }
 "hole" = { name = "黑暗洞", description = "使黑暗洞在\n正前方的格子处\n出现！" }
 "pnlretrn" = { name = "地面复原", description = "将自身区域的\n地面回复为\n普通状态！" }
@@ -227,8 +227,8 @@ language = "zh-Hans"
 "circgun1" = { name = "旋转枪1", description = "按下Ⓐ\n停住移动的准星\n并进行射击攻击！" }
 "circgun2" = { name = "旋转枪2", description = "按下Ⓐ\n停住移动的准星\n并进行射击攻击！" }
 "circgun3" = { name = "旋转枪3", description = "按下Ⓐ\n停住移动的准星\n并进行射击攻击！" }
-"varswrd" = { name = "变化剑", description = "攻击范围可变的\n战术剑" }
-"neovari" = { name = "NEO变化", description = "攻击范围可变的\n战术剑" }
+"varswrd" = { name = "变化剑", description = "攻击范围会变化\n自由变化的\n战术剑" }
+"neovari" = { name = "NEO变化", description = "攻击范围会变化\n自由变化的\n战术剑" }
 "lifesrd" = { name = "梦之剑", description = "用2行3列范围的\n巨大剑\n猛斩敌人！" }
 "ftrsword" = { name = "斗士剑", description = "" }
 "sonicbom" = { name = "音速爆击", description = "" }
@@ -246,9 +246,9 @@ language = "zh-Hans"
 "windman" = { name = "风人", description = "释放围绕正方形\n旋转的龙卷风！\n边长3格" }
 "windmn-sp" = { name = "风人SP", description = "释放围绕正方形\n旋转的龙卷风！\n边长3格" }
 "windmn-ds" = { name = "风人DS", description = "释放围绕正方形\n旋转的龙卷风！\n边长3格" }
-"numbrbl1" = { name = "数字球1", description = "连续发射2颗球\n攻击力为当前\nHP的后两位数！" }
-"numbrbl2" = { name = "数字球2", description = "连续发射3颗球\n攻击力为当前\nHP的后两位数！" }
-"numbrbl3" = { name = "数字球3", description = "连续发射4颗球\n攻击力为当前\nHP的后两位数！" }
+"numbrbl1" = { name = "数字球1", description = "2连射的球\n攻击力为当下\nHP的后两位数！" }
+"numbrbl2" = { name = "数字球2", description = "3连射的球\n攻击力为当下\nHP的后两位数！" }
+"numbrbl3" = { name = "数字球3", description = "4连射的球\n攻击力为当下\nHP的后两位数！" }
 "blkbomb" = { name = "黑色炸弹", description = "向前方3格\n投出未爆弹！\n以火焰攻击使其爆发" }
 "videoman" = { name = "影像人", description = "在2格半前方\n放置影带卷！\n施展卷卷影带攻击" }
 "videmn-sp" = { name = "影像人SP", description = "在2格半前方\n放置影带卷！\n施展卷卷影带攻击" }
@@ -269,9 +269,9 @@ language = "zh-Hans"
 "woodman" = { name = "木头人", description = "在对手区域内\n随机产生突出的\n木桩塔！" }
 "woodmn-sp" = { name = "木头人SP", description = "在对手区域内\n随机产生突出的\n木桩塔！" }
 "woodmn-ds" = { name = "木头人DS", description = "在对手区域内\n随机产生突出的\n木桩塔！" }
-"laserman" = { name = "雷射人", description = "发射贯穿横向\n一整排的雷射！" }
-"lasrmn-sp" = { name = "雷射人SP", description = "发射贯穿横向\n一整排的雷射！" }
-"lasrmn-ds" = { name = "雷射人DS", description = "发射贯穿横向\n一整排的雷射！" }
+"laserman" = { name = "雷射人", description = "向水平1列发射\n贯通敌方的\n雷射攻击！" }
+"lasrmn-sp" = { name = "雷射人SP", description = "向水平1列发射\n贯通敌方的\n雷射攻击！" }
+"lasrmn-ds" = { name = "雷射人DS", description = "向水平1列发射\n贯通敌方的\n雷射攻击！" }
 # S-335: clarify the row choice and EXE4's push requirement omitted from the collection text.
 "boybomb1" = { name = "炸弹小子1", description = "在我方前排随机放置\n普通射击推不动\n空气弹可推1格" }
 "boybomb2" = { name = "炸弹小子2", description = "在我方前排随机放置\n普通射击推不动\n空气弹可推1格" }
@@ -292,7 +292,7 @@ language = "zh-Hans"
 "rockcube" = { name = "石头方块", description = "在正前方的格子上\n产生一个\n石头方块" }
 "colorpt" = { name = "色点", description = "以自身区域换取力量\n每格可使下枚芯片\n攻击力+10" }
 "dblpoint" = { name = "双重点数", description = "牺牲自身区域\n将下一个芯片\n的攻击力+20" }
-"anubis" = { name = "毒气阿努比斯", description = "放置阿努比斯像\n仅在敌方区域\n产生毒气" }
+"anubis" = { name = "毒气阿努比斯", description = "放置只在敌方区域\n产生毒气的\n阿努比斯像" }
 "guardian" = { name = "地藏像", description = "在正前方的格子\n放置不能破坏的\n地藏像" }
 "punisher" = { name = "神罚", description = "" }
 "jealousy" = { name = "嫉妒", description = "根据对手持有的\n芯片数量\n给予对应的伤害" }
@@ -327,7 +327,7 @@ language = "zh-Hans"
 "signlred" = { name = "红色信号", description = "红色期间\n敌方的芯片\n将无法使用！" }
 "metagel" = { name = "偷窃凝胶", description = "将敌方区域左侧地面\n加以转换的\n凝胶攻击！" }
 "magnum" = { name = "大型枪弹", description = "停下游标\n发射大型枪弹\n破坏地面" }
-"bugcharg" = { name = "BUG集气", description = "借助戈斯巴鲁的力量\n向前方敌人\n连续射击5次！" }
+"bugcharg" = { name = "BUG集气", description = "用戈斯巴鲁的力量\n攻击前方的敌人！" }
 "shotstar" = { name = "流星群", description = "在对方区域\n降下\n无数流星！" }
 "bugchain" = { name = "BUG链", description = "将自身发生中的\nBUG状态\n传染给对方！" }
 "pitrng1" = { name = "地狱回力镖1", description = "投掷3发回力镖\n连续袭击对手！" }
