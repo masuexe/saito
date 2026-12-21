@@ -1,5 +1,5 @@
-//! R5-S01 (R4-S01 with observed selections) reference data shared by the CLI verifier and the desktop inspector.
-//! Selection is a measured property of this trace, independent of action order.
+//! R6-S01 (R5-S01 with pre-selection states) reference data shared by the CLI verifier and the desktop inspector.
+//! Selection and action order are independent inputs to the inspector.
 
 use super::{
     Battle, Error, Input,
@@ -12,28 +12,18 @@ use crate::{Catalog, Deck};
 pub const START: [u16; 2] = [500, 500];
 pub const DECK: [u8; 12] = [200, 4, 31, 52, 6, 36, 68, 8, 30, 85, 4, 9];
 
+pub use super::selection::{OPPONENT_FIRST, Selection};
+
 /// Decoded setup records. Empty records still occur in the selected list.
-pub const OPPONENT_FIRST: u8 = 11;
 pub const OPPONENT_IDS: [u8; 11] = [239, 4, 4, 119, 5, 1, 1, 0, 0, 1, 16];
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct Selection {
-    pub player_slots: [usize; 3],
-    pub opponent_records: [u8; 4],
-}
+/// Measured immediately before each selection frame, never extrapolated
+/// from the previous turn. At frame 3824 the word still reads 0x19BB.
+pub const SELECTION_STATES: [u16; 3] = [0xe2ea, 0x8b44, 0xcf97];
 
-/// Baseline only. Never derive the list for a custom deck from this sample.
 pub fn selection(turn: u32) -> Option<Selection> {
-    let (player_slots, opponent_records) = match turn {
-        1 => ([1, 3, 6], [11, 12, 14, 18]),
-        2 => ([1, 3, 6], [11, 13, 15, 19]),
-        3 => ([2, 4, 8], [11, 13, 15, 18]),
-        _ => return None,
-    };
-    Some(Selection {
-        player_slots,
-        opponent_records,
-    })
+    let state = *SELECTION_STATES.get(turn.checked_sub(1)? as usize)?;
+    Some(Selection::from_state(state))
 }
 
 const fn opponent(index: u8) -> Option<(Side, Source)> {

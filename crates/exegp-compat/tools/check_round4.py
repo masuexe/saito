@@ -47,7 +47,23 @@ def capture(rom, save, initial, edits, reference=None):
         core.w8(SLOTS + slot, entry)
     for button in ("B", "A", "A"):
         core.press(button)
-    core.run(841)
+    states = []
+
+    def selection_frame():
+        states.append(core.r16(0x020070F8))
+        core.run(1)
+        turn = reference["turns"][len(states) - 1]
+        check(list(core.ebytes(0x0200B953, 3)), turn["selected_slots"]["player"], "selection frame player")
+        opponent = [r - 11 for r in turn["selected_records"]["opponent"][1:]]
+        check(list(core.ebytes(0x0200B95B, 3)), opponent, "selection frame opponent")
+
+    if reference:
+        # Frame 2266, before battle entry at frame 2418.
+        core.run(688)
+        selection_frame()
+        core.run(152)
+    else:
+        core.run(841)
     check(core.ebytes(0x0200B810, 4).hex(), "03000117", "battle entry")
 
     # The first 11 records preserve deck order, including holes and R/L.
@@ -72,14 +88,23 @@ def capture(rom, save, initial, edits, reference=None):
     if reference:
         # R5-S01 counts complete press cycles after one warm-up frame.
         core.run(1)
-        observed = dict(opponent=[core.r8(RECORDS + 12 * i) for i in range(11, 22)], turns=[])
+        observed = dict(opponent=[core.r8(RECORDS + 12 * i) for i in range(11, 22)], turns=[], states=states)
         check(core.frames(), reference["initial_state"]["frame"], "R5 start frame")
         check(records, reference["player_deck"][1:], "R5 deck")
     previous = hp()
     check(previous, [500, 500], "initial HP")
     events = []
+    boundaries = dict(divmod(frame, 31) for frame in (3825, 8780))
     for press in range(310):
-        core.press("A")
+        # Split the two 31-frame presses that straddle a selection, keeping
+        # the exact same one-frame A input and 30 released frames.
+        if reference and press in boundaries:
+            boundary = boundaries[press]
+            core.press("A", after=boundary - 2)
+            selection_frame()
+            core.run(31 - boundary)
+        else:
+            core.press("A")
         current = hp()
         if current != previous:
             if reference:
@@ -106,7 +131,7 @@ def capture(rom, save, initial, edits, reference=None):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--round5", action="store_true", help="also compare the R5-S01 selection and frame trace")
+    parser.add_argument("--round5", action="store_true", help="also check R5-S01 frames and R6-S01 pre-selection states")
     reference = None
     if parser.parse_args().round5:
         reference = json.loads((SAMPLES.parents[1] / "round5/samples.json").read_text(encoding="utf-8"))

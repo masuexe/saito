@@ -5,6 +5,7 @@
 //! {ap-quantize,ap-quantize-predict,navi-ap,heal-raw,heal-ceiling}.md.
 
 pub mod sample;
+pub mod selection;
 
 use crate::{Catalog, Deck, L};
 

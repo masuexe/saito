@@ -25,6 +25,7 @@ struct Trace {
 struct Observed {
     opponent: [u8; 11],
     turns: [([usize; 3], [u8; 4]); 3],
+    states: Option<[u16; 3]>,
 }
 
 #[derive(Default, Deserialize, Clone, Copy, PartialEq)]
@@ -70,6 +71,11 @@ fn verify(catalog: &Catalog, deck: Deck, trace: &Trace) -> Result<usize, String>
     if let Some(observed) = &trace.selection {
         if trace.sample_id != Sample::Baseline || observed.opponent != sample::OPPONENT_IDS {
             return Err("R5-S01 opponent records or sample mismatch".into());
+        }
+        if let Some(states) = observed.states
+            && states != sample::SELECTION_STATES
+        {
+            return Err(format!("R6-S01 selection state mismatch: {states:04X?}"));
         }
         for (i, &(player_slots, opponent_records)) in observed.turns.iter().enumerate() {
             let turn = i as u32 + 1;
