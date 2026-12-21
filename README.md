@@ -12,7 +12,7 @@
 **彩斗 saito** is a community-maintained rollback netplay client for the Mega Man Battle Network (Rockman EXE) series by **EXESSR Hub**, forked from the upstream project (`v0.26.1`) under MPL-2.0 with:
 
 - **Strict isolation from upstream services & formats:** upstream endpoints are removed, builds/rulesets/replays use dedicated `.saitotactic` / `.saitoruleset` / `.saitoreplay` formats (`STRP`), and netplay/nearby protocols are isolated so legacy `saito` formats and peers are rejected even if renamed.
-- **Bundled offline CJK game content.** The client ships with local `content/` tables for [EXE1](#exe1) through EXE6 and [OSS](#oss).
+- **Bundled offline CJK game content.** The client ships with local `content/` tables for [EXE1](#exe1) through EXE6 and [EXEOSS](#exeoss).
 - **CJK-only localization:** 简体中文 (`zh-Hans`), 日本語 (`ja`), and 한국어 (`ko`, with Japanese battle-text fallback).
 - **Online & Direct Connect:** make a room with a friend (with your own signaling server URL or direct IP:port), choose your input delay, reconnect dropped matches seamlessly.
 - **Builds & Practice:** pick a navi, customize your folder, NaviCust, Style/Souls/Crosses, Beast Out, patch cards, or fight an AI/second-pad practice dummy.
@@ -21,19 +21,19 @@
 ## Roadmap
 
 ### Mainline 1v1 Battles
-- **Playable** — `EXE1` (GBA) · `EXE2` *(in testing)* · `EXE3` *(ongoing ROM accuracy polish)* · `EXE4` · `EXE5` · `EXE6` · `OSS` (DS)
-- **Planned order** — `EXE4.5` → `EXEGP` → `PoN` *(Phantom of Network)* → `LoN` *(Legend of Network)*
+- **Playable** — `EXE1` (GBA) · `EXE2` *(in testing)* · `EXE3` *(ongoing ROM accuracy polish)* · `EXE4` · `EXE5` · `EXE6` · `EXEOSS` (DS)
+- **Planned order** — `EXE4.5` → `EXEGP` → `EXEPoN` *(Phantom of Network)* → `EXELoN` *(Legend of Network)*
 
 ### Multiplayer Arena / Party Modes
-1. **OSS — Rockman Star Colosseum (夺星小游戏, 2–6 players):** planned after OSS 1v1, reusing OSS NDS ROM extraction to build the shared 2D top-down multiplayer arena & item-sync framework.
-2. **SSR2 — Sky-Hi Colosseum (高空竞技场, 2–8 players):** planned after `OSS Star Colosseum`, reusing the multiplayer arena framework and adding the 1-turn SSR2 3×5 Wave Battle sub-engine.
+1. **EXEOSS — Rockman Star Colosseum (夺星小游戏, 2–6 players):** planned after EXEOSS 1v1, reusing EXEOSS NDS ROM extraction to build the shared 2D top-down multiplayer arena & item-sync framework.
+2. **SSR2 — Sky-Hi Colosseum (高空竞技场, 2–8 players):** planned after `EXEOSS Star Colosseum`, reusing the multiplayer arena framework and adding the 1-turn SSR2 3×5 Wave Battle sub-engine.
 
 ## Playing
 
-1. Use [Mega Man Battle Network Legacy Collection Vol. 1](https://store.steampowered.com/app/1798010/) (EXE1/EXE2/EXE3) or [Vol. 2](https://store.steampowered.com/app/1798020/) (EXE4/EXE5/EXE6) on Steam. For OSS, use your own Japanese DS cartridge dump.
+1. Use [Mega Man Battle Network Legacy Collection Vol. 1](https://store.steampowered.com/app/1798010/) (EXE1/EXE2/EXE3) or [Vol. 2](https://store.steampowered.com/app/1798020/) (EXE4/EXE5/EXE6) on Steam. For EXEOSS, use your own Japanese DS cartridge dump.
    **saito** extracts graphics and sound directly from your legal copy at launch. No game ROMs or copyrighted assets are included.
 2. Download a build from [masuexe/saito Releases](https://github.com/masuexe/saito/releases), or build from source below.
-3. Point **saito** to your `exe` folder or select the OSS `.nds` file. You can keep both sources configured.
+3. Point **saito** to your `exe` folder or select the EXEOSS `.nds` file. You can keep both sources configured.
 
 For extra music and battle backgrounds, open **Settings → Game assets** and select an original Japanese cartridge dump in each game’s row. Both can be loaded at once. EXE4.5 (`BR4J`) adds 39 tracks and 7 backgrounds. Battle Chip GP (`A89J`) adds 16 tracks and 3 backgrounds. The GP title track is preview-only. These imports leave the playable game list unchanged.
 
@@ -47,11 +47,11 @@ The GBA game covers 12 link arenas, four armor choices, 176 folder chips and 36 
 
 You can also import a US or Japanese EXE1 GBA `.sav` or select an external save folder. The client reads the equipped armor and 30 folder slots, preserving their order. Unrecognized chips or invalid codes leave editable gaps. Battles use 1,000 HP and level 5 for all three Buster stats. Editing an external build creates a local `.saitotactic` copy and leaves the save untouched. Choose **Export as .sav** to create a Japanese GBA save with your folder and armor using [Trill’s completed save](crates/exe1-compat/templates/README.md).
 
-### OSS
+### EXEOSS
 
-Select **OSS (.nds)** in Settings and open your Japanese *Rockman EXE Operate Shooting Star* image (`B6XJ`). Both players should choose OSS on the same release (v0.21.0 or later). The DS game has its own builds, rules, rooms and replays. You can play with the DS image alone.
+Select **EXEOSS (.nds)** in Settings and open your Japanese *Rockman EXE Operate Shooting Star* image (`B6XJ`). Both players should choose EXEOSS on the same release (v0.21.0 or later). The DS game has its own builds, rules, rooms and replays. You can play with the DS image alone.
 
-Start with a ready-made folder or import an OSS `.sav` or DeSmuME `.dsv` for its character and 30 slots. Import leaves the source file untouched. Select MegaMan.EXE or Star Force Mega Man in the build editor. The latter charges automatically, guards with Y and locks on with X for compatible chips. Enable **OSS shield shortcut** under Controls to use the B+Back shortcut for Y as Star Force Mega Man. MAX MODE starts on turn 16.
+Start with a ready-made folder or import an EXEOSS `.sav` or DeSmuME `.dsv` for its character and 30 slots. Import leaves the source file untouched. Select MegaMan.EXE or Star Force Mega Man in the build editor. The latter charges automatically, guards with Y and locks on with X for compatible chips. Enable **EXEOSS shield shortcut** under Controls to use the B+Back shortcut for Y as Star Force Mega Man. MAX MODE starts on turn 16.
 
 **Export as .sav** creates a fresh 64 KiB Japanese DS battle save with your character and folder. Story progress does not transfer. Choose a new filename to protect existing saves.
 
@@ -67,7 +67,7 @@ In both games, open **Practice → Background** to change the backdrop and **Pan
 | L / R | A / S | Shoulders |
 | Start / Select | Enter / Backspace | Start / Back |
 | Switch navi (party battle) | C / V | West / North button |
-| OSS shield (Y) / lock-on (X) | C / V | West / North button |
+| EXEOSS shield (Y) / lock-on (X) | C / V | West / North button |
 
 Esc opens the menu during a battle. Everything can be rebound in Settings.
 

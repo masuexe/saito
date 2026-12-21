@@ -1,7 +1,7 @@
 language = "ja"
 
 [game]
-name = "OSS"
+name = "EXEOSS"
 
 [lettering]
 "waiting" = "カスタム中…"

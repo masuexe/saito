@@ -285,7 +285,7 @@ mod tests {
         assert_eq!(name("exe1", "school-comp"), "BN1 School Comp");
         assert_eq!(name("exe2", "gospel-core"), "BN2 Gospel Core");
         Shell::read_game_names(&["exe4", "exe5", "exe6", "oss"], "ja");
-        assert_eq!(name("oss", "clock-comp"), "OSS とけいの電脳");
+        assert_eq!(name("oss", "clock-comp"), "EXEOSS とけいの電脳");
         assert_eq!(local_name("oss", "clock-comp"), "とけいの電脳");
         let pools = [saito_match::testing::exe4_content(), saito_match::testing::exe5_content(), saito_match::testing::exe6_content()]
             .map(|c| c.background_pool.clone());

@@ -1312,7 +1312,7 @@ mod tests {
             crate::shell::Shell::read_game_names(&["oss"], lang);
             for (song, expected) in [("ss-battle", battle), ("ss-boss", boss), ("ss-last-boss", last)] {
                 assert_eq!(track_title("oss", song), expected);
-                assert_eq!(name(&Music::Theme { game: "oss".into(), song: song.into() }, ""), format!("OSS {expected}"));
+                assert_eq!(name(&Music::Theme { game: "oss".into(), song: song.into() }, ""), format!("EXEOSS {expected}"));
             }
         }
         assert!(!is_eligible_loop_key("oss/jingle-22"));

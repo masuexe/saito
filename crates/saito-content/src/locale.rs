@@ -557,6 +557,7 @@ mod tests {
             ("exe45", "EXE4.5", "EXE4.5"),
             ("exe5", "EXE5", "EXE5"),
             ("exe6", "EXE6", "EXE6"),
+            ("oss", "EXEOSS", "EXEOSS"),
         ] {
             assert_eq!(game_name(&dir, game, "zh-Hans").as_deref(), Some(zh), "{game}");
             assert_eq!(game_name(&dir, game, "ja").as_deref(), Some(ja), "{game}");

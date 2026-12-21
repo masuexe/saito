@@ -1490,7 +1490,7 @@ component SettingsPage inherits Page {
                 if SettingsView.show-exe1-oss-settings && root.row-shown(62): Rectangle {
                     height: deletion-firework-row.height;
                     deletion-firework-row := SettingLabel {
-                        label: @tr("Deletion firework (EXE1 / OSS)");
+                        label: @tr("Deletion firework (EXE1 / EXEOSS)");
                         note: @tr("Use the original ROM spiral burst or Classic Mega Man straight radial orbs when a player is deleted (visual only).");
                         control-x: root.control-x;
                         control-width: root.control-width;
@@ -1509,7 +1509,7 @@ component SettingsPage inherits Page {
                 if SettingsView.show-exe1-oss-settings && root.row-shown(64): Rectangle {
                     height: opponent-colors-row.height;
                     opponent-colors-row := SettingLabel {
-                        label: @tr("Opponent colors (EXE1 / OSS)");
+                        label: @tr("Opponent colors (EXE1 / EXEOSS)");
                         note: @tr("Use the original opponent colors or show both players in the same colors.");
                         control-x: root.control-x;
                         control-width: root.control-width;
@@ -1776,8 +1776,8 @@ component SettingsPage inherits Page {
                 if SettingsView.show-exe1-oss-settings && root.row-shown(63): Rectangle {
                     height: oss-voices-row.height;
                     oss-voices-row := SettingLabel {
-                        label: @tr("OSS battle voices (EXE1 / OSS)");
-                        note: @tr("Play OSS battle voices in EXE1 and OSS (requires OSS ROM).");
+                        label: @tr("EXEOSS battle voices (EXE1 / EXEOSS)");
+                        note: @tr("Play EXEOSS battle voices in EXE1 and EXEOSS (requires EXEOSS ROM).");
                         control-x: root.control-x;
                         control-width: root.control-width;
                     }
@@ -2053,7 +2053,7 @@ component SettingsPage inherits Page {
                 if Shell.oss-enabled && root.row-shown(68): Rectangle {
                     height: oss-shield-shortcut-row.height;
                     oss-shield-shortcut-row := SettingLabel {
-                        label: @tr("OSS shield shortcut");
+                        label: @tr("EXEOSS shield shortcut");
                         note: @tr("Use the B+← shortcut as Y for Star MegaMan in battle.");
                         control-x: root.control-x;
                         control-width: root.control-width;
@@ -2279,7 +2279,7 @@ component SettingsPage inherits Page {
                 }
 
                 if (Shell.oss-enabled || SettingsView.show-exe1-oss-settings) && root.row-shown(61): RomSetting {
-                    label: "OSS (.nds)";
+                    label: "EXEOSS (.nds)";
                     note: SettingsView.oss-rom;
                     nav: "set.oss-rom";
                     clearable: SettingsView.oss-rom-clearable;

@@ -540,8 +540,8 @@ msgstr "立即更新"
 msgid "Later"
 msgstr "稍后"
 
-msgid "OSS (.nds)"
-msgstr "OSS (.nds)"
+msgid "EXEOSS (.nds)"
+msgstr "EXEOSS (.nds)"
 
 msgid "Loaded"
 msgstr "已加载"

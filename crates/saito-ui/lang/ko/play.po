@@ -322,8 +322,8 @@ msgstr "드림오라 숫자 숨기기 (EXE4-5)"
 msgid "Dark buster arm (EXE5)"
 msgstr "다크 록맨 버스터 색상 동기화 (EXE5)"
 
-msgid "Deletion firework (EXE1 / OSS)"
-msgstr "플레이어 삭제 폭죽 (EXE1 / OSS)"
+msgid "Deletion firework (EXE1 / EXEOSS)"
+msgstr "플레이어 삭제 폭죽 (EXE1 / EXEOSS)"
 
 msgctxt "deletion firework"
 msgid "Original"
@@ -729,8 +729,8 @@ msgstr "켜기 (LC)"
 msgid "Balloon 999: {}"
 msgstr "벌룬 999: {}"
 
-msgid "Opponent colors (EXE1 / OSS)"
-msgstr "상대 색상 (EXE1 / OSS)"
+msgid "Opponent colors (EXE1 / EXEOSS)"
+msgstr "상대 색상 (EXE1 / EXEOSS)"
 
 msgctxt "opponent colors"
 msgid "Original"
