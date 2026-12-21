@@ -794,12 +794,25 @@ pub fn hud_shapes(h: &Hud, sh: &mut Shaper, say: &mut dyn FnMut(String)) -> (Hud
 
 /// The gauge's cells ([`GaugeCells`]): all of them drawn, or none.
 fn gauge_cells(h: &Hud, base: &Tiles, sh: &mut Shaper, say: &mut dyn FnMut(String)) -> Option<GaugeCells> {
-    if base.len() < (Hud::GAUGE_L_OR_R + 8) as usize {
-        say("the gauge has fewer tiles than its cells, its full frames and its L or R take: they stay pictures".into());
+    let solid = h.real_op_bar.is_some();
+    let required = if solid { Hud::GAUGE_FILLED + 1 } else { Hud::GAUGE_L_OR_R + 8 };
+    if base.len() < required as usize {
+        say("the gauge has too few tiles for its cells: they stay pictures".into());
         return None;
     }
     let empty = sh.tiles("hud/gauge-empty", base, 0, 1, 1);
     let filled = sh.tiles("hud/gauge-filled", base, Hud::GAUGE_FILLED as usize, 1, 1);
+    // Whether each cell filled by eighths is the filled cell to that column
+    // and the empty one past it.
+    let (empty_tile, full_cell) = (base.get(0)?, base.get(Hud::GAUGE_FILLED as usize)?);
+    let cut = (1..8usize).all(|k| base.get(k).is_some_and(|t| (0..64).all(|i| t[i] == if i % 8 < k { full_cell[i] } else { empty_tile[i] })));
+    if !cut {
+        say("the gauge's cells filled by eighths aren't its filled cell cut short: its fill ends on whole pixels".into());
+    }
+    // Real Operation keeps the filled cell at full charge, with no shimmer or prompt.
+    if solid {
+        return Some(GaugeCells { empty: empty?, filled: filled?, cut, ..Default::default() });
+    }
     let full: Vec<Option<Drawing>> = (0..4).map(|k| sh.tiles(&format!("hud/gauge-full-{k}"), base, (Hud::GAUGE_FULL + k) as usize, 1, 1)).collect();
     // L or R: its letters off where the graphics have them.
     let l_or_r: Vec<Option<Drawing>> = (0..2)
@@ -810,13 +823,6 @@ fn gauge_cells(h: &Hud, base: &Tiles, sh: &mut Shaper, say: &mut dyn FnMut(Strin
             sh.tiles(&format!("hud/gauge-l-or-r-{f}"), &tiles, 0, 4, 1)
         })
         .collect();
-    // Whether each cell filled by eighths is the filled cell to that column
-    // and the empty one past it.
-    let (empty_tile, full_cell) = (base.get(0)?, base.get(Hud::GAUGE_FILLED as usize)?);
-    let cut = (1..8usize).all(|k| base.get(k).is_some_and(|t| (0..64).all(|i| t[i] == if i % 8 < k { full_cell[i] } else { empty_tile[i] })));
-    if !cut {
-        say("the gauge's cells filled by eighths aren't its filled cell cut short: its fill ends on whole pixels".into());
-    }
     let full: Option<Vec<Drawing>> = full.into_iter().collect();
     let l_or_r: Option<Vec<Drawing>> = l_or_r.into_iter().collect();
     Some(GaugeCells { empty: empty?, filled: filled?, full: full?, l_or_r: l_or_r?, cut })

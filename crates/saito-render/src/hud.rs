@@ -1068,7 +1068,8 @@ pub fn draw<'a>(
         } else {
             pal
         };
-        let l_or_r = (!real_op && g >= FULL)
+        let show_prompt = !real_op && g >= FULL;
+        let l_or_r = show_prompt
             .then(|| {
                 let found = hud.letters.words.l_or_r[prompt_frame].as_ref();
                 lettered_word(b, text, "gauge.l-or-r", found.map(|f| &f.letters), pal, Lettering::wide, problems).zip(found)
@@ -1077,13 +1078,15 @@ pub fn draw<'a>(
         // The cells drawn as shapes (the game's, where each cell filling by
         // eighths is its filled cell cut short): the fill's end where the
         // counter is, between the pixels in the smooth motion.
-        let cells_drawn = hud.shapes.gauge_cells.as_ref().filter(|c| text.draws_shapes() && c.cut && (g < FULL || l_or_r.is_some()));
+        let cells_drawn = hud.shapes.gauge_cells.as_ref().filter(|c| {
+            text.draws_shapes() && c.cut && (!show_prompt || (l_or_r.is_some() && bar_frame < c.full.len() && prompt_frame < c.l_or_r.len()))
+        });
         if let Some(c) = cells_drawn {
             let color = |_: u8, c: u8| fill_pal[c as usize & 15];
             let at = |i: usize| ((Hud::GAUGE_FILL_COLUMN + i) as f32 * 8.0, Hud::GAUGE_FILL_ROW as f32 * 8.0);
             let mut parts = Vec::new();
-            if g >= FULL {
-                let look = &c.full[bar_frame % c.full.len().max(1)];
+            if show_prompt {
+                let look = &c.full[bar_frame];
                 for i in 0..Hud::GAUGE_FILL_CELLS {
                     let column = Hud::GAUGE_FILL_COLUMN + i;
                     if (Hud::GAUGE_L_OR_R_COLUMN..Hud::GAUGE_L_OR_R_COLUMN + 4).contains(&column) {
@@ -1091,9 +1094,8 @@ pub fn draw<'a>(
                     }
                     parts.push((crate::shapes::drawn(look, color, (false, false), Some((0.0, 8.0))), at(i)));
                 }
-                if let Some(d) = c.l_or_r.get(prompt_frame) {
-                    parts.push((crate::shapes::drawn(d, color, (false, false), None), ((Hud::GAUGE_L_OR_R_COLUMN as f32) * 8.0, Hud::GAUGE_FILL_ROW as f32 * 8.0)));
-                }
+                let d = &c.l_or_r[prompt_frame];
+                parts.push((crate::shapes::drawn(d, color, (false, false), None), ((Hud::GAUGE_L_OR_R_COLUMN as f32) * 8.0, Hud::GAUGE_FILL_ROW as f32 * 8.0)));
             } else {
                 let filled = if smooth.on { g as f32 / GAUGE_UNITS_A_PIXEL as f32 } else { (g as u32 >> 7) as f32 };
                 for i in 0..Hud::GAUGE_FILL_CELLS {
@@ -1114,7 +1116,7 @@ pub fn draw<'a>(
             // full.)
             let fill = if smooth.nudged && g < FULL { g as u32 + GAUGE_UNITS_A_PIXEL } else { g as u32 };
             for i in 0..16u32 {
-                let tile = if g >= FULL && !real_op {
+                let tile = if show_prompt {
                     g0 + GAUGE_FULL + bar_frame as u16
                 } else if i < fill >> 10 {
                     g0 + GAUGE_FILLED
@@ -1126,7 +1128,7 @@ pub fn draw<'a>(
                 put(layer, hud, fill_pal, cell(tile), 7 + i as i32, 1);
             }
         }
-        if !real_op && g >= FULL {
+        if show_prompt {
             let first = g0 + GAUGE_L_OR_R + 4 * prompt_frame as u16;
             // With the sharp HUD the cells with their letters taken off
             // (the gauge's own ground, or its drawing), and the words in the
