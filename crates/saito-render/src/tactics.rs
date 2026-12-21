@@ -2083,13 +2083,60 @@ mod tests {
                 let labels = both.text.iter().filter(|t| t.role == Role::FittedCell).map(|t| (t.text.as_str(), t.rect)).collect::<Vec<_>>();
                 for (side, names) in [["萝露", "加农炮", "剑"], ["剑", "加农炮", "布鲁斯"]].into_iter().enumerate() {
                     let x = if side == 0 { 8 } else { width as i32 - 72 };
+                    let edge = if side == 0 { 0 } else { width - 2 };
+                    let fill = if side == 0 { 0x2D9F } else { 0x7EE8 };
                     for (i, name) in names.into_iter().enumerate() {
                         assert!(labels.contains(&(name, Rect::new(x, 20 + 16 * i as i32, 64, 16))), "{labels:?}");
+                        if i != 1 {
+                            let at = (28 + 16 * i) * width + edge;
+                            assert!(!both.pixels[at..at + 2].contains(&fill), "stripe on unselected chip");
+                        }
                     }
                 }
                 dump(&mut renderer, &live, &format!("real_op_columns_{width}"));
             }
             renderer.size = crate::compose::Size::ORIGINAL;
+
+            // Different selections on each side, including the bottom edge of the hand.
+            let mut columns = live.clone();
+            let recov = content.defs.chip_by_key("recov10").unwrap();
+            let air = content.defs.chip_by_key("airshot").unwrap();
+            columns.real_op_hud[1] = hand([recov, blues, air]);
+            columns.real_op_hud[1].as_mut().unwrap().cursor = 2;
+            columns.sides[0].gauge = 0x3400;
+            columns.sides[1].gauge = 0x3400;
+            let saved = (std::mem::take(&mut renderer.hud_state), std::mem::take(&mut renderer.other_hud));
+            for _ in 0..36 {
+                renderer.observe(&columns);
+            }
+            renderer.set_enhancements(hd, Some(vfont.clone()));
+            for phase in 0..2 {
+                let frame = renderer.render(&columns, [None, None]);
+                assert!(!art.cursor_top.iter().any(|d| shows(&frame, d)));
+                for (x, y, fill, rim) in [(0, 36, 0x2D9F, 0x1493), (160, 52, 0x7EE8, 0x5502)] {
+                    for row in [20, 36, 52] {
+                        if row != y {
+                            let plate = frame.text.iter().find(|t| t.rect == Rect::new(x, row, 80, 16))
+                                .and_then(|t| t.drawn.as_ref()).expect("unselected plate");
+                            assert!(plate.off.is_none(), "unselected plate should have no stripe cutout");
+                        }
+                    }
+                    for (dx, flip) in [(0, false), (72, true)] {
+                        let cap = frame.text.iter().find(|t| t.rect == Rect::new(x + dx, y, 8, 16))
+                            .and_then(|t| t.drawn.as_ref()).expect("column cursor");
+                        let piece = &cap.pieces[0];
+                        assert_eq!(piece.drawing.hash, art.cursor_sides[phase].hash);
+                        assert_eq!(piece.flip, (flip, false));
+                        assert_eq!(piece.colors, [rim, fill, 0x7FFF]);
+                    }
+                }
+                dump(&mut renderer, &columns, &format!("columns_{phase}_hud"));
+                for _ in 0..6 {
+                    renderer.observe(&columns);
+                }
+            }
+            (renderer.hud_state, renderer.other_hud) = saved;
+            renderer.set_enhancements(Enhancements { text: true, fill: true, ..Enhancements::NONE }, Some(vfont.clone()));
 
             // A Navi on either top panel must win over both the tiles and
             // the sharp text, with the columns still at their usual height.
