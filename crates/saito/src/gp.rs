@@ -22,6 +22,8 @@ fn at_entry(shell: &Shell) -> bool {
         && shell.dialog.is_none()
         && shell.battle.is_none()
         && !shell.loading_battle()
+        && !shell.manual_update
+        && !shell.ui().global::<saito_ui::SettingsView>().get_migration_busy()
         && !shell.ui().global::<saito_ui::Shell>().get_loading()
 }
 
@@ -58,61 +60,87 @@ fn raise(editor: &DeckWindow) {
     editor.window().with_winit_window(|w| w.focus_window());
 }
 
-impl Host {
-    pub fn focused(&self) -> bool {
-        self.window.as_ref().is_some_and(|editor| editor.window().with_winit_window(|w| w.has_focus()).unwrap_or(false))
+impl Shell {
+    /// Restarting the process bypasses Slint's close handlers. Refuse the
+    /// action before it starts and keep the update prompt available for retry.
+    pub fn gp_blocks_restart(&mut self) -> bool {
+        if self.gp.window.is_none() {
+            self.gp_cancel_open();
+            return false;
+        }
+        if self.dialog.is_none() {
+            let ui = self.ui();
+            let words = ui.global::<Errors>();
+            self.open_dialog(
+                Dialog {
+                    tag: "",
+                    title: ui.global::<saito_ui::Shell>().get_gp_label().into(),
+                    message: words.invoke_gp_close_first().into(),
+                    buttons: vec![button(&words.invoke_ok(), ButtonKind::Main)],
+                    focus: 0,
+                    cancel: 0,
+                },
+                None,
+                true,
+            );
+        }
+        true
     }
 
-    pub fn intercept_quit(&mut self) -> bool {
-        let Some(editor) = &self.window else { return false };
+    pub fn gp_focused(&self) -> bool {
+        self.gp.window.as_ref().is_some_and(|editor| editor.window().with_winit_window(|w| w.has_focus()).unwrap_or(false))
+    }
+
+    pub fn gp_intercept_quit(&self) -> bool {
+        let Some(editor) = &self.gp.window else { return false };
         raise(editor);
         editor.request_quit();
         true
     }
 
-    pub fn cancel(&mut self, shell: &Shell) {
-        self.generation += 1;
-        shell.ui().global::<saito_ui::Shell>().set_gp_opening(false);
+    pub fn gp_cancel_open(&mut self) {
+        self.gp.generation += 1;
+        self.ui().global::<saito_ui::Shell>().set_gp_opening(false);
     }
 
-    pub fn activate(&mut self, shell: &mut Shell) {
-        if !at_entry(shell) {
+    pub fn gp_activate(&mut self) {
+        if !at_entry(self) {
             return;
         }
-        if let Some(editor) = &self.window {
+        if let Some(editor) = &self.gp.window {
             raise(editor);
-        } else if let Some(path) = shell.games.extra_gba_file(EXEGP) {
-            self.load(shell, path.to_owned(), false);
+        } else if let Some(path) = self.games.extra_gba_file(EXEGP) {
+            self.gp_load(path.to_owned(), false);
         } else {
-            prompt(shell, shell.settings.extra_gba_roms.contains_key(EXEGP.code) || std::env::var_os(EXEGP.env).is_some());
+            prompt(self, self.settings.extra_gba_roms.contains_key(EXEGP.code) || std::env::var_os(EXEGP.env).is_some());
         }
     }
 
-    pub fn chosen(&mut self, shell: &mut Shell, paths: &[PathBuf]) {
-        if !at_entry(shell) || self.window.is_some() {
+    pub fn gp_chosen(&mut self, paths: &[PathBuf]) {
+        if !at_entry(self) || self.gp.window.is_some() {
             return;
         }
         match paths {
             [] => {}
-            [path] => self.load(shell, path.clone(), true),
-            _ => prompt(shell, true),
+            [path] => self.gp_load(path.clone(), true),
+            _ => prompt(self, true),
         }
     }
 
-    fn load(&mut self, shell: &mut Shell, path: PathBuf, picked: bool) {
-        let ui = shell.ui();
+    fn gp_load(&mut self, path: PathBuf, picked: bool) {
+        let ui = self.ui();
         let view = ui.global::<saito_ui::Shell>();
         if view.get_gp_opening() {
             return;
         }
-        self.generation += 1;
-        let generation = self.generation;
+        self.gp.generation += 1;
+        let generation = self.gp.generation;
         view.set_gp_opening(true);
         let started = saito_threads::spawn("GP deck image", move || {
             let loaded = load(&path, picked);
             let _ = slint::invoke_from_event_loop(move || {
                 crate::with_app(move |app| {
-                    if app.gp.generation != generation {
+                    if app.shell.gp.generation != generation {
                         return;
                     }
                     let shell = &mut app.shell;
@@ -130,7 +158,7 @@ impl Host {
                     match source.open(closed) {
                         Ok(window) => {
                             fit_to_monitor(&window);
-                            app.gp.window = Some(window);
+                            shell.gp.window = Some(window);
                             if let Some(bank) = bank {
                                 shell.games.install_extra_gba(EXEGP, path.clone(), bank);
                                 crate::screens::settings::remember_extra_gba(shell, EXEGP, path);
@@ -147,7 +175,7 @@ impl Host {
         if let Err(why) = started {
             view.set_gp_opening(false);
             crate::errors::log("starting GP image reader", &why);
-            shell.fail(crate::errors::UserError::Other);
+            self.fail(crate::errors::UserError::Other);
         }
     }
 }
@@ -169,7 +197,7 @@ fn load(path: &std::path::Path, picked: bool) -> Result<(Source, Option<saito_au
 fn closed(quit_host: bool) {
     let _ = slint::invoke_from_event_loop(move || {
         crate::with_app(|app| {
-            app.gp.window = None;
+            app.shell.gp.window = None;
             if quit_host {
                 let _ = slint::quit_event_loop();
             } else {

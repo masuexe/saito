@@ -979,6 +979,9 @@ export global Errors {
     public pure function gp-invalid() -> string {
         return @tr("The GP image could not be opened. Choose an original Japanese A89J .gba file (8 MiB).");
     }
+    public pure function gp-close-first() -> string {
+        return @tr("This action may restart Saito. Close the GP Deck Editor and try again.");
+    }
     public pure function gp-choose() -> string { return @tr("Choose file"); }
     public pure function gp-cancel() -> string { return @tr("Cancel"); }
     public pure function choose-oss() -> string {

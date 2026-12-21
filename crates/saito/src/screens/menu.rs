@@ -105,8 +105,11 @@ impl Screen for Menu {
 
     fn activate(&mut self, shell: &mut Shell, id: &str, _index: i32) {
         match id {
+            #[cfg(gp_editor)]
+            "play" if shell.gp_section() => shell.gp_activate(),
             "play" => shell.go(ScreenId::Play),
-            "replays" => shell.go(ScreenId::Replays),
+            // A confirm can arrive in the same input batch that hid this item.
+            "replays" if !shell.gp_section() => shell.go(ScreenId::Replays),
             "settings" => shell.go(ScreenId::Settings),
             "exit" => shell.quit(),
             _ => {}

@@ -146,8 +146,8 @@ pub fn run() -> Result<(), slint::PlatformError> {
     ui.window().on_close_requested({
         let state = app.clone();
         move || {
-            let Ok(mut app) = state.try_borrow_mut() else { return slint::CloseRequestResponse::KeepWindowShown };
-            if app.gp.intercept_quit() {
+            let Ok(app) = state.try_borrow() else { return slint::CloseRequestResponse::KeepWindowShown };
+            if app.shell.gp_intercept_quit() {
                 slint::CloseRequestResponse::KeepWindowShown
             } else {
                 slint::CloseRequestResponse::HideWindow

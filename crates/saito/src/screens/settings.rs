@@ -1957,6 +1957,10 @@ impl Settings {
     }
 
     fn pick_migration_target(&mut self, shell: &mut Shell, kind: MigrationKind) {
+        #[cfg(gp_editor)]
+        if shell.gp_blocks_restart() {
+            return;
+        }
         if self.running_migration.is_some() {
             shell.sound.play(Cue::Refused);
             return;
@@ -1998,6 +2002,12 @@ impl Settings {
     }
 
     fn start_migration(&mut self, shell: &mut Shell) {
+        // The folder picker is asynchronous. Recheck before starting the worker.
+        #[cfg(gp_editor)]
+        if shell.gp_blocks_restart() {
+            self.pending_migration = None;
+            return;
+        }
         let Some(pending) = self.pending_migration.as_ref() else { return };
         let kind = pending.kind;
         let source = pending.source.clone();
