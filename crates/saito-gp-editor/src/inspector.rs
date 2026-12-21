@@ -176,11 +176,16 @@ impl Inspector {
         };
         let panel = |side: Side, caption: &str| {
             let mut rows = Vec::new();
+            let current = match log.last().map(|step| step.input) {
+                Some(Input::Action(actor, source)) if actor == side => Some(source),
+                _ => None,
+            };
             if let Some(slots) = battle.slots(side) {
                 for (i, slot) in slots.iter().enumerate() {
                     let mut row = slot_row(s, slot.id, slot_label(i));
                     row.hp = i32::from(slot.hp);
                     row.selected = selection.is_some_and(|sel| sel.player_slots.contains(&i));
+                    row.current = current == Some(Source::Slot(i));
                     row.uses = slot.uses as i32;
                     row.recent = slot.last_turn == Some(battle.turn());
                     rows.push(row);
@@ -190,6 +195,8 @@ impl Inspector {
                 for (i, id) in sample::OPPONENT_IDS.into_iter().enumerate() {
                     let record = sample::OPPONENT_FIRST + i as u8;
                     let mut row = slot_row(s, id, format!("#{record}"));
+                    row.current =
+                        matches!(current, Some(Source::Record {index, ..}) if index == record);
                     row.selected =
                         selection.is_some_and(|sel| sel.opponent_records.contains(&record));
                     row.recent = log.iter().rev().take_while(|step| step.turn == battle.turn()).any(|step| {
@@ -201,6 +208,8 @@ impl Inspector {
             PanelData {
                 caption: caption.into(),
                 hp: battle.hp()[side as usize].into(),
+                previous_hp: log.last().map_or(battle.hp(), |step| step.before)[side as usize]
+                    .into(),
                 rows: ModelRc::new(VecModel::from(rows)),
             }
         };
@@ -213,7 +222,7 @@ impl Inspector {
             left: panel(
                 Left,
                 if self.sample {
-                    "R5-S01"
+                    "R6-S01"
                 } else {
                     "当前构筑"
                 },
@@ -221,7 +230,7 @@ impl Inspector {
             right: panel(
                 Right,
                 if self.sample {
-                    "战斗记录"
+                    "记录 #11–21"
                 } else {
                     self.rival.as_deref().unwrap_or("镜像构筑")
                 },
@@ -229,7 +238,7 @@ impl Inspector {
             selection: selection.map_or_else(Default::default, |sel| {
                 let [a, b, c] = sel.player_slots;
                 let [w, x, y, z] = sel.opponent_records;
-                format!("我方槽位  {a} · {b} · {c}      对手记录  {w} · {x} · {y} · {z}").into()
+                format!("我方槽位  {a}·{b}·{c}    对手记录  {w}·{x}·{y}·{z}").into()
             }),
             sample: self.sample,
             turn: battle.turn() as i32,
@@ -298,6 +307,7 @@ fn log_row(s: &Session, battle: &Battle, step: &Step) -> LogRow {
             let (slot, id) = match source {
                 Source::Slot(i) => (slot_label(i), battle.slots(actor).unwrap()[i].id),
                 Source::Chip(id) => (format!("ID {id}"), id),
+                Source::Record { index: 21, chip_id } => ("R 插入 #21".into(), chip_id),
                 Source::Record { index, chip_id } => (format!("#{index}"), chip_id),
             };
             format!("{} {}  {}", side(actor), slot, s.cards[&id].name)
@@ -356,6 +366,77 @@ mod tests {
     use super::*;
     use InspectOp::*;
     use std::{env, fs};
+
+    #[test]
+    #[ignore = "local A89J"]
+    fn playback_highlights_sources_and_hp_across_boundaries() {
+        use slint::Model;
+        let cat =
+            Catalog::read(&fs::read(env::var_os("SAITO_EXEGP_ROM").unwrap()).unwrap()).unwrap();
+        let session = Session::new(cat, Draft::untitled(), Deck::default(), &[]);
+        let mut inspector = Inspector::new(&session.catalog, session.deck).unwrap();
+        let mut act = |op| {
+            inspector
+                .command(&session.catalog, op, 0, String::new())
+                .unwrap();
+            inspector.view(&session)
+        };
+        let initial = act(Reference);
+        assert!(initial.right.rows.row_data(7).unwrap().selected); // empty #18
+        assert_eq!(initial.right.rows.row_data(7).unwrap().name, "");
+        let first = act(Advance);
+        assert_eq!((first.right.previous_hp, first.right.hp), (500, 470));
+        assert!(first.left.rows.row_data(1).unwrap().current);
+        assert!(!first.left.rows.row_data(10).unwrap().current); // same chip in R
+        let second = act(Advance);
+        assert!(second.right.rows.row_data(1).unwrap().current);
+        assert!(!second.right.rows.row_data(2).unwrap().current); // duplicate #13
+        act(Advance);
+        let heal = act(Advance);
+        assert_eq!((heal.right.previous_hp, heal.right.hp), (410, 460));
+        act(Advance);
+        act(Advance);
+        let shot = act(Advance);
+        assert!(shot.events.row_data(0).unwrap().observed);
+        assert!(
+            shot.left
+                .rows
+                .iter()
+                .chain(shot.right.rows.iter())
+                .all(|row| !row.current)
+        );
+        let next = act(Advance);
+        assert_eq!(next.turn, 2);
+        assert!(next.right.rows.row_data(2).unwrap().selected);
+        assert!(
+            next.left
+                .rows
+                .iter()
+                .chain(next.right.rows.iter())
+                .all(|row| !row.recent && !row.current)
+        );
+        for _ in 0..8 {
+            act(Advance);
+        }
+        let before = act(Mark);
+        assert_eq!(before.frame, 8002);
+        let inserted = before.right.rows.row_data(10).unwrap();
+        assert!(inserted.current && inserted.recent && !inserted.selected);
+        assert!(
+            before
+                .events
+                .row_data(0)
+                .unwrap()
+                .label
+                .contains("R 插入 #21")
+        );
+        assert_eq!(act(Advance).turn, 3);
+        assert!(act(Back).right.rows.row_data(10).unwrap().current);
+        assert_eq!(act(Reset).events.row_count(), 0);
+        let restored = act(Restore);
+        assert_eq!((restored.left.previous_hp, restored.left.hp), (330, 320));
+        assert!(restored.right.rows.row_data(10).unwrap().current);
+    }
 
     #[test]
     #[ignore = "local A89J"]
