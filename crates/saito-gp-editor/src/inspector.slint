@@ -294,6 +294,7 @@ export component Inspector inherits Rectangle {
             }
             if root.data.sample: Action {
                 label: root.data.finished ? "重播" : root.playing ? "暂停" : "播放";
+                enabled: root.data.finished || root.data.error == "";
                 active: true; width: 88px;
                 clicked => {
                     if root.data.finished { root.command(InspectOp.reset, 0); }
