@@ -563,3 +563,6 @@ msgstr "请选择日版《战斗芯片 GP》原版镜像（A89J，8 MiB）。编
 
 msgid "The GP image could not be opened. Choose an original Japanese A89J .gba file (8 MiB)."
 msgstr "无法打开 GP 镜像。请重新选择日版 A89J 原版 .gba 文件（8 MiB）。"
+
+msgid "This action may restart Saito. Close the GP Deck Editor and try again."
+msgstr "此操作可能会重启彩斗。请先关闭 GP 卡组编辑器，再重试。"

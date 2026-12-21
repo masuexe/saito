@@ -563,3 +563,6 @@ msgstr "日本版『バトルチップGP』のオリジナルROM（A89J、8 MiB�
 
 msgid "The GP image could not be opened. Choose an original Japanese A89J .gba file (8 MiB)."
 msgstr "GPのROMを開けません。日本版A89Jのオリジナル .gba ファイル（8 MiB）を選択してください。"
+
+msgid "This action may restart Saito. Close the GP Deck Editor and try again."
+msgstr "この操作で Saito が再起動する場合があります。GP デッキエディターを閉じてから、もう一度お試しください。"

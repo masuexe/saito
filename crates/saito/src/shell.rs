@@ -231,6 +231,8 @@ impl Scale {
 pub struct Shell {
     ui: slint::Weak<AppWindow>,
     pub games: Games,
+    #[cfg(gp_editor)]
+    pub(crate) gp: crate::gp::Host,
     pub settings: Settings,
     pub sound: Sound,
     pub nav: Nav,
@@ -499,7 +501,11 @@ impl Shell {
         let ui = self.ui();
         let view = ui.global::<saito_ui::Shell>();
         view.set_gp_section(self.gp_section());
-        if !self.gp_section() {
+        if self.gp_section() {
+            if self.nav.focused().is_some_and(|key| key.id == "replays") {
+                self.nav.focus("play", 0);
+            }
+        } else {
             self.games.prefer(id);
             self.load(id);
             self.preload_menu_bgm_game();
@@ -1024,6 +1030,10 @@ impl Shell {
     }
 
     pub fn check_updates_now(&mut self, manual: bool) {
+        #[cfg(gp_editor)]
+        if self.gp_blocks_restart() {
+            return;
+        }
         if self.updates.check_now() {
             self.manual_update = manual;
             if manual {
@@ -1036,6 +1046,10 @@ impl Shell {
     }
 
     pub fn apply_update_prompt(&mut self) {
+        #[cfg(gp_editor)]
+        if self.gp_blocks_restart() {
+            return;
+        }
         let ui = self.ui();
         let shell = ui.global::<saito_ui::Shell>();
         shell.set_update_prompt_title("".into());
@@ -1644,8 +1658,6 @@ pub enum NavInput {
 
 pub struct App {
     pub shell: Shell,
-    #[cfg(gp_editor)]
-    pub(crate) gp: crate::gp::Host,
     /// The screens' modules, by [`ScreenId::ALL`]'s order. One is taken out while it is called.
     screens: Vec<Option<Box<dyn Screen>>>,
     /// Presses that came before the controls they are for existed (a screen just shown): done at the next
@@ -1694,6 +1706,8 @@ impl App {
         let shell = Shell {
             ui: ui.as_weak(),
             games,
+            #[cfg(gp_editor)]
+            gp: Default::default(),
             settings,
             sound,
             nav: Nav::new(),
@@ -1765,8 +1779,6 @@ impl App {
         };
         App {
             shell,
-            #[cfg(gp_editor)]
-            gp: Default::default(),
             screens: screens::all().into_iter().map(Some).collect(),
             pending: Vec::new(),
             drawn_at: None,
@@ -1895,7 +1907,7 @@ impl App {
                     }
                     Ask::Quit => {
                         #[cfg(gp_editor)]
-                        if self.gp.intercept_quit() {
+                        if self.shell.gp_intercept_quit() {
                             continue;
                         }
                         let _ = slint::quit_event_loop();
@@ -1919,7 +1931,7 @@ impl App {
         // (What was shown this frame is the screen before's.)
         self.shell.showing.reset();
         #[cfg(gp_editor)]
-        self.gp.cancel(&self.shell);
+        self.shell.gp_cancel_open();
         self.shell.screen = to;
         self.shell.sync_menu_bgm();
         self.shell.lock_game(false);
@@ -1976,8 +1988,6 @@ impl App {
                     "pad.toggle" => self.shell.set_landscape_touch_pad(!self.shell.settings.landscape_touch_pad),
                     #[cfg(gp_editor)]
                     "source.gp" if self.shell.ui().global::<saito_ui::Shell>().get_no_games() => self.shell.select_game(EXEGP.game),
-                    #[cfg(gp_editor)]
-                    "play" if self.shell.gp_section() && self.shell.screen == ScreenId::Menu => self.gp.activate(&mut self.shell),
                     CHOOSE_SOURCE | "set.collection" => self.choose_source(),
                     CHOOSE_OSS | "set.oss-rom" => self.shell.choose_files("OSS (B6XJ)", &["nds"], CHOOSE_OSS),
                     "game" | "" => {}
@@ -2001,7 +2011,7 @@ impl App {
                     self.shell.step_game(by);
                     #[cfg(gp_editor)]
                     if !self.shell.gp_section() && self.shell.ui().global::<saito_ui::Shell>().get_gp_opening() {
-                        self.gp.cancel(&self.shell);
+                        self.shell.gp_cancel_open();
                     }
                 } else if key.id.starts_with("tcolor.") {
                     crate::screens::settings::step_tournament_color(&mut self.shell, &key.id, by);
@@ -3068,7 +3078,7 @@ impl App {
     fn read_pad(&mut self, now: Instant) {
         let events = self.shell.pad.poll(&self.shell.bindings, now);
         #[cfg(gp_editor)]
-        if self.gp.focused() {
+        if self.shell.gp_focused() {
             return;
         }
         if events.buttons.is_empty() && events.actions.is_empty() {
@@ -3454,7 +3464,7 @@ impl App {
         }
         #[cfg(gp_editor)]
         if purpose == crate::gp::CHOOSE {
-            self.gp.chosen(&mut self.shell, paths);
+            self.shell.gp_chosen(paths);
             return;
         }
         if purpose == CHOOSE_OSS {
