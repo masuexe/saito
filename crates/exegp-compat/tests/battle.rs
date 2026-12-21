@@ -147,3 +147,38 @@ fn rejected_actions_and_observations_leave_clock_and_hp_intact() {
     }
     assert_eq!(battle.resolve(6, Right, Chip(4)).unwrap().after, [380, 390]);
 }
+
+#[test]
+fn setup_preserves_empty_slots_and_both_slot_in_positions() {
+    let cat = catalog(&[]);
+    let deck = Deck::default()
+        .replacing(&cat, 2, 31)
+        .unwrap()
+        .replacing(&cat, 4, 6)
+        .unwrap()
+        .replacing(&cat, 9, 4)
+        .unwrap()
+        .replacing(&cat, R, 4)
+        .unwrap()
+        .replacing(&cat, L, 9)
+        .unwrap();
+    assert_eq!(deck.battle_record_ids(), [0, 31, 0, 6, 0, 0, 0, 0, 4, 4, 9]);
+    let swapped = deck.swapping(&cat, 2, 4).unwrap();
+    assert_eq!(
+        swapped.battle_record_ids(),
+        [0, 6, 0, 31, 0, 0, 0, 0, 4, 4, 9]
+    );
+}
+
+#[test]
+fn swap_evidence_does_not_determine_rounding_for_modified_ap() {
+    let cat = catalog(&[(6, 61), (31, 99)]);
+    let mut battle = Battle::new(&cat, [None; 2], [500; 2]).unwrap();
+    for (id, ap) in [(6, 61), (31, 99)] {
+        assert_eq!(
+            battle.resolve(1, Left, Chip(id)),
+            Err(Error::UnverifiedAp { chip_id: id, ap })
+        );
+    }
+    assert_eq!(battle.hp(), [500; 2]);
+}
