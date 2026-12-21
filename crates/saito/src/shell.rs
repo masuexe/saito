@@ -1945,6 +1945,7 @@ impl App {
                     "pad.rotate" => self.shell.toggle_battle_orientation(),
                     "pad.toggle" => self.shell.set_landscape_touch_pad(!self.shell.settings.landscape_touch_pad),
                     CHOOSE_SOURCE | "set.collection" => self.choose_source(),
+                    "source.exe45" => self.shell.choose_files(crate::games::EXE45.label, &["gba"], "exe45-rom"),
                     CHOOSE_OSS | "set.oss-rom" => self.shell.choose_files("EXEOSS (B6XJ)", &["nds"], CHOOSE_OSS),
                     "game" | "" => {}
                     id if id.starts_with("tcolor.") => {
@@ -3252,6 +3253,7 @@ impl App {
         self.shell.games.poll_downloads();
         // Settings also needs the OSS picker when a playable collection skips the no-games screen.
         shell.set_oss_enabled(self.shell.games.get(oss_compat::ROOT).is_some());
+        shell.set_exe45_enabled(self.shell.games.get(exe45_compat::ROOT).is_some());
         // What the player is to be told of a game, once, by the game's name (the others go on loading, and
         // play): one that couldn't be loaded; no Legacy Collection to read its ROMs from, or one that lacks some
         // (where a game can be played: else the loading screen says it, with the way to its folder); content that
@@ -3399,8 +3401,9 @@ impl App {
             }
             return;
         }
-        let shown = self.shell.screen;
-        self.call(shown, |s, shell| s.chosen(shell, purpose, paths));
+        // The loading screen uses the same validated picker and persistent copy as Settings.
+        let owner = if purpose == "exe45-rom" { ScreenId::Settings } else { self.shell.screen };
+        self.call(owner, |s, shell| s.chosen(shell, purpose, paths));
         self.settle();
     }
 
@@ -3421,6 +3424,17 @@ impl App {
                 self.shell.close_dialog();
             }
             self.oss_chosen(path);
+            return;
+        }
+        if (asking || self.shell.dialog.is_none()) && self.shell.game.is_none()
+            && self.shell.games.get(exe45_compat::ROOT).is_some()
+            && path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("gba"))
+            && saito_files::is_file(path)
+        {
+            if asking {
+                self.shell.close_dialog();
+            }
+            self.chosen("exe45-rom", &[path.to_owned()]);
             return;
         }
         let wants_collection = self.shell.games.wants_source()

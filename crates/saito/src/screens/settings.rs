@@ -3204,7 +3204,9 @@ impl Screen for Settings {
                     shell.save_settings();
                     shell.sync_menu_bgm();
                     shell.sound.play(Cue::Pick);
-                    self.show(shell);
+                    if shell.screen() == ScreenId::Settings {
+                        self.show(shell);
+                    }
                 }
                 Err(why) => {
                     crate::errors::log("selecting a GBA image", &why);

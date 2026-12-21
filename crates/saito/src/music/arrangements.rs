@@ -52,7 +52,7 @@ impl Arrangements {
         } else if let Some(of) = &other {
             of.content().music_of_background(name)
         } else {
-            saito_extract::extra_background_music(game, name)
+            super::extra_background_song(ready, game, name)
         }?;
         let shared = match game {
             // All 27 EXE4 scenes recur in EXE4.5, even when only the extra

@@ -12,7 +12,7 @@
 **彩斗 saito** is a community-maintained rollback netplay client for the Mega Man Battle Network (Rockman EXE) series by **EXESSR Hub**, forked from the upstream project (`v0.26.1`) under MPL-2.0 with:
 
 - **Strict isolation from upstream services & formats:** upstream endpoints are removed, builds/rulesets/replays use dedicated `.saitotactic` / `.saitoruleset` / `.saitoreplay` formats (`STRP`), and netplay/nearby protocols are isolated so legacy `saito` formats and peers are rejected even if renamed.
-- **Bundled offline CJK game content.** The client ships with local `content/` tables for [EXE1](#exe1) through EXE6 and [EXEOSS](#exeoss).
+- **Bundled offline CJK game content.** The client ships with local `content/` tables for [EXE1](#exe1) through EXE6, [EXE4.5](#exe45) and [EXEOSS](#exeoss).
 - **CJK-only localization:** 简体中文 (`zh-Hans`), 日本語 (`ja`), and 한국어 (`ko`, with Japanese battle-text fallback).
 - **Online & Direct Connect:** make a room with a friend (with your own signaling server URL or direct IP:port), choose your input delay, reconnect dropped matches seamlessly.
 - **Builds & Practice:** pick a navi, customize your folder, NaviCust, Style/Souls/Crosses, Beast Out, patch cards, or fight an AI/second-pad practice dummy.
@@ -21,8 +21,8 @@
 ## Roadmap
 
 ### Mainline 1v1 Battles
-- **Playable** — `EXE1` (GBA) · `EXE2` *(in testing)* · `EXE3` *(ongoing ROM accuracy polish)* · `EXE4` · `EXE5` · `EXE6` · `EXEOSS` (DS)
-- **Planned order** — `EXE4.5` → `EXEGP` → `EXEPoN` *(Phantom of Network)* → `EXELoN` *(Legend of Network)*
+- **Playable** — `EXE1` (GBA) · `EXE2` *(in testing)* · `EXE3` *(ongoing ROM accuracy polish)* · `EXE4` · `EXE4.5` · `EXE5` · `EXE6` · `EXEOSS` (DS)
+- **Planned order** — `EXEGP` → `EXEPoN` *(Phantom of Network)* → `EXELoN` *(Legend of Network)*
 
 ### Multiplayer Arena / Party Modes
 1. **EXEOSS — Rockman Star Colosseum (夺星小游戏, 2–6 players):** planned after EXEOSS 1v1, reusing EXEOSS NDS ROM extraction to build the shared 2D top-down multiplayer arena & item-sync framework.
@@ -30,12 +30,12 @@
 
 ## Playing
 
-1. Use [Mega Man Battle Network Legacy Collection Vol. 1](https://store.steampowered.com/app/1798010/) (EXE1/EXE2/EXE3) or [Vol. 2](https://store.steampowered.com/app/1798020/) (EXE4/EXE5/EXE6) on Steam. For EXEOSS, use your own Japanese DS cartridge dump.
+1. Use [Mega Man Battle Network Legacy Collection Vol. 1](https://store.steampowered.com/app/1798010/) (EXE1/EXE2/EXE3) or [Vol. 2](https://store.steampowered.com/app/1798020/) (EXE4/EXE5/EXE6) on Steam. For EXE4.5 or EXEOSS, use your own Japanese cartridge dump (GBA or DS, respectively).
    **saito** extracts graphics and sound directly from your legal copy at launch. No game ROMs or copyrighted assets are included.
 2. Download a build from [masuexe/saito Releases](https://github.com/masuexe/saito/releases), or build from source below.
-3. Point **saito** to your `exe` folder or select the EXEOSS `.nds` file. You can keep both sources configured.
+3. On the startup screen or under **Settings → Game assets**, select your `exe` folder, EXE4.5 `.gba` file or EXEOSS `.nds` file. You can keep multiple sources configured.
 
-For extra music and battle backgrounds, open **Settings → Game assets** and select an original Japanese cartridge dump in each game’s row. Both can be loaded at once. EXE4.5 (`BR4J`) adds 39 tracks and 7 backgrounds. Battle Chip GP (`A89J`) adds 16 tracks and 3 backgrounds. The GP title track is preview-only. These imports leave the playable game list unchanged.
+EXE4.5 adds 39 tracks and 7 backgrounds. You can also select a Japanese Battle Chip GP (`A89J`) dump for 16 tracks and 3 backgrounds. GP remains a media source only. Its title track is preview-only.
 
 In **Practice**, choose a background and let the music follow it, or pick one of the three battle themes from each game. To use another looping track in Practice, star it in the **Music Library**. Each imported game has its own tab there.
 
@@ -46,6 +46,12 @@ Both players should install the same release (v0.21.0 or later) and select the `
 The GBA game covers 12 link arenas, four armor choices, 176 folder chips and 36 Program Advances with 82 recipes. Simplified Chinese chip names match Legacy Collection Vol. 1.
 
 You can also import a US or Japanese EXE1 GBA `.sav` or select an external save folder. The client reads the equipped armor and 30 folder slots, preserving their order. Unrecognized chips or invalid codes leave editable gaps. Battles use 1,000 HP and level 5 for all three Buster stats. Editing an external build creates a local `.saitotactic` copy and leaves the save untouched. Choose **Export as .sav** to create a Japanese GBA save with your folder and armor using [Trill’s completed save](crates/exe1-compat/templates/README.md).
+
+### EXE4.5
+
+Starting with v0.25.0, select **EXE4.5 (.gba)** on the startup screen or in **Settings → Game assets** to play *Rockman EXE 4.5 Real Operation* with the Japanese GBA image (`BR4J`) alone. If you already selected it for music and backgrounds, you can use the same file.
+
+Choose one of 21 NetNavis and build a folder, or import an original BR4J `.sav`. Try **Practice** to learn how to give orders in the Tactics window and send chips during battle. For online play, both players should use the same release.
 
 ### EXEOSS
 
@@ -73,11 +79,12 @@ Esc opens the menu during a battle. Everything can be rebound in Settings.
 
 ## Building from source
 
-You need Rust (stable, edition 2024), CMake (for SDL), and Legacy Collection Vol. 1 / Vol. 2.
+You need Rust (stable, edition 2024) and CMake (for SDL). To play, use one of the game sources listed above. The flags below enable the same games as the official builds.
 
 ```sh
 git clone https://github.com/masuexe/saito.git
 cd saito
+export SAITO_ENABLE_EXE1=1 SAITO_ENABLE_OSS=1 SAITO_ENABLE_EXE45=1
 cargo run --release -p saito --bin saito
 ```
 
