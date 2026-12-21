@@ -319,7 +319,7 @@ fn tactics_strings(lang: Option<&str>) -> TacticsStrings<'static> {
         Some(l) if l.starts_with("zh") => TacticsStrings {
             target_prompt: ["要攻击", "哪个敌人？"],
             distance_prompt: ["与敌人的", "距离是？"],
-            opponent_prompt: ["对手正在变更作战中", "我们是不是也要变更作战呢？"],
+            opponent_prompt: ["对手正在调整作战策略", "我们是不是也要调整呢？"],
             yes: "确定",
             no: "取消",
         },
@@ -1433,7 +1433,7 @@ mod tests {
             let frame = renderer.render(b, [None, None]);
             assert!(!frame.pixels.is_empty(), "{name}: rendered frame must be non-empty");
             if name == "tactics_waiting_sharp" {
-                assert!(frame.text.iter().any(|item| item.text == "战术变更中…" && item.rect.y == 32));
+                assert!(frame.text.iter().any(|item| item.text == "战术调整中…" && item.rect.y == 32));
             } else if name.ends_with("_sharp") {
                 if name == "rockman_deleted_sharp" {
                     assert!(frame.text.iter().any(|item| item.text == "ROCKMAN DELETED"));
@@ -2545,7 +2545,7 @@ mod tests {
         let mut aqua = b.clone();
         aqua.stats[0].navi = content.defs.navi_by_key("aquaman").unwrap();
         let question = renderer.render(&aqua, [None, None]);
-        assert!(question.text.iter().any(|t| t.text == "我们也要变更吧漂？"));
+        assert!(question.text.iter().any(|t| t.text == "我们也要调整吧漂？"));
         dump(&mut renderer, &aqua, "zh_aquaman_opponent");
         let prompt = renderer.render(&b, [None, None]);
         let strings = tactics_strings(Some("zh-Hans"));
