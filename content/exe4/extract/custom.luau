@@ -163,7 +163,8 @@ local function layout(corners: { { { any } } }): CustomLayout
         detail_blank = 7,
         empty_palette = 9,
         ok_cursor = { x = 0x58, y = 0x70, corners = corners },
-        regular = { 1, 100 },
+        -- Original ROM (0x0801EF28) places this at (1, 100), 1 px left of slot 0; align to (2, 100) like the other games.
+        regular = { 2, 100 },
         column_columns = { 11, 14 },
         column_row = 3,
         form_names_at = { 1, 1 },
