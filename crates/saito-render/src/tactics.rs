@@ -640,6 +640,11 @@ pub(crate) fn draw_control_part(text: &mut TextSink, tag: u32, part: &mut Sprite
     let drawn = crate::shapes::drawn(d, |_, c| part.palette[c as usize], (part.hflip, part.vflip), None);
     let mut item = crate::shapes::item(drawn, (part.x, part.y), (part.width.into(), part.height.into()));
     item.fine = fine;
+    let x0 = part.x + fine.0.div_euclid(65536);
+    let y0 = part.y + fine.1.div_euclid(65536);
+    let x1 = part.x + i32::from(part.width) + (fine.0 + 65535).div_euclid(65536);
+    let y1 = part.y + i32::from(part.height) + (fine.1 + 65535).div_euclid(65536);
+    item.clip = Rect::new(x0, y0, x1 - x0, y1 - y0);
     text.push(Plane::Sprite(tag), item);
     part.tiles = &BLANK;
     part.first_tile = 0;
@@ -2847,5 +2852,55 @@ mod tests {
         }
         assert_eq!(level_at(&mut renderer, &b, 180, 96), 0);
         assert_eq!(level_at(&mut renderer, &b, 140, 72), 30);
+    }
+
+    #[test]
+    fn draw_control_part_expands_clip_for_subpixel_fine_offset() {
+        use crate::textlayer::Enhancements;
+        use crate::vfont::{TextRenderer, VectorFont};
+
+        let drawing = saito_assets::shapes::from_svg(
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 16 32\">\
+             <rect x=\"0\" y=\"0\" width=\"16\" height=\"1\" data-color=\"2\"/>\
+             <rect x=\"0\" y=\"1\" width=\"16\" height=\"30\" data-color=\"1\"/>\
+             <rect x=\"0\" y=\"31\" width=\"16\" height=\"1\" data-color=\"2\"/>\
+             </svg>",
+        )
+        .unwrap();
+        let mut pal = [0u16; 16];
+        pal[1] = 0x03E0; // bright green
+        pal[2] = 0x0260; // dark green rim
+        let tiles = Tiles { pixels: vec![0; 8 * Tiles::TILE] };
+
+        let run = |fine: objects::Fine| {
+            let mut text = TextSink::new(Enhancements::ALL, None);
+            let mut part = sprite_part(&tiles, 0, (40, 20), (16, 32), pal, false);
+            let tag = text.tag();
+            draw_control_part(&mut text, tag, &mut part, &drawing, fine);
+            text.into_items().pop().unwrap().1
+        };
+
+        // Zero fine keeps the exact sprite rect as clip.
+        assert_eq!(run((0, 0)).clip, Rect::new(40, 20, 16, 32));
+        // Negative half-pixel Y lift (as in real_op::draw_reticle) extends clip upward by 1px.
+        let shifted = run((0, -32768));
+        assert_eq!(shifted.clip, Rect::new(40, 19, 16, 33));
+        // Positive sub-pixel offsets extend right/bottom by 1px.
+        assert_eq!(run((32768, 32768)).clip, Rect::new(40, 20, 17, 33));
+
+        // Render `shifted` at 4x scale and confirm the top dark-green rim at y = 19.5..20.5 is intact.
+        let scale = 4usize;
+        let (cols, rows) = (240usize, 160usize);
+        let (out_w, out_h) = (cols * scale, rows * scale);
+        let place = crate::present::Placement::fit(cols, rows, out_w, out_h);
+        let depth = vec![u32::MAX; cols * rows];
+        let mut out = vec![0u32; out_w * out_h];
+        let mut tr = TextRenderer::new(std::sync::Arc::new(VectorFont::bundled()));
+        tr.draw(&[shifted], &depth, &place, &mut out, out_w);
+        let dark_green = crate::compose::to_rgb(pal[2]);
+        // At 4x scale, y = 19.5..20.5 maps to output rows 78..82; before the fix rows 78..80 were clipped.
+        for row in [78, 79, 80, 81] {
+            assert_eq!(out[row * out_w + 48 * scale], dark_green, "top rim clipped at output row {row}");
+        }
     }
 }
