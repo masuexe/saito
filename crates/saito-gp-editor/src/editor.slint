@@ -1,7 +1,7 @@
 import { Caption, Action } from "controls.slint";
 import { Manager, FileTask, FileRequest } from "files.slint";
-import { Inspector, InspectOp, InspectorData, SlotRow, PairRow, PanelData, LogRow } from "inspector.slint";
-export { FileTask, FileRequest, InspectOp, InspectorData, SlotRow, PairRow, PanelData, LogRow }
+import { Inspector, InspectOp, InspectorData, SlotRow, PairRow, TrialData, TrialRow, PanelData, LogRow } from "inspector.slint";
+export { FileTask, FileRequest, InspectOp, InspectorData, SlotRow, PairRow, TrialData, TrialRow, PanelData, LogRow }
 import { Theme } from "../../saito-ui/ui/theme.slint";
 import { ListView } from "std-widgets.slint";
 
@@ -508,6 +508,7 @@ export component Editor inherits Window {
         data: root.inspector; compact: root.compact;
         command(op,index) => {root.inspect(op,index,"");}
         apply-state(text,delta) => {root.inspect(InspectOp.apply-state,delta,text);}
+        submit(op,text) => {root.inspect(op,0,text);}
         close => {root.debugging = false;}
     }
     if root.managing: Manager {

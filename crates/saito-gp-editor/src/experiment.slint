@@ -1,5 +1,7 @@
 import { Theme } from "../../saito-ui/ui/theme.slint";
 import { Caption, Action } from "controls.slint";
+import { TrialPane } from "trial.slint";
+import { InspectOp, TrialData } from "inspect-types.slint";
 import { SlotRow } from "diagram.slint";
 
 export struct PairRow { left-first: bool, right-first: bool, skip: bool, reason: string }
@@ -78,9 +80,59 @@ component PathList inherits VerticalLayout {
     }
 }
 
+component WordPicker inherits VerticalLayout {
+    in property <bool> compact;
+    in property <string> word;
+    in property <[string]> presets;
+    in property <string> error;
+    callback apply(string, int);
+    callback preset(int);
+    spacing: root.compact ? 6px : 14px;
+    function apply-word(delta: int) {
+        root.apply(input.text, delta);
+        if root.error == "" { input.text = root.word; }
+    }
+
+    HorizontalLayout {
+        height: root.compact ? 24px : 30px;
+        Caption { text: "选槽前状态"; color: Theme.text; font-weight: 700; font-size: 18px; horizontal-stretch: 1; }
+        Caption { text: "16 位十六进制"; font-size: 13px; }
+    }
+    HorizontalLayout {
+        height: root.compact ? 36px : 44px; spacing: 6px;
+        Rectangle {
+            horizontal-stretch: 1; background: Theme.inset;
+            border-color: input.has-focus ? Theme.cursor : Theme.slot-border;
+            border-width: 1px; border-radius: 6px; clip: true;
+            input := TextInput {
+                x: 10px; width: parent.width - 20px; height: parent.height;
+                text: root.word; color: Theme.text; font-size: 18px;
+                single-line: true; vertical-alignment: center;
+                accepted => { root.apply-word(0); }
+            }
+        }
+        Action { label: "应用"; active: true; width: 70px; clicked => {root.apply-word(0);} }
+        for amount in [-1, 1]: Action {
+            width: 56px; label: amount == 1 ? "+1" : "−1";
+            clicked => { root.apply-word(amount); }
+        }
+    }
+    HorizontalLayout {
+        height: root.compact ? 34px : 38px; spacing: 6px;
+        for word[i] in root.presets: Action {
+            label: "T" + (i + 1) + "  " + word;
+            active: root.word == word;
+            clicked => { root.preset(i); input.text = root.word; }
+        }
+    }
+}
+
 export component ExperimentPane inherits Rectangle {
     in property <bool> compact;
-    private property <bool> compare: true;
+    in property <int> page;
+    callback select-page(int);
+    in property <TrialData> trial;
+    callback submit(InspectOp, string);
     in property <[PairRow]> pairs;
     in property <string> word;
     in property <[string]> presets;
@@ -90,52 +142,25 @@ export component ExperimentPane inherits Rectangle {
     callback apply(string, int);
     callback preset(int);
 
-    function submit(delta: int) {
-        root.apply(input.text, delta);
-        if root.error == "" { input.text = root.word; }
-    }
-
     VerticalLayout {
         padding: root.compact ? 10px : 18px;
         spacing: root.compact ? 6px : 14px;
         HorizontalLayout {
-            height: root.compact ? 24px : 30px;
-            Caption { text: "选槽前状态"; color: Theme.text; font-weight: 700; font-size: 18px; horizontal-stretch: 1; }
-            Caption { text: "16 位十六进制"; font-size: 13px; }
-        }
-        HorizontalLayout {
-            height: root.compact ? 36px : 44px; spacing: 6px;
-            Rectangle {
-                horizontal-stretch: 1; background: Theme.inset;
-                border-color: input.has-focus ? Theme.cursor : Theme.slot-border;
-                border-width: 1px; border-radius: 6px; clip: true;
-                input := TextInput {
-                    x: 10px; width: parent.width - 20px; height: parent.height;
-                    text: root.word; color: Theme.text; font-size: 18px;
-                    single-line: true; vertical-alignment: center;
-                    accepted => { root.submit(0); }
-                }
-            }
-            Action { label: "应用"; active: true; width: 70px; clicked => {root.submit(0);} }
-            for amount in [-1, 1]: Action {
-                width: 56px; label: amount == 1 ? "+1" : "−1";
-                clicked => { root.submit(amount); }
-            }
-        }
-        HorizontalLayout {
-            height: root.compact ? 34px : 38px; spacing: 6px;
-            for word[i] in root.presets: Action {
-                label: "T" + (i + 1) + "  " + word;
-                active: root.word == word;
-                clicked => { root.preset(i); input.text = root.word; }
-            }
-        }
-        HorizontalLayout {
             height: 34px; spacing: 6px;
-            Action { label: "先手预测"; active: root.compare; clicked => {root.compare = true;} }
-            Action { label: "选槽明细"; active: !root.compare; clicked => {root.compare = false;} }
+            for title[i] in ["先手预测", "选槽明细", "逐步推演"]: Action {
+                label: title; active: root.page == i; clicked => { root.select-page(i); }
+            }
         }
-        if root.compare: VerticalLayout {
+        if root.page == 2: TrialPane {
+            data: root.trial; compact: root.compact; error: root.error;
+            submit(op,text) => { root.submit(op,text); }
+        }
+        if root.page != 2: WordPicker {
+            compact: root.compact; word: root.word; presets: root.presets; error: root.error;
+            apply(text,delta) => {root.apply(text,delta);}
+            preset(i) => {root.preset(i);}
+        }
+        if root.page == 0: VerticalLayout {
             vertical-stretch: 1; spacing: root.compact ? 5px : 9px;
             for pair[i] in root.pairs: Rectangle {
                 background: Theme.inset; border-radius: 7px;
@@ -159,7 +184,7 @@ export component ExperimentPane inherits Rectangle {
                 }
             }
         }
-        if !root.compare: PathList { slots: root.left; compact: root.compact; }
-        if !root.compare: PathList { slots: root.right; compact: root.compact; opponent: true; }
+        if root.page == 1: PathList { slots: root.left; compact: root.compact; }
+        if root.page == 1: PathList { slots: root.right; compact: root.compact; opponent: true; }
     }
 }

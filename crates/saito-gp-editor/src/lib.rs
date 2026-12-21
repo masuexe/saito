@@ -8,7 +8,7 @@ use files::Draft;
 use slint::{CloseRequestResponse, ComponentHandle, ModelRc, VecModel};
 use std::{cell::RefCell, collections::BTreeMap, env, fs, path::PathBuf, rc::Rc};
 
-slint::slint! { export { Editor, Card, FileTask, FileRequest, InspectOp, InspectorData, SlotRow, PairRow, PanelData, LogRow } from "editor.slint"; }
+slint::slint! { export { Editor, Card, FileTask, FileRequest, InspectOp, InspectorData, SlotRow, PairRow, TrialData, TrialRow, PanelData, LogRow } from "editor.slint"; }
 
 fn reason(error: Error) -> String {
     match error {
