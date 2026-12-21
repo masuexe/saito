@@ -87,7 +87,12 @@ impl<'a> SpriteList<'a> {
     /// [`insert_group`](Self::insert_group), each part with its [`Fine`]
     /// offset.
     pub fn insert_placed_group(&mut self, group: Vec<(usize, i32, SpritePart<'a>, Fine)>) {
-        self.insert_placed_group_budgeted(group.into_iter().map(|(l, b, p, f)| (l, b, p, f, false)).collect(), |_, _, _| {});
+        self.insert_tagged_group(group, None);
+    }
+
+    /// Keep a drawing with its whole group, including the hardware admission check.
+    pub(crate) fn insert_tagged_group(&mut self, group: Vec<(usize, i32, SpritePart<'a>, Fine)>, tag: Option<u32>) {
+        self.insert_placed_group_budgeted(group.into_iter().map(|(l, b, p, f)| (l, b, p, f, false)).collect(), tag, |_, _, _| {});
     }
 
     /// Like [`insert_placed_group`](Self::insert_placed_group), but parts marked
@@ -98,6 +103,7 @@ impl<'a> SpriteList<'a> {
     fn insert_placed_group_budgeted(
         &mut self,
         group: Vec<(usize, i32, SpritePart<'a>, Fine, bool)>,
+        tag: Option<u32>,
         mut on_admit: impl FnMut(usize, i32, &SpritePart<'a>),
     ) {
         let gba_parts = group.iter().filter(|(_, _, _, _, extra)| !*extra).count();
@@ -110,7 +116,7 @@ impl<'a> SpriteList<'a> {
             }
             let part = self.clipped(part);
             on_admit(layer, bucket, &part);
-            self.layers[layer][bucket as usize].push((part, None, fine));
+            self.layers[layer][bucket as usize].push((part, tag, fine));
             if !extra {
                 self.count += 1;
             }
@@ -1049,7 +1055,7 @@ pub(crate) fn queue_objects_with_masks<'a>(
             } else {
                 None
             };
-            list.insert_placed_group_budgeted(group, |layer, bucket, sprite| {
+            list.insert_placed_group_budgeted(group, None, |layer, bucket, sprite| {
                 let Some(target) = mask_owner else { return };
                 if layer == 3 {
                     return;

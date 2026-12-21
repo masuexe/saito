@@ -1,7 +1,7 @@
 //! Controller 3's battlefield reticle and chip selector. A single console uses BR4J's bottom row.
 //! Both consoles share the field, so each gets a column below its own HP.
 
-use super::{BLANK_BOX, FIELD_LAYER, FRONT_LAYER, HudState, block, name_glyphs, on_screen, result_started};
+use super::{BLANK_BOX, FIELD_LAYER, HudState, block, name_glyphs, on_screen, result_started};
 use crate::audit::Problems;
 use crate::compose::{Anchor, Layer, SpritePart};
 use crate::fonts;
@@ -51,7 +51,15 @@ const BONUS_OFFSETS: [(i8, i8); 23] = [
 
 // BR4J actor 0x82 (0x080B401C / 0x080B4052). Each console sees its own
 // committed target. Both consoles use the same field projection in spectator mode.
-pub(super) fn draw_reticle<'a>(b: &Battle, assets: &'a Bundle, side: u8, view: &View, list: &mut SpriteList<'a>) {
+pub(super) fn draw_reticle<'a>(
+    b: &Battle,
+    assets: &'a Bundle,
+    side: u8,
+    view: &View,
+    smooth: crate::smooth::Smooth,
+    list: &mut SpriteList<'a>,
+    text: &mut TextSink,
+) {
     let other = side ^ 1;
     if b.round.battle_time == 0 || b.is_battle_over() || !b.sees(side, other) {
         return;
@@ -71,7 +79,7 @@ pub(super) fn draw_reticle<'a>(b: &Battle, assets: &'a Bundle, side: u8, view: &
     let pos = (o.pos.x, o.pos.y, o.pos.z.wrapping_add(lift));
     let p = project(pos, view);
     let fine = project_fine(pos, view);
-    let Some(sheet) = assets.sprite(0x10, 0x55) else { return };
+    let Some(sheet) = assets.real_op_reticle() else { return };
     let Some(frames) = sheet.animations.first() else { return };
     let Some(frame) = frames.get(sheet.frame_index(0, b.round.battle_time, true)) else { return };
     let Some((parts, tiles, palettes)) = crate::lookups::frame_parts(sheet, frame) else { return };
@@ -80,21 +88,32 @@ pub(super) fn draw_reticle<'a>(b: &Battle, assets: &'a Bundle, side: u8, view: &
     // Adding 20 to both Y and Z puts the ring in front without moving it on screen.
     let bucket = p.ground + 20 + 0x40 + 2;
     list.anchor = Anchor::CENTER;
+    // Both halves use the same 16x32 tiles, overlapping by one column.
+    // Follow the sheet's tileset sequence (0, 1, 2, 1), including its return stroke.
+    let drawing = assets.hud.tactics.as_ref()
+        .and_then(|t| t.shapes.lock_on.get(frame.tileset as usize))
+        .filter(|_| text.draws_shapes() && parts.iter().all(|p| (p.tile, p.width, p.height) == (0, 16, 32)));
+    let tag = drawing.map(|_| text.tag());
+    text.anchor = list.anchor;
     let group = parts
         .iter()
         .map(|part| {
             let x = p.x + i32::from(part.x);
             let y = p.y + i32::from(part.y);
-            let sprite = SpritePart {
+            let mut sprite = SpritePart {
                 first_tile: part.tile as usize,
                 hflip: part.hflip,
                 vflip: part.vflip,
                 ..block(tiles, part.width, part.height, palette, x, y)
             };
+            if let (Some(d), Some(tag)) = (drawing, tag) {
+                let offset = if smooth.on { (fine.x, fine.y) } else { (0, 0) };
+                crate::tactics::draw_control_part(text, tag, &mut sprite, d, offset);
+            }
             (2, bucket, sprite, (fine.x, fine.y))
         })
         .collect();
-    list.insert_placed_group(group);
+    list.insert_tagged_group(group, tag);
 }
 
 // BR4J 0x08016570 checks the confirmed hand, independent of the three selectable chips.
@@ -279,7 +298,7 @@ pub(crate) fn draw<'a>(
             column_mark(layer, x, y, seat.mirrored(), selected);
             drew_foreground = true;
         } else if selected {
-            cursor(bar, list, x, state.real_op_tick / 6);
+            cursor(bar, hud.tactics.as_ref(), list, text, x, state.real_op_tick / 6);
         }
         if drawn_plate.is_some() && drew_foreground && let Some((_, item)) = text.since(mark).next() {
             crate::tactics::keep_foreground(item, layer, y);
@@ -311,20 +330,32 @@ pub(crate) fn draw<'a>(
 }
 
 // BR4J 0x080164CC. Three top frames and two end frames run in parallel.
-fn cursor<'a>(bar: &'a RealOpBar, list: &mut SpriteList<'a>, x: i32, phase: u8) {
+fn cursor<'a>(
+    bar: &'a RealOpBar,
+    tactics: Option<&saito_assets::TacticsScreen>,
+    list: &mut SpriteList<'a>,
+    text: &mut TextSink,
+    x: i32,
+    phase: u8,
+) {
     let pal = bar.cursor_palette;
+    let (arrow, sides) = (phase as usize % 3, phase as usize % 2);
     let top = SpritePart {
         priority: 0,
-        first_tile: 8 * (phase as usize % 3),
+        first_tile: 8 * arrow,
         ..block(&bar.cursor_top, 32, 16, pal, x + 24, ROW_Y - 16)
     };
     let cap = |dx, hflip| SpritePart {
         priority: 0,
         hflip,
-        first_tile: 2 * (phase as usize % 2),
+        first_tile: 2 * sides,
         ..block(&bar.cursor_sides, 8, 16, pal, x + dx, ROW_Y)
     };
-    list.insert_at(FRONT_LAYER, 3, vec![top, cap(0, false), cap(72, true)]);
+    // Direct inserts go to the front. Keep the original order even at the sprite limit.
+    let ends = tactics.and_then(|t| t.shapes.cursor_sides.get(sides));
+    crate::tactics::control(list, text, 3, cap(72, true), ends);
+    crate::tactics::control(list, text, 3, cap(0, false), ends);
+    crate::tactics::control(list, text, 3, top, tactics.and_then(|t| t.shapes.cursor_top.get(arrow)));
 }
 
 // Keep the selection inside its row. Color follows screen position even
@@ -417,7 +448,8 @@ mod tests {
         let mut state = HudState::default();
         for tick in 0..=36 {
             let mut list = SpriteList::default();
-            cursor(&bar, &mut list, 80, state.real_op_tick / 6);
+            let mut text = TextSink::new(crate::textlayer::Enhancements::NONE, None);
+            cursor(&bar, None, &mut list, &mut text, 80, state.real_op_tick / 6);
             let parts = list.into_parts();
             assert_eq!(parts.len(), 3);
             assert_eq!((parts[0].x, parts[0].y, parts[0].first_tile), (104, 128, tick / 6 % 3 * 8));

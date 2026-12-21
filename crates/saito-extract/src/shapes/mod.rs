@@ -439,8 +439,9 @@ pub fn read(bundle: &mut Bundle, drawings: &Drawings, banner_name: &dyn Fn(usize
         }
         let (shapes, frame, box_frame) = hud_shapes(&bundle.hud, &mut sh, &mut |p| problems.push(p));
         bundle.hud.shapes = shapes;
-        if let Some(t) = &mut bundle.hud.tactics {
-            *t.shapes = tactics_shapes(t, &bundle.custom, bundle.hud.real_op_bar.as_ref(), &mut sh);
+        if let Some(t) = &bundle.hud.tactics {
+            let shapes = tactics_shapes(t, bundle, &mut sh);
+            *bundle.hud.tactics.as_mut().unwrap().shapes = shapes;
         }
         bundle.hud.mugshot_frame = frame;
         bundle.hud.mugshot_box_frame = box_frame;
@@ -462,6 +463,8 @@ pub struct Views {
     controls: saito_assets::Palette,
     card: saito_assets::Palette,
     hand: saito_assets::Palette,
+    hand_cursor: saito_assets::Palette,
+    lock_on: saito_assets::Palette,
     banner: saito_assets::Palette,
     waiting: saito_assets::Palette,
     gauge: saito_assets::Palette,
@@ -489,6 +492,8 @@ impl Views {
             controls: h.tactics.as_ref().map(|t| t.obj_palette).unwrap_or_default(),
             card: h.tactics.as_ref().map(|t| t.chip_card_palettes[0]).unwrap_or_default(),
             hand: h.real_op_bar.as_ref().map(|bar| bar.palette).unwrap_or_default(),
+            hand_cursor: h.real_op_bar.as_ref().map(|bar| bar.cursor_palette).unwrap_or_default(),
+            lock_on: bundle.real_op_reticle().and_then(|s| s.palette_sets.first()?.first()).copied().unwrap_or_default(),
             banner: h.banner_palette,
             waiting: h.waiting_palette,
             gauge: h.gauge_palette,
@@ -524,6 +529,8 @@ impl Views {
             "tactics/card" => self.card[k],
             n if n.starts_with("tactics/emblem-") => self.emblems.get(&n["tactics/emblem-".len()..]).unwrap_or(&self.cursor)[k],
             n if n.starts_with("tactics/element-") => self.element[k],
+            n if n.starts_with("tactics/cursor-") => self.hand_cursor[k],
+            n if n.starts_with("tactics/lock-on-") => self.lock_on[k],
             n if n.starts_with("tactics/hand-") => self.hand[k],
             n if n.starts_with("tactics/") => self.controls[k],
             n if n.starts_with("banner") => self.banner[k],
@@ -597,7 +604,8 @@ fn banner_grid(b: &saito_assets::BannerLayout) -> Option<Grid> {
     Some(c.grid())
 }
 
-fn tactics_shapes(t: &saito_assets::TacticsScreen, custom: &CustomScreen, bar: Option<&saito_assets::RealOpBar>, sh: &mut Shaper) -> saito_assets::shapes::TacticsShapes {
+fn tactics_shapes(t: &saito_assets::TacticsScreen, bundle: &Bundle, sh: &mut Shaper) -> saito_assets::shapes::TacticsShapes {
+    let custom = &bundle.custom;
     use saito_assets::{TacticsScreen as T, shapes::TacticsShapes};
     let mut s = TacticsShapes::default();
     let mut panel = |name: &str, tiles: &Tiles, map: &[MapEntry], cols: usize, rows: std::ops::Range<usize>| {
@@ -635,15 +643,21 @@ fn tactics_shapes(t: &saito_assets::TacticsScreen, custom: &CustomScreen, bar: O
         }
     }
     s.reticle = sh.tiles("tactics/reticle", &t.reticle, 0, 2, 2);
-    let mut frames = |name: &str, tiles: &Tiles, side: usize, count: usize| {
-        all((0..count).map(|i| sh.tiles(&format!("tactics/{name}-{i}"), tiles, i * side * side, side, side)).collect())
+    let mut frames = |name: &str, tiles: &Tiles, w: usize, h: usize, count: usize| {
+        all((0..count).map(|i| sh.tiles(&format!("tactics/{name}-{i}"), tiles, i * w * h, w, h)).collect())
     };
-    s.target_cursor = frames("target-cursor", &t.target_cursor, 2, 3);
-    s.distance_cursor = frames("distance-cursor", &t.distance_cursor, 2, 3);
-    s.chip_arrow = frames("chip-arrow", &t.chip_arrow, 2, 2);
-    s.scroll = frames("scroll", &t.scroll_arrows, 1, 2);
-    if let Some(bar) = bar {
-        s.hand = all((0..2).map(|i| sh.tiles(&format!("tactics/hand-{i}"), &bar.frames[0], 20 * i, 10, 2)).collect());
+    s.target_cursor = frames("target-cursor", &t.target_cursor, 2, 2, 3);
+    s.distance_cursor = frames("distance-cursor", &t.distance_cursor, 2, 2, 3);
+    s.chip_arrow = frames("chip-arrow", &t.chip_arrow, 2, 2, 2);
+    s.scroll = frames("scroll", &t.scroll_arrows, 1, 1, 2);
+    if let Some(bar) = &bundle.hud.real_op_bar {
+        s.hand = frames("hand", &bar.frames[0], 10, 2, 2);
+        s.cursor_top = frames("cursor-top", &bar.cursor_top, 4, 2, 3);
+        s.cursor_sides = frames("cursor-sides", &bar.cursor_sides, 1, 2, 2);
+        if let Some(sheet) = bundle.real_op_reticle() {
+            s.lock_on = all(sheet.tilesets.iter().enumerate()
+                .map(|(i, tiles)| sh.tiles(&format!("tactics/lock-on-{i}"), tiles, 0, 2, 4)).collect());
+        }
     }
     // BR4J has thirteen distinct icon families. Its remaining entries
     // repeat the last (neutral) icon.

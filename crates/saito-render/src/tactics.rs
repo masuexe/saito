@@ -578,20 +578,25 @@ fn draw_map_row(tiles: &Tiles, map: &[saito_assets::MapEntry], row: usize, cols:
 
 // Retain the sprite's place in the OAM queue, so a vector cursor has
 // exactly the same priority, clip and anchor as the pixel cursor.
-fn control<'a>(list: &mut SpriteList<'a>, text: &mut TextSink, bucket: usize, mut part: SpritePart<'a>, drawing: Option<&Drawing>) {
-    static BLANK: std::sync::LazyLock<Tiles> = std::sync::LazyLock::new(|| Tiles { pixels: vec![0; 4 * Tiles::TILE] });
+pub(crate) fn control<'a>(list: &mut SpriteList<'a>, text: &mut TextSink, bucket: usize, mut part: SpritePart<'a>, drawing: Option<&Drawing>) {
     let Some(d) = drawing.filter(|_| text.draws_shapes()) else {
         list.insert_at(FRONT_LAYER, bucket, vec![part]);
         return;
     };
     let tag = text.tag();
-    let drawn = crate::shapes::drawn(d, |_, c| part.palette[c as usize], (part.hflip, part.vflip), None);
-    let item = crate::shapes::item(drawn, (part.x, part.y), (part.width.into(), part.height.into()));
     text.anchor = list.anchor;
+    draw_control_part(text, tag, &mut part, d, (0, 0));
+    list.insert_tagged(FRONT_LAYER, bucket, vec![part], Some(tag));
+}
+
+pub(crate) fn draw_control_part(text: &mut TextSink, tag: u32, part: &mut SpritePart, d: &Drawing, fine: objects::Fine) {
+    static BLANK: std::sync::LazyLock<Tiles> = std::sync::LazyLock::new(|| Tiles { pixels: vec![0; 8 * Tiles::TILE] });
+    let drawn = crate::shapes::drawn(d, |_, c| part.palette[c as usize], (part.hflip, part.vflip), None);
+    let mut item = crate::shapes::item(drawn, (part.x, part.y), (part.width.into(), part.height.into()));
+    item.fine = fine;
     text.push(Plane::Sprite(tag), item);
     part.tiles = &BLANK;
     part.first_tile = 0;
-    list.insert_tagged(FRONT_LAYER, bucket, vec![part], Some(tag));
 }
 
 /// Draw the animated idle portrait (`BR4J 0x08020AB2` sets animation 1; `0x08020B08`
@@ -1301,7 +1306,8 @@ mod tests {
         let art = tactics.shapes.clone();
         assert_eq!(tactics.chip_card_font.glyph_size(), (8, 16));
         assert_eq!(art.emblems.len(), 21);
-        assert_eq!(art.drawings().count(), 52);
+        assert_eq!((art.cursor_top.len(), art.cursor_sides.len(), art.lock_on.len()), (3, 2, 3));
+        assert_eq!(art.drawings().count(), 60);
         assert!(art.damage.is_some());
         let shows = |f: &crate::render::Frame, d: &Drawing| {
             f.text.iter().any(|item| item.drawn.as_ref().is_some_and(|drawn| drawn.pieces.iter().any(|p| p.drawing.hash == d.hash)))
@@ -1963,6 +1969,35 @@ mod tests {
             assert!(single.text.iter().any(|t| t.text == "萝露" && t.rect == Rect::new(8, 144, 64, 16)));
             assert!(!single.text.iter().any(|t| t.text == "布鲁斯"));
             dump(&mut renderer, &live, "real_op_row");
+            assert!(!art.cursor_top.iter().chain(&art.cursor_sides).chain(&art.lock_on).any(|d| shows(&single, d)));
+
+            // One complete cycle of the arrow, end caps and mirrored battlefield ring.
+            renderer.set_enhancements(hd, Some(vfont.clone()));
+            let saved = std::mem::take(&mut renderer.hud_state);
+            let mut animated = live.clone();
+            for phase in 0..12 {
+                animated.round.battle_time = 1 + phase as u32 * 6;
+                let frame = renderer.render(&animated, [None, None]);
+                let check = |drawing: &Drawing, x: i32, y: i32, flip: bool| {
+                    assert!(frame.text.iter().any(|item| {
+                        item.rect.x == x && item.rect.y == y && item.drawn.as_ref().is_some_and(|d|
+                            d.pieces.iter().any(|p| p.drawing.hash == drawing.hash && p.flip == (flip, false)))
+                    }), "missing control at ({x}, {y}) in phase {phase}");
+                };
+                check(&art.cursor_top[phase % 3], 104, 128, false);
+                check(&art.cursor_sides[phase % 2], 80, 144, false);
+                check(&art.cursor_sides[phase % 2], 152, 144, true);
+                let half = &art.lock_on[[0, 1, 2, 1][phase % 4]];
+                check(half, 164, 73, false);
+                check(half, 179, 73, true);
+                assert!(ring(&frame).is_empty(), "pixel ring under vector reticle");
+                for _ in 0..6 {
+                    renderer.hud_state.tick(&animated, 0);
+                }
+            }
+            dump(&mut renderer, &live, "real_op_row_hud");
+            renderer.hud_state = saved;
+            renderer.set_enhancements(Enhancements { text: true, fill: true, ..Enhancements::NONE }, Some(vfont.clone()));
             assert_eq!(renderer.real_op_row(), Some(Rect::new(0, 144, 240, 16)));
             renderer.size = crate::compose::Size::new(320, 200);
             renderer.render(&live, [None, None]);
