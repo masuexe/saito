@@ -2,6 +2,37 @@ import { Theme } from "../../saito-ui/ui/theme.slint";
 import { Caption, Action } from "controls.slint";
 import { SlotRow } from "diagram.slint";
 
+export struct PairRow { left-first: bool, right-first: bool, skip: bool, reason: string }
+
+component Contestant inherits HorizontalLayout {
+    in property <SlotRow> slot;
+    in property <bool> opponent;
+    in property <bool> compact;
+    spacing: 6px;
+    Caption {
+        text: (root.opponent ? "对手 " : "我方 ") + root.slot.label;
+        width: 54px; color: root.opponent ? Theme.secondary : Theme.cursor;
+        font-weight: 600; font-size: root.compact ? 13px : 15px;
+    }
+    Rectangle {
+        width: root.compact ? 17px : 24px;
+        if root.slot.icon.width > 0: Image {
+            source: root.slot.icon; image-rendering: pixelated;
+            width: min(parent.width, parent.height); height: self.width;
+        }
+    }
+    Caption {
+        text: root.slot.name == "" ? "空槽" : root.slot.name;
+        font-size: root.compact ? 13px : 15px; horizontal-stretch: 1;
+        color: root.slot.name == "" ? Theme.dim : Theme.text;
+    }
+    Caption { text: root.slot.name == "" ? "" : root.slot.element + "属性"; font-size: 13px; }
+    Caption {
+        width: 60px; horizontal-alignment: right; font-weight: 600;
+        text: root.slot.name == "" ? "—" : "SP " + root.slot.sp;
+    }
+}
+
 component PathList inherits VerticalLayout {
     in property <[SlotRow]> slots;
     in property <bool> opponent;
@@ -49,6 +80,8 @@ component PathList inherits VerticalLayout {
 
 export component ExperimentPane inherits Rectangle {
     in property <bool> compact;
+    private property <bool> compare: true;
+    in property <[PairRow]> pairs;
     in property <string> word;
     in property <[string]> presets;
     in property <[SlotRow]> left;
@@ -97,8 +130,36 @@ export component ExperimentPane inherits Rectangle {
                 clicked => { root.preset(i); input.text = root.word; }
             }
         }
-        Rectangle { height: 1px; background: Theme.slot-border; }
-        PathList { slots: root.left; compact: root.compact; }
-        PathList { slots: root.right; compact: root.compact; opponent: true; }
+        HorizontalLayout {
+            height: 34px; spacing: 6px;
+            Action { label: "先手预测"; active: root.compare; clicked => {root.compare = true;} }
+            Action { label: "选槽明细"; active: !root.compare; clicked => {root.compare = false;} }
+        }
+        if root.compare: VerticalLayout {
+            vertical-stretch: 1; spacing: root.compact ? 5px : 9px;
+            for pair[i] in root.pairs: Rectangle {
+                background: Theme.inset; border-radius: 7px;
+                vertical-stretch: 1;
+                VerticalLayout {
+                    padding-left: 10px; padding-right: 10px;
+                    padding-top: root.compact ? 2px : 7px;
+                    padding-bottom: root.compact ? 2px : 7px;
+                    HorizontalLayout {
+                        spacing: 10px;
+                        Caption { text: "第 " + (i + 1) + " 对"; font-size: 13px; }
+                        Caption {
+                            text: pair.left-first ? "我方先手" : pair.right-first ? "对手先手" : pair.skip ? "跳过" : "待判定";
+                            color: pair.left-first ? Theme.cursor : pair.right-first ? Theme.secondary : Theme.muted;
+                            horizontal-stretch: 1; font-weight: 700; font-size: root.compact ? 15px : 17px;
+                        }
+                        Caption { text: pair.reason; font-size: 13px; }
+                    }
+                    Contestant { slot: root.left[i]; compact: root.compact; }
+                    Contestant { slot: root.right[i]; opponent: true; compact: root.compact; }
+                }
+            }
+        }
+        if !root.compare: PathList { slots: root.left; compact: root.compact; }
+        if !root.compare: PathList { slots: root.right; compact: root.compact; opponent: true; }
     }
 }

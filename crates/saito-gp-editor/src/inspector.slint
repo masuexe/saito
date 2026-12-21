@@ -2,9 +2,9 @@ import { Theme } from "../../saito-ui/ui/theme.slint";
 import { Caption, Action } from "controls.slint";
 import { ListView } from "std-widgets.slint";
 
-import { ExperimentPane } from "experiment.slint";
+import { ExperimentPane, PairRow } from "experiment.slint";
 import { Diagram, SlotRow } from "diagram.slint";
-export { SlotRow }
+export { SlotRow, PairRow }
 
 export enum InspectOp { open, manual, reference, experiment, preset, apply-state, baseline, swap, seek, use-left, use-right, advance, back, reset, mark, restore, opponent, mirror }
 export struct PanelData { caption: string, hp: int, previous-hp: int, rows: [SlotRow], path: [SlotRow] }
@@ -14,7 +14,7 @@ export struct LogRow {
 }
 export struct InspectorData {
     left: PanelData, right: PanelData, events: [LogRow],
-    experiment: bool, state-word: string, presets: [string],
+    experiment: bool, pairs: [PairRow], state-word: string, presets: [string],
     swapped: bool, turn-starts: [int], difference: int, comparison: string,
     sample: bool, finished: bool, mirroring: bool, selection: string, turn: int, frame: int, steps: int, mark: int, error: string,
 }
@@ -203,7 +203,7 @@ export component Inspector inherits Rectangle {
                 background: Theme.panel; border-radius: 12px;
                 if root.data.experiment: ExperimentPane {
                     compact: root.compact; word: root.data.state-word; error: root.data.error;
-                    presets: root.data.presets; left: root.data.left.path; right: root.data.right.path;
+                    presets: root.data.presets; pairs: root.data.pairs; left: root.data.left.path; right: root.data.right.path;
                     apply(text,delta) => {root.apply-state(text,delta);}
                     preset(i) => {root.act(InspectOp.preset,i);}
                 }
@@ -306,7 +306,7 @@ export component Inspector inherits Rectangle {
         Caption {
             height: 21px; color: root.data.error != "" ? Theme.bad : Theme.muted;
             text: root.data.error != "" ? root.data.error : root.data.experiment ?
-                "T1–T3 为实测状态   ·   路径保留空槽，不含 R／L   ·   仅预览选槽，不推断行动顺序或下一回合状态" : root.data.sample ?
+                "T1–T3 为实测状态   ·   按初始 HP 和 SP 逐对预测，空槽跳过   ·   不含蓄力射击、R／L 插入和中途破坏" : root.data.sample ?
                 (root.diagram ? "连线标出选槽路径，亮底为当前行动，圆点为本回合已出手" : "竖线标出选槽，外框为当前行动，底色为本回合已出手") + "   ·   按事件播放   ·   16 次计算，1 次实测，2 次换回合" : "点击槽位结算一次   ·   暗色芯片规则待验证   ·   重置后可更换对手   ·   调试不会修改构筑";
         }
     }

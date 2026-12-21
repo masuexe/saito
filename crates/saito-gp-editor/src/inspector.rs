@@ -1,6 +1,7 @@
 //! In-memory battle inspection. No writes to the draft, its history or SRAM.
 use super::{
-    Draft, Editor, FileTask, InspectOp, InspectorData, LogRow, PanelData, Session, SlotRow, files,
+    Draft, Editor, FileTask, InspectOp, InspectorData, LogRow, PairRow, PanelData, Session,
+    SlotRow, files,
 };
 use exegp_compat::{
     Catalog, Deck,
@@ -8,6 +9,7 @@ use exegp_compat::{
         Battle, Error, Input,
         Side::{self, Left, Right},
         Source, Step,
+        initiative::{self, Order, Reason, Record},
         sample::{self, Variant},
         selection::slot_paths,
     },
@@ -123,6 +125,24 @@ fn load_opponent(catalog: &Catalog, path: String) -> Result<(Deck, String), Stri
     Ok((deck, name))
 }
 
+fn pair_row(left: Record, right: Record, live: Option<u16>) -> PairRow {
+    let order = initiative::compare(left, right, live);
+    let (side, description) = match order {
+        Order::Skip => (None, "双方均不可用"),
+        Order::NeedsState => (None, "同速，需行动前状态"),
+        Order::Only(side) => (Some(side), "仅一方可用"),
+        Order::First(side, Reason::Element) => (Some(side), "属性优先"),
+        Order::First(side, Reason::Speed) => (Some(side), "SP 较高"),
+        Order::First(side, Reason::Tie) => (Some(side), "同速，按开局状态"),
+    };
+    PairRow {
+        left_first: side == Some(Left),
+        right_first: side == Some(Right),
+        skip: order == Order::Skip,
+        reason: description.into(),
+    }
+}
+
 struct SelectionExperiment {
     word: u16,
     rival: Option<(Deck, String)>,
@@ -200,7 +220,20 @@ impl SelectionExperiment {
             .map_or((s.deck, "镜像构筑"), |(deck, name)| {
                 (*deck, name.as_str())
             });
+        let record = |deck: Deck, slot: usize| {
+            s.catalog
+                .get(deck.slots()[slot])
+                .map(Record::from)
+                .unwrap_or_default()
+        };
+        let pairs = (0..3)
+            .map(|i| {
+                let live = (i == 0).then(|| initiative::opening_word(self.word));
+                pair_row(record(s.deck, left[i]), record(other, right[i]), live)
+            })
+            .collect::<Vec<_>>();
         InspectorData {
+            pairs: ModelRc::new(VecModel::from(pairs)),
             experiment: true,
             state_word: format!("0x{:04X}", self.word).into(),
             presets: ModelRc::new(VecModel::from(
@@ -445,6 +478,7 @@ fn slot_row(s: &Session, id: u8, label: String) -> SlotRow {
         ..Default::default()
     };
     if let Some(card) = s.cards.get(&id) {
+        row.element = card.element.clone();
         row.icon = card.icon.clone();
         row.name = card.name.clone();
         row.verified = s.catalog.get(id).is_some_and(|c| c.has_verified_effect());
@@ -586,6 +620,11 @@ mod tests {
         let first = act(Experiment, 0, "").unwrap();
         assert!(first.experiment && first.mirroring && !first.sample);
         assert_eq!(first.state_word, "0xE2EA");
+        assert_eq!(first.pairs.row_count(), 3);
+        assert!(first.pairs.row_data(0).unwrap().left_first);
+        assert!(first.pairs.row_data(1).unwrap().skip);
+        let flipped = act(ApplyState, 0, "0093").unwrap();
+        assert!(flipped.pairs.row_data(0).unwrap().right_first);
         let selected = |panel: &PanelData| {
             panel
                 .rows

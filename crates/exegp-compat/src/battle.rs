@@ -4,6 +4,7 @@
 //! SP determines an action here. See rockmanexe-reverse docs/exegp/notes/
 //! {ap-quantize,ap-quantize-predict,navi-ap,heal-raw,heal-ceiling}.md.
 
+pub mod initiative;
 pub mod sample;
 pub mod selection;
 
