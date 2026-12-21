@@ -135,6 +135,10 @@ pub struct TacticsShapes {
     pub chip_arrow: Vec<Drawing>,
     pub scroll: Vec<Drawing>,
     pub hand: Vec<Drawing>,
+    pub cursor_top: Vec<Drawing>,
+    pub cursor_sides: Vec<Drawing>,
+    /// One mirrored half per battlefield lock-on tileset.
+    pub lock_on: Vec<Drawing>,
     pub element_frame: Option<Drawing>,
     pub elements: Vec<Option<Drawing>>,
     pub damage: Option<crate::letters::Digits>,
@@ -151,6 +155,9 @@ impl TacticsShapes {
             .chain(&self.chip_arrow)
             .chain(&self.scroll)
             .chain(&self.hand)
+            .chain(&self.cursor_top)
+            .chain(&self.cursor_sides)
+            .chain(&self.lock_on)
             .chain(self.elements.iter().flatten())
     }
 }

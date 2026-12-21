@@ -78,6 +78,11 @@ impl Bundle {
             .map(|i| &self.sprites[i])
     }
 
+    /// Real Operation's in-battle lock-on, separate from the tactics menu pointer.
+    pub fn real_op_reticle(&self) -> Option<&SpriteSheet> {
+        self.sprite(0x10, 0x55)
+    }
+
     /// A background by id.
     pub fn background(&self, id: u8) -> Option<&Background> {
         self.backgrounds.get(id as usize).and_then(|b| b.as_ref())

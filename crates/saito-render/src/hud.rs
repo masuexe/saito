@@ -951,7 +951,7 @@ pub fn draw<'a>(
     // Keep the two consoles' announcements together, even if one hand is empty.
     let real_bar = real_op::bar(b, hud, seat);
     if let Some(bar) = real_bar && b.tactics.is_none() {
-        real_op::draw_reticle(b, assets, local, view, list);
+        real_op::draw_reticle(b, assets, local, view, smooth, list, text);
         real_op::draw_bonus(b, bar, seat, view, smooth, list, text);
     }
     let bar = real_bar.is_some();
