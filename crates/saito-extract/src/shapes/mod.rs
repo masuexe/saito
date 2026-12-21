@@ -528,7 +528,7 @@ impl Views {
             "tactics/header" | "tactics/target" | "tactics/distance" => self.tactics[k],
             "tactics/card" => self.card[k],
             n if n.starts_with("tactics/emblem-") => self.emblems.get(&n["tactics/emblem-".len()..]).unwrap_or(&self.cursor)[k],
-            n if n.starts_with("tactics/element-") => self.element[k],
+            n if n.starts_with("tactics/element-") || n.starts_with("tactics/chip-arrow-") => self.element[k],
             n if n.starts_with("tactics/cursor-") => self.hand_cursor[k],
             n if n.starts_with("tactics/lock-on-") => self.lock_on[k],
             n if n.starts_with("tactics/hand-") => self.hand[k],
