@@ -12,7 +12,6 @@ use crate::vfont::{Lettering, LetteringFont, Role};
 use saito_assets::{Bundle, Hud, Palette, RealOpBar};
 use saito_battle::{Battle, content::ChipClass};
 use saito_battle::tactics::{TacticsPhase, is_valid_target};
-use saito_content_api::RealOpHud;
 
 const WIDTH: i32 = 80;
 const HEIGHT: i32 = 16;
@@ -309,7 +308,6 @@ pub(crate) fn draw<'a>(
     if b.tactics.is_some() {
         return None;
     }
-    indicators(layer, seat, hand, if seat.both() { COLUMN_Y } else { ROW_Y });
 
     // BR4J 0x0801731E starts the label immediately. 0x08015802 hides it
     // at 32 remaining and restores it at 16. Keep both hands visible.
@@ -390,34 +388,11 @@ fn column_mark(
     ends.is_none()
 }
 
-// PA progress and the shoulder stance occupy the gap above the column,
-// or the outer corner away from the single console's top cursor.
-fn indicators(layer: &mut Layer, seat: Seat, hand: RealOpHud, top: i32) {
-    if !hand.pa_mode && hand.stance == 0 {
-        return;
-    }
-    let mut pal: Palette = [0; 16];
-    pal[1] = 0x1084;
-    pal[2] = if hand.pa_mode { 0x7C1F } else if hand.stance == 1 { 0x025F } else { 0x7F64 };
-    let y = top - 4;
-    let count = if hand.pa_mode { 5 } else { 1 };
-    for i in 0..count {
-        let mut pip = [0; 64];
-        pip[..32].fill(1);
-        if !hand.pa_mode || i < hand.pa_count {
-            pip[9..15].fill(2);
-            pip[17..23].fill(2);
-        }
-        let offset = 4 + 9 * i as i32;
-        let x = if !seat.both() && hand.cursor == 0 { 240 - 8 - offset } else { seat.x(offset, 8) };
-        layer.draw_tile(&pip, &pal, x, y, false, false);
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use saito_battle::content::testing;
+    use saito_content_api::RealOpHud;
 
     fn battle() -> Battle {
         Battle::new(testing::round_setup(testing::LINK_BATTLE, testing::stats(100)), testing::content())
@@ -479,12 +454,14 @@ mod tests {
         bar.cursor_sides = Tiles { pixels: vec![9; 4 * Tiles::TILE] };
 
         let plate = Drawing { size: [WIDTH as u16, HEIGHT as u16], ..Drawing::default() };
-        let mut hud = Hud::default();
-        hud.real_op_bar = Some(bar);
-        hud.tactics = Some(TacticsScreen {
-            shapes: Box::new(TacticsShapes { hand: vec![plate.clone(), plate], ..TacticsShapes::default() }),
-            ..TacticsScreen::default()
-        });
+        let hud = Hud {
+            real_op_bar: Some(bar),
+            tactics: Some(TacticsScreen {
+                shapes: Box::new(TacticsShapes { hand: vec![plate.clone(), plate], ..TacticsShapes::default() }),
+                ..TacticsScreen::default()
+            }),
+            ..Hud::default()
+        };
 
         let font = VectorFont::bundled();
         let state = HudState::default();
@@ -516,5 +493,56 @@ mod tests {
             .expect("vector hand plate in dual-console battle");
         let off = plate_item.drawn.as_ref().and_then(|d| d.off.as_ref()).expect("column_mark cutout mask");
         assert!(off.1.iter().any(|&keep| keep));
+    }
+
+    #[test]
+    fn lr_and_select_draw_no_hud_indicator_pips() {
+        use crate::compose::{CLEAR, Layer};
+        use crate::seat::At;
+        use crate::textlayer::Enhancements;
+
+        let mut b = battle();
+        let chip = saito_content_api::ChipHandle(0);
+        let mut bar = RealOpBar::default();
+        bar.palette[1] = 0x7FFF;
+        bar.frames[0] = saito_assets::Tiles { pixels: vec![1; 40 * saito_assets::Tiles::TILE] };
+        let hud = Hud { real_op_bar: Some(bar), ..Hud::default() };
+        let state = HudState::default();
+
+        for (pa_mode, pa_count, stance) in [(true, 3, 0), (false, 0, 1), (false, 0, 2)] {
+            b.real_op_hud[0] = Some(RealOpHud {
+                slots: [Some(chip), Some(chip), Some(chip)],
+                cursor: 0,
+                pa_mode,
+                pa_count,
+                stance,
+                ..RealOpHud::default()
+            });
+
+            // Single-console row: nothing drawn in the band above ROW_Y (y = 140..144).
+            let mut hud_layer = Layer::new(0, 3);
+            let mut names = Layer::new(0, 0);
+            let mut list = SpriteList::default();
+            let mut text = TextSink::new(Enhancements::NONE, None);
+            let mut problems = Problems::default();
+            draw(&b, &hud, Seat::alone(0), &state, (&mut hud_layer, &mut names), &mut list, &mut text, &mut problems);
+            for y in (ROW_Y - 4)..ROW_Y {
+                let row = &hud_layer.pixels[(y as usize * 240)..((y as usize + 1) * 240)];
+                assert!(row.iter().all(|&px| px == CLEAR), "unexpected indicator pixel at y={y} for pa={pa_mode} stance={stance}");
+            }
+
+            // Dual-console column: nothing drawn in the band above COLUMN_Y (y = 16..20).
+            let mut hud_layer = Layer::new(0, 3);
+            let mut names = Layer::new(0, 0);
+            let mut list = SpriteList::default();
+            let mut text = TextSink::new(Enhancements::NONE, None);
+            let mut problems = Problems::default();
+            let seat = Seat { side: 0, at: At::Left, shows: Shows::Own };
+            draw(&b, &hud, seat, &state, (&mut hud_layer, &mut names), &mut list, &mut text, &mut problems);
+            for y in (COLUMN_Y - 4)..COLUMN_Y {
+                let row = &names.pixels[(y as usize * 240)..((y as usize + 1) * 240)];
+                assert!(row.iter().all(|&px| px == CLEAR), "unexpected dual indicator pixel at y={y} for pa={pa_mode} stance={stance}");
+            }
+        }
     }
 }

@@ -1053,8 +1053,34 @@ fn stance_pulse_yields_to_status_and_stops_on_pa_entry() {
         }
         step(&mut b, 0, 0);
     }
+    let gold = [
+        0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30,
+        30, 28, 26, 24, 22, 20, 18, 16, 14, 12, 10, 8, 6, 4, 2, 0,
+    ];
     step(&mut b, keys::SELECT, 0);
     assert!(b.real_op_hud[0].unwrap().pa_mode);
+    // BR4J 0x0801113A runs at 0x080146AC (after stance pulse and paralysis blink):
+    // PA input mode pulses gold over a 32-tick cycle for both viewers and overrides paralysis.
+    for tick in 0..32u32 {
+        if tick == 10 {
+            b.collision.get_mut(c).f1 |= f1::PARALYZED;
+            b.collision.get_mut(c).status_timers[timer::PARALYZE] = 6;
+        }
+        let v = gold[b.round.battle_time as usize & 31] as u16;
+        let expected = v | (v << 5);
+        for viewer in 0..=1 {
+            assert_eq!(b.look_for(p, viewer).color_shader, expected, "PA gold tick {tick} viewer {viewer}");
+        }
+        step(&mut b, 0, 0);
+    }
+    // Wait out the 180-tick PA timeout and confirm the gold shader clears.
+    for _ in 0..180 {
+        if !b.real_op_hud[0].unwrap().pa_mode {
+            break;
+        }
+        step(&mut b, 0, 0);
+    }
+    assert!(!b.real_op_hud[0].unwrap().pa_mode);
     assert_eq!(b.look_for(p, 0).color_shader, 0);
 }
 

@@ -113,12 +113,27 @@ end
 -- battle clock, even between shots. Paralysis paints over it at 0x080146A0.
 local BLUE = { 4, 8, 12, 16, 20, 24, 28, 31, 31, 28, 24, 20, 16, 12, 8, 4 }
 
+-- BR4J 0x0801113A, table 0x08011174. Called at 0x080146AC (after stance pulse,
+-- paralysis blink, and counter flash): pulses gold (R = G = v, B = 0) over 32
+-- ticks of the battle clock while PA input mode (`op-state +0x50`) is active.
+local GOLD = {
+    0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30,
+    30, 28, 26, 24, 22, 20, 18, 16, 14, 12, 10, 8, 6, 4, 2, 0,
+}
+
 function real_op.navi_shader(side: number, navi: Object): number?
+    if battle.player(side) ~= navi then
+        return nil
+    end
     local s = state()
-    if operation.of(side).mode == chips.finalgun and battle.player(side) == navi then
+    if s.pa_mode then
+        local v = GOLD[bit32.band(battle.battle_time(), 31) + 1]
+        return bit32.bor(v, bit32.lshift(v, 5))
+    end
+    if operation.of(side).mode == chips.finalgun then
         return BLUE[bit32.band(battle.battle_time(), 15) + 1]
     end
-    if s.stance == 0 or s.pa_mode or battle.player(side) ~= navi then
+    if s.stance == 0 then
         return nil
     end
     if navi:status("blind") or navi:status("confused") or navi:status("paralyzed") or navi:status("dead") then
