@@ -10,4 +10,5 @@ serde = { version = "1", features = ["derive"] }
 toml = "0.8"
 
 [dev-dependencies]
+serde_json = "1"
 saito-gp-editor = { path = "../saito-gp-editor" }

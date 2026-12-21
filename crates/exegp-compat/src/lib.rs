@@ -2,6 +2,7 @@
 //! 0 = Navi, 1..=9 = wired, 10 = R, 11 = L. Zero chip id means empty.
 #![forbid(unsafe_code)]
 
+pub mod battle;
 mod catalog;
 mod save;
 mod text;

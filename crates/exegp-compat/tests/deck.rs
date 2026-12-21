@@ -1,26 +1,8 @@
 use exegp_compat::{Catalog, Deck, Error, L, R};
 use std::{env, fs};
 
-fn rom() -> Vec<u8> {
-    let mut d = vec![0; 0x800000];
-    d[0xac..0xb0].copy_from_slice(b"A89J");
-    for id in 0..249 {
-        let base = 0x2a1ae0 + id * 16;
-        let mb: u16 = match id {
-            200 => 170,
-            201 => 100,
-            202 => 350,
-            2 => 81,
-            3 => 80,
-            _ => 30,
-        };
-        d[base + 6..base + 8].copy_from_slice(&mb.to_le_bytes());
-        let addr = 0x2a6248 + id * 4;
-        d[addr..addr + 4].copy_from_slice(&0x08140000u32.to_le_bytes());
-    }
-    d[0x140000..0x140004].copy_from_slice(&[11, 0, 1, 0x80]);
-    d
-}
+mod common;
+use common::rom;
 
 #[test]
 fn bounded_tables_and_names() {
