@@ -7,6 +7,7 @@
 pub mod initiative;
 pub mod sample;
 pub mod selection;
+pub mod turn;
 
 use crate::{Catalog, Deck, L};
 

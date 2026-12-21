@@ -4,9 +4,9 @@ import { ListView } from "std-widgets.slint";
 
 import { ExperimentPane, PairRow } from "experiment.slint";
 import { Diagram, SlotRow } from "diagram.slint";
-export { SlotRow, PairRow }
+import { InspectOp, TrialData, TrialRow } from "inspect-types.slint";
+export { SlotRow, PairRow, InspectOp, TrialData, TrialRow }
 
-export enum InspectOp { open, manual, reference, experiment, preset, apply-state, baseline, swap, seek, use-left, use-right, advance, back, reset, mark, restore, opponent, mirror }
 export struct PanelData { caption: string, hp: int, previous-hp: int, rows: [SlotRow], path: [SlotRow] }
 export struct LogRow {
     turn: int, frame: int, label: string, delta: string, hp: string,
@@ -14,7 +14,7 @@ export struct LogRow {
 }
 export struct InspectorData {
     left: PanelData, right: PanelData, events: [LogRow],
-    experiment: bool, pairs: [PairRow], state-word: string, presets: [string],
+    experiment: bool, experiment-page: int, trial: TrialData, pairs: [PairRow], state-word: string, presets: [string],
     swapped: bool, turn-starts: [int], difference: int, comparison: string,
     sample: bool, finished: bool, mirroring: bool, selection: string, turn: int, frame: int, steps: int, mark: int, error: string,
 }
@@ -160,6 +160,7 @@ export component Inspector inherits Rectangle {
     in property <bool> compact;
     callback command(InspectOp, int);
     callback apply-state(string, int);
+    callback submit(InspectOp, string);
     callback close();
     private property <bool> diagram: true;
     private property <bool> playing: false;
@@ -204,7 +205,10 @@ export component Inspector inherits Rectangle {
                 if root.data.experiment: ExperimentPane {
                     compact: root.compact; word: root.data.state-word; error: root.data.error;
                     presets: root.data.presets; pairs: root.data.pairs; left: root.data.left.path; right: root.data.right.path;
+                    trial: root.data.trial; page: root.data.experiment-page;
+                    select-page(i) => {root.act(InspectOp.experiment-page,i);}
                     apply(text,delta) => {root.apply-state(text,delta);}
+                    submit(op,text) => {root.submit(op,text);}
                     preset(i) => {root.act(InspectOp.preset,i);}
                 }
                 VerticalLayout {
@@ -306,6 +310,7 @@ export component Inspector inherits Rectangle {
         Caption {
             height: 21px; color: root.data.error != "" ? Theme.bad : Theme.muted;
             text: root.data.error != "" ? root.data.error : root.data.experiment ?
+                root.data.experiment-page == 2 ? "亮底为待行动芯片   ·   更换对手或选槽状态会重置推演   ·   仅推演三对芯片，命中与双方 HP 由你确认" :
                 "T1–T3 为实测状态   ·   按初始 HP 和 SP 逐对预测，空槽跳过   ·   不含蓄力射击、R／L 插入和中途破坏" : root.data.sample ?
                 (root.diagram ? "连线标出选槽路径，亮底为当前行动，圆点为本回合已出手" : "竖线标出选槽，外框为当前行动，底色为本回合已出手") + "   ·   按事件播放   ·   16 次计算，1 次实测，2 次换回合" : "点击槽位结算一次   ·   暗色芯片规则待验证   ·   重置后可更换对手   ·   调试不会修改构筑";
         }

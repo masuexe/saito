@@ -1,7 +1,8 @@
 //! In-memory battle inspection. No writes to the draft, its history or SRAM.
+mod trial;
 use super::{
     Draft, Editor, FileTask, InspectOp, InspectorData, LogRow, PairRow, PanelData, Session,
-    SlotRow, files,
+    SlotRow, TrialData, TrialRow, files,
 };
 use exegp_compat::{
     Catalog, Deck,
@@ -16,6 +17,7 @@ use exegp_compat::{
 };
 use slint::{ComponentHandle, ModelRc, VecModel};
 use std::{cell::RefCell, rc::Rc};
+use trial::Trial;
 
 #[derive(Clone)]
 struct Position {
@@ -146,6 +148,8 @@ fn pair_row(left: Record, right: Record, live: Option<u16>) -> PairRow {
 struct SelectionExperiment {
     word: u16,
     rival: Option<(Deck, String)>,
+    trial: Trial,
+    page: i32,
 }
 
 impl SelectionExperiment {
@@ -164,38 +168,46 @@ impl SelectionExperiment {
     fn command(
         &mut self,
         catalog: &Catalog,
+        deck: Deck,
         op: InspectOp,
         index: i32,
         text: String,
     ) -> Result<(), String> {
+        let mut word = self.word;
+        let mut rival = self.rival.clone();
         match op {
+            InspectOp::ExperimentPage if (0..=2).contains(&index) => self.page = index,
             InspectOp::ApplyState => {
-                let word = Self::parse(&text)?;
-                self.word = match index {
-                    -1 => word.wrapping_sub(1),
-                    0 => word,
-                    1 => word.wrapping_add(1),
+                let value = Self::parse(&text)?;
+                word = match index {
+                    -1 => value.wrapping_sub(1),
+                    0 => value,
+                    1 => value.wrapping_add(1),
                     _ => return Err("无效的状态步长".into()),
                 };
             }
             InspectOp::Preset => {
-                self.word = *sample::SELECTION_STATES
+                word = *sample::SELECTION_STATES
                     .get(index as usize)
                     .ok_or("无效的样本编号")?;
             }
-            InspectOp::Opponent if !text.is_empty() => {
-                self.rival = Some(load_opponent(catalog, text)?)
-            }
-            InspectOp::Mirror => self.rival = None,
-            // Battle and replay commands cannot modify either run in this mode.
-            _ => (),
+            InspectOp::Opponent if !text.is_empty() => rival = Some(load_opponent(catalog, text)?),
+            InspectOp::Mirror => rival = None,
+            _ => return self.trial.command(op, &text),
+        }
+        if word != self.word || rival != self.rival {
+            let other = rival.as_ref().map_or(deck, |(other, _)| *other);
+            self.trial = Trial::new(catalog, [deck, other], word).map_err(problem)?;
+            self.word = word;
+            self.rival = rival;
         }
         Ok(())
     }
 
     fn view(&self, s: &Session) -> InspectorData {
         let [left, right] = slot_paths(self.word);
-        let panel = |deck: Deck, caption: &str, path: [usize; 3]| {
+        let trial = self.trial.view(s);
+        let panel = |side, deck: Deck, caption: &str, path: [usize; 3]| {
             let rows: Vec<_> = deck
                 .slots()
                 .iter()
@@ -203,6 +215,17 @@ impl SelectionExperiment {
                 .map(|(i, &id)| {
                     let mut row = slot_row(s, id, slot_label(i));
                     row.selected = path.contains(&i);
+                    if self.page == 2 && i == 0 {
+                        row.hp = if side == Left {
+                            trial.left_hp
+                        } else {
+                            trial.right_hp
+                        };
+                    }
+                    if self.page == 2 && row.selected {
+                        row.current = self.trial.pending(side, i);
+                        row.recent = self.trial.acted(side, i);
+                    }
                     row
                 })
                 .collect();
@@ -233,6 +256,7 @@ impl SelectionExperiment {
             })
             .collect::<Vec<_>>();
         InspectorData {
+            experiment_page: self.page,
             pairs: ModelRc::new(VecModel::from(pairs)),
             experiment: true,
             state_word: format!("0x{:04X}", self.word).into(),
@@ -242,8 +266,9 @@ impl SelectionExperiment {
                     .map(|word| format!("0x{word:04X}").into())
                     .collect::<Vec<_>>(),
             )),
-            left: panel(s.deck, "当前构筑", left),
-            right: panel(other, name, right),
+            left: panel(Left, s.deck, "当前构筑", left),
+            right: panel(Right, other, name, right),
+            trial,
             mirroring: self.rival.is_none(),
             ..Default::default()
         }
@@ -273,6 +298,8 @@ impl Inspector {
             mode: Mode::Manual,
             experiment: SelectionExperiment {
                 word: sample::SELECTION_STATES[0],
+                page: 0,
+                trial: Trial::new(catalog, [deck; 2], sample::SELECTION_STATES[0])?,
                 rival: None,
             },
             rival: None,
@@ -294,7 +321,7 @@ impl Inspector {
             _ => (),
         }
         if self.mode == Mode::Experiment {
-            return self.experiment.command(catalog, op, index, text);
+            return self.experiment.command(catalog, self.deck, op, index, text);
         }
         let replay = self.mode == Mode::Reference;
         if replay && matches!(op, Baseline | Swap) {
@@ -597,6 +624,65 @@ mod tests {
 
     #[test]
     #[ignore = "local A89J"]
+    fn trial_rewinds_words_and_attempts_without_changing_manual_or_sample_runs() {
+        use slint::Model;
+        let cat =
+            Catalog::read(&fs::read(env::var_os("SAITO_EXEGP_ROM").unwrap()).unwrap()).unwrap();
+        let deck = Deck::default()
+            .replacing(&cat, 1, 4)
+            .unwrap()
+            .replacing(&cat, 3, 52)
+            .unwrap();
+        let session = Session::new(cat, Draft::untitled(), deck, &[]);
+        let mut ui = Inspector::new(&session.catalog, deck).unwrap();
+        let mut act = |op, i, text: &str| {
+            ui.command(&session.catalog, op, i, text.into())?;
+            Ok::<_, String>(ui.view(&session))
+        };
+        act(Experiment, 0, "").unwrap();
+        let start = act(ExperimentPage, 2, "").unwrap();
+        assert!(start.left.rows.row_data(1).unwrap().current);
+        let first = act(Hit, 0, "").unwrap();
+        assert!(first.left.rows.row_data(1).unwrap().recent);
+        assert!(first.right.rows.row_data(1).unwrap().current);
+        assert_eq!(first.trial.right_hp, 470);
+        assert_eq!(
+            first.right.rows.row_data(0).unwrap().hp,
+            first.trial.right_hp
+        );
+        assert_eq!(first.left.rows.row_data(0).unwrap().hp, first.trial.left_hp);
+        assert!(act(ObserveHp, 0, "400,501").is_err());
+        let wait = act(Unchanged, 0, "").unwrap().trial;
+        assert!(wait.needs_word);
+        assert_eq!((wait.left_hp, wait.right_hp), (500, 470));
+        assert!(act(Hit, 0, "").is_err());
+        assert!(act(LiveWord, 0, "GG").is_err());
+        let right = act(LiveWord, 0, "7ccd").unwrap();
+        assert!(right.right.rows.row_data(3).unwrap().current);
+        assert_eq!(right.trial.history.row_count(), 3);
+        assert!(act(Back, 0, "").unwrap().trial.needs_word);
+        let left = act(LiveWord, 0, "0x0A7C").unwrap();
+        assert!(left.left.rows.row_data(3).unwrap().current);
+        let ko = act(ObserveHp, 0, "500,0").unwrap().trial;
+        assert!(!ko.ready && ko.title.contains("归零"));
+        assert_eq!(act(Back, 0, "").unwrap().trial.right_hp, 470);
+        assert_eq!(act(Manual, 0, "").unwrap().right.hp, 500);
+        assert_eq!(act(Reference, 0, "").unwrap().frame, 0);
+        assert_eq!(act(Experiment, 0, "").unwrap().trial.history.row_count(), 3);
+        assert!(act(ApplyState, 0, "10000").is_err());
+        assert_eq!(act(Preset, 0, "").unwrap().trial.history.row_count(), 3);
+        assert_eq!(act(Preset, 1, "").unwrap().trial.history.row_count(), 0);
+        act(Hit, 0, "").unwrap();
+        let reset = act(Reset, 0, "").unwrap().trial;
+        assert_eq!(
+            (reset.left_hp, reset.right_hp, reset.history.row_count()),
+            (500, 500, 0)
+        );
+        assert_eq!(session.deck, deck);
+    }
+
+    #[test]
+    #[ignore = "local A89J"]
     fn selection_experiment_is_read_only_and_independent_of_both_runs() {
         use slint::Model;
         let cat =
@@ -653,7 +739,9 @@ mod tests {
         assert!(act(ApplyState, 0, "10000").is_err());
         assert_eq!(act(Experiment, 0, "").unwrap().state_word, "0x0000");
         act(ApplyState, 0, "e2ea").unwrap();
+        assert_eq!(act(Hit, 0, "").unwrap().trial.history.row_count(), 1);
         let loaded = act(Opponent, 0, path.to_str().unwrap()).unwrap();
+        assert_eq!(loaded.trial.history.row_count(), 0);
         assert!(!loaded.mirroring);
         assert_eq!(
             loaded.left.path.row_data(0).unwrap().name,
