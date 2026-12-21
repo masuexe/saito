@@ -8,11 +8,15 @@ pub struct Selection {
     pub opponent_records: [u8; 4],
 }
 
+pub(super) fn draw(state: &mut u16) -> u16 {
+    *state = state.wrapping_add(0x8d94).wrapping_mul(5).swap_bytes();
+    *state
+}
+
 fn path(state: &mut u16) -> [u8; 3] {
     let mut slot = 0;
     [1, 2, 3].map(|step| {
-        *state = state.wrapping_add(0x8d94).wrapping_mul(5).swap_bytes();
-        slot += step + (*state & 1) as u8;
+        slot += step + (draw(state) & 1) as u8;
         slot
     })
 }
