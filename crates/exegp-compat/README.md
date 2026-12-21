@@ -1,6 +1,6 @@
 # GP Program Deck editor
 
-Desktop Canary builds (`SAITO_CANARY=1`) offer **GP Deck Editor** below the main menu preview and on the initial resource setup screen. The editor uses Simplified Chinese. Select an original Japanese A89J image (8 MiB) when prompted. Saito remembers it in the existing extra GBA settings. You can edit decks without a playable game installed. GP stays outside the playable game list and SRAM is read-only.
+Desktop Canary builds (`SAITO_CANARY=1`) include **EXEGP** in the main menu game selector. Switch to **EXEGP** and choose **Edit** (编辑) to open the deck editor. With only an A89J image configured, Saito starts on EXEGP. With no games configured, select EXEGP on the resource setup screen first. The editor uses Simplified Chinese. Select an original Japanese A89J image (8 MiB) when prompted. Saito remembers it in the existing extra GBA settings. You can edit decks without a playable game installed. GP stays outside the playable game list and SRAM is read-only.
 
 To try the [desktop integration](../../docs/exegp-editor-integration.md) in a development build, run this from the workspace root.
 

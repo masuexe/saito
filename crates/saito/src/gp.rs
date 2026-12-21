@@ -17,14 +17,12 @@ pub struct Host {
 }
 
 fn at_entry(shell: &Shell) -> bool {
-    let ui = shell.ui();
-    let view = ui.global::<saito_ui::Shell>();
     shell.screen() == ScreenId::Menu
+        && shell.gp_section()
         && shell.dialog.is_none()
         && shell.battle.is_none()
         && !shell.loading_battle()
-        && (!view.get_loading()
-            || (view.get_no_games() && view.get_update_line().is_empty() && view.get_nearby() != saito_ui::NearbyState::Receiving))
+        && !shell.ui().global::<saito_ui::Shell>().get_loading()
 }
 
 fn prompt(shell: &mut Shell, invalid: bool) {
@@ -176,7 +174,7 @@ fn closed(quit_host: bool) {
                 let _ = slint::quit_event_loop();
             } else {
                 if at_entry(&app.shell) {
-                    app.shell.nav.focus("gp.editor", 0);
+                    app.shell.nav.focus("play", 0);
                 }
                 app.shell.ui().window().with_winit_window(|w| w.focus_window());
             }

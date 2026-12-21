@@ -9,7 +9,7 @@
 
 use crate::battle::{Battle, Loading};
 use crate::errors::UserError;
-use crate::games::{Games, Notice, Ready, State};
+use crate::games::{EXEGP, Games, Notice, Ready, State};
 use crate::input::{Action, Bindings, KeyPress, Keys, Pad, Scroll, bind_cap, menu_action, scroll_key};
 use crate::nav::{Did, Direction, Key, Nav, Rect};
 use crate::screens::{self, Screen, ScreenId};
@@ -387,6 +387,18 @@ impl Shell {
         self.game.as_deref()
     }
 
+    fn first_section(&self, remembered: Option<&str>) -> Option<String> {
+        if self.screen == ScreenId::Menu {
+            self.games.first_section(remembered)
+        } else {
+            self.games.first_choice(remembered)
+        }
+    }
+
+    pub fn gp_section(&self) -> bool {
+        cfg!(gp_editor) && self.game() == Some(EXEGP.game)
+    }
+
     /// The selected game, loaded: its id and what was loaded of it. None while it loads (the loading screen
     /// is up then, and the screen is shown again once it is ready).
     pub fn ready(&self) -> Option<(String, Rc<Ready>)> {
@@ -461,7 +473,7 @@ impl Shell {
             && !self.nav.editing()
             && !shell_ui.get_loading()
             && !shell_ui.get_versus()
-            && self.games.playable().len() >= 2
+            && self.games.sections(self.screen == ScreenId::Menu).len() >= 2
             && !self.game_locked()
     }
 
@@ -480,19 +492,26 @@ impl Shell {
         self.game = Some(id.to_string());
         self.settings.game = Some(id.to_string());
         self.save_settings();
-        self.games.prefer(id);
-        self.load(id);
-        self.preload_menu_bgm_game();
-        let ui = self.ui();
-        ui.global::<saito_ui::Shell>().set_game(Shell::game_name(id).into());
-        self.looks.show(&ui, Some(id), from);
-        ui.global::<saito_ui::Shell>().set_no_games(false);
+        self.show_section(id, from);
     }
 
-    /// The game after (or before) the selected one, around from the last to the first; a game with no pack is
-    /// passed over.
+    fn show_section(&mut self, id: &str, from: i32) {
+        let ui = self.ui();
+        let view = ui.global::<saito_ui::Shell>();
+        view.set_gp_section(self.gp_section());
+        if !self.gp_section() {
+            self.games.prefer(id);
+            self.load(id);
+            self.preload_menu_bgm_game();
+        }
+        view.set_game(Shell::game_name(id).into());
+        self.looks.show(&ui, Some(id), from);
+        view.set_no_games(false);
+    }
+
+    /// Cycle through the current screen's sections. EXEGP is only selectable on the main menu.
     pub fn step_game(&mut self, by: i32) {
-        let games = self.games.playable();
+        let games = self.games.sections(self.screen == ScreenId::Menu);
         if games.len() < 2 || self.game_locked() {
             return;
         }
@@ -1809,16 +1828,16 @@ impl App {
         self.shell.apply_motion();
         self.shell.show_bindings();
         self.shell.name_games();
-        let first = self.shell.games.first_choice(self.shell.settings.game.as_deref());
+        let first = self.shell.first_section(self.shell.settings.game.as_deref());
         match first {
             Some(id) => {
                 self.shell.game = Some(id.clone());
-                self.shell.games.prefer(&id);
-                self.shell.load(&id);
-                self.shell.preload_menu_bgm_game();
-                shell.set_game(Shell::game_name(&id).into());
-                // (In its look from the first frame.)
-                self.shell.looks.show(&ui, Some(&id), 0);
+                self.shell.show_section(&id, 0);
+                // The menu can be constructed before the Slint navigation callbacks are wired.
+                // Start under the loading screen even for a section with no runtime to load.
+                if self.shell.gp_section() {
+                    shell.set_loading(true);
+                }
             }
             None => shell.set_no_games(true),
         }
@@ -1956,7 +1975,9 @@ impl App {
                     "pad.rotate" => self.shell.toggle_battle_orientation(),
                     "pad.toggle" => self.shell.set_landscape_touch_pad(!self.shell.settings.landscape_touch_pad),
                     #[cfg(gp_editor)]
-                    "gp.editor" => self.gp.activate(&mut self.shell),
+                    "source.gp" if self.shell.ui().global::<saito_ui::Shell>().get_no_games() => self.shell.select_game(EXEGP.game),
+                    #[cfg(gp_editor)]
+                    "play" if self.shell.gp_section() && self.shell.screen == ScreenId::Menu => self.gp.activate(&mut self.shell),
                     CHOOSE_SOURCE | "set.collection" => self.choose_source(),
                     CHOOSE_OSS | "set.oss-rom" => self.shell.choose_files("OSS (B6XJ)", &["nds"], CHOOSE_OSS),
                     "game" | "" => {}
@@ -1978,6 +1999,10 @@ impl App {
                 self.shell.ui().global::<saito_ui::Nav>().set_step_dir(by.signum());
                 if key.id == "game" {
                     self.shell.step_game(by);
+                    #[cfg(gp_editor)]
+                    if !self.shell.gp_section() && self.shell.ui().global::<saito_ui::Shell>().get_gp_opening() {
+                        self.gp.cancel(&self.shell);
+                    }
                 } else if key.id.starts_with("tcolor.") {
                     crate::screens::settings::step_tournament_color(&mut self.shell, &key.id, by);
                 } else if key.id.starts_with("ucolor.") {
@@ -3301,7 +3326,7 @@ impl App {
         }
         let Some(id) = self.shell.game.clone() else {
             // (A game that can be played since: its ROMs in a folder just chosen.)
-            match self.shell.games.first_choice(self.shell.settings.game.as_deref()) {
+            match self.shell.first_section(self.shell.settings.game.as_deref()) {
                 Some(first) => self.shell.select_game(&first),
                 // (The first start: the catalog of games is being read, and no game is known yet.)
                 None if self.shell.games.reading_catalog() => {
@@ -3318,6 +3343,21 @@ impl App {
             }
             return;
         };
+        // EXEGP is a menu section without a playable pack or battle runtime.
+        if self.shell.gp_section() {
+            if !update_held {
+                shell.set_downloading(false);
+                shell.set_loading(false);
+                shell.set_loading_progress(1.0);
+                if self.shell.announced.as_deref() != Some(EXEGP.game) {
+                    self.shell.announced = Some(id);
+                    shell.set_startup_tip_index(-1);
+                    self.shell.refresh();
+                    self.settle();
+                }
+            }
+            return;
+        }
         // Start loading any cross-game custom main-menu BGM pack in parallel as soon as its ROMs are ready.
         self.shell.preload_menu_bgm_game();
         shell.set_downloading(matches!(self.shell.games.get(&id).map(|e| &e.state), Some(State::Downloading(_))));
@@ -3373,7 +3413,7 @@ impl App {
                 // as something gone wrong.
                 let told = state.is_some();
                 self.shell.game = None;
-                match self.shell.games.first_choice(None) {
+                match self.shell.first_section(None) {
                     Some(next) => self.shell.select_game(&next),
                     None => {
                         shell.set_no_games(true);

@@ -157,9 +157,8 @@ export component LoadingScreen inherits Rectangle {
     if root.show-gp: Button {
         x: (parent.width - self.width) / 2;
         y: folder.y + (root.wants-folder ? 52px : 24px);
-        nav: "gp.editor";
-        text: Shell.gp-label;
-        enabled: !Shell.gp-opening;
+        nav: "source.gp";
+        text: "EXEGP";
     }
 
     Mono {
