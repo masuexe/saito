@@ -159,14 +159,7 @@ impl Tab for Navi {
         } else if matches!(face, saito_match::build::Face::Sprite(..)) {
             (kit.pictures.navi_idle(&face), ModelRc::new(VecModel::default()))
         } else if let Some(preview) = draft.checked.battle_preview() {
-            let anchored = self.navis.len() > 1;
-            let main = kit.pictures.battle_idle(&preview, anchored);
-            let compact = if anchored {
-                kit.pictures.battle_idle(&preview, false)
-            } else {
-                ModelRc::new(VecModel::default())
-            };
-            (main, compact)
+            (kit.pictures.battle_idle(&preview, false), ModelRc::new(VecModel::default()))
         } else {
             (kit.pictures.navi_idle(&face), ModelRc::new(VecModel::default()))
         };
