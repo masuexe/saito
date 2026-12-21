@@ -469,7 +469,7 @@ pub fn draw<'a>(
             draw_prompt_text(assets, menu, prompt, hud_layer, text);
         }
         TacticsPhase::ChipInfo { slot, .. } => {
-            draw_chip_info_card(b, assets, graphics, gfx, menu, seat, st, slot, hud_layer, list, text, problems);
+            draw_chip_info_card(b, assets, graphics, gfx, seat, st, slot, hud_layer, list, text, problems);
         }
         TacticsPhase::Waiting => {
             draw_waiting(b, assets, seat, st.waiting_tick.0, hud_layer, text, problems);
@@ -773,7 +773,6 @@ fn draw_chip_info_card<'a>(
     assets: &'a Bundle,
     graphics: &Graphics<'a>,
     gfx: &'a TacticsScreen,
-    menu: Menu,
     seat: Seat,
     st: &TacticsSideState,
     slot: u8,
@@ -832,10 +831,11 @@ fn draw_chip_info_card<'a>(
         text.push(Plane::Hud, TextItem::raster(image, Rect::new(x0 + 12, 16, 56, 48)));
     }
 
+    // The element and both page arrows share the card's OBJ palette (BR4J 0x080214C4).
+    let elem_pal = assets.custom.element_sprite.as_ref().map_or(assets.hud.icon_palette, |e| e.palette);
     // Element icon (`16x16`) at `(x0 + 24, 64)` (`BR4J 0x08021690`: `0x40180040 + slot * 80`).
     let elem_idx = chip_element_index(b, chip);
     if !assets.custom.elements.is_empty() {
-        let elem_pal = assets.custom.element_sprite.as_ref().map_or(assets.hud.icon_palette, |e| e.palette);
         let first_tile = elem_idx * 4;
         if assets.custom.elements.get(first_tile + 3).is_some() {
             // Extraction separates the shared rim from each symbol.
@@ -928,7 +928,7 @@ fn draw_chip_info_card<'a>(
         let frame = st.chip_arrow_frame() as usize;
         let bounce = ((st.anim_tick / 4) % 4) as i32;
         let mut arrow = |x, flip| {
-            let part = sprite_part(&gfx.chip_arrow, frame * 4, (x, 64), (16, 16), menu.cursor, flip);
+            let part = sprite_part(&gfx.chip_arrow, frame * 4, (x, 64), (16, 16), elem_pal, flip);
             control(list, text, CURSOR_BUCKET, part, gfx.shapes.chip_arrow.get(frame));
         };
         if slot_idx < 2 {
@@ -2240,6 +2240,27 @@ mod tests {
         let f = renderer.render(&b, [None, None]);
         assert!(shows(&f, art.card.as_ref().unwrap()));
         assert!(art.chip_arrow.iter().any(|d| shows(&f, d)));
+        // BR4J: the card arrows share the element OBJ palette even when the
+        // operator's emblem would turn their yellow center dark green.
+        let mut arrows = b.clone();
+        arrows.stats[0].navi = content.defs.navi_by_key("searchman").unwrap();
+        arrows.tactics.as_mut().unwrap().sides[0].phase = TacticsPhase::ChipInfo { slot: 1, return_to_target: true };
+        for (i, colors) in [[0x24D4, 0x027F, 0x17DF], [0x24D4, 0x1DB8, 0x027F]].into_iter().enumerate() {
+            arrows.tactics.as_mut().unwrap().sides[0].anim_tick = i as u8 * 8;
+            renderer.set_enhancements(Enhancements::NONE, None);
+            let pixels = renderer.render(&arrows, [None, None]);
+            renderer.set_enhancements(hd, Some(vfont.clone()));
+            let sharp = renderer.render(&arrows, [None, None]);
+            dump(&mut renderer, &arrows, &format!("chip_arrows_{i}_hd"));
+            for (x, flip) in [(64 + 2 * i, true), (160 - 2 * i, false)] {
+                let row = 67 * pixels.size.width + x;
+                assert_eq!([2, 3, 4].map(|dx| pixels.pixels[row + if flip { 15 - dx } else { dx }]), colors);
+                let piece = sharp.text.iter().filter(|t| t.rect.x == x as i32 && t.rect.y == 64)
+                    .filter_map(|t| t.drawn.as_ref()).flat_map(|d| &d.pieces)
+                    .find(|p| p.drawing.hash == art.chip_arrow[i].hash && p.flip == (flip, false)).unwrap();
+                assert_eq!(piece.colors, colors);
+            }
+        }
         assert!(art.elements.iter().flatten().any(|d| shows(&f, d)));
         assert!(f.text.iter().any(|t| t.text == "20"));
         let card = f.text.iter().find(|t| t.drawn.is_some() && t.rect.w == 80 && t.rect.h == 136).unwrap();
