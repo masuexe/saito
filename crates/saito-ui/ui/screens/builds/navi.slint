@@ -1142,7 +1142,7 @@ component OverviewCompactBody inherits VerticalLayout {
             x: 10px + mod(i, 2) * (self.col-w + 14px);
             y: 30px + floor(i / 2) * 22px;
             width: self.col-w;
-            meter: i >= 1 && i <= 3;
+            meter: stat.meter;
             label: stat.label != "" ? stat.label : i < root.narrow-labels.length ? root.narrow-labels[i] : "";
             stat: stat;
             compact: true;

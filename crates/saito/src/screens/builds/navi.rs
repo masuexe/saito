@@ -234,14 +234,14 @@ impl Tab for Navi {
             let mut weapons: Vec<StatLine> = Vec::new();
             if let Some(o) = &overview {
                 if let Some(cs) = &o.charge_shot {
-                    weapons.push(StatLine { label: say.invoke_charge_shot(), value: source(words, cs).into(), added: Default::default() });
+                    weapons.push(StatLine { label: say.invoke_charge_shot(), value: source(words, cs).into(), added: Default::default(), meter: false });
                 }
                 if let Some(bb) = &o.b_button {
-                    weapons.push(StatLine { label: say.invoke_b_button(), value: source(words, bb).into(), added: Default::default() });
+                    weapons.push(StatLine { label: say.invoke_b_button(), value: source(words, bb).into(), added: Default::default(), meter: false });
                 }
                 if let Some(bs) = &o.back_special {
                     let label = if content.rules().extra_buttons() { "Y".into() } else { say.invoke_back_special() };
-                    weapons.push(StatLine { label, value: source(words, bs).into(), added: Default::default() });
+                    weapons.push(StatLine { label, value: source(words, bs).into(), added: Default::default(), meter: false });
                 }
             }
             view.set_weapons(ModelRc::new(VecModel::from(weapons)));
