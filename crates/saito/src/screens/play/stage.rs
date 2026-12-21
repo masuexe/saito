@@ -27,6 +27,7 @@ pub(crate) struct FavoriteBgmConfig<'a> {
 
 const REMEMBERED_STAGE_MODE: &str = "play.stage-mode";
 const REMEMBERED_STAGE_ROUNDS: &str = "play.stage-rounds";
+const REMEMBERED_STAGE_DEFAULT_BGM: &str = "play.stage-default-bgm";
 
 /// Background prefixes/keys reserved for boss/final-stage or postgame encounters, excluded from
 /// the "normal" tier in [`StageMode::Escalating`].
@@ -154,10 +155,15 @@ impl StageConfig {
     pub fn load(remembered: &BTreeMap<String, String>) -> Self {
         let mode = remembered.get(REMEMBERED_STAGE_MODE).map(|s| StageMode::from_key(s)).unwrap_or_default();
         let max_rounds = saito_match::rounds_for(saito_match::MAX_FIRST_TO);
-        let rounds = remembered
+        let mut rounds: Vec<RoundCustom> = remembered
             .get(REMEMBERED_STAGE_ROUNDS)
             .map(|raw| raw.split(';').take(max_rounds).map(decode_round).collect())
             .unwrap_or_default();
+        // Older saves trimmed Random / ByBackground rows, even the entire list.
+        // A fresh profile has neither a custom mode nor saved rounds.
+        if (mode == StageMode::Custom || !rounds.is_empty()) && !remembered.contains_key(REMEMBERED_STAGE_DEFAULT_BGM) {
+            rounds.resize(max_rounds, RoundCustom { bg: RoundBg::Random, bgm: RoundBgm::ByBackground });
+        }
         Self { mode, rounds }
     }
 
@@ -168,6 +174,11 @@ impl StageConfig {
             remembered.insert(REMEMBERED_STAGE_MODE.into(), self.mode.as_key().into());
         }
         let used_len = self.rounds.iter().rposition(|r| !r.is_default()).map_or(0, |last| last + 1);
+        if self.mode == StageMode::Custom || used_len > 0 {
+            remembered.insert(REMEMBERED_STAGE_DEFAULT_BGM.into(), "arranged".into());
+        } else {
+            remembered.remove(REMEMBERED_STAGE_DEFAULT_BGM);
+        }
         if used_len == 0 {
             remembered.remove(REMEMBERED_STAGE_ROUNDS);
         } else {
@@ -1243,6 +1254,24 @@ mod tests {
         assert_eq!(bad.rounds[1], RoundCustom { bg: RoundBg::Named("exe5:comp".into()), bgm: RoundBgm::Random });
         assert_eq!(bad.rounds[2].bgm, RoundBgm::ByBackground);
         assert_eq!(bad.rounds[3].bgm, RoundBgm::ByBackground);
+    }
+
+    #[test]
+    fn legacy_custom_rounds_keep_paired_music_until_reset() {
+        let last = saito_match::rounds_for(saito_match::MAX_FIRST_TO) - 1;
+        let mut settings = BTreeMap::from([(REMEMBERED_STAGE_MODE.into(), "custom".into())]);
+        assert_eq!(StageConfig::load(&settings).round_bgm(0), &RoundBgm::ByBackground);
+        settings.insert(REMEMBERED_STAGE_ROUNDS.into(), "exe4:stadium|exe4/tournament-battle".into());
+        let mut cfg = StageConfig::load(&settings);
+        assert_eq!(cfg.round_bg(0), &RoundBg::Named("exe4:stadium".into()));
+        assert_eq!(cfg.round_bgm(1), &RoundBgm::ByBackground);
+        assert_eq!(cfg.round_bgm(last), &RoundBgm::ByBackground);
+        cfg.save(&mut settings);
+        assert_eq!(StageConfig::load(&settings), cfg);
+        cfg.reset_custom();
+        cfg.save(&mut settings);
+        assert_eq!(StageConfig::load(&settings).round_bgm(0), &RoundBgm::Arranged);
+        assert_eq!(StageConfig::load(&BTreeMap::new()).round_bgm(last), &RoundBgm::Arranged);
     }
 
     #[test]
