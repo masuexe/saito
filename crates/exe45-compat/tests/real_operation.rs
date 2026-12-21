@@ -3813,3 +3813,84 @@ fn navi_chip_warps_keep_the_operators_layer_on_both_sides() {
         }
     }
 }
+
+#[test]
+fn forte_keeps_the_same_cape_frame_across_time_freezes_and_temporary_bodies() {
+    let base = operator_battle("bass");
+    let player = base.player(0).unwrap();
+    let cape = base.objects.get(player).related[1].unwrap();
+    for (key, copy) in [
+        ("areagrab", None),
+        ("magnum", Some("magnum/gunner")),
+        ("popup", Some("popup/glow")),
+        ("holydrem", Some("holydrem/stand-in")),
+        ("bugcharg", Some("bugcharg/actor")),
+        ("finalgun", Some("finalgunshot/actor")),
+    ] {
+        let mut b = base.clone();
+        queue(&mut b, key);
+        let mut frozen = false;
+        let mut seen = false;
+        for tick in 0..430 {
+            step(&mut b, 0, 0);
+            frozen |= b.is_dimmed();
+            let body = b.objects.sprite(player);
+            let layer = b.objects.sprite(cape);
+            assert_eq!((layer.anim, layer.steps), (body.anim, body.steps), "{key} tick {tick}");
+            if key == "finalgun" && charge_anim(&b, 0).is_some() {
+                // The glow is effect 5. The body has no red tint during charge.
+                assert_eq!(b.look_for(player, 0).color_shader, 0);
+            }
+            for r in b.objects.in_order() {
+                if Some(b.local_kind_key(r)) != copy || !b.visible_to(r, 0) {
+                    continue;
+                }
+                let part = b.objects.get(r).related[1].unwrap_or_else(|| panic!("missing cape {key} tick {tick}"));
+                assert_ne!(part, cape);
+                assert!(b.visible_to(part, 0), "{key} tick {tick}");
+                assert_eq!(b.objects.sprite(part).id, layer.id);
+                assert_eq!(b.objects.sprite(part).anim, b.objects.sprite(r).anim, "{key} tick {tick}");
+                assert_eq!(b.objects.get(part).pos, b.objects.get(r).pos);
+                seen = true;
+            }
+        }
+        assert!(frozen && !b.is_dimmed(), "{key}");
+        assert_eq!(seen, copy.is_some(), "{key}");
+        assert_eq!(b.objects.in_order().filter(|&r| b.local_kind_key(r) == "engine/form-overlay").count(), 1);
+    }
+}
+
+#[test]
+fn giga_cannon_uses_the_operator_for_its_afterimage() {
+    for key in ["gigacan1", "gigacan2", "gigacan3"] {
+        let mut b = operator_battle("bass");
+        let body = b.objects.sprite(b.player(0).unwrap()).id;
+        queue(&mut b, key);
+        let mut seen = false;
+        for _ in 0..70 {
+            step(&mut b, 0, 0);
+            for r in b.objects.in_order().filter(|&r| b.local_kind_key(r) == "engine/afterimage") {
+                let sprite = b.objects.sprite(r);
+                if sprite.anim == 9 {
+                    assert_eq!(sprite.id, body, "{key}");
+                    seen = true;
+                }
+            }
+        }
+        assert!(seen, "{key}");
+    }
+}
+
+#[test]
+fn slasher_strikes_an_existing_intruder_without_waiting_for_a() {
+    let mut b = stationary_target("megaman");
+    let enemy = b.player(1).unwrap();
+    let pos = b.objects.get(enemy).panel;
+    let hp = b.objects.get(enemy).hp;
+    b.field.panel_mut(pos.x, pos.y).unwrap().alliance = 0;
+    queue(&mut b, "slasher");
+    for _ in 0..60 {
+        step(&mut b, 0, 0);
+    }
+    assert_eq!(hp - b.objects.get(enemy).hp, 240);
+}

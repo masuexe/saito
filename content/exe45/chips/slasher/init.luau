@@ -68,7 +68,8 @@ local function update(me: Object, s: State)
             me.step, me.step_init = WAIT, 0
         end
     elseif step == WAIT then
-        -- 0x080ED5D0: while A is held, wait for it.
+        -- BR4J 080B69CA checks for an intruder immediately. Only waiting
+        -- for a later intrusion requires A (080B69E8, AIData +0x1C).
         if me:held("a") then
             local x = find(me)
             if x ~= 0 then

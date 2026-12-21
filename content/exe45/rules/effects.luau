@@ -33,6 +33,7 @@ return {
     form_overlay = {
         start = "at_once_in_fight",
         reloads_animation = false,
+        sync_player_animation = true,
         palette_each_tick = false,
         facing_each_tick = false,
         waiting_steps = true,

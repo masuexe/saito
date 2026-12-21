@@ -95,7 +95,6 @@ local function finish(me: Object)
     if t ~= 0 then
         return
     end
-    layers.remove_copy_layer(me)
     me:set_lifecycle("destroy")
 end
 
@@ -149,6 +148,7 @@ end
 
 -- The destroy step (0x080DD96A): the user back, the controller on.
 local function leave(me: Object)
+    layers.remove_copy_layer(me)
     dimming.show_user(me.related1 :: Object)
     local c = (me.state :: State).controller
     if c and c.active then

@@ -960,6 +960,10 @@ pub struct FormOverlayRules {
     /// offset) when that changed (EXE6's `sub_80C458C`); else it only
     /// records the animation, which its sprite's update loads.
     pub reloads_animation: bool,
+    /// Player layers with matching frame timings follow the displayed
+    /// body frame even when a time freeze begins or ends between updates.
+    #[serde(default)]
+    pub sync_player_animation: bool,
     /// Each tick it takes its palette again (EXE6's `sub_80C46CC`); else it
     /// keeps the one its init took.
     pub palette_each_tick: bool,
