@@ -1335,6 +1335,10 @@ mod tests {
             assert!(row[width..].iter().all(|&pixel| !pixel), "long BR4J bar {id:#04x}");
         }
         assert_eq!(extracted.graphics.hud.waiting.len(), 20, "BR4J tactics wait uses two rows of ten tiles");
+        let gauge = &extracted.graphics.hud.shapes;
+        let gauge_frame = gauge.gauge_frame.as_ref().expect("BR4J gauge frame").parts[0].drawing.clone();
+        let gauge_cells = gauge.gauge_cells.clone().expect("BR4J gauge fill");
+        assert!(gauge_cells.cut && gauge_cells.full.is_empty() && gauge_cells.l_or_r.is_empty());
         let bar = extracted.graphics.hud.real_op_bar.as_ref().expect("BR4J chip bar");
         assert!(bar.frames.iter().all(|pair| pair.len() == 40));
         assert_eq!((bar.cursor_top.len(), bar.cursor_sides.len()), (24, 4));
@@ -1937,10 +1941,14 @@ mod tests {
         {
             let mut live = b.clone();
             for (g, color, empty) in [
+                (0, 0x7FBC, 0x4108),
+                (0x0B40, 0x7FBC, 0x4108),
                 (0x14FF, 0x7FBC, 0x4108),
                 (0x1500, 0x037F, 0x292A),
+                (0x1E40, 0x037F, 0x292A),
                 (0x29FF, 0x037F, 0x292A),
                 (0x2A00, 0x7E47, 0x38E8),
+                (0x32C0, 0x7E47, 0x38E8),
                 (0x3FFF, 0x7E47, 0x38E8),
                 (0x4000, 0x151F, 0x206B),
             ] {
@@ -1954,6 +1962,28 @@ mod tests {
                     assert_eq!(frame.pixels[10 * frame.size.width + 56 + x], expected, "gauge {g:#x}, pixel {x}");
                 }
                 dump(&mut renderer, &live, &format!("gauge_{g:04x}"));
+
+                renderer.set_enhancements(Enhancements { motion: true, ..hd }, Some(vfont.clone()));
+                let sharp = renderer.render(&live, [None, None]);
+                assert!(shows(&sharp, &gauge_frame));
+                assert!(sharp.text.iter().any(|t| t.text == "CUSTOM"));
+                let mut widths = [0.0; 2];
+                for p in sharp.text.iter().filter_map(|t| t.drawn.as_ref()).flat_map(|d| &d.pieces) {
+                    let (index, ink) = if p.drawing.hash == gauge_cells.filled.hash {
+                        (1, color)
+                    } else if p.drawing.hash == gauge_cells.empty.hash {
+                        (0, empty)
+                    } else {
+                        continue;
+                    };
+                    assert!(p.colors.contains(&ink), "gauge {g:#x} palette");
+                    let (left, right) = p.cut.unwrap();
+                    widths[index] += right - left;
+                }
+                let filled = f32::from(g) / 128.0;
+                assert_eq!(widths, [128.0 - filled, filled], "sharp gauge {g:#x}");
+                dump(&mut renderer, &live, &format!("gauge_{g:04x}_hd"));
+                renderer.set_enhancements(Enhancements::NONE, None);
             }
         }
 
