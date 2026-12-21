@@ -256,6 +256,9 @@ export global Shell {
     in property <bool> update-checking;
     // Whether this build is the Canary channel (displays Canary window title, icon, and version badge).
     in property <bool> canary;
+    in property <bool> gp-editor;
+    in property <bool> gp-opening;
+    out property <string> gp-label: gp-opening ? @tr("Opening GP…") : @tr("GP Deck Editor");
     // Non-blocking in-app update banner shown outside battles when a background check finds a newer build.
     in property <string> update-prompt-title;
     in property <string> update-prompt-summary;
@@ -970,6 +973,14 @@ export global Errors {
         return @tr("OK");
     }
     // What opens the system's folder dialog, to choose the Legacy Collection's folder.
+    public pure function gp-image() -> string {
+        return @tr("Choose the original Japanese Battle Chip GP image (A89J, 8 MiB). The editor is in Simplified Chinese.");
+    }
+    public pure function gp-invalid() -> string {
+        return @tr("The GP image could not be opened. Choose an original Japanese A89J .gba file (8 MiB).");
+    }
+    public pure function gp-choose() -> string { return @tr("Choose file"); }
+    public pure function gp-cancel() -> string { return @tr("Cancel"); }
     public pure function choose-oss() -> string {
         return I18n.upper(@tr("OSS (.nds)"));
     }

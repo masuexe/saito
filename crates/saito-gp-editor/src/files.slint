@@ -1,8 +1,8 @@
-import { Theme } from "../../../saito-ui/ui/theme.slint";
+import { Theme } from "../../saito-ui/ui/theme.slint";
 import { ListView } from "std-widgets.slint";
 import { Caption, Action } from "controls.slint";
 
-export enum FileTask { open, create, import-deck, export-copy }
+export enum FileTask { open, create, import-deck, export-copy, save-as }
 export struct FileRequest {
     task: FileTask, name: string, file: int, deck: int, discard: bool,
 }
@@ -13,12 +13,13 @@ export component Manager inherits Rectangle {
     in property <bool> dirty;
     in property <string> directory;
     in property <[string]> neighbors;
-    callback close();
+    in property <bool> saving;
+    callback close(bool);
     callback browse(FileTask) -> string;
     callback apply(FileRequest) -> string;
-    private property <FileTask> task: FileTask.open;
+    private property <FileTask> task: root.saving ? FileTask.save-as : FileTask.open;
     private property <bool> switching: task == FileTask.open || task == FileTask.create;
-    private property <bool> writing: task == FileTask.create || task == FileTask.export-copy;
+    private property <bool> writing: saving || task == FileTask.create || task == FileTask.export-copy;
     private property <bool> discard;
     private property <int> file;
     private property <int> deck;
@@ -26,17 +27,17 @@ export component Manager inherits Rectangle {
     background: Theme.shade;
     TouchArea {scroll-event(_) => {return accept;}}
     Rectangle {
-        width: 700px; height: 564px;
+        width: 700px; height: min(564px, root.height - 20px);
         border-radius: 12px; border-color: Theme.slot-border; border-width: 1px;
         background: Theme.panel;
         VerticalLayout {
             padding: 24px; spacing: 12px;
             HorizontalLayout {
                 height: 32px; spacing: 18px;
-                Caption {text: "卡组管理"; font-size: 21px; font-weight: 700; color: Theme.text;}
+                Caption {text: root.saving ? "保存构筑" : "卡组管理"; font-size: 21px; font-weight: 700; color: Theme.text;}
                 Caption {text: root.current + (root.dirty ? "  •  未保存" : ""); horizontal-alignment: right;}
             }
-            HorizontalLayout {
+            if !root.saving: HorizontalLayout {
                 height: 38px; spacing: 8px;
                 for mode[i] in [FileTask.open, FileTask.create, FileTask.import-deck, FileTask.export-copy]: Action {
                     label: ["打开构筑", "新建构筑", "导入卡组", "导出副本"][i];
@@ -129,6 +130,7 @@ export component Manager inherits Rectangle {
                 height: 26px;
                 color: root.error != "" ? Theme.bad : Theme.muted;
                 text: root.error != "" ? root.error :
+                    root.saving ? "请选择新文件名。保存后继续编辑这份构筑。" :
                     root.task == FileTask.open ? "打开已有的 .gp.toml 构筑，切换后撤销历史将重置。" :
                     root.task == FileTask.create ? "使用默认领航员和空槽位，点击保存构筑后写入文件。" :
                     root.task == FileTask.import-deck ? "替换当前卡组与容量设置，可撤销。导入时只读取源文件。" :
@@ -137,15 +139,15 @@ export component Manager inherits Rectangle {
             HorizontalLayout {
                 height: 40px; spacing: 10px;
                 Rectangle {}
-                Action {width: 102px; label: "返回"; clicked => {root.close();}}
+                Action {width: 102px; label: "返回"; clicked => {root.close(false);}}
                 Action {
                     width: 142px; active: true;
-                    label: root.task == FileTask.open ? "打开" : root.task == FileTask.create ? "新建" :
+                    label: root.saving ? "保存" : root.task == FileTask.open ? "打开" : root.task == FileTask.create ? "新建" :
                         root.task == FileTask.import-deck ? "导入" : "导出";
                     enabled: name.text != "" && (!root.switching || !root.dirty || root.discard);
                     clicked => {
                         root.error = root.apply({task: root.task, name: name.text, discard: root.discard, file: root.file, deck: root.deck});
-                        if root.error == "" {root.close();}
+                        if root.error == "" {root.close(true);}
                     }
                 }
             }

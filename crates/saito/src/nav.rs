@@ -1184,6 +1184,21 @@ mod tests {
         ]
     }
 
+    #[cfg(gp_editor)]
+    #[test]
+    fn gp_editor_is_reachable_below_the_reel_and_from_the_source_picker() {
+        let mut m = menu();
+        m.push(at("gp.editor", 1128.0, 636.0, 120.0, 40.0));
+        assert_eq!(from(&m, "game", Direction::Down).as_deref(), Some("gp.editor"));
+        assert_eq!(from(&m, "settings", Direction::Down).as_deref(), Some("exit"));
+        let source = [
+            at("source.choose", 516.0, 584.0, 120.0, 40.0),
+            at("source.oss", 644.0, 584.0, 120.0, 40.0),
+            at("gp.editor", 580.0, 636.0, 120.0, 40.0),
+        ];
+        assert_eq!(from(&source, "source.choose", Direction::Down).as_deref(), Some("gp.editor"));
+    }
+
     fn from(all: &[(Key, Rect)], id: &str, dir: Direction) -> Option<String> {
         let me = all.iter().find(|(k, _)| k.id == id).unwrap().1;
         let others: Vec<_> = all.iter().filter(|(k, _)| k.id != id).cloned().collect();

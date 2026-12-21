@@ -8,11 +8,32 @@ use std::{
 use tempfile::NamedTempFile;
 
 pub(super) struct Draft {
-    pub path: PathBuf,
+    pub path: Option<PathBuf>,
     pub saved: Option<Deck>,
 }
 
 impl Draft {
+    pub fn untitled() -> Self {
+        Self {
+            path: None,
+            saved: None,
+        }
+    }
+
+    pub fn dirty(&self, deck: Deck) -> bool {
+        if self.path.is_none() {
+            deck != Deck::default()
+        } else {
+            self.saved != Some(deck)
+        }
+    }
+
+    fn destination(&self) -> Result<&Path, String> {
+        self.path
+            .as_deref()
+            .ok_or_else(|| "请先选择保存位置".into())
+    }
+
     fn blank(path: PathBuf) -> Result<Self, String> {
         if !path
             .file_name()
@@ -20,7 +41,10 @@ impl Draft {
         {
             return Err("构筑文件名应以 .gp.toml 结尾".into());
         }
-        Ok(Self { path, saved: None })
+        Ok(Self {
+            path: Some(path),
+            saved: None,
+        })
     }
 
     pub fn open(path: PathBuf, catalog: &Catalog) -> Result<Self, String> {
@@ -33,7 +57,7 @@ impl Draft {
     }
 
     pub fn read(&self) -> Result<Option<Deck>, String> {
-        match fs::read_to_string(&self.path) {
+        match fs::read_to_string(self.destination()?) {
             Ok(text) => toml::from_str(&text).map(Some).map_err(|e| e.to_string()),
             Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
             Err(e) => Err(e.to_string()),
@@ -45,14 +69,15 @@ impl Draft {
             return Err("文件已被其他程序修改，请重新打开".into());
         }
         let text = toml::to_string_pretty(&deck).map_err(|e| e.to_string())?;
+        let path = self.destination()?;
         let write = || -> io::Result<()> {
-            let mut tmp = NamedTempFile::new_in(self.path.parent().unwrap())?;
+            let mut tmp = NamedTempFile::new_in(path.parent().unwrap())?;
             tmp.write_all(text.as_bytes())?;
             tmp.as_file().sync_all()?;
             if self.saved.is_some() {
-                tmp.persist(&self.path)?;
+                tmp.persist(path)?;
             } else {
-                tmp.persist_noclobber(&self.path)?;
+                tmp.persist_noclobber(path)?;
             }
             Ok(())
         };
@@ -61,8 +86,13 @@ impl Draft {
         Ok(())
     }
 
-    pub fn directory(&self) -> &Path {
-        self.path.parent().unwrap()
+    pub fn directory(&self) -> PathBuf {
+        self.path
+            .as_deref()
+            .and_then(Path::parent)
+            .map(Path::to_owned)
+            .or_else(std::env::home_dir)
+            .unwrap_or_default()
     }
 
     fn existing(path: PathBuf, catalog: &Catalog) -> Result<(Self, Deck), String> {
@@ -102,7 +132,9 @@ pub fn browse(directory: &Path, task: FileTask) -> slint::SharedString {
         FileTask::ImportDeck => dialog
             .add_filter("GP 构筑或存档", &["toml", "sav"])
             .pick_file(),
-        FileTask::Create | FileTask::ExportCopy => dialog.set_file_name("deck.gp.toml").save_file(),
+        FileTask::Create | FileTask::ExportCopy | FileTask::SaveAs => {
+            dialog.set_file_name("deck.gp.toml").save_file()
+        }
     };
     selected
         .and_then(|path| path.to_str().map(Into::into))
@@ -117,12 +149,15 @@ impl Session {
             return Err("请填写文件名".into());
         }
         let mut path = self.draft.directory().join(name);
-        if matches!(request.task, Create | ExportCopy) && path.extension().is_none() {
+        if !path.is_absolute() {
+            return Err("请选择完整的文件路径".into());
+        }
+        if matches!(request.task, Create | ExportCopy | SaveAs) && path.extension().is_none() {
             path.as_mut_os_string().push(".gp.toml");
         }
         match request.task {
             Open | Create => {
-                if self.draft.saved != Some(self.deck) && !request.discard {
+                if self.draft.dirty(self.deck) && !request.discard {
                     return Err("请先保存当前构筑，或确认放弃修改".into());
                 }
                 let (draft, deck) = if request.task == Open {
@@ -162,13 +197,18 @@ impl Session {
                 self.change(deck);
                 self.message = "已导入当前构筑，源文件未修改".into();
             }
-            ExportCopy => {
-                if path == self.draft.path {
+            ExportCopy | SaveAs => {
+                if self.draft.path.as_ref() == Some(&path) {
                     return Err("请为副本选择其他名称".into());
                 }
                 let mut copy = Draft::fresh(path)?;
                 copy.save(self.deck)?;
-                self.message = format!("已导出副本  {}", copy.path.display());
+                if request.task == SaveAs {
+                    self.draft = copy;
+                    self.message = "构筑已保存".into();
+                } else {
+                    self.message = format!("已导出副本  {}", copy.destination()?.display());
+                }
             }
         }
         Ok(())
@@ -185,6 +225,47 @@ mod tests {
             name: name.into(),
             ..Default::default()
         }
+    }
+
+    #[test]
+    #[ignore = "requires SAITO_EXEGP_ROM"]
+    fn first_save_adopts_only_a_new_destination() {
+        use FileTask::*;
+        let dir = tempfile::tempdir().unwrap();
+        let copy = dir.path().join("copy.gp.toml");
+        let path = dir.path().join("active.gp.toml");
+        let catalog =
+            Catalog::read(&fs::read(std::env::var_os("SAITO_EXEGP_ROM").unwrap()).unwrap())
+                .unwrap();
+        let mut session = Session::new(catalog, Draft::untitled(), Deck::default(), &[]);
+        assert!(!session.draft.dirty(session.deck));
+        session.place(1);
+        let edited = session.deck;
+        assert!(session.draft.dirty(edited));
+        assert!(session.draft.save(edited).is_err());
+        session
+            .manage(request(ExportCopy, copy.to_str().unwrap()))
+            .unwrap();
+        let original = fs::read(&copy).unwrap();
+        session.place(2);
+        assert!(
+            session
+                .manage(request(SaveAs, copy.to_str().unwrap()))
+                .is_err()
+        );
+        assert!(session.draft.path.is_none());
+        assert!(session.draft.dirty(session.deck));
+        assert_eq!(fs::read(&copy).unwrap(), original);
+        session
+            .manage(request(SaveAs, path.to_str().unwrap()))
+            .unwrap();
+        assert_eq!(session.draft.path.as_ref(), Some(&path));
+        assert!(!session.draft.dirty(session.deck));
+        let saved = session.deck;
+        session.manage(request(Open, "copy.gp.toml")).unwrap();
+        assert_eq!(session.deck, edited);
+        session.manage(request(Open, "active.gp.toml")).unwrap();
+        assert_eq!(session.deck, saved);
     }
 
     #[test]
@@ -213,7 +294,7 @@ mod tests {
         assert!(session.manage(request(ExportCopy, "fixture.sav")).is_err());
         assert!(session.manage(request(ExportCopy, "active")).is_err());
         session.manage(request(ExportCopy, "副本")).unwrap();
-        assert_eq!(session.draft.path, path);
+        assert_eq!(session.draft.path.as_ref(), Some(&path));
         assert_eq!(session.draft.saved, Some(blank));
         assert_eq!(session.deck, imported);
         let mut create = request(Create, "other");
@@ -221,7 +302,7 @@ mod tests {
         session.manage(create).unwrap();
         assert_eq!(session.deck, blank);
         assert!(session.history.past.is_empty());
-        assert!(!session.draft.path.exists());
+        assert!(!session.draft.destination().unwrap().exists());
         assert!(session.manage(request(ExportCopy, "other")).is_err());
         session.manage(request(ImportDeck, "副本.gp.toml")).unwrap();
         assert_eq!(session.deck, imported);

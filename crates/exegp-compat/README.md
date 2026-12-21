@@ -1,6 +1,18 @@
 # GP Program Deck editor
 
-This desktop example opens a standalone Slint window. It reads the Japanese A89J cartridge supplied by the user. It does not register GP in the playable game list, load a Saito profile, or write SRAM.
+Desktop Canary builds (`SAITO_CANARY=1`) offer **GP Deck Editor** below the main menu preview and on the initial resource setup screen. The editor uses Simplified Chinese. Select an original Japanese A89J image (8 MiB) when prompted. Saito remembers it in the existing extra GBA settings. You can edit decks without a playable game installed. GP stays outside the playable game list and SRAM is read-only.
+
+To try the [desktop integration](../../docs/exegp-editor-integration.md) in a development build, run this from the workspace root.
+
+```sh
+SAITO_ENABLE_GP_EDITOR=1 cargo run --locked -p saito --bin saito
+```
+
+The window starts with an unnamed draft. Use 保存构筑 to pick its first filename. Relative names in an unnamed draft start in your home directory. Saving selects the new file for subsequent edits. Exporting a copy leaves the draft unnamed.
+
+## Standalone example
+
+The standalone window uses the same editor and runs independently of your Saito profile.
 
 From the workspace root, set `SAITO_EXEGP_ROM` to the path of an 8 MiB Japanese dump. Choose a filename ending in `.gp.toml`. If it already exists, the editor opens it.
 
@@ -32,8 +44,6 @@ Open 卡组管理 to see the drafts and SRAM files beside the current draft. Sel
 | 导入卡组 | Bring the deck and capacity settings from a draft or a read-only `.sav` into the current document. For SRAM choose file 1 or 2 and either 已装备 or a numbered deck. Undo restores the previous deck. |
 | 导出副本 | Write the current state to a new draft. This preserves the active filename, undo history and unsaved changes. Existing files are refused. |
 
-The [desktop integration plan](../../docs/exegp-editor-integration.md) covers the proposed Saito entry points and window lifecycle.
-
 ## Scope
 
 - The list and sockets show 16×16 icons. The detail panel shows the 64×56 illustration. The editor reads both from the supplied A89J in memory using the [Trill BCC graphics layout](https://github.com/HCTOrganization/trill/blob/caa9b37f0be69906196f66f7e234eb6798030ee5/trill-gamesupport-bcc-dataview/src/rom.rs). Invalid graphics offsets leave the corresponding preview empty. Drafts contain no graphics.
@@ -54,7 +64,7 @@ python3 crates/exegp-compat/tools/import_zh_hans.py /path/to/source.zip --check
 ## Checks
 
 ```sh
-cargo test --locked -p exegp-compat --all-targets
-# Optional local check with the disposable round-2 research fixture
-SAITO_EXEGP_TEST_SAVE=/path/to/fixture.sav cargo test --locked -p exegp-compat --all-targets -- --ignored
+cargo test --locked -p exegp-compat -p saito-gp-editor --all-targets
+# Optional local check with SAITO_EXEGP_ROM and the disposable round-2 research fixture
+SAITO_EXEGP_TEST_SAVE=/path/to/fixture.sav cargo test --locked -p exegp-compat -p saito-gp-editor --all-targets -- --ignored
 ```

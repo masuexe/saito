@@ -1038,6 +1038,13 @@ pub(crate) fn show_extra_gba(shell: &Shell) {
     view.set_exegp_rom_clearable(images.contains_key(EXEGP.code));
 }
 
+pub(crate) fn remember_extra_gba(shell: &mut Shell, title: ExtraGba, path: std::path::PathBuf) {
+    shell.settings.extra_gba_roms.insert(title.code.to_owned(), path);
+    shell.save_settings();
+    shell.sync_menu_bgm();
+    shell.sound.play(Cue::Pick);
+}
+
 /// What the settings' controls show of the settings (`SettingsView`), and the bindings as `binding` asks.
 pub fn show_values(shell: &Shell, binding: &Binding) {
     let ui = shell.ui();
@@ -3200,10 +3207,7 @@ impl Screen for Settings {
             };
             match result {
                 Ok(path) => {
-                    shell.settings.extra_gba_roms.insert(title.code.to_owned(), path);
-                    shell.save_settings();
-                    shell.sync_menu_bgm();
-                    shell.sound.play(Cue::Pick);
+                    remember_extra_gba(shell, title, path);
                     self.show(shell);
                 }
                 Err(why) => {

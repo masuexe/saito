@@ -18,7 +18,7 @@ export component LoadingScreen inherits Rectangle {
     property <bool> show-tip: Shell.startup-tip-index >= 0 && !Shell.no-games;
     // A phone held sideways needs extra room below the bar for two lines of text.
     property <length> tip-space: root.show-tip && Theme.sideways ? 48px : 0px;
-    property <length> top: (self.height - 158px - root.steps - root.tip-space - root.mark - root.mark-gap) / 2 + root.mark + root.mark-gap;
+    property <length> top: (self.height - 158px - root.gp-space - root.steps - root.tip-space - root.mark - root.mark-gap) / 2 + root.mark + root.mark-gap;
     // No game, and the Legacy Collection not found: its error's line, and the way to its folder. (No game for want
     // of the games' content: that error's line alone.)
     property <bool> wants-folder: Shell.no-games && !Shell.no-content;
@@ -27,6 +27,8 @@ export component LoadingScreen inherits Rectangle {
     // The Legacy Collection coming in from a computer nearby: the bar is that, in place of the note and the button.
     property <bool> receiving: root.wants-folder && Shell.nearby == NearbyState.receiving;
     // The room the line's steps from Steam take below what the bar's would (two lines more).
+    property <bool> show-gp: Shell.gp-editor && Shell.no-games && !root.updating && !root.receiving;
+    property <length> gp-space: root.show-gp ? 52px : 0px;
     property <length> steps: root.wants-folder ? 32px : 0px;
     // The logo settles into place as the app starts.
     arrive := Tween {
@@ -152,9 +154,17 @@ export component LoadingScreen inherits Rectangle {
         text: Errors.choose-oss();
     }
 
+    if root.show-gp: Button {
+        x: (parent.width - self.width) / 2;
+        y: folder.y + (root.wants-folder ? 52px : 24px);
+        nav: "gp.editor";
+        text: Shell.gp-label;
+        enabled: !Shell.gp-opening;
+    }
+
     Mono {
         x: (parent.width - root.column) / 2;
-        y: root.top + 236px + root.steps;
+        y: root.top + 236px + root.steps + root.gp-space;
         width: root.column;
         height: 18px;
         visible: root.wants-folder && !root.updating && !root.receiving && Shell.nearby-address != "";

@@ -1977,10 +1977,8 @@ dependencies = [
 name = "exegp-compat"
 version = "0.1.0"
 dependencies = [
- "rfd",
+ "saito-gp-editor",
  "serde",
- "slint",
- "tempfile",
  "toml 0.8.23",
 ]
 
@@ -5892,6 +5890,7 @@ dependencies = [
  "saito-files",
  "saito-frontend",
  "saito-gamepad",
+ "saito-gp-editor",
  "saito-guard",
  "saito-match",
  "saito-nearby",
@@ -6093,6 +6092,17 @@ dependencies = [
  "send_wrapper",
  "wasm-bindgen",
  "web-sys",
+]
+
+[[package]]
+name = "saito-gp-editor"
+version = "0.1.0"
+dependencies = [
+ "exegp-compat",
+ "rfd",
+ "slint",
+ "tempfile",
+ "toml 0.8.23",
 ]
 
 [[package]]
