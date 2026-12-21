@@ -5,7 +5,7 @@
 
 import { Theme, I18n } from "../theme.slint";
 import { Shell, Page, PadButton, Picture } from "../shell.slint";
-import { MenuItem, Button } from "../widgets.slint";
+import { MenuItem } from "../widgets.slint";
 import { Arrive, Tween } from "../motion.slint";
 
 // What the main menu shows: src/screens/menu.rs sets these.
@@ -16,21 +16,75 @@ export global MenuView {
     in property <int> reel-seq;
 }
 
+// The editor has no battle reel. Show its twelve sockets in the same space.
+component DeckPanel inherits Rectangle {
+    background: Theme.inset;
+    border-width: 2px;
+    border-color: Theme.line;
+    Text {
+        x: 40px; y: 28px; width: parent.width - 80px; height: 48px;
+        text: Shell.gp-label;
+        font-family: Theme.display;
+        font-size: 30px;
+        font-weight: Theme.display-bold;
+        color: Theme.text;
+        overflow: elide;
+    }
+    Rectangle {
+        x: 40px; y: 94px; width: parent.width - 80px; height: 2px;
+        background: Theme.line;
+    }
+    // Each fork joins the two neighboring slots of the next column.
+    for col in 3: Rectangle {
+        x: 158px + col * 174px; y: 128px;
+        width: 56px; height: 312px;
+        for row in col + 1: Path {
+            x: 0; y: 116px - col * 40px + row * 80px;
+            width: parent.width; height: 80px;
+            viewbox-width: 56; viewbox-height: 80;
+            commands: "M0 40H17L39 0H56 M17 40L39 80H56";
+            stroke: Theme.secondary;
+            stroke-width: 3px;
+        }
+    }
+    for socket[i] in [
+        {name: "R", col: 0, row: 0}, {name: "NAVI", col: 0, row: 3}, {name: "L", col: 0, row: 6},
+        {name: "01", col: 1, row: 2}, {name: "02", col: 1, row: 4},
+        {name: "03", col: 2, row: 1}, {name: "04", col: 2, row: 3}, {name: "05", col: 2, row: 5},
+        {name: "06", col: 3, row: 0}, {name: "07", col: 3, row: 2},
+        {name: "08", col: 3, row: 4}, {name: "09", col: 3, row: 6}
+    ]: Rectangle {
+        x: 40px + socket.col * 174px; y: 128px + socket.row * 40px;
+        width: 118px; height: 72px;
+        border-radius: 6px; border-width: 2px;
+        border-color: i < 3 ? Theme.secondary : Theme.line;
+        background: i == 1 ? Theme.secondary-fill : Theme.panel;
+        Text {
+            text: socket.name;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            font-family: Theme.display;
+            font-weight: Theme.display-bold;
+            font-size: 24px;
+            color: i == 1 ? Theme.secondary-ink : i < 3 ? Theme.secondary-text : Theme.text;
+        }
+    }
+}
+
 export component MenuScreen inherits Page {
     // (The items' column and the reel are each centered in the body's height.)
     property <length> column: Theme.phone ? self.body-width : Theme.sideways ? 280px : 416px;
-    property <length> tools: Shell.gp-editor ? 54px : 0px;
-    property <length> reel-width: Theme.phone ? self.body-width : Theme.sideways ? min(self.body-width - root.column - 22px, self.body-height * 3 / 2) : Shell.gp-editor ? min(720px, (self.body-height - self.tools) * 3 / 2) : 720px;
+    property <length> reel-width: Theme.phone ? self.body-width : Theme.sideways ? min(self.body-width - root.column - 22px, self.body-height * 3 / 2) : 720px;
     property <length> reel-height: self.reel-width * 2 / 3;
     // A word's row (`MenuItem`'s, big), and the step from one to the next.
     property <length> item: Theme.handheld ? 68px : 96px;
     property <length> step: self.item + 8px;
     // The words (three in a phone's app, without EXIT), 8 apart, centered: on a desktop about as tall as the reel
     // beside them.
-    property <int> items: Theme.phone-app ? 3 : 4;
+    property <int> items: Theme.phone-app || Shell.gp-section ? 3 : 4;
     property <length> items-height: self.items * self.item + (self.items - 1) * 8px;
     property <length> items-top: Theme.phone ? self.reel-height + 12px : (self.body-height - self.items-height) / 2;
-    property <length> reel-top: Theme.phone ? 0px : (self.body-height - self.reel-height - self.tools) / 2;
+    property <length> reel-top: Theme.phone ? 0px : (self.body-height - self.reel-height) / 2;
     logo: true;
     hints: [
         { key: "↑↓", pad: PadButton.move, text: @tr("Select") },
@@ -45,12 +99,12 @@ export component MenuScreen inherits Page {
             y: root.items-top;
             width: root.column;
             nav: "play";
-            text: I18n.upper(@tr("Play"));
+            text: I18n.upper(Shell.gp-section ? (Shell.gp-opening ? @tr("Opening GP…") : @tr("Edit")) : @tr("Play"));
             big: true;
         }
     }
 
-    Arrive {
+    if !Shell.gp-section: Arrive {
         order: 1;
         MenuItem {
             x: 0;
@@ -66,7 +120,7 @@ export component MenuScreen inherits Page {
         order: 2;
         MenuItem {
             x: 0;
-            y: root.items-top + 2 * root.step;
+            y: root.items-top + (Shell.gp-section ? 1 : 2) * root.step;
             width: root.column;
             nav: "settings";
             text: I18n.upper(@tr("Settings"));
@@ -78,20 +132,12 @@ export component MenuScreen inherits Page {
         order: 3;
         MenuItem {
             x: 0;
-            y: root.items-top + 3 * root.step;
+            y: root.items-top + (root.items - 1) * root.step;
             width: root.column;
             nav: "exit";
             text: I18n.upper(@tr("Exit"));
             big: true;
         }
-    }
-
-    if Shell.gp-editor: Button {
-        x: root.body-width - self.width;
-        y: root.reel-top + root.reel-height + 14px;
-        text: Shell.gp-label;
-        nav: "gp.editor";
-        enabled: !Shell.gp-opening;
     }
 
     // The reel. (`parent` here is the screen's root, where this is written; the page's body is where it is put.)
@@ -101,7 +147,13 @@ export component MenuScreen inherits Page {
         duration: Theme.settle;
     }
 
-    Arrive {
+    if Shell.gp-section: DeckPanel {
+        x: root.body-width - root.reel-width;
+        y: root.reel-top;
+        width: root.reel-width;
+        height: root.reel-height;
+    }
+    if !Shell.gp-section: Arrive {
         order: 2;
         from-x: 24px;
         Rectangle {
