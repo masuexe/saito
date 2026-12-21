@@ -260,54 +260,72 @@ fn invalid_transitions_never_change_clock_or_revive_finished_encounters() {
 #[test]
 fn sample_replays_every_suffix_from_its_own_snapshot() {
     use exegp_compat::battle::{Input, sample};
-    let mut battle = sample::start(&catalog(&[])).unwrap();
-    let mut snapshots = vec![];
-    let mut events = vec![];
-    for _ in 0..sample::STEPS {
-        snapshots.push(battle.clone());
-        events.push(sample::advance(&mut battle).unwrap().unwrap());
-    }
-    assert_eq!(battle.hp(), [320, 0]);
-    assert_eq!(sample::advance(&mut battle), Ok(None));
-    assert_eq!(
-        events
-            .iter()
-            .filter(|s| matches!(s.input, Input::Action(..)))
-            .count(),
-        16
-    );
-    assert_eq!(
-        events
-            .iter()
-            .filter(|s| matches!(s.input, Input::Observe(..)))
-            .count(),
-        1
-    );
-    assert_eq!(
-        events
-            .iter()
-            .filter(|s| s.input == Input::NextTurn)
-            .map(|s| (s.turn, s.frame))
-            .collect::<Vec<_>>(),
-        [(2, 3825), (3, 8780)]
-    );
-    for (i, mut restored) in snapshots.into_iter().enumerate() {
-        for &expected in &events[i..] {
-            assert_eq!(sample::advance(&mut restored), Ok(Some(expected)));
+    assert_eq!(sample::turn_starts(), [0, 8, 17]);
+    for variant in [sample::Variant::Baseline, sample::Variant::Swap] {
+        let mut battle = variant.start(&catalog(&[])).unwrap();
+        let mut snapshots = vec![];
+        let mut events = vec![];
+        for _ in 0..sample::STEPS {
+            snapshots.push(battle.clone());
+            events.push(variant.advance(&mut battle).unwrap().unwrap());
         }
-        assert_eq!(restored.slots(Left), battle.slots(Left));
-        assert_eq!(restored.hp(), battle.hp());
+        let remaining = if variant == sample::Variant::Swap {
+            90
+        } else {
+            60
+        };
+        assert_eq!(
+            (events[17].frame, events[17].after),
+            (9068, [320, remaining])
+        );
+        assert_eq!(
+            (events[18].frame, events[18].before),
+            (9585, [320, remaining])
+        );
+        assert_eq!(battle.hp(), [320, 0]);
+        assert_eq!(variant.advance(&mut battle), Ok(None));
+        assert_eq!(
+            events
+                .iter()
+                .filter(|s| matches!(s.input, Input::Action(..)))
+                .count(),
+            16
+        );
+        assert_eq!(
+            events
+                .iter()
+                .filter(|s| matches!(s.input, Input::Observe(..)))
+                .count(),
+            1
+        );
+        assert_eq!(
+            events
+                .iter()
+                .filter(|s| s.input == Input::NextTurn)
+                .map(|s| (s.turn, s.frame))
+                .collect::<Vec<_>>(),
+            [(2, 3825), (3, 8780)]
+        );
+        for (i, mut restored) in snapshots.into_iter().enumerate() {
+            for &expected in &events[i..] {
+                assert_eq!(variant.advance(&mut restored), Ok(Some(expected)));
+            }
+            assert_eq!(restored.slots(Left), battle.slots(Left));
+            assert_eq!(restored.hp(), battle.hp());
+        }
     }
 }
 
 #[test]
 fn sample_stops_before_applying_a_divergent_action() {
     use exegp_compat::battle::sample;
-    let mut battle = sample::start(&catalog(&[(52, 30)])).unwrap();
-    sample::advance(&mut battle).unwrap();
-    sample::advance(&mut battle).unwrap();
+    let mut battle = sample::Variant::Baseline
+        .start(&catalog(&[(52, 30)]))
+        .unwrap();
+    sample::Variant::Baseline.advance(&mut battle).unwrap();
+    sample::Variant::Baseline.advance(&mut battle).unwrap();
     assert_eq!(
-        sample::advance(&mut battle),
+        sample::Variant::Baseline.advance(&mut battle),
         Err(sample::Mismatch::Hp {
             frame: 1494,
             expected: [470, 410],
@@ -321,10 +339,10 @@ fn sample_stops_before_applying_a_divergent_action() {
 #[test]
 fn observed_selections_are_distinct_from_actual_actions() {
     use exegp_compat::battle::{Input, Source::Record, sample};
-    let mut battle = sample::start(&catalog(&[])).unwrap();
+    let mut battle = sample::Variant::Baseline.start(&catalog(&[])).unwrap();
     let mut right = vec![];
     let mut observations = vec![];
-    while let Some(step) = sample::advance(&mut battle).unwrap() {
+    while let Some(step) = sample::Variant::Baseline.advance(&mut battle).unwrap() {
         let selection = sample::selection(step.turn).unwrap();
         match step.input {
             Input::Action(Right, Record { index, chip_id }) if step.turn == 2 => {
