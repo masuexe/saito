@@ -130,10 +130,9 @@ function real_op.navi_shader(side: number, navi: Object): number?
         local v = GOLD[bit32.band(battle.battle_time(), 31) + 1]
         return bit32.bor(v, bit32.lshift(v, 5))
     end
-    if operation.of(side).mode == chips.finalgun then
-        return BLUE[bit32.band(battle.battle_time(), 15) + 1]
-    end
-    if s.stance == 0 then
+    -- BR4J 08027EBE uses the regular charge glow. The operation mode
+    -- takes precedence over either stance at 08024FF4.
+    if s.stance == 0 or operation.of(side).mode ~= nil then
         return nil
     end
     if navi:status("blind") or navi:status("confused") or navi:status("paralyzed") or navi:status("dead") then
