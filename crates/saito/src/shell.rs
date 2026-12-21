@@ -1625,6 +1625,8 @@ pub enum NavInput {
 
 pub struct App {
     pub shell: Shell,
+    #[cfg(gp_editor)]
+    pub(crate) gp: crate::gp::Host,
     /// The screens' modules, by [`ScreenId::ALL`]'s order. One is taken out while it is called.
     screens: Vec<Option<Box<dyn Screen>>>,
     /// Presses that came before the controls they are for existed (a screen just shown): done at the next
@@ -1744,6 +1746,8 @@ impl App {
         };
         App {
             shell,
+            #[cfg(gp_editor)]
+            gp: Default::default(),
             screens: screens::all().into_iter().map(Some).collect(),
             pending: Vec::new(),
             drawn_at: None,
@@ -1760,6 +1764,7 @@ impl App {
         let ui = self.shell.ui();
         let shell = ui.global::<saito_ui::Shell>();
         shell.set_canary(crate::canary::IS_CANARY);
+        shell.set_gp_editor(cfg!(gp_editor));
         // Pick once, independently of battle RNG. Keep screenshot runs reproducible.
         let seed = if self.shell.still { 0 } else { screens::menu::clock_seed() };
         let tip = saito_match::pick::Picks::new(seed).below(shell.get_startup_tips().row_count());
@@ -1870,6 +1875,10 @@ impl App {
                         self.call(to, |s, shell| s.answered(shell, &tag, choice));
                     }
                     Ask::Quit => {
+                        #[cfg(gp_editor)]
+                        if self.gp.intercept_quit() {
+                            continue;
+                        }
                         let _ = slint::quit_event_loop();
                     }
                 }
@@ -1890,6 +1899,8 @@ impl App {
         crate::screens::settings::close_ui_color_dialog(&mut self.shell);
         // (What was shown this frame is the screen before's.)
         self.shell.showing.reset();
+        #[cfg(gp_editor)]
+        self.gp.cancel(&self.shell);
         self.shell.screen = to;
         self.shell.sync_menu_bgm();
         self.shell.lock_game(false);
@@ -1944,6 +1955,8 @@ impl App {
                     "pad.menu" => self.shell.open_menu(),
                     "pad.rotate" => self.shell.toggle_battle_orientation(),
                     "pad.toggle" => self.shell.set_landscape_touch_pad(!self.shell.settings.landscape_touch_pad),
+                    #[cfg(gp_editor)]
+                    "gp.editor" => self.gp.activate(&mut self.shell),
                     CHOOSE_SOURCE | "set.collection" => self.choose_source(),
                     CHOOSE_OSS | "set.oss-rom" => self.shell.choose_files("OSS (B6XJ)", &["nds"], CHOOSE_OSS),
                     "game" | "" => {}
@@ -2000,6 +2013,8 @@ impl App {
             Some(owner) => {
                 self.call(owner, |s, shell| s.answered(shell, asked.tag, choice));
             }
+            #[cfg(gp_editor)]
+            None if asked.tag == crate::gp::CHOOSE && choice == 0 => self.shell.choose_files(crate::games::EXEGP.label, &["gba"], crate::gp::CHOOSE),
             None if asked.tag == SOURCE && choice == 0 => self.choose_source(),
             None => {}
         }
@@ -3027,6 +3042,10 @@ impl App {
     /// The pad's presses: the battle's (its bound buttons are read as held), a screen's, or the menus'.
     fn read_pad(&mut self, now: Instant) {
         let events = self.shell.pad.poll(&self.shell.bindings, now);
+        #[cfg(gp_editor)]
+        if self.gp.focused() {
+            return;
+        }
         if events.buttons.is_empty() && events.actions.is_empty() {
             return;
         }
@@ -3391,6 +3410,11 @@ impl App {
     /// Files the player chose for `purpose` ([`Shell::choose_files`]): the screen shown hears them.
     pub fn chosen(&mut self, purpose: &str, paths: &[std::path::PathBuf]) {
         if self.shell.battle.is_some() || self.shell.dialog.is_some() {
+            return;
+        }
+        #[cfg(gp_editor)]
+        if purpose == crate::gp::CHOOSE {
+            self.gp.chosen(&mut self.shell, paths);
             return;
         }
         if purpose == CHOOSE_OSS {

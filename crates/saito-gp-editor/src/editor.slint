@@ -1,7 +1,7 @@
 import { Caption, Action } from "controls.slint";
 import { Manager, FileTask, FileRequest } from "files.slint";
 export { FileTask, FileRequest }
-import { Theme } from "../../../saito-ui/ui/theme.slint";
+import { Theme } from "../../saito-ui/ui/theme.slint";
 import { ListView } from "std-widgets.slint";
 
 export struct Card {
@@ -62,13 +62,13 @@ component Socket inherits Rectangle {
     border-width: selected ? 2px : 1px;
     border-radius: 8px;
     VerticalLayout {
-        padding: 10px;
+        padding: root.width < 130px || root.height < 76px ? 5px : 10px;
         HorizontalLayout {
             Caption {
                 text: root.slot == 0 ? "NAVI" : root.slot == 10 ? "R" : root.slot == 11 ? "L" : "0" + root.slot;
                 font-family: "Chakra Petch"; font-weight: 700; font-size: 16px; color: root.accent;
             }
-            if !root.empty: Rectangle {
+            if !root.empty && root.width >= 124px: Rectangle {
                 width: 18px;
                 ElementMark {kind: root.card.element;}
             }
@@ -91,7 +91,7 @@ component Socket inherits Rectangle {
                 text: root.empty ? "＋" : root.card.name;
                 color: root.empty ? (root.selected ? Theme.cursor : Theme.dim) : Theme.text;
                 font-weight: 700;
-                font-size: root.empty ? 24px : min(16px,root.width / 11);
+                font-size: root.empty ? 24px : clamp(root.width / 11,12px,16px);
                 horizontal-alignment: center;
             }
         }
@@ -115,9 +115,10 @@ component Board inherits Rectangle {
     in property <bool> moving;
     callback select(int);
     out property <int> target: -1;
-    property <length> dx: (self.width + 36px) / 4;
+    property <length> gap: self.width < 640px ? 22px : 36px;
+    property <length> dx: (self.width + gap) / 4;
     property <length> dy: self.height / 4;
-    property <length> cw: dx - 36px;
+    property <length> cw: dx - gap;
     // Only the Navi connects to the first fork. R and L sit above and below it.
     for col in 3: Rectangle {
         x: root.dx * col + root.cw;
@@ -137,7 +138,7 @@ component Board inherits Rectangle {
         property <int> lane: i == 0 || i >= 10 ? 0 : i <= 2 ? 1 : i <= 5 ? 2 : 3;
         property <float> level: i == 0 ? 1.5 : i == 10 ? 0 : i == 11 ? 3 : i <= 2 ? i : i <= 5 ? i - 2.5 : i - 6;
         x: lane * root.dx; y: level * root.dy + (root.dy - self.height) / 2;
-        width: root.cw; height: min(106px, root.dy - 14px);
+        width: root.cw; height: min(106px, root.dy - (root.dy < 89px ? 6px : 14px));
         slot: i; card: card; moving: root.moving; selected: root.current == i;
         hover(inside) => {
             if inside { root.target = i; }
@@ -191,7 +192,10 @@ component Details inherits Rectangle {
 
 export component Editor inherits Window {
     title: "Saito  /  GP Program Deck";
-    min-width: 1160px; min-height: 660px;
+    min-width: 940px; min-height: 530px;
+    private property <bool> compact;
+    changed width => { compact = self.width < 1160px || self.height < 660px; }
+    changed height => { compact = self.width < 1160px || self.height < 660px; }
     preferred-width: 1320px; preferred-height: 800px;
     background: @linear-gradient(155deg, Theme.ground-top, Theme.ground-bottom);
     default-font-family: "Noto Sans CJK SC";
@@ -215,7 +219,36 @@ export component Editor inherits Window {
     in property <string> file;
     in property <string> directory;
     in property <[string]> neighbors;
+    in property <bool> untitled;
     private property <bool> managing;
+    private property <bool> naming;
+    private property <bool> close-after-save;
+    private property <bool> quit-host;
+    callback finish(bool);
+    public function request-close(host: bool) {
+        root.quit-host = host || (root.confirm && root.quit-host);
+        if root.dirty {
+            root.managing = false;
+            root.naming = false;
+            root.close-after-save = false;
+            root.confirm = true;
+        } else {
+            root.finish(root.quit-host);
+        }
+    }
+    function save-deck(closing: bool) {
+        root.confirm = false;
+        if root.untitled {
+            root.close-after-save = closing;
+            root.moving = false;
+            root.naming = true;
+            root.list-files();
+            root.managing = true;
+        } else {
+            root.save();
+            if closing && !root.dirty {root.finish(root.quit-host);}
+        }
+    }
     callback list-files();
     callback browse(FileTask) -> string;
     callback manage(FileRequest) -> string;
@@ -242,9 +275,9 @@ export component Editor inherits Window {
     callback sort(int);
 
     VerticalLayout {
-        padding: 22px; spacing: 16px;
+        padding: root.compact ? 10px : 22px; spacing: root.compact ? 8px : 16px;
         HorizontalLayout {
-            height: 46px; spacing: 12px;
+            height: root.compact ? 38px : 46px; spacing: root.compact ? 6px : 12px;
             Text {text: "SAITO"; color: Theme.cursor; font-size: 30px; font-family: "Chakra Petch"; font-weight: 700; vertical-alignment: center;}
             Text {text: "GP  /  程序卡组"; color: Theme.text; font-size: 23px; font-weight: 700; vertical-alignment: center;}
             Caption { horizontal-stretch: 1; text: root.file + (root.dirty ? "  •  未保存" : ""); horizontal-alignment: right; }
@@ -254,7 +287,7 @@ export component Editor inherits Window {
             }
             Action {width: 72px; label: "撤销"; enabled: root.can-undo; clicked => { root.moving = false; root.history(false); }}
             Action {width: 72px; label: "重做"; enabled: root.can-redo; clicked => { root.moving = false; root.history(true); }}
-            Action {width: 116px; label: "保存构筑"; active: true; clicked => { root.save(); }}
+            Action {width: 116px; label: "保存构筑"; active: true; clicked => { root.save-deck(false); }}
         }
         HorizontalLayout {
             spacing: 16px;
@@ -262,11 +295,11 @@ export component Editor inherits Window {
                 background: Theme.panel; border-radius: 12px;
                 horizontal-stretch: 1;
                 VerticalLayout {
-                    padding: 20px; spacing: 12px;
+                    padding: root.compact ? 10px : 20px; spacing: root.compact ? 6px : 12px;
                     HorizontalLayout {
                         height: 32px; spacing: 10px;
-                        Caption {text: "PROGRAM DECK"; font-family: "Chakra Petch"; font-weight: 700; font-size: 21px; color: Theme.cursor;}
-                        Caption {text: root.used + " / " + root.capacity + " MB"; font-family: "Chakra Petch"; font-size: 21px; font-weight: 700; color: Theme.text;}
+                        Caption {text: "PROGRAM DECK"; font-family: "Chakra Petch"; font-weight: 700; font-size: root.compact ? 16px : 21px; color: Theme.cursor;}
+                        Caption {text: root.used + " / " + root.capacity + " MB"; font-family: "Chakra Petch"; font-size: root.compact ? 17px : 21px; font-weight: 700; color: Theme.text;}
                         Caption {text: "R / L   各 " + root.limit + " MB"; horizontal-alignment: right; color: Theme.bug;}
                     }
                     Rectangle {
@@ -291,7 +324,7 @@ export component Editor inherits Window {
                     HorizontalLayout {
                         height: 40px; spacing: 10px;
                         Caption {
-                            text: root.moving ? "点空槽移动，点已装芯片互换" : root.current == 0 ? "更换领航员会重新计算容量" : "选择槽位，再从右侧装入芯片";
+                            text: root.compact ? (root.moving ? "选择目标槽位" : root.current == 0 ? "更换领航员" : "从右侧装入芯片") : root.moving ? "点空槽移动，点已装芯片互换" : root.current == 0 ? "更换领航员会重新计算容量" : "选择槽位，再从右侧装入芯片";
                             horizontal-stretch: 1;
                         }
                         Action {
@@ -309,9 +342,9 @@ export component Editor inherits Window {
                 }
             }
             Rectangle {
-                width: 414px; background: Theme.panel; border-radius: 12px;
+                width: root.compact ? 398px : 414px; background: Theme.panel; border-radius: 12px;
                 VerticalLayout {
-                    padding: 16px; spacing: 10px;
+                    padding: root.compact ? 8px : 16px; spacing: root.compact ? 6px : 10px;
                     HorizontalLayout {
                         height: 34px;
                         Caption {text: (root.current == 0 ? "领航员" : "芯片库") + "   /   " + root.library.length; color: Theme.text; font-weight: 700; font-size: 19px;}
@@ -466,6 +499,7 @@ export component Editor inherits Window {
         }
     }
     if root.managing: Manager {
+        saving: root.naming;
         enabled: !root.confirm;
         dirty: root.dirty; current: root.file;
         directory: root.directory; neighbors: root.neighbors;
@@ -480,23 +514,29 @@ export component Editor inherits Window {
             }
             return error;
         }
-        close => {root.managing = false;}
+        close(done) => {
+            root.managing = false;
+            root.naming = false;
+            if done && root.close-after-save && !root.dirty {root.finish(root.quit-host);}
+            root.close-after-save = false;
+        }
     }
     in-out property <bool> confirm;
-    callback discard();
+
     if root.confirm: Rectangle {
         background: Theme.shade;
         TouchArea { scroll-event(_) => { return accept; } }
         Rectangle {
-            width: 380px; height: 150px; background: Theme.panel;
+            width: 474px; height: 162px; background: Theme.panel;
             border-width: 1px; border-color: Theme.cursor; border-radius: 10px;
             VerticalLayout {
                 padding: 22px; spacing: 14px;
-                Caption {text: "构筑尚未保存，确定退出？"; color: Theme.text; font-size: 19px;}
+                Caption {text: root.quit-host ? "退出彩斗前保存 GP 构筑？" : "关闭前保存 GP 构筑？"; color: Theme.text; font-size: 19px;}
                 HorizontalLayout {
                     height: 40px; spacing: 12px;
-                    Action {label: "放弃修改"; clicked => { root.discard(); }}
-                    Action {label: "继续编辑"; active: true; clicked => { root.confirm = false; }}
+                    Action {label: "放弃修改"; clicked => { root.finish(root.quit-host); }}
+                    Action {label: "继续编辑"; clicked => { root.confirm = false; root.quit-host = false; root.close-after-save = false; }}
+                    Action {label: "保存并关闭"; active: true; clicked => {root.save-deck(true);}}
                 }
             }
         }

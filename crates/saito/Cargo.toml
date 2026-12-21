@@ -214,3 +214,6 @@ saito-frontend = { path = "../saito-frontend", features = ["testing"] }
 # The games' tests: content and archives of their own, in folders of their own.
 tempfile = "3"
 saito-extract = { path = "../saito-extract", features = ["testing"] }
+
+[target.'cfg(not(any(target_arch = "wasm32", target_os = "android", target_os = "ios")))'.dependencies]
+saito-gp-editor = { path = "../saito-gp-editor" }

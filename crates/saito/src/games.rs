@@ -193,13 +193,19 @@ pub(crate) const EXEGP: ExtraGba = ExtraGba {
 
 impl ExtraGba {
     fn validate(self, path: &Path) -> Result<(), String> {
+        self.read_checked(path).map(drop)
+    }
+
+    pub(crate) fn read_checked(self, path: &Path) -> Result<Vec<u8>, String> {
         use sha2::{Digest, Sha256};
-        if saito_files::metadata(path).map_err(|e| e.to_string())?.len() != 8 * 1024 * 1024
-            || format!("{:x}", Sha256::digest(saito_files::read(path).map_err(|e| e.to_string())?)) != self.digest
-        {
+        if saito_files::metadata(path).map_err(|e| e.to_string())?.len() != 8 * 1024 * 1024 {
             return Err(format!("expected an original {} image", self.code));
         }
-        Ok(())
+        let bytes = saito_files::read(path).map_err(|e| e.to_string())?;
+        if format!("{:x}", Sha256::digest(&bytes)) != self.digest {
+            return Err(format!("expected an original {} image", self.code));
+        }
+        Ok(bytes)
     }
 
     fn configured(self, saved: Option<&Path>) -> Option<PathBuf> {
@@ -500,9 +506,13 @@ impl Games {
         } else {
             title.keep(path, &copies())?
         };
-        self.replace_extra_gba(title, Some(saved.clone()));
-        self.set_extra_sound(vec![(title.game.to_owned(), Arc::new(bank))]);
+        self.install_extra_gba(title, saved.clone(), bank);
         Ok(saved)
+    }
+
+    pub(crate) fn install_extra_gba(&mut self, title: ExtraGba, path: PathBuf, bank: saito_audio::m4a::SoundBank) {
+        self.replace_extra_gba(title, Some(path));
+        self.set_extra_sound(vec![(title.game.to_owned(), Arc::new(bank))]);
     }
 
     pub(crate) fn clear_extra_gba(&mut self, title: ExtraGba) {
@@ -2570,13 +2580,16 @@ mod tests {
         let ready = games.read("exe6").unwrap();
         let backgrounds = crate::screens::practice::background_list(&ready, "exe6");
         let graphics = ready.loaded.graphics.game_graphics();
-        for (game, count) in [("exe45", 7), ("exegp", 3)] {
+        // The playable pack also exposes 27 EXE4 scenes and distinguishes the two Undernets.
+        let full_exe45 = ready.content().background_handle("exe45", "undernet-45").is_some();
+        for (game, count) in [("exe45", if full_exe45 { 34 } else { 7 }), ("exegp", 3)] {
             let prefix = format!("{game}:");
             assert_eq!(backgrounds.iter().filter(|b| b.starts_with(&prefix)).count(), count);
             for spec in saito_extract::extra_backgrounds(game) {
-                let key = format!("{game}:{}", spec.key);
+                let name = if game == "exe45" && full_exe45 && spec.key == "undernet" { "undernet-45" } else { spec.key };
+                let key = format!("{game}:{name}");
                 assert!(backgrounds.contains(&key), "{key}");
-                let id = ready.content().background_handle(game, spec.key).unwrap();
+                let id = ready.content().background_handle(game, name).unwrap();
                 graphics.wait_backgrounds(ready.content(), [id]);
                 assert!(saito_render::still::background(&graphics, ready.content(), id, 120, 80).is_some(), "{key}");
             }

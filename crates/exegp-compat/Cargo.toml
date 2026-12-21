@@ -10,6 +10,4 @@ serde = { version = "1", features = ["derive"] }
 toml = "0.8"
 
 [dev-dependencies]
-rfd = "0.15"
-slint = { version = "1.18", default-features = false, features = ["std", "backend-winit", "compat-1-2", "renderer-femtovg"] }
-tempfile = "3"
+saito-gp-editor = { path = "../saito-gp-editor" }

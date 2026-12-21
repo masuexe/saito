@@ -24,6 +24,8 @@ mod canary_sync;
 mod contents;
 mod errors;
 mod games;
+#[cfg(gp_editor)]
+mod gp;
 mod geo;
 mod guard;
 mod haptics;
@@ -140,6 +142,18 @@ pub fn run() -> Result<(), slint::PlatformError> {
     let app = Rc::new(RefCell::new(App::new(&ui, tour.is_some())));
     APP.with(|a| a.set(app.clone())).unwrap_or_else(|_| unreachable!("the app starts once"));
     wire(&ui, &app);
+    #[cfg(gp_editor)]
+    ui.window().on_close_requested({
+        let state = app.clone();
+        move || {
+            let Ok(mut app) = state.try_borrow_mut() else { return slint::CloseRequestResponse::KeepWindowShown };
+            if app.gp.intercept_quit() {
+                slint::CloseRequestResponse::KeepWindowShown
+            } else {
+                slint::CloseRequestResponse::HideWindow
+            }
+        }
+    });
     // (In a browser the window is the page's whole, and follows it: the desktop's player sizes theirs.)
     let window = ui.as_weak();
     page::follow(move |width, height| {

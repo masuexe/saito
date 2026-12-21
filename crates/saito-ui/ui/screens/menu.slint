@@ -5,7 +5,7 @@
 
 import { Theme, I18n } from "../theme.slint";
 import { Shell, Page, PadButton, Picture } from "../shell.slint";
-import { MenuItem } from "../widgets.slint";
+import { MenuItem, Button } from "../widgets.slint";
 import { Arrive, Tween } from "../motion.slint";
 
 // What the main menu shows: src/screens/menu.rs sets these.
@@ -19,7 +19,8 @@ export global MenuView {
 export component MenuScreen inherits Page {
     // (The items' column and the reel are each centered in the body's height.)
     property <length> column: Theme.phone ? self.body-width : Theme.sideways ? 280px : 416px;
-    property <length> reel-width: Theme.phone ? self.body-width : Theme.sideways ? min(self.body-width - root.column - 22px, self.body-height * 3 / 2) : 720px;
+    property <length> tools: Shell.gp-editor ? 54px : 0px;
+    property <length> reel-width: Theme.phone ? self.body-width : Theme.sideways ? min(self.body-width - root.column - 22px, self.body-height * 3 / 2) : Shell.gp-editor ? min(720px, (self.body-height - self.tools) * 3 / 2) : 720px;
     property <length> reel-height: self.reel-width * 2 / 3;
     // A word's row (`MenuItem`'s, big), and the step from one to the next.
     property <length> item: Theme.handheld ? 68px : 96px;
@@ -29,7 +30,7 @@ export component MenuScreen inherits Page {
     property <int> items: Theme.phone-app ? 3 : 4;
     property <length> items-height: self.items * self.item + (self.items - 1) * 8px;
     property <length> items-top: Theme.phone ? self.reel-height + 12px : (self.body-height - self.items-height) / 2;
-    property <length> reel-top: Theme.phone ? 0px : (self.body-height - self.reel-height) / 2;
+    property <length> reel-top: Theme.phone ? 0px : (self.body-height - self.reel-height - self.tools) / 2;
     logo: true;
     hints: [
         { key: "↑↓", pad: PadButton.move, text: @tr("Select") },
@@ -83,6 +84,14 @@ export component MenuScreen inherits Page {
             text: I18n.upper(@tr("Exit"));
             big: true;
         }
+    }
+
+    if Shell.gp-editor: Button {
+        x: root.body-width - self.width;
+        y: root.reel-top + root.reel-height + 14px;
+        text: Shell.gp-label;
+        nav: "gp.editor";
+        enabled: !Shell.gp-opening;
     }
 
     // The reel. (`parent` here is the screen's root, where this is written; the page's body is where it is put.)
