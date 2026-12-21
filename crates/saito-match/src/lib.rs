@@ -272,6 +272,8 @@ pub struct Match {
     pub prism_flash: bool,
     /// EXE2 Balloon 999 rule (`false` = Off, `true` = SonicBoom lingers on AquaBall/ElecBall/HeatBall only to stack 999).
     pub balloon_999: bool,
+    /// EXE4.5 Real Operation per-side Auto Charge flags (`[side0 / P1, side1 / P2]`).
+    pub real_op_auto_charge: [bool; 2],
     /// EXE3 screen-dimming counter rule (`TimingGuard` = Original EXE3, `CutIn` = Cut-In only, `Both` = Timing Guard + Cut-In).
     pub dimming_counter: DimmingCounterMode,
     /// EXE3 NetBattle stage weight-class pool selection (`TriBattle` = Light/Middle/Heavy by round, or single pool / All).
@@ -483,6 +485,7 @@ impl Match {
             cut_in_enabled: false,
             prism_flash: false,
             balloon_999: false,
+            real_op_auto_charge: [false, false],
             dimming_counter: DimmingCounterMode::TimingGuard,
             stage_weight_class: StageWeightClass::TriBattle,
             foldrbak_once: false,
@@ -599,6 +602,14 @@ impl Match {
         }
         if caps.balloon_999_toggle && self.balloon_999 {
             effects |= saito_battle::setup::effects::BALLOON_999;
+        }
+        if caps.real_op_auto_charge_toggle {
+            if self.real_op_auto_charge[0] {
+                effects |= saito_battle::setup::effects::REAL_OP_AUTO_CHARGE_P1;
+            }
+            if self.real_op_auto_charge[1] {
+                effects |= saito_battle::setup::effects::REAL_OP_AUTO_CHARGE_P2;
+            }
         }
         if caps.dimming_counter_toggle {
             match self.dimming_counter {

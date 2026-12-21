@@ -52,6 +52,8 @@ pub struct GameCapabilities {
     pub prism_flash_toggle: bool,
     /// Supports the EXE2 Balloon 999 toggle (`false` = Off, `true` = SonicBoom lingers on Balloons only to stack 999).
     pub balloon_999_toggle: bool,
+    /// Supports the EXE4.5 Real Operation Auto Charge toggle (`false` = Original, `true` = attack charge commands stay active).
+    pub real_op_auto_charge_toggle: bool,
     /// Supports the 3-way dimming counter mode toggle (Timing Guard / Cut-In / Both, EXE3).
     pub dimming_counter_toggle: bool,
     /// Supports weight-class NetBattle stage pools (Tri-Battle / Light / Middle / Heavy / All, EXE3).
@@ -106,6 +108,7 @@ const EXE1: GameCapabilities = GameCapabilities {
     legacy_cut_in: true,
     prism_flash_toggle: false,
     balloon_999_toggle: false,
+    real_op_auto_charge_toggle: false,
     dimming_counter_toggle: false,
     stage_weight_class: false,
     foldrbak_once_toggle: false,
@@ -149,6 +152,7 @@ const EXE2: GameCapabilities = GameCapabilities {
     legacy_cut_in: false,
     prism_flash_toggle: true,
     balloon_999_toggle: true,
+    real_op_auto_charge_toggle: false,
     dimming_counter_toggle: false,
     stage_weight_class: false,
     foldrbak_once_toggle: false,
@@ -182,6 +186,7 @@ const EXE3: GameCapabilities = GameCapabilities {
     legacy_cut_in: false,
     prism_flash_toggle: false,
     balloon_999_toggle: false,
+    real_op_auto_charge_toggle: false,
     dimming_counter_toggle: true,
     stage_weight_class: true,
     foldrbak_once_toggle: true,
@@ -215,6 +220,7 @@ const EXE4: GameCapabilities = GameCapabilities {
     legacy_cut_in: false,
     prism_flash_toggle: false,
     balloon_999_toggle: false,
+    real_op_auto_charge_toggle: false,
     dimming_counter_toggle: false,
     stage_weight_class: false,
     foldrbak_once_toggle: false,
@@ -235,6 +241,7 @@ const EXE45: GameCapabilities = GameCapabilities {
     default_standard_copies: 3,
     default_mega_copies: 1,
     default_giga_copies: 1,
+    real_op_auto_charge_toggle: true,
     no_chip_codes: true,
     ..UNKNOWN
 };
@@ -257,6 +264,7 @@ const EXE5: GameCapabilities = GameCapabilities {
     legacy_cut_in: false,
     prism_flash_toggle: false,
     balloon_999_toggle: false,
+    real_op_auto_charge_toggle: false,
     dimming_counter_toggle: false,
     stage_weight_class: false,
     foldrbak_once_toggle: false,
@@ -290,6 +298,7 @@ const EXE6: GameCapabilities = GameCapabilities {
     legacy_cut_in: false,
     prism_flash_toggle: false,
     balloon_999_toggle: false,
+    real_op_auto_charge_toggle: false,
     dimming_counter_toggle: false,
     stage_weight_class: false,
     foldrbak_once_toggle: false,
@@ -323,6 +332,7 @@ const UNKNOWN: GameCapabilities = GameCapabilities {
     legacy_cut_in: false,
     prism_flash_toggle: false,
     balloon_999_toggle: false,
+    real_op_auto_charge_toggle: false,
     dimming_counter_toggle: false,
     stage_weight_class: false,
     foldrbak_once_toggle: false,

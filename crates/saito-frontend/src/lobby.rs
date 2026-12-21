@@ -493,6 +493,8 @@ pub struct Settings {
     pub prism_flash: bool,
     /// EXE2 Balloon 999 rule (`false` = Off, `true` = SonicBoom lingers on AquaBall/ElecBall/HeatBall only to stack 999).
     pub balloon_999: bool,
+    /// EXE4.5 Real Operation Auto Charge rule (`false` = Original, `true` = attack charge commands stay active until toggled off).
+    pub real_op_auto_charge: bool,
     /// EXE3 screen-dimming counter rule (`TimingGuard` = Original EXE3, `CutIn` = Cut-In only, `Both` = Timing Guard + Cut-In).
     pub dimming_counter: saito_match::DimmingCounterMode,
     /// EXE3 NetBattle stage weight-class pool (`TriBattle` / `Light` / `Middle` / `Heavy` / `All`).
@@ -532,6 +534,7 @@ impl Settings {
             cut_in_enabled: false,
             prism_flash: false,
             balloon_999: false,
+            real_op_auto_charge: false,
             dimming_counter: saito_match::DimmingCounterMode::TimingGuard,
             stage_weight_class: saito_match::StageWeightClass::TriBattle,
             sun_enabled: true,
@@ -572,6 +575,7 @@ impl Settings {
             cut_in_enabled: m.cut_in_enabled,
             prism_flash: m.prism_flash,
             balloon_999: m.balloon_999,
+            real_op_auto_charge: m.real_op_auto_charge.iter().any(|&v| v),
             dimming_counter: m.dimming_counter,
             stage_weight_class: m.stage_weight_class,
             sun_enabled: m.sun_enabled,
@@ -757,6 +761,7 @@ struct Theirs {
     ready: bool,
     name: String,
     modern_active: bool,
+    auto_charge_active: bool,
 }
 
 /// The most characters of a player's name the lobby carries.
@@ -861,6 +866,7 @@ pub struct Lobby {
     stamp: u32,
     ready: bool,
     my_modern: bool,
+    my_auto_charge: bool,
     /// This player's name ([`player_name`]).
     name: String,
     revision: u32,
@@ -945,6 +951,7 @@ impl Lobby {
             stamp: 0,
             ready: false,
             my_modern: false,
+            my_auto_charge: false,
             name: String::new(),
             revision: 0,
             theirs: None,
@@ -1261,6 +1268,14 @@ impl Lobby {
         self.propose(Settings { balloon_999, ..self.mine.clone() })
     }
 
+    /// Change whether EXE4.5 Real Operation attack charge commands stay active until toggled off (`false` = Off, `true` = On), the host alone.
+    pub fn set_real_op_auto_charge(&mut self, real_op_auto_charge: bool) -> bool {
+        if !saito_match::capabilities::for_game(&self.mine.game).real_op_auto_charge_toggle {
+            return false;
+        }
+        self.propose(Settings { real_op_auto_charge, ..self.mine.clone() })
+    }
+
     /// Change the EXE3 screen-dimming counter rule (`TimingGuard`, `CutIn`, or `Both`), the host alone.
     pub fn set_dimming_counter(&mut self, dimming_counter: saito_match::DimmingCounterMode) -> bool {
         if !saito_match::capabilities::for_game(&self.mine.game).dimming_counter_toggle {
@@ -1319,6 +1334,28 @@ impl Lobby {
     /// Whether the opponent currently has Modern Mode enabled (`their.modern_active && settings.modern_mode`).
     pub fn their_modern_active(&self) -> bool {
         self.mine.modern_mode && self.theirs.as_ref().is_some_and(|t| t.modern_active)
+    }
+
+    /// Declare whether this player intends to use EXE4.5 Auto Charge when allowed by the lobby.
+    pub fn set_auto_charge_active(&mut self, active: bool) {
+        if active != self.my_auto_charge && !self.settled() {
+            self.my_auto_charge = active;
+            self.change(false);
+        }
+    }
+
+    /// Whether this player has EXE4.5 Auto Charge enabled for the current lobby.
+    pub fn my_auto_charge_active(&self) -> bool {
+        self.my_auto_charge
+            && self.mine.real_op_auto_charge
+            && saito_match::capabilities::for_game(&self.mine.game).real_op_auto_charge_toggle
+    }
+
+    /// Whether the opponent currently has EXE4.5 Auto Charge enabled for the current lobby.
+    pub fn their_auto_charge_active(&self) -> bool {
+        self.mine.real_op_auto_charge
+            && saito_match::capabilities::for_game(&self.mine.game).real_op_auto_charge_toggle
+            && self.theirs.as_ref().is_some_and(|t| t.auto_charge_active)
     }
 
     /// Ready (or not) to play the settings as they stand. A player whose
@@ -1656,6 +1693,7 @@ impl Lobby {
             }
         }
         let modern_active = r.get::<bool>().unwrap_or(false);
+        let auto_charge_active = r.get::<bool>().unwrap_or(false);
         // The other's lobby went on after the revision this peer agreed the
         // match with.
         if matches!(self.phase, Phase::Done(_)) && revision > self.agreed_with {
@@ -1707,7 +1745,7 @@ impl Lobby {
             // was ready was ready for the settings before.)
             self.change(self.ready && !differ);
         }
-        self.theirs = Some(Theirs { revision, stamp, settings, ready, name: player_name(&name), modern_active });
+        self.theirs = Some(Theirs { revision, stamp, settings, ready, name: player_name(&name), modern_active, auto_charge_active });
         // (A commitment stands while the other's state is the one agreed.)
         if let Phase::Hello(c) | Phase::Reveal(c, _) = &self.phase
             && !(ready && c.revisions.1 == revision)
@@ -2002,8 +2040,12 @@ impl Lobby {
     // only understand untagged settings. Never commit to this provisional
     // reply, and bump the revision on adoption even if our local rule matches.
     fn legacy_join_probe(&self) -> bool {
-        self.compat.role == Role::Join && self.theirs.is_none() && !self.mine.cut_in_enabled
-            && saito_match::capabilities::for_game(&self.mine.game).legacy_cut_in
+        if self.compat.role != Role::Join || self.theirs.is_some() {
+            return false;
+        }
+        let caps = saito_match::capabilities::for_game(&self.mine.game);
+        (!self.mine.cut_in_enabled && caps.legacy_cut_in)
+            || (self.mine.real_op_auto_charge && caps.real_op_auto_charge_toggle)
     }
 
     fn lobby_datagram(&self, now: Instant) -> Vec<u8> {
@@ -2016,7 +2058,10 @@ impl Lobby {
         w.put(&self.stamp);
         if probe {
             let mut initial = self.mine.clone();
-            initial.cut_in_enabled = true;
+            if saito_match::capabilities::for_game(&initial.game).legacy_cut_in {
+                initial.cut_in_enabled = true;
+            }
+            initial.real_op_auto_charge = false;
             w.bytes(&initial.to_bytes(&self.content));
         } else {
             w.bytes(&self.mine.to_bytes(&self.content));
@@ -2030,8 +2075,13 @@ impl Lobby {
             w.put(&clock);
             w.put(&(now.duration_since(at).as_millis() as u32));
         }
-        if self.my_modern_active() {
-            w.put(&true);
+        let my_modern = self.my_modern_active();
+        let my_auto_charge = !probe && self.my_auto_charge_active();
+        if my_modern || my_auto_charge {
+            w.put(&my_modern);
+            if my_auto_charge {
+                w.put(&true);
+            }
         }
         out
     }
@@ -2094,7 +2144,11 @@ impl Lobby {
         let (host, join) = if me == 0 { (self.nonce, nonce) } else { (nonce, self.nonce) };
         let seed = seed(host, join);
         let sides = if me == 0 { [self.side.clone(), side] } else { [side, self.side.clone()] };
-        let (set, m) = crate::netplay::netplay_setup(&self.content, seed, &c.settings, sides).map_err(|why| failed(Reason::Protocol, why))?;
+        let my_auto_charge = self.my_auto_charge_active() && c.settings.real_op_auto_charge;
+        let their_auto_charge = self.their_auto_charge_active() && c.settings.real_op_auto_charge;
+        let auto_charge_players = if me == 0 { [my_auto_charge, their_auto_charge] } else { [their_auto_charge, my_auto_charge] };
+        let (set, m) = crate::netplay::netplay_setup_with_auto_charge(&self.content, seed, &c.settings, sides, auto_charge_players)
+            .map_err(|why| failed(Reason::Protocol, why))?;
         let their_name = self.their_name().unwrap_or("").to_string();
         let names = if me == 0 { [self.name.clone(), their_name] } else { [their_name, self.name.clone()] };
         let my_modern = self.my_modern && c.settings.modern_mode;

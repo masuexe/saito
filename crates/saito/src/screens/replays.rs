@@ -306,6 +306,9 @@ fn room_settings(shell: &Shell, view: &ReplaysView, game: &str, ready: &Ready, i
     if caps.balloon_999_toggle && m.balloon_999 {
         parts.push(view.invoke_balloon_999_word(m.balloon_999).into());
     }
+    if caps.real_op_auto_charge_toggle && (m.real_op_auto_charge[0] || m.real_op_auto_charge[1]) {
+        parts.push(view.invoke_real_op_auto_charge_players_word(m.real_op_auto_charge[0], m.real_op_auto_charge[1]).into());
+    }
     if caps.dimming_counter_toggle {
         parts.push(view.invoke_dimming_counter_word(m.dimming_counter.as_u8() as i32).into());
     }

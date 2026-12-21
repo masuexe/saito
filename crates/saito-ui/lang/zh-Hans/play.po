@@ -756,3 +756,9 @@ msgstr "居中"
 msgctxt "chip names"
 msgid "Left"
 msgstr "左对齐"
+
+msgid "Auto Charge: {}"
+msgstr "自动连蓄：{}"
+
+msgid "My Auto Charge: {}"
+msgstr "我的自动连蓄：{}"

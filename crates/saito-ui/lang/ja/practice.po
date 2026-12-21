@@ -284,3 +284,6 @@ msgstr "順番に進む"
 
 msgid "Keep"
 msgstr "消費しない"
+
+msgid "Auto charge"
+msgstr "オートチャージ"

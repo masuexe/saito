@@ -3913,3 +3913,199 @@ fn magnum_changes_knightmans_layer_from_aim_to_fire_during_the_freeze() {
     }
     assert_eq!(poses, [0, 0x10]);
 }
+
+#[test]
+fn auto_charge_keeps_attack_stance_and_recharges_repeatedly() {
+    use saito_battle::kinds::player::{EngineAction, NaviAction};
+    use saito_battle::setup::effects::{REAL_OP_AUTO_CHARGE_P1, REAL_OP_AUTO_CHARGE_P2};
+
+    let count_attacks_side = |b: &mut Battle, side: u8, key: u16, ticks: usize| -> (usize, u8) {
+        let p = b.player(side).unwrap();
+        if side == 0 {
+            step(b, key, 0);
+        } else {
+            step(b, 0, key);
+        }
+        let mut fired = 0usize;
+        let mut in_attack = false;
+        for _ in 0..ticks {
+            step(b, 0, 0);
+            let now = b.objects.get(p).actor.is_some_and(|id| {
+                !matches!(
+                    b.actors.get(id).navi_action,
+                    NaviAction::Idle | NaviAction::Flinch | NaviAction::Engine(EngineAction::Move)
+                )
+            });
+            if now && !in_attack {
+                fired += 1;
+            }
+            in_attack = now;
+        }
+        (fired, b.real_op_hud[side as usize].unwrap().stance)
+    };
+    let count_attacks = |b: &mut Battle, key: u16, ticks: usize| count_attacks_side(b, 0, key, ticks);
+
+    // Original default (Off): Roll fires once and drops stance.
+    let mut off = stationary_target("roll");
+    let (fired_off, stance_off) = count_attacks(&mut off, keys::R, 200);
+    assert_eq!(fired_off, 1, "original rule fires charge attack once");
+    assert_eq!(stance_off, 0, "original rule clears stance after firing");
+
+    // Auto Charge P1 only: Roll (P1) re-fires repeatedly while P2 (without P2 bit) fires once and drops stance.
+    let mut p1_only = stationary_target("roll");
+    p1_only.setup.settings.effects |= REAL_OP_AUTO_CHARGE_P1;
+    let (fired_on, stance_on) = count_attacks(&mut p1_only, keys::R, 240);
+    assert!(fired_on >= 2, "auto charge should re-fire Roll Arrow automatically (got {fired_on})");
+    assert_eq!(stance_on, 1, "auto charge must keep R stance active");
+    step(&mut p1_only, keys::R, 0);
+    assert_eq!(p1_only.real_op_hud[0].unwrap().stance, 0, "pressing R again cancels auto charge");
+
+    // Per-side isolation: P1 bit does NOT auto-charge P2, and P2 bit ONLY auto-charges P2.
+    let mut p2_only = operator_battle("roll");
+    p2_only.setup.settings.effects |= REAL_OP_AUTO_CHARGE_P2;
+    let (p1_fired, p1_stance) = count_attacks_side(&mut p2_only, 0, keys::R, 200);
+    assert_eq!(p1_fired, 1, "P1 without P1 bit fires only once");
+    assert_eq!(p1_stance, 0, "P1 without P1 bit drops stance");
+    let (p2_fired, p2_stance) = count_attacks_side(&mut p2_only, 1, keys::R, 300);
+    assert!(p2_fired >= 2, "P2 with P2 bit re-fires automatically (got {p2_fired})");
+    assert_eq!(p2_stance, 1, "P2 with P2 bit keeps stance active");
+
+    // Swapped binding (L = charge): Auto Charge follows skill kind, not the R button.
+    let swapped = STARTER_FOLDER_TOML
+        .replace("[left]", "[left]\naction_r = \"buster\"\naction_l = \"charge\"")
+        .replace("[[round]]", "[[round]]\nstage = \"netbattle-1\"");
+    let mut b_swap = start_battle(&swapped, 7);
+    advance_to_fight(&mut b_swap);
+    b_swap.setup.settings.effects |= REAL_OP_AUTO_CHARGE_P1;
+    let (fired_l, stance_l) = count_attacks(&mut b_swap, keys::L, 320);
+    assert!(fired_l >= 2, "charge attack bound to L must also auto-recharge (got {fired_l})");
+    assert_eq!(stance_l, 2, "L stance must remain active");
+
+    // 2nd-slot ("shield") offensive charge skill: Bass's rapid volley on L auto-recharges.
+    let mut bass = stationary_target("bass");
+    bass.setup.settings.effects |= REAL_OP_AUTO_CHARGE_P1;
+    let (fired_bass, stance_bass) = count_attacks(&mut bass, keys::L, 420);
+    assert!(fired_bass >= 2, "2nd-slot attack charge (Bass rapid) must auto-recharge (got {fired_bass})");
+    assert_eq!(stance_bass, 2, "2nd-slot attack charge must keep L stance active");
+
+    // Check ProtoMan (uses `start_chip_attack(longswrd, 2)`) against a live moving opponent.
+    let mut proto = operator_battle("protoman");
+    proto.setup.settings.effects |= REAL_OP_AUTO_CHARGE_P1;
+    let (fired_proto, stance_proto) = count_attacks(&mut proto, keys::R, 300);
+    assert!(fired_proto >= 2, "ProtoMan sword must auto-recharge and fire repeatedly (got {fired_proto}, stance={stance_proto})");
+    assert_eq!(stance_proto, 1, "ProtoMan R stance must stay active");
+
+    // Check EVERY offensive charge skill across all 21 navis against a live opponent.
+    let offensive: &[(&str, u16, usize)] = &[
+        ("megaman", keys::R, 400),
+        ("roll", keys::R, 300),
+        ("gutsman", keys::R, 500),
+        ("searchman", keys::R, 600),
+        ("fireman", keys::R, 450),
+        ("thunderman", keys::R, 600),
+        ("protoman", keys::R, 350),
+        ("numberman", keys::R, 450),
+        ("metalman", keys::R, 500),
+        ("metalman", keys::L, 600),
+        ("junkman", keys::R, 550),
+        ("aquaman", keys::R, 300),
+        ("woodman", keys::R, 500),
+        ("woodman", keys::L, 500),
+        ("starman", keys::R, 400),
+        ("shadowman", keys::R, 550),
+        ("knightman", keys::R, 700),
+        ("knightman", keys::L, 550),
+        ("napalmman", keys::R, 700),
+        ("napalmman", keys::L, 500),
+        ("iceman", keys::R, 400),
+        ("elecman", keys::R, 550),
+        ("plantman", keys::R, 450),
+        ("bass", keys::R, 750),
+        ("bass", keys::L, 500),
+    ];
+    for &(navi, key, ticks) in offensive {
+        let mut b = operator_battle(navi);
+        b.setup.settings.effects |= REAL_OP_AUTO_CHARGE_P1;
+        let p0 = b.player(0).unwrap();
+        let (fired, stance) = count_attacks(&mut b, key, ticks);
+        let a = b.actors.get(b.objects.get(p0).actor.unwrap());
+        assert!(fired >= 2, "{navi} key={key:#x} must fire >= 2 times (got {fired}, stance={stance}, charge={})", a.charge_counter);
+        assert_eq!(stance, if key == keys::R { 1 } else { 2 }, "{navi} key={key:#x} must keep stance");
+    }
+}
+
+#[test]
+fn auto_charge_excludes_defensive_wind_and_poltergeist_skills() {
+    use saito_battle::setup::effects::REAL_OP_AUTO_CHARGE_P1;
+
+    let cases: &[(&str, u16, usize, &str)] = &[
+        ("megaman", keys::L, 120, "guard"),
+        ("roll", keys::L, 300, "barrier"),
+        ("shadowman", keys::L, 260, "shadow invisibility"),
+        ("windman", keys::R, 120, "wind suction"),
+        ("windman", keys::L, 120, "wind fan"),
+        ("junkman", keys::L, 260, "poltergeist"),
+    ];
+    for &(navi, key, ticks, label) in cases {
+        let mut b = stationary_target(navi);
+        b.setup.settings.effects |= REAL_OP_AUTO_CHARGE_P1;
+        // Fight starts with gauge = 0x1500 (>= 0x0B00 cost for guard/barrier/shadow/winds).
+        assert!(b.gauge_for(0) >= 0x0B00);
+        step(&mut b, key, 0);
+        let expected_stance = if key == keys::R { 1 } else { 2 };
+        assert_eq!(b.real_op_hud[0].unwrap().stance, expected_stance, "{label}: stance activates");
+        let mut dropped = false;
+        for _ in 0..ticks {
+            step(&mut b, 0, 0);
+            if b.real_op_hud[0].unwrap().stance == 0 {
+                dropped = true;
+                break;
+            }
+        }
+        assert!(dropped, "{label}: excluded skill must drop stance after firing even with Auto Charge On");
+    }
+}
+
+#[test]
+fn attack_ai_fires_on_poison_panels_matching_br4j() {
+    use saito_battle::kinds::player::{EngineAction, NaviAction};
+    use saito_battle::setup::effects::REAL_OP_AUTO_CHARGE_P1;
+
+    // BR4J `IsPanelThreatened` (0x080255E8) only checks enemy attack/body/warning flags, not
+    // poison panels. ProtoMan (dist=2) aims onto column 3, which is poison on `netbattle-55`,
+    // and must fire normally both manually and under Auto Charge instead of dodging off in a loop.
+    let desc = STARTER_FOLDER_TOML
+        .replace("[left]\nnavi = \"megaman\"", "[left]\nnavi = \"protoman\"")
+        .replace("[[round]]", "[[round]]\nstage = \"netbattle-55\"");
+
+    for auto_charge in [false, true] {
+        let mut b = start_battle(&desc, 7);
+        advance_to_fight(&mut b);
+        if auto_charge {
+            b.setup.settings.effects |= REAL_OP_AUTO_CHARGE_P1;
+        }
+        let p0 = b.player(0).unwrap();
+        let mut fired = 0usize;
+        let mut was_attack = false;
+        for tick in 0..360 {
+            step(&mut b, if tick == 0 { keys::R } else { 0 }, 0);
+            let is_attack = b.objects.get(p0).actor.is_some_and(|id| {
+                !matches!(
+                    b.actors.get(id).navi_action,
+                    NaviAction::Idle | NaviAction::Flinch | NaviAction::Engine(EngineAction::Move)
+                )
+            });
+            if is_attack && !was_attack {
+                fired += 1;
+            }
+            was_attack = is_attack;
+        }
+        if auto_charge {
+            assert!(fired >= 2, "auto charge on poison stage must fire repeatedly (got {fired})");
+            assert_eq!(b.real_op_hud[0].unwrap().stance, 1);
+        } else {
+            assert_eq!(fired, 1, "manual R on poison stage must fire instead of dodging forever");
+            assert_eq!(b.real_op_hud[0].unwrap().stance, 0);
+        }
+    }
+}

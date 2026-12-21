@@ -285,3 +285,6 @@ msgstr "顺序推进"
 
 msgid "Keep"
 msgstr "无限复用"
+
+msgid "Auto charge"
+msgstr "自动连蓄"
