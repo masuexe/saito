@@ -293,12 +293,13 @@ pub(crate) fn draw<'a>(
             }
             drew_foreground = true;
         }
-        let selected = b.tactics.is_none() && i == hand.cursor as usize && !hand.shuffling;
-        if seat.both() {
-            column_mark(layer, x, y, seat.mirrored(), selected);
-            drew_foreground = true;
-        } else if selected {
-            cursor(bar, hud.tactics.as_ref(), list, text, x, state.real_op_tick / 6);
+        if b.tactics.is_none() && i == hand.cursor as usize && !hand.shuffling {
+            let phase = state.real_op_tick / 6;
+            if seat.both() {
+                drew_foreground |= column_mark(layer, text, bar, hud.tactics.as_ref(), (x, y), seat.mirrored(), phase as usize % 2);
+            } else {
+                cursor(bar, hud.tactics.as_ref(), list, text, x, phase);
+            }
         }
         if drawn_plate.is_some() && drew_foreground && let Some((_, item)) = text.since(mark).next() {
             crate::tactics::keep_foreground(item, layer, y);
@@ -358,39 +359,35 @@ fn cursor<'a>(
     crate::tactics::control(list, text, 3, top, tactics.and_then(|t| t.shapes.cursor_top.get(arrow)));
 }
 
-// Keep the selection inside its row. Color follows screen position even
-// when the viewer swaps sides. White arrows distinguish it without color.
-fn column_mark(layer: &mut Layer, x: i32, y: i32, right: bool, selected: bool) {
+// The columns share the hand cursor's ends but stay on BG0 behind field
+// sprites. Return whether the plate needs a cutout for foreground tiles.
+fn column_mark(
+    layer: &mut Layer,
+    text: &mut TextSink,
+    bar: &RealOpBar,
+    tactics: Option<&saito_assets::TacticsScreen>,
+    (x, y): (i32, i32),
+    right: bool,
+    frame: usize,
+) -> bool {
+    // Retain the screen-side colors even when the spectator swaps players.
     let mut pal: Palette = [0; 16];
-    (pal[1], pal[2]) = if right { (0x7EE8, 0x5502) } else { (0x2D9F, 0x1493) };
-    pal[3] = 0x7FFF;
-    let mut cap = [0u8; 64];
-    for row in 0..8 {
-        cap[row * 8..row * 8 + 2].fill(1);
-        if selected {
-            cap[row * 8..row * 8 + 7].fill(2);
-            cap[row * 8 + 1..row * 8 + 6].fill(1);
-            if row >= 4 {
-                cap[row * 8 + 2..row * 8 + row - 1].fill(3);
+    (pal[9], pal[2]) = if right { (0x7EE8, 0x5502) } else { (0x2D9F, 0x1493) };
+    pal[11] = 0x7FFF;
+    let ends = tactics.and_then(|t| t.shapes.cursor_sides.get(frame)).filter(|_| text.draws_shapes());
+    for (left, flip) in [(x, false), (x + WIDTH - 8, true)] {
+        if let Some(d) = ends {
+            let drawn = crate::shapes::drawn(d, |_, c| pal[c as usize], (flip, false), None);
+            text.push(Plane::Bg0, crate::shapes::item(drawn, (left, y), (8, HEIGHT)));
+        } else {
+            for half in 0..2 {
+                if let Some(tile) = bar.cursor_sides.get(2 * frame + half) {
+                    layer.draw_tile(tile, &pal, left, y + 8 * half as i32, flip, false);
+                }
             }
         }
     }
-    for flip in [false, true] {
-        if selected || flip == right {
-            let left = if flip { x + WIDTH - 8 } else { x };
-            layer.draw_tile(&cap, &pal, left, y, flip, false);
-            layer.draw_tile(&cap, &pal, left, y + 8, flip, true);
-        }
-    }
-    if selected {
-        let mut line = [0; 64];
-        line[..8].fill(2);
-        line[8..16].fill(3);
-        for k in 1..9 {
-            layer.draw_tile(&line, &pal, x + k * 8, y, false, false);
-            layer.draw_tile(&line, &pal, x + k * 8, y + 8, false, true);
-        }
-    }
+    ends.is_none()
 }
 
 // PA progress and the shoulder stance occupy the gap above the column,
@@ -479,6 +476,7 @@ mod tests {
         let mut bar = RealOpBar::default();
         bar.palette[1] = 0x7FFF;
         bar.frames[0] = Tiles { pixels: vec![1; 40 * Tiles::TILE] };
+        bar.cursor_sides = Tiles { pixels: vec![9; 4 * Tiles::TILE] };
 
         let plate = Drawing { size: [WIDTH as u16, HEIGHT as u16], ..Drawing::default() };
         let mut hud = Hud::default();
