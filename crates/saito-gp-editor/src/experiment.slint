@@ -152,7 +152,9 @@ export component ExperimentPane inherits Rectangle {
             }
         }
         if root.page == 2: TrialPane {
-            data: root.trial; compact: root.compact; error: root.error;
+            // Leave room for six actions, two tie inputs and the undo controls.
+            compact: root.compact || root.height < 600px;
+            data: root.trial; error: root.error;
             submit(op,text) => { root.submit(op,text); }
         }
         if root.page != 2: WordPicker {
