@@ -3362,4 +3362,125 @@ mod tests {
         assert!(charging_normal.iter().any(|p| p.x == 120 + 126 - 16), "charging combatant visible in normal view");
         assert!(charging_mirrored.iter().any(|p| p.x == 120 - 126 - 16), "charging combatant visible in mirrored view");
     }
+
+    #[test]
+    fn fill_screen_closes_exe4_bass_dark_overload_blast_mirror_cap() {
+        use saito_assets::{SpriteFrame, SpriteSheet, Tiles};
+        use saito_battle::object::Vec3;
+        use saito_content_api::{AssetKind, AssetNames, PackKind, PackManifest};
+
+        let clean_content = testing::content();
+        let mut raw_content = (*clean_content).clone();
+        let mut entries: Vec<(AssetKind, String)> = raw_content.assets.all().map(|(k, n)| (k, n.to_string())).collect();
+        entries.push((AssetKind::Sprite, "exe45:bass".into()));
+        raw_content.assets = AssetNames::of(entries);
+        raw_content.scripts.packs = vec![PackManifest { id: "exe45".into(), kind: PackKind::Game, depends: Vec::new() }];
+        let content = Arc::new(raw_content);
+
+        let mut s = testing::round_setup(testing::LINK_BATTLE, testing::megaman_on(&clean_content));
+        testing::on(&mut s, &clean_content);
+        let mut b = Battle::new(s, Arc::clone(&clean_content));
+        b.spawn_actors();
+        b.content = Arc::clone(&content);
+
+        let bass_id = saito_battle::content::SpriteId(content.assets.handle(AssetKind::Sprite, "exe45:bass").unwrap());
+        let mut numbers = testing::asset_numbers(&clean_content);
+        numbers.sprites = content
+            .assets
+            .list(AssetKind::Sprite)
+            .iter()
+            .enumerate()
+            .map(|(i, name)| match name.as_str() {
+                "exe45:bass" => saito_content_api::SpriteNumber { category: 0x08, index: 0x19 },
+                _ => saito_content_api::SpriteNumber { category: 0x70, index: i as u8 },
+            })
+            .collect();
+
+        // Two frames matching ROM `08-19` anim 35:
+        // - frame 0 (full blast, `x = 40..120`, peak at `x = 100`): left arc part `[40..72)` + center `[88..120)`
+        // - frame 1 (small open/close, `x = 80..120`, peak at `x = 104`): left arc `[80..88)` + center `[88..120)`
+        let mut animations = vec![vec![SpriteFrame::default()]; 36];
+        animations[35] = vec![
+            SpriteFrame { parts: 0, duration: 3, ..SpriteFrame::default() },
+            SpriteFrame { parts: 1, duration: 3, ..SpriteFrame::default() },
+        ];
+        let sheet = SpriteSheet {
+            category: 0x08,
+            index: 0x19,
+            tilesets: vec![Tiles { pixels: vec![1; 16 * Tiles::TILE] }],
+            palette_sets: vec![vec![[0x7FFF; 16]]],
+            part_lists: vec![
+                vec![
+                    saito_assets::SpritePart { x: 88, y: -32, width: 32, height: 32, ..Default::default() },
+                    saito_assets::SpritePart { x: 40, y: -32, width: 32, height: 32, ..Default::default() },
+                ],
+                vec![
+                    saito_assets::SpritePart { x: 88, y: -32, width: 32, height: 32, ..Default::default() },
+                    saito_assets::SpritePart { x: 80, y: -32, width: 8, height: 32, ..Default::default() },
+                ],
+            ],
+            animations,
+        };
+        let assets = Arc::new(Bundle { sprites: vec![sheet], ..Bundle::default() });
+        let graphics = crate::graphics::Graphics::of(&assets).with_numbers(&numbers);
+
+        let kind = (0..content.defs.kinds.len() as u16)
+            .map(saito_content_api::KindHandle)
+            .next()
+            .unwrap();
+        let blast = saito_battle::kinds::spawn(&mut b, kind, saito_content_api::SpawnAt::AfterCurrent, Vec3::px(0, 0x24, 1), [0; 4]).unwrap();
+        {
+            let o = b.objects.get_mut(blast);
+            o.flags &= !saito_battle::object::flags::NO_SPRITE_UPDATE;
+            o.set_visible(true);
+            let sp = b.objects.sprite_mut(blast);
+            sp.load(bass_id);
+            sp.anim = 35;
+            sp.steps = 0;
+            sp.look.shadow = saito_battle::object::sprite::Shadow::WithSprite;
+        }
+
+        let collect = |b: &Battle, size: compose::Size, view: View| {
+            let mut list = objects::SpriteList::default();
+            let mut problems = Problems::default();
+            objects::queue_objects(b, &graphics, &view, &[0], size, &mut list, &mut problems, false, Enhancements::ALL, None);
+            list.into_parts()
+        };
+
+        // 1. Original 240x160 emits only the two ROM parts, no mirrored cap.
+        let orig = collect(&b, compose::Size::ORIGINAL, View::default());
+        assert_eq!(orig.len(), 2);
+        assert!(orig.iter().all(|p| p.clip.is_none()));
+
+        // 2. Fill Screen 360x160 (`origin_x = 60`): full frame (`axis_x = 100`) mirrors `[40..72)` to `[128..160)`
+        //    -> screen `x = 120 + 128 = 248`, hflipped, clipped strictly to `[60 + 240, 360] = [300, 360]`.
+        let wide = collect(&b, compose::Size::new(360, 160), View::default());
+        assert_eq!(wide.len(), 3);
+        let cap = wide.iter().find(|p| p.clip.is_some()).expect("mirrored cap part");
+        assert_eq!(cap.x, 248);
+        assert!(cap.hflip);
+        assert_eq!(cap.clip, Some([300, 360]));
+
+        // 3. Mirrored view (`hflip = true`): seam at left edge `origin_x = 60`, cap at `x = 120 - 160 = -40`.
+        let wide_m = collect(&b, compose::Size::new(360, 160), View { mirror: true, ..View::default() });
+        assert_eq!(wide_m.len(), 3);
+        let cap_m = wide_m.iter().find(|p| p.clip.is_some()).expect("left-side mirrored cap");
+        assert_eq!(cap_m.x, -40);
+        assert!(!cap_m.hflip);
+        assert_eq!(cap_m.clip, Some([0, 60]));
+
+        // 4. Horizontal camera shake shifts the seam with `p.x` so there is no gap or overlap.
+        let shaken = collect(&b, compose::Size::new(360, 160), View { camera: (4 << 16, 0, 0), ..View::default() });
+        let cap_s = shaken.iter().find(|p| p.clip.is_some()).expect("shaken cap");
+        assert_eq!(cap_s.x, 244);
+        assert_eq!(cap_s.clip, Some([296, 360]));
+
+        // 5. Small open/close frame (`x = 80..120`, `axis_x = 104`) mirrors `[80..88)` to `[120..128)` -> `x = 240`.
+        b.objects.sprite_mut(blast).steps = 3;
+        let small = collect(&b, compose::Size::new(360, 160), View::default());
+        assert_eq!(small.len(), 3);
+        let small_cap = small.iter().find(|p| p.clip.is_some()).expect("small frame cap");
+        assert_eq!(small_cap.x, 240);
+        assert_eq!(small_cap.clip, Some([300, 360]));
+    }
 }
