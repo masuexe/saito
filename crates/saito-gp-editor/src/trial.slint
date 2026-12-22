@@ -46,7 +46,7 @@ export component TrialPane inherits VerticalLayout {
             padding: root.compact ? 8px : 12px;
             spacing: root.compact ? 2px : 4px;
             Caption {
-                text: "行动记录   ·   我方 HP / 对手 HP";
+                text: "行动记录   ·   行动前状态   ·   我方 HP / 对手 HP";
                 height: root.compact ? 18px : 24px; font-size: 13px;
             }
             if root.data.history.length == 0: Caption {
@@ -57,6 +57,7 @@ export component TrialPane inherits VerticalLayout {
                 height: root.compact ? 18px : 28px; spacing: 8px;
                 property <color> ink: i + 1 == root.data.history.length ? Theme.cursor : Theme.text;
                 Caption { text: item.label; font-size: root.compact ? 13px : 16px; color: parent.ink; horizontal-stretch: 1; }
+                Caption { text: item.word; font-size: root.compact ? 12px : 14px; width: 45px; }
                 Caption { text: item.mode; font-size: root.compact ? 13px : 15px; width: 40px; }
                 Caption {
                     text: item.value; font-size: root.compact ? 13px : 16px; color: parent.ink;
@@ -66,10 +67,13 @@ export component TrialPane inherits VerticalLayout {
             if root.data.history.length > 0: Rectangle { vertical-stretch: 1; }
         }
     }
-    Caption {
-        text: root.data.title; color: Theme.text;
-        font-size: root.compact ? 17px : 20px; font-weight: 700;
-        height: root.compact ? 23px : 30px;
+    HorizontalLayout {
+        height: root.compact ? 23px : 30px; spacing: 6px;
+        Caption {
+            text: root.data.title; color: Theme.text; horizontal-stretch: 1;
+            font-size: root.compact ? 17px : 20px; font-weight: 700;
+        }
+        Caption { text: root.data.word; color: Theme.cursor; font-size: root.compact ? 13px : 15px; }
     }
     Caption {
         text: root.editing ? "行动后剩余 HP  ·  我方 / 对手" : root.data.hint;

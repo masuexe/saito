@@ -53,7 +53,7 @@ fn advantage(a: u8, b: u8) -> bool {
 }
 
 /// The first pair in the measured setup uses the word left by the eight
-/// selection-frame draws. Never extrapolate through an intervening action.
+/// selection-frame draws. Later comparisons use the advances in turn.rs.
 pub fn opening_word(mut before_selection: u16) -> u16 {
     for _ in 0..8 {
         draw(&mut before_selection);

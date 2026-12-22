@@ -10,9 +10,10 @@ use exegp_compat::{
         Battle, Error, Input,
         Side::{self, Left, Right},
         Source, Step,
-        initiative::{self, Order, Reason, Record},
+        initiative::{Order, Reason},
         sample::{self, Variant},
         selection::slot_paths,
+        turn::Forecast,
     },
 };
 use slint::{ComponentHandle, ModelRc, VecModel};
@@ -127,21 +128,25 @@ fn load_opponent(catalog: &Catalog, path: String) -> Result<(Deck, String), Stri
     Ok((deck, name))
 }
 
-fn pair_row(left: Record, right: Record, live: Option<u16>) -> PairRow {
-    let order = initiative::compare(left, right, live);
+fn pair_row(Forecast { order, word }: Forecast) -> PairRow {
     let (side, description) = match order {
         Order::Skip => (None, "双方均不可用"),
         Order::NeedsState => (None, "同速，需行动前状态"),
         Order::Only(side) => (Some(side), "仅一方可用"),
         Order::First(side, Reason::Element) => (Some(side), "属性优先"),
         Order::First(side, Reason::Speed) => (Some(side), "SP 较高"),
-        Order::First(side, Reason::Tie) => (Some(side), "同速，按开局状态"),
+        Order::First(side, Reason::Tie) => (Some(side), "同速"),
     };
     PairRow {
         left_first: side == Some(Left),
         right_first: side == Some(Right),
         skip: order == Order::Skip,
-        reason: description.into(),
+        reason: match (order, word) {
+            (Order::First(_, Reason::Tie), Some(value)) => {
+                format!("同速 · 预计 0x{value:04X}").into()
+            }
+            _ => description.into(),
+        },
     }
 }
 
@@ -243,21 +248,10 @@ impl SelectionExperiment {
             .map_or((s.deck, "镜像构筑"), |(deck, name)| {
                 (*deck, name.as_str())
             });
-        let record = |deck: Deck, slot: usize| {
-            s.catalog
-                .get(deck.slots()[slot])
-                .map(Record::from)
-                .unwrap_or_default()
-        };
-        let pairs = (0..3)
-            .map(|i| {
-                let live = (i == 0).then(|| initiative::opening_word(self.word));
-                pair_row(record(s.deck, left[i]), record(other, right[i]), live)
-            })
-            .collect::<Vec<_>>();
+        let pairs = self.trial.initial().forecast().map(pair_row);
         InspectorData {
             experiment_page: self.page,
-            pairs: ModelRc::new(VecModel::from(pairs)),
+            pairs: ModelRc::new(VecModel::from(pairs.to_vec())),
             experiment: true,
             state_word: format!("0x{:04X}", self.word).into(),
             presets: ModelRc::new(VecModel::from(
@@ -624,12 +618,45 @@ mod tests {
 
     #[test]
     #[ignore = "local A89J"]
-    fn trial_rewinds_words_and_attempts_without_changing_manual_or_sample_runs() {
+    fn trial_advances_known_words_and_keeps_the_opening_preview() {
         use slint::Model;
         let cat =
             Catalog::read(&fs::read(env::var_os("SAITO_EXEGP_ROM").unwrap()).unwrap()).unwrap();
         let deck = Deck::default()
             .replacing(&cat, 1, 4)
+            .unwrap()
+            .replacing(&cat, 3, 52)
+            .unwrap();
+        let session = Session::new(cat, Draft::untitled(), deck, &[]);
+        let mut ui = Inspector::new(&session.catalog, deck).unwrap();
+        let mut act = |op, i| {
+            ui.command(&session.catalog, op, i, String::new()).unwrap();
+            ui.view(&session)
+        };
+        let preview = act(Experiment, 0).pairs.row_data(1).unwrap();
+        assert!(preview.right_first && preview.reason.contains("7CCD"));
+        act(ExperimentPage, 2);
+        act(Hit, 0);
+        let next = act(Unchanged, 0);
+        assert_eq!(next.trial.word, "同速 0x7CCD");
+        assert!(next.right.rows.row_data(3).unwrap().current);
+        let log = act(Hit, 0).trial.history;
+        assert_eq!(log.row_data(2).unwrap().word, "7CCD");
+        assert_eq!(act(Back, 0).trial.word, "同速 0x7CCD");
+        assert_eq!(
+            act(ExperimentPage, 0).pairs.row_data(1).unwrap().reason,
+            preview.reason
+        );
+    }
+
+    #[test]
+    #[ignore = "local A89J"]
+    fn trial_rewinds_words_and_attempts_without_changing_manual_or_sample_runs() {
+        use slint::Model;
+        let cat =
+            Catalog::read(&fs::read(env::var_os("SAITO_EXEGP_ROM").unwrap()).unwrap()).unwrap();
+        let deck = Deck::default()
+            .replacing(&cat, 1, 31)
             .unwrap()
             .replacing(&cat, 3, 52)
             .unwrap();
@@ -645,7 +672,7 @@ mod tests {
         let first = act(Hit, 0, "").unwrap();
         assert!(first.left.rows.row_data(1).unwrap().recent);
         assert!(first.right.rows.row_data(1).unwrap().current);
-        assert_eq!(first.trial.right_hp, 470);
+        assert_eq!(first.trial.right_hp, 410);
         assert_eq!(
             first.right.rows.row_data(0).unwrap().hp,
             first.trial.right_hp
@@ -654,7 +681,7 @@ mod tests {
         assert!(act(ObserveHp, 0, "400,501").is_err());
         let wait = act(Unchanged, 0, "").unwrap().trial;
         assert!(wait.needs_word);
-        assert_eq!((wait.left_hp, wait.right_hp), (500, 470));
+        assert_eq!((wait.left_hp, wait.right_hp), (500, 410));
         assert!(act(Hit, 0, "").is_err());
         assert!(act(LiveWord, 0, "GG").is_err());
         let right = act(LiveWord, 0, "7ccd").unwrap();
@@ -665,7 +692,7 @@ mod tests {
         assert!(left.left.rows.row_data(3).unwrap().current);
         let ko = act(ObserveHp, 0, "500,0").unwrap().trial;
         assert!(!ko.ready && ko.title.contains("归零"));
-        assert_eq!(act(Back, 0, "").unwrap().trial.right_hp, 470);
+        assert_eq!(act(Back, 0, "").unwrap().trial.right_hp, 410);
         assert_eq!(act(Manual, 0, "").unwrap().right.hp, 500);
         assert_eq!(act(Reference, 0, "").unwrap().frame, 0);
         assert_eq!(act(Experiment, 0, "").unwrap().trial.history.row_count(), 3);
