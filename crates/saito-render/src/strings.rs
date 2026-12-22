@@ -82,9 +82,17 @@ impl<'a> DisplayText<'a> {
         'a: 'b,
     {
         let key = &content.defs.chip(chip).key;
+        self.chip_name_by_key(content, key).unwrap_or(key.as_str())
+    }
+
+    /// A chip's localized name by content key, if present in the language or content string table.
+    pub fn chip_name_by_key<'b>(&self, content: &'b Content, key: &str) -> Option<&'b str>
+    where
+        'a: 'b,
+    {
         let given = self.language.and_then(|s| s.chip(key)).and_then(|c| c.name.as_deref());
         let own = content.strings.chip(key).and_then(|c| c.name.as_deref());
-        self.pick(given, own, || format!("chips.{key}.name")).map_or(key.as_str(), |s| s.text)
+        self.pick(given, own, || format!("chips.{key}.name")).map(|s| s.text)
     }
 
     /// A chip's description, if it has one.
