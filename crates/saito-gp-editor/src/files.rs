@@ -10,6 +10,7 @@ use tempfile::NamedTempFile;
 pub(super) struct Draft {
     pub path: Option<PathBuf>,
     pub saved: Option<Deck>,
+    source_text: Option<String>,
 }
 
 impl Draft {
@@ -17,6 +18,7 @@ impl Draft {
         Self {
             path: None,
             saved: None,
+            source_text: None,
         }
     }
 
@@ -44,44 +46,49 @@ impl Draft {
         Ok(Self {
             path: Some(path),
             saved: None,
+            source_text: None,
         })
     }
 
     pub fn open(path: PathBuf, catalog: &Catalog) -> Result<Self, String> {
-        let draft = Self::blank(path)?;
-        let saved = draft.read()?;
-        if let Some(d) = saved {
-            d.validate(catalog).map_err(reason)?;
+        let mut draft = Self::blank(path)?;
+        draft.source_text = draft.read_text()?;
+        if let Some(text) = &draft.source_text {
+            let deck: Deck = toml::from_str(text).map_err(|e| e.to_string())?;
+            deck.validate(catalog).map_err(reason)?;
+            draft.saved = Some(deck);
         }
-        Ok(Self { saved, ..draft })
+        Ok(draft)
     }
 
-    pub fn read(&self) -> Result<Option<Deck>, String> {
+    fn read_text(&self) -> Result<Option<String>, String> {
         match fs::read_to_string(self.destination()?) {
-            Ok(text) => toml::from_str(&text).map(Some).map_err(|e| e.to_string()),
+            Ok(text) => Ok(Some(text)),
             Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
             Err(e) => Err(e.to_string()),
         }
     }
 
     pub fn save(&mut self, deck: Deck) -> Result<(), String> {
-        if self.read()? != self.saved {
-            return Err("文件已被其他程序修改，请重新打开".into());
-        }
         let text = toml::to_string_pretty(&deck).map_err(|e| e.to_string())?;
         let path = self.destination()?;
-        let write = || -> io::Result<()> {
+        let write = || -> io::Result<NamedTempFile> {
             let mut tmp = NamedTempFile::new_in(path.parent().unwrap())?;
             tmp.write_all(text.as_bytes())?;
             tmp.as_file().sync_all()?;
-            if self.saved.is_some() {
-                tmp.persist(path)?;
-            } else {
-                tmp.persist_noclobber(path)?;
-            }
-            Ok(())
+            Ok(tmp)
         };
-        write().map_err(|e| e.to_string())?;
+        let tmp = write().map_err(|e| e.to_string())?;
+        if self.source_text.is_some() {
+            // An external edit may change only formatting or comments.
+            if self.read_text()? != self.source_text {
+                return Err("文件已被其他程序修改，请先导出副本或重新打开".into());
+            }
+            tmp.persist(path).map_err(|e| e.to_string())?;
+        } else {
+            tmp.persist_noclobber(path).map_err(|e| e.to_string())?;
+        }
+        self.source_text = Some(text);
         self.saved = Some(deck);
         Ok(())
     }
