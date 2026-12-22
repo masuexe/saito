@@ -1143,7 +1143,7 @@ pub(crate) fn queue_objects_with_masks<'a>(
             let mut group = Vec::new();
             for (i, part) in parts.iter().take(32).enumerate() {
                 let shadow = i == 0;
-                if shadow && (look.shadow == Shadow::Hidden || hologram_phase) {
+                if shadow && (look.shadow == Shadow::Hidden || (hologram_phase && look.shadow == Shadow::Ground)) {
                     continue;
                 }
                 if mask & (0x8000_0000 >> i) == 0 {
