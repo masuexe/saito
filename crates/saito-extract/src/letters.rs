@@ -244,27 +244,144 @@ pub fn bar_colors(p: &Picture) -> Option<Vec<u8>> {
             }
         }
     }
-    if colors.is_empty() {
+    let valid = |colors: &[u8], top: i32, bottom: i32| -> bool {
+        if colors.is_empty() || bottom - top < 2 {
+            return false;
+        }
+        let of_bar = |x: i32, y: i32| p.at(x, y).is_some_and(|v| colors.contains(&v));
+        for y in (top + 1)..bottom {
+            let Some(first) = (0..p.w as i32).find(|&x| of_bar(x, y)) else { return false };
+            let Some(last) = (0..p.w as i32).rev().find(|&x| of_bar(x, y)) else { return false };
+            if (first..=last).any(|x| p.at(x, y) == Some(0)) {
+                return false;
+            }
+        }
+        true
+    };
+    if !colors.is_empty()
+        && let Some((top, bottom)) = bar_rows(p, &colors)
+        && valid(&colors, top, bottom)
+    {
+        return Some(colors);
+    }
+    // Fallback for bars inset past column 7 (e.g. EXE1/OSS MAX MODE / FINAL MATCH)
+    // or whose letters begin inside columns 0..8 (e.g. EXE1/OSS ENEMY/MEGAMAN DELETED):
+    // locate the longest contiguous band of unbroken rows, then read the bar's
+    // colors from columns that have ink only within that band.
+    let unbroken = |y: i32| -> bool {
+        let Some(first) = (0..p.w as i32).find(|&x| p.at(x, y).is_some_and(|v| v != 0)) else { return false };
+        let Some(last) = (0..p.w as i32).rev().find(|&x| p.at(x, y).is_some_and(|v| v != 0)) else { return false };
+        last - first >= 16 && !(first..=last).any(|x| p.at(x, y) == Some(0))
+    };
+    let (mut best_top, mut best_bot) = (0i32, -1i32);
+    let mut y = 0i32;
+    while y < p.h as i32 {
+        if unbroken(y) {
+            let start = y;
+            while y + 1 < p.h as i32 && unbroken(y + 1) {
+                y += 1;
+            }
+            if y - start > best_bot - best_top {
+                (best_top, best_bot) = (start, y);
+            }
+        }
+        y += 1;
+    }
+    if best_bot - best_top < 2 {
         return None;
     }
-    let of_bar = |x: i32, y: i32| p.at(x, y).is_some_and(|v| colors.contains(&v));
-    let (top, bottom) = bar_rows(p, &colors)?;
-    if bottom - top < 2 {
-        return None;
-    }
-    for y in (top + 1)..bottom {
-        let first = (0..p.w as i32).find(|&x| of_bar(x, y))?;
-        let last = (0..p.w as i32).rev().find(|&x| of_bar(x, y))?;
-        if (first..=last).any(|x| p.at(x, y) == Some(0)) {
-            return None;
+    let mut fallback: Vec<u8> = Vec::new();
+    let is_end_cap = |x: i32| -> bool {
+        let has_in = (best_top..=best_bot).any(|ry| p.at(x, ry).is_some_and(|v| v != 0));
+        let has_out = (0..p.h as i32).filter(|&ry| ry < best_top || ry > best_bot).any(|ry| p.at(x, ry).is_some_and(|v| v != 0));
+        has_in && !has_out
+    };
+    let mut collect_col = |x: i32| {
+        for ry in best_top..=best_bot {
+            if let Some(v) = p.at(x, ry).filter(|&v| v != 0)
+                && !fallback.contains(&v)
+            {
+                fallback.push(v);
+            }
+        }
+    };
+    // Walk inward from the bar's left and right outer edges only, stopping at
+    // the first letter column so letter interiors (e.g. M/H) are never sampled.
+    if let Some(left) = (0..p.w as i32).find(|&x| (best_top..=best_bot).any(|ry| p.at(x, ry).is_some_and(|v| v != 0))) {
+        let mut x = left;
+        while x < p.w as i32 && is_end_cap(x) {
+            collect_col(x);
+            x += 1;
         }
     }
-    Some(colors)
+    if let Some(right) = (0..p.w as i32).rev().find(|&x| (best_top..=best_bot).any(|ry| p.at(x, ry).is_some_and(|v| v != 0))) {
+        let mut x = right;
+        while x >= 0 && is_end_cap(x) {
+            collect_col(x);
+            x -= 1;
+        }
+    }
+    valid(&fallback, best_top, best_bot).then_some(fallback)
 }
 
-/// The first and last rows of a banner's bar in its first cell (8 columns).
+/// The first and last rows of a banner's bar: from its first cell (8 columns)
+/// when that cell holds only bar pixels, else from the bar's contiguous
+/// left/right end-cap columns (for inset bars or full-width banners whose
+/// letters begin inside columns 0..8).
 pub fn bar_rows(p: &Picture, colors: &[u8]) -> Option<(i32, i32)> {
     let of_bar = |x: i32, y: i32| p.at(x, y).is_some_and(|v| colors.contains(&v));
+    let first_cell_has_bar = (0..p.h as i32).any(|y| (0..8).any(|x| of_bar(x, y)));
+    let first_cell_has_other = (0..p.h as i32).any(|y| (0..8).any(|x| p.at(x, y).is_some_and(|v| v != 0 && !colors.contains(&v))));
+    if first_cell_has_bar && !first_cell_has_other {
+        let rows: Vec<i32> = (0..p.h as i32).filter(|&y| (0..8).any(|x| of_bar(x, y))).collect();
+        return Some((*rows.first()?, *rows.last()?));
+    }
+    let col_pure_bar = |x: i32| -> bool {
+        let mut has_bar = false;
+        for y in 0..p.h as i32 {
+            if let Some(v) = p.at(x, y).filter(|&v| v != 0) {
+                if !colors.contains(&v) {
+                    return false;
+                }
+                has_bar = true;
+            }
+        }
+        has_bar
+    };
+    let col_span = |x: i32| -> Option<(i32, i32)> {
+        let rows: Vec<i32> = (0..p.h as i32).filter(|&y| of_bar(x, y)).collect();
+        Some((*rows.first()?, *rows.last()?))
+    };
+    let mut cap_rows: Option<(i32, i32)> = None;
+    // Start from the outermost bar column on each side; stop before any column
+    // adjacent to a non-bar pixel whose vertical span jumps (shared letter rim).
+    if let Some(left) = (0..p.w as i32).find(|&x| (0..p.h as i32).any(|y| of_bar(x, y))) {
+        let mut x = left;
+        while x < p.w as i32 && col_pure_bar(x) {
+            let next_is_letter = x + 1 < p.w as i32 && (0..p.h as i32).any(|y| p.at(x + 1, y).is_some_and(|v| v != 0 && !colors.contains(&v)));
+            let s = col_span(x).unwrap();
+            if next_is_letter && cap_rows.is_some_and(|(a, b)| s.0 < a || s.1 > b) {
+                break;
+            }
+            cap_rows = Some(cap_rows.map_or(s, |(a, b)| (a.min(s.0), b.max(s.1))));
+            x += 1;
+        }
+    }
+    if let Some(right) = (0..p.w as i32).rev().find(|&x| (0..p.h as i32).any(|y| of_bar(x, y))) {
+        let mut x = right;
+        while x >= 0 && col_pure_bar(x) {
+            let prev_is_letter = x > 0 && (0..p.h as i32).any(|y| p.at(x - 1, y).is_some_and(|v| v != 0 && !colors.contains(&v)));
+            let s = col_span(x).unwrap();
+            if prev_is_letter && cap_rows.is_some_and(|(a, b)| s.0 < a || s.1 > b) {
+                break;
+            }
+            cap_rows = Some(cap_rows.map_or(s, |(a, b)| (a.min(s.0), b.max(s.1))));
+            x -= 1;
+        }
+    }
+    if cap_rows.is_some() {
+        return cap_rows;
+    }
     let rows: Vec<i32> = (0..p.h as i32).filter(|&y| (0..8).any(|x| of_bar(x, y))).collect();
     Some((*rows.first()?, *rows.last()?))
 }
@@ -2304,6 +2421,63 @@ mod tests {
         assert_eq!((found.letters.top, found.letters.cap), (2, 12));
         assert!(found.letters.fill.iter().all(|&c| c == 3), "pure face color without bar leak: {:?}", found.letters.fill);
         assert_eq!(found.letters.span, [8, 32], "span covers letters + rim only, excluding bar caps");
+    }
+
+    /// EXE1/OSS inset bars (FINAL MATCH / MAX MODE, starting past column 7) and
+    /// full-width bars whose letters begin inside columns 0..8 (ENEMY DELETED /
+    /// ROCKMAN DELETED) still isolate bar colors from letter faces and keep the
+    /// shared dark rim intact.
+    #[test]
+    fn inset_and_full_width_bars_extract_clean_letters() {
+        // Inset bar starting at x = 10, with a letter starting at x = 14.
+        let inset = picture(&[
+            "........................................",
+            "..............111111....................",
+            "..............188881....................",
+            "..............188881....................",
+            "...........aaa188881aaaaaaaaaa..........",
+            "...........a2218888122222222aa..........",
+            "..........aa2219999122222222a...........",
+            "..........a2221999912222222aa...........",
+            ".........aa2221888812222222a............",
+            ".........aaaaa188881aaaaaaa.............",
+            "..............188881....................",
+            "..............188881....................",
+            "..............111111....................",
+            "........................................",
+            "........................................",
+            "........................................",
+        ]);
+        let colors = bar_colors(&inset).expect("inset bar detected");
+        assert!(colors.contains(&2) && colors.contains(&10) && !colors.contains(&8) && !colors.contains(&9), "{colors:?}");
+        assert_eq!(bar_rows(&inset, &colors), Some((4, 9)));
+
+        // Full-width bar with shared rim (1) where the first letter starts at x = 3.
+        let full = picture(&[
+            "................................",
+            "...111111...111111..............",
+            "...133331...133331..............",
+            "...133331...133331..............",
+            "11113333111113333111111111111111",
+            "121133331aaa133331aaaaaaaaaaa1a1",
+            "12113333122213333122222222222121",
+            "12116666122216666122222222222121",
+            "12113333122213333122222222222121",
+            "11113333111113333111111111111111",
+            "...133331...133331..............",
+            "...133331...133331..............",
+            "...111111...111111..............",
+            "................................",
+            "................................",
+            "................................",
+        ]);
+        let colors = bar_colors(&full).expect("full-width bar detected");
+        assert!(colors.contains(&1) && colors.contains(&2) && colors.contains(&10) && !colors.contains(&3), "{colors:?}");
+        assert_eq!(bar_rows(&full, &colors), Some((4, 9)));
+        let layout = saito_assets::BannerLayout { x: 56, y: 64, glyphs: full.to_glyphs(), ..Default::default() };
+        let found = banner_letters(&layout).expect("full-width banner letters");
+        assert_eq!(found.letters.rim, Some(1));
+        assert_eq!((found.letters.top, found.letters.cap), (2, 10));
     }
 
     #[test]

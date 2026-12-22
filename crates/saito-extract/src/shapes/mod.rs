@@ -407,11 +407,11 @@ pub fn read(bundle: &mut Bundle, drawings: &Drawings, banner_name: &dyn Fn(usize
             done.push((g, d.clone()));
             d
         };
-        // (A banner with no bar its words stand on, the Program Advance's: the
-        // whole picture, where it has a drawing, a logo.)
+        // (A whole-picture banner drawing, a logo: Program Advance, or a
+        // self-contained banner like DRAW whose SVG includes its lettering.)
         let logo = |sh: &mut Shaper, name: String, b: &saito_assets::BannerLayout| -> Option<Drawing> {
             let file = format!("banners/{name}");
-            if b.glyphs.is_empty() || banner_grid(b).is_some() || sh.file(&file).is_none() {
+            if b.glyphs.is_empty() || b.bar.is_some() || sh.file(&file).is_none() {
                 return None;
             }
             let picture = crate::letters::Picture::glyphs(&b.glyphs, 0, b.glyphs.len() / 2);
@@ -422,8 +422,13 @@ pub fn read(bundle: &mut Bundle, drawings: &Drawings, banner_name: &dyn Fn(usize
             sh.drawing(&file, c.grid())
         };
         for (i, b) in bundle.hud.banners.iter_mut().enumerate() {
+            let notes_before = sh.notes.len();
             b.bar = bar(&mut sh, banner_name(i), b);
             b.logo = logo(&mut sh, banner_name(i), b);
+            if b.logo.is_some() && sh.notes.len() > notes_before + 1 {
+                // Drop the bar-attempt note when the file succeeded as a full logo (e.g. DRAW).
+                sh.notes.remove(notes_before);
+            }
         }
         for (lang, l) in &mut bundle.hud.languages {
             let file = format!("hud/waiting-{lang}");
@@ -432,8 +437,12 @@ pub fn read(bundle: &mut Bundle, drawings: &Drawings, banner_name: &dyn Fn(usize
             }
             for (i, b) in l.banners.iter_mut().enumerate() {
                 if let Some(b) = b {
+                    let notes_before = sh.notes.len();
                     b.bar = bar(&mut sh, format!("{}-{lang}", banner_name(i)), b);
                     b.logo = logo(&mut sh, format!("{}-{lang}", banner_name(i)), b);
+                    if b.logo.is_some() && sh.notes.len() > notes_before + 1 {
+                        sh.notes.remove(notes_before);
+                    }
                 }
             }
         }

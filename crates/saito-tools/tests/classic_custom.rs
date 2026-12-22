@@ -276,3 +276,111 @@ fn classic_program_advance_banners() {
         }
     }
 }
+
+#[test]
+#[ignore = "requires the original ROMs in SAITO_ROMS"]
+fn classic_battle_banners() {
+    use saito_battle::content::BannerRole;
+    let dump_dir = std::env::var("DUMP_BANNERS_DIR").ok().map(PathBuf::from);
+    if let Some(dir) = &dump_dir {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    let content_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../content");
+    let cases: &[(&str, &str, &[(BannerRole, usize, &str)])] = &[
+        (
+            "oss",
+            "zh-Hans",
+            &[
+                (BannerRole::RoundStart, 0, "BATTLE START!"),
+                (BannerRole::Win, 2, "ENEMY DELETED"),
+                (BannerRole::LoseJudged, 3, "ROCKMAN DELETED"),
+                (BannerRole::MaxMode, 4, "FINAL MATCH"),
+            ],
+        ),
+        (
+            "exe1",
+            "zh-Hans",
+            &[
+                (BannerRole::RoundStart, 0, "BATTLE START!"),
+                (BannerRole::Win, 2, "ENEMY DELETED"),
+                (BannerRole::LoseJudged, 3, "ROCKMAN DELETED"),
+                (BannerRole::MaxMode, 4, "MAX MODE"),
+            ],
+        ),
+        (
+            "exe1",
+            "en",
+            &[
+                (BannerRole::RoundStart, 0, "BATTLE START!"),
+                (BannerRole::Win, 2, "ENEMY DELETED"),
+                (BannerRole::LoseJudged, 3, "MEGAMAN DELETED"),
+                (BannerRole::MaxMode, 4, "MAX MODE"),
+            ],
+        ),
+    ];
+    for &(game, lang, banners) in cases {
+        let options = Options {
+            content: Some(content_dir.clone()),
+            enhancements: Enhancements { hud: true, text: true, ..Enhancements::NONE },
+            lang: lang.into(),
+            sound: false,
+            ..Default::default()
+        };
+        let loaded = load(game, &options).unwrap();
+        let c = &loaded.game.content;
+        let mut m = Match::empty(c, game).unwrap();
+        let side = Builds::of(c, game).unwrap().new_build(c, "").unwrap();
+        m.sides = [side.clone(), side];
+        m.rounds[0].stage = Some(saito_match::link_battle_stages(c, game)[0]);
+        let mut setup = m.round(c, 0x5EED);
+        setup.settings.effects |= saito_battle::setup::effects::LINK;
+        let mut base_battle = Battle::new(setup, c.clone());
+        let no_buttons = [PlayerTick::default(); 2];
+        for _ in 0..40 {
+            base_battle.tick(&no_buttons, Default::default());
+        }
+        let steps = c.rules().effects.banner;
+        let mut text_r = saito_render::vfont::TextRenderer::new(loaded.font.clone().unwrap());
+        let mut strip_rgba: Vec<u8> = Vec::new();
+        let (w, h, crop_y0, crop_h) = (240 * 4, 160 * 4, 56 * 4, 32 * 4);
+        for &(role, idx, want_text) in banners {
+            let id = c.defs.roles().banner(role);
+            let bar = loaded.graphics.bundle.hud.banners[idx]
+                .bar
+                .as_ref()
+                .unwrap_or_else(|| panic!("{game}/{lang}: banner[{idx}] ({want_text}) missing extracted SVG bar"));
+            let mut b = base_battle.clone();
+            b.banner.start(id, true, steps);
+            for _ in 0..8 {
+                b.banner.tick();
+            }
+            let mut renderer = loaded.graphics.renderer(options.enhancements, loaded.font.clone());
+            let frame = renderer.render(&b, [None, None]);
+            let label = frame
+                .text
+                .iter()
+                .find(|t| t.text == want_text)
+                .unwrap_or_else(|| panic!("{game}/{lang}: missing vectorized banner text {want_text:?}"));
+            assert!(label.ink.as_ref().and_then(|i| i.rim).is_some(), "{game}/{lang}: {want_text} must keep its rim");
+            assert!(
+                frame.text.iter().filter_map(|t| t.drawn.as_ref()).flat_map(|d| &d.pieces).any(|p| p.drawing.hash == bar.hash),
+                "{game}/{lang}: {want_text} missing drawn SVG bar"
+            );
+            if dump_dir.is_some() {
+                let mut out = vec![0u32; w * h];
+                saito_render::present::present(&frame, Some(&mut text_r), &mut out, w, h);
+                for &px in &out[crop_y0 * w..(crop_y0 + crop_h) * w] {
+                    strip_rgba.extend_from_slice(&[(px >> 16) as u8, (px >> 8) as u8, px as u8, 255]);
+                }
+            }
+        }
+        if let Some(dir) = &dump_dir {
+            let path = dir.join(format!("{game}-{lang}-hd.png"));
+            let file = std::fs::File::create(&path).unwrap();
+            let mut enc = png::Encoder::new(file, w as u32, (crop_h * banners.len()) as u32);
+            enc.set_color(png::ColorType::Rgba);
+            enc.set_depth(png::BitDepth::Eight);
+            enc.write_header().unwrap().write_image_data(&strip_rgba).unwrap();
+        }
+    }
+}

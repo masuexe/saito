@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="128" viewBox="0 0 128 16">
+<!-- EXE1 inset slanted banner bar (128x16, MAX MODE): dark purple rim, light blue top/left highlight, and blue body. -->
+<path d="M21.5 4 H110.5 L106.5 12 H17.5 Z" fill="#634a73" data-color="1"/>
+<path d="M22.25 5 H108.5 L105.5 11 H19.25 Z" fill="#527bff" data-color="10"/>
+<path d="M22.5 6 H108.25 L105.75 11 H20 Z" fill="#394abd" data-color="2"/>
+</svg>
