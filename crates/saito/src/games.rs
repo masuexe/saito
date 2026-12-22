@@ -1135,7 +1135,10 @@ impl Games {
 
     pub fn first_section(&self, remembered: Option<&str>) -> Option<String> {
         let playable = self.first_choice(remembered);
-        if cfg!(gp_editor) && (remembered == Some(EXEGP.game) || (playable.is_none() && self.extra_gba_file(EXEGP).is_some())) {
+        // An empty list is provisional while the initial catalog is in flight.
+        if cfg!(gp_editor)
+            && (remembered == Some(EXEGP.game) || (playable.is_none() && !self.reading_catalog() && self.extra_gba_file(EXEGP).is_some()))
+        {
             return Some(EXEGP.game.to_owned());
         }
         playable
@@ -2143,6 +2146,20 @@ mod tests {
         games.poll_downloads();
         assert_eq!(games.no_content(), Some(false));
         assert!(games.list.is_empty());
+    }
+
+    #[test]
+    fn gp_section_waits_for_the_initial_catalog_unless_explicitly_selected() {
+        let mut games = Games::of(Vec::new());
+        games.replace_extra_gba(EXEGP, Some("gp.gba".into()));
+        games.downloads.borrow_mut().reading_catalog = true;
+        assert_eq!(games.first_section(None), None);
+        assert_eq!(games.first_section(Some("exe45")), None);
+        assert_eq!(games.first_section(Some("exegp")).as_deref(), cfg!(gp_editor).then_some("exegp"));
+        games.downloads.borrow_mut().reading_catalog = false;
+        assert_eq!(games.first_section(None).as_deref(), cfg!(gp_editor).then_some("exegp"));
+        games.list.push(Entry::of("exe45", State::NotLoaded));
+        assert_eq!(games.first_section(Some("exe45")).as_deref(), Some("exe45"));
     }
 
     #[test]

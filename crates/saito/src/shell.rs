@@ -1987,7 +1987,11 @@ impl App {
                     "pad.rotate" => self.shell.toggle_battle_orientation(),
                     "pad.toggle" => self.shell.set_landscape_touch_pad(!self.shell.settings.landscape_touch_pad),
                     #[cfg(gp_editor)]
-                    "source.gp" if self.shell.ui().global::<saito_ui::Shell>().get_no_games() => self.shell.select_game(EXEGP.game),
+                    "source.gp" if self.shell.ui().global::<saito_ui::Shell>().get_no_games() => {
+                        // Removing the last playable image can put setup over another screen.
+                        self.shell.select_game(EXEGP.game);
+                        self.shell.go(ScreenId::Menu);
+                    }
                     CHOOSE_SOURCE | "set.collection" => self.choose_source(),
                     "source.exe45" => self.shell.choose_files(crate::games::EXE45.label, &["gba"], "exe45-rom"),
                     CHOOSE_OSS | "set.oss-rom" => self.shell.choose_files("EXEOSS (B6XJ)", &["nds"], CHOOSE_OSS),
