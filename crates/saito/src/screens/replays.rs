@@ -113,8 +113,31 @@ enum FeedDownloadGoal {
 /// Completed async results for the Recent Replays feed.
 #[derive(Default)]
 struct FeedArrivals {
-    list: Option<(String, Result<Vec<crate::replays::feed::FeedItem>, String>)>,
-    download: Option<(String, FeedDownloadGoal, Result<PathBuf, String>)>,
+    list_seq: u64,
+    list: Option<(u64, String, Result<Vec<crate::replays::feed::FeedItem>, String>)>,
+    download_seq: u64,
+    download: Option<(u64, String, String, FeedDownloadGoal, Result<PathBuf, String>)>,
+}
+
+impl FeedArrivals {
+    fn deliver_list(&mut self, seq: u64, game: String, res: Result<Vec<crate::replays::feed::FeedItem>, String>) {
+        if self.list_seq == seq {
+            self.list = Some((seq, game, res));
+        }
+    }
+
+    fn deliver_download(
+        &mut self,
+        seq: u64,
+        game: String,
+        id: String,
+        goal: FeedDownloadGoal,
+        res: Result<PathBuf, String>,
+    ) {
+        if self.download_seq == seq {
+            self.download = Some((seq, game, id, goal, res));
+        }
+    }
 }
 
 /// Client state for the Recent Replays tab.
@@ -128,6 +151,60 @@ struct FeedState {
     status: String,
     saved_ids: HashSet<String>,
     arrivals: Rc<RefCell<FeedArrivals>>,
+}
+
+impl FeedState {
+    fn next_list_seq(&mut self) -> u64 {
+        let mut a = self.arrivals.borrow_mut();
+        a.list_seq = a.list_seq.wrapping_add(1);
+        a.list = None;
+        a.list_seq
+    }
+
+    fn next_download_seq(&mut self) -> u64 {
+        let mut a = self.arrivals.borrow_mut();
+        a.download_seq = a.download_seq.wrapping_add(1);
+        a.download = None;
+        a.download_seq
+    }
+
+    fn cancel_download(&mut self) {
+        self.next_download_seq();
+        self.downloading = false;
+    }
+
+    fn clear_for_game_change(&mut self) {
+        self.next_list_seq();
+        self.next_download_seq();
+        self.items.clear();
+        self.chosen = 0;
+        self.game = None;
+        self.loading = false;
+        self.downloading = false;
+        self.status.clear();
+    }
+
+    fn take_list_arrival(
+        &mut self,
+        current_game: Option<&str>,
+    ) -> Option<(String, Result<Vec<crate::replays::feed::FeedItem>, String>)> {
+        let mut a = self.arrivals.borrow_mut();
+        let (seq, game, res) = a.list.take()?;
+        let valid = seq == a.list_seq
+            && self.game.as_deref() == Some(game.as_str())
+            && current_game == Some(game.as_str());
+        valid.then_some((game, res))
+    }
+
+    fn take_download_arrival(
+        &mut self,
+        current_game: Option<&str>,
+    ) -> Option<(String, FeedDownloadGoal, Result<PathBuf, String>)> {
+        let mut a = self.arrivals.borrow_mut();
+        let (seq, game, id, goal, res) = a.download.take()?;
+        let valid = seq == a.download_seq && current_game == Some(game.as_str());
+        valid.then_some((id, goal, res))
+    }
 }
 
 impl Default for FeedState {
@@ -424,6 +501,8 @@ pub struct Replays {
     awake: bool,
     /// Active list tab: `TAB_REPLAYS` (0), `TAB_RECENT` (1), or `TAB_QUEUE` (2).
     tab: u8,
+    /// The game this screen was last shown for, used to drop stale state across rapid game switches.
+    shown_game: Option<String>,
     /// State for the Recent Replays feed tab.
     feed: FeedState,
     /// Each game's play queue, while the app runs; the selected game's rows (each entry's: a missing one's says
@@ -740,6 +819,12 @@ impl Replays {
             }
         }
         let Some((game, dir)) = self.elsewhere.wanted.clone() else { return };
+        if shell.game() != Some(game.as_str()) {
+            self.elsewhere.pending = None;
+            self.elsewhere.wanted = None;
+            self.elsewhere.was_ready = false;
+            return;
+        }
         let lang = shell.i18n.code;
         shell.games.want_other(&game, &dir, lang);
         let ready = shell.games.other_ready(&dir).is_some() || shell.games.other_failed(&dir);
@@ -747,7 +832,7 @@ impl Replays {
             if listing {
                 self.fill(shell);
             }
-            if let Some((path, side, export)) = self.elsewhere.pending.take() {
+            if listing && let Some((path, side, export)) = self.elsewhere.pending.take() {
                 self.watch(shell, &path, side, export);
             }
         }
@@ -931,7 +1016,7 @@ impl Replays {
         shell.ui().global::<ReplaysView>().set_tab(tab as i32);
         if tab == TAB_RECENT {
             let game = shell.game().map(str::to_string);
-            if game.is_some() && self.feed.game != game && !self.feed.loading {
+            if game.is_some() && self.feed.game != game {
                 self.refresh_feed(shell);
             }
             self.fill_feed(shell);
@@ -951,24 +1036,41 @@ impl Replays {
     /// Fetch the Recent Replays list for the currently selected game from the signaling server.
     fn refresh_feed(&mut self, shell: &mut Shell) {
         let Some(game) = shell.game().map(str::to_string) else { return };
+        let game_changed = self.feed.game.as_deref() != Some(game.as_str());
+        if game_changed {
+            self.feed.clear_for_game_change();
+        }
+        let seq = self.feed.next_list_seq();
+        self.feed.game = Some(game.clone());
         let Some(base) = crate::replays::feed::server_http_base(&shell.settings.signaling_server) else {
             self.feed.loading = false;
             self.feed.status = "No signaling server configured.".into();
             self.fill_feed(shell);
+            if self.tab == TAB_RECENT {
+                self.show_selected(shell);
+            }
             return;
         };
         self.feed.loading = true;
         self.feed.status.clear();
-        self.feed.game = Some(game.clone());
+        self.fill_feed(shell);
+        if game_changed && self.tab == TAB_RECENT {
+            self.show_selected(shell);
+        }
         let arrivals = self.feed.arrivals.clone();
-        let ui = shell.ui();
-        let view = ui.global::<ReplaysView>();
-        view.set_feed_loading(true);
-        view.set_feed_status(Default::default());
-        let _ = slint::spawn_local(async move {
+        let started = slint::spawn_local(async move {
             let res = crate::replays::feed::fetch_list(&base, &game, 50).await;
-            arrivals.borrow_mut().list = Some((game, res));
+            arrivals.borrow_mut().deliver_list(seq, game, res);
         });
+        if let Err(why) = started {
+            crate::errors::log("fetching recent replays", &why);
+            self.feed.loading = false;
+            self.feed.status = why.to_string();
+            self.fill_feed(shell);
+            if self.tab == TAB_RECENT {
+                self.show_selected(shell);
+            }
+        }
     }
 
     /// Populate the Recent Replays list UI model from `self.feed.items`.
@@ -1008,14 +1110,19 @@ impl Replays {
 
     /// Download (or use cached) the selected Recent Replay, then watch or save it locally.
     fn start_feed_action(&mut self, shell: &mut Shell, goal: FeedDownloadGoal) {
+        let Some(game) = shell.game().map(str::to_string) else { return };
+        if self.feed.downloading || self.feed.game.as_deref() != Some(game.as_str()) {
+            return;
+        }
         let Some(item) = self.feed.items.get(self.feed.chosen).cloned() else { return };
-        if self.feed.downloading {
+        if !item.game.is_empty() && item.game != game {
             return;
         }
         let Some(base) = crate::replays::feed::server_http_base(&shell.settings.signaling_server) else {
             shell.sound.play(Cue::Refused);
             return;
         };
+        let seq = self.feed.next_download_seq();
         self.feed.downloading = true;
         self.feed.status.clear();
         let ui = shell.ui();
@@ -1024,44 +1131,52 @@ impl Replays {
         view.set_feed_status(Default::default());
         let id = item.id.clone();
         let arrivals = self.feed.arrivals.clone();
-        let _ = slint::spawn_local(async move {
+        let started = slint::spawn_local(async move {
             let res = crate::replays::feed::download_replay(&base, &id).await;
-            arrivals.borrow_mut().download = Some((id, goal, res));
+            arrivals.borrow_mut().deliver_download(seq, game, id, goal, res);
         });
+        if let Err(why) = started {
+            crate::errors::log("downloading recent replay", &why);
+            self.feed.downloading = false;
+            self.feed.status = why.to_string();
+            view.set_feed_downloading(false);
+            if self.tab == TAB_RECENT {
+                self.show_selected(shell);
+            }
+        }
     }
 
     /// Poll completed async Recent Replays list / download requests.
-    fn poll_feed(&mut self, shell: &mut Shell) {
-        let (list, download) = {
-            let mut a = self.feed.arrivals.borrow_mut();
-            (a.list.take(), a.download.take())
-        };
-        if let Some((game, res)) = list {
-            if self.feed.game.as_deref() == Some(game.as_str()) {
-                self.feed.loading = false;
-                match res {
-                    Ok(items) => {
-                        self.feed.items = items;
-                        self.feed.status.clear();
-                    }
-                    Err(why) => {
-                        crate::errors::log("fetching recent replays", &why);
-                        self.feed.items.clear();
-                        self.feed.status = why;
-                    }
+    fn poll_feed(&mut self, shell: &mut Shell, shown: bool) {
+        let current_game = shell.game().map(str::to_string);
+        if let Some((game, res)) = self.feed.take_list_arrival(current_game.as_deref()) {
+            self.feed.loading = false;
+            match res {
+                Ok(mut items) => {
+                    items.retain(|item| item.game.is_empty() || item.game == game);
+                    self.feed.items = items;
+                    self.feed.status.clear();
                 }
-                self.fill_feed(shell);
-                if self.tab == TAB_RECENT {
-                    self.show_selected(shell);
+                Err(why) => {
+                    crate::errors::log("fetching recent replays", &why);
+                    self.feed.items.clear();
+                    self.feed.status = why;
                 }
             }
+            self.fill_feed(shell);
+            if self.tab == TAB_RECENT {
+                self.show_selected(shell);
+            }
         }
-        if let Some((id, goal, res)) = download {
+        if let Some((id, goal, res)) = self.feed.take_download_arrival(current_game.as_deref()) {
             self.feed.downloading = false;
             shell.ui().global::<ReplaysView>().set_feed_downloading(false);
             match res {
                 Ok(path) => match goal {
                     FeedDownloadGoal::Watch => {
+                        if !shown || self.watching.is_some() {
+                            return;
+                        }
                         self.close_sheet(shell);
                         self.queued = false;
                         self.watch(shell, &path, None, false);
@@ -1069,7 +1184,9 @@ impl Replays {
                     FeedDownloadGoal::Save(item) => match crate::replays::feed::save_to_local(&path, &item) {
                         Ok(_) => {
                             self.feed.saved_ids.insert(id);
-                            shell.sound.play(Cue::Pick);
+                            if shown {
+                                shell.sound.play(Cue::Pick);
+                            }
                             self.library.list(&crate::replays::folder());
                             if self.tab == TAB_RECENT {
                                 self.show_selected(shell);
@@ -1087,7 +1204,9 @@ impl Replays {
                 Err(why) => {
                     crate::errors::log("downloading recent replay", &why);
                     self.feed.status = why;
-                    shell.sound.play(Cue::Refused);
+                    if shown {
+                        shell.sound.play(Cue::Refused);
+                    }
                     if self.tab == TAB_RECENT {
                         self.show_selected(shell);
                     }
@@ -1900,6 +2019,16 @@ impl Replays {
 }
 
 impl Screen for Replays {
+    fn can_swipe_game(&self) -> bool {
+        self.watching.is_none()
+            && self.opening.is_none()
+            && self.export.is_none()
+            && !self.sheet
+            && !self.up_next
+            && !self.feed.downloading
+            && self.elsewhere.pending.is_none()
+    }
+
     /// The video's file, made as the export's EXPORT asked (in the browser, in the page's storage till it is whole).
     fn chosen(&mut self, shell: &mut Shell, purpose: &str, _paths: &[std::path::PathBuf]) {
         if purpose == export::VIDEO_FILE
@@ -1943,17 +2072,33 @@ impl Screen for Replays {
         if !shell.scale.phone {
             self.close_sheet(shell);
         }
+        let game = shell.game().map(str::to_string);
+        if self.shown_game != game {
+            self.shown_game = game.clone();
+            self.elsewhere.pending = None;
+            self.elsewhere.wanted = None;
+            self.elsewhere.was_ready = false;
+            self.close_sheet(shell);
+            if self.feed.game != game {
+                self.feed.clear_for_game_change();
+                self.fill_feed(shell);
+            }
+        }
         // The folder, listed again: a match just recorded is there. (What playing out gave is kept between runs.)
         self.library.cache.get_or_insert_with(crate::replays::cache_file);
         self.library.list(&crate::replays::folder());
         if self.tab == TAB_RECENT {
-            let game = shell.game().map(str::to_string);
-            if game.is_some() && self.feed.game != game && !self.feed.loading {
+            if game.is_some() && self.feed.game != game {
                 self.refresh_feed(shell);
             }
             self.fill_feed(shell);
         }
         self.fill(shell);
+        if self.tab == TAB_QUEUE && self.queue_rows.is_empty() {
+            self.tab = TAB_REPLAYS;
+            shell.ui().global::<ReplaysView>().set_tab(TAB_REPLAYS as i32);
+            self.show_selected(shell);
+        }
     }
 
     fn hide(&mut self, shell: &mut Shell) {
@@ -1962,6 +2107,11 @@ impl Screen for Replays {
         }
         self.close_sheet(shell);
         self.close_up_next(shell);
+        self.elsewhere.pending = None;
+        self.elsewhere.wanted = None;
+        self.elsewhere.was_ready = false;
+        self.feed.cancel_download();
+        shell.ui().global::<ReplaysView>().set_feed_downloading(false);
         if let Some(w) = self.watching.take() {
             self.overlays = w.overlays();
             shell.ui().global::<ReplaysView>().set_watching(false);
@@ -2009,6 +2159,14 @@ impl Screen for Replays {
                 "builds.sheet" => w.toggle_builds(shell),
                 _ => {}
             }
+            return;
+        }
+        if id == "sheet.close" {
+            self.close_sheet(shell);
+            return;
+        }
+        // Ignore activations against a stale list in the single-frame window right after switching games.
+        if self.shown_game.as_deref() != shell.game() {
             return;
         }
         match id {
@@ -2069,7 +2227,6 @@ impl Screen for Replays {
                     self.watch_queue(shell, self.queue_chosen);
                 }
             }
-            "sheet.close" => self.close_sheet(shell),
             _ => self.act(shell, id.strip_prefix("sheet.").unwrap_or(id)),
         }
     }
@@ -2082,6 +2239,9 @@ impl Screen for Replays {
                 e.step(shell, what, by);
                 self.sync_export_preview(shell);
             }
+            return;
+        }
+        if self.watching.is_none() && self.shown_game.as_deref() != shell.game() {
             return;
         }
         match (&mut self.watching, id) {
@@ -2114,6 +2274,9 @@ impl Screen for Replays {
                 e.choose(shell, what, choice);
                 self.sync_export_preview(shell);
             }
+            return;
+        }
+        if self.watching.is_none() && self.shown_game.as_deref() != shell.game() {
             return;
         }
         match (&mut self.watching, id) {
@@ -2194,7 +2357,7 @@ impl Screen for Replays {
     }
 
     fn focused(&mut self, shell: &mut Shell, id: &str, index: i32) {
-        if self.watching.is_some() {
+        if self.watching.is_some() || self.shown_game.as_deref() != shell.game() {
             return;
         }
         if id == "feed" {
@@ -2249,6 +2412,9 @@ impl Screen for Replays {
             return false;
         }
         if self.watching.is_none() {
+            if self.shown_game.as_deref() != shell.game() {
+                return false;
+            }
             // E exports the selected replay (but in the search, where it is a letter).
             if key.code == KeyCode::KeyE && self.tab == TAB_REPLAYS && !shell.nav.on_field() && !key.repeat {
                 if self.playable(shell) {
@@ -2312,7 +2478,7 @@ impl Screen for Replays {
 
     fn action(&mut self, shell: &mut Shell, action: Action) -> bool {
         // (The viewer's are `claim`'s.)
-        if self.up_next || self.watching.is_some() {
+        if self.up_next || self.watching.is_some() || self.shown_game.as_deref() != shell.game() {
             return false;
         }
         match action {
@@ -2465,8 +2631,43 @@ impl Screen for Replays {
         if !self.started {
             self.answer_env(shell);
         }
+        if self.watching.is_none() {
+            // The selected game can change before `show` runs (e.g. while the new game loads).
+            // Immediately discard game-bound pending opens and stale feed state so nothing from
+            // the previous game can arrive or auto-open against the newly selected game.
+            let current_game = shell.game().map(str::to_string);
+            if self.shown_game.is_some() && self.shown_game != current_game {
+                self.elsewhere.pending = None;
+                self.elsewhere.wanted = None;
+                self.elsewhere.was_ready = false;
+                self.close_sheet(shell);
+            }
+            if self.feed.game != current_game
+                && (self.feed.game.is_some()
+                    || self.feed.loading
+                    || self.feed.downloading
+                    || !self.feed.items.is_empty())
+            {
+                self.feed.clear_for_game_change();
+                if shown {
+                    self.fill_feed(shell);
+                    if self.tab == TAB_RECENT {
+                        self.show_selected(shell);
+                    }
+                }
+            }
+        }
         self.take_found(shell, shown);
-        self.poll_feed(shell);
+        self.poll_feed(shell, shown);
+        if shown
+            && self.watching.is_none()
+            && self.tab == TAB_RECENT
+            && !shell.loading_battle()
+            && shell.ready().is_some()
+            && self.feed.game.as_deref() != shell.game()
+        {
+            self.refresh_feed(shell);
+        }
         // (The content a replay was made on, where it isn't the game's own: on its way.)
         if shell.ready().is_some() {
             let listing = shown && self.watching.is_none() && !shell.loading_battle();
@@ -2613,5 +2814,108 @@ mod tests {
         assert_eq!(replay_display_name("Player"), "Player");
         assert_eq!(replay_display_name("nettai"), crate::moderation::DEFAULT_PLAYER_NAME);
         assert_eq!(replay_display_name("n_e_t_t_a_i"), crate::moderation::DEFAULT_PLAYER_NAME);
+    }
+
+    #[test]
+    fn only_the_idle_replay_list_accepts_game_swipes() {
+        let mut replays = Replays::default();
+        assert!(replays.can_swipe_game());
+
+        // Swiping across games works on all list tabs, including while the recent feed is still loading.
+        replays.tab = TAB_RECENT;
+        replays.feed.loading = true;
+        assert!(replays.can_swipe_game());
+        replays.tab = TAB_QUEUE;
+        assert!(replays.can_swipe_game());
+        replays.feed.loading = false;
+        replays.tab = TAB_REPLAYS;
+
+        // Open overlays, active downloads, and pending replay opens block swiping.
+        replays.sheet = true;
+        assert!(!replays.can_swipe_game());
+        replays.sheet = false;
+
+        replays.up_next = true;
+        assert!(!replays.can_swipe_game());
+        replays.up_next = false;
+
+        replays.opening = Some(PathBuf::from("match.saito"));
+        assert!(!replays.can_swipe_game());
+        replays.opening = None;
+
+        replays.feed.downloading = true;
+        assert!(!replays.can_swipe_game());
+        replays.feed.downloading = false;
+
+        replays.elsewhere.pending = Some((PathBuf::from("match.saito"), None, false));
+        assert!(!replays.can_swipe_game());
+        replays.elsewhere.pending = None;
+
+        assert!(replays.can_swipe_game());
+    }
+
+    #[test]
+    fn feed_sequence_drops_stale_list_and_download_arrivals() {
+        let item = |id: &str, game: &str| crate::replays::feed::FeedItem {
+            id: id.into(),
+            game: game.into(),
+            engine: ENGINE.into(),
+            content_hash: String::new(),
+            played_at: 0,
+            uploaded_at: 0,
+            names: ["P1".into(), "P2".into()],
+            score: [2, 1],
+            rounds: 3,
+            ticks: 600,
+            result: "won".into(),
+            size: 1024,
+        };
+
+        let mut feed = FeedState::default();
+        // Start fetching EXE5 recent replays.
+        let seq_exe5 = feed.next_list_seq();
+        feed.game = Some("exe5".into());
+        feed.loading = true;
+        feed.items.push(item("0123456789abcdef", "exe5"));
+
+        // Rapidly switch to EXE4.5 before EXE5 finishes.
+        feed.clear_for_game_change();
+        assert!(feed.items.is_empty());
+        assert_eq!(feed.game, None);
+        assert!(!feed.loading);
+
+        let seq_exe45 = feed.next_list_seq();
+        feed.game = Some("exe4.5".into());
+        feed.loading = true;
+
+        // EXE4.5 resolves first, then stale EXE5 resolves later: EXE5 must not clobber EXE4.5.
+        feed.arrivals.borrow_mut().deliver_list(seq_exe45, "exe4.5".into(), Ok(vec![item("fedcba9876543210", "exe4.5")]));
+        feed.arrivals.borrow_mut().deliver_list(seq_exe5, "exe5".into(), Ok(vec![item("0123456789abcdef", "exe5")]));
+        let (arrived_game, arrived_items) = feed.take_list_arrival(Some("exe4.5")).expect("exe4.5 list should arrive");
+        assert_eq!(arrived_game, "exe4.5");
+        assert_eq!(arrived_items.unwrap().len(), 1);
+
+        // Even switching back to EXE5 rejects the older EXE5 request because its sequence is stale.
+        let seq_exe5_again = feed.next_list_seq();
+        feed.game = Some("exe5".into());
+        feed.arrivals.borrow_mut().deliver_list(seq_exe5, "exe5".into(), Ok(vec![item("0123456789abcdef", "exe5")]));
+        assert!(feed.take_list_arrival(Some("exe5")).is_none());
+        feed.arrivals.borrow_mut().deliver_list(seq_exe5_again, "exe5".into(), Ok(vec![item("0123456789abcdef", "exe5")]));
+        assert!(feed.take_list_arrival(Some("exe5")).is_some());
+
+        // Switching games cancels an in-flight Watch download so it cannot open on the new game.
+        let dl_seq = feed.next_download_seq();
+        feed.downloading = true;
+        feed.clear_for_game_change();
+        assert!(!feed.downloading);
+        feed.arrivals.borrow_mut().deliver_download(
+            dl_seq,
+            "exe5".into(),
+            "0123456789abcdef".into(),
+            FeedDownloadGoal::Watch,
+            Ok(PathBuf::from("cached.saito")),
+        );
+        assert!(feed.take_download_arrival(Some("exe4.5")).is_none());
+        assert!(feed.take_download_arrival(Some("exe5")).is_none());
     }
 }
