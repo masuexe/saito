@@ -2763,3 +2763,47 @@ fn navi_charge_effects_sort_in_front_even_when_reusing_a_lower_effect_slot() {
         }
     }
 }
+
+#[test]
+fn ss_navi_chip_lock_reticle_uses_target_pos_with_12px_height_offset() {
+    use saito_battle::object::sprite::Shadow;
+    let c = oss();
+    for side in 0..=1 {
+        let mut b = setup(&c, [deck(&c), deck(&c)]);
+        confirm_picks(&mut b, side, &[]);
+        give(&mut b, side, "ssrockman");
+        let victim = b.player(1 - side as u8).unwrap();
+        // Verify both ground and elevated target positions propagate into Eff54 mode 1
+        // (OV9 0x021A7E94 + 0x021A7ED0: target.pos + (0, 0, 12 << 16)).
+        b.objects.get_mut(victim).pos.z = if side == 1 { 0x5_0000 } else { 0 };
+        let expected_target_pos = b.objects.get(victim).pos;
+
+        let mut saw_search = false;
+        let mut saw_lock = false;
+        for t in 0..350 {
+            fight_tick_on_side(&mut b, side, if t == 0 { keys::A } else { 0 });
+            for r in visible_sprites(&b, "ss-reticle") {
+                let anim = b.objects.sprite(r).anim;
+                let pos = b.objects.get(r).pos;
+                assert_eq!(b.objects.sprite(r).look.shadow, Shadow::WithSprite);
+                if anim == 0 {
+                    saw_search = true;
+                    assert_eq!(pos.z, 0, "side {side}: search reticle stays at ground z");
+                } else if anim == 1 {
+                    saw_lock = true;
+                    assert_eq!(
+                        pos,
+                        saito_battle::object::Vec3 {
+                            x: expected_target_pos.x,
+                            y: expected_target_pos.y,
+                            z: expected_target_pos.z + 0xC_0000,
+                        },
+                        "side {side}: lock-on reticle must track target pos with +12px Z offset",
+                    );
+                }
+            }
+        }
+        assert!(saw_search, "side {side}: expected SS Rockman search reticle (anim 0)");
+        assert!(saw_lock, "side {side}: expected SS Rockman lock-on reticle (anim 1)");
+    }
+}
