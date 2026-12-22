@@ -81,6 +81,15 @@ fn main() {
     let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-env-changed=SAITO_CANARY");
+    println!("cargo:rerun-if-env-changed=SAITO_ENABLE_GP_EDITOR");
+    println!("cargo:rustc-check-cfg=cfg(gp_editor)");
+    let desktop = !matches!(std::env::var("CARGO_CFG_TARGET_OS").as_deref(), Ok("android" | "ios"))
+        && std::env::var("CARGO_CFG_TARGET_ARCH").as_deref() != Ok("wasm32");
+    let canary = matches!(std::env::var("SAITO_CANARY").as_deref(), Ok("1" | "true" | "TRUE" | "True"));
+    let preview = std::env::var("SAITO_ENABLE_GP_EDITOR").as_deref() == Ok("1");
+    if desktop && (canary || preview) {
+        println!("cargo:rustc-cfg=gp_editor");
+    }
     println!("cargo:rerun-if-env-changed=SAITO_VERSION");
     println!("cargo:rerun-if-env-changed=SAITO_GIT_SHA");
     println!("cargo:rerun-if-changed={}", root.join("Cargo.lock").display());

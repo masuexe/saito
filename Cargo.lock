@@ -1974,6 +1974,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "exegp-compat"
+version = "0.1.0"
+dependencies = [
+ "saito-gp-editor",
+ "serde",
+ "serde_json",
+ "toml 0.8.23",
+]
+
+[[package]]
 name = "fastrand"
 version = "2.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5881,6 +5891,7 @@ dependencies = [
  "saito-files",
  "saito-frontend",
  "saito-gamepad",
+ "saito-gp-editor",
  "saito-guard",
  "saito-match",
  "saito-nearby",
@@ -6082,6 +6093,17 @@ dependencies = [
  "send_wrapper",
  "wasm-bindgen",
  "web-sys",
+]
+
+[[package]]
+name = "saito-gp-editor"
+version = "0.1.0"
+dependencies = [
+ "exegp-compat",
+ "rfd",
+ "slint",
+ "tempfile",
+ "toml 0.8.23",
 ]
 
 [[package]]
