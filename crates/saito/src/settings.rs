@@ -716,6 +716,8 @@ pub struct Settings {
     pub effects_muted: bool,
     /// Play the dimming-sparkle SFX (`0x10D`) on EXE4 cut-ins, which are silent in the original GBA game (`S-180`).
     pub exe4_cut_in_sfx: bool,
+    /// Play the active Navi's theme music in the EXE4.5 build editor (always overrides menu/submenu BGM while editing).
+    pub exe45_navi_bgm: bool,
     /// Ordered list of favorited looping tracks (`"<game>/<song>"`, `S-135`).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub favorite_music: Vec<String>,
@@ -906,6 +908,7 @@ impl Default for Settings {
             music_muted: false,
             effects_muted: false,
             exe4_cut_in_sfx: true,
+            exe45_navi_bgm: true,
             favorite_music: Vec::new(),
             favorite_battle_bgm: FavoriteBgmMode::Off,
             menu_bgm: None,
@@ -1621,6 +1624,18 @@ mod tests {
         let decoded: Settings = toml::from_str(&encoded).unwrap();
         assert_eq!(decoded, off);
         assert!(!decoded.exe4_cut_in_sfx);
+    }
+
+    #[test]
+    fn exe45_navi_bgm_defaults_on_and_roundtrips() {
+        let legacy: Settings = toml::from_str("music = 70\n").unwrap();
+        assert!(legacy.exe45_navi_bgm, "EXE4.5 build editor Navi theme BGM defaults to enabled");
+
+        let off = Settings { exe45_navi_bgm: false, ..Settings::default() };
+        let encoded = toml::to_string(&off).unwrap();
+        let decoded: Settings = toml::from_str(&encoded).unwrap();
+        assert_eq!(decoded, off);
+        assert!(!decoded.exe45_navi_bgm);
     }
 
     #[test]

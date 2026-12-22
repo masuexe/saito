@@ -121,7 +121,7 @@ fn group_of(id: &str) -> Option<i32> {
         "set.search-fuzzy" | "set.search-desc" | "set.folder-merge-codes" => 1,
         "set.ui-theme" | "set.ui-theme-import" | "set.ui-color" | "set.animated-backdrop" | "set.animated-backdrop-in-battle" | "set.motion" | "set.picture" | "set.fullscreen" | "set.orientation" | "set.status-bar" | "set.performance-mode" | "set.reduce-flashes" | "set.text" | "set.hud" | "set.smooth" | "set.fill" | "set.hd-chip-art" => 2,
         "set.opponent-hp-position" | "set.opponent-name-display" | "set.tournament-intro-color" | "set.exe3-hud-style" | "set.hide-aura-number" | "set.sync-dark-buster-arm" | "set.classic-deletion-firework" | "set.same-opponent-colors" | "set.left-align-chip-names" => 3,
-        "set.music" | "set.music-mute" | "set.effects" | "set.effects-mute" | "set.music-library" | "set.favorite-bgm" | "set.menu-bgm" | "set.exe4-cut-in-sfx" | "set.exe5ds-music" | "set.exe5ds-voices" | "set.oss-voices" | "set.mic-shout" | "set.mic-sensitivity" | "set.mic-test" | "set.quick-shout-tier" => 4,
+        "set.music" | "set.music-mute" | "set.effects" | "set.effects-mute" | "set.music-library" | "set.favorite-bgm" | "set.menu-bgm" | "set.exe4-cut-in-sfx" | "set.exe45-navi-bgm" | "set.exe5ds-music" | "set.exe5ds-voices" | "set.oss-voices" | "set.mic-shout" | "set.mic-sensitivity" | "set.mic-test" | "set.quick-shout-tier" => 4,
         "set.key" | "set.button" | "set.reset" | "set.keyboard-only" | "set.oss-shield-shortcut" | "set.input-display" | "set.modern-mode" | "set.modern-preset" | "set.landscape-pad" | "set.touch-layout" => 5,
         "set.delay" | "set.server" | "set.auto-upload" => 6,
         "set.collection" | "set.exe45-rom" | "set.exe45-rom-clear" | "set.exegp-rom" | "set.exegp-rom-clear" | "set.oss-rom" | "set.oss-rom-clear" | "set.hd-chip-art-import" | "set.exe5ds-rom" | "set.exe5ds-rom-clear" | "set.nearby" | "set.nearby.send" | "set.folder" | "set.folder-move" | "set.install-folder" | "set.install-move" | "set.abd-format" | "set.abd-export" => 7,
@@ -1165,6 +1165,7 @@ pub fn show_values(shell: &Shell, binding: &Binding) {
     view.set_exe5ds_rom(rom_name.into());
     view.set_exe5ds_rom_clearable(s.exe5ds_rom.is_some());
     view.set_exe4_cut_in_sfx(s.exe4_cut_in_sfx);
+    view.set_exe45_navi_bgm(s.exe45_navi_bgm);
     view.set_exe5ds_music(s.exe5ds_music);
     view.set_exe5ds_voices(s.exe5ds_voices);
     view.set_oss_voices(s.oss_voices);
@@ -2554,6 +2555,11 @@ impl Screen for Settings {
                 shell.save_settings();
                 self.show(shell);
             }
+            "set.exe45-navi-bgm" => {
+                shell.settings.exe45_navi_bgm = !shell.settings.exe45_navi_bgm;
+                shell.save_settings();
+                self.show(shell);
+            }
             "set.exe5ds-music" => {
                 shell.settings.exe5ds_music = !shell.settings.exe5ds_music;
                 crate::music::set_prefer_ds_music(shell.settings.exe5ds_music);
@@ -2728,6 +2734,11 @@ impl Screen for Settings {
                 shell.save_settings();
                 self.show(shell);
             }
+            "set.exe45-navi-bgm" => {
+                shell.settings.exe45_navi_bgm = by > 0;
+                shell.save_settings();
+                self.show(shell);
+            }
             "set.exe5ds-music" => {
                 shell.settings.exe5ds_music = by > 0;
                 crate::music::set_prefer_ds_music(shell.settings.exe5ds_music);
@@ -2876,6 +2887,11 @@ impl Screen for Settings {
             "set.exe4-cut-in-sfx" => {
                 shell.settings.exe4_cut_in_sfx = choice == 1;
                 saito_frontend::session::set_exe4_cut_in_sfx(shell.settings.exe4_cut_in_sfx);
+                shell.save_settings();
+                self.show(shell);
+            }
+            "set.exe45-navi-bgm" => {
+                shell.settings.exe45_navi_bgm = choice == 1;
                 shell.save_settings();
                 self.show(shell);
             }

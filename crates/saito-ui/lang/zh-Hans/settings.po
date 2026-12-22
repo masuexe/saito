@@ -466,6 +466,12 @@ msgstr "EXE4 插入音效"
 msgid "Play the dimming sparkle sound on EXE4 cut-ins (silent in the original GBA game)."
 msgstr "在 EXE4 暗转插入时播放闪烁提示音（GBA 原版无音效）。"
 
+msgid "EXE4.5 Navi editor music"
+msgstr "EXE4.5 构筑编辑领航员主题曲"
+
+msgid "Play the active Navi's theme music in the EXE4.5 build editor (overrides menu BGM)."
+msgstr "在 EXE4.5 构筑编辑界面自动播放当前领航员的主题曲（优先于菜单 BGM）。"
+
 msgid "EXE5DS battle music"
 msgstr "EXE5DS 战斗音乐"
 

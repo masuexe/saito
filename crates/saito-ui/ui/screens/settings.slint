@@ -238,6 +238,8 @@ export global SettingsView {
     in property <bool> exe5ds-rom-clearable: false;
     // Play the dimming-sparkle SFX (0x10D) on EXE4 cut-ins, which are silent in the original GBA game (S-180).
     in property <bool> exe4-cut-in-sfx: true;
+    // Play the active Navi's theme music in the EXE4.5 build editor (overrides menu BGM).
+    in property <bool> exe45-navi-bgm: true;
     // Whether EXE5 default / background / escalating battles use arranged EXE5DS battle music when a DS ROM is loaded.
     in property <bool> exe5ds-music: true;
     // Whether EXE5 battles play EXE5DS battle voices (Lan, MegaMan, ProtoMan, Colonel) when a DS ROM is loaded.
@@ -1713,7 +1715,7 @@ component SettingsPage inherits Page {
                     }
                 }
 
-                if root.row-shown(34) || root.row-shown(35) || root.row-shown(36) || (SettingsView.show-exe1-oss-settings && root.row-shown(63)): SubTitle {
+                if root.row-shown(34) || root.row-shown(70) || root.row-shown(35) || root.row-shown(36) || (SettingsView.show-exe1-oss-settings && root.row-shown(63)): SubTitle {
                     text: @tr("Game audio");
                 }
 
@@ -1733,6 +1735,25 @@ component SettingsPage inherits Page {
                         first: I18n.upper(@tr("Off"));
                         second: I18n.upper(@tr("On"));
                         chosen: SettingsView.exe4-cut-in-sfx ? 1 : 0;
+                    }
+                }
+
+                if root.row-shown(70): Rectangle {
+                    height: exe45-navi-bgm-row.height;
+                    exe45-navi-bgm-row := SettingLabel {
+                        label: @tr("EXE4.5 Navi editor music");
+                        note: @tr("Play the active Navi's theme music in the EXE4.5 build editor (overrides menu BGM).");
+                        control-x: root.control-x;
+                        control-width: root.control-width;
+                    }
+
+                    Seg {
+                        x: root.control-x;
+                        y: 6px;
+                        nav: "set.exe45-navi-bgm";
+                        first: I18n.upper(@tr("Off"));
+                        second: I18n.upper(@tr("On"));
+                        chosen: SettingsView.exe45-navi-bgm ? 1 : 0;
                     }
                 }
 
