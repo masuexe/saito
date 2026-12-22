@@ -96,6 +96,8 @@ local status = {
         form_tick = false,
         form_keeps_back_special = true,
         flash_hides_on_clear = true,
+        -- AE2E 0x080851FC: link-battle Invis hides opponent body (and overhead HP via 0x0800DBA4).
+        invis_hides_from_opponent = true,
         -- AE2E 0x08085F20: 60f white flash + 60f visibility blink (120f total mercy invincibility).
         mercy_white_flash_ticks = 60,
         flinch_restarts = false,
