@@ -69,8 +69,9 @@ local disc = new.kind {
                 me:free()
                 return
             end
-            me:setup_collision(collision.piercing_break, collision.hits_navis, 3)
-            me.collision:set_hit_effect(sparks.breaking)
+            -- BR4J Attack 8F (0x080A5C6E..0x080A5C7A): collision 7/5 (slash / hits_navis), mod 3, spark 6 (heavy).
+            me:setup_collision(collision.slash, collision.hits_navis, 3)
+            me.collision:set_hit_effect(sparks.heavy)
             me.collision:present()
         elseif me.lifecycle == "update" then
             fly(me)
