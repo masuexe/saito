@@ -340,10 +340,12 @@ pub fn draw<'a>(shown: &'a Shown<'a>, assets: &'a Bundle, names_layer: &mut Laye
                 // (In the color the dialogue font's strokes take: EXE4's
                 // palette's 1 is the box's white.)
                 let ink = g.text_palette[assets.hud.dialogue_font.ink() as usize];
+                let line_strs: Vec<&str> = lines.iter().map(|(l, _)| l.as_str()).collect();
+                let hscale = sink.shared_hscale(&line_strs, Role::Dialogue, room);
                 for (k, (line, units)) in lines.iter().enumerate() {
                     let rect = Rect::new(text_x, text_y + (LINE_ROWS * k) as i32, room, 12);
                     let item = TextItem::new(line.as_str(), Role::Dialogue, rect, ink, None);
-                    sink.push(Plane::Sprite(tag), TextItem { clip: sprites, shown: Some(*units), ..item });
+                    sink.push(Plane::Sprite(tag), TextItem { clip: sprites, shown: Some(*units), hscale, ..item });
                 }
             }
             None => list.insert_at(LAYER, TEXT_BUCKET, group),

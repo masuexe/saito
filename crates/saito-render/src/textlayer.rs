@@ -107,6 +107,10 @@ pub struct TextItem {
     /// by `n / 256` a screen row about the box's middle, and the box's rows
     /// cut it.
     pub vscale: Option<i32>,
+    /// Optional upper bound on horizontal scaling (`0.0 < k < 1.0`) for
+    /// sharp vector text, used to keep sibling lines in a multi-line block
+    /// at the same horizontal compression ratio.
+    pub hscale: Option<f32>,
     /// How many characters show (the chatbox printing): the string is laid
     /// out whole, so what shows doesn't move as it grows.
     pub shown: Option<usize>,
@@ -156,6 +160,7 @@ impl TextItem {
             fades: [Fade::None; 2],
             past_ranged: false,
             vscale: None,
+            hscale: None,
             shown: None,
             ink: None,
             drawn: None,
@@ -461,6 +466,16 @@ impl<'f> TextSink<'f> {
             return p.borrow_mut().ink_extent(text, role);
         }
         self.measure.and_then(|m| m.borrow_mut().ink_extent(text, role, room))
+    }
+
+    /// The tightest horizontal scale (`< 1.0`) needed for all `lines` to fit
+    /// `room` in sharp vector text, or `None` when every line already fits
+    /// unscaled (or when using pixel fonts / without a measurer).
+    pub fn shared_hscale(&self, lines: &[&str], role: Role, room: i32) -> Option<f32> {
+        if self.pixels.is_some() && !matches!(role, Role::Lettering(_)) {
+            return None;
+        }
+        self.measure.and_then(|m| m.borrow_mut().shared_hscale(lines, role, room))
     }
 
     /// The original's: takes nothing.

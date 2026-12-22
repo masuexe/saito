@@ -804,8 +804,10 @@ fn draw_prompt_text(assets: &Bundle, gfx: &TacticsScreen, menu: Menu, lines: &[&
     } else {
         50
     };
+    let room = SHARP_PROMPT_RIGHT - left;
+    let hscale = text.shared_hscale(lines, Role::Dialogue, room);
     for (k, &line) in lines.iter().enumerate() {
-        draw_dialogue_line(layer, &assets.hud, line, x0 + left, 34 + (k as i32) * 14, SHARP_PROMPT_RIGHT - left, &white_pal, 0x7FFF, Some(0x2108), true, Plane::Hud, text);
+        draw_dialogue_line(layer, &assets.hud, line, x0 + left, 34 + (k as i32) * 14, room, &white_pal, 0x7FFF, Some(0x2108), true, hscale, Plane::Hud, text);
     }
 }
 
@@ -1032,10 +1034,12 @@ fn draw_chip_info_card<'a>(
     if let Some(desc) = text.strings.chip_description(&b.content, chip) {
         let text_pal = assets.hud.chatbox.text_palette;
         let ink = text_pal[assets.hud.dialogue_font.ink() as usize];
-        for (y, line) in [80, 96, 112].into_iter().zip(desc.text.lines()) {
+        let desc_lines: Vec<&str> = desc.text.lines().take(3).collect();
+        let hscale = text.shared_hscale(&desc_lines, Role::Dialogue, 72);
+        for (y, line) in [80, 96, 112].into_iter().zip(desc_lines) {
             let font = &gfx.chip_card_font;
             if font.is_empty() || text.takes(line, Role::Dialogue) {
-                draw_dialogue_line(layer, &assets.hud, line, x0 + 4, y + 2, 72, &text_pal, ink, None, true, Plane::Hud, text);
+                draw_dialogue_line(layer, &assets.hud, line, x0 + 4, y + 2, 72, &text_pal, ink, None, true, hscale, Plane::Hud, text);
                 continue;
             }
             let (glyphs, _) = font.glyphs(line);
@@ -1145,8 +1149,10 @@ fn draw_opponent_prompt<'a>(
             }
         }
     }
-    for (line, x, y, width) in lines {
-        draw_dialogue_line(dialogue_layer, &assets.hud, line, x, y, width, &g.text_palette, ink, None, false, Plane::Bg0, text);
+    let prompt_hscale = text.shared_hscale(&strings.opponent_prompt, Role::Dialogue, 180);
+    for (idx, (line, x, y, width)) in lines.into_iter().enumerate() {
+        let hscale = if idx < 2 { prompt_hscale } else { None };
+        draw_dialogue_line(dialogue_layer, &assets.hud, line, x, y, width, &g.text_palette, ink, None, false, hscale, Plane::Bg0, text);
     }
 
     let cursor_x = if choice == 0 { yes_x - 16 } else { no_x - 16 };
@@ -1196,6 +1202,7 @@ fn draw_dialogue_line(
     ink: u16,
     shadow: Option<u16>,
     strip_ground: bool,
+    hscale: Option<f32>,
     plane: Plane,
     sink: &mut TextSink,
 ) {
@@ -1204,7 +1211,7 @@ fn draw_dialogue_line(
     }
     if sink.takes(line, Role::Dialogue) {
         let rect = Rect::new(x, y, width, 12);
-        sink.push(plane, TextItem::new(line, Role::Dialogue, rect, ink, shadow));
+        sink.push(plane, TextItem { hscale, ..TextItem::new(line, Role::Dialogue, rect, ink, shadow) });
         return;
     }
     let font = &hud.dialogue_font;
@@ -1404,6 +1411,7 @@ mod tests {
                 draw_prompt_text(&assets, &gfx, menu, &[a, b], &mut layer, &mut sharp_sink);
                 let sharp_items = sharp_sink.into_items();
                 assert_eq!(sharp_items.len(), 2, "{id} (sharp)");
+                assert_eq!(sharp_items[0].1.hscale, sharp_items[1].1.hscale, "{id} (sharp): sibling hscale mismatch");
                 for ((_, item), y) in sharp_items.iter().zip([34, 48]) {
                     assert_eq!(item.role, Role::Dialogue, "{id} (sharp)");
                     assert_eq!(item.rect.y, y, "{id} (sharp)");

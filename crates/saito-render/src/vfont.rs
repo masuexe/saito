@@ -654,7 +654,7 @@ pub struct TextRenderer {
     numbers: std::sync::Arc<VectorFont>,
     scaler: ScaleContext,
     shaper: ShapeContext,
-    layouts: HashMap<(String, Role, i32), Layout>,
+    layouts: HashMap<(String, Role, i32, Option<u32>), Layout>,
     /// Strings' ink extents ([`TextRenderer::ink_extent`]), each measured
     /// once: a static lettering's words (a window label's) are measured
     /// the first frame they show and kept.
@@ -769,6 +769,17 @@ impl TextRenderer {
         }
     }
 
+    /// The tightest horizontal scale (`< 1.0`) needed for all `lines` to fit
+    /// `room` frame pixels, or `None` when every line already fits unscaled.
+    pub fn shared_hscale(&mut self, lines: &[&str], role: Role, room: i32) -> Option<f32> {
+        let min = lines
+            .iter()
+            .filter(|s| !s.is_empty())
+            .map(|s| self.layout(s, role, room).xscale)
+            .fold(1.0f32, f32::min);
+        (min < 1.0 - 1e-4).then_some(min)
+    }
+
     /// The width a string takes, in frame pixels, once fitted into a box
     /// `room` wide.
     pub fn fitted_width(&mut self, text: &str, role: Role, room: i32) -> f32 {
@@ -820,12 +831,21 @@ impl TextRenderer {
     }
 
     fn layout(&mut self, text: &str, role: Role, room: i32) -> &Layout {
-        let key = (text.to_string(), role, room);
+        self.layout_for(text, role, room, None)
+    }
+
+    fn layout_for(&mut self, text: &str, role: Role, room: i32, hscale: Option<f32>) -> &Layout {
+        let hscale = hscale.filter(|&k| k.is_finite() && k > 0.0 && k < 1.0);
+        let key = (text.to_string(), role, room, hscale.map(f32::to_bits));
         if !self.layouts.contains_key(&key) {
             if self.layouts.len() > 1024 {
                 self.layouts.clear();
             }
             let mut l = self.fit(text, role, (room as f32 - role.style().margin).max(1.0));
+            if let Some(k) = hscale && l.xscale > k {
+                let ratio = k / l.xscale;
+                l = narrowed(l, ratio);
+            }
             l.shorten = self.shorten(role);
             self.made.layouts += 1;
             self.layouts.insert(key.clone(), l);
@@ -1121,7 +1141,7 @@ impl TextRenderer {
             self.draw_raster(item, img, depth, place, frame, out, out_w);
             return;
         }
-        let layout = if item.fitted.is_some() { Layout::default() } else { self.layout(&item.text, item.role, item.rect.w).clone() };
+        let layout = if item.fitted.is_some() { Layout::default() } else { self.layout_for(&item.text, item.role, item.rect.w, item.hscale).clone() };
         if let Some(d) = &item.drawn {
             self.draw_drawn(item, d, depth, place, frame, out, out_w);
             return;
@@ -1149,8 +1169,8 @@ impl TextRenderer {
         let ox = (place.x as f32 + s * (item.rect.x as f32 + fine_x)).round() as i32;
         let oy = (place.y as f32 + s * (item.rect.y as f32 + fine_y)).round() as i32;
         let key = crate::rasters::ImageKey::Text(format!(
-            "{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{}|{}",
-            item.text, item.role, (item.rect.w, item.rect.h), item.align, item.face, item.shadow, item.vscale, item.shown, item.ink, item.fitted, item.slant, s
+            "{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{}|{}",
+            item.text, item.role, (item.rect.w, item.rect.h), item.align, item.face, item.shadow, item.vscale, item.hscale.map(f32::to_bits), item.shown, item.ink, item.fitted, item.slant, s
         ));
         let image = match self.images.get(&key) {
             Some(i) => i,
@@ -2487,5 +2507,19 @@ mod tests {
         assert!(fitted_max < box_bottom_y, "CJK glyph spilled past 16px box: fitted_max={fitted_max}, box_bottom_y={box_bottom_y}");
         // Bottom extent should closely match unshortened Cell weight (within 2 output pixels).
         assert!((fitted_max as i32 - cell_max as i32).abs() <= 2, "fitted_max={fitted_max} diverged from cell_max={cell_max}");
+    }
+
+    #[test]
+    fn shared_hscale_keeps_multiline_siblings_at_the_same_compression() {
+        let mut r = TextRenderer::new(bundled_font(Cut::Simplified).clone());
+        let lines = ["击中时", "敌人将后退1格的", "空气炮"];
+        let hscale = r.shared_hscale(&lines, Role::Dialogue, 72).expect("middle line narrows in 72px");
+        assert!(hscale < 1.0 && hscale > 0.5, "unexpected hscale: {hscale}");
+        for line in lines {
+            let l = r.layout_for(line, Role::Dialogue, 72, Some(hscale));
+            assert!((l.xscale - hscale).abs() < 1e-4, "{line}: xscale {} != {hscale}", l.xscale);
+            assert!(l.width <= 72.0 + 1e-3, "{line}: width {} > 72", l.width);
+        }
+        assert_eq!(r.shared_hscale(&["击中时", "空气炮"], Role::Dialogue, 72), None);
     }
 }
