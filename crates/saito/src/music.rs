@@ -213,6 +213,14 @@ pub fn effective_submenu_bgm_key(game: &str, custom: Option<&str>) -> String {
     }
 }
 
+/// Canonical track key of EXE4.5's theme music for `navi_key` (e.g. `"megaman"` -> `"exe45/megaman-theme"`),
+/// returning `None` if no looping theme track exists for that Navi.
+pub fn exe45_navi_bgm_key(navi_key: &str) -> Option<String> {
+    let song = format!("{navi_key}-theme");
+    let track = saito_extract::gba_bgm_track(exe45_compat::ROOT, &song)?;
+    track.looping.then(|| track_key(exe45_compat::ROOT, track.key))
+}
+
 /// Canonical track key of `game`'s built-in default escalating battle BGM for `tier`
 /// (`0` = Normal / Virus, `1` = Single Match Point / Boss, `2` = Double Match Point / Final Boss).
 pub fn default_escalating_bgm_key(game: &str, tier: usize) -> String {
@@ -1593,5 +1601,19 @@ mod tests {
             assert_eq!(effective_menu_bgm_key(game, None), def);
             assert_eq!(effective_menu_bgm_key(game, Some("exe6/acdc-town")), "exe6/acdc-town");
         }
+    }
+
+    #[test]
+    fn exe45_navi_bgm_key_covers_all_21_navis() {
+        let navis = [
+            "megaman", "roll", "gutsman", "windman", "searchman", "fireman", "thunderman",
+            "protoman", "numberman", "metalman", "junkman", "aquaman", "woodman", "starman",
+            "shadowman", "knightman", "napalmman", "iceman", "elecman", "plantman", "bass",
+        ];
+        for navi in navis {
+            let expected = format!("exe45/{navi}-theme");
+            assert_eq!(exe45_navi_bgm_key(navi).as_deref(), Some(expected.as_str()), "missing theme for {navi}");
+        }
+        assert_eq!(exe45_navi_bgm_key("unknown-navi"), None);
     }
 }

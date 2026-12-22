@@ -466,6 +466,12 @@ msgstr "EXE4 컷인 효과음"
 msgid "Play the dimming sparkle sound on EXE4 cut-ins (silent in the original GBA game)."
 msgstr "EXE4 컷인 발동 시 반짝임 효과음을 재생합니다 (GBA 원작에서는 무음)."
 
+msgid "EXE4.5 Navi editor music"
+msgstr "EXE4.5 빌드 편집 내비 테마곡"
+
+msgid "Play the active Navi's theme music in the EXE4.5 build editor (overrides menu BGM)."
+msgstr "EXE4.5 빌드 편집 화면에서 현재 내비의 테마곡을 자동 재생합니다 (메뉴 BGM보다 우선)."
+
 msgid "EXE5DS battle music"
 msgstr "EXE5DS 배틀 BGM"
 

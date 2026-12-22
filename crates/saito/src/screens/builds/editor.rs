@@ -931,9 +931,22 @@ impl Editor {
         view.set_can_redo(self.history.can_redo());
     }
 
+    /// Sync the EXE4.5 build editor's Navi theme BGM override with the active Navi and setting.
+    fn sync_navi_bgm(&self, shell: &mut Shell) {
+        let key = if self.draft.kit.game == exe45_compat::ROOT && shell.settings.exe45_navi_bgm {
+            let content = self.draft.content();
+            let navi = self.draft.side().navi(content);
+            crate::music::exe45_navi_bgm_key(&content.defs.navi(navi).key)
+        } else {
+            None
+        };
+        shell.set_screen_bgm_override(key);
+    }
+
     /// The editor is shown, or something changed under it: the frame, and the tab.
     pub fn show(&mut self, shell: &mut Shell) {
         shell.lock_game(true);
+        self.sync_navi_bgm(shell);
         self.show_frame(shell);
         let at = self.at as i32;
         let (tab, draft) = self.tab();
@@ -963,6 +976,7 @@ impl Editor {
         let (tab, draft) = self.tab();
         tab.hide(shell, draft);
         self.save(shell);
+        shell.set_screen_bgm_override(None);
         shell.lock_game(false);
     }
 
@@ -1106,6 +1120,7 @@ impl Editor {
             let after_cursor = self.tabs[self.at].cursor();
             self.history.record(self.draft.build.clone(), Some(tab), self.draft.abd_mode, before_cursor, after_cursor);
             self.save(shell);
+            self.sync_navi_bgm(shell);
             self.show_frame(shell);
         }
     }
@@ -1127,6 +1142,7 @@ impl Editor {
         self.draft.find_ruleset();
         self.draft.recheck();
         self.save(shell);
+        self.sync_navi_bgm(shell);
 
         let target = restored
             .tab

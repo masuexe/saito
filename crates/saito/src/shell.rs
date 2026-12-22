@@ -270,6 +270,8 @@ pub struct Shell {
     /// holds the window still: the bar is drawn first).
     runtime_due: u8,
     screen: ScreenId,
+    /// Temporary screen-owned menu BGM override (e.g. EXE4.5 build editor Navi theme); takes precedence over menu/submenu BGM while set.
+    screen_bgm_override: Option<String>,
     /// The screen shown is still the one before `screen`, leaving (docs/app.md §10).
     swap: Option<Swap>,
     /// Motion is turned down: the player's setting, else the system's.
@@ -586,12 +588,25 @@ impl Shell {
         });
     }
 
+    /// Set or clear a temporary screen-owned menu BGM override (e.g. EXE4.5 build editor Navi theme),
+    /// immediately syncing playback when the override changes.
+    pub fn set_screen_bgm_override(&mut self, key: Option<String>) {
+        if self.screen_bgm_override != key {
+            self.screen_bgm_override = key;
+            self.sync_menu_bgm();
+        }
+    }
+
     /// Effective menu BGM key for the currently selected game and screen (`S-144`).
     ///
-    /// When `settings.split_menu_bgm` is enabled and the user is on a secondary screen
-    /// (`screen != ScreenId::Menu`), resolves the per-game submenu override or falls back
-    /// to that game's default Internet BGM (`default_submenu_bgm_key`).
+    /// When a screen-level override is active (such as the EXE4.5 build editor's Navi theme),
+    /// it takes precedence over configured menu/submenu BGM. Otherwise, when `settings.split_menu_bgm`
+    /// is enabled and the user is on a secondary screen (`screen != ScreenId::Menu`), resolves the
+    /// per-game submenu override or falls back to that game's default Internet BGM (`default_submenu_bgm_key`).
     pub fn active_menu_bgm(&self) -> Option<String> {
+        if let Some(key) = &self.screen_bgm_override {
+            return Some(key.clone());
+        }
         let game = self.game.as_deref()?;
         if self.settings.split_menu_bgm && self.screen != ScreenId::Menu {
             Some(crate::music::effective_submenu_bgm_key(game, self.settings.submenu_bgm_for(game)))
@@ -1731,6 +1746,7 @@ impl App {
             announced: None,
             runtime_due: 0,
             screen: ScreenId::Menu,
+            screen_bgm_override: None,
             swap: None,
             reduce_motion: false,
             flights: 0,

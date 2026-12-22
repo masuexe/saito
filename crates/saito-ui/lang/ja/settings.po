@@ -467,6 +467,12 @@ msgstr "EXE4 カットイン効果音"
 msgid "Play the dimming sparkle sound on EXE4 cut-ins (silent in the original GBA game)."
 msgstr "EXE4のカットイン発生時にフラッシュ効果音を鳴らす（GBA原作では無音）。"
 
+msgid "EXE4.5 Navi editor music"
+msgstr "EXE4.5 ビルド編集ナビテーマ曲"
+
+msgid "Play the active Navi's theme music in the EXE4.5 build editor (overrides menu BGM)."
+msgstr "EXE4.5のビルド編集画面で使用中ナビのテーマ曲を自動再生する（メニューBGMより優先）。"
+
 msgid "EXE5DS battle music"
 msgstr "EXE5DS バトルBGM"
 
