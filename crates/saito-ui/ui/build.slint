@@ -905,7 +905,7 @@ export component ChipRow inherits Rectangle {
         width: 16px;
         height: 16px;
         source: root.chip.element;
-        image-rendering: pixelated;
+        image-rendering: self.source.width > 16 ? smooth : pixelated;
         opacity: root.locked ? 0.45 : 1;
     }
 

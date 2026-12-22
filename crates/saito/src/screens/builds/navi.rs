@@ -393,18 +393,7 @@ impl Tab for Navi {
         view.set_face_offset(crate::builds::overview::mugshot_offset(&frames.row_data(0).unwrap_or_default()));
         view.set_frames(frames);
         view.set_emblem(emblem);
-        let element = draft
-            .checked
-            .stats()
-            .and_then(|s| match s.element & 0x0F {
-                0 => Some(Element::Null),
-                1 => Some(Element::Fire),
-                2 => Some(Element::Aqua),
-                3 => Some(Element::Elec),
-                4 => Some(Element::Wood),
-                _ => None,
-            })
-            .unwrap_or(content.navi(chosen).element);
+        let element = navi_element(&content, chosen, draft.checked.stats());
         view.set_element(kit.pictures.element(content.element_family(element), shell.settings.hd_chip_art));
         if self.navis.len() <= 1 {
             self.sideways_tab = 0;
@@ -695,6 +684,26 @@ fn set_base_hp(draft: &mut Draft, hp: u16) -> bool {
     })
 }
 
+/// Element shown in the Navi header, matching `saito_battle::kinds::player::update_element`:
+/// non-form-changing navis always use their own `NaviDef.element`, while form-changing navis
+/// (MegaMan) reflect `NaviStats.element` from Styles, Armors, or Patch Card bodies.
+fn navi_element(content: &Content, chosen: NaviHandle, stats: Option<&saito_battle::NaviStats>) -> Element {
+    if content.navi(chosen).changes_form() {
+        stats
+            .and_then(|s| match s.element & 0x0F {
+                0 => Some(Element::Null),
+                1 => Some(Element::Fire),
+                2 => Some(Element::Aqua),
+                3 => Some(Element::Elec),
+                4 => Some(Element::Wood),
+                _ => None,
+            })
+            .unwrap_or(content.navi(chosen).element)
+    } else {
+        content.navi(chosen).element
+    }
+}
+
 /// Build top-to-bottom ordered patch card rows for the Navi tab overview (`S-175`):
 /// `01`, `02`, ... in activation order for list-based games (EXE5/EXE6), or slot names (`0A`, `0B`, ...) for slotted games (EXE4).
 fn build_ordered_patch_cards(
@@ -915,5 +924,66 @@ mod tests {
             assert!(overview.b_button.is_none());
             assert!(overview.back_special.is_none());
         }
+    }
+
+    #[test]
+    fn exe45_overview_lists_innate_abilities_and_navi_element() {
+        let exe45 = saito_match::testing::exe45_content();
+        let builds = Builds::of(&exe45, "exe45").unwrap();
+        let mut side = builds.new_build(&exe45, "").unwrap();
+
+        let cases: &[(&str, Element, &[&str])] = &[
+            ("megaman", Element::Null, &[]),
+            ("roll", Element::Null, &["float_shoes", "first_barrier.barrier/10"]),
+            ("gutsman", Element::Null, &["undershirt"]),
+            ("windman", Element::Null, &["float_shoes", "air_shoes"]),
+            ("fireman", Element::Fire, &[]),
+            ("thunderman", Element::Elec, &[]),
+            ("metalman", Element::Null, &["super_armor", "float_shoes"]),
+            ("junkman", Element::Null, &["super_armor"]),
+            ("aquaman", Element::Aqua, &[]),
+            ("woodman", Element::Wood, &[]),
+            ("knightman", Element::Null, &["super_armor"]),
+            ("napalmman", Element::Fire, &[]),
+            ("iceman", Element::Aqua, &[]),
+            ("elecman", Element::Elec, &["float_shoes"]),
+            ("plantman", Element::Wood, &[]),
+            ("bass", Element::Null, &["float_shoes", "first_barrier.barrier/100"]),
+        ];
+
+        for &(key, expected_elem, expected_abilities) in cases {
+            let navi = saito_match::ids::navi(&exe45, "exe45", key).unwrap();
+            builds.set_navi(&exe45, &mut side, navi).unwrap();
+            let mut checked = Checked::of(&exe45, "exe45", &side);
+            assert_eq!(navi_element(&exe45, navi, checked.stats()), expected_elem, "{key} element");
+            let overview = checked.overview(&exe45, &side).expect("EXE4.5 overview");
+            let expected: Vec<saito_match::build::Source> = expected_abilities.iter().map(|&k| saito_match::build::Source::Named(k.into())).collect();
+            assert_eq!(overview.abilities, expected, "{key} innate abilities");
+            for &ability in expected_abilities {
+                assert!(
+                    exe45.strings.text(saito_match::build::ABILITIES_TABLE, ability).is_some(),
+                    "missing EXE4.5 ability localization for {ability}"
+                );
+            }
+        }
+
+        // Non-form-changing elemental navis in EXE6 also show their own element.
+        let exe6 = saito_match::testing::exe6_content();
+        let builds6 = Builds::of(&exe6, "exe6").unwrap();
+        let mut side6 = builds6.new_build(&exe6, "gregar").unwrap();
+        let heatman6 = saito_match::ids::navi(&exe6, "exe6", "heatman").unwrap();
+        builds6.set_navi(&exe6, &mut side6, heatman6).unwrap();
+        let checked6 = Checked::of(&exe6, "exe6", &side6);
+        assert_eq!(navi_element(&exe6, heatman6, checked6.stats()), Element::Fire);
+
+        // Form-changing MegaMan still reflects Style / Armor / Patch Card body element.
+        let exe3 = saito_match::testing::exe3_content();
+        let builds3 = Builds::of(&exe3, "exe3").unwrap();
+        let mut side3 = builds3.new_build(&exe3, "white").unwrap();
+        builds3.take_preset(&exe3, &mut side3, "style_type", "guts").unwrap();
+        builds3.take_preset(&exe3, &mut side3, "style_element", "aqua").unwrap();
+        let checked3 = Checked::of(&exe3, "exe3", &side3);
+        let megaman3 = side3.navi(&exe3);
+        assert_eq!(navi_element(&exe3, megaman3, checked3.stats()), Element::Aqua);
     }
 }
