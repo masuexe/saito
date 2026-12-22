@@ -1327,6 +1327,7 @@ export component NaviTab inherits Rectangle {
     // Phone sideways: navi detail/forms on the left; ruleset bar over an Overview | Navi toggle (when >1 navi) on the right.
     property <bool> multi-navi: NaviView.navis.length > 1;
     property <bool> show-desktop-strip: !Theme.handheld && root.multi-navi;
+    property <bool> phone-picker: Theme.phone && root.multi-navi;
     property <int> strip-cols: NaviView.navis.length > 18 ? 7 : 6;
     property <length> strip-gap: 6px;
     property <length> strip-card-h: 36px;
@@ -1356,8 +1357,8 @@ export component NaviTab inherits Rectangle {
     property <bool> has-emblem: NaviView.emblem.width > 0;
     property <bool> vector-emblem: NaviView.emblem.width >= 128 && NaviView.emblem.width == NaviView.emblem.height;
     property <length> emblem-size: !root.has-emblem ? 0px : Theme.handheld ? 32px : (root.vector-emblem ? 36px : 32px);
-    property <length> emblem-right: Theme.phone ? 24px : 0px;
-    property <length> name-right-reserve: root.has-emblem ? root.emblem-right + root.emblem-size + 8px : (Theme.phone ? 20px : 0px);
+    property <length> emblem-right: root.phone-picker ? 24px : 0px;
+    property <length> name-right-reserve: root.has-emblem ? root.emblem-right + root.emblem-size + 8px : (root.phone-picker ? 20px : 0px);
     property <bool> large-sprite: root.has-emblem && NaviView.frames.length > 0 && NaviView.frames[0].height > 64 && NaviView.frames[0].height * 2 > NaviView.frames[0].width;
     property <length> facts-x: root.panel-x + (Theme.handheld ? 98px : root.large-sprite ? 136px : 128px);
     property <length> facts-y: Theme.phone ? 14px : 12px;
@@ -1529,14 +1530,14 @@ export component NaviTab inherits Rectangle {
         y: 2px;
         width: root.panel-width - 2px;
         height: root.header-h - 2px;
-        visible: Theme.phone;
+        visible: root.phone-picker;
         background: pick.pressed ? Theme.tint : transparent;
     }
 
     ArrowDown {
         x: root.panel-x + root.panel-width - root.pad - 4px - self.width;
         y: root.facts-y + (20px - self.height) / 2;
-        visible: Theme.phone;
+        visible: root.phone-picker;
     }
 
     if Theme.handheld: Image {
@@ -1703,8 +1704,8 @@ export component NaviTab inherits Rectangle {
         y: 0;
         width: root.panel-width;
         height: root.header-h;
-        enabled: Theme.phone;
-        nav: Theme.phone ? "navi-pick" : "";
+        enabled: root.phone-picker;
+        nav: root.phone-picker ? "navi-pick" : "";
     }
 
     // Subtle divider under the fault/note line when shown on phone portrait A2.
