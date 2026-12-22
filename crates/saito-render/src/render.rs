@@ -3375,6 +3375,7 @@ mod tests {
         entries.push((AssetKind::Sprite, "exe45:bass".into()));
         raw_content.assets = AssetNames::of(entries);
         raw_content.scripts.packs = vec![PackManifest { id: "exe45".into(), kind: PackKind::Game, depends: Vec::new() }];
+        raw_content.rules.as_mut().unwrap().effects.sprite_depth = saito_battle::content::SpriteDepth::GroundAndPriority;
         let content = Arc::new(raw_content);
 
         let mut s = testing::round_setup(testing::LINK_BATTLE, testing::megaman_on(&clean_content));
