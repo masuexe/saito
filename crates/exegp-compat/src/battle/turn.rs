@@ -1,6 +1,7 @@
 //! Resolve physical slot pairs. The host schedules the separate R13 Navi,
 //! field and selection operations. No timing or Slot-In input is inferred.
 
+mod mirror;
 use super::{
     Battle, Error, Input, Program, Side, Source,
     initiative::{self, Order, Reason, Record},
@@ -113,6 +114,7 @@ pub struct Turn {
     live: Option<u16>,
     /// None preserves the fixed R9 comparison (neutral, 89/75).
     stage: Option<u8>,
+    mirror: bool,
     field_settled: bool,
     barriers: [Barrier; 2],
 }
@@ -140,6 +142,7 @@ impl Turn {
             closed: [[false; 3]; 2],
             live: Some(initiative::opening_word(seed)),
             stage: None,
+            mirror: false,
             field_settled: false,
             barriers: [Barrier::None; 2],
         })
@@ -425,10 +428,13 @@ impl Turn {
             .find(|&i| self.chip_hp(side, i).is_some_and(|hp| hp > 0))
     }
 
-    /// Only the two measured automatic settlements retain a selection seed.
+    /// Only measured automatic settlements retain a selection seed.
     /// A manual field_phase observation always leaves the word unknown.
     pub fn settle_field(&self) -> Result<Self, TurnError> {
-        let (Some(1 | 6), Some(mut word)) = (self.stage, self.live) else {
+        if !(matches!(self.stage, Some(1 | 6)) || self.mirror && self.stage == Some(0)) {
+            return Err(TurnError::Unexpected(self.status()));
+        }
+        let Some(mut word) = self.live else {
             return Err(TurnError::Unexpected(self.status()));
         };
         let mut next = self.field_phase(self.hp())?;
@@ -493,7 +499,11 @@ impl Turn {
         let unsupported = PredictionError::Battle(Error::UnsupportedChip(action.chip));
         let card = self.battle.catalog.get(action.chip).ok_or(unsupported)?;
         let before_accuracy = self.before_accuracy(card);
-        let program = card.program();
+        let program = match (self.mirror, action.chip) {
+            (true, 36) => Some(Program::FixedRear),
+            (true, 85) => Some(Program::Rear),
+            _ => card.program(),
+        };
         if before_accuracy.is_none() && program.is_none() {
             return Err(unsupported);
         }
@@ -524,13 +534,23 @@ impl Turn {
             next.barriers[foe as usize] = Barrier::None;
             Impact::Absorbed
         } else {
-            next.hit(action).map_err(PredictionError::Battle)?;
-            if next.hp().contains(&0) {
-                return Err(PredictionError::LethalHit(foe));
-            }
+            let loss = if self.mirror {
+                // Neutral mirror hits damage programs for full AP even on
+                // overkill. Chip 36 gains one base AP per turn.
+                if program == Some(Program::FixedRear) {
+                    card.ap * self.number() as u16
+                } else {
+                    card.ap
+                }
+            } else {
+                next.hit(action).map_err(PredictionError::Battle)?;
+                if next.hp().contains(&0) {
+                    return Err(PredictionError::LethalHit(foe));
+                }
+                self.hp()[foe as usize] - next.hp()[foe as usize]
+            };
             let path = self.paths[foe as usize];
-            let loss = self.hp()[foe as usize] - next.hp()[foe as usize];
-            match program.ok_or(unsupported)? {
+            let impact = match program.ok_or(unsupported)? {
                 Program::Recover => Impact::Recover,
                 Program::Navi => Impact::NaviOnly,
                 Program::Multi(hits) => Impact::Multi(hits),
@@ -547,11 +567,18 @@ impl Turn {
                         destroyed,
                     }
                 }
-                target @ (Program::Random | Program::Rear) => {
-                    let slot = if target == Program::Random {
+                target @ (Program::Random | Program::FixedRear | Program::Rear) => {
+                    let slot = if target != Program::Rear {
                         // Index the original path even if the chosen slot is empty or dead.
                         draws += 1;
-                        Some(path[usize::from(draw(&mut word) % 3)])
+                        let pick = draw(&mut word);
+                        Some(
+                            path[if target == Program::FixedRear {
+                                2
+                            } else {
+                                usize::from(pick % 3)
+                            }],
+                        )
                     } else {
                         self.last_living(foe)
                     };
@@ -566,8 +593,18 @@ impl Turn {
                         Impact::NaviOnly
                     }
                 }
+            };
+            if self.mirror {
+                // Commit KO only after resolving the same hit on the defender's path.
+                next.battle
+                    .set_hp(foe, self.hp()[foe as usize].saturating_sub(loss));
             }
+            impact
         };
+        if next.hp().contains(&0) {
+            draws += 1;
+            draw(&mut word);
+        }
         next.close(action, before_accuracy);
         next.live = Some(word);
         Ok(Prediction {

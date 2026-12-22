@@ -6,6 +6,7 @@
 #![forbid(unsafe_code)]
 
 mod continuity;
+mod mirror;
 use continuity::Phase;
 pub use continuity::{Action, Event, poison_decks};
 use exegp_compat::battle::turn::{Status, Turn};
@@ -29,6 +30,8 @@ pub struct Health {
 pub struct State {
     pub health: Health,
     pub stage: u8,
+    /// Slot-In gauges in left/right order on verified R14 routes.
+    pub gauges: Option<[u8; 2]>,
     pub barriers: [bool; 2],
     pub turn: u32,
     pub paths: [[usize; 3]; 2],
@@ -54,6 +57,7 @@ pub enum Stop {
         reason: PredictionError,
     },
     NaviActions,
+    RequiresAdvance,
     SelectionLimit,
     Transition(TurnError),
     FieldSettled,
@@ -77,6 +81,7 @@ pub struct Battle {
     turn: Turn,
     phase: Phase,
     verified_turns: u32,
+    gauges: Option<[u8; 2]>,
     spent: [[bool; 12]; 2],
 }
 
@@ -86,6 +91,7 @@ impl Battle {
         Ok(Self {
             decks,
             phase: Phase::Programs,
+            gauges: None,
             verified_turns: continuity::verified_turns(catalog, decks, seed, stage),
             spent: [[false; 12]; 2],
             turn: Turn::for_stage(catalog, decks, seed, stage)?,
@@ -106,6 +112,7 @@ impl Battle {
         });
         State {
             turn: self.turn.number(),
+            gauges: self.gauges,
             barriers: [Side::Left, Side::Right].map(|side| self.turn.barrier_active(side)),
             paths: self.paths(),
             spent: self.spent,
@@ -121,6 +128,14 @@ impl Battle {
     /// Stop before an unresolved attempt without advancing the RNG or
     /// consuming the acting slot. Repeating a stopped step is safe.
     pub fn step(&mut self) -> Result<ProgramEvent, Stop> {
+        // R14 interleaves inserted actions with program pairs.
+        if self.gauges.is_some() {
+            return Err(Stop::RequiresAdvance);
+        }
+        self.program()
+    }
+
+    fn program(&mut self) -> Result<ProgramEvent, Stop> {
         if self.phase == Phase::End {
             return Err(Stop::SelectionLimit);
         }
@@ -152,7 +167,7 @@ impl Battle {
     /// rejected observation cannot partially modify a future replay.
     pub fn field_after_navis(&mut self, observed: Health) -> Result<FieldEvent, TurnError> {
         let status = self.turn.status();
-        if status != Status::Complete || self.phase != Phase::Programs {
+        if status != Status::Complete || self.phase != Phase::Programs || self.gauges.is_some() {
             return Err(TurnError::Unexpected(status));
         }
         let mut branch = self.turn.clone();

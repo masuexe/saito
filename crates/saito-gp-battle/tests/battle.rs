@@ -12,6 +12,10 @@ fn decks() -> [Deck; 2] {
 
 // Minimal synthetic A89J catalog for CI. No graphics, save or ROM required.
 fn catalog(right_hp: u16) -> Catalog {
+    catalog_with_cannon(right_hp, 60)
+}
+
+fn catalog_with_cannon(right_hp: u16, cannon_ap: u16) -> Catalog {
     let mut rom = vec![0; 0x800000];
     rom[0xac..0xb0].copy_from_slice(b"A89J");
     for id in 0..249 {
@@ -22,7 +26,7 @@ fn catalog(right_hp: u16) -> Catalog {
     for (id, hp, sp, ap, effect, accuracy, defense) in [
         (200, 500, 30, 50, 0x10, 97, 89),
         (239, right_hp, 50, 30, 0, 70, 75),
-        (1, 60, 150, 60, 0, 85, 0),
+        (1, 60, 150, cannon_ap, 0, 85, 0),
         (2, 90, 140, 80, 0, 81, 0),
         (3, 150, 110, 120, 0, 73, 0),
         (4, 40, 180, 30, 0x10, 112, 0),
@@ -30,6 +34,9 @@ fn catalog(right_hp: u16) -> Catalog {
         (6, 90, 90, 60, 0x10, 120, 0),
         (7, 150, 80, 70, 0x10, 130, 0),
         (8, 40, 160, 20, 0x2010, 112, 0),
+        (9, 60, 90, 30, 0x2010, 115, 0),
+        (36, 150, 30, 30, 0x32, 70, 0),
+        (85, 100, 20, 120, 0x805, 75, 0),
         (16, 120, 40, 10, 0x20, 89, 0),
         (17, 220, 50, 20, 0x20, 88, 0),
         (18, 250, 40, 30, 0x20, 87, 0),
@@ -639,6 +646,98 @@ fn unresolved_barriers_stop_before_field_damage_or_reselection() {
             assert!(turn.field_phase(turn.hp()).is_err());
             assert!(turn.settle_field().is_err());
             assert!(turn.reselect().is_err());
+        }
+    }
+}
+
+#[test]
+fn r14_only_accepts_verified_openings_and_requires_full_events() {
+    let cat = catalog(500);
+    assert!(matches!(
+        Battle::mirror(&cat, 0),
+        Err(Error::UnverifiedSeed(0))
+    ));
+    assert!(matches!(
+        Battle::mirror(&catalog_with_cannon(500, 61), 0xe2ea),
+        Err(Error::UnsupportedChip(1))
+    ));
+    let mut battle = Battle::mirror(&cat, 0xe2ea).unwrap();
+    let start = battle.state();
+    assert_eq!(battle.step(), Err(Stop::RequiresAdvance));
+    assert_eq!(battle.state(), start);
+    let mut custom = Battle::new(&cat, *battle.decks(), 0xe2ea, 0).unwrap();
+    assert_eq!(custom.state().gauges, None);
+    for _ in 0..5 {
+        custom.advance().unwrap();
+    }
+    assert_eq!(custom.advance(), Err(Stop::NaviActions));
+}
+
+#[test]
+fn r14_slot_entry_resume_and_lethal_damage() {
+    let cat = catalog(500);
+    for (seed, actions, hp, word, insert) in [
+        (0xe2ea, 19, 10, 0xe32d, true),
+        (0x1b7d, 16, 200, 0xc792, true),
+        (0x6a51, 15, 180, 0x4fae, false),
+    ] {
+        let mut battle = Battle::mirror(&cat, seed).unwrap();
+        let mut events = vec![];
+        while let Ok(e) = battle.advance() {
+            assert!(events.len() < 24);
+            if let Action::SlotIn { insert: actual } = e.action {
+                assert_eq!(actual, insert);
+                assert_eq!(e.draws, 2);
+                assert_eq!(e.after.gauges.unwrap()[1], 0);
+                assert_eq!(e.before.spent, e.after.spent);
+                let mut checkpoint = battle.clone();
+                let next = checkpoint.advance().unwrap();
+                assert_eq!(battle.clone().advance(), Ok(next));
+                if insert {
+                    assert!(matches!(
+                        next.action,
+                        Action::SlotAttack {
+                            chip: 1,
+                            impact: Impact::NaviOnly
+                        }
+                    ));
+                    assert!(next.after.spent[1][11]);
+                } else {
+                    assert_eq!(next.action, Action::Restore);
+                }
+            }
+            events.push(e);
+        }
+        assert_eq!(events.len(), actions + 5);
+        assert_eq!(
+            events
+                .iter()
+                .filter(|e| matches!(e.action, Action::SlotIn { .. }))
+                .count(),
+            1
+        );
+        let end = battle.state();
+        assert_eq!(end.turn, 3);
+        assert_eq!(end.health.navis, [hp, 0]);
+        assert_eq!(end.word, Some(word));
+        assert_eq!(end.spent[1][11], insert);
+        assert_eq!(battle.advance(), Err(Stop::KnockedOut(Side::Right)));
+        assert_eq!(battle.state(), end);
+        if seed == 0xe2ea {
+            assert_eq!(end.gauges, Some([95, 30]));
+            let ko = events.last().unwrap();
+            assert_eq!(ko.before.health.navis[1], 20);
+            assert!(matches!(
+                ko.action,
+                Action::Program(
+                    _,
+                    Impact::Hit {
+                        slot: 4,
+                        before: 70,
+                        after: 10
+                    }
+                )
+            ));
         }
     }
 }

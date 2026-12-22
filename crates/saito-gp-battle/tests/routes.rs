@@ -1,6 +1,6 @@
 //! Compare the public event stream with the cartridge captures. Only the
 //! opening decks, selection word and starting field go into the simulation.
-use saito_gp_battle::{Battle, Catalog, Deck, Impact, Side, Stop};
+use saito_gp_battle::{Action, Battle, Catalog, Deck, Event, Impact, Side, Stop};
 use serde_json::{Value, json};
 use std::{env, fs, path::PathBuf};
 
@@ -111,7 +111,6 @@ fn a89j_program_events_match_both_stage_corpora() {
 #[test]
 #[ignore = "requires local A89J and round 13 capture"]
 fn a89j_continuous_routes_match_every_transition() {
-    use saito_gp_battle::Action;
     let cat = Catalog::read(&fs::read(env::var_os("SAITO_EXEGP_ROM").unwrap()).unwrap()).unwrap();
     let root = env::var_os("ROCKMANEXE_REVERSE_DIR")
         .map(PathBuf::from)
@@ -122,7 +121,6 @@ fn a89j_continuous_routes_match_every_transition() {
         &fs::read(root.join("docs/exegp/samples/round13/samples.json")).unwrap(),
     )
     .unwrap();
-    let record = |i: usize, slot: usize| (12 * i + slot) as i32 - 1;
     for (name, count) in [("primary", 17), ("control", 10), ("blind", 10)] {
         let route = &data[name];
         let records = &route["inputs"]["opening_records"];
@@ -149,6 +147,7 @@ fn a89j_continuous_routes_match_every_transition() {
             let actor = match e.action {
                 Action::Program(a, _) => Some((a.side, a.slot)),
                 Action::Navi { side, .. } => Some((side, 0)),
+                Action::SlotIn { .. } | Action::SlotAttack { .. } => panic!("unexpected R14 event"),
                 Action::Field | Action::Restore | Action::Selection => None,
             };
             actual["kind"] = match e.action {
@@ -166,31 +165,7 @@ fn a89j_continuous_routes_match_every_transition() {
                 actual["actor"] = json!(record(side as usize, slot));
                 actual["chip"] = json!(decks[side as usize].slots()[slot]);
             }
-            let mut hp = vec![];
-            let mut sp = vec![];
-            for (i, deck) in decks.iter().enumerate() {
-                for (slot, &id) in deck.slots().iter().enumerate() {
-                    if state.spent[i][slot] != e.after.spent[i][slot] {
-                        let speed = cat.get(id).unwrap().sp;
-                        let (old, new) = if state.spent[i][slot] {
-                            (0, speed)
-                        } else {
-                            (speed, 0)
-                        };
-                        sp.push(json!([record(i, slot), old, new]));
-                    }
-                }
-                if e.action != Action::Selection {
-                    assert_eq!(e.after.paths, state.paths);
-                    for (j, slot) in state.paths[i].into_iter().enumerate() {
-                        let old = state.health.programs[i][j];
-                        let new = e.after.health.programs[i][j];
-                        if old != new {
-                            hp.push(json!([record(i, slot), old, new]));
-                        }
-                    }
-                }
-            }
+            let (hp, sp) = record_changes(&cat, &decks, e);
             actual["chp"] = json!(hp);
             actual["sp"] = json!(sp);
             for (key, val) in actual.as_object().unwrap() {
@@ -199,4 +174,104 @@ fn a89j_continuous_routes_match_every_transition() {
         }
         assert_eq!(battle.advance(), Err(Stop::SelectionLimit));
     }
+}
+
+fn record(i: usize, slot: usize) -> i32 {
+    (12 * i + slot) as i32 - 1
+}
+
+fn record_changes(cat: &Catalog, decks: &[Deck; 2], e: Event) -> (Vec<Value>, Vec<Value>) {
+    let state = e.before;
+    let mut hp = vec![];
+    let mut sp = vec![];
+    for (i, deck) in decks.iter().enumerate() {
+        for (slot, &id) in deck.slots().iter().enumerate() {
+            if state.spent[i][slot] != e.after.spent[i][slot] {
+                let speed = cat.get(id).unwrap().sp;
+                let (old, new) = if state.spent[i][slot] {
+                    (0, speed)
+                } else {
+                    (speed, 0)
+                };
+                sp.push(json!([record(i, slot), old, new]));
+            }
+        }
+        if e.action != Action::Selection {
+            assert_eq!(e.after.paths, state.paths);
+            for (j, slot) in state.paths[i].into_iter().enumerate() {
+                let old = state.health.programs[i][j];
+                let new = e.after.health.programs[i][j];
+                if old != new {
+                    hp.push(json!([record(i, slot), old, new]));
+                }
+            }
+        }
+    }
+    (hp, sp)
+}
+
+#[test]
+#[ignore = "requires local A89J and round 14 capture"]
+fn a89j_mirror_matches_every_transition_through_ko() {
+    let cat = Catalog::read(&fs::read(env::var_os("SAITO_EXEGP_ROM").unwrap()).unwrap()).unwrap();
+    let root = env::var_os("ROCKMANEXE_REVERSE_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../rockmanexe-reverse")
+        });
+    let data: Value = serde_json::from_slice(
+        &fs::read(root.join("docs/exegp/samples/round14/samples.json")).unwrap(),
+    )
+    .unwrap();
+    let route = &data["mirror_route"];
+    let mut battle = Battle::mirror(&cat, 0xe2ea).unwrap();
+    for (i, deck) in battle.decks().iter().enumerate() {
+        for (slot, &id) in deck.slots().iter().enumerate() {
+            assert_eq!(
+                route["opening"]["records"][record(i, slot).to_string()]["chip"],
+                id
+            );
+        }
+    }
+    let samples = route["events"].as_array().unwrap();
+    assert_eq!(samples[23]["frame"], 12660);
+    for sample in &samples[..24] {
+        let before = battle.state();
+        let e = battle.advance().unwrap();
+        assert_eq!(before, e.before);
+        assert_eq!(battle.state(), e.after);
+        let (hp, sp) = record_changes(&cat, battle.decks(), e);
+        // Record 23 aliases selection metadata beyond the two decks.
+        let changes = |key: &str| {
+            sample[key]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|r| r[0] != 23)
+                .cloned()
+                .collect::<Vec<_>>()
+        };
+        let frame = &sample["frame"];
+        assert_eq!(sample["draws"], e.draws, "frame {frame}");
+        assert_eq!(hp, changes("chip_hp_changes"), "frame {frame}");
+        assert_eq!(sp, changes("sp_changes"), "frame {frame}");
+        for (suffix, state) in [("before", before), ("after", e.after)] {
+            assert_eq!(
+                sample[format!("word_{suffix}")],
+                state.word.unwrap(),
+                "frame {frame}"
+            );
+            assert_eq!(
+                sample[format!("hp_{suffix}")],
+                json!(state.health.navis),
+                "frame {frame}"
+            );
+            assert_eq!(
+                sample[format!("gauges_{suffix}")],
+                json!(state.gauges.unwrap()),
+                "frame {frame}"
+            );
+        }
+    }
+    assert_eq!(battle.advance(), Err(Stop::KnockedOut(Side::Right)));
 }

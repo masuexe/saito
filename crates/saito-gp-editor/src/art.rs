@@ -1,8 +1,8 @@
 //! A89J artwork layout from Trill's BCC dataview (see README).
 //! Images stay in memory and are optional, independent of deck validation.
-mod idle;
-pub(crate) use idle::idle;
+mod sprites;
 use slint::{Image, Rgb8Pixel, SharedPixelBuffer};
+pub(crate) use sprites::{Effect, Effects, Navi};
 
 fn word(bytes: &[u8], at: usize) -> Option<usize> {
     let data = bytes.get(at..)?.first_chunk::<4>()?;

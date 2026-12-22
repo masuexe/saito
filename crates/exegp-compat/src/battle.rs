@@ -55,6 +55,7 @@ pub enum Error {
     EmptySlot(usize),
     UnsupportedChip(u8),
     UnsupportedStage(u8),
+    UnverifiedSeed(u16),
     UnverifiedAp { chip_id: u8, ap: u16 },
     InvalidHp(Side),
     OutOfOrder,
@@ -90,6 +91,7 @@ enum Program {
     Rear,
     All,
     Random,
+    FixedRear,
     Recover,
 }
 
