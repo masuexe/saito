@@ -723,6 +723,42 @@ mod tests {
 
     #[test]
     #[ignore = "local A89J"]
+    fn field_phase_rejects_invalid_input_and_undo_restores_selected_chips() {
+        use slint::Model;
+        let cat =
+            Catalog::read(&fs::read(env::var_os("SAITO_EXEGP_ROM").unwrap()).unwrap()).unwrap();
+        let deck = Deck::default().replacing(&cat, 1, 188).unwrap();
+        let session = Session::new(cat, Draft::untitled(), deck, &[]);
+        let mut ui = Inspector::new(&session.catalog, deck).unwrap();
+        let mut act = |op, index, text: &str| {
+            ui.command(&session.catalog, op, index, text.into())?;
+            Ok::<_, String>(ui.view(&session))
+        };
+        act(Experiment, 0, "").unwrap();
+        act(ExperimentPage, 2, "").unwrap();
+        act(Stage, 0, "").unwrap();
+        assert!(act(FieldPhase, 0, "450,420").is_err());
+        act(Predict, 0, "").unwrap();
+        assert!(act(Predict, 0, "").unwrap().trial.field_phase);
+        for invalid in ["", "500,0", "501,200"] {
+            assert!(act(FieldPhase, 0, invalid).is_err());
+        }
+        let end = act(FieldPhase, 0, "440,350").unwrap();
+        assert_eq!((end.trial.left_hp, end.trial.right_hp), (420, 330));
+        assert_eq!(end.trial.history.row_count(), 3);
+        assert!(end.left.rows.row_data(1).unwrap().destroyed);
+        assert!(end.right.rows.row_data(1).unwrap().destroyed);
+        assert!(!end.trial.field_phase);
+        assert!(act(FieldPhase, 0, "420,330").is_err());
+        let back = act(Back, 0, "").unwrap();
+        assert!(back.trial.field_phase);
+        assert_eq!(back.left.rows.row_data(1).unwrap().hp, 10);
+        assert_eq!(back.trial.left_hp, 500);
+        assert_eq!(act(Reset, 0, "").unwrap().trial.stage, 0);
+    }
+
+    #[test]
+    #[ignore = "local A89J"]
     fn trial_prediction_skips_destroyed_chip_and_undo_restores_it() {
         use slint::Model;
         let cat =
