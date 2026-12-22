@@ -2252,6 +2252,66 @@ fn oss_invis_and_lifesavr_durations_and_custom_clears_pa() {
 }
 
 #[test]
+fn oss_invis_retains_hurtbox_for_attackers_without_taking_damage() {
+    let c = oss();
+    let mut b = chip_battle::ready_battle(&c, "oss");
+    let p0 = b.player(0).unwrap();
+    let p1 = b.player(1).unwrap();
+    // Move side 0 from (2, 2) to (3, 2) so side 1 at (5, 2) is 2 panels ahead (exact Typhoon range).
+    for _ in 0..10 {
+        let input = if b.objects.get(p0).panel.x < 3 { keys::RIGHT } else { 0 };
+        fight_tick_on_side(&mut b, 0, input);
+    }
+    assert_eq!((b.objects.get(p0).panel.x, b.objects.get(p1).panel.x), (3, 5));
+    let hp_before = b.objects.get(p1).hp;
+
+    // Side 1 activates Invis1; wait for dimming to finish so side 1 is actively INVISIBLE.
+    chip_battle::inject_chip(&mut b, &c, 1, ids::chip(&c, "oss", "invis1").unwrap());
+    let cid1 = b.objects.get(p1).collision.unwrap();
+    for t in 0..160 {
+        fight_tick_on_side(&mut b, 1, if t == 0 { keys::A } else { 0 });
+        if !b.is_dimmed() && b.collision.get(cid1).f1 & saito_battle::collision::f1::INVISIBLE != 0 {
+            break;
+        }
+    }
+    assert_ne!(b.collision.get(cid1).f1 & saito_battle::collision::f1::INVISIBLE, 0, "side 1 must be INVISIBLE");
+    assert!(b.content.rules().hit_test.attacker_hits_invis_flash, "OSS must enable attacker_hits_invis_flash");
+    for _ in 0..5 {
+        fight_tick_on_side(&mut b, 0, 0);
+    }
+
+    // 1. Side 0 uses Typhoon: vortex hits side 1's hurtbox (spawning hit-spark), while side 1 takes 0 damage.
+    chip_battle::inject_chip(&mut b, &c, 0, ids::chip(&c, "oss", "typhoon").unwrap());
+    let mut vortex_sparked = false;
+    let mut vortex_seen = false;
+    for t in 0..110 {
+        fight_tick_on_side(&mut b, 0, if t == 0 { keys::A } else { 0 });
+        if !visible_sprites(&b, "vortex").is_empty() {
+            vortex_seen = true;
+        }
+        if !visible_sprites(&b, "hit-spark").is_empty() {
+            vortex_sparked = true;
+        }
+    }
+    assert!(vortex_seen, "Typhoon vortex must have spawned");
+    assert!(vortex_sparked, "OSS Typhoon must connect and spawn hit-spark against INVISIBLE target (S-397)");
+    assert_eq!(b.objects.get(p1).hp, hp_before, "INVISIBLE target must take 0 damage from Typhoon");
+    assert_ne!(b.collision.get(cid1).f1 & saito_battle::collision::f1::INVISIBLE, 0, "side 1 must still be INVISIBLE");
+
+    // 2. Side 0 fires Cannon: shot connects on side 1's hurtbox (spawning cannon-spark), while side 1 takes 0 damage.
+    chip_battle::inject_chip(&mut b, &c, 0, ids::chip(&c, "oss", "cannon").unwrap());
+    let mut cannon_sparked = false;
+    for t in 0..45 {
+        fight_tick_on_side(&mut b, 0, if t == 0 { keys::A } else { 0 });
+        if !visible_sprites(&b, "cannon-spark").is_empty() {
+            cannon_sparked = true;
+        }
+    }
+    assert!(cannon_sparked, "OSS Cannon must connect and spawn cannon-spark against INVISIBLE target (S-397)");
+    assert_eq!(b.objects.get(p1).hp, hp_before, "INVISIBLE target must take 0 damage from Cannon");
+}
+
+#[test]
 fn numbrman_shows_die_bomb_banner_and_sf_megaman_never_floats_after_undim() {
     let c = oss();
     // 1. NumberMan DieBomb banner appears during 90f pause and clears before detonation.

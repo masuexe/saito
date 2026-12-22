@@ -1424,6 +1424,13 @@ pub struct HitTest {
     /// separate unfiltered `accumulate_raw` (`sub_3007692`).
     #[serde(default)]
     pub filtered_barrier_channel: bool,
+    /// Invisible and mercy-flashing bodies keep their hurtbox for incoming
+    /// attacks (`AREE 0x08002CEC` / `B6XJ OV0 0x0206D582`): attacks still
+    /// register a hit (despawning, splashing, or consuming their hit) while
+    /// the target's own intake immunity gate (`0x08056E90` / `0x0206EA18`)
+    /// still blocks damage, flinch, and statuses.
+    #[serde(default)]
+    pub attacker_hits_invis_flash: bool,
 }
 
 /// How often a NaviCust bug drains a point of HP (the status section's

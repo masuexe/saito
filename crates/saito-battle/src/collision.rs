@@ -697,7 +697,7 @@ impl Battle {
         // The hitter's state against the receiver's type.
         let f = hd.f1;
         let rs = rd.self_flags;
-        if (f & 0x202 != 0 && rs & 0x4 == 0)
+        if (!test.attacker_hits_invis_flash && f & 0x202 != 0 && rs & 0x4 == 0)
             || (f & submerged != 0 && rs & 0x1008 == 0 && !elec(rd.element))
             || (f & f1::SHADOW != 0 && rs & 0x0C00_3000 == 0)
             || f & f1::UNTOUCHABLE != 0
@@ -1359,5 +1359,38 @@ mod tests {
 
         assert_eq!(run(true, f1::GUARD, 0x8000_0000), (0, 0), "non-breaking hit into Guard must not feed raw");
         assert_eq!(run(true, f1::GUARD, 0x8000_0002), (60, 0x8000_0002), "breaking hit into Guard feeds raw");
+    }
+
+    #[test]
+    fn attacker_hits_invis_flash_keeps_hurtbox_for_attackers_without_damaging_target() {
+        let run = |attacker_hits: bool, target_f1: u32| {
+            let (mut b, [attack, body]) = fight(HitTest { attacker_hits_invis_flash: attacker_hits, ..tests()[0] });
+            b.collision.get_mut(attack).self_flags = 0x8000_0000;
+            b.collision.get_mut(attack).target_flags = 0x0421_0000;
+            b.collision.get_mut(attack).self_damage = 40;
+            b.collision.get_mut(attack).f1 = 0;
+
+            b.collision.get_mut(body).self_flags = 0x0421_0000;
+            b.collision.get_mut(body).target_flags = 0x8000_0000;
+            b.collision.get_mut(body).self_damage = 0;
+            b.collision.get_mut(body).f1 = target_f1;
+
+            b.react(attack, body);
+            b.react(body, attack);
+            (
+                b.collision.get(attack).acc.hit_flags,
+                b.collision.get(body).acc.hit_flags,
+                b.collision.get(body).acc.element_damage[0],
+            )
+        };
+
+        // Default (EXE2–6): attacks pass through Invis and Mercy Flash without registering a hit.
+        assert_eq!(run(false, f1::INVISIBLE), (0, 0, 0));
+        assert_eq!(run(false, f1::FLASHING), (0, 0, 0));
+
+        // EXE1 / OSS (`attacker_hits_invis_flash = true`): attacks register a hit on the target's hurtbox,
+        // while the target still takes zero damage and zero hit flags.
+        assert_eq!(run(true, f1::INVISIBLE), (0x0421_0000, 0, 0));
+        assert_eq!(run(true, f1::FLASHING), (0x0421_0000, 0, 0));
     }
 }

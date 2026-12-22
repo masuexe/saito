@@ -47,6 +47,7 @@ return {
         guard_marks_direction = false,
         element_5_bypasses_guard = true,
         filtered_barrier_channel = true,
+        attacker_hits_invis_flash = true,
     },
     obstacle_slide_bounds = false,
     move_direction = "absolute",
