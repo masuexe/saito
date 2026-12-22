@@ -1475,13 +1475,23 @@ pub fn draw<'a>(
     let numbered_left = |r: ObjectRef| b.hp_numbers[(local ^ 1) as usize & 1].iter().flatten().any(|n| n.object == r);
     for e in state.hp_numbers.iter().flatten().filter(|_| !blind) {
         // Under the object wherever its position is on the screen, seen or
-        // not (`sub_800362C`): a navi that blinks after a hit or is
-        // invisible keeps its number.
+        // not (`sub_800362C`): a navi that blinks after a hit keeps its
+        // number; in EXE1–3 and OSS (`invis_hides_from_opponent`), an
+        // opponent hidden by Invis hides its overhead HP number too
+        // (`AREE 0x0807BA5E`, `AE2E 0x0800DBA4`, `A6BE 0x080103F0`).
         let number = e.number;
         if seat.shows == Shows::Own && (navi(number.object) || (seat.mirrored() && numbered_left(number.object))) {
             continue;
         }
         let o = b.objects.get(number.object);
+        let invis_hidden = b.game_rules().invis_hides_from_opponent
+            && navi(number.object)
+            && o.alliance & 1 != local & 1
+            && !b.visible_to(number.object, local)
+            && o.collision.is_some_and(|c| b.collision.get(c).f1 & saito_battle::collision::f1::INVISIBLE != 0);
+        if invis_hidden {
+            continue;
+        }
         let p = project_hud((o.pos.x, o.pos.y, o.pos.z), view);
         if !on_screen(p) || (filled && crate::objects::combatant_parked_offscreen(b, number.object)) {
             continue;
@@ -4904,5 +4914,58 @@ mod tests {
         b.objects.get_mut(p1).pos = saito_battle::object::Vec3::px(60, 28, 0);
         let back_parts = run(&b, crate::compose::Size::new(427, 160));
         assert!(back_parts > 0, "on-field combatant HP number draws on Fill Screen");
+    }
+
+    #[test]
+    fn invis_hides_opponent_hp_number_only_when_rule_enabled() {
+        let count_hp_parts = |invis_hides: bool, f1_bits: u32, hidden_from_local: bool| {
+            let mut b = battle();
+            std::sync::Arc::make_mut(&mut b.content).rules_mut().invis_hides_from_opponent = invis_hides;
+            b.tick(&[saito_battle::input::PlayerTick::default(); 2], Default::default());
+            let p1 = b.player(1).expect("opponent navi");
+            b.show_hp(p1, 0, 0, false, Some(0));
+            let c1 = b.objects.get(p1).collision.expect("opponent collision");
+            b.collision.get_mut(c1).f1 |= f1_bits;
+            b.hide_from(p1, [hidden_from_local, false]);
+
+            let mut h = hud();
+            h.enemy_digits = std::array::from_fn(|_| Tiles { pixels: vec![1; 20 * Tiles::TILE] });
+            let numbers = testing::asset_numbers(&b.content);
+            let assets = saito_assets::Bundle { hud: h, ..saito_assets::Bundle::default() };
+            let graphics = crate::graphics::Graphics::of(&assets).with_numbers(&numbers);
+
+            let mut state = HudState::default();
+            state.tick(&b, 0);
+            let seat = Seat::alone(0);
+            let view = crate::render::Renderer::view(&b);
+            let (mut layer, mut scratch) = (Layer::new(1, 3), Layer::new(1, 3));
+            let mut list = SpriteList::default();
+            let mut text = TextSink::original();
+            let mut problems = Problems::default();
+            let shared = shared_glyphs(&b, &assets, &graphics, &state, seat, &text, &mut problems);
+            draw(
+                &b,
+                &assets,
+                &graphics,
+                &state,
+                &shared,
+                (seat, &view, None, 0),
+                false,
+                Smooth::default(),
+                (&mut layer, &mut scratch),
+                &mut list,
+                &mut text,
+                &mut problems,
+            );
+            list.into_parts().len()
+        };
+
+        use saito_battle::collision::f1;
+        // EXE1–3 / OSS (`invis_hides_from_opponent = true`): Invis hides opponent HP number.
+        assert_eq!(count_hp_parts(true, f1::INVISIBLE, true), 0, "Invis must hide opponent HP number in EXE1-3/OSS");
+        // Mercy flash without Invis keeps opponent HP number even on off-blink ticks.
+        assert!(count_hp_parts(true, f1::FLASHING, true) > 0, "Mercy flash alone must not hide opponent HP number");
+        // EXE4–6 (`invis_hides_from_opponent = false`): Invis keeps opponent HP number.
+        assert!(count_hp_parts(false, f1::INVISIBLE, true) > 0, "EXE4-6 must keep opponent HP number during Invis");
     }
 }
