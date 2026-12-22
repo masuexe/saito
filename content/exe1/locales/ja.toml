@@ -4,6 +4,8 @@ language = "ja"
 name = "EXE1"
 
 [lettering]
+"banner.program-advance" = "プログラムアドバンス"
+"logo.program-advance" = "プログラムアドバンス"
 "gauge.custom" = "·CUSTOM·"
 "gauge.l-or-r" = "L or R"
 "waiting" = "カスタム中…"

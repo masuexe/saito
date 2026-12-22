@@ -4,6 +4,8 @@ language = "en"
 name = "EXEOSS"
 
 [lettering]
+"banner.program-advance" = "PROGRAM ADVANCE"
+"logo.program-advance" = "PROGRAM ADVANCE"
 "waiting" = "Customizing…"
 "remaining-turns" = "Turns {n} left"
 "window.chip-select" = "CHIP SELECT"

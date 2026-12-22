@@ -4,6 +4,8 @@ language = "ja"
 name = "EXEOSS"
 
 [lettering]
+"banner.program-advance" = "プログラムアドバンス"
+"logo.program-advance" = "プログラムアドバンス"
 "waiting" = "カスタム中…"
 "remaining-turns" = "あと{n}ターン"
 "window.chip-select" = "CHIP SELECT"

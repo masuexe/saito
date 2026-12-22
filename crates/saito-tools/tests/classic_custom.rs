@@ -212,3 +212,67 @@ fn classic_panels_and_link_labels() {
         }
     }
 }
+
+#[test]
+#[ignore = "requires the original ROMs in SAITO_ROMS"]
+fn classic_program_advance_banners() {
+    let content_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../content");
+    for (game, lang, want_text, want_logo) in [
+        ("oss", "zh-Hans", "程序强化", false),
+        ("oss", "ja", "プログラムアドバンス", false),
+        ("oss", "en", "PROGRAM ADVANCE", false),
+        ("exe1", "zh-Hans", "程序强化", false),
+        ("exe1", "ja", "プログラムアドバンス", false),
+        ("exe1", "en", "ADVANCE", true),
+    ] {
+        let options = Options {
+            content: Some(content_dir.clone()),
+            enhancements: Enhancements { hud: true, text: true, ..Enhancements::NONE },
+            lang: lang.into(),
+            sound: false,
+            ..Default::default()
+        };
+        let loaded = load(game, &options).unwrap();
+        let c = &loaded.game.content;
+        let pa_id = c.defs.roles().banner(saito_battle::content::BannerRole::ProgramAdvance);
+        let mut m = Match::empty(c, game).unwrap();
+        let side = Builds::of(c, game).unwrap().new_build(c, "").unwrap();
+        m.sides = [side.clone(), side];
+        m.rounds[0].stage = Some(saito_match::link_battle_stages(c, game)[0]);
+        let mut setup = m.round(c, 0x5EED);
+        setup.settings.effects |= saito_battle::setup::effects::LINK;
+        let mut b = Battle::new(setup, c.clone());
+        let no_buttons = [PlayerTick::default(); 2];
+        for _ in 0..600 {
+            if b.round.mode == saito_battle::battle::mode::CUSTOM && b.round.init != 0 {
+                break;
+            }
+            b.tick(&no_buttons, Default::default());
+        }
+        let steps = c.rules().effects.banner;
+        b.custom.sides[0].screen.as_mut().unwrap().hud.start(pa_id, true, steps);
+        for _ in 0..10 {
+            b.tick(&no_buttons, Default::default());
+        }
+        let mut renderer = loaded.graphics.renderer(options.enhancements, loaded.font.clone());
+        let frame = renderer.render(&b, [None, None]);
+        let label = frame
+            .text
+            .iter()
+            .find(|t| t.text == want_text)
+            .unwrap_or_else(|| panic!("{game}/{lang}: missing vectorized PA text {want_text:?}"));
+        let ink = label.ink.as_ref().expect("PA text must carry Ink");
+        let pal = &loaded.graphics.bundle.hud.banner_palette;
+        if game == "oss" {
+            assert!(ink.fill.contains(&pal[5]) && ink.fill.contains(&pal[6]), "oss/{lang}: must preserve light-blue/white gradient");
+            assert_eq!(ink.rim, Some(pal[2]), "oss/{lang}: must preserve blue rim");
+        }
+        if want_logo {
+            let logo = loaded.graphics.bundle.hud.banners[1].logo.as_ref().expect("exe1/en PA logo");
+            assert!(
+                frame.text.iter().filter_map(|t| t.drawn.as_ref()).flat_map(|d| &d.pieces).any(|p| p.drawing.hash == logo.hash),
+                "{game}/{lang}: missing vectorized PA arrowheads"
+            );
+        }
+    }
+}
