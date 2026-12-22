@@ -26,6 +26,9 @@ pub const MAX_DISTANCE: u8 = 5;
 pub const WINDOW_MAX_HEIGHT: u8 = 16;
 /// Window vertical expand/collapse step in tile rows per frame (8 frames total).
 pub const WINDOW_STEP: u8 = 2;
+/// Frames spent expanding/collapsing the Link Battle OpponentPrompt chatbox
+/// across intermediate steps `0 -> 1 -> 2` (2 frames per step, 6 frames total).
+pub const PROMPT_ANIM_TICKS: u8 = 6;
 /// Target entries displayed per page (`BR4J 0x08020D70`).
 pub const TARGETS_PER_PAGE: usize = 4;
 
@@ -59,9 +62,15 @@ pub enum CloseNext {
 /// Active sub-state of one side's Tactics screen (`BR4J 0x0801FE3C`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum TacticsPhase {
+    /// 6-frame bottom chatbox expand (`window_height`: `1..=6` -> box steps `0, 1, 2`)
+    /// before entering `OpponentPrompt`.
+    PromptOpening,
     /// Sub-state 0 (`0x0801FEA2`): Link Battle opponent opened Tactics; ask this
     /// player whether they also want to change tactics (`0` = Yes, `1` = No).
     OpponentPrompt { choice: u8 },
+    /// 6-frame bottom chatbox collapse (`window_height`: `6..=1` -> box steps `2, 1, 0`)
+    /// before opening Target (`to_target = true`) or entering `Waiting` (`false`).
+    PromptClosing { to_target: bool },
     /// 8-frame vertical expand (`window_height`: `2..=16` step `2`).
     Opening { to_target: bool },
     /// Sub-state 1 (`0x0801FFE4`): Target selection (`どのてきを / ねらう?`).
@@ -136,13 +145,27 @@ impl TacticsSideState {
             .flatten()
     }
 
+    /// Chatbox opening step (`0..=3`) for `PromptOpening` / `OpponentPrompt` / `PromptClosing`.
+    pub fn prompt_box_step(&self) -> Option<u8> {
+        match self.phase {
+            TacticsPhase::PromptOpening | TacticsPhase::PromptClosing { .. } => {
+                Some((self.window_height.saturating_sub(1) / 2).min(2))
+            }
+            TacticsPhase::OpponentPrompt { .. } => Some(3),
+            _ => None,
+        }
+    }
+
     /// Deterministic button pulse for non-human Practice opponents (or a disconnected
     /// second pad) to cleanly exit any active Tactics phase without softlocking.
     pub fn auto_dismiss_keys(&self) -> Option<u16> {
         let pulse = (self.cursor_tick & 1) == 0;
         match self.phase {
             TacticsPhase::Waiting => None,
-            TacticsPhase::Opening { .. } | TacticsPhase::Closing { .. } => Some(0),
+            TacticsPhase::PromptOpening
+            | TacticsPhase::PromptClosing { .. }
+            | TacticsPhase::Opening { .. }
+            | TacticsPhase::Closing { .. } => Some(0),
             TacticsPhase::OpponentPrompt { .. } | TacticsPhase::ChipInfo { .. } => Some(if pulse { keys::B } else { 0 }),
             TacticsPhase::Target | TacticsPhase::Distance | TacticsPhase::RunMessage { .. } => Some(if pulse { keys::A } else { 0 }),
         }
@@ -294,7 +317,7 @@ impl TacticsScreenState {
                 let to_target = (side_mask & 2) != 0;
                 (TacticsPhase::Opening { to_target }, WINDOW_STEP)
             } else if link {
-                (TacticsPhase::OpponentPrompt { choice: 0 }, 0)
+                (TacticsPhase::PromptOpening, 1)
             } else {
                 (TacticsPhase::Waiting, 0)
             };
@@ -369,7 +392,8 @@ pub fn tick_tactics(b: &mut Battle) {
                 st.portrait_tick.0 = 0;
                 match st.phase {
                     TacticsPhase::OpponentPrompt { .. } => {
-                        st.phase = TacticsPhase::Waiting;
+                        st.window_height = PROMPT_ANIM_TICKS;
+                        st.phase = TacticsPhase::PromptClosing { to_target: false };
                     }
                     TacticsPhase::Target | TacticsPhase::ChipInfo { return_to_target: true, .. } | TacticsPhase::RunMessage { return_to_target: true } => {
                         st.phase = TacticsPhase::Closing { from_target: true, next: CloseNext::Wait };
@@ -377,13 +401,25 @@ pub fn tick_tactics(b: &mut Battle) {
                     TacticsPhase::Distance | TacticsPhase::ChipInfo { return_to_target: false, .. } | TacticsPhase::RunMessage { return_to_target: false } => {
                         st.phase = TacticsPhase::Closing { from_target: false, next: CloseNext::Wait };
                     }
-                    TacticsPhase::Opening { .. } | TacticsPhase::Closing { .. } | TacticsPhase::Waiting => {}
+                    TacticsPhase::PromptOpening
+                    | TacticsPhase::PromptClosing { .. }
+                    | TacticsPhase::Opening { .. }
+                    | TacticsPhase::Closing { .. }
+                    | TacticsPhase::Waiting => {}
                 }
                 continue;
             }
         }
 
         match st.phase {
+            TacticsPhase::PromptOpening => {
+                if st.window_height >= PROMPT_ANIM_TICKS {
+                    st.window_height = 0;
+                    st.phase = TacticsPhase::OpponentPrompt { choice: 0 };
+                } else {
+                    st.window_height += 1;
+                }
+            }
             TacticsPhase::OpponentPrompt { mut choice } => {
                 if repeat & (keys::LEFT | keys::RIGHT) != 0 {
                     choice ^= 1;
@@ -391,18 +427,34 @@ pub fn tick_tactics(b: &mut Battle) {
                     b.sound_for(side, SoundRole::CustomCursor);
                 } else if pressed & keys::A != 0 {
                     if choice == 0 {
-                        // Yes -> chained Target -> Distance (`mask = 3`).
+                        // Yes -> collapse prompt chatbox, then open chained Target -> Distance (`mask = 3`).
                         st.mask = 3;
+                        st.window_height = PROMPT_ANIM_TICKS;
+                        st.phase = TacticsPhase::PromptClosing { to_target: true };
+                        b.sound_for(side, SoundRole::CustomOk);
+                    } else {
+                        st.window_height = PROMPT_ANIM_TICKS;
+                        st.phase = TacticsPhase::PromptClosing { to_target: false };
+                        b.sound_for(side, SoundRole::CustomOk);
+                    }
+                } else if pressed & keys::B != 0 {
+                    st.window_height = PROMPT_ANIM_TICKS;
+                    st.phase = TacticsPhase::PromptClosing { to_target: false };
+                    b.sound_for(side, SoundRole::CustomBack);
+                }
+            }
+            TacticsPhase::PromptClosing { to_target } => {
+                if st.window_height <= 1 {
+                    if to_target {
                         st.window_height = WINDOW_STEP;
                         st.phase = TacticsPhase::Opening { to_target: true };
                         b.sound_for(side, SoundRole::CustomOpen);
                     } else {
+                        st.window_height = 0;
                         st.phase = TacticsPhase::Waiting;
-                        b.sound_for(side, SoundRole::CustomOk);
                     }
-                } else if pressed & keys::B != 0 {
-                    st.phase = TacticsPhase::Waiting;
-                    b.sound_for(side, SoundRole::CustomBack);
+                } else {
+                    st.window_height -= 1;
                 }
             }
             TacticsPhase::Opening { to_target } => {
@@ -611,14 +663,25 @@ mod tests {
             tick_tactics(b);
         };
 
-        // Side 0 opens over 8 ticks (window_height 2..=16, then enters Target); side 1 is on OpponentPrompt.
-        for expected_p1 in 1..=7 {
+        // Side 0 opens over 8 ticks (window_height 2..=16, then enters Target).
+        // Side 1 expands the OpponentPrompt chatbox over 6 ticks (box steps 0, 0, 1, 1, 2, 2),
+        // then enters OpponentPrompt (box step 3, portrait_tick starts at 1 on tick 6).
+        let expected_steps = [0u8, 0, 1, 1, 2, 2];
+        assert_eq!(b.tactics.as_ref().unwrap().sides[1].prompt_box_step(), Some(expected_steps[0]));
+        for tick in 1..=7 {
             step(&mut b, 0, 0);
             let t = b.tactics.as_ref().unwrap();
             assert!(matches!(t.sides[0].phase, TacticsPhase::Opening { to_target: true }));
             assert_eq!(t.sides[0].portrait_tick.0, 0);
-            assert!(matches!(t.sides[1].phase, TacticsPhase::OpponentPrompt { .. }));
-            assert_eq!(t.sides[1].portrait_tick.0, expected_p1);
+            if tick < PROMPT_ANIM_TICKS {
+                assert_eq!(t.sides[1].phase, TacticsPhase::PromptOpening);
+                assert_eq!(t.sides[1].prompt_box_step(), Some(expected_steps[tick as usize]));
+                assert_eq!(t.sides[1].portrait_tick.0, 0);
+            } else {
+                assert!(matches!(t.sides[1].phase, TacticsPhase::OpponentPrompt { choice: 0 }));
+                assert_eq!(t.sides[1].prompt_box_step(), Some(3));
+                assert_eq!(t.sides[1].portrait_tick.0, u32::from(tick - PROMPT_ANIM_TICKS + 1));
+            }
         }
         // Tick 8 transitions side 0 from Opening -> Target; portrait_tick becomes 1 on the first Target tick.
         step(&mut b, 0, 0);

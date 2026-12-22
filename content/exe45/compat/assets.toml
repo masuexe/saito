@@ -382,7 +382,9 @@ damage-bonus = 0x1bb  # Full Synchro's boost of a chip (0x0800D54E: 0x0800D572)
 bite = 0x1be  # Rush's bite: actor 0x4B (0x080CA6A4)
 snatch = 0x1bf  # Beat taking the chip: actor 0x4C (0x080CA89A)
 buster-blank = 0x1c0  # the buster's blank shot (0x080EB39E)
+real-op-chip = 0x1c2  # BR4J ConfirmOperatedChipController3 (0x08024E8E) normal chip confirm
 panel-lift = 0x1c6  # a PanlSht panel torn up: attack 0x7B's init (0x080DCB58)
+real-op-shuffle = 0x1d2  # BR4J UpdateController3Shuffle (0x08025388) shuffle tick
 # BR4J 0x0801561C, indexed by the new operation gauge level minus one.
 gauge-standard = 0x1e2
 gauge-mega = 0x1e3

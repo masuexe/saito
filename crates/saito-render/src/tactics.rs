@@ -463,6 +463,14 @@ pub fn draw<'a>(
     let menu = Menu::new(seat, hud_layer.size(), text.draws_shapes(), window, cursor);
     let panels = text.mark();
     match st.phase {
+        TacticsPhase::PromptOpening | TacticsPhase::PromptClosing { .. } => {
+            if !seat.draws_shared() {
+                return;
+            }
+            if let Some(step) = st.prompt_box_step() {
+                draw_opponent_prompt_box(assets, step, dialogue_layer, list, text);
+            }
+        }
         TacticsPhase::OpponentPrompt { choice } => {
             if !seat.draws_shared() {
                 return;
@@ -488,7 +496,10 @@ pub fn draw<'a>(
             let edge = if seat.both() && text.draws_shapes() {
                 let w = match other.phase {
                     TacticsPhase::ChipInfo { .. } => 80,
-                    TacticsPhase::Waiting | TacticsPhase::OpponentPrompt { .. } => 0,
+                    TacticsPhase::Waiting
+                    | TacticsPhase::PromptOpening
+                    | TacticsPhase::OpponentPrompt { .. }
+                    | TacticsPhase::PromptClosing { .. } => 0,
                     _ => menu.width,
                 };
                 hud_layer.width as i32 - hud_layer.size().columns_left() - w
@@ -1022,6 +1033,24 @@ fn draw_chip_info_card<'a>(
 fn chip_element_index(b: &Battle, chip: ChipHandle) -> usize {
     let icon = b.content.chip_icon_family(chip).0 as usize;
     if icon < 16 { icon } else { 12 }
+}
+
+/// Draw the expanding/collapsing Link Battle opponent-join prompt chatbox frame (`step` in `0..=3`).
+fn draw_opponent_prompt_box<'a>(
+    assets: &'a Bundle,
+    step: u8,
+    dialogue_layer: &mut Layer,
+    list: &mut SpriteList<'a>,
+    text: &mut TextSink,
+) {
+    let g = &assets.hud.chatbox;
+    if g.is_empty() {
+        return;
+    }
+    dialogue_layer.keep_to(Anchor::CENTER);
+    list.anchor = Anchor::CENTER;
+    text.anchor = Anchor::CENTER;
+    crate::chatbox::draw_box(g, &assets.hud.shapes.chatbox, 0, step, dialogue_layer, text);
 }
 
 /// Draw the Link Battle opponent-join prompt chatbox (`BR4J 0x0801FEA2`).
@@ -2291,6 +2320,9 @@ mod tests {
         // 1. Target selection (side 0) + OpponentPrompt (if side 1 opened -> check side 0 prompt too).
         step(&mut b, keys::UP, 0);
         assert_eq!(b.fight.state, fight::TACTICS);
+        for _ in 0..6 {
+            step(&mut b, 0, 0);
+        }
         for i in 0..10 {
             step(&mut b, 0, if i == 1 { keys::B } else { 0 });
         }
@@ -2540,6 +2572,9 @@ mod tests {
             step(&mut b, 0, 0);
         }
         step(&mut b, keys::DOWN, 0);
+        for _ in 0..6 {
+            step(&mut b, 0, 0);
+        }
         for i in 0..10 {
             step(&mut b, 0, if i == 1 { keys::B } else { 0 });
         }

@@ -1153,9 +1153,13 @@ fn tactics_up_down_pauses_battle_costs_zero_gauge_and_respects_gates() {
     assert!(gauge_at_open >= gauge_before, "Tactics must cost 0 gauge");
     let t = b.tactics.as_ref().expect("tactics state active");
     assert!(matches!(t.sides[0].phase, TacticsPhase::Opening { to_target: true }));
-    assert!(matches!(t.sides[1].phase, TacticsPhase::OpponentPrompt { choice: 0 }));
+    assert_eq!(t.sides[1].phase, TacticsPhase::PromptOpening);
 
-    // Advance 10 frames: battle_time and gauge stay frozen while paused; side 0 finishes opening.
+    // Advance 6 frames so side 1's OpponentPrompt chatbox opens, then B closes it over 6 frames.
+    for _ in 0..6 {
+        step(&mut b, 0, 0);
+    }
+    assert!(matches!(b.tactics.as_ref().unwrap().sides[1].phase, TacticsPhase::OpponentPrompt { choice: 0 }));
     for i in 0..10 {
         step(&mut b, 0, if i == 1 { keys::B } else { 0 });
     }
@@ -1183,9 +1187,12 @@ fn tactics_distance_selection_cycles_and_drives_ai_formation() {
     advance_to_fight(&mut b);
     assert_eq!(b.real_op_tactics[0].distance, 3, "default distance is 3 (BR4J 0x08024A8A)");
 
-    // Open Distance selection with DOWN; side 1 declines prompt with B.
+    // Open Distance selection with DOWN; side 1 waits through PromptOpening then declines with B.
     step(&mut b, keys::DOWN, 0);
     assert_eq!(b.fight.state, fight::TACTICS);
+    for _ in 0..6 {
+        step(&mut b, 0, 0);
+    }
     for i in 0..10 {
         step(&mut b, 0, if i == 1 { keys::B } else { 0 });
     }
@@ -1242,6 +1249,9 @@ fn tactics_distance_selection_cycles_and_drives_ai_formation() {
 
     // Now change distance to 5 (back column x=1): verify side 0 walks back to x == 1!
     step(&mut b, keys::DOWN, 0);
+    for _ in 0..6 {
+        step(&mut b, 0, 0);
+    }
     for i in 0..10 {
         step(&mut b, 0, if i == 1 { keys::B } else { 0 });
     }
@@ -1278,6 +1288,9 @@ fn tactics_can_select_either_of_the_two_starting_boulders() {
         assert_eq!(list, [b.player(1 - side).unwrap(), rocks[0], rocks[1]]);
     }
     step(&mut b, keys::UP, 0);
+    for _ in 0..6 {
+        step(&mut b, 0, 0);
+    }
     for i in 0..10 {
         step(&mut b, 0, if i == 1 { keys::B } else { 0 });
     }
@@ -1326,6 +1339,9 @@ fn tactics_target_selection_lists_obstacles_and_falls_back_when_destroyed() {
 
     // Open Target selection with UP; both opposing Navi and RockCube must appear.
     step(&mut b, keys::UP, 0);
+    for _ in 0..6 {
+        step(&mut b, 0, 0);
+    }
     for i in 0..10 {
         step(&mut b, 0, if i == 1 { keys::B } else { 0 });
     }
@@ -1371,13 +1387,17 @@ fn tactics_chip_info_run_message_two_player_chain_and_rollback_determinism() {
     let snapshot = b.clone();
 
     let run_tactics_sequence = |b: &mut Battle| {
-        // Side 0 presses UP (Target); side 1 gets OpponentPrompt.
+        // Side 0 presses UP (Target); side 1 gets PromptOpening -> OpponentPrompt.
         step(b, keys::UP, 0);
         assert_eq!(b.fight.state, fight::TACTICS);
+        for _ in 0..6 {
+            step(b, 0, 0);
+        }
+        assert!(matches!(b.tactics.as_ref().unwrap().sides[1].phase, TacticsPhase::OpponentPrompt { choice: 0 }));
 
-        // Side 1 chooses YES (A) on OpponentPrompt -> chained Target -> Distance (mask = 3).
+        // Side 1 chooses YES (A) on OpponentPrompt -> PromptClosing -> chained Target -> Distance (mask = 3).
         step(b, 0, keys::A);
-        for _ in 0..10 {
+        for _ in 0..16 {
             step(b, 0, 0);
         }
         assert_eq!(b.tactics.as_ref().unwrap().sides[0].phase, TacticsPhase::Target);
@@ -1477,6 +1497,10 @@ fn tactics_respects_custom_screen_limit_and_auto_dismisses_all_phases() {
 
     step(&mut b, keys::UP, 0);
     assert_eq!(b.fight.state, fight::TACTICS);
+    assert_eq!(b.tactics.as_ref().unwrap().sides[1].phase, TacticsPhase::PromptOpening);
+    for _ in 0..6 {
+        step(&mut b, 0, 0);
+    }
     assert!(matches!(b.tactics.as_ref().unwrap().sides[1].phase, TacticsPhase::OpponentPrompt { .. }));
 
     // Neither player sends any input: both sides must time out and return to FIGHTING.
@@ -1495,8 +1519,11 @@ fn tactics_respects_custom_screen_limit_and_auto_dismisses_all_phases() {
     let mut b2 = start_battle(STARTER_FOLDER_TOML, 7);
     advance_to_fight(&mut b2);
     step(&mut b2, keys::UP, 0);
-    step(&mut b2, 0, keys::A); // Side 1 accepts OpponentPrompt -> chained Target->Distance
-    for _ in 0..10 {
+    for _ in 0..6 {
+        step(&mut b2, 0, 0);
+    }
+    step(&mut b2, 0, keys::A); // Side 1 accepts OpponentPrompt -> PromptClosing -> chained Target->Distance
+    for _ in 0..16 {
         step(&mut b2, 0, 0);
     }
     step(&mut b2, keys::A, keys::R); // Side 0 finishes -> Waiting; side 1 opens ChipInfo!
@@ -1689,7 +1716,9 @@ fn fight_with(key: &str) -> Battle {
 
 #[test]
 fn operation_modes_use_their_own_attack_blocks_and_yield_to_confirmed_chips() {
-    for (mode, key, damage, hit_param) in [("cannonmode", "cannon", 40, 30), ("ballmode", "ball", 100, 30), ("swordmode", "longswrd", 80, 20)] {
+    // On an open field side 0 starts at (2, 2): SwordMode steps to the front-most
+    // column (3, 2) via state 4 (`BR4J 0x08027E8C`: hit_param = 30).
+    for (mode, key, damage, hit_param) in [("cannonmode", "cannon", 40, 30), ("ballmode", "ball", 100, 30), ("swordmode", "longswrd", 80, 30)] {
         let mut b = fight_with(mode);
         let actor = b.player_actor(0).unwrap();
         let target = b.content.defs.chip_by_key(key).unwrap();
@@ -4108,4 +4137,215 @@ fn attack_ai_fires_on_poison_panels_matching_br4j() {
             assert_eq!(b.real_op_hud[0].unwrap().stance, 0);
         }
     }
+}
+
+#[test]
+fn marking_grants_invulnerability_green_glow_and_overrides_stance_pulse() {
+    use saito_battle::collision::f1;
+
+    let mut b = fight_with("marking");
+    let me = b.player(0).unwrap();
+    let other = b.player(1).unwrap();
+    let hp_before = b.objects.get(me).hp;
+
+    // Wait for Marking to activate (invulnerable flag + green shader).
+    let mut saw_green = false;
+    for _ in 0..80 {
+        step(&mut b, 0, 0);
+        let coll_id = b.objects.get(me).collision.unwrap();
+        if b.collision.get(coll_id).f1 & f1::INVULNERABLE != 0 {
+            // Even with R stance pressed, Marking takes precedence at BR4J 0x08024FF4
+            // so the green invulnerability glow is not overwritten by blue pulse.
+            step(&mut b, keys::R, 0);
+            let shader = b.objects.sprite(me).look.color_shader;
+            if (shader & 0x03E0) != 0 && (shader & 0x7C00) == 0 {
+                saw_green = true;
+                break;
+            }
+        }
+    }
+    assert!(saw_green, "Marking must grant invulnerability with green glow (not blue stance pulse)");
+
+    // Enemy fires Cannon while Marking is active: player takes 0 damage.
+    let cannon = b.content.defs.chip_by_key("cannon").unwrap();
+    b.hands[1].push_real_op(cannon, 40, 0, 0);
+    let y = b.objects.get(me).panel.y;
+    b.objects.get_mut(other).panel.y = y;
+    b.objects.get_mut(other).future_panel.y = y;
+    for _ in 0..120 {
+        step(&mut b, 0, 0);
+    }
+    assert_eq!(b.objects.get(me).hp, hp_before, "Marking invulnerability must block incoming damage");
+}
+
+#[test]
+fn swordmode_and_ballmode_adjust_horizontal_distance_per_br4j() {
+    // 1. SwordMode: starting at back column (1, 2) must move directly to front-most column x=3
+    // before swinging LongSwrd (never stand at x=1 swinging into empty air).
+    let mut b = fight_with("swordmode");
+    let p0 = b.player(0).unwrap();
+    let actor = b.player_actor(0).unwrap();
+    let longswrd = b.content.defs.chip_by_key("longswrd").unwrap();
+    b.objects.get_mut(p0).panel = saito_battle::object::PanelPos { x: 1, y: 2 };
+    b.objects.get_mut(p0).future_panel = saito_battle::object::PanelPos { x: 1, y: 2 };
+    let mut swung_at = None;
+    for _ in 0..180 {
+        step(&mut b, 0, 0);
+        if b.actors.get(actor).attack.chip == Some(longswrd) {
+            swung_at = Some((b.objects.get(p0).panel.x, b.actors.get(actor).attack.hit_param));
+            break;
+        }
+    }
+    assert_eq!(swung_at, Some((3, 30)), "SwordMode must move to front column x=3 before swinging (hit_param=30)");
+
+    // 2. CannonBallMode: with target at (6, 1) and Navi at (1, 2), must move to (3, 1)
+    // (3 columns behind target in target's row) before throwing CannonBall.
+    let mut b2 = fight_with("ballmode");
+    let p0 = b2.player(0).unwrap();
+    let p1 = b2.player(1).unwrap();
+    let actor = b2.player_actor(0).unwrap();
+    let ball = b2.content.defs.chip_by_key("ball").unwrap();
+    b2.objects.get_mut(p0).panel = saito_battle::object::PanelPos { x: 1, y: 2 };
+    b2.objects.get_mut(p0).future_panel = saito_battle::object::PanelPos { x: 1, y: 2 };
+    b2.objects.get_mut(p1).panel = saito_battle::object::PanelPos { x: 6, y: 1 };
+    b2.objects.get_mut(p1).future_panel = saito_battle::object::PanelPos { x: 6, y: 1 };
+    let mut threw_at = None;
+    for _ in 0..180 {
+        step(&mut b2, 0, 0);
+        if b2.actors.get(actor).attack.chip == Some(ball) {
+            threw_at = Some((b2.objects.get(p0).panel.x, b2.objects.get(p0).panel.y));
+            break;
+        }
+    }
+    assert_eq!(threw_at, Some((3, 1)), "CannonBallMode must move to (target.x - 3*dir, target.y) before firing");
+}
+
+#[test]
+fn gutsman_operator_hammer_breaks_guard_and_rocks_stay_on_enemy_area() {
+    use saito_battle::collision::f1;
+    use saito_battle::kinds::player::panel_coordinates;
+
+    // 1. GutsMan operator hammer hitbox uses collision.breaking (BR4J 0x080B9A26: 0x04050601).
+    let mut b = stationary_target("gutsman");
+    let p0 = b.player(0).unwrap();
+    let p1 = b.player(1).unwrap();
+    for (r, x, y) in [(p0, 3u8, 2u8), (p1, 4u8, 2u8)] {
+        let o = b.objects.get_mut(r);
+        o.panel = saito_battle::object::PanelPos { x, y };
+        o.future_panel = o.panel;
+        let (px, py) = panel_coordinates(x, y);
+        o.pos.x = px;
+        o.pos.y = py;
+        b.update_collision_panels(r);
+    }
+    let hp_before = b.objects.get(p1).hp;
+    step(&mut b, keys::R, 0);
+    for _ in 0..220 {
+        let c1 = b.objects.get(p1).collision.unwrap();
+        b.collision.get_mut(c1).f1 |= f1::GUARD;
+        step(&mut b, 0, 0);
+        if b.objects.get(p1).hp < hp_before {
+            break;
+        }
+    }
+    assert!(b.objects.get(p1).hp < hp_before, "GutsMan operator hammer must break Guard (BR4J 0x080B9A26)");
+
+    // 2. Even if Tactics targets an own-side RockCube, GutsMan's operator quake falling
+    //    rocks target the opposing Navi + enemy panels only (BR4J 0x08097D4C).
+    let mut b2 = stationary_target("gutsman");
+    let p0 = b2.player(0).unwrap();
+    // Stand at (1, 2) so RockCube spawns on own panel (2, 2).
+    {
+        let o0 = b2.objects.get_mut(p0);
+        o0.panel = saito_battle::object::PanelPos { x: 1, y: 2 };
+        o0.future_panel = o0.panel;
+        let (px, py) = panel_coordinates(1, 2);
+        o0.pos.x = px;
+        o0.pos.y = py;
+        b2.update_collision_panels(p0);
+    }
+    let rockcube = b2.content.defs.chip_by_key("rockcube").unwrap();
+    b2.hands[0].push_real_op(rockcube, 0, 0, 0);
+    let mut own_cube = None;
+    for _ in 0..180 {
+        step(&mut b2, 0, 0);
+        if let Some(r) = b2.field.objects.slots[0..3].iter().flatten().copied().next() {
+            own_cube = Some(r);
+            break;
+        }
+    }
+    let own_cube = own_cube.expect("own RockCube obstacle");
+    assert!(b2.objects.get(own_cube).panel.x <= 3, "RockCube should be on own area");
+    // Wait for RockCube's time-freeze dimming to finish before pressing R.
+    for _ in 0..120 {
+        if !b2.is_dimmed() {
+            break;
+        }
+        step(&mut b2, 0, 0);
+    }
+    assert!(!b2.is_dimmed());
+    b2.real_op_tactics[0].target = Some(own_cube);
+
+    step(&mut b2, keys::R, 0);
+    assert_eq!(b2.real_op_hud[0].unwrap().stance, 1);
+    let mut rock_xs = Vec::new();
+    for _ in 0..300 {
+        step(&mut b2, 0, 0);
+        for r in b2.objects.in_order() {
+            if b2.local_kind_key(r) == "gutsman/rock" {
+                let x = b2.objects.get(r).panel.x;
+                if !rock_xs.contains(&(r, x)) {
+                    rock_xs.push((r, x));
+                }
+            }
+        }
+    }
+    assert_eq!(rock_xs.len(), 3, "GutsMan operator quake must spawn 3 falling rocks (BR4J 0x08097D4C)");
+    for &(_, x) in &rock_xs {
+        assert!(x >= 4, "GutsMan operator rocks must land only on enemy panels (x>=4), got x={x}");
+    }
+}
+
+#[test]
+fn real_op_confirm_and_shuffle_play_br4j_sfx() {
+    use saito_battle::SoundCue;
+    use saito_content_api::{AssetKind, keys::local};
+
+    let mut b = open_field();
+    let has_sound = |b: &Battle, expected: &str| {
+        b.sound_cues_for(0).iter().any(|c| match c {
+            SoundCue::Effect(id) => b.content.assets.name(AssetKind::Sound, id.0).is_some_and(|n| local(n) == expected),
+            _ => false,
+        })
+    };
+
+    // Normal chip confirm plays 0x1C2 (`real-op-chip`), not custom-ok (0x080).
+    step(&mut b, keys::A, 0);
+    assert!(has_sound(&b, "real-op-chip"), "A confirm must play real-op-chip (0x1C2)");
+    assert!(!has_sound(&b, "custom-ok"), "A confirm must not play custom-ok (0x080)");
+
+    // Press B to shuffle and verify shuffle ticks play 0x1D2 (`real-op-shuffle`).
+    b.sides[0].gauge = 0x1500;
+    step(&mut b, keys::B, 0);
+    let mut saw_shuffle = false;
+    for _ in 0..55 {
+        step(&mut b, 0, 0);
+        if has_sound(&b, "real-op-shuffle") {
+            saw_shuffle = true;
+            break;
+        }
+    }
+    assert!(saw_shuffle, "Shuffle ticks must play real-op-shuffle (0x1D2)");
+}
+
+#[test]
+fn exe45_redsun_and_bluemoon_use_br4j_fixed_damage() {
+    let b = open_field();
+    let redsun = b.content.defs.chip_by_key("redsun").expect("redsun");
+    let bluemoon = b.content.defs.chip_by_key("bluemoon").expect("bluemoon");
+
+    let rs_dmg = saito_battle::hand::chip_damage(&b, Some(redsun), 0);
+    let bm_dmg = saito_battle::hand::chip_damage(&b, Some(bluemoon), 0);
+    assert_eq!(rs_dmg, 300, "EXE4.5 RedSun deals fixed 300 damage (BR4J 0x0801ADD8)");
+    assert_eq!(bm_dmg, 400, "EXE4.5 BlueMoonRay deals fixed 400 damage (BR4J 0x0801AE10)");
 }

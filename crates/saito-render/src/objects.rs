@@ -760,27 +760,41 @@ pub(crate) fn queue_objects_with_masks<'a>(
         for r in draw_order(b, pool) {
             let o = b.objects.get(r);
             let is_combatant = b.round.alive_actors.iter().flatten().any(|slot| *slot == Some(r));
+            // Worn body layers attached to a combatant (Bass's cape/arms, FireMan's
+            // flame, KnightMan's ball, WindMan's swirl/rotors, AquaMan's spout,
+            // NumberMan's face, MetalMan's fist) must render alongside their owner
+            // during Tournament Intro hologram/pre-fight phases.
+            let combatant_layer_owner = o.related[0].filter(|&owner_ref| {
+                b.round.alive_actors.iter().flatten().any(|slot| *slot == Some(owner_ref)) && {
+                    let owner = b.objects.get(owner_ref);
+                    owner.related[1] == Some(r) || owner.second_overlay == Some(r)
+                }
+            });
             let classic_orb = (!hologram_phase && enhancements.classic_deletion_firework)
                 .then(|| classic_deletion_orb_override(b, o, b.objects.sprite(r)))
                 .flatten();
             // EXE4 tournament intro (`B4WE 0x0800FCFC` + `0x0800FD80`): during the
             // monochrome hologram phase (`intro_bits & 1 == 0`), only the combatant
-            // Navis' frozen frame-0 silhouettes are shown — barriers, auras, shadows,
-            // and other overlays are hidden, and Invis blinking is ignored.
+            // Navis and their worn body layers' frozen frame-0 silhouettes are shown —
+            // barriers, auras, shadows, and other overlays are hidden, and Invis
+            // blinking is ignored.
             if hologram_phase {
-                if !is_combatant || o.flags & flags::NO_SPRITE_UPDATE != 0 {
+                if (!is_combatant && combatant_layer_owner.is_none()) || o.flags & flags::NO_SPRITE_UPDATE != 0 {
                     continue;
                 }
             } else {
                 // S-235: With tournament intro enabled, keep both combatant Navis
-                // solidly visible until Round 1 enters real-time fighting (`battle_time > 0`)
-                // so opening StatusBug Invis cannot leak which side is invisible.
+                // (and their worn body layers) solidly visible until Round 1 enters
+                // real-time fighting (`battle_time > 0`) so opening StatusBug Invis
+                // cannot leak which side is invisible.
+                let invis_owner = if is_combatant { Some(r) } else { combatant_layer_owner };
                 let suppress_pre_fight_invis = pre_fight_tourney
-                    && is_combatant
-                    && o.collision.is_some_and(|c| {
-                        let f1 = b.collision.get(c).f1;
-                        f1 & saito_battle::collision::f1::INVISIBLE != 0
-                            && f1 & saito_battle::collision::f1::DEAD == 0
+                    && invis_owner.is_some_and(|owner_ref| {
+                        b.objects.get(owner_ref).collision.is_some_and(|c| {
+                            let f1 = b.collision.get(c).f1;
+                            f1 & saito_battle::collision::f1::INVISIBLE != 0
+                                && f1 & saito_battle::collision::f1::DEAD == 0
+                        })
                     });
                 // Objects whose sprite doesn't animate are culled to nothing
                 // (`sub_30061E8` gives them a one-point mask).

@@ -2712,11 +2712,20 @@ mod tests {
             index: barrier_num.index,
             tilesets: vec![Tiles { pixels: vec![1; 4 * Tiles::TILE] }],
             palette_sets: vec![vec![[0x7FFF; 16]]],
-            part_lists: vec![vec![
-                saito_assets::SpritePart { x: 0, y: 0, width: 8, height: 8, ..Default::default() },
-                saito_assets::SpritePart { x: 66, y: 0, width: 8, height: 8, ..Default::default() },
-            ]],
-            animations: vec![vec![SpriteFrame::default()]],
+            part_lists: vec![
+                vec![
+                    saito_assets::SpritePart { x: 0, y: 0, width: 8, height: 8, ..Default::default() },
+                    saito_assets::SpritePart { x: 66, y: 0, width: 8, height: 8, ..Default::default() },
+                ],
+                vec![
+                    saito_assets::SpritePart { x: 0, y: 0, width: 8, height: 8, ..Default::default() },
+                    saito_assets::SpritePart { x: 77, y: 0, width: 8, height: 8, ..Default::default() },
+                ],
+            ],
+            animations: vec![
+                vec![SpriteFrame { parts: 0, duration: 1, ..Default::default() }],
+                vec![SpriteFrame { parts: 1, duration: 1, ..Default::default() }],
+            ],
         };
         let mut sprites = vec![navi_sheet, barrier_sheet];
         sprites.sort_by_key(|s| (s.category, s.index));
@@ -2769,6 +2778,22 @@ mod tests {
         bs.id = Some(barrier_sprite_id);
         bs.started = true;
 
+        // Spawn a worn body layer attached to p1 (like Bass's cape/arms in owner.related[1]),
+        // using anim 1 (x=77). It must render during hologram_phase AND stay solid under
+        // pre-fight Invis suppression while non-worn barrier overlays stay hidden.
+        let cape = saito_battle::kinds::spawn(&mut b, barrier_kind, saito_content_api::SpawnAt::AfterCurrent, Vec3::default(), [0; 4]).unwrap();
+        {
+            let co = b.objects.get_mut(cape);
+            co.flags &= !saito_battle::object::flags::NO_SPRITE_UPDATE;
+            co.related[0] = Some(p1);
+            co.set_visible(false);
+        }
+        let cs = b.objects.sprite_mut(cape);
+        cs.id = Some(barrier_sprite_id);
+        cs.anim = 1;
+        cs.started = true;
+        b.objects.get_mut(p1).related[1] = Some(cape);
+
         let collect_parts = |b: &Battle| {
             let mut list = objects::SpriteList::default();
             let mut problems = Problems::default();
@@ -2777,30 +2802,35 @@ mod tests {
         };
 
         // 1. Hologram Grid phase: frozen at frame 0 (x = 120 + 11 = 131), never frame 1 (153),
-        //    ground shadow skipped, barrier overlay hidden (no x = 186), and Invis p1 stays solid.
+        //    ground shadow skipped, barrier overlay hidden (no x = 186), worn cape shown (x = 197),
+        //    and Invis p1 stays solid.
         b.tournament_intro = Some(TournamentIntro { phase: TournamentPhase::Grid, tick: 15, bg_fade: 0x100, seed: 42 });
         b.round.battle_time = 0;
         let holo = collect_parts(&b);
         assert_eq!(holo.iter().filter(|p| p.x == 120 + 11).count(), 2, "both Navis render frozen frame 0");
         assert!(!holo.iter().any(|p| p.x == 120 + 33), "Navis must not animate during hologram phase");
         assert!(!holo.iter().any(|p| p.x == 120 + 66), "FirstBarrier/overlays must be hidden during hologram phase");
+        assert!(holo.iter().any(|p| p.x == 120 + 77), "combatant worn layers (e.g. Bass cape/arms) must render during hologram phase");
 
         // 2. Flash phase (and pre-fight BANNER/CUSTOM while battle_time == 0):
-        //    real animated frame (x = 153) & barrier overlay (x = 186) appear, while Invis p1 stays solidly visible.
+        //    real animated frame (x = 153) & barrier overlay (x = 186) appear, while Invis p1 and its worn layer stay solidly visible.
         b.tournament_intro = Some(TournamentIntro { phase: TournamentPhase::Flash, tick: 4, bg_fade: 0x100, seed: 42 });
         let flash = collect_parts(&b);
         assert_eq!(flash.iter().filter(|p| p.x == 120 + 33).count(), 2, "Invis p1 stays solid during Flash");
         assert!(flash.iter().any(|p| p.x == 120 + 66), "barrier overlay materializes during Flash");
+        assert!(flash.iter().any(|p| p.x == 120 + 77), "Invis p1 worn layer stays solid during Flash");
 
         b.tournament_intro = None;
         b.round.battle_time = 0;
         let pre_fight = collect_parts(&b);
         assert_eq!(pre_fight.iter().filter(|p| p.x == 120 + 33).count(), 2, "Invis p1 stays solid before Round 1 fighting starts");
+        assert!(pre_fight.iter().any(|p| p.x == 120 + 77), "Invis p1 worn layer stays solid before Round 1 fighting starts");
 
-        // 3. Once Round 1 real-time fighting starts (battle_time >= 1), Invis p1 hides normally on off-blink ticks.
+        // 3. Once Round 1 real-time fighting starts (battle_time >= 1), Invis p1 and its worn layer hide normally on off-blink ticks.
         b.round.battle_time = 1;
         let fighting = collect_parts(&b);
         assert_eq!(fighting.iter().filter(|p| p.x == 120 + 33).count(), 1, "Invis p1 hides normally once fighting begins");
+        assert!(!fighting.iter().any(|p| p.x == 120 + 77), "Invis p1 worn layer hides normally once fighting begins");
     }
 
     /// S-350: On Fill Screen frames wider or taller than 240x160, an on-screen
