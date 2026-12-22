@@ -373,35 +373,34 @@ language = "en"
 
 [backgrounds]
 "acdc-net" = { name = "ACDC Area" }
-"acdc-net-dark" = { name = "ACDC Area (Dark)" }
+"acdc-square" = { name = "ACDC Square" }
 "lan-hp" = { name = "Lan's HP" }
-"school-comp" = { name = "School Comp" }
+"yais-hp" = { name = "Yai's HP" }
+"principals-pc" = { name = "Principal's PC" }
+"zoo-comp" = { name = "Zoo Comp 1" }
+"hospital-comp" = { name = "Hospital Comp" }
+"tamakos-hp" = { name = "Tamako's HP" }
+"dexs-hp" = { name = "Dex's HP" }
+"hospital-comp-2" = { name = "Hospital Comp 2" }
+"comp" = { name = "Comp" }
+"breeder-comp-1" = { name = "Virus Breeder 1" }
+"breeder-comp-2" = { name = "Virus Breeder 2" }
 "sci-lab-net" = { name = "SciLab Area" }
+"mayls-hp" = { name = "Mayl's HP" }
+"undernet" = { name = "Undernet" }
+"www-comp-1" = { name = "WWW Comp 1" }
+"www-comp-2" = { name = "WWW Comp 2" }
+"www-comp-3" = { name = "WWW Comp 3" }
+"www-comp-4" = { name = "WWW Comp 4" }
+"alpha-core" = { name = "Alpha's Comp" }
+"secret-area" = { name = "Secret Area" }
+"hadess-isle" = { name = "Hades Isle" }
 "yoka-net" = { name = "Yoka Area" }
 "beach-net" = { name = "Beach Area" }
-"zoo-comp" = { name = "Zoo Comp" }
-"inn-comp" = { name = "Inn Comp" }
-"yoka-net-alt" = { name = "Yoka Area (Alt)" }
-"hospital-comp" = { name = "Hospital Comp" }
-"n1-grand-prix" = { name = "N1 Grand Prix" }
-"n1-grand-prix-alt" = { name = "N1 Grand Prix Finals" }
-"hadess-isle" = { name = "Hades Isle" }
-"hadess-isle-alt" = { name = "Hades Isle Deep" }
-"www-comp" = { name = "WWW Comp" }
-"undernet" = { name = "Undernet" }
-"undernet-1" = { name = "Undernet 1" }
-"undernet-2" = { name = "Undernet 2" }
-"undernet-3" = { name = "Undernet 3" }
-"undernet-4" = { name = "Undernet 4" }
-"alpha-core" = { name = "Alpha Core" }
-"alpha-final" = { name = "Alpha Final" }
-"secret-area" = { name = "Secret Area" }
-"generic-comp" = { name = "Cyberworld" }
-"serenade-area" = { name = "Serenade's Domain" }
-"yoka-net-2" = { name = "Yoka Area 2" }
-"yoka-net-3" = { name = "Yoka Area 3" }
-"yoka-net-4" = { name = "Yoka Area 4" }
-"alpha-core-fast" = { name = "Alpha Core (Fast)" }
+"zoo-comp-2" = { name = "Zoo Comp 2" }
+"zoo-comp-3" = { name = "Zoo Comp 3" }
+"zoo-comp-4" = { name = "Zoo Comp 4" }
+"alpha-core-fast" = { name = "Alpha's Comp (Fast)" }
 
 [navicust_programs]
 "sprarmor" = { name = "SprArmor", description = "Prevents flinching\nfrom enemy attacks" }
@@ -563,7 +562,7 @@ language = "en"
 "banner.program-advance" = "PROGRAM ADVANCE"
 "pause" = "PAUSE"
 "waiting" = "CUSTOMIZING..."
-"gauge.custom" = "CUSTOM"
+"gauge.custom" = "·CUSTOM·"
 "gauge.l-or-r" = "L or R"
 "turn-limit" = "FINAL TURN"
 "pictures.ok.title" = "NO DATA\nSELECTED"

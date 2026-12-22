@@ -487,3 +487,12 @@ msgstr "平 {}–{} · 逃脱"
 
 msgid "Escaped · {}–{}"
 msgstr "逃脱 · {}–{}"
+
+msgid "Auto Charge: P1 · P2"
+msgstr "自动连蓄：P1 · P2"
+
+msgid "Auto Charge: P1"
+msgstr "自动连蓄：P1"
+
+msgid "Auto Charge: P2"
+msgstr "自动连蓄：P2"

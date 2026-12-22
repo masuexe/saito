@@ -1,8 +1,6 @@
 --!strict
--- GunSol1, GunSol2, GunSol3 and GunSolEX (EXE4 chips 0x020 to 0x022 and 0x0DB; their records at 0x080197EC + n * 0x2C):
--- EXE4's GunSol (./gunsol, action 0x58, its variants 0 to 3): a sun beam that drains the column two panels ahead while
--- A is held, more in the sun, for 60, 90 or 120 ticks; GunSolEX's the column past it too, for 120.
--- Their records are written by tools/exe4/gen_content.py (bn6battle-verify) from the EXE4 ROMs.
+-- BR4J 080B7318: 60, 90, 120 and 120 ticks of sunlight two panels ahead.
+-- GunSolEX also covers the next column.
 
 local gunsol = require("@self/gunsol")
 local regions = require("@exelib/regions")

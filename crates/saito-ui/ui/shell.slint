@@ -310,6 +310,7 @@ export global Shell {
     // downloaded.
     in property <bool> no-games;
     in property <bool> oss-enabled;
+    in property <bool> exe45-enabled;
     in property <bool> extra-buttons;
     in property <bool> no-content;
     in property <bool> unpublished;
@@ -349,6 +350,7 @@ export global Shell {
     in property <[InputHistoryItem]> battle-input-history;
     // The battle's music a player picks (Practice): its list's first choice, each round's background's music; the
     // rest are the games' battle themes, which the content names.
+    out property <string> arranged-music: @tr("By background (random arrangement)");
     out property <string> background-music: @tr("By background");
     // The connection's corner: shown online; its bars (0 to 4), the round trip in ms, and the seconds the link
     // has been down while it is (-1: it is up).
@@ -985,7 +987,7 @@ export global Errors {
     public pure function gp-choose() -> string { return @tr("Choose file"); }
     public pure function gp-cancel() -> string { return @tr("Cancel"); }
     public pure function choose-oss() -> string {
-        return I18n.upper(@tr("OSS (.nds)"));
+        return I18n.upper(@tr("EXEOSS (.nds)"));
     }
     public pure function choose-folder() -> string {
         return I18n.upper(@tr("Choose folder"));

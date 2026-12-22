@@ -1228,6 +1228,19 @@ impl Player {
         self.ds_voices.set_sea_step_cry(on);
     }
 
+    /// Update EXE4.5 Real Operation Auto Charge bits on live Practice play without restarting
+    /// the current battle, while replacing the stored set so subsequent restarts keep them.
+    pub fn set_real_op_auto_charge(&mut self, set: saito_match::Set) -> bool {
+        let session = &mut self.session;
+        let Some(live) = session.driver.live_mut().filter(|_| session.recorder.is_none()) else { return false };
+        const MASK: u32 = saito_battle::setup::effects::REAL_OP_AUTO_CHARGE_P1
+            | saito_battle::setup::effects::REAL_OP_AUTO_CHARGE_P2;
+        let bits = set.first().settings.effects & MASK;
+        session.battle.setup.settings.effects = (session.battle.setup.settings.effects & !MASK) | bits;
+        live.play_set(set);
+        true
+    }
+
     /// Live play's set on other backgrounds (a training session's
     /// Background changed): `set` is the one it plays from now, the same
     /// as the one playing but for its rounds' backgrounds. The battle goes
@@ -1309,6 +1322,7 @@ impl Player {
         self.renderer.set_tactics_distance_preview(self.tactics_input.distance_preview());
         self.renderer.set_tactics_target_preview(self.tactics_input.target_preview());
         self.renderer.set_tactics_prompt_preview(self.tactics_input.prompt_preview());
+        self.renderer.set_tactics_chip_preview(self.tactics_input.chip_preview());
         let frame = self.renderer.render(&self.session.battle, self.session.driver.layers());
         self.tactics_input.mark_rendered(&mut self.pointer);
         frame
@@ -1621,6 +1635,12 @@ mod tests {
         // A solid arrow in all three animation frames for pixel assertions.
         menu.target_cursor.pixels = vec![1; 3 * 4 * 64];
         menu.distance_cursor.pixels = vec![1; 3 * 4 * 64];
+        menu.chip_card_tiles.pixels = vec![1; 64];
+        menu.chip_card_map = vec![
+            saito_assets::MapEntry { tile: 0, hflip: false, vflip: false, palette: 0 };
+            saito_assets::TacticsScreen::CHIP_CARD_COLS * saito_assets::TacticsScreen::CHIP_CARD_ROWS
+        ];
+        menu.chip_card_palettes = [[0, 0x3DEF, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]; 3];
         menu.obj_palette[1] = 0x51AF;
         assets.hud.tactics = Some(menu);
         let mut renderer = Renderer::new(Arc::new(assets));
@@ -1681,6 +1701,98 @@ mod tests {
             p.point(event(Up, 80.0));
             wait_for_tactics(&mut p, TacticsPhase::Target);
             assert_eq!(p.battle().real_op_hud[0].unwrap().slots, hand.slots);
+        }
+    }
+
+    #[test]
+    fn tactics_chip_info_jumps_directly_and_clicks_arrows() {
+        use crate::pointer::{PointerButton, PointerEvent, PointerKind::*};
+        use saito_battle::tactics::TacticsPhase;
+        use saito_render::tactics::Choice;
+
+        let click = |p: &mut Player, x, y| {
+            for kind in [Down, Up] {
+                p.point(PointerEvent { kind, button: PointerButton::Primary, x, y });
+            }
+        };
+        let arrow_hit = |p: &mut Player, goal: u8| {
+            p.renderer()
+                .tactics_targets()
+                .iter()
+                .find_map(|&(c, r)| (c == Choice::Chip(goal) && r.y < 144).then_some(r))
+        };
+
+        for delay in [0, 3] {
+            let mut p = operation_player(delay);
+            wait_for_tactics(&mut p, TacticsPhase::Target);
+            assert_eq!(p.battle().real_op_hud[0].unwrap().cursor, 0);
+
+            // In 320x200 (CENTER origin = (40, 20)), slot `s` card occupies x = 40 + s * 80 .. +80, y = 28..164.
+            let card_slots = |p: &mut Player| {
+                let frame = p.frame();
+                (0..3usize)
+                    .filter(|&s| frame.pixels[60 * frame.size.width + 40 + s * 80 + 4] == 0x3DEF)
+                    .collect::<Vec<_>>()
+            };
+
+            // Click slot 1 directly from Target (while cursor is on slot 0): every rendered
+            // ChipInfo frame must already show slot 1 — never flashing slot 0 first.
+            click(&mut p, 160.0, 192.0);
+            let mut saw_chip_info = false;
+            for _ in 0..40 {
+                assert!(p.tick(0));
+                if matches!(p.local_tactics().map(|s| s.phase), Some(TacticsPhase::ChipInfo { .. })) {
+                    saw_chip_info = true;
+                    assert_eq!(card_slots(&mut p), [1], "must not flash slot 0 before landing on slot 1");
+                }
+                if p.local_tactics().is_some_and(|s| s.phase == TacticsPhase::ChipInfo { slot: 1, return_to_target: true }) {
+                    break;
+                }
+            }
+            assert!(saw_chip_info);
+            assert_eq!(p.local_tactics().unwrap().phase, TacticsPhase::ChipInfo { slot: 1, return_to_target: true });
+            p.frame();
+
+            // Clicking inside the cartridge card itself (outside the arrows) shows arrow cursor and does not close.
+            p.point(PointerEvent { kind: Moved, button: PointerButton::Primary, x: 160.0, y: 80.0 });
+            assert!(!p.pointer_on_target());
+            click(&mut p, 160.0, 80.0);
+            for _ in 0..8 {
+                assert!(p.tick(0));
+            }
+            assert_eq!(p.local_tactics().unwrap().phase, TacticsPhase::ChipInfo { slot: 1, return_to_target: true });
+
+            // Slot 1 has both left (slot 0) and right (slot 2) card arrows.
+            let right_arrow = arrow_hit(&mut p, 2).expect("right arrow on slot 1");
+            let left_arrow = arrow_hit(&mut p, 0).expect("left arrow on slot 1");
+            assert!(right_arrow.x > left_arrow.x);
+
+            // Click right arrow -> switches to slot 2 immediately on preview and settles on slot 2.
+            click(&mut p, (right_arrow.x + right_arrow.w / 2) as f32, (right_arrow.y + right_arrow.h / 2) as f32);
+            wait_for_tactics(&mut p, TacticsPhase::ChipInfo { slot: 2, return_to_target: true });
+            assert_eq!(card_slots(&mut p), [2]);
+            assert!(arrow_hit(&mut p, 1).is_some());
+            assert!(arrow_hit(&mut p, 0).is_none());
+
+            // Click left arrow twice -> slot 1 -> slot 0.
+            let left = arrow_hit(&mut p, 1).expect("left arrow on slot 2");
+            click(&mut p, (left.x + left.w / 2) as f32, (left.y + left.h / 2) as f32);
+            wait_for_tactics(&mut p, TacticsPhase::ChipInfo { slot: 1, return_to_target: true });
+            let left = arrow_hit(&mut p, 0).expect("left arrow on slot 1");
+            click(&mut p, (left.x + left.w / 2) as f32, (left.y + left.h / 2) as f32);
+            wait_for_tactics(&mut p, TacticsPhase::ChipInfo { slot: 0, return_to_target: true });
+            assert!(arrow_hit(&mut p, 1).is_some());
+            assert!(arrow_hit(&mut p, 2).is_none());
+
+            // With middle slot 1 empty, slot 0's right arrow jumps straight to slot 2 and back.
+            p.session.battle.real_op_hud[0].as_mut().unwrap().slots[1] = None;
+            p.frame();
+            let right = arrow_hit(&mut p, 2).expect("right arrow skips empty slot 1");
+            click(&mut p, (right.x + right.w / 2) as f32, (right.y + right.h / 2) as f32);
+            wait_for_tactics(&mut p, TacticsPhase::ChipInfo { slot: 2, return_to_target: true });
+            let left = arrow_hit(&mut p, 0).expect("left arrow skips empty slot 1");
+            click(&mut p, (left.x + left.w / 2) as f32, (left.y + left.h / 2) as f32);
+            wait_for_tactics(&mut p, TacticsPhase::ChipInfo { slot: 0, return_to_target: true });
         }
     }
 
@@ -2294,14 +2406,23 @@ mod tests {
         }
         assert_eq!(p.local_tactics().unwrap().phase, TacticsPhase::Target);
 
-        // OpponentPrompt: system back selects No (Waiting) and exits when opponent finishes.
+        // OpponentPrompt: system back selects No (PromptClosing -> Waiting) and exits when opponent finishes.
         let mut p = operation_bar(0);
         p.session.battle.tactics = Some(TacticsScreenState::open(&p.session.battle, 0b1100));
         p.session.battle.fight.state = saito_battle::battle::fight::TACTICS;
+        assert_eq!(p.local_tactics().map(|s| s.phase), Some(TacticsPhase::PromptOpening));
+        for _ in 0..saito_battle::tactics::PROMPT_ANIM_TICKS {
+            assert!(p.tick(0));
+        }
         assert!(matches!(p.local_tactics().map(|s| s.phase), Some(TacticsPhase::OpponentPrompt { .. })));
         assert_eq!(p.tactics_back_state(), TacticsBack::Back);
         assert!(p.press_tactics_back());
         assert!(p.tick(0));
+        assert_eq!(p.local_tactics().map(|s| s.phase), Some(TacticsPhase::PromptClosing { to_target: false }));
+        assert_eq!(p.tactics_back_state(), TacticsBack::Unhandled);
+        for _ in 0..saito_battle::tactics::PROMPT_ANIM_TICKS {
+            assert!(p.tick(0));
+        }
         assert_eq!(p.local_tactics().map(|s| s.phase), Some(TacticsPhase::Waiting));
         assert_eq!(p.tactics_back_state(), TacticsBack::Unhandled);
     }
@@ -2325,6 +2446,9 @@ mod tests {
             let mut p = operation_bar(delay);
             p.session.battle.tactics = Some(TacticsScreenState::open(&p.session.battle, 0b1100));
             p.session.battle.fight.state = saito_battle::battle::fight::TACTICS;
+            for _ in 0..saito_battle::tactics::PROMPT_ANIM_TICKS {
+                assert!(p.tick(0));
+            }
             p.frame();
             assert!(p.takes_pointer());
             assert_eq!(p.local_tactics().map(|s| s.phase), Some(TacticsPhase::OpponentPrompt { choice: 0 }));
@@ -3094,5 +3218,43 @@ mod tests {
         } else {
             keys::A
         }
+    }
+
+    #[test]
+    fn set_real_op_auto_charge_updates_live_without_restarting() {
+        use saito_battle::setup::effects::REAL_OP_AUTO_CHARGE_P1;
+
+        let content = testing::content();
+        let graphics = crate::testing::graphics(&content, 0x001F);
+        let settings_off = saito_battle::BattleSettings::on(&content, content.stage_by_key(testing::LINK_BATTLE));
+        let mut settings_on = settings_off;
+        settings_on.effects |= REAL_OP_AUTO_CHARGE_P1;
+        let folder = folder_of(&content, &[("gundels3", 13)]);
+        let setup_off = live_setup(&content, settings_off, [folder, folder], "falzar", 1);
+        let setup_on = live_setup(&content, settings_on, [folder, folder], "falzar", 1);
+        let set_off = saito_match::Set::new(content.clone(), setup_off, [folder, folder]);
+        let set_on = saito_match::Set::new(content.clone(), setup_on, [folder, folder]);
+
+        let mut player = Player::with(Renderer::with_graphics(graphics.game_graphics()), None, None, Box::new(LivePlayer::new(set_off.clone())));
+        for _ in 0..30 {
+            assert!(player.tick(0));
+        }
+        let ticks_before = player.ticks();
+        assert_eq!(player.battle().setup.settings.effects & REAL_OP_AUTO_CHARGE_P1, 0);
+
+        assert!(player.set_real_op_auto_charge(set_on));
+        assert_eq!(player.ticks(), ticks_before, "toggling must not restart the battle");
+        assert_ne!(player.battle().setup.settings.effects & REAL_OP_AUTO_CHARGE_P1, 0, "effect bit applies immediately");
+
+        assert!(player.restart());
+        assert_ne!(player.battle().setup.settings.effects & REAL_OP_AUTO_CHARGE_P1, 0, "stored set preserves effect bit across restart");
+
+        for _ in 0..10 {
+            assert!(player.tick(0));
+        }
+        let ticks_after = player.ticks();
+        assert!(player.set_real_op_auto_charge(set_off));
+        assert_eq!(player.ticks(), ticks_after, "disabling must not restart the battle");
+        assert_eq!(player.battle().setup.settings.effects & REAL_OP_AUTO_CHARGE_P1, 0, "effect bit clears immediately");
     }
 }

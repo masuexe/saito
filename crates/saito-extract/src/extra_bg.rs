@@ -67,17 +67,17 @@ pub const EXE45_BACKGROUNDS: &[ExtraBackgroundSpec] = &[
     ExtraBackgroundSpec { id: 34, key: "tournament-gold", music: "tournament-battle" },
 ];
 
-/// Complete EXE1 (BN1) battle background catalog (17 entries, Area `0xF0` IDs `0..=16`).
+/// Complete EXE1 (BN1) battle background catalog (17 entries, Area `0xF0` IDs `0..=16`, AREE `0x0800468C`).
 pub const EXE1_BACKGROUNDS: &[ExtraBackgroundSpec] = &[
-    ExtraBackgroundSpec { id: 0, key: "comp", music: "operation" },
-    ExtraBackgroundSpec { id: 1, key: "school-comp", music: "operation" },
+    ExtraBackgroundSpec { id: 0, key: "school-comp", music: "operation" },
+    ExtraBackgroundSpec { id: 1, key: "oven-comp", music: "operation" },
     ExtraBackgroundSpec { id: 2, key: "waterworks-comp", music: "operation" },
     ExtraBackgroundSpec { id: 3, key: "traffic-comp", music: "operation" },
     ExtraBackgroundSpec { id: 4, key: "power-plant-comp", music: "operation" },
     ExtraBackgroundSpec { id: 5, key: "www-comp", music: "net-battle" },
     ExtraBackgroundSpec { id: 6, key: "internet", music: "operation" },
-    ExtraBackgroundSpec { id: 7, key: "lans-pc", music: "operation" },
-    ExtraBackgroundSpec { id: 8, key: "dexs-pc", music: "operation" },
+    ExtraBackgroundSpec { id: 7, key: "small-comp", music: "operation" },
+    ExtraBackgroundSpec { id: 8, key: "lans-pc", music: "operation" },
     ExtraBackgroundSpec { id: 9, key: "mayls-pc", music: "operation" },
     ExtraBackgroundSpec { id: 10, key: "yais-pc", music: "operation" },
     ExtraBackgroundSpec { id: 11, key: "sals-comp", music: "net-battle" },
@@ -88,9 +88,9 @@ pub const EXE1_BACKGROUNDS: &[ExtraBackgroundSpec] = &[
     ExtraBackgroundSpec { id: 16, key: "rocket-comp", music: "final-battle" },
 ];
 
-/// Complete EXE2 (BN2) battle background catalog (33 entries, Area `0xF0` IDs `0..=32`).
+/// Complete EXE2 (BN2) battle background catalog (33 entries, Area `0xF0` IDs `0..=32`, AE2E `0x08004458`).
 pub const EXE2_BACKGROUNDS: &[ExtraBackgroundSpec] = &[
-    ExtraBackgroundSpec { id: 0, key: "comp", music: "virus-battle" },
+    ExtraBackgroundSpec { id: 0, key: "den-area", music: "virus-battle" },
     ExtraBackgroundSpec { id: 1, key: "gas-comp", music: "virus-battle" },
     ExtraBackgroundSpec { id: 2, key: "bomb-comp", music: "virus-battle" },
     ExtraBackgroundSpec { id: 3, key: "mother-comp", music: "virus-battle" },
@@ -101,61 +101,60 @@ pub const EXE2_BACKGROUNDS: &[ExtraBackgroundSpec] = &[
     ExtraBackgroundSpec { id: 8, key: "airplane-comp", music: "virus-battle" },
     ExtraBackgroundSpec { id: 9, key: "lans-hp", music: "virus-battle" },
     ExtraBackgroundSpec { id: 10, key: "mayls-hp", music: "virus-battle" },
-    ExtraBackgroundSpec { id: 11, key: "yais-hp", music: "virus-battle" },
-    ExtraBackgroundSpec { id: 12, key: "dexs-hp", music: "virus-battle" },
+    ExtraBackgroundSpec { id: 11, key: "dexs-hp", music: "virus-battle" },
+    ExtraBackgroundSpec { id: 12, key: "yais-hp", music: "virus-battle" },
     ExtraBackgroundSpec { id: 13, key: "ribittas-comp", music: "boss-battle" },
     ExtraBackgroundSpec { id: 14, key: "stereo-comp", music: "virus-battle" },
-    ExtraBackgroundSpec { id: 15, key: "vase-comp", music: "boss-battle" },
-    ExtraBackgroundSpec { id: 16, key: "official-square", music: "virus-battle" },
-    ExtraBackgroundSpec { id: 17, key: "official-comp", music: "virus-battle" },
-    ExtraBackgroundSpec { id: 18, key: "den-area", music: "virus-battle" },
-    ExtraBackgroundSpec { id: 19, key: "koto-area", music: "virus-battle" },
-    ExtraBackgroundSpec { id: 20, key: "koto-undernet", music: "virus-battle" },
+    ExtraBackgroundSpec { id: 15, key: "millions-bag", music: "boss-battle" },
+    ExtraBackgroundSpec { id: 16, key: "comp", music: "virus-battle" },
+    ExtraBackgroundSpec { id: 17, key: "den-square", music: "virus-battle" },
+    ExtraBackgroundSpec { id: 18, key: "koto-area", music: "virus-battle" },
+    ExtraBackgroundSpec { id: 19, key: "koto-square", music: "virus-battle" },
+    ExtraBackgroundSpec { id: 20, key: "koto-square-2", music: "virus-battle" },
     ExtraBackgroundSpec { id: 21, key: "yumland-area", music: "virus-battle" },
-    ExtraBackgroundSpec { id: 22, key: "netopia-area", music: "virus-battle" },
-    ExtraBackgroundSpec { id: 23, key: "undernet", music: "virus-battle" },
-    ExtraBackgroundSpec { id: 24, key: "netopia-square", music: "virus-battle" },
-    ExtraBackgroundSpec { id: 25, key: "den-square", music: "virus-battle" },
-    ExtraBackgroundSpec { id: 26, key: "apart-comp", music: "virus-battle" },
-    ExtraBackgroundSpec { id: 27, key: "under-square", music: "boss-battle" },
+    ExtraBackgroundSpec { id: 22, key: "yumland-square", music: "virus-battle" },
+    ExtraBackgroundSpec { id: 23, key: "treasure-room", music: "virus-battle" },
+    ExtraBackgroundSpec { id: 24, key: "netopia-area", music: "virus-battle" },
+    ExtraBackgroundSpec { id: 25, key: "netopia-square", music: "virus-battle" },
+    ExtraBackgroundSpec { id: 26, key: "undernet", music: "virus-battle" },
+    ExtraBackgroundSpec { id: 27, key: "apart-comp", music: "virus-battle" },
     ExtraBackgroundSpec { id: 28, key: "gospel-server", music: "boss-battle" },
-    ExtraBackgroundSpec { id: 29, key: "gospel-server-dark", music: "boss-battle" },
-    ExtraBackgroundSpec { id: 30, key: "bug-comp", music: "boss-battle" },
+    ExtraBackgroundSpec { id: 29, key: "gospel-hq", music: "boss-battle" },
+    ExtraBackgroundSpec { id: 30, key: "under-square", music: "boss-battle" },
     ExtraBackgroundSpec { id: 31, key: "www-area", music: "boss-battle" },
     ExtraBackgroundSpec { id: 32, key: "gospel-core", music: "final-battle" },
 ];
 
-/// Complete EXE3 (BN3) battle background catalog (30 entries, Area `0xF0` IDs `0..=29`).
+/// Complete EXE3 (BN3) battle background catalog (30 entries, Area `0xF0` IDs `0..=29`, A6BE `0x08004E2A`).
 pub const EXE3_BACKGROUNDS: &[ExtraBackgroundSpec] = &[
     ExtraBackgroundSpec { id: 0, key: "acdc-net", music: "virus-battle" },
-    ExtraBackgroundSpec { id: 1, key: "acdc-net-dark", music: "virus-battle" },
+    ExtraBackgroundSpec { id: 1, key: "acdc-square", music: "virus-battle" },
     ExtraBackgroundSpec { id: 2, key: "lan-hp", music: "virus-battle" },
-    ExtraBackgroundSpec { id: 3, key: "school-comp", music: "virus-battle" },
-    ExtraBackgroundSpec { id: 4, key: "sci-lab-net", music: "virus-battle" },
-    ExtraBackgroundSpec { id: 5, key: "yoka-net", music: "virus-battle" },
-    ExtraBackgroundSpec { id: 6, key: "beach-net", music: "virus-battle" },
-    ExtraBackgroundSpec { id: 7, key: "zoo-comp", music: "virus-battle" },
-    ExtraBackgroundSpec { id: 8, key: "inn-comp", music: "virus-battle" },
-    ExtraBackgroundSpec { id: 9, key: "yoka-net-alt", music: "virus-battle" },
-    ExtraBackgroundSpec { id: 10, key: "hospital-comp", music: "virus-battle" },
-    ExtraBackgroundSpec { id: 11, key: "n1-grand-prix", music: "tournament-battle" },
-    ExtraBackgroundSpec { id: 12, key: "n1-grand-prix-alt", music: "tournament-battle" },
-    ExtraBackgroundSpec { id: 13, key: "hadess-isle", music: "boss-battle" },
-    ExtraBackgroundSpec { id: 14, key: "hadess-isle-alt", music: "boss-battle" },
-    ExtraBackgroundSpec { id: 15, key: "www-comp", music: "boss-battle" },
+    ExtraBackgroundSpec { id: 3, key: "yais-hp", music: "virus-battle" },
+    ExtraBackgroundSpec { id: 4, key: "principals-pc", music: "virus-battle" },
+    ExtraBackgroundSpec { id: 5, key: "zoo-comp", music: "virus-battle" },
+    ExtraBackgroundSpec { id: 6, key: "hospital-comp", music: "virus-battle" },
+    ExtraBackgroundSpec { id: 7, key: "tamakos-hp", music: "virus-battle" },
+    ExtraBackgroundSpec { id: 8, key: "dexs-hp", music: "virus-battle" },
+    ExtraBackgroundSpec { id: 9, key: "hospital-comp-2", music: "virus-battle" },
+    ExtraBackgroundSpec { id: 10, key: "comp", music: "virus-battle" },
+    ExtraBackgroundSpec { id: 11, key: "breeder-comp-1", music: "virus-battle" },
+    ExtraBackgroundSpec { id: 12, key: "breeder-comp-2", music: "virus-battle" },
+    ExtraBackgroundSpec { id: 13, key: "sci-lab-net", music: "virus-battle" },
+    ExtraBackgroundSpec { id: 15, key: "mayls-hp", music: "virus-battle" },
     ExtraBackgroundSpec { id: 16, key: "undernet", music: "virus-battle" },
-    ExtraBackgroundSpec { id: 17, key: "undernet-1", music: "virus-battle" },
-    ExtraBackgroundSpec { id: 18, key: "undernet-2", music: "virus-battle" },
-    ExtraBackgroundSpec { id: 19, key: "undernet-3", music: "virus-battle" },
-    ExtraBackgroundSpec { id: 20, key: "undernet-4", music: "virus-battle" },
+    ExtraBackgroundSpec { id: 17, key: "www-comp-1", music: "boss-battle" },
+    ExtraBackgroundSpec { id: 18, key: "www-comp-2", music: "boss-battle" },
+    ExtraBackgroundSpec { id: 19, key: "www-comp-3", music: "boss-battle" },
+    ExtraBackgroundSpec { id: 20, key: "www-comp-4", music: "boss-battle" },
     ExtraBackgroundSpec { id: 21, key: "alpha-core", music: "final-battle" },
-    ExtraBackgroundSpec { id: 22, key: "alpha-final", music: "final-battle" },
-    ExtraBackgroundSpec { id: 23, key: "secret-area", music: "boss-battle" },
-    ExtraBackgroundSpec { id: 24, key: "generic-comp", music: "virus-battle" },
-    ExtraBackgroundSpec { id: 25, key: "serenade-area", music: "boss-battle" },
-    ExtraBackgroundSpec { id: 26, key: "yoka-net-2", music: "virus-battle" },
-    ExtraBackgroundSpec { id: 27, key: "yoka-net-3", music: "virus-battle" },
-    ExtraBackgroundSpec { id: 28, key: "yoka-net-4", music: "virus-battle" },
+    ExtraBackgroundSpec { id: 22, key: "secret-area", music: "boss-battle" },
+    ExtraBackgroundSpec { id: 23, key: "hadess-isle", music: "tournament-battle" },
+    ExtraBackgroundSpec { id: 24, key: "yoka-net", music: "virus-battle" },
+    ExtraBackgroundSpec { id: 25, key: "beach-net", music: "virus-battle" },
+    ExtraBackgroundSpec { id: 26, key: "zoo-comp-2", music: "virus-battle" },
+    ExtraBackgroundSpec { id: 27, key: "zoo-comp-3", music: "virus-battle" },
+    ExtraBackgroundSpec { id: 28, key: "zoo-comp-4", music: "virus-battle" },
     ExtraBackgroundSpec { id: 29, key: "alpha-core-fast", music: "final-battle" },
 ];
 
@@ -680,7 +679,7 @@ mod tests {
         assert_eq!(EXEGP_BACKGROUNDS.iter().map(|b| b.id).collect::<Vec<_>>(), [16, 31, 56]);
         assert_eq!(EXE1_BACKGROUNDS.len(), 17);
         assert_eq!(EXE2_BACKGROUNDS.len(), 33);
-        assert_eq!(EXE3_BACKGROUNDS.len(), 30);
+        assert_eq!(EXE3_BACKGROUNDS.len(), 29);
         assert_eq!(EXE45_BACKGROUNDS.iter().map(|b| b.id).collect::<Vec<_>>(), [27, 28, 29, 30, 32, 33, 34]);
     }
 
@@ -728,11 +727,11 @@ mod tests {
             if game == "exe1" {
                 assert_eq!(bgs["internet"].scroll, (-8, -4));
                 assert_eq!(bgs["rocket-comp"].scroll, (-32, 0));
-                assert!(!bgs["school-comp"].anims.is_empty());
+                assert!(!bgs["oven-comp"].anims.is_empty());
                 assert!(!bgs["power-plant-comp"].anims.is_empty());
             } else if game == "exe2" {
-                assert_eq!(bgs["den-area"].scroll, (-8, -4));
-                assert_eq!(bgs["under-square"].scroll, (0, -4));
+                assert_eq!(bgs["koto-area"].scroll, (-8, -4));
+                assert_eq!(bgs["apart-comp"].scroll, (0, -4));
                 assert_eq!(bgs["gospel-core"].scroll, (0, 32));
                 assert_eq!(bgs["gospel-core"].anims.len(), 3);
             } else if game == "exe45" {

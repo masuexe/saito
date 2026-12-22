@@ -209,8 +209,8 @@ pub struct CustomLayout {
     /// The cursor over OK (a button's is its own: `ButtonPictures::cursor`).
     pub ok_cursor: CursorPlace,
     /// Where the Regular chip's frame is drawn, a 32x32 sprite around the
-    /// first slot (EXE6's `sub_802899C` and EXE5's: (2, 100); EXE4's
-    /// 0x0801EF28: (1, 100)).
+    /// first slot ((2, 100) in EXE1–3, EXE5, EXE6, and corrected from EXE4's
+    /// off-by-one 0x0801EF28 `(1, 100)`).
     pub regular: (i16, i16),
     /// Where the screen lays the picked column's cells on the window's map
     /// (EXE6's `sub_8029CD4`): its two columns (the second's cells flipped)

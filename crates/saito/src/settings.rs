@@ -784,6 +784,8 @@ pub struct Settings {
     pub quick_shout_tier: u8,
     /// Whether Modern Mode one-button commands are enabled locally in Practice / Allowed rooms (default `false` = Classic).
     pub modern_enabled: bool,
+    /// Whether EXE4.5 Real Operation Auto Charge is enabled locally in Practice / Allowed rooms (default `false`).
+    pub real_op_auto_charge_enabled: bool,
     /// Selected Modern Mode preset ID per game key (e.g. `"exe3"` -> `"exe3/varswrd-elemsonic"`).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub modern_presets: BTreeMap<String, String>,
@@ -930,6 +932,7 @@ impl Default for Settings {
             mic_sensitivity: 1.0,
             quick_shout_tier: 3,
             modern_enabled: false,
+            real_op_auto_charge_enabled: false,
             modern_presets: BTreeMap::new(),
             pad: BTreeMap::new(),
             remembered: BTreeMap::new(),
@@ -1545,6 +1548,7 @@ mod tests {
     fn modern_settings_default_and_roundtrip() {
         let legacy: Settings = toml::from_str("music = 60\n").unwrap();
         assert!(!legacy.modern_enabled, "Modern Mode must default to off (Classic)");
+        assert!(!legacy.real_op_auto_charge_enabled, "EXE4.5 Auto Charge must default to off");
         assert!(legacy.modern_presets.is_empty());
         assert_eq!(legacy.modern_preset_for("exe1").map(|p| p.id), None);
         assert_eq!(

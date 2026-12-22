@@ -1053,8 +1053,34 @@ fn stance_pulse_yields_to_status_and_stops_on_pa_entry() {
         }
         step(&mut b, 0, 0);
     }
+    let gold = [
+        0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30,
+        30, 28, 26, 24, 22, 20, 18, 16, 14, 12, 10, 8, 6, 4, 2, 0,
+    ];
     step(&mut b, keys::SELECT, 0);
     assert!(b.real_op_hud[0].unwrap().pa_mode);
+    // BR4J 0x0801113A runs at 0x080146AC (after stance pulse and paralysis blink):
+    // PA input mode pulses gold over a 32-tick cycle for both viewers and overrides paralysis.
+    for tick in 0..32u32 {
+        if tick == 10 {
+            b.collision.get_mut(c).f1 |= f1::PARALYZED;
+            b.collision.get_mut(c).status_timers[timer::PARALYZE] = 6;
+        }
+        let v = gold[b.round.battle_time as usize & 31] as u16;
+        let expected = v | (v << 5);
+        for viewer in 0..=1 {
+            assert_eq!(b.look_for(p, viewer).color_shader, expected, "PA gold tick {tick} viewer {viewer}");
+        }
+        step(&mut b, 0, 0);
+    }
+    // Wait out the 180-tick PA timeout and confirm the gold shader clears.
+    for _ in 0..180 {
+        if !b.real_op_hud[0].unwrap().pa_mode {
+            break;
+        }
+        step(&mut b, 0, 0);
+    }
+    assert!(!b.real_op_hud[0].unwrap().pa_mode);
     assert_eq!(b.look_for(p, 0).color_shader, 0);
 }
 
@@ -1127,9 +1153,13 @@ fn tactics_up_down_pauses_battle_costs_zero_gauge_and_respects_gates() {
     assert!(gauge_at_open >= gauge_before, "Tactics must cost 0 gauge");
     let t = b.tactics.as_ref().expect("tactics state active");
     assert!(matches!(t.sides[0].phase, TacticsPhase::Opening { to_target: true }));
-    assert!(matches!(t.sides[1].phase, TacticsPhase::OpponentPrompt { choice: 0 }));
+    assert_eq!(t.sides[1].phase, TacticsPhase::PromptOpening);
 
-    // Advance 10 frames: battle_time and gauge stay frozen while paused; side 0 finishes opening.
+    // Advance 6 frames so side 1's OpponentPrompt chatbox opens, then B closes it over 6 frames.
+    for _ in 0..6 {
+        step(&mut b, 0, 0);
+    }
+    assert!(matches!(b.tactics.as_ref().unwrap().sides[1].phase, TacticsPhase::OpponentPrompt { choice: 0 }));
     for i in 0..10 {
         step(&mut b, 0, if i == 1 { keys::B } else { 0 });
     }
@@ -1157,9 +1187,12 @@ fn tactics_distance_selection_cycles_and_drives_ai_formation() {
     advance_to_fight(&mut b);
     assert_eq!(b.real_op_tactics[0].distance, 3, "default distance is 3 (BR4J 0x08024A8A)");
 
-    // Open Distance selection with DOWN; side 1 declines prompt with B.
+    // Open Distance selection with DOWN; side 1 waits through PromptOpening then declines with B.
     step(&mut b, keys::DOWN, 0);
     assert_eq!(b.fight.state, fight::TACTICS);
+    for _ in 0..6 {
+        step(&mut b, 0, 0);
+    }
     for i in 0..10 {
         step(&mut b, 0, if i == 1 { keys::B } else { 0 });
     }
@@ -1216,6 +1249,9 @@ fn tactics_distance_selection_cycles_and_drives_ai_formation() {
 
     // Now change distance to 5 (back column x=1): verify side 0 walks back to x == 1!
     step(&mut b, keys::DOWN, 0);
+    for _ in 0..6 {
+        step(&mut b, 0, 0);
+    }
     for i in 0..10 {
         step(&mut b, 0, if i == 1 { keys::B } else { 0 });
     }
@@ -1252,6 +1288,9 @@ fn tactics_can_select_either_of_the_two_starting_boulders() {
         assert_eq!(list, [b.player(1 - side).unwrap(), rocks[0], rocks[1]]);
     }
     step(&mut b, keys::UP, 0);
+    for _ in 0..6 {
+        step(&mut b, 0, 0);
+    }
     for i in 0..10 {
         step(&mut b, 0, if i == 1 { keys::B } else { 0 });
     }
@@ -1300,6 +1339,9 @@ fn tactics_target_selection_lists_obstacles_and_falls_back_when_destroyed() {
 
     // Open Target selection with UP; both opposing Navi and RockCube must appear.
     step(&mut b, keys::UP, 0);
+    for _ in 0..6 {
+        step(&mut b, 0, 0);
+    }
     for i in 0..10 {
         step(&mut b, 0, if i == 1 { keys::B } else { 0 });
     }
@@ -1345,13 +1387,17 @@ fn tactics_chip_info_run_message_two_player_chain_and_rollback_determinism() {
     let snapshot = b.clone();
 
     let run_tactics_sequence = |b: &mut Battle| {
-        // Side 0 presses UP (Target); side 1 gets OpponentPrompt.
+        // Side 0 presses UP (Target); side 1 gets PromptOpening -> OpponentPrompt.
         step(b, keys::UP, 0);
         assert_eq!(b.fight.state, fight::TACTICS);
+        for _ in 0..6 {
+            step(b, 0, 0);
+        }
+        assert!(matches!(b.tactics.as_ref().unwrap().sides[1].phase, TacticsPhase::OpponentPrompt { choice: 0 }));
 
-        // Side 1 chooses YES (A) on OpponentPrompt -> chained Target -> Distance (mask = 3).
+        // Side 1 chooses YES (A) on OpponentPrompt -> PromptClosing -> chained Target -> Distance (mask = 3).
         step(b, 0, keys::A);
-        for _ in 0..10 {
+        for _ in 0..16 {
             step(b, 0, 0);
         }
         assert_eq!(b.tactics.as_ref().unwrap().sides[0].phase, TacticsPhase::Target);
@@ -1451,6 +1497,10 @@ fn tactics_respects_custom_screen_limit_and_auto_dismisses_all_phases() {
 
     step(&mut b, keys::UP, 0);
     assert_eq!(b.fight.state, fight::TACTICS);
+    assert_eq!(b.tactics.as_ref().unwrap().sides[1].phase, TacticsPhase::PromptOpening);
+    for _ in 0..6 {
+        step(&mut b, 0, 0);
+    }
     assert!(matches!(b.tactics.as_ref().unwrap().sides[1].phase, TacticsPhase::OpponentPrompt { .. }));
 
     // Neither player sends any input: both sides must time out and return to FIGHTING.
@@ -1469,8 +1519,11 @@ fn tactics_respects_custom_screen_limit_and_auto_dismisses_all_phases() {
     let mut b2 = start_battle(STARTER_FOLDER_TOML, 7);
     advance_to_fight(&mut b2);
     step(&mut b2, keys::UP, 0);
-    step(&mut b2, 0, keys::A); // Side 1 accepts OpponentPrompt -> chained Target->Distance
-    for _ in 0..10 {
+    for _ in 0..6 {
+        step(&mut b2, 0, 0);
+    }
+    step(&mut b2, 0, keys::A); // Side 1 accepts OpponentPrompt -> PromptClosing -> chained Target->Distance
+    for _ in 0..16 {
         step(&mut b2, 0, 0);
     }
     step(&mut b2, keys::A, keys::R); // Side 0 finishes -> Waiting; side 1 opens ChipInfo!
@@ -1663,7 +1716,9 @@ fn fight_with(key: &str) -> Battle {
 
 #[test]
 fn operation_modes_use_their_own_attack_blocks_and_yield_to_confirmed_chips() {
-    for (mode, key, damage, hit_param) in [("cannonmode", "cannon", 40, 30), ("ballmode", "ball", 100, 30), ("swordmode", "longswrd", 80, 20)] {
+    // On an open field side 0 starts at (2, 2): SwordMode steps to the front-most
+    // column (3, 2) via state 4 (`BR4J 0x08027E8C`: hit_param = 30).
+    for (mode, key, damage, hit_param) in [("cannonmode", "cannon", 40, 30), ("ballmode", "ball", 100, 30), ("swordmode", "longswrd", 80, 30)] {
         let mut b = fight_with(mode);
         let actor = b.player_actor(0).unwrap();
         let target = b.content.defs.chip_by_key(key).unwrap();
@@ -1910,6 +1965,30 @@ fn positioning_obeys_tactics_front_row_and_the_direct_use_flag() {
     }
 }
 
+// The name and description archives split at chip 0x100. Each starts with
+// relative u16 offsets. Only the descriptions have a seven-byte prologue.
+fn chip_text(rom: &[u8], jp: &toml::Value, id: usize, description: bool) -> String {
+    let base = if description { [0x76937c, 0x76bc60] } else { [0x765190, 0x765b18] }[id >> 8];
+    let offset = base + (id & 255) * 2;
+    let start = base + u16::from_le_bytes([rom[offset], rom[offset + 1]]) as usize;
+    let mut script = &rom[start..];
+    if description {
+        script = script.strip_prefix(&[0xfc, 6, 0xe7, 2, 0xf0, 0, 0]).unwrap();
+    }
+    let mut text = String::new();
+    let mut bytes = script.iter().copied();
+    while let Some(b) = bytes.next() {
+        match b {
+            0xe5 | 0xe6 => return text,
+            0xe8 => text.push('\n'),
+            0xe4 => text.push_str(jp["dialogue_glyphs"][bytes.next().unwrap() as usize].as_str().unwrap()),
+            0..=0xe3 => text.push_str(jp["glyphs"][b as usize].as_str().unwrap()),
+            _ => panic!("chip {id:#x} unexpected control byte {b:#x}"),
+        }
+    }
+    panic!("unterminated chip text {id:#x}")
+}
+
 /// Optional local cross-check. Only the content and compatibility data ship.
 #[test]
 fn chip_records_match_br4j_when_available() {
@@ -1920,6 +1999,9 @@ fn chip_records_match_br4j_when_available() {
     assert_eq!(&rom[0xac..0xb0], b"BR4J");
     let content = saito_match::testing::exe45_content();
     let compat = exe45_compat::Compat::from_toml(include_str!("../../../content/exe45/compat/chips.toml")).unwrap();
+    let text: toml::Value = toml::from_str(include_str!("../../../content/exe45/compat/text.toml")).unwrap();
+    let ja: toml::Value = toml::from_str(include_str!("../../../content/exe45/locales/ja.toml")).unwrap();
+    let mut checked = 0;
     let mut offered = 0;
     for (id, row) in rom[0x1af0c..].chunks_exact(44).take(0x186).enumerate() {
         let half = |offset| u16::from_le_bytes([row[offset], row[offset + 1]]);
@@ -1933,10 +2015,18 @@ fn chip_records_match_br4j_when_available() {
         let c = compat.chip(key).unwrap();
         assert_eq!((c.element as u8, c.power, c.library), (row[4], half(26), half(28)), "{key}");
         assert_eq!((c.ai_category, c.ai_range, c.use_cap), (row[31], row[23], row[30]), "{key}");
-        if compat.card(c.id).is_none() {
+        if compat.card(c.id).is_none() && c.class != exe45_compat::CompatChipClass::ProgramAdvance {
             continue;
         }
+        checked += 1;
+        let name = chip_text(&rom, &text["jp"], id, false);
+        assert_eq!(c.name, name, "{key}");
+        assert_eq!(ja["chips"][key]["name"].as_str().unwrap(), name, "{key}");
+        assert_eq!(ja["chips"][key]["description"].as_str().unwrap(), chip_text(&rom, &text["jp"], id, true), "{key}");
         let chip = content.chip(content.defs.chip_by_key(key).unwrap());
+        assert_eq!(chip.family.0, row[7], "{key}");
+        let codes: Vec<_> = row[..4].iter().copied().filter(|&c| c != 0xff).collect();
+        assert_eq!(chip.codes.iter().map(|c| c.0).collect::<Vec<_>>(), codes, "{key}");
         assert_eq!(chip.class as u8, row[8], "{key}");
         if chip.formula.is_none() {
             assert_eq!(chip.damage, c.power, "{key}");
@@ -1944,6 +2034,7 @@ fn chip_records_match_br4j_when_available() {
         assert_eq!((chip.rarity, chip.mb, chip.hit_param, chip.flags.0), (row[5], row[6], row[10], row[9]), "{key}");
     }
     assert_eq!(offered, 286);
+    assert_eq!(checked, 316);
 }
 
 #[test]
@@ -1978,24 +2069,62 @@ fn fire_plus_changes_both_areas_and_expires_on_the_battle_clock() {
 }
 
 #[test]
-fn every_playable_chip_can_leave_the_confirmed_hand_in_an_open_field() {
+fn all_library_chips_and_advances_run_from_either_side() {
     let base = open_field();
-    let compat = exe45_compat::Compat::from_toml(include_str!("../../../content/exe45/compat/chips.toml")).unwrap();
-    for (key, record) in compat.chips() {
-        if compat.card(record.id).is_none() {
-            continue;
+    let library: toml::Value = toml::from_str(include_str!("../../../content/exe45/library.toml")).unwrap();
+    for entry in library["chips"].as_table().unwrap().values().flat_map(|v| v.as_array().unwrap()) {
+        let key = entry.as_str().unwrap();
+        let chip = base.content.defs.chip_by_key(key).unwrap();
+        for side in 0..2 {
+            let mut b = base.clone();
+            let damage = saito_battle::hand::chip_damage(&b, Some(chip), side as u8);
+            assert!(b.hands[side].push_real_op(chip, damage, 0, 0));
+            // Run past hand consumption, through the summon and the user's return.
+            for tick in 0..1400 {
+                step(&mut b, 0, 0);
+                if let Some(saito_battle::battle::RoundEnd::Error(msg)) = b.round_end() {
+                    panic!("{key} side {side} tick {tick}: {msg:?}");
+                }
+                if b.round_end().is_some() || (tick >= 260 && !b.is_dimmed() && b.hands[side].remaining() == 0) {
+                    break;
+                }
+            }
+            assert_eq!(b.hands[side].remaining(), 0, "{key} side {side}");
+            assert!(!b.is_dimmed(), "{key} side {side} stuck in time freeze");
         }
+    }
+}
+
+#[test]
+fn operated_chips_follow_their_own_attack_counts_without_button_input() {
+    let base = stationary_target("megaman");
+    for (key, hits, damage) in [
+        ("bugcharg", 5, 80), ("deltaray", 3, 260),
+        ("numbrbl1", 2, 37), ("numbrbl2", 3, 37), ("numbrbl3", 4, 37),
+        // This stage is sunny.
+        ("gunsol1", 60, 4), ("gunsol2", 90, 4), ("gunsol3", 120, 4), ("gunsolex", 120, 4),
+        // Seed 7 chooses SonicBoom for VarSwrd, outside a plain sword's reach.
+        ("varswrd", 1, 150), ("neovari", 1, 240),
+    ] {
         let mut b = base.clone();
+        let user = b.player(0).unwrap();
+        b.objects.get_mut(user).hp = 937;
         let chip = b.content.defs.chip_by_key(key).unwrap();
-        let damage = saito_battle::hand::chip_damage(&b, Some(chip), 0);
-        assert!(b.hands[0].push_real_op(chip, damage, 0, 0));
-        for _ in 0..240 {
+        let power = saito_battle::hand::chip_damage(&b, Some(chip), 0);
+        assert!(b.hands[0].push_real_op(chip, power, 0, 0));
+        let target = b.player(1).unwrap();
+        let mut hp = b.objects.get(target).hp;
+        let mut count = 0;
+        for _ in 0..420 {
             step(&mut b, 0, 0);
-            if b.hands[0].remaining() == 0 {
-                break;
+            let next = b.objects.get(target).hp;
+            if next != hp {
+                assert_eq!(hp - next, damage, "{key}");
+                count += 1;
+                hp = next;
             }
         }
-        assert_eq!(b.hands[0].remaining(), 0, "{key}");
+        assert_eq!(count, hits, "{key}");
     }
 }
 
@@ -3664,4 +3793,559 @@ fn status_mark_bugchain_bugcurse_and_elem_offsets_match_br4j_tables() {
         let fp = b.objects.get(r).pos;
         assert_eq!(fp.z >> 16, 57, "ShadowMan elem/flame z");
     }
+}
+
+#[test]
+fn navi_chip_warps_keep_the_operators_layer_on_both_sides() {
+    use saito_content_api::{AssetKind, keys::local};
+    for (name, layer) in [("bass", "bass-cape"), ("fireman", "fireman-flame"), ("knightman", "knightman-ball")] {
+        let template = STARTER_FOLDER_TOML.replace("megaman", name).replace("[[round]]", "[[round]]\nstage = \"netbattle-1\"");
+        for side in 0..2 {
+            let mut b = start_battle(&template, 7);
+            advance_to_fight(&mut b);
+            let player = b.player(side).unwrap();
+            let original = b.objects.get(player).related[1].unwrap();
+            let chip = b.content.defs.chip_by_key("bass").unwrap();
+            assert!(b.hands[side as usize].push_real_op(chip, 60, 0, 0));
+            let mut seen = [false; 2];
+            let mut bursts = 0;
+            for tick in 0..540 {
+                step(&mut b, 0, 0);
+                for r in b.objects.in_order() {
+                    let sprite = b.objects.sprite(r);
+                    if sprite.steps == 1 && sprite.id.is_some_and(|id| {
+                        local(b.content.assets.name(AssetKind::Sprite, id.0).unwrap()) == "rapid-burst"
+                    }) {
+                        bursts += 1;
+                    }
+                    if b.local_kind_key(r) != "navi-chip-warp" || !b.visible_to(r, side) {
+                        continue;
+                    }
+                    let warp = b.objects.get(r);
+                    let part = warp.related[1].unwrap_or_else(|| panic!("{name} side {side} missing warp layer at {tick}"));
+                    assert_ne!(part, original);
+                    assert_eq!(b.objects.get(part).related[0], Some(r));
+                    assert_eq!(b.objects.get(part).pos, warp.pos);
+                    let overlay = b.objects.sprite(part);
+                    assert_eq!(local(b.content.assets.name(AssetKind::Sprite, overlay.id.unwrap().0).unwrap()), layer);
+                    assert_eq!(overlay.anim, sprite.anim);
+                    for viewer in 0..2 {
+                        assert!(b.visible_to(part, viewer), "{name} side {side} hidden warp layer at {tick}");
+                    }
+                    seen[(sprite.anim - 3) as usize] = true;
+                }
+            }
+            assert_eq!(seen, [true, true], "{name} side {side}");
+            assert_eq!(bursts, 48);
+            assert!(!b.is_dimmed() && b.visible_to(player, side) && b.visible_to(original, side));
+            assert_eq!(b.objects.in_order().filter(|&r| b.local_kind_key(r) == "engine/form-overlay").count(), 2);
+        }
+    }
+}
+
+#[test]
+fn forte_keeps_the_same_cape_frame_across_time_freezes_and_temporary_bodies() {
+    let base = operator_battle("bass");
+    let player = base.player(0).unwrap();
+    let cape = base.objects.get(player).related[1].unwrap();
+    for (key, copy) in [
+        ("areagrab", None),
+        ("magnum", Some("magnum/gunner")),
+        ("popup", Some("popup/glow")),
+        ("holydrem", Some("holydrem/stand-in")),
+        ("bugcharg", Some("bugcharg/actor")),
+        ("finalgun", Some("finalgunshot/actor")),
+    ] {
+        let mut b = base.clone();
+        queue(&mut b, key);
+        let mut frozen = false;
+        let mut seen = false;
+        for tick in 0..430 {
+            step(&mut b, 0, 0);
+            frozen |= b.is_dimmed();
+            let body = b.objects.sprite(player);
+            let layer = b.objects.sprite(cape);
+            assert_eq!((layer.anim, layer.steps), (body.anim, body.steps), "{key} tick {tick}");
+            if key == "finalgun" && charge_anim(&b, 0).is_some() {
+                // The glow is effect 5. The body has no red tint during charge.
+                assert_eq!(b.look_for(player, 0).color_shader, 0);
+            }
+            for r in b.objects.in_order() {
+                if Some(b.local_kind_key(r)) != copy || !b.visible_to(r, 0) {
+                    continue;
+                }
+                let part = b.objects.get(r).related[1].unwrap_or_else(|| panic!("missing cape {key} tick {tick}"));
+                assert_ne!(part, cape);
+                assert!(b.visible_to(part, 0), "{key} tick {tick}");
+                assert_eq!(b.objects.sprite(part).id, layer.id);
+                assert_eq!(b.objects.sprite(part).anim, b.objects.sprite(r).anim, "{key} tick {tick}");
+                assert_eq!(b.objects.get(part).pos, b.objects.get(r).pos);
+                seen = true;
+            }
+        }
+        assert!(frozen && !b.is_dimmed(), "{key}");
+        assert_eq!(seen, copy.is_some(), "{key}");
+        assert_eq!(b.objects.in_order().filter(|&r| b.local_kind_key(r) == "engine/form-overlay").count(), 1);
+    }
+}
+
+#[test]
+fn giga_cannon_uses_the_operator_for_its_afterimage() {
+    for key in ["gigacan1", "gigacan2", "gigacan3"] {
+        let mut b = operator_battle("bass");
+        let body = b.objects.sprite(b.player(0).unwrap()).id;
+        queue(&mut b, key);
+        let mut seen = false;
+        for _ in 0..70 {
+            step(&mut b, 0, 0);
+            for r in b.objects.in_order().filter(|&r| b.local_kind_key(r) == "engine/afterimage") {
+                let sprite = b.objects.sprite(r);
+                if sprite.anim == 9 {
+                    assert_eq!(sprite.id, body, "{key}");
+                    seen = true;
+                }
+            }
+        }
+        assert!(seen, "{key}");
+    }
+}
+
+#[test]
+fn slasher_strikes_an_existing_intruder_without_waiting_for_a() {
+    let mut b = stationary_target("megaman");
+    let enemy = b.player(1).unwrap();
+    let pos = b.objects.get(enemy).panel;
+    let hp = b.objects.get(enemy).hp;
+    b.field.panel_mut(pos.x, pos.y).unwrap().alliance = 0;
+    queue(&mut b, "slasher");
+    for _ in 0..60 {
+        step(&mut b, 0, 0);
+    }
+    assert_eq!(hp - b.objects.get(enemy).hp, 240);
+}
+
+#[test]
+fn magnum_changes_knightmans_layer_from_aim_to_fire_during_the_freeze() {
+    let mut b = operator_battle("knightman");
+    queue(&mut b, "magnum");
+    let mut poses = Vec::new();
+    for _ in 0..360 {
+        step(&mut b, 0, 0);
+        for gunner in b.objects.in_order().filter(|&r| b.local_kind_key(r) == "magnum/gunner" && b.visible_to(r, 0)) {
+            let layer = b.objects.get(gunner).related[1].unwrap();
+            let anim = b.objects.sprite(gunner).anim;
+            assert_eq!(b.objects.sprite(layer).anim, anim);
+            if poses.last() != Some(&anim) {
+                poses.push(anim);
+            }
+        }
+    }
+    assert_eq!(poses, [0, 0x10]);
+}
+
+#[test]
+fn auto_charge_keeps_attack_stance_and_recharges_repeatedly() {
+    use saito_battle::kinds::player::{EngineAction, NaviAction};
+    use saito_battle::setup::effects::{REAL_OP_AUTO_CHARGE_P1, REAL_OP_AUTO_CHARGE_P2};
+
+    let count_attacks_side = |b: &mut Battle, side: u8, key: u16, ticks: usize| -> (usize, u8) {
+        let p = b.player(side).unwrap();
+        if side == 0 {
+            step(b, key, 0);
+        } else {
+            step(b, 0, key);
+        }
+        let mut fired = 0usize;
+        let mut in_attack = false;
+        for _ in 0..ticks {
+            step(b, 0, 0);
+            let now = b.objects.get(p).actor.is_some_and(|id| {
+                !matches!(
+                    b.actors.get(id).navi_action,
+                    NaviAction::Idle | NaviAction::Flinch | NaviAction::Engine(EngineAction::Move)
+                )
+            });
+            if now && !in_attack {
+                fired += 1;
+            }
+            in_attack = now;
+        }
+        (fired, b.real_op_hud[side as usize].unwrap().stance)
+    };
+    let count_attacks = |b: &mut Battle, key: u16, ticks: usize| count_attacks_side(b, 0, key, ticks);
+
+    // Original default (Off): Roll fires once and drops stance.
+    let mut off = stationary_target("roll");
+    let (fired_off, stance_off) = count_attacks(&mut off, keys::R, 200);
+    assert_eq!(fired_off, 1, "original rule fires charge attack once");
+    assert_eq!(stance_off, 0, "original rule clears stance after firing");
+
+    // Auto Charge P1 only: Roll (P1) re-fires repeatedly while P2 (without P2 bit) fires once and drops stance.
+    let mut p1_only = stationary_target("roll");
+    p1_only.setup.settings.effects |= REAL_OP_AUTO_CHARGE_P1;
+    let (fired_on, stance_on) = count_attacks(&mut p1_only, keys::R, 240);
+    assert!(fired_on >= 2, "auto charge should re-fire Roll Arrow automatically (got {fired_on})");
+    assert_eq!(stance_on, 1, "auto charge must keep R stance active");
+    step(&mut p1_only, keys::R, 0);
+    assert_eq!(p1_only.real_op_hud[0].unwrap().stance, 0, "pressing R again cancels auto charge");
+
+    // Per-side isolation: P1 bit does NOT auto-charge P2, and P2 bit ONLY auto-charges P2.
+    let mut p2_only = operator_battle("roll");
+    p2_only.setup.settings.effects |= REAL_OP_AUTO_CHARGE_P2;
+    let (p1_fired, p1_stance) = count_attacks_side(&mut p2_only, 0, keys::R, 200);
+    assert_eq!(p1_fired, 1, "P1 without P1 bit fires only once");
+    assert_eq!(p1_stance, 0, "P1 without P1 bit drops stance");
+    let (p2_fired, p2_stance) = count_attacks_side(&mut p2_only, 1, keys::R, 300);
+    assert!(p2_fired >= 2, "P2 with P2 bit re-fires automatically (got {p2_fired})");
+    assert_eq!(p2_stance, 1, "P2 with P2 bit keeps stance active");
+
+    // Swapped binding (L = charge): Auto Charge follows skill kind, not the R button.
+    let swapped = STARTER_FOLDER_TOML
+        .replace("[left]", "[left]\naction_r = \"buster\"\naction_l = \"charge\"")
+        .replace("[[round]]", "[[round]]\nstage = \"netbattle-1\"");
+    let mut b_swap = start_battle(&swapped, 7);
+    advance_to_fight(&mut b_swap);
+    b_swap.setup.settings.effects |= REAL_OP_AUTO_CHARGE_P1;
+    let (fired_l, stance_l) = count_attacks(&mut b_swap, keys::L, 320);
+    assert!(fired_l >= 2, "charge attack bound to L must also auto-recharge (got {fired_l})");
+    assert_eq!(stance_l, 2, "L stance must remain active");
+
+    // 2nd-slot ("shield") offensive charge skill: Bass's rapid volley on L auto-recharges.
+    let mut bass = stationary_target("bass");
+    bass.setup.settings.effects |= REAL_OP_AUTO_CHARGE_P1;
+    let (fired_bass, stance_bass) = count_attacks(&mut bass, keys::L, 420);
+    assert!(fired_bass >= 2, "2nd-slot attack charge (Bass rapid) must auto-recharge (got {fired_bass})");
+    assert_eq!(stance_bass, 2, "2nd-slot attack charge must keep L stance active");
+
+    // Check ProtoMan (uses `start_chip_attack(longswrd, 2)`) against a live moving opponent.
+    let mut proto = operator_battle("protoman");
+    proto.setup.settings.effects |= REAL_OP_AUTO_CHARGE_P1;
+    let (fired_proto, stance_proto) = count_attacks(&mut proto, keys::R, 300);
+    assert!(fired_proto >= 2, "ProtoMan sword must auto-recharge and fire repeatedly (got {fired_proto}, stance={stance_proto})");
+    assert_eq!(stance_proto, 1, "ProtoMan R stance must stay active");
+
+    // Check EVERY offensive charge skill across all 21 navis against a live opponent.
+    let offensive: &[(&str, u16, usize)] = &[
+        ("megaman", keys::R, 400),
+        ("roll", keys::R, 300),
+        ("gutsman", keys::R, 500),
+        ("searchman", keys::R, 600),
+        ("fireman", keys::R, 450),
+        ("thunderman", keys::R, 600),
+        ("protoman", keys::R, 350),
+        ("numberman", keys::R, 450),
+        ("metalman", keys::R, 500),
+        ("metalman", keys::L, 600),
+        ("junkman", keys::R, 550),
+        ("aquaman", keys::R, 300),
+        ("woodman", keys::R, 500),
+        ("woodman", keys::L, 500),
+        ("starman", keys::R, 400),
+        ("shadowman", keys::R, 550),
+        ("knightman", keys::R, 700),
+        ("knightman", keys::L, 550),
+        ("napalmman", keys::R, 700),
+        ("napalmman", keys::L, 500),
+        ("iceman", keys::R, 400),
+        ("elecman", keys::R, 550),
+        ("plantman", keys::R, 450),
+        ("bass", keys::R, 750),
+        ("bass", keys::L, 500),
+    ];
+    for &(navi, key, ticks) in offensive {
+        let mut b = operator_battle(navi);
+        b.setup.settings.effects |= REAL_OP_AUTO_CHARGE_P1;
+        let p0 = b.player(0).unwrap();
+        let (fired, stance) = count_attacks(&mut b, key, ticks);
+        let a = b.actors.get(b.objects.get(p0).actor.unwrap());
+        assert!(fired >= 2, "{navi} key={key:#x} must fire >= 2 times (got {fired}, stance={stance}, charge={})", a.charge_counter);
+        assert_eq!(stance, if key == keys::R { 1 } else { 2 }, "{navi} key={key:#x} must keep stance");
+    }
+}
+
+#[test]
+fn auto_charge_excludes_defensive_wind_and_poltergeist_skills() {
+    use saito_battle::setup::effects::REAL_OP_AUTO_CHARGE_P1;
+
+    let cases: &[(&str, u16, usize, &str)] = &[
+        ("megaman", keys::L, 120, "guard"),
+        ("roll", keys::L, 300, "barrier"),
+        ("shadowman", keys::L, 260, "shadow invisibility"),
+        ("windman", keys::R, 120, "wind suction"),
+        ("windman", keys::L, 120, "wind fan"),
+        ("junkman", keys::L, 260, "poltergeist"),
+    ];
+    for &(navi, key, ticks, label) in cases {
+        let mut b = stationary_target(navi);
+        b.setup.settings.effects |= REAL_OP_AUTO_CHARGE_P1;
+        // Fight starts with gauge = 0x1500 (>= 0x0B00 cost for guard/barrier/shadow/winds).
+        assert!(b.gauge_for(0) >= 0x0B00);
+        step(&mut b, key, 0);
+        let expected_stance = if key == keys::R { 1 } else { 2 };
+        assert_eq!(b.real_op_hud[0].unwrap().stance, expected_stance, "{label}: stance activates");
+        let mut dropped = false;
+        for _ in 0..ticks {
+            step(&mut b, 0, 0);
+            if b.real_op_hud[0].unwrap().stance == 0 {
+                dropped = true;
+                break;
+            }
+        }
+        assert!(dropped, "{label}: excluded skill must drop stance after firing even with Auto Charge On");
+    }
+}
+
+#[test]
+fn attack_ai_fires_on_poison_panels_matching_br4j() {
+    use saito_battle::kinds::player::{EngineAction, NaviAction};
+    use saito_battle::setup::effects::REAL_OP_AUTO_CHARGE_P1;
+
+    // BR4J `IsPanelThreatened` (0x080255E8) only checks enemy attack/body/warning flags, not
+    // poison panels. ProtoMan (dist=2) aims onto column 3, which is poison on `netbattle-55`,
+    // and must fire normally both manually and under Auto Charge instead of dodging off in a loop.
+    let desc = STARTER_FOLDER_TOML
+        .replace("[left]\nnavi = \"megaman\"", "[left]\nnavi = \"protoman\"")
+        .replace("[[round]]", "[[round]]\nstage = \"netbattle-55\"");
+
+    for auto_charge in [false, true] {
+        let mut b = start_battle(&desc, 7);
+        advance_to_fight(&mut b);
+        if auto_charge {
+            b.setup.settings.effects |= REAL_OP_AUTO_CHARGE_P1;
+        }
+        let p0 = b.player(0).unwrap();
+        let mut fired = 0usize;
+        let mut was_attack = false;
+        for tick in 0..360 {
+            step(&mut b, if tick == 0 { keys::R } else { 0 }, 0);
+            let is_attack = b.objects.get(p0).actor.is_some_and(|id| {
+                !matches!(
+                    b.actors.get(id).navi_action,
+                    NaviAction::Idle | NaviAction::Flinch | NaviAction::Engine(EngineAction::Move)
+                )
+            });
+            if is_attack && !was_attack {
+                fired += 1;
+            }
+            was_attack = is_attack;
+        }
+        if auto_charge {
+            assert!(fired >= 2, "auto charge on poison stage must fire repeatedly (got {fired})");
+            assert_eq!(b.real_op_hud[0].unwrap().stance, 1);
+        } else {
+            assert_eq!(fired, 1, "manual R on poison stage must fire instead of dodging forever");
+            assert_eq!(b.real_op_hud[0].unwrap().stance, 0);
+        }
+    }
+}
+
+#[test]
+fn marking_grants_invulnerability_green_glow_and_overrides_stance_pulse() {
+    use saito_battle::collision::f1;
+
+    let mut b = fight_with("marking");
+    let me = b.player(0).unwrap();
+    let other = b.player(1).unwrap();
+    let hp_before = b.objects.get(me).hp;
+
+    // Wait for Marking to activate (invulnerable flag + green shader).
+    let mut saw_green = false;
+    for _ in 0..80 {
+        step(&mut b, 0, 0);
+        let coll_id = b.objects.get(me).collision.unwrap();
+        if b.collision.get(coll_id).f1 & f1::INVULNERABLE != 0 {
+            // Even with R stance pressed, Marking takes precedence at BR4J 0x08024FF4
+            // so the green invulnerability glow is not overwritten by blue pulse.
+            step(&mut b, keys::R, 0);
+            let shader = b.objects.sprite(me).look.color_shader;
+            if (shader & 0x03E0) != 0 && (shader & 0x7C00) == 0 {
+                saw_green = true;
+                break;
+            }
+        }
+    }
+    assert!(saw_green, "Marking must grant invulnerability with green glow (not blue stance pulse)");
+
+    // Enemy fires Cannon while Marking is active: player takes 0 damage.
+    let cannon = b.content.defs.chip_by_key("cannon").unwrap();
+    b.hands[1].push_real_op(cannon, 40, 0, 0);
+    let y = b.objects.get(me).panel.y;
+    b.objects.get_mut(other).panel.y = y;
+    b.objects.get_mut(other).future_panel.y = y;
+    for _ in 0..120 {
+        step(&mut b, 0, 0);
+    }
+    assert_eq!(b.objects.get(me).hp, hp_before, "Marking invulnerability must block incoming damage");
+}
+
+#[test]
+fn swordmode_and_ballmode_adjust_horizontal_distance_per_br4j() {
+    // 1. SwordMode: starting at back column (1, 2) must move directly to front-most column x=3
+    // before swinging LongSwrd (never stand at x=1 swinging into empty air).
+    let mut b = fight_with("swordmode");
+    let p0 = b.player(0).unwrap();
+    let actor = b.player_actor(0).unwrap();
+    let longswrd = b.content.defs.chip_by_key("longswrd").unwrap();
+    b.objects.get_mut(p0).panel = saito_battle::object::PanelPos { x: 1, y: 2 };
+    b.objects.get_mut(p0).future_panel = saito_battle::object::PanelPos { x: 1, y: 2 };
+    let mut swung_at = None;
+    for _ in 0..180 {
+        step(&mut b, 0, 0);
+        if b.actors.get(actor).attack.chip == Some(longswrd) {
+            swung_at = Some((b.objects.get(p0).panel.x, b.actors.get(actor).attack.hit_param));
+            break;
+        }
+    }
+    assert_eq!(swung_at, Some((3, 30)), "SwordMode must move to front column x=3 before swinging (hit_param=30)");
+
+    // 2. CannonBallMode: with target at (6, 1) and Navi at (1, 2), must move to (3, 1)
+    // (3 columns behind target in target's row) before throwing CannonBall.
+    let mut b2 = fight_with("ballmode");
+    let p0 = b2.player(0).unwrap();
+    let p1 = b2.player(1).unwrap();
+    let actor = b2.player_actor(0).unwrap();
+    let ball = b2.content.defs.chip_by_key("ball").unwrap();
+    b2.objects.get_mut(p0).panel = saito_battle::object::PanelPos { x: 1, y: 2 };
+    b2.objects.get_mut(p0).future_panel = saito_battle::object::PanelPos { x: 1, y: 2 };
+    b2.objects.get_mut(p1).panel = saito_battle::object::PanelPos { x: 6, y: 1 };
+    b2.objects.get_mut(p1).future_panel = saito_battle::object::PanelPos { x: 6, y: 1 };
+    let mut threw_at = None;
+    for _ in 0..180 {
+        step(&mut b2, 0, 0);
+        if b2.actors.get(actor).attack.chip == Some(ball) {
+            threw_at = Some((b2.objects.get(p0).panel.x, b2.objects.get(p0).panel.y));
+            break;
+        }
+    }
+    assert_eq!(threw_at, Some((3, 1)), "CannonBallMode must move to (target.x - 3*dir, target.y) before firing");
+}
+
+#[test]
+fn gutsman_operator_hammer_breaks_guard_and_rocks_stay_on_enemy_area() {
+    use saito_battle::collision::f1;
+    use saito_battle::kinds::player::panel_coordinates;
+
+    // 1. GutsMan operator hammer hitbox uses collision.breaking (BR4J 0x080B9A26: 0x04050601).
+    let mut b = stationary_target("gutsman");
+    let p0 = b.player(0).unwrap();
+    let p1 = b.player(1).unwrap();
+    for (r, x, y) in [(p0, 3u8, 2u8), (p1, 4u8, 2u8)] {
+        let o = b.objects.get_mut(r);
+        o.panel = saito_battle::object::PanelPos { x, y };
+        o.future_panel = o.panel;
+        let (px, py) = panel_coordinates(x, y);
+        o.pos.x = px;
+        o.pos.y = py;
+        b.update_collision_panels(r);
+    }
+    let hp_before = b.objects.get(p1).hp;
+    step(&mut b, keys::R, 0);
+    for _ in 0..220 {
+        let c1 = b.objects.get(p1).collision.unwrap();
+        b.collision.get_mut(c1).f1 |= f1::GUARD;
+        step(&mut b, 0, 0);
+        if b.objects.get(p1).hp < hp_before {
+            break;
+        }
+    }
+    assert!(b.objects.get(p1).hp < hp_before, "GutsMan operator hammer must break Guard (BR4J 0x080B9A26)");
+
+    // 2. Even if Tactics targets an own-side RockCube, GutsMan's operator quake falling
+    //    rocks target the opposing Navi + enemy panels only (BR4J 0x08097D4C).
+    let mut b2 = stationary_target("gutsman");
+    let p0 = b2.player(0).unwrap();
+    // Stand at (1, 2) so RockCube spawns on own panel (2, 2).
+    {
+        let o0 = b2.objects.get_mut(p0);
+        o0.panel = saito_battle::object::PanelPos { x: 1, y: 2 };
+        o0.future_panel = o0.panel;
+        let (px, py) = panel_coordinates(1, 2);
+        o0.pos.x = px;
+        o0.pos.y = py;
+        b2.update_collision_panels(p0);
+    }
+    let rockcube = b2.content.defs.chip_by_key("rockcube").unwrap();
+    b2.hands[0].push_real_op(rockcube, 0, 0, 0);
+    let mut own_cube = None;
+    for _ in 0..180 {
+        step(&mut b2, 0, 0);
+        if let Some(r) = b2.field.objects.slots[0..3].iter().flatten().copied().next() {
+            own_cube = Some(r);
+            break;
+        }
+    }
+    let own_cube = own_cube.expect("own RockCube obstacle");
+    assert!(b2.objects.get(own_cube).panel.x <= 3, "RockCube should be on own area");
+    // Wait for RockCube's time-freeze dimming to finish before pressing R.
+    for _ in 0..120 {
+        if !b2.is_dimmed() {
+            break;
+        }
+        step(&mut b2, 0, 0);
+    }
+    assert!(!b2.is_dimmed());
+    b2.real_op_tactics[0].target = Some(own_cube);
+
+    step(&mut b2, keys::R, 0);
+    assert_eq!(b2.real_op_hud[0].unwrap().stance, 1);
+    let mut rock_xs = Vec::new();
+    for _ in 0..300 {
+        step(&mut b2, 0, 0);
+        for r in b2.objects.in_order() {
+            if b2.local_kind_key(r) == "gutsman/rock" {
+                let x = b2.objects.get(r).panel.x;
+                if !rock_xs.contains(&(r, x)) {
+                    rock_xs.push((r, x));
+                }
+            }
+        }
+    }
+    assert_eq!(rock_xs.len(), 3, "GutsMan operator quake must spawn 3 falling rocks (BR4J 0x08097D4C)");
+    for &(_, x) in &rock_xs {
+        assert!(x >= 4, "GutsMan operator rocks must land only on enemy panels (x>=4), got x={x}");
+    }
+}
+
+#[test]
+fn real_op_confirm_and_shuffle_play_br4j_sfx() {
+    use saito_battle::SoundCue;
+    use saito_content_api::{AssetKind, keys::local};
+
+    let mut b = open_field();
+    let has_sound = |b: &Battle, expected: &str| {
+        b.sound_cues_for(0).iter().any(|c| match c {
+            SoundCue::Effect(id) => b.content.assets.name(AssetKind::Sound, id.0).is_some_and(|n| local(n) == expected),
+            _ => false,
+        })
+    };
+
+    // Normal chip confirm plays 0x1C2 (`real-op-chip`), not custom-ok (0x080).
+    step(&mut b, keys::A, 0);
+    assert!(has_sound(&b, "real-op-chip"), "A confirm must play real-op-chip (0x1C2)");
+    assert!(!has_sound(&b, "custom-ok"), "A confirm must not play custom-ok (0x080)");
+
+    // Press B to shuffle and verify shuffle ticks play 0x1D2 (`real-op-shuffle`).
+    b.sides[0].gauge = 0x1500;
+    step(&mut b, keys::B, 0);
+    let mut saw_shuffle = false;
+    for _ in 0..55 {
+        step(&mut b, 0, 0);
+        if has_sound(&b, "real-op-shuffle") {
+            saw_shuffle = true;
+            break;
+        }
+    }
+    assert!(saw_shuffle, "Shuffle ticks must play real-op-shuffle (0x1D2)");
+}
+
+#[test]
+fn exe45_redsun_and_bluemoon_use_br4j_fixed_damage() {
+    let b = open_field();
+    let redsun = b.content.defs.chip_by_key("redsun").expect("redsun");
+    let bluemoon = b.content.defs.chip_by_key("bluemoon").expect("bluemoon");
+
+    let rs_dmg = saito_battle::hand::chip_damage(&b, Some(redsun), 0);
+    let bm_dmg = saito_battle::hand::chip_damage(&b, Some(bluemoon), 0);
+    assert_eq!(rs_dmg, 300, "EXE4.5 RedSun deals fixed 300 damage (BR4J 0x0801ADD8)");
+    assert_eq!(bm_dmg, 400, "EXE4.5 BlueMoonRay deals fixed 400 damage (BR4J 0x0801AE10)");
 }

@@ -4,7 +4,7 @@ local collision = require("../rules/collision")
 local regions = require("@exelib/regions")
 local impact = asset.sound("metal-punch")
 
-type State = { tick: number, to_x: number, to_y: number, from_x: number, from_y: number, floating: boolean }
+type State = { tick: number, to_x: number, to_y: number, from_x: number, from_y: number, lag: number, floating: boolean }
 
 local function begin(me: Object, s: State)
     -- WoodMan waits one tick before takeoff. Keep the destination private
@@ -24,7 +24,7 @@ end
 local function jump(id: string, knight: boolean): Action
     return new.action {
         id = id,
-        state = { tick = "u16", to_x = "u8", to_y = "u8", from_x = "u8", from_y = "u8", floating = "bool" },
+        state = { tick = "u16", to_x = "u8", to_y = "u8", from_x = "u8", from_y = "u8", lag = "u8", floating = "bool" },
         update = function(me: Object, s: State)
             local t = s.tick
             if t == 0 then
@@ -63,7 +63,7 @@ local function jump(id: string, knight: boolean): Action
                 me:set_status("move_complete", true)
             elseif t == 51 then
                 me:set_animation(0)
-            elseif t == 52 then
+            elseif t >= 52 + s.lag then
                 me:exit_attack()
                 return
             end
@@ -75,17 +75,18 @@ end
 local wood = jump("operator/wood-jump", false)
 local knight = jump("operator/knight-jump", true)
 
-local function start(me: Object, x: number, y: number)
+local function start(me: Object, x: number, y: number, lag: number?)
+    local end_lag = lag or 0
     local name = battle.navi(me.alliance).navi.id
     if name ~= "woodman" and name ~= "knightman" then
-        me:start_move_to(x, y, 0)
+        me:start_move_to(x, y, end_lag)
         return
     end
     if x == 0 or not me:can_move() then return end
     local action = if name == "woodman" then wood else knight
     me:set_attack(action, 4)
     local s = me.attack_state :: State
-    s.to_x, s.to_y, s.tick = x, y, 0
+    s.to_x, s.to_y, s.lag, s.tick = x, y, end_lag, 0
     -- 08024C0C calls KnightMan's handler immediately. WoodMan starts next tick.
     if action == knight then begin(me, s) end
 end

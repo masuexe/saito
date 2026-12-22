@@ -213,6 +213,39 @@ pub fn background_names(dir: &Path, game: &str, lang: &str) -> std::collections:
     out
 }
 
+/// Game `game`'s display order for backgrounds from `compat/assets.toml`'s `[backgrounds]`
+/// section (file order, which follows internal ROM IDs with same-dungeon variants grouped
+/// together).
+pub fn background_rom_ids(dir: &Path, game: &str) -> std::collections::BTreeMap<String, u32> {
+    let Ok(text) = saito_files::read_to_string(&dir.join(game).join("compat/assets.toml")) else {
+        return Default::default();
+    };
+    let mut in_section = false;
+    let mut out = std::collections::BTreeMap::new();
+    let mut idx = 0u32;
+    for raw_line in text.lines() {
+        let line = raw_line.split('#').next().unwrap_or("").trim();
+        if line.is_empty() {
+            continue;
+        }
+        if line.starts_with('[') {
+            in_section = line == "[backgrounds]";
+            continue;
+        }
+        if !in_section {
+            continue;
+        }
+        if let Some((key_raw, _)) = line.split_once('=') {
+            let key = key_raw.trim().trim_matches('"').to_string();
+            if !key.is_empty() && !out.contains_key(&key) {
+                out.insert(key, idx);
+                idx += 1;
+            }
+        }
+    }
+    out
+}
+
 /// Game `game`'s text table `table` (the battle themes' names,
 /// [`BATTLE_THEMES`]) in `lang`, from the locales of content `dir`
 /// alone (a game without its pack has it too): each key's text in `lang`,
@@ -524,6 +557,7 @@ mod tests {
             ("exe45", "EXE4.5", "EXE4.5"),
             ("exe5", "EXE5", "EXE5"),
             ("exe6", "EXE6", "EXE6"),
+            ("oss", "EXEOSS", "EXEOSS"),
         ] {
             assert_eq!(game_name(&dir, game, "zh-Hans").as_deref(), Some(zh), "{game}");
             assert_eq!(game_name(&dir, game, "ja").as_deref(), Some(ja), "{game}");

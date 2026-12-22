@@ -119,21 +119,30 @@ local function drop(me: Object)
     end
 end
 
--- Native command 44 (08097D4C): one rock over the current target,
--- two over other opposing panels. The operator's quake runs in real time.
+-- Native command 44 (BR4J 0x08097B76 -> 0x08097D4C / 0x08097CDC):
+-- Normally drops one rock on the opposing player Navi and two on random other
+-- opposing panels (`0x08097DD8`). When the owner is Blind or Confused (`0xA000`),
+-- drops three rocks on random opposing panels excluding the opposing Navi's panel.
 local function operator_drop(me: Object)
-    local _, selected = battle.real_op_tactics(me.alliance)
-    local target = selected or battle.player(1 - me.alliance)
-    if not target then return end
-    local x, y = target.panel_x, target.panel_y
-    rock(me, x, y)
+    local enemy = battle.player(1 - me.alliance)
+    local owner = me.related1
+    local impaired = owner ~= nil and (owner:status("blind") or owner:status("confused"))
     local list = panels.filtered(if me.alliance == 0 then 0x20 else 0, if me.alliance == 0 then 0x80 else 0xA0, me.alliance)
-    local p = table.find(list, panels.pack(x, y))
-    if p then table.remove(list, p) end
+    if enemy ~= nil then
+        local ex, ey = enemy.panel_x, enemy.panel_y
+        if not impaired then
+            rock(me, ex, ey)
+        end
+        local p = table.find(list, panels.pack(ex, ey))
+        if p then
+            table.remove(list, p)
+        end
+    end
+    local count = if impaired then 3 else 2
     local n = #list
     if n > 0 then
         panels.shuffle(list, n, n)
-        for i = 1, math.min(2, n) do
+        for i = 1, math.min(count, n) do
             rock(me, panels.x(list[i]), panels.y(list[i]))
         end
     end

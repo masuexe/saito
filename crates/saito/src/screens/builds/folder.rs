@@ -854,6 +854,7 @@ impl Folder {
                 giga_limit: held.giga.limit as i32,
                 regular: stood.regular.map_or(0, megabytes),
                 regular_limit: held.regular_memory as i32,
+                regulars: saito_match::capabilities::for_game(&draft.kit.game).regular_mb_limit,
                 tag: tags,
                 tag_limit: held.tag_memory.unwrap_or(0) as i32,
                 tags: held.tag_memory.is_some(),
@@ -1263,6 +1264,9 @@ impl Folder {
     /// Make entry `i` the Regular chip, or no longer. The rules may refuse it (its MB against the Regular
     /// memory): the strip says why.
     fn regular(&mut self, shell: &mut Shell, draft: &mut Draft, i: usize) {
+        if !saito_match::capabilities::for_game(&draft.kit.game).regular_mb_limit {
+            return;
+        }
         let content = draft.content().clone();
         let folder = draft.side().folder(&content);
         let Some(after) = edit::folder_after(&content, &folder, FolderEdit::Regular(i)) else { return shell.sound.play(Cue::Refused) };

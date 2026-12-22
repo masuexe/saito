@@ -10,6 +10,7 @@
 -- variants 5 and 11 0xB4), the swings (variant 11's two, 0x080EB5E4), a second hit on the same panel (variant 10's:
 -- 0x0705FF01); a charged slash steps (0x080EB548, below).
 
+local looks = require("@exelib/looks")
 local attachment = require("../objects/attachment")
 local slash = require("@exelib/swords/slash")
 local sword_sprite = asset.sprite("sword")
@@ -68,7 +69,8 @@ local GAME: SlashGame = {
     blade_anim = swords.blade_anim,
     -- 0x080EB590, 0x080EB676: the afterimages of the navi, of its sprite in its form (0x0800B90A).
     navi_afterimage = function(me: Object): SpriteAsset
-        return battle.navi(me.alliance).form.sprite
+        local stats = battle.navi(me.alliance)
+        return looks.navi_sprite(stats.navi, stats.form)
     end,
     -- 0x080EB6E8: the hit modifier by the variant, ProtoSoul's from its own row.
     hit_mod = function(me: Object, chip_hit_mod: number): number

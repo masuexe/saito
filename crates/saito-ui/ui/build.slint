@@ -260,6 +260,7 @@ export struct StatLine {
     label: string,
     value: string,
     added: string,
+    meter: bool,
 }
 
 // One of the forms a build has, as the overview's row of them shows it: its face, and the version it is one's own
@@ -469,6 +470,12 @@ export global BuildWords {
     // ---- Why an entry can't go into a list of a build now (a patch card): the end of its library row.
     public pure function installed() -> string {
         return @tr("Installed");
+    }
+    public pure function mega-chips() -> string {
+        return @tr("Mega chips");
+    }
+    public pure function giga-chips() -> string {
+        return @tr("Giga chips");
     }
     public pure function needs-megabytes(n: int) -> string {
         return @tr("Needs {} MB", n);
@@ -1346,8 +1353,10 @@ export component BuildOverview inherits Rectangle {
     property <length> forms-height: root.forms-rows-height + (root.build.party.length == 0 ? 0px : party.height + 4px);
     // The stats: on the narrow sheet two columns of four (the game's rules' own two to a row under them), on a
     // phone's and the wide sheet a column, the wide sheet's under STATS.
+    property <int> base-stats: min(root.build.stats.length, 8);
+    property <int> base-rows: max(1, ceil(root.base-stats / 2));
     property <int> more-stats: max(0, root.build.stats.length - 8);
-    property <int> stat-rows: root.narrow && !root.single ? 4 + ceil(root.more-stats / 2) : root.build.stats.length;
+    property <int> stat-rows: root.narrow && !root.single ? root.base-rows + ceil(root.more-stats / 2) : root.build.stats.length;
     property <length> stats-top: root.forms-height + (root.narrow ? 0px : 32px);
     // The parts under the stats, each its name and its words, as tall as they wrap to: on the narrow sheet the name
     // at the words' left and 6 under them, on the wide sheet a title over them 10 under what is above.
@@ -1576,13 +1585,12 @@ export component BuildOverview inherits Rectangle {
             }
 
             for stat[i] in root.build.stats: StatRow {
-                x: root.narrow && !root.single ? (i < 8 ? floor(i / 4) : mod(i - 8, 2)) * (root.inner / 2) : 0px;
-                y: root.stats-top + (root.narrow && !root.single ? (i < 8 ? mod(i, 4) : 4 + floor((i - 8) / 2)) : i) * root.stat-height;
+                x: root.narrow && !root.single ? (i < 8 ? floor(i / root.base-rows) : mod(i - 8, 2)) * (root.inner / 2) : 0px;
+                y: root.stats-top + (root.narrow && !root.single ? (i < 8 ? mod(i, root.base-rows) : root.base-rows + floor((i - 8) / 2)) : i) * root.stat-height;
                 height: root.desktop ? root.stat-height : 16px;
                 overview: root.desktop;
                 hp: root.desktop && i == 0;
-                // Only the three Buster stats have energy bars (Attack, Rapid, Charge).
-                meter: root.desktop && i >= 1 && i <= 3;
+                meter: root.desktop && stat.meter;
                 width: root.single ? root.inner : root.narrow ? root.inner / 2 - 8px : 240px;
                 narrow: root.narrow && !root.single;
                 label: stat.label != "" ? stat.label : root.narrow && !root.single ? root.narrow-labels[i] : root.stat-labels[i];

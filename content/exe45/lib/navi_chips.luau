@@ -1,14 +1,8 @@
 --!strict
--- EXE4's navi chips: dimming chips (action 0x0C) whose variant's spawner (0x080220E0's) makes its navi's controller
--- (each navi its own effect object: TopMan's #0x0B, 0x080E2B54, and the others' copies; SerchMan's, ThunMan's,
--- ProtoMan's, DeltaRay's, MetalMan's and JunkMan's one, #0x42, 0x080E6A18, its navi by the chip's third parameter, here
--- each chip's own): @exelib/navi_chips/controller's, with EXE4's courses (`navi_chips.LONG` and the others) and its
--- warp. The user warps out and back in as EXE4's own effect object #0x0C (0x080E2C24: EXE6's and EXE5's code that
--- neither game runs, `sub_80E11FC`), not EXE6's and EXE5's actor #0x2D (the engine's `navi_chip.warp`).
---
--- A navi chip's palette is its navi's (0x0800B950, `sub_800FCFC`): the navi's palettes per variant (0x0800B9B1) times
--- the chip's level's (0x0800B9AC: 0 for a chip of level 0, 2 for an SP's 3, 3 for a DS's 4); each chip states its own.
+-- BR4J navi chip controllers use actor 68 for the user's warp.
+-- 080ABD4A selects the old effect 0C only on an EXE4 link.
 
+local layers = require("../objects/idle_layers")
 local common = require("@exelib/navi_chips/controller")
 local looks = require("@exelib/looks")
 
@@ -37,9 +31,7 @@ type WarpState = {
     out: boolean,
 }
 
--- 0x080E2C44: the navi's image (its sprite by its navi and soul, 0x0800B90A; its palette, `sub_801002C`), where it
--- stands, facing its way, in its animation 4 (out) or 3 (in), shown; then its first tick at once. Only a player's: for
--- another actor (the original's +0x0F neither 0 nor 0xF0 to 0xFC) it just ticks.
+-- 08093F74: hide the user on departure and restore it at the end of arrival.
 local function warp_tick(me: Object)
     local s = me.state :: WarpState
     local navi = me.related1 :: Object
@@ -55,6 +47,7 @@ local function warp_tick(me: Object)
         me.phase_init = 4
     end
     if me.sprite.steps >= (if player then WARP_STEPS else NO_SPRITE_STEPS) then
+        layers.remove_copy_layer(me)
         me.visible = false
         if not s.out then
             if player then
@@ -80,16 +73,15 @@ local function warp_init(me: Object)
         sprite:set_flip(bit32.bxor(me.alliance, me.flip))
         me.anim = if (me.state :: WarpState).out then 4 else 3
         me.anim_loaded = 0xFF
+        layers.equip_copy(me)
     end
     me:set_lifecycle("update")
     warp_tick(me)
 end
 
--- EXE4's warp (effect object #0x0C, 0x080E2C24). (Its init loads its sprite through 0x0800B90A's own table; the
--- `load_like` of @exelib/looks is the same lookup.)
 navi_chips.warp_kind = new.kind {
     id = "navi-chip-warp",
-    pool = "effect",
+    pool = "actor",
     state = { out = "bool" },
     update = function(me: Object)
         local l = me.lifecycle
@@ -103,8 +95,7 @@ navi_chips.warp_kind = new.kind {
     end,
 }
 
--- 0x080E2D26: side `side`'s navi (BattleState +0x44 by the side) warps out (`out`) or back in. (Its position is the
--- spawner's registers, which its init overwrites for a player.)
+-- 08093FD8: the copy keeps a link to the player.
 function navi_chips.warp(side: number, out: boolean)
     local navi = battle.player(side)
     local o = battle.spawn(navi_chips.warp_kind, Vec3.zero)
@@ -112,7 +103,7 @@ function navi_chips.warp(side: number, out: boolean)
         return
     end
     if not navi then
-        error("a navi chip's user warps, but its side has no navi (0x080E2D26 reads through a null pointer)")
+        error("a navi chip's user warps, but its side has no navi (0x08093FD8 reads through a null pointer)")
     end
     o.alliance = side
     o.related1 = navi
@@ -183,7 +174,7 @@ function navi_chips.controller(spec: Spec): NaviChipController
         -- every chip whose controller runs through it (including Standard Navi
         -- summons RollAro1-3, GutPnch1-3, HawkCut1-3) triggers AntiNavi.
         navi_block = true,
-        -- The user's side's navi warps (0x080E2D26).
+        -- The user's side's navi warps (0x08093FD8).
         warp = function(c: Object, out: boolean)
             navi_chips.warp(c.alliance, out)
         end,

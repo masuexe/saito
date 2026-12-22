@@ -78,6 +78,8 @@ export enum PracticeOption {
     ds-shout-mode,
     // EXE5DS Practice-only easter egg: stepping onto a Sea panel plays the drag/hurt cry (`S-157`).
     sea-step-cry,
+    // EXE4.5 Real Operation Auto Charge: keep attack charge stance active until toggled off.
+    real-op-auto-charge,
     // EXE4 tournament hologram-grid battle intro across all games (Off / Auto on tournament venues / On).
     tournament-intro,
     // Local visual color for the tournament hologram intro (`S-224`).
@@ -245,6 +247,9 @@ export global PracticeView {
         if option == PracticeOption.sea-step-cry {
             return @tr("Sea step cry");
         }
+        if option == PracticeOption.real-op-auto-charge {
+            return @tr("Auto charge");
+        }
         if option == PracticeOption.tournament-intro {
             return @tr("Tournament Intro");
         }
@@ -328,6 +333,9 @@ export global PracticeView {
             return value == 0 ? @tr("3-Tier") : @tr("Always Max");
         }
         if option == PracticeOption.sea-step-cry {
+            return value == 0 ? @tr("Off") : @tr("On");
+        }
+        if option == PracticeOption.real-op-auto-charge {
             return value == 0 ? @tr("Off") : @tr("On");
         }
         if option == PracticeOption.tournament-intro {

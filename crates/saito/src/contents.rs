@@ -970,7 +970,7 @@ mod tests {
         assert!(pool.iter().any(|(g, _)| g == "exe3"), "exe3 content pack should be in playable pool");
         let bg_pool = saito_content::locale::background_pool_of(&pool);
         assert!(bg_pool.keys().any(|k| k == "exe3:acdc-net"), "EXE3 backgrounds available in pool");
-        assert!(bg_pool.keys().any(|k| k == "exe3:alpha-final"), "EXE3 final background available in pool");
+        assert!(bg_pool.keys().any(|k| k == "exe3:alpha-core-fast"), "EXE3 final background available in pool");
     }
 
     #[test]

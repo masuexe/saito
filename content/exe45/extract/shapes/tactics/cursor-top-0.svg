@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="128" viewBox="0 0 32 16">
+<g transform="translate(0 1)">
+<path d="M2 0 H30 V5.5 L16 12 L2 5.5 Z" fill="#315242" data-color="2"/>
+<path d="M3 1 H29 V4.9 L16 10.9 L3 4.9 Z" fill="#42b54a" data-color="14"/>
+<path d="M3 1 H29 V4.5 L16 10.4 L3 4.5 Z" fill="#29ff08" data-color="9"/>
+<path d="M3 1 H14 V2 H4 V5 H3 Z M18 1 H29 V2 H18 Z" fill="#efff9c" data-color="11"/>
+<path d="M14 2 H18 V5 H14 Z" fill="#42b54a" data-color="14"/>
+</g>
+</svg>

@@ -6,7 +6,7 @@
 use crate::games::Ready;
 use saito_battle::content::{ChipClass, ChipFamily};
 use saito_content_api::{AssetKind, ChipHandle, FormHandle, NaviHandle, SpriteId};
-use saito_match::build::Face;
+use saito_match::build::{BattlePreview, Face};
 use saito_match::capabilities;
 use saito_render::graphics::GameGraphics;
 use saito_render::pictures::{self, IdleLayer, Image};
@@ -44,6 +44,7 @@ pub struct Pictures {
     shown: RefCell<HashMap<Face, slint::Image>>,
     preview_height: Cell<Option<usize>>,
     idle: RefCell<HashMap<IdlePose, ModelRc<slint::Image>>>,
+    battle_idle: RefCell<HashMap<(BattlePreview, bool), ModelRc<slint::Image>>>,
     exe45_idle: RefCell<HashMap<NaviHandle, ModelRc<slint::Image>>>,
 }
 
@@ -193,6 +194,43 @@ fn compose_idle(stacks: &[&[IdleLayer]], flip: bool, min_height: usize, anchor: 
     frames
 }
 
+/// Close the open right edge of 32×16 emotion-window mugshots when displayed
+/// standalone in UI (in-battle the 16×16 counter box abuts column 31, so ROM
+/// mugshots leave the right border open). When transparent left margin exists
+/// (`left >= 1`), shifts the tile 1 px left so no portrait pixels are lost and
+/// mirrors column `left` onto column 31.
+fn close_mugshot_right_border(face: &mut Image) {
+    if (face.width, face.height) != (32, 16) {
+        return;
+    }
+    let (pixels, _) = face.rgba.as_chunks_mut::<4>();
+    let col_opaque = |x: usize| (0..16).any(|y| pixels[y * 32 + x][3] != 0);
+    let Some(left) = (0..32).find(|&x| col_opaque(x)) else { return };
+    let Some(right) = (0..32).rfind(|&x| col_opaque(x)) else { return };
+    if right != 31 {
+        return;
+    }
+    let border = pixels[2 * 32 + left];
+    if border[3] == 0 {
+        return;
+    }
+    // Confirm `left` is a solid vertical frame border across the interior rows.
+    if !(2..14).all(|y| pixels[y * 32 + left] == border) {
+        return;
+    }
+    // Skip if the right edge already has a matching vertical frame border.
+    if (2..14).all(|y| pixels[y * 32 + 31] == border) {
+        return;
+    }
+    for row in pixels.chunks_exact_mut(32) {
+        let edge = row[left];
+        if left >= 1 {
+            row.copy_within(left..32, left - 1);
+        }
+        row[31] = edge;
+    }
+}
+
 /// Match EXE5's normal mugshot even when only EXE6 is installed. The two
 /// 32×16 tiles differ in the crop inside the frame and one highlight color.
 fn match_exe5_face(face: &mut Image) {
@@ -248,8 +286,69 @@ impl Pictures {
             shown: Default::default(),
             preview_height: Cell::new(None),
             idle: Default::default(),
+            battle_idle: Default::default(),
             exe45_idle: Default::default(),
         }
+    }
+
+    /// Multi-layer battle idle animation for a build's starting battle pose
+    /// (body + any visible attached overlays). When `anchored` is true, frames
+    /// share the [`EXE45_PANEL_ANCHOR`] ground plane (`108×110` desktop slot)
+    /// so multi-navi rosters stay bottom-aligned; otherwise frames use a
+    /// compact `min_height = 50` canvas matching EXE1–3/OSS and handheld headers.
+    pub fn battle_idle(&self, preview: &BattlePreview, anchored: bool) -> ModelRc<slint::Image> {
+        let key = (preview.clone(), anchored);
+        if let Some(frames) = self.battle_idle.borrow().get(&key) {
+            return frames.clone();
+        }
+        let content = self.ready.content();
+        let graphics = self.graphics.view();
+        let mut behind: Vec<Vec<IdleLayer>> = Vec::new();
+        let mut front: Vec<Vec<IdleLayer>> = Vec::new();
+        for ov in &preview.overlays {
+            let Some(mut layers) = pictures::idle_layers(&graphics, content, ov.sprite, ov.anim, ov.palette, false) else {
+                continue;
+            };
+            if ov.dx != 0 || ov.dy != 0 {
+                for layer in &mut layers {
+                    layer.x += ov.dx;
+                    layer.y += ov.dy;
+                }
+            }
+            if ov.behind {
+                behind.push(layers);
+            } else {
+                front.push(layers);
+            }
+        }
+        let has_behind = !behind.is_empty();
+        let body = preview.body;
+        let shadow = if has_behind {
+            pictures::shadow_layers(&graphics, content, body.sprite, body.anim, body.palette).unwrap_or_default()
+        } else {
+            Vec::new()
+        };
+        let frames = match pictures::idle_layers(&graphics, content, body.sprite, body.anim, body.palette, has_behind) {
+            Some(body_layers) => {
+                let mut stacks: Vec<&[IdleLayer]> = Vec::with_capacity(usize::from(!shadow.is_empty()) + behind.len() + 1 + front.len());
+                if !shadow.is_empty() {
+                    stacks.push(&shadow);
+                }
+                stacks.extend(behind.iter().map(Vec::as_slice));
+                stacks.push(&body_layers);
+                stacks.extend(front.iter().map(Vec::as_slice));
+                let (min_height, anchor) = if anchored {
+                    (0, Some(EXE45_PANEL_ANCHOR))
+                } else {
+                    (self.sprite_preview_height().unwrap_or(50).max(50), None)
+                };
+                compose_idle(&stacks, false, min_height, anchor)
+            }
+            None => vec![slint::Image::default()],
+        };
+        let frames = ModelRc::new(VecModel::from(frames));
+        self.battle_idle.borrow_mut().insert(key, frames.clone());
+        frames
     }
 
     /// The editor animates only the selected navi's battle preview. Other
@@ -418,6 +517,7 @@ impl Pictures {
         if capabilities::for_game(content.game()).correct_base_portrait && content.form(form).base {
             match_exe5_face(&mut face);
         }
+        close_mugshot_right_border(&mut face);
         Some(face)
     }
 
@@ -470,7 +570,11 @@ impl Pictures {
             })
         } else {
             let own = saito_render::lookups::navi_face(&graphics, content, navi, &mut Default::default());
-            image(own.and_then(|(tiles, palettes, _)| pictures::image(tiles, 4, 2, palettes.first()?)).or_else(|| {
+            image(own.and_then(|(tiles, palettes, _)| {
+                let mut img = pictures::image(tiles, 4, 2, palettes.first()?)?;
+                close_mugshot_right_border(&mut img);
+                Some(img)
+            }).or_else(|| {
                 let form_handle = saito_match::Side::fresh_stats(content, navi).starting_form;
                 self.plain_face(form_handle).or_else(|| {
                     let form = content.form(form_handle);
@@ -515,7 +619,11 @@ impl Pictures {
             Face::Navi(n) if self.ready.content().game() == "exe45" => self.navi_portrait(*n),
             Face::Navi(n) => self.navi(*n),
             Face::Form(form, emotion, 0) if emotion == self.ready.content().rules().emotion.name(Default::default()) => self.face(*form),
-            Face::Form(form, emotion, variant) => kept(&self.shown, face.clone(), || pictures::face(&self.graphics.view(), self.ready.content(), *form, emotion, *variant)),
+            Face::Form(form, emotion, variant) => kept(&self.shown, face.clone(), || {
+                let mut img = pictures::face(&self.graphics.view(), self.ready.content(), *form, emotion, *variant)?;
+                close_mugshot_right_border(&mut img);
+                Some(img)
+            }),
             Face::Sprite(sprite, anim, palette) => kept(&self.shown, face.clone(), || {
                 pictures::sprite_frame_with_shadow_anchored(&self.graphics.view(), self.ready.content(), *sprite, *anim, *palette, self.sprite_preview_height())
             }),
@@ -594,10 +702,9 @@ mod tests {
     fn exe45_builds_use_the_selected_operators_emblem() {
         use saito_frontend::game;
         use slint::Model;
-        if std::env::var_os("SAITO_EXE45_ROM").is_none() {
-            return;
-        }
-        let loaded = game::load("exe45", &game::Options { sound: false, ..Default::default() }).unwrap();
+        let Some(path) = std::env::var_os("SAITO_EXE45_ROM") else { return };
+        let roms = saito_extract::RomSource::Files(vec![path.into()]);
+        let loaded = game::load("exe45", &game::Options { roms: Some(roms), sound: false, ..Default::default() }).unwrap();
         let games = crate::games::Games::read_of(vec![("exe45", loaded)]);
         let pictures = Pictures::new(games.read("exe45").unwrap());
         let content = pictures.ready.content();
@@ -701,6 +808,35 @@ mod tests {
             normal
         };
         assert_eq!(preview("exe6").as_bytes(), preview("exe5").as_bytes());
+    }
+
+    #[test]
+    fn close_mugshot_right_border_shifts_and_mirrors_open_frame() {
+        let border = [32, 64, 200, 255];
+        let art = [240, 180, 40, 255];
+        let mut rgba = vec![0u8; 32 * 16 * 4];
+        for y in 0..16 {
+            for x in 2..32 {
+                let px = if y == 0 || y == 15 || x == 2 { border } else { art };
+                rgba[(y * 32 + x) * 4..][..4].copy_from_slice(&px);
+            }
+        }
+        let mut img = Image { width: 32, height: 16, rgba };
+        close_mugshot_right_border(&mut img);
+        // Shifted 1 px left (col 1 is now the left border), col 31 mirrors the border, no art lost.
+        for y in 0..16 {
+            assert_eq!(&img.rgba[(y * 32 + 0) * 4..][..4], &[0, 0, 0, 0]);
+            assert_eq!(&img.rgba[(y * 32 + 1) * 4..][..4], &border);
+            assert_eq!(&img.rgba[(y * 32 + 31) * 4..][..4], &border);
+            if (1..15).contains(&y) {
+                assert_eq!(&img.rgba[(y * 32 + 2) * 4..][..4], &art);
+                assert_eq!(&img.rgba[(y * 32 + 30) * 4..][..4], &art);
+            }
+        }
+        // Calling a second time is a no-op since col 31 now has the border.
+        let closed = img.rgba.clone();
+        close_mugshot_right_border(&mut img);
+        assert_eq!(img.rgba, closed);
     }
 
     #[test]

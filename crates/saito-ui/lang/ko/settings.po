@@ -109,8 +109,8 @@ msgstr "다크 록맨 버스터 색상 동기화 (EXE5)"
 msgid "Match EXE5 MegaMan's buster arm palette to his light/dark body (Normal, Sol Cross, and Bass Cross)."
 msgstr "EXE5 록맨의 버스터 색상을 본체의 선악 색상과 맞춥니다 (일반, 솔 크로스, 포르테 크로스 지원)."
 
-msgid "Deletion firework (EXE1 / OSS)"
-msgstr "플레이어 삭제 폭죽 (EXE1 / OSS)"
+msgid "Deletion firework (EXE1 / EXEOSS)"
+msgstr "플레이어 삭제 폭죽 (EXE1 / EXEOSS)"
 
 msgid "Use the original ROM spiral burst or Classic Mega Man straight radial orbs when a player is deleted (visual only)."
 msgstr "플레이어 삭제 시 원작의 나선 궤도 대신 클래식 록맨풍 직선 방사 광구 연출을 사용합니다(시각 효과 전용)."
@@ -412,8 +412,8 @@ msgstr "방향키"
 msgid "Reset"
 msgstr "초기화"
 
-msgid "OSS shield shortcut"
-msgstr "OSS 실드 단축키"
+msgid "EXEOSS shield shortcut"
+msgstr "EXEOSS 실드 단축키"
 
 msgid "Use the B+← shortcut as Y for Star MegaMan in battle."
 msgstr "유성 록맨으로 전투할 때 B+← 단축키로 Y 실드를 사용합니다."
@@ -478,11 +478,11 @@ msgstr "EXE5DS 배틀 보이스"
 msgid "Play DS battle voices in EXE5 (requires EXE5DS ROM)."
 msgstr "EXE5 대전 중 5DS 배틀 보이스를 재생합니다 (EXE5DS ROM 필요)."
 
-msgid "OSS battle voices (EXE1 / OSS)"
-msgstr "OSS 배틀 보이스 (EXE1 / OSS)"
+msgid "EXEOSS battle voices (EXE1 / EXEOSS)"
+msgstr "EXEOSS 배틀 보이스 (EXE1 / EXEOSS)"
 
-msgid "Play OSS battle voices in EXE1 and OSS (requires OSS ROM)."
-msgstr "EXE1 및 OSS 대전 중 OSS 배틀 보이스를 재생합니다 (OSS ROM 필요)."
+msgid "Play EXEOSS battle voices in EXE1 and EXEOSS (requires EXEOSS ROM)."
+msgstr "EXE1 및 EXEOSS 대전 중 EXEOSS 배틀 보이스를 재생합니다 (EXEOSS ROM 필요)."
 
 msgid "EXE5DS Crisis Microphone"
 msgstr "EXE5DS 위기 마이크"
@@ -964,8 +964,8 @@ msgstr "Y · 실드 / 내비 교체 (왼쪽)"
 msgid "X · Lock on / Navi right"
 msgstr "X · 록온 / 내비 교체 (오른쪽)"
 
-msgid "Opponent colors (EXE1 / OSS)"
-msgstr "상대 색상 (EXE1 / OSS)"
+msgid "Opponent colors (EXE1 / EXEOSS)"
+msgstr "상대 색상 (EXE1 / EXEOSS)"
 
 msgid "Use the original opponent colors or show both players in the same colors."
 msgstr "상대 색상을 원작대로 표시하거나 자신과 같은 색으로 표시합니다."

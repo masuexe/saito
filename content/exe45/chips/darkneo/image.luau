@@ -9,7 +9,7 @@
 -- (0x0800B5DA). It runs while dimmed.
 
 local attachment = require("../../objects/attachment")
-local overlays = require("@exelib/overlays")
+local layers = require("../../objects/idle_layers")
 local wave = require("./wave")
 local bug_charger_sprite = asset.sprite("bug-charger")
 local hit_sparks_sprite = asset.sprite("hit-sparks")
@@ -58,7 +58,7 @@ local function fade_in(me: Object)
         return
     end
     me.sprite.alpha = nil
-    overlays.put_on_form(me, battle.navi(me.alliance).form)
+    layers.equip_copy(me)
     me.timer = WAIT
     me:set_action(WAITING)
 end
@@ -148,9 +148,7 @@ local function leave(me: Object)
     if t >= 0 then
         return
     end
-    if me.related2 then
-        overlays.take_off_form(me, battle.navi(me.alliance).form)
-    end
+    layers.remove_copy_layer(me)
     me:set_lifecycle("destroy")
 end
 

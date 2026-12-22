@@ -7,7 +7,7 @@
 -- buster and fires from its attach point, EXE4's stands in animation 0x12 and fires from 40 pixels ahead, 20 up, with
 -- the cannon's sound (0x8C) each time.
 
-local overlays = require("@exelib/overlays")
+local layers = require("../../objects/idle_layers")
 local shot = require("./shot")
 local grab_shot_sprite = asset.sprite("grab-shot")
 local looks = require("@exelib/looks")
@@ -95,7 +95,6 @@ local function finish(me: Object)
     if t ~= 0 then
         return
     end
-    overlays.remove_parts_of(me, me.related1 :: Object)
     me:set_lifecycle("destroy")
 end
 
@@ -136,7 +135,7 @@ local function init(me: Object)
     sprite:set_flip(bit32.bxor(me.alliance, me.flip))
     me.vel = Vec3.new(me.facing, me.vel.y, me.vel.z)
     if user.actor_type == "player" then
-        overlays.add_overlay_of(me, user)
+        layers.equip_copy(me)
     end
     dimming.hide_user_sparing(user)
     local s = me.state :: State
@@ -149,6 +148,7 @@ end
 
 -- The destroy step (0x080DD96A): the user back, the controller on.
 local function leave(me: Object)
+    layers.remove_copy_layer(me)
     dimming.show_user(me.related1 :: Object)
     local c = (me.state :: State).controller
     if c and c.active then

@@ -16,6 +16,32 @@ use std::collections::HashMap;
 thread_local! {
     /// The backgrounds' names in the language shown, by game and name in its game: [`name_backgrounds`]'.
     static NAMES: RefCell<HashMap<(String, String), String>> = RefCell::new(HashMap::new());
+    /// Each background's internal ROM ID for display ordering (`compat/assets.toml` or `EXTRA_BG_GAMES`).
+    static ORDER: RefCell<HashMap<String, HashMap<String, u32>>> = RefCell::new(HashMap::new());
+}
+
+fn load_game_rom_order(game: &str) -> HashMap<String, u32> {
+    let mut map = HashMap::new();
+    if let Some(dir) = crate::contents::dir(game) {
+        for (bg, id) in saito_content::locale::background_rom_ids(&dir, game) {
+            map.insert(bg, id);
+        }
+    }
+    if let Some(&(_, specs)) = saito_extract::EXTRA_BG_GAMES.iter().find(|&&(g, _)| g == game) {
+        for spec in specs {
+            map.entry(spec.key.to_string()).or_insert(u32::from(spec.id));
+        }
+    }
+    map
+}
+
+/// Internal ROM background ID for `(game, background)`, or `u32::MAX` for custom/unknown backgrounds.
+pub fn rom_order(game: &str, background: &str) -> u32 {
+    ORDER.with(|o| {
+        let mut o = o.borrow_mut();
+        let entry = o.entry(game.to_string()).or_insert_with(|| load_game_rom_order(game));
+        entry.get(background).copied().unwrap_or(u32::MAX)
+    })
 }
 
 /// Read the backgrounds' names of `games` in `lang`, for [`name`]: from the content's locales alone, at start-up
@@ -25,20 +51,30 @@ thread_local! {
 /// built-in localized titles whenever no playable `content/<game>` pack already supplied names for that game.
 pub fn name_backgrounds<'a>(games: impl IntoIterator<Item = &'a str>, lang: &str) {
     let mut names = HashMap::new();
+    let mut order: HashMap<String, HashMap<String, u32>> = HashMap::new();
     for game in games {
         let Some(dir) = crate::contents::dir(game) else { continue };
         for (background, name) in saito_content::locale::background_names(&dir, game, lang) {
             names.insert((game.to_string(), background), name);
         }
+        let ids = saito_content::locale::background_rom_ids(&dir, game);
+        if !ids.is_empty() {
+            order.insert(game.to_string(), ids.into_iter().collect());
+        }
     }
     for &(extra_game, specs) in saito_extract::EXTRA_BG_GAMES {
-        for spec in specs {
+        let game_order = order
+            .entry(extra_game.to_string())
+            .or_insert_with(|| load_game_rom_order(extra_game));
+        for (pos, spec) in specs.iter().enumerate() {
             names
                 .entry((extra_game.to_string(), spec.key.to_string()))
                 .or_insert_with(|| extra_background_name(extra_game, spec.key, lang).unwrap_or(spec.key).to_string());
+            game_order.entry(spec.key.to_string()).or_insert(pos as u32);
         }
     }
     NAMES.with(|n| *n.borrow_mut() = names);
+    ORDER.with(|o| *o.borrow_mut() = order);
 }
 
 fn pick<'a>(lang: &str, en: &'a str, ja: &'a str, zh: &'a str, ko: &'a str) -> &'a str {
@@ -54,13 +90,13 @@ fn pick<'a>(lang: &str, en: &'a str, ja: &'a str, zh: &'a str, ko: &'a str) -> &
 fn extra_background_name(game: &str, key: &str, lang: &str) -> Option<&'static str> {
     match game {
         "exe45" => Some(match key {
-            "internet-1" => pick(lang, "Internet I", "インターネットⅠ", "互联网Ⅰ", "인터넷 I"),
-            "internet-2" => pick(lang, "Internet II", "インターネットⅡ", "互联网Ⅱ", "인터넷 II"),
-            "internet-3" => pick(lang, "Internet III", "インターネットⅢ", "互联网Ⅲ", "인터넷 III"),
-            "undernet" => pick(lang, "Undernet", "ウラインターネット", "里互联网", "언더넷"),
-            "tournament-green" => pick(lang, "Tournament (Green)", "トーナメント・緑", "锦标赛（绿）", "토너먼트 (녹색)"),
-            "tournament-blue" => pick(lang, "Tournament (Blue)", "トーナメント・青", "锦标赛（蓝）", "토너먼트 (파랑)"),
-            "tournament-gold" => pick(lang, "Tournament (Gold)", "トーナメント・金", "锦标赛（金）", "토너먼트 (금색)"),
+            "internet-1" => pick(lang, "Internet 1", "インターネット1", "互联网1", "인터넷 1"),
+            "internet-2" => pick(lang, "Internet 2", "インターネット2", "互联网2", "인터넷 2"),
+            "internet-3" => pick(lang, "Internet 3", "インターネット3", "互联网3", "인터넷 3"),
+            "undernet" => pick(lang, "Undernet (4.5)", "ウラインターネット(4.5)", "里网络（4.5）", "언더넷 (4.5)"),
+            "tournament-green" => pick(lang, "Tournament (Green)", "トーナメント・グリーン", "淘汰赛（绿）", "토너먼트 (녹색)"),
+            "tournament-blue" => pick(lang, "Tournament (Blue)", "トーナメント・ブルー", "淘汰赛（蓝）", "토너먼트 (파랑)"),
+            "tournament-gold" => pick(lang, "Tournament (Gold)", "トーナメント・ゴールド", "淘汰赛（金）", "토너먼트 (금색)"),
             _ => return None,
         }),
         "exegp" => Some(match key {
@@ -70,92 +106,91 @@ fn extra_background_name(game: &str, key: &str, lang: &str) -> Option<&'static s
             _ => return None,
         }),
         "exe1" => Some(match key {
-            "comp" => pick(lang, "Comp", "電脳", "电脑", "전뇌"),
             "school-comp" => pick(lang, "School Comp", "学校の電脳", "学校的电脑", "학교의 전뇌"),
-            "waterworks-comp" => pick(lang, "Waterworks Comp", "水道局の電脳", "自来水局的电脑", "수도국의 전뇌"),
+            "oven-comp" => pick(lang, "Oven Comp", "レンジの電脳", "烤箱的电脑", "오븐의 전뇌"),
+            "waterworks-comp" => pick(lang, "Waterworks Comp", "水道局の電脳", "水道局的电脑", "수도국의 전뇌"),
             "traffic-comp" => pick(lang, "Traffic Light Comp", "しんごうきの電脳", "信号灯的电脑", "신호등의 전뇌"),
             "power-plant-comp" => pick(lang, "Power Plant Comp", "はつでんしょの電脳", "发电厂的电脑", "발전소의 전뇌"),
             "www-comp" => pick(lang, "WWW Comp", "WWWの電脳", "WWW的电脑", "WWW의 전뇌"),
             "internet" => pick(lang, "Internet", "インターネット", "互联网", "인터넷"),
-            "lans-pc" => pick(lang, "Lan's PC", "熱斗のPC", "热斗的PC", "넷토의 PC"),
-            "dexs-pc" => pick(lang, "Dex's PC", "デカオのPC", "迪卡欧的PC", "데카오의 PC"),
-            "mayls-pc" => pick(lang, "Mayl's PC", "メイルのPC", "美露的PC", "메이루의 PC"),
-            "yais-pc" => pick(lang, "Yai's PC", "やいとのPC", "雅伊朵的PC", "야이토의 PC"),
-            "sals-comp" => pick(lang, "Sal's Comp", "サロマの電脳", "萨洛马的电脑", "사로마의 전뇌"),
-            "gov-comp" => pick(lang, "Govt Complex Comp", "官庁街の電脳", "政府大楼的电脑", "관청가의 전뇌"),
+            "small-comp" => pick(lang, "Small Comp", "小型電脳", "小型电脑", "소형 전뇌"),
+            "lans-pc" => pick(lang, "Lan's PC", "熱斗のPC", "热斗的电脑", "넷토의 PC"),
+            "mayls-pc" => pick(lang, "Mayl's PC", "メイルのPC", "美露的电脑", "메이루의 PC"),
+            "yais-pc" => pick(lang, "Yai's PC", "やいとのPC", "雅伊朵的电脑", "야이토의 PC"),
+            "sals-comp" => pick(lang, "Sal's Comp", "サロマの電脳", "萨洛玛的电脑", "사로마의 전뇌"),
+            "gov-comp" => pick(lang, "Govt Complex Comp", "官庁街の電脳", "科学省的电脑", "관청가의 전뇌"),
             "restaurant-comp" => pick(lang, "Restaurant Comp", "レストランの電脳", "餐厅的电脑", "레스토랑의 전뇌"),
-            "antique-comp" => pick(lang, "Antique Comp", "ミユキの電脳", "美雪的电脑", "미유키의 전뇌"),
-            "fish-stand-comp" => pick(lang, "Fish Stand Comp", "マサの電脳", "政叔的电脑", "마사의 전뇌"),
+            "antique-comp" => pick(lang, "Antique Comp", "こっとうひんてんの電脳", "古董店的电脑", "골동품점의 전뇌"),
+            "fish-stand-comp" => pick(lang, "Fish Stand Comp", "さかなやの電脳", "鱼店的电脑", "생선가게의 전뇌"),
             "rocket-comp" => pick(lang, "Rocket Comp", "ロケットの電脳", "火箭的电脑", "로켓의 전뇌"),
             _ => return None,
         }),
         "exe2" => Some(match key {
-            "comp" => pick(lang, "Comp", "電脳", "电脑", "전뇌"),
-            "gas-comp" => pick(lang, "Gas Comp", "ガスゆわかしきの電脳", "燃气热水器的电脑", "가스온수기의 전뇌"),
-            "bomb-comp" => pick(lang, "Bomb Comp", "ばくだんの電脳", "炸弹的电脑", "폭탄의 전뇌"),
-            "mother-comp" => pick(lang, "Mother Comp", "マザーコンピューターの電脳", "母计算机的电脑", "마더 컴퓨터의 전뇌"),
-            "mother-comp-dark" => pick(lang, "Mother Comp (Dark)", "マザーコンピューターの電脳（暗）", "母计算机的电脑（暗）", "마더 컴퓨터의 전뇌 (암)"),
+            "den-area" => pick(lang, "Den Area", "デンサンエリア", "电算区域", "덴산 에리어"),
+            "gas-comp" => pick(lang, "Gas Comp", "ガスゆわかしきの電脳", "瓦斯热水器的电脑", "가스온수기의 전뇌"),
+            "bomb-comp" => pick(lang, "Bomb Comp", "ばくだんの電脳", "引爆装置的电脑", "폭탄의 전뇌"),
+            "mother-comp" => pick(lang, "Mother Comp", "マザーコンピューターの電脳", "母体电脑", "마더 컴퓨터의 전뇌"),
+            "mother-comp-dark" => pick(lang, "Mother Comp (Dark)", "マザーコンピューターの電脳（暗）", "母体电脑（暗）", "마더 컴퓨터의 전뇌 (암)"),
             "castle-comp" => pick(lang, "Castle Comp", "おしろの電脳", "城堡的电脑", "성의 전뇌"),
             "castle-comp-2" => pick(lang, "Castle Comp 2", "おしろの電脳2", "城堡的电脑2", "성의 전뇌 2"),
             "castle-comp-3" => pick(lang, "Castle Comp 3", "おしろの電脳3", "城堡的电脑3", "성의 전뇌 3"),
             "airplane-comp" => pick(lang, "Airplane Comp", "ひこうきの電脳", "飞机的电脑", "비행기의 전뇌"),
-            "lans-hp" => pick(lang, "Lan's HP", "熱斗のHP", "热斗的首页", "넷토의 HP"),
-            "mayls-hp" => pick(lang, "Mayl's HP", "メイルのHP", "美露的首页", "메이루의 HP"),
-            "yais-hp" => pick(lang, "Yai's HP", "やいとのHP", "雅伊朵的首页", "야이토의 HP"),
-            "dexs-hp" => pick(lang, "Dex's HP", "デカオのHP", "迪卡欧的首页", "데카오의 HP"),
-            "ribittas-comp" => pick(lang, "News Van Comp", "中継車の電脳", "转播车的电脑", "중계차의 전뇌"),
-            "stereo-comp" => pick(lang, "Stereo Comp", "ステレオの電脳", "音响的电脑", "스테레오의 전뇌"),
-            "vase-comp" => pick(lang, "Vase Comp", "ツボの電脳", "壶的电脑", "항아리의 전뇌"),
-            "official-square" => pick(lang, "Official Square", "オフィシャルスクエア", "官方广场", "오피셜 스퀘어"),
-            "official-comp" => pick(lang, "Official Comp", "オフィシャルの電脳", "官方的电脑", "오피셜의 전뇌"),
-            "den-area" => pick(lang, "Den Area", "デンサンエリア", "电算区域", "덴산 에리어"),
-            "koto-area" => pick(lang, "Koto Area", "コトブキエリア", "寿区域", "코토부키 에리어"),
-            "koto-undernet" => pick(lang, "Koto Undernet", "コトブキウラ", "寿里区域", "코토부키 우라"),
+            "lans-hp" => pick(lang, "Lan's HP", "熱斗のHP", "热斗的个人电脑", "넷토의 HP"),
+            "mayls-hp" => pick(lang, "Mayl's HP", "メイルのHP", "美露的个人电脑", "메이루의 HP"),
+            "dexs-hp" => pick(lang, "Dex's HP", "デカオのHP", "迪卡欧的个人电脑", "데카오의 HP"),
+            "yais-hp" => pick(lang, "Yai's HP", "やいとのHP", "雅伊朵的个人电脑", "야이토의 HP"),
+            "ribittas-comp" => pick(lang, "News Van Comp", "中継車の電脳", "华露的转播车", "중계차의 전뇌"),
+            "stereo-comp" => pick(lang, "Raoul's Radio Comp", "ラジカセの電脳", "劳尔的录音机", "라디오의 전뇌"),
+            "millions-bag" => pick(lang, "Millionaire's Bag", "ミリオンズのカバン", "蜜莉欧妮雅的皮包", "밀리언즈의 가방"),
+            "comp" => pick(lang, "Comp", "電脳", "电脑", "전뇌"),
+            "den-square" => pick(lang, "Den Square", "デンサンスクエア", "公职广场", "덴산 스퀘어"),
+            "koto-area" => pick(lang, "Koto Area", "コトブキエリア", "长寿区域", "코토부키 에리어"),
+            "koto-square" => pick(lang, "Koto Square", "コトブキスクエア", "长寿广场", "코토부키 스퀘어"),
+            "koto-square-2" => pick(lang, "Koto Square 2", "コトブキスクエア2", "长寿广场2", "코토부키 스퀘어 2"),
             "yumland-area" => pick(lang, "Yumland Area", "アジーナエリア", "雅吉纳区域", "아지나 에리어"),
+            "yumland-square" => pick(lang, "Yumland Square", "アジーナスクエア", "雅吉纳广场", "아지나 스퀘어"),
+            "treasure-room" => pick(lang, "Treasure Room", "ほうもつこ", "国宝房间", "보물고"),
             "netopia-area" => pick(lang, "Netopia Area", "アメロッパエリア", "亚美罗帕区域", "아메로파 에리어"),
-            "undernet" => pick(lang, "Undernet", "ウラインターネット", "里网络", "우라 인터넷"),
             "netopia-square" => pick(lang, "Netopia Square", "アメロッパスクエア", "亚美罗帕广场", "아메로파 스퀘어"),
-            "den-square" => pick(lang, "Den Square", "デンサンスクエア", "电算广场", "덴산 스퀘어"),
-            "apart-comp" => pick(lang, "Apartment Comp", "アパートの電脳", "公寓的电脑", "아파트의 전뇌"),
+            "undernet" => pick(lang, "Undernet", "ウラインターネット", "里网络", "우라 인터넷"),
+            "apart-comp" => pick(lang, "Apartment Comp", "アパートの電脳", "大楼的电脑", "아파트의 전뇌"),
+            "gospel-server" => pick(lang, "Gospel Server", "ゴスペルサーバー", "戈斯巴鲁会服务器电脑", "고스펠 서버"),
+            "gospel-hq" => pick(lang, "Gospel HQ", "ゴスペル本部", "戈斯巴鲁会总部", "고스펠 본부"),
             "under-square" => pick(lang, "Under Square", "ウラスクエア", "里广场", "우라 스퀘어"),
-            "gospel-server" => pick(lang, "Gospel Server", "ゴスペルサーバー", "戈斯巴鲁服务器", "고스펠 서버"),
-            "gospel-server-dark" => pick(lang, "Gospel Server (Dark)", "ゴスペルサーバー（暗）", "戈斯巴鲁服务器（暗）", "고스펠 서버 (암)"),
-            "bug-comp" => pick(lang, "Bug Space", "バグ空間", "漏洞空间", "버그 공간"),
             "www-area" => pick(lang, "WWW Area", "WWWエリア", "WWW区域", "WWW 에리어"),
             "gospel-core" => pick(lang, "Gospel Core", "ゴスペル最深部", "戈斯巴鲁最深部", "고스펠 최심부"),
             _ => return None,
         }),
         "exe3" => Some(match key {
             "acdc-net" => pick(lang, "ACDC Area", "秋原エリア", "秋原区域", "아키하라 에어리어"),
-            "acdc-net-dark" => pick(lang, "ACDC Area (Dark)", "秋原エリア（暗）", "秋原区域（暗）", "아키하라 에어리어 (암)"),
+            "acdc-square" => pick(lang, "ACDC Square", "秋原スクエア", "秋原广场", "아키하라 스퀘어"),
             "lan-hp" => pick(lang, "Lan's HP", "熱斗のHP", "热斗的首页", "열투의 HP"),
-            "school-comp" => pick(lang, "School Comp", "学校の電脳", "学校的电脑", "학교의 전뇌"),
+            "yais-hp" => pick(lang, "Yai's HP", "やいとのHP", "雅伊朵的首页", "야이토의 HP"),
+            "principals-pc" => pick(lang, "Principal's PC", "こうちょうのPC", "校长的笔记本电脑", "교장의 PC"),
+            "zoo-comp" => pick(lang, "Zoo Comp 1", "どうぶつえんの電脳1", "动物园的电脑1", "동물원의 전뇌 1"),
+            "hospital-comp" => pick(lang, "Hospital Comp", "びょういんの電脳", "医院的电脑", "병원의 전뇌"),
+            "tamakos-hp" => pick(lang, "Tamako's HP", "たまこのHP", "玉子的首页", "타마코의 HP"),
+            "dexs-hp" => pick(lang, "Dex's HP", "デカオのHP", "迪卡欧的首页", "데카오의 HP"),
+            "hospital-comp-2" => pick(lang, "Hospital Comp 2", "びょういんの電脳2", "医院的电脑2", "병원의 전뇌 2"),
+            "comp" => pick(lang, "Comp", "電脳", "电脑", "전뇌"),
+            "breeder-comp-1" => pick(lang, "Virus Breeder 1", "ウイルス育成機1の電脳", "饲育机的电脑1", "바이러스 육성기 1의 전뇌"),
+            "breeder-comp-2" => pick(lang, "Virus Breeder 2", "ウイルス育成機2の電脳", "饲育机的电脑2", "바이러스 육성기 2의 전뇌"),
             "sci-lab-net" => pick(lang, "SciLab Area", "科学省エリア", "科学省区域", "과학성 에어리어"),
+            "mayls-hp" => pick(lang, "Mayl's HP", "メイルのHP", "美露的首页", "메이루의 HP"),
+            "undernet" => pick(lang, "Undernet", "ウラインターネット", "里网络", "우라 인터넷"),
+            "www-comp-1" => pick(lang, "WWW Comp 1", "WWWの電脳1", "WWW的电脑1", "WWW의 전뇌 1"),
+            "www-comp-2" => pick(lang, "WWW Comp 2", "WWWの電脳2", "WWW的电脑2", "WWW의 전뇌 2"),
+            "www-comp-3" => pick(lang, "WWW Comp 3", "WWWの電脳3", "WWW的电脑3", "WWW의 전뇌 3"),
+            "www-comp-4" => pick(lang, "WWW Comp 4", "WWWの電脳4", "WWW的电脑4", "WWW의 전뇌 4"),
+            "alpha-core" => pick(lang, "Alpha's Comp", "プロトの電脳", "原型", "프로토의 전뇌"),
+            "secret-area" => pick(lang, "Secret Area", "シークレットエリア", "秘密区域", "시크릿 에어리어"),
+            "hadess-isle" => pick(lang, "Hades Isle", "じごくじま", "地狱岛区域", "지옥섬"),
             "yoka-net" => pick(lang, "Yoka Area", "よかよかエリア", "余余区域", "요카요카 에어리어"),
             "beach-net" => pick(lang, "Beach Area", "ビーチエリア", "海滨区域", "비치 에어리어"),
-            "zoo-comp" => pick(lang, "Zoo Comp", "どうぶつえんの電脳", "动物园的电脑", "동물원의 전뇌"),
-            "inn-comp" => pick(lang, "Inn Comp", "りょかんの電脳", "旅馆的电脑", "여관의 전뇌"),
-            "yoka-net-alt" => pick(lang, "Yoka Area (Alt)", "よかよかエリア（別）", "余余区域（异色）", "요카요카 에어리어 (별)"),
-            "hospital-comp" => pick(lang, "Hospital Comp", "びょういんの電脳", "医院的电脑", "병원의 전뇌"),
-            "n1-grand-prix" => pick(lang, "N1 Grand Prix", "N1グランプリ", "N1大赛", "N1 그랑프리"),
-            "n1-grand-prix-alt" => pick(lang, "N1 Grand Prix Finals", "N1グランプリ（決勝）", "N1大赛（决赛）", "N1 그랑프리 결승"),
-            "hadess-isle" => pick(lang, "Hades Isle", "じごくじま", "地狱岛", "지옥섬"),
-            "hadess-isle-alt" => pick(lang, "Hades Isle Deep", "じごくじま（深部）", "地狱岛（深部）", "지옥섬 심부"),
-            "www-comp" => pick(lang, "WWW Comp", "WWWの電脳", "WWW的电脑", "WWW의 전뇌"),
-            "undernet" => pick(lang, "Undernet", "ウラインターネット", "里网络", "우라 인터넷"),
-            "undernet-1" => pick(lang, "Undernet 1", "ウラインターネット1", "里网络1", "우라 인터넷 1"),
-            "undernet-2" => pick(lang, "Undernet 2", "ウラインターネット2", "里网络2", "우라 인터넷 2"),
-            "undernet-3" => pick(lang, "Undernet 3", "ウラインターネット3", "里网络3", "우라 인터넷 3"),
-            "undernet-4" => pick(lang, "Undernet 4", "ウラインターネット4", "里网络4", "우라 인터넷 4"),
-            "alpha-core" => pick(lang, "Alpha Core", "プロトの電脳", "原型的电脑", "프로토의 전뇌"),
-            "alpha-final" => pick(lang, "Alpha Final", "プロト最深部", "原型最深部", "프로토 최심부"),
-            "secret-area" => pick(lang, "Secret Area", "シークレットエリア", "秘密区域", "시크릿 에어리어"),
-            "generic-comp" => pick(lang, "Cyberworld", "電脳空間", "电脑空间", "전뇌 공간"),
-            "serenade-area" => pick(lang, "Serenade's Domain", "セレナードの領域", "赛雷纳德的领域", "세레나데의 영역"),
-            "yoka-net-2" => pick(lang, "Yoka Area 2", "よかよかエリア2", "余余区域2", "요카요카 에어리어 2"),
-            "yoka-net-3" => pick(lang, "Yoka Area 3", "よかよかエリア3", "余余区域3", "요카요카 에어리어 3"),
-            "yoka-net-4" => pick(lang, "Yoka Area 4", "よかよかエリア4", "余余区域4", "요카요카 에어리어 4"),
-            "alpha-core-fast" => pick(lang, "Alpha Core (Fast)", "プロトの電脳（高速）", "原型的电脑（高速）", "프로토의 전뇌 (고속)"),
+            "zoo-comp-2" => pick(lang, "Zoo Comp 2", "どうぶつえんの電脳2", "动物园的电脑2", "동물원의 전뇌 2"),
+            "zoo-comp-3" => pick(lang, "Zoo Comp 3", "どうぶつえんの電脳3", "动物园的电脑3", "동물원의 전뇌 3"),
+            "zoo-comp-4" => pick(lang, "Zoo Comp 4", "どうぶつえんの電脳4", "动物园的电脑4", "동물원의 전뇌 4"),
+            "alpha-core-fast" => pick(lang, "Alpha's Comp (Fast)", "プロトの電脳（高速）", "原型（高速）", "프로토의 전뇌 (고속)"),
             _ => return None,
         }),
         _ => None,
@@ -185,15 +220,19 @@ pub fn shared_counterpart_game(game: &str) -> Option<&'static str> {
     }
 }
 
-/// Whether `(bg_game, bg_name)` duplicates an EXE1/OSS scene that is already offered in the
-/// locally available background pool.
+/// Whether `(bg_game, bg_name)` duplicates a shared scene from a sibling title that is already
+/// offered in the locally available background pool.
 ///
-/// OSS shares EXE1's 17 battle backgrounds and adds its own exclusive `clock-comp`. When both
-/// titles' ROMs are locally available:
-/// - While playing OSS, keep OSS's own 18 backgrounds (so per-arena panel styles work) and hide
-///   the 17 duplicate `exe1` entries.
-/// - While playing any other game, keep EXE1's 17 backgrounds and hide the 17 duplicate `oss`
-///   entries so OSS contributes only its exclusive scene(s) (`clock-comp`).
+/// Covered pairs `(primary, derivative)`:
+/// - `(exe1, oss)`: OSS shares EXE1's 17 battle backgrounds and adds its exclusive `clock-comp`.
+/// - `(exe4, exe45)`: EXE4.5 shares EXE4's 27 battle backgrounds (`0x00..=0x1A`) and adds 7
+///   exclusive backgrounds (`internet-1..3`, `undernet-45`, `tournament-green/blue/gold`).
+///
+/// When both titles' ROMs are locally available:
+/// - While playing the derivative title, keep its own backgrounds (preserving its native panel
+///   styles and battle music) and hide the duplicate `primary` entries.
+/// - While playing any other game, keep the `primary` title's backgrounds and hide the duplicate
+///   `derivative` entries so the derivative title contributes only its exclusive scenes.
 /// - When only one of the two titles is available locally, keep all of its backgrounds.
 pub fn is_redundant_in_pool(
     content: &saito_battle::Content,
@@ -202,17 +241,25 @@ pub fn is_redundant_in_pool(
     bg_game: &str,
     bg_name: &str,
 ) -> bool {
-    let exe1 = exe1_compat::ROOT;
-    let oss = oss_compat::ROOT;
+    const SHARED_PAIRS: [(&str, &str); 2] = [
+        (exe1_compat::ROOT, oss_compat::ROOT),
+        (exe4_compat::ROOT, exe45_compat::ROOT),
+    ];
     let available = |g: &str| current_game == g || others.game(g).is_some();
-    if !(available(exe1) && available(oss)) {
-        return false;
+    for (primary, derivative) in SHARED_PAIRS {
+        if !(available(primary) && available(derivative)) {
+            continue;
+        }
+        let redundant = if current_game == derivative {
+            bg_game == primary && content.background_handle(derivative, bg_name).is_some()
+        } else {
+            bg_game == derivative && content.background_handle(primary, bg_name).is_some()
+        };
+        if redundant {
+            return true;
+        }
     }
-    if current_game == oss {
-        bg_game == exe1 && content.background_handle(oss, bg_name).is_some()
-    } else {
-        bg_game == oss && content.background_handle(exe1, bg_name).is_some()
-    }
+    false
 }
 
 #[cfg(test)]
@@ -238,7 +285,7 @@ mod tests {
         assert_eq!(name("exe1", "school-comp"), "BN1 School Comp");
         assert_eq!(name("exe2", "gospel-core"), "BN2 Gospel Core");
         Shell::read_game_names(&["exe4", "exe5", "exe6", "oss"], "ja");
-        assert_eq!(name("oss", "clock-comp"), "OSS とけいの電脳");
+        assert_eq!(name("oss", "clock-comp"), "EXEOSS とけいの電脳");
         assert_eq!(local_name("oss", "clock-comp"), "とけいの電脳");
         let pools = [saito_match::testing::exe4_content(), saito_match::testing::exe5_content(), saito_match::testing::exe6_content()]
             .map(|c| c.background_pool.clone());
@@ -263,6 +310,23 @@ mod tests {
             }
         }
         assert_eq!(pools[0], saito_battle::content::BackgroundPool::new(expected));
+
+        // Display order follows compat/assets.toml (ROM order with same-dungeon variants grouped).
+        assert_eq!(rom_order("exe1", "school-comp"), 0);
+        assert_eq!(rom_order("exe1", "oven-comp"), 1);
+        assert_eq!(rom_order("exe2", "den-area"), 0);
+        assert_eq!(rom_order("exe2", "dexs-hp"), 11);
+        assert_eq!(rom_order("exe2", "yais-hp"), 12);
+        assert_eq!(rom_order("exe3", "acdc-net"), 0);
+        assert!(rom_order("exe3", "zoo-comp") + 1 == rom_order("exe3", "zoo-comp-2"));
+        assert!(rom_order("exe3", "zoo-comp-2") + 1 == rom_order("exe3", "zoo-comp-3"));
+        assert!(rom_order("exe3", "zoo-comp-3") + 1 == rom_order("exe3", "zoo-comp-4"));
+        assert!(rom_order("exe3", "hospital-comp") + 1 == rom_order("exe3", "hospital-comp-2"));
+        assert!(rom_order("exe3", "alpha-core") + 1 == rom_order("exe3", "alpha-core-fast"));
+        assert_eq!(rom_order("exe6", "lans-hp"), 0);
+        assert!(rom_order("exegp", "bears") < rom_order("exegp", "waves"));
+        assert!(rom_order("exegp", "waves") < rom_order("exegp", "battle-grid"));
+        assert_eq!(rom_order("exe6", "custom-unknown"), u32::MAX);
     }
 
     #[test]

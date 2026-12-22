@@ -44,12 +44,16 @@ pub struct GameCapabilities {
     pub all_guard_toggle: bool,
     /// Supports the Legacy Collection refused dimming dark-chip cut-in fix (EXE5).
     pub dark_cut_in_fix: bool,
-    /// Supports the 2-way screen-dimming Cut-In toggle (`false` = Original no cut-in, `true` = Cut-In enabled, EXE2).
+    /// Supports the 2-way screen-dimming Cut-In toggle (`false` = Original no cut-in, `true` = Cut-In enabled, EXE1/EXE2).
     pub cut_in_toggle: bool,
+    /// Untagged lobby settings and replays allow cut-ins for this game.
+    pub legacy_cut_in: bool,
     /// Supports the EXE2 Prism splash mercy-flashing toggle (`false` = Original GBA no flash, `true` = Legacy Collection flash).
     pub prism_flash_toggle: bool,
     /// Supports the EXE2 Balloon 999 toggle (`false` = Off, `true` = SonicBoom lingers on Balloons only to stack 999).
     pub balloon_999_toggle: bool,
+    /// Supports the EXE4.5 Real Operation Auto Charge toggle (`false` = Original, `true` = attack charge commands stay active).
+    pub real_op_auto_charge_toggle: bool,
     /// Supports the 3-way dimming counter mode toggle (Timing Guard / Cut-In / Both, EXE3).
     pub dimming_counter_toggle: bool,
     /// Supports weight-class NetBattle stage pools (Tri-Battle / Light / Middle / Heavy / All, EXE3).
@@ -100,9 +104,11 @@ const EXE1: GameCapabilities = GameCapabilities {
     patch_card_mb_limit: false,
     all_guard_toggle: false,
     dark_cut_in_fix: false,
-    cut_in_toggle: false,
+    cut_in_toggle: true,
+    legacy_cut_in: true,
     prism_flash_toggle: false,
     balloon_999_toggle: false,
+    real_op_auto_charge_toggle: false,
     dimming_counter_toggle: false,
     stage_weight_class: false,
     foldrbak_once_toggle: false,
@@ -143,8 +149,10 @@ const EXE2: GameCapabilities = GameCapabilities {
     all_guard_toggle: false,
     dark_cut_in_fix: false,
     cut_in_toggle: true,
+    legacy_cut_in: false,
     prism_flash_toggle: true,
     balloon_999_toggle: true,
+    real_op_auto_charge_toggle: false,
     dimming_counter_toggle: false,
     stage_weight_class: false,
     foldrbak_once_toggle: false,
@@ -175,8 +183,10 @@ const EXE3: GameCapabilities = GameCapabilities {
     all_guard_toggle: false,
     dark_cut_in_fix: false,
     cut_in_toggle: false,
+    legacy_cut_in: false,
     prism_flash_toggle: false,
     balloon_999_toggle: false,
+    real_op_auto_charge_toggle: false,
     dimming_counter_toggle: true,
     stage_weight_class: true,
     foldrbak_once_toggle: true,
@@ -207,8 +217,10 @@ const EXE4: GameCapabilities = GameCapabilities {
     all_guard_toggle: true,
     dark_cut_in_fix: false,
     cut_in_toggle: false,
+    legacy_cut_in: false,
     prism_flash_toggle: false,
     balloon_999_toggle: false,
+    real_op_auto_charge_toggle: false,
     dimming_counter_toggle: false,
     stage_weight_class: false,
     foldrbak_once_toggle: false,
@@ -229,6 +241,7 @@ const EXE45: GameCapabilities = GameCapabilities {
     default_standard_copies: 3,
     default_mega_copies: 1,
     default_giga_copies: 1,
+    real_op_auto_charge_toggle: true,
     no_chip_codes: true,
     ..UNKNOWN
 };
@@ -248,8 +261,10 @@ const EXE5: GameCapabilities = GameCapabilities {
     all_guard_toggle: false,
     dark_cut_in_fix: true,
     cut_in_toggle: false,
+    legacy_cut_in: false,
     prism_flash_toggle: false,
     balloon_999_toggle: false,
+    real_op_auto_charge_toggle: false,
     dimming_counter_toggle: false,
     stage_weight_class: false,
     foldrbak_once_toggle: false,
@@ -280,8 +295,10 @@ const EXE6: GameCapabilities = GameCapabilities {
     all_guard_toggle: false,
     dark_cut_in_fix: false,
     cut_in_toggle: false,
+    legacy_cut_in: false,
     prism_flash_toggle: false,
     balloon_999_toggle: false,
+    real_op_auto_charge_toggle: false,
     dimming_counter_toggle: false,
     stage_weight_class: false,
     foldrbak_once_toggle: false,
@@ -312,8 +329,10 @@ const UNKNOWN: GameCapabilities = GameCapabilities {
     all_guard_toggle: false,
     dark_cut_in_fix: false,
     cut_in_toggle: false,
+    legacy_cut_in: false,
     prism_flash_toggle: false,
     balloon_999_toggle: false,
+    real_op_auto_charge_toggle: false,
     dimming_counter_toggle: false,
     stage_weight_class: false,
     foldrbak_once_toggle: false,
@@ -441,7 +460,7 @@ mod tests {
         assert!(!e1.star_code_limit);
         assert!(!e1.regular_mb_limit);
         assert!(!e1.mb_tier_copy_limits);
-        assert!(!e1.cut_in_toggle);
+        assert!(e1.cut_in_toggle);
 
         let e2 = for_game("exe2");
         assert!(e2.flat_standard_copy_limit);

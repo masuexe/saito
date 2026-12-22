@@ -1,23 +1,21 @@
-# Japanese: EXE4's strings by definition key. Display text only. So far MegaMan's and Cannon's names, Cannon's
-# description and MegaMan's no-running message.
+# EXE4.5 display text. Library names and descriptions follow BR4J.
 
 language = "ja"
 
 [game]
-# The game's name as a player sees it: the Japanese games' title, Rockman EXE 4.
 "name" = "EXE4.5"
 
 [chips]
-"marking" = { name = "マーキング", description = "いちばん前に出て\nてきをおいかける" }
-"cannonmode" = { name = "キャノンモード", description = "てきにあわせて\nキャノンを連射" }
-"ballmode" = { name = "ホウガンモード", description = "てきにあわせて\nホウガンを連発" }
-"swordmode" = { name = "ソードモード", description = "てきにあわせて\nロングソードを連発" }
-"fireplus" = { name = "ファイアプラス", description = "しばらく\n炎属性チップの\n攻撃力+40" }
-"thunderplus" = { name = "サンダープラス", description = "しばらく\n電気属性チップの\n攻撃力+40" }
-"aquapower" = { name = "アクアパワー", description = "しばらく\n水属性チップの\n攻撃力が2ばい" }
-"woodpower" = { name = "ウッドパワー", description = "しばらく\n木属性チップの\n攻撃力が2ばい" }
-"blackweapon" = { name = "ブラックウエポン", description = "バスターがパワーUP\nHPがへりつづける" }
-"finalgun" = { name = "ファイナルガン", description = "チャージして\nてきに12連射" }
+"marking" = { name = "マーキング", description = "ねらったあいてに\nピッタリはりついて\n攻撃する!" }
+"cannonmode" = { name = "キャノンモード", description = "しばらくのあいだ\nキャノンを\nうちまくる!" }
+"ballmode" = { name = "ホウガンモード", description = "しばらくのあいだ\nホウガンを\nなげまくる!" }
+"swordmode" = { name = "ソードモード", description = "しばらくのあいだ\nロングソードで\nきりつけまくる!" }
+"fireplus" = { name = "ファイアプラス", description = "いっていじかん\n炎属性チップの\n攻撃力が+40" }
+"thunderplus" = { name = "サンダープラス", description = "いっていじかん\n電気属性チップの\n攻撃力が+40" }
+"aquapower" = { name = "アクアパワー", description = "いっていじかん\n水属性チップの\n攻撃力が2ばい!" }
+"woodpower" = { name = "ウッドパワー", description = "いっていじかん\n木属性チップの\n攻撃力が2ばい!" }
+"blackweapon" = { name = "ブラックウエポン", description = "みずからのHPを\n攻撃力にかえて\nバスターをきょうか" }
+"finalgun" = { name = "ファイナルガン", description = "すべてのパワーを\nチャージしてはなつ\nきゅうきょく攻撃!" }
 "finalgunshot" = { name = "ファイナルガン", description = "てきに連射" }
 "cannon" = { name = "キャノン", description = "前方のてき1たいを\n攻撃できる\nキャノンほう" }
 "airshot" = { name = "エアシュート", description = "ヒットしたあいてを\n1マスおくへおす\nくうきほう" }
@@ -54,8 +52,8 @@ language = "ja"
 "vulcan1" = { name = "バルカン1", description = "3れんしゃバルカン\nヒットすると1マス\nおくにもかんつう!" }
 "vulcan2" = { name = "バルカン2", description = "5れんしゃバルカン\nヒットすると1マス\nおくにもかんつう!" }
 "vulcan3" = { name = "バルカン3", description = "7れんしゃバルカン\nヒットすると1マス\nおくにもかんつう!" }
-"atk-10" = { name = "アタック+10", description = "つぎのチップが\n攻撃なら攻撃力+10" }
-"atk-30" = { name = "アタック+30", description = "つぎのチップが\n攻撃なら攻撃力+30" }
+"atk-10" = { name = "アタック+10", description = "つかっておくと\nつぎにつかうチップ\nの攻撃力を+10!" }
+"atk-30" = { name = "アタック+30", description = "つかっておくと\nつぎにつかうチップ\nの攻撃力が+30!" }
 "spreader" = { name = "スプレッドガン", description = "ヒットすると\nまわりの1マスに\nゆうばく!" }
 "heatshot" = { name = "ヒートショット", description = "ヒットすると\nおくの1マスに\nゆうばくする!" }
 "heat-v" = { name = "ヒートブイ", description = "ヒットすると\nななめおく2マスに\nゆうばくする" }
@@ -63,15 +61,15 @@ language = "ja"
 "bubbler" = { name = "バブルショット", description = "ヒットすると\nおくの1マスに\nゆうばくする!" }
 "bub-v" = { name = "バブルブイ", description = "ヒットすると\nななめおく2マスに\nゆうばくする" }
 "bublside" = { name = "バブルサイド", description = "ヒットすると\n上下の2マスに\nゆうばくする" }
-"navi-20" = { name = "ナビ+20", description = "つぎのチップが\nナビなら攻撃力+20" }
+"navi-20" = { name = "ナビ+20", description = "つぎにつかう\nナビチップの\n攻撃力を+20!" }
 "meteors1" = { name = "メテオレイン1", description = "前方のちかいてきの\nいるマスにメテオを\n5発ふらせる!" }
 "meteors2" = { name = "メテオレイン2", description = "前方のちかいてきの\nいるマスにメテオを\n5発ふらせる!" }
 "meteors3" = { name = "メテオレイン3", description = "前方のちかいてきの\nいるマスにメテオを\n5発ふらせる!" }
 "boomer1" = { name = "ブーメラン1", description = "バトルフィールドの\nはしにそってとぶ\nかんつうブーメラン" }
 "boomer2" = { name = "ブーメラン2", description = "バトルフィールドの\nはしにそってとぶ\nかんつうブーメラン" }
 "boomer3" = { name = "ブーメラン3", description = "バトルフィールドの\nはしにそってとぶ\nかんつうブーメラン" }
-"repair" = { name = "リペアー", description = "キューブなどの\nおきもののHPを\nかいふくさせる" }
-"fullcust" = { name = "フルカスタム", description = "カスタムゲージが\nいっしゅんで\nマンタンになる!" }
+"repair" = { name = "リペア-", description = "キューブなどの\nおきもののHPを\nかいふくさせる" }
+"fullcust" = { name = "フルカスタム", description = "カスタムゲージが\nいっきにマンタンに\nなる!" }
 "ligtnin1" = { name = "ライトニング1", description = "しょうがいぶつに\nらくらい!まわりの\nてきにもかんでん!" }
 "ligtnin2" = { name = "ライトニング2", description = "しょうがいぶつに\nらくらい!まわりの\nてきにもかんでん!" }
 "ligtnin3" = { name = "ライトニング3", description = "しょうがいぶつに\nらくらい!まわりの\nてきにもかんでん!" }
@@ -99,12 +97,12 @@ language = "ja"
 "protoman" = { name = "ブルース", description = "てきの前にいって\nきりつけてまわる\nいけないばあいも" }
 "protom-sp" = { name = "ブルースSP", description = "てきの前にいって\nきりつけてまわる\nいけないばあいも" }
 "protom-ds" = { name = "ブルースDS", description = "てきの前にいって\nきりつけてまわる\nいけないばあいも" }
-"deltaray" = { name = "デルタレイエッジ", description = "きりつけるときに\nAでさいこう3だん\nのソード攻撃" }
+"deltaray" = { name = "デルタレイエッジ", description = "あいてを3方から\nきりつけてまわる\n3だんソード攻撃" }
 "elemflar" = { name = "エレメントフレア", description = "よこ3マスの攻撃\nマグマの上だと\nパワーアップ!" }
 "elemice" = { name = "エレメントアイス", description = "よこ3マスの攻撃\nこおりの上だと\nパワーアップ!" }
 "elemleaf" = { name = "エレメントリーフ", description = "よこ3マスの攻撃\nくさむらの上だと\nパワーアップ!" }
 "elemsand" = { name = "エレメントサンド", description = "よこ3マスの攻撃\nアリジゴクの上だと\nパワーアップ!" }
-"elemdark" = { name = "エレメントダーク", description = "あんこくチップ!\nどくぬまの上だと\nパワーアップ!" }
+"elemdark" = { name = "エレメントダーク", description = "前方3マスに攻撃!\nどくぬまの上だと\nパワーアップ!" }
 "serchman" = { name = "サーチマン", description = "サイトをボタンで\nとめて 5れんしゃ\nのスコープガン!" }
 "srchmn-sp" = { name = "サーチマンSP", description = "サイトをボタンで\nとめて 5れんしゃ\nのスコープガン!" }
 "srchmn-ds" = { name = "サーチマンDS", description = "サイトをボタンで\nとめて 5れんしゃ\nのスコープガン!" }
@@ -160,9 +158,9 @@ language = "ja"
 "flmline1" = { name = "フレイムライン1", description = "2マス前方の\nたて3マスに\nひばしら攻撃!" }
 "flmline2" = { name = "フレイムライン2", description = "2マス前方の\nたて3マスに\nひばしら攻撃!" }
 "flmline3" = { name = "フレイムライン3", description = "2マス前方の\nたて3マスに\nひばしら攻撃!" }
-"gunsol1" = { name = "ガンデルソル1", description = "ボタンをおしつづけ\nると2マス前方の\nたて3マスに日の光" }
-"gunsol2" = { name = "ガンデルソル2", description = "ボタンをおしつづけ\nると2マス前方の\nたて3マスに日の光" }
-"gunsol3" = { name = "ガンデルソル3", description = "ボタンをおしつづけ\nると2マス前方の\nたて3マスに日の光" }
+"gunsol1" = { name = "ガンデルソル1", description = "2マス前方の\nたて3マスに\nたいようこうせん!" }
+"gunsol2" = { name = "ガンデルソル2", description = "2マス前方の\nたて3マスに\nたいようこうせん!" }
+"gunsol3" = { name = "ガンデルソル3", description = "2マス前方の\nたて3マスに\nたいようこうせん!" }
 "gunsolex" = { name = "ガンデルソルEX", description = "さらにこうはんいに\nたいようこうせんを\nしょうしゃする!" }
 "fireman" = { name = "ファイアマン", description = "前方のよこ1れつに\nかんつうする炎!\nファイアアーム!" }
 "firemn-sp" = { name = "ファイアマンSP", description = "前方のよこ1れつに\nかんつうする炎!\nファイアアーム!" }
@@ -195,8 +193,8 @@ language = "ja"
 "grabrvng" = { name = "スチールリベンジ", description = "ぬすまれたパネルの\nかずだけ あいてに\nてんばつがくだる!" }
 "grabbnsh" = { name = "スチールパニシュ", description = "ぬすまれたパネルの\nかずだけ あいてに\nてんばつがくだる!" }
 "custswrd" = { name = "カスタムソード", description = "カスタムゲージが\nマンタンにちかい\nほど攻撃力アップ!" }
-"muramasa" = { name = "ムラマサブレード", description = "あんこくチップ!\nへっているHP分が\n攻撃力になる" }
-"slasher" = { name = "イアイフォーム", description = "Aをおしている間に\n入ってくるてきを\nきる!" }
+"muramasa" = { name = "ムラマサブレード", description = "よこ2マスをきる!\nへっているHP分が\n攻撃力になる" }
+"slasher" = { name = "イアイフォーム", description = "こちらのエリアに\n入ってくるてきを\nきりつける!" }
 "suprvulc" = { name = "スーパーバルカン", description = "きょういの\n12れんしゃ\nバルカンほう!" }
 "hole" = { name = "ダークホール", description = "目の前のマスに\nダークホールを\nしゅつげんさせる!" }
 "pnlretrn" = { name = "パネルリターン", description = "自分のエリアの\nパネルをノーマルに\nもどす!" }
@@ -229,8 +227,8 @@ language = "ja"
 "circgun1" = { name = "サークルガン1", description = "まわるサイトを\nボタンでとめて\nショット攻撃!" }
 "circgun2" = { name = "サークルガン2", description = "まわるサイトを\nボタンでとめて\nショット攻撃!" }
 "circgun3" = { name = "サークルガン3", description = "まわるサイトを\nボタンでとめて\nショット攻撃!" }
-"varswrd" = { name = "バリアブルソード", description = "へんげんじざいの\nテクニカルソード" }
-"neovari" = { name = "ネオバリアブル", description = "へんげんじざいの\nテクニカルソード\nじょうきゅうへん" }
+"varswrd" = { name = "バリアブルソード", description = "攻撃はんいがかわる\nへんげんじざいの\nテクニカルソード" }
+"neovari" = { name = "ネオバリアブル", description = "攻撃はんいがかわる\nへんげんじざいの\nテクニカルソード" }
 "lifesrd" = { name = "ドリームソード", description = "よこ2たて3の\nきょだいソードで\nてきをぶったぎる!" }
 "ftrsword" = { name = "ファイターソード", description = "" }
 "sonicbom" = { name = "ソニックブーム", description = "" }
@@ -248,9 +246,9 @@ language = "ja"
 "windman" = { name = "ウインドマン", description = "3マス四方に\nかいてんする\nたつまきを発生!" }
 "windmn-sp" = { name = "ウインドマンSP", description = "3マス四方に\nかいてんする\nたつまきを発生!" }
 "windmn-ds" = { name = "ウインドマンDS", description = "3マス四方に\nかいてんする\nたつまきを発生!" }
-"numbrbl1" = { name = "ナンバーボール1", description = "3れんしゃのボール\n攻撃力はそのときの\nHPの下2ケタ!" }
-"numbrbl2" = { name = "ナンバーボール2", description = "4れんしゃのボール\n攻撃力はそのときの\nHPの下2ケタ!" }
-"numbrbl3" = { name = "ナンバーボール3", description = "5れんしゃのボール\n攻撃力はそのときの\nHPの下2ケタ!" }
+"numbrbl1" = { name = "ナンバーボール1", description = "2れんしゃのボール\n攻撃力はそのときの\nHPの下2ケタ!" }
+"numbrbl2" = { name = "ナンバーボール2", description = "3れんしゃのボール\n攻撃力はそのときの\nHPの下2ケタ!" }
+"numbrbl3" = { name = "ナンバーボール3", description = "4れんしゃのボール\n攻撃力はそのときの\nHPの下2ケタ!" }
 "blkbomb" = { name = "ブラックボム", description = "ふはつだんを\n3マス前になげる!\n炎攻撃でバクハツ!" }
 "videoman" = { name = "ビデオマン", description = "2マスはん前方に\nテープのしんが!\nまきこみテープ攻撃" }
 "videmn-sp" = { name = "ビデオマンSP", description = "2マスはん前方に\nテープのしんが!\nまきこみテープ攻撃" }
@@ -271,9 +269,9 @@ language = "ja"
 "woodman" = { name = "ウッドマン", description = "あいてエリアないに\nランダムにつきだす\nウッディタワー!" }
 "woodmn-sp" = { name = "ウッドマンSP", description = "あいてエリアないに\nランダムにつきだす\nウッディタワー!" }
 "woodmn-ds" = { name = "ウッドマンDS", description = "あいてエリアないに\nランダムにつきだす\nウッディタワー!" }
-"laserman" = { name = "レーザーマン", description = "よこ1れつかんつう\nするパワーダウン\nレーザー!" }
-"lasrmn-sp" = { name = "レーザーマンSP", description = "よこ1れつかんつう\nするパワーダウン\nレーザー!" }
-"lasrmn-ds" = { name = "レーザーマンDS", description = "よこ1れつかんつう\nするパワーダウン\nレーザー!" }
+"laserman" = { name = "レーザーマン", description = "よこ1れつかんつう\nするレーザー攻撃!" }
+"lasrmn-sp" = { name = "レーザーマンSP", description = "よこ1れつかんつう\nするレーザー攻撃!" }
+"lasrmn-ds" = { name = "レーザーマンDS", description = "よこ1れつかんつう\nするレーザー攻撃!" }
 "boybomb1" = { name = "ボーイズボム1", description = "自分のエリアないに\nボーイズボム!\nおすとてきエリアへ" }
 "boybomb2" = { name = "ボーイズボム2", description = "自分のエリアないに\nボーイズボム!\nおすとてきエリアへ" }
 "boybomb3" = { name = "ボーイズボム3", description = "自分のエリアないに\nボーイズボム!\nおすとてきエリアへ" }
@@ -293,12 +291,12 @@ language = "ja"
 "rockcube" = { name = "ストーンキューブ", description = "目の前のマスに\nストーンキューブを\n発生させる" }
 "colorpt" = { name = "カラーポイント", description = "自エリアをぎせいに\nしてつぎのチップの\n攻撃力を+10ずつ" }
 "dblpoint" = { name = "ダブルポイント", description = "自エリアをぎせいに\nしてつぎのチップの\n攻撃力を+20ずつ" }
-"anubis" = { name = "ポイズンアヌビス", description = "あんこくチップ!\nどくを発生させる\nアヌビスぞうをおく" }
+"anubis" = { name = "ポイズンアヌビス", description = "てきエリアにだけ\nどくを発生させる\nアヌビスぞうをおく" }
 "guardian" = { name = "オジゾウサン", description = "目の前のマスに\nこわしてはいけない\nオジゾウサンをおく" }
 "punisher" = { name = "バチアタリ", description = "" }
 "jealousy" = { name = "ジェラシー", description = "チップをもつてきに\n枚数におうじた\nダメージをあたえる" }
 "snake" = { name = "カモンスネーク", description = "自分のエリアの\nあなマスから\nこヘビがとんでいく" }
-"bugcurse" = { name = "カースオブバグ", description = "あんこくチップ!\nてきのナビをひどい\nバグじょうたいに!" }
+"bugcurse" = { name = "カースオブバグ", description = "てきのナビをひどい\nバグじょうたいに\nしてしまう!" }
 "bugfix" = { name = "バグシュウセイ", description = "ナビに発生している\nバグをしゅうせいし\nとりのぞく" }
 "coldman" = { name = "コールドマン", description = "フィールド上のもの\nをこおりつかせ\nおしてすべらせる!" }
 "coldmn-sp" = { name = "コールドマンSP", description = "フィールド上のもの\nをこおりつかせ\nおしてすべらせる!" }
@@ -308,7 +306,7 @@ language = "ja"
 "gigacan3" = { name = "ギガキャノン3", description = "ギガパワーではなつ\nきょうりょくな\nキャノン!" }
 "heatsprd" = { name = "ヒートスプレッド", description = "まわり1マスに\nばくえんがひろがる\nこうはんい攻撃!" }
 "bubsprd" = { name = "バブルスプレッド", description = "まわり1マスに\nあわがひろがる\nこうはんい攻撃!" }
-"blakwing" = { name = "ブラックウイング", description = "あんこくチップ!\nてきエリアはしから\nくろいツバサ攻撃!" }
+"blakwing" = { name = "ブラックウイング", description = "てきエリアはしから\nくろいツバサ攻撃!" }
 "suprspr1" = { name = "スーパーワイド1", description = "3れんしゃの\nワイドショット!\nてきをかんつうする" }
 "suprspr2" = { name = "スーパーワイド2", description = "3れんしゃの\nワイドショット!\nてきをかんつうする" }
 "suprspr3" = { name = "スーパーワイド3", description = "3れんしゃの\nワイドショット!\nてきをかんつうする" }
@@ -328,7 +326,7 @@ language = "ja"
 "signlred" = { name = "シグナルレッド", description = "あかいあいだは\nあいてがチップを\nつかえなくなる!" }
 "metagel" = { name = "スチールゼリー", description = "てきエリア左はしに\nパネルをぬりかえる\nゼリー攻撃!" }
 "magnum" = { name = "マグナム", description = "カーソルをとめて\nパネルをはかいする\nマグナムをハッシャ" }
-"bugcharg" = { name = "バグチャージ", description = "あんこくチップ!\nターンがすすむほど\nつよくなる!" }
+"bugcharg" = { name = "バグチャージ", description = "ゴスペルのパワーで\n前方のてきを攻撃!" }
 "shotstar" = { name = "リュウセイグン", description = "あいてエリアに\nむすうのリュウセイ\nがふりそそぐ!" }
 "bugchain" = { name = "バグチェーン", description = "自分に発生している\nバグをあいてにも\nうつしてしまう!" }
 "pitrng1" = { name = "ヘルブーメラン1", description = "3本のブーメランが\nれんぞくであいてに\nおそいかかる!" }

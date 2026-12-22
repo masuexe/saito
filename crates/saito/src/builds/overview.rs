@@ -188,7 +188,16 @@ pub fn stat_name(words: &Words, stat: &NamedStat) -> String {
 /// A stat as the overview says it: its value, and what the build's installed parts added (nothing: none said). An
 /// empty `label`: the one the view gives it by its place (HP, Attack, ...).
 pub fn stat_line(label: String, stat: Stat) -> StatLine {
-    StatLine { label: label.into(), value: stat.value.to_string().into(), added: if stat.added() == 0 { Default::default() } else { format!("{:+}", stat.added()).into() } }
+    StatLine {
+        label: label.into(),
+        value: stat.value.to_string().into(),
+        added: if stat.added() == 0 { Default::default() } else { format!("{:+}", stat.added()).into() },
+        meter: false,
+    }
+}
+
+fn meter_line(stat: Stat) -> StatLine {
+    StatLine { meter: true, ..stat_line(String::new(), stat) }
 }
 
 /// A bug, by its full name in the game's strings and its level or amount (a card's drawback that is no bug of its
@@ -254,21 +263,22 @@ fn sheet_random(words: &Words, label: &str, name: &str, side: &Side, rank: saito
     let navi = side.navi(content);
     let folder = side.folder(content);
     let say = words.ui.global::<saito_ui::BuildWords>();
-    let line = |val: i32, megabytes: bool| StatLine {
+    let line = |val: i32, megabytes: bool, meter: bool| StatLine {
         label: Default::default(),
         value: if megabytes { say.invoke_megabytes(val) } else { val.to_string().into() },
         added: Default::default(),
+        meter,
     };
     let buster = rank.buster_level() as i32;
     let stats = vec![
-        line(rank.hp() as i32, false),
-        line(buster, false),
-        line(buster, false),
-        line(buster, false),
-        line(rank.custom_level() as i32, false),
-        line(5, false),
-        line(1, false),
-        line(saito_match::random_battle::RANDOM_REGULAR_MEMORY as i32, true),
+        line(rank.hp() as i32, false, false),
+        line(buster, false, true),
+        line(buster, false, true),
+        line(buster, false, true),
+        line(rank.custom_level() as i32, false, false),
+        line(5, false, false),
+        line(1, false, false),
+        line(saito_match::random_battle::RANDOM_REGULAR_MEMORY as i32, true, false),
     ];
     let ability_keys: &[&str] = match rank {
         saito_match::RandomRank::Rank1 => &["suprarmr", "undersht"],
@@ -330,19 +340,38 @@ pub fn navi_chip_limit(game: &str) -> bool {
     caps.flat_standard_copy_limit && !caps.regular_mb_limit && caps.default_giga_copies == 0
 }
 
+/// Real Operation (EXE4.5) has no Rapid/Charge upgrades, no Custom screen,
+/// and no Regular chip memory budget.
+pub fn real_operation_stats(game: &str) -> bool {
+    let caps = saito_match::capabilities::for_game(game);
+    caps.no_chip_codes && !caps.regular_mb_limit
+}
+
 /// The same stats in the build sheet and on the editor's Navi tab.
 pub fn overview_stats(words: &Words, overview: Option<&Overview>) -> Vec<StatLine> {
     let early = navi_chip_limit(&words.kit.game);
-    let Some(o) = overview else { return vec![StatLine::default(); if early { 6 } else { 8 }] };
+    let real_op = real_operation_stats(&words.kit.game);
+    let Some(o) = overview else { return vec![StatLine::default(); if real_op { 4 } else if early { 6 } else { 8 }] };
     let line = |s: Stat| stat_line(String::new(), s);
-    let mut stats = [o.hp, o.attack, o.rapid, o.charge, o.custom].map(line).to_vec();
-    if early {
-        stats.push(stat_line(words.names.text(build::STATS_TABLE, "navi_chips").unwrap_or_default(), o.mega));
-    } else {
+    let mut stats = if real_op {
         let say = words.ui.global::<saito_ui::BuildWords>();
-        let memory = StatLine { value: say.invoke_megabytes(o.regular_memory.value), ..line(o.regular_memory) };
-        stats.extend([line(o.mega), line(o.giga), memory]);
-    }
+        vec![
+            line(o.hp),
+            meter_line(o.attack),
+            stat_line(say.invoke_mega_chips().into(), o.mega),
+            stat_line(say.invoke_giga_chips().into(), o.giga),
+        ]
+    } else {
+        let mut stats = vec![line(o.hp), meter_line(o.attack), meter_line(o.rapid), meter_line(o.charge), line(o.custom)];
+        if early {
+            stats.push(stat_line(words.names.text(build::STATS_TABLE, "navi_chips").unwrap_or_default(), o.mega));
+        } else {
+            let say = words.ui.global::<saito_ui::BuildWords>();
+            let memory = StatLine { value: say.invoke_megabytes(o.regular_memory.value), ..line(o.regular_memory) };
+            stats.extend([line(o.mega), line(o.giga), memory]);
+        }
+        stats
+    };
     stats.extend(o.stats.iter().map(|s| stat_line(stat_name(words, s), s.stat)));
     stats
 }

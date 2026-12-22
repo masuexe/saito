@@ -1,20 +1,20 @@
-# EXE2's 33 battle backgrounds and 8 NetBattle backgrounds ([0, 1, 2, 3, 5, 8, 21, 24]).
+# EXE2's 33 battle backgrounds (AE2E 0x08004458) and 8 NetBattle backgrounds ([0, 1, 2, 3, 5, 8, 21, 24]).
 
-stage = "comp"
+stage = "den-area"
 
 link_battle = [
-    "comp",
+    "den-area",
     "gas-comp",
     "bomb-comp",
     "mother-comp",
     "castle-comp",
     "airplane-comp",
     "yumland-area",
-    "netopia-square",
+    "netopia-area",
 ]
 
 [backgrounds]
-comp = { music = "virus-battle" }
+den-area = { music = "virus-battle" }
 gas-comp = { music = "virus-battle" }
 bomb-comp = { music = "virus-battle" }
 mother-comp = { music = "virus-battle" }
@@ -25,25 +25,25 @@ castle-comp-3 = { music = "virus-battle" }
 airplane-comp = { music = "virus-battle" }
 lans-hp = { music = "virus-battle" }
 mayls-hp = { music = "virus-battle" }
-yais-hp = { music = "virus-battle" }
 dexs-hp = { music = "virus-battle" }
+yais-hp = { music = "virus-battle" }
 ribittas-comp = { music = "boss-battle" }
 stereo-comp = { music = "virus-battle" }
-vase-comp = { music = "boss-battle" }
-official-square = { music = "virus-battle" }
-official-comp = { music = "virus-battle" }
-den-area = { music = "virus-battle" }
-koto-area = { music = "virus-battle" }
-koto-undernet = { music = "virus-battle" }
-yumland-area = { music = "virus-battle" }
-netopia-area = { music = "virus-battle" }
-undernet = { music = "virus-battle" }
-netopia-square = { music = "virus-battle" }
+millions-bag = { music = "boss-battle" }
+comp = { music = "virus-battle" }
 den-square = { music = "virus-battle" }
+koto-area = { music = "virus-battle" }
+koto-square = { music = "virus-battle" }
+koto-square-2 = { music = "virus-battle" }
+yumland-area = { music = "virus-battle" }
+yumland-square = { music = "virus-battle" }
+treasure-room = { music = "virus-battle" }
+netopia-area = { music = "virus-battle" }
+netopia-square = { music = "virus-battle" }
+undernet = { music = "virus-battle" }
 apart-comp = { music = "virus-battle" }
-under-square = { music = "boss-battle" }
 gospel-server = { music = "boss-battle" }
-gospel-server-dark = { music = "boss-battle" }
-bug-comp = { music = "boss-battle" }
+gospel-hq = { music = "boss-battle" }
+under-square = { music = "boss-battle" }
 www-area = { music = "boss-battle" }
 gospel-core = { music = "final-battle" }

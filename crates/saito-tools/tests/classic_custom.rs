@@ -32,6 +32,27 @@ fn classic_panels_and_link_labels() {
         let mut setup = m.round(c, 0x5EED);
         setup.settings.effects |= saito_battle::setup::effects::LINK;
         let mut b = Battle::new(setup, c.clone());
+        if matches!(game, "exe1" | "exe2" | "exe3") {
+            let mut fight = b.clone();
+            let mut renderer = loaded.graphics.renderer(options.enhancements, loaded.font.clone());
+            let hud = &loaded.graphics.bundle.hud.shapes;
+            let rim = hud.gauge_frame.as_ref().unwrap().parts[0].drawing.hash;
+            let cells = hud.gauge_cells.as_ref().unwrap();
+            fight.gauge.enabled = true;
+            let full = saito_battle::hud::CustomGauge::FULL;
+            for value in [full / 2, full] {
+                fight.gauge.value = value;
+                let f = renderer.render(&fight, [None, None]);
+                let drawn = |hash| f.text.iter().filter_map(|t| t.drawn.as_ref()).flat_map(|d| &d.pieces).any(|p| p.drawing.hash == hash);
+                assert!(drawn(rim) && f.text.iter().any(|t| t.text == "·CUSTOM·"), "{game} gauge frame");
+                if value == full {
+                    assert!(cells.full.iter().any(|d| drawn(d.hash)), "{game} full bar");
+                    assert!(cells.l_or_r.iter().any(|d| drawn(d.hash)) && f.text.iter().any(|t| t.text == "L or R"), "{game} prompt");
+                } else {
+                    assert!(drawn(cells.empty.hash) && drawn(cells.filled.hash), "{game} partial fill");
+                }
+            }
+        }
         let mut layers = Lockstep::new(&b);
         for _ in 0..600 {
             if b.presented(0).is_some_and(|s| s.screen.phase == saito_battle::custom::Phase::Choosing) && !layers.layers[0].is_up() {

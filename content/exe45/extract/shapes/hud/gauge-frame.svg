@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1152" height="128" viewBox="0 0 144 16">
+<!-- The center of the lower row belongs to the sixteen fill cells. -->
+<path d="M0 7 L1 6 H143 L144 7 V15 L143 16 H136 V8 H8 V16 H1 L0 15 Z" fill="#39526b" data-color="12"/>
+<path d="M0 7 H6 V15 H0 Z M138 7 H144 V15 H138 Z" fill="#292929" data-color="2"/>
+<!-- The bevels join the side rails to the top edge and the bottom edge in the fill cells. -->
+<path d="M7 8 L8 7 H136 L137 8 V14 L136 15 V8 H8 V15 L7 14 Z" fill="#292929" data-color="2"/>
+<!-- The right cap has a one-pixel lip beyond the three ribs. -->
+<path d="M0 8 H5 V14 H0 Z M139 8 H144 V14 H139 Z" fill="#424284" data-color="15"/>
+<path d="M0 9 H5 V10 H0 Z M0 11 H5 V12 H0 Z M0 13 H5 V14 H0 Z M139 9 H143 V10 H139 Z M139 11 H143 V12 H139 Z M139 13 H143 V14 H139 Z" fill="#6373c6" data-color="8"/>
+<!-- Fixed marks stay in the frame palette as the fill changes level. -->
+<path d="M6 6 V2 H9 V6 Z M49 6 V2 H52 V6 Z M92 6 V2 H95 V6 Z M135 6 V2 H138 V6 Z" fill="#39526b" data-color="12"/>
+<path d="M7 3 H8 V4 H7 Z M50 3 H51 V4 H50 Z M93 3 H94 V4 H93 Z M136 3 H137 V4 H136 Z" fill="#292929" data-color="2"/>
+<path d="M7 4 H8 V6 H7 Z M50 4 H51 V6 H50 Z M93 4 H94 V6 H93 Z M136 4 H137 V6 H136 Z" fill="#e7efff" data-color="5"/>
+</svg>

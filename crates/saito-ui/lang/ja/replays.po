@@ -488,3 +488,12 @@ msgstr "引分 {}–{} · 逃走"
 
 msgid "Escaped · {}–{}"
 msgstr "逃走 · {}–{}"
+
+msgid "Auto Charge: P1 · P2"
+msgstr "オートチャージ：P1 · P2"
+
+msgid "Auto Charge: P1"
+msgstr "オートチャージ：P1"
+
+msgid "Auto Charge: P2"
+msgstr "オートチャージ：P2"

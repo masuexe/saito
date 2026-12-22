@@ -1,10 +1,6 @@
 --!strict
--- LaserMan, the navi of EXE4's LaserMan chips (EXE4's actor object #0x4E, 0x080CABE4: EXE4's own), and each chip's
--- controller, which brings him (effect object #0x75, 0x080EA3F8: lib/navi_chips' short course). He appears on his
--- user's panel and, 21 ticks later (gone if it isn't solid), charges (animation 2, 31 ticks), then fires his laser
--- (./laser) from the panel ahead along his row (animation 3, its sound) and stands 81 ticks; then he goes as his last
--- animation (4) ends. With LasrMnSP and LasrMnDS, the direction his side's navi holds while dimmed as he charges (up,
--- down, right or left: the first held in that order) aims the laser's course: the NaviCust programs it strips.
+-- BR4J 0808F6CC skips directional input in Real Operation. All three levels
+-- fire course 0 after charging for 31 ticks.
 
 local laser = require("./laser")
 local navi_chips = require("../../lib/navi_chips")
@@ -14,11 +10,7 @@ local laserman = {}
 type State = {
     -- The controller waiting for him (the flag it gave him, his +0x4C).
     controller: Object?,
-    -- His chip's palette, and its chip aims (its level, Param1, not 0).
     palette: number,
-    aims: boolean,
-    -- His laser's course (Param2: 0 ahead, then up, down, right, left).
-    course: number,
 }
 
 local SPRITE = asset.sprite("laserman")
@@ -31,14 +23,6 @@ local PUFF = new.effect { sprite = puff_sprite, anim = 0, palette = 0, steps = 4
 local SOLID = 0x10
 -- His last animation (4) lasts 8 of his sprite's steps.
 local LAST_STEPS = 8
--- The courses the keys held aim, in the order they are tried (0x080CAD1C).
-local AIMS: { { key: Key, course: number } } = {
-    { key = "up", course = 1 },
-    { key = "down", course = 2 },
-    { key = "right", course = 3 },
-    { key = "left", course = 4 },
-}
-
 local APPEAR, ATTACK = 0x0, 0x4
 
 -- Action 0 (0x080CACB4): 21 ticks; then, on a solid panel, his attack; else he goes.
@@ -55,27 +39,12 @@ local function appear(me: Object)
     end
 end
 
--- Action 4 (0x080CACDE): phase 0 (0x080CACFC) charging (animation 2), aiming as his side's navi holds a direction, 31
--- ticks; then the laser, animation 3, its sound; phase 4 (0x080CAD72) 81 ticks, then animation 4; phase 8
--- (0x080CAD86) as it ends, he goes.
 local function attack(me: Object)
-    local s = me.state :: State
     if me.phase == 0 then
         if me.phase_init == 0 then
             me.phase_init = 1
             me.anim = 2
             me.timer = 30
-        end
-        if s.aims then
-            local navi = battle.player(me.alliance)
-            if navi then
-                for _, aim in AIMS do
-                    if navi:dimmed_held(aim.key) then
-                        s.course = aim.course
-                        break
-                    end
-                end
-            end
         end
         local left = me.timer - 1
         me.timer = int.u16(left)
@@ -83,7 +52,7 @@ local function attack(me: Object)
             return
         end
         me.anim = 3
-        laser.spawn(me, me.panel_x + me.facing, me.panel_y, s.course)
+        laser.spawn(me, me.panel_x + me.facing, me.panel_y, 0)
         me.timer = 80
         battle.play_sound(SOUND_FIRE)
         me.phase, me.phase_init = 4, 0
@@ -139,7 +108,7 @@ end
 laserman.kind = new.kind {
     id = "laserman/navi",
     pool = "actor",
-    state = { controller = "object", palette = "u8", aims = "bool", course = "u8" },
+    state = { controller = "object", palette = "u8" },
     -- 0x080CABE4: by his state, then his sprite, while dimmed too.
     update = function(me: Object)
         local l = me.lifecycle
@@ -176,15 +145,10 @@ local function spawn(controller: Object, damage: number, chip: ChipSpec): Object
     local s = o.state :: State
     s.controller = controller
     s.palette = chip.palette
-    s.aims = chip.aims
-    s.course = 0
     return o
 end
 
--- What each LaserMan chip states for its own controller: the controller's id (the original's effect object #0x75 for
--- all three: compat maps each to it), his palette (0x080CAC54 by the chip's level: 0, the SP's 10, the DS's 11) and
--- whether he aims (the SP's and the DS's: a level not 0).
-export type ChipSpec = { id: string, palette: number, aims: boolean }
+export type ChipSpec = { id: string, palette: number }
 
 -- A LaserMan chip's controller: the short course (the user warps out, 11 ticks, LaserMan, 21 ticks after he left, the
 -- user warps back in).

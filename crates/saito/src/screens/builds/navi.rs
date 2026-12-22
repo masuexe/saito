@@ -153,12 +153,13 @@ impl Tab for Navi {
         let ui = shell.ui();
         let view = ui.global::<NaviView>();
         let face = kit.pictures.build_face(chosen, &draft.checked);
-        let frames = kit.pictures.navi_idle(&face);
         let sharp = shell.settings.sharp_hud;
-        let compact_frames = if content.game() == "exe45" {
-            kit.pictures.navi_portrait_idle(chosen)
+        let frames = if content.game() == "exe45" || matches!(face, saito_match::build::Face::Sprite(..)) {
+            kit.pictures.navi_idle(&face)
+        } else if let Some(preview) = draft.checked.battle_preview() {
+            kit.pictures.battle_idle(&preview, false)
         } else {
-            ModelRc::new(VecModel::default())
+            kit.pictures.navi_idle(&face)
         };
         let emblem = if content.game() == "exe45" {
             kit.pictures.navi_with_sharp(chosen, sharp)
@@ -231,14 +232,14 @@ impl Tab for Navi {
             let mut weapons: Vec<StatLine> = Vec::new();
             if let Some(o) = &overview {
                 if let Some(cs) = &o.charge_shot {
-                    weapons.push(StatLine { label: say.invoke_charge_shot(), value: source(words, cs).into(), added: Default::default() });
+                    weapons.push(StatLine { label: say.invoke_charge_shot(), value: source(words, cs).into(), added: Default::default(), meter: false });
                 }
                 if let Some(bb) = &o.b_button {
-                    weapons.push(StatLine { label: say.invoke_b_button(), value: source(words, bb).into(), added: Default::default() });
+                    weapons.push(StatLine { label: say.invoke_b_button(), value: source(words, bb).into(), added: Default::default(), meter: false });
                 }
                 if let Some(bs) = &o.back_special {
                     let label = if content.rules().extra_buttons() { "Y".into() } else { say.invoke_back_special() };
-                    weapons.push(StatLine { label, value: source(words, bs).into(), added: Default::default() });
+                    weapons.push(StatLine { label, value: source(words, bs).into(), added: Default::default(), meter: false });
                 }
             }
             view.set_weapons(ModelRc::new(VecModel::from(weapons)));
@@ -391,7 +392,6 @@ impl Tab for Navi {
         view.set_ruleset_missing(missing);
         view.set_face_offset(crate::builds::overview::mugshot_offset(&frames.row_data(0).unwrap_or_default()));
         view.set_frames(frames);
-        view.set_compact_frames(compact_frames);
         view.set_emblem(emblem);
         let element = draft
             .checked

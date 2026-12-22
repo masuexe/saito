@@ -1,7 +1,7 @@
 language = "zh-Hans"
 
 [game]
-name = "OSS"
+name = "EXEOSS"
 
 [lettering]
 "waiting" = "改装中…"
@@ -27,24 +27,24 @@ net-battle = "网络对战"
 final-battle = "VS 生命病毒"
 
 [backgrounds]
-clock-comp = { name = "时钟电脑" }
-comp = { name = "电脑世界" }
+clock-comp = { name = "时钟的电脑" }
 school-comp = { name = "学校的电脑" }
-waterworks-comp = { name = "自来水厂电脑" }
-traffic-comp = { name = "交通灯电脑" }
-power-plant-comp = { name = "发电厂电脑" }
-www-comp = { name = "WWW服务器" }
-internet = { name = "因特网" }
-lans-pc = { name = "光热斗的电脑" }
-dexs-pc = { name = "迪卡欧的电脑" }
+oven-comp = { name = "烤箱的电脑" }
+waterworks-comp = { name = "水道局的电脑" }
+traffic-comp = { name = "信号灯的电脑" }
+power-plant-comp = { name = "发电厂的电脑" }
+www-comp = { name = "WWW的电脑" }
+internet = { name = "互联网" }
+small-comp = { name = "小型电脑" }
+lans-pc = { name = "热斗的电脑" }
 mayls-pc = { name = "美露的电脑" }
 yais-pc = { name = "雅伊朵的电脑" }
-sals-comp = { name = "莎露玛的服务器" }
-gov-comp = { name = "科学省电脑" }
-restaurant-comp = { name = "餐厅电脑" }
-antique-comp = { name = "古董店电脑" }
-fish-stand-comp = { name = "鱼店电脑" }
-rocket-comp = { name = "火箭电脑" }
+sals-comp = { name = "萨洛玛的电脑" }
+gov-comp = { name = "科学省的电脑" }
+restaurant-comp = { name = "餐厅的电脑" }
+antique-comp = { name = "古董店的电脑" }
+fish-stand-comp = { name = "鱼店的电脑" }
+rocket-comp = { name = "火箭的电脑" }
 
 [builds]
 "character" = "角色"

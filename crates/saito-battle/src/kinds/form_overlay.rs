@@ -273,5 +273,18 @@ fn tick(b: &mut Battle, r: ObjectRef) {
             return;
         }
     }
-    step(b, r, stepping);
+    if rules.sync_player_animation && b.player(alliance) == Some(owner) {
+        // The player may have stepped before a time freeze changed this
+        // tick. Its requested animation can also differ from the one drawn.
+        let body = b.objects.sprite(owner).place();
+        let layer = b.objects.sprite_mut(r);
+        layer.anim = body.anim.wrapping_add(anim_offset);
+        layer.steps = body.steps;
+        layer.started = body.started;
+        layer.look.part_palette = Some(layer.place());
+        let loaded = layer.anim;
+        b.objects.get_mut(r).anim_loaded = loaded;
+    } else {
+        step(b, r, stepping);
+    }
 }
