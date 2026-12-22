@@ -62,8 +62,13 @@ the R12 example and tests. Custom runs never inject these values.
   from the same pending action. Only the clone includes unselected slot HP and the pending phase.
 - A stop leaves the entire battle unchanged. The supported effects are
   documented in [the compatibility layer](../exegp-compat/README.md#checking-battle-hp-changes).
-  An unknown effect, an unverified lethal hit or a missing chip target stops
-  before the attempt.
+  Unknown effects and unverified lethal hits stop before the attempt.
+  A rear attack can hit the Navi alone when the path has no living programs.
+  For `Impact::All`, compare the three program HP pairs on the defending
+  side to obtain each actual loss. Spent programs can still be damaged.
+- `State::barriers` tracks protection in left/right order. `Impact::Barrier`
+  activates protection and `Impact::Absorbed` spends it. `Impact::Multi(n)`
+  reports the hit count for a single action. HP changes already include all hits.
 - At `Stop::NaviActions`, a verifier can supply one post-Navi observation via
   `field_after_navis`. It validates both living Navis and losses to all selected
   programs atomically. The field tick ends this trace. The last program word
@@ -79,7 +84,9 @@ cargo test --locked -p saito-gp-battle
 cargo test --locked -p saito-gp-battle -- --include-ignored
 ```
 
-The optional checks compare 40 round 10 and 28 round 11 program traces and
+The optional checks exercise all 71 supported catalog IDs on each field and
+compare two continuous six-action paths with [A89J captures](https://github.com/masuexe/rockmanexe-reverse/blob/41d5f0b/docs/exegp/notes/elemental-programs.md).
+They also compare 40 round 10 and 28 round 11 program traces and
 the round 12 poison example. With `rockmanexe-reverse` at `d3fc3de` or a checkout
 containing its round 13 fixtures, the tests also check 37 transitions across
 the three routes against `docs/exegp/samples/round13/samples.json`.

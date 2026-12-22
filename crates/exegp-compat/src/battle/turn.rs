@@ -2,7 +2,7 @@
 //! field and selection operations. No timing or Slot-In input is inferred.
 
 use super::{
-    Battle, Error, Input, Side, Source,
+    Battle, Error, Input, Program, Side, Source,
     initiative::{self, Order, Reason, Record},
     selection::{draw, slot_paths},
 };
@@ -34,8 +34,18 @@ pub struct Forecast {
 pub enum Impact {
     Field(u8),
     Blocked,
+    Barrier,
+    Absorbed,
+    Multi(u8),
     Miss,
     Recover,
+    /// The opposing Navi lost HP with no additional program target.
+    NaviOnly,
+    /// Counts include spent positions. Individual losses are in the two states.
+    All {
+        affected: u8,
+        destroyed: u8,
+    },
     Hit {
         slot: usize,
         before: u16,
@@ -58,10 +68,10 @@ pub struct Prediction {
 pub enum PredictionError {
     Unexpected(Status),
     UnverifiedMaximum,
+    UnverifiedBarrier,
     MissingWord,
     Battle(Error),
     LethalHit(Side),
-    NoLivingTarget(Side),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -87,6 +97,14 @@ pub enum TurnError {
     Battle(Error),
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Barrier {
+    None,
+    Active,
+    // An HP observation alone cannot distinguish a miss from absorption.
+    Unknown,
+}
+
 #[derive(Clone, Debug)]
 pub struct Turn {
     battle: Battle,
@@ -96,6 +114,7 @@ pub struct Turn {
     /// None preserves the fixed R9 comparison (neutral, 89/75).
     stage: Option<u8>,
     field_settled: bool,
+    barriers: [Barrier; 2],
 }
 
 // The low-HP branch takes the low byte of HP - 10 as the damage.
@@ -122,6 +141,7 @@ impl Turn {
             live: Some(initiative::opening_word(seed)),
             stage: None,
             field_settled: false,
+            barriers: [Barrier::None; 2],
         })
     }
 
@@ -165,24 +185,14 @@ impl Turn {
             - 15 * i32::from(water_penalty)
     }
 
-    fn measured(&self, chip: &Chip) -> bool {
-        // R13 only measured this automatic shot after the first reselection.
-        if self.battle.turn() == 2 && self.stage == Some(6) && chip.id == 5 {
-            return (chip.ap, chip.accuracy, chip.effect_word) == (50, 115, 0x10);
-        }
-        matches!(
-            (chip.id, chip.ap, chip.accuracy, chip.element),
-            (4, 30, 112, 0)
-                | (30, 90, 69, 2)
-                | (31, 90, 68, 4)
-                | (68, 60, 85, 4)
-                | (119, 50, 100, 0)
-        )
-    }
-
-    // R11: both paths finish before the accuracy and target draws.
-    fn field_effect(&self, chip: &Chip) -> Option<Impact> {
+    // Field setters, holes and barrier activation bypass accuracy and targeting.
+    fn before_accuracy(&self, chip: &Chip) -> Option<Impact> {
         let stage = self.stage?;
+        if (chip.id, chip.effect_word, chip.ap, chip.sp, chip.accuracy)
+            == (145, 0x0283, 0, 200, 100)
+        {
+            return Some(Impact::Barrier);
+        }
         if (184..=190).contains(&chip.id) {
             let dest = [1, 2, 3, 4, 6, 5, 0][usize::from(chip.id - 184)];
             return ((chip.effect_word, chip.ap, chip.sp, chip.accuracy)
@@ -196,14 +206,32 @@ impl Turn {
         (stage == 5 && BLOCKED.contains(&chip.effect_word)).then_some(Impact::Blocked)
     }
 
+    pub fn barrier_active(&self, side: Side) -> bool {
+        self.barriers[side as usize] == Barrier::Active
+    }
+
+    /// The program captures do not establish field damage or persistence
+    /// across turns when a barrier may still be armed.
+    pub fn has_unresolved_barrier(&self) -> bool {
+        self.barriers != [Barrier::None; 2]
+    }
+
     pub fn can_confirm_hit(&self, chip: u8) -> bool {
-        self.battle.catalog.get(chip).is_some_and(|c| {
-            if self.stage.is_some() {
-                self.measured(c) && self.field_effect(c).is_none()
-            } else {
-                c.has_verified_effect()
-            }
-        })
+        let Some(card) = self.battle.catalog.get(chip) else {
+            return false;
+        };
+        if self.stage.is_none() {
+            return card.has_verified_effect();
+        }
+        if self.before_accuracy(card).is_some() {
+            return false;
+        }
+        match card.program() {
+            None => false,
+            Some(Program::Recover) => true,
+            Some(_) => matches!(self.status(), Status::Ready(a)
+                if self.barriers[a.side.other() as usize] == Barrier::None),
+        }
     }
 
     fn hit(&mut self, action: Attempt) -> Result<(), Error> {
@@ -214,8 +242,11 @@ impl Turn {
             }
             let e = self.battle.catalog.get(action.chip).unwrap().element;
             let same = e != 0 && e == self.navi(action.side).0;
-            let field = e == 4 && matches!(stage, 2 | 4);
-            let weakness = matches!((e, self.navi(action.side.other()).0), (2, 1) | (4, 2));
+            let field = matches!((e, stage), (1, 3) | (4, 2 | 4));
+            let weakness = matches!(
+                (e, self.navi(action.side.other()).0),
+                (1, 3) | (2, 1) | (3, 4) | (4, 2)
+            );
             scale += 6 * (u32::from(same) + u32::from(field) + u32::from(weakness));
         }
         self.battle
@@ -302,7 +333,9 @@ impl Turn {
     /// The returned branch is terminal, even when both sides survive.
     pub fn field_phase(&self, hp: [u16; 2]) -> Result<Self, TurnError> {
         let status = self.status();
-        let (Status::Complete, Some(stage)) = (status, self.stage) else {
+        let (Status::Complete, Some(stage), false) =
+            (status, self.stage, self.has_unresolved_barrier())
+        else {
             return Err(TurnError::Unexpected(status));
         };
         let mut next = self.clone();
@@ -349,6 +382,9 @@ impl Turn {
         else {
             return Err(TurnError::Unexpected(status));
         };
+        if self.barriers[side.other() as usize] != Barrier::None {
+            return Err(TurnError::Unexpected(status));
+        }
         let id = self.battle.slots(side).unwrap()[0].id;
         let draws = match (side, id) {
             (Side::Right, 239) => 4,
@@ -401,7 +437,9 @@ impl Turn {
     }
 
     pub fn reselect(&self) -> Result<Self, TurnError> {
-        let (true, Some(seed)) = (self.field_settled, self.live) else {
+        let (true, Some(seed), false) =
+            (self.field_settled, self.live, self.has_unresolved_barrier())
+        else {
             return Err(TurnError::Unexpected(self.status()));
         };
         let mut next = self.clone();
@@ -420,6 +458,24 @@ impl Turn {
         self.battle.slots(side)?.get(slot).map(|s| s.hp)
     }
 
+    fn damage_slot(
+        &mut self,
+        side: Side,
+        slot: usize,
+        loss: u16,
+    ) -> Result<(u16, u16), PredictionError> {
+        let before = self
+            .chip_hp(side, slot)
+            .ok_or(PredictionError::Battle(Error::InvalidSlot(slot)))?;
+        let after = before.saturating_sub(loss);
+        if before != after {
+            self.battle
+                .apply(0, Input::ObserveChip(side, slot, after))
+                .map_err(PredictionError::Battle)?;
+        }
+        Ok((before, after))
+    }
+
     /// Predict one supported attempt. Stop at KO or a missing word.
     pub fn predict(&self) -> Option<Prediction> {
         self.try_predict().ok()
@@ -436,8 +492,9 @@ impl Turn {
         }
         let unsupported = PredictionError::Battle(Error::UnsupportedChip(action.chip));
         let card = self.battle.catalog.get(action.chip).ok_or(unsupported)?;
-        let field_effect = self.field_effect(card);
-        if field_effect.is_none() && !self.measured(card) {
+        let before_accuracy = self.before_accuracy(card);
+        let program = card.program();
+        if before_accuracy.is_none() && program.is_none() {
             return Err(unsupported);
         }
         let mut word = self.live.ok_or(PredictionError::MissingWord)?;
@@ -448,51 +505,70 @@ impl Turn {
         let mut next = self.clone();
         let foe = action.side.other();
         let limit = self.limit(action.side, card);
-        let missed = if field_effect.is_some() || card.id == 119 || limit >= 100 {
-            false
-        } else {
-            draws += 1;
-            i32::from(draw(&mut word) % 99 + 1) > limit
-        };
-        let impact = if let Some(effect) = field_effect {
+        let missed =
+            if before_accuracy.is_some() || program == Some(Program::Recover) || limit >= 100 {
+                false
+            } else {
+                draws += 1;
+                i32::from(draw(&mut word) % 99 + 1) > limit
+            };
+        let impact = if let Some(effect) = before_accuracy {
             effect
         } else if missed {
             Impact::Miss
+        } else if program != Some(Program::Recover) && self.barriers[foe as usize] != Barrier::None
+        {
+            if self.barriers[foe as usize] == Barrier::Unknown {
+                return Err(PredictionError::UnverifiedBarrier);
+            }
+            next.barriers[foe as usize] = Barrier::None;
+            Impact::Absorbed
         } else {
             next.hit(action).map_err(PredictionError::Battle)?;
             if next.hp().contains(&0) {
                 return Err(PredictionError::LethalHit(foe));
             }
-            if card.id == 119 {
-                Impact::Recover
-            } else {
-                let path = self.paths[foe as usize];
-                let slot = if matches!(card.id, 30 | 31) {
-                    // Never filter the path or reroll a destroyed or empty position.
-                    draws += 1;
-                    path[usize::from(draw(&mut word) % 3)]
-                } else {
-                    self.last_living(foe)
-                        .ok_or(PredictionError::NoLivingTarget(foe))?
-                };
-                let before = self
-                    .chip_hp(foe, slot)
-                    .ok_or(PredictionError::Battle(Error::InvalidSlot(slot)))?;
-                let loss = self.hp()[foe as usize] - next.hp()[foe as usize];
-                let after = before.saturating_sub(loss);
-                if before != after {
-                    next.battle
-                        .apply(0, Input::ObserveChip(foe, slot, after))
-                        .map_err(PredictionError::Battle)?;
+            let path = self.paths[foe as usize];
+            let loss = self.hp()[foe as usize] - next.hp()[foe as usize];
+            match program.ok_or(unsupported)? {
+                Program::Recover => Impact::Recover,
+                Program::Navi => Impact::NaviOnly,
+                Program::Multi(hits) => Impact::Multi(hits),
+                Program::All => {
+                    let mut affected = 0;
+                    let mut destroyed = 0;
+                    for slot in path {
+                        let (before, after) = next.damage_slot(foe, slot, loss)?;
+                        affected += u8::from(before != after);
+                        destroyed += u8::from(before != 0 && after == 0);
+                    }
+                    Impact::All {
+                        affected,
+                        destroyed,
+                    }
                 }
-                Impact::Hit {
-                    slot,
-                    before,
-                    after,
+                target @ (Program::Random | Program::Rear) => {
+                    let slot = if target == Program::Random {
+                        // Index the original path even if the chosen slot is empty or dead.
+                        draws += 1;
+                        Some(path[usize::from(draw(&mut word) % 3)])
+                    } else {
+                        self.last_living(foe)
+                    };
+                    if let Some(slot) = slot {
+                        let (before, after) = next.damage_slot(foe, slot, loss)?;
+                        Impact::Hit {
+                            slot,
+                            before,
+                            after,
+                        }
+                    } else {
+                        Impact::NaviOnly
+                    }
                 }
             }
         };
-        next.close(action, field_effect);
+        next.close(action, before_accuracy);
         next.live = Some(word);
         Ok(Prediction {
             action,
@@ -541,11 +617,22 @@ impl Turn {
         })
     }
 
-    fn close(&mut self, action: Attempt, field_effect: Option<Impact>) {
-        if let Some(Impact::Field(dest)) = field_effect {
-            self.stage = Some(dest);
-        } else if self.stage == Some(1) && action.chip == 30 {
-            self.stage = Some(0);
+    fn close(&mut self, action: Attempt, before_accuracy: Option<Impact>) {
+        match before_accuracy {
+            Some(Impact::Field(dest)) => self.stage = Some(dest),
+            Some(Impact::Barrier) => self.barriers[action.side as usize] = Barrier::Active,
+            None => {
+                // Elemental changes also occur on a miss or an absorbed hit.
+                let card = self.battle.catalog.get(action.chip).unwrap();
+                if card.program().is_some() {
+                    self.stage = match (card.element, self.stage) {
+                        (1, Some(3)) | (2, Some(1)) => Some(0),
+                        (3, Some(4)) => Some(3),
+                        _ => self.stage,
+                    };
+                }
+            }
+            _ => {}
         }
         self.close_before(action.pair);
         self.closed[action.side as usize][action.pair - 1] = true;
@@ -553,17 +640,26 @@ impl Turn {
 
     fn spend(&mut self, action: Attempt) {
         let card = self.battle.catalog.get(action.chip).unwrap();
-        let field_effect = self.field_effect(card);
+        let before_accuracy = self.before_accuracy(card);
+        let barrier = &mut self.barriers[action.side.other() as usize];
+        if *barrier == Barrier::Active
+            && before_accuracy.is_none()
+            && card.program() != Some(Program::Recover)
+        {
+            *barrier = Barrier::Unknown;
+        }
         self.live = self.live.and_then(|mut word| {
             // Manual overrides may contradict the roll. Keep only counts
             // independent of whether the attempt was successful.
-            let draws = if field_effect.is_some() {
+            let draws = if before_accuracy.is_some() {
                 1
-            } else if self.stage.is_some() {
-                if !self.measured(card) || matches!(card.id, 30 | 31) {
+            } else if let Some(program) = card.program() {
+                if program == Program::Random {
                     return None;
                 }
-                1 + usize::from(card.id != 119 && self.limit(action.side, card) < 100)
+                1 + usize::from(program != Program::Recover && self.limit(action.side, card) < 100)
+            } else if self.stage.is_some() {
+                return None;
             } else {
                 match action.chip {
                     68 if action.side == Side::Right => 2,
@@ -576,7 +672,7 @@ impl Turn {
             }
             Some(word)
         });
-        self.close(action, field_effect);
+        self.close(action, before_accuracy);
     }
 
     // A subsequent HP observation cannot reopen an earlier pair once a

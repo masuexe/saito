@@ -22,15 +22,43 @@ fn catalog(right_hp: u16) -> Catalog {
     for (id, hp, sp, ap, effect, accuracy, defense) in [
         (200, 500, 30, 50, 0x10, 97, 89),
         (239, right_hp, 50, 30, 0, 70, 75),
+        (1, 60, 150, 60, 0, 85, 0),
+        (2, 90, 140, 80, 0, 81, 0),
+        (3, 150, 110, 120, 0, 73, 0),
         (4, 40, 180, 30, 0x10, 112, 0),
         (5, 70, 100, 50, 0x10, 115, 0),
+        (6, 90, 90, 60, 0x10, 120, 0),
+        (7, 150, 80, 70, 0x10, 130, 0),
         (8, 40, 160, 20, 0x2010, 112, 0),
+        (16, 120, 40, 10, 0x20, 89, 0),
+        (17, 220, 50, 20, 0x20, 88, 0),
+        (18, 250, 40, 30, 0x20, 87, 0),
+        (19, 300, 50, 40, 0x20, 86, 0),
+        (23, 40, 110, 70, 0x31, 65, 0),
+        (24, 80, 100, 80, 0x31, 72, 0),
+        (25, 70, 110, 90, 0x31, 72, 0),
         (30, 130, 90, 90, 0x2030, 69, 0),
         (184, 10, 60, 0, 0xe1, 100, 0),
         (31, 130, 90, 90, 0x4030, 68, 0),
         (52, 120, 160, 20, 10, 89, 0),
         (68, 120, 100, 60, 0x4010, 85, 0),
         (119, 80, 130, 50, 0xd0, 100, 0),
+        (12, 40, 150, 20, 0x1010, 112, 0),
+        (20, 120, 60, 20, 0x3020, 91, 0),
+        (26, 110, 100, 80, 0x1030, 79, 0),
+        (29, 130, 90, 90, 0x1030, 69, 0),
+        (32, 80, 130, 70, 0x30, 75, 0),
+        (33, 60, 100, 10, 0x36, 75, 0),
+        (51, 70, 150, 20, 0x9, 89, 0),
+        (53, 140, 170, 20, 0xb, 89, 0),
+        (77, 120, 50, 50, 0xa, 78, 0),
+        (98, 180, 120, 10, 0x2020, 82, 0),
+        (120, 80, 120, 80, 0xd0, 100, 0),
+        (124, 20, 60, 300, 0xd0, 100, 0),
+        (145, 120, 200, 0, 0x283, 100, 0),
+        (209, 500, 40, 60, 0x1041, 84, 77),
+        (210, 450, 160, 20, 0x4021, 82, 88),
+        (211, 600, 10, 80, 0x3040, 82, 73),
         (188, 10, 60, 0, 0xe6, 100, 0),
     ] {
         let base = 0x2a1ae0 + id * 16;
@@ -122,23 +150,18 @@ fn rejected_observation_preserves_every_slot_and_can_be_retried() {
 fn unverified_attempts_do_not_consume_slots_or_rng() {
     let cat = catalog(500);
     let [left, right] = decks();
-    let unknown = left.replacing(&cat, 1, 52).unwrap();
+    let unknown = left.replacing(&cat, 1, 33).unwrap();
     let lethal = left.replacing(&cat, 1, 4).unwrap();
     for (cat, decks, reason) in [
         (
             cat.clone(),
             [unknown, right],
-            PredictionError::Battle(Error::UnsupportedChip(52)),
+            PredictionError::Battle(Error::UnsupportedChip(33)),
         ),
         (
             catalog(30),
             [lethal, right],
             PredictionError::LethalHit(Side::Right),
-        ),
-        (
-            cat,
-            [lethal, Deck::default()],
-            PredictionError::NoLivingTarget(Side::Right),
         ),
     ] {
         let mut battle = Battle::new(&cat, decks, 0xe2ea, 0).unwrap();
@@ -234,5 +257,388 @@ fn edited_inputs_do_not_inherit_navi_scheduling() {
         let before = battle.state();
         assert_eq!(battle.advance(), Err(Stop::NaviActions));
         assert_eq!(battle.state(), before);
+    }
+}
+
+// A89J controlled program captures, notes/neutral-programs.md. Only the
+// visible sockets, opening word and field are inputs to these runs.
+fn programs(cat: &Catalog, left: [u8; 3], right: [u8; 3], stage: u8) -> Battle {
+    let build = |slots: [usize; 3], ids: [u8; 3]| {
+        slots
+            .into_iter()
+            .zip(ids)
+            .fold(Deck::default(), |d, (slot, id)| {
+                d.replacing(cat, slot, id).unwrap()
+            })
+    };
+    Battle::new(
+        cat,
+        [build([1, 3, 6], left), build([1, 3, 7], right)],
+        0xe2ea,
+        stage,
+    )
+    .unwrap()
+}
+
+fn mirror_route(cat: &Catalog) {
+    let mut deck = Deck::default();
+    for (slot, id) in [(1, 1), (3, 7), (6, 19), (7, 23)] {
+        deck = deck.replacing(cat, slot, id).unwrap();
+    }
+    let mut battle = Battle::new(cat, [deck; 2], 0xe2ea, 0).unwrap();
+    let events = std::array::from_fn::<_, 5, _>(|_| battle.step().unwrap());
+    assert_eq!(events.map(|e| e.action.chip), [1, 1, 7, 7, 19]);
+    assert_eq!(events.map(|e| e.draws), [3, 2, 2, 1, 2]);
+    assert_eq!(
+        events.map(|e| e.after.word.unwrap()),
+        [0x7ccd, 0xe33d, 0xe82d, 0xc54c, 0xfaa6]
+    );
+    assert_eq!(
+        events.map(|e| e.after.health.navis),
+        [[500, 440], [440, 440], [370, 440], [370, 370], [370, 330]]
+    );
+    assert_eq!(events[0].impact, Impact::NaviOnly);
+    assert_eq!(
+        events[1].after.health.programs,
+        [[60, 150, 300], [60, 150, 40]]
+    );
+    assert_eq!(
+        events[2].impact,
+        Impact::Hit {
+            slot: 6,
+            before: 300,
+            after: 230
+        }
+    );
+    assert_eq!(
+        events[3].impact,
+        Impact::Hit {
+            slot: 7,
+            before: 40,
+            after: 0
+        }
+    );
+    assert_eq!(
+        events[4].impact,
+        Impact::All {
+            affected: 2,
+            destroyed: 0
+        }
+    );
+    assert_eq!(
+        battle.state().health.programs,
+        [[60, 150, 230], [20, 110, 0]]
+    );
+    assert!(!battle.state().spent[1][7]);
+    assert_eq!(battle.advance(), Err(Stop::NaviActions));
+}
+
+#[test]
+fn mirror_destroys_sword_before_it_can_act_then_hits_spent_slots() {
+    mirror_route(&catalog(500));
+}
+
+#[test]
+fn neutral_weapons_preserve_target_draws_and_miss_order() {
+    let cat = catalog(500);
+    let mut battle = programs(&cat, [23, 18, 6], [24, 2, 17], 0);
+    let first = battle.step().unwrap();
+    assert_eq!(
+        (first.draws, first.impact),
+        (
+            3,
+            Impact::Hit {
+                slot: 7,
+                before: 220,
+                after: 150
+            }
+        )
+    );
+    let second = battle.step().unwrap();
+    assert_eq!(
+        (second.draws, second.impact),
+        (
+            3,
+            Impact::Hit {
+                slot: 3,
+                before: 250,
+                after: 170
+            }
+        )
+    );
+    let third = battle.step().unwrap();
+    assert_eq!((third.action.chip, third.impact), (2, Impact::NaviOnly));
+    assert_eq!(
+        battle.step().unwrap().impact,
+        Impact::All {
+            affected: 3,
+            destroyed: 0
+        }
+    );
+    assert_eq!(
+        battle.step().unwrap().after.health.programs,
+        [[40, 170, 90], [50, 60, 60]]
+    );
+    assert_eq!(battle.state().word, Some(0x22a9));
+    let last = battle.step().unwrap();
+    assert_eq!(last.after.word, Some(0x19bb));
+    assert_eq!(
+        last.after.health,
+        Health {
+            navis: [320, 340],
+            programs: [[20, 150, 70], [50, 60, 60]]
+        }
+    );
+    assert_eq!(battle.advance(), Err(Stop::NaviActions));
+
+    let mut ice = programs(&cat, [3, 25, 17], [16, 6, 1], 2);
+    let steps = std::array::from_fn::<_, 6, _>(|_| ice.step().unwrap());
+    assert_eq!(
+        steps.map(|e| e.after.word.unwrap()),
+        [0xceb8, 0xe533, 0x1534, 0xe82d, 0x609e, 0x22a9]
+    );
+    assert_eq!(steps[2].impact, Impact::Miss);
+    assert_eq!(steps[4].impact, Impact::Miss);
+    assert_eq!(
+        ice.state().health,
+        Health {
+            navis: [430, 360],
+            programs: [[140, 60, 150], [100, 70, 40]]
+        }
+    );
+    assert_eq!(ice.advance(), Err(Stop::NaviActions));
+}
+
+#[test]
+fn missing_program_targets_still_allow_navi_damage() {
+    for (id, loss) in [(4, 30), (5, 50), (7, 70), (68, 60)] {
+        let e = programs(&catalog(500), [id, 0, 0], [0; 3], 0)
+            .step()
+            .unwrap();
+        assert_eq!(e.impact, Impact::NaviOnly);
+        assert_eq!(e.after.health.navis, [500, 500 - loss]);
+    }
+    let mut empty = programs(&catalog(500), [23, 0, 0], [0; 3], 0);
+    let e = empty.step().unwrap();
+    assert_eq!(
+        e.impact,
+        Impact::Hit {
+            slot: 7,
+            before: 0,
+            after: 0
+        }
+    );
+    assert_eq!(e.draws, 3);
+    let blocked = programs(&catalog(500), [23, 0, 0], [0; 3], 5)
+        .step()
+        .unwrap();
+    assert_eq!((blocked.impact, blocked.draws), (Impact::Blocked, 1));
+    let bomb = programs(&catalog(500), [19, 0, 0], [0, 4, 0], 0)
+        .step()
+        .unwrap();
+    assert_eq!(
+        bomb.impact,
+        Impact::All {
+            affected: 1,
+            destroyed: 1
+        }
+    );
+    assert_eq!(bomb.after.health.programs[1], [0; 3]);
+}
+
+#[test]
+#[ignore = "local A89J"]
+fn a89j_mirror_matches_controlled_capture() {
+    let rom = std::fs::read(std::env::var_os("SAITO_EXEGP_ROM").unwrap()).unwrap();
+    mirror_route(&Catalog::read(&rom).unwrap());
+    elemental_routes(&Catalog::read(&rom).unwrap());
+}
+
+// Two full paths from notes/elemental-programs.md, with no mid-turn writes.
+fn elemental_routes(cat: &Catalog) {
+    let mut grass = programs(cat, [12, 52, 124], [29, 77, 98], 3);
+    let actions = std::array::from_fn::<_, 6, _>(|_| grass.step().unwrap());
+    assert_eq!(actions.map(|e| e.action.chip), [12, 29, 52, 77, 98, 124]);
+    assert_eq!(actions.map(|e| e.after.stage), [0; 6]);
+    assert_eq!(
+        actions.map(|e| e.after.word.unwrap()),
+        [0x9762, 0xe533, 0xe33d, 0xe82d, 0x609e, 0xfaa6]
+    );
+    assert_eq!(
+        actions.map(|e| e.after.health.navis),
+        [
+            [500, 460],
+            [410, 460],
+            [410, 400],
+            [260, 400],
+            [250, 400],
+            [500, 400]
+        ]
+    );
+    assert_eq!(actions[2].impact, Impact::Multi(3));
+    assert_eq!(actions[3].impact, Impact::Multi(3));
+    assert_eq!(actions[5].impact, Impact::Recover);
+    assert_eq!(
+        grass.state().health.programs,
+        [[30, 20, 10], [130, 120, 140]]
+    );
+    assert_eq!(grass.step(), Err(Stop::NaviActions));
+
+    let mut guarded = programs(cat, [145, 52, 120], [23, 4, 77], 0);
+    let first = guarded.step().unwrap();
+    assert_eq!(first.impact, Impact::Barrier);
+    assert_eq!(first.after.barriers, [true, false]);
+    let mut saved = guarded.clone();
+    let sword = guarded.step().unwrap();
+    assert_eq!(saved.step().unwrap(), sword);
+    assert_eq!((sword.impact, sword.draws), (Impact::Absorbed, 2));
+    assert_eq!(sword.after.health, sword.before.health);
+    assert_eq!(sword.after.barriers, [false; 2]);
+    assert_eq!(sword.after.word, Some(0x7ccd));
+    for hp in [[470, 500], [470, 440], [500, 440], [350, 440]] {
+        assert_eq!(guarded.step().unwrap().after.health.navis, hp);
+    }
+    assert_eq!(
+        guarded.state().health.programs,
+        [[120, 120, 50], [40, 40, 120]]
+    );
+    assert_eq!(guarded.state().word, Some(0xc54c));
+}
+
+#[test]
+fn field_changes_multihits_recovery_and_barrier_follow_captures() {
+    elemental_routes(&catalog(500));
+}
+
+#[test]
+fn elemental_bonuses_add_before_rounding_and_field_changes_follow_damage() {
+    let cat = catalog(500);
+    for (chip, src, dst, field, next, loss) in [
+        (12, 209, 211, 3, 0, 60),
+        (20, 211, 210, 4, 3, 50),
+        (8, 200, 209, 1, 0, 40),
+    ] {
+        let left = Deck::default()
+            .replacing(&cat, 0, src)
+            .unwrap()
+            .replacing(&cat, 1, chip)
+            .unwrap();
+        let right = Deck::default()
+            .replacing(&cat, 0, dst)
+            .unwrap()
+            .replacing(&cat, 7, 19)
+            .unwrap();
+        let e = Battle::new(&cat, [left, right], 0xe2ea, field)
+            .unwrap()
+            .step()
+            .unwrap();
+        assert_eq!(e.after.stage, next);
+        assert_eq!(e.before.health.navis[1] - e.after.health.navis[1], loss);
+        assert_eq!(e.after.health.programs[1][2], 300 - loss);
+    }
+    for (id, count) in [(51, 2), (52, 3), (53, 4)] {
+        let e = programs(&cat, [id, 0, 0], [0; 3], 0).step().unwrap();
+        assert_eq!((e.impact, e.draws), (Impact::Multi(count), 1));
+        assert_eq!(e.after.health.navis, [500, 500 - 20 * u16::from(count)]);
+    }
+    let leap = programs(&cat, [32, 0, 0], [0; 3], 5).step().unwrap();
+    assert!(matches!(leap.impact, Impact::Hit { before: 0, .. }));
+    let blocked = programs(&cat, [26, 0, 0], [0; 3], 5).step().unwrap();
+    assert_eq!(blocked.impact, Impact::Blocked);
+}
+
+#[test]
+fn a_barrier_survives_holes_misses_and_healing_but_only_absorbs_one_action() {
+    let cat = catalog(500);
+    for (chip, field, expected) in [
+        (23, 5, Impact::Blocked),
+        (120, 0, Impact::Recover),
+        (52, 0, Impact::Absorbed),
+    ] {
+        let mut b = programs(&cat, [145, 7, 1], [chip, 4, 1], field);
+        b.step().unwrap();
+        assert_eq!(b.step().unwrap().impact, expected);
+        let hit = b.step().unwrap();
+        assert_eq!(hit.impact == Impact::Absorbed, chip != 52);
+        assert_eq!(hit.after.barriers, [false; 2]);
+    }
+    // 309E leaves 0003 after selection. The sword misses, then 4 hits.
+    let deck = |a, slot, b| {
+        Deck::default()
+            .replacing(&cat, 1, a)
+            .unwrap()
+            .replacing(&cat, slot, b)
+            .unwrap()
+    };
+    let mut b = Battle::new(&cat, [deck(145, 4, 7), deck(23, 3, 4)], 0x309e, 0).unwrap();
+    b.step().unwrap();
+    assert_eq!(b.step().unwrap().impact, Impact::Miss);
+    assert_eq!(b.step().unwrap().impact, Impact::Absorbed);
+}
+
+#[test]
+fn hp_alone_does_not_determine_if_the_barrier_was_spent() {
+    use exegp_compat::battle::turn::{Outcome, Turn};
+    let cat = catalog(500);
+    let b = programs(&cat, [145, 0, 0], [1, 4, 0], 0);
+    let mut turn = Turn::for_stage(&cat, *b.decks(), 0xe2ea, 0).unwrap();
+    turn.settle(Outcome::Observed([500; 2])).unwrap();
+    assert!(turn.barrier_active(Side::Left));
+    assert!(!turn.can_confirm_hit(1));
+    assert_eq!(turn.predict().unwrap().impact, Impact::Absorbed);
+    turn.settle(Outcome::Observed([500; 2])).unwrap();
+    assert_eq!(
+        turn.try_predict().unwrap_err(),
+        PredictionError::UnverifiedBarrier
+    );
+    assert!(!turn.can_confirm_hit(4));
+}
+
+#[test]
+#[ignore = "local A89J"]
+fn catalog_programs_resolve_on_every_field_without_a_second_actor() {
+    let rom = std::fs::read(std::env::var_os("SAITO_EXEGP_ROM").unwrap()).unwrap();
+    let cat = Catalog::read(&rom).unwrap();
+    for id in 1..=190 {
+        if !matches!(id,1..=32|40..=45|48|51..=57|66..=68|75..=77|98..=100|117..=124|145|184..=190)
+        {
+            continue;
+        }
+        for stage in 0..=6 {
+            let mut b = programs(&cat, [id, 0, 0], [0; 3], stage);
+            let event = b
+                .step()
+                .unwrap_or_else(|stop| panic!("ID {id}, field {stage}: {stop:?}"));
+            assert_eq!(event.action.chip, id);
+            assert_eq!(
+                event.impact == Impact::Blocked,
+                stage == 5 && matches!(id,23..=31|40..=42|55..=57)
+            );
+            assert_eq!(b.step(), Err(Stop::NaviActions));
+        }
+    }
+}
+
+#[test]
+fn unresolved_barriers_stop_before_field_damage_or_reselection() {
+    use exegp_compat::battle::turn::{Outcome, Turn};
+    let cat = catalog(500);
+    for stage in [1, 6] {
+        for opponent in [0, 1] {
+            let b = programs(&cat, [145, 0, 0], [opponent, 0, 0], stage);
+            let mut turn = Turn::for_stage(&cat, *b.decks(), 0xe2ea, stage)
+                .unwrap()
+                .predict()
+                .unwrap()
+                .next;
+            if opponent != 0 {
+                turn.settle(Outcome::Observed([500; 2])).unwrap();
+            }
+            assert!(turn.has_unresolved_barrier());
+            assert!(turn.word().is_some());
+            assert!(turn.field_phase(turn.hp()).is_err());
+            assert!(turn.settle_field().is_err());
+            assert!(turn.reselect().is_err());
+        }
     }
 }

@@ -81,14 +81,104 @@ enum Effect {
     Recover(u16),
 }
 
+// Ordinary program targets verified in notes/{neutral-programs,elemental-programs}.md.
+// A shared effect word alone is insufficient evidence for other IDs.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Program {
+    Navi,
+    Multi(u8),
+    Rear,
+    All,
+    Random,
+    Recover,
+}
+
 impl crate::Chip {
+    fn program(&self) -> Option<Program> {
+        match (self.id, self.ap, self.accuracy, self.effect_word) {
+            (1, 60, 85, 0x0000)
+            | (2, 80, 81, 0x0000)
+            | (3, 120, 73, 0x0000)
+            | (40, 50, 82, 0x0040)
+            | (41, 70, 84, 0x0040)
+            | (42, 130, 87, 0x0040)
+            | (48, 80, 95, 0x0041) => Some(Program::Navi),
+            (4, 30, 112, 0x0010)
+            | (5, 50, 115, 0x0010)
+            | (6, 60, 120, 0x0010)
+            | (7, 70, 130, 0x0010)
+            | (8, 20, 112, 0x2010)
+            | (9, 30, 115, 0x2010)
+            | (10, 40, 120, 0x2010)
+            | (11, 50, 130, 0x2010)
+            | (12, 20, 112, 0x1010)
+            | (13, 30, 115, 0x1010)
+            | (14, 40, 120, 0x1010)
+            | (15, 50, 130, 0x1010)
+            | (55, 40, 110, 0x0011)
+            | (56, 50, 110, 0x0011)
+            | (57, 60, 110, 0x0011)
+            | (66, 40, 85, 0x4010)
+            | (67, 50, 85, 0x4010)
+            | (68, 60, 85, 0x4010) => Some(Program::Rear),
+            (16, 10, 89, 0x0020)
+            | (17, 20, 88, 0x0020)
+            | (18, 30, 87, 0x0020)
+            | (19, 40, 86, 0x0020)
+            | (20, 20, 91, 0x3020)
+            | (21, 30, 92, 0x3020)
+            | (22, 40, 93, 0x3020)
+            | (43, 30, 75, 0x0020)
+            | (44, 40, 74, 0x0020)
+            | (45, 50, 73, 0x0020)
+            | (98, 10, 82, 0x2020)
+            | (99, 20, 83, 0x2020)
+            | (100, 30, 86, 0x2020) => Some(Program::All),
+            (23, 70, 65, 0x0031)
+            | (24, 80, 72, 0x0031)
+            | (25, 90, 72, 0x0031)
+            | (26, 80, 79, 0x1030)
+            | (27, 80, 79, 0x2030)
+            | (28, 80, 78, 0x4030)
+            | (29, 90, 69, 0x1030)
+            | (30, 90, 69, 0x2030)
+            | (31, 90, 68, 0x4030)
+            | (32, 70, 75, 0x0030) => Some(Program::Random),
+            (51, 20, 89, 0x0009) => Some(Program::Multi(2)),
+            (52, 20, 89, 0x000a)
+            | (54, 30, 89, 0x000a)
+            | (75, 30, 78, 0x000a)
+            | (76, 40, 78, 0x000a)
+            | (77, 50, 78, 0x000a) => Some(Program::Multi(3)),
+            (53, 20, 89, 0x000b) => Some(Program::Multi(4)),
+            (117, 10, 100, 0x00d0)
+            | (118, 30, 100, 0x00d0)
+            | (119, 50, 100, 0x00d0)
+            | (120, 80, 100, 0x00d0)
+            | (121, 120, 100, 0x00d0)
+            | (122, 150, 100, 0x00d0)
+            | (123, 200, 100, 0x00d0)
+            | (124, 300, 100, 0x00d0) => Some(Program::Recover),
+            _ => None,
+        }
+    }
+
     /// Whether the HP effect is known for a caller-confirmed hit.
     pub fn has_verified_effect(&self) -> bool {
-        effect(self.id, self.ap).is_ok()
+        effect(self).is_ok()
     }
 }
 
-fn effect(id: u8, ap: u16) -> Result<Effect, Error> {
+fn effect(chip: &crate::Chip) -> Result<Effect, Error> {
+    let (id, ap) = (chip.id, chip.ap);
+    if let Some(program) = chip.program() {
+        return Ok(match program {
+            Program::Recover => Effect::Recover(ap),
+            Program::Multi(hits) => Effect::Damage(u32::from(ap) * u32::from(hits)),
+            _ => Effect::Damage(u32::from(ap)),
+        });
+    }
+    // Additional AP values verified separately for caller-confirmed hits.
     // Quantize before multiplying. All three hits of 52 settle together.
     let tens = u32::from(ap / 10);
     match id {
@@ -304,7 +394,7 @@ impl Battle {
             .get(chip_id)
             .ok_or(Error::UnsupportedChip(chip_id))?;
         let before = self.hp;
-        let target = match effect(chip_id, chip.ap)? {
+        let target = match effect(chip)? {
             Effect::Damage(amount) => {
                 let amount = if scale == 10 {
                     amount

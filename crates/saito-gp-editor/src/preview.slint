@@ -5,7 +5,7 @@ import { SlotRow } from "diagram.slint";
 export enum PreviewOp { open, demo, custom, mirror, opponent, seed, stage }
 export struct Fighter {
     name: string, art: image, idle: image, hp: int, maximum: int, delta: int,
-    acting: bool, slots: [SlotRow],
+    acting: bool, barrier: bool, slots: [SlotRow],
 }
 export struct PreviewFrame {
     turn: int, left: Fighter, right: Fighter, field: string, word: string,
@@ -33,15 +33,21 @@ component Player inherits Rectangle {
             height: root.compact ? 32px : 40px; spacing: 10px;
             Digit { text: root.opponent ? "P2" : "P1"; font-size: 21px; color: root.accent; }
             Caption { text: root.fighter.name; horizontal-stretch: 1; font-size: root.compact ? 18px : 23px; font-weight: 700; color: Theme.text; }
+            if root.fighter.barrier: Caption { text: "护罩"; color: #ffda74; font-size: 16px; font-weight: 700; }
             Digit { text: "HP"; font-size: 16px; color: root.accent; }
             Digit { text: root.fighter.hp; font-size: root.compact ? 28px : 36px; }
         }
         Rectangle {
             height: 9px; border-radius: 2px; background: #080916;
+            // A trailing bar shows the loss without delaying the next event at 4×.
+            property <length> remaining: self.width * root.fighter.hp / max(root.fighter.maximum, 1);
             Rectangle {
-                x: 0; width: parent.width * root.fighter.hp / max(root.fighter.maximum, 1);
-                border-radius: 2px; background: root.accent;
-                animate width { duration: 260ms; easing: ease-out; }
+                x: 0; width: parent.remaining; border-radius: 2px; background: #ffda95;
+                animate width { duration: 320ms; easing: ease-in-out; }
+            }
+            Rectangle {
+                x: 0; width: parent.remaining; border-radius: 2px; background: root.accent;
+                animate width { duration: 140ms; easing: ease-out; }
             }
             for index in 9: Rectangle { x: (index + 1) * parent.width / 10; width: 2px; background: #08131b90; }
         }
@@ -84,7 +90,8 @@ component Player inherits Rectangle {
         }
         for slot in root.fighter.slots: Rectangle {
             height: root.compact ? 36px : 48px;
-            background: slot.current ? root.accent.with-alpha(0.29) : #0f101ee2;
+            background: slot.current ? root.accent.with-alpha(0.29) : slot.selected ? #48212cde : #0f101ee2;
+            animate background { duration: 120ms; }
             border-radius: 6px; border-width: 1px;
             border-color: slot.current ? root.accent : slot.selected ? #ff827c : #ffffff35;
             HorizontalLayout {
@@ -102,7 +109,10 @@ component Player inherits Rectangle {
                     font-weight: 600; font-size: root.compact ? 14px : 16px;
                     color: slot.destroyed || slot.name == "" ? #9898a5 : Theme.text;
                 }
-                if slot.recent && !slot.destroyed: Caption {
+                if slot.loss > 0: Digit {
+                    text: "−" + slot.loss; color: #ff918d; font-size: root.compact ? 15px : 18px;
+                }
+                if slot.recent && !slot.destroyed && !(root.compact && slot.selected): Caption {
                     text: slot.current ? "行动" : "已用"; color: slot.current ? root.accent : #bcbaca; font-size: 12px;
                 }
                 Caption {

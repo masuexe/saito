@@ -41,7 +41,21 @@ fn prediction_hint(p: &Prediction) -> String {
     let detail = match p.impact {
         Impact::Field(dest) => format!("场地变为{}", STAGES[usize::from(dest)]),
         Impact::Blocked => "空洞阻挡，双方 HP 不变".into(),
+        Impact::Barrier => format!("{actor}展开防护罩"),
+        Impact::Absorbed => format!("{foe}的防护罩挡下了攻击"),
+        Impact::Multi(hits) => format!(
+            "{hits} 连击  ·  {foe}剩 {} HP",
+            hp[1 - p.action.side as usize]
+        ),
         Impact::Miss => "未命中，双方 HP 不变".into(),
+        Impact::NaviOnly => format!("{foe}剩 {} HP", hp[1 - p.action.side as usize]),
+        Impact::All {
+            affected,
+            destroyed,
+        } => format!(
+            "{foe}剩 {} HP  ·  波及 {affected} 枚，击破 {destroyed} 枚",
+            hp[1 - p.action.side as usize]
+        ),
         Impact::Recover => format!("{actor}回复至 {} HP", hp[p.action.side as usize]),
         Impact::Hit {
             slot,
@@ -144,8 +158,13 @@ impl Trial {
                 let mode = match p.impact {
                     Impact::Field(dest) => STAGES[usize::from(dest)],
                     Impact::Blocked => "受阻",
+                    Impact::Barrier => "护罩",
+                    Impact::Absorbed => "抵挡",
+                    Impact::Multi(_) => "连击",
                     Impact::Miss => "未中",
                     Impact::Recover => "回复",
+                    Impact::NaviOnly => "命中",
+                    Impact::All { .. } => "全体",
                     Impact::Hit { before: 0, .. } => "空位",
                     Impact::Hit { after: 0, .. } => "破坏",
                     Impact::Hit { .. } => "命中",
@@ -256,6 +275,10 @@ impl Trial {
                 };
                 (format!("{actor} HP 归零"), "已停止后续行动")
             }
+            Status::Complete if self.turn.has_unresolved_barrier() => (
+                "三对结束  ·  护罩状态待验证".into(),
+                "尚未确认护罩如何影响回合末结算",
+            ),
             Status::Complete if matches!(data.stage, 1 | 3 | 6) => {
                 data.field_phase = true;
                 (

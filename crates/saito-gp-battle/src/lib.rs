@@ -29,6 +29,7 @@ pub struct Health {
 pub struct State {
     pub health: Health,
     pub stage: u8,
+    pub barriers: [bool; 2],
     pub turn: u32,
     pub paths: [[usize; 3]; 2],
     /// Physical slots whose SP has been consumed, including the Navi (0).
@@ -105,6 +106,7 @@ impl Battle {
         });
         State {
             turn: self.turn.number(),
+            barriers: [Side::Left, Side::Right].map(|side| self.turn.barrier_active(side)),
             paths: self.paths(),
             spent: self.spent,
             health: Health {
