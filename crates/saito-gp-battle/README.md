@@ -23,6 +23,29 @@ the initial field (0–6). The example reads these files without modifying them.
 It prints a transition for every attempt, including misses and actions with
 zero HP change. Unverified program attempts stop before drawing and return an error.
 
+### Custom previews
+
+The editor and custom CLI use `Battle::preview`. On field 0, two catalog
+Navis 200 can exchange charge shots, restore SP and reselect until KO or an
+unresolved Slot-In. At least one ordinary slot must be populated. Both decks'
+ordinary sockets (1–9) must contain only empty slots or supported single-hit
+attacks (IDs 1–32, 40–45, 48, 55–57, 66–68, 85, 98–100). Other inputs
+fall back to `Battle::new` with its original limits. The editor's manual
+debugger continues to use the program trial rules.
+
+A custom deck never inherits a measured opponent socket. The automatic check
+runs after actions and selections. An opponent L socket is eligible from
+gauge 60, R from 70. Empty sockets never trigger entry. A short entry after
+both Navis can settle without an insertion. For an insertion or a mid-turn
+short entry, `Stop::SlotIn` leaves the word, HP, SP and gauges unchanged.
+
+The [R15 captures](https://github.com/masuexe/rockmanexe-reverse/blob/211f5ac/docs/exegp/notes/round15-slot-in.md)
+show that chip 85 leaves all program HP intact. The empty-socket mirror
+reaches player defeat at frame 13057 with word 4281. Only victory consumes
+an extra draw in the observed endings. The sword probes for IDs 36–38 do
+not establish damage and targeting across arbitrary seeds and HP values.
+Chip 36 remains restricted to the measured R14 example.
+
 ### Round 14
 
 `--r14` and the editor’s KO 示例 use the [verified mirror opening](../exegp-compat/src/battle/turn/mirror.rs).
@@ -30,7 +53,7 @@ Both Navis are 200. The two decks differ. The Rust engine computes events from
 selection through the lethal hit, including SP restoration, gauge changes and
 the extra KO draw. A successful opponent insertion uses the measured L socket
 (record 22). Choosing between R and L, manual Slot-In and post-KO handling
-remain unresolved. Custom decks retain their existing stop conditions.
+remain unresolved.
 
 | Seed | Actions | Opponent Slot-In | Final HP | Final word |
 |---|---|---|---|---|
@@ -60,7 +83,7 @@ none and the next selection takes eight. Chip damage persists across turns.
 
 The poison route stops at selection 3. The lava control and alternate blade
 route stop at selection 2. These limits also apply to matching editor drafts.
-Other custom openings stop before Navi actions. General Navi scheduling
+Outside the neutral preview, other custom openings stop before Navi actions. General Navi scheduling
 and precise frame timing remain open.
 
 ### Round 12

@@ -501,7 +501,7 @@ impl Turn {
         let before_accuracy = self.before_accuracy(card);
         let program = match (self.mirror, action.chip) {
             (true, 36) => Some(Program::FixedRear),
-            (true, 85) => Some(Program::Rear),
+            (true, 85) => Some(Program::Navi),
             _ => card.program(),
         };
         if before_accuracy.is_none() && program.is_none() {
@@ -601,7 +601,9 @@ impl Turn {
             }
             impact
         };
-        if next.hp().contains(&0) {
+        // R8/R14 victories add a draw. The R15 loss at frame 13057
+        // ends on the ordinary action draw (8C46 -> 4281).
+        if next.hp()[Side::Right as usize] == 0 {
             draws += 1;
             draw(&mut word);
         }

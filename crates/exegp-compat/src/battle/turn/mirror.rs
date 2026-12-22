@@ -1,7 +1,7 @@
 //! A89J R14, neutral 200/200 install at frame 2419. The observed opponent
 //! record 22 is an input. No general R/L selection rule is implied.
 use super::*;
-use crate::L;
+use crate::{L, R};
 
 const PLAYER: [u8; 12] = [200, 1, 31, 7, 6, 36, 19, 8, 30, 85, 4, 9];
 const OPPONENT: [u8; 12] = [200, 1, 4, 7, 5, 1, 1, 23, 0, 1, 16, 1];
@@ -15,7 +15,67 @@ fn deck(catalog: &Catalog, ids: [u8; 12], side: Side) -> Result<Deck, Error> {
         })
 }
 
+// The 36–38 probes do not distinguish fixed targets from random hits
+// across seeds. Keep 36 confined to the captured R14 example.
+fn supported_attack(card: &Chip) -> bool {
+    matches!(
+        card.program(),
+        Some(Program::Navi | Program::Rear | Program::Random | Program::All)
+    ) || (
+        card.id,
+        card.hp,
+        card.sp,
+        card.ap,
+        card.effect_word,
+        card.accuracy,
+    ) == (85, 100, 20, 120, 0x805, 75)
+}
+
 impl Turn {
+    /// A custom neutral preview can continue across turns only if every
+    /// regular slot uses a known attack. Slot-In remains a separate input.
+    pub fn neutral_preview(
+        catalog: &Catalog,
+        decks: [Deck; 2],
+        seed: u16,
+    ) -> Result<Option<Self>, Error> {
+        let Some(navi) = catalog.get(200) else {
+            return Ok(None);
+        };
+        if (
+            navi.hp,
+            navi.sp,
+            navi.ap,
+            navi.effect_word,
+            navi.accuracy,
+            navi.defense,
+        ) != (500, 30, 50, 0x10, 97, 89)
+        {
+            return Ok(None);
+        }
+        let mut has_program = false;
+        for deck in &decks {
+            if deck.slots()[0] != 200 {
+                return Ok(None);
+            }
+            for &id in &deck.slots()[1..R] {
+                if id == 0 {
+                    continue;
+                }
+                has_program = true;
+                if !catalog.get(id).is_some_and(supported_attack) {
+                    return Ok(None);
+                }
+            }
+        }
+        if !has_program {
+            return Ok(None);
+        }
+        let mut turn = Self::for_stage(catalog, decks, seed, 0)?;
+        turn.mirror = true;
+        Ok(Some(turn))
+    }
+
     pub fn mirror_opening(catalog: &Catalog, seed: u16) -> Result<(Self, [Deck; 2]), Error> {
         if !matches!(seed, 0xe2ea | 0x1b7d | 0x6a51) {
             return Err(Error::UnverifiedSeed(seed));
@@ -72,15 +132,16 @@ impl Turn {
     /// The boolean distinguishes insertion from skipping to settlement.
     pub fn mirror_entry(&self, gauge: u8) -> Result<Option<(Self, bool)>, TurnError> {
         let mut word = self.mirror_word()?;
-        if gauge < 60 {
+        // R15: L is eligible from 60, R from 70. Empty sockets cannot
+        // trigger entry. HP and SP affect the later attack only.
+        let slots = self.battle.slots(Side::Right).unwrap();
+        if gauge < 60 || (slots[L].id == 0 && (gauge < 70 || slots[R].id == 0)) {
             return Ok(None);
         }
-        // Only the part of 08150EBC reached by the verified seeds.
-        let cut = match gauge / 5 {
-            12 => 81,
-            13 => 84,
-            _ => return Err(TurnError::Unexpected(self.status())),
-        };
+        // R14 table at 08150EBC. Natural gauges saturate at 99.
+        let cut = *[81, 84, 88, 91, 93, 95, 96, 97]
+            .get(usize::from(gauge / 5 - 12))
+            .ok_or(TurnError::Unexpected(self.status()))?;
         if draw(&mut word) % 100 >= 50 {
             return Ok(None);
         }
@@ -95,7 +156,11 @@ impl Turn {
         let mut word = self.mirror_word()?;
         let side = Side::Right;
         let id = self.battle.slots(side).unwrap()[L].id;
-        let chip = self.battle.catalog.get(id).unwrap();
+        let chip = self
+            .battle
+            .catalog
+            .get(id)
+            .ok_or(TurnError::Battle(Error::UnsupportedChip(id)))?;
         if id != 1 || chip.sp == 0 || self.chip_hp(side, L) == Some(0) {
             return Err(TurnError::Battle(Error::UnsupportedChip(id)));
         }
@@ -137,10 +202,6 @@ impl Turn {
             draw(&mut word);
         }
         let mut next = self.clone();
-        next.live = Some(word);
-        next.battle
-            .resolve(0, side, Source::Slot(0))
-            .map_err(TurnError::Battle)?;
         let foe = side.other();
         if let Some(slot) = self.last_living(foe) {
             let hp = self.chip_hp(foe, slot).unwrap().saturating_sub(card.ap);
@@ -148,6 +209,14 @@ impl Turn {
                 .apply(0, Input::ObserveChip(foe, slot, hp))
                 .map_err(TurnError::Battle)?;
         }
-        Ok((next, side, draws))
+        next.battle
+            .resolve(0, side, Source::Slot(0))
+            .map_err(TurnError::Battle)?;
+        let victory = next.hp()[Side::Right as usize] == 0;
+        if victory {
+            draw(&mut word);
+        }
+        next.live = Some(word);
+        Ok((next, side, draws + u8::from(victory)))
     }
 }
