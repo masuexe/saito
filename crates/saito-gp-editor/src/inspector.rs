@@ -128,7 +128,7 @@ fn load_opponent(catalog: &Catalog, path: String) -> Result<(Deck, String), Stri
     Ok((deck, name))
 }
 
-fn pair_row(Forecast { order, word }: Forecast) -> PairRow {
+fn pair_row(Forecast { order, word, .. }: Forecast) -> PairRow {
     let (side, description) = match order {
         Order::Skip => (None, "双方均不可用"),
         Order::NeedsState => (None, "同速，需行动前状态"),
@@ -212,6 +212,7 @@ impl SelectionExperiment {
     fn view(&self, s: &Session) -> InspectorData {
         let [left, right] = slot_paths(self.word);
         let trial = self.trial.view(s);
+        let forecast = self.trial.initial().forecast();
         let panel = |side, deck: Deck, caption: &str, path: [usize; 3]| {
             let rows: Vec<_> = deck
                 .slots()
@@ -228,13 +229,22 @@ impl SelectionExperiment {
                         };
                     }
                     if self.page == 2 && row.selected {
+                        let hp = self.trial.chip_hp(side, i);
+                        row.destroyed = hp == 0 && row.hp > 0;
+                        row.hp = hp.into();
                         row.current = self.trial.pending(side, i);
                         row.recent = self.trial.acted(side, i);
                     }
                     row
                 })
                 .collect();
-            let selected = path.map(|i| rows[i].clone());
+            let selected = std::array::from_fn::<_, 3, _>(|i| {
+                let mut row = rows[path[i]].clone();
+                if self.page == 0 {
+                    row.destroyed = row.hp > 0 && forecast[i].chip_hp[side as usize] == 0;
+                }
+                row
+            });
             PanelData {
                 caption: caption.into(),
                 path: ModelRc::new(VecModel::from(Vec::from(selected))),
@@ -248,7 +258,7 @@ impl SelectionExperiment {
             .map_or((s.deck, "镜像构筑"), |(deck, name)| {
                 (*deck, name.as_str())
             });
-        let pairs = self.trial.initial().forecast().map(pair_row);
+        let pairs = forecast.map(pair_row);
         InspectorData {
             experiment_page: self.page,
             pairs: ModelRc::new(VecModel::from(pairs.to_vec())),
@@ -614,6 +624,54 @@ mod tests {
         ] {
             assert!(SelectionExperiment::parse(invalid).is_err(), "{invalid}");
         }
+    }
+
+    #[test]
+    #[ignore = "local A89J"]
+    fn trial_prediction_skips_destroyed_chip_and_undo_restores_it() {
+        use slint::Model;
+        let cat =
+            Catalog::read(&fs::read(env::var_os("SAITO_EXEGP_ROM").unwrap()).unwrap()).unwrap();
+        let deck = Deck::default()
+            .replacing(&cat, 1, 31)
+            .unwrap()
+            .replacing(&cat, 3, 4)
+            .unwrap()
+            .replacing(&cat, 6, 68)
+            .unwrap();
+        let session = Session::new(cat, Draft::untitled(), deck, &[]);
+        let mut ui = Inspector::new(&session.catalog, deck).unwrap();
+        let mut act = |op| {
+            ui.command(&session.catalog, op, 2, String::new()).unwrap();
+            ui.view(&session)
+        };
+        let preview = act(Experiment);
+        assert!(preview.right.path.row_data(1).unwrap().destroyed);
+        assert!(!preview.left.path.row_data(1).unwrap().destroyed);
+        let start = act(ExperimentPage);
+        assert!(start.trial.predictable && start.trial.hint.contains("40 → 0"));
+        assert_eq!(start.pairs.row_data(1).unwrap().reason, "仅一方可用");
+        let hit = act(Predict);
+        let slot = hit.right.rows.row_data(3).unwrap();
+        assert!(slot.destroyed && slot.hp == 0);
+        assert_eq!(hit.trial.right_hp, 410);
+        assert!(hit.trial.hint.contains("未命中"));
+        let miss = act(Predict);
+        assert_eq!(miss.trial.right_hp, 410);
+        assert!(miss.left.rows.row_data(3).unwrap().current);
+        let next = act(Predict);
+        assert!(next.left.rows.row_data(6).unwrap().current);
+        assert_eq!(next.right.rows.row_data(1).unwrap().hp, 100);
+        act(Back);
+        act(Back);
+        let undo = act(Back);
+        let slot = undo.right.rows.row_data(3).unwrap();
+        assert!(!slot.destroyed && slot.hp == 40);
+        assert_eq!(undo.trial.word, start.trial.word);
+        let manual = act(Hit);
+        assert!(!manual.trial.predictable);
+        assert_eq!(manual.right.rows.row_data(3).unwrap().hp, 40);
+        assert_eq!(session.deck, deck);
     }
 
     #[test]

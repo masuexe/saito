@@ -310,8 +310,8 @@ export component Inspector inherits Rectangle {
         Caption {
             height: 21px; color: root.data.error != "" ? Theme.bad : Theme.muted;
             text: root.data.error != "" ? root.data.error : root.data.experiment ?
-                root.data.experiment-page == 2 ? "亮底为待行动芯片   ·   更换对手或选槽状态会重置推演   ·   状态按无芯片破坏推算，命中与 HP 由你确认" :
-                "T1–T3 为实测状态   ·   按初始 HP 和 SP 逐对预测，空槽跳过   ·   不含蓄力射击、R／L 插入和中途破坏" : root.data.sample ?
+                root.data.experiment-page == 2 ? "默认场地   ·   按预测会同步芯片损伤，手动结算只更新双方 HP   ·   更换对手或选槽状态会重置推演" :
+                "T1–T3 为实测状态   ·   默认场地，按已验证的效果推算芯片损伤   ·   遇到未知效果后，假设其余芯片保持可用" : root.data.sample ?
                 (root.diagram ? "连线标出选槽路径，亮底为当前行动，圆点为本回合已出手" : "竖线标出选槽，外框为当前行动，底色为本回合已出手") + "   ·   按事件播放   ·   16 次计算，1 次实测，2 次换回合" : "点击槽位结算一次   ·   暗色芯片规则待验证   ·   重置后可更换对手   ·   调试不会修改构筑";
         }
     }

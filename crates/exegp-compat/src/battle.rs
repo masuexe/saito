@@ -100,11 +100,12 @@ fn effect(id: u8, ap: u16) -> Result<Effect, Error> {
         // The slot 2/4 swap in round4-blind.md verifies both amounts.
         // Rounding for other AP values on these chips is still unknown.
         6 if ap == 60 => Ok(Effect::Damage(u32::from(ap))),
-        31 if ap == 90 => Ok(Effect::Damage(u32::from(ap))),
+        // Round 9 confirms the same stage-zero hit for chip 30.
+        30 | 31 if ap == 90 => Ok(Effect::Damage(u32::from(ap))),
         // Keep Navi damage within the measured AP values (navi-ap and turn1-actions).
         200 if matches!(ap, 0 | 50 | 100) => Ok(Effect::Damage(u32::from(ap))),
         239 if matches!(ap, 0 | 28 | 30 | 44 | 57) => Ok(Effect::Damage(10 * tens)),
-        5 | 6 | 16 | 31 | 200 | 239 => Err(Error::UnverifiedAp { chip_id: id, ap }),
+        5 | 6 | 16 | 30 | 31 | 200 | 239 => Err(Error::UnverifiedAp { chip_id: id, ap }),
         _ => Err(Error::UnsupportedChip(id)),
     }
 }
