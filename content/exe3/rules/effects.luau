@@ -10,6 +10,11 @@ return {
     damage_word = { plain = true },
     palette_flash = "pause_holds",
     palette_flash_order = "before_fades",
+    -- EXE3 EffectObj 0x08 variant 0 (A6BE 0x080EE5C8 / A3XE 0x080EE6B8 / A3XJ 0x080EEFB0)
+    -- runs in palette-transform slot 17 (after subtractive dimming slot 15, before
+    -- full-screen fade slots 18–19) and alternates saturated RGB555 +16 (`0x4210`) /
+    -- +24 (`0x6318`) on BG palettes 0..8 every 4 ticks.
+    palette_flash_style = "pulse_add",
     afterimages_run_while_paused = false,
     form_overlay = {
         start = "at_once_in_fight",

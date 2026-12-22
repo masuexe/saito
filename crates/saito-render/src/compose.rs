@@ -574,6 +574,12 @@ pub enum Fade {
     Black(u8),
     /// Towards white by n/16.
     White(u8),
+    /// Saturated per-channel RGB555 subtraction (`v.saturating_sub(n)`),
+    /// matching EXE3's palette transform mode 4 (`0x030060D0`, slot 15 dimming).
+    SubBlack(u8),
+    /// Saturated per-channel RGB555 addition (`min(v + n, 31)`),
+    /// matching EXE3's palette transform mode 0 (`0x030060AC`, slot 17 flash).
+    AddWhite(u8),
 }
 
 /// Screen-wide fades. The original fades palettes: `stage` is a fade of the
@@ -914,6 +920,14 @@ pub fn apply_fade(c: u16, fade: Fade) -> u16 {
             let n = n.min(16) as u16;
             pack(ch.map(|v| v + (((31 - v) * n) >> 4)))
         }
+        Fade::SubBlack(n) => {
+            let n = n.min(31) as u16;
+            pack(ch.map(|v| v.saturating_sub(n)))
+        }
+        Fade::AddWhite(n) => {
+            let n = n.min(31) as u16;
+            pack(ch.map(|v| (v + n).min(31)))
+        }
     }
 }
 
@@ -1214,6 +1228,12 @@ mod tests {
         assert_eq!(out[20], dimmed, "the backdrop is the stage's");
         assert_eq!(apply_fade(0x7FFF, Fade::Black(16)), 0);
         assert_eq!(to_rgb(0x7FFF), 0xFFFFFF);
+        // EXE3 saturated per-channel RGB555 sub/add (`0x030060D0` / `0x030060AC`).
+        assert_eq!(apply_fade(0x0000, Fade::AddWhite(16)), 0x4210);
+        assert_eq!(apply_fade(0x0000, Fade::AddWhite(24)), 0x6318);
+        assert_eq!(apply_fade(2 | (10 << 5) | (20 << 10), Fade::AddWhite(16)), 18 | (26 << 5) | (31 << 10));
+        assert_eq!(apply_fade(2 | (10 << 5) | (20 << 10), Fade::AddWhite(24)), 26 | (31 << 5) | (31 << 10));
+        assert_eq!(apply_fade(4 | (8 << 5) | (20 << 10), Fade::SubBlack(8)), 0 | (0 << 5) | (12 << 10));
     }
 
     /// The HUD's pixels in palettes 14 and 15 (EXE4's chip window's code

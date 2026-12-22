@@ -1128,12 +1128,18 @@ impl Renderer {
         // lifts); where it comes after, EXE6's, the white stands.)
         let flash = if self.enhancements.reduce_flashes { None } else { objects::palette_flash(b) };
         let flash_order = b.content.rules().effects.palette_flash_order;
-        let flashed = flash.is_some() && flash_order == PaletteFlashOrder::BeforeFades;
+        // EXE3's additive pulse (`PulseAdd`, variant 0, slot 17) always runs
+        // after subtractive dimming (slot 15), leaving variant 1 and strobe
+        // flashes governed by `palette_flash_order`.
+        let is_pulse_add = matches!(flash, Some(objects::ActivePaletteFlash::Stage(Fade::AddWhite(_))));
+        let flashed = flash.is_some() && !is_pulse_add && flash_order == PaletteFlashOrder::BeforeFades;
+        let flash_before = if flashed { flash.unwrap().stage_fade() } else { Fade::None };
+        let pre_flash_dim = if is_pulse_add { subtractive_dim_fade(b) } else { Fade::None };
         let tournament = b.tournament_intro;
         let clock = self.stage_clock(b);
         let stage = draw.then(|| {
             let panels = self.panel_style.and_then(|id| graphics.panel_style(&b.content, id));
-            Stage::with_panels(&graphics, &b.content, background, panels, clock, flashed)
+            Stage::with_panels(&graphics, &b.content, background, panels, clock, flash_before, pre_flash_dim)
         });
         match &stage {
             Some(stage) => {
@@ -1280,7 +1286,7 @@ impl Renderer {
                 // (The sprites' fade of its console: on the right of a screen of
                 // both its own, the frame's being the field's console's.)
                 let screen_layer = screen_layers[seat.side as usize & 1];
-                let sprite_fade = if flash == Some(1) { Fade::White(16) } else { crate::custom::sprite_fade(b, screen_layer, seat.side).unwrap_or_default() };
+                let sprite_fade = if flash == Some(objects::ActivePaletteFlash::FullWhite) { Fade::White(16) } else { crate::custom::sprite_fade(b, screen_layer, seat.side).unwrap_or_default() };
                 let sprite_fade = if self.enhancements.reduce_flashes { soften_flash(sprite_fade) } else { sprite_fade };
                 // (Kept to its part of a screen of both, where not all of it:
                 // `Seat::clip`.)
@@ -1419,8 +1425,8 @@ impl Renderer {
             // (The fade system's first record, a transformation's or a
             // dimming's: its slots come after the flash's.)
             if transform != Fade::None { transform } else { dim_fade(b) }
-        } else if flash.is_some() {
-            Fade::White(16)
+        } else if let Some(flash_fade) = flash.map(objects::ActivePaletteFlash::stage_fade) {
+            flash_fade
         } else if transform != Fade::None {
             transform
         } else if custom != Fade::None {
@@ -1433,22 +1439,23 @@ impl Renderer {
         // leaves them be in variant 0: as the transformation's fade left
         // them, black through a form change. A Japanese console's chip
         // window shows there, drawn black over the white stage.)
-        let hud_fade_of = |custom_hud: Fade| match flash {
-            Some(1) => Fade::White(16),
-            _ if transform != Fade::None => transform,
-            _ => custom_hud,
+        let full_white = flash == Some(objects::ActivePaletteFlash::FullWhite);
+        let hud_fade_of = |custom_hud: Fade| match full_white {
+            true => Fade::White(16),
+            false if transform != Fade::None => transform,
+            false => custom_hud,
         };
         let (hud, other_hud) = (hud_fade_of(custom_hud), hud_fade_of(other_custom_hud));
         // (The custom screen's fades of palettes 0-13 and 9-13 leave the
         // HUD's 14 and 15: the flash's, the transformation's and the custom
         // screen's white, which takes every palette, reach them.)
-        let past_ranged_of = |side: u8| match flash {
-            Some(1) => Fade::White(16),
-            _ if transform != Fade::None => transform,
-            _ => crate::custom::sprite_fade(b, screen_layers[side as usize & 1], side).unwrap_or_default(),
+        let past_ranged_of = |side: u8| match full_white {
+            true => Fade::White(16),
+            false if transform != Fade::None => transform,
+            false => crate::custom::sprite_fade(b, screen_layers[side as usize & 1], side).unwrap_or_default(),
         };
         let (hud_past_ranged, other_hud_past_ranged) = (past_ranged_of(local as u8), past_ranged_of(local as u8 ^ 1));
-        let sprites = if flash == Some(1) { Fade::White(16) } else { crate::custom::sprite_fade(b, field_layer, field).unwrap_or_default() };
+        let sprites = if full_white { Fade::White(16) } else { crate::custom::sprite_fade(b, field_layer, field).unwrap_or_default() };
         // (The chatbox's palette is past every ranged fade's palettes: a
         // dimming's 0-8, the custom screen's 0-13 and 9-13, the two-layer
         // flash's 0-14. The fades of every palette reach it: the
@@ -1697,6 +1704,23 @@ pub fn dim_fade(b: &Battle) -> Fade {
     Fade::Black((b.fade.level >> 4).min(16) as u8)
 }
 
+/// EXE3's dimming (EffectObj 0x08 variant 1, slot 15, `A3XE 0x080EE86A`)
+/// uses saturated RGB555 channel subtraction (`0..=8` at full dim `0x40`)
+/// before slot 17's additive pulse flash runs.
+fn subtractive_dim_fade(b: &Battle) -> Fade {
+    match b.fade.mode {
+        FadeMode::Dim | FadeMode::Undim => {
+            let level = (b.fade.level >> 3).min(8) as u8;
+            if level == 0 { Fade::None } else { Fade::SubBlack(level) }
+        }
+        FadeMode::BlackOut | FadeMode::BlackOutBack => {
+            let level = (b.fade.level >> 3).min(31) as u8;
+            if level == 0 { Fade::None } else { Fade::SubBlack(level) }
+        }
+        _ => Fade::None,
+    }
+}
+
 /// The transformation sequencer fades the tile layers (not the sprites)
 /// out to black while the navis change form, and back in (a palette flash
 /// takes its place: `objects::palette_flash`). The same two fades started
@@ -1772,6 +1796,7 @@ pub fn screen_fade(b: &Battle) -> Fade {
 fn soften_flash(fade: Fade) -> Fade {
     match fade {
         Fade::White(n) => Fade::Black((n / 2).min(8)),
+        Fade::AddWhite(n) => Fade::Black((n / 4).min(8)),
         other => other,
     }
 }
@@ -1801,7 +1826,7 @@ mod tests {
         b.round.intro_bits = 0x11;
         let r = saito_battle::kinds::palette_flash::spawn_variant(&mut b, 1, 4, true, true).unwrap();
         b.objects.get_mut(r).state = saito_battle::object::state::UPDATE;
-        assert_eq!(objects::palette_flash(&b), Some(1));
+        assert_eq!(objects::palette_flash(&b), Some(objects::ActivePaletteFlash::FullWhite));
 
         let assets = Arc::new(Bundle::default());
         let mut normal = Renderer::new(Arc::clone(&assets));
@@ -1811,6 +1836,74 @@ mod tests {
         let f_reduced = reduced.render(&b, [None; 2]);
         assert!(f_normal.pixels.iter().all(|&c| c == 0x7FFF), "normal flash whitens the frame");
         assert!(f_reduced.pixels.iter().all(|&c| c == 0), "reduced flashes suppress full-screen whiteout");
+    }
+
+    #[test]
+    fn exe3_pulse_add_palette_flash_alternates_16_and_24_without_dropping_to_dark() {
+        use saito_battle::content::{PaletteFlashOrder, PaletteFlashStyle, Shown};
+
+        let mut base_c: saito_battle::content::Content = testing::build();
+        base_c.define().unwrap_or_else(|e| panic!("{e}"));
+        base_c.rules_mut().effects.palette_flash_order = PaletteFlashOrder::BeforeFades;
+        let orig_hash = base_c.hash();
+
+        let mut c: saito_battle::content::Content = testing::build();
+        c.define().unwrap_or_else(|e| panic!("{e}"));
+        c.rules_mut().effects.palette_flash_order = PaletteFlashOrder::BeforeFades;
+        c.rules_mut().effects.palette_flash_style = Shown(PaletteFlashStyle::PulseAdd);
+        assert_eq!(c.hash(), orig_hash, "presentation-only palette_flash_style must not change Content::hash()");
+
+        let content = Arc::new(c);
+        let mut setup = testing::round_setup(testing::LINK_BATTLE, testing::megaman_on(&content));
+        testing::on(&mut setup, &content);
+        let mut b = Battle::new(setup, content);
+        b.round.intro_bits = 0x11;
+
+        let r = saito_battle::kinds::palette_flash::spawn_variant(&mut b, 0, 12, true, false).unwrap();
+        let mut assets = Bundle::default();
+        let base_color: u16 = 4 | (8 << 5) | (20 << 10);
+        assets.field.palettes.push([base_color; 16]);
+        let assets = Arc::new(assets);
+        let mut renderer = Renderer::new(Arc::clone(&assets));
+        let mut reduced = Renderer::new(assets);
+        reduced.set_enhancements(Enhancements { reduce_flashes: true, ..Enhancements::NONE }, None);
+
+        // Tick 1..=3: timer & 4 == 0 -> +16 (`0x4210`), never dark.
+        // Tick 4..=7: timer & 4 != 0 -> +24 (`0x6318`), never dark.
+        // Tick 8..=11: timer & 4 == 0 -> +16 (`0x4210`).
+        for tick in 1u16..=12 {
+            saito_battle::kinds::palette_flash::update(&mut b, r);
+            let want_level = if tick & 4 == 0 { 16 } else { 24 };
+            assert_eq!(
+                objects::palette_flash(&b),
+                Some(objects::ActivePaletteFlash::Stage(Fade::AddWhite(want_level))),
+                "tick {tick}"
+            );
+            let f = renderer.render(&b, [None; 2]);
+            let want_px = compose::apply_fade(base_color, Fade::AddWhite(want_level));
+            assert_eq!(f.pixels[0], want_px, "tick {tick} rendered backdrop");
+            let fr = reduced.render(&b, [None; 2]);
+            assert_eq!(fr.pixels[0], base_color, "reduce_flashes suppresses pulse_add on tick {tick}");
+        }
+
+        // With dimming active (slot 15 SUB 8 before slot 17 ADD +24 on tick 12):
+        // base (4, 8, 20) -> SUB 8 -> (0, 0, 12) -> ADD 24 -> (24, 24, 31).
+        b.fade.mode = FadeMode::Dim;
+        b.fade.level = 0x40;
+        let f_dimmed = renderer.render(&b, [None; 2]);
+        assert_eq!(f_dimmed.pixels[0], 24 | (24 << 5) | (31 << 10), "subtractive dim (slot 15) applies before EXE3 pulse flash (slot 17)");
+
+        // Tick 13: flash expires and backdrop returns to dimmed base.
+        saito_battle::kinds::palette_flash::update(&mut b, r);
+        assert_eq!(objects::palette_flash(&b), None);
+        assert_eq!(renderer.render(&b, [None; 2]).pixels[0], compose::apply_fade(base_color, Fade::Black(4)));
+
+        // Variant 1 (`FullWhite`) still respects `palette_flash_order = BeforeFades`
+        // so dimming darkens its white stage as before.
+        let r1 = saito_battle::kinds::palette_flash::spawn_variant(&mut b, 1, 4, true, true).unwrap();
+        b.objects.get_mut(r1).state = saito_battle::object::state::UPDATE;
+        assert_eq!(objects::palette_flash(&b), Some(objects::ActivePaletteFlash::FullWhite));
+        assert_eq!(renderer.render(&b, [None; 2]).pixels[0], compose::apply_fade(0x7FFF, Fade::Black(4)));
     }
 
     #[test]

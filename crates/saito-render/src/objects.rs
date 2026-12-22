@@ -392,23 +392,60 @@ pub fn shade(mut p: Palette, shader: u16) -> Palette {
     p
 }
 
-/// The palette flash showing this frame (`sub_80E10A4`), by its variant:
-/// 0 (`sub_80E10C0`) whitens the stage's palettes (background palettes
-/// 0-8) on the frames its counter has bit 2 clear; 1 (`sub_80E114C`, the
-/// FlashBomb's) the background palettes 0-14 (the stage's and the HUD's)
-/// and the sprites' every frame. Neither shows while the battle holds it
-/// (paused, or dimmed unless it keeps flashing then, as the game's rule
-/// has it: `kinds::palette_flash::held`): it turns its palette transform
-/// off.
-pub fn palette_flash(b: &Battle) -> Option<u8> {
+/// What a screen palette flash (`kinds::palette_flash`) puts on the screen
+/// this frame.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ActivePaletteFlash {
+    /// Variant 0 (stage background palettes 0–8 only):
+    /// - `Fade::White(16)` for EXE4–6 (`StrobeWhite`, `0x7FFF` on `timer & 4 == 0`).
+    /// - `Fade::AddWhite(16)` / `Fade::AddWhite(24)` for EXE3 (`PulseAdd`,
+    ///   `0x4210` on `timer & 4 == 0` and `0x6318` on `timer & 4 != 0`).
+    Stage(crate::compose::Fade),
+    /// Variant 1 (`sub_80E114C`, two-layer flash): BG palettes 0–14 and sprites.
+    FullWhite,
+}
+
+impl ActivePaletteFlash {
+    /// The fade this flash applies to the stage's palettes (BG 0–8).
+    pub const fn stage_fade(self) -> crate::compose::Fade {
+        match self {
+            Self::Stage(fade) => fade,
+            Self::FullWhite => crate::compose::Fade::White(16),
+        }
+    }
+}
+
+/// The palette flash showing this frame (`sub_80E10A4` / EXE3 EffectObj
+/// 0x08), by its variant and the game's `palette_flash_style`:
+/// 0 whitens the stage's palettes (background palettes 0–8), either strobing
+/// `0x7FFF` / off every 4 ticks (`StrobeWhite`, EXE4–6) or pulsing saturated
+/// RGB555 `+16` / `+24` continuously (`PulseAdd`, EXE3); 1 (`sub_80E114C`,
+/// the FlashBomb's) whitens background palettes 0–14 and the sprites' every
+/// frame. Neither shows while the battle holds it (paused, or dimmed unless
+/// it keeps flashing then, as the game's rule has it:
+/// `kinds::palette_flash::held`): it turns its palette transform off.
+pub fn palette_flash(b: &Battle) -> Option<ActivePaletteFlash> {
+    let style = *b.game_rules().effects.palette_flash_style;
     b.objects.in_order().find_map(|r| {
         let o = b.objects.get(r);
         if !is(b, o, EngineKind::PaletteFlash) || o.state == 0 {
             return None;
         }
-        let variant = o.params[0];
-        let held = saito_battle::kinds::palette_flash::held(b, r);
-        (!held && (variant == 1 || o.timer & 4 == 0)).then_some(variant)
+        if saito_battle::kinds::palette_flash::held(b, r) {
+            return None;
+        }
+        match o.params[0] {
+            1 => Some(ActivePaletteFlash::FullWhite),
+            _ => match style {
+                saito_battle::content::PaletteFlashStyle::StrobeWhite => {
+                    (o.timer & 4 == 0).then_some(ActivePaletteFlash::Stage(crate::compose::Fade::White(16)))
+                }
+                saito_battle::content::PaletteFlashStyle::PulseAdd => {
+                    let level = if o.timer & 4 == 0 { 16 } else { 24 };
+                    Some(ActivePaletteFlash::Stage(crate::compose::Fade::AddWhite(level)))
+                }
+            },
+        }
     })
 }
 

@@ -415,6 +415,12 @@ pub struct EffectsRules {
     /// are among. Presentation: the renderer's (`Stage::new`'s `flashed`);
     /// the simulation reads none of it.
     pub palette_flash_order: PaletteFlashOrder,
+    /// How variant 0 of a screen palette flash (`kinds::palette_flash`)
+    /// colors the stage's palettes on each active tick. Presentation:
+    /// `saito_render::objects::palette_flash`; the simulation reads none of it.
+    /// Wrapped in [`Shown`] so it contributes no bytes to [`Content::hash`].
+    #[serde(default)]
+    pub palette_flash_style: super::Shown<PaletteFlashStyle>,
     /// An afterimage (`sub_80E33FA`) runs while the battle is paused: EXE6's
     /// spawner sets its header flag 0x04; EXE5's (0x080E35F4) and EXE4's
     /// (0x080E5020) don't. (A form overlay's is its own rule,
@@ -944,7 +950,27 @@ pub enum PaletteFlashOrder {
     /// After the first record's: EXE6's takes slot 20 (`sub_80E10C0`; its
     /// two-layer one 20 and 21, `sub_80E114C`), so its white stands over a
     /// dimming (Colonel's, DeltaRay's, CrossDiv's, the navi advances').
+    /// EXE3's EffectObj 0x08 variant 0 (`A6BE 0x080EE5C8` / `A3XE 0x080EE6B8`)
+    /// likewise takes slot 17, after dimming (slot 15) and white fade (slot 16),
+    /// and before full-screen fade (slots 18–19).
     AfterFades,
+}
+
+/// How variant 0 of a screen palette flash (`kinds::palette_flash`) colors
+/// the stage's palettes (BG palettes 0–8) on each active tick.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PaletteFlashStyle {
+    /// Alternating full white and normal (EXE4 `0x080E2A34`, EXE5
+    /// `0x080E104C`, EXE6 `sub_80E10C0`): `0x7FFF` when `timer & 4 == 0`,
+    /// off (`0x0000`) when `timer & 4 != 0`.
+    #[default]
+    StrobeWhite,
+    /// Continuous saturated additive white pulse (EXE3 `A6BE 0x080EE5C8`,
+    /// `A3XE 0x080EE6B8`, `A3XJ 0x080EEFB0`): adds RGB555 `(16, 16, 16)`
+    /// (`0x4210`) when `timer & 4 == 0` and `(24, 24, 24)` (`0x6318`) when
+    /// `timer & 4 != 0`, staying continuously bright while active.
+    PulseAdd,
 }
 
 /// How a form overlay (actor object #0x57: EXE6's `sub_80C4530`, EXE5's

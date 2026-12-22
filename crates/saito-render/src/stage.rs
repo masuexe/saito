@@ -178,10 +178,19 @@ impl<'a> Stage<'a> {
     /// flash's 0, a background's shift 3, the dimming's 18), so a shifted
     /// palette shows the shifted white.
     pub fn new(graphics: &Graphics<'a>, c: &Content, background: Option<&'a Background>, clock: StageClock, flashed: bool) -> Stage<'a> {
-        Self::with_panels(graphics, c, background, None, clock, flashed)
+        let flash = if flashed { crate::compose::Fade::White(16) } else { crate::compose::Fade::None };
+        Self::with_panels(graphics, c, background, None, clock, flash, crate::compose::Fade::None)
     }
 
-    pub(crate) fn with_panels(graphics: &Graphics<'a>, c: &Content, background: Option<&'a Background>, panels: Option<&'a Field>, clock: StageClock, flashed: bool) -> Stage<'a> {
+    pub(crate) fn with_panels(
+        graphics: &Graphics<'a>,
+        c: &Content,
+        background: Option<&'a Background>,
+        panels: Option<&'a Field>,
+        clock: StageClock,
+        flash_before: crate::compose::Fade,
+        pre_flash_dim: crate::compose::Fade,
+    ) -> Stage<'a> {
         let field = panels.or_else(|| background.and_then(|bg| bg.field.as_deref())).unwrap_or(&graphics.bundle().field);
         let art = FieldArt::for_field(c, field);
         let mut palettes = field_palettes(field, clock);
@@ -227,14 +236,19 @@ impl<'a> Stage<'a> {
                 }
             }
         }
-        if flashed {
+        if flash_before != crate::compose::Fade::None {
             for slot in palettes.iter_mut().take(FLASH_PALETTES) {
-                *slot = [0x7FFF; 16];
+                *slot = slot.map(|c| crate::compose::apply_fade(c, flash_before));
             }
         }
         for (first, count, darken, by) in shifts {
             for slot in palettes.iter_mut().skip(first as usize).take(count as usize) {
                 *slot = slot.map(|c| saito_assets::shift_color(c, by, darken));
+            }
+        }
+        if pre_flash_dim != crate::compose::Fade::None {
+            for slot in palettes.iter_mut().take(FLASH_PALETTES) {
+                *slot = slot.map(|c| crate::compose::apply_fade(c, pre_flash_dim));
             }
         }
         Stage { field, background, palettes, tile_anims, scroll, sub, art }
@@ -580,7 +594,7 @@ mod tests {
             assert_eq!(stage.art.panel(testing::panel("sea")), kind);
             assert_eq!(stage.art.highlight(2), kind);
         }
-        let fixed = Stage::with_panels(&graphics, &b.content, Some(&bg), Some(&a.field), StageClock::default(), false);
+        let fixed = Stage::with_panels(&graphics, &b.content, Some(&bg), Some(&a.field), StageClock::default(), crate::compose::Fade::None, crate::compose::Fade::None);
         assert_eq!(fixed.palettes[1][1], RED);
         assert_eq!(fixed.tile(0xa3).unwrap()[0], 1);
         assert!(fixed.background.is_some());

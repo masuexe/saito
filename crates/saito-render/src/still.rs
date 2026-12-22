@@ -18,7 +18,7 @@ use saito_battle::object::{ObjectRef, flags};
 pub fn panels(graphics: &GameGraphics, c: &Content, id: BackgroundId) -> Option<Vec<u32>> {
     let graphics = graphics.view();
     let field = graphics.panel_style(c, id)?;
-    let stage = Stage::with_panels(&graphics, c, None, Some(field), StageClock::default(), false);
+    let stage = Stage::with_panels(&graphics, c, None, Some(field), StageClock::default(), crate::compose::Fade::None, crate::compose::Fade::None);
     let normal = &c.rules().panels.names[c.rules().panels.roles.normal.0 as usize];
     let mut layer = Layer::new(2, 2);
     for col in 0..6 {
