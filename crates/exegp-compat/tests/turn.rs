@@ -201,12 +201,21 @@ fn stage_catalog() -> Catalog {
         (31, 130, 90, 90, 4, 68),
         (68, 120, 100, 60, 4, 85),
         (119, 80, 130, 50, 0, 100),
+        (188, 10, 60, 0, 0, 100),
+        (189, 10, 60, 0, 0, 100),
     ] {
         let base = 0x2a1ae0 + id * 16;
         for (i, v) in [hp, sp, ap].into_iter().enumerate() {
             rom[base + i * 2..base + i * 2 + 2].copy_from_slice(&v.to_le_bytes());
         }
         rom[base + 9] = element << 4;
+        rom[base + 8] = match id {
+            30 | 31 => 0x30,
+            68 => 0x10,
+            188 => 0xe6,
+            189 => 0xe5,
+            _ => 0,
+        };
         rom[base + 12] = accuracy;
     }
     Catalog::read(&rom).unwrap()
@@ -465,10 +474,7 @@ fn trace(
     (events, stages)
 }
 
-#[test]
-#[ignore = "requires local A89J and the rockmanexe-reverse round 10 corpus"]
-fn round10_stage_trials_from_navis_and_opening_seed() {
-    use exegp_compat::battle::selection::slot_paths;
+fn field_corpus(round: u8) -> (Catalog, serde_json::Value) {
     use std::{env, fs, path::PathBuf};
     let cat = Catalog::read(&fs::read(env::var_os("SAITO_EXEGP_ROM").unwrap()).unwrap()).unwrap();
     let kb = env::var_os("ROCKMANEXE_REVERSE_DIR")
@@ -477,9 +483,17 @@ fn round10_stage_trials_from_navis_and_opening_seed() {
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../rockmanexe-reverse")
         });
     let data: serde_json::Value = serde_json::from_slice(
-        &fs::read(kb.join("docs/exegp/samples/round10/samples.json")).unwrap(),
+        &fs::read(kb.join(format!("docs/exegp/samples/round{round}/samples.json"))).unwrap(),
     )
     .unwrap();
+    (cat, data)
+}
+
+#[test]
+#[ignore = "requires local A89J and the rockmanexe-reverse round 10 corpus"]
+fn round10_stage_trials_from_navis_and_opening_seed() {
+    use exegp_compat::battle::selection::slot_paths;
+    let (cat, data) = field_corpus(10);
     let mut counts = [0; 2];
     let mut i = 0;
     for navi in [200, 208, 210, 239] {
@@ -521,8 +535,8 @@ fn stage_bonuses_add_before_rounding_and_only_water_clears_one() {
         assert_eq!(turn.hp(), [500, 500 - damage]);
     }
     assert_eq!(
-        build(200, 239, 31, 5, 0xe2ea).unwrap_err(),
-        Error::UnsupportedStage(5)
+        build(200, 239, 31, 7, 0xe2ea).unwrap_err(),
+        Error::UnsupportedStage(7)
     );
     let p = build(200, 239, 30, 1, 0xe4db).unwrap().predict().unwrap();
     assert_eq!(p.impact, Impact::Miss);
@@ -534,4 +548,114 @@ fn stage_bonuses_add_before_rounding_and_only_water_clears_one() {
             .unwrap();
         assert_eq!(p.draws, draws);
     }
+}
+
+#[test]
+fn field_and_blocked_steps_spend_draws_even_with_manual_hp() {
+    let cat = stage_catalog();
+    let left = deck(&cat, &[(0, 200), (1, 189), (3, 31), (6, 68)]);
+    let right = deck(&cat, &[(0, 239), (1, 188), (7, 4)]);
+    let mut turn = Turn::for_stage(&cat, [left, right], 0x0093, 0).unwrap();
+    for (impact, draws, stage) in [
+        (Impact::Field(6), 2, 6),
+        (Impact::Field(5), 1, 5),
+        (Impact::Blocked, 1, 5),
+    ] {
+        let p = turn.predict().unwrap();
+        assert_eq!((p.impact, p.draws), (impact, draws));
+        assert_eq!(p.next.hp(), START);
+        assert!(!turn.can_confirm_hit(p.action.chip));
+        assert_eq!(
+            turn.settle(Hit),
+            Err(TurnError::Battle(Error::UnsupportedChip(p.action.chip)))
+        );
+        assert_eq!(turn.settle(Observed(START)).unwrap(), p.action);
+        assert_eq!((turn.stage(), turn.word()), (Some(stage), p.next.word()));
+    }
+    assert_eq!(turn.chip_hp(Right, 7), Some(40));
+    assert!(matches!(
+        turn.predict().unwrap().impact,
+        Impact::Hit { slot: 7, .. }
+    ));
+    assert!(
+        Turn::new(&cat, [left, right], START, 0x0093)
+            .unwrap()
+            .predict()
+            .is_none()
+    );
+}
+
+#[test]
+#[ignore = "requires local A89J and the rockmanexe-reverse round 11 corpus"]
+fn round11_field_changes_and_opposed_setters() {
+    use exegp_compat::battle::selection::slot_paths;
+    let (cat, data) = field_corpus(11);
+    let check = |turn, seed, counts: &mut [usize; 2], expected: &serde_json::Value| {
+        let (mut events, stages) = trace(turn, slot_paths(seed), counts);
+        for (event, stage) in events.iter_mut().zip(stages) {
+            event.as_array_mut().unwrap().insert(5, stage.into());
+        }
+        assert_eq!(serde_json::Value::Array(events), expected[0]);
+    };
+    let mut counts = [0; 2];
+    let mut i = 0;
+    for setter in 184..=190 {
+        for blade in [30, 31] {
+            let left = deck(&cat, &[(0, 200), (1, setter), (3, blade), (6, 68)]);
+            let right = deck(&cat, &[(0, 239), (1, 4), (3, 119)]);
+            for seed in [0x42d6, 0x0293] {
+                let turn = Turn::for_stage(&cat, [left, right], seed, 0).unwrap();
+                check(turn, seed, &mut counts, &data["routes"][i]);
+                i += 1;
+            }
+        }
+    }
+    assert_eq!((i, counts), (28, [84, 32]));
+
+    let mut counts = [0; 2];
+    let mut i = 0;
+    for setter in [190, 185, 188] {
+        let left = deck(&cat, &[(0, 200), (1, 189), (3, 31), (6, 68), (9, 4)]);
+        let right = deck(&cat, &[(0, 239), (1, setter), (3, 119)]);
+        for word in [0xb957, 0] {
+            let mut turn = Turn::for_stage(&cat, [left, right], 0xe2ea, 0).unwrap();
+            // The follow-up controls fix the paths and vary only the first tie word.
+            if turn.word() != Some(word) {
+                turn.observe_chip(Left, 9, 0).unwrap();
+                turn.supply_word(word).unwrap();
+            }
+            check(turn, 0xe2ea, &mut counts, &data["overwrite"][i]);
+            i += 1;
+        }
+    }
+    assert_eq!((i, counts), (6, [18, 9]));
+}
+
+#[test]
+#[ignore = "requires local A89J"]
+fn holes_block_exactly_the_measured_programs_on_both_sides() {
+    let cat = Catalog::read(&std::fs::read(std::env::var_os("SAITO_EXEGP_ROM").unwrap()).unwrap())
+        .unwrap();
+    let mut blocked = vec![];
+    for id in exegp_compat::PROGRAMS {
+        let mirror = deck(&cat, &[(0, 200), (1, id)]);
+        let turn = Turn::for_stage(&cat, [mirror; 2], 0xe2ea, 5).unwrap();
+        let Some(first) = turn.predict().filter(|p| p.impact == Impact::Blocked) else {
+            continue;
+        };
+        let second = first.next.predict().unwrap();
+        assert_eq!(second.impact, Impact::Blocked);
+        assert_eq!((first.action.side, second.action.side), (Left, Right));
+        assert_eq!((first.draws, second.draws), (2, 1));
+        assert_eq!(second.next.status(), Complete);
+        assert_eq!(second.next.hp(), START);
+        blocked.push(id);
+    }
+    assert_eq!(
+        blocked,
+        [
+            23, 24, 25, 26, 27, 28, 29, 30, 31, 36, 37, 38, 40, 41, 42, 46, 47, 55, 56, 57, 62, 81,
+            82, 84, 85, 86, 172, 175, 177, 178, 179
+        ]
+    );
 }

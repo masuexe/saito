@@ -91,7 +91,7 @@ export component TrialPane inherits VerticalLayout {
             clicked => {root.act(InspectOp.hit,"");}
         }
         Action { label: "HP 不变"; clicked => {root.act(InspectOp.unchanged,"");} }
-        Action { label: "录入 HP"; active: !root.data.verified; clicked => {root.editing = true;} }
+        Action { label: "录入 HP"; active: !root.data.verified && !root.data.predictable; clicked => {root.editing = true;} }
     }
     if root.data.ready && root.editing: HorizontalLayout {
         height: root.compact ? 36px : 42px; spacing: 6px;

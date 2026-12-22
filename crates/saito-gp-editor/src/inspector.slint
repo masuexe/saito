@@ -14,7 +14,7 @@ export struct LogRow {
 }
 export struct InspectorData {
     left: PanelData, right: PanelData, events: [LogRow],
-    experiment: bool, opening-stage: int, experiment-page: int, trial: TrialData, pairs: [PairRow], state-word: string, presets: [string],
+    experiment: bool, stages: [string], opening-stage: int, experiment-page: int, trial: TrialData, pairs: [PairRow], state-word: string, presets: [string],
     swapped: bool, turn-starts: [int], difference: int, comparison: string,
     sample: bool, finished: bool, mirroring: bool, selection: string, turn: int, frame: int, steps: int, mark: int, error: string,
 }
@@ -314,17 +314,17 @@ export component Inspector inherits Rectangle {
                 clicked => { root.act(InspectOp.stage, -1); }
             }
             Caption { text: "构筑场地"; width: 72px; horizontal-alignment: center; }
-            for i in 5: Action {
-                width: 56px; label: i; active: root.data.opening-stage == i;
+            for name[i] in root.data.stages: Action {
+                width: root.compact ? 62px : 74px; label: i + " " + name; active: root.data.opening-stage == i;
                 clicked => { root.act(InspectOp.stage, i); }
             }
             Caption {
                 horizontal-stretch: 1; horizontal-alignment: right;
                 color: root.data.error != "" ? Theme.bad : Theme.muted;
                 text: root.data.error != "" ? root.data.error :
-                    (root.data.opening-stage == -1 ? "双方 500 HP  ·  防守 89 / 75" :
-                    (root.data.experiment-page == 2 ? "当前场地 " + root.data.trial.stage + "  ·  " : "") + "使用双方领航员参数")
-                    + "   ·   切换会重置推演";
+                    (root.data.opening-stage == -1 ? "500 HP · 防守 89 / 75" :
+                    root.data.experiment-page == 2 ? "当前场地 " + root.data.stages[root.data.trial.stage] : "使用领航员参数")
+                    + "  ·  切换会重置推演";
             }
         }
         if !root.data.experiment: Caption {

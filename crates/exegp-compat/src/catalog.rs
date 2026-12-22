@@ -10,6 +10,8 @@ pub struct Chip {
     pub sp: u16,
     pub ap: u16,
     pub mb: u16,
+    /// Full +8 record tag. The element alone cannot determine hole blocking.
+    pub effect_word: u16,
     pub element: u8,
     /// High byte of the battle record tag on the measured A89J route.
     pub accuracy: u8,
@@ -47,6 +49,7 @@ impl Catalog {
                 sp: word(2),
                 ap: word(4),
                 mb: word(6),
+                effect_word: word(8),
                 element,
                 accuracy: rom[offset + 12],
                 defense: rom[offset + 13],

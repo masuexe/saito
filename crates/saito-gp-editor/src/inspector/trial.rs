@@ -9,6 +9,8 @@ use exegp_compat::{
 };
 use slint::{ModelRc, VecModel};
 
+pub(super) const STAGES: [&str; 7] = ["普通", "岩浆", "冰面", "草地", "铝地", "空洞", "毒地"];
+
 pub(super) struct Trial {
     turn: Turn,
     history: Vec<(Turn, Entry)>,
@@ -36,6 +38,8 @@ fn prediction_hint(p: &Prediction) -> String {
     };
     let hp = p.next.hp();
     let detail = match p.impact {
+        Impact::Field(dest) => format!("场地变为{}", STAGES[usize::from(dest)]),
+        Impact::Blocked => "空洞阻挡，双方 HP 不变".into(),
         Impact::Miss => "未命中，双方 HP 不变".into(),
         Impact::Recover => format!("{actor}回复至 {} HP", hp[p.action.side as usize]),
         Impact::Hit {
@@ -127,6 +131,8 @@ impl Trial {
             Predict => {
                 let p = self.turn.predict().ok_or("当前行动无法预测，请手动结算")?;
                 let mode = match p.impact {
+                    Impact::Field(dest) => STAGES[usize::from(dest)],
+                    Impact::Blocked => "受阻",
                     Impact::Miss => "未中",
                     Impact::Recover => "回复",
                     Impact::Hit { before: 0, .. } => "空位",
