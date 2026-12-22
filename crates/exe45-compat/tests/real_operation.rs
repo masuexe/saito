@@ -4221,11 +4221,12 @@ fn swordmode_and_ballmode_adjust_horizontal_distance_per_br4j() {
 }
 
 #[test]
-fn gutsman_operator_hammer_breaks_guard_and_rocks_stay_on_enemy_area() {
+fn gutsman_operator_hammer_does_not_break_guard_and_rocks_stay_on_enemy_area() {
     use saito_battle::collision::f1;
     use saito_battle::kinds::player::panel_coordinates;
 
-    // 1. GutsMan operator hammer hitbox uses collision.breaking (BR4J 0x080B9A26: 0x04050601).
+    // 1. GutsMan operator hammer hitbox uses collision.attack (BR4J 0x080B9A26 / 0x080B9A38:
+    //    r4 = 0x04050601 -> self_type 4 = attack, target 5 = hits_navis, spark 6 = heavy, region 1).
     let mut b = stationary_target("gutsman");
     let p0 = b.player(0).unwrap();
     let p1 = b.player(1).unwrap();
@@ -4239,16 +4240,18 @@ fn gutsman_operator_hammer_breaks_guard_and_rocks_stay_on_enemy_area() {
         b.update_collision_panels(r);
     }
     let hp_before = b.objects.get(p1).hp;
+    let mut saw_hammer = false;
     step(&mut b, keys::R, 0);
     for _ in 0..220 {
         let c1 = b.objects.get(p1).collision.unwrap();
         b.collision.get_mut(c1).f1 |= f1::GUARD;
         step(&mut b, 0, 0);
-        if b.objects.get(p1).hp < hp_before {
-            break;
+        if b.objects.get(p0).anim == 10 {
+            saw_hammer = true;
         }
     }
-    assert!(b.objects.get(p1).hp < hp_before, "GutsMan operator hammer must break Guard (BR4J 0x080B9A26)");
+    assert!(saw_hammer, "GutsMan should execute operator hammer");
+    assert_eq!(b.objects.get(p1).hp, hp_before, "GutsMan operator hammer must not break Guard (BR4J 0x080B9A38: self_type 4)");
 
     // 2. Even if Tactics targets an own-side RockCube, GutsMan's operator quake falling
     //    rocks target the opposing Navi + enemy panels only (BR4J 0x08097D4C).
@@ -4348,4 +4351,97 @@ fn exe45_redsun_and_bluemoon_use_br4j_fixed_damage() {
     let bm_dmg = saito_battle::hand::chip_damage(&b, Some(bluemoon), 0);
     assert_eq!(rs_dmg, 300, "EXE4.5 RedSun deals fixed 300 damage (BR4J 0x0801ADD8)");
     assert_eq!(bm_dmg, 400, "EXE4.5 BlueMoonRay deals fixed 400 damage (BR4J 0x0801AE10)");
+}
+
+#[test]
+fn operator_float_shoes_navis_do_not_get_air_shoes() {
+    use saito_battle::collision::f1;
+
+    let float_navis = ["roll", "windman", "metalman", "starman", "shadowman", "elecman", "bass"];
+    for (name, _, _) in OPERATORS {
+        let b = operator_battle(name);
+        let s = &b.stats[0];
+        let c = b.collision.get(b.objects.get(b.player(0).unwrap()).collision.unwrap());
+        let expect_float = float_navis.contains(&name);
+        let expect_air = name == "windman";
+        assert_eq!(s.float_shoes, expect_float, "{name} float_shoes stat");
+        assert_eq!(c.f1 & f1::FLOATSHOE != 0, expect_float, "{name} FLOATSHOE flag");
+        assert_eq!(s.air_shoes, expect_air, "{name} air_shoes stat");
+        assert_eq!(c.f1 & f1::AIRSHOE != 0, expect_air, "{name} AIRSHOE flag");
+    }
+}
+
+#[test]
+fn bass_dark_overload_lands_on_hole_breaks_guard_pierces_invis_and_lingers_ten_ticks() {
+    use saito_battle::collision::{f1, timer};
+    use saito_battle::field::PanelType;
+
+    // 1. Dark Overload lands on (4, 2) even when it is broken (BR4J 0x080C0E88: require=0, exclude=0x0F800000),
+    //    breaks Guard, pierces Invisible, and arms its 6 hitboxes for 10 ticks (BR4J 0x080C0FBC).
+    for status_bit in [f1::GUARD, f1::INVISIBLE] {
+        let mut b = operator_battle("bass");
+        b.field.panel_mut(4, 2).unwrap().kind = PanelType(1); // broken panel
+        let own = b.player(0).unwrap();
+        let target = b.player(1).unwrap();
+        let c = b.objects.get(target).collision.unwrap();
+        b.collision.get_mut(c).f1 |= f1::IMMOBILIZED | status_bit;
+        b.collision.get_mut(c).status_timers[timer::IMMOBILIZE] = 500;
+        let before = b.objects.get(target).hp;
+        let mut landed_on_hole = false;
+        let mut saw_lingering_hitbox = false;
+        for tick in 0..350 {
+            let c = b.objects.get(target).collision.unwrap();
+            b.collision.get_mut(c).f1 |= status_bit;
+            step(&mut b, if tick == 0 { keys::R } else { 0 }, 0);
+            let o = b.objects.get(own);
+            if o.anim == 15 {
+                assert_eq!((o.panel.x, o.panel.y), (4, 2));
+                landed_on_hole = true;
+            }
+            for r in b.objects.in_order() {
+                let ho = b.objects.get(r);
+                if ho.alliance == 0 && ho.damage == 140 && ho.timer >= 5 {
+                    saw_lingering_hitbox = true;
+                }
+            }
+            if b.objects.get(target).hp < before && saw_lingering_hitbox {
+                break;
+            }
+        }
+        assert!(landed_on_hole, "Dark Overload must land on broken (4,2) per BR4J 0x080C0E88");
+        assert!(saw_lingering_hitbox, "Dark Overload hitboxes must linger 10 ticks per BR4J 0x080C0FBC");
+        assert_eq!(before - b.objects.get(target).hp, 140, "Dark Overload must pierce status_bit={status_bit:#x}");
+    }
+}
+
+#[test]
+fn metalman_blade_is_slash_not_piercing_or_breaking() {
+    use saito_battle::collision::{f1, timer};
+
+    for status_bit in [f1::GUARD, f1::INVISIBLE] {
+        let mut b = stationary_target("metalman");
+        let target = b.player(1).unwrap();
+        let c = b.objects.get(target).collision.unwrap();
+        b.collision.get_mut(c).f1 |= f1::IMMOBILIZED | status_bit;
+        b.collision.get_mut(c).status_timers[timer::IMMOBILIZE] = 500;
+        let before = b.objects.get(target).hp;
+        let mut saw_blade = false;
+        step(&mut b, keys::R, 0);
+        for _ in 0..220 {
+            let c = b.objects.get(target).collision.unwrap();
+            b.collision.get_mut(c).f1 |= status_bit;
+            step(&mut b, 0, 0);
+            for r in b.objects.in_order() {
+                if b.local_kind_key(r) == "operator/metal-blade" {
+                    saw_blade = true;
+                }
+            }
+        }
+        assert!(saw_blade, "MetalMan should launch operator/metal-blade");
+        assert_eq!(
+            b.objects.get(target).hp,
+            before,
+            "Metal Blade (BR4J Attack 8F: self_type 7 = slash) must not bypass status_bit={status_bit:#x}",
+        );
+    }
 }
