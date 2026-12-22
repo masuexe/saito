@@ -84,24 +84,29 @@ function save.validate(side: number, problem: (p: SetupProblem) -> ())
     check_range("buster_charge", setup.buster_charge, 0, 0)
 end
 
+local function add_ability(out: SetupOverview, name: string)
+    local source: SetupSource = { name = name }
+    table.insert(out.abilities, source)
+end
+
 function save.overview(side: number, out: SetupOverview)
     local stats = battle.navi(side)
     if stats.super_armor then
-        table.insert(out.abilities, { name = "super_armor" })
+        add_ability(out, "super_armor")
     end
     if stats.undershirt then
-        table.insert(out.abilities, { name = "undershirt" })
+        add_ability(out, "undershirt")
     end
     if stats.float_shoes then
-        table.insert(out.abilities, { name = "float_shoes" })
+        add_ability(out, "float_shoes")
     end
     if stats.air_shoes then
-        table.insert(out.abilities, { name = "air_shoes" })
+        add_ability(out, "air_shoes")
     end
     if stats.first_barrier == barriers.barrier_10 then
-        table.insert(out.abilities, { name = "first_barrier.barrier/10" })
+        add_ability(out, "first_barrier.barrier/10")
     elseif stats.first_barrier == barriers.barrier_100 then
-        table.insert(out.abilities, { name = "first_barrier.barrier/100" })
+        add_ability(out, "first_barrier.barrier/100")
     end
 end
 
