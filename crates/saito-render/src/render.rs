@@ -2969,7 +2969,7 @@ mod tests {
                     saito_assets::SpritePart { x: 66, y: 0, width: 8, height: 8, ..Default::default() },
                 ],
                 vec![
-                    saito_assets::SpritePart { x: 0, y: 0, width: 8, height: 8, ..Default::default() },
+                    saito_assets::SpritePart { x: 75, y: 0, width: 8, height: 8, ..Default::default() },
                     saito_assets::SpritePart { x: 77, y: 0, width: 8, height: 8, ..Default::default() },
                 ],
             ],
@@ -3043,6 +3043,7 @@ mod tests {
         cs.id = Some(barrier_sprite_id);
         cs.anim = 1;
         cs.started = true;
+        cs.look.shadow = saito_battle::object::sprite::Shadow::WithSprite;
         b.objects.get_mut(p1).related[1] = Some(cape);
 
         let collect_parts = |b: &Battle| {
@@ -3061,6 +3062,8 @@ mod tests {
         assert_eq!(holo.iter().filter(|p| p.x == 120 + 11).count(), 2, "both Navis render frozen frame 0");
         assert!(!holo.iter().any(|p| p.x == 120 + 33), "Navis must not animate during hologram phase");
         assert!(!holo.iter().any(|p| p.x == 120 + 66), "FirstBarrier/overlays must be hidden during hologram phase");
+        assert!(!holo.iter().any(|p| p.x == 120), "combatant ground shadows (Shadow::Ground part 0) must be hidden during hologram phase");
+        assert!(holo.iter().any(|p| p.x == 120 + 75), "worn layer part 0 (Shadow::WithSprite, e.g. Bass upper cape / FireMan flame) must render during hologram phase");
         assert!(holo.iter().any(|p| p.x == 120 + 77), "combatant worn layers (e.g. Bass cape/arms) must render during hologram phase");
 
         // 2. Flash phase (and pre-fight BANNER/CUSTOM while battle_time == 0):
