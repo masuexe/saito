@@ -6,6 +6,8 @@ language = "zh-Hans"
 name = "EXE1"
 
 [lettering]
+"banner.program-advance" = "程序强化"
+"logo.program-advance" = "程序强化"
 "gauge.custom" = "·CUSTOM·"
 "gauge.l-or-r" = "L or R"
 "waiting" = "改装中…"

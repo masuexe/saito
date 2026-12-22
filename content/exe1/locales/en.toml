@@ -4,6 +4,8 @@ language = "en"
 name = "BN1"
 
 [lettering]
+"banner.program-advance" = "ADVANCE"
+"logo.program-advance" = "ADVANCE"
 "gauge.custom" = "·CUSTOM·"
 "gauge.l-or-r" = "L or R"
 "waiting" = "Busy."

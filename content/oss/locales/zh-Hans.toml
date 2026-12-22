@@ -4,6 +4,8 @@ language = "zh-Hans"
 name = "EXEOSS"
 
 [lettering]
+"banner.program-advance" = "程序强化"
+"logo.program-advance" = "程序强化"
 "waiting" = "改装中…"
 "remaining-turns" = "剩余{n}回合"
 "window.chip-select" = "CHIP SELECT"
