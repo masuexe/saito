@@ -3,7 +3,7 @@ import { Caption } from "controls.slint";
 
 export struct SlotRow {
     label: string, name: string, element: string, icon: image, hp: int, ap: int, sp: int, uses: int,
-    selected: bool, verified: bool, recent: bool, current: bool,
+    selected: bool, verified: bool, recent: bool, current: bool, destroyed: bool,
 }
 
 export component Diagram inherits Rectangle {
@@ -62,13 +62,14 @@ export component Diagram inherits Rectangle {
             Rectangle {
                 vertical-stretch: 1;
                 if row.icon.width > 0: Image {
+                    opacity: row.destroyed ? 0.35 : 1;
                     source: row.icon; width: min(36px, parent.height, parent.width);
                     height: self.width; image-rendering: pixelated;
                 }
             }
             Caption {
-                text: row.name == "" ? "空" : row.name;
-                color: row.current ? Theme.action-ink : row.name == "" ? Theme.dim : Theme.text;
+                text: row.destroyed ? "已破坏" : row.name == "" ? "空" : row.name;
+                color: row.destroyed ? Theme.bad : row.current ? Theme.action-ink : row.name == "" ? Theme.dim : Theme.text;
                 font-size: i == 0 ? min(13px, (cell.width - (cell.small ? 7px : 13px)) / 5) : cell.small ? 11px : 13px;
                 horizontal-alignment: center;
             }

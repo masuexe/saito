@@ -1,5 +1,5 @@
 //! Step through the three physical slot pairs of one selection. No timing,
-//! hit chance, root action, Slot-In or transition to a new turn is inferred.
+//! root action, Slot-In or transition to a new turn is inferred.
 
 use super::{
     Battle, Error, Input, Side, Source,
@@ -23,6 +23,29 @@ pub struct Attempt {
 pub struct Forecast {
     pub word: Option<u16>,
     pub order: Order,
+    /// Remaining chip HP in left/right order at the start of this pair.
+    pub chip_hp: [u16; 2],
+}
+
+/// Chip targets are physical slots on the other deck, even for empty positions.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Impact {
+    Miss,
+    Recover,
+    Hit {
+        slot: usize,
+        before: u16,
+        after: u16,
+    },
+}
+
+#[derive(Clone, Debug)]
+pub struct Prediction {
+    pub action: Attempt,
+    pub draws: u8,
+    pub impact: Impact,
+    /// A speculative branch. Keep the original turn for undo or manual input.
+    pub next: Turn,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -97,6 +120,10 @@ impl Turn {
 
     fn pair(&self, index: usize) -> Forecast {
         Forecast {
+            chip_hp: [Side::Left, Side::Right].map(|side| {
+                self.chip_hp(side, self.paths[side as usize][index])
+                    .unwrap()
+            }),
             order: initiative::compare(
                 self.record(Side::Left, index),
                 self.record(Side::Right, index),
@@ -136,31 +163,127 @@ impl Turn {
             .unwrap_or(Status::Complete)
     }
 
-    /// Preview the remaining pairs assuming no chip destruction or KO.
+    /// Current slot HP, including spent or destroyed records.
+    pub fn chip_hp(&self, side: Side, slot: usize) -> Option<u16> {
+        self.battle.slots(side)?.get(slot).map(|s| s.hp)
+    }
+
+    /// Predict the next attempt on the R9 stage-zero route (500 HP ceilings,
+    /// defending bytes 89/75). Never infer effects across KO or a missing word.
+    pub fn predict(&self) -> Option<Prediction> {
+        let Status::Ready(action) = self.status() else {
+            return None;
+        };
+        if self.battle.maximum != [500; 2] {
+            return None;
+        }
+        let card = self.battle.catalog.get(action.chip)?;
+        if !matches!(
+            (card.id, card.ap, card.accuracy),
+            (4, 30, 112) | (30, 90, 69) | (31, 90, 68) | (68, 60, 85) | (119, 50, 100)
+        ) {
+            return None;
+        }
+        let mut word = self.live?;
+        let mut draws = 1 + u8::from(action.tied);
+        for _ in 0..draws {
+            draw(&mut word);
+        }
+        let mut next = self.clone();
+        let foe = action.side.other();
+        let limit = 100 + u16::from(card.accuracy) - [89, 75][foe as usize];
+        let missed = if card.id == 119 || limit >= 100 {
+            false
+        } else {
+            draws += 1;
+            draw(&mut word) % 99 + 1 > limit
+        };
+        let impact = if missed {
+            Impact::Miss
+        } else {
+            let event = next
+                .battle
+                .resolve(0, action.side, Source::Slot(action.slot))
+                .ok()?;
+            if event.after.contains(&0) {
+                return None;
+            }
+            if card.id == 119 {
+                Impact::Recover
+            } else {
+                let path = self.paths[foe as usize];
+                let slot = if matches!(card.id, 30 | 31) {
+                    // Never filter the path or reroll a destroyed or empty position.
+                    draws += 1;
+                    path[usize::from(draw(&mut word) % 3)]
+                } else {
+                    path.into_iter()
+                        .rev()
+                        .find(|&i| self.chip_hp(foe, i).is_some_and(|hp| hp > 0))?
+                };
+                let before = self.chip_hp(foe, slot)?;
+                let after = before.saturating_sub(card.ap);
+                if before != after {
+                    next.battle
+                        .apply(0, Input::ObserveChip(foe, slot, after))
+                        .ok()?;
+                }
+                Impact::Hit {
+                    slot,
+                    before,
+                    after,
+                }
+            }
+        };
+        next.close(action);
+        next.live = Some(word);
+        Some(Prediction {
+            action,
+            draws,
+            impact,
+            next,
+        })
+    }
+
+    /// Propagate measured effects until the first manual step. From there
+    /// only project known draw counts assuming the remaining chips survive.
     /// A missing word still allows an element or speed comparison.
     pub fn forecast(&self) -> [Forecast; 3] {
         if self.hp().contains(&0) {
             return [Forecast {
                 order: Order::Skip,
                 word: None,
+                chip_hp: [0; 2],
             }; 3];
         }
         let mut turn = self.clone();
+        let mut projecting = true;
         std::array::from_fn(|i| {
             let forecast = turn.pair(i);
             while let Some(Status::Ready(action)) = turn.attempt(i) {
+                if projecting {
+                    if let Some(prediction) = turn.predict() {
+                        turn = prediction.next;
+                        continue;
+                    }
+                    projecting = false;
+                }
                 turn.spend(action);
             }
             forecast
         })
     }
 
-    fn spend(&mut self, action: Attempt) {
+    fn close(&mut self, action: Attempt) {
         self.close_before(action.pair);
         self.closed[action.side as usize][action.pair - 1] = true;
+    }
+
+    fn spend(&mut self, action: Attempt) {
+        self.close(action);
         self.live = self.live.and_then(|mut word| {
-            // R8 plus the two-sided chip 68 follow-up. 30/31 have
-            // variable effect draws. Never guess an unmeasured count.
+            // Manual overrides may contradict the roll. Keep only R8 counts
+            // independent of whether the attempt was successful.
             let draws = match action.chip {
                 68 if action.side == Side::Right => 2,
                 4 | 5 | 6 | 8 | 12 | 16 | 20 | 52 | 68 | 119 => 1,

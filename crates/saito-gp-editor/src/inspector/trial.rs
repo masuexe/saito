@@ -4,7 +4,7 @@ use exegp_compat::{
     Catalog, Deck,
     battle::{
         Error, Side, sample,
-        turn::{Attempt, Outcome, Status, Turn, TurnError},
+        turn::{Attempt, Impact, Outcome, Prediction, Status, Turn, TurnError},
     },
 };
 use slint::{ModelRc, VecModel};
@@ -16,7 +16,7 @@ pub(super) struct Trial {
 
 enum Entry {
     Word(usize, u16),
-    Action(Attempt, Outcome, [u16; 2]),
+    Action(Attempt, &'static str, [u16; 2]),
 }
 
 fn label(s: &Session, a: Attempt) -> String {
@@ -26,6 +26,32 @@ fn label(s: &Session, a: Attempt) -> String {
         "对手"
     };
     format!("{actor} {:02}  {}", a.slot, s.cards[&a.chip].name)
+}
+
+fn prediction_hint(p: &Prediction) -> String {
+    let (actor, foe) = if p.action.side == Side::Left {
+        ("我方", "对手")
+    } else {
+        ("对手", "我方")
+    };
+    let hp = p.next.hp();
+    let detail = match p.impact {
+        Impact::Miss => "未命中，双方 HP 不变".into(),
+        Impact::Recover => format!("{actor}回复至 {} HP", hp[p.action.side as usize]),
+        Impact::Hit {
+            slot,
+            before,
+            after,
+        } => {
+            let target = if before == 0 {
+                format!("{slot:02} 槽无损伤")
+            } else {
+                format!("{slot:02} 槽 {before} → {after}")
+            };
+            format!("{foe}剩 {} HP  ·  {target}", hp[1 - p.action.side as usize])
+        }
+    };
+    format!("{detail}  ·  {} 次取值", p.draws)
 }
 
 fn error(err: TurnError) -> String {
@@ -85,20 +111,42 @@ impl Trial {
                 self.turn.supply_word(word).map_err(error)?;
                 self.history.push((before, Entry::Word(pair, word)));
             }
+            Predict => {
+                let p = self.turn.predict().ok_or("当前行动无法预测，请手动结算")?;
+                let mode = match p.impact {
+                    Impact::Miss => "未中",
+                    Impact::Recover => "回复",
+                    Impact::Hit { before: 0, .. } => "空位",
+                    Impact::Hit { after: 0, .. } => "破坏",
+                    Impact::Hit { .. } => "命中",
+                };
+                let previous = std::mem::replace(&mut self.turn, p.next);
+                self.history
+                    .push((previous, Entry::Action(p.action, mode, self.turn.hp())));
+            }
             Hit | Unchanged | ObserveHp => {
                 let outcome = match op {
                     Hit => Outcome::Hit,
                     Unchanged => Outcome::Observed(self.turn.hp()),
                     _ => Outcome::Observed(parse_hp(text)?),
                 };
+                let mode = match outcome {
+                    Outcome::Hit => "手动",
+                    Outcome::Observed(hp) if hp == self.turn.hp() => "不变",
+                    Outcome::Observed(_) => "录入",
+                };
                 let before = self.turn.clone();
                 let attempt = self.turn.settle(outcome).map_err(error)?;
                 self.history
-                    .push((before, Entry::Action(attempt, outcome, self.turn.hp())));
+                    .push((before, Entry::Action(attempt, mode, self.turn.hp())));
             }
             _ => (),
         }
         Ok(())
+    }
+
+    pub(super) fn chip_hp(&self, side: Side, slot: usize) -> u16 {
+        self.turn.chip_hp(side, slot).unwrap_or_default()
     }
 
     pub(super) fn pending(&self, side: Side, slot: usize) -> bool {
@@ -123,17 +171,12 @@ impl Trial {
                     mode: "手动".into(),
                     value: "—".into(),
                 },
-                Entry::Action(a, outcome, hp) => TrialRow {
+                Entry::Action(a, mode, hp) => TrialRow {
                     label: label(s, a).into(),
                     word: before
                         .word()
                         .map_or_else(|| "—".into(), |w| format!("{w:04X}").into()),
-                    mode: match outcome {
-                        Outcome::Hit => "命中",
-                        Outcome::Observed(_) if hp == before.hp() => "不变",
-                        Outcome::Observed(_) => "录入",
-                    }
-                    .into(),
+                    mode: mode.into(),
                     value: format!("{} / {}", hp[0], hp[1]).into(),
                 },
             })
@@ -179,7 +222,12 @@ impl Trial {
             Status::Complete => ("三对芯片已检查完毕".into(), "空槽和不可用芯片已跳过"),
         };
         data.title = title.into();
-        data.hint = hint.into();
+        if let Some(p) = self.turn.predict() {
+            data.predictable = true;
+            data.hint = prediction_hint(&p).into();
+        } else {
+            data.hint = hint.into();
+        }
         data
     }
 }

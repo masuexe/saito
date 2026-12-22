@@ -31,7 +31,8 @@ component Contestant inherits HorizontalLayout {
     Caption { text: root.slot.name == "" ? "" : root.slot.element + "属性"; font-size: 13px; }
     Caption {
         width: 60px; horizontal-alignment: right; font-weight: 600;
-        text: root.slot.name == "" ? "—" : "SP " + root.slot.sp;
+        color: root.slot.destroyed ? Theme.bad : Theme.muted;
+        text: root.slot.destroyed ? "已破坏" : root.slot.name == "" ? "—" : "SP " + root.slot.sp;
     }
 }
 
