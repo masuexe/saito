@@ -93,8 +93,8 @@ pub struct Event {
 impl Battle {
     /// Advance one verified event. Includes the separate R14 example when selected.
     pub fn advance(&mut self) -> Result<Event, Stop> {
-        if self.gauges.is_some() {
-            return self.advance_mirror();
+        if let Some(mirror) = self.mirror {
+            return self.advance_mirror(mirror);
         }
         let before = self.state();
         let (action, draws) = match self.phase {

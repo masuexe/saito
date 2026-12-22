@@ -56,7 +56,7 @@ fn main() -> Result<(), String> {
             _ => return Err(USAGE.into()),
         };
         (
-            Battle::new(&catalog, decks, seed, stage).map_err(|e| format!("{e:?}"))?,
+            Battle::preview(&catalog, decks, seed, stage).map_err(|e| format!("{e:?}"))?,
             seed,
         )
     };
@@ -84,6 +84,13 @@ fn main() -> Result<(), String> {
                 println!(
                     "KO {side:?}  HP {:?}  RNG {:04X}",
                     battle.state().health.navis,
+                    battle.state().word.unwrap()
+                );
+                return Ok(());
+            }
+            Err(Stop::SlotIn) => {
+                println!(
+                    "Stopped before opponent Slot-In  RNG {:04X}",
                     battle.state().word.unwrap()
                 );
                 return Ok(());

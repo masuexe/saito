@@ -3,22 +3,57 @@
 use super::*;
 use exegp_compat::L;
 
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Mirror {
+    pub(super) gauges: [u8; 2],
+    input: SlotInput,
+}
+
+#[derive(Clone, Copy, Debug)]
+enum SlotInput {
+    Unknown,
+    MeasuredL,
+}
+
 impl Battle {
+    /// Editor and headless previews can follow neutral 200/200 attacks until
+    /// an unresolved opponent Slot-In decision. Other decks keep the standard limits.
+    pub fn preview(
+        catalog: &Catalog,
+        decks: [Deck; 2],
+        seed: u16,
+        stage: u8,
+    ) -> Result<Self, Error> {
+        if stage == 0
+            && let Some(turn) = Turn::neutral_preview(catalog, decks, seed)?
+        {
+            return Ok(Self::with_mirror(turn, decks, SlotInput::Unknown));
+        }
+        Self::new(catalog, decks, seed, stage)
+    }
+
     /// The mirror sample installs two identical Navis with different decks.
     /// Only the three captured pre-selection words are accepted.
     pub fn mirror(catalog: &Catalog, seed: u16) -> Result<Self, Error> {
         let (turn, decks) = Turn::mirror_opening(catalog, seed)?;
-        Ok(Self {
+        Ok(Self::with_mirror(turn, decks, SlotInput::MeasuredL))
+    }
+
+    fn with_mirror(turn: Turn, decks: [Deck; 2], input: SlotInput) -> Self {
+        Self {
             decks,
             turn,
             phase: Phase::Programs,
             verified_turns: 0,
             spent: [[false; 12]; 2],
-            gauges: Some([0; 2]),
-        })
+            mirror: Some(Mirror {
+                gauges: [0; 2],
+                input,
+            }),
+        }
     }
 
-    fn mirror_action(&mut self) -> Result<(Action, u8), Stop> {
+    fn mirror_action(&mut self, mirror: &mut Mirror) -> Result<(Action, u8), Stop> {
         if let Status::KnockedOut(side) = self.turn.status() {
             return Err(Stop::KnockedOut(side));
         }
@@ -42,15 +77,24 @@ impl Battle {
                 ));
             }
             Phase::Programs => {
-                let gauge = self.gauges.unwrap()[1];
-                if let Some((next, insert)) =
-                    self.turn.mirror_entry(gauge).map_err(Stop::Transition)?
+                // R15 also observes checks immediately after reselection.
+                if let Some((next, insert)) = self
+                    .turn
+                    .mirror_entry(mirror.gauges[1])
+                    .map_err(Stop::Transition)?
                 {
+                    // A short entry after both Navis (6A51) settles without
+                    // selecting a socket. Mid-turn short entries are unresolved.
+                    if matches!(mirror.input, SlotInput::Unknown)
+                        && (insert || !self.spent.iter().all(|side| side[0]))
+                    {
+                        return Err(Stop::SlotIn);
+                    }
                     if insert && self.spent[1][L] {
                         return Err(Stop::Transition(TurnError::Unexpected(self.turn.status())));
                     }
                     self.turn = next;
-                    self.gauges.as_mut().unwrap()[1] = 0;
+                    mirror.gauges[1] = 0;
                     self.phase = if insert {
                         Phase::Insert
                     } else {
@@ -87,17 +131,18 @@ impl Battle {
         Ok((Action::Restore, 1))
     }
 
-    pub(super) fn advance_mirror(&mut self) -> Result<Event, Stop> {
+    pub(super) fn advance_mirror(&mut self, mut mirror: Mirror) -> Result<Event, Stop> {
         let before = self.state();
-        let (action, draws) = self.mirror_action()?;
+        let (action, draws) = self.mirror_action(&mut mirror)?;
         if matches!(
             action,
             Action::Program(..) | Action::Navi { .. } | Action::SlotAttack { .. }
         ) {
-            for gauge in self.gauges.as_mut().unwrap() {
+            for gauge in &mut mirror.gauges {
                 *gauge = (*gauge + 5).min(99);
             }
         }
+        self.mirror = Some(mirror);
         Ok(Event {
             action,
             draws,

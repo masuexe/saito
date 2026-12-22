@@ -269,6 +269,10 @@ export component Preview inherits Rectangle {
                 color: root.error != "" ? Theme.bad : root.position == root.end ? Theme.secondary : Theme.text;
                 horizontal-stretch: 1; font-size: 15px;
             }
+            if !root.data.demo && root.frame.gauge != "": Caption {
+                text: root.pending ? root.previous.gauge : root.frame.gauge;
+                color: Theme.text; font-size: 15px;
+            }
             Action { label: "前一帧"; min-height: 28px; width: 68px; enabled: root.cursor > 0; clicked => {root.scrub(floor(root.cursor) - 1);} }
             Digit { text: (root.position == 0 ? 0 : root.tick + 1) + " / " + root.ticks; width: 70px; horizontal-alignment: center; }
             Action { label: "后一帧"; min-height: 28px; width: 68px; enabled: root.cursor < root.total; clicked => {root.scrub(floor(root.cursor) + 1);} }

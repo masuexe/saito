@@ -36,6 +36,8 @@ fn catalog_with_cannon(right_hp: u16, cannon_ap: u16) -> Catalog {
         (8, 40, 160, 20, 0x2010, 112, 0),
         (9, 60, 90, 30, 0x2010, 115, 0),
         (36, 150, 30, 30, 0x32, 70, 0),
+        (37, 60, 10, 10, 0x33, 61, 0),
+        (38, 160, 20, 0, 0x34, 70, 0),
         (85, 100, 20, 120, 0x805, 75, 0),
         (16, 120, 40, 10, 0x20, 89, 0),
         (17, 220, 50, 20, 0x20, 88, 0),
@@ -739,5 +741,126 @@ fn r14_slot_entry_resume_and_lethal_damage() {
                 )
             ));
         }
+    }
+}
+
+#[test]
+fn custom_previews_never_inherit_the_measured_l_input() {
+    let cat = catalog(500);
+    for (seed, count, word) in [(0xe2ea, 15, 0xf72f), (0x1b7d, 14, 0x1411)] {
+        let mut example = Battle::mirror(&cat, seed).unwrap();
+        let mut decks = *example.decks();
+        // Chip 36 is outside the selected paths up to these two entries.
+        decks[0] = decks[0].replacing(&cat, 5, 0).unwrap();
+        let mut custom = Battle::preview(&cat, decks, seed, 0).unwrap();
+        for _ in 0..count {
+            assert_eq!(custom.advance().unwrap(), example.advance().unwrap());
+        }
+        let snapshot = custom.state();
+        assert_eq!(snapshot.word, Some(word));
+        assert_eq!(custom.advance(), Err(Stop::SlotIn));
+        assert_eq!(custom.advance(), Err(Stop::SlotIn));
+        assert_eq!(custom.state(), snapshot);
+        assert!(!snapshot.spent[1][11]);
+    }
+}
+
+#[test]
+fn mirror_preview_keeps_unsupported_decks_on_program_trials() {
+    let cat = catalog(500);
+    let plain = Deck::default();
+    let cannon = plain.replacing(&cat, 1, 1).unwrap();
+    for (left, right, field) in [
+        (plain, plain, 0),
+        (cannon, cannon, 1),
+        (cannon, cannon.replacing(&cat, 0, 239).unwrap(), 0),
+        (cannon, cannon.replacing(&cat, 2, 145).unwrap(), 0),
+        (cannon, cannon.replacing(&cat, 3, 119).unwrap(), 0),
+        (cannon, cannon.replacing(&cat, 6, 33).unwrap(), 0),
+    ] {
+        let mut preview = Battle::preview(&cat, [left, right], 0xe2ea, field).unwrap();
+        let mut original = Battle::new(&cat, [left, right], 0xe2ea, field).unwrap();
+        assert_eq!(preview.state().gauges, None);
+        loop {
+            let event = original.advance();
+            assert_eq!(preview.advance(), event);
+            if event.is_err() {
+                break;
+            }
+        }
+    }
+    let edited = catalog_with_cannon(500, 61);
+    assert_eq!(
+        Battle::preview(&edited, [cannon; 2], 0xe2ea, 0)
+            .unwrap()
+            .state()
+            .gauges,
+        None
+    );
+}
+
+#[test]
+fn sword_probes_are_not_generalized_to_custom_battles() {
+    let cat = catalog(500);
+    for id in 36..=38 {
+        let deck = Deck::default().replacing(&cat, 1, id).unwrap();
+        for seed in [0xe2ea, 0x9b21] {
+            let mut b = Battle::preview(&cat, [deck; 2], seed, 0).unwrap();
+            let start = b.state();
+            assert_eq!(start.gauges, None);
+            assert!(matches!(
+                b.advance(),
+                Err(Stop::Unverified { .. } | Stop::NaviActions)
+            ));
+            assert_eq!(b.state(), start);
+        }
+    }
+}
+
+#[test]
+fn empty_opponent_l_socket_rejects_explicit_insertion() {
+    let cat = catalog(500);
+    let deck = Deck::default().replacing(&cat, 1, 1).unwrap();
+    let turn = exegp_compat::battle::turn::Turn::neutral_preview(&cat, [deck; 2], 0xe2ea)
+        .unwrap()
+        .unwrap();
+    assert!(matches!(
+        turn.mirror_insert(),
+        Err(TurnError::Battle(Error::UnsupportedChip(0)))
+    ));
+}
+
+#[test]
+fn silver_fist_only_damages_the_navi() {
+    let cat = catalog(500);
+    let left = Deck::default().replacing(&cat, 1, 85).unwrap();
+    let right = Deck::default().replacing(&cat, 7, 19).unwrap();
+    let mut b = Battle::preview(&cat, [left, right], 0xe2ea, 0).unwrap();
+    let e = b.advance().unwrap();
+    assert!(matches!(e.action, Action::Program(_, Impact::NaviOnly)));
+    assert_eq!(e.draws, 2);
+    assert_eq!(e.after.health.navis, [500, 380]);
+    assert_eq!(e.before.health.programs, e.after.health.programs);
+}
+
+#[test]
+fn custom_preview_ends_on_either_program_or_charge_shot_ko() {
+    let cat = catalog(500);
+    let left = [1, 2, 3, 6]
+        .into_iter()
+        .fold(Deck::default(), |d, i| d.replacing(&cat, i, 3).unwrap());
+    for (seed, draws, word) in [(0xe2ea, 3, 0x5932), (3, 5, 0xbb5c)] {
+        let mut b = Battle::preview(&cat, [left, Deck::default()], seed, 0).unwrap();
+        let ko = loop {
+            let e = b.advance().unwrap();
+            if e.after.health.navis[1] == 0 {
+                break e;
+            }
+        };
+        assert_eq!(matches!(ko.action, Action::Navi { .. }), seed == 3);
+        assert_eq!(ko.draws, draws);
+        assert_eq!(ko.after.word, Some(word));
+        assert_eq!(b.advance(), Err(Stop::KnockedOut(Side::Right)));
+        assert_eq!(ko.after, b.state());
     }
 }

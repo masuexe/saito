@@ -94,6 +94,7 @@ fn stop_label(s: &Session, stop: Stop, empty: bool) -> String {
         }
         Stop::MissingWord { .. } => "缺少行动前随机状态".into(),
         Stop::FieldSettled => "场地结算完成".into(),
+        Stop::SlotIn => "已停在对手 Slot-In 前，后续行动待验证".into(),
         Stop::RequiresAdvance => "请按完整事件推进".into(),
         Stop::KnockedOut(side) => format!("KO  ·  {} HP 归零", team(side)),
     }
@@ -298,7 +299,7 @@ impl Setup {
                     .as_ref()
                     .map_or((s.deck, "镜像构筑"), |(d, n)| (*d, n.as_str()));
                 (
-                    Battle::new(&s.catalog, [s.deck, other], self.seed, self.stage),
+                    Battle::preview(&s.catalog, [s.deck, other], self.seed, self.stage),
                     name,
                     self.seed,
                     self.stage,
@@ -483,7 +484,7 @@ mod tests {
 
     #[test]
     #[ignore = "local A89J"]
-    fn mirror_has_five_actions_and_shows_actual_chip_losses() {
+    fn mirror_draft_with_empty_sockets_reaches_ko() {
         let rom = fs::read(env::var_os("SAITO_EXEGP_ROM").unwrap()).unwrap();
         let cat = Catalog::read(&rom).unwrap();
         let deck = [(1, 1), (3, 7), (6, 19), (7, 23)]
@@ -493,7 +494,7 @@ mod tests {
             });
         let session = Session::new(cat, Draft::untitled(), deck, &rom);
         let data = Setup::default().view(&session).unwrap();
-        assert_eq!(data.frames.row_count(), 6);
+        assert_eq!(data.frames.row_count(), 29);
         let frame = |n| data.frames.row_data(n).unwrap();
         assert_eq!(frame(1).right.delta, -60);
         assert_eq!(frame(1).right.slots.row_data(0).unwrap().loss, 0);
@@ -505,7 +506,16 @@ mod tests {
             end.right.slots.iter().map(|s| s.loss).collect::<Vec<_>>(),
             [40, 40, 0]
         );
-        assert!(data.stop.contains("领航员行动前"));
+        assert_eq!(frame(6).title, "蓄力射击");
+        assert_eq!(frame(9).turn, 2);
+        assert_eq!(frame(23).word, "175C");
+        assert_eq!(frame(23).gauge, "Slot-In    我方 75    /    对手 75");
+        assert_eq!(frame(24).word, "E8B0");
+        assert_eq!(frame(24).gauge, "Slot-In    我方 80    /    对手 80");
+        let last = frame(28);
+        assert_eq!((last.turn, last.left.hp, last.right.hp), (6, 0, 20));
+        assert_eq!(last.word, "4281");
+        assert!(data.stop.contains("KO"));
     }
 
     #[test]
