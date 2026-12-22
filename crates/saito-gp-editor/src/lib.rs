@@ -3,13 +3,14 @@
 mod art;
 mod files;
 mod inspector;
+mod preview;
 use exegp_compat::{Catalog, Chip, Deck, Error, L, NAVIS, R};
 use files::Draft;
 use slint::{CloseRequestResponse, ComponentHandle, ModelRc, VecModel};
 use std::{cell::RefCell, collections::BTreeMap, env, fs, path::PathBuf, rc::Rc};
 
 slint::slint! {
-    export { Editor, Card, FileTask, FileRequest, InspectOp, InspectorData, SlotRow, PairRow, TrialData, TrialRow, PanelData, LogRow } from "editor.slint";
+    export { Editor, PreviewOp, PreviewData, PreviewFrame, Fighter, Card, FileTask, FileRequest, InspectOp, InspectorData, SlotRow, PairRow, TrialData, TrialRow, PanelData, LogRow } from "editor.slint";
     export { Theme, Look } from "../../saito-ui/ui/theme.slint";
 }
 
@@ -329,7 +330,7 @@ pub fn run_standalone() -> Result<(), String> {
     if args.next().is_some() {
         return Err("用法：deck [文件.gp.toml [存档.sav [1|2]]]".into());
     }
-    let ui = build(catalog, draft, deck, &rom, |_| {})?;
+    let ui = build(catalog, draft, deck, rom, |_| {})?;
     ui.run().map_err(|e| e.to_string())
 }
 
@@ -352,7 +353,7 @@ impl Source {
             self.catalog,
             Draft::untitled(),
             Deck::default(),
-            &self.bytes,
+            self.bytes,
             closed,
         )?;
         ui.show().map_err(|e| e.to_string())?;
@@ -378,12 +379,13 @@ fn build(
     catalog: Catalog,
     draft: Draft,
     deck: Deck,
-    rom: &[u8],
+    rom: Vec<u8>,
     closed: impl Fn(bool) + 'static,
 ) -> Result<Editor, String> {
     let ui = Editor::new().map_err(|e| e.to_string())?;
     ui.global::<Theme>().set_look(gp_look());
-    let session = Rc::new(RefCell::new(Session::new(catalog, draft, deck, rom)));
+    let session = Rc::new(RefCell::new(Session::new(catalog, draft, deck, &rom)));
+    preview::bind(&ui, session.clone(), rom);
     session.borrow().render(&ui);
     inspector::bind(&ui, session.clone());
     macro_rules! bind {

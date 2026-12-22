@@ -9,7 +9,7 @@ use exegp_compat::{
 };
 use slint::{ModelRc, VecModel};
 
-pub(super) const STAGES: [&str; 7] = ["普通", "岩浆", "冰面", "草地", "铝地", "空洞", "毒地"];
+pub(crate) const STAGES: [&str; 7] = ["普通", "岩浆", "冰面", "草地", "铝地", "空洞", "毒地"];
 
 pub(super) struct Trial {
     turn: Turn,
@@ -123,8 +123,8 @@ impl Trial {
                 let Status::NeedsWord { pair } = self.turn.status() else {
                     return Err("当前步骤无需输入同速状态".into());
                 };
-                let word = super::SelectionExperiment::parse(text)
-                    .map_err(|_| "请填写行动前的 1 至 4 位十六进制状态")?;
+                let word =
+                    super::parse_seed(text).map_err(|_| "请填写行动前的 1 至 4 位十六进制状态")?;
                 let before = self.turn.clone();
                 self.turn.supply_word(word).map_err(error)?;
                 self.history.push((before, Entry::Word(pair, word)));

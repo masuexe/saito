@@ -393,6 +393,16 @@ fn exe45_background(rom: &Rom, id: u8) -> Option<Background> {
     })
 }
 
+/// Decode the GP editor's battle grid from the same validated bytes used
+/// for the catalog. This consumes the image after card art has been read.
+pub fn gp_battle_grid(bytes: Vec<u8>) -> Option<Background> {
+    if bytes.get(0xac..0xb0) != Some(b"A89J") || bytes.len() != 0x800000 {
+        return None;
+    }
+    let grid = EXEGP_BACKGROUNDS.iter().find(|spec| spec.key == "battle-grid")?;
+    gp_background(&Rom(bytes), grid.id)
+}
+
 // A89J uses slot-relative offsets for both maps and graphics. Its renderer
 // subtracts the signed scroll steps in half pixels and advances the frame
 // sequence on the tick *after* the countdown reaches zero.

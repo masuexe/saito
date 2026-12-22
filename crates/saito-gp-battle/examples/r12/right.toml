@@ -1,0 +1,4 @@
+# Opponent records 12, 14 and 18 mapped to physical slots 1, 3 and 7.
+slots = [239, 4, 0, 119, 0, 0, 0, 0, 0, 0, 0, 0]
+bonus_mb = 160
+slot_in_mb = 80

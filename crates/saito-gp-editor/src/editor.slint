@@ -1,3 +1,5 @@
+import { Preview, PreviewOp, PreviewData, PreviewFrame, Fighter } from "preview.slint";
+export { PreviewOp, PreviewData, PreviewFrame, Fighter }
 import { Caption, Action } from "controls.slint";
 import { Manager, FileTask, FileRequest } from "files.slint";
 import { Inspector, InspectOp, InspectorData, SlotRow, PairRow, TrialData, TrialRow, PanelData, LogRow } from "inspector.slint";
@@ -230,6 +232,7 @@ export component Editor inherits Window {
         root.quit-host = host || (root.confirm && root.quit-host);
         if root.dirty {
             root.debugging = false;
+            root.previewing = false;
             root.managing = false;
             root.naming = false;
             root.close-after-save = false;
@@ -251,6 +254,10 @@ export component Editor inherits Window {
             if closing && !root.dirty {root.finish(root.quit-host);}
         }
     }
+    in-out property <bool> previewing;
+    in property <PreviewData> battle-preview;
+    in property <image> battle-grid;
+    callback configure-preview(PreviewOp, string) -> string;
     in-out property <bool> debugging;
     in property <InspectorData> inspector;
     callback inspect(InspectOp, int, string);
@@ -286,6 +293,7 @@ export component Editor inherits Window {
             Text {text: "SAITO"; color: Theme.cursor; font-size: 30px; font-family: "Chakra Petch"; font-weight: 700; vertical-alignment: center;}
             Text {text: "GP  /  程序卡组"; color: Theme.text; font-size: 23px; font-weight: 700; vertical-alignment: center;}
             Caption { horizontal-stretch: 1; text: root.file + (root.dirty ? "  •  未保存" : ""); horizontal-alignment: right; }
+            Action {width: 92px; label: "战斗预览"; clicked => {root.moving = false; root.configure-preview(PreviewOp.open, "");}}
             Action {width: 96px; label: "战斗调试"; clicked => {root.moving = false; root.inspect(InspectOp.open,0,"");}}
             Action {
                 width: 104px; label: "卡组管理";
@@ -369,7 +377,7 @@ export component Editor inherits Window {
                         if search.text == "": Caption {x: 12px; text: "搜索中日文名称、效果、招式或编号"; width: parent.width - 24px;}
                         search := TextInput {
                             x: 12px; width: parent.width - 48px; height: parent.height;
-                            enabled: !root.confirm && !root.moving && !root.managing && !root.debugging;
+                            enabled: !root.confirm && !root.moving && !root.managing && !root.debugging && !root.previewing;
                             color: Theme.text; font-size: 16px; single-line: true; vertical-alignment: center;
                             edited => {root.refresh();}
                         }
@@ -503,6 +511,12 @@ export component Editor inherits Window {
                 color: parent.candidate.issue == "" ? Theme.cursor : Theme.bad;
             }
         }
+    }
+    if root.previewing: Preview {
+        data: root.battle-preview; grid: root.battle-grid; compact: root.compact;
+        configure(op, text) => { return root.configure-preview(op, text); }
+        browse => { return root.browse(FileTask.open); }
+        close => { root.previewing = false; }
     }
     if root.debugging: Inspector {
         data: root.inspector; compact: root.compact;

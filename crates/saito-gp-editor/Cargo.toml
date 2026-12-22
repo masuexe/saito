@@ -7,6 +7,9 @@ description = "Desktop Program Deck editor for Saito"
 
 [target.'cfg(not(any(target_arch = "wasm32", target_os = "android", target_os = "ios")))'.dependencies]
 exegp-compat = { path = "../exegp-compat" }
+saito-gp-battle = { path = "../saito-gp-battle" }
+saito-extract = { path = "../saito-extract" }
+saito-assets = { path = "../saito-assets" }
 rfd = "0.15"
 slint = { version = "1.18", default-features = false, features = ["std", "backend-winit", "compat-1-2", "renderer-femtovg", "unstable-winit-030"] }
 tempfile = "3"

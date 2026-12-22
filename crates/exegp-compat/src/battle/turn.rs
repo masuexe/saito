@@ -52,6 +52,18 @@ pub struct Prediction {
     pub next: Turn,
 }
 
+/// Why an automatic attempt cannot be committed. The inspector can still
+/// use manual settlement. Callers must not consume any draws on failure.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PredictionError {
+    Unexpected(Status),
+    UnverifiedMaximum,
+    MissingWord,
+    Battle(Error),
+    LethalHit(Side),
+    NoLivingTarget(Side),
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Status {
     Ready(Attempt),
@@ -127,6 +139,10 @@ impl Turn {
         let mut turn = Self::new(catalog, decks, maximum, seed)?;
         turn.stage = Some(stage);
         Ok(turn)
+    }
+
+    pub fn paths(&self) -> [[usize; 3]; 2] {
+        self.paths
     }
 
     pub fn stage(&self) -> Option<u8> {
@@ -324,18 +340,25 @@ impl Turn {
 
     /// Predict one supported attempt. Stop at KO or a missing word.
     pub fn predict(&self) -> Option<Prediction> {
-        let Status::Ready(action) = self.status() else {
-            return None;
+        self.try_predict().ok()
+    }
+
+    /// Compute the entire next state or report the first unverified rule.
+    pub fn try_predict(&self) -> Result<Prediction, PredictionError> {
+        let status = self.status();
+        let Status::Ready(action) = status else {
+            return Err(PredictionError::Unexpected(status));
         };
         if self.stage.is_none() && self.battle.maximum != [500; 2] {
-            return None;
+            return Err(PredictionError::UnverifiedMaximum);
         }
-        let card = self.battle.catalog.get(action.chip)?;
+        let unsupported = PredictionError::Battle(Error::UnsupportedChip(action.chip));
+        let card = self.battle.catalog.get(action.chip).ok_or(unsupported)?;
         let field_effect = self.field_effect(card);
         if field_effect.is_none() && !Self::measured(card) {
-            return None;
+            return Err(unsupported);
         }
-        let mut word = self.live?;
+        let mut word = self.live.ok_or(PredictionError::MissingWord)?;
         let mut draws = 1 + u8::from(action.tied);
         for _ in 0..draws {
             draw(&mut word);
@@ -354,9 +377,9 @@ impl Turn {
         } else if missed {
             Impact::Miss
         } else {
-            next.hit(action).ok()?;
+            next.hit(action).map_err(PredictionError::Battle)?;
             if next.hp().contains(&0) {
-                return None;
+                return Err(PredictionError::LethalHit(foe));
             }
             if card.id == 119 {
                 Impact::Recover
@@ -369,15 +392,18 @@ impl Turn {
                 } else {
                     path.into_iter()
                         .rev()
-                        .find(|&i| self.chip_hp(foe, i).is_some_and(|hp| hp > 0))?
+                        .find(|&i| self.chip_hp(foe, i).is_some_and(|hp| hp > 0))
+                        .ok_or(PredictionError::NoLivingTarget(foe))?
                 };
-                let before = self.chip_hp(foe, slot)?;
+                let before = self
+                    .chip_hp(foe, slot)
+                    .ok_or(PredictionError::Battle(Error::InvalidSlot(slot)))?;
                 let loss = self.hp()[foe as usize] - next.hp()[foe as usize];
                 let after = before.saturating_sub(loss);
                 if before != after {
                     next.battle
                         .apply(0, Input::ObserveChip(foe, slot, after))
-                        .ok()?;
+                        .map_err(PredictionError::Battle)?;
                 }
                 Impact::Hit {
                     slot,
@@ -388,7 +414,7 @@ impl Turn {
         };
         next.close(action, field_effect);
         next.live = Some(word);
-        Some(Prediction {
+        Ok(Prediction {
             action,
             draws,
             impact,

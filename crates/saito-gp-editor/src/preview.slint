@@ -1,0 +1,240 @@
+import { Theme } from "../../saito-ui/ui/theme.slint";
+import { Caption, Action } from "controls.slint";
+import { SlotRow } from "diagram.slint";
+
+export enum PreviewOp { open, demo, custom, mirror, opponent, seed, stage }
+export struct Fighter {
+    name: string, art: image, hp: int, maximum: int, delta: int,
+    acting: bool, slots: [SlotRow],
+}
+export struct PreviewFrame {
+    left: Fighter, right: Fighter, field: string, word: string,
+    title: string, actor: string, detail: string, art: image,
+}
+export struct PreviewData {
+    frames: [PreviewFrame], field: string, seed: string, opponent: string,
+    mirror: bool, demo: bool, stop: string,
+}
+
+component Digit inherits Caption {
+    font-family: "Chakra Petch"; font-weight: 700; color: Theme.text;
+}
+
+component Player inherits Rectangle {
+    min-width: 0px; preferred-width: 0px;
+    in property <Fighter> fighter;
+    in property <bool> opponent;
+    in property <bool> compact;
+    property <color> accent: opponent ? #67deff : #ff6872;
+    property <bool> active: fighter.acting;
+    VerticalLayout {
+        spacing: root.compact ? 6px : 12px;
+        HorizontalLayout {
+            height: root.compact ? 32px : 40px; spacing: 10px;
+            Digit { text: root.opponent ? "P2" : "P1"; font-size: 21px; color: root.accent; }
+            Caption { text: root.fighter.name; horizontal-stretch: 1; font-size: root.compact ? 18px : 23px; font-weight: 700; color: Theme.text; }
+            Digit { text: "HP"; font-size: 16px; color: root.accent; }
+            Digit { text: root.fighter.hp; font-size: root.compact ? 28px : 36px; }
+        }
+        Rectangle {
+            height: 9px; border-radius: 2px; background: #080916;
+            Rectangle {
+                x: 0; width: parent.width * root.fighter.hp / max(root.fighter.maximum, 1);
+                border-radius: 2px; background: root.accent;
+                animate width { duration: 260ms; easing: ease-out; }
+            }
+            for index in 9: Rectangle { x: (index + 1) * parent.width / 10; width: 2px; background: #08131b90; }
+        }
+        Rectangle {
+            vertical-stretch: 1;
+            Rectangle {
+                property <length> size: max(1px, min((parent.height - 4px) / 56, (parent.width - 20px) / 64));
+                height: self.size * 56 + 4px; width: self.size * 64 + 4px;
+                border-radius: 5px; border-width: 2px;
+                border-color: root.active ? Theme.secondary : root.accent;
+                drop-shadow-color: root.active ? #ffcd5498 : #000000a0;
+                drop-shadow-blur: root.active ? 22px : 9px;
+                Image {
+                    width: parent.width - 4px; height: parent.height - 4px; preferred-height: 0px; preferred-width: 0px;
+                    source: root.fighter.art; image-rendering: pixelated;
+                }
+            }
+            if root.fighter.delta != 0: Rectangle {
+                width: root.compact ? 78px : 100px; height: root.compact ? 38px : 48px;
+                x: parent.width - self.width - 4px; y: parent.height - self.height - 4px;
+                background: #101322ed; border-radius: 6px;
+                Digit {
+                    text: (root.fighter.delta > 0 ? "+" : "") + root.fighter.delta;
+                    color: root.fighter.delta > 0 ? Theme.good : #ff7c78;
+                    horizontal-alignment: center; font-size: root.compact ? 27px : 35px;
+                }
+            }
+        }
+        for slot in root.fighter.slots: Rectangle {
+            height: root.compact ? 36px : 48px;
+            background: slot.current ? root.accent.with-alpha(0.29) : #0f101ee2;
+            border-radius: 6px; border-width: 1px;
+            border-color: slot.current ? root.accent : slot.selected ? #ff827c : #ffffff35;
+            HorizontalLayout {
+                padding-left: 10px; padding-right: 10px; spacing: 8px;
+                Digit { text: slot.label; color: root.accent; width: 20px; font-size: 16px; }
+                Rectangle {
+                    width: root.compact ? 24px : 32px;
+                    if slot.icon.width > 0: Image {
+                        source: slot.icon; width: parent.width; height: self.width;
+                        image-rendering: pixelated; opacity: slot.destroyed ? 0.4 : 1;
+                    }
+                }
+                Caption {
+                    text: slot.name == "" ? "空槽" : slot.name; horizontal-stretch: 1;
+                    font-weight: 600; font-size: root.compact ? 14px : 16px;
+                    color: slot.destroyed || slot.name == "" ? #9898a5 : Theme.text;
+                }
+                if slot.recent && !slot.destroyed: Caption {
+                    text: slot.current ? "行动" : "已用"; color: slot.current ? root.accent : #bcbaca; font-size: 12px;
+                }
+                Caption {
+                    text: slot.name == "" ? "" : slot.destroyed ? "已破坏" : "HP " + slot.hp;
+                    color: slot.destroyed ? #ff918d : #f2f1fa; font-size: 13px; horizontal-alignment: right;
+                }
+            }
+        }
+    }
+}
+
+export component Preview inherits Rectangle {
+    in property <bool> compact;
+    in property <PreviewData> data;
+    in property <image> grid;
+    callback configure(PreviewOp, string) -> string;
+    callback browse() -> string;
+    callback close();
+    private property <int> position;
+    private property <int> end: max(root.data.frames.length - 1, 0);
+    private property <PreviewFrame> frame: root.data.frames[min(root.position, root.end)];
+    private property <bool> playing;
+    private property <float> speed: 1;
+    private property <string> error;
+    function apply(op: PreviewOp, text: string) {
+        root.playing = false;
+        root.error = root.configure(op, text);
+        if root.error == "" {
+            root.position = 0;
+            input.text = root.data.seed;
+        }
+    }
+    function seek(index: int) {
+        root.playing = false;
+        root.position = clamp(index, 0, root.end);
+        root.error = "";
+    }
+    function toggle() {
+        root.error = "";
+        if root.position == root.end { root.seek(0); }
+        root.playing = !root.playing;
+    }
+    Timer {
+        running: root.playing && root.position < root.end;
+        interval: 1500ms / root.speed;
+        triggered => {
+            root.position += 1;
+            if root.position >= root.end { root.playing = false; }
+        }
+    }
+    background: @linear-gradient(155deg, Theme.ground-top, Theme.ground-bottom);
+    TouchArea { scroll-event(_) => {return accept;} }
+    VerticalLayout {
+        padding: root.compact ? 10px : 22px; spacing: root.compact ? 8px : 14px;
+        HorizontalLayout {
+            spacing: 8px; height: root.compact ? 36px : 44px;
+            Digit { text: "GP"; font-size: 28px; color: Theme.cursor; }
+            Caption { text: "战斗预览"; width: 100px; color: Theme.text; font-weight: 700; font-size: 21px; }
+            Action { label: "当前构筑"; width: 90px; active: !root.data.demo; clicked => {root.apply(PreviewOp.custom,"");} }
+            Action { label: "毒地示例"; width: 90px; active: root.data.demo; clicked => {root.apply(PreviewOp.demo,"");} }
+            Caption {
+                text: root.data.demo ? "示例卡组独立于当前构筑" : "对手  /  " + root.data.opponent;
+                horizontal-stretch: 1; horizontal-alignment: right;
+            }
+            if !root.data.demo: Action {
+                label: "载入对手"; width: 90px;
+                clicked => {
+                    root.playing = false;
+                    let path = root.browse();
+                    if path != "" {root.apply(PreviewOp.opponent, path);}
+                }
+            }
+            if !root.data.demo && !root.data.mirror: Action { label: "恢复镜像"; width: 90px; clicked => {root.apply(PreviewOp.mirror,"");} }
+            Action { label: "返回编辑"; width: 92px; clicked => {root.playing = false; root.close();} }
+        }
+        Rectangle {
+            vertical-stretch: 1; border-radius: 12px; clip: true; background: #16142a;
+            if root.grid.width > 0: Image { width: 100%; height: 100%; source: root.grid; image-rendering: pixelated; image-fit: cover; }
+            Rectangle { background: @linear-gradient(180deg, #080816f0 0%, #0e101f96 51%, #080917ed 100%); }
+            HorizontalLayout {
+                padding: root.compact ? 12px : 24px; spacing: root.compact ? 14px : 24px;
+                Player { fighter: root.frame.left; compact: root.compact; horizontal-stretch: 1; }
+                Rectangle {
+                    width: root.width * 0.25;
+                    VerticalLayout {
+                        spacing: root.compact ? 4px : 10px;
+                        Digit { text: "TURN  01"; color: Theme.secondary; font-size: root.compact ? 17px : 22px; horizontal-alignment: center; }
+                        Caption { text: "场地  /  " + root.frame.field; horizontal-alignment: center; color: Theme.text; font-size: 16px; font-weight: 600; }
+                        Rectangle {
+                            vertical-stretch: 1;
+                            if root.position == 0: Digit {
+                                text: "VS"; font-size: root.compact ? 58px : 86px; horizontal-alignment: center;
+                            }
+                            if root.position > 0: VerticalLayout {
+                                spacing: 5px; alignment: center;
+                                Caption { text: root.frame.actor; horizontal-alignment: center; font-size: 16px; color: Theme.secondary; font-weight: 600; }
+                                if root.frame.art.width > 0: Rectangle {
+                                    height: root.compact ? 84px : 112px;
+                                    Image { source: root.frame.art; height: parent.height; width: self.height * 8 / 7; image-rendering: pixelated; }
+                                }
+                                Caption { text: root.frame.title; font-size: root.compact ? 19px : 24px; color: Theme.text; horizontal-alignment: center; font-weight: 700; }
+                                Caption { text: root.frame.detail; font-size: root.compact ? 14px : 16px; color: Theme.text; horizontal-alignment: center; }
+                            }
+                        }
+                        Digit { text: "RNG   " + root.frame.word; font-size: 14px; color: #dfdced; horizontal-alignment: center; }
+                        HorizontalLayout {
+                            alignment: center; spacing: 5px; height: 25px;
+                            for step in root.data.frames.length: Rectangle {
+                                width: root.compact ? 24px : 30px;
+                                border-radius: 4px; background: step == root.position ? Theme.secondary : #191a2ce0;
+                                Digit { text: step; horizontal-alignment: center; color: step == root.position ? Theme.action-ink : Theme.text; }
+                                TouchArea { mouse-cursor: pointer; clicked => { root.seek(step); } }
+                            }
+                        }
+                    }
+                }
+                Player { fighter: root.frame.right; opponent: true; compact: root.compact; horizontal-stretch: 1; }
+            }
+        }
+        Caption {
+            text: root.error != "" ? root.error : root.position == root.end ? root.data.stop : root.position == 0 ? "双方已选槽，点击播放查看芯片行动" : "芯片行动   " + root.position + " / " + root.end;
+            color: root.error != "" ? Theme.bad : root.position == root.end ? Theme.secondary : Theme.text;
+            height: 24px; font-size: 15px; horizontal-alignment: center;
+        }
+        HorizontalLayout {
+            height: root.compact ? 36px : 42px; spacing: root.compact ? 6px : 10px;
+            Caption { text: "选槽值"; }
+            Rectangle {
+                background: Theme.inset; width: 76px; border-radius: 6px;
+                input := TextInput {
+                    width: parent.width; height: parent.height; text: root.data.seed;
+                    color: Theme.text; single-line: true; enabled: !root.data.demo;
+                    vertical-alignment: center; horizontal-alignment: center; font-size: 16px;
+                    accepted => {root.apply(PreviewOp.seed,self.text);}
+                }
+            }
+            Action { label: "应用"; enabled: !root.data.demo; width: 62px; clicked => {root.apply(PreviewOp.seed,input.text);} }
+            Action { label: "初始场地  " + root.data.field; enabled: !root.data.demo; width: 120px; clicked => {root.apply(PreviewOp.stage,"");} }
+            Rectangle { horizontal-stretch: 1; }
+            Action { label: "重置"; enabled: root.position > 0 || root.playing; width: 68px; clicked => {root.seek(0);} }
+            Action { label: "上一步"; enabled: root.position > 0; width: 80px; clicked => {root.seek(root.position - 1);} }
+            Action { label: root.playing ? "暂停" : root.position == root.end && root.end > 0 ? "重播" : "播放"; width: 102px; active: true; enabled: root.end > 0; clicked => {root.toggle();} }
+            Action { label: "下一步"; enabled: root.position < root.end; width: 80px; clicked => {root.seek(root.position + 1);} }
+            Action { label: root.speed + "×"; width: 62px; clicked => { root.speed = root.speed == 4 ? 0.5 : root.speed * 2; } }
+        }
+    }
+}

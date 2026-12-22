@@ -1,5 +1,5 @@
 //! In-memory battle inspection. No writes to the draft, its history or SRAM.
-mod trial;
+pub(super) mod trial;
 use super::{
     Draft, Editor, FileTask, InspectOp, InspectorData, LogRow, PairRow, PanelData, Session,
     SlotRow, TrialData, TrialRow, files,
@@ -115,7 +115,7 @@ enum Mode {
     Experiment,
 }
 
-fn load_opponent(catalog: &Catalog, path: String) -> Result<(Deck, String), String> {
+pub(super) fn load_opponent(catalog: &Catalog, path: String) -> Result<(Deck, String), String> {
     let draft = Draft::open(path.into(), catalog)?;
     let deck = draft.saved.ok_or("找不到对手构筑")?;
     let name = draft
@@ -165,19 +165,19 @@ struct SelectionExperiment {
     page: i32,
 }
 
-impl SelectionExperiment {
-    fn parse(text: &str) -> Result<u16, String> {
-        let text = text.trim();
-        let digits = text
-            .strip_prefix("0x")
-            .or_else(|| text.strip_prefix("0X"))
-            .unwrap_or(text);
-        if !(1..=4).contains(&digits.len()) || !digits.bytes().all(|c| c.is_ascii_hexdigit()) {
-            return Err("请输入 1 至 4 位十六进制数，例如 0xE2EA。当前路径保持不变。".into());
-        }
-        u16::from_str_radix(digits, 16).map_err(|_| "无效的选槽状态".into())
+pub(super) fn parse_seed(text: &str) -> Result<u16, String> {
+    let text = text.trim();
+    let digits = text
+        .strip_prefix("0x")
+        .or_else(|| text.strip_prefix("0X"))
+        .unwrap_or(text);
+    if !(1..=4).contains(&digits.len()) || !digits.bytes().all(|c| c.is_ascii_hexdigit()) {
+        return Err("请输入 1 至 4 位十六进制数，例如 0xE2EA。当前路径保持不变。".into());
     }
+    u16::from_str_radix(digits, 16).map_err(|_| "无效的选槽状态".into())
+}
 
+impl SelectionExperiment {
     fn command(
         &mut self,
         catalog: &Catalog,
@@ -199,7 +199,7 @@ impl SelectionExperiment {
             }
             InspectOp::ExperimentPage if (0..=2).contains(&index) => self.page = index,
             InspectOp::ApplyState => {
-                let value = Self::parse(&text)?;
+                let value = parse_seed(&text)?;
                 word = match index {
                     -1 => value.wrapping_sub(1),
                     0 => value,
@@ -521,7 +521,7 @@ fn slot_label(slot: usize) -> String {
     }
 }
 
-fn slot_row(s: &Session, id: u8, label: String) -> SlotRow {
+pub(super) fn slot_row(s: &Session, id: u8, label: String) -> SlotRow {
     let mut row = SlotRow {
         label: label.into(),
         ..Default::default()
@@ -635,12 +635,12 @@ mod tests {
             ("0XaB", 171),
             ("0xe2EA", 0xe2ea),
         ] {
-            assert_eq!(SelectionExperiment::parse(text), Ok(word));
+            assert_eq!(parse_seed(text), Ok(word));
         }
         for invalid in [
             "", "0x", "10000", "0x00000", "G123", "-1", "+1", "１２", "1 2",
         ] {
-            assert!(SelectionExperiment::parse(invalid).is_err(), "{invalid}");
+            assert!(parse_seed(invalid).is_err(), "{invalid}");
         }
     }
 

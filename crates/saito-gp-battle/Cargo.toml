@@ -1,0 +1,13 @@
+[package]
+name = "saito-gp-battle"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+description = "Deterministic Battle Chip GP simulation for Saito"
+
+[dependencies]
+exegp-compat = { path = "../exegp-compat" }
+
+[dev-dependencies]
+toml = "0.8"
+serde_json = "1"

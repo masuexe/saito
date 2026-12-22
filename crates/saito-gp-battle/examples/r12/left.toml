@@ -1,0 +1,4 @@
+# R12 selection at E2EA. Unselected sockets omitted from the experiment.
+slots = [200, 188, 0, 31, 0, 0, 68, 0, 0, 0, 0, 0]
+bonus_mb = 160
+slot_in_mb = 80

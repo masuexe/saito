@@ -6096,11 +6096,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "saito-gp-battle"
+version = "0.1.0"
+dependencies = [
+ "exegp-compat",
+ "serde_json",
+ "toml 0.8.23",
+]
+
+[[package]]
 name = "saito-gp-editor"
 version = "0.1.0"
 dependencies = [
  "exegp-compat",
  "rfd",
+ "saito-assets",
+ "saito-extract",
+ "saito-gp-battle",
  "slint",
  "tempfile",
  "toml 0.8.23",
