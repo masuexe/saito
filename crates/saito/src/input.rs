@@ -1109,7 +1109,7 @@ impl TouchPad {
     }
 }
 
-/// Single-finger horizontal swipe on the main menu or build list to switch games.
+/// Single-finger horizontal swipe on screens that allow game switching (main menu, build list, replays) to switch games.
 /// Multi-touch or cancelled touches (e.g. Android edge-back gesture) are ignored cleanly.
 #[derive(Default)]
 pub struct MenuSwipe {
