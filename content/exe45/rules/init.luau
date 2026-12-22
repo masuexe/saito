@@ -132,12 +132,14 @@ local rules: Rules = {
         end,
         folder_check = folder.check,
         folder_view = folder.view,
-        overview = function(_side: number): SetupOverview?
-            return {
+        overview = function(side: number): SetupOverview?
+            local out: SetupOverview = {
                 abilities = {},
                 bugs = {},
                 lists = {},
             }
+            save.overview(side, out)
+            return out
         end,
     },
     banners = require("@self/banners"),

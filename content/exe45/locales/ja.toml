@@ -777,3 +777,11 @@ tournament-gold = { name = "トーナメント・ゴールド" }
 "window.ok" = "OK"
 "window.shuffle" = "SHUFFLE"
 "window.unite" = "UNI\nSON"
+
+[abilities]
+"super_armor" = "スーパーアーマー"
+"undershirt" = "アンダーシャツ"
+"float_shoes" = "フロートシューズ"
+"air_shoes" = "エアシューズ"
+"first_barrier.barrier/10" = "Fバリア"
+"first_barrier.barrier/100" = "Fバリア100"
