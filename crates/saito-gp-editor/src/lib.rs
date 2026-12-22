@@ -8,7 +8,57 @@ use files::Draft;
 use slint::{CloseRequestResponse, ComponentHandle, ModelRc, VecModel};
 use std::{cell::RefCell, collections::BTreeMap, env, fs, path::PathBuf, rc::Rc};
 
-slint::slint! { export { Editor, Card, FileTask, FileRequest, InspectOp, InspectorData, SlotRow, PairRow, TrialData, TrialRow, PanelData, LogRow } from "editor.slint"; }
+slint::slint! {
+    export { Editor, Card, FileTask, FileRequest, InspectOp, InspectorData, SlotRow, PairRow, TrialData, TrialRow, PanelData, LogRow } from "editor.slint";
+    export { Theme, Look } from "../../saito-ui/ui/theme.slint";
+}
+
+// This window has its own Slint globals, even when opened from Saito.
+fn gp_look() -> Look {
+    let palettes: toml::Table = include_str!("../../saito-ui/ui/pet-hd.toml")
+        .parse()
+        .expect("valid built-in PET-HD palettes");
+    let gp = &palettes["exegp"];
+    let colors = &gp["colors"];
+    let rgb = |v: &toml::Value| {
+        slint::Color::from_argb_encoded(0xff000000 | v.as_integer().expect("PET-HD RGB") as u32)
+    };
+    let mut look = Look::default();
+    macro_rules! colors {
+        ($($field:ident),+ $(,)?) => {
+            $(look.$field = rgb(&colors[stringify!($field)]);)+
+        };
+    }
+    colors!(
+        ground_top,
+        ground_bottom,
+        panel,
+        raised,
+        line,
+        inset,
+        text,
+        muted,
+        dim,
+        cursor,
+        action,
+        action_ink,
+        frame_stroke,
+        btn_shadow,
+        active_top,
+        active_bot,
+        active_border,
+        active_shadow,
+        slot_bg,
+        slot_border,
+        bar_start,
+        bar_end,
+    );
+    look.ground_glow =
+        rgb(&colors["glow"]).with_alpha(colors["glow_strength"].as_float().unwrap() as f32);
+    look.pattern_color = rgb(&gp["backdrop"]["color"]);
+    look.pattern_strength = gp["backdrop"]["strength"].as_float().unwrap() as f32;
+    look
+}
 
 fn reason(error: Error) -> String {
     match error {
@@ -332,6 +382,7 @@ fn build(
     closed: impl Fn(bool) + 'static,
 ) -> Result<Editor, String> {
     let ui = Editor::new().map_err(|e| e.to_string())?;
+    ui.global::<Theme>().set_look(gp_look());
     let session = Rc::new(RefCell::new(Session::new(catalog, draft, deck, rom)));
     session.borrow().render(&ui);
     inspector::bind(&ui, session.clone());
@@ -429,6 +480,13 @@ fn build(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn editor_uses_the_gp_palette() {
+        let look = gp_look();
+        assert_eq!(look.panel, slint::Color::from_rgb_u8(0x39, 0x0C, 0x16));
+        assert_eq!(look.action, slint::Color::from_rgb_u8(0xFF, 0x52, 0x52));
+    }
 
     #[test]
     fn history_restores_selection_and_discards_the_abandoned_branch() {

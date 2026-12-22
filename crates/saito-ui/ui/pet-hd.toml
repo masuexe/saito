@@ -212,3 +212,34 @@ bar_end = 0x57FF92
 [exe45.backdrop]
 color = 0x3CF07A
 strength = 0.11
+
+# EXEGP · 竞速红
+[exegp.colors]
+ground_top = 0x841826
+ground_bottom = 0x300810
+glow = 0xFF4242
+glow_strength = 0.18
+panel = 0x390C16
+raised = 0x561523
+line = 0xFF5252
+inset = 0x24060D
+text = 0xFFF5F3
+muted = 0xF2B9B8
+dim = 0xB4757B
+cursor = 0xFF5252
+action = 0xFF5252
+action_ink = 0x140E18
+frame_stroke = 0xB02A38
+btn_shadow = 0x21050B
+active_top = 0xFFA49B
+active_bot = 0xFF605D
+active_border = 0xFFE1DB
+active_shadow = 0x8C1929
+slot_bg = 0x47101B
+slot_border = 0xFF847D
+bar_start = 0xEB3345
+bar_end = 0xFF8980
+
+[exegp.backdrop]
+color = 0xFF5252
+strength = 0.11

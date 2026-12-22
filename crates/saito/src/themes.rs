@@ -283,7 +283,7 @@ pub fn sanitize_id(raw: &str) -> String {
 
 fn pet_hd_games() -> &'static BTreeMap<String, GamePatch> {
     static GAMES: OnceLock<BTreeMap<String, GamePatch>> = OnceLock::new();
-    GAMES.get_or_init(|| toml::from_str(include_str!("pet-hd.toml")).expect("valid built-in PET-HD palettes"))
+    GAMES.get_or_init(|| toml::from_str(include_str!("../../saito-ui/ui/pet-hd.toml")).expect("valid built-in PET-HD palettes"))
 }
 
 pub fn pet_hd_look(game: Option<&str>) -> Look {
@@ -705,10 +705,22 @@ slot_border = "#123456"
     }
 
     #[test]
+    fn exegp_uses_racing_red() {
+        let theme = build_pet_hd();
+        let gp = &theme.games["exegp"];
+        assert_eq!(gp.ground_top, Color::from_rgb_u8(0x84, 0x18, 0x26));
+        assert_eq!(gp.ground_bottom, Color::from_rgb_u8(0x30, 0x08, 0x10));
+        assert_eq!(gp.ground_glow, Color::from_rgb_u8(0xFF, 0x42, 0x42).with_alpha(0.18));
+        assert_eq!(gp.panel, Color::from_rgb_u8(0x39, 0x0C, 0x16));
+        assert_eq!(gp.cursor, Color::from_rgb_u8(0xFF, 0x52, 0x52));
+        assert_eq!(gp.action, gp.cursor);
+    }
+
+    #[test]
     fn pet_hd_uses_theme_aligned_action_palette_with_dark_ink() {
         let orange = Color::from_rgb_u8(0xFF, 0x94, 0x00);
         let luma = |c: Color| (2126 * c.red() as u32 + 7152 * c.green() as u32 + 722 * c.blue() as u32) / 10000;
-        for game in [None, Some("exe1"), Some("exe2"), Some("exe3"), Some("exe4"), Some("exe45"), Some("exe5"), Some("exe6"), Some("oss")] {
+        for game in std::iter::once(None).chain(pet_hd_games().keys().map(|id| Some(id.as_str()))) {
             let look = pet_hd_look(game);
             assert_ne!(look.action, orange, "game {game:?} should not use legacy harsh orange");
             assert!(luma(look.action_ink) < 40, "game {game:?} action_ink should be dark for legibility on bright theme fills");
