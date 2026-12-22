@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="128" viewBox="0 0 128 16">
+<!-- OSS inset slanted banner bar (128x16, FINAL MATCH): dark blue rim and blue body. -->
+<path d="M18.5 4 H114.5 L110.5 12 H14.5 Z" fill="#294aa5" data-color="10"/>
+<path d="M19.25 5 H113 L110 11 H16.25 Z" fill="#394abd" data-color="2"/>
+</svg>
