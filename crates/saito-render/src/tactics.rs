@@ -792,14 +792,20 @@ fn draw_prompt_text(assets: &Bundle, gfx: &TacticsScreen, menu: Menu, lines: &[&
     let mut white_pal = assets.hud.chatbox.text_palette;
     let ink_idx = assets.hud.dialogue_font.ink() as usize;
     white_pal[ink_idx] = 0x7FFF;
-    // The portrait ends at x=48. Give shorter lines a little breathing room.
+    // The portrait ends at x=48 and the inner right bevel starts at x=105.
+    // Keep ink within x=103 so the 1px drop shadow stays inside the speech box.
+    const SHARP_PROMPT_RIGHT: i32 = 103;
     let left = if text.strings.language().is_some_and(|lang| lang.starts_with("zh")) {
-        if lines.iter().any(|s| text.fitted_width(s, Role::Dialogue, 56).is_some_and(|w| w > 56.0)) { 49 } else { 52 }
+        let wide = lines.iter().any(|s| {
+            text.fitted_width(s, Role::Dialogue, i32::MAX)
+                .is_some_and(|w| w > (SHARP_PROMPT_RIGHT - 52) as f32)
+        });
+        if wide { 50 } else { 52 }
     } else {
         50
     };
     for (k, &line) in lines.iter().enumerate() {
-        draw_dialogue_line(layer, &assets.hud, line, x0 + left, 34 + (k as i32) * 14, 108 - left, &white_pal, 0x7FFF, Some(0x2108), true, Plane::Hud, text);
+        draw_dialogue_line(layer, &assets.hud, line, x0 + left, 34 + (k as i32) * 14, SHARP_PROMPT_RIGHT - left, &white_pal, 0x7FFF, Some(0x2108), true, Plane::Hud, text);
     }
 }
 
@@ -1391,6 +1397,21 @@ mod tests {
                     assert!(pixel.fitted_width(line, Role::Cell, PROMPT_WIDTH).unwrap() <= 40.0, "{id}: {line}");
                     let (start, end) = pixel.ink_extent(line, Role::Cell, PROMPT_WIDTH).unwrap();
                     assert!(start >= 0.0 && end <= 40.0, "{id}: {line} {start}..{end}");
+                }
+                let mut sharp_sink = TextSink::new(Enhancements::ALL, Some(&font))
+                    .measuring(Some(&measure))
+                    .with_language(Some(&zh));
+                draw_prompt_text(&assets, &gfx, menu, &[a, b], &mut layer, &mut sharp_sink);
+                let sharp_items = sharp_sink.into_items();
+                assert_eq!(sharp_items.len(), 2, "{id} (sharp)");
+                for ((_, item), y) in sharp_items.iter().zip([34, 48]) {
+                    assert_eq!(item.role, Role::Dialogue, "{id} (sharp)");
+                    assert_eq!(item.rect.y, y, "{id} (sharp)");
+                    assert!(item.rect.x >= 50 && item.rect.x + item.rect.w <= 103, "{id} (sharp): {:?}", item.rect);
+                    let (start, end) = sharp.ink_extent(&item.text, item.role, item.rect.w).unwrap();
+                    let left = item.rect.x as f32 + start;
+                    let right = item.rect.x as f32 + end;
+                    assert!(left >= 48.0 && right + 1.0 <= 105.0, "{id} (sharp): {} {left}..{right}", item.text);
                 }
                 checked += 1;
             }
