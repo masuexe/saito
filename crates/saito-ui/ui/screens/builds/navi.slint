@@ -17,7 +17,7 @@ import { Nav, NavKind, Focusable } from "../../nav.slint";
 import { Shell, Hint, PadButton } from "../../shell.slint";
 import { Cut, PanelBack, Rule, Label, Select, Seg, Button, Field, ProblemNote, AllNone, ScrollPage, ArrowDown } from "../../widgets.slint";
 import { Tween } from "../../motion.slint";
-import { Idle, VersionTag, StatLine, SheetProgram, PortraitHeader, SectionTitle, BusterMeter } from "../../build.slint";
+import { Idle, VersionTag, StatLine, SheetProgram, SectionTitle, BusterMeter } from "../../build.slint";
 
 // An installed patch card in top-to-bottom activation order (or slot order in EXE4), for the Navi tab's build overview (`S-175`).
 export struct NaviPatchCard {
@@ -113,7 +113,6 @@ export global NaviView {
     // element's icon. (No Attack or Charge: the user, "remove attack and charge from the navi sidebar".)
     in property <string> name;
     in property <[image]> frames;
-    in property <[image]> compact-frames;
     in property <image> emblem;
     in property <float> face-offset;
     in property <[StatLine]> stats;
@@ -1142,7 +1141,7 @@ component OverviewCompactBody inherits VerticalLayout {
             x: 10px + mod(i, 2) * (self.col-w + 14px);
             y: 30px + floor(i / 2) * 22px;
             width: self.col-w;
-            meter: i >= 1 && i <= 3;
+            meter: stat.meter;
             label: stat.label != "" ? stat.label : i < root.narrow-labels.length ? root.narrow-labels[i] : "";
             stat: stat;
             compact: true;
@@ -1359,18 +1358,19 @@ export component NaviTab inherits Rectangle {
     property <length> emblem-size: !root.has-emblem ? 0px : Theme.handheld ? 32px : (root.vector-emblem ? 36px : 32px);
     property <length> emblem-right: Theme.phone ? 24px : 0px;
     property <length> name-right-reserve: root.has-emblem ? root.emblem-right + root.emblem-size + 8px : (Theme.phone ? 20px : 0px);
-    property <bool> large-sprite: NaviView.frames.length > 0 && NaviView.frames[0].height > 64 && NaviView.frames[0].height * 2 > NaviView.frames[0].width;
-    property <length> facts-x: root.panel-x + (Theme.handheld ? 96px : root.large-sprite ? 136px : 128px);
-    property <length> facts-y: Theme.phone ? 16px : 12px;
+    property <bool> large-sprite: root.has-emblem && NaviView.frames.length > 0 && NaviView.frames[0].height > 64 && NaviView.frames[0].height * 2 > NaviView.frames[0].width;
+    property <length> facts-x: root.panel-x + (Theme.handheld ? 98px : root.large-sprite ? 136px : 128px);
+    property <length> facts-y: Theme.phone ? 14px : 12px;
     property <length> stat-pitch: Theme.handheld ? 20px : 22px;
     property <length> element-y: root.facts-y + 28px + NaviView.stats.length * root.stat-pitch;
     property <length> weapons-y: root.element-y + root.stat-pitch;
-    property <length> header-h: max(root.weapons-y + NaviView.weapons.length * root.stat-pitch + 4px, !Theme.handheld && root.large-sprite ? root.facts-y + 110px + 8px : 0px);
-    // PortraitHeader starts at 1px and draws a 1px rule below its bounds.
+    property <length> header-h: max(root.weapons-y + NaviView.weapons.length * root.stat-pitch + (Theme.handheld ? 8px : 4px), Theme.handheld ? (root.large-sprite ? 104px : 92px) : (root.large-sprite ? root.facts-y + 110px + 8px : 0px));
+    property <bool> has-header-note: NaviView.fault != "" || NaviView.other-navi;
+    // The handheld header strip starts at 1px and draws a 1px rule below its bounds.
     property <length> note-gap: Theme.phone ? 6px : 4px;
     property <length> fault-y: root.header-h + (Theme.handheld ? 2px + root.note-gap : 0px);
-    property <length> body-y: root.fault-y + (Theme.phone ? 16px + root.note-gap + 8px : Theme.sideways ? 24px : 28px);
-    property <length> label-width: Theme.handheld ? 84px : root.large-sprite ? 96px : 110px;
+    property <length> body-y: Theme.handheld && !root.has-header-note ? root.header-h + (Theme.phone ? 12px : 10px) : root.fault-y + (Theme.phone ? 16px + root.note-gap + 8px : Theme.sideways ? 24px : 28px);
+    property <length> label-width: Theme.handheld ? 82px : root.large-sprite ? 96px : 110px;
     property <[string]> stat-labels: [@tr("HP")];
     property <length> fact-gap: Theme.sideways ? 14px : 20px;
     property <string> note: @tr("NaviCust and patch cards are {} only.", NaviView.own);
@@ -1502,12 +1502,24 @@ export component NaviTab inherits Rectangle {
         quiet: Theme.handheld;
         accent: !Theme.handheld;
     }
-    if Theme.handheld: PortraitHeader {
+    if Theme.handheld: Rectangle {
         x: root.panel-x + 1px;
+        y: 1px;
         width: root.panel-width - 2px;
         height: root.header-h;
-        face: NaviView.compact-frames.length > 0 ? Idle.frame(NaviView.compact-frames) : Idle.frame(NaviView.frames);
-        offset: NaviView.compact-frames.length > 0 ? 0 : NaviView.face-offset;
+        background: @linear-gradient(100deg, Theme.detail.with-alpha(0.13), Theme.detail.with-alpha(0.035));
+        Rectangle {
+            x: 0;
+            y: 0;
+            width: 104px;
+            height: 3px;
+            background: Theme.secondary;
+        }
+        Rectangle {
+            y: parent.height;
+            height: 1px;
+            background: Theme.detail.with-alpha(0.32);
+        }
     }
 
     // (On a phone the navi's card, its face and its facts, opens the grid's sheet: tinted while pressed, an arrow at
@@ -1516,7 +1528,7 @@ export component NaviTab inherits Rectangle {
         x: root.panel-x + 1px;
         y: 2px;
         width: root.panel-width - 2px;
-        height: root.header-h - 4px;
+        height: root.header-h - 2px;
         visible: Theme.phone;
         background: pick.pressed ? Theme.tint : transparent;
     }
@@ -1525,6 +1537,17 @@ export component NaviTab inherits Rectangle {
         x: root.panel-x + root.panel-width - root.pad - 4px - self.width;
         y: root.facts-y + (20px - self.height) / 2;
         visible: Theme.phone;
+    }
+
+    if Theme.handheld: Image {
+        property <bool> tall: self.source.height * 2 > self.source.width;
+        x: root.panel-x + 8px + (self.tall ? 0px : NaviView.face-offset * 2px);
+        y: 1px + (root.header-h - self.height) / 2;
+        width: 84px;
+        height: self.tall ? min(root.large-sprite ? 96px : 84px, max(64px, root.header-h - 16px)) : self.width / 2;
+        source: Idle.frame(NaviView.frames);
+        image-fit: contain;
+        image-rendering: pixelated;
     }
 
     if !Theme.handheld: Image {
@@ -1684,12 +1707,12 @@ export component NaviTab inherits Rectangle {
         nav: Theme.phone ? "navi-pick" : "";
     }
 
-    // Subtle divider under the pinned header on phone portrait A2.
+    // Subtle divider under the fault/note line when shown on phone portrait A2.
     Rule {
         x: root.panel-x + root.pad;
         y: root.body-y - 8px;
         width: max(0px, root.panel-width - 2 * root.pad);
-        visible: Theme.phone;
+        visible: Theme.phone && root.has-header-note;
         opacity: 0.35;
     }
 

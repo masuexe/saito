@@ -109,8 +109,8 @@ msgstr "恶洛克人手炮同步配色（EXE5）"
 msgid "Match EXE5 MegaMan's buster arm palette to his light/dark body (Normal, Sol Cross, and Bass Cross)."
 msgstr "在 EXE5 中使洛克人手炮颜色与本体善恶配色同步（含普通、太阳交错与佛鲁迪交错）。"
 
-msgid "Deletion firework (EXE1 / OSS)"
-msgstr "玩家击破烟花（EXE1 / OSS）"
+msgid "Deletion firework (EXE1 / EXEOSS)"
+msgstr "玩家击破烟花（EXE1 / EXEOSS）"
 
 msgid "Use the original ROM spiral burst or Classic Mega Man straight radial orbs when a player is deleted (visual only)."
 msgstr "玩家被击破时使用原版螺旋烟花，或改为仿元祖洛克人风格的直线放射光球（仅视觉效果，不影响联机）。"
@@ -412,8 +412,8 @@ msgstr "方向键"
 msgid "Reset"
 msgstr "重置"
 
-msgid "OSS shield shortcut"
-msgstr "OSS 举盾快捷键"
+msgid "EXEOSS shield shortcut"
+msgstr "EXEOSS 举盾快捷键"
 
 msgid "Use the B+← shortcut as Y for Star MegaMan in battle."
 msgstr "流星洛克人战斗时，用一键 B+← 代替 Y 举盾。"
@@ -478,11 +478,11 @@ msgstr "EXE5DS 战斗语音"
 msgid "Play DS battle voices in EXE5 (requires EXE5DS ROM)."
 msgstr "在 EXE5 对战中播放 5DS 战斗语音（需配置 EXE5DS ROM）。"
 
-msgid "OSS battle voices (EXE1 / OSS)"
-msgstr "OSS 战斗语音（EXE1 / OSS）"
+msgid "EXEOSS battle voices (EXE1 / EXEOSS)"
+msgstr "EXEOSS 战斗语音（EXE1 / EXEOSS）"
 
-msgid "Play OSS battle voices in EXE1 and OSS (requires OSS ROM)."
-msgstr "在 EXE1 与 OSS 对战中播放 OSS 战斗语音（需配置 OSS ROM）。"
+msgid "Play EXEOSS battle voices in EXE1 and EXEOSS (requires EXEOSS ROM)."
+msgstr "在 EXE1 与 EXEOSS 对战中播放 EXEOSS 战斗语音（需配置 EXEOSS ROM）。"
 
 msgid "EXE5DS Crisis Microphone"
 msgstr "EXE5DS 危机麦克风"
@@ -964,8 +964,8 @@ msgstr "Y · 护盾 / 切换领航员（左）"
 msgid "X · Lock on / Navi right"
 msgstr "X · 锁定 / 切换领航员（右）"
 
-msgid "Opponent colors (EXE1 / OSS)"
-msgstr "对手配色（EXE1 / OSS）"
+msgid "Opponent colors (EXE1 / EXEOSS)"
+msgstr "对手配色（EXE1 / EXEOSS）"
 
 msgid "Use the original opponent colors or show both players in the same colors."
 msgstr "使用原版的对手配色，或让对手与自己同色。"

@@ -139,7 +139,7 @@ local roll_ctrl = new.kind {
                     st.stage = 5
                 else
                     me.sprite:set_animation(1)
-                    local wfx = battle.effect(Vec3.new(me.pos.x, me.pos.y, me.pos.z + 0x20_0000), warp_out_fx, me.alliance)
+                    local wfx = battle.effect(Vec3.new(me.pos.x, me.pos.y + 0x1_0000, me.pos.z + 0x21_0000), warp_out_fx, me.alliance)
                     if wfx then
                         wfx.run_while_dimmed = true
                     end
@@ -159,7 +159,7 @@ local roll_ctrl = new.kind {
                     local cx, cy = field.center(me.panel_x, me.panel_y)
                     me.pos = Vec3.new(cx, cy, 0)
                     me.sprite:set_animation(2)
-                    local wfx = battle.effect(Vec3.new(me.pos.x, me.pos.y, me.pos.z + 0x20_0000), warp_in_fx, me.alliance)
+                    local wfx = battle.effect(Vec3.new(me.pos.x, me.pos.y + 0x1_0000, me.pos.z + 0x21_0000), warp_in_fx, me.alliance)
                     if wfx then
                         wfx.run_while_dimmed = true
                     end

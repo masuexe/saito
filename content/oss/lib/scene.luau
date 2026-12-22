@@ -159,9 +159,12 @@ function scene.spawn(kind: Kind, parent: Object, x: number, y: number): Object?
     return o
 end
 
+-- +1 px ground Y and +1 px Z preserves screen (x, y - z) while strictly
+-- sorting in front of the summoned actor (which also lives in pool "effect")
+-- under slot-order tie-breaking.
 function scene.fx(me: Object, fx: Effect, x: number, y: number, z: number?, flip: number?): Object?
     local cx, cy = field.center(x, y)
-    local o = battle.effect(Vec3.new(cx, cy, z or 0), fx, if flip ~= nil then flip else me.alliance)
+    local o = battle.effect(Vec3.new(cx, cy + 0x1_0000, (z or 0) + 0x1_0000), fx, if flip ~= nil then flip else me.alliance)
     if o then
         o.run_while_dimmed = true
     end

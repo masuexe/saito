@@ -7,6 +7,7 @@ operation.GUN_CHARGE = 120
 export type State = {
     mode: Chip?,
     mode_ticks: number,
+    mode_sub: number,
     mark_ticks: number,
     power_ticks: number,
     power_element: number,
@@ -17,6 +18,7 @@ export type State = {
 operation.state = {
     mode = "chip",
     mode_ticks = "u16",
+    mode_sub = "u8",
     mark_ticks = "u16",
     power_ticks = "u16",
     power_element = "u8",
@@ -31,6 +33,7 @@ end
 function operation.cancel(s: State)
     s.mode = nil
     s.mode_ticks = 0
+    s.mode_sub = 0
     s.gun_ticks = 0
 end
 
@@ -46,6 +49,13 @@ function operation.tick(side: number)
     local s = operation.of(side)
     if s.mark_ticks > 0 then
         s.mark_ticks -= 1
+        -- BR4J 0x08024C7C -> 0x0800B8E8(2): refresh 2-tick invulnerability
+        -- (complete damage immunity + flashing green glow at 0x08010D7C).
+        local navi = battle.player(side)
+        if navi ~= nil then
+            navi:set_status_timer("invulnerable", 2)
+            navi:set_status("invulnerable", true)
+        end
     end
     if s.power_ticks > 0 then
         s.power_ticks -= 1
@@ -74,6 +84,10 @@ function operation.chip_prepared(side: number, navi: Object, chip: Chip)
     else
         navi.attack_damage = bit32.bor(navi.attack_damage, 0x8000)
     end
+end
+
+function operation.sword_pick(side: number): number
+    return (rules.state_of(side) :: { sword_pick: number }).sword_pick
 end
 
 return operation

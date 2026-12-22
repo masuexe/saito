@@ -79,14 +79,20 @@ impl Settings {
         if self.dark_cut_in_fix && caps.dark_cut_in_fix {
             w.put(&0x41u8);
         }
-        if self.cut_in_enabled && caps.cut_in_toggle {
+        if self.cut_in_enabled && caps.cut_in_toggle && !caps.legacy_cut_in {
             w.put(&0x4Bu8);
+        } else if caps.legacy_cut_in && !self.cut_in_enabled {
+            // Explicit off so older clients reject a rule they cannot simulate.
+            w.put(&0x60u8);
         }
         if self.prism_flash && caps.prism_flash_toggle {
             w.put(&0x4Du8);
         }
         if self.balloon_999 && caps.balloon_999_toggle {
             w.put(&0x4Eu8);
+        }
+        if self.real_op_auto_charge && caps.real_op_auto_charge_toggle {
+            w.put(&0x61u8);
         }
         if !self.sun_enabled && caps.ds_sun_toggle {
             w.put(&0x43u8);
@@ -252,9 +258,11 @@ impl Settings {
         let mut cs_prob_fix = saito_match::CsProbFix::NONE;
         let mut all_guard_disabled = false;
         let mut dark_cut_in_fix = false;
-        let mut cut_in_enabled = false;
+        let caps = saito_match::capabilities::for_game(&game);
+        let mut cut_in_enabled = caps.legacy_cut_in; // Legacy EXE1 rooms always enabled it.
         let mut prism_flash = false;
         let mut balloon_999 = false;
+        let mut real_op_auto_charge = false;
         let mut dimming_counter = saito_match::DimmingCounterMode::TimingGuard;
         let mut stage_weight_class = saito_match::StageWeightClass::TriBattle;
         let mut sun_enabled = true;
@@ -330,10 +338,12 @@ impl Settings {
                 }
                 dark_cut_in_fix = true;
             } else if v == 0x4B {
-                if !saito_match::capabilities::for_game(&game).cut_in_toggle {
+                if !caps.cut_in_toggle || caps.legacy_cut_in {
                     return Err(format!("cut-in option is not supported for {game}"));
                 }
                 cut_in_enabled = true;
+            } else if v == 0x60 && caps.legacy_cut_in {
+                cut_in_enabled = false;
             } else if v == 0x4D {
                 if !saito_match::capabilities::for_game(&game).prism_flash_toggle {
                     return Err(format!("prism flash option is not supported for {game}"));
@@ -344,6 +354,11 @@ impl Settings {
                     return Err(format!("balloon 999 option is not supported for {game}"));
                 }
                 balloon_999 = true;
+            } else if v == 0x61 {
+                if !saito_match::capabilities::for_game(&game).real_op_auto_charge_toggle {
+                    return Err(format!("auto charge option is not supported for {game}"));
+                }
+                real_op_auto_charge = true;
             } else if v & 0xF0 == 0x50 {
                 let cap = v & 0x0F;
                 if !saito_match::abd_mode::chip_cap_allowed(&game, Some(cap)) {
@@ -437,7 +452,7 @@ impl Settings {
         if let Some(problem) = saito_match::check::check_rounds(content, &game, &rounds).into_iter().next() {
             return Err(problem);
         }
-        Ok(Settings { game, rounds, backgrounds, ruleset, open_setups, custom_screen_time, random_battle, abd_mode, abd_chip_cap, cs_prob_fix, all_guard_disabled, dark_cut_in_fix, cut_in_enabled, prism_flash, balloon_999, dimming_counter, stage_weight_class, sun_enabled, ds_shout_max_only, tournament_intro, modern_mode })
+        Ok(Settings { game, rounds, backgrounds, ruleset, open_setups, custom_screen_time, random_battle, abd_mode, abd_chip_cap, cs_prob_fix, all_guard_disabled, dark_cut_in_fix, cut_in_enabled, prism_flash, balloon_999, real_op_auto_charge, dimming_counter, stage_weight_class, sun_enabled, ds_shout_max_only, tournament_intro, modern_mode })
     }
 
     /// The settings' hash, of their bytes.

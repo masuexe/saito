@@ -6,6 +6,7 @@
 -- stating its cannon (its variant's attachment row, 0x080EB9B4: the cannon sprite 0c-01 in a palette) and its shot
 -- (a projectile row, 0x080EB9BB).
 
+local looks = require("@exelib/looks")
 local attachment = require("../objects/attachment")
 local common = require("@exelib/cannon")
 local projectile = require("./projectile")
@@ -25,10 +26,10 @@ local AFTERIMAGE_SHADER, AFTERIMAGE_TICKS = 0x8318, 0x1E
 -- navi's animation 9 (0x080EB92A: 0x08018068 by the soul, FireSoul's flames and NumberSoul's overlay; the form's
 -- `wears`), its shadow at its height too.
 local function afterimages(me: Object, spec: CannonSpec, flip: number)
-    local form = battle.navi(me.alliance).form
-    -- (Of the navi's sprite in its form, 0x0800B90A.)
+    local stats = battle.navi(me.alliance)
+    -- BR4J 080B4FD0 selects the operator's own sheet for the body.
     battle.afterimage(me, me.pos, {
-        sprite = form.sprite,
+        sprite = looks.navi_sprite(stats.navi, stats.form),
         anim = 9,
         flip = flip,
         lifetime = AFTERIMAGE_TICKS,
@@ -42,7 +43,7 @@ local function afterimages(me: Object, spec: CannonSpec, flip: number)
         lifetime = AFTERIMAGE_TICKS,
         color_shader = AFTERIMAGE_SHADER,
     })
-    local worn: SpriteAsset? = form.wears
+    local worn: SpriteAsset? = stats.form.wears
     if worn then
         battle.afterimage(me, me.pos, {
             sprite = worn,

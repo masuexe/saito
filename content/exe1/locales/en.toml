@@ -4,6 +4,8 @@ language = "en"
 name = "BN1"
 
 [lettering]
+"gauge.custom" = "·CUSTOM·"
+"gauge.l-or-r" = "L or R"
 "waiting" = "Busy."
 "window.chip-select" = "CHIP SELECT"
 "window.ok" = "OK"
@@ -15,19 +17,19 @@ net-battle = "Net Battle"
 final-battle = "VS. LifeVirus"
 
 [backgrounds]
-comp = { name = "Comp" }
 school-comp = { name = "School Comp" }
+oven-comp = { name = "Oven Comp" }
 waterworks-comp = { name = "Waterworks Comp" }
-traffic-comp = { name = "Traffic Comp" }
+traffic-comp = { name = "Traffic Light Comp" }
 power-plant-comp = { name = "Power Plant Comp" }
 www-comp = { name = "WWW Comp" }
 internet = { name = "Internet" }
-lans-pc = { name = "Lan PC" }
-dexs-pc = { name = "Dex PC" }
-mayls-pc = { name = "Mayl PC" }
-yais-pc = { name = "Yai PC" }
-sals-comp = { name = "Sal Comp" }
-gov-comp = { name = "Gov Comp" }
+small-comp = { name = "Small Comp" }
+lans-pc = { name = "Lan's PC" }
+mayls-pc = { name = "Mayl's PC" }
+yais-pc = { name = "Yai's PC" }
+sals-comp = { name = "Sal's Comp" }
+gov-comp = { name = "Govt Complex Comp" }
 restaurant-comp = { name = "Restaurant Comp" }
 antique-comp = { name = "Antique Comp" }
 fish-stand-comp = { name = "Fish Stand Comp" }

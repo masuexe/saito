@@ -108,8 +108,8 @@ msgstr "悪ロックマンのバスター配色同期（EXE5）"
 msgid "Match EXE5 MegaMan's buster arm palette to his light/dark body (Normal, Sol Cross, and Bass Cross)."
 msgstr "EXE5のロックマンのバスター色を本体の善悪カラーに同期します（通常・ソルクロス・フォルテクロス対応）。"
 
-msgid "Deletion firework (EXE1 / OSS)"
-msgstr "デリート演出（EXE1 / OSS）"
+msgid "Deletion firework (EXE1 / EXEOSS)"
+msgstr "デリート演出（EXE1 / EXEOSS）"
 
 msgid "Use the original ROM spiral burst or Classic Mega Man straight radial orbs when a player is deleted (visual only)."
 msgstr "プレイヤーデリート時の光球を原作の渦巻き軌道にするか、初代ロックマン風の直線放射にするかを選びます（表示のみ）。"
@@ -413,8 +413,8 @@ msgstr "十字キー"
 msgid "Reset"
 msgstr "リセット"
 
-msgid "OSS shield shortcut"
-msgstr "OSS シールド操作"
+msgid "EXEOSS shield shortcut"
+msgstr "EXEOSS シールド操作"
 
 msgid "Use the B+← shortcut as Y for Star MegaMan in battle."
 msgstr "流星のロックマンの戦闘中は B+← ショートカットでも Y のシールドを使えます。"
@@ -479,11 +479,11 @@ msgstr "EXE5DS バトルボイス"
 msgid "Play DS battle voices in EXE5 (requires EXE5DS ROM)."
 msgstr "EXE5の対戦中に5DSバトルボイスを再生する（EXE5DS ROMが必要）。"
 
-msgid "OSS battle voices (EXE1 / OSS)"
-msgstr "OSS バトルボイス（EXE1 / OSS）"
+msgid "EXEOSS battle voices (EXE1 / EXEOSS)"
+msgstr "EXEOSS バトルボイス（EXE1 / EXEOSS）"
 
-msgid "Play OSS battle voices in EXE1 and OSS (requires OSS ROM)."
-msgstr "EXE1・OSSの対戦中にOSSバトルボイスを再生する（OSS ROMが必要）。"
+msgid "Play EXEOSS battle voices in EXE1 and EXEOSS (requires EXEOSS ROM)."
+msgstr "EXE1・EXEOSSの対戦中にEXEOSSバトルボイスを再生する（EXEOSS ROMが必要）。"
 
 msgid "EXE5DS Crisis Microphone"
 msgstr "EXE5DS ピンチ時マイク"
@@ -965,8 +965,8 @@ msgstr "Y · シールド / ナビ切替（左）"
 msgid "X · Lock on / Navi right"
 msgstr "X · ロックオン / ナビ切替（右）"
 
-msgid "Opponent colors (EXE1 / OSS)"
-msgstr "相手の色（EXE1 / OSS）"
+msgid "Opponent colors (EXE1 / EXEOSS)"
+msgstr "相手の色（EXE1 / EXEOSS）"
 
 msgid "Use the original opponent colors or show both players in the same colors."
 msgstr "相手の色を原作どおりにするか、自分と同じ色にします。"

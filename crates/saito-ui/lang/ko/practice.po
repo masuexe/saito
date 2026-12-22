@@ -281,3 +281,6 @@ msgstr "순차 진행"
 
 msgid "Keep"
 msgstr "무한 재사용"
+
+msgid "Auto charge"
+msgstr "자동 차지"

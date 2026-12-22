@@ -1,10 +1,4 @@
-# Simplified Chinese: EXE4's strings by definition key, for the battle and the app in zh-Hans (docs/design/
-# text-rendering.md §10). Display text only: the battle counts the content's own strings (en.toml), so this
-# table changes neither the battle nor the content's hash. The game's words are the Legacy Collection's Simplified Chinese (简体中文), as
-# bn6battle-verify's tools/bnlc/locales.py writes and checks them (Mega Man Battle Network Legacy
-# Collection Vol. 2: its message packs and its card reader's texts); the content's own words, which no game
-# has (the rulesets', the battle themes', the lettered pictures', the DS's party programs'...), are
-# translated here and kept as they are.
+# EXE4.5 display text, adapted from the EXE4 Simplified Chinese localization.
 
 language = "zh-Hans"
 
@@ -12,16 +6,16 @@ language = "zh-Hans"
 "name" = "EXE4.5"
 
 [chips]
-"marking" = { name = "标记", description = "前往最前排\n追踪敌人攻击" }
-"cannonmode" = { name = "加农炮模式", description = "自动对准敌人\n连续发射加农炮" }
-"ballmode" = { name = "炮丸模式", description = "自动对准敌人\n连续投掷炮丸" }
-"swordmode" = { name = "剑模式", description = "自动对准敌人\n连续使用长剑" }
-"fireplus" = { name = "火焰加成", description = "一定时间内\n火属性芯片\n攻击力＋40" }
-"thunderplus" = { name = "雷电加成", description = "一定时间内\n电属性芯片\n攻击力＋40" }
-"aquapower" = { name = "水之力", description = "一定时间内\n水属性芯片\n攻击力翻倍" }
-"woodpower" = { name = "木之力", description = "一定时间内\n木属性芯片\n攻击力翻倍" }
-"blackweapon" = { name = "黑色武器", description = "强化射击能力\n但HP会持续减少" }
-"finalgun" = { name = "最后一枪", description = "集气后向敌人\n连续射击12次" }
+"marking" = { name = "标记", description = "紧贴瞄准的对手\n进行攻击！" }
+"cannonmode" = { name = "加农炮模式", description = "一定时间内\n连续发射加农炮！" }
+"ballmode" = { name = "炮丸模式", description = "一定时间内\n连续投掷炮丸！" }
+"swordmode" = { name = "剑模式", description = "一定时间内\n用长剑\n连续斩击！" }
+"fireplus" = { name = "火焰加成", description = "一定时间内\n火属性芯片\n攻击力+40" }
+"thunderplus" = { name = "雷电加成", description = "一定时间内\n电属性芯片\n攻击力+40" }
+"aquapower" = { name = "水之力", description = "一定时间内\n水属性芯片\n攻击力翻倍！" }
+"woodpower" = { name = "木之力", description = "一定时间内\n木属性芯片\n攻击力翻倍！" }
+"blackweapon" = { name = "黑色武器", description = "将自身HP\n转化为攻击力\n强化子弹攻击" }
+"finalgun" = { name = "最后一枪", description = "蓄积全部力量\n发射的\n究极攻击！" }
 "finalgunshot" = { name = "最后一枪", description = "向敌人连续射击" }
 "cannon" = { name = "加农炮", description = "可攻击前方\n1名敌人的\n加农炮" }
 "airshot" = { name = "空气弹", description = "击中时\n敌人将后退1格的\n空气炮" }
@@ -58,8 +52,8 @@ language = "zh-Hans"
 "vulcan1" = { name = "火神炮1", description = "3连射火神炮\n击中时可贯穿\n后方1格！" }
 "vulcan2" = { name = "火神炮2", description = "5连射火神炮\n击中时可贯穿\n后方1格！" }
 "vulcan3" = { name = "火神炮3", description = "7连射火神炮\n击中时可贯穿\n后方1格！" }
-"atk-10" = { name = "攻击+10", description = "下一张若为攻击芯片\n威力+10" }
-"atk-30" = { name = "攻击+30", description = "下一张若为攻击芯片\n威力+30" }
+"atk-10" = { name = "攻击+10", description = "预先使用后\n下一张芯片的\n攻击力将+10！" }
+"atk-30" = { name = "攻击+30", description = "预先使用后\n下一张芯片的\n攻击力将+30！" }
 "spreader" = { name = "散射枪", description = "击中后\n在周围1格范围内\n引发爆炸！" }
 "heatshot" = { name = "热焰散弹", description = "击中后\n在后方1格范围内\n引发爆炸！" }
 "heat-v" = { name = "热焰V字", description = "击中后\n在斜后方2格范围内\n引发爆炸" }
@@ -67,7 +61,7 @@ language = "zh-Hans"
 "bubbler" = { name = "泡沫散弹", description = "击中后\n在后方1格范围内\n引发爆炸！" }
 "bub-v" = { name = "泡沫V字", description = "击中后\n在斜后方2格范围内\n引发爆炸" }
 "bublside" = { name = "泡沫侧击", description = "击中后\n在上下2格范围内\n引发爆炸" }
-"navi-20" = { name = "领航员+20", description = "下一张若为领航员\n攻击芯片，威力+20" }
+"navi-20" = { name = "领航员+20", description = "下一张使用的\n领航员芯片\n攻击力将+20！" }
 "meteors1" = { name = "流星雨1", description = "对距离前方最近的\n敌方所在格子\n落下5发流星！" }
 "meteors2" = { name = "流星雨2", description = "对距离前方最近的\n敌方所在格子\n落下5发流星！" }
 "meteors3" = { name = "流星雨3", description = "对距离前方最近的\n敌方所在格子\n落下5发流星！" }
@@ -103,12 +97,12 @@ language = "zh-Hans"
 "protoman" = { name = "布鲁斯", description = "移动到敌人面前\n进行斩击\n也有无法移动的状况" }
 "protom-sp" = { name = "布鲁斯SP", description = "移动到敌人面前\n进行斩击\n也有无法移动的状况" }
 "protom-ds" = { name = "布鲁斯DS", description = "移动到敌人面前\n进行斩击\n也有无法移动的状况" }
-"deltaray" = { name = "三角刀锋", description = "在斩击时按下Ⓐ\n最高3段的剑攻击" }
+"deltaray" = { name = "三角刀锋", description = "从3个方向\n围绕斩击对手的\n3段剑攻击" }
 "elemflar" = { name = "烈焰元素", description = "攻击横向3格\n若在岩浆上\n则威力提升！" }
 "elemice" = { name = "冰元素", description = "攻击横向3格\n若在冰上\n则威力提升！" }
 "elemleaf" = { name = "叶元素", description = "横向3格的攻击\n若在草丛上\n则威力提升！" }
 "elemsand" = { name = "砂元素", description = "横向3格的攻击\n若在蚁地狱上\n则威力提升！" }
-"elemdark" = { name = "黑暗元素", description = "暗黑芯片！\n在毒沼上\n威力提升！" }
+"elemdark" = { name = "黑暗元素", description = "攻击前方3格！\n在毒沼上\n威力提升！" }
 "serchman" = { name = "侦察人", description = "按下Ⓐ停住准星\n并使用狙击枪\n进行5连射！" }
 "srchmn-sp" = { name = "侦察人SP", description = "按下Ⓐ停住准星\n并使用狙击枪\n进行5连射！" }
 "srchmn-ds" = { name = "侦察人DS", description = "按下Ⓐ停住准星\n并使用狙击枪\n进行5连射！" }
@@ -164,9 +158,9 @@ language = "zh-Hans"
 "flmline1" = { name = "烈焰线1", description = "向前方2格的\n纵向3格\n施展火柱攻击！" }
 "flmline2" = { name = "烈焰线2", description = "向前方2格的\n纵向3格\n施展火柱攻击！" }
 "flmline3" = { name = "烈焰线3", description = "向前方2格的\n纵向3格\n施展火柱攻击！" }
-"gunsol1" = { name = "太阳铳1", description = "持续按住Ⓐ\n向前方2格处发射\n纵向3格的日光" }
-"gunsol2" = { name = "太阳铳2", description = "持续按住Ⓐ\n向前方2格处发射\n纵向3格的日光" }
-"gunsol3" = { name = "太阳铳3", description = "持续按住Ⓐ\n向前方2格处发射\n纵向3格的日光" }
+"gunsol1" = { name = "太阳铳1", description = "向前方2格处发射\n纵向3格的\n太阳光线！" }
+"gunsol2" = { name = "太阳铳2", description = "向前方2格处发射\n纵向3格的\n太阳光线！" }
+"gunsol3" = { name = "太阳铳3", description = "向前方2格处发射\n纵向3格的\n太阳光线！" }
 "gunsolex" = { name = "太阳铳EX", description = "照射\n更加广范围的\n太阳光线！" }
 "fireman" = { name = "火焰人", description = "向前方水平1列\n放出贯通火焰！\n火焰臂！" }
 "firemn-sp" = { name = "火焰人SP", description = "向前方水平1列\n放出贯通火焰！\n火焰臂！" }
@@ -199,8 +193,8 @@ language = "zh-Hans"
 "grabrvng" = { name = "偷窃复仇", description = "按被偷走的地面数量\n向敌方降下\n天谴攻击！" }
 "grabbnsh" = { name = "偷窃惩罚", description = "按被偷走的地面数量\n向敌方降下\n天罚攻击！" }
 "custswrd" = { name = "改装剑", description = "改装计量表\n计量越高\n攻击力越高！" }
-"muramasa" = { name = "妖刀村正", description = "暗黑芯片！\n减少的HP\n将转化为攻击力" }
-"slasher" = { name = "居合架式", description = "按住Ⓐ的同时\n对来袭的敌人\n进行斩击！" }
+"muramasa" = { name = "妖刀村正", description = "斩击横向2格！\n减少的HP\n将转化为攻击力" }
+"slasher" = { name = "居合架式", description = "对进入我方区域的\n敌人进行斩击！" }
 "suprvulc" = { name = "超级火神炮", description = "充满威胁的\n12连射\n火神炮！" }
 "hole" = { name = "黑暗洞", description = "使黑暗洞在\n正前方的格子处\n出现！" }
 "pnlretrn" = { name = "地面复原", description = "将自身区域的\n地面回复为\n普通状态！" }
@@ -233,8 +227,8 @@ language = "zh-Hans"
 "circgun1" = { name = "旋转枪1", description = "按下Ⓐ\n停住移动的准星\n并进行射击攻击！" }
 "circgun2" = { name = "旋转枪2", description = "按下Ⓐ\n停住移动的准星\n并进行射击攻击！" }
 "circgun3" = { name = "旋转枪3", description = "按下Ⓐ\n停住移动的准星\n并进行射击攻击！" }
-"varswrd" = { name = "变化剑", description = "自由变化的\n战术剑" }
-"neovari" = { name = "NEO变化", description = "自由变化的\n战术剑\n进阶篇" }
+"varswrd" = { name = "变化剑", description = "攻击范围会变化\n自由变化的\n战术剑" }
+"neovari" = { name = "NEO变化", description = "攻击范围会变化\n自由变化的\n战术剑" }
 "lifesrd" = { name = "梦之剑", description = "用2行3列范围的\n巨大剑\n猛斩敌人！" }
 "ftrsword" = { name = "斗士剑", description = "" }
 "sonicbom" = { name = "音速爆击", description = "" }
@@ -252,9 +246,9 @@ language = "zh-Hans"
 "windman" = { name = "风人", description = "释放围绕正方形\n旋转的龙卷风！\n边长3格" }
 "windmn-sp" = { name = "风人SP", description = "释放围绕正方形\n旋转的龙卷风！\n边长3格" }
 "windmn-ds" = { name = "风人DS", description = "释放围绕正方形\n旋转的龙卷风！\n边长3格" }
-"numbrbl1" = { name = "数字球1", description = "3连射的球\n攻击力为当下\nHP的后两位数！" }
-"numbrbl2" = { name = "数字球2", description = "4连射的球\n攻击力为当下\nHP的后两位数！" }
-"numbrbl3" = { name = "数字球3", description = "5连射的球\n攻击力为当下\nHP的后两位数！" }
+"numbrbl1" = { name = "数字球1", description = "2连射的球\n攻击力为当下\nHP的后两位数！" }
+"numbrbl2" = { name = "数字球2", description = "3连射的球\n攻击力为当下\nHP的后两位数！" }
+"numbrbl3" = { name = "数字球3", description = "4连射的球\n攻击力为当下\nHP的后两位数！" }
 "blkbomb" = { name = "黑色炸弹", description = "向前方3格\n投出未爆弹！\n以火焰攻击使其爆发" }
 "videoman" = { name = "影像人", description = "在2格半前方\n放置影带卷！\n施展卷卷影带攻击" }
 "videmn-sp" = { name = "影像人SP", description = "在2格半前方\n放置影带卷！\n施展卷卷影带攻击" }
@@ -275,9 +269,9 @@ language = "zh-Hans"
 "woodman" = { name = "木头人", description = "在对手区域内\n随机产生突出的\n木桩塔！" }
 "woodmn-sp" = { name = "木头人SP", description = "在对手区域内\n随机产生突出的\n木桩塔！" }
 "woodmn-ds" = { name = "木头人DS", description = "在对手区域内\n随机产生突出的\n木桩塔！" }
-"laserman" = { name = "雷射人", description = "向水平1列发射\n贯通敌方的威力下降\n雷射！" }
-"lasrmn-sp" = { name = "雷射人SP", description = "向水平1列发射\n贯通敌方的威力下降\n雷射！" }
-"lasrmn-ds" = { name = "雷射人DS", description = "向水平1列发射\n贯通敌方的威力下降\n雷射！" }
+"laserman" = { name = "雷射人", description = "向水平1列发射\n贯通敌方的\n雷射攻击！" }
+"lasrmn-sp" = { name = "雷射人SP", description = "向水平1列发射\n贯通敌方的\n雷射攻击！" }
+"lasrmn-ds" = { name = "雷射人DS", description = "向水平1列发射\n贯通敌方的\n雷射攻击！" }
 # S-335: clarify the row choice and EXE4's push requirement omitted from the collection text.
 "boybomb1" = { name = "炸弹小子1", description = "在我方前排随机放置\n普通射击推不动\n空气弹可推1格" }
 "boybomb2" = { name = "炸弹小子2", description = "在我方前排随机放置\n普通射击推不动\n空气弹可推1格" }
@@ -298,12 +292,12 @@ language = "zh-Hans"
 "rockcube" = { name = "石头方块", description = "在正前方的格子上\n产生一个\n石头方块" }
 "colorpt" = { name = "色点", description = "以自身区域换取力量\n每格可使下枚芯片\n攻击力+10" }
 "dblpoint" = { name = "双重点数", description = "牺牲自身区域\n将下一个芯片\n的攻击力+20" }
-"anubis" = { name = "毒气阿努比斯", description = "暗黑芯片！\n放置产生毒气的\n阿努比斯像" }
+"anubis" = { name = "毒气阿努比斯", description = "放置只在敌方区域\n产生毒气的\n阿努比斯像" }
 "guardian" = { name = "地藏像", description = "在正前方的格子\n放置不能破坏的\n地藏像" }
 "punisher" = { name = "神罚", description = "" }
 "jealousy" = { name = "嫉妒", description = "根据对手持有的\n芯片数量\n给予对应的伤害" }
 "snake" = { name = "招来蛇", description = "由自身区域的\n地面洞穴中\n飞出小蛇" }
-"bugcurse" = { name = "诅咒BUG", description = "暗黑芯片！\n使敌方领航员陷入\n重度BUG状态！" }
+"bugcurse" = { name = "诅咒BUG", description = "使敌方领航员陷入\n重度BUG状态！" }
 "bugfix" = { name = "BUG修正", description = "修正并移除\n领航员的\nBUG状态" }
 "coldman" = { name = "寒冷人", description = "使场上物品结冻\n并使其滑动！" }
 "coldmn-sp" = { name = "寒冷人SP", description = "使场上物品结冻\n并使其滑动！" }
@@ -313,7 +307,7 @@ language = "zh-Hans"
 "gigacan3" = { name = "GIGA加农炮3", description = "用GIGA力量\n释放出强大的\n加农炮！" }
 "heatsprd" = { name = "热焰散射", description = "对周围1格范围\n施展扩散爆焰\n广范围攻击！" }
 "bubsprd" = { name = "泡沫散射", description = "对周围1格范围\n施展扩散泡沫\n广范围攻击！" }
-"blakwing" = { name = "黑色尾翼", description = "暗黑芯片！\n从敌方区域一端\n发动黑色羽翼攻击！" }
+"blakwing" = { name = "黑色尾翼", description = "从敌方区域一端\n发动黑色羽翼攻击！" }
 "suprspr1" = { name = "超级广域1", description = "3连射的\n广域射击！\n并贯穿敌人" }
 "suprspr2" = { name = "超级广域2", description = "3连射的\n广域射击！\n并贯穿敌人" }
 "suprspr3" = { name = "超级广域3", description = "3连射的\n广域射击！\n并贯穿敌人" }
@@ -333,7 +327,7 @@ language = "zh-Hans"
 "signlred" = { name = "红色信号", description = "红色期间\n敌方的芯片\n将无法使用！" }
 "metagel" = { name = "偷窃凝胶", description = "将敌方区域左侧地面\n加以转换的\n凝胶攻击！" }
 "magnum" = { name = "大型枪弹", description = "停下游标\n发射大型枪弹\n破坏地面" }
-"bugcharg" = { name = "BUG集气", description = "暗黑芯片！\n随着回合推进\n将会变得更强！" }
+"bugcharg" = { name = "BUG集气", description = "用戈斯巴鲁的力量\n攻击前方的敌人！" }
 "shotstar" = { name = "流星群", description = "在对方区域\n降下\n无数流星！" }
 "bugchain" = { name = "BUG链", description = "将自身发生中的\nBUG状态\n传染给对方！" }
 "pitrng1" = { name = "地狱回力镖1", description = "投掷3发回力镖\n连续袭击对手！" }
@@ -379,10 +373,10 @@ language = "zh-Hans"
 internet-1 = { name = "互联网1" }
 internet-2 = { name = "互联网2" }
 internet-3 = { name = "互联网3" }
-undernet-45 = { name = "里网(4.5)" }
-tournament-green = { name = "锦标赛・绿" }
-tournament-blue = { name = "锦标赛・蓝" }
-tournament-gold = { name = "锦标赛・金" }
+undernet-45 = { name = "里网络（4.5）" }
+tournament-green = { name = "淘汰赛（绿）" }
+tournament-blue = { name = "淘汰赛（蓝）" }
+tournament-gold = { name = "淘汰赛（金）" }
 "acdc-area" = { name = "秋原区域" }
 "air-stadium" = { name = "空中体育馆" }
 "black-earth" = { name = "黑土" }
@@ -645,18 +639,18 @@ tournament-gold = { name = "锦标赛・金" }
 "tactics.windman.target" = "要攻击\n哪个敌人？"
 "tactics.windman.distance" = "需要\n距离多远呢？"
 "tactics.searchman.target" = "请指示\n攻击目标"
-"tactics.searchman.distance" = "请指示\n间隔距离"
+"tactics.searchman.distance" = "请指示\n作战距离"
 "tactics.fireman.target" = "要烧掉\n哪个敌人？"
-"tactics.fireman.distance" = "需要\n距离多远呢？"
+"tactics.fireman.distance" = "要离\n多远？"
 "tactics.thunderman.target" = "要攻击\n哪个敌人？"
-"tactics.thunderman.distance" = "要间隔\n多少距离？"
+"tactics.thunderman.distance" = "要保持\n多远距离？"
 "tactics.protoman.target" = "请指示\n攻击目标"
-"tactics.protoman.distance" = "要间隔\n多少距离？"
+"tactics.protoman.distance" = "要保持\n多远距离？"
 "tactics.numberman.target" = "要攻击\n哪个敌人？"
-"tactics.numberman.distance" = "要间隔\n多少距离？"
-"tactics.metalman.target" = "要先\n揍谁呢？"
+"tactics.numberman.distance" = "要保持\n多远距离？"
+"tactics.metalman.target" = "要先\n揍谁？"
 "tactics.metalman.distance" = "需要保持\n距离吗？"
-"tactics.junkman.target" = "要先\n攻击谁呢？"
+"tactics.junkman.target" = "要先\n攻击谁？"
 "tactics.junkman.distance" = "需要保持\n距离吗？"
 "tactics.aquaman.target" = "要攻击\n哪个敌人漂？"
 "tactics.aquaman.distance" = "需要\n距离多远漂？"
@@ -665,51 +659,51 @@ tournament-gold = { name = "锦标赛・金" }
 "tactics.starman.target" = "要攻击\n哪个敌人？"
 "tactics.starman.distance" = "与对手的\n距离是？"
 "tactics.shadowman.target" = "要攻击\n哪个敌人？"
-"tactics.shadowman.distance" = "要间隔\n多少距离？"
+"tactics.shadowman.distance" = "应保持\n多远距离？"
 "tactics.knightman.target" = "要攻击的\n是谁？"
-"tactics.knightman.distance" = "需要保持\n多远距离呢？"
-"tactics.napalmman.target" = "要先\n攻击谁呢？"
+"tactics.knightman.distance" = "应当保持\n多远距离？"
+"tactics.napalmman.target" = "要先\n解决谁？"
 "tactics.napalmman.distance" = "需要保持\n多远距离啊"
-"tactics.iceman.target" = "要攻击\n哪个敌人？"
+"tactics.iceman.target" = "要攻击\n哪个敌人呢？"
 "tactics.iceman.distance" = "需要保持\n距离吗？"
 "tactics.elecman.target" = "要攻击\n哪个敌人？"
 "tactics.elecman.distance" = "需要保持\n距离吗？"
 "tactics.plantman.target" = "要让哪朵\n花凋零？"
 "tactics.plantman.distance" = "需要保持\n距离吗？"
-"tactics.bass.target" = "要先\n打倒谁呢？"
-"tactics.bass.distance" = "需要保持\n距离吗？"
-# Short forms for the unscaled 12px font.
+"tactics.bass.target" = "先解决\n哪个？"
+"tactics.bass.distance" = "保持\n距离？"
+# Short forms for the two rows of five 8x16 cells.
 "tactics.gutsman.target.pixel" = "攻击哪个\n敌人气力？"
 "tactics.gutsman.distance.pixel" = "需要距离\n多远气力？"
 "tactics.windman.distance.pixel" = "需要距离\n多远呢？"
-"tactics.fireman.distance.pixel" = "需要距离\n多远呢？"
 "tactics.aquaman.target.pixel" = "攻击哪个\n敌人漂？"
 "tactics.aquaman.distance.pixel" = "需要距离\n多远漂？"
 "tactics.woodman.distance.pixel" = "需要距离\n多远呢？"
-"tactics.knightman.distance.pixel" = "需要保持\n多远呢？"
+"tactics.knightman.distance.pixel" = "应当保持\n多远？"
 "tactics.napalmman.distance.pixel" = "要离对手\n多远啊"
-# BR4J 08766134, opponent changing tactics. EXE4 Blue Moon group 22, then EXE5 group 21 or matching phrasing.
-"tactics.megaman.opponent" = "对手正在变更作战中\n我们是不是也要变更作战呢？"
-"tactics.roll.opponent" = "对手正在变更作战中\n我们是不是也要变更作战呢？"
-"tactics.gutsman.opponent" = "敌人正在变更作战呢气力\n我们要不要变更作战呢气力？"
-"tactics.windman.opponent" = "敌人正在变更作战中\n我们这边要变更吗？"
-"tactics.searchman.opponent" = "敌人变更作战中\n我们这边也要变更吗？"
-"tactics.fireman.opponent" = "敌人正在变更作战中\n我们也要变更作战吗？"
-"tactics.thunderman.opponent" = "敌人正在变更作战啊\n我们是不是也该变更呢？"
-"tactics.protoman.opponent" = "敌人正在变更作战\n我们也要变更吗？"
-"tactics.numberman.opponent" = "对手变更作战中\n我方也要变更吗？"
-"tactics.metalman.opponent" = "敌人在变更作战哪\n我们也要变更吗？"
-"tactics.junkman.opponent" = "对手变更作战中\n咱们也变更吗？"
-"tactics.aquaman.opponent" = "对手变更作战中\n我们也要变更吧漂？"
-"tactics.woodman.opponent" = "敌人在变更作战呢\n我们也要变更吗？"
-"tactics.starman.opponent" = "对手正在变更作战中\n我们是不是也要变更作战呢？"
-"tactics.shadowman.opponent" = "敌人好像正在变更作战中\n我们也要变更作战吗？"
-"tactics.knightman.opponent" = "敌人正在变更作战\n我们也要变更吗？"
-"tactics.napalmman.opponent" = "敌人正在变更作战中\n我们也要变更作战吗？"
-"tactics.iceman.opponent" = "敌人正在变更作战\n我们也要变更吗？"
-"tactics.elecman.opponent" = "敌人正在变更作战中\n我们这边要变更吗？"
-"tactics.plantman.opponent" = "敌人正在变更作战中……\n我们也要变更作战吗？"
-"tactics.bass.opponent" = "敌人正在变更作战中\n我们也要变更作战吗？"
+"tactics.iceman.target.pixel" = "攻击哪个\n敌人呢？"
+# BR4J 08766134, opponent changing tactics. Adapted from EXE4 Blue Moon group 22 / EXE5 group 21 for natural zh-Hans phrasing.
+"tactics.megaman.opponent" = "对手正在调整作战策略\n我们是不是也要调整呢？"
+"tactics.roll.opponent" = "对手正在调整作战策略哦\n我们也要调整吗？"
+"tactics.gutsman.opponent" = "敌人正在调整战术气力\n我们也要调整吗气力？"
+"tactics.windman.opponent" = "敌人正在调整战术\n我们这边要调整吗？"
+"tactics.searchman.opponent" = "敌人正在调整战术\n我方也要调整吗？"
+"tactics.fireman.opponent" = "敌人正在调整战术\n我们也要调整吗？"
+"tactics.thunderman.opponent" = "敌人正在调整战术啊\n我们是不是也该调整呢？"
+"tactics.protoman.opponent" = "敌人正在调整战术\n我们也要调整吗？"
+"tactics.numberman.opponent" = "对手正在调整战术\n我方也要调整吗？"
+"tactics.metalman.opponent" = "敌人在调整战术啊\n我们也要调整吗？"
+"tactics.junkman.opponent" = "对手在调整战术\n咱们也调整吗？"
+"tactics.aquaman.opponent" = "对手在调整战术\n我们也要调整吧漂？"
+"tactics.woodman.opponent" = "敌人在调整战术呢\n我们也要调整吗？"
+"tactics.starman.opponent" = "对手正在调整作战策略\n我们是不是也要调整呢？"
+"tactics.shadowman.opponent" = "敌人似乎在调整战术\n我等也要调整吗？"
+"tactics.knightman.opponent" = "敌人正在调整战术\n我们也要调整吗？"
+"tactics.napalmman.opponent" = "敌人正在调整战术\n我们也要调整吗？"
+"tactics.iceman.opponent" = "敌人正在调整战术\n我们也要调整吗？"
+"tactics.elecman.opponent" = "敌人正在调整战术\n我们这边要调整吗？"
+"tactics.plantman.opponent" = "敌人正在调整战术……\n我们也要调整吗？"
+"tactics.bass.opponent" = "敌人正在调整战术\n我们也改吗？"
 "banner.program-advance" = "程序强化"
 "banner.program-advance-empty" = "程序强化"
 "banner.battle-start" = "BATTLE START!"
@@ -770,7 +764,7 @@ tournament-gold = { name = "锦标赛・金" }
 "pause" = "PAUSE"
 "bonus.attack" = "攻击"
 "bonus.navi" = "领航员"
-"waiting" = "战术变更中…"
+"waiting" = "战术调整中…"
 "gauge.custom" = "CUSTOM"
 "turn-limit" = "FINAL TURN"
 "pictures.ok.title" = "NO DATA\nSELECTED"

@@ -1057,6 +1057,7 @@ pub(crate) mod tests {
             cut_in_enabled: false,
             prism_flash: false,
             balloon_999: false,
+            real_op_auto_charge: [false, false],
             dimming_counter: saito_match::DimmingCounterMode::TimingGuard,
             stage_weight_class: saito_match::StageWeightClass::TriBattle,
             foldrbak_once: false,

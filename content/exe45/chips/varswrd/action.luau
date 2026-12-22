@@ -1,15 +1,16 @@
 --!strict
--- VarSwrd's action (EXE4's action 0x36, 0x080ED6BE; NeoVari's 0x5A, 0x080EE1A2): the shared one (@exelib/varswrd/action)
--- with EXE4's part: the pick's sound (0x10B); in ProtoSoul (NaviStats +0x24 7) the navi waits while A is up. No auto
--- battle's pick: the original's (NaviStats +0x26 set: the side's record 0x08022D8A's +0x12) is only the story's other
--- navis', no netbattle's.
+-- BR4J 080B6B5A / 080B762C: use the swing the navi moved into range for.
 
 local common = require("@exelib/varswrd/action")
+local operation = require("../../rules/operation")
 
 local action = {}
 
 local GAME: VarSwordGame = {
     sound = asset.sound("sword-command"),
+    auto_pick = function(me: Object): number
+        return operation.sword_pick(me.alliance)
+    end,
     waits = function(me: Object): boolean
         return battle.navi(me.alliance).form.id == "protosoul"
     end,

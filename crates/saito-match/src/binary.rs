@@ -205,9 +205,10 @@ pub fn match_bytes(content: &Content, m: &Match) -> Result<Vec<u8>, String> {
         out.push(b'D');
         out.push(1);
     }
-    if m.cut_in_enabled && crate::capabilities::for_game(&m.game).cut_in_toggle {
+    let caps = crate::capabilities::for_game(&m.game);
+    if caps.cut_in_toggle && m.cut_in_enabled != caps.legacy_cut_in {
         out.push(b'U');
-        out.push(1);
+        out.push(u8::from(m.cut_in_enabled));
     }
     if m.prism_flash && crate::capabilities::for_game(&m.game).prism_flash_toggle {
         out.push(b'X');
@@ -216,6 +217,12 @@ pub fn match_bytes(content: &Content, m: &Match) -> Result<Vec<u8>, String> {
     if m.balloon_999 && crate::capabilities::for_game(&m.game).balloon_999_toggle {
         out.push(b'B');
         out.push(1);
+    }
+    if (m.real_op_auto_charge[0] || m.real_op_auto_charge[1])
+        && crate::capabilities::for_game(&m.game).real_op_auto_charge_toggle
+    {
+        out.push(b'L');
+        out.push((m.real_op_auto_charge[0] as u8) | ((m.real_op_auto_charge[1] as u8) << 1));
     }
     if m.dimming_counter != crate::DimmingCounterMode::TimingGuard
         && crate::capabilities::for_game(&m.game).dimming_counter_toggle
@@ -287,9 +294,11 @@ pub fn read_match(content: &Content, bytes: &[u8]) -> Result<Match, String> {
     let mut cs_prob_fix = crate::CsProbFix::NONE;
     let mut all_guard_disabled = false;
     let mut dark_cut_in_fix = false;
-    let mut cut_in_enabled = false;
+    // Untagged EXE1 recordings predate the toggle and always allowed cut-ins.
+    let mut cut_in_enabled = crate::capabilities::for_game(content.game()).legacy_cut_in;
     let mut prism_flash = false;
     let mut balloon_999 = false;
+    let mut real_op_auto_charge = [false, false];
     let mut dimming_counter = crate::DimmingCounterMode::TimingGuard;
     let mut stage_weight_class = crate::StageWeightClass::TriBattle;
     let mut foldrbak_once = false;
@@ -307,6 +316,7 @@ pub fn read_match(content: &Content, bytes: &[u8]) -> Result<Match, String> {
     let mut seen_cut_in = false;
     let mut seen_prism_flash = false;
     let mut seen_balloon_999 = false;
+    let mut seen_real_op_auto_charge = false;
     let mut seen_dimming_counter = false;
     let mut seen_stage_weight_class = false;
     let mut seen_foldrbak_once = false;
@@ -391,6 +401,15 @@ pub fn read_match(content: &Content, bytes: &[u8]) -> Result<Match, String> {
                 seen_balloon_999 = true;
                 at += 2;
             }
+            b'L' if !seen_real_op_auto_charge => {
+                if !crate::capabilities::for_game(content.game()).real_op_auto_charge_toggle {
+                    return Err(format!("auto charge option is not supported for {}", content.game()));
+                }
+                let bits = bytes[at + 1];
+                real_op_auto_charge = [(bits & 1) != 0, (bits & 2) != 0];
+                seen_real_op_auto_charge = true;
+                at += 2;
+            }
             b'T' if !seen_dimming_counter => {
                 if !crate::capabilities::for_game(content.game()).dimming_counter_toggle {
                     return Err(format!("dimming counter option is not supported for {}", content.game()));
@@ -454,7 +473,7 @@ pub fn read_match(content: &Content, bytes: &[u8]) -> Result<Match, String> {
         }
     }
     finished(bytes, at)?;
-    Ok(Match { game: content.game().to_string(), seed: Some(seed), rounds, sides, backgrounds: crate::BackgroundPick::Game, custom_screen_time, random_battle, abd_mode, abd_chip_cap, cs_prob_fix, all_guard_disabled, dark_cut_in_fix, cut_in_enabled, prism_flash, balloon_999, dimming_counter, stage_weight_class, foldrbak_once, pa_limit, sun_enabled, ds_shout_enabled, ds_shout_max_only, tournament_intro })
+    Ok(Match { game: content.game().to_string(), seed: Some(seed), rounds, sides, backgrounds: crate::BackgroundPick::Game, custom_screen_time, random_battle, abd_mode, abd_chip_cap, cs_prob_fix, all_guard_disabled, dark_cut_in_fix, cut_in_enabled, prism_flash, balloon_999, real_op_auto_charge, dimming_counter, stage_weight_class, foldrbak_once, pa_limit, sun_enabled, ds_shout_enabled, ds_shout_max_only, tournament_intro })
 }
 
 
@@ -861,6 +880,23 @@ mod tests {
     }
 
     #[test]
+    fn exe1_cut_in_defaults_off_but_untagged_recordings_keep_it_on() {
+        use saito_battle::setup::effects;
+        let c = crate::testing::exe1_content();
+        let mut m = crate::pick::live(&c, "exe1", 19, None).unwrap();
+        assert!(!m.cut_in_enabled);
+        let off = match_bytes(&c, &m).unwrap();
+        let legacy = off.strip_suffix(&[b'U', 0]).unwrap();
+        assert_ne!(read_match(&c, &off).unwrap().round(&c, 19).settings.effects & effects::NO_CUT_IN, 0);
+        m.cut_in_enabled = true;
+        let on = match_bytes(&c, &m).unwrap();
+        assert_eq!(on, legacy);
+        let back = read_match(&c, legacy).unwrap();
+        assert!(back.cut_in_enabled);
+        assert_eq!(back.round(&c, 19).settings.effects & effects::NO_CUT_IN, 0);
+    }
+
+    #[test]
     fn exe2_cut_in_toggle_roundtrip_and_effects() {
         use saito_battle::setup::effects;
 
@@ -889,7 +925,7 @@ mod tests {
             "EXE2 Cut-In clears NO_CUT_IN"
         );
 
-        // Non-EXE2 games reject the `b'U'` cut-in trailer tag.
+        // Games without the toggle reject the `b'U'` cut-in trailer tag.
         let exe6 = crate::testing::exe6_content();
         let live6 = crate::pick::live(&exe6, "exe6", 5, None).unwrap();
         let mut bad6 = match_bytes(&exe6, &live6).unwrap();
@@ -998,6 +1034,36 @@ mod tests {
         let mut bad = match_bytes(&exe6, &live6).unwrap();
         bad.extend_from_slice(&[b'W', 1]);
         assert!(read_match(&exe6, &bad).is_err(), "EXE6 must reject stage weight class tag");
+    }
+
+    #[test]
+    fn exe45_real_op_auto_charge_roundtrips_and_sets_effect_bit() {
+        use saito_battle::setup::effects::{REAL_OP_AUTO_CHARGE_P1, REAL_OP_AUTO_CHARGE_P2};
+
+        let exe45 = crate::testing::exe45_content();
+        let live45 = crate::pick::live(&exe45, "exe45", 11, None).unwrap();
+        assert_eq!(live45.real_op_auto_charge, [false, false]);
+        let base = match_bytes(&exe45, &live45).unwrap();
+        let base_fx = read_match(&exe45, &base).unwrap().round(&exe45, 11).settings.effects;
+        assert_eq!(base_fx & (REAL_OP_AUTO_CHARGE_P1 | REAL_OP_AUTO_CHARGE_P2), 0);
+
+        for flags in [[true, false], [false, true], [true, true]] {
+            let mut m = live45.clone();
+            m.real_op_auto_charge = flags;
+            let bytes = match_bytes(&exe45, &m).unwrap();
+            assert_eq!(bytes.len(), base.len() + 2, "Auto Charge {flags:?} appends b'L' + mask trailer");
+            let back = read_match(&exe45, &bytes).unwrap();
+            assert_eq!(back.real_op_auto_charge, flags);
+            let fx = back.round(&exe45, 11).settings.effects;
+            assert_eq!(fx & REAL_OP_AUTO_CHARGE_P1 != 0, flags[0]);
+            assert_eq!(fx & REAL_OP_AUTO_CHARGE_P2 != 0, flags[1]);
+        }
+
+        let exe6 = crate::testing::exe6_content();
+        let live6 = crate::pick::live(&exe6, "exe6", 5, None).unwrap();
+        let mut bad = match_bytes(&exe6, &live6).unwrap();
+        bad.extend_from_slice(&[b'L', 1]);
+        assert!(read_match(&exe6, &bad).is_err(), "EXE6 must reject EXE4.5 auto charge tag");
     }
 
     /// Where fact `name` of a side starts in its compact form: the bytes of

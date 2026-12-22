@@ -322,8 +322,8 @@ msgstr "隐藏梦之灵数字（EXE4-5）"
 msgid "Dark buster arm (EXE5)"
 msgstr "恶洛克人手炮同步配色（EXE5）"
 
-msgid "Deletion firework (EXE1 / OSS)"
-msgstr "玩家击破烟花（EXE1 / OSS）"
+msgid "Deletion firework (EXE1 / EXEOSS)"
+msgstr "玩家击破烟花（EXE1 / EXEOSS）"
 
 msgctxt "deletion firework"
 msgid "Original"
@@ -409,8 +409,8 @@ msgstr "场次"
 msgid "BGM"
 msgstr "BGM"
 
-msgid "Matches GBA link battle rules (random link battle stage background and default link battle BGM)."
-msgstr "与 GBA 原作联机对战设定保持一致（原作随机背景与默认对战 BGM）。"
+msgid "Each round uses a link battle background and a random arrangement of its theme."
+msgstr "每局使用原作联机背景，随机播放该背景配乐的一个版本。"
 
 msgid "Every round picks a random background from the full pool and a random battle BGM."
 msgstr "参考 SoundMod：每局独立从全背景池随机抽取背景，并从对战音乐池随机抽取 BGM。"
@@ -729,8 +729,8 @@ msgstr "开启（合集）"
 msgid "Balloon 999: {}"
 msgstr "气球叠999：{}"
 
-msgid "Opponent colors (EXE1 / OSS)"
-msgstr "对手配色（EXE1 / OSS）"
+msgid "Opponent colors (EXE1 / EXEOSS)"
+msgstr "对手配色（EXE1 / EXEOSS）"
 
 msgctxt "opponent colors"
 msgid "Original"
@@ -756,3 +756,9 @@ msgstr "居中"
 msgctxt "chip names"
 msgid "Left"
 msgstr "左对齐"
+
+msgid "Auto Charge: {}"
+msgstr "自动连蓄：{}"
+
+msgid "My Auto Charge: {}"
+msgstr "我的自动连蓄：{}"

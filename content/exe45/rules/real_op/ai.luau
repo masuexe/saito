@@ -7,7 +7,9 @@
 
 local warning = require("../../navis/warning")
 local jump = require("../../navis/jump")
+local roster = require("../../navis/roster")
 local skills = require("../../navis/skills")
+local exelib_panels = require("@exelib/panels")
 local panels = require("@exelib/auto_battle/panels")
 local place = require("../auto_battle/place")
 
@@ -17,6 +19,19 @@ local operation = require("../operation")
 local ai = {}
 
 local GAUGE_MAX = 0x4000
+-- Saito EXE4.5 per-side battle effect bits (`setup::effects::REAL_OP_AUTO_CHARGE_P1` / `_P2`).
+local REAL_OP_AUTO_CHARGE_P1 = 0x0000_0040
+local REAL_OP_AUTO_CHARGE_P2 = 0x0000_0020
+-- Non-attack / dimming commands that must always drop stance after firing even
+-- when Auto Charge is enabled.
+local AUTO_CHARGE_EXCLUDED: { [string]: boolean } = {
+    guard = true,
+    barrier = true,
+    shadow = true,
+    suction = true,
+    fan = true,
+    polter = true,
+}
 
 -- BR4J `0x080B8A26`: after 5 failed chip positioning cycles, force-fire on the next idle tick.
 local MAX_PLACE_RETRIES = 5
@@ -121,24 +136,14 @@ local function safe_step_condition(navi: Object): (number, number)
     return req, forbid
 end
 
--- BR4J `0x080255E8`: panel has an enemy attack or enemy body (plus standing on active Lava/Poison hazard).
-local function panel_threatened(navi: Object, x: number, y: number, check_floor_hazard: boolean): boolean
+-- BR4J `0x080255E8`: panel has an enemy attack, enemy body, or enemy warning.
+-- Does not test floor hazards (poison/lava); only `safe_step_condition` (`0x08025AAC`) excludes lava when stepping.
+local function panel_threatened(navi: Object, x: number, y: number): boolean
     if not field.valid(x, y) then
         return false
     end
     local side = bit32.band(navi.alliance, 1)
-    if bit32.band(field.flags(x, y), ENEMY_THREAT[side]) ~= 0 or warning.warned(x, y, side) then
-        return true
-    end
-    if check_floor_hazard and not navi:status("float_shoe") then
-        local p = field.panel(x, y)
-        if p ~= nil then
-            if p.kind == "poison" or (p.kind == "lava" and navi.element ~= ELEMENT_FIRE) then
-                return true
-            end
-        end
-    end
-    return false
+    return bit32.band(field.flags(x, y), ENEMY_THREAT[side]) ~= 0 or warning.warned(x, y, side)
 end
 
 -- BR4J `0x080255C0`: the panel 1 column ahead of `(x, y)` has an enemy attack.
@@ -326,8 +331,14 @@ local function fire(side: number, navi: Object, s: State, action: string)
     end
     clear_charge(navi)
     -- 080283D4: command return r0 clears both buttons via 080284BC.
-    -- Only the busters and Guts Machine Gun return zero.
-    if spec.move ~= "buster" and spec.move ~= "machine" then
+    -- Only the busters and Guts Machine Gun return zero. Under Saito's optional
+    -- EXE4.5 Auto Charge rule, attack charge commands also keep stance active
+    -- for the enabled side(s).
+    local auto_charge_bit = if side == 0 then REAL_OP_AUTO_CHARGE_P1 else REAL_OP_AUTO_CHARGE_P2
+    local keep_stance = spec.move == "buster"
+        or spec.move == "machine"
+        or (bit32.btest(battle.effects(), auto_charge_bit) and not AUTO_CHARGE_EXCLUDED[spec.move])
+    if not keep_stance then
         s.stance = 0
     end
 end
@@ -336,7 +347,7 @@ end
 local function run_default_ai(navi: Object, target: Object, distance: number, s: State)
     local aim_x, aim_y = cannon_aim(navi, target, math.max(1, distance))
     if navi.panel_x == aim_x and navi.panel_y == aim_y then
-        if panel_threatened(navi, navi.panel_x, navi.panel_y, true) then
+        if panel_threatened(navi, navi.panel_x, navi.panel_y) then
             if dodge_4dir(navi, s) then
                 return
             end
@@ -347,7 +358,7 @@ local function run_default_ai(navi: Object, target: Object, distance: number, s:
         return
     end
 
-    if not panel_threatened(navi, aim_x, aim_y, false) then
+    if not panel_threatened(navi, aim_x, aim_y) then
         if not front_threatened(navi, aim_x, aim_y) then
             if step_toward(navi, s, aim_x, aim_y) then
                 s.attack_stuck = 0
@@ -365,7 +376,7 @@ local function run_default_ai(navi: Object, target: Object, distance: number, s:
         end
     end
 
-    if panel_threatened(navi, navi.panel_x, navi.panel_y, true) then
+    if panel_threatened(navi, navi.panel_x, navi.panel_y) then
         dodge_4dir(navi, s)
     end
 end
@@ -382,7 +393,7 @@ local function run_attack_ai(navi: Object, target: Object, distance: number, s: 
     end
     local aim_x, aim_y = cannon_aim(navi, target, math.max(1, distance))
     if navi.panel_x == aim_x and navi.panel_y == aim_y then
-        if panel_threatened(navi, navi.panel_x, navi.panel_y, true) then
+        if panel_threatened(navi, navi.panel_x, navi.panel_y) then
             if dodge_4dir(navi, s) then
                 return
             end
@@ -395,7 +406,7 @@ local function run_attack_ai(navi: Object, target: Object, distance: number, s: 
             schedule_attack(s, ready)
             return
         end
-    elseif not panel_threatened(navi, aim_x, aim_y, false) then
+    elseif not panel_threatened(navi, aim_x, aim_y) then
         if not front_threatened(navi, aim_x, aim_y) then
             if step_toward(navi, s, aim_x, aim_y) then
                 s.attack_stuck = 0
@@ -419,15 +430,61 @@ local function run_attack_ai(navi: Object, target: Object, distance: number, s: 
         end
     end
 
-    if panel_threatened(navi, navi.panel_x, navi.panel_y, true) then
-        if dodge_4dir(navi, s) then
-            return
-        end
-    end
-
     if enemy_ahead_in_row(navi) then
         schedule_attack(s, ready)
     end
+end
+
+-- BR4J 0x08024B94 (`GetCommandPause` 0x08024B78): per-navi base recovery lag
+-- indexed by NaviStats +0x23 (0..=22), added to `(rng_positive() & 7)`.
+local COMMAND_PAUSE: { number } = {
+    12, 5, 30, 10, 5, 15, 20, 3, 20, 30, 30, 10, 40, 40, 40, 4, 8, 30, 16, 4, 16, 16, 8,
+}
+
+local function command_pause(navi: Object): number
+    local id = battle.navi(navi.alliance).navi.id
+    local row = roster[id]
+    local base = if row then COMMAND_PAUSE[row.index + 1] or 12 else 12
+    return base + bit32.band(battle.rng_positive(), 7)
+end
+
+-- BR4J 0x08024BAC + 0x08024B78: direct move used by operated modes with
+-- per-navi command pause as movement end lag. Always consumes `command_pause`
+-- when called (matching BR4J calling 0x08024B78 before 0x08024BAC).
+local function mode_move(navi: Object, tx: number, ty: number)
+    local lag = command_pause(navi)
+    if tx ~= 0 and navi:can_move() then
+        jump.start(navi, tx, ty, lag)
+    end
+end
+
+-- BR4J 0x08027C86: pick a random walkable panel in `row` meeting `step_condition`.
+-- Draws RNG unconditionally whenever `n > 0` (matching 0x08027C94).
+local function random_walkable_in_row(navi: Object, row: number): (number, number)
+    local req, forbid = panels.step_condition(navi)
+    local found: { number } = {}
+    for x = 1, 6 do
+        if field.check(x, row, req, forbid) then
+            found[#found + 1] = x
+        end
+    end
+    local n = #found
+    if n == 0 then
+        return 0, 0
+    end
+    local pick = (battle.rng_positive() % n) + 1
+    return found[pick], row
+end
+
+local function fire_mode_weapon(navi: Object, weapon: Chip, damage: number?, hit_param: number?)
+    navi:load_chip_attack(weapon)
+    if damage ~= nil then
+        navi.attack_damage = damage
+    end
+    if hit_param ~= nil then
+        navi.hit_param = hit_param
+    end
+    navi:start_chip_attack(weapon, 2)
 end
 
 -- BR4J 0x08027BBC..0x08027F50. These actions use a fresh attack
@@ -453,34 +510,114 @@ local function run_mode(side: number, navi: Object, s: State, mode: Chip)
         if step_toward(navi, s, navi.panel_x - panels.enemy_direction(navi), navi.panel_y) or dodge_vertical(navi, s) then
             s.ai_wait += 12
         end
-    elseif target.panel_y ~= navi.panel_y then
-        if step_toward(navi, s, navi.panel_x, target.panel_y) then
-            s.ai_wait += 12
+        return
+    end
+
+    if mode == chips.cannonmode then
+        -- BR4J 0x08027BBC: state 0 aligns to target row (direct move, mode_sub = 4)
+        -- or fires Cannon if already aligned / no walkable panel exists; state 4 fires Cannon.
+        if op.mode_sub == 4 then
+            op.mode_sub = 0
+            fire_mode_weapon(navi, chips.cannon, nil, nil)
+            return
+        end
+        if target.panel_y == navi.panel_y then
+            fire_mode_weapon(navi, chips.cannon, nil, nil)
+            return
+        end
+        local tx, ty = random_walkable_in_row(navi, target.panel_y)
+        if tx == 0 then
+            tx, ty = panels.random_own(navi)
+        end
+        if tx == 0 then
+            fire_mode_weapon(navi, chips.cannon, nil, nil)
+        else
+            op.mode_sub = 4
+            mode_move(navi, tx, ty)
+        end
+    elseif mode == chips.ballmode then
+        -- BR4J 0x08027CAC: state 0 fires CannonBall when 3 panels behind target in same row;
+        -- else moves directly to (target.x - 3*dir, target.y) if walkable (staying in state 0),
+        -- or falls back to a random own panel with mode_sub = 4; state 4 fires CannonBall.
+        if op.mode_sub == 4 then
+            op.mode_sub = 0
+            fire_mode_weapon(navi, chips.ball, 100, 30)
+            return
+        end
+        local dir = panels.enemy_direction(navi)
+        if navi.panel_x + 3 * dir == target.panel_x and navi.panel_y == target.panel_y then
+            fire_mode_weapon(navi, chips.ball, 100, 30)
+            return
+        end
+        local req, forbid = panels.step_condition(navi)
+        local want_x, want_y = target.panel_x - 3 * dir, target.panel_y
+        if field.valid(want_x, want_y) and field.check(want_x, want_y, req, forbid) then
+            mode_move(navi, want_x, want_y)
+            return
+        end
+        op.mode_sub = 4
+        local rx, ry = panels.random_own(navi)
+        if rx ~= 0 then
+            mode_move(navi, rx, ry)
         end
     else
-        local weapon = if mode == chips.cannonmode then chips.cannon elseif mode == chips.ballmode then chips.ball else chips.longswrd
-        navi:load_chip_attack(weapon)
-        if weapon == chips.ball then
-            navi.attack_damage = 100
-            navi.hit_param = 30
-        elseif weapon == chips.longswrd then
-            navi.hit_param = 20
+        -- BR4J 0x08027DA8 (SwordMode): state 0 fires LongSwrd (hit_param 20) when on the
+        -- front-most own panel in target's row; else moves directly to the front-most walkable
+        -- panel in target's row (`closest_in_row`) or fallback own panel with mode_sub = 4;
+        -- state 4 fires LongSwrd (hit_param 30).
+        if op.mode_sub == 4 then
+            op.mode_sub = 0
+            fire_mode_weapon(navi, chips.longswrd, nil, 30)
+            return
         end
-        navi:start_chip_attack(weapon, 2)
+        local dir = panels.enemy_direction(navi)
+        local ahead = field.panel(navi.panel_x + dir, navi.panel_y)
+        local at_front = ahead == nil or ahead.alliance ~= navi.alliance
+        if navi.panel_y == target.panel_y and at_front then
+            fire_mode_weapon(navi, chips.longswrd, nil, 20)
+            return
+        end
+        local req, forbid = panels.step_condition(navi)
+        local tx = exelib_panels.closest_in_row(navi.alliance, target.panel_y, req, forbid)
+        local ty = target.panel_y
+        if tx == 0 then
+            tx, ty = panels.random_own(navi)
+        end
+        if tx == 0 then
+            fire_mode_weapon(navi, chips.longswrd, nil, 20)
+        else
+            op.mode_sub = 4
+            mode_move(navi, tx, ty)
+        end
     end
 end
 
--- Marking (0x080B85A8) seeks the front first, then the opponent's row.
+-- BR4J 0x0800AB1C: count panels in column `col` owned by `side`.
+local function column_owned_count(col: number, side: number): number
+    local n = 0
+    for y = 1, 3 do
+        local p = field.panel(col, y)
+        if p ~= nil and p.alliance == side then
+            n += 1
+        end
+    end
+    return n
+end
+
+-- Marking (0x080B85A8) seeks a forward step when the entire next column is owned,
+-- then the opponent's row, and fires the bound command when aligned.
 local function mark(side: number, navi: Object, s: State, action: string?)
     local enemy = battle.player(1 - side)
     if enemy == nil then
         return
     end
-    if step_toward(navi, s, navi.panel_x + panels.enemy_direction(navi), navi.panel_y)
-        or step_toward(navi, s, navi.panel_x, enemy.panel_y) then
+    local next_x = navi.panel_x + panels.enemy_direction(navi)
+    if column_owned_count(next_x, navi.alliance) >= 3 and step_toward(navi, s, next_x, navi.panel_y) then
         s.ai_wait += 12
     elseif navi.panel_y == enemy.panel_y then
         fire(side, navi, s, action or "buster")
+    elseif step_toward(navi, s, navi.panel_x, enemy.panel_y) then
+        s.ai_wait += 12
     end
 end
 

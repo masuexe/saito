@@ -1,47 +1,46 @@
-# EXE3's battle backgrounds: the default stage background, the 8 NetBattle backgrounds from 0x0803EAB0
+# EXE3's battle backgrounds (A6BE 0x08004E2A): the default stage background, the 8 NetBattle backgrounds from 0x0803EAB0
 # ([0, 4, 5, 6, 23, 16, 2, 10]), and each background's battle music.
 
 stage = "acdc-net"
 
 link_battle = [
     "acdc-net",
-    "sci-lab-net",
-    "yoka-net",
-    "beach-net",
-    "secret-area",
+    "principals-pc",
+    "zoo-comp",
+    "hospital-comp",
+    "hadess-isle",
     "undernet",
     "lan-hp",
-    "hospital-comp",
+    "comp",
 ]
 
 [backgrounds]
 acdc-net = { music = "virus-battle" }
-acdc-net-dark = { music = "virus-battle" }
+acdc-square = { music = "virus-battle" }
 lan-hp = { music = "virus-battle" }
-school-comp = { music = "virus-battle" }
+yais-hp = { music = "virus-battle" }
+principals-pc = { music = "virus-battle" }
+zoo-comp = { music = "virus-battle" }
+hospital-comp = { music = "virus-battle" }
+tamakos-hp = { music = "virus-battle" }
+dexs-hp = { music = "virus-battle" }
+hospital-comp-2 = { music = "virus-battle" }
+comp = { music = "virus-battle" }
+breeder-comp-1 = { music = "virus-battle" }
+breeder-comp-2 = { music = "virus-battle" }
 sci-lab-net = { music = "virus-battle" }
+mayls-hp = { music = "virus-battle" }
+undernet = { music = "virus-battle" }
+www-comp-1 = { music = "boss-battle" }
+www-comp-2 = { music = "boss-battle" }
+www-comp-3 = { music = "boss-battle" }
+www-comp-4 = { music = "boss-battle" }
+alpha-core = { music = "final-battle" }
+secret-area = { music = "boss-battle" }
+hadess-isle = { music = "tournament-battle" }
 yoka-net = { music = "virus-battle" }
 beach-net = { music = "virus-battle" }
-zoo-comp = { music = "virus-battle" }
-inn-comp = { music = "virus-battle" }
-yoka-net-alt = { music = "virus-battle" }
-hospital-comp = { music = "virus-battle" }
-n1-grand-prix = { music = "tournament-battle" }
-n1-grand-prix-alt = { music = "tournament-battle" }
-hadess-isle = { music = "boss-battle" }
-hadess-isle-alt = { music = "boss-battle" }
-www-comp = { music = "boss-battle" }
-undernet = { music = "virus-battle" }
-undernet-1 = { music = "virus-battle" }
-undernet-2 = { music = "virus-battle" }
-undernet-3 = { music = "virus-battle" }
-undernet-4 = { music = "virus-battle" }
-alpha-core = { music = "final-battle" }
-alpha-final = { music = "final-battle" }
-secret-area = { music = "boss-battle" }
-generic-comp = { music = "virus-battle" }
-serenade-area = { music = "boss-battle" }
-yoka-net-2 = { music = "virus-battle" }
-yoka-net-3 = { music = "virus-battle" }
-yoka-net-4 = { music = "virus-battle" }
+zoo-comp-2 = { music = "virus-battle" }
+zoo-comp-3 = { music = "virus-battle" }
+zoo-comp-4 = { music = "virus-battle" }
 alpha-core-fast = { music = "final-battle" }

@@ -77,7 +77,11 @@ pub(super) fn can_back(st: &TacticsSideState) -> bool {
         | TacticsPhase::ChipInfo { .. }
         | TacticsPhase::OpponentPrompt { .. }
         | TacticsPhase::RunMessage { .. } => true,
-        TacticsPhase::Opening { .. } | TacticsPhase::Closing { .. } | TacticsPhase::Waiting => false,
+        TacticsPhase::PromptOpening
+        | TacticsPhase::PromptClosing { .. }
+        | TacticsPhase::Opening { .. }
+        | TacticsPhase::Closing { .. }
+        | TacticsPhase::Waiting => false,
     }
 }
 
@@ -144,6 +148,15 @@ impl Input {
     pub(super) fn prompt_preview(&self) -> Option<u8> {
         match self.request?.action {
             Action::Choice(Choice::OpponentPrompt(c)) => Some(c),
+            _ => None,
+        }
+    }
+
+    /// The local inspected chip card jumps directly to the clicked slot while
+    /// `R` + `LEFT`/`RIGHT` catches up, avoiding a flash of slot 0.
+    pub(super) fn chip_preview(&self) -> Option<u8> {
+        match self.request?.action {
+            Action::Choice(Choice::Chip(slot)) => Some(slot),
             _ => None,
         }
     }

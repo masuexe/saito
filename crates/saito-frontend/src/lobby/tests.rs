@@ -1653,6 +1653,50 @@ fn exe3_dimming_counter_syncs_in_lobby_and_propagates_effects() {
 }
 
 #[test]
+fn exe1_cut_in_syncs_in_lobby_and_propagates_effects() {
+    let c = saito_match::testing::exe1_content();
+    let rules = Arc::new(Rulesets::of(&c, "exe1").unwrap());
+    let base = Settings::new("exe1", TRIPLE_BATTLE, rules.presets[0].clone());
+    assert!(!base.cut_in_enabled);
+    let side = saito_match::build::Builds::of(&c, "exe1").unwrap().new_build(&c, "").unwrap();
+    let mut lobbies = [
+        Lobby::new(Role::Host, &c, rules.clone(), base.clone(), side.clone(), 111, Duration::from_secs(10)),
+        Lobby::new(Role::Join, &c, rules, base, side, 222, Duration::from_secs(10)),
+    ];
+    let off = lobbies[0].settings().to_bytes(&c);
+    let legacy = off.strip_suffix(&[0x60]).unwrap();
+    let now = Instant::now();
+    for lobby in &mut lobbies {
+        lobby.wait_on_content(true);
+    }
+    lobbies[1].compat.backgrounds ^= 1;
+    run(&mut lobbies, now, 10, &mut |_, _| {});
+    assert_eq!(lobbies[0].their_backgrounds(), Some(lobbies[1].compat.backgrounds));
+    assert_eq!(lobbies[1].their_backgrounds(), Some(lobbies[0].compat.backgrounds));
+    lobbies[1].compat.backgrounds ^= 1;
+    run(&mut lobbies, now, 10, &mut |_, _| {});
+    assert!(!lobbies[1].settings().cut_in_enabled);
+    for enabled in [true, false, true] {
+        assert!(!lobbies[1].set_cut_in_enabled(enabled));
+        assert!(lobbies[0].set_cut_in_enabled(enabled));
+        run(&mut lobbies, now, 4, &mut |_, _| {});
+        assert_eq!(lobbies[1].settings().cut_in_enabled, enabled);
+        if enabled {
+            assert_eq!(lobbies[1].settings().to_bytes(&c), legacy);
+        }
+    }
+    for lobby in &mut lobbies {
+        assert!(lobby.set_ready(true));
+    }
+    run(&mut lobbies, now, 20, &mut |_, _| {});
+    load(&mut lobbies, now);
+    for lobby in &mut lobbies {
+        let agreed = started(lobby, now);
+        assert_eq!(agreed.set.start().setup.settings.effects & saito_battle::setup::effects::NO_CUT_IN, 0);
+    }
+}
+
+#[test]
 fn exe2_cut_in_syncs_in_lobby_and_propagates_effects() {
     use saito_battle::setup::effects;
 
@@ -1864,6 +1908,113 @@ fn tournament_intro_syncs_in_lobby_and_binary_across_all_games() {
     let agreed = [0, 1].map(|i| started(&mut lobbies[i], now));
     assert_eq!(agreed[0].m.tournament_intro, TournamentIntroMode::On);
     assert_eq!(agreed[1].m.tournament_intro, TournamentIntroMode::On);
+}
+
+#[test]
+fn exe45_real_op_auto_charge_syncs_in_lobby_and_rejects_other_games() {
+    use saito_battle::setup::effects;
+
+    let exe45 = saito_match::testing::exe45_content();
+    let rules45 = Arc::new(Rulesets::of(&exe45, "exe45").unwrap());
+    let builds45 = saito_match::build::Builds::of(&exe45, "exe45").unwrap();
+    let side45 = builds45.new_build(&exe45, "").unwrap();
+    let base = Settings::new("exe45", TRIPLE_BATTLE, rules45.presets[0].clone());
+    assert!(!base.real_op_auto_charge);
+    let base_bytes = base.to_bytes(&exe45);
+
+    let mut host = base.clone();
+    host.real_op_auto_charge = true;
+    let bytes = host.to_bytes(&exe45);
+    assert_eq!(bytes.len(), base_bytes.len() + 1, "Auto Charge Allowed appends 0x61 tag");
+    let decoded = Settings::from_bytes(&exe45, &rules45, &bytes).unwrap();
+    assert!(decoded.real_op_auto_charge);
+    assert_eq!(decoded, host);
+
+    // Asymmetric per-player choice: room allows Auto Charge, only P1 enables it while P2 keeps it off,
+    // then P2-only, then both, and when room disallows it neither gets it.
+    let now = Instant::now();
+    for (allow, p1, p2) in [(true, true, false), (true, false, true), (true, true, true), (false, true, true)] {
+        let mut host_s = base.clone();
+        host_s.real_op_auto_charge = allow;
+        let mut lobbies = [
+            Lobby::new(Role::Host, &exe45, rules45.clone(), host_s, side45.clone(), 101, Duration::from_secs(10)),
+            Lobby::new(Role::Join, &exe45, rules45.clone(), base.clone(), side45.clone(), 202, Duration::from_secs(10)),
+        ];
+        lobbies[0].set_auto_charge_active(p1);
+        lobbies[1].set_auto_charge_active(p2);
+        run(&mut lobbies, now, 6, &mut |_, _| {});
+        assert_eq!(lobbies[1].settings().real_op_auto_charge, allow);
+        assert!(!lobbies[1].set_real_op_auto_charge(!allow), "joiner cannot toggle room auto charge permission");
+        assert_eq!(lobbies[0].my_auto_charge_active(), allow && p1);
+        assert_eq!(lobbies[0].their_auto_charge_active(), allow && p2);
+        assert_eq!(lobbies[1].my_auto_charge_active(), allow && p2);
+        assert_eq!(lobbies[1].their_auto_charge_active(), allow && p1);
+        assert!(lobbies[0].set_ready(true));
+        assert!(lobbies[1].set_ready(true));
+        run(&mut lobbies, now, 20, &mut |_, _| {});
+        load(&mut lobbies, now);
+        let agreed = [0, 1].map(|i| started(&mut lobbies[i], now));
+        let expected = [allow && p1, allow && p2];
+        for a in &agreed {
+            assert_eq!(a.m.real_op_auto_charge, expected);
+            let fx = a.set.start().setup.settings.effects;
+            assert_eq!(fx & effects::REAL_OP_AUTO_CHARGE_P1 != 0, expected[0]);
+            assert_eq!(fx & effects::REAL_OP_AUTO_CHARGE_P2 != 0, expected[1]);
+        }
+    }
+
+    // Joiner with locally remembered `real_op_auto_charge = true` must probe without 0x61 or
+    // trailing auto-charge byte before hearing the host (so older hosts do not reject it), and
+    // must still cleanly adopt both a legacy host (Off) and a new host (Allowed).
+    for host_allow in [false, true] {
+        let mut host_s = base.clone();
+        host_s.real_op_auto_charge = host_allow;
+        let mut join_s = base.clone();
+        join_s.real_op_auto_charge = true;
+        let mut host = Lobby::new(Role::Host, &exe45, rules45.clone(), host_s, side45.clone(), 31, Duration::from_secs(10));
+        let mut join = Lobby::new(Role::Join, &exe45, rules45.clone(), join_s, side45.clone(), 32, Duration::from_secs(10));
+        join.set_auto_charge_active(true);
+        assert!(matches!(join.poll(now), Status::Pending));
+        let probe = join.outgoing().into_iter().next().expect("joiner emits initial probe");
+        // Verify the probe's embedded settings blob matches untagged `base_bytes` (no 0x61) and
+        // has no trailing auto-charge byte.
+        let mut r = Reader::new(&probe[1..]);
+        let _compat = Compat::new(&exe45, Role::Join).read(&mut r).unwrap();
+        let _rev: u32 = r.get().unwrap();
+        let probe_ready: bool = r.get().unwrap();
+        let _stamp: u32 = r.get().unwrap();
+        let probe_settings = r.bytes().unwrap();
+        let _name: String = r.get().unwrap();
+        let _clock: u32 = r.get().unwrap();
+        let has_their_clock: bool = r.get().unwrap();
+        assert!(!probe_ready, "probe must never declare ready");
+        assert_eq!(probe_settings, base_bytes.as_slice(), "probe must omit 0x61 before hearing host");
+        assert!(!has_their_clock);
+        r.finish().expect("probe must omit trailing modern/auto-charge bytes before hearing host");
+
+        // Feed probe to host, then run full handshake to completion.
+        host.receive(now, &probe);
+        let mut lobbies = [host, join];
+        run(&mut lobbies, now, 10, &mut |_, _| {});
+        assert_eq!(lobbies[1].settings().real_op_auto_charge, host_allow);
+        assert_eq!(lobbies[1].my_auto_charge_active(), host_allow);
+        assert_eq!(lobbies[0].their_auto_charge_active(), host_allow);
+        assert!(lobbies[0].set_ready(true) && lobbies[1].set_ready(true));
+        run(&mut lobbies, now, 20, &mut |_, _| {});
+        load(&mut lobbies, now);
+        let agreed = [0, 1].map(|i| started(&mut lobbies[i], now));
+        for a in &agreed {
+            assert_eq!(a.m.real_op_auto_charge, [false, host_allow]);
+        }
+    }
+
+    // Non-EXE4.5 rejects 0x61 tag.
+    let exe6 = saito_match::testing::exe6_content();
+    let rules6 = Arc::new(Rulesets::of(&exe6, "exe6").unwrap());
+    let base6 = Settings::new("exe6", TRIPLE_BATTLE, rules6.presets[0].clone());
+    let mut bad6 = base6.to_bytes(&exe6);
+    bad6.push(0x61);
+    assert!(Settings::from_bytes(&exe6, &rules6, &bad6).is_err(), "EXE6 must reject 0x61 tag");
 }
 
 /// S-213 & S-222: lobby wire codec round-trips custom Regular MB, EXE6 Tag MB, and EXE5 Dark chip limits.

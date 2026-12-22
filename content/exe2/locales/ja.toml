@@ -309,7 +309,7 @@ language = "ja"
 "darkness" = { name = "ダークメシア", long_name = "ダークメシア", description = "やみのせかいの\nさいきょうタッグ!\nダブルれんぞく攻撃!" }
 
 [backgrounds]
-"comp" = { name = "電脳" }
+"den-area" = { name = "デンサンエリア" }
 "gas-comp" = { name = "ガスゆわかしきの電脳" }
 "bomb-comp" = { name = "ばくだんの電脳" }
 "mother-comp" = { name = "マザーコンピューターの電脳" }
@@ -320,26 +320,26 @@ language = "ja"
 "airplane-comp" = { name = "ひこうきの電脳" }
 "lans-hp" = { name = "熱斗のHP" }
 "mayls-hp" = { name = "メイルのHP" }
-"yais-hp" = { name = "やいとのHP" }
 "dexs-hp" = { name = "デカオのHP" }
+"yais-hp" = { name = "やいとのHP" }
 "ribittas-comp" = { name = "中継車の電脳" }
-"stereo-comp" = { name = "ステレオの電脳" }
-"vase-comp" = { name = "ツボの電脳" }
-"official-square" = { name = "オフィシャルスクエア" }
-"official-comp" = { name = "オフィシャルの電脳" }
-"den-area" = { name = "デンサンエリア" }
-"koto-area" = { name = "コトブキエリア" }
-"koto-undernet" = { name = "コトブキウラ" }
-"yumland-area" = { name = "アジーナエリア" }
-"netopia-area" = { name = "アメロッパエリア" }
-"undernet" = { name = "ウラインターネット" }
-"netopia-square" = { name = "アメロッパスクエア" }
+"stereo-comp" = { name = "ラジカセの電脳" }
+"millions-bag" = { name = "ミリオンズのカバン" }
+"comp" = { name = "電脳" }
 "den-square" = { name = "デンサンスクエア" }
+"koto-area" = { name = "コトブキエリア" }
+"koto-square" = { name = "コトブキスクエア" }
+"koto-square-2" = { name = "コトブキスクエア2" }
+"yumland-area" = { name = "アジーナエリア" }
+"yumland-square" = { name = "アジーナスクエア" }
+"treasure-room" = { name = "ほうもつこ" }
+"netopia-area" = { name = "アメロッパエリア" }
+"netopia-square" = { name = "アメロッパスクエア" }
+"undernet" = { name = "ウラインターネット" }
 "apart-comp" = { name = "アパートの電脳" }
-"under-square" = { name = "ウラスクエア" }
 "gospel-server" = { name = "ゴスペルサーバー" }
-"gospel-server-dark" = { name = "ゴスペルサーバー(暗)" }
-"bug-comp" = { name = "バグ空間" }
+"gospel-hq" = { name = "ゴスペル本部" }
+"under-square" = { name = "ウラスクエア" }
 "www-area" = { name = "WWWエリア" }
 "gospel-core" = { name = "ゴスペル最深部" }
 
@@ -384,7 +384,7 @@ language = "ja"
 "banner.program-advance" = "プログラムアドバンス"
 "pause" = "PAUSE"
 "waiting" = "選択中…"
-"gauge.custom" = "CUSTOM"
+"gauge.custom" = "·CUSTOM·"
 "gauge.l-or-r" = "L or R"
 "pictures.ok.title" = "NO DATA\nSELECTED"
 "pictures.ok.words" = "チップが\nえらばれて\nいません"

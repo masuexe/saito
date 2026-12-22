@@ -322,8 +322,8 @@ msgstr "드림오라 숫자 숨기기 (EXE4-5)"
 msgid "Dark buster arm (EXE5)"
 msgstr "다크 록맨 버스터 색상 동기화 (EXE5)"
 
-msgid "Deletion firework (EXE1 / OSS)"
-msgstr "플레이어 삭제 폭죽 (EXE1 / OSS)"
+msgid "Deletion firework (EXE1 / EXEOSS)"
+msgstr "플레이어 삭제 폭죽 (EXE1 / EXEOSS)"
 
 msgctxt "deletion firework"
 msgid "Original"
@@ -409,8 +409,8 @@ msgstr "라운드"
 msgid "BGM"
 msgstr "BGM"
 
-msgid "Matches GBA link battle rules (random link battle stage background and default link battle BGM)."
-msgstr "GBA 원작 통신 대전 규칙과 동일합니다(원작 무작위 배경 및 기본 BGM)."
+msgid "Each round uses a link battle background and a random arrangement of its theme."
+msgstr "매 라운드 원작 통신 대전 배경에 맞춰 해당 곡의 편곡 버전을 무작위로 선택합니다."
 
 msgid "Every round picks a random background from the full pool and a random battle BGM."
 msgstr "매 라운드 전체 풀에서 무작위 배경과 무작위 배틀 BGM을 선택합니다."
@@ -729,8 +729,8 @@ msgstr "켜기 (LC)"
 msgid "Balloon 999: {}"
 msgstr "벌룬 999: {}"
 
-msgid "Opponent colors (EXE1 / OSS)"
-msgstr "상대 색상 (EXE1 / OSS)"
+msgid "Opponent colors (EXE1 / EXEOSS)"
+msgstr "상대 색상 (EXE1 / EXEOSS)"
 
 msgctxt "opponent colors"
 msgid "Original"
@@ -756,3 +756,9 @@ msgstr "가운데"
 msgctxt "chip names"
 msgid "Left"
 msgstr "왼쪽"
+
+msgid "Auto Charge: {}"
+msgstr "자동 차지: {}"
+
+msgid "My Auto Charge: {}"
+msgstr "내 자동 차지: {}"

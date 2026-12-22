@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="512" viewBox="0 0 240 64">
+<!-- The raised lip and its inset follow the same 2:1 slope. -->
+<path d="M2 2.5 L3.5 1 H36 L44 5 H236.5 L238 6.5 V61.5 L236.5 63 H3.5 L2 61.5 Z" fill="#00636b" data-color="2"/>
+<path d="M4 7.328 L4.328 7 H235.672 L236 7.328 V60.672 L235.672 61 H4.328 L4 60.672 Z" fill="#63ad94" data-color="3"/>
+<path d="M4 3.328 L4.328 3 H35 L43 7 H48 V8 H5 V56 H4 Z" fill="#10ad94" data-color="7"/>
+<rect x="5" y="8" width="230" height="52" fill="#ffffe7" data-color="8"/>
+</svg>

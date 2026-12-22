@@ -36,7 +36,7 @@ burnman = "08-15"  # BurnMan: his init (0x080BE1BA), his pillars' and flame's (a
 laserman = "08-16"  # LaserMan: his init (0x080CAC36), his laser's (attack 0xA0's, 0x080E0E3C)
 videoman = "08-17"  # VideoMan: his init (0x080C773E), his tapes' (attack 0x5D's, 0x080D911A)
 duo = "08-18"  # Duo, as his chip brings him: actor 0x52 (0x080CB7E6); his fists: attack 0x66's init (0x080DA27C)
-bass = "08-19"  # Bass: his init (0x080CAE18), his cape (actor 0x57), his shots' burst (effect row 0x57); BassAnly (0x080CB146) and his dark balls (attack 0x73, 0x080DB84E)
+bass = "08-19"  # Bass: BR4J 0808F7CE, cape offset 0x0E; BassAnly (0x080CB146) and his dark balls (attack 0x73, 0x080DB84E)
 starman = "08-1a"  # BR4J playable StarMan (navi 15, 0x080196BC[15])
 shadowman = "08-1b"  # BR4J playable ShadowMan (navi 16, 0x080196BC[16])
 knightman = "08-1c"  # BR4J playable KnightMan (navi 17, 0x080196BC[17])
@@ -382,7 +382,9 @@ damage-bonus = 0x1bb  # Full Synchro's boost of a chip (0x0800D54E: 0x0800D572)
 bite = 0x1be  # Rush's bite: actor 0x4B (0x080CA6A4)
 snatch = 0x1bf  # Beat taking the chip: actor 0x4C (0x080CA89A)
 buster-blank = 0x1c0  # the buster's blank shot (0x080EB39E)
+real-op-chip = 0x1c2  # BR4J ConfirmOperatedChipController3 (0x08024E8E) normal chip confirm
 panel-lift = 0x1c6  # a PanlSht panel torn up: attack 0x7B's init (0x080DCB58)
+real-op-shuffle = 0x1d2  # BR4J UpdateController3Shuffle (0x08025388) shuffle tick
 # BR4J 0x0801561C, indexed by the new operation gauge level minus one.
 gauge-standard = 0x1e2
 gauge-mega = 0x1e3
@@ -406,6 +408,7 @@ gauge-full = 0x1e4
 "tournament-gold" = 34
 eltwr-comp = 0x00  # ElTwrComp1 and 2
 toyrobo-comp = 0x01  # ToyRoboComp1 to 3
+toyrobo-comp4 = 0x12  # ToyRoboComp4 (0x01 is ToyRoboComp1 to 3); ShadeMan's battle states it too
 lans-hp = 0x02  # Lan's HP
 # the default (every real-world map); the 44 comps of map groups 0x8c to 0x8e draw it too (MicrowvComp to VendMchComp,
 # CardComp to CookComp, WtrGodComp1 to 16), and every netbattle's settings state it
@@ -426,7 +429,6 @@ hotel-hp = 0x0e  # Hotel HP
 castillo-hp = 0x0f  # Castillo HP
 jomonelec-hp = 0x10  # JomonElec HP
 black-earth = 0x11  # BlackEarth1 and 2
-toyrobo-comp4 = 0x12  # ToyRoboComp4 (0x01 is ToyRoboComp1 to 3); ShadeMan's battle states it too
 netopia-area = 0x13  # Netopia Area
 netfrica-area = 0x14  # NetFricaArea
 sharo-area = 0x15  # Sharo Area

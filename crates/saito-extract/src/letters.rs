@@ -710,7 +710,15 @@ pub fn hud_words(h: &Hud, say: &mut dyn FnMut(String)) -> HudWords {
             return None;
         }
         let picture = Picture { w: 32, h: 8, pixels: tiles_row(&tiles) };
-        let ground = cells_ground(&picture);
+        let mut ground = cells_ground(&picture);
+        // The two-phase gauge extends one or two pixels into each side of
+        // the prompt above the bottom two border rows. Keep the mirrored
+        // fill colors separate from the L and R when erasing the letters.
+        let rows = picture.pixels.chunks_exact(picture.w).take(picture.h - 2);
+        let last = picture.w - 1;
+        if rows.clone().all(|row| row[0] == row[last] && !ground.contains(&row[0]) && row[2] == ground[0] && row[last - 2] == ground[0]) {
+            ground.extend(rows.map(|row| row[0]));
+        }
         let found = letters(&picture, |v| ground.contains(&v), Capitals::First);
         if found.is_none() {
             say(format!("no letters found in the full gauge's frame {frame}"));
@@ -2518,6 +2526,30 @@ mod tests {
         assert_eq!(look.face, [1, 1, 5, 4]);
         assert_eq!(look.fill, vec![11; 4]);
         assert!(blank.pixels.iter().all(|&v| v == 8));
+    }
+
+    #[test]
+    fn full_gauge_keeps_the_bar_ends_beside_the_prompt() {
+        let prompt = picture(&[
+            "cc2277222222222222222222222222cc",
+            "c222772222222222222222222222222c",
+            "b222772222222222222222222222222b",
+            "b222772222222222222222222222222b",
+            "c222772222222222222222222222222c",
+            "cc2277777222222222222222222222cc",
+            "22222222222222222222222222222222",
+            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        ]);
+        let mut h = Hud::default();
+        h.gauge_tiles.pixels.resize(Hud::GAUGE_L_OR_R as usize * Tiles::TILE, 2);
+        h.gauge_tiles.pixels.extend(prompt.to_grid().pixels);
+        let words = hud_words(&h, &mut |_| {});
+        let word = words.l_or_r[0].as_ref().unwrap();
+        assert_eq!(word.letters.span, [4, 9]);
+        assert_eq!(word.letters.fill, [7; 6]);
+        let blank = &word.blank;
+        assert_eq!(&blank.get(0).unwrap()[16..24], &[11, 2, 2, 2, 2, 2, 2, 2]);
+        assert_eq!(blank.get(3).unwrap()[7], 12);
     }
 
     /// EXE3's gauge word (`•CUSTOM•`) has 1x1 decorative dots flanking the

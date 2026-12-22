@@ -356,6 +356,9 @@ export global ReplaysView {
     pure public function balloon-999-word(enabled: bool) -> string {
         return enabled ? @tr("Balloon 999: On") : @tr("Balloon 999: Off");
     }
+    pure public function real-op-auto-charge-players-word(p1: bool, p2: bool) -> string {
+        return p1 && p2 ? @tr("Auto Charge: P1 · P2") : p1 ? @tr("Auto Charge: P1") : @tr("Auto Charge: P2");
+    }
     pure public function dimming-counter-word(mode: int) -> string {
         return mode == 0 ? @tr("Dimming: Timing Guard") : mode == 1 ? @tr("Dimming: Cut-In") : @tr("Dimming: Guard + Cut-In");
     }

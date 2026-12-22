@@ -1488,7 +1488,7 @@ enum PendingRomClear {
 impl PendingRomClear {
     fn label(self) -> &'static str {
         match self {
-            Self::Oss => "OSS (.nds)",
+            Self::Oss => "EXEOSS (.nds)",
             Self::Exe45 => "EXE4.5 (.gba)",
             Self::ExeGp => "EXEGP (.gba)",
             Self::Exe5Ds => "EXE5DS (.nds)",
@@ -3218,7 +3218,9 @@ impl Screen for Settings {
             match result {
                 Ok(path) => {
                     remember_extra_gba(shell, title, path);
-                    self.show(shell);
+                    if shell.screen() == ScreenId::Settings {
+                        self.show(shell);
+                    }
                 }
                 Err(why) => {
                     crate::errors::log("selecting a GBA image", &why);
@@ -3806,7 +3808,7 @@ mod tests {
         let tags = [CONTROLS_RESET_DIALOG, ROM_CLEAR_DIALOG, TOUCH_RESET_LANDSCAPE_DIALOG, TOUCH_RESET_PORTRAIT_DIALOG];
         let unique: std::collections::BTreeSet<&str> = tags.into_iter().collect();
         assert_eq!(unique.len(), tags.len());
-        assert_eq!(PendingRomClear::Oss.label(), "OSS (.nds)");
+        assert_eq!(PendingRomClear::Oss.label(), "EXEOSS (.nds)");
         assert_eq!(PendingRomClear::Exe45.label(), "EXE4.5 (.gba)");
         assert_eq!(PendingRomClear::ExeGp.label(), "EXEGP (.gba)");
         assert_eq!(PendingRomClear::Exe5Ds.label(), "EXE5DS (.nds)");

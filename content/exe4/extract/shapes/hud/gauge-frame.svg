@@ -4,14 +4,14 @@
 <path d="M0 9.5 L3.5 6 L140.5 6 L144 9.5 L144 12.5 L140.5 16 L3.5 16 L0 12.5 Z" fill="#39526b" data-color="12"/>
 <!-- The ground, a pixel in, its corners cut parallel -->
 <path d="M1 9.914 L3.914 7 L140.086 7 L143 9.914 L143 12.086 L140.086 15 L3.914 15 L1 12.086 Z" fill="#292929" data-color="2"/>
-<!-- Each end closed off by a line, a square nub pointing in -->
-<path d="M6 7 L7 7 L7 15 L6 15 Z" fill="#39526b" data-color="12"/>
+<!-- Each divider flares one pixel into the rim at both ends. -->
+<path d="M6 7 H8 L7 8 V14 L8 15 H6 Z" fill="#39526b" data-color="12"/>
 <path d="M4 10 L7 10 L7 12 L4 12 Z" fill="#39526b" data-color="12"/>
 <!-- The light bracket round the end, a pixel wide, two pixels in, its corners cut parallel to the outline's; darker above -->
 <path d="M6 8 L4.328 8 L2 10.328 L2 11.672 L4.328 14 L6 14 L6 13 L4.743 13 L3 11.257 L3 10.743 L4.743 9 L6 9 Z" fill="#7b9cde" data-color="7"/>
 <path d="M6 8 L4.328 8 L2 10.328 L2 11 L3 11 L3 10.743 L4.743 9 L6 9 Z" fill="#6373c6" data-color="8"/>
 <!-- The other end, mirrored -->
-<path d="M138 7 L137 7 L137 15 L138 15 Z" fill="#39526b" data-color="12"/>
+<path d="M138 7 H136 L137 8 V14 L136 15 H138 Z" fill="#39526b" data-color="12"/>
 <path d="M140 10 L137 10 L137 12 L140 12 Z" fill="#39526b" data-color="12"/>
 <!-- Its bracket -->
 <path d="M138 8 L139.672 8 L142 10.328 L142 11.672 L139.672 14 L138 14 L138 13 L139.257 13 L141 11.257 L141 10.743 L139.257 9 L138 9 Z" fill="#7b9cde" data-color="7"/>

@@ -1,7 +1,7 @@
 //! Controller 3's battlefield reticle and chip selector. A single console uses BR4J's bottom row.
 //! Both consoles share the field, so each gets a column below its own HP.
 
-use super::{BLANK_BOX, FIELD_LAYER, FRONT_LAYER, HudState, block, name_glyphs, on_screen, result_started};
+use super::{BLANK_BOX, FIELD_LAYER, HudState, block, name_glyphs, on_screen, result_started};
 use crate::audit::Problems;
 use crate::compose::{Anchor, Layer, SpritePart};
 use crate::fonts;
@@ -12,7 +12,6 @@ use crate::vfont::{Lettering, LetteringFont, Role};
 use saito_assets::{Bundle, Hud, Palette, RealOpBar};
 use saito_battle::{Battle, content::ChipClass};
 use saito_battle::tactics::{TacticsPhase, is_valid_target};
-use saito_content_api::RealOpHud;
 
 const WIDTH: i32 = 80;
 const HEIGHT: i32 = 16;
@@ -28,7 +27,13 @@ pub(super) fn bar<'a>(b: &Battle, hud: &'a Hud, seat: Seat) -> Option<&'a RealOp
         return None;
     }
     if let Some(tactics) = &b.tactics
-        && matches!(tactics.sides[seat.side as usize & 1].phase, TacticsPhase::OpponentPrompt { .. } | TacticsPhase::RunMessage { .. })
+        && matches!(
+            tactics.sides[seat.side as usize & 1].phase,
+            TacticsPhase::PromptOpening
+                | TacticsPhase::OpponentPrompt { .. }
+                | TacticsPhase::PromptClosing { .. }
+                | TacticsPhase::RunMessage { .. }
+        )
     {
         return None;
     }
@@ -51,7 +56,15 @@ const BONUS_OFFSETS: [(i8, i8); 23] = [
 
 // BR4J actor 0x82 (0x080B401C / 0x080B4052). Each console sees its own
 // committed target. Both consoles use the same field projection in spectator mode.
-pub(super) fn draw_reticle<'a>(b: &Battle, assets: &'a Bundle, side: u8, view: &View, list: &mut SpriteList<'a>) {
+pub(super) fn draw_reticle<'a>(
+    b: &Battle,
+    assets: &'a Bundle,
+    side: u8,
+    view: &View,
+    smooth: crate::smooth::Smooth,
+    list: &mut SpriteList<'a>,
+    text: &mut TextSink,
+) {
     let other = side ^ 1;
     if b.round.battle_time == 0 || b.is_battle_over() || !b.sees(side, other) {
         return;
@@ -71,7 +84,7 @@ pub(super) fn draw_reticle<'a>(b: &Battle, assets: &'a Bundle, side: u8, view: &
     let pos = (o.pos.x, o.pos.y, o.pos.z.wrapping_add(lift));
     let p = project(pos, view);
     let fine = project_fine(pos, view);
-    let Some(sheet) = assets.sprite(0x10, 0x55) else { return };
+    let Some(sheet) = assets.real_op_reticle() else { return };
     let Some(frames) = sheet.animations.first() else { return };
     let Some(frame) = frames.get(sheet.frame_index(0, b.round.battle_time, true)) else { return };
     let Some((parts, tiles, palettes)) = crate::lookups::frame_parts(sheet, frame) else { return };
@@ -80,21 +93,32 @@ pub(super) fn draw_reticle<'a>(b: &Battle, assets: &'a Bundle, side: u8, view: &
     // Adding 20 to both Y and Z puts the ring in front without moving it on screen.
     let bucket = p.ground + 20 + 0x40 + 2;
     list.anchor = Anchor::CENTER;
+    // Both halves use the same 16x32 tiles, overlapping by one column.
+    // Follow the sheet's tileset sequence (0, 1, 2, 1), including its return stroke.
+    let drawing = assets.hud.tactics.as_ref()
+        .and_then(|t| t.shapes.lock_on.get(frame.tileset as usize))
+        .filter(|_| text.draws_shapes() && parts.iter().all(|p| (p.tile, p.width, p.height) == (0, 16, 32)));
+    let tag = drawing.map(|_| text.tag());
+    text.anchor = list.anchor;
     let group = parts
         .iter()
         .map(|part| {
             let x = p.x + i32::from(part.x);
             let y = p.y + i32::from(part.y);
-            let sprite = SpritePart {
+            let mut sprite = SpritePart {
                 first_tile: part.tile as usize,
                 hflip: part.hflip,
                 vflip: part.vflip,
                 ..block(tiles, part.width, part.height, palette, x, y)
             };
+            if let (Some(d), Some(tag)) = (drawing, tag) {
+                let offset = if smooth.on { (fine.x, fine.y) } else { (0, 0) };
+                crate::tactics::draw_control_part(text, tag, &mut sprite, d, offset);
+            }
             (2, bucket, sprite, (fine.x, fine.y))
         })
         .collect();
-    list.insert_placed_group(group);
+    list.insert_tagged_group(group, tag);
 }
 
 // BR4J 0x08016570 checks the confirmed hand, independent of the three selectable chips.
@@ -222,10 +246,10 @@ pub(crate) fn draw<'a>(
         // BR4J uses the same two plates in three class colors. The Standard
         // plate uses indices 9..12, Mega 1..4, Giga 5..8. The metal ends stay.
         let plate = hud.tactics.as_ref().and_then(|t| t.shapes.hand.get(start / 20));
-        let sharp = b.tactics.is_some() && text.draws_shapes();
+        let drawn_plate = plate.filter(|_| text.draws_shapes());
         let mark = text.mark();
         let hidden = b.tactics.is_some() && state.inspected_chip.is_some_and(|(slot, tick)| slot as usize == i && tick & 32 != 0);
-        if let Some(d) = plate.filter(|_| sharp) {
+        if let Some(d) = drawn_plate {
             let color = |_: u8, c: u8| {
                 let index = match (class, c) {
                     (1 | 2, 9..=12) => (class - 1) * 4 + usize::from(c - 8).min(if start == 0 { 2 } else { 4 }),
@@ -251,6 +275,7 @@ pub(crate) fn draw<'a>(
         // The name has eight cells between the cursor caps. Keep localized
         // names inside that same box, including SP and DS suffixes.
         let pal = &hud.hp_palettes[0];
+        let mut drew_foreground = false;
         if text.takes(words, Role::FittedCell) {
             let rect = Rect::new(x + 8, y, 64, HEIGHT);
             let item = TextItem {
@@ -271,22 +296,24 @@ pub(crate) fn draw<'a>(
                     }
                 }
             }
-            if sharp && let Some((_, item)) = text.since(mark).next() {
-                crate::tactics::keep_foreground(item, layer, y);
+            drew_foreground = true;
+        }
+        if b.tactics.is_none() && i == hand.cursor as usize && !hand.shuffling {
+            let phase = state.real_op_tick / 6;
+            if seat.both() {
+                drew_foreground |= column_mark(layer, text, bar, hud.tactics.as_ref(), (x, y), seat.mirrored(), phase as usize % 2);
+            } else {
+                cursor(bar, hud.tactics.as_ref(), list, text, x, phase);
             }
         }
-        let selected = b.tactics.is_none() && i == hand.cursor as usize && !hand.shuffling;
-        if seat.both() {
-            column_mark(layer, x, y, seat.mirrored(), selected);
-        } else if selected {
-            cursor(bar, list, x, state.real_op_tick / 6);
+        if drawn_plate.is_some() && drew_foreground && let Some((_, item)) = text.since(mark).next() {
+            crate::tactics::keep_foreground(item, layer, y);
         }
     }
     // The menu owns all input and the space above the row.
     if b.tactics.is_some() {
         return None;
     }
-    indicators(layer, seat, hand, if seat.both() { COLUMN_Y } else { ROW_Y });
 
     // BR4J 0x0801731E starts the label immediately. 0x08015802 hides it
     // at 32 remaining and restores it at 16. Keep both hands visible.
@@ -308,85 +335,70 @@ pub(crate) fn draw<'a>(
 }
 
 // BR4J 0x080164CC. Three top frames and two end frames run in parallel.
-fn cursor<'a>(bar: &'a RealOpBar, list: &mut SpriteList<'a>, x: i32, phase: u8) {
+fn cursor<'a>(
+    bar: &'a RealOpBar,
+    tactics: Option<&saito_assets::TacticsScreen>,
+    list: &mut SpriteList<'a>,
+    text: &mut TextSink,
+    x: i32,
+    phase: u8,
+) {
     let pal = bar.cursor_palette;
+    let (arrow, sides) = (phase as usize % 3, phase as usize % 2);
     let top = SpritePart {
         priority: 0,
-        first_tile: 8 * (phase as usize % 3),
+        first_tile: 8 * arrow,
         ..block(&bar.cursor_top, 32, 16, pal, x + 24, ROW_Y - 16)
     };
     let cap = |dx, hflip| SpritePart {
         priority: 0,
         hflip,
-        first_tile: 2 * (phase as usize % 2),
+        first_tile: 2 * sides,
         ..block(&bar.cursor_sides, 8, 16, pal, x + dx, ROW_Y)
     };
-    list.insert_at(FRONT_LAYER, 3, vec![top, cap(0, false), cap(72, true)]);
+    // Direct inserts go to the front. Keep the original order even at the sprite limit.
+    let ends = tactics.and_then(|t| t.shapes.cursor_sides.get(sides));
+    crate::tactics::control(list, text, 3, cap(72, true), ends);
+    crate::tactics::control(list, text, 3, cap(0, false), ends);
+    crate::tactics::control(list, text, 3, top, tactics.and_then(|t| t.shapes.cursor_top.get(arrow)));
 }
 
-// Keep the selection inside its row. Color follows screen position even
-// when the viewer swaps sides. White arrows distinguish it without color.
-fn column_mark(layer: &mut Layer, x: i32, y: i32, right: bool, selected: bool) {
+// The columns share the hand cursor's ends but stay on BG0 behind field
+// sprites. Return whether the plate needs a cutout for foreground tiles.
+fn column_mark(
+    layer: &mut Layer,
+    text: &mut TextSink,
+    bar: &RealOpBar,
+    tactics: Option<&saito_assets::TacticsScreen>,
+    (x, y): (i32, i32),
+    right: bool,
+    frame: usize,
+) -> bool {
+    // Retain the screen-side colors even when the spectator swaps players.
     let mut pal: Palette = [0; 16];
-    (pal[1], pal[2]) = if right { (0x7EE8, 0x5502) } else { (0x2D9F, 0x1493) };
-    pal[3] = 0x7FFF;
-    let mut cap = [0u8; 64];
-    for row in 0..8 {
-        cap[row * 8..row * 8 + 2].fill(1);
-        if selected {
-            cap[row * 8..row * 8 + 7].fill(2);
-            cap[row * 8 + 1..row * 8 + 6].fill(1);
-            if row >= 4 {
-                cap[row * 8 + 2..row * 8 + row - 1].fill(3);
+    (pal[9], pal[2]) = if right { (0x7EE8, 0x5502) } else { (0x2D9F, 0x1493) };
+    pal[11] = 0x7FFF;
+    let ends = tactics.and_then(|t| t.shapes.cursor_sides.get(frame)).filter(|_| text.draws_shapes());
+    for (left, flip) in [(x, false), (x + WIDTH - 8, true)] {
+        if let Some(d) = ends {
+            let drawn = crate::shapes::drawn(d, |_, c| pal[c as usize], (flip, false), None);
+            text.push(Plane::Bg0, crate::shapes::item(drawn, (left, y), (8, HEIGHT)));
+        } else {
+            for half in 0..2 {
+                if let Some(tile) = bar.cursor_sides.get(2 * frame + half) {
+                    layer.draw_tile(tile, &pal, left, y + 8 * half as i32, flip, false);
+                }
             }
         }
     }
-    for flip in [false, true] {
-        if selected || flip == right {
-            let left = if flip { x + WIDTH - 8 } else { x };
-            layer.draw_tile(&cap, &pal, left, y, flip, false);
-            layer.draw_tile(&cap, &pal, left, y + 8, flip, true);
-        }
-    }
-    if selected {
-        let mut line = [0; 64];
-        line[..8].fill(2);
-        line[8..16].fill(3);
-        for k in 1..9 {
-            layer.draw_tile(&line, &pal, x + k * 8, y, false, false);
-            layer.draw_tile(&line, &pal, x + k * 8, y + 8, false, true);
-        }
-    }
-}
-
-// PA progress and the shoulder stance occupy the gap above the column,
-// or the outer corner away from the single console's top cursor.
-fn indicators(layer: &mut Layer, seat: Seat, hand: RealOpHud, top: i32) {
-    if !hand.pa_mode && hand.stance == 0 {
-        return;
-    }
-    let mut pal: Palette = [0; 16];
-    pal[1] = 0x1084;
-    pal[2] = if hand.pa_mode { 0x7C1F } else if hand.stance == 1 { 0x025F } else { 0x7F64 };
-    let y = top - 4;
-    let count = if hand.pa_mode { 5 } else { 1 };
-    for i in 0..count {
-        let mut pip = [0; 64];
-        pip[..32].fill(1);
-        if !hand.pa_mode || i < hand.pa_count {
-            pip[9..15].fill(2);
-            pip[17..23].fill(2);
-        }
-        let offset = 4 + 9 * i as i32;
-        let x = if !seat.both() && hand.cursor == 0 { 240 - 8 - offset } else { seat.x(offset, 8) };
-        layer.draw_tile(&pip, &pal, x, y, false, false);
-    }
+    ends.is_none()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use saito_battle::content::testing;
+    use saito_content_api::RealOpHud;
 
     fn battle() -> Battle {
         Battle::new(testing::round_setup(testing::LINK_BATTLE, testing::stats(100)), testing::content())
@@ -414,7 +426,8 @@ mod tests {
         let mut state = HudState::default();
         for tick in 0..=36 {
             let mut list = SpriteList::default();
-            cursor(&bar, &mut list, 80, state.real_op_tick / 6);
+            let mut text = TextSink::new(crate::textlayer::Enhancements::NONE, None);
+            cursor(&bar, None, &mut list, &mut text, 80, state.real_op_tick / 6);
             let parts = list.into_parts();
             assert_eq!(parts.len(), 3);
             assert_eq!((parts[0].x, parts[0].y, parts[0].first_tile), (104, 128, tick / 6 % 3 * 8));
@@ -425,5 +438,117 @@ mod tests {
         b.paused = true;
         state.tick(&b, 0);
         assert_eq!(state.real_op_tick, 1);
+    }
+
+    #[test]
+    fn battle_hand_plate_stays_vector_and_preserves_column_mark() {
+        use crate::compose::Layer;
+        use crate::seat::At;
+        use crate::textlayer::Enhancements;
+        use crate::vfont::VectorFont;
+        use saito_assets::shapes::{Drawing, TacticsShapes};
+        use saito_assets::{TacticsScreen, Tiles};
+
+        let mut b = battle();
+        let chip = saito_content_api::ChipHandle(0);
+        b.real_op_hud[0] = Some(RealOpHud { slots: [Some(chip), None, None], cursor: 0, ..RealOpHud::default() });
+        assert!(b.tactics.is_none());
+
+        let mut bar = RealOpBar::default();
+        bar.palette[1] = 0x7FFF;
+        bar.frames[0] = Tiles { pixels: vec![1; 40 * Tiles::TILE] };
+        bar.cursor_sides = Tiles { pixels: vec![9; 4 * Tiles::TILE] };
+
+        let plate = Drawing { size: [WIDTH as u16, HEIGHT as u16], ..Drawing::default() };
+        let hud = Hud {
+            real_op_bar: Some(bar),
+            tactics: Some(TacticsScreen {
+                shapes: Box::new(TacticsShapes { hand: vec![plate.clone(), plate], ..TacticsShapes::default() }),
+                ..TacticsScreen::default()
+            }),
+            ..Hud::default()
+        };
+
+        let font = VectorFont::bundled();
+        let state = HudState::default();
+
+        // Single-console battle: hand plate is queued as a vector drawing instead of pixel tiles.
+        let mut hud_layer = Layer::new(0, 3);
+        let mut names = Layer::new(0, 0);
+        let mut list = SpriteList::default();
+        let mut text = TextSink::new(Enhancements::ALL, Some(&font));
+        let mut problems = Problems::default();
+        let row = draw(&b, &hud, Seat::alone(0), &state, (&mut hud_layer, &mut names), &mut list, &mut text, &mut problems);
+        assert_eq!(row, Some(Rect::new(0, ROW_Y, 3 * WIDTH, HEIGHT)));
+        assert!(hud_layer.pixels.iter().all(|&px| px == crate::compose::CLEAR));
+        let items = text.into_items();
+        assert!(items.iter().any(|(plane, item)| *plane == Plane::Hud && item.drawn.is_some() && item.rect == Rect::new(0, ROW_Y, WIDTH, HEIGHT)));
+
+        // Dual-console battle: vector hand plate keeps column_mark pixels visible through `drawn.off`.
+        let mut hud_layer = Layer::new(0, 3);
+        let mut names = Layer::new(0, 0);
+        let mut list = SpriteList::default();
+        let mut text = TextSink::new(Enhancements::ALL, Some(&font));
+        let mut problems = Problems::default();
+        let seat = Seat { side: 0, at: At::Left, shows: Shows::Own };
+        draw(&b, &hud, seat, &state, (&mut hud_layer, &mut names), &mut list, &mut text, &mut problems);
+        let items = text.into_items();
+        let (_, plate_item) = items
+            .iter()
+            .find(|(plane, item)| *plane == Plane::Bg0 && item.drawn.is_some())
+            .expect("vector hand plate in dual-console battle");
+        let off = plate_item.drawn.as_ref().and_then(|d| d.off.as_ref()).expect("column_mark cutout mask");
+        assert!(off.1.iter().any(|&keep| keep));
+    }
+
+    #[test]
+    fn lr_and_select_draw_no_hud_indicator_pips() {
+        use crate::compose::{CLEAR, Layer};
+        use crate::seat::At;
+        use crate::textlayer::Enhancements;
+
+        let mut b = battle();
+        let chip = saito_content_api::ChipHandle(0);
+        let mut bar = RealOpBar::default();
+        bar.palette[1] = 0x7FFF;
+        bar.frames[0] = saito_assets::Tiles { pixels: vec![1; 40 * saito_assets::Tiles::TILE] };
+        let hud = Hud { real_op_bar: Some(bar), ..Hud::default() };
+        let state = HudState::default();
+
+        for (pa_mode, pa_count, stance) in [(true, 3, 0), (false, 0, 1), (false, 0, 2)] {
+            b.real_op_hud[0] = Some(RealOpHud {
+                slots: [Some(chip), Some(chip), Some(chip)],
+                cursor: 0,
+                pa_mode,
+                pa_count,
+                stance,
+                ..RealOpHud::default()
+            });
+
+            // Single-console row: nothing drawn in the band above ROW_Y (y = 140..144).
+            let mut hud_layer = Layer::new(0, 3);
+            let mut names = Layer::new(0, 0);
+            let mut list = SpriteList::default();
+            let mut text = TextSink::new(Enhancements::NONE, None);
+            let mut problems = Problems::default();
+            draw(&b, &hud, Seat::alone(0), &state, (&mut hud_layer, &mut names), &mut list, &mut text, &mut problems);
+            for y in (ROW_Y - 4)..ROW_Y {
+                let row = &hud_layer.pixels[(y as usize * 240)..((y as usize + 1) * 240)];
+                assert!(row.iter().all(|&px| px == CLEAR), "unexpected indicator pixel at y={y} for pa={pa_mode} stance={stance}");
+            }
+
+            // Dual-console column: nothing drawn in the band above COLUMN_Y (y = 16..20).
+            let mut hud_layer = Layer::new(0, 3);
+            let mut names = Layer::new(0, 0);
+            let mut list = SpriteList::default();
+            let mut text = TextSink::new(Enhancements::NONE, None);
+            let mut problems = Problems::default();
+            let seat = Seat { side: 0, at: At::Left, shows: Shows::Own };
+            draw(&b, &hud, seat, &state, (&mut hud_layer, &mut names), &mut list, &mut text, &mut problems);
+            for y in (COLUMN_Y - 4)..COLUMN_Y {
+                let row = &names.pixels[(y as usize * 240)..((y as usize + 1) * 240)];
+                assert!(row.iter().all(|&px| px == CLEAR), "unexpected dual indicator pixel at y={y} for pa={pa_mode} stance={stance}");
+            }
+        }
     }
 }

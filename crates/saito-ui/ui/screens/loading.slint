@@ -13,12 +13,15 @@ export component LoadingScreen inherits Rectangle {
     property <length> column: min(480px, self.width - 2 * Theme.margin);
     // The icon, large above the name (the user: "you should put it prominently on the loading screen"), and the
     // room between them. `top` is the name's: the icon, the name and the bar are centered together.
-    property <length> mark: Theme.handheld ? 112px : 160px;
+    property <length> mark: root.wants-folder ? clamp(root.height - root.setup-height - root.mark-gap, 0px, Theme.handheld ? 112px : 160px) : Theme.handheld ? 112px : 160px;
+    property <bool> stacked: Shell.oss-enabled && Shell.exe45-enabled && root.column < 420px;
+    property <length> setup-height: 254px + root.gp-space + root.steps + (root.stacked ? 48px : 0px);
+    property <length> row-width: folder.width + (root.stacked ? 0px : root.other-width);
     property <length> mark-gap: Theme.handheld ? 12px : 16px;
     property <bool> show-tip: Shell.startup-tip-index >= 0 && !Shell.no-games;
     // A phone held sideways needs extra room below the bar for two lines of text.
     property <length> tip-space: root.show-tip && Theme.sideways ? 48px : 0px;
-    property <length> top: (self.height - 158px - root.gp-space - root.steps - root.tip-space - root.mark - root.mark-gap) / 2 + root.mark + root.mark-gap;
+    property <length> top: (self.height - (root.wants-folder ? root.setup-height : root.show-gp ? 252px : 158px + root.tip-space) - root.mark - root.mark-gap) / 2 + root.mark + root.mark-gap;
     // No game, and the Legacy Collection not found: its error's line, and the way to its folder. (No game for want
     // of the games' content: that error's line alone.)
     property <bool> wants-folder: Shell.no-games && !Shell.no-content;
@@ -26,9 +29,9 @@ export component LoadingScreen inherits Rectangle {
     property <bool> updating: Shell.update-line != "";
     // The Legacy Collection coming in from a computer nearby: the bar is that, in place of the note and the button.
     property <bool> receiving: root.wants-folder && Shell.nearby == NearbyState.receiving;
-    // The room the line's steps from Steam take below what the bar's would (two lines more).
     property <bool> show-gp: Shell.gp-editor && Shell.no-games && !root.updating && !root.receiving;
     property <length> gp-space: root.show-gp ? 52px : 0px;
+    // The room the line's steps from Steam take below what the bar's would (two lines more).
     property <length> steps: root.wants-folder ? 32px : 0px;
     // The logo settles into place as the app starts.
     arrive := Tween {
@@ -129,13 +132,20 @@ export component LoadingScreen inherits Rectangle {
         vertical-alignment: TextVerticalAlignment.top;
         wrap: word-wrap;
         visible: Shell.no-games && !root.updating && !root.receiving;
-        text: Shell.no-content ? Errors.line(Shell.unpublished ? ErrorKind.content-unpublished : ErrorKind.download-failed, "") : Shell.incomplete != "" ? Errors.line(ErrorKind.incomplete-legacy-collection, Shell.incomplete) : Shell.nearby != NearbyState.none ? NearbyWords.line(Shell.nearby, Shell.nearby-name) : Errors.line(ErrorKind.no-legacy-collection, "");
+        text: Shell.no-content ? Errors.line(Shell.unpublished ? ErrorKind.content-unpublished : ErrorKind.download-failed, "")
+            : Shell.incomplete != "" ? Errors.line(ErrorKind.incomplete-legacy-collection, Shell.incomplete)
+            : Shell.exe45-enabled && Shell.oss-enabled && (Shell.nearby == NearbyState.none || Shell.nearby == NearbyState.looking || Shell.nearby == NearbyState.not-found)
+                ? @tr("Choose a Legacy Collection folder or a Japanese EXEOSS or EXE4.5 image. To transfer the collection over Wi-Fi, open saito on a computer with the collection on the same network.")
+            : Shell.nearby != NearbyState.none ? NearbyWords.line(Shell.nearby, Shell.nearby-name)
+            : Errors.line(ErrorKind.no-legacy-collection, "");
         horizontal-alignment: center;
     }
 
+    property <length> other-width: (Shell.oss-enabled ? oss.width + 8px : 0px) + (Shell.exe45-enabled ? exe45.width + 8px : 0px);
     folder := Button {
-        width: min(self.natural-width, Shell.oss-enabled ? (root.column - 8px) / 2 : root.column);
-        x: (parent.width - self.width - (Shell.oss-enabled ? oss.width + 8px : 0px)) / 2;
+        tight: Shell.exe45-enabled;
+        width: min(self.natural-width, root.stacked ? root.column : root.column - root.other-width);
+        x: (parent.width - root.row-width) / 2;
         y: root.top + 184px + root.steps;
         visible: root.wants-folder && !root.updating && !root.receiving;
         enabled: root.wants-folder && !root.updating && !root.receiving;
@@ -145,8 +155,9 @@ export component LoadingScreen inherits Rectangle {
     }
 
     oss := Button {
-        x: folder.x + folder.width + 8px;
-        y: folder.y;
+        tight: Shell.exe45-enabled;
+        x: root.stacked ? (parent.width - self.width - exe45.width - 8px) / 2 : folder.x + folder.width + 8px;
+        y: folder.y + (root.stacked ? 48px : 0px);
         width: min(self.natural-width, (root.column - 8px) / 2);
         visible: Shell.oss-enabled && folder.visible;
         enabled: self.visible;
@@ -154,16 +165,27 @@ export component LoadingScreen inherits Rectangle {
         text: Errors.choose-oss();
     }
 
+    exe45 := Button {
+        tight: true;
+        x: Shell.oss-enabled ? oss.x + oss.width + 8px : folder.x + folder.width + 8px;
+        y: oss.y;
+        width: min(self.natural-width, (root.column - 8px) / 2);
+        visible: Shell.exe45-enabled && folder.visible;
+        enabled: self.visible;
+        nav: "source.exe45";
+        text: I18n.upper("EXE4.5 (.gba)");
+    }
+
     if root.show-gp: Button {
         x: (parent.width - self.width) / 2;
-        y: folder.y + (root.wants-folder ? 52px : 24px);
+        y: root.wants-folder ? oss.y + 52px : root.top + 208px;
         nav: "source.gp";
         text: "EXEGP";
     }
 
     Mono {
         x: (parent.width - root.column) / 2;
-        y: root.top + 236px + root.steps + root.gp-space;
+        y: oss.y + 52px + root.gp-space;
         width: root.column;
         height: 18px;
         visible: root.wants-folder && !root.updating && !root.receiving && Shell.nearby-address != "";

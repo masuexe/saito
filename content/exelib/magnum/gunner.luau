@@ -28,6 +28,7 @@ export type Look = {
     pool: "actor" | "attack",
     -- What it wears of its user (EXE5's a player's overlay, `stand_in.overlay`; EXE4's nothing).
     wear: (me: Object, user: Object) -> (),
+    unwear: ((me: Object) -> ())?,
     -- Its sounds: a step of the sight, the shot, the blast and a panel broken.
     step_sound: Sound,
     shot: Sound,
@@ -241,7 +242,9 @@ function gunner.make(look: Look): Gunner
             local t = me.timer - 1
             me.timer = bit32.band(t, 0xFFFF)
             if t == 0 then
-                overlays.remove_parts_of(me, me.related1 :: Object)
+                if not look.unwear then
+                    overlays.remove_parts_of(me, me.related1 :: Object)
+                end
                 me:set_lifecycle("destroy")
             end
         else
@@ -269,6 +272,10 @@ function gunner.make(look: Look): Gunner
                 me:set_lifecycle("update")
             elseif l ~= "update" then
                 -- The user back; it is gone.
+                local unwear = look.unwear
+                if unwear then
+                    unwear(me)
+                end
                 dimming.show_user(me.related1 :: Object)
                 stage_up(me)
                 me:free()

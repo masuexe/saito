@@ -15,7 +15,7 @@
 -- neither shows itself nor hides from a blind viewer.
 
 local looks = require("@exelib/looks")
-local overlays = require("@exelib/overlays")
+local layers = require("./idle_layers")
 
 local glow = {}
 
@@ -61,9 +61,7 @@ end
 function glow.back(me: Object)
     me.visible = false
     local navi = glow.navi_of(me, "0x080E2DCC")
-    if me.related2 then
-        overlays.take_off_form(me, battle.navi(me.alliance).form)
-    end
+    layers.remove_copy_layer(me)
     dimming.show_user(navi)
 end
 
@@ -98,7 +96,7 @@ function glow.make(spec: Spec): Glow
         -- 0x0800BFFE: the navi's palette (the one it wears).
         sprite.palette = navi.sprite.palette
         sprite:set_flip(bit32.bxor(me.alliance, me.flip))
-        overlays.put_on_form(me, battle.navi(me.alliance).form)
+        layers.equip_copy(me)
         me.anim, me.anim_loaded = 0, 0xFF
         me:set_lifecycle("update")
         tick(me)
