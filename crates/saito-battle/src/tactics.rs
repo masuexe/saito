@@ -195,7 +195,11 @@ pub fn is_valid_target(b: &Battle, side: u8, r: ObjectRef) -> bool {
     }
     let other = (side ^ 1) as usize & 1;
     let is_enemy_actor = b.round.alive_actors[other].iter().any(|&slot| slot == Some(r));
-    let is_obstacle = b.field.objects.slots.iter().any(|&slot| slot == Some(r)) && o.collision.is_some();
+    // BR4J 08020C5A / 080218F8 only lists obstacles present in its target table
+    // (excluding hidden mines and flying propeller bombs).
+    let is_obstacle = b.field.objects.slots.iter().any(|&slot| slot == Some(r))
+        && o.collision.is_some()
+        && !matches!(b.local_kind_key(r), "mine/land-mine" | "propbom/bomb");
     is_enemy_actor || is_obstacle
 }
 

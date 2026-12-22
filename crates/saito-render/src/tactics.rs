@@ -347,7 +347,7 @@ fn tactics_strings(lang: Option<&str>) -> TacticsStrings<'static> {
     }
 }
 
-/// Localized display name for a targetable object in the Tactics target list.
+/// Localized display name for a targetable object in the Tactics target list (`BR4J 0x080218F8`).
 fn target_display_name(b: &Battle, r: ObjectRef, sink: &TextSink) -> String {
     for side in 0..2u8 {
         if b.player(side) == Some(r) {
@@ -355,35 +355,66 @@ fn target_display_name(b: &Battle, r: ObjectRef, sink: &TextSink) -> String {
         }
     }
     let key = b.local_kind_key(r);
+    let o = b.objects.get(r);
+    let palette = b.objects.sprite(r).look.palette;
     let lang = sink.strings.language();
     let is_zh = lang.is_some_and(|l| l.starts_with("zh"));
     let is_en = lang.is_some_and(|l| l.starts_with("en"));
     let is_ko = lang.is_some_and(|l| l.starts_with("ko"));
+    let pick = |zh: &'static str, en: &'static str, ko: &'static str, ja: &'static str| {
+        if is_zh { zh } else if is_en { en } else if is_ko { ko } else { ja }
+    };
+    let chip_or = |chip_key: &str, zh: &'static str, en: &'static str, ko: &'static str, ja: &'static str| {
+        sink.strings.chip_name_by_key(&b.content, chip_key).unwrap_or_else(|| pick(zh, en, ko, ja))
+    };
+
     let name = match key {
-        "rock-cube" | "rock" => {
-            if is_zh { "岩石方块" } else if is_en { "RockCube" } else if is_ko { "록큐브" } else { "イワ" }
+        "instrument" => match palette {
+            0 => chip_or("fanfare", "加油歌", "Fanfare", "팡파르", "オウエンカ"),
+            2 => chip_or("discord", "噪音", "Discord", "디스코드", "ディスコード"),
+            4 => chip_or("timpani", "定音鼓", "Timpani", "팀파니", "ティンパニー"),
+            6 => chip_or("silence", "沉默", "Silence", "사일런스", "サイレンス"),
+            _ => pick("乐器", "Instrument", "악기", "ガッキ"),
+        },
+        "wind/fan" => {
+            if palette == 1 {
+                chip_or("fan", "抽风机", "Fan", "흡입", "スイコミ")
+            } else {
+                chip_or("wind", "突风", "Wind", "돌풍", "トップウ")
+            }
         }
-        "ice-cube" | "ice-block" => {
-            if is_zh { "冰块" } else if is_en { "IceCube" } else if is_ko { "아이스큐브" } else { "コオリ" }
+        "blkbomb/bomb" => chip_or("blkbomb", "黑色炸弹", "BlkBomb", "블랙봄", "ブラックボム"),
+        "bighamr1/hammer" => chip_or("bighamr1", "大槌1", "BigHamr1", "빅해머1", "ビッグハンマー1"),
+        "bighamr2/hammer" => chip_or("bighamr2", "大槌2", "BigHamr2", "빅해머2", "ビッグハンマー2"),
+        "bighamr3/hammer" => chip_or("bighamr3", "大槌3", "BigHamr3", "빅해머3", "ビッグハンマー3"),
+        "godhammr/hammer" => chip_or("godhammr", "神之锤", "GodHammr", "갓해머", "ゴッドハンマー"),
+        "timebomb/countdown" => {
+            if o.anim >= 2 || o.max_hp >= 300 {
+                chip_or("timebom", "GIGA定时炸弹", "TimeBom+", "기가타임봄", "ギガカウントボム")
+            } else {
+                chip_or("timebomb", "定时炸弹", "TimeBomb", "타임봄", "カウントボム")
+            }
         }
-        "bomb-cube" => {
-            if is_zh { "炸弹方块" } else if is_en { "BombCube" } else if is_ko { "봄큐브" } else { "バクダン" }
+        "anubis/statue" => {
+            if o.anim == 1 || o.max_hp >= 300 {
+                chip_or("poisphar", "毒气法老王", "PoisPhar", "포이즌파라오", "ポイズンファラオ")
+            } else {
+                chip_or("anubis", "毒气阿努比斯", "Anubis", "포이즌아누비스", "ポイズンアヌビス")
+            }
         }
-        "boulder" => {
-            if is_zh { "巨岩" } else if is_en { "Boulder" } else if is_ko { "바위" } else { "イワ" }
+        "rock" if (o.element & 0x0F) == saito_battle::content::Element::Aqua as u8 || o.anim == 2 => {
+            pick("冰块", "IceCube", "아이스큐브", "アイスキューブ")
         }
-        "guardian" => {
-            if is_zh { "守护像" } else if is_en { "Guardian" } else if is_ko { "가디언" } else { "ガーディアン" }
-        }
-        "voodoo-doll" | "vdoll" => {
-            if is_zh { "稻草人" } else if is_en { "VDoll" } else if is_ko { "짚인형" } else { "ワラニンギョウ" }
-        }
-        "gear" | "metal-gear" => {
-            if is_zh { "齿轮" } else if is_en { "Gear" } else if is_ko { "기어" } else { "ハグルマ" }
-        }
-        "flag" => {
-            if is_zh { "旗帜" } else if is_en { "Flag" } else if is_ko { "깃발" } else { "フラッグ" }
-        }
+        "rock-cube" | "rock" => chip_or("rockcube", "石头方块", "RockCube", "록큐브", "ストーンキューブ"),
+        "ice-cube" | "ice-block" => pick("冰块", "IceCube", "아이스큐브", "アイスキューブ"),
+        "signlred/signal" => chip_or("signlred", "红色信号", "SignlRed", "시그널레드", "シグナルレッド"),
+        "boybomb/bomb" => pick("炸弹小子", "BoyBomb", "보이즈봄", "ボーイズボム"),
+        "bomb-cube" => pick("炸弹方块", "BombCube", "봄큐브", "バクダン"),
+        "boulder" => pick("巨岩", "Boulder", "바위", "イワ"),
+        "guardian/statue" | "guardian" => chip_or("guardian", "地藏像", "Guardian", "가디언", "オジゾウサン"),
+        "vdoll/doll" | "voodoo-doll" | "vdoll" => chip_or("vdoll", "稻草人", "VDoll", "짚인형", "ワラニンギョウ"),
+        "gear" | "metal-gear" => pick("钢铁齿轮", "MetalGear", "메탈기어", "メタルギア"),
+        "flag" => pick("旗帜", "Flag", "깃발", "フラッグ"),
         other => other,
     };
     // BR4J 08020C88 selects イワ1 or イワ2 by the original stage
@@ -2936,6 +2967,95 @@ mod tests {
         // At 4x scale, y = 19.5..20.5 maps to output rows 78..82; before the fix rows 78..80 were clipped.
         for row in [78, 79, 80, 81] {
             assert_eq!(out[row * out_w + 48 * scale], dark_green, "top rim clipped at output row {row}");
+        }
+    }
+
+    #[test]
+    fn exe45_obstacle_tactics_names_and_target_filter() {
+        use std::path::Path;
+        use std::sync::Arc;
+        use saito_battle::content::Element;
+        use saito_battle::tactics::is_valid_target;
+        use crate::textlayer::Enhancements;
+
+        let content_dir = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../content"));
+        let (loaded, _) = saito_content::load::load_battle(content_dir, "exe45")
+            .unwrap_or_else(|report| panic!("{report}"));
+        let content = Arc::new(loaded);
+        let ja = Arc::new(saito_content::locale::load(&content_dir.join("exe45"), "ja").unwrap().unwrap());
+        let zh = Arc::new(saito_content::locale::load(&content_dir.join("exe45"), "zh-Hans").unwrap().unwrap());
+
+        let mut setup = saito_battle::content::testing::round_setup(
+            saito_battle::content::testing::LINK_BATTLE,
+            saito_battle::content::testing::megaman_on(&content),
+        );
+        saito_battle::content::testing::on(&mut setup, &content);
+        let mut b = Battle::new(setup, content.clone());
+        let mut sink_zh = TextSink::new(Enhancements::NONE, None);
+        sink_zh.strings = crate::strings::DisplayText::new(Some(&zh));
+        let mut sink_ja = TextSink::new(Enhancements::NONE, None);
+        sink_ja.strings = crate::strings::DisplayText::new(Some(&ja));
+
+        let spawn_obstacle = |b: &mut Battle, key: &str, palette: u8, anim: u8, max_hp: u16, element: u8| {
+            let r = saito_battle::behavior::spawn_kind(b, key, Default::default())
+                .unwrap_or_else(|| panic!("failed to spawn exe45 obstacle kind `{key}`"));
+            b.create_collision(r);
+            let o = b.objects.get_mut(r);
+            o.hp = max_hp;
+            o.max_hp = max_hp;
+            o.anim = anim;
+            o.element = element;
+            b.objects.sprite_mut(r).look.palette = palette;
+            b.field.objects.slots[0] = Some(r);
+            r
+        };
+
+        let cases: &[(&str, u8, u8, u16, u8, &str, &str)] = &[
+            ("instrument", 0, 0, 50, 0, "加油歌", "オウエンカ"),
+            ("instrument", 2, 0, 40, 0, "噪音", "ディスコード"),
+            ("instrument", 4, 0, 40, 0, "定音鼓", "ティンパニー"),
+            ("instrument", 6, 0, 40, 0, "沉默", "サイレンス"),
+            ("wind/fan", 0, 0, 100, 0, "突风", "トップウ"),
+            ("wind/fan", 1, 0, 100, 0, "抽风机", "スイコミ"),
+            ("blkbomb/bomb", 0, 0, 100, 0, "黑色炸弹", "ブラックボム"),
+            ("bighamr1/hammer", 0, 0, 100, 0, "大槌1", "ビッグハンマー1"),
+            ("bighamr2/hammer", 4, 0, 100, 0, "大槌2", "ビッグハンマー2"),
+            ("bighamr3/hammer", 8, 0, 100, 0, "大槌3", "ビッグハンマー3"),
+            ("godhammr/hammer", 10, 0, 100, 0, "神之锤", "ゴッドハンマー"),
+            ("timebomb/countdown", 0, 1, 50, 0, "定时炸弹", "カウントボム"),
+            ("timebomb/countdown", 0, 3, 300, 0, "GIGA定时炸弹", "ギガカウントボム"),
+            ("anubis/statue", 0, 0, 100, 0, "毒气阿努比斯", "ポイズンアヌビス"),
+            ("anubis/statue", 0, 1, 300, 0, "毒气法老王", "ポイズンファラオ"),
+            ("rock", 0, 1, 200, Element::Null as u8, "石头方块", "ストーンキューブ"),
+            ("rock", 0, 0, 100, Element::Aqua as u8, "冰块", "アイスキューブ"),
+            ("signlred/signal", 0, 0, 100, 0, "红色信号", "シグナルレッド"),
+            ("boybomb/bomb", 0, 0, 100, 0, "炸弹小子", "ボーイズボム"),
+            ("vdoll/doll", 0, 0, 100, 0, "稻草人", "ワラニンギョウ"),
+            ("guardian/statue", 0, 0, 100, 0, "地藏像", "オジゾウサン"),
+            ("gear", 0, 0, 100, 0, "钢铁齿轮", "メタルギア"),
+        ];
+
+        for &(key, pal, anim, hp, elem, want_zh, want_ja) in cases {
+            let r = spawn_obstacle(&mut b, key, pal, anim, hp, elem);
+            assert!(is_valid_target(&b, 0, r), "{key} (pal={pal}, anim={anim}) should be targetable");
+            assert_eq!(target_display_name(&b, r, &sink_zh), want_zh, "zh name for {key} (pal={pal}, anim={anim})");
+            assert_eq!(target_display_name(&b, r, &sink_ja), want_ja, "ja name for {key} (pal={pal}, anim={anim})");
+        }
+
+        // Stage boulders keep slot-based 1/2 numbering.
+        let b1 = spawn_obstacle(&mut b, "boulder", 0, 0, 500, 0);
+        let b2 = spawn_obstacle(&mut b, "boulder", 0, 0, 500, 0);
+        b.field.objects.slots[6] = Some(b1);
+        b.field.objects.slots[7] = Some(b2);
+        assert_eq!(target_display_name(&b, b1, &sink_zh), "巨岩1");
+        assert_eq!(target_display_name(&b, b2, &sink_zh), "巨岩2");
+        assert_eq!(target_display_name(&b, b1, &sink_ja), "イワ1");
+        assert_eq!(target_display_name(&b, b2, &sink_ja), "イワ2");
+
+        // Hidden mines and flying propeller bombs are not in BR4J 0x080218F8 and must not appear as targets.
+        for excluded in ["mine/land-mine", "propbom/bomb"] {
+            let r = spawn_obstacle(&mut b, excluded, 0, 0, 100, 0);
+            assert!(!is_valid_target(&b, 0, r), "{excluded} must not be targetable in Tactics");
         }
     }
 }
