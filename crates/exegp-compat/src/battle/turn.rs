@@ -1,5 +1,5 @@
-//! Step through the three physical slot pairs of one selection. No timing,
-//! root action, Slot-In or transition to a new turn is inferred.
+//! Resolve physical slot pairs. The host schedules the separate R13 Navi,
+//! field and selection operations. No timing or Slot-In input is inferred.
 
 use super::{
     Battle, Error, Input, Side, Source,
@@ -165,7 +165,11 @@ impl Turn {
             - 15 * i32::from(water_penalty)
     }
 
-    fn measured(chip: &Chip) -> bool {
+    fn measured(&self, chip: &Chip) -> bool {
+        // R13 only measured this automatic shot after the first reselection.
+        if self.battle.turn() == 2 && self.stage == Some(6) && chip.id == 5 {
+            return (chip.ap, chip.accuracy, chip.effect_word) == (50, 115, 0x10);
+        }
         matches!(
             (chip.id, chip.ap, chip.accuracy, chip.element),
             (4, 30, 112, 0)
@@ -195,7 +199,7 @@ impl Turn {
     pub fn can_confirm_hit(&self, chip: u8) -> bool {
         self.battle.catalog.get(chip).is_some_and(|c| {
             if self.stage.is_some() {
-                Self::measured(c) && self.field_effect(c).is_none()
+                self.measured(c) && self.field_effect(c).is_none()
             } else {
                 c.has_verified_effect()
             }
@@ -333,6 +337,84 @@ impl Turn {
         Ok(next)
     }
 
+    pub fn number(&self) -> u32 {
+        self.battle.turn()
+    }
+
+    /// R13 low-level operations. The caller checks the opening route and
+    /// schedules 239, then 200, once each. A miss still advances the word.
+    pub fn predict_navi(&self, side: Side) -> Result<(Self, bool, u8), TurnError> {
+        let status = self.status();
+        let (Status::Complete, Some(1 | 6), Some(mut word)) = (status, self.stage, self.live)
+        else {
+            return Err(TurnError::Unexpected(status));
+        };
+        let id = self.battle.slots(side).unwrap()[0].id;
+        let draws = match (side, id) {
+            (Side::Right, 239) => 4,
+            (Side::Left, 200) => 3,
+            _ => return Err(TurnError::Battle(Error::UnsupportedChip(id))),
+        };
+        for _ in 0..draws {
+            draw(&mut word);
+        }
+        let mut next = self.clone();
+        next.live = Some(word);
+        let card = self.battle.catalog.get(id).unwrap();
+        if side == Side::Right && i32::from(word % 99 + 1) > self.limit(side, card) {
+            return Ok((next, false, draws));
+        }
+        let foe = side.other();
+        next.battle
+            .resolve(0, side, Source::Slot(0))
+            .map_err(TurnError::Battle)?;
+        if next.hp().contains(&0) {
+            return Err(TurnError::Battle(Error::KnockedOut(foe)));
+        }
+        if side == Side::Left
+            && let Some(slot) = self.last_living(foe)
+        {
+            let hp = self.chip_hp(foe, slot).unwrap().saturating_sub(card.ap);
+            next.battle
+                .apply(0, Input::ObserveChip(foe, slot, hp))
+                .map_err(TurnError::Battle)?;
+        }
+        Ok((next, true, draws))
+    }
+
+    fn last_living(&self, side: Side) -> Option<usize> {
+        self.paths[side as usize]
+            .into_iter()
+            .rev()
+            .find(|&i| self.chip_hp(side, i).is_some_and(|hp| hp > 0))
+    }
+
+    /// Only the two measured automatic settlements retain a selection seed.
+    /// A manual field_phase observation always leaves the word unknown.
+    pub fn settle_field(&self) -> Result<Self, TurnError> {
+        let (Some(1 | 6), Some(mut word)) = (self.stage, self.live) else {
+            return Err(TurnError::Unexpected(self.status()));
+        };
+        let mut next = self.field_phase(self.hp())?;
+        next.live = Some(draw(&mut word));
+        Ok(next)
+    }
+
+    pub fn reselect(&self) -> Result<Self, TurnError> {
+        let (true, Some(seed)) = (self.field_settled, self.live) else {
+            return Err(TurnError::Unexpected(self.status()));
+        };
+        let mut next = self.clone();
+        next.battle
+            .apply(0, Input::NextTurn)
+            .map_err(TurnError::Battle)?;
+        next.paths = slot_paths(seed);
+        next.live = Some(initiative::opening_word(seed));
+        next.closed = [[false; 3]; 2];
+        next.field_settled = false;
+        Ok(next)
+    }
+
     /// Current slot HP, including spent or destroyed records.
     pub fn chip_hp(&self, side: Side, slot: usize) -> Option<u16> {
         self.battle.slots(side)?.get(slot).map(|s| s.hp)
@@ -355,7 +437,7 @@ impl Turn {
         let unsupported = PredictionError::Battle(Error::UnsupportedChip(action.chip));
         let card = self.battle.catalog.get(action.chip).ok_or(unsupported)?;
         let field_effect = self.field_effect(card);
-        if field_effect.is_none() && !Self::measured(card) {
+        if field_effect.is_none() && !self.measured(card) {
             return Err(unsupported);
         }
         let mut word = self.live.ok_or(PredictionError::MissingWord)?;
@@ -390,9 +472,7 @@ impl Turn {
                     draws += 1;
                     path[usize::from(draw(&mut word) % 3)]
                 } else {
-                    path.into_iter()
-                        .rev()
-                        .find(|&i| self.chip_hp(foe, i).is_some_and(|hp| hp > 0))
+                    self.last_living(foe)
                         .ok_or(PredictionError::NoLivingTarget(foe))?
                 };
                 let before = self
@@ -480,7 +560,7 @@ impl Turn {
             let draws = if field_effect.is_some() {
                 1
             } else if self.stage.is_some() {
-                if !Self::measured(card) || matches!(card.id, 30 | 31) {
+                if !self.measured(card) || matches!(card.id, 30 | 31) {
                     return None;
                 }
                 1 + usize::from(card.id != 119 && self.limit(action.side, card) < 100)

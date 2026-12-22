@@ -14,3 +14,6 @@ rfd = "0.15"
 slint = { version = "1.18", default-features = false, features = ["std", "backend-winit", "compat-1-2", "renderer-femtovg", "unstable-winit-030"] }
 tempfile = "3"
 toml = "0.8"
+
+[dev-dependencies]
+crc32fast = "1"

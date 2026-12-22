@@ -1,10 +1,13 @@
 //! Deterministic, event-stepped A89J battle simulation.
 //!
-//! Selection runs on construction. Each step commits one complete program
-//! attempt. The caller owns the clock and event history. A clone is a full
-//! snapshot, including the shared immutable catalog and spent slots.
+//! Selection runs on construction. Each advance commits one verified event.
+//! The caller owns the clock and event history. A clone includes the shared
+//! immutable catalog, phase and spent slots.
 #![forbid(unsafe_code)]
 
+mod continuity;
+use continuity::Phase;
+pub use continuity::{Action, Event, poison_decks};
 use exegp_compat::battle::turn::{Status, Turn};
 pub use exegp_compat::{
     Catalog, Deck,
@@ -26,7 +29,11 @@ pub struct Health {
 pub struct State {
     pub health: Health,
     pub stage: u8,
-    /// Last known word in the program phase. Never a next-turn seed.
+    pub turn: u32,
+    pub paths: [[usize; 3]; 2],
+    /// Physical slots whose SP has been consumed, including the Navi (0).
+    pub spent: [[bool; 12]; 2],
+    /// None after an external field observation.
     pub word: Option<u16>,
 }
 
@@ -46,6 +53,8 @@ pub enum Stop {
         reason: PredictionError,
     },
     NaviActions,
+    SelectionLimit,
+    Transition(TurnError),
     FieldSettled,
     MissingWord {
         pair: usize,
@@ -65,6 +74,9 @@ pub struct FieldEvent {
 pub struct Battle {
     decks: [Deck; 2],
     turn: Turn,
+    phase: Phase,
+    verified_turns: u32,
+    spent: [[bool; 12]; 2],
 }
 
 impl Battle {
@@ -72,6 +84,9 @@ impl Battle {
     pub fn new(catalog: &Catalog, decks: [Deck; 2], seed: u16, stage: u8) -> Result<Self, Error> {
         Ok(Self {
             decks,
+            phase: Phase::Programs,
+            verified_turns: continuity::verified_turns(catalog, decks, seed, stage),
+            spent: [[false; 12]; 2],
             turn: Turn::for_stage(catalog, decks, seed, stage)?,
         })
     }
@@ -89,6 +104,9 @@ impl Battle {
             self.paths()[side as usize].map(|slot| self.turn.chip_hp(side, slot).unwrap())
         });
         State {
+            turn: self.turn.number(),
+            paths: self.paths(),
+            spent: self.spent,
             health: Health {
                 navis: self.turn.hp(),
                 programs,
@@ -101,6 +119,9 @@ impl Battle {
     /// Stop before an unresolved attempt without advancing the RNG or
     /// consuming the acting slot. Repeating a stopped step is safe.
     pub fn step(&mut self) -> Result<ProgramEvent, Stop> {
+        if self.phase == Phase::End {
+            return Err(Stop::SelectionLimit);
+        }
         let action = match self.turn.status() {
             Status::Ready(a) => a,
             Status::Complete => return Err(Stop::NaviActions),
@@ -114,6 +135,7 @@ impl Battle {
             .map_err(|reason| Stop::Unverified { action, reason })?;
         let before = self.state();
         self.turn = p.next;
+        self.spent[action.side as usize][action.slot] = true;
         Ok(ProgramEvent {
             action,
             impact: p.impact,
@@ -128,7 +150,7 @@ impl Battle {
     /// rejected observation cannot partially modify a future replay.
     pub fn field_after_navis(&mut self, observed: Health) -> Result<FieldEvent, TurnError> {
         let status = self.turn.status();
-        if status != Status::Complete {
+        if status != Status::Complete || self.phase != Phase::Programs {
             return Err(TurnError::Unexpected(status));
         }
         let mut branch = self.turn.clone();

@@ -4,11 +4,11 @@ import { SlotRow } from "diagram.slint";
 
 export enum PreviewOp { open, demo, custom, mirror, opponent, seed, stage }
 export struct Fighter {
-    name: string, art: image, hp: int, maximum: int, delta: int,
+    name: string, art: image, idle: image, hp: int, maximum: int, delta: int,
     acting: bool, slots: [SlotRow],
 }
 export struct PreviewFrame {
-    left: Fighter, right: Fighter, field: string, word: string,
+    turn: int, left: Fighter, right: Fighter, field: string, word: string,
     title: string, actor: string, detail: string, art: image,
 }
 export struct PreviewData {
@@ -47,7 +47,19 @@ component Player inherits Rectangle {
         }
         Rectangle {
             vertical-stretch: 1;
-            Rectangle {
+            if root.fighter.idle.width > 0: Rectangle {
+                property <int> scale: max(1, floor(min(parent.width / 40px, parent.height / 56px)));
+                width: self.scale * 40px; height: self.scale * 56px;
+                Rectangle {
+                    y: parent.height * 0.82; height: parent.height * 0.09;
+                    background: root.active ? #5e4320 : #10182a;
+                    border-radius: self.height / 2; border-width: 1px;
+                    border-color: root.active ? Theme.secondary : root.accent;
+                    drop-shadow-color: root.active ? #ffcd54a0 : root.accent.with-alpha(0.40); drop-shadow-blur: root.active ? 16px : 6px;
+                }
+                Image { source: root.fighter.idle; width: 100%; height: 100%; image-rendering: pixelated; }
+            }
+            if root.fighter.idle.width == 0: Rectangle {
                 property <length> size: max(1px, min((parent.height - 4px) / 56, (parent.width - 20px) / 64));
                 height: self.size * 56 + 4px; width: self.size * 64 + 4px;
                 border-radius: 5px; border-width: 2px;
@@ -177,7 +189,7 @@ export component Preview inherits Rectangle {
                     width: root.width * 0.25;
                     VerticalLayout {
                         spacing: root.compact ? 4px : 10px;
-                        Digit { text: "TURN  01"; color: Theme.secondary; font-size: root.compact ? 17px : 22px; horizontal-alignment: center; }
+                        Digit { text: "TURN  " + (root.frame.turn < 10 ? "0" : "") + root.frame.turn; color: Theme.secondary; font-size: root.compact ? 17px : 22px; horizontal-alignment: center; }
                         Caption { text: "场地  /  " + root.frame.field; horizontal-alignment: center; color: Theme.text; font-size: 16px; font-weight: 600; }
                         Rectangle {
                             vertical-stretch: 1;
@@ -198,11 +210,12 @@ export component Preview inherits Rectangle {
                         Digit { text: "RNG   " + root.frame.word; font-size: 14px; color: #dfdced; horizontal-alignment: center; }
                         HorizontalLayout {
                             alignment: center; spacing: 5px; height: 25px;
-                            for step in root.data.frames.length: Rectangle {
+                            for offset in min(7,root.data.frames.length): Rectangle {
+                                property <int> step: offset + clamp(root.position - 3, 0, max(0,root.end - 6));
                                 width: root.compact ? 24px : 30px;
-                                border-radius: 4px; background: step == root.position ? Theme.secondary : #191a2ce0;
-                                Digit { text: step; horizontal-alignment: center; color: step == root.position ? Theme.action-ink : Theme.text; }
-                                TouchArea { mouse-cursor: pointer; clicked => { root.seek(step); } }
+                                border-radius: 4px; background: self.step == root.position ? Theme.secondary : #191a2ce0;
+                                Digit { text: parent.step; horizontal-alignment: center; color: parent.step == root.position ? Theme.action-ink : Theme.text; }
+                                TouchArea { mouse-cursor: pointer; clicked => { root.seek(parent.step); } }
                             }
                         }
                     }
@@ -211,7 +224,7 @@ export component Preview inherits Rectangle {
             }
         }
         Caption {
-            text: root.error != "" ? root.error : root.position == root.end ? root.data.stop : root.position == 0 ? "双方已选槽，点击播放查看芯片行动" : "芯片行动   " + root.position + " / " + root.end;
+            text: root.error != "" ? root.error : root.position == root.end ? root.data.stop : root.position == 0 ? "双方已选槽，点击播放查看战斗过程" : "战斗进度   " + root.position + " / " + root.end;
             color: root.error != "" ? Theme.bad : root.position == root.end ? Theme.secondary : Theme.text;
             height: 24px; font-size: 15px; horizontal-alignment: center;
         }

@@ -2,7 +2,7 @@
 use saito_gp_battle::{Battle, Catalog, Deck, Health, Stop};
 use std::{env, ffi::OsStr, fs};
 
-const USAGE: &str = "SAITO_EXEGP_ROM=/path/to/A89J.gba gp-trace (--r12 | left.gp.toml right.gp.toml HEX_SEED STAGE)";
+const USAGE: &str = "SAITO_EXEGP_ROM=/path/to/A89J.gba gp-trace (--r13 | --r12 | left.gp.toml right.gp.toml HEX_SEED STAGE)";
 
 fn read_deck(path: &OsStr) -> Result<Deck, String> {
     let text = fs::read_to_string(path).map_err(|e| format!("{path:?} {e}"))?;
@@ -11,8 +11,21 @@ fn read_deck(path: &OsStr) -> Result<Deck, String> {
 
 fn main() -> Result<(), String> {
     let args: Vec<_> = env::args_os().skip(1).collect();
+    let continuous = matches!(&args[..], [arg] if arg == "--r13");
     let demo = matches!(&args[..], [arg] if arg == "--r12");
+    if matches!(&args[..], [arg] if arg == "--help") {
+        println!("{USAGE}");
+        return Ok(());
+    }
+    let path = env::var_os("SAITO_EXEGP_ROM").ok_or(USAGE)?;
+    let rom = fs::read(&path).map_err(|e| format!("{path:?} {e}"))?;
+    let catalog = Catalog::read(&rom).map_err(|e| format!("A89J {e:?}"))?;
     let (decks, seed, stage) = match &args[..] {
+        [_] if continuous => (
+            saito_gp_battle::poison_decks(&catalog).map_err(|e| format!("{e:?}"))?,
+            0xe2ea,
+            0,
+        ),
         [_] if demo => {
             let decks = [
                 include_str!("r12/left.toml"),
@@ -28,15 +41,8 @@ fn main() -> Result<(), String> {
             let stage = field.to_str().ok_or(USAGE)?.parse().map_err(|_| USAGE)?;
             ([read_deck(left)?, read_deck(right)?], seed, stage)
         }
-        [arg] if arg == "--help" => {
-            println!("{USAGE}");
-            return Ok(());
-        }
         _ => return Err(USAGE.into()),
     };
-    let path = env::var_os("SAITO_EXEGP_ROM").ok_or(USAGE)?;
-    let rom = fs::read(&path).map_err(|e| format!("{path:?} {e}"))?;
-    let catalog = Catalog::read(&rom).map_err(|e| format!("A89J {e:?}"))?;
     let mut battle = Battle::new(&catalog, decks, seed, stage).map_err(|e| format!("{e:?}"))?;
     let opening = battle.state();
     println!(
@@ -47,20 +53,22 @@ fn main() -> Result<(), String> {
         opening.word.unwrap()
     );
     loop {
-        match battle.step() {
+        match battle.advance() {
             Ok(e) => println!(
-                "Pair {}  {:?} slot {} chip {}  {:?}  HP {:?}  stage {}  RNG {:04X} (+{})",
-                e.action.pair,
-                e.action.side,
-                e.action.slot,
-                e.action.chip,
-                e.impact,
+                "T{}  {:?}  {:?}  HP {:?}  stage {}  RNG {:04X} (+{})",
+                e.after.turn,
+                e.action,
+                e.after.paths,
                 e.after.health.navis,
                 e.after.stage,
                 e.after.word.unwrap(),
                 e.draws,
             ),
-            Err(Stop::NaviActions) => break,
+            Err(Stop::SelectionLimit) => {
+                println!("Reached verified selection limit");
+                return Ok(());
+            }
+            Err(Stop::NaviActions) if !continuous => break,
             Err(reason) => return Err(format!("Stopped before {reason:?}")),
         }
     }
