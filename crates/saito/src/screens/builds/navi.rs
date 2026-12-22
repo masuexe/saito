@@ -108,6 +108,9 @@ impl Navi {
 
     /// The phone's sheet of the navis opens, the focus on the build's navi's card.
     fn open_sheet(&mut self, shell: &mut Shell, draft: &Draft) {
+        if self.navis.len() <= 1 {
+            return;
+        }
         let at = self.navis.iter().position(|&n| n == draft.side().navi(draft.content())).unwrap_or(0);
         shell.ui().global::<NaviView>().set_sheet(true);
         shell.nav.open(SHEET, crate::nav::Key::new(SHEET_NAVI, at as i32));
@@ -397,12 +400,14 @@ impl Tab for Navi {
         view.set_element(kit.pictures.element(content.element_family(element), shell.settings.hd_chip_art));
         if self.navis.len() <= 1 {
             self.sideways_tab = 0;
+            self.close_sheet(shell);
         }
         view.set_sideways_tab(self.sideways_tab);
         // (The focus starts on the build's navi's card where the grid is shown, else on the phone card or first control.)
+        let phone_picker = phone && self.navis.len() > 1;
         let known = ["navi", "navi-pick", "sideways-tab", "form", "forms-all", "forms-none", "choice", "base-hp", "base-hp-step", "tab", "ruleset", "ruleset-edit", "practice"];
-        if shell.nav.focused().is_none_or(|k| (!known.contains(&k.id.as_str()) && !k.id.starts_with(SHEET)) || (!phone && k.id == "navi-pick")) {
-            if phone {
+        if shell.nav.focused().is_none_or(|k| (!known.contains(&k.id.as_str()) && !k.id.starts_with(SHEET)) || (!phone_picker && k.id == "navi-pick")) {
+            if phone_picker {
                 shell.nav.focus("navi-pick", 0);
             } else if shell.scale.sideways {
                 if self.navis.len() > 1 {
