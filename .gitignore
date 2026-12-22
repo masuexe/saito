@@ -2,6 +2,7 @@
 *.gba
 *.srl
 *.sav
+*.gp.toml
 # ROM-derived packs that earlier versions extracted to data/ (nothing writes them now; never commit them)
 /data/
 *.swp

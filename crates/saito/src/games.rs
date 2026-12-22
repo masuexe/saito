@@ -193,13 +193,19 @@ pub(crate) const EXEGP: ExtraGba = ExtraGba {
 
 impl ExtraGba {
     fn validate(self, path: &Path) -> Result<(), String> {
+        self.read_checked(path).map(drop)
+    }
+
+    pub(crate) fn read_checked(self, path: &Path) -> Result<Vec<u8>, String> {
         use sha2::{Digest, Sha256};
-        if saito_files::metadata(path).map_err(|e| e.to_string())?.len() != 8 * 1024 * 1024
-            || format!("{:x}", Sha256::digest(saito_files::read(path).map_err(|e| e.to_string())?)) != self.digest
-        {
+        if saito_files::metadata(path).map_err(|e| e.to_string())?.len() != 8 * 1024 * 1024 {
             return Err(format!("expected an original {} image", self.code));
         }
-        Ok(())
+        let bytes = saito_files::read(path).map_err(|e| e.to_string())?;
+        if format!("{:x}", Sha256::digest(&bytes)) != self.digest {
+            return Err(format!("expected an original {} image", self.code));
+        }
+        Ok(bytes)
     }
 
     fn configured(self, saved: Option<&Path>) -> Option<PathBuf> {
@@ -500,9 +506,13 @@ impl Games {
         } else {
             title.keep(path, &copies())?
         };
-        self.replace_extra_gba(title, Some(saved.clone()));
-        self.set_extra_sound(vec![(title.game.to_owned(), Arc::new(bank))]);
+        self.install_extra_gba(title, saved.clone(), bank);
         Ok(saved)
+    }
+
+    pub(crate) fn install_extra_gba(&mut self, title: ExtraGba, path: PathBuf, bank: saito_audio::m4a::SoundBank) {
+        self.replace_extra_gba(title, Some(path));
+        self.set_extra_sound(vec![(title.game.to_owned(), Arc::new(bank))]);
     }
 
     pub(crate) fn clear_extra_gba(&mut self, title: ExtraGba) {
@@ -1112,6 +1122,23 @@ impl Games {
             .or_else(|| games.iter().map(String::as_str).find(|g| *g == FIRST_GAME))
             .or_else(|| games.first().map(String::as_str))
             .map(str::to_string)
+    }
+
+    /// Only the main menu includes the GP editor. Other screens require a playable game.
+    pub fn sections(&self, main_menu: bool) -> Vec<String> {
+        let mut sections = self.playable();
+        if cfg!(gp_editor) && main_menu {
+            sections.push(EXEGP.game.to_owned());
+        }
+        sections
+    }
+
+    pub fn first_section(&self, remembered: Option<&str>) -> Option<String> {
+        let playable = self.first_choice(remembered);
+        if cfg!(gp_editor) && (remembered == Some(EXEGP.game) || (playable.is_none() && self.extra_gba_file(EXEGP).is_some())) {
+            return Some(EXEGP.game.to_owned());
+        }
+        playable
     }
 
     /// Game `id` is the one shown: if its content waits to be downloaded, it is downloaded first.
@@ -2116,6 +2143,27 @@ mod tests {
         games.poll_downloads();
         assert_eq!(games.no_content(), Some(false));
         assert!(games.list.is_empty());
+    }
+
+    #[test]
+    fn gp_section_is_independent_of_playable_games() {
+        let mut games = Games::of(Vec::new());
+        assert_eq!(games.first_section(None), None);
+        games.replace_extra_gba(EXEGP, Some("gp.gba".into()));
+        assert_eq!(games.first_section(None).as_deref(), cfg!(gp_editor).then_some("exegp"));
+        assert!(games.playable().is_empty());
+        games.list.push(Entry::of("exe45", State::NotLoaded));
+        assert_eq!(games.first_section(None).as_deref(), Some("exe45"));
+        assert_eq!(games.first_section(Some("exe45")).as_deref(), Some("exe45"));
+        assert_eq!(games.sections(false), ["exe45"]);
+        assert_eq!(games.first_choice(Some("exegp")).as_deref(), Some("exe45"));
+        if cfg!(gp_editor) {
+            assert_eq!(games.sections(true), ["exe45", "exegp"]);
+            assert_eq!(games.first_section(Some("exegp")).as_deref(), Some("exegp"));
+        } else {
+            assert_eq!(games.sections(true), ["exe45"]);
+            assert_eq!(games.first_section(Some("exegp")).as_deref(), Some("exe45"));
+        }
     }
 
     #[test]

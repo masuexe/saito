@@ -1,0 +1,31 @@
+import { Theme } from "../../saito-ui/ui/theme.slint";
+
+export component Caption inherits Text {
+    color: Theme.muted;
+    font-size: 14px;
+    vertical-alignment: center;
+    overflow: elide;
+}
+
+export component Action inherits Rectangle {
+    in property <string> label;
+    in property <bool> active;
+    in property <bool> enabled: true;
+    callback clicked();
+    min-height: 34px;
+    min-width: 56px;
+    background: root.active ? Theme.action : area.has-hover ? Theme.raised-hover : Theme.raised;
+    border-radius: 6px;
+    opacity: root.enabled ? 1 : 0.45;
+    Caption {
+        text: root.label;
+        color: root.active ? Theme.action-ink : Theme.text;
+        horizontal-alignment: center;
+        font-weight: 600;
+    }
+    area := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => {root.clicked();}
+    }
+}

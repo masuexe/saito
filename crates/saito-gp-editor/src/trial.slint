@@ -1,0 +1,130 @@
+import { Theme } from "../../saito-ui/ui/theme.slint";
+import { Caption, Action } from "controls.slint";
+import { InspectOp, TrialData } from "inspect-types.slint";
+
+component Entry inherits Rectangle {
+    in-out property <string> value <=> field.text;
+    callback accepted();
+    background: Theme.inset; border-radius: 6px;
+    border-color: field.has-focus ? Theme.cursor : Theme.slot-border;
+    border-width: 1px; horizontal-stretch: 1; clip: true;
+    field := TextInput {
+        x: 8px; width: parent.width - 16px; height: parent.height;
+        color: Theme.text; font-size: 17px; single-line: true;
+        vertical-alignment: center; accepted => {root.accepted();}
+    }
+}
+
+export component TrialPane inherits VerticalLayout {
+    in property <TrialData> data;
+    in property <bool> compact;
+    in property <string> error;
+    callback submit(InspectOp, string);
+    private property <bool> editing;
+    spacing: compact ? 6px : 12px;
+    vertical-stretch: 1;
+    changed data => {
+        if root.error == "" { root.editing = false; }
+    }
+    function act(op: InspectOp, text: string) {
+        root.submit(op,text);
+        if root.error == "" { root.editing = false; }
+    }
+    HorizontalLayout {
+        height: root.compact ? 30px : 42px;
+        for hp[i] in [root.data.left-hp, root.data.right-hp]: Caption {
+            text: (i == 0 ? "我方 HP   " : "对手 HP   ") + hp;
+            color: i == 0 ? Theme.cursor : Theme.secondary;
+            font-size: root.compact ? 18px : 22px; font-weight: 700;
+            horizontal-alignment: i == 0 ? left : right;
+        }
+    }
+    Rectangle {
+        background: Theme.inset; border-radius: 8px;
+        vertical-stretch: 1;
+        VerticalLayout {
+            padding: root.compact ? 8px : 12px;
+            spacing: root.compact ? 2px : 4px;
+            Caption {
+                text: "行动记录   ·   行动前状态   ·   我方 HP / 对手 HP";
+                height: root.compact ? 18px : 24px; font-size: 13px;
+            }
+            if root.data.history.length == 0: Caption {
+                text: "暂无行动记录"; horizontal-alignment: center;
+                vertical-stretch: 1;
+            }
+            for item[i] in root.data.history: HorizontalLayout {
+                height: root.compact ? 18px : 28px; spacing: 8px;
+                property <color> ink: i + 1 == root.data.history.length ? Theme.cursor : Theme.text;
+                Caption { text: item.label; font-size: root.compact ? 13px : 16px; color: parent.ink; horizontal-stretch: 1; }
+                Caption { text: item.word; font-size: root.compact ? 12px : 14px; width: 45px; }
+                Caption { text: item.mode; font-size: root.compact ? 13px : 15px; width: 40px; }
+                Caption {
+                    text: item.value; font-size: root.compact ? 13px : 16px; color: parent.ink;
+                    horizontal-alignment: right; width: root.compact ? 78px : 94px;
+                }
+            }
+            if root.data.history.length > 0: Rectangle { vertical-stretch: 1; }
+        }
+    }
+    HorizontalLayout {
+        height: root.compact ? 23px : 30px; spacing: 6px;
+        Caption {
+            text: root.data.title; color: Theme.text; horizontal-stretch: 1;
+            font-size: root.compact ? 17px : 20px; font-weight: 700;
+        }
+        Caption { text: root.data.word; color: Theme.cursor; font-size: root.compact ? 13px : 15px; }
+    }
+    Caption {
+        font-size: root.compact ? 13px : 15px;
+        text: root.editing ? "行动后剩余 HP  ·  我方 / 对手" : root.data.hint;
+        height: root.compact ? 19px : 23px;
+    }
+    if root.data.ready && !root.editing: HorizontalLayout {
+        height: root.compact ? 36px : 42px; spacing: 6px;
+        if root.data.predictable: Action {
+            label: "按预测"; active: true;
+            clicked => {root.act(InspectOp.predict,"");}
+        }
+        Action {
+            label: "按命中结算";
+            active: root.data.verified && !root.data.predictable; enabled: root.data.verified;
+            clicked => {root.act(InspectOp.hit,"");}
+        }
+        Action { label: "HP 不变"; clicked => {root.act(InspectOp.unchanged,"");} }
+        Action { label: "录入 HP"; active: !root.data.verified && !root.data.predictable; clicked => {root.editing = true;} }
+    }
+    if root.data.ready && root.editing: HorizontalLayout {
+        height: root.compact ? 36px : 42px; spacing: 6px;
+        l := Entry { value: root.data.left-hp; }
+        r := Entry { value: root.data.right-hp; }
+        Action {
+            label: "确认"; width: 66px; active: true;
+            clicked => {root.act(InspectOp.observe-hp,l.value + "," + r.value);}
+        }
+        Action { label: "取消"; width: 56px; clicked => { root.act(InspectOp.experiment,""); } }
+    }
+    if root.data.field-phase: HorizontalLayout {
+        height: root.compact ? 36px : 42px; spacing: 6px;
+        player := Entry {}
+        rival := Entry {}
+        Action {
+            label: "结算场地"; width: 100px; active: true;
+            clicked => {root.act(InspectOp.field-phase, player.value + "," + rival.value);}
+        }
+    }
+    if root.data.needs-word: HorizontalLayout {
+        height: root.compact ? 36px : 42px; spacing: 6px;
+        Caption { text: "0x"; }
+        word := Entry { accepted => {root.act(InspectOp.live-word,self.value);} }
+        Action {
+            label: "判定先手"; width: 100px; active: true;
+            clicked => {root.act(InspectOp.live-word,word.value);}
+        }
+    }
+    HorizontalLayout {
+        height: root.compact ? 34px : 40px; spacing: 6px;
+        Action { label: "回退"; enabled: root.data.history.length > 0; clicked => {root.act(InspectOp.back,"");} }
+        Action { label: "重新推演"; enabled: root.data.history.length > 0; clicked => {root.act(InspectOp.reset,"");} }
+    }
+}

@@ -1038,6 +1038,13 @@ pub(crate) fn show_extra_gba(shell: &Shell) {
     view.set_exegp_rom_clearable(images.contains_key(EXEGP.code));
 }
 
+pub(crate) fn remember_extra_gba(shell: &mut Shell, title: ExtraGba, path: std::path::PathBuf) {
+    shell.settings.extra_gba_roms.insert(title.code.to_owned(), path);
+    shell.save_settings();
+    shell.sync_menu_bgm();
+    shell.sound.play(Cue::Pick);
+}
+
 /// What the settings' controls show of the settings (`SettingsView`), and the bindings as `binding` asks.
 pub fn show_values(shell: &Shell, binding: &Binding) {
     let ui = shell.ui();
@@ -1950,6 +1957,10 @@ impl Settings {
     }
 
     fn pick_migration_target(&mut self, shell: &mut Shell, kind: MigrationKind) {
+        #[cfg(gp_editor)]
+        if shell.gp_blocks_restart() {
+            return;
+        }
         if self.running_migration.is_some() {
             shell.sound.play(Cue::Refused);
             return;
@@ -1991,6 +2002,12 @@ impl Settings {
     }
 
     fn start_migration(&mut self, shell: &mut Shell) {
+        // The folder picker is asynchronous. Recheck before starting the worker.
+        #[cfg(gp_editor)]
+        if shell.gp_blocks_restart() {
+            self.pending_migration = None;
+            return;
+        }
         let Some(pending) = self.pending_migration.as_ref() else { return };
         let kind = pending.kind;
         let source = pending.source.clone();
@@ -3200,10 +3217,7 @@ impl Screen for Settings {
             };
             match result {
                 Ok(path) => {
-                    shell.settings.extra_gba_roms.insert(title.code.to_owned(), path);
-                    shell.save_settings();
-                    shell.sync_menu_bgm();
-                    shell.sound.play(Cue::Pick);
+                    remember_extra_gba(shell, title, path);
                     if shell.screen() == ScreenId::Settings {
                         self.show(shell);
                     }
