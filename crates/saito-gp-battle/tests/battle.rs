@@ -1,5 +1,5 @@
 use saito_gp_battle::{
-    Battle, Catalog, Deck, Error, Health, Impact, PredictionError, Side, Stop, TurnError,
+    Action, Battle, Catalog, Deck, Error, Health, Impact, PredictionError, Side, Stop, TurnError,
 };
 
 fn decks() -> [Deck; 2] {
@@ -20,9 +20,13 @@ fn catalog(right_hp: u16) -> Catalog {
     }
     rom[0x140000..0x140004].copy_from_slice(&[11, 0, 1, 0x80]);
     for (id, hp, sp, ap, effect, accuracy, defense) in [
-        (200, 500, 30, 50, 0, 97, 89),
+        (200, 500, 30, 50, 0x10, 97, 89),
         (239, right_hp, 50, 30, 0, 70, 75),
         (4, 40, 180, 30, 0x10, 112, 0),
+        (5, 70, 100, 50, 0x10, 115, 0),
+        (8, 40, 160, 20, 0x2010, 112, 0),
+        (30, 130, 90, 90, 0x2030, 69, 0),
+        (184, 10, 60, 0, 0xe1, 100, 0),
         (31, 130, 90, 90, 0x4030, 68, 0),
         (52, 120, 160, 20, 10, 89, 0),
         (68, 120, 100, 60, 0x4010, 85, 0),
@@ -169,4 +173,66 @@ fn empty_paths_and_invalid_setup() {
 fn a89j_poison_route() {
     let rom = std::fs::read(std::env::var_os("SAITO_EXEGP_ROM").unwrap()).unwrap();
     r12(&Catalog::read(&rom).unwrap());
+}
+
+#[test]
+fn native_turns_carry_damage_and_restore_sp() {
+    let cat = catalog(500);
+    let decks = saito_gp_battle::poison_decks(&cat).unwrap();
+    let mut battle = Battle::new(&cat, decks, 0xe2ea, 0).unwrap();
+    for _ in 0..5 {
+        battle.step().unwrap();
+    }
+    let checkpoint = battle.clone();
+    let replay = |b: &mut Battle| std::array::from_fn::<_, 12, _>(|_| b.advance().unwrap());
+    let events = replay(&mut battle);
+    assert_eq!(events, replay(&mut checkpoint.clone()));
+    assert_eq!(
+        events.map(|e| e.draws),
+        [4, 3, 1, 0, 8, 3, 1, 4, 3, 1, 0, 8]
+    );
+    assert_eq!(events[1].after.health, OBSERVED);
+    assert_eq!(events[2].after.health.programs, [[0, 110, 70], [0; 3]]);
+    assert!(events[2].after.spent[0][1]);
+    assert_eq!(events[3].after.spent, [[false; 12]; 2]);
+    assert_eq!(events[4].after.health.programs, [[0, 110, 40], [0, 70, 0]]);
+    assert_eq!(events[4].after.word, Some(0x2f8f));
+    assert_eq!(
+        events[7].action,
+        Action::Navi {
+            side: Side::Right,
+            hit: false
+        }
+    );
+    assert!(events[7].after.spent[1][0]);
+    assert_eq!(events[9].after.health.programs, [[0, 90, 0], [0; 3]]);
+    let end = battle.state();
+    assert_eq!(
+        (end.turn, end.word, end.health.navis),
+        (3, Some(0x1da5), [350, 170])
+    );
+    assert_eq!(end.paths, [[2, 5, 9], [2, 5, 8]]);
+    assert_eq!(battle.advance(), Err(Stop::SelectionLimit));
+    assert_eq!(battle.step(), Err(Stop::SelectionLimit));
+    assert!(battle.field_after_navis(OBSERVED).is_err());
+    assert_eq!(battle.state(), end);
+}
+
+#[test]
+fn edited_inputs_do_not_inherit_navi_scheduling() {
+    let cat = catalog(500);
+    let [left, right] = saito_gp_battle::poison_decks(&cat).unwrap();
+    for (catalog, decks, stage) in [
+        (cat.clone(), [left.replacing(&cat, 9, 0).unwrap(), right], 0),
+        (cat.clone(), [left, right], 1),
+        (catalog(501), [left, right], 0),
+    ] {
+        let mut battle = Battle::new(&catalog, decks, 0xe2ea, stage).unwrap();
+        for _ in 0..5 {
+            battle.advance().unwrap();
+        }
+        let before = battle.state();
+        assert_eq!(battle.advance(), Err(Stop::NaviActions));
+        assert_eq!(battle.state(), before);
+    }
 }

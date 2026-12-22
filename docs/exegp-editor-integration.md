@@ -59,11 +59,13 @@ cargo clippy --locked -p exegp-compat -p saito-gp-battle -p saito-gp-editor --al
 
 ## 战斗预览
 
-在桌面 Canary 里进入「EXEGP → 编辑 → 战斗预览」。预览从当前草稿和镜像对手开始，未保存的修改也会参与计算。选择「载入对手」可只读打开另一份 `.gp.toml`。空白卡组或遇到未验证芯片时，可以切到「毒地示例」看五次行动。切回「当前构筑」会恢复自选对手、选槽值和初始场地，回到第 0 步。返回编辑后再次进入会重新从当前草稿开始。
+在桌面 Canary 里进入「EXEGP → 编辑 → 战斗预览」。预览从当前草稿和镜像对手开始，未保存的修改也会参与计算。选择「载入对手」可只读打开另一份 `.gp.toml`。空白卡组或遇到未验证芯片时，可以切到「毒地示例」看两个完整回合和第三回合选槽。切回「当前构筑」会恢复自选对手、选槽值和初始场地，回到第 0 步。返回编辑后再次进入会重新从当前草稿开始。
 
 - 输入 1 至 4 位十六进制选槽值，按回车或「应用」。点击「初始场地」循环切换七种场地。中间显示当前场地和行动后的随机状态。
-- 「播放」按行动推进，1× 每步 1.5 秒，可暂停、切换速度、单步、重置或点击数字定位。0 是开局。左右两侧依次列出选中的三个物理槽位。中间显示当前芯片与结算结果。HP 条按各自领航员的初始 HP 缩放。
-- [Rust 内核](../crates/saito-gp-battle/README.md)从开局条件计算事件。预览使用 A89J 的战斗网格和静态卡图。遇到未验证规则时停在该行动之前。三组芯片完成后停在领航员行动之前。示例的结束 HP 为 470 / 400。该页面不填入实测伤害、不推断后续回合，也不会写入草稿、存档或调试历史。
+- 「播放」按事件推进，1× 每步 1.5 秒，可暂停、切换速度、单步、重置或点击数字定位。0 是开局。左右两侧依次列出选中的三个物理槽位。中间显示当前回合、行动或结算结果。HP 条按各自领航员的初始 HP 缩放。
+- [Rust 内核](../crates/saito-gp-battle/README.md)从开局条件计算事件。「毒地示例」从 E2EA 连续推演 17 步，包括领航员普通攻击与蓄力射击、场地伤害、SP 恢复和重新选槽。第一回合结束时 HP 为 420 / 330，第三次选槽后 HP 为 350 / 170，随机状态为 1DA5。选槽会保留芯片损伤。预览不会写入草稿、存档或调试历史。
+- 跨回合推演仅覆盖第十三轮验证的三组开局。岩浆对照和换刀盲测到第二次选槽为止。其他构筑仍在三组芯片结束或遇到未验证行动时停止。
+- 预览从本地 A89J 读取网格和两名领航员的待机图层。洛克人和普通领航员可以互相对战或镜像显示，朝向按左右侧调整。任一方缺少待机图时，双方都用卡图。攻击动作、完整原版场景和音效仍待验证。
 
 ## 战斗调试
 
@@ -135,4 +137,4 @@ cargo clippy --locked -p exegp-compat -p saito-gp-battle -p saito-gp-editor --al
 
 第六轮确认了[自动选槽顺序](https://github.com/masuexe/rockmanexe-reverse/blob/9141fee/docs/exegp/notes/round6-selection-rule.md#7-frame-checks)。在选槽前读取 0x020070F8，用前三次输出的最低位选我方路径，接着三次选对手路径。样本分别使用 0xE2EA、0x8B44、0xCF97，三回合我方依次选中 1·3·6、1·3·6 和 2·4·8。第二回合的[对手记录 #21](https://github.com/masuexe/rockmanexe-reverse/blob/9141fee/docs/exegp/notes/round6-record21-slotin.md)是 R 插入的迷你炸弹，独立于常规选槽路径。
 
-已用 mGBA 核对五组样本的 11 个我方战斗记录和 HP 变化，并核对原始卡组和换槽卡组各自的三次选槽。[第七轮补测](https://github.com/masuexe/rockmanexe-reverse/blob/10b0414/docs/exegp/notes/round7-live-initiative.md)修正了属性优先级和同速取值时点。[第八轮双侧补测](https://github.com/masuexe/rockmanexe-reverse/blob/1485809/docs/exegp/notes/round8-chip68-side.md)记录了固定路线上的取值次数。[第九轮](https://github.com/masuexe/rockmanexe-reverse/blob/26da8b1/docs/exegp/ROUND9-ACCEPTANCE.md)确认对手的芯片 68 多取一次值取决于防守数值，并验证了芯片 30、31 的目标选择和中途破坏。[第十轮](https://github.com/masuexe/rockmanexe-reverse/blob/eeb47de/docs/exegp/ROUND10-ACCEPTANCE.md)通过 1,000 个受控单步样本和 40 组连续推演验证了场地与领航员的影响。[第十一轮](https://github.com/masuexe/rockmanexe-reverse/blob/94e31e1/docs/exegp/ROUND11-ACCEPTANCE.md)通过 555 个单步样本、28 条连续路线和 6 组双方铺场对照，确认了场地芯片的触发时机和空洞阻挡。跨回合状态、R／L 触发条件和胜负判定仍待验证。编辑器继续只校验芯片类别、主槽容量和 R／L 单槽上限。现有容量默认值与属性差值只用于编辑预览。
+已用 mGBA 核对五组样本的 11 个我方战斗记录和 HP 变化，并核对原始卡组和换槽卡组各自的三次选槽。[第七轮补测](https://github.com/masuexe/rockmanexe-reverse/blob/10b0414/docs/exegp/notes/round7-live-initiative.md)修正了属性优先级和同速取值时点。[第八轮双侧补测](https://github.com/masuexe/rockmanexe-reverse/blob/1485809/docs/exegp/notes/round8-chip68-side.md)记录了固定路线上的取值次数。[第九轮](https://github.com/masuexe/rockmanexe-reverse/blob/26da8b1/docs/exegp/ROUND9-ACCEPTANCE.md)确认对手的芯片 68 多取一次值取决于防守数值，并验证了芯片 30、31 的目标选择和中途破坏。[第十轮](https://github.com/masuexe/rockmanexe-reverse/blob/eeb47de/docs/exegp/ROUND10-ACCEPTANCE.md)通过 1,000 个受控单步样本和 40 组连续推演验证了场地与领航员的影响。[第十一轮](https://github.com/masuexe/rockmanexe-reverse/blob/94e31e1/docs/exegp/ROUND11-ACCEPTANCE.md)通过 555 个单步样本、28 条连续路线和 6 组双方铺场对照，确认了场地芯片的触发时机和空洞阻挡。第十三轮已验证「战斗预览」中的三组跨回合样本。其他开局的跨回合状态、R／L 触发条件和胜负判定仍待验证。编辑器继续只校验芯片类别、主槽容量和 R／L 单槽上限。现有容量默认值与属性差值只用于编辑预览。

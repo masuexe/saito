@@ -1,5 +1,7 @@
 //! A89J artwork layout from Trill's BCC dataview (see README).
 //! Images stay in memory and are optional, independent of deck validation.
+mod idle;
+pub(crate) use idle::idle;
 use slint::{Image, Rgb8Pixel, SharedPixelBuffer};
 
 fn word(bytes: &[u8], at: usize) -> Option<usize> {
@@ -11,9 +13,7 @@ fn table(rom: &[u8], pointer: usize) -> Option<&[u8]> {
     rom.get(word(rom, pointer)?.checked_sub(0x0800_0000)?..)
 }
 
-// Tiles are 8x8, low nibble first. Both the framed icons and the artwork
-// use the entire 16-colour palette.
-fn draw(palette: &[u8], tiles: &[u8], columns: usize) -> Option<Image> {
+fn palette(palette: &[u8]) -> Option<[Rgb8Pixel; 16]> {
     let colors = palette.first_chunk::<32>()?;
     let palette: [Rgb8Pixel; 16] = std::array::from_fn(|i| {
         let value = u16::from_le_bytes([colors[i * 2], colors[i * 2 + 1]]);
@@ -23,6 +23,13 @@ fn draw(palette: &[u8], tiles: &[u8], columns: usize) -> Option<Image> {
         };
         Rgb8Pixel::new(channel(value), channel(value >> 5), channel(value >> 10))
     });
+    Some(palette)
+}
+
+// Tiles are 8x8, low nibble first. Both the framed icons and the artwork
+// use the entire 16-colour palette.
+fn draw(palette_bytes: &[u8], tiles: &[u8], columns: usize) -> Option<Image> {
+    let palette = palette(palette_bytes)?;
     let width = columns * 8;
     let mut pixels =
         SharedPixelBuffer::<Rgb8Pixel>::new(width as u32, (tiles.len() * 2 / width) as u32);

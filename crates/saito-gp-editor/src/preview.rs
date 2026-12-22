@@ -1,10 +1,12 @@
-//! Project a bounded program phase into display frames. Playback and seeking
+//! Project a bounded battle into display frames. Playback and seeking
 //! only select a frame, so they cannot consume RNG or advance the draft.
 use super::{
     Editor, Fighter, PreviewData, PreviewFrame, PreviewOp, Session,
     inspector::{load_opponent, slot_row, trial::STAGES},
 };
-use saito_gp_battle::{Battle, Deck, Error, Impact, PredictionError, ProgramEvent, Side, Stop};
+use saito_gp_battle::{
+    Action, Battle, Deck, Error, Event, Impact, PredictionError, Side, Stop, poison_decks,
+};
 use slint::{ComponentHandle, Image, ModelRc, Rgb8Pixel, SharedPixelBuffer, VecModel};
 use std::{cell::RefCell, rc::Rc};
 
@@ -63,6 +65,8 @@ fn team(side: Side) -> &'static str {
 
 fn stop_label(s: &Session, stop: Stop, empty: bool) -> String {
     match stop {
+        Stop::SelectionLimit => "已完成选槽，后续行动待验证".into(),
+        Stop::Transition(_) => "回合衔接条件不符，预览已暂停".into(),
         Stop::NaviActions if empty => "选中路径没有可行动的芯片，可换选槽值或试用毒地示例".into(),
         Stop::NaviActions => "三组芯片已结算，预览停在领航员行动前".into(),
         Stop::Unverified { action, reason } => {
@@ -85,9 +89,19 @@ fn stop_label(s: &Session, stop: Stop, empty: bool) -> String {
     }
 }
 
-fn frame(s: &Session, battle: &Battle, history: &[ProgramEvent]) -> PreviewFrame {
+fn frame(s: &Session, battle: &Battle, last: Option<Event>) -> PreviewFrame {
     let state = battle.state();
-    let last = history.last();
+    let action = last.map(|e| e.action);
+    let actor = match action {
+        Some(Action::Program(a, _)) => Some(a.side),
+        Some(Action::Navi { side, .. }) => Some(side),
+        _ => None,
+    };
+    // Fall back as a pair so the two sides always use the same visual scale.
+    let idle = match battle.decks().map(|deck| s.idle.get(&deck.slots()[0])) {
+        [Some(left), Some(right)] => [&left[0], &right[1]].map(Some),
+        _ => [None; 2],
+    };
     let fighter = |side| {
         let i = side as usize;
         let ids = battle.decks()[i].slots();
@@ -98,52 +112,94 @@ fn frame(s: &Session, battle: &Battle, history: &[ProgramEvent]) -> PreviewFrame
             let mut row = slot_row(s, ids[slot], format!("{slot:02}"));
             row.hp = state.health.programs[i][j].into();
             row.destroyed = ids[slot] != 0 && row.hp == 0;
-            let acted = |e: &ProgramEvent| e.action.side == side && e.action.slot == slot;
-            row.current = last.is_some_and(acted);
-            row.recent = history.iter().any(acted);
-            row.selected =
-                last.is_some_and(|e| e.before.health.programs[i][j] > state.health.programs[i][j]);
+            row.current =
+                matches!(action, Some(Action::Program(a, _)) if a.side == side && a.slot == slot);
+            row.recent = state.spent[i][slot];
+            row.selected = last.is_some_and(|e| {
+                e.before.turn == state.turn
+                    && e.before.health.programs[i][j] > state.health.programs[i][j]
+            });
             row
         });
         let hp = i32::from(state.health.navis[i]);
         Fighter {
             name: navi.name.clone(),
             art: navi.art.clone(),
+            idle: idle[i].cloned().unwrap_or_default(),
             hp,
             maximum: navi.hp,
             delta: last.map_or(0, |e| hp - i32::from(e.before.health.navis[i])),
-            acting: last.is_some_and(|e| e.action.side == side),
+            acting: actor == Some(side),
             slots: ModelRc::new(VecModel::from(rows.to_vec())),
         }
     };
     let mut view = PreviewFrame {
+        turn: state.turn as i32,
         left: fighter(Side::Left),
         right: fighter(Side::Right),
         field: STAGES[state.stage as usize].into(),
         word: format!("{:04X}", state.word.unwrap()).into(),
         ..Default::default()
     };
-    if let Some(e) = last {
-        let card = &s.cards[&e.action.chip];
-        view.art = card.art.clone();
-        view.title = card.name.clone();
-        view.actor = format!("{}  /  {:02}", team(e.action.side), e.action.slot).into();
-        view.detail = match e.impact {
-            Impact::Field(dest) => format!("场地切换为{}", STAGES[dest as usize]),
-            Impact::Blocked => "空洞阻挡了攻击".into(),
-            Impact::Miss => "攻击未命中".into(),
-            Impact::Recover => format!("回复 {} HP", view.left.delta + view.right.delta),
-            Impact::Hit {
-                slot, before: 0, ..
-            } => format!("命中  ·  {slot:02} 槽无有效目标"),
-            Impact::Hit { slot, after: 0, .. } => format!("击破对方 {slot:02} 槽芯片"),
-            Impact::Hit {
-                slot,
-                before,
-                after,
-            } => format!("对方 {slot:02} 槽  HP −{}", before - after),
+    match action {
+        Some(Action::Program(a, impact)) => {
+            let card = &s.cards[&a.chip];
+            view.art = card.art.clone();
+            view.title = card.name.clone();
+            view.actor = format!("{}  /  {:02}", team(a.side), a.slot).into();
+            view.detail = match impact {
+                Impact::Field(dest) => format!("场地切换为{}", STAGES[dest as usize]),
+                Impact::Blocked => "空洞阻挡了攻击".into(),
+                Impact::Miss => "攻击未命中".into(),
+                Impact::Recover => format!("回复 {} HP", view.left.delta + view.right.delta),
+                Impact::Hit {
+                    slot, before: 0, ..
+                } => format!("命中  ·  {slot:02} 槽无有效目标"),
+                Impact::Hit { slot, after: 0, .. } => format!("击破对方 {slot:02} 槽芯片"),
+                Impact::Hit {
+                    slot,
+                    before,
+                    after,
+                } => format!("对方 {slot:02} 槽  HP −{}", before - after),
+            }
+            .into();
         }
-        .into();
+        Some(Action::Navi { side, hit }) => {
+            let card = &s.cards[&battle.decks()[side as usize].slots()[0]];
+            view.actor = format!("{}  /  {}", team(side), card.name).into();
+            view.title = if side == Side::Left {
+                "蓄力射击"
+            } else {
+                "普通攻击"
+            }
+            .into();
+            view.art = card.art.clone();
+            view.detail = if !hit {
+                "攻击未命中".into()
+            } else {
+                format!(
+                    "命中  ·  对方 HP −{}",
+                    -(view.left.delta + view.right.delta)
+                )
+                .into()
+            };
+        }
+        Some(Action::Field) => {
+            view.actor = "回合结束".into();
+            view.title = format!("{}结算", view.field).into();
+            view.detail = format!("双方 HP −{}", -view.left.delta).into();
+        }
+        Some(Action::Restore) => {
+            view.actor = "回合结束".into();
+            view.title = "恢复 SP".into();
+            view.detail = "保留芯片剩余 HP".into();
+        }
+        Some(Action::Selection) => {
+            view.actor = "回合开始".into();
+            view.title = "选槽完成".into();
+            view.detail = "双方已选定新路径".into();
+        }
+        None => {}
     }
     view
 }
@@ -151,11 +207,7 @@ fn frame(s: &Session, battle: &Battle, history: &[ProgramEvent]) -> PreviewFrame
 impl Setup {
     fn view(&self, s: &Session) -> Result<PreviewData, String> {
         let (decks, name, seed, stage) = if self.demo {
-            let decks = [
-                include_str!("../../saito-gp-battle/examples/r12/left.toml"),
-                include_str!("../../saito-gp-battle/examples/r12/right.toml"),
-            ]
-            .map(|text| toml::from_str(text).expect("valid R12 deck"));
+            let decks = poison_decks(&s.catalog).map_err(super::reason)?;
             (decks, "毒地示例", 0xe2ea, 0)
         } else {
             let (other, name) = self
@@ -166,17 +218,14 @@ impl Setup {
         };
         let mut battle = Battle::new(&s.catalog, decks, seed, stage)
             .map_err(|e| format!("构筑无法预览  {e:?}"))?;
-        let mut events = Vec::new();
-        let mut frames = vec![frame(s, &battle, &events)];
+        let mut frames = vec![frame(s, &battle, None)];
         let stop = loop {
-            match battle.step() {
-                Ok(e) => {
-                    events.push(e);
-                    frames.push(frame(s, &battle, &events));
-                }
+            match battle.advance() {
+                Ok(e) => frames.push(frame(s, &battle, Some(e))),
                 Err(reason) => break reason,
             }
         };
+        let empty = frames.len() == 1;
         Ok(PreviewData {
             frames: ModelRc::new(VecModel::from(frames)),
             seed: format!("{seed:04X}").into(),
@@ -184,7 +233,7 @@ impl Setup {
             opponent: name.into(),
             mirror: self.rival.is_none(),
             demo: self.demo,
-            stop: stop_label(s, stop, events.is_empty()).into(),
+            stop: stop_label(s, stop, empty).into(),
         })
     }
 
@@ -252,6 +301,9 @@ mod tests {
         let empty = setup.view(&session).unwrap();
         assert_eq!(empty.frames.row_count(), 1);
         assert!(empty.stop.contains("没有可行动"));
+        let mirror = empty.frames.row_data(0).unwrap();
+        assert_eq!(mirror.left.idle.size().width, 40);
+        assert_eq!(mirror.right.idle.size().width, 40);
         session.place(52);
         let draft = session.deck;
         let undo = session.history.past.clone();
@@ -259,7 +311,7 @@ mod tests {
         assert_eq!(custom.frames.row_count(), 1);
         assert!(custom.stop.contains("待验证"));
         let sample = setup.configure(&session, PreviewOp::Demo, "").unwrap();
-        assert_eq!(sample.frames.row_count(), 6);
+        assert_eq!(sample.frames.row_count(), 18);
         let frame = |i| sample.frames.row_data(i).unwrap();
         assert_eq!(frame(0).left.hp, 500);
         assert_eq!(frame(1).left.delta, -30);
@@ -270,7 +322,24 @@ mod tests {
         assert_eq!(frame(4).right.delta, 50);
         assert_eq!((frame(5).left.hp, frame(5).right.hp), (470, 400));
         assert_eq!(frame(5).right.slots.row_data(1).unwrap().hp, 20);
-        assert!(sample.stop.contains("领航员行动前"));
+        assert_eq!(frame(0).left.idle.size().width, 40);
+        assert_eq!(frame(0).right.idle.size().width, 40);
+        assert_eq!(frame(6).left.delta, -30);
+        assert_eq!(frame(7).title, "蓄力射击");
+        assert!(frame(7).right.slots.row_data(1).unwrap().destroyed);
+        assert_eq!(frame(8).left.hp, 420);
+        assert!(frame(8).left.slots.row_data(1).unwrap().recent);
+        assert!(!frame(9).left.slots.row_data(1).unwrap().recent);
+        assert_eq!(frame(10).turn, 2);
+        assert_eq!(frame(10).left.slots.row_data(2).unwrap().hp, 40);
+        assert!(!frame(10).left.slots.row_data(2).unwrap().selected);
+        assert_eq!(frame(13).detail, "攻击未命中");
+        assert_eq!(
+            (frame(17).turn, frame(17).left.hp, frame(17).right.hp),
+            (3, 350, 170)
+        );
+        assert_eq!(frame(17).word, "1DA5");
+        assert!(sample.stop.contains("选槽"));
         assert_eq!(session.deck, draft);
         assert_eq!(session.history.past, undo);
         assert!(

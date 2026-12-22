@@ -6108,6 +6108,7 @@ dependencies = [
 name = "saito-gp-editor"
 version = "0.1.0"
 dependencies = [
+ "crc32fast",
  "exegp-compat",
  "rfd",
  "saito-assets",

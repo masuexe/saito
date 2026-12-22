@@ -107,3 +107,96 @@ fn a89j_program_events_match_both_stage_corpora() {
         );
     }
 }
+
+#[test]
+#[ignore = "requires local A89J and round 13 capture"]
+fn a89j_continuous_routes_match_every_transition() {
+    use saito_gp_battle::Action;
+    let cat = Catalog::read(&fs::read(env::var_os("SAITO_EXEGP_ROM").unwrap()).unwrap()).unwrap();
+    let root = env::var_os("ROCKMANEXE_REVERSE_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../rockmanexe-reverse")
+        });
+    let data: Value = serde_json::from_slice(
+        &fs::read(root.join("docs/exegp/samples/round13/samples.json")).unwrap(),
+    )
+    .unwrap();
+    let record = |i: usize, slot: usize| (12 * i + slot) as i32 - 1;
+    for (name, count) in [("primary", 17), ("control", 10), ("blind", 10)] {
+        let route = &data[name];
+        let records = &route["inputs"]["opening_records"];
+        let decks = [0, 1].map(|i| {
+            (0..12).fold(Deck::default(), |deck, slot| {
+                let id = records[record(i, slot).to_string()]["chip"]
+                    .as_u64()
+                    .unwrap_or(0);
+                deck.replacing(&cat, slot, id as u8).unwrap()
+            })
+        });
+        let mut battle = Battle::new(&cat, decks, 0xe2ea, 0).unwrap();
+        let events = route["observations"]["events"].as_array().unwrap();
+        assert_eq!(events.len(), count);
+        for sample in events {
+            let state = battle.state();
+            let e = battle.advance().unwrap();
+            assert_eq!(state, e.before);
+            assert_eq!(battle.state(), e.after);
+            let mut actual = json!({
+                "draws":e.draws,"wb":state.word,"wa":e.after.word,
+                "fb":state.stage,"fa":e.after.stage,"nb":state.health.navis,"na":e.after.health.navis,
+            });
+            let actor = match e.action {
+                Action::Program(a, _) => Some((a.side, a.slot)),
+                Action::Navi { side, .. } => Some((side, 0)),
+                Action::Field | Action::Restore | Action::Selection => None,
+            };
+            actual["kind"] = match e.action {
+                Action::Field => "field_phase",
+                Action::Restore => "restore",
+                Action::Selection => {
+                    actual["slots_before"] = json!(state.paths);
+                    actual["slots_after"] = json!(e.after.paths);
+                    "selection"
+                }
+                _ => "action",
+            }
+            .into();
+            if let Some((side, slot)) = actor {
+                actual["actor"] = json!(record(side as usize, slot));
+                actual["chip"] = json!(decks[side as usize].slots()[slot]);
+            }
+            let mut hp = vec![];
+            let mut sp = vec![];
+            for (i, deck) in decks.iter().enumerate() {
+                for (slot, &id) in deck.slots().iter().enumerate() {
+                    if state.spent[i][slot] != e.after.spent[i][slot] {
+                        let speed = cat.get(id).unwrap().sp;
+                        let (old, new) = if state.spent[i][slot] {
+                            (0, speed)
+                        } else {
+                            (speed, 0)
+                        };
+                        sp.push(json!([record(i, slot), old, new]));
+                    }
+                }
+                if e.action != Action::Selection {
+                    assert_eq!(e.after.paths, state.paths);
+                    for (j, slot) in state.paths[i].into_iter().enumerate() {
+                        let old = state.health.programs[i][j];
+                        let new = e.after.health.programs[i][j];
+                        if old != new {
+                            hp.push(json!([record(i, slot), old, new]));
+                        }
+                    }
+                }
+            }
+            actual["chp"] = json!(hp);
+            actual["sp"] = json!(sp);
+            for (key, val) in actual.as_object().unwrap() {
+                assert_eq!(val, &sample[key], "{name} frame {} {key}", sample["frame"]);
+            }
+        }
+        assert_eq!(battle.advance(), Err(Stop::SelectionLimit));
+    }
+}

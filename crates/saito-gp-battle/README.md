@@ -1,16 +1,17 @@
 # Battle Chip GP simulation
 
-`saito-gp-battle` runs the verified opening program phase of a Japanese A89J
-battle. The host supplies an [immutable catalog and two physical decks](../exegp-compat/README.md).
+`saito-gp-battle` simulates Japanese A89J program battles and the measured
+round 13 turn transitions. The host supplies an [immutable catalog and two physical decks](../exegp-compat/README.md).
 The library runs entirely in Rust and performs no file I/O. It has no window,
 emulator, SRAM or Saito profile dependency.
 
 ## Run a trace
 
 Point `SAITO_EXEGP_ROM` at your original Japanese image. From the workspace root,
-run the [round 12 poison example](examples/r12) or supply two editor drafts.
+run either example or supply two editor drafts.
 
 ```sh
+cargo run --locked -p saito-gp-battle --example gp-trace -- --r13
 cargo run --locked -p saito-gp-battle --example gp-trace -- --r12
 cargo run --locked -p saito-gp-battle --example gp-trace -- left.gp.toml right.gp.toml E2EA 0
 ```
@@ -18,26 +19,47 @@ cargo run --locked -p saito-gp-battle --example gp-trace -- left.gp.toml right.g
 The final arguments are the hexadecimal word immediately before selection and
 the initial field (0–6). The example reads these files without modifying them.
 It prints a transition for every attempt, including misses and actions with
-zero HP change. A custom run ends at the Navi boundary or reports the first
-unverified attempt and exits with an error.
+zero HP change. Unverified program attempts stop before drawing and return an error.
 
-The built-in example models only the selected sockets of the
+### Round 13
+
+`--r13` and the editor's 毒地示例 start with the [full decks](src/continuity.rs),
+word E2EA and field 0. The host supplies no intermediate observations. After
+the three program pairs, 239 rolls its attack with four draws and 200 uses
+Charge Shot with three. The field consumes one draw, SP restoration consumes
+none and the next selection takes eight. Chip damage persists across turns.
+
+| Selection | Left path | Right path | Navi HP | Word after selection |
+|---|---|---|---|---|
+| 1 | 1/3/6 | 1/3/7 | 500 / 500 | B957 |
+| 2 | 1/3/7 | 1/4/8 | 420 / 330 | 2F8F |
+| 3 | 2/5/9 | 2/5/8 | 350 / 170 | 1DA5 |
+
+The poison route stops at selection 3. The lava control and alternate blade
+route stop at selection 2. These limits also apply to matching editor drafts.
+Other openings stop before Navi actions. Slot-In, general Navi scheduling,
+victory and precise frame timing remain open.
+
+### Round 12
+
+`--r12` models only the selected sockets of the
 [round 12 route](https://github.com/masuexe/rockmanexe-reverse/blob/87f426a/docs/exegp/ROUND12-ACCEPTANCE.md).
 Starting at E2EA, the program phase reaches 470 / 400 in five attempts. The
 example then explicitly supplies the recorded post-Navi HP of 440 / 350 and
 the six corresponding program HP values. Poison produces 420 / 330 and
 program HP of [0, 110, 70] and [0, 0, 0]. The observation exists only in
-the demo and tests. Custom runs never inject these values.
+the R12 example and tests. Custom runs never inject these values.
 
 ## Host contract
 
 - `Battle::new` validates both decks, selects the two paths and initializes
   HP from the Navis. Indices are physical deck slots. All pairs use left/right order.
-- Call `step()` once per action. Use `ProgramEvent` to display the actor,
-  target, draw count, HP and field changes. The host controls playback speed.
-  Events have no assumed frame duration.
+- Call `advance()` once per event. `Event` includes the action, draw count
+  and both states with turn number, paths, spent sockets, HP, field and RNG.
+  `Stop::SelectionLimit` marks the last verified selection. Use `step()`
+  for the program phase alone. The host controls playback speed.
 - Clone the battle to save a checkpoint. Replace it with the clone to resume
-  from the same pending action. The display state alone omits spent slots.
+  from the same pending action. Only the clone includes unselected slot HP and the pending phase.
 - A stop leaves the entire battle unchanged. The supported effects are
   documented in [the compatibility layer](../exegp-compat/README.md#checking-battle-hp-changes).
   An unknown effect, an unverified lethal hit or a missing chip target stops
@@ -47,8 +69,7 @@ the demo and tests. Custom runs never inject these values.
   programs atomically. The field tick ends this trace. The last program word
   cannot seed the following turn.
 
-Navi scheduling, Charge Shot, Slot-In, cross-turn RNG and victory rules remain
-open. The library is independent of the playable game registry and replay format.
+The library is independent of the playable game registry and replay format.
 
 ## Verification
 
@@ -59,4 +80,6 @@ cargo test --locked -p saito-gp-battle -- --include-ignored
 ```
 
 The optional checks compare 40 round 10 and 28 round 11 program traces and
-the round 12 poison example. Only opening conditions enter the program phase.
+the round 12 poison example. With `rockmanexe-reverse` at `d3fc3de` or a checkout
+containing its round 13 fixtures, the tests also check 37 transitions across
+the three routes against `docs/exegp/samples/round13/samples.json`.
