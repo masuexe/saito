@@ -128,9 +128,17 @@ fn load_opponent(catalog: &Catalog, path: String) -> Result<(Deck, String), Stri
     Ok((deck, name))
 }
 
-fn pair_row(Forecast { order, word, .. }: Forecast) -> PairRow {
+fn pair_row(
+    Forecast {
+        order,
+        word,
+        blocked,
+        ..
+    }: Forecast,
+) -> PairRow {
     let (side, description) = match order {
         Order::Skip => (None, "双方均不可用"),
+        Order::NeedsState if blocked => (None, "前序行动待确认"),
         Order::NeedsState => (None, "同速，需行动前状态"),
         Order::Only(side) => (Some(side), "仅一方可用"),
         Order::First(side, Reason::Element) => (Some(side), "属性优先"),
@@ -179,8 +187,16 @@ impl SelectionExperiment {
         text: String,
     ) -> Result<(), String> {
         let mut word = self.word;
+        let mut stage = self.trial.initial().stage();
         let mut rival = self.rival.clone();
         match op {
+            InspectOp::Stage => {
+                stage = match index {
+                    -1 => None,
+                    0..=4 => Some(index as u8),
+                    _ => return Err("未知场地".into()),
+                };
+            }
             InspectOp::ExperimentPage if (0..=2).contains(&index) => self.page = index,
             InspectOp::ApplyState => {
                 let value = Self::parse(&text)?;
@@ -200,9 +216,9 @@ impl SelectionExperiment {
             InspectOp::Mirror => rival = None,
             _ => return self.trial.command(op, &text),
         }
-        if word != self.word || rival != self.rival {
+        if word != self.word || rival != self.rival || stage != self.trial.initial().stage() {
             let other = rival.as_ref().map_or(deck, |(other, _)| *other);
-            self.trial = Trial::new(catalog, [deck, other], word).map_err(problem)?;
+            self.trial = Trial::new(catalog, [deck, other], word, stage).map_err(problem)?;
             self.word = word;
             self.rival = rival;
         }
@@ -260,6 +276,7 @@ impl SelectionExperiment {
             });
         let pairs = forecast.map(pair_row);
         InspectorData {
+            opening_stage: self.trial.initial().stage().map_or(-1, i32::from),
             experiment_page: self.page,
             pairs: ModelRc::new(VecModel::from(pairs.to_vec())),
             experiment: true,
@@ -303,7 +320,7 @@ impl Inspector {
             experiment: SelectionExperiment {
                 word: sample::SELECTION_STATES[0],
                 page: 0,
-                trial: Trial::new(catalog, [deck; 2], sample::SELECTION_STATES[0])?,
+                trial: Trial::new(catalog, [deck; 2], sample::SELECTION_STATES[0], None)?,
                 rival: None,
             },
             rival: None,
@@ -624,6 +641,42 @@ mod tests {
         ] {
             assert!(SelectionExperiment::parse(invalid).is_err(), "{invalid}");
         }
+    }
+
+    #[test]
+    #[ignore = "local A89J"]
+    fn switch_stage_uses_navi_limits_and_undo_restores_water_clear() {
+        use slint::Model;
+        let cat =
+            Catalog::read(&fs::read(env::var_os("SAITO_EXEGP_ROM").unwrap()).unwrap()).unwrap();
+        let deck = Deck::default()
+            .replacing(&cat, 0, 210)
+            .unwrap()
+            .replacing(&cat, 1, 30)
+            .unwrap();
+        let session = Session::new(cat, Draft::untitled(), deck, &[]);
+        let mut ui = Inspector::new(&session.catalog, deck).unwrap();
+        let mut act = |op, index, text: &str| {
+            ui.command(&session.catalog, op, index, text.into())?;
+            Ok::<_, String>(ui.view(&session))
+        };
+        act(Experiment, 0, "").unwrap();
+        let initial = act(ExperimentPage, 2, "").unwrap();
+        assert_eq!(initial.opening_stage, -1);
+        assert_eq!(initial.trial.left_hp, 500);
+        let start = act(Stage, 1, "").unwrap();
+        assert_eq!((start.trial.left_hp, start.trial.right_hp), (450, 450));
+        assert!(act(ObserveHp, 0, "451,450").is_err());
+        assert!(act(Stage, 5, "").is_err());
+        let next = act(Predict, 0, "").unwrap();
+        assert_eq!((next.opening_stage, next.trial.stage), (1, 0));
+        assert_eq!(act(Back, 0, "").unwrap().trial.stage, 1);
+        act(ObserveHp, 0, "430,400").unwrap();
+        assert_eq!(act(Stage, 1, "").unwrap().trial.history.row_count(), 1);
+        let changed = act(Stage, 2, "").unwrap();
+        assert_eq!(changed.trial.history.row_count(), 0);
+        assert_eq!(changed.trial.left_hp, 450);
+        assert_eq!(act(Stage, -1, "").unwrap().trial.left_hp, 500);
     }
 
     #[test]

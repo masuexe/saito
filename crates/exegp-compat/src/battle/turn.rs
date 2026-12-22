@@ -6,7 +6,7 @@ use super::{
     initiative::{self, Order, Reason, Record},
     selection::{draw, slot_paths},
 };
-use crate::{Catalog, Deck};
+use crate::{Catalog, Chip, Deck};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Attempt {
@@ -21,6 +21,8 @@ pub struct Attempt {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Forecast {
+    /// A preceding effect requires a manual decision in the deck-based trial.
+    pub blocked: bool,
     pub word: Option<u16>,
     pub order: Order,
     /// Remaining chip HP in left/right order at the start of this pair.
@@ -76,6 +78,8 @@ pub struct Turn {
     paths: [[usize; 3]; 2],
     closed: [[bool; 3]; 2],
     live: Option<u16>,
+    /// None preserves the fixed R9 comparison (neutral, 89/75).
+    stage: Option<u8>,
 }
 
 impl Turn {
@@ -90,7 +94,82 @@ impl Turn {
             paths: slot_paths(seed),
             closed: [[false; 3]; 2],
             live: Some(initiative::opening_word(seed)),
+            stage: None,
         })
+    }
+
+    /// R10 program trial with the Navis from the two physical decks.
+    pub fn for_stage(
+        catalog: &Catalog,
+        decks: [Deck; 2],
+        seed: u16,
+        stage: u8,
+    ) -> Result<Self, Error> {
+        if stage > 4 {
+            return Err(Error::UnsupportedStage(stage));
+        }
+        let maximum = decks.map(|d| catalog.get(d.slots()[0]).map_or(0, |c| c.hp));
+        let mut turn = Self::new(catalog, decks, maximum, seed)?;
+        turn.stage = Some(stage);
+        Ok(turn)
+    }
+
+    pub fn stage(&self) -> Option<u8> {
+        self.stage
+    }
+
+    fn navi(&self, side: Side) -> (u8, u8) {
+        if self.stage.is_none() {
+            return (0, [89, 75][side as usize]);
+        }
+        let id = self.battle.slots(side).unwrap()[0].id;
+        let navi = self.battle.catalog.get(id).unwrap();
+        (navi.element, navi.defense)
+    }
+
+    fn limit(&self, side: Side, chip: &Chip) -> i32 {
+        let water_penalty = self.stage == Some(2) && self.navi(side).0 != 2;
+        100 + i32::from(chip.accuracy)
+            - i32::from(self.navi(side.other()).1)
+            - 15 * i32::from(water_penalty)
+    }
+
+    fn measured(chip: &Chip) -> bool {
+        matches!(
+            (chip.id, chip.ap, chip.accuracy, chip.element),
+            (4, 30, 112, 0)
+                | (30, 90, 69, 2)
+                | (31, 90, 68, 4)
+                | (68, 60, 85, 4)
+                | (119, 50, 100, 0)
+        )
+    }
+
+    pub fn can_confirm_hit(&self, chip: u8) -> bool {
+        self.battle.catalog.get(chip).is_some_and(|c| {
+            if self.stage.is_some() {
+                Self::measured(c)
+            } else {
+                c.has_verified_effect()
+            }
+        })
+    }
+
+    fn hit(&mut self, action: Attempt) -> Result<(), Error> {
+        let mut scale = 10;
+        if let Some(stage) = self.stage {
+            if !self.can_confirm_hit(action.chip) {
+                return Err(Error::UnsupportedChip(action.chip));
+            }
+            let e = self.battle.catalog.get(action.chip).unwrap().element;
+            let same = e != 0 && e == self.navi(action.side).0;
+            let field = e == 4 && matches!(stage, 2 | 4);
+            let weakness = matches!((e, self.navi(action.side.other()).0), (2, 1) | (4, 2));
+            scale += 6 * (u32::from(same) + u32::from(field) + u32::from(weakness));
+        }
+        self.battle
+            .resolve_scaled(0, action.side, Source::Slot(action.slot), scale)?;
+        Ok(())
     }
 
     pub fn hp(&self) -> [u16; 2] {
@@ -120,6 +199,7 @@ impl Turn {
 
     fn pair(&self, index: usize) -> Forecast {
         Forecast {
+            blocked: false,
             chip_hp: [Side::Left, Side::Right].map(|side| {
                 self.chip_hp(side, self.paths[side as usize][index])
                     .unwrap()
@@ -168,20 +248,16 @@ impl Turn {
         self.battle.slots(side)?.get(slot).map(|s| s.hp)
     }
 
-    /// Predict the next attempt on the R9 stage-zero route (500 HP ceilings,
-    /// defending bytes 89/75). Never infer effects across KO or a missing word.
+    /// Predict one supported attempt. Stop at KO or a missing word.
     pub fn predict(&self) -> Option<Prediction> {
         let Status::Ready(action) = self.status() else {
             return None;
         };
-        if self.battle.maximum != [500; 2] {
+        if self.stage.is_none() && self.battle.maximum != [500; 2] {
             return None;
         }
         let card = self.battle.catalog.get(action.chip)?;
-        if !matches!(
-            (card.id, card.ap, card.accuracy),
-            (4, 30, 112) | (30, 90, 69) | (31, 90, 68) | (68, 60, 85) | (119, 50, 100)
-        ) {
+        if !Self::measured(card) {
             return None;
         }
         let mut word = self.live?;
@@ -191,21 +267,18 @@ impl Turn {
         }
         let mut next = self.clone();
         let foe = action.side.other();
-        let limit = 100 + u16::from(card.accuracy) - [89, 75][foe as usize];
+        let limit = self.limit(action.side, card);
         let missed = if card.id == 119 || limit >= 100 {
             false
         } else {
             draws += 1;
-            draw(&mut word) % 99 + 1 > limit
+            i32::from(draw(&mut word) % 99 + 1) > limit
         };
         let impact = if missed {
             Impact::Miss
         } else {
-            let event = next
-                .battle
-                .resolve(0, action.side, Source::Slot(action.slot))
-                .ok()?;
-            if event.after.contains(&0) {
+            next.hit(action).ok()?;
+            if next.hp().contains(&0) {
                 return None;
             }
             if card.id == 119 {
@@ -222,7 +295,8 @@ impl Turn {
                         .find(|&i| self.chip_hp(foe, i).is_some_and(|hp| hp > 0))?
                 };
                 let before = self.chip_hp(foe, slot)?;
-                let after = before.saturating_sub(card.ap);
+                let loss = self.hp()[foe as usize] - next.hp()[foe as usize];
+                let after = before.saturating_sub(loss);
                 if before != after {
                     next.battle
                         .apply(0, Input::ObserveChip(foe, slot, after))
@@ -245,12 +319,13 @@ impl Turn {
         })
     }
 
-    /// Propagate measured effects until the first manual step. From there
-    /// only project known draw counts assuming the remaining chips survive.
-    /// A missing word still allows an element or speed comparison.
+    /// Deck-based trials stop projecting after the first manual step.
+    /// The fixed sample still estimates known draw counts from that point,
+    /// assuming the remaining chips survive.
     pub fn forecast(&self) -> [Forecast; 3] {
         if self.hp().contains(&0) {
             return [Forecast {
+                blocked: false,
                 order: Order::Skip,
                 word: None,
                 chip_hp: [0; 2],
@@ -259,7 +334,13 @@ impl Turn {
         let mut turn = self.clone();
         let mut projecting = true;
         std::array::from_fn(|i| {
-            let forecast = turn.pair(i);
+            let mut forecast = turn.pair(i);
+            if !projecting && self.stage.is_some() {
+                forecast.blocked = true;
+                forecast.word = None;
+                forecast.order = Order::NeedsState;
+                return forecast;
+            }
             while let Some(Status::Ready(action)) = turn.attempt(i) {
                 if projecting {
                     if let Some(prediction) = turn.predict() {
@@ -267,6 +348,9 @@ impl Turn {
                         continue;
                     }
                     projecting = false;
+                    if self.stage.is_some() {
+                        break;
+                    }
                 }
                 turn.spend(action);
             }
@@ -275,6 +359,9 @@ impl Turn {
     }
 
     fn close(&mut self, action: Attempt) {
+        if self.stage == Some(1) && action.chip == 30 {
+            self.stage = Some(0);
+        }
         self.close_before(action.pair);
         self.closed[action.side as usize][action.pair - 1] = true;
     }
@@ -284,10 +371,18 @@ impl Turn {
         self.live = self.live.and_then(|mut word| {
             // Manual overrides may contradict the roll. Keep only R8 counts
             // independent of whether the attempt was successful.
-            let draws = match action.chip {
-                68 if action.side == Side::Right => 2,
-                4 | 5 | 6 | 8 | 12 | 16 | 20 | 52 | 68 | 119 => 1,
-                _ => return None,
+            let draws = if self.stage.is_some() {
+                let card = self.battle.catalog.get(action.chip)?;
+                if !Self::measured(card) || matches!(card.id, 30 | 31) {
+                    return None;
+                }
+                1 + usize::from(card.id != 119 && self.limit(action.side, card) < 100)
+            } else {
+                match action.chip {
+                    68 if action.side == Side::Right => 2,
+                    4 | 5 | 6 | 8 | 12 | 16 | 20 | 52 | 68 | 119 => 1,
+                    _ => return None,
+                }
             };
             for _ in 0..draws + usize::from(action.tied) {
                 draw(&mut word);
@@ -332,11 +427,11 @@ impl Turn {
         let Status::Ready(attempt) = status else {
             return Err(TurnError::Unexpected(status));
         };
-        let input = match outcome {
-            Outcome::Hit => Input::Action(attempt.side, Source::Slot(attempt.slot)),
-            Outcome::Observed(hp) => Input::Observe(hp),
-        };
-        self.battle.apply(0, input).map_err(TurnError::Battle)?;
+        match outcome {
+            Outcome::Hit => self.hit(attempt),
+            Outcome::Observed(hp) => self.battle.observe(0, hp),
+        }
+        .map_err(TurnError::Battle)?;
         self.spend(attempt);
         if self.hp().contains(&0) {
             self.live = None;

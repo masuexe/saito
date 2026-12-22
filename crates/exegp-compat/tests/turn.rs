@@ -187,8 +187,14 @@ fn unsupported_hit_and_invalid_observation_do_not_advance_and_ko_stops_play() {
     assert_eq!(turn.hp(), [0, 450]);
 }
 
-fn route(chip: u8, seed: u16) -> Turn {
+fn stage_catalog() -> Catalog {
     let mut rom = common::rom();
+    for (id, element, defense) in [(200, 0, 89), (208, 2, 96), (210, 4, 88), (239, 0, 75)] {
+        let base = 0x2a1ae0 + id * 16;
+        rom[base..base + 2].copy_from_slice(&500u16.to_le_bytes());
+        rom[base + 9] = element << 4;
+        rom[base + 13] = defense;
+    }
     for (id, hp, sp, ap, element, accuracy) in [
         (4, 40u16, 180u16, 30u16, 0, 112),
         (30, 130, 90, 90, 2, 69),
@@ -203,7 +209,11 @@ fn route(chip: u8, seed: u16) -> Turn {
         rom[base + 9] = element << 4;
         rom[base + 12] = accuracy;
     }
-    let cat = Catalog::read(&rom).unwrap();
+    Catalog::read(&rom).unwrap()
+}
+
+fn route(chip: u8, seed: u16) -> Turn {
+    let cat = stage_catalog();
     let left = deck(&cat, &[(1, chip), (3, 4), (6, 68)]);
     let right = deck(&cat, &[(1, 4), (3, 119)]);
     Turn::new(&cat, [left, right], START, seed).unwrap()
@@ -390,48 +400,8 @@ fn round9_continuous_predictions_use_only_the_opening_decks_and_seed() {
                 }
                 deck
             });
-            let mut turn = Turn::new(&cat, decks, START, seed).unwrap();
-            let forecast = turn.forecast();
-            let mut last_pair = 0;
-            let mut events = vec![];
-            let record = |side, slot| if side == Left { slot - 1 } else { slot + 11 };
-            while let Ready(a) = turn.status() {
-                if a.pair != last_pair {
-                    let f = forecast[a.pair - 1];
-                    assert_eq!(turn.word(), f.word);
-                    assert!(
-                        matches!(f.order, Order::First(side,_) | Order::Only(side) if side == a.side)
-                    );
-                    last_pair = a.pair;
-                }
-                let p = turn.predict().unwrap();
-                assert_eq!(p.action, a);
-                let mut changes = vec![];
-                for (side, slots) in [Left, Right].into_iter().zip(paths) {
-                    for slot in slots {
-                        let before = turn.chip_hp(side, slot).unwrap();
-                        let after = p.next.chip_hp(side, slot).unwrap();
-                        if before != after {
-                            assert!(changes.is_empty());
-                            changes =
-                                vec![record(side, slot), usize::from(before), usize::from(after)];
-                        }
-                    }
-                }
-                turn = p.next;
-                let [l, r] = turn.hp();
-                events.push(serde_json::json!([
-                    record(a.side, a.slot),
-                    p.draws,
-                    turn.word().unwrap(),
-                    l,
-                    r,
-                    changes
-                ]));
-                counts[a.side as usize] += 1;
-                assert!(events.len() <= 6);
-            }
-            assert_eq!(turn.status(), Complete);
+            let turn = Turn::new(&cat, decks, START, seed).unwrap();
+            let (events, _) = trace(turn, paths, &mut counts);
             assert_eq!(
                 serde_json::Value::Array(events),
                 data[observed][index]["events"],
@@ -442,4 +412,126 @@ fn round9_continuous_predictions_use_only_the_opening_decks_and_seed() {
         }
     }
     assert_eq!((trials, counts), (20, [60, 36]));
+}
+
+fn trace(
+    mut turn: Turn,
+    paths: [[usize; 3]; 2],
+    counts: &mut [usize; 2],
+) -> (Vec<serde_json::Value>, Vec<u8>) {
+    let forecast = turn.forecast();
+    let mut last_pair = 0;
+    let mut events = vec![];
+    let mut stages = vec![];
+    let record = |side, slot| if side == Left { slot - 1 } else { slot + 11 };
+    while let Ready(a) = turn.status() {
+        if a.pair != last_pair {
+            let f = forecast[a.pair - 1];
+            assert_eq!(turn.word(), f.word);
+            assert!(matches!(f.order, Order::First(side,_) | Order::Only(side) if side == a.side));
+            last_pair = a.pair;
+        }
+        let p = turn.predict().unwrap();
+        assert_eq!(p.action, a);
+        let mut changes = vec![];
+        for (side, slots) in [Left, Right].into_iter().zip(paths) {
+            for slot in slots {
+                let before = turn.chip_hp(side, slot).unwrap();
+                let after = p.next.chip_hp(side, slot).unwrap();
+                if before != after {
+                    assert!(changes.is_empty());
+                    changes = vec![record(side, slot), usize::from(before), usize::from(after)];
+                }
+            }
+        }
+        turn = p.next;
+        if let Some(v) = turn.stage() {
+            stages.push(v);
+        }
+        let [l, r] = turn.hp();
+        events.push(serde_json::json!([
+            record(a.side, a.slot),
+            p.draws,
+            turn.word().unwrap(),
+            l,
+            r,
+            changes
+        ]));
+        counts[a.side as usize] += 1;
+        assert!(events.len() <= 6);
+    }
+    assert_eq!(turn.status(), Complete);
+
+    (events, stages)
+}
+
+#[test]
+#[ignore = "requires local A89J and the rockmanexe-reverse round 10 corpus"]
+fn round10_stage_trials_from_navis_and_opening_seed() {
+    use exegp_compat::battle::selection::slot_paths;
+    use std::{env, fs, path::PathBuf};
+    let cat = Catalog::read(&fs::read(env::var_os("SAITO_EXEGP_ROM").unwrap()).unwrap()).unwrap();
+    let kb = env::var_os("ROCKMANEXE_REVERSE_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../rockmanexe-reverse")
+        });
+    let data: serde_json::Value = serde_json::from_slice(
+        &fs::read(kb.join("docs/exegp/samples/round10/samples.json")).unwrap(),
+    )
+    .unwrap();
+    let mut counts = [0; 2];
+    let mut i = 0;
+    for navi in [200, 208, 210, 239] {
+        for chip in [31, 30] {
+            let left = deck(&cat, &[(0, navi), (1, chip), (3, 4), (6, 68)]);
+            let right = deck(&cat, &[(0, 239), (1, 4), (3, 119)]);
+            for stage in 0..5 {
+                let seed = [0xe2ea, 0x0293, 0x0a92, 0xe4db][i % 4];
+                let turn = Turn::for_stage(&cat, [left, right], seed, stage).unwrap();
+                let (events, stages) = trace(turn, slot_paths(seed), &mut counts);
+                let expected = &data["routes"][i];
+                assert_eq!(serde_json::Value::Array(events), expected[0], "route {i}");
+                for (j, value) in stages.iter().enumerate() {
+                    assert_eq!(expected[1][j][1], *value, "route {i} action {j}");
+                }
+                i += 1;
+            }
+        }
+    }
+    assert_eq!((i, counts), (40, [120, 60]));
+}
+
+#[test]
+fn stage_bonuses_add_before_rounding_and_only_water_clears_one() {
+    let cat = stage_catalog();
+    let build = |actor, opponent, chip, stage, seed| {
+        let left = deck(&cat, &[(0, actor), (1, chip)]);
+        let right = deck(&cat, &[(0, opponent), (1, 4), (3, 4), (7, 4)]);
+        Turn::for_stage(&cat, [left, right], seed, stage)
+    };
+    for (actor, opponent, stage, damage) in [
+        (200, 239, 0, 90),
+        (200, 239, 2, 150),
+        (210, 239, 4, 200),
+        (210, 208, 2, 260),
+    ] {
+        let mut turn = build(actor, opponent, 31, stage, 0xe2ea).unwrap();
+        turn.settle(Hit).unwrap();
+        assert_eq!(turn.hp(), [500, 500 - damage]);
+    }
+    assert_eq!(
+        build(200, 239, 31, 5, 0xe2ea).unwrap_err(),
+        Error::UnsupportedStage(5)
+    );
+    let p = build(200, 239, 30, 1, 0xe4db).unwrap().predict().unwrap();
+    assert_eq!(p.impact, Impact::Miss);
+    assert_eq!(p.next.stage(), Some(0));
+    for (actor, stage, draws) in [(200, 2, 2), (208, 2, 1), (200, 4, 1)] {
+        let p = build(actor, 239, 68, stage, 0xe2ea)
+            .unwrap()
+            .predict()
+            .unwrap();
+        assert_eq!(p.draws, draws);
+    }
 }

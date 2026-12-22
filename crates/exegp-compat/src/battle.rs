@@ -54,6 +54,7 @@ pub enum Error {
     InvalidSlot(usize),
     EmptySlot(usize),
     UnsupportedChip(u8),
+    UnsupportedStage(u8),
     UnverifiedAp { chip_id: u8, ap: u16 },
     InvalidHp(Side),
     OutOfOrder,
@@ -282,6 +283,17 @@ impl Battle {
     /// Resolve one successful action in caller order, including same-frame ties.
     /// Failed requests leave the HP and clock unchanged.
     pub fn resolve(&mut self, frame: u32, actor: Side, source: Source) -> Result<Event, Error> {
+        self.resolve_scaled(frame, actor, source, 10)
+    }
+
+    // R10 bonuses are additive tenths applied after AP quantization.
+    fn resolve_scaled(
+        &mut self,
+        frame: u32,
+        actor: Side,
+        source: Source,
+        scale: u32,
+    ) -> Result<Event, Error> {
         self.check_frame(frame)?;
         let chip_id = match source {
             Source::Slot(index) => self.slot(actor, index)?.id,
@@ -294,6 +306,11 @@ impl Battle {
         let before = self.hp;
         let target = match effect(chip_id, chip.ap)? {
             Effect::Damage(amount) => {
+                let amount = if scale == 10 {
+                    amount
+                } else {
+                    (amount / 10 * scale).div_ceil(10) * 10
+                };
                 let target = actor.other();
                 self.set_hp(
                     target,

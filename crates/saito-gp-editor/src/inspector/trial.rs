@@ -61,24 +61,37 @@ fn error(err: TurnError) -> String {
     }
 }
 
-fn parse_hp(text: &str) -> Result<[u16; 2], String> {
-    let invalid = "请填写我方和对手的剩余 HP，范围 0 至 500";
-    let (a, b) = text.split_once(',').ok_or(invalid)?;
-    let parse = |value: &str| {
+fn parse_hp(text: &str, maximum: [u16; 2]) -> Result<[u16; 2], String> {
+    let invalid = || {
+        format!(
+            "我方 HP 范围 0 至 {}，对手 HP 范围 0 至 {}",
+            maximum[0], maximum[1]
+        )
+    };
+    let (a, b) = text.split_once(',').ok_or_else(invalid)?;
+    let parse = |value: &str, max| {
         value
             .trim()
             .parse::<u16>()
             .ok()
-            .filter(|n| *n <= 500)
-            .ok_or(invalid)
+            .filter(|n| *n <= max)
+            .ok_or_else(invalid)
     };
-    Ok([parse(a)?, parse(b)?])
+    Ok([parse(a, maximum[0])?, parse(b, maximum[1])?])
 }
 
 impl Trial {
-    pub(super) fn new(catalog: &Catalog, decks: [Deck; 2], word: u16) -> Result<Self, Error> {
+    pub(super) fn new(
+        catalog: &Catalog,
+        decks: [Deck; 2],
+        word: u16,
+        stage: Option<u8>,
+    ) -> Result<Self, Error> {
         Ok(Self {
-            turn: Turn::new(catalog, decks, sample::START, word)?,
+            turn: match stage {
+                Some(value) => Turn::for_stage(catalog, decks, word, value)?,
+                None => Turn::new(catalog, decks, sample::START, word)?,
+            },
             history: vec![],
         })
     }
@@ -128,7 +141,7 @@ impl Trial {
                 let outcome = match op {
                     Hit => Outcome::Hit,
                     Unchanged => Outcome::Observed(self.turn.hp()),
-                    _ => Outcome::Observed(parse_hp(text)?),
+                    _ => Outcome::Observed(parse_hp(text, self.initial().hp())?),
                 };
                 let mode = match outcome {
                     Outcome::Hit => "手动",
@@ -182,6 +195,7 @@ impl Trial {
             })
             .collect();
         let mut data = TrialData {
+            stage: self.turn.stage().map_or(-1, i32::from),
             left_hp: left.into(),
             right_hp: right.into(),
             history: ModelRc::new(VecModel::from(rows)),
@@ -190,7 +204,7 @@ impl Trial {
         let (title, hint) = match self.turn.status() {
             Status::Ready(a) => {
                 data.ready = true;
-                data.verified = s.catalog.get(a.chip).unwrap().has_verified_effect();
+                data.verified = self.turn.can_confirm_hit(a.chip);
                 let hint = if data.verified {
                     "请确认本次行动对双方 HP 的影响"
                 } else {
