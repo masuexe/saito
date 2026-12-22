@@ -451,10 +451,7 @@ mod tests {
             Catalog::read(&fs::read(env::var_os("SAITO_EXEGP_ROM").unwrap()).unwrap()).unwrap();
         let save = fs::read(env::var_os("SAITO_EXEGP_TEST_SAVE").unwrap()).unwrap();
         let deck = Deck::import_sram(&catalog, &save, 0).unwrap();
-        let draft = Draft {
-            path: None,
-            saved: Some(deck),
-        };
+        let draft = Draft::untitled();
         let mut s = Session::new(catalog, draft, deck, &[]);
         s.query = "172".into();
         s.element = Some(1);
@@ -481,14 +478,17 @@ mod tests {
     fn save_roundtrip_and_conflicts() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("test.gp.toml");
-        let mut draft = Draft {
-            path: Some(path.clone()),
-            saved: None,
-        };
+        let mut draft = Draft::untitled();
+        draft.path = Some(path.clone());
         let deck = Deck::default();
         draft.save(deck).unwrap();
-        assert_eq!(draft.read().unwrap(), Some(deck));
+        let original = fs::read_to_string(&path).unwrap();
+        assert_eq!(toml::from_str::<Deck>(&original).unwrap(), deck);
         draft.save(deck).unwrap();
+        let annotated = format!("# keep this note\n{original}");
+        fs::write(&path, &annotated).unwrap();
+        assert!(draft.save(deck).is_err());
+        assert_eq!(fs::read_to_string(&path).unwrap(), annotated);
         fs::write(&path, "invalid draft").unwrap();
         assert!(draft.save(deck).is_err());
         assert_eq!(fs::read_to_string(&path).unwrap(), "invalid draft");

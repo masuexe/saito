@@ -12,6 +12,7 @@ SAITO_ENABLE_GP_EDITOR=1 cargo run --locked -p saito --bin saito
 - 只配置了 GP 镜像时，启动后直接显示 EXEGP 栏目。没有可用镜像时，在[资源引导页](../crates/saito-ui/ui/screens/loading.slint)选择「EXEGP」进入栏目。彩斗会记住上次选中的栏目。
 - 使用日版原版 A89J 镜像（8 MiB）。已配置的镜像可以直接使用。首次选择或路径失效时按提示选择 `.gba` 文件。选错或取消不会覆盖原有设置。
 - 编辑器正文为简体中文。首次打开是未命名的空白构筑。「保存构筑」会让你指定新文件名，默认目录为用户主目录。「卡组管理」可打开已有 `.gp.toml`、从 `.sav` 只读导入或导出副本。导出保留当前草稿的路径和修改状态。详见[操作和独立运行说明](../crates/exegp-compat/README.md)。
+- 保存已有构筑前会核对打开或上次保存时的文件原文。外部改动（包括新增注释）会阻止覆盖，当前修改仍可从「卡组管理」导出副本。编辑器会重新生成 TOML，手写注释不会随卡组导出。
 - 重复打开会唤回同一窗口。关闭编辑器后回到彩斗。草稿有改动时，无论关闭编辑器还是退出彩斗，都可选择保存、放弃或取消。取消或保存失败会保留编辑内容。
 - 手动检查更新、应用更新或迁移目录可能触发重启。编辑窗口打开时，彩斗会提示先关闭编辑器。处理完草稿后再重试原操作。
 
@@ -22,6 +23,26 @@ SAITO_ENABLE_GP_EDITOR=1 cargo run --locked -p saito --bin saito
 [资源加载](../crates/saito/src/games.rs)优先使用设置中的 EXEGP 路径，未配置时读取 `SAITO_EXEGP_ROM`。工作线程检查镜像长度及摘要，并解析目录。UI 线程建立窗口。离开当前页面会取消待打开请求。选择成功后沿用原有资源设置和音乐刷新逻辑。已打开的窗口继续使用本次读入的数据。
 
 GP 保留独立的十二槽 `.gp.toml` 格式，不进入可玩目录、通用构筑列表、联机、录像或 Canary 同步。编辑器不会自动创建草稿、迁移档案或回写 SRAM。后续如需改变默认存储位置，先按 [S-336](S-336-windows-data-loss.md) 验证。
+
+## 主线接入检查
+
+在仓库根目录分别测试普通和 Canary 配置。Canary 的版本号须带频道后缀，房间筛选测试会检查回放引擎声明的版本。以下命令使用独立的子 Shell，避免频道变量影响后续构建。
+
+```sh
+cargo test --locked -p exegp-compat -p saito-gp-editor --all-targets
+cargo clippy --locked -p exegp-compat -p saito-gp-editor --all-targets --no-deps -- -D warnings
+(
+  unset SAITO_CANARY SAITO_ENABLE_GP_EDITOR SAITO_VERSION
+  cargo test --locked -p saito --lib
+)
+(
+  export SAITO_CANARY=1
+  export SAITO_VERSION="$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -1)-canary.1"
+  cargo test --locked -p saito --lib
+)
+```
+
+有本地日版镜像、研究存档副本和逆向知识库时，设置 `SAITO_EXEGP_ROM`、`SAITO_EXEGP_TEST_SAVE` 和 `ROCKMANEXE_REVERSE_DIR`，给第一条命令追加 `-- --include-ignored`。测试样本要求见[兼容层说明](../crates/exegp-compat/README.md)。桌面操作验收使用临时 `SAITO_DATA` 和临时草稿，关闭自动更新。
 
 ## 桌面验收
 
