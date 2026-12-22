@@ -3,8 +3,8 @@
 
 use super::{
     Battle, Error, Input, Side, Source,
-    initiative::{self, Order, Record},
-    selection::slot_paths,
+    initiative::{self, Order, Reason, Record},
+    selection::{draw, slot_paths},
 };
 use crate::{Catalog, Deck};
 
@@ -15,6 +15,14 @@ pub struct Attempt {
     pub side: Side,
     pub slot: usize,
     pub chip: u8,
+    /// True only for the first action of a comparison decided by a draw.
+    pub tied: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Forecast {
+    pub word: Option<u16>,
+    pub order: Order,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -44,7 +52,7 @@ pub struct Turn {
     battle: Battle,
     paths: [[usize; 3]; 2],
     closed: [[bool; 3]; 2],
-    live: Option<(usize, u16)>,
+    live: Option<u16>,
 }
 
 impl Turn {
@@ -58,7 +66,7 @@ impl Turn {
             battle: Battle::new(catalog, decks.map(Some), maximum)?,
             paths: slot_paths(seed),
             closed: [[false; 3]; 2],
-            live: Some((0, initiative::opening_word(seed))),
+            live: Some(initiative::opening_word(seed)),
         })
     }
 
@@ -81,35 +89,88 @@ impl Turn {
         }
     }
 
+    /// Estimated word immediately before the next action. None after an
+    /// unmeasured effect or a stop condition. Never use this for a new turn.
+    pub fn word(&self) -> Option<u16> {
+        self.live
+    }
+
+    fn pair(&self, index: usize) -> Forecast {
+        Forecast {
+            order: initiative::compare(
+                self.record(Side::Left, index),
+                self.record(Side::Right, index),
+                self.live,
+            ),
+            word: self.live,
+        }
+    }
+
+    fn attempt(&self, index: usize) -> Option<Status> {
+        let pair = index + 1;
+        let order = self.pair(index).order;
+        let side = match order {
+            Order::Skip => return None,
+            Order::NeedsState => return Some(Status::NeedsWord { pair }),
+            Order::Only(side) | Order::First(side, _) => side,
+        };
+        let slot = self.paths[side as usize][index];
+        let chip = self.battle.slots(side).unwrap()[slot].id;
+        Some(Status::Ready(Attempt {
+            pair,
+            side,
+            slot,
+            chip,
+            tied: matches!(order, Order::First(_, Reason::Tie)),
+        }))
+    }
+
     pub fn status(&self) -> Status {
-        use Side::{Left, Right};
-        for side in [Left, Right] {
+        for side in [Side::Left, Side::Right] {
             if self.hp()[side as usize] == 0 {
                 return Status::KnockedOut(side);
             }
         }
-        for index in 0..3 {
-            let pair = index + 1;
-            let word = self.live.filter(|&(i, _)| i == index).map(|(_, word)| word);
-            let side = match initiative::compare(
-                self.record(Left, index),
-                self.record(Right, index),
-                word,
-            ) {
-                Order::Skip => continue,
-                Order::NeedsState => return Status::NeedsWord { pair },
-                Order::Only(side) | Order::First(side, _) => side,
-            };
-            let slot = self.paths[side as usize][index];
-            let chip = self.battle.slots(side).unwrap()[slot].id;
-            return Status::Ready(Attempt {
-                pair,
-                side,
-                slot,
-                chip,
-            });
+        (0..3)
+            .find_map(|i| self.attempt(i))
+            .unwrap_or(Status::Complete)
+    }
+
+    /// Preview the remaining pairs assuming no chip destruction or KO.
+    /// A missing word still allows an element or speed comparison.
+    pub fn forecast(&self) -> [Forecast; 3] {
+        if self.hp().contains(&0) {
+            return [Forecast {
+                order: Order::Skip,
+                word: None,
+            }; 3];
         }
-        Status::Complete
+        let mut turn = self.clone();
+        std::array::from_fn(|i| {
+            let forecast = turn.pair(i);
+            while let Some(Status::Ready(action)) = turn.attempt(i) {
+                turn.spend(action);
+            }
+            forecast
+        })
+    }
+
+    fn spend(&mut self, action: Attempt) {
+        self.close_before(action.pair);
+        self.closed[action.side as usize][action.pair - 1] = true;
+        self.live = self.live.and_then(|mut word| {
+            // R8 plus the two-sided chip 68 follow-up. 30/31 have
+            // variable effect draws. Never guess an unmeasured count.
+            let draws = match action.chip {
+                68 if action.side == Side::Right => 2,
+                4 | 5 | 6 | 8 | 12 | 16 | 20 | 52 | 68 | 119 => 1,
+                _ => return None,
+            };
+            for _ in 0..draws + usize::from(action.tied) {
+                draw(&mut word);
+            }
+            Some(word)
+        });
     }
 
     // A subsequent HP observation cannot reopen an earlier pair once a
@@ -128,13 +189,16 @@ impl Turn {
             return Err(TurnError::Unexpected(status));
         };
         self.close_before(pair);
-        self.live = Some((pair - 1, word));
+        self.live = Some(word);
         Ok(())
     }
 
     /// External damage can disable a later chip even after selection.
     pub fn observe_chip(&mut self, side: Side, slot: usize, hp: u16) -> Result<(), Error> {
         self.battle.apply(0, Input::ObserveChip(side, slot, hp))?;
+        if hp == 0 {
+            self.live = None;
+        }
         Ok(())
     }
 
@@ -150,9 +214,10 @@ impl Turn {
             Outcome::Observed(hp) => Input::Observe(hp),
         };
         self.battle.apply(0, input).map_err(TurnError::Battle)?;
-        self.close_before(attempt.pair);
-        self.closed[attempt.side as usize][attempt.pair - 1] = true;
-        self.live = None;
+        self.spend(attempt);
+        if self.hp().contains(&0) {
+            self.live = None;
+        }
         Ok(attempt)
     }
 }

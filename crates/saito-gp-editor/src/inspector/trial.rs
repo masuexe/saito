@@ -57,6 +57,10 @@ impl Trial {
         })
     }
 
+    pub(super) fn initial(&self) -> &Turn {
+        self.history.first().map_or(&self.turn, |(start, _)| start)
+    }
+
     pub(super) fn command(&mut self, op: InspectOp, text: &str) -> Result<(), String> {
         use InspectOp::*;
         match op {
@@ -115,11 +119,15 @@ impl Trial {
             .map(|(before, entry)| match *entry {
                 Entry::Word(pair, word) => TrialRow {
                     label: format!("第 {pair} 对  ·  同速").into(),
-                    mode: "状态".into(),
-                    value: format!("0x{word:04X}").into(),
+                    word: format!("{word:04X}").into(),
+                    mode: "手动".into(),
+                    value: "—".into(),
                 },
                 Entry::Action(a, outcome, hp) => TrialRow {
                     label: label(s, a).into(),
+                    word: before
+                        .word()
+                        .map_or_else(|| "—".into(), |w| format!("{w:04X}").into()),
                     mode: match outcome {
                         Outcome::Hit => "命中",
                         Outcome::Observed(_) if hp == before.hp() => "不变",
@@ -145,13 +153,19 @@ impl Trial {
                 } else {
                     "效果待验证，请录入行动后的 HP"
                 };
+                if let Some(word) = self.turn.word() {
+                    data.word =
+                        format!("{} 0x{word:04X}", if a.tied { "同速" } else { "状态" }).into();
+                } else {
+                    data.word = "状态未知".into();
+                }
                 (format!("第 {} 对  ·  {}", a.pair, label(s, a)), hint)
             }
             Status::NeedsWord { pair } => {
                 data.needs_word = true;
                 (
                     format!("第 {pair} 对  ·  同速待判定"),
-                    "请输入本次行动前的十六进制状态",
+                    "前序消耗未知，请输入行动前状态",
                 )
             }
             Status::KnockedOut(side) => {
