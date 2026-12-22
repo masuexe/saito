@@ -2,18 +2,18 @@ import { Theme } from "../../saito-ui/ui/theme.slint";
 import { Caption, Action } from "controls.slint";
 import { SlotRow } from "diagram.slint";
 
-export enum PreviewOp { open, demo, custom, mirror, opponent, seed, stage }
+export enum PreviewOp { open, demo, ko, next-seed, custom, mirror, opponent, seed, stage }
 export struct Fighter {
-    name: string, art: image, idle: image, hp: int, maximum: int, delta: int,
+    name: string, art: image, poses: [image], effect: image, effect-start: int, effect-end: int, hp: int, maximum: int, delta: int,
     acting: bool, barrier: bool, slots: [SlotRow],
 }
 export struct PreviewFrame {
-    turn: int, left: Fighter, right: Fighter, field: string, word: string,
-    title: string, actor: string, detail: string, art: image,
+    turn: int, contact: int, left: Fighter, right: Fighter, field: string, word: string,
+    gauge: string, title: string, actor: string, detail: string, art: image,
 }
 export struct PreviewData {
-    frames: [PreviewFrame], field: string, seed: string, opponent: string,
-    mirror: bool, demo: bool, stop: string,
+    ticks: int, frames: [PreviewFrame], field: string, seed: string, opponent: string,
+    mirror: bool, ko: bool, demo: bool, stop: string,
 }
 
 component Digit inherits Caption {
@@ -23,6 +23,10 @@ component Digit inherits Caption {
 component Player inherits Rectangle {
     min-width: 0px; preferred-width: 0px;
     in property <Fighter> fighter;
+    in property <Fighter> previous;
+    in property <int> tick;
+    in property <bool> pending;
+    property <Fighter> shown: pending ? previous : fighter;
     in property <bool> opponent;
     in property <bool> compact;
     property <color> accent: opponent ? #67deff : #ff6872;
@@ -33,14 +37,14 @@ component Player inherits Rectangle {
             height: root.compact ? 32px : 40px; spacing: 10px;
             Digit { text: root.opponent ? "P2" : "P1"; font-size: 21px; color: root.accent; }
             Caption { text: root.fighter.name; horizontal-stretch: 1; font-size: root.compact ? 18px : 23px; font-weight: 700; color: Theme.text; }
-            if root.fighter.barrier: Caption { text: "护罩"; color: #ffda74; font-size: 16px; font-weight: 700; }
+            if root.shown.barrier: Caption { text: "护罩"; color: #ffda74; font-size: 16px; font-weight: 700; }
             Digit { text: "HP"; font-size: 16px; color: root.accent; }
-            Digit { text: root.fighter.hp; font-size: root.compact ? 28px : 36px; }
+            Digit { text: root.shown.hp; font-size: root.compact ? 28px : 36px; }
         }
         Rectangle {
             height: 9px; border-radius: 2px; background: #080916;
             // A trailing bar shows the loss without delaying the next event at 4×.
-            property <length> remaining: self.width * root.fighter.hp / max(root.fighter.maximum, 1);
+            property <length> remaining: self.width * root.shown.hp / max(root.fighter.maximum, 1);
             Rectangle {
                 x: 0; width: parent.remaining; border-radius: 2px; background: #ffda95;
                 animate width { duration: 320ms; easing: ease-in-out; }
@@ -53,19 +57,24 @@ component Player inherits Rectangle {
         }
         Rectangle {
             vertical-stretch: 1;
-            if root.fighter.idle.width > 0: Rectangle {
-                property <int> scale: max(1, floor(min(parent.width / 40px, parent.height / 56px)));
-                width: self.scale * 40px; height: self.scale * 56px;
+            if root.fighter.poses.length > 0: Rectangle {
+                property <int> scale: max(1, floor(min(parent.width / 96px, parent.height / 58px)));
+                width: self.scale * 96px; height: self.scale * 68px;
+                // The extra width on the attack side accommodates weapons and projectiles.
                 Rectangle {
-                    y: parent.height * 0.82; height: parent.height * 0.09;
+                    width: parent.scale * 40px; x: parent.scale * (root.opponent ? 47px : 9px);
+                    y: parent.scale * 54px; height: parent.scale * 5px;
                     background: root.active ? #5e4320 : #10182a;
                     border-radius: self.height / 2; border-width: 1px;
                     border-color: root.active ? Theme.secondary : root.accent;
                     drop-shadow-color: root.active ? #ffcd54a0 : root.accent.with-alpha(0.40); drop-shadow-blur: root.active ? 16px : 6px;
                 }
-                Image { source: root.fighter.idle; width: 100%; height: 100%; image-rendering: pixelated; }
+                Image { source: root.fighter.poses[root.tick]; width: 100%; height: 100%; image-rendering: pixelated; }
+                if root.tick >= root.fighter.effect-start && root.tick < root.fighter.effect-end: Image {
+                    source: root.fighter.effect; width: 100%; height: 100%; image-rendering: pixelated;
+                }
             }
-            if root.fighter.idle.width == 0: Rectangle {
+            if root.fighter.poses.length == 0: Rectangle {
                 property <length> size: max(1px, min((parent.height - 4px) / 56, (parent.width - 20px) / 64));
                 height: self.size * 56 + 4px; width: self.size * 64 + 4px;
                 border-radius: 5px; border-width: 2px;
@@ -77,9 +86,9 @@ component Player inherits Rectangle {
                     source: root.fighter.art; image-rendering: pixelated;
                 }
             }
-            if root.fighter.delta != 0: Rectangle {
+            if !root.pending && root.fighter.delta != 0: Rectangle {
                 width: root.compact ? 78px : 100px; height: root.compact ? 38px : 48px;
-                x: parent.width - self.width - 4px; y: parent.height - self.height - 4px;
+                x: root.opponent ? 4px : parent.width - self.width - 4px; y: parent.height - self.height - 4px;
                 background: #101322ed; border-radius: 6px;
                 Digit {
                     text: (root.fighter.delta > 0 ? "+" : "") + root.fighter.delta;
@@ -88,12 +97,14 @@ component Player inherits Rectangle {
                 }
             }
         }
-        for slot in root.fighter.slots: Rectangle {
+        for slot[i] in root.shown.slots: Rectangle {
+            property <bool> current: root.fighter.slots[i].current;
+            property <bool> damaged: !root.pending && slot.selected;
             height: root.compact ? 36px : 48px;
-            background: slot.current ? root.accent.with-alpha(0.29) : slot.selected ? #48212cde : #0f101ee2;
+            background: self.current ? root.accent.with-alpha(0.29) : self.damaged ? #48212cde : #0f101ee2;
             animate background { duration: 120ms; }
             border-radius: 6px; border-width: 1px;
-            border-color: slot.current ? root.accent : slot.selected ? #ff827c : #ffffff35;
+            border-color: self.current ? root.accent : self.damaged ? #ff827c : #ffffff35;
             HorizontalLayout {
                 padding-left: 10px; padding-right: 10px; spacing: 8px;
                 Digit { text: slot.label; color: root.accent; width: 20px; font-size: 16px; }
@@ -109,11 +120,11 @@ component Player inherits Rectangle {
                     font-weight: 600; font-size: root.compact ? 14px : 16px;
                     color: slot.destroyed || slot.name == "" ? #9898a5 : Theme.text;
                 }
-                if slot.loss > 0: Digit {
+                if !root.pending && slot.loss > 0: Digit {
                     text: "−" + slot.loss; color: #ff918d; font-size: root.compact ? 15px : 18px;
                 }
-                if slot.recent && !slot.destroyed && !(root.compact && slot.selected): Caption {
-                    text: slot.current ? "行动" : "已用"; color: slot.current ? root.accent : #bcbaca; font-size: 12px;
+                if slot.recent && !slot.destroyed && !(root.compact && !root.pending && slot.selected): Caption {
+                    text: !root.pending && slot.current ? "行动" : "已用"; color: !root.pending && slot.current ? root.accent : #bcbaca; font-size: 12px;
                 }
                 Caption {
                     text: slot.name == "" ? "" : slot.destroyed ? "已破坏" : "HP " + slot.hp;
@@ -131,36 +142,53 @@ export component Preview inherits Rectangle {
     callback configure(PreviewOp, string) -> string;
     callback browse() -> string;
     callback close();
-    private property <int> position;
+    // Cursor zero is the opening snapshot. Each later event owns 90 visual ticks.
+    private property <int> ticks: max(1, root.data.ticks);
     private property <int> end: max(root.data.frames.length - 1, 0);
-    private property <PreviewFrame> frame: root.data.frames[min(root.position, root.end)];
+    private property <int> total: root.end * root.ticks;
+    private property <float> cursor;
+    private property <int> position: min(root.end, ceil(floor(root.cursor) / root.ticks));
+    private property <int> tick: mod(max(0, floor(root.cursor) - 1), root.ticks);
+    private property <PreviewFrame> frame: root.data.frames[root.position];
+    private property <PreviewFrame> previous: root.data.frames[max(0,root.position - 1)];
+    private property <bool> pending: root.tick < root.frame.contact;
     private property <bool> playing;
+    private property <duration> last-time;
     private property <float> speed: 1;
     private property <string> error;
     function apply(op: PreviewOp, text: string) {
         root.playing = false;
         root.error = root.configure(op, text);
         if root.error == "" {
-            root.position = 0;
+            root.cursor = 0;
             input.text = root.data.seed;
         }
     }
-    function seek(index: int) {
+    function scrub(value: int) {
         root.playing = false;
-        root.position = clamp(index, 0, root.end);
+        root.cursor = clamp(value, 0, root.total);
         root.error = "";
+    }
+    function seek(index: int) {
+        let step = clamp(index, 0, root.end);
+        root.scrub(step == 0 ? 0 : (step - 1) * root.ticks + 1 + root.data.frames[step].contact);
     }
     function toggle() {
         root.error = "";
-        if root.position == root.end { root.seek(0); }
+        if !root.playing {
+            if root.cursor >= root.total || root.cursor == 0 { root.cursor = 1; }
+            root.last-time = animation-tick();
+        }
         root.playing = !root.playing;
     }
     Timer {
-        running: root.playing && root.position < root.end;
-        interval: 1500ms / root.speed;
+        running: root.playing;
+        interval: 16ms;
         triggered => {
-            root.position += 1;
-            if root.position >= root.end { root.playing = false; }
+            let now = animation-tick();
+            root.cursor = min(root.total, root.cursor + (now - root.last-time) / 1s * 60 * root.speed);
+            root.last-time = now;
+            if root.cursor >= root.total { root.playing = false; }
         }
     }
     background: @linear-gradient(155deg, Theme.ground-top, Theme.ground-bottom);
@@ -172,9 +200,10 @@ export component Preview inherits Rectangle {
             Digit { text: "GP"; font-size: 28px; color: Theme.cursor; }
             Caption { text: "战斗预览"; width: 100px; color: Theme.text; font-weight: 700; font-size: 21px; }
             Action { label: "当前构筑"; width: 90px; active: !root.data.demo; clicked => {root.apply(PreviewOp.custom,"");} }
-            Action { label: "毒地示例"; width: 90px; active: root.data.demo; clicked => {root.apply(PreviewOp.demo,"");} }
+            Action { label: "毒地示例"; width: 90px; active: root.data.demo && !root.data.ko; clicked => {root.apply(PreviewOp.demo,"");} }
+            Action { label: "KO 示例"; width: 90px; active: root.data.ko; clicked => {root.apply(PreviewOp.ko,"");} }
             Caption {
-                text: root.data.demo ? "示例卡组独立于当前构筑" : "对手  /  " + root.data.opponent;
+                text: root.data.ko ? (root.pending ? root.previous.gauge : root.frame.gauge) : root.data.demo ? "示例卡组独立于当前构筑" : "对手  /  " + root.data.opponent;
                 horizontal-stretch: 1; horizontal-alignment: right;
             }
             if !root.data.demo: Action {
@@ -194,13 +223,13 @@ export component Preview inherits Rectangle {
             Rectangle { background: @linear-gradient(180deg, #080816f0 0%, #0e101f96 51%, #080917ed 100%); }
             HorizontalLayout {
                 padding: root.compact ? 12px : 24px; spacing: root.compact ? 14px : 24px;
-                Player { fighter: root.frame.left; compact: root.compact; horizontal-stretch: 1; }
+                Player { fighter: root.frame.left; previous: root.previous.left; tick: root.tick; pending: root.pending; compact: root.compact; horizontal-stretch: 1; }
                 Rectangle {
                     width: root.width * 0.25;
                     VerticalLayout {
                         spacing: root.compact ? 4px : 10px;
                         Digit { text: "TURN  " + (root.frame.turn < 10 ? "0" : "") + root.frame.turn; color: Theme.secondary; font-size: root.compact ? 17px : 22px; horizontal-alignment: center; }
-                        Caption { text: "场地  /  " + root.frame.field; horizontal-alignment: center; color: Theme.text; font-size: 16px; font-weight: 600; }
+                        Caption { text: "场地  /  " + (root.pending ? root.previous.field : root.frame.field); horizontal-alignment: center; color: Theme.text; font-size: 16px; font-weight: 600; }
                         Rectangle {
                             vertical-stretch: 1;
                             if root.position == 0: Digit {
@@ -214,10 +243,10 @@ export component Preview inherits Rectangle {
                                     Image { source: root.frame.art; height: parent.height; width: self.height * 8 / 7; image-rendering: pixelated; }
                                 }
                                 Caption { text: root.frame.title; font-size: root.compact ? 19px : 24px; color: Theme.text; horizontal-alignment: center; font-weight: 700; }
-                                Caption { text: root.frame.detail; font-size: root.compact ? 14px : 16px; color: Theme.text; horizontal-alignment: center; }
+                                Caption { text: root.pending ? "攻击中" : root.frame.detail; font-size: root.compact ? 14px : 16px; color: Theme.text; horizontal-alignment: center; }
                             }
                         }
-                        Digit { text: "RNG   " + root.frame.word; font-size: 14px; color: #dfdced; horizontal-alignment: center; }
+                        Digit { text: "RNG   " + (root.pending ? root.previous.word : root.frame.word); font-size: 14px; color: #dfdced; horizontal-alignment: center; }
                         HorizontalLayout {
                             alignment: center; spacing: 5px; height: 25px;
                             for offset in min(7,root.data.frames.length): Rectangle {
@@ -230,13 +259,19 @@ export component Preview inherits Rectangle {
                         }
                     }
                 }
-                Player { fighter: root.frame.right; opponent: true; compact: root.compact; horizontal-stretch: 1; }
+                Player { fighter: root.frame.right; previous: root.previous.right; tick: root.tick; pending: root.pending; opponent: true; compact: root.compact; horizontal-stretch: 1; }
             }
         }
-        Caption {
-            text: root.error != "" ? root.error : root.position == root.end ? root.data.stop : root.position == 0 ? "双方已选槽，点击播放查看战斗过程" : "战斗进度   " + root.position + " / " + root.end;
-            color: root.error != "" ? Theme.bad : root.position == root.end ? Theme.secondary : Theme.text;
-            height: 24px; font-size: 15px; horizontal-alignment: center;
+        HorizontalLayout {
+            height: 28px; spacing: 8px;
+            Caption {
+                text: root.error != "" ? root.error : root.position == root.end && !root.pending ? root.data.stop : root.position == 0 ? "双方已选槽，点击播放查看战斗过程" : "战斗进度   " + root.position + " / " + root.end;
+                color: root.error != "" ? Theme.bad : root.position == root.end ? Theme.secondary : Theme.text;
+                horizontal-stretch: 1; font-size: 15px;
+            }
+            Action { label: "前一帧"; min-height: 28px; width: 68px; enabled: root.cursor > 0; clicked => {root.scrub(floor(root.cursor) - 1);} }
+            Digit { text: (root.position == 0 ? 0 : root.tick + 1) + " / " + root.ticks; width: 70px; horizontal-alignment: center; }
+            Action { label: "后一帧"; min-height: 28px; width: 68px; enabled: root.cursor < root.total; clicked => {root.scrub(floor(root.cursor) + 1);} }
         }
         HorizontalLayout {
             height: root.compact ? 36px : 42px; spacing: root.compact ? 6px : 10px;
@@ -250,12 +285,13 @@ export component Preview inherits Rectangle {
                     accepted => {root.apply(PreviewOp.seed,self.text);}
                 }
             }
-            Action { label: "应用"; enabled: !root.data.demo; width: 62px; clicked => {root.apply(PreviewOp.seed,input.text);} }
-            Action { label: "初始场地  " + root.data.field; enabled: !root.data.demo; width: 120px; clicked => {root.apply(PreviewOp.stage,"");} }
+            if root.data.ko: Action { label: "切换选槽值"; width: 120px; clicked => {root.apply(PreviewOp.next-seed,"");} }
+            if !root.data.ko: Action { label: "应用"; enabled: !root.data.demo; width: 62px; clicked => {root.apply(PreviewOp.seed,input.text);} }
+            if !root.data.ko: Action { label: "初始场地  " + root.data.field; enabled: !root.data.demo; width: 120px; clicked => {root.apply(PreviewOp.stage,"");} }
             Rectangle { horizontal-stretch: 1; }
             Action { label: "重置"; enabled: root.position > 0 || root.playing; width: 68px; clicked => {root.seek(0);} }
             Action { label: "上一步"; enabled: root.position > 0; width: 80px; clicked => {root.seek(root.position - 1);} }
-            Action { label: root.playing ? "暂停" : root.position == root.end && root.end > 0 ? "重播" : "播放"; width: 102px; active: true; enabled: root.end > 0; clicked => {root.toggle();} }
+            Action { label: root.playing ? "暂停" : root.cursor >= root.total && root.end > 0 ? "重播" : "播放"; width: 102px; active: true; enabled: root.end > 0; clicked => {root.toggle();} }
             Action { label: "下一步"; enabled: root.position < root.end; width: 80px; clicked => {root.seek(root.position + 1);} }
             Action { label: root.speed + "×"; width: 62px; clicked => { root.speed = root.speed == 4 ? 0.5 : root.speed * 2; } }
         }

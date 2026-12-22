@@ -126,7 +126,8 @@ impl History {
 
 struct Session {
     cards: BTreeMap<u8, Card>,
-    idle: BTreeMap<u8, [slint::Image; 2]>,
+    navis: BTreeMap<u8, art::Navi>,
+    effects: art::Effects,
     catalog: Catalog,
     draft: Draft,
     deck: Deck,
@@ -143,9 +144,10 @@ struct Session {
 impl Session {
     fn new(catalog: Catalog, draft: Draft, deck: Deck, rom: &[u8]) -> Self {
         Self {
-            idle: [200, 239]
+            effects: art::Effects::read(rom),
+            navis: [200, 239]
                 .into_iter()
-                .filter_map(|id| Some((id, art::idle(rom, id)?)))
+                .filter_map(|id| Some((id, art::Navi::read(rom, id)?)))
                 .collect(),
             cards: catalog
                 .entries()

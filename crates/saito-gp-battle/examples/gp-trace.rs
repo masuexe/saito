@@ -2,7 +2,7 @@
 use saito_gp_battle::{Battle, Catalog, Deck, Health, Stop};
 use std::{env, ffi::OsStr, fs};
 
-const USAGE: &str = "SAITO_EXEGP_ROM=/path/to/A89J.gba gp-trace (--r13 | --r12 | left.gp.toml right.gp.toml HEX_SEED STAGE)";
+const USAGE: &str = "SAITO_EXEGP_ROM=/path/to/A89J.gba gp-trace (--r14 [HEX_SEED] | --r13 | --r12 | left.gp.toml right.gp.toml HEX_SEED STAGE)";
 
 fn read_deck(path: &OsStr) -> Result<Deck, String> {
     let text = fs::read_to_string(path).map_err(|e| format!("{path:?} {e}"))?;
@@ -20,30 +20,46 @@ fn main() -> Result<(), String> {
     let path = env::var_os("SAITO_EXEGP_ROM").ok_or(USAGE)?;
     let rom = fs::read(&path).map_err(|e| format!("{path:?} {e}"))?;
     let catalog = Catalog::read(&rom).map_err(|e| format!("A89J {e:?}"))?;
-    let (decks, seed, stage) = match &args[..] {
-        [_] if continuous => (
-            saito_gp_battle::poison_decks(&catalog).map_err(|e| format!("{e:?}"))?,
-            0xe2ea,
-            0,
-        ),
-        [_] if demo => {
-            let decks = [
-                include_str!("r12/left.toml"),
-                include_str!("r12/right.toml"),
-            ]
-            .map(|text| toml::from_str(text).expect("valid R12 deck"));
-            (decks, 0xe2ea, 0)
-        }
-        [left, right, word, field] => {
-            let hex = word.to_str().ok_or(USAGE)?;
-            let seed = u16::from_str_radix(hex.strip_prefix("0x").unwrap_or(hex), 16)
-                .map_err(|_| USAGE)?;
-            let stage = field.to_str().ok_or(USAGE)?.parse().map_err(|_| USAGE)?;
-            ([read_deck(left)?, read_deck(right)?], seed, stage)
-        }
-        _ => return Err(USAGE.into()),
+    let (mut battle, seed) = if args.first().is_some_and(|v| v == "--r14") && args.len() <= 2 {
+        let seed = if let Some(s) = args.get(1) {
+            u16::from_str_radix(s.to_str().ok_or(USAGE)?.trim_start_matches("0x"), 16)
+                .map_err(|_| USAGE)?
+        } else {
+            0xe2ea
+        };
+        (
+            Battle::mirror(&catalog, seed).map_err(|e| format!("{e:?}"))?,
+            seed,
+        )
+    } else {
+        let (decks, seed, stage) = match &args[..] {
+            [_] if continuous => (
+                saito_gp_battle::poison_decks(&catalog).map_err(|e| format!("{e:?}"))?,
+                0xe2ea,
+                0,
+            ),
+            [_] if demo => {
+                let decks = [
+                    include_str!("r12/left.toml"),
+                    include_str!("r12/right.toml"),
+                ]
+                .map(|text| toml::from_str(text).expect("valid R12 deck"));
+                (decks, 0xe2ea, 0)
+            }
+            [left, right, word, field] => {
+                let hex = word.to_str().ok_or(USAGE)?;
+                let seed = u16::from_str_radix(hex.strip_prefix("0x").unwrap_or(hex), 16)
+                    .map_err(|_| USAGE)?;
+                let stage = field.to_str().ok_or(USAGE)?.parse().map_err(|_| USAGE)?;
+                ([read_deck(left)?, read_deck(right)?], seed, stage)
+            }
+            _ => return Err(USAGE.into()),
+        };
+        (
+            Battle::new(&catalog, decks, seed, stage).map_err(|e| format!("{e:?}"))?,
+            seed,
+        )
     };
-    let mut battle = Battle::new(&catalog, decks, seed, stage).map_err(|e| format!("{e:?}"))?;
     let opening = battle.state();
     println!(
         "Selection {seed:04X}  {:?}  {:?}  stage {}  RNG {:04X}",
@@ -64,6 +80,14 @@ fn main() -> Result<(), String> {
                 e.after.word.unwrap(),
                 e.draws,
             ),
+            Err(Stop::KnockedOut(side)) => {
+                println!(
+                    "KO {side:?}  HP {:?}  RNG {:04X}",
+                    battle.state().health.navis,
+                    battle.state().word.unwrap()
+                );
+                return Ok(());
+            }
             Err(Stop::SelectionLimit) => {
                 println!("Reached verified selection limit");
                 return Ok(());

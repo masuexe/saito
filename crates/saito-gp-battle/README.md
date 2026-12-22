@@ -1,25 +1,48 @@
 # Battle Chip GP simulation
 
 `saito-gp-battle` simulates Japanese A89J program battles and the measured
-round 13 turn transitions. The host supplies an [immutable catalog and two physical decks](../exegp-compat/README.md).
+round 13 and 14 turn transitions. The host supplies an [immutable catalog and two physical decks](../exegp-compat/README.md).
 The library runs entirely in Rust and performs no file I/O. It has no window,
 emulator, SRAM or Saito profile dependency.
 
 ## Run a trace
 
 Point `SAITO_EXEGP_ROM` at your original Japanese image. From the workspace root,
-run either example or supply two editor drafts.
+run a measured opening or supply two editor drafts.
 
 ```sh
+cargo run --locked -p saito-gp-battle --example gp-trace -- --r14
+cargo run --locked -p saito-gp-battle --example gp-trace -- --r14 6A51
 cargo run --locked -p saito-gp-battle --example gp-trace -- --r13
 cargo run --locked -p saito-gp-battle --example gp-trace -- --r12
 cargo run --locked -p saito-gp-battle --example gp-trace -- left.gp.toml right.gp.toml E2EA 0
 ```
 
-The final arguments are the hexadecimal word immediately before selection and
+For custom decks the final arguments are the hexadecimal word immediately before selection and
 the initial field (0–6). The example reads these files without modifying them.
 It prints a transition for every attempt, including misses and actions with
 zero HP change. Unverified program attempts stop before drawing and return an error.
+
+### Round 14
+
+`--r14` and the editor’s KO 示例 use the [verified mirror opening](../exegp-compat/src/battle/turn/mirror.rs).
+Both Navis are 200. The two decks differ. The Rust engine computes events from
+selection through the lethal hit, including SP restoration, gauge changes and
+the extra KO draw. A successful opponent insertion uses the measured L socket
+(record 22). Choosing between R and L, manual Slot-In and post-KO handling
+remain unresolved. Custom decks retain their existing stop conditions.
+
+| Seed | Actions | Opponent Slot-In | Final HP | Final word |
+|---|---|---|---|---|
+| E2EA (default) | 19 | L between Navi attacks | 10 / 0 | E32D |
+| 1B7D | 16 | L after both Navis | 200 / 0 | C792 |
+| 6A51 | 15 | No insertion | 180 / 0 | 4FAE |
+
+Call `Battle::mirror(catalog, seed)` and use `advance()` through
+`Stop::KnockedOut`. The five additional events per route consist of two
+restorations, two selections and one Slot-In decision. `State::gauges`
+exposes both gauges. Program-only `step()` returns `Stop::RequiresAdvance`
+to keep the decision and inserted action in sequence.
 
 ### Round 13
 
@@ -37,8 +60,8 @@ none and the next selection takes eight. Chip damage persists across turns.
 
 The poison route stops at selection 3. The lava control and alternate blade
 route stop at selection 2. These limits also apply to matching editor drafts.
-Other openings stop before Navi actions. Slot-In, general Navi scheduling,
-victory and precise frame timing remain open.
+Other custom openings stop before Navi actions. General Navi scheduling
+and precise frame timing remain open.
 
 ### Round 12
 
@@ -90,3 +113,8 @@ They also compare 40 round 10 and 28 round 11 program traces and
 the round 12 poison example. With `rockmanexe-reverse` at `d3fc3de` or a checkout
 containing its round 13 fixtures, the tests also check 37 transitions across
 the three routes against `docs/exegp/samples/round13/samples.json`.
+
+With the [round 14 fixtures](https://github.com/masuexe/rockmanexe-reverse/blob/047974c/docs/exegp/notes/round14-mirror-predictor.md),
+the mirror test checks all 24 transitions through frame 12660 against
+`docs/exegp/samples/round14/samples.json`. Normal CI tests use a synthetic
+catalog for all three seeds.
