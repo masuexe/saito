@@ -521,6 +521,151 @@ fn drawn_at(b: &Battle, graphics: &crate::graphics::Graphics<'_>, r: ObjectRef) 
 ///
 /// An object drawn with a sprite the caller names (`sprite:NAME`,
 /// `Problems::marking`) is marked where it is drawn.
+/// Resolve a sprite handle by its local asset name (handling both unqualified
+/// names in unit tests and pack-prefixed names such as `"exe45:bass"`).
+fn sprite_id_by_local_name(
+    content: &saito_battle::content::Content,
+    wanted: &str,
+) -> Option<saito_battle::content::SpriteId> {
+    content
+        .assets
+        .handle(saito_content_api::AssetKind::Sprite, wanted)
+        .or_else(|| {
+            content
+                .assets
+                .list(saito_content_api::AssetKind::Sprite)
+                .iter()
+                .position(|name| saito_content_api::keys::local(name) == wanted)
+                .map(|i| i as u16)
+        })
+        .map(saito_battle::content::SpriteId)
+}
+
+/// Map EXE4.5 playable Bass's `operator/rapid/action` (ShootingBuster, BR4J
+/// Action `0x8D`) onto the Boss/chip Bass sheet's (`08-19`, `"bass"`) dual-arm
+/// ShootingBuster pose, fixing the original game's missing-weapon glitch where
+/// playable Bass stood in animation 17 (the bare arm-weapon mount) with no gun.
+///
+/// Purely presentation-only: simulation stays ROM-authentic (`anim 17` -> `0`)
+/// so netplay, replays, and Vulcan chip animation 17 are unaffected.
+fn exe45_bass_rapid_boss_pose(
+    b: &Battle,
+    r: ObjectRef,
+    s: &saito_battle::object::sprite::Sprite,
+    game_id: Option<&str>,
+) -> Option<(u8, usize)> {
+    if game_id != Some("exe45") {
+        return None;
+    }
+    let id = s.id?;
+    let name = crate::graphics::name(&b.content, saito_content_api::AssetKind::Sprite, id.0)?;
+    if saito_content_api::keys::local(name) != "bass-navi" {
+        return None;
+    }
+    let actor_id = b.objects.get(r).actor?;
+    let saito_battle::kinds::player::NaviAction::Content(action_handle) = b.actors.get(actor_id).navi_action else {
+        return None;
+    };
+    if saito_content_api::keys::local(&b.content.defs.action(action_handle).key) != "operator/rapid/action" {
+        return None;
+    }
+    let state = b.actors.action_state(actor_id)?;
+    let schema = b.content.defs.schema(state.id());
+    let saito_content_api::FieldValue::U16(tick) = state.get(schema, schema.index_of("tick")?) else {
+        return None;
+    };
+    match tick {
+        // Tick 0 (`s.tick == 1` after update): 1-tick raise transition before volley #1.
+        1 if s.anim == 17 => Some((3, 0)),
+        // Ticks 1..=64 (`s.tick == 2..=65`): 8 volleys × 8 ticks synced to Boss anim 4 (4t + 4t).
+        2..=65 if s.anim == 17 => Some((4, usize::from(((tick - 2) / 4) % 2))),
+        // Ticks 65..=74 (`s.tick == 66..=75`): 10-tick arm-lower recovery (5t + 5t) back into idle.
+        66..=75 if s.anim == 0 => Some((5, usize::from((tick - 66) / 5))),
+        _ => None,
+    }
+}
+
+/// Resolve the Boss-pose `SpriteSheet` + `SpriteFrame` override for EXE4.5
+/// playable Bass (`bass-navi`) and his worn cape (`bass-cape`) during
+/// `operator/rapid/action`. Returns `(sheet, frame, skip_part0)`.
+#[allow(clippy::too_many_arguments)]
+fn exe45_bass_rapid_sprite_override<'a>(
+    b: &Battle,
+    graphics: &crate::graphics::Graphics<'a>,
+    bass_sheet_id: Option<saito_battle::content::SpriteId>,
+    r: ObjectRef,
+    o: &Object,
+    s: &saito_battle::object::sprite::Sprite,
+    id: saito_battle::content::SpriteId,
+    game_id: Option<&str>,
+) -> Option<(&'a saito_assets::SpriteSheet, &'a saito_assets::SpriteFrame, bool)> {
+    const BOSS_CAPE_ANIM_OFFSET: usize = 0x0E;
+    let boss_sheet = graphics.sprite(bass_sheet_id?)?;
+    if let Some((boss_anim, frame_idx)) = exe45_bass_rapid_boss_pose(b, r, s, game_id) {
+        let frame = boss_sheet.animations.get(boss_anim as usize)?.get(frame_idx)?;
+        return Some((boss_sheet, frame, false));
+    }
+    let name = crate::graphics::name(&b.content, saito_content_api::AssetKind::Sprite, id.0)?;
+    if saito_content_api::keys::local(name) != "bass-cape" {
+        return None;
+    }
+    let owner_ref = o.related[0]?;
+    if b.objects.get(owner_ref).related[1] != Some(r) {
+        return None;
+    }
+    let (boss_anim, frame_idx) = exe45_bass_rapid_boss_pose(b, owner_ref, b.objects.sprite(owner_ref), game_id)?;
+    let frame = boss_sheet.animations.get(boss_anim as usize + BOSS_CAPE_ANIM_OFFSET)?.get(frame_idx)?;
+    // Skip part 0 on 08-19 cape anims (17..=19): it is a blank dummy shadow slot.
+    Some((boss_sheet, frame, true))
+}
+
+/// Align playable Bass's ShootingBuster muzzle sparks (`hit-sparks` anim 8,
+/// originally centered at `+26x, +40z` with `0x1F` ±16px jitter for anim 17)
+/// onto Boss Bass's dual gauntlets (`+20x, +36z`, tightening the jitter to
+/// EXE5/6's `0x0F` ±8px spread so sparks stay on his hands instead of floating
+/// down to his knees or onto his chest).
+fn exe45_bass_rapid_muzzle_shift(
+    b: &Battle,
+    o: &Object,
+    s: &saito_battle::object::sprite::Sprite,
+    id: saito_battle::content::SpriteId,
+    pos: saito_battle::object::Vec3,
+    game_id: Option<&str>,
+) -> saito_battle::object::Vec3 {
+    if game_id != Some("exe45") || s.anim != 8 || !matches!(o.vars, saito_battle::kinds::Vars::Effect(_)) {
+        return pos;
+    }
+    let Some(name) = crate::graphics::name(&b.content, saito_content_api::AssetKind::Sprite, id.0) else {
+        return pos;
+    };
+    if saito_content_api::keys::local(name) != "hit-sparks" {
+        return pos;
+    }
+    let side = o.params[1] & 1;
+    let Some(owner_ref) = b.player(side) else { return pos };
+    if exe45_bass_rapid_boss_pose(b, owner_ref, b.objects.sprite(owner_ref), game_id).is_none() {
+        return pos;
+    }
+    let owner = b.objects.get(owner_ref);
+    if pos.y != owner.pos.y {
+        return pos;
+    }
+    let facing = saito_battle::kinds::common::facing(owner.alliance, owner.flip);
+    let dx_px = pos.x.wrapping_sub(owner.pos.x) >> 16;
+    let dz_px = pos.z.wrapping_sub(owner.pos.z) >> 16;
+    let jx = dx_px - 26 * facing;
+    let jz = dz_px - 40;
+    if jx.abs() <= 16 && jz.abs() <= 16 {
+        saito_battle::object::Vec3 {
+            x: owner.pos.x.wrapping_add((20 * facing + jx / 2) << 16),
+            y: pos.y,
+            z: owner.pos.z.wrapping_add((36 + jz / 2) << 16),
+        }
+    } else {
+        pos
+    }
+}
+
 /// When `sync_dark_buster_arm` is enabled in EXE5, resolve the owning MegaMan's
 /// current body palette for `buster-arm` attachments (Normal, Bass Cross, Sol
 /// Cross) whenever his karma/emotion palette is non-default (`% 5` in `2..=4`),
@@ -736,6 +881,7 @@ pub(crate) fn queue_objects_with_masks<'a>(
     mut tactics_masks: Option<&mut Vec<crate::tactics::TargetMask>>,
 ) -> SpriteDrawn {
     let game_id = b.content.scripts.packs.iter().find(|p| p.kind == saito_content_api::PackKind::Game).map(|p| p.id.as_str());
+    let exe45_bass_sheet = (game_id == Some("exe45")).then(|| sprite_id_by_local_name(&b.content, "bass")).flatten();
     let allow_hide_aura_number = enhancements.hide_aura_number && !matches!(game_id, Some("exe1" | "exe2" | "exe3" | "oss"));
     let hologram_phase = b.tournament_intro.is_some_and(|t| t.green_hologram_sprites());
     let pre_fight_tourney = b.tournament_intro_enabled() && b.round.battle_time == 0;
@@ -826,7 +972,18 @@ pub(crate) fn queue_objects_with_masks<'a>(
             };
             let frame_idx = if hologram_phase { 0 } else { sheet.frame_index(s.anim, s.steps, s.started) };
             let Some(frame) = frames.get(frame_idx).or(frames.last()) else { continue };
-            let Some((parts, tiles, set)) = crate::lookups::frame_parts(sheet, frame) else { continue };
+            let Some((mut parts, mut tiles, set)) = crate::lookups::frame_parts(sheet, frame) else { continue };
+            let mut skip_bass_rapid_part0 = false;
+            if !hologram_phase
+                && !nowhere
+                && let Some((boss_sheet, boss_frame, skip_part0)) =
+                    exe45_bass_rapid_sprite_override(b, graphics, exe45_bass_sheet, r, o, s, id, game_id)
+                && let Some((boss_parts, boss_tiles, _)) = crate::lookups::frame_parts(boss_sheet, boss_frame)
+            {
+                parts = boss_parts;
+                tiles = boss_tiles;
+                skip_bass_rapid_part0 = skip_part0;
+            }
             let look = b.look_for(r, view.side());
             let shader = flash.filter(|&(target, _)| {
                 if r == target {
@@ -878,7 +1035,10 @@ pub(crate) fn queue_objects_with_masks<'a>(
             if nowhere {
                 continue;
             }
-            let pos = classic_orb.map_or_else(|| drawn_at(b, graphics, r), |(_, pos)| pos);
+            let pos = classic_orb.map_or_else(
+                || exe45_bass_rapid_muzzle_shift(b, o, s, id, drawn_at(b, graphics, r), game_id),
+                |(_, pos)| pos,
+            );
             let proj_view = if look.screen_space { View { camera: (0, 0, 0), ..*view } } else { *view };
             let (p, depth) = project_sprite((pos.x, pos.y, pos.z), &proj_view, look.shake_offset);
             let fine = project_fine((pos.x, pos.y, pos.z), &proj_view);
@@ -945,6 +1105,9 @@ pub(crate) fn queue_objects_with_masks<'a>(
                 continue;
             }
             mask &= !look.hidden_parts;
+            if skip_bass_rapid_part0 {
+                mask &= !0x8000_0000;
+            }
             if allow_hide_aura_number
                 && b.local_kind_key(r) == "barrier-visual"
                 && crate::graphics::name(&b.content, saito_content_api::AssetKind::Sprite, id.0) == Some("aura")

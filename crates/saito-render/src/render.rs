@@ -2195,6 +2195,257 @@ mod tests {
     }
 
     #[test]
+    fn exe45_bass_rapid_uses_boss_pose_cape_and_aligned_sparks() {
+        use saito_assets::{Bundle, SpriteFrame, SpriteSheet, Tiles};
+        use saito_battle::content::{ActionDef, SchemaDef};
+        use saito_battle::kinds::player::NaviAction;
+        use saito_content_api::{ActionHandle, AssetKind, AssetNames, FieldDef, FieldType, FieldValue, FnId, PackKind, PackManifest, Schema, StateId};
+
+        let clean_content = testing::content();
+        let rapid_schema = Schema::new(vec![
+            FieldDef::new("tick", FieldType::U16),
+            FieldDef::new("x", FieldType::I8),
+            FieldDef::new("y", FieldType::I8),
+        ])
+        .unwrap();
+        let make_content = |game_id: &str| -> (Arc<saito_battle::content::Content>, ActionHandle, ActionHandle, StateId) {
+            let mut c = (*clean_content).clone();
+            let mut entries: Vec<(AssetKind, String)> = c.assets.all().map(|(k, n)| (k, n.to_string())).collect();
+            for name in ["exe45:bass-navi", "exe45:bass-cape", "exe45:bass", "exe45:hit-sparks"] {
+                entries.push((AssetKind::Sprite, name.to_string()));
+            }
+            c.assets = AssetNames::of(entries);
+            c.scripts.packs = vec![PackManifest { id: game_id.to_string(), kind: PackKind::Game, depends: Vec::new() }];
+            let schema_id = StateId(c.defs.schemas.len() as u16);
+            c.defs.schemas.push(SchemaDef { key: "exe45:operator/rapid/action".into(), schema: rapid_schema.clone() });
+            let rapid_action = ActionHandle(c.defs.actions.len() as u16);
+            c.defs.actions.push(ActionDef { key: "exe45:operator/rapid/action".into(), update: FnId(0), schema: schema_id });
+            let vulcan_action = ActionHandle(c.defs.actions.len() as u16);
+            c.defs.actions.push(ActionDef { key: "exe45:vulcan/action".into(), update: FnId(0), schema: schema_id });
+            (Arc::new(c), rapid_action, vulcan_action, schema_id)
+        };
+        let (exe45, rapid_action, vulcan_action, schema_id) = make_content("exe45");
+        let (exe4, exe4_rapid_action, _, exe4_schema_id) = make_content("exe4");
+        let sprite_id = |c: &saito_battle::content::Content, name: &str| {
+            saito_battle::content::SpriteId(c.assets.handle(AssetKind::Sprite, name).unwrap())
+        };
+        let bass_navi_id = sprite_id(&exe45, "exe45:bass-navi");
+        let bass_cape_id = sprite_id(&exe45, "exe45:bass-cape");
+        let bass_boss_id = sprite_id(&exe45, "exe45:bass");
+        let sparks_id = sprite_id(&exe45, "exe45:hit-sparks");
+
+        let mut numbers = testing::asset_numbers(&clean_content);
+        numbers.sprites = exe45
+            .assets
+            .list(AssetKind::Sprite)
+            .iter()
+            .enumerate()
+            .map(|(i, name)| match name.as_str() {
+                "exe45:bass-navi" => saito_content_api::SpriteNumber { category: 0x08, index: 0x21 },
+                "exe45:bass-cape" => saito_content_api::SpriteNumber { category: 0x10, index: 0x53 },
+                "exe45:bass" => saito_content_api::SpriteNumber { category: 0x08, index: 0x19 },
+                "exe45:hit-sparks" => saito_content_api::SpriteNumber { category: 0x14, index: 0x05 },
+                _ => saito_content_api::SpriteNumber { category: 0x70, index: i as u8 },
+            })
+            .collect();
+
+        let pal_navi = [0x1234u16; 16];
+        let pal_cape = [0x5678u16; 16];
+        let pal_boss_body = [0x1111u16; 16];
+        let pal_boss_cape = [0x2222u16; 16];
+        let pal_spark = [0x7777u16; 16];
+
+        let one_tile = vec![Tiles { pixels: vec![1; Tiles::TILE] }];
+        let navi_sheet = SpriteSheet {
+            category: 0x08,
+            index: 0x21,
+            tilesets: one_tile.clone(),
+            palette_sets: vec![vec![pal_navi]],
+            part_lists: vec![vec![
+                saito_assets::SpritePart { x: 0, y: 0, width: 8, height: 8, ..Default::default() },
+                saito_assets::SpritePart { x: 10, y: 0, width: 8, height: 8, ..Default::default() },
+            ]],
+            animations: vec![vec![SpriteFrame::default()]; 19],
+        };
+        let cape_sheet = SpriteSheet {
+            category: 0x10,
+            index: 0x53,
+            tilesets: one_tile.clone(),
+            palette_sets: vec![vec![pal_cape]],
+            part_lists: vec![vec![saito_assets::SpritePart { x: 11, y: 0, width: 8, height: 8, ..Default::default() }]],
+            animations: vec![vec![SpriteFrame::default()]; 19],
+        };
+        // Boss sheet 08-19: tag each relevant anim/frame with a distinct x offset:
+        // body: A3 F0 -> 30, A4 F0 -> 40, A4 F1 -> 41, A5 F0 -> 50, A5 F1 -> 51
+        // cape: A17 F0 -> part0=99 (must be skipped!), part1=60; A18 F0 -> 70, F1 -> 71; A19 F0 -> 80, F1 -> 81
+        let mut boss_parts = vec![vec![saito_assets::SpritePart { x: 0, y: 0, width: 8, height: 8, ..Default::default() }]];
+        let mut add_parts = |p0: i8, tag: i8, pal: u8| -> u16 {
+            let idx = boss_parts.len() as u16;
+            boss_parts.push(vec![
+                saito_assets::SpritePart { x: p0, y: 0, width: 8, height: 8, palette: pal, ..Default::default() },
+                saito_assets::SpritePart { x: tag, y: 0, width: 8, height: 8, palette: pal, ..Default::default() },
+            ]);
+            idx
+        };
+        let mut boss_anims = vec![vec![SpriteFrame::default()]; 20];
+        let frame_with = |parts: u16| SpriteFrame { parts, ..SpriteFrame::default() };
+        boss_anims[3] = vec![frame_with(add_parts(0, 30, 0))];
+        boss_anims[4] = vec![frame_with(add_parts(0, 40, 0)), frame_with(add_parts(0, 41, 0))];
+        boss_anims[5] = vec![frame_with(add_parts(0, 50, 0)), frame_with(add_parts(0, 51, 0))];
+        boss_anims[17] = vec![frame_with(add_parts(99, 60, 1))];
+        boss_anims[18] = vec![frame_with(add_parts(99, 70, 1)), frame_with(add_parts(99, 71, 1))];
+        boss_anims[19] = vec![frame_with(add_parts(99, 80, 1)), frame_with(add_parts(99, 81, 1))];
+        let boss_sheet = SpriteSheet {
+            category: 0x08,
+            index: 0x19,
+            tilesets: one_tile.clone(),
+            palette_sets: vec![vec![pal_boss_body, pal_boss_cape]],
+            part_lists: boss_parts,
+            animations: boss_anims,
+        };
+        let sparks_sheet = SpriteSheet {
+            category: 0x14,
+            index: 0x05,
+            tilesets: one_tile,
+            palette_sets: vec![vec![pal_spark]],
+            part_lists: vec![vec![saito_assets::SpritePart { x: 0, y: 0, width: 8, height: 8, ..Default::default() }]],
+            animations: vec![vec![SpriteFrame::default()]; 9],
+        };
+        let _ = bass_boss_id;
+        let mut sprites = vec![navi_sheet, cape_sheet, boss_sheet, sparks_sheet];
+        sprites.sort_by_key(|s| (s.category, s.index));
+        let assets = Arc::new(Bundle { sprites, ..Bundle::default() });
+        let graphics = crate::graphics::Graphics::of(&assets).with_numbers(&numbers);
+
+        let setup_scene = |content: &Arc<saito_battle::content::Content>, side: u8, action: NaviAction, schema: StateId, anim: u8, tick: u16, spark_offset: Option<(i32, i32)>| {
+            let mut s = testing::round_setup(testing::LINK_BATTLE, testing::megaman_on(&clean_content));
+            testing::on(&mut s, &clean_content);
+            let mut b = Battle::new(s, Arc::clone(&clean_content));
+            b.spawn_actors();
+            b.content = Arc::clone(content);
+            if let Some(other) = b.player(1 - side) {
+                b.objects.get_mut(other).set_visible(false);
+            }
+            let player = b.player(side).unwrap();
+            let actor_id = b.objects.get(player).actor.unwrap();
+            {
+                let obj = b.objects.get_mut(player);
+                obj.flags = (obj.flags & !saito_battle::object::flags::NO_SPRITE_UPDATE) | saito_battle::object::flags::VISIBLE;
+                obj.alliance = side;
+                obj.flip = 0;
+                obj.pos = saito_battle::object::Vec3 { x: 0, y: 0, z: 0 };
+            }
+            {
+                let sp = b.objects.sprite_mut(player);
+                sp.load(bass_navi_id);
+                sp.anim = anim;
+                sp.look.shadow = saito_battle::object::sprite::Shadow::Ground;
+                sp.look.palette = 0;
+            }
+            b.actors.get_mut(actor_id).navi_action = action;
+            b.actors.set_action_state(actor_id, schema, rapid_schema.size());
+            if let Some(mut st) = b.actors.action_state_mut(actor_id) {
+                let tick_idx = rapid_schema.index_of("tick").unwrap();
+                st.set(&rapid_schema, tick_idx, FieldValue::U16(tick).load()).unwrap();
+            }
+            // Spawn Bass's worn cape (FormOverlay).
+            let cape = saito_battle::kinds::form_overlay::spawn(&mut b, player, bass_cape_id, false).unwrap();
+            b.objects.get_mut(player).related[1] = Some(cape);
+            {
+                let cobj = b.objects.get_mut(cape);
+                cobj.flags = (cobj.flags & !saito_battle::object::flags::NO_SPRITE_UPDATE) | saito_battle::object::flags::VISIBLE;
+                cobj.pos = saito_battle::object::Vec3 { x: 0, y: 0, z: 0 };
+            }
+            {
+                let csp = b.objects.sprite_mut(cape);
+                csp.load(bass_cape_id);
+                csp.anim = anim;
+                csp.look.shadow = saito_battle::object::sprite::Shadow::WithSprite;
+                csp.look.palette = 0;
+            }
+            // Optionally spawn a muzzle flash hit-sparks anim 8 effect.
+            if let Some((dx_px, dz_px)) = spark_offset {
+                let eff = saito_battle::kinds::spawn_engine(
+                    &mut b,
+                    saito_battle::kinds::EngineKind::Effect,
+                    saito_battle::object::Vec3 { x: dx_px << 16, y: 0, z: dz_px << 16 },
+                    [0, side, 0, 0],
+                )
+                .unwrap();
+                let eobj = b.objects.get_mut(eff);
+                eobj.flags = (eobj.flags & !saito_battle::object::flags::NO_SPRITE_UPDATE) | saito_battle::object::flags::VISIBLE;
+                let esp = b.objects.sprite_mut(eff);
+                esp.load(sparks_id);
+                esp.anim = 8;
+                esp.look.shadow = saito_battle::object::sprite::Shadow::WithSprite;
+                esp.look.palette = 0;
+            }
+            let mut list = SpriteList::default();
+            let mut problems = Problems::default();
+            objects::queue_objects(&b, &graphics, &View::default(), &[0], compose::Size::ORIGINAL, &mut list, &mut problems, false, Enhancements::NONE, None);
+            list.into_parts()
+        };
+
+        let find_x = |parts: &[compose::SpritePart], pal: [u16; 16]| -> Vec<(i32, i32)> {
+            parts.iter().filter(|p| p.palette == pal && p.x != 120).map(|p| (p.x - 120, p.y - 80)).collect()
+        };
+
+        // Tick 1 (raise): Boss anim 3 F0 (x=30) + Boss cape anim 17 F0 (x=60, skipping part0=99), preserving original palettes.
+        let p = setup_scene(&exe45, 0, NaviAction::Content(rapid_action), schema_id, 17, 1, None);
+        assert_eq!(find_x(&p, pal_navi), vec![(30, 0)], "tick 1 body uses Boss anim 3 F0 with bass-navi palette");
+        assert_eq!(find_x(&p, pal_cape), vec![(60, 0)], "tick 1 cape uses Boss anim 17 F0 with bass-cape palette and skips part 0");
+
+        // Tick 2 & Tick 6 (volleys): Boss anim 4 F0/F1 (x=40/41) + cape anim 18 F0/F1 (x=70/71), plus aligned muzzle spark.
+        let p2 = setup_scene(&exe45, 0, NaviAction::Content(rapid_action), schema_id, 17, 2, Some((26, 40)));
+        assert_eq!(find_x(&p2, pal_navi), vec![(40, 0)], "tick 2 body uses Boss anim 4 F0");
+        assert_eq!(find_x(&p2, pal_cape), vec![(70, 0)], "tick 2 cape uses Boss anim 18 F0");
+        assert_eq!(find_x(&p2, pal_spark), vec![(20, -36)], "side 0 muzzle spark aligns to Boss hands (+20x, +36z)");
+
+        let p_jitter = setup_scene(&exe45, 0, NaviAction::Content(rapid_action), schema_id, 17, 2, Some((37, 25)));
+        assert_eq!(find_x(&p_jitter, pal_spark), vec![(25, -29)], "extreme 0x1F jitter tightens onto Boss gauntlets");
+
+        let p6 = setup_scene(&exe45, 0, NaviAction::Content(rapid_action), schema_id, 17, 6, None);
+        assert_eq!(find_x(&p6, pal_navi), vec![(41, 0)], "tick 6 body uses Boss anim 4 F1");
+        assert_eq!(find_x(&p6, pal_cape), vec![(71, 0)], "tick 6 cape uses Boss anim 18 F1");
+
+        // Side 1 (facing left): muzzle spark at (-26, 40) aligns to (-20, -36).
+        let p_right = setup_scene(&exe45, 1, NaviAction::Content(rapid_action), schema_id, 17, 2, Some((-26, 40)));
+        assert_eq!(find_x(&p_right, pal_spark), vec![(-20, -36)], "side 1 muzzle spark aligns to (-20x, +36z)");
+
+        // Unrelated hit-sparks far from Bass's muzzle is not shifted.
+        let p_far = setup_scene(&exe45, 0, NaviAction::Content(rapid_action), schema_id, 17, 2, Some((80, 40)));
+        assert_eq!(find_x(&p_far, pal_spark), vec![(80, -40)], "distant hit-sparks stays unshifted");
+
+        // Tick 66 & 71 (recovery lower): Boss anim 5 F0/F1 (x=50/51) + cape anim 19 F0/F1 (x=80/81).
+        let p66 = setup_scene(&exe45, 0, NaviAction::Content(rapid_action), schema_id, 0, 66, None);
+        assert_eq!(find_x(&p66, pal_navi), vec![(50, 0)], "tick 66 body uses Boss anim 5 F0");
+        assert_eq!(find_x(&p66, pal_cape), vec![(80, 0)], "tick 66 cape uses Boss anim 19 F0");
+
+        let p71 = setup_scene(&exe45, 0, NaviAction::Content(rapid_action), schema_id, 0, 71, None);
+        assert_eq!(find_x(&p71, pal_navi), vec![(51, 0)], "tick 71 body uses Boss anim 5 F1");
+        assert_eq!(find_x(&p71, pal_cape), vec![(81, 0)], "tick 71 cape uses Boss anim 19 F1");
+
+        // Tick 76 (end of recovery): returns to normal bass-navi (x=10) + bass-cape (x=11).
+        let p76 = setup_scene(&exe45, 0, NaviAction::Content(rapid_action), schema_id, 0, 76, None);
+        assert_eq!(find_x(&p76, pal_navi), vec![(10, 0)], "tick 76 returns to bass-navi");
+        assert_eq!(find_x(&p76, pal_cape), vec![(11, 0)], "tick 76 returns to bass-cape");
+
+        // Other action in anim 17 (e.g. Vulcan chip) or Flinch keeps original bass-navi + bass-cape.
+        let p_vulcan = setup_scene(&exe45, 0, NaviAction::Content(vulcan_action), schema_id, 17, 2, None);
+        assert_eq!(find_x(&p_vulcan, pal_navi), vec![(10, 0)], "Vulcan anim 17 is never overridden");
+        assert_eq!(find_x(&p_vulcan, pal_cape), vec![(11, 0)], "Vulcan cape anim 17 is never overridden");
+
+        let p_flinch = setup_scene(&exe45, 0, NaviAction::Flinch, schema_id, 17, 2, None);
+        assert_eq!(find_x(&p_flinch, pal_navi), vec![(10, 0)], "interrupted Flinch keeps bass-navi");
+
+        // Non-EXE4.5 games never override.
+        let p_exe4 = setup_scene(&exe4, 0, NaviAction::Content(exe4_rapid_action), exe4_schema_id, 17, 2, Some((26, 40)));
+        assert_eq!(find_x(&p_exe4, pal_navi), vec![(10, 0)], "non-EXE4.5 never overrides body");
+        assert_eq!(find_x(&p_exe4, pal_cape), vec![(11, 0)], "non-EXE4.5 never overrides cape");
+        assert_eq!(find_x(&p_exe4, pal_spark), vec![(26, -40)], "non-EXE4.5 never shifts spark");
+    }
+
+    #[test]
     fn exe3_hud_style_parses_and_resolves_overrides() {
         assert_eq!(Enhancements::NONE.exe3_hud_style, Exe3HudStyle::Auto);
         assert_eq!(Enhancements::ALL.exe3_hud_style, Exe3HudStyle::Auto);
