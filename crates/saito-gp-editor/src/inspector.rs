@@ -193,7 +193,7 @@ impl SelectionExperiment {
             InspectOp::Stage => {
                 stage = match index {
                     -1 => None,
-                    0..=4 => Some(index as u8),
+                    0..=6 => Some(index as u8),
                     _ => return Err("未知场地".into()),
                 };
             }
@@ -276,6 +276,7 @@ impl SelectionExperiment {
             });
         let pairs = forecast.map(pair_row);
         InspectorData {
+            stages: ModelRc::new(VecModel::from(trial::STAGES.map(Into::into).to_vec())),
             opening_stage: self.trial.initial().stage().map_or(-1, i32::from),
             experiment_page: self.page,
             pairs: ModelRc::new(VecModel::from(pairs.to_vec())),
@@ -667,7 +668,7 @@ mod tests {
         let start = act(Stage, 1, "").unwrap();
         assert_eq!((start.trial.left_hp, start.trial.right_hp), (450, 450));
         assert!(act(ObserveHp, 0, "451,450").is_err());
-        assert!(act(Stage, 5, "").is_err());
+        assert!(act(Stage, 7, "").is_err());
         let next = act(Predict, 0, "").unwrap();
         assert_eq!((next.opening_stage, next.trial.stage), (1, 0));
         assert_eq!(act(Back, 0, "").unwrap().trial.stage, 1);
@@ -677,6 +678,47 @@ mod tests {
         assert_eq!(changed.trial.history.row_count(), 0);
         assert_eq!(changed.trial.left_hp, 450);
         assert_eq!(act(Stage, -1, "").unwrap().trial.left_hp, 500);
+    }
+
+    #[test]
+    #[ignore = "local A89J"]
+    fn field_preview_and_undo_keep_the_opening_stage_separate() {
+        use slint::Model;
+        let cat =
+            Catalog::read(&fs::read(env::var_os("SAITO_EXEGP_ROM").unwrap()).unwrap()).unwrap();
+        let deck = Deck::default()
+            .replacing(&cat, 0, 200)
+            .unwrap()
+            .replacing(&cat, 1, 189)
+            .unwrap()
+            .replacing(&cat, 3, 31)
+            .unwrap();
+        let session = Session::new(cat, Draft::untitled(), deck, &[]);
+        let mut ui = Inspector::new(&session.catalog, deck).unwrap();
+        let mut act = |op, index| {
+            ui.command(&session.catalog, op, index, "".into()).unwrap();
+            ui.view(&session)
+        };
+        act(Experiment, 0);
+        act(ExperimentPage, 2);
+        let start = act(Stage, 6);
+        assert_eq!(start.trial.stage, 6);
+        assert!(start.trial.hint.contains("场地变为空洞"));
+        let first = act(Predict, 0);
+        assert_eq!((first.opening_stage, first.trial.stage), (6, 5));
+        let blocked = act(Predict, 0).trial;
+        assert!(blocked.predictable && !blocked.verified);
+        assert!(blocked.hint.contains("空洞阻挡"));
+        let result = act(Predict, 0).trial;
+        assert_eq!(result.history.row_data(2).unwrap().mode, "受阻");
+        assert_eq!((result.left_hp, result.right_hp), (500, 500));
+        assert_eq!(act(Back, 0).trial.word, blocked.word);
+        act(Back, 0);
+        assert_eq!(act(Back, 0).trial.stage, 6);
+        assert_eq!(act(Unchanged, 0).trial.stage, 5);
+        let reset = act(Stage, 5).trial;
+        assert_eq!(reset.history.row_count(), 0);
+        assert_eq!(reset.stage, 5);
     }
 
     #[test]

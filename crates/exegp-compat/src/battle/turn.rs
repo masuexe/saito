@@ -32,6 +32,8 @@ pub struct Forecast {
 /// Chip targets are physical slots on the other deck, even for empty positions.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Impact {
+    Field(u8),
+    Blocked,
     Miss,
     Recover,
     Hit {
@@ -98,14 +100,14 @@ impl Turn {
         })
     }
 
-    /// R10 program trial with the Navis from the two physical decks.
+    /// Program trial with the Navis from the two physical decks.
     pub fn for_stage(
         catalog: &Catalog,
         decks: [Deck; 2],
         seed: u16,
         stage: u8,
     ) -> Result<Self, Error> {
-        if stage > 4 {
+        if stage > 6 {
             return Err(Error::UnsupportedStage(stage));
         }
         let maximum = decks.map(|d| catalog.get(d.slots()[0]).map_or(0, |c| c.hp));
@@ -145,10 +147,26 @@ impl Turn {
         )
     }
 
+    // R11: both paths finish before the accuracy and target draws.
+    fn field_effect(&self, chip: &Chip) -> Option<Impact> {
+        let stage = self.stage?;
+        if (184..=190).contains(&chip.id) {
+            let dest = [1, 2, 3, 4, 6, 5, 0][usize::from(chip.id - 184)];
+            return ((chip.effect_word, chip.ap, chip.sp, chip.accuracy)
+                == (0x00e0 | u16::from(dest), 0, 60, 100))
+                .then_some(Impact::Field(dest));
+        }
+        const BLOCKED: [u16; 15] = [
+            0x0011, 0x0031, 0x0032, 0x0033, 0x0034, 0x0040, 0x0805, 0x0821, 0x1022, 0x1030, 0x1040,
+            0x2030, 0x2800, 0x3030, 0x4030,
+        ];
+        (stage == 5 && BLOCKED.contains(&chip.effect_word)).then_some(Impact::Blocked)
+    }
+
     pub fn can_confirm_hit(&self, chip: u8) -> bool {
         self.battle.catalog.get(chip).is_some_and(|c| {
             if self.stage.is_some() {
-                Self::measured(c)
+                Self::measured(c) && self.field_effect(c).is_none()
             } else {
                 c.has_verified_effect()
             }
@@ -257,7 +275,8 @@ impl Turn {
             return None;
         }
         let card = self.battle.catalog.get(action.chip)?;
-        if !Self::measured(card) {
+        let field_effect = self.field_effect(card);
+        if field_effect.is_none() && !Self::measured(card) {
             return None;
         }
         let mut word = self.live?;
@@ -268,13 +287,15 @@ impl Turn {
         let mut next = self.clone();
         let foe = action.side.other();
         let limit = self.limit(action.side, card);
-        let missed = if card.id == 119 || limit >= 100 {
+        let missed = if field_effect.is_some() || card.id == 119 || limit >= 100 {
             false
         } else {
             draws += 1;
             i32::from(draw(&mut word) % 99 + 1) > limit
         };
-        let impact = if missed {
+        let impact = if let Some(effect) = field_effect {
+            effect
+        } else if missed {
             Impact::Miss
         } else {
             next.hit(action).ok()?;
@@ -309,7 +330,7 @@ impl Turn {
                 }
             }
         };
-        next.close(action);
+        next.close(action, field_effect);
         next.live = Some(word);
         Some(Prediction {
             action,
@@ -358,8 +379,10 @@ impl Turn {
         })
     }
 
-    fn close(&mut self, action: Attempt) {
-        if self.stage == Some(1) && action.chip == 30 {
+    fn close(&mut self, action: Attempt, field_effect: Option<Impact>) {
+        if let Some(Impact::Field(dest)) = field_effect {
+            self.stage = Some(dest);
+        } else if self.stage == Some(1) && action.chip == 30 {
             self.stage = Some(0);
         }
         self.close_before(action.pair);
@@ -367,12 +390,14 @@ impl Turn {
     }
 
     fn spend(&mut self, action: Attempt) {
-        self.close(action);
+        let card = self.battle.catalog.get(action.chip).unwrap();
+        let field_effect = self.field_effect(card);
         self.live = self.live.and_then(|mut word| {
-            // Manual overrides may contradict the roll. Keep only R8 counts
+            // Manual overrides may contradict the roll. Keep only counts
             // independent of whether the attempt was successful.
-            let draws = if self.stage.is_some() {
-                let card = self.battle.catalog.get(action.chip)?;
+            let draws = if field_effect.is_some() {
+                1
+            } else if self.stage.is_some() {
                 if !Self::measured(card) || matches!(card.id, 30 | 31) {
                     return None;
                 }
@@ -389,6 +414,7 @@ impl Turn {
             }
             Some(word)
         });
+        self.close(action, field_effect);
     }
 
     // A subsequent HP observation cannot reopen an earlier pair once a
