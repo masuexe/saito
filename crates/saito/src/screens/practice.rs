@@ -1247,7 +1247,7 @@ pub fn set_real_op_auto_charge(shell: &mut Shell, on: bool) {
         && session.real_op_auto_charge != on
     {
         session.real_op_auto_charge = on;
-        restart_set(shell, &mut session);
+        apply_real_op_auto_charge(shell, &mut session);
         tell_rows(shell, &session, &[PracticeOption::RealOpAutoCharge]);
     }
     shell.practice.session = Some(session);
@@ -1355,6 +1355,21 @@ fn redraw_on_background(shell: &mut Shell, session: &mut Session) {
         if b.stage.player.set_backgrounds(set) && shell.practice.visit.music == crate::music::Music::Arranged {
             crate::music::retheme(shell, clock_seed());
         }
+    }
+}
+
+/// Apply EXE4.5 Real Operation Auto Charge live without restarting the current practice battle,
+/// updating both the live battle's effects mask and the stored set for future restarts.
+fn apply_real_op_auto_charge(shell: &mut Shell, session: &mut Session) {
+    let Some(ready) = shell.games.ready(&session.game) else { return };
+    session.m.real_op_auto_charge = [
+        saito_match::capabilities::for_game(&session.game).real_op_auto_charge_toggle && session.real_op_auto_charge,
+        false,
+    ];
+    apply_place(&session.places, ready.content(), &mut session.m, session.place, session.seed);
+    let set = set_of(ready.content(), &session.m, session.seed);
+    if let Some(b) = shell.battle.as_mut().filter(|b| b.owner == ScreenId::Practice) {
+        b.stage.player.set_real_op_auto_charge(set);
     }
 }
 
@@ -2499,7 +2514,7 @@ impl Practice {
                     if keep {
                         shell.practice.visit.menu.real_op_auto_charge = on;
                     }
-                    restart_set(shell, &mut session);
+                    apply_real_op_auto_charge(shell, &mut session);
                 }
                 PracticeOption::TournamentIntro => {
                     let mode = saito_battle::setup::TournamentIntroMode::from_u8(next as u8).unwrap_or_default();

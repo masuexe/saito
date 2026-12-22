@@ -1228,6 +1228,19 @@ impl Player {
         self.ds_voices.set_sea_step_cry(on);
     }
 
+    /// Update EXE4.5 Real Operation Auto Charge bits on live Practice play without restarting
+    /// the current battle, while replacing the stored set so subsequent restarts keep them.
+    pub fn set_real_op_auto_charge(&mut self, set: saito_match::Set) -> bool {
+        let session = &mut self.session;
+        let Some(live) = session.driver.live_mut().filter(|_| session.recorder.is_none()) else { return false };
+        const MASK: u32 = saito_battle::setup::effects::REAL_OP_AUTO_CHARGE_P1
+            | saito_battle::setup::effects::REAL_OP_AUTO_CHARGE_P2;
+        let bits = set.first().settings.effects & MASK;
+        session.battle.setup.settings.effects = (session.battle.setup.settings.effects & !MASK) | bits;
+        live.play_set(set);
+        true
+    }
+
     /// Live play's set on other backgrounds (a training session's
     /// Background changed): `set` is the one it plays from now, the same
     /// as the one playing but for its rounds' backgrounds. The battle goes
@@ -3205,5 +3218,43 @@ mod tests {
         } else {
             keys::A
         }
+    }
+
+    #[test]
+    fn set_real_op_auto_charge_updates_live_without_restarting() {
+        use saito_battle::setup::effects::REAL_OP_AUTO_CHARGE_P1;
+
+        let content = testing::content();
+        let graphics = crate::testing::graphics(&content, 0x001F);
+        let settings_off = saito_battle::BattleSettings::on(&content, content.stage_by_key(testing::LINK_BATTLE));
+        let mut settings_on = settings_off;
+        settings_on.effects |= REAL_OP_AUTO_CHARGE_P1;
+        let folder = folder_of(&content, &[("gundels3", 13)]);
+        let setup_off = live_setup(&content, settings_off, [folder, folder], "falzar", 1);
+        let setup_on = live_setup(&content, settings_on, [folder, folder], "falzar", 1);
+        let set_off = saito_match::Set::new(content.clone(), setup_off, [folder, folder]);
+        let set_on = saito_match::Set::new(content.clone(), setup_on, [folder, folder]);
+
+        let mut player = Player::with(Renderer::with_graphics(graphics.game_graphics()), None, None, Box::new(LivePlayer::new(set_off.clone())));
+        for _ in 0..30 {
+            assert!(player.tick(0));
+        }
+        let ticks_before = player.ticks();
+        assert_eq!(player.battle().setup.settings.effects & REAL_OP_AUTO_CHARGE_P1, 0);
+
+        assert!(player.set_real_op_auto_charge(set_on));
+        assert_eq!(player.ticks(), ticks_before, "toggling must not restart the battle");
+        assert_ne!(player.battle().setup.settings.effects & REAL_OP_AUTO_CHARGE_P1, 0, "effect bit applies immediately");
+
+        assert!(player.restart());
+        assert_ne!(player.battle().setup.settings.effects & REAL_OP_AUTO_CHARGE_P1, 0, "stored set preserves effect bit across restart");
+
+        for _ in 0..10 {
+            assert!(player.tick(0));
+        }
+        let ticks_after = player.ticks();
+        assert!(player.set_real_op_auto_charge(set_off));
+        assert_eq!(player.ticks(), ticks_after, "disabling must not restart the battle");
+        assert_eq!(player.battle().setup.settings.effects & REAL_OP_AUTO_CHARGE_P1, 0, "effect bit clears immediately");
     }
 }
