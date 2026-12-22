@@ -696,7 +696,7 @@ fn push_bass_overload_widescreen_cap<'a>(
     }
     let min_x = parts.iter().take(32).map(|part| i32::from(part.x)).min().unwrap_or(0);
     let max_x = parts.iter().take(32).map(|part| i32::from(part.x) + i32::from(part.width)).max().unwrap_or(0);
-    if max_x != 120 {
+    if max_x != 120 || min_x < 40 {
         return;
     }
     // Small open/close frames (`x = 80..120`) peak at `x = 104`; full blast
@@ -1304,10 +1304,10 @@ pub(crate) fn queue_objects_with_masks<'a>(
                 group.push((layer, bucket, sprite, fine, extra));
             }
             if filled
+                && by_priority
                 && !look.screen_space
                 && look.rotation == 0
                 && s.anim == 35
-                && matches!(game_id, Some("exe4" | "exe45"))
                 && crate::graphics::name(&b.content, saito_content_api::AssetKind::Sprite, id.0)
                     .is_some_and(|n| saito_content_api::keys::local(n) == "bass")
             {
