@@ -666,6 +666,103 @@ fn exe45_bass_rapid_muzzle_shift(
     }
 }
 
+/// Fill Screen mirror-closure completion for EXE4 / EXE4.5 Boss Bass's
+/// Darkness Overload / Dark Overload blast (`"bass"` sheet `08-19`, anim `35` /
+/// `0x23`), spawned at screen center `x = 120` and authored in the original ROM
+/// with its outer arc cut flat at `x = +120` (the 240px GBA screen edge).
+///
+/// On frames wider than 240px, mirrors the sprite's inner arc across its visual
+/// center (`x = 100` for full frames, `x = 104` for the small open/close frames)
+/// and clips the mirrored cap strictly outside the cut seam so `[0..240]` stays
+/// pixel-identical to the original hardware while the energy sphere closes
+/// cleanly in Fill Screen margins.
+#[allow(clippy::too_many_arguments)]
+fn push_bass_overload_widescreen_cap<'a>(
+    group: &mut Vec<(usize, i32, SpritePart<'a>, Fine, bool)>,
+    parts: &[saito_assets::SpritePart],
+    tiles: &'a saito_assets::Tiles,
+    palette: saito_assets::Palette,
+    look: &saito_battle::object::sprite::Look,
+    p: Projected,
+    fine: FineProjected,
+    hflip: bool,
+    vflip: bool,
+    depth: i32,
+    by_priority: bool,
+    size: crate::compose::Size,
+) {
+    if size.width <= crate::compose::WIDTH || parts.is_empty() {
+        return;
+    }
+    let min_x = parts.iter().take(32).map(|part| i32::from(part.x)).min().unwrap_or(0);
+    let max_x = parts.iter().take(32).map(|part| i32::from(part.x) + i32::from(part.width)).max().unwrap_or(0);
+    if max_x != 120 {
+        return;
+    }
+    // Small open/close frames (`x = 80..120`) peak at `x = 104`; full blast
+    // frames (`x = 40..120`) peak at `x = 100` (col 6 center `120 + 100 = 220`).
+    let axis_x = if min_x >= 72 { 104 } else { 100 };
+    let origin_x = size.columns_left();
+    let frame_w = size.width as i32;
+    let clip = if hflip {
+        let seam = (origin_x + p.x - max_x).clamp(0, frame_w);
+        if seam <= 0 {
+            return;
+        }
+        [0i16, seam as i16]
+    } else {
+        let seam = (origin_x + p.x + max_x).clamp(0, frame_w);
+        if seam >= frame_w {
+            return;
+        }
+        [seam as i16, frame_w as i16]
+    };
+    let (min_fx, max_fx) = (i32::from(clip[0]) - origin_x, i32::from(clip[1]) - origin_x);
+    let oy = size.rows_above();
+    let (min_fy, max_fy) = (-oy, size.height as i32 - oy);
+    for (i, part) in parts.iter().take(32).enumerate() {
+        if look.hidden_parts & (0x8000_0000 >> i) != 0 {
+            continue;
+        }
+        let (w, h) = (i32::from(part.width), i32::from(part.height));
+        let mx = 2 * axis_x - i32::from(part.x) - w;
+        if mx + w <= max_x {
+            continue;
+        }
+        let dx = if hflip { -mx - w } else { mx };
+        let dy = if vflip { -i32::from(part.y) - h } else { i32::from(part.y) };
+        let (ax, ay) = (p.x + dx, p.y + dy);
+        if ax + w <= min_fx || ax >= max_fx || ay + h <= min_fy || ay >= max_fy {
+            continue;
+        }
+        let sprite = SpritePart {
+            x: ax,
+            y: ay,
+            width: part.width,
+            height: part.height,
+            tiles,
+            first_tile: part.tile as usize,
+            hflip: (!part.hflip) ^ hflip,
+            vflip: part.vflip ^ vflip,
+            palette,
+            priority: look.priority,
+            alpha: look.alpha,
+            mosaic: look.mosaic,
+            vscale: None,
+            affine: None,
+            fade: None,
+            clip: Some(clip),
+            anchor: crate::compose::Anchor::CENTER,
+        };
+        let bias = match (by_priority, i == 0) {
+            (false, _) => 0,
+            (true, true) => i32::from(look.priority),
+            (true, false) => 2,
+        };
+        group.push((2, depth + 0x40 + bias, sprite, (fine.x, fine.y), true));
+    }
+}
+
 /// When `sync_dark_buster_arm` is enabled in EXE5, resolve the owning MegaMan's
 /// current body palette for `buster-arm` attachments (Normal, Bass Cross, Sol
 /// Cross) whenever his karma/emotion palette is non-default (`% 5` in `2..=4`),
@@ -1205,6 +1302,29 @@ pub(crate) fn queue_objects_with_masks<'a>(
                 let fine = (fine.x, if as_shadow && !under { fine.ground } else { fine.y });
                 let extra = gba_mask & (0x8000_0000 >> i) == 0;
                 group.push((layer, bucket, sprite, fine, extra));
+            }
+            if filled
+                && !look.screen_space
+                && look.rotation == 0
+                && s.anim == 35
+                && matches!(game_id, Some("exe4" | "exe45"))
+                && crate::graphics::name(&b.content, saito_content_api::AssetKind::Sprite, id.0)
+                    .is_some_and(|n| saito_content_api::keys::local(n) == "bass")
+            {
+                push_bass_overload_widescreen_cap(
+                    &mut group,
+                    parts,
+                    tiles,
+                    palette,
+                    &look,
+                    p,
+                    fine,
+                    hflip,
+                    vflip,
+                    depth,
+                    by_priority,
+                    size,
+                );
             }
             if !problems.marking.is_empty()
                 && let Some(name) = crate::graphics::name(&b.content, saito_content_api::AssetKind::Sprite, id.0)
