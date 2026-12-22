@@ -27,7 +27,13 @@ pub(super) fn bar<'a>(b: &Battle, hud: &'a Hud, seat: Seat) -> Option<&'a RealOp
         return None;
     }
     if let Some(tactics) = &b.tactics
-        && matches!(tactics.sides[seat.side as usize & 1].phase, TacticsPhase::OpponentPrompt { .. } | TacticsPhase::RunMessage { .. })
+        && matches!(
+            tactics.sides[seat.side as usize & 1].phase,
+            TacticsPhase::PromptOpening
+                | TacticsPhase::OpponentPrompt { .. }
+                | TacticsPhase::PromptClosing { .. }
+                | TacticsPhase::RunMessage { .. }
+        )
     {
         return None;
     }

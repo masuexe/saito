@@ -2393,14 +2393,23 @@ mod tests {
         }
         assert_eq!(p.local_tactics().unwrap().phase, TacticsPhase::Target);
 
-        // OpponentPrompt: system back selects No (Waiting) and exits when opponent finishes.
+        // OpponentPrompt: system back selects No (PromptClosing -> Waiting) and exits when opponent finishes.
         let mut p = operation_bar(0);
         p.session.battle.tactics = Some(TacticsScreenState::open(&p.session.battle, 0b1100));
         p.session.battle.fight.state = saito_battle::battle::fight::TACTICS;
+        assert_eq!(p.local_tactics().map(|s| s.phase), Some(TacticsPhase::PromptOpening));
+        for _ in 0..saito_battle::tactics::PROMPT_ANIM_TICKS {
+            assert!(p.tick(0));
+        }
         assert!(matches!(p.local_tactics().map(|s| s.phase), Some(TacticsPhase::OpponentPrompt { .. })));
         assert_eq!(p.tactics_back_state(), TacticsBack::Back);
         assert!(p.press_tactics_back());
         assert!(p.tick(0));
+        assert_eq!(p.local_tactics().map(|s| s.phase), Some(TacticsPhase::PromptClosing { to_target: false }));
+        assert_eq!(p.tactics_back_state(), TacticsBack::Unhandled);
+        for _ in 0..saito_battle::tactics::PROMPT_ANIM_TICKS {
+            assert!(p.tick(0));
+        }
         assert_eq!(p.local_tactics().map(|s| s.phase), Some(TacticsPhase::Waiting));
         assert_eq!(p.tactics_back_state(), TacticsBack::Unhandled);
     }
@@ -2424,6 +2433,9 @@ mod tests {
             let mut p = operation_bar(delay);
             p.session.battle.tactics = Some(TacticsScreenState::open(&p.session.battle, 0b1100));
             p.session.battle.fight.state = saito_battle::battle::fight::TACTICS;
+            for _ in 0..saito_battle::tactics::PROMPT_ANIM_TICKS {
+                assert!(p.tick(0));
+            }
             p.frame();
             assert!(p.takes_pointer());
             assert_eq!(p.local_tactics().map(|s| s.phase), Some(TacticsPhase::OpponentPrompt { choice: 0 }));

@@ -118,9 +118,10 @@ attack("hammer", 10, 20, 1, 1, 50, function(me)
     local x, y = me.panel_x + me.facing, me.panel_y
     if not field.valid(x, y) then return end
     quake.spawn(me, x, y, false, me.attack_damage)
+    -- BR4J Action 0x44 (0x080B9A26 / 0x080B9A38): r4 = 0x04050601 (self_type 6 = breaking).
     battle.hitbox(me, {
         panel_x = x, panel_y = y, element = 0, z = 0x10_0000, region = regions.single,
-        target = collision.hits_navis, self_type = collision.attack, hit_effect = sparks.heavy,
+        target = collision.hits_navis, self_type = collision.breaking, hit_effect = sparks.heavy,
         damage = me.attack_damage, stamina = 0, hit_mod = 3,
     })
 end)

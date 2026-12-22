@@ -77,7 +77,11 @@ pub(super) fn can_back(st: &TacticsSideState) -> bool {
         | TacticsPhase::ChipInfo { .. }
         | TacticsPhase::OpponentPrompt { .. }
         | TacticsPhase::RunMessage { .. } => true,
-        TacticsPhase::Opening { .. } | TacticsPhase::Closing { .. } | TacticsPhase::Waiting => false,
+        TacticsPhase::PromptOpening
+        | TacticsPhase::PromptClosing { .. }
+        | TacticsPhase::Opening { .. }
+        | TacticsPhase::Closing { .. }
+        | TacticsPhase::Waiting => false,
     }
 }
 

@@ -6,6 +6,7 @@
 -- the three Controller-3 command tables (0x08023814).
 
 local junk = require("../navis/junk")
+local skills = require("../navis/skills")
 local ai = require("@self/ai")
 local pa = require("@self/pa")
 local chips = require("../chips")
@@ -43,7 +44,8 @@ local DEFAULT_DISTANCE = 3
 -- Sound roles (matching `rules/roles.luau`).
 local SOUND_CURSOR = asset.sound("custom-cursor")
 local SOUND_PICK = asset.sound("custom-pick")
-local SOUND_OK = asset.sound("custom-ok")
+local SOUND_REAL_OP_CHIP = asset.sound("real-op-chip")
+local SOUND_REAL_OP_SHUFFLE = asset.sound("real-op-shuffle")
 local SOUND_REFUSED = asset.sound("refused")
 local SOUND_PA_PART = asset.sound("program-advance-part")
 local SOUND_PA = asset.sound("program-advance")
@@ -130,10 +132,21 @@ function real_op.navi_shader(side: number, navi: Object): number?
         local v = GOLD[bit32.band(battle.battle_time(), 31) + 1]
         return bit32.bor(v, bit32.lshift(v, 5))
     end
-    -- BR4J 08027EBE uses the regular charge glow. The operation mode
-    -- takes precedence over either stance at 08024FF4.
-    if s.stance == 0 or operation.of(side).mode ~= nil then
+    -- BR4J 08027EBE uses the regular charge glow. Operation modes and Marking
+    -- (`op-state +0x16 != 0`) take precedence over either stance at 08024FF4.
+    local op = operation.of(side)
+    if s.stance == 0 or op.mode ~= nil or op.mark_ticks > 0 then
         return nil
+    end
+    -- BR4J 080284A8: Guard and Wind commands execute and clear stance on the
+    -- first idle tick without pulsing blue while waiting for idle.
+    local setup = rules.setup_of(side)
+    local action = if s.stance == 1 then setup.action_r else setup.action_l
+    if action ~= nil then
+        local move = skills.command(side, action).move
+        if move == "guard" or move == "suction" or move == "fan" then
+            return nil
+        end
     end
     if navi:status("blind") or navi:status("confused") or navi:status("paralyzed") or navi:status("dead") then
         return nil
@@ -455,7 +468,7 @@ function real_op.fight_tick(side: number)
                 if not battle.shuffle_practice_catalog(side) then
                     shuffle_deck(s)
                 end
-                battle.play_sound_for(side, SOUND_CURSOR)
+                battle.play_sound_for(side, SOUND_REAL_OP_SHUFFLE)
             end
         end
         if s.shuffle_ticks == 0 then
@@ -527,7 +540,7 @@ function real_op.fight_tick(side: number)
                             add_gauge(side, -cost)
                         end
                         consume_slot(side, s, s.cursor)
-                        battle.play_sound_for(side, SOUND_OK)
+                        battle.play_sound_for(side, SOUND_REAL_OP_CHIP)
                     else
                         battle.play_sound_for(side, SOUND_REFUSED)
                     end
