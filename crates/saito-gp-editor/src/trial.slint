@@ -76,6 +76,7 @@ export component TrialPane inherits VerticalLayout {
         Caption { text: root.data.word; color: Theme.cursor; font-size: root.compact ? 13px : 15px; }
     }
     Caption {
+        font-size: root.compact ? 13px : 15px;
         text: root.editing ? "行动后剩余 HP  ·  我方 / 对手" : root.data.hint;
         height: root.compact ? 19px : 23px;
     }
@@ -102,6 +103,15 @@ export component TrialPane inherits VerticalLayout {
             clicked => {root.act(InspectOp.observe-hp,l.value + "," + r.value);}
         }
         Action { label: "取消"; width: 56px; clicked => { root.act(InspectOp.experiment,""); } }
+    }
+    if root.data.field-phase: HorizontalLayout {
+        height: root.compact ? 36px : 42px; spacing: 6px;
+        player := Entry {}
+        rival := Entry {}
+        Action {
+            label: "结算场地"; width: 100px; active: true;
+            clicked => {root.act(InspectOp.field-phase, player.value + "," + rival.value);}
+        }
     }
     if root.data.needs-word: HorizontalLayout {
         height: root.compact ? 36px : 42px; spacing: 6px;

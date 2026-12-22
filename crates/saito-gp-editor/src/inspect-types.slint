@@ -1,6 +1,6 @@
-export enum InspectOp { open, manual, reference, experiment, experiment-page, stage, preset, apply-state, baseline, swap, seek, use-left, use-right, advance, back, reset, mark, restore, opponent, mirror, predict, hit, unchanged, observe-hp, live-word }
+export enum InspectOp { open, manual, reference, experiment, experiment-page, stage, preset, apply-state, baseline, swap, seek, use-left, use-right, advance, back, reset, mark, restore, opponent, mirror, predict, hit, unchanged, observe-hp, field-phase, live-word }
 export struct TrialRow { word: string, label: string, mode: string, value: string }
 export struct TrialData {
     title: string, word: string, hint: string, ready: bool, verified: bool, predictable: bool, needs-word: bool,
-    stage: int, left-hp: int, right-hp: int, history: [TrialRow],
+    field-phase: bool, stage: int, left-hp: int, right-hp: int, history: [TrialRow],
 }

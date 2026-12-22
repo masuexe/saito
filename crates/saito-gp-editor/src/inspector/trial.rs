@@ -18,6 +18,7 @@ pub(super) struct Trial {
 
 enum Entry {
     Word(usize, u16),
+    Field([u16; 2], [u16; 2]),
     Action(Attempt, &'static str, [u16; 2]),
 }
 
@@ -128,6 +129,16 @@ impl Trial {
                 self.turn.supply_word(word).map_err(error)?;
                 self.history.push((before, Entry::Word(pair, word)));
             }
+            FieldPhase => {
+                let hp = parse_hp(text, self.initial().hp())?;
+                if hp.contains(&0) {
+                    return Err("领航员 HP 已归零，无法结算场地".into());
+                }
+                let next = self.turn.field_phase(hp).map_err(error)?;
+                let previous = std::mem::replace(&mut self.turn, next);
+                self.history
+                    .push((previous, Entry::Field(hp, self.turn.hp())));
+            }
             Predict => {
                 let p = self.turn.predict().ok_or("当前行动无法预测，请手动结算")?;
                 let mode = match p.impact {
@@ -184,6 +195,12 @@ impl Trial {
             .history
             .iter()
             .map(|(before, entry)| match *entry {
+                Entry::Field(hp, result) => TrialRow {
+                    label: format!("场地前 {} / {}", hp[0], hp[1]).into(),
+                    word: "→".into(),
+                    mode: STAGES[usize::from(before.stage().unwrap())].into(),
+                    value: format!("{} / {}", result[0], result[1]).into(),
+                },
                 Entry::Word(pair, word) => TrialRow {
                     label: format!("第 {pair} 对  ·  同速").into(),
                     word: format!("{word:04X}").into(),
@@ -238,6 +255,22 @@ impl Trial {
                     "对手"
                 };
                 (format!("{actor} HP 归零"), "已停止后续行动")
+            }
+            Status::Complete if matches!(data.stage, 1 | 3 | 6) => {
+                data.field_phase = true;
+                (
+                    "三对结束  ·  场地结算".into(),
+                    "填写领航员行动后 HP（我方 / 对手），沿用当前芯片 HP",
+                )
+            }
+            Status::FieldSettled => {
+                let hint = match data.stage {
+                    1 => "火属性免疫，其余领航员受到岩浆伤害",
+                    3 => "木属性领航员回复 50 HP，最多至初始上限",
+                    6 => "双方领航员受毒地影响，选中芯片各扣 20 HP",
+                    _ => "场地未改变 HP",
+                };
+                ("场地已结算".into(), hint)
             }
             Status::Complete => ("三对芯片已检查完毕".into(), "空槽和不可用芯片已跳过"),
         };

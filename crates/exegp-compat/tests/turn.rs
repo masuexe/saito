@@ -474,7 +474,7 @@ fn trace(
     (events, stages)
 }
 
-fn field_corpus(round: u8) -> (Catalog, serde_json::Value) {
+fn field_corpus(round: u8, file: &str) -> (Catalog, serde_json::Value) {
     use std::{env, fs, path::PathBuf};
     let cat = Catalog::read(&fs::read(env::var_os("SAITO_EXEGP_ROM").unwrap()).unwrap()).unwrap();
     let kb = env::var_os("ROCKMANEXE_REVERSE_DIR")
@@ -483,7 +483,7 @@ fn field_corpus(round: u8) -> (Catalog, serde_json::Value) {
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../rockmanexe-reverse")
         });
     let data: serde_json::Value = serde_json::from_slice(
-        &fs::read(kb.join(format!("docs/exegp/samples/round{round}/samples.json"))).unwrap(),
+        &fs::read(kb.join(format!("docs/exegp/samples/round{round}/{file}.json"))).unwrap(),
     )
     .unwrap();
     (cat, data)
@@ -493,7 +493,7 @@ fn field_corpus(round: u8) -> (Catalog, serde_json::Value) {
 #[ignore = "requires local A89J and the rockmanexe-reverse round 10 corpus"]
 fn round10_stage_trials_from_navis_and_opening_seed() {
     use exegp_compat::battle::selection::slot_paths;
-    let (cat, data) = field_corpus(10);
+    let (cat, data) = field_corpus(10, "samples");
     let mut counts = [0; 2];
     let mut i = 0;
     for navi in [200, 208, 210, 239] {
@@ -589,7 +589,7 @@ fn field_and_blocked_steps_spend_draws_even_with_manual_hp() {
 #[ignore = "requires local A89J and the rockmanexe-reverse round 11 corpus"]
 fn round11_field_changes_and_opposed_setters() {
     use exegp_compat::battle::selection::slot_paths;
-    let (cat, data) = field_corpus(11);
+    let (cat, data) = field_corpus(11, "samples");
     let check = |turn, seed, counts: &mut [usize; 2], expected: &serde_json::Value| {
         let (mut events, stages) = trace(turn, slot_paths(seed), counts);
         for (event, stage) in events.iter_mut().zip(stages) {
@@ -658,4 +658,98 @@ fn holes_block_exactly_the_measured_programs_on_both_sides() {
             82, 84, 85, 86, 172, 175, 177, 178, 179
         ]
     );
+}
+
+#[test]
+fn field_phase_requires_a_completed_deck_trial_and_living_navis() {
+    let cat = stage_catalog();
+    let left = deck(&cat, &[(1, 189), (9, 68)]);
+    let right = Deck::default();
+    let mut turn = Turn::for_stage(&cat, [left, right], 0xe2ea, 6).unwrap();
+    assert!(turn.field_phase(START).is_err());
+    turn.settle(Observed(START)).unwrap();
+    assert_eq!(turn.field_phase(START).unwrap().hp(), START);
+    let fixed = Turn::new(&cat, [right; 2], START, 0xe2ea).unwrap();
+    assert!(fixed.field_phase(START).is_err());
+
+    let poison = Turn::for_stage(&cat, [right; 2], 0xe2ea, 6).unwrap();
+    assert!(poison.field_phase([0, 10]).is_err());
+    assert!(poison.field_phase([10, 501]).is_err());
+    let end = poison.field_phase([9, 21]).unwrap();
+    assert_eq!(end.hp(), [0, 1]);
+    assert_eq!(end.word(), None);
+    assert!(end.field_phase(START).is_err());
+    assert_eq!(poison.hp(), START);
+    let lava = Turn::for_stage(&cat, [right; 2], 0xe2ea, 1).unwrap();
+    assert_eq!(lava.field_phase([50, 51]).unwrap().hp(), [10, 1]);
+}
+
+#[test]
+#[ignore = "requires local A89J and the rockmanexe-reverse round 12 corpus"]
+fn round12_field_phase_after_navi_actions() {
+    let (cat, rows) = field_corpus(12, "ticks");
+    let hp = [
+        1, 9, 10, 11, 19, 20, 21, 29, 30, 49, 50, 51, 59, 60, 110, 391,
+    ];
+    let selected = [
+        (Left, 1),
+        (Left, 3),
+        (Left, 6),
+        (Right, 1),
+        (Right, 3),
+        (Right, 7),
+    ];
+    let mut row = 0;
+    for field in 0..=6 {
+        for navis in [
+            [200, 239],
+            [209, 225],
+            [211, 223],
+            [208, 210],
+            [209, 211],
+            [223, 225],
+        ] {
+            let decks = navis.map(|id| {
+                deck(
+                    &cat,
+                    &[(0, id), (1, 68), (3, 68), (6, 68), (7, 68), (10, 68)],
+                )
+            });
+            let mut turn = Turn::for_stage(&cat, decks, 0xe2ea, field).unwrap();
+            let max = turn.hp();
+            // Mark the six attempts spent without simulating earlier damage.
+            while turn.status() != Complete {
+                match turn.status() {
+                    NeedsWord { .. } => turn.supply_word(0).unwrap(),
+                    Ready(_) => {
+                        turn.settle(Observed(max)).unwrap();
+                    }
+                    other => panic!("{other:?}"),
+                }
+            }
+            for i in 0..hp.len() + 3 {
+                let nav = if i < hp.len() {
+                    [hp[i], hp[hp.len() - 1 - i]]
+                } else {
+                    max.map(|v| v - [0, 25, 50][i - hp.len()])
+                };
+                let mut branch = turn.clone();
+                for (j, (side, slot)) in selected.iter().copied().enumerate() {
+                    branch
+                        .observe_chip(side, slot, [0, 10, 20, 21, 40, 90][(i + j) % 6])
+                        .unwrap();
+                }
+                let after = branch.field_phase(nav).unwrap();
+                let mut actual = after.hp().to_vec();
+                actual.extend(selected.map(|(side, slot)| after.chip_hp(side, slot).unwrap()));
+                assert_eq!(serde_json::json!(actual), rows[row], "probe {row}");
+                assert_eq!(after.stage(), Some(field));
+                for (side, slot) in [(Left, 7), (Right, 6), (Left, 10), (Right, 10)] {
+                    assert_eq!(after.chip_hp(side, slot), Some(120));
+                }
+                row += 1;
+            }
+        }
+    }
+    assert_eq!(rows.as_array().unwrap().len(), row);
 }

@@ -58,6 +58,7 @@ pub enum Status {
     NeedsWord { pair: usize },
     KnockedOut(Side),
     Complete,
+    FieldSettled,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -82,6 +83,17 @@ pub struct Turn {
     live: Option<u16>,
     /// None preserves the fixed R9 comparison (neutral, 89/75).
     stage: Option<u8>,
+    field_settled: bool,
+}
+
+// The low-HP branch takes the low byte of HP - 10 as the damage.
+// At the threshold + 1 the normal subtraction leaves just 1 HP.
+fn field_damage(hp: u16, damage: u16) -> u16 {
+    if hp <= damage {
+        if hp < 10 { 0 } else { 10 }
+    } else {
+        hp - damage
+    }
 }
 
 impl Turn {
@@ -97,6 +109,7 @@ impl Turn {
             closed: [[false; 3]; 2],
             live: Some(initiative::opening_word(seed)),
             stage: None,
+            field_settled: false,
         })
     }
 
@@ -251,6 +264,9 @@ impl Turn {
     }
 
     pub fn status(&self) -> Status {
+        if self.field_settled {
+            return Status::FieldSettled;
+        }
         for side in [Side::Left, Side::Right] {
             if self.hp()[side as usize] == 0 {
                 return Status::KnockedOut(side);
@@ -259,6 +275,46 @@ impl Turn {
         (0..3)
             .find_map(|i| self.attempt(i))
             .unwrap_or(Status::Complete)
+    }
+
+    /// R12 starts after the intervening Navi actions. Supply both living
+    /// Navis' HP at that point and use observe_chip for any chip losses.
+    /// The returned branch is terminal, even when both sides survive.
+    pub fn field_phase(&self, hp: [u16; 2]) -> Result<Self, TurnError> {
+        let status = self.status();
+        let (Status::Complete, Some(stage)) = (status, self.stage) else {
+            return Err(TurnError::Unexpected(status));
+        };
+        let mut next = self.clone();
+        next.battle.observe(0, hp).map_err(TurnError::Battle)?;
+        let mut result = hp;
+        for side in [Side::Left, Side::Right] {
+            let i = side as usize;
+            if hp[i] == 0 {
+                return Err(TurnError::Battle(Error::KnockedOut(side)));
+            }
+            let element = self.navi(side).0;
+            result[i] = match stage {
+                1 if element != 1 => field_damage(hp[i], 50),
+                3 if element == 3 => hp[i].saturating_add(50).min(self.battle.maximum[i]),
+                6 => {
+                    for slot in self.paths[i] {
+                        let before = self.chip_hp(side, slot).unwrap();
+                        if before > 0 {
+                            next.battle
+                                .apply(0, Input::ObserveChip(side, slot, before.saturating_sub(20)))
+                                .map_err(TurnError::Battle)?;
+                        }
+                    }
+                    field_damage(hp[i], 20)
+                }
+                _ => hp[i],
+            };
+        }
+        next.battle.observe(0, result).map_err(TurnError::Battle)?;
+        next.field_settled = true;
+        next.live = None;
+        Ok(next)
     }
 
     /// Current slot HP, including spent or destroyed records.
@@ -344,7 +400,7 @@ impl Turn {
     /// The fixed sample still estimates known draw counts from that point,
     /// assuming the remaining chips survive.
     pub fn forecast(&self) -> [Forecast; 3] {
-        if self.hp().contains(&0) {
+        if self.field_settled || self.hp().contains(&0) {
             return [Forecast {
                 blocked: false,
                 order: Order::Skip,
