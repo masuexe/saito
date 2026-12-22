@@ -22,7 +22,8 @@ permissions:
 
 concurrency:
   group: canary-${{ github.ref }}
-  cancel-in-progress: true
+  # Finish the current run and keep only the newest pending run per ref.
+  cancel-in-progress: false
 
 env:
   # Independent experimental games. Expose and embed each on both targets.
