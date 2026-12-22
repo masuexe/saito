@@ -448,6 +448,8 @@ local star = scene.actor {
                 me.state.tx, me.state.ty = target.panel_x - me.facing, target.panel_y
                 local r = scene.spawn(ss_reticle, me, target.panel_x, target.panel_y)
                 if r then
+                    local p = target.pos
+                    r.pos = Vec3.new(p.x, p.y, p.z + 0xC_0000)
                     r.state.mode = 1
                 end
             end
