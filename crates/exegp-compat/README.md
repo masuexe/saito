@@ -86,7 +86,24 @@ The [battle module](src/battle.rs) settles a successful action supplied by the c
 
 [Round 9](https://github.com/masuexe/rockmanexe-reverse/blob/26da8b1/docs/exegp/notes/round9-action-effects.md) covers the stage-zero route with defending stats 89/75 and 500 HP ceilings. `Turn::predict()` returns the next turn snapshot, attempt, draw count and impact for the measured versions of chips 4, 30, 31, 68 and 119. Keep the original snapshot to undo. A miss leaves both HP pairs unchanged. A hit by 30 or 31 samples all three opposing positions, including spent, destroyed and empty slots. A hit on an empty position still deals 90 Navi damage. The estimate stops before KO, unsupported effects and missing live words.
 
-In fixed-sample mode `Turn::forecast` uses these predictions on a copy until a manual step is needed. From there it projects only the [R8 draw counts](https://github.com/masuexe/rockmanexe-reverse/blob/1485809/docs/exegp/notes/round8-chip68-side.md), assuming remaining chip HP stays fixed. Manual settlements of chips 30 and 31 clear the estimated word because their effect draws depend on whether they hit. A supplied tie word lets projection resume.
+[Controlled neutral attacks](https://github.com/masuexe/rockmanexe-reverse/blob/7b5aebb/docs/exegp/notes/neutral-programs.md) extend prediction to catalog IDs 1–7, 16–19 and 23–25. Cannons hit the Navi alone. Rear attacks additionally hit the last living program on the chosen path when one exists. Bombs hit all surviving selected programs, even after they acted. Swords draw one path position after a successful hit. Holes block 23–25 before accuracy. Predictions check the ID, AP, accuracy and complete effect word.
+
+[Elemental programs and Barrier](https://github.com/masuexe/rockmanexe-reverse/blob/41d5f0b/docs/exegp/notes/elemental-programs.md) bring the deck trial to 71 catalog IDs across fields 0–6, including the seven setters below. Other programs may still resolve when blocked on holes.
+
+| Program IDs | Verified outcome |
+|---|---|
+| 1–3, 40–42, 48 | Navi only |
+| 4–15, 55–57, 66–68 | Navi and last living selected program |
+| 16–22, 43–45, 98–100 | Navi and all living selected programs |
+| 23–32 | Navi and one random selected position. Only 32 crosses holes |
+| 51–54, 75–77 | One accuracy check for two to four hits |
+| 117–124 | Recover AP up to the acting Navi's maximum HP |
+| 145 | Absorb the next successful attack, including all its hits, before a target draw |
+| 184–190 | Change the field |
+
+Fire gains a bonus on grass. Fire clears grass, water clears lava and wood changes aluminum to grass, even on a miss or an absorbed attack. Evaluate damage on the original field. Barrier activation does not stack. Misses, hole blocks, field changes and recovery preserve the barrier. A manual HP observation alone cannot distinguish a miss from absorption. Use **按预测** to preserve that distinction.
+
+In fixed-sample mode `Turn::forecast` uses these predictions on a copy until a manual step is needed. From there it projects only the [R8 draw counts](https://github.com/masuexe/rockmanexe-reverse/blob/1485809/docs/exegp/notes/round8-chip68-side.md), assuming remaining chip HP stays fixed. Manual settlements of unblocked chips 23–32 clear the estimated word because their effect draws depend on whether they hit. A supplied tie word lets projection resume.
 
 [Round 10](https://github.com/masuexe/rockmanexe-reverse/blob/eeb47de/docs/exegp/notes/round10-stage.md) adds `Turn::for_stage` for controlled field values 0–4. This mode reads both Navi records and limits confirmed hits to the measured chips above. It stops forecasting later pairs when a manual step is needed. Bonuses for a matching Navi element, field and opposing weakness add before rounding. Electric attacks gain a bonus on fields 2 and 4. Field 2 reduces the accuracy limit by 15 unless the acting Navi is water. Chip 30 clears field 1 even on a miss. The initial field is a test input. How normal play selects it remains open.
 

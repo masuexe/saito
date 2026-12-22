@@ -211,7 +211,8 @@ fn stage_catalog() -> Catalog {
         rom[base + 9] = element << 4;
         rom[base + 8] = match id {
             30 | 31 => 0x30,
-            68 => 0x10,
+            4 | 68 => 0x10,
+            119 => 0xd0,
             188 => 0xe6,
             189 => 0xe5,
             _ => 0,

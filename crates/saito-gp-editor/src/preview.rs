@@ -72,8 +72,9 @@ fn stop_label(s: &Session, stop: Stop, empty: bool) -> String {
         Stop::Unverified { action, reason } => {
             let why = match reason {
                 PredictionError::LethalHit(_) => "致死判定待验证",
-                PredictionError::NoLivingTarget(_) => "无存活目标时的效果待验证",
-                PredictionError::Battle(Error::UnsupportedChip(_)) => "芯片效果待验证",
+                PredictionError::Battle(Error::UnsupportedChip(_)) => {
+                    "芯片效果待验证，无法自动推进"
+                }
                 _ => "行动规则待验证",
             };
             format!(
@@ -115,10 +116,10 @@ fn frame(s: &Session, battle: &Battle, last: Option<Event>) -> PreviewFrame {
             row.current =
                 matches!(action, Some(Action::Program(a, _)) if a.side == side && a.slot == slot);
             row.recent = state.spent[i][slot];
-            row.selected = last.is_some_and(|e| {
-                e.before.turn == state.turn
-                    && e.before.health.programs[i][j] > state.health.programs[i][j]
-            });
+            if let Some(e) = last.filter(|e| e.before.turn == state.turn) {
+                row.loss = i32::from(e.before.health.programs[i][j]) - row.hp;
+                row.selected = row.loss > 0;
+            }
             row
         });
         let hp = i32::from(state.health.navis[i]);
@@ -130,6 +131,7 @@ fn frame(s: &Session, battle: &Battle, last: Option<Event>) -> PreviewFrame {
             maximum: navi.hp,
             delta: last.map_or(0, |e| hp - i32::from(e.before.health.navis[i])),
             acting: actor == Some(side),
+            barrier: state.barriers[i],
             slots: ModelRc::new(VecModel::from(rows.to_vec())),
         }
     };
@@ -150,7 +152,22 @@ fn frame(s: &Session, battle: &Battle, last: Option<Event>) -> PreviewFrame {
             view.detail = match impact {
                 Impact::Field(dest) => format!("场地切换为{}", STAGES[dest as usize]),
                 Impact::Blocked => "空洞阻挡了攻击".into(),
+                Impact::Barrier => "展开防护罩".into(),
+                Impact::Absorbed => "防护罩挡下了攻击".into(),
+                Impact::Multi(hits) => format!(
+                    "{hits} 连击  ·  HP −{}",
+                    -(view.left.delta + view.right.delta)
+                ),
                 Impact::Miss => "攻击未命中".into(),
+                Impact::NaviOnly => format!(
+                    "命中领航员  ·  HP −{}",
+                    -(view.left.delta + view.right.delta)
+                ),
+                Impact::All { affected: 0, .. } => "命中领航员  ·  无存活芯片".into(),
+                Impact::All {
+                    affected,
+                    destroyed,
+                } => format!("波及 {affected} 枚芯片  ·  击破 {destroyed} 枚"),
                 Impact::Recover => format!("回复 {} HP", view.left.delta + view.right.delta),
                 Impact::Hit {
                     slot, before: 0, ..
@@ -304,7 +321,7 @@ mod tests {
         let mirror = empty.frames.row_data(0).unwrap();
         assert_eq!(mirror.left.idle.size().width, 40);
         assert_eq!(mirror.right.idle.size().width, 40);
-        session.place(52);
+        session.place(33);
         let draft = session.deck;
         let undo = session.history.past.clone();
         let custom = setup.configure(&session, PreviewOp::Open, "").unwrap();
@@ -349,6 +366,33 @@ mod tests {
                 .stop
                 .contains("待验证")
         );
+    }
+
+    #[test]
+    #[ignore = "local A89J"]
+    fn mirror_has_five_actions_and_shows_actual_chip_losses() {
+        let rom = fs::read(env::var_os("SAITO_EXEGP_ROM").unwrap()).unwrap();
+        let cat = Catalog::read(&rom).unwrap();
+        let deck = [(1, 1), (3, 7), (6, 19), (7, 23)]
+            .into_iter()
+            .fold(Deck::default(), |deck, (slot, id)| {
+                deck.replacing(&cat, slot, id).unwrap()
+            });
+        let session = Session::new(cat, Draft::untitled(), deck, &rom);
+        let data = Setup::default().view(&session).unwrap();
+        assert_eq!(data.frames.row_count(), 6);
+        let frame = |n| data.frames.row_data(n).unwrap();
+        assert_eq!(frame(1).right.delta, -60);
+        assert_eq!(frame(1).right.slots.row_data(0).unwrap().loss, 0);
+        assert_eq!(frame(4).right.slots.row_data(2).unwrap().loss, 40);
+        let end = frame(5);
+        assert_eq!(end.word, "FAA6");
+        assert_eq!((end.left.hp, end.right.hp), (370, 330));
+        assert_eq!(
+            end.right.slots.iter().map(|s| s.loss).collect::<Vec<_>>(),
+            [40, 40, 0]
+        );
+        assert!(data.stop.contains("领航员行动前"));
     }
 
     #[test]
