@@ -154,14 +154,12 @@ impl Tab for Navi {
         let view = ui.global::<NaviView>();
         let face = kit.pictures.build_face(chosen, &draft.checked);
         let sharp = shell.settings.sharp_hud;
-        let (frames, compact_frames) = if content.game() == "exe45" {
-            (kit.pictures.navi_idle(&face), kit.pictures.navi_portrait_idle(chosen))
-        } else if matches!(face, saito_match::build::Face::Sprite(..)) {
-            (kit.pictures.navi_idle(&face), ModelRc::new(VecModel::default()))
+        let frames = if content.game() == "exe45" || matches!(face, saito_match::build::Face::Sprite(..)) {
+            kit.pictures.navi_idle(&face)
         } else if let Some(preview) = draft.checked.battle_preview() {
-            (kit.pictures.battle_idle(&preview, false), ModelRc::new(VecModel::default()))
+            kit.pictures.battle_idle(&preview, false)
         } else {
-            (kit.pictures.navi_idle(&face), ModelRc::new(VecModel::default()))
+            kit.pictures.navi_idle(&face)
         };
         let emblem = if content.game() == "exe45" {
             kit.pictures.navi_with_sharp(chosen, sharp)
@@ -394,7 +392,6 @@ impl Tab for Navi {
         view.set_ruleset_missing(missing);
         view.set_face_offset(crate::builds::overview::mugshot_offset(&frames.row_data(0).unwrap_or_default()));
         view.set_frames(frames);
-        view.set_compact_frames(compact_frames);
         view.set_emblem(emblem);
         let element = draft
             .checked
