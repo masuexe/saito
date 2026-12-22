@@ -13,6 +13,8 @@ pub struct Chip {
     pub element: u8,
     /// High byte of the battle record tag on the measured A89J route.
     pub accuracy: u8,
+    /// Defending byte for Navi records.
+    pub defense: u8,
 }
 
 /// Immutable cartridge data shared by the editor and battle snapshots.
@@ -47,6 +49,7 @@ impl Catalog {
                 mb: word(6),
                 element,
                 accuracy: rom[offset + 12],
+                defense: rom[offset + 13],
             });
         }
         Ok(Self(chips.into()))

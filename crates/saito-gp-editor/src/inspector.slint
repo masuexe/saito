@@ -14,7 +14,7 @@ export struct LogRow {
 }
 export struct InspectorData {
     left: PanelData, right: PanelData, events: [LogRow],
-    experiment: bool, experiment-page: int, trial: TrialData, pairs: [PairRow], state-word: string, presets: [string],
+    experiment: bool, opening-stage: int, experiment-page: int, trial: TrialData, pairs: [PairRow], state-word: string, presets: [string],
     swapped: bool, turn-starts: [int], difference: int, comparison: string,
     sample: bool, finished: bool, mirroring: bool, selection: string, turn: int, frame: int, steps: int, mark: int, error: string,
 }
@@ -307,11 +307,29 @@ export component Inspector inherits Rectangle {
             }
             Action { label: root.data.sample ? "下一步" : "下一回合"; width: 100px; active: !root.data.sample; enabled: !root.data.finished; clicked => {root.act(InspectOp.advance,0);} }
         }
-        Caption {
+        if root.data.experiment: HorizontalLayout {
+            height: root.compact ? 34px : 40px; spacing: 6px;
+            Action {
+                width: 90px; label: "固定样本"; active: root.data.opening-stage == -1;
+                clicked => { root.act(InspectOp.stage, -1); }
+            }
+            Caption { text: "构筑场地"; width: 72px; horizontal-alignment: center; }
+            for i in 5: Action {
+                width: 56px; label: i; active: root.data.opening-stage == i;
+                clicked => { root.act(InspectOp.stage, i); }
+            }
+            Caption {
+                horizontal-stretch: 1; horizontal-alignment: right;
+                color: root.data.error != "" ? Theme.bad : Theme.muted;
+                text: root.data.error != "" ? root.data.error :
+                    (root.data.opening-stage == -1 ? "双方 500 HP  ·  防守 89 / 75" :
+                    (root.data.experiment-page == 2 ? "当前场地 " + root.data.trial.stage + "  ·  " : "") + "使用双方领航员参数")
+                    + "   ·   切换会重置推演";
+            }
+        }
+        if !root.data.experiment: Caption {
             height: 21px; color: root.data.error != "" ? Theme.bad : Theme.muted;
-            text: root.data.error != "" ? root.data.error : root.data.experiment ?
-                root.data.experiment-page == 2 ? "默认场地   ·   按预测会同步芯片损伤，手动结算只更新双方 HP   ·   更换对手或选槽状态会重置推演" :
-                "T1–T3 为实测状态   ·   默认场地，按已验证的效果推算芯片损伤   ·   遇到未知效果后，假设其余芯片保持可用" : root.data.sample ?
+            text: root.data.error != "" ? root.data.error : root.data.sample ?
                 (root.diagram ? "连线标出选槽路径，亮底为当前行动，圆点为本回合已出手" : "竖线标出选槽，外框为当前行动，底色为本回合已出手") + "   ·   按事件播放   ·   16 次计算，1 次实测，2 次换回合" : "点击槽位结算一次   ·   暗色芯片规则待验证   ·   重置后可更换对手   ·   调试不会修改构筑";
         }
     }
