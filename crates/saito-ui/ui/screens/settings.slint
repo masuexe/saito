@@ -377,8 +377,11 @@ component SettingLabel inherits Rectangle {
     in property <length> row-height: 48px;
     in property <length> control-x;
     in property <length> control-width;
+    property <length> label-height: Theme.handheld && root.label != "" && name.preferred-height > root.row-height
+        ? name.preferred-height + 12px
+        : root.row-height;
     property <bool> over: Theme.audit && (Theme.handheld ? name.preferred-height > name.height + 0.5px : name.preferred-width > name.width + 0.5px);
-    height: root.row-height + (Theme.handheld && root.note != "" ? below.preferred-height + 4px : 0px);
+    height: max(root.label-height, root.row-height + (Theme.handheld && root.note != "" ? below.preferred-height + 4px : 0px));
     name := Text {
         stroke: #020b16cc;
         stroke-width: 0.8px;
@@ -386,7 +389,7 @@ component SettingLabel inherits Rectangle {
         x: 0;
         y: 0;
         width: root.control-x - 12px;
-        height: root.row-height;
+        height: root.label-height;
         text: root.label;
         color: Theme.text;
         font-family: Theme.body;
