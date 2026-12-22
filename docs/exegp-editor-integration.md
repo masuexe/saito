@@ -29,8 +29,8 @@ GP 保留独立的十二槽 `.gp.toml` 格式，不进入可玩目录、通用�
 在仓库根目录分别测试普通和 Canary 配置。Canary 的版本号须带频道后缀，房间筛选测试会检查回放引擎声明的版本。以下命令使用独立的子 Shell，避免频道变量影响后续构建。
 
 ```sh
-cargo test --locked -p exegp-compat -p saito-gp-editor --all-targets
-cargo clippy --locked -p exegp-compat -p saito-gp-editor --all-targets --no-deps -- -D warnings
+cargo test --locked -p exegp-compat -p saito-gp-battle -p saito-gp-editor --all-targets
+cargo clippy --locked -p exegp-compat -p saito-gp-battle -p saito-gp-editor --all-targets --no-deps -- -D warnings
 (
   unset SAITO_CANARY SAITO_ENABLE_GP_EDITOR SAITO_VERSION
   cargo test --locked -p saito --lib
@@ -56,6 +56,14 @@ cargo clippy --locked -p exegp-compat -p saito-gp-editor --all-targets --no-deps
 | 关闭与取消 | 覆盖子窗口关闭、主窗口关闭、菜单退出、保存冲突和取消另存。取消后可继续编辑，放弃只影响明确选中的草稿。 |
 | 重启与切换 | 编辑器打开时检查更新或移动目录，确认操作被拦截且草稿仍在。选中「录像」后同时切到 EXEGP 并确认，不能进入录像页。 |
 | 布局与输入 | 检查桌面小窗口、高缩放及键盘和手柄焦点。在最小尺寸 940 × 530 下检查保存、取消和关闭。 |
+
+## 战斗预览
+
+在桌面 Canary 里进入「EXEGP → 编辑 → 战斗预览」。预览从当前草稿和镜像对手开始，未保存的修改也会参与计算。选择「载入对手」可只读打开另一份 `.gp.toml`。空白卡组或遇到未验证芯片时，可以切到「毒地示例」看五次行动。切回「当前构筑」会恢复自选对手、选槽值和初始场地，回到第 0 步。返回编辑后再次进入会重新从当前草稿开始。
+
+- 输入 1 至 4 位十六进制选槽值，按回车或「应用」。点击「初始场地」循环切换七种场地。中间显示当前场地和行动后的随机状态。
+- 「播放」按行动推进，1× 每步 1.5 秒，可暂停、切换速度、单步、重置或点击数字定位。0 是开局。左右两侧依次列出选中的三个物理槽位。中间显示当前芯片与结算结果。HP 条按各自领航员的初始 HP 缩放。
+- [Rust 内核](../crates/saito-gp-battle/README.md)从开局条件计算事件。预览使用 A89J 的战斗网格和静态卡图。遇到未验证规则时停在该行动之前。三组芯片完成后停在领航员行动之前。示例的结束 HP 为 470 / 400。该页面不填入实测伤害、不推断后续回合，也不会写入草稿、存档或调试历史。
 
 ## 战斗调试
 

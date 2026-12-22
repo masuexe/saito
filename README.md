@@ -35,7 +35,7 @@
 2. Download a build from [masuexe/saito Releases](https://github.com/masuexe/saito/releases), or build from source below.
 3. On the startup screen or under **Settings → Game assets**, select your `exe` folder, EXE4.5 `.gba` file or EXEOSS `.nds` file. You can keep multiple sources configured.
 
-EXE4.5 adds 39 tracks and 7 backgrounds. You can also select a Japanese Battle Chip GP (`A89J`) dump for 16 tracks and 3 backgrounds. GP remains a media source only. Its title track is preview-only.
+EXE4.5 adds 39 tracks and 7 backgrounds. You can also select a Japanese Battle Chip GP (`A89J`) dump for 16 tracks and 3 backgrounds. Desktop Canary builds also offer the [GP deck editor and opening battle preview](docs/exegp-editor-integration.md). GP is still outside the playable match list. Its title track is preview-only.
 
 In **Practice**, choose a background and let the music follow it, or pick one of the three battle themes from each game. To use another looping track in Practice, star it in the **Music Library**. Each imported game has its own tab there.
 
