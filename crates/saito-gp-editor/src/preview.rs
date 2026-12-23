@@ -6,7 +6,8 @@ use super::{
     inspector::{load_opponent, slot_row, trial::STAGES},
 };
 use saito_gp_battle::{
-    Action, Battle, Deck, Error, Event, Impact, PredictionError, Side, Stop, poison_decks,
+    Action, Battle, Deck, Error, Event, Impact, PredictionError, Side, SlotOutcome, Stop,
+    poison_decks,
 };
 use slint::{ComponentHandle, Image, ModelRc, Rgb8Pixel, SharedPixelBuffer, VecModel};
 use std::{cell::RefCell, rc::Rc};
@@ -94,7 +95,9 @@ fn stop_label(s: &Session, stop: Stop, empty: bool) -> String {
         }
         Stop::MissingWord { .. } => "缺少行动前随机状态".into(),
         Stop::FieldSettled => "场地结算完成".into(),
-        Stop::SlotIn => "已停在对手 Slot-In 前，后续行动待验证".into(),
+        Stop::SlotIn { chip } => {
+            format!("已停在对手 Slot-In 前，{}效果待验证", s.cards[&chip].name)
+        }
         Stop::RequiresAdvance => "请按完整事件推进".into(),
         Stop::KnockedOut(side) => format!("KO  ·  {} HP 归零", team(side)),
     }
@@ -181,43 +184,51 @@ fn frame(s: &Session, battle: &Battle, last: Option<Event>) -> PreviewFrame {
         word: format!("{:04X}", state.word.unwrap()).into(),
         ..Default::default()
     };
+    let mut show_chip = |chip: u8, impact, actor: String| {
+        let card = &s.cards[&chip];
+        view.art = card.art.clone();
+        view.title = card.name.clone();
+        view.actor = actor.into();
+        view.detail = match impact {
+            Impact::Field(dest) => format!("场地切换为{}", STAGES[dest as usize]),
+            Impact::Blocked => "空洞阻挡了攻击".into(),
+            Impact::Barrier => "展开防护罩".into(),
+            Impact::Absorbed => "防护罩挡下了攻击".into(),
+            Impact::Multi(hits) => format!(
+                "{hits} 连击  ·  HP −{}",
+                -(view.left.delta + view.right.delta)
+            ),
+            Impact::Miss => "攻击未命中".into(),
+            Impact::NaviOnly => format!(
+                "命中领航员  ·  HP −{}",
+                -(view.left.delta + view.right.delta)
+            ),
+            Impact::All { affected: 0, .. } => "命中领航员  ·  无存活芯片".into(),
+            Impact::All {
+                affected,
+                destroyed,
+            } => format!("波及 {affected} 枚芯片  ·  击破 {destroyed} 枚"),
+            Impact::Recover => format!("回复 {} HP", view.left.delta + view.right.delta),
+            Impact::Hit {
+                slot, before: 0, ..
+            } => format!("命中  ·  {slot:02} 槽无有效目标"),
+            Impact::Hit { slot, after: 0, .. } => format!("击破对方 {slot:02} 槽芯片"),
+            Impact::Hit {
+                slot,
+                before,
+                after,
+            } => format!("对方 {slot:02} 槽  HP −{}", before - after),
+        }
+        .into();
+    };
     match action {
-        Some(Action::Program(a, impact)) => {
-            let card = &s.cards[&a.chip];
-            view.art = card.art.clone();
-            view.title = card.name.clone();
-            view.actor = format!("{}  /  {:02}", team(a.side), a.slot).into();
-            view.detail = match impact {
-                Impact::Field(dest) => format!("场地切换为{}", STAGES[dest as usize]),
-                Impact::Blocked => "空洞阻挡了攻击".into(),
-                Impact::Barrier => "展开防护罩".into(),
-                Impact::Absorbed => "防护罩挡下了攻击".into(),
-                Impact::Multi(hits) => format!(
-                    "{hits} 连击  ·  HP −{}",
-                    -(view.left.delta + view.right.delta)
-                ),
-                Impact::Miss => "攻击未命中".into(),
-                Impact::NaviOnly => format!(
-                    "命中领航员  ·  HP −{}",
-                    -(view.left.delta + view.right.delta)
-                ),
-                Impact::All { affected: 0, .. } => "命中领航员  ·  无存活芯片".into(),
-                Impact::All {
-                    affected,
-                    destroyed,
-                } => format!("波及 {affected} 枚芯片  ·  击破 {destroyed} 枚"),
-                Impact::Recover => format!("回复 {} HP", view.left.delta + view.right.delta),
-                Impact::Hit {
-                    slot, before: 0, ..
-                } => format!("命中  ·  {slot:02} 槽无有效目标"),
-                Impact::Hit { slot, after: 0, .. } => format!("击破对方 {slot:02} 槽芯片"),
-                Impact::Hit {
-                    slot,
-                    before,
-                    after,
-                } => format!("对方 {slot:02} 槽  HP −{}", before - after),
-            }
-            .into();
+        Some(Action::Program(a, impact)) => show_chip(
+            a.chip,
+            impact,
+            format!("{}  /  {:02}", team(a.side), a.slot),
+        ),
+        Some(Action::SlotAttack { slot, chip, impact }) => {
+            show_chip(chip, impact, format!("对手  /  {slot:?} 槽"))
         }
         Some(Action::Navi { side, hit }) => {
             let card = &s.cards[&battle.decks()[side as usize].slots()[0]];
@@ -239,26 +250,18 @@ fn frame(s: &Session, battle: &Battle, last: Option<Event>) -> PreviewFrame {
                 .into()
             };
         }
-        Some(Action::SlotIn { insert }) => {
-            view.actor = "对手".into();
+        Some(Action::SlotIn { slot, outcome }) => {
+            view.actor = format!("对手  /  {slot:?} 槽").into();
             view.title = "Slot-In".into();
-            view.detail = if insert {
-                "插入 L 槽芯片"
-            } else {
-                "未插入，回合结束"
+            view.detail = match outcome {
+                SlotOutcome::Insert => format!("插入 {slot:?} 槽芯片"),
+                SlotOutcome::Short if state.spent.iter().all(|side| side[0]) => {
+                    "未插入，回合结束".into()
+                }
+                SlotOutcome::Short => "未插入，继续本回合".into(),
+                SlotOutcome::Unavailable => "槽位已用或失效，未发动攻击".into(),
             }
             .into();
-        }
-        Some(Action::SlotAttack { chip, impact }) => {
-            let card = &s.cards[&chip];
-            view.actor = "对手  /  L 槽".into();
-            view.art = card.art.clone();
-            view.title = card.name.clone();
-            view.detail = if impact == Impact::Miss {
-                "攻击未命中".into()
-            } else {
-                format!("命中  ·  我方 HP −{}", -view.left.delta).into()
-            };
         }
         Some(Action::Field) => {
             view.actor = "回合结束".into();
@@ -516,6 +519,24 @@ mod tests {
         assert_eq!((last.turn, last.left.hp, last.right.hp), (6, 0, 20));
         assert_eq!(last.word, "4281");
         assert!(data.stop.contains("KO"));
+
+        let rival = deck
+            .replacing(&session.catalog, exegp_compat::R, 16)
+            .unwrap();
+        let setup = Setup {
+            rival: Some((rival, "R".into())),
+            ..Setup::default()
+        };
+        let data = setup.view(&session).unwrap();
+        let frame = |n| data.frames.row_data(n).unwrap();
+        assert_eq!(frame(22).title, "选槽完成");
+        assert_eq!(frame(23).detail, "插入 R 槽芯片");
+        assert_eq!(frame(23).gauge, "Slot-In    我方 70    /    对手 0");
+        assert_eq!(frame(24).actor, "对手  /  R 槽");
+        assert!(frame(24).right.acting);
+        assert_eq!(frame(24).left.delta, -10);
+        assert_eq!(frame(25).title, "蓄力射击");
+        assert_eq!(frame(30).word, "2A3C");
     }
 
     #[test]

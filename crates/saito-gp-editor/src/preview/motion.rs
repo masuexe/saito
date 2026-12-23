@@ -52,7 +52,7 @@ impl Motion {
                 ),
             },
             Some(Action::Navi { side, hit }) => (side, ids[side as usize], hit),
-            Some(Action::SlotAttack { chip, impact }) => {
+            Some(Action::SlotAttack { chip, impact, .. }) => {
                 (Side::Right, chip, impact != Impact::Miss)
             }
             _ => return Self::default(),
