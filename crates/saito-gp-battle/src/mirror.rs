@@ -2,7 +2,7 @@
 use super::*;
 
 impl Battle {
-    /// Editor and headless previews can follow neutral 200/200 attacks
+    /// Editor and headless previews can follow supported neutral attacks
     /// across turns. Other decks keep the standard limits.
     pub fn preview(
         catalog: &Catalog,
@@ -144,11 +144,17 @@ impl Battle {
                 }
                 let spent = self.spent.map(|slots| slots[0]);
                 if spent != [true; 2] {
-                    let (next, side, draws) =
+                    let (next, side, impact, draws) =
                         self.turn.mirror_navi(spent).map_err(Stop::Transition)?;
                     self.turn = next;
                     self.spent[side as usize][0] = true;
-                    return Ok((Action::Navi { side, hit: true }, draws));
+                    return Ok((
+                        Action::Navi {
+                            side,
+                            hit: impact != Impact::Miss,
+                        },
+                        draws,
+                    ));
                 }
             }
             _ => return Err(Stop::SelectionLimit),
