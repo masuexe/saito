@@ -1188,8 +1188,13 @@ impl Player {
 
     /// Have it do `opponent` from the next tick on: either choice changed
     /// alone, while the set runs. False (and nothing changes) for a battle
-    /// that plays no opponent.
+    /// that plays no opponent, or when switching to a simulation-modifying
+    /// practice opponent while a replay or spectate recorder is active.
     pub fn set_opponent(&mut self, opponent: Opponent) -> bool {
+        let recording = self.session.recorder.is_some() || self.session.spectate_recorder.is_some();
+        if recording && !crate::driver::LivePlayer::opponent_recordable(self.session.battle.game_rules().flow.real_operation(), opponent.in_fight) {
+            return false;
+        }
         self.session.driver.set_opponent(opponent)
     }
 
@@ -2808,6 +2813,32 @@ mod tests {
         let mut other = Player::with(Renderer::new(graphics.clone()), None, None, Box::new(RealTime(live())));
         assert_eq!(other.opponent(), None);
         assert!(!other.set_opponent(wanted));
+    }
+
+    /// Recording sessions must reject mid-session opponent switches that modify
+    /// simulation behavior outside button inputs (such as EXE4.5 frozen StandsStill).
+    #[test]
+    fn recording_player_rejects_unrecordable_opponent_switch() {
+        use crate::driver::{InFight, LivePlayer, Opponent};
+        use crate::replay::{Info, MatchKind, Recorder};
+        let content = saito_match::testing::exe45_content();
+        let mut m = saito_match::pick::live(&content, "exe45", 11, None).unwrap();
+        m.rounds = vec![saito_match::RoundSettings {
+            stage: Some(saito_match::link_battle_stages(&content, "exe45")[0]),
+            background: None,
+        }];
+        let dodges = Opponent { in_fight: InFight::Dodges, ..Default::default() };
+        let driver = LivePlayer::against(saito_match::Set::of(&content, &m, 11), dodges, 11);
+        let graphics = Arc::new(saito_assets::Bundle::default());
+        let mut p = Player::with(Renderer::new(graphics), None, None, Box::new(driver));
+        let rec = Recorder::new(Box::new(Vec::<u8>::new()), &content, &m, &Info::of(MatchKind::Offline, 0)).unwrap();
+        p.record(rec).unwrap();
+        assert!(!p.set_opponent(Opponent { in_fight: InFight::StandsStill, ..dodges }));
+        assert!(!p.set_opponent(Opponent { in_fight: InFight::AbdInspect, ..dodges }));
+        assert_eq!(p.opponent(), Some(dodges));
+        let moves = Opponent { in_fight: InFight::MovesAround, ..dodges };
+        assert!(p.set_opponent(moves));
+        assert_eq!(p.opponent(), Some(moves));
     }
 
     /// On a display with frames to spare (120 a second), a late frame's two

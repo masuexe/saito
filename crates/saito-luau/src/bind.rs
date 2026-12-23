@@ -2666,6 +2666,10 @@ fn battle_lib(lua: &Lua) -> mlua::Result<mlua::Table> {
         Ok(out)
     });
     lib_fn!(lua, t, "practice_folder_order", |_, ()| with(|api, _| Ok(api.practice_folder_order())));
+    lib_fn!(lua, t, "practice_freeze_ai", |_, side: LuaValue| {
+        let side = u8_arg(side, "side")? & 1;
+        with(|api, _| Ok(api.practice_freeze_ai(side)))
+    });
     lib_fn!(lua, t, "take_practice_deck_change", |_, side: LuaValue| {
         let side = u8_arg(side, "side")? & 1;
         with(|api, _| Ok(api.take_practice_deck_change(side)))

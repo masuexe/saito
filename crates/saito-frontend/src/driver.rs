@@ -482,9 +482,13 @@ pub trait Ai: Send {
 /// What an opponent does in the fight.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum InFight {
-    /// It presses nothing.
+    /// It presses nothing. In EXE4.5 Real Operation, freezes the dummy's
+    /// Controller-3 AI so it truly stands in place as a target dummy.
     #[default]
     StandsStill,
+    /// EXE4.5 Real Operation: neutral Controller-3 AI (tracks formation and
+    /// dodges threats without attacking or using chips).
+    Dodges,
     /// It moves about the field at random (seeded) and never attacks.
     MovesAround,
     /// It presses at random (seeded) what a player fights with: it moves,
@@ -512,7 +516,7 @@ pub enum InFight {
 
 impl InFight {
     /// Every choice, in the order a host offers them.
-    pub const ALL: [InFight; 7] = [InFight::StandsStill, InFight::MovesAround, InFight::AttacksAtRandom, InFight::Ai, InFight::SecondPad, InFight::AbdInspect, InFight::DarkInvs];
+    pub const ALL: [InFight; 8] = [InFight::StandsStill, InFight::Dodges, InFight::MovesAround, InFight::AttacksAtRandom, InFight::Ai, InFight::SecondPad, InFight::AbdInspect, InFight::DarkInvs];
 }
 
 /// What an opponent does on its custom screen.
@@ -968,8 +972,11 @@ impl LivePlayer {
     }
 
     fn apply_real_op_training(&mut self, b: &mut Battle) {
+        let other = 1 - b.setup.local_side as usize;
         b.real_op_practice.folder_order = self.training.chip_draw == ChipDraw::FolderOrder;
         b.real_op_practice.full_gauge = self.training.full_gauge;
+        b.real_op_practice.freeze_ai = [false; 2];
+        b.real_op_practice.freeze_ai[other] = self.opponent.in_fight == InFight::StandsStill;
         if self.training.full_gauge {
             for side in &mut b.sides {
                 side.gauge = CustomGauge::FULL;
@@ -1020,6 +1027,21 @@ impl LivePlayer {
         }
     }
 
+    /// Whether `in_fight` plays purely on button inputs for a game with `real_operation`,
+    /// so a replay recorded from it reproduces identically without Practice overrides.
+    pub fn opponent_recordable(real_operation: bool, in_fight: InFight) -> bool {
+        !matches!(in_fight, InFight::DarkInvs | InFight::AbdInspect)
+            && !(real_operation && in_fight == InFight::StandsStill)
+    }
+
+    /// Whether this live driver's current configuration can be recorded as a pure-input replay.
+    pub fn can_record(&self) -> bool {
+        self.ticks == 0
+            && self.training == Training::default()
+            && self.catalog.is_none()
+            && Self::opponent_recordable(self.set.content().rules().flow.real_operation(), self.opponent.in_fight)
+    }
+
     /// What the opponent does.
     pub fn opponent(&self) -> Opponent {
         self.opponent
@@ -1064,7 +1086,8 @@ impl LivePlayer {
         // was trained, a while after the gauge is full. The user: "allow the dummy to go into custom screen. remove
         // that restriction it has", of the one before, when only the player opened it.)
         match self.opponent.in_fight {
-            InFight::StandsStill => {
+            InFight::StandsStill => 0,
+            InFight::Dodges => {
                 if b.game_rules().flow.real_operation() {
                     real_op_cancel_stance(b, side)
                 } else {
@@ -1124,7 +1147,7 @@ pub fn real_op_practice_buttons(b: &Battle, side: u8, stance: u8) -> (u16, Optio
     (attack, button("shield").filter(|&key| key != stance_button(stance)))
 }
 
-/// Toggle off either persistent shot when the dummy switches to StandsStill.
+/// Toggle off either persistent shot when the dummy switches to neutral Dodges AI.
 fn real_op_cancel_stance(b: &Battle, side: usize) -> u16 {
     if b.round.mode != mode::FIGHTING || b.is_dimmed() || (b.inputs[side].held & keys::GBA) != 0 {
         return 0;
@@ -1274,6 +1297,8 @@ impl Driver for LivePlayer {
     /// each navi with refills that lost no HP for [`REFILL_REST`] ticks has
     /// all of it back.
     fn prepare(&mut self, b: &mut Battle) {
+        let other = 1 - b.setup.local_side as usize;
+        let want_real_op_freeze = b.game_rules().flow.real_operation() && self.opponent.in_fight == InFight::StandsStill;
         if self.training == Training::default()
             && self.arranged == [ChipDraw::Shuffled; 2]
             && self.catalog.is_none()
@@ -1281,6 +1306,7 @@ impl Driver for LivePlayer {
             && !matches!(self.opponent.in_fight, InFight::DarkInvs | InFight::AbdInspect)
             && !self.dark_invs_active
             && self.abd_inspect.is_none()
+            && b.real_op_practice.freeze_ai[other] == want_real_op_freeze
         {
             return;
         }
@@ -1381,7 +1407,7 @@ impl Driver for LivePlayer {
     /// (A set changed by a training session's options is no match's: it
     /// isn't recorded.)
     fn record(&mut self) -> bool {
-        self.ticks == 0 && self.training == Training::default() && self.catalog.is_none()
+        self.can_record()
     }
 
     fn live(&self) -> Option<&LivePlayer> {
@@ -1730,7 +1756,7 @@ mod tests {
                         assert_eq!(pressed, mashed & 0x3FF, "tick {tick}");
                         attacked += (pressed & !MOVES != 0) as u32;
                     }
-                    InFight::SecondPad | InFight::Ai | InFight::AbdInspect | InFight::DarkInvs => unreachable!("not chosen here"),
+                    InFight::Dodges | InFight::SecondPad | InFight::Ai | InFight::AbdInspect | InFight::DarkInvs => unreachable!("not chosen here"),
                 }
             }
             let turn = b.round.turn;
@@ -1776,7 +1802,7 @@ mod tests {
                 // (No second pad: it stands still.)
                 InFight::SecondPad => 0,
                 // (No AI given: it stands still.)
-                InFight::Ai | InFight::AbdInspect | InFight::DarkInvs => 0,
+                InFight::Ai | InFight::Dodges | InFight::AbdInspect | InFight::DarkInvs => 0,
             }
         }
     }
@@ -3432,10 +3458,12 @@ mod tests {
         assert_eq!(b.real_op_hud[0].unwrap().slots, normal.real_op_hud[0].unwrap().slots);
     }
 
-    /// EXE4.5 Controller-3 Practice opponents: `StandsStill` stays neutral (holding
-    /// `CannonAim` formation), `MovesAround` activates `R` stance so both sides move
-    /// without spending chips, and `AttacksAtRandom` activates `R` and confirms chips
-    /// from its 3-slot bar.
+    /// EXE4.5 Controller-3 Practice opponents: `StandsStill` freezes the dummy's AI so
+    /// it stays strictly stationary even under player attacks (while still taking hits),
+    /// `Dodges` runs the original neutral Controller-3 AI (dodging threats without
+    /// attacking), `MovesAround` activates `R` stance so both sides move without
+    /// spending chips, and `AttacksAtRandom` activates `R` and confirms chips from its
+    /// 3-slot bar.
     #[test]
     fn exe45_real_op_practice_opponents_move_and_play_chips() {
         let content = saito_match::testing::exe45_content();
@@ -3445,9 +3473,10 @@ mod tests {
             background: None,
         }];
 
-        let run = |in_fight: InFight| {
+        let builds = saito_match::build::Builds::of(&content, &m.game).unwrap();
+        let run = |m: &saito_match::Match, in_fight: InFight, p0_stance_key: u16| {
             let mut live = LivePlayer::against(
-                Set::of(&content, &m, 11),
+                Set::of(&content, m, 11),
                 Opponent { in_fight, on_custom_screen: OnCustomScreen::PicksFirst },
                 11,
             );
@@ -3457,8 +3486,19 @@ mod tests {
             let mut r_seen = false;
             let mut min_deck = 30u8;
             let mut start_pos: Option<[(u8, u8); 2]> = None;
-            for _ in 0..700 {
-                let Some(step) = live.next(&b, PlayerTick::buttons(b.tactics_auto_dismiss_keys(0).unwrap_or(0))) else { break };
+            let mut p1_start_hp: Option<u16> = None;
+            let mut p1_min_hp = u16::MAX;
+            let mut p0_pressed_attack = false;
+            for tick in 0..700u32 {
+                live.prepare(&mut b);
+                let mut p0_keys = b.tactics_auto_dismiss_keys(0).unwrap_or(0);
+                if p0_keys == 0 && p0_stance_key != 0 && !p0_pressed_attack && tick % 2 == 1
+                    && b.round.mode == mode::FIGHTING && b.fight.state == saito_battle::battle::fight::FIGHTING
+                {
+                    p0_keys = p0_stance_key;
+                    p0_pressed_attack = true;
+                }
+                let Some(step) = live.next(&b, PlayerTick::buttons(p0_keys)) else { break };
                 b.tick(&step.input, step.events);
                 live.follow(&b);
                 if b.round.mode != mode::FIGHTING {
@@ -3471,51 +3511,76 @@ mod tests {
                     let init = *start_pos.get_or_insert(cur);
                     p0_moved |= cur[0] != init[0];
                     p1_moved |= cur[1] != init[1];
+                    p1_start_hp.get_or_insert(o1.hp);
+                    p1_min_hp = p1_min_hp.min(o1.hp);
                 }
                 if let Some(hud) = b.real_op_hud[1] {
-                    r_seen |= hud.stance == 1;
+                    r_seen |= hud.stance != 0;
                     min_deck = min_deck.min(hud.deck_remaining);
                 }
             }
-            (p0_moved, p1_moved, r_seen, min_deck)
+            let p1_hurt = p1_start_hp.is_some_and(|hp| p1_min_hp < hp);
+            (p0_moved, p1_moved, r_seen, min_deck, p1_hurt)
         };
 
-        let (still_p0, still_p1, still_r, still_deck) = run(InFight::StandsStill);
-        assert!(!still_r && !still_p0 && !still_p1 && still_deck == 30, "StandsStill stays in neutral formation: ({still_p0}, {still_p1}, {still_r}, {still_deck})");
+        // P0 activates L (buster: zero knockback) so P0 moves and shoots continuously.
+        let mut m_buster = m.clone();
+        builds.take_preset(&content, &mut m_buster.sides[0], "action_l", "buster").unwrap();
+        let (still_p0, still_p1, still_r, still_deck, still_hurt) = run(&m_buster, InFight::StandsStill, keys::L);
+        assert!(
+            !still_r && !still_p1 && still_deck == 30 && still_hurt,
+            "StandsStill freezes dummy AI even under attack while still taking hits: ({still_p0}, {still_p1}, {still_r}, {still_deck}, {still_hurt})"
+        );
 
-        let (move_p0, move_p1, move_r, move_deck) = run(InFight::MovesAround);
+        let (dodge_p0, dodge_p1, dodge_r, dodge_deck, _) = run(&m_buster, InFight::Dodges, keys::L);
+        assert!(
+            !dodge_r && dodge_p1 && dodge_deck == 30,
+            "Dodges runs neutral Controller-3 AI (tracks/dodges without attacking or spending chips): ({dodge_p0}, {dodge_p1}, {dodge_r}, {dodge_deck})"
+        );
+
+        let (move_p0, move_p1, move_r, move_deck, _) = run(&m, InFight::MovesAround, 0);
         assert!(move_r && move_p0 && move_p1 && move_deck == 30, "MovesAround activates R and gets both Navis moving without spending chips: ({move_p0}, {move_p1}, {move_r}, {move_deck})");
 
-        let (atk_p0, atk_p1, atk_r, atk_deck) = run(InFight::AttacksAtRandom);
+        let (atk_p0, atk_p1, atk_r, atk_deck, _) = run(&m, InFight::AttacksAtRandom, 0);
         assert!(atk_r && atk_p0 && atk_p1 && atk_deck < 30, "AttacksAtRandom activates R, moves, and plays chips: ({atk_p0}, {atk_p1}, {atk_r}, {atk_deck})");
 
-        let builds = saito_match::build::Builds::of(&content, &m.game).unwrap();
-        for (action, expected) in [("charge", 1), ("shield", 2)] {
-            builds.take_preset(&content, &mut m.sides[1], "action_r", action).unwrap();
-            let mut live = LivePlayer::against(
-                Set::of(&content, &m, 11),
-                Opponent { in_fight: InFight::MovesAround, on_custom_screen: OnCustomScreen::PicksFirst },
-                11,
-            );
-            let mut b = live.start();
-            let mut entered_attack = false;
-            for _ in 0..300 {
-                let Some(step) = live.next(&b, PlayerTick::buttons(b.tactics_auto_dismiss_keys(0).unwrap_or(0))) else { break };
-                b.tick(&step.input, step.events);
-                live.follow(&b);
-                if b.real_op_hud[1].is_some_and(|h| h.stance == expected) {
-                    entered_attack = true;
-                    break;
+        // EXE4.5 frozen StandsStill modifies simulation outside button inputs, so it must not record as a replay;
+        // neutral Dodges plays on buttons alone and remains recordable.
+        let mut rec_still = LivePlayer::against(Set::of(&content, &m, 11), Opponent { in_fight: InFight::StandsStill, ..Default::default() }, 11);
+        assert!(!rec_still.record(), "EXE4.5 frozen StandsStill dummy must not be recorded");
+        let mut rec_dodges = LivePlayer::against(Set::of(&content, &m, 11), Opponent { in_fight: InFight::Dodges, ..Default::default() }, 11);
+        assert!(rec_dodges.record(), "EXE4.5 neutral Dodges dummy plays on buttons alone");
+
+        for target in [InFight::StandsStill, InFight::Dodges] {
+            for (action, expected) in [("charge", 1), ("shield", 2)] {
+                builds.take_preset(&content, &mut m.sides[1], "action_r", action).unwrap();
+                let mut live = LivePlayer::against(
+                    Set::of(&content, &m, 11),
+                    Opponent { in_fight: InFight::MovesAround, on_custom_screen: OnCustomScreen::PicksFirst },
+                    11,
+                );
+                let mut b = live.start();
+                let mut entered_attack = false;
+                for _ in 0..300 {
+                    live.prepare(&mut b);
+                    let Some(step) = live.next(&b, PlayerTick::buttons(b.tactics_auto_dismiss_keys(0).unwrap_or(0))) else { break };
+                    b.tick(&step.input, step.events);
+                    live.follow(&b);
+                    if b.real_op_hud[1].is_some_and(|h| h.stance == expected) {
+                        entered_attack = true;
+                        break;
+                    }
                 }
+                assert!(entered_attack, "MovesAround should enter its equipped attack stance");
+                live.set_opponent(Opponent { in_fight: target, on_custom_screen: OnCustomScreen::PicksFirst });
+                for _ in 0..20 {
+                    live.prepare(&mut b);
+                    let Some(step) = live.next(&b, PlayerTick::default()) else { break };
+                    b.tick(&step.input, step.events);
+                    live.follow(&b);
+                }
+                assert_eq!(b.real_op_hud[1].map(|h| h.stance), Some(0), "switching to {target:?} cancels either persistent attack stance");
             }
-            assert!(entered_attack, "MovesAround should enter its equipped attack stance");
-            live.set_opponent(Opponent { in_fight: InFight::StandsStill, on_custom_screen: OnCustomScreen::PicksFirst });
-            for _ in 0..20 {
-                let Some(step) = live.next(&b, PlayerTick::default()) else { break };
-                b.tick(&step.input, step.events);
-                live.follow(&b);
-            }
-            assert_eq!(b.real_op_hud[1].map(|h| h.stance), Some(0), "switching to StandsStill cancels either persistent attack stance");
         }
     }
 }

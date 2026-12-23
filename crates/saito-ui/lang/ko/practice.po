@@ -55,6 +55,10 @@ msgstr "행동"
 msgid "Stands still"
 msgstr "가만히 있기"
 
+# EXE4.5-only dummy action: original neutral Controller-3 AI (tracks formation and dodges threats without attacking).
+msgid "Dodges"
+msgstr "대기 회피"
+
 msgid "Moves around"
 msgstr "움직이기"
 

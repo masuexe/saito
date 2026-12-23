@@ -433,6 +433,24 @@ function real_op.interrupted(navi: Object)
     publish_hud(side, s)
 end
 
+local function freeze_side(side: number, s: State)
+    operation.cancel(operation.of(side))
+    ai.cancel_stance_charge(side)
+    s.stance = 0
+    s.attack_pending = false
+    s.attack_stuck = 0
+    s.place_busy = false
+    s.place_ready = false
+    s.place_chip = nil
+    s.place_target = nil
+    s.place_retries = 0
+    s.shuffling = false
+    s.shuffle_ticks = 0
+    if s.pa_mode then
+        clear_pa(s)
+    end
+end
+
 -- Per-tick Controller-3 HUD/gauge/input update (called from `hooks.fight_tick`).
 function real_op.fight_tick(side: number)
     local s = state()
@@ -454,7 +472,12 @@ function real_op.fight_tick(side: number)
 
     if battle.navi(side).navi.id == "junkman" then junk.tick(side, s) end
     operation.tick(side)
-    ai.tick_charge(side, s.stance)
+    local frozen = battle.practice_freeze_ai(side)
+    if frozen then
+        freeze_side(side, s)
+    else
+        ai.tick_charge(side, s.stance)
+    end
 
     -- 1. Advance this side's operation gauge (BR4J 0x0801F9FC), scaling by FstGauge/SloGauge.
     local g = battle.side_gauge(side)
@@ -473,6 +496,11 @@ function real_op.fight_tick(side: number)
         end
         g = math.min(GAUGE_MAX, g + rate)
         battle.set_side_gauge(side, g)
+    end
+
+    if frozen then
+        publish_hud(side, s)
+        return
     end
 
     -- 2. Shuffle animation countdown (50 ticks, reshuffle every 10 ticks).
@@ -591,6 +619,11 @@ end
 -- Idle controller hook (`hooks.controller`): delegates to `rules/real_op/ai.luau`.
 function real_op.controller(side: number, navi: Object): "nothing" | "chip" | "buster" | "moved"
     local s = state()
+    if battle.practice_freeze_ai(side) then
+        freeze_side(side, s)
+        publish_hud(side, s)
+        return "nothing"
+    end
     local op = operation.of(side)
     -- BR4J 0x08024FF4: operated modes (+0xB != 0xFF) and Marking (+0x16 != 0)
     -- take priority over PA input behaviour 9 (0x08028650).

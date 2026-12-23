@@ -68,6 +68,8 @@ pub struct GameCapabilities {
     pub random_battle: bool,
     /// Practice dummy supports the DarkInvs AI action (EXE5).
     pub practice_dark_invs: bool,
+    /// Practice dummy supports the neutral Real Operation Dodges AI action (EXE4.5).
+    pub practice_real_op_dodges: bool,
     /// Supports the EXE5DS indoor/outdoor sunlight toggle (`sun_enabled`).
     pub ds_sun_toggle: bool,
     /// Supports EXE5DS Danger HUD and microphone Shout (`ds_shout_enabled` / `ds_shout_max_only`).
@@ -116,6 +118,7 @@ const EXE1: GameCapabilities = GameCapabilities {
     ruleset_sub_modes: false,
     random_battle: false,
     practice_dark_invs: false,
+    practice_real_op_dodges: false,
     ds_sun_toggle: false,
     ds_shout_toggle: false,
     no_chip_codes: false,
@@ -160,6 +163,7 @@ const EXE2: GameCapabilities = GameCapabilities {
     ruleset_sub_modes: false,
     random_battle: false,
     practice_dark_invs: false,
+    practice_real_op_dodges: false,
     ds_sun_toggle: false,
     ds_shout_toggle: false,
     no_chip_codes: false,
@@ -194,6 +198,7 @@ const EXE3: GameCapabilities = GameCapabilities {
     ruleset_sub_modes: false,
     random_battle: false,
     practice_dark_invs: false,
+    practice_real_op_dodges: false,
     ds_sun_toggle: false,
     ds_shout_toggle: false,
     no_chip_codes: false,
@@ -228,6 +233,7 @@ const EXE4: GameCapabilities = GameCapabilities {
     ruleset_sub_modes: false,
     random_battle: false,
     practice_dark_invs: false,
+    practice_real_op_dodges: false,
     ds_sun_toggle: false,
     ds_shout_toggle: false,
     no_chip_codes: false,
@@ -242,6 +248,7 @@ const EXE45: GameCapabilities = GameCapabilities {
     default_mega_copies: 1,
     default_giga_copies: 1,
     real_op_auto_charge_toggle: true,
+    practice_real_op_dodges: true,
     no_chip_codes: true,
     ..UNKNOWN
 };
@@ -272,6 +279,7 @@ const EXE5: GameCapabilities = GameCapabilities {
     ruleset_sub_modes: true,
     random_battle: false,
     practice_dark_invs: true,
+    practice_real_op_dodges: false,
     ds_sun_toggle: true,
     ds_shout_toggle: true,
     no_chip_codes: false,
@@ -306,6 +314,7 @@ const EXE6: GameCapabilities = GameCapabilities {
     ruleset_sub_modes: false,
     random_battle: true,
     practice_dark_invs: false,
+    practice_real_op_dodges: false,
     ds_sun_toggle: false,
     ds_shout_toggle: false,
     no_chip_codes: false,
@@ -340,6 +349,7 @@ const UNKNOWN: GameCapabilities = GameCapabilities {
     ruleset_sub_modes: false,
     random_battle: false,
     practice_dark_invs: false,
+    practice_real_op_dodges: false,
     ds_sun_toggle: false,
     ds_shout_toggle: false,
     no_chip_codes: false,
@@ -527,6 +537,8 @@ mod tests {
         assert_eq!(e45.default_standard_copies, 3);
         assert_eq!(e45.default_mega_copies, 1);
         assert_eq!(e45.default_giga_copies, 1);
+        assert!(e45.practice_real_op_dodges);
+        assert!(!e6.practice_real_op_dodges);
         assert!(e45.no_chip_codes);
         assert!(!e45.regular_mb_limit);
         assert!(!e45.mb_tier_copy_limits);

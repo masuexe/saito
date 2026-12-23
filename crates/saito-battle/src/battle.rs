@@ -607,6 +607,8 @@ pub struct Battle {
 pub struct RealOpPractice {
     pub full_gauge: bool,
     pub folder_order: bool,
+    /// Freeze Real Operation autonomous AI per side (EXE4.5 Practice target dummy).
+    pub freeze_ai: [bool; 2],
     /// Pending menu change. The real-time controller resets selection and
     /// cancels any shuffle of the previous deck before it accepts input.
     pub deck_changed: bool,
