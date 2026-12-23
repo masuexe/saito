@@ -1,4 +1,4 @@
-//! A89J artwork layout from Trill's BCC dataview (see README).
+//! GP artwork layout from Trill's BCC dataview (see README).
 //! Images stay in memory and are optional, independent of deck validation.
 mod sprites;
 use slint::{Image, Rgb8Pixel, SharedPixelBuffer};
@@ -43,10 +43,14 @@ fn draw(palette_bytes: &[u8], tiles: &[u8], columns: usize) -> Option<Image> {
 }
 
 pub fn icon(rom: &[u8], id: u8) -> Option<Image> {
-    let map = table(rom, 0x1ca764)?
+    let (map_ptr, sheet_ptr) = match exegp_compat::Region::from_rom(rom).ok()? {
+        exegp_compat::Region::Japan => (0x1ca764, 0x1cb3b8),
+        exegp_compat::Region::Us => (0x170edc, 0x1720bc),
+    };
+    let map = table(rom, map_ptr)?
         .get(usize::from(id) * 8..)?
         .first_chunk::<8>()?;
-    let start = word(rom, 0x1cb3b8)?.checked_sub(0x0800_0000)?;
+    let start = word(rom, sheet_ptr)?.checked_sub(0x0800_0000)?;
     let palette = rom.get(start.checked_sub(160)?..start)?;
     let sheet = rom.get(start..)?;
     let mut tiles = [0; 128];
@@ -67,10 +71,15 @@ pub fn icon(rom: &[u8], id: u8) -> Option<Image> {
 }
 
 pub fn artwork(rom: &[u8], id: u8) -> Option<Image> {
+    let region = exegp_compat::Region::from_rom(rom).ok()?;
+    let artwork_ptr = match region {
+        exegp_compat::Region::Japan => 0x2321c,
+        exegp_compat::Region::Us => 0x7c88,
+    };
     let stats = rom
-        .get(0x2a1ae0 + usize::from(id) * 16..)?
+        .get(region.chip_data_offset() + usize::from(id) * 16..)?
         .first_chunk::<16>()?;
-    let record = table(rom, 0x2321c)?.get(usize::from(stats[14]) * 20..)?;
+    let record = table(rom, artwork_ptr)?.get(usize::from(stats[14]) * 20..)?;
     let variant = usize::from(stats[15]) * 32;
     if word(record, 4)? != 56 * 32 || word(record, 16)? < variant + 32 {
         return None;

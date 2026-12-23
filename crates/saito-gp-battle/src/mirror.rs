@@ -37,7 +37,7 @@ impl Battle {
     }
 
     pub fn can_press(&self, slot: Socket) -> bool {
-        self.phase == Phase::AfterAttack
+        self.phase == Phase::InputWindow
             && self.gauges.is_some_and(|g| g[0] >= 5)
             && !self.turn.hp().contains(&0)
             && self.turn.socket_available(Side::Left, slot)
@@ -105,7 +105,7 @@ impl Battle {
                 return Ok((Action::Selection, 8));
             }
             Phase::Insert(pending) => return self.insert(pending),
-            Phase::Programs | Phase::AfterAttack | Phase::PlayerReady(_) => {
+            Phase::Programs | Phase::InputWindow | Phase::PlayerReady(_) => {
                 let player = match self.phase {
                     Phase::PlayerReady(slot) => Some(slot),
                     _ => None,
@@ -204,8 +204,14 @@ impl Battle {
                 }
             }
         }
-        if matches!(action, Action::Program(..) | Action::Navi { .. }) {
-            self.phase = Phase::AfterAttack;
+        // R19 also records a press after reselection and a second key
+        // after an inserted attack. Never interrupt a pending socket pair.
+        let mixed_window = self.decks[0].slots()[0] == 200
+            && matches!(self.decks[1].slots()[0], 210 | 239)
+            && self.phase == Phase::Programs
+            && matches!(action, Action::Selection | Action::SlotAttack { .. });
+        if mixed_window || matches!(action, Action::Program(..) | Action::Navi { .. }) {
+            self.phase = Phase::InputWindow;
         }
         self.gauges = Some(gauges);
         Ok(Event {

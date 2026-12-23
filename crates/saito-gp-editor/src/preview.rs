@@ -576,6 +576,28 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "local GP ROM"]
+    fn inserted_cannon_can_be_blocked_in_the_editor() {
+        let rom = fs::read(env::var_os("SAITO_EXEGP_ROM").unwrap()).unwrap();
+        let cat = Catalog::read(&rom).unwrap();
+        let deck = Deck::default().replacing(&cat, exegp_compat::L, 1).unwrap();
+        let rival = Deck::default().replacing(&cat, 1, 145).unwrap();
+        let session = Session::new(cat, Draft::untitled(), deck, &rom);
+        let mut setup = Setup {
+            rival: Some((rival, "Navi".into())),
+            seed: 0x3f52,
+            ..Setup::default()
+        };
+        let data = setup.configure(&session, PreviewOp::PressL, "1").unwrap();
+        let frame = |n| data.frames.row_data(n).unwrap();
+        assert!(frame(1).can_l && frame(1).right.barrier);
+        assert_eq!(frame(3).detail, "防护罩挡下了攻击");
+        assert!(!frame(3).right.barrier);
+        assert_eq!((frame(3).right.hp, frame(4).right.hp), (500, 450));
+        assert!(data.stop.contains("KO"));
+    }
+
+    #[test]
     #[ignore = "local A89J"]
     fn barrier_preview_shows_absorption_miss_and_expiry() {
         let rom = fs::read(env::var_os("SAITO_EXEGP_ROM").unwrap()).unwrap();

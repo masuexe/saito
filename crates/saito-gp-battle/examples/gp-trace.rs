@@ -2,7 +2,7 @@
 use saito_gp_battle::{Battle, Catalog, Deck, Health, Stop};
 use std::{env, ffi::OsStr, fs};
 
-const USAGE: &str = "SAITO_EXEGP_ROM=/path/to/A89J.gba gp-trace (--r14 [HEX_SEED] | --r13 | --r12 | left.gp.toml right.gp.toml HEX_SEED STAGE)";
+const USAGE: &str = "SAITO_EXEGP_ROM=/path/to/gp.gba gp-trace (--r14 [HEX_SEED] | --r13 | --r12 | left.gp.toml right.gp.toml HEX_SEED STAGE)";
 
 fn read_deck(path: &OsStr) -> Result<Deck, String> {
     let text = fs::read_to_string(path).map_err(|e| format!("{path:?} {e}"))?;
@@ -19,7 +19,7 @@ fn main() -> Result<(), String> {
     }
     let path = env::var_os("SAITO_EXEGP_ROM").ok_or(USAGE)?;
     let rom = fs::read(&path).map_err(|e| format!("{path:?} {e}"))?;
-    let catalog = Catalog::read(&rom).map_err(|e| format!("A89J {e:?}"))?;
+    let catalog = Catalog::read(&rom).map_err(|e| format!("GP (A89J/A89E) {e:?}"))?;
     let (mut battle, seed) = if args.first().is_some_and(|v| v == "--r14") && args.len() <= 2 {
         let seed = if let Some(s) = args.get(1) {
             u16::from_str_radix(s.to_str().ok_or(USAGE)?.trim_start_matches("0x"), 16)

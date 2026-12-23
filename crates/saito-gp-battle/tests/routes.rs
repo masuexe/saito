@@ -1,6 +1,8 @@
 //! Compare the public event stream with the cartridge captures. Only the
 //! opening decks, selection word and starting field go into the simulation.
-use saito_gp_battle::{Action, Battle, Catalog, Deck, Event, Impact, NaviOutcome, Side, Stop};
+use saito_gp_battle::{
+    Action, Battle, Catalog, Deck, Event, Impact, NaviOutcome, Side, Socket, Stop,
+};
 use serde_json::{Value, json};
 use std::{env, fs, path::PathBuf};
 
@@ -206,11 +208,12 @@ fn record_changes(cat: &Catalog, decks: &[Deck; 2], e: Event) -> (Vec<Value>, Ve
                 }
             }
         }
-    }
-    for (i, old) in state.opponent_socket_hp.into_iter().enumerate() {
-        let new = e.after.opponent_socket_hp[i];
-        if old != new {
-            hp.push(json!([record(1, exegp_compat::R + i), old, new]));
+        let sockets = |s: saito_gp_battle::State| [s.player_socket_hp, s.opponent_socket_hp][i];
+        for (j, old) in sockets(state).into_iter().enumerate() {
+            let new = sockets(e.after)[j];
+            if old != new {
+                hp.push(json!([record(i, exegp_compat::R + j), old, new]));
+            }
         }
     }
     (hp, sp)
@@ -530,4 +533,154 @@ fn a89j_mixed_opponent_socket_layouts_match_through_ko() {
     }
     assert_eq!(seen.len(), 56);
     assert_eq!(count, 1803);
+}
+
+fn r19_data(group: &str, file: &str) -> Value {
+    let dir = env::var_os(format!("SAITO_EXEGP_R19_{}", group.to_uppercase()))
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            navi_capture_path(19)
+                .parent()
+                .unwrap()
+                .with_file_name(format!("round19-{group}"))
+        });
+    serde_json::from_slice(&fs::read(dir.join(file)).unwrap()).unwrap()
+}
+
+fn r19_changes(cat: &Catalog, b: &Battle, e: Event) -> Value {
+    let (hp, sp) = record_changes(cat, b.decks(), e);
+    json!([
+        e.after.turn,
+        e.before.word,
+        e.after.word,
+        e.draws,
+        e.after.health.navis,
+        e.after.gauges,
+        hp,
+        sp
+    ])
+}
+
+#[test]
+#[ignore = "local GP ROM and round19-barrier"]
+fn r19_cannon_against_barrier() {
+    let cat = Catalog::read(&fs::read(env::var_os("SAITO_EXEGP_ROM").unwrap()).unwrap()).unwrap();
+    let data = r19_data("barrier", "samples.json");
+    let mut count = 0;
+    for group in [
+        "witness_routes",
+        "short_entry_routes",
+        "no_barrier_routes",
+        "no_press_routes",
+        "blind_routes",
+        "miss_natural_routes",
+    ] {
+        for row in data[group].as_array().unwrap() {
+            let (decks, seed) = round18_decks(&cat, row);
+            let mut b = Battle::preview(&cat, decks, seed, 0).unwrap();
+            for sample in row["events"].as_array().unwrap() {
+                let e = if sample[3] == "slot_entry" {
+                    b.press(Socket::L).unwrap()
+                } else {
+                    b.advance().unwrap()
+                };
+                let expected = json!([
+                    sample[1], sample[4], sample[5], sample[6], sample[7], sample[8], sample[9],
+                    sample[10]
+                ]);
+                assert_eq!(
+                    r19_changes(&cat, &b, e),
+                    expected,
+                    "{group} {seed:04X} frame {}",
+                    sample[0]
+                );
+                count += 1;
+            }
+            assert!(b.state().health.navis.contains(&0));
+        }
+    }
+    assert_eq!(count, 532);
+}
+
+#[test]
+#[ignore = "local GP ROM and round19-player"]
+fn r19_player_entry_and_controls() {
+    let cat = Catalog::read(&fs::read(env::var_os("SAITO_EXEGP_ROM").unwrap()).unwrap()).unwrap();
+    let hex = |v: &Value| u16::from_str_radix(v.as_str().unwrap(), 16).unwrap();
+    let mut count = 0;
+    for file in ["natural.json", "manual.json", "holdout-natural.json"] {
+        for row in r19_data("player", file)["runs"].as_array().unwrap() {
+            let decks = ["left", "right"].map(|side| {
+                let v = &row[side];
+                let grid: [u8; 9] = serde_json::from_value(v["grid"].clone()).unwrap();
+                let slots: [u8; 2] = serde_json::from_value(v["sockets"].clone()).unwrap();
+                std::iter::once(serde_json::from_value(v["navi"].clone()).unwrap())
+                    .chain(grid)
+                    .chain(slots)
+                    .enumerate()
+                    .fold(Deck::default(), |d, (i, id)| {
+                        d.replacing(&cat, i, id).unwrap()
+                    })
+            });
+            let mut b = Battle::preview(&cat, decks, hex(&row["seed"]), 0).unwrap();
+            let mut keys = row["press_log"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|p| p["accepted"] == true)
+                .peekable();
+            for sample in row["events"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|s| s["draws"] != 0)
+            {
+                let e = if matches!(
+                    sample["kind"].as_str(),
+                    Some("entry-short" | "entry-insert")
+                ) {
+                    let key = &keys.next().unwrap()["key"];
+                    b.press(if key == 256 { Socket::R } else { Socket::L })
+                        .unwrap()
+                } else {
+                    b.advance().unwrap()
+                };
+                // The ROM latches and clears the gauge before the entry draw.
+                // The preview combines these into one input event.
+                let mut gauges = sample["gauge_after"].clone();
+                if let Some(p) = keys.peek()
+                    && p["frame"].as_u64() <= sample["frame"].as_u64()
+                {
+                    gauges[0] = p["saved_after"].clone();
+                }
+                let hp: Vec<_> = sample["chip_hp"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .filter(|r| r[0] != -1 && r[0] != 11)
+                    .collect();
+                let expected = json!([
+                    sample["turn"],
+                    hex(&sample["word_before"]),
+                    hex(&sample["word_after"]),
+                    sample["draws"],
+                    sample["navi_hp"],
+                    gauges,
+                    hp,
+                    sample["chip_sp"]
+                ]);
+                assert_eq!(
+                    r19_changes(&cat, &b, e),
+                    expected,
+                    "{} frame {}",
+                    row["id"],
+                    sample["frame"]
+                );
+                count += 1;
+            }
+            assert!(keys.next().is_none());
+            assert!(b.state().health.navis.contains(&0));
+        }
+    }
+    assert_eq!(count, 1017);
 }

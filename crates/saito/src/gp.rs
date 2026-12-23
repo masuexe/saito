@@ -219,10 +219,12 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("incomplete.gba");
         let mut data = vec![0; 8 * 1024 * 1024];
-        data[0xac..0xb0].copy_from_slice(b"A89J");
-        std::fs::write(&path, data).unwrap();
-        assert!(load(&path, true).is_err());
-        assert!(load(&path, false).is_err());
+        for code in [b"A89J", b"A89E"] {
+            data[0xac..0xb0].copy_from_slice(code);
+            std::fs::write(&path, &data).unwrap();
+            assert!(load(&path, true).is_err());
+            assert!(load(&path, false).is_err());
+        }
     }
 
     #[test]

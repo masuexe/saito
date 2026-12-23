@@ -19,7 +19,7 @@
 //! prefer the playable pack's locales and recipe automatically, allowing its
 //! entry here to be removed without changing any `<game>:<key>` background IDs.
 
-use crate::bgm::EXTRA_BGM_GAMES;
+use crate::bgm::extra_roms;
 use crate::gfx::gfx_anim;
 use crate::rom::Rom;
 use crate::source::RomSource;
@@ -176,12 +176,7 @@ pub fn extra_background_music(game: &str, key: &str) -> Option<&'static str> {
 
 /// Whether `source` contains at least one supported ROM for optional title `game`.
 pub fn has_extra_bg_rom(source: &RomSource, game: &str) -> bool {
-    let Some(&(_, codes)) = EXTRA_BGM_GAMES.iter().find(|&&(g, _)| g == game) else {
-        return false;
-    };
-    let wanted: Vec<String> = codes.iter().map(|c| (*c).to_string()).collect();
-    let found = source.find(&wanted).unwrap_or_else(|(_, found)| found);
-    found.iter().any(|r| supports_rom_code(game, &r.code))
+    extra_roms(source, game).is_some_and(|roms| roms.iter().any(|r| supports_rom_code(game, &r.code)))
 }
 
 /// Extract all battle backgrounds for optional title `game`
@@ -191,11 +186,7 @@ pub fn extract_extra_backgrounds(source: &RomSource, game: &str) -> Result<BTree
     if specs.is_empty() {
         return Err(format!("no extra background catalog for {game}"));
     }
-    let Some(&(_, codes)) = EXTRA_BGM_GAMES.iter().find(|&&(g, _)| g == game) else {
-        return Err(format!("no ROM codes declared for {game}"));
-    };
-    let wanted: Vec<String> = codes.iter().map(|c| (*c).to_string()).collect();
-    let roms = source.find(&wanted).unwrap_or_else(|(_, found)| found);
+    let roms = extra_roms(source, game).ok_or_else(|| format!("no ROM codes declared for {game}"))?;
     if roms.is_empty() {
         return Err(format!("no {game} ROM found in {source}"));
     }
@@ -271,7 +262,7 @@ fn supports_rom_code(game: &str, code: &str) -> bool {
         (game, code),
         ("exe1", "AREE" | "AREJ")
             | ("exe45", "BR4J")
-            | ("exegp", "A89J")
+            | ("exegp", "A89J" | "A89E")
             | ("exe2", "AE2E" | "AE2J")
             | ("exe3", "A6BE" | "A3XE" | "A6BJ" | "A3XJ")
     )
@@ -396,17 +387,22 @@ fn exe45_background(rom: &Rom, id: u8) -> Option<Background> {
 /// Decode the GP editor's battle grid from the same validated bytes used
 /// for the catalog. This consumes the image after card art has been read.
 pub fn gp_battle_grid(bytes: Vec<u8>) -> Option<Background> {
-    if bytes.get(0xac..0xb0) != Some(b"A89J") || bytes.len() != 0x800000 {
+    if bytes.len() != 0x800000 {
         return None;
     }
     let grid = EXEGP_BACKGROUNDS.iter().find(|spec| spec.key == "battle-grid")?;
     gp_background(&Rom(bytes), grid.id)
 }
 
-// A89J uses slot-relative offsets for both maps and graphics. Its renderer
+// GP uses slot-relative offsets for both maps and graphics. Its renderer
 // subtracts the signed scroll steps in half pixels and advances the frame
 // sequence on the tick *after* the countdown reaches zero.
 fn gp_background(rom: &Rom, id: u8) -> Option<Background> {
+    let (descriptors, sequences, maps, graphics) = match rom.0.get(0xac..0xb0)? {
+        b"A89J" => (0x081C_C4DC, 0x081C_C748, 0x0875_66EC, 0x0875_E318),
+        b"A89E" => (0x0817_31E0, 0x0817_344C, 0x0874_1784, 0x0874_93B0),
+        _ => return None,
+    };
     // Keep the GP BG2 tiles clear of the field's GBA tile numbers.
     const FIRST: u16 = 0x400;
     let relative = |slot: u32| {
@@ -414,12 +410,12 @@ fn gp_background(rom: &Rom, id: u8) -> Option<Background> {
             .and_then(|offset| slot.checked_add(offset))
             .filter(|&addr| rom.contains(addr))
     };
-    let row = 0x081C_C4DC + u32::from(id) * 8;
+    let row = descriptors + u32::from(id) * 8;
     if !rom.has(row, 8) {
         return None;
     }
     let index = u32::from(rom.u8(row)) * 4;
-    let sequence = 0x081C_C748 + u32::from(rom.u8(row + 1)) * 8;
+    let sequence = sequences + u32::from(rom.u8(row + 1)) * 8;
     if !rom.has(sequence, 8) {
         return None;
     }
@@ -430,7 +426,7 @@ fn gp_background(rom: &Rom, id: u8) -> Option<Background> {
     }
     let delay = 1 + u16::from(rom.u8(row + 2));
     let scroll = |offset| -8 * i32::from(rom.u8(row + offset) as i8);
-    let bank = relative(0x0875_E318 + index)?;
+    let bank = relative(graphics + index)?;
     let mut frames = Vec::with_capacity(len);
     for &number in rom.bytes(order, len) {
         let frame = bank + 20 * u32::from(number);
@@ -455,7 +451,7 @@ fn gp_background(rom: &Rom, id: u8) -> Option<Background> {
         anims.push(GfxAnim { target: AnimTarget::Tiles { first: FIRST, count }, frames, repeat_from: Some(0) });
     }
 
-    let layout = relative(0x0875_66EC + index)?;
+    let layout = relative(maps + index)?;
     if !rom.has(layout, 8) {
         return None;
     }

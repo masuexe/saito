@@ -1,6 +1,6 @@
 # GP Program Deck editor
 
-Desktop Canary builds (`SAITO_CANARY=1`) include **EXEGP** in the main menu game selector. Switch to **EXEGP** and choose **Edit** (编辑) to open the deck editor. With only an A89J image configured, Saito starts on EXEGP. With no games configured, select EXEGP on the resource setup screen first. The editor uses Simplified Chinese. Select an original Japanese A89J image (8 MiB) when prompted. Saito remembers it in the existing extra GBA settings. You can edit decks without a playable game installed. GP stays outside the playable game list and SRAM is read-only.
+Desktop Canary builds (`SAITO_CANARY=1`) include **EXEGP** in the main menu game selector. Switch to **EXEGP** and choose **Edit** (编辑) to open the deck editor. With only a GP image configured, Saito starts on EXEGP. With no games configured, select EXEGP on the resource setup screen first. The editor uses Simplified Chinese. Select an original 8 MiB Japanese Battle Chip GP (`A89J`) or US Battle Chip Challenge (`A89E`) image when prompted. Saito verifies the header and SHA-256 digest independently of the filename. Both versions share the same `.gp.toml` format. The Rust preview follows measured Japanese rules. US SRAM compatibility is unverified. Saito remembers it in the existing extra GBA settings. You can edit decks without a playable game installed. GP stays outside the playable game list and SRAM is read-only.
 
 To try the [desktop integration](../../docs/exegp-editor-integration.md) in a development build, run this from the workspace root.
 
@@ -14,7 +14,7 @@ The window starts with an unnamed draft. Use 保存构筑 to pick its first file
 
 The standalone window uses the same editor and runs independently of your Saito profile.
 
-From the workspace root, set `SAITO_EXEGP_ROM` to the path of an 8 MiB Japanese dump. Choose a filename ending in `.gp.toml`. If it already exists, the editor opens it.
+From the workspace root, set `SAITO_EXEGP_ROM` to the path of an 8 MiB Japanese or US dump. Choose a filename ending in `.gp.toml`. If it already exists, the editor opens it.
 
 ```sh
 export SAITO_EXEGP_ROM=/path/to/exegp.gba
@@ -46,14 +46,14 @@ Open 卡组管理 to see the drafts and SRAM files beside the current draft. Sel
 
 ## Scope
 
-- The list and sockets show 16×16 icons. The detail panel shows the 64×56 illustration. The editor reads both from the supplied A89J in memory using the [Trill BCC graphics layout](https://github.com/HCTOrganization/trill/blob/caa9b37f0be69906196f66f7e234eb6798030ee5/trill-gamesupport-bcc-dataview/src/rom.rs). Invalid graphics offsets leave the corresponding preview empty. Drafts contain no graphics.
-- The board and library display Simplified Chinese names. Hover over a candidate to preview its Japanese name, hit rating and effect. Navi previews also show evasion and the special attack. Search accepts space-separated combinations of Chinese names, Japanese names, Chinese attack names, effect descriptions and numeric IDs. The draft stores only the twelve numeric IDs, the capacity bonus, and the per-slot budget. This experimental format is separate from playable `.saitotactic` files.
+- The list and sockets show 16×16 icons. The detail panel shows the 64×56 illustration. The editor reads both from the selected image in memory using the [Trill BCC graphics layout](https://github.com/HCTOrganization/trill/blob/caa9b37f0be69906196f66f7e234eb6798030ee5/trill-gamesupport-bcc-dataview/src/rom.rs). Invalid graphics offsets leave the corresponding preview empty. Drafts contain no graphics.
+- The board and library display Simplified Chinese names. Hover over a candidate to preview its original name, hit rating and effect. Navi previews also show evasion and the special attack. Search accepts space-separated combinations of Chinese names, original names, Chinese attack names, effect descriptions and numeric IDs. The draft stores only the twelve numeric IDs, the capacity bonus, and the per-slot budget. This experimental format is separate from playable `.saitotactic` files.
 - New drafts use the research sample's +160 MB and 80 MB per R/L slot. Imported drafts keep their own values. The picker checks chip class, total wired capacity and separate R/L ceilings. It does not enforce inventory counts or PvP rules.
 - [A89J notes](https://github.com/masuexe/rockmanexe-reverse/tree/a0f6da9/docs/exegp) document the chip tables and the reproducible 270/330 MB sample. The [Trill BCC editor](https://github.com/HCTOrganization/trill/tree/caa9b37f0be69906196f66f7e234eb6798030ee5/trill-gamesupport-bcc-ui) and its [data model](https://github.com/HCTOrganization/trill/tree/caa9b37f0be69906196f66f7e234eb6798030ee5/trill-gamesupport-bcc-dataview) informed the slot layout, ID ranges, save format and field interpretations. The selection experiment uses the wiring and SP to preview the measured route.
 
 ## Chinese text
 
-The GP Simplified Chinese translation project provided these editor strings with the author's permission. The table in `locales/zh-Hans.toml` contains the 190 selectable chips and 49 Navis. It uses the supplied Chinese names and compact descriptions, expands version marks for display and preserves two short attack labels as search aliases. Ratings are descriptive text only. The Japanese names and numeric parameters still come from A89J.
+The GP Simplified Chinese translation project provided these editor strings with the author's permission. The table in `locales/zh-Hans.toml` contains the 190 selectable chips and 49 Navis. It uses the supplied Chinese names and compact descriptions, expands version marks for display and preserves two short attack labels as search aliases. Ratings are descriptive text only. The original Japanese or English names and numeric parameters come from the selected ROM.
 
 To refresh the table, run this from the workspace root with the translation project's source archive. Remove `--check` to write the file. The importer reads JSON data only. No patcher, ROM, font, story script or source archive is required in the repository.
 

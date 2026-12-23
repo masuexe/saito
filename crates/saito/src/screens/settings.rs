@@ -1027,7 +1027,9 @@ pub(crate) fn show_extra_gba(shell: &Shell) {
             let status = if loaded { status } else { view.get_asset_loading() };
             format!("{status} · {file}{origin}").into()
         } else if loaded {
-            format!("{status} · {}", title.code).into()
+            // The settings key alone cannot identify an auto-detected GP region.
+            let name = if title.code == EXEGP.code { "EXEGP" } else { title.code };
+            format!("{status} · {name}").into()
         } else {
             Default::default()
         }
@@ -3286,7 +3288,7 @@ impl Screen for Settings {
             let result = match paths {
                 [path] => shell.games.choose_extra_gba(title, path),
                 [] => return,
-                _ => Err(format!("choose one {} image", title.code)),
+                _ => Err(format!("choose one {} image", title.label)),
             };
             match result {
                 Ok(path) => {

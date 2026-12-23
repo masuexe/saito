@@ -238,22 +238,30 @@ impl ExtraWsc {
 #[derive(Clone, Copy)]
 pub(crate) struct ExtraGba {
     pub game: &'static str,
+    // Stable settings key, including when the selected cartridge is A89E.
     pub code: &'static str,
     pub env: &'static str,
     pub label: &'static str,
-    digest: &'static str,
+    images: &'static [(&'static str, &'static str)],
 }
 
 pub(crate) const EXE45: ExtraGba = ExtraGba {
     game: "exe45", code: "BR4J", env: "SAITO_EXE45_ROM", label: "EXE4.5 (BR4J)",
-    digest: "588a77da006fb0dca0c8addbcc316d7bd4b1c3a42db24750bcfe17b170ac5ef8",
+    images: &[("BR4J", "588a77da006fb0dca0c8addbcc316d7bd4b1c3a42db24750bcfe17b170ac5ef8")],
 };
 pub(crate) const EXEGP: ExtraGba = ExtraGba {
-    game: "exegp", code: "A89J", env: "SAITO_EXEGP_ROM", label: "EXEGP (A89J)",
-    digest: "6c3ac853d06b0fa70d9ac5a0705841ddb4f0e06cd246894e60bcb1cf824ef025",
+    game: "exegp", code: "A89J", env: "SAITO_EXEGP_ROM", label: "EXEGP / BCC (A89J, A89E)",
+    images: &[
+        ("A89J", "6c3ac853d06b0fa70d9ac5a0705841ddb4f0e06cd246894e60bcb1cf824ef025"),
+        ("A89E", "e38da6e5dcdaf565ec1969ef6cbd95c4a307d87d3c853e23926ff2ce4497feb4"),
+    ],
 };
 
 impl ExtraGba {
+    fn codes(self) -> Vec<&'static str> {
+        self.images.iter().map(|&(code, _)| code).collect()
+    }
+
     fn validate(self, path: &Path) -> Result<(), String> {
         self.read_checked(path).map(drop)
     }
@@ -261,11 +269,12 @@ impl ExtraGba {
     pub(crate) fn read_checked(self, path: &Path) -> Result<Vec<u8>, String> {
         use sha2::{Digest, Sha256};
         if saito_files::metadata(path).map_err(|e| e.to_string())?.len() != 8 * 1024 * 1024 {
-            return Err(format!("expected an original {} image", self.code));
+            return Err(format!("expected an original {} image", self.label));
         }
         let bytes = saito_files::read(path).map_err(|e| e.to_string())?;
-        if format!("{:x}", Sha256::digest(&bytes)) != self.digest {
-            return Err(format!("expected an original {} image", self.code));
+        let digest = format!("{:x}", Sha256::digest(&bytes));
+        if !self.images.iter().any(|&(code, hash)| bytes.get(0xac..0xb0) == Some(code.as_bytes()) && digest == hash) {
+            return Err(format!("expected an original {} image", self.label));
         }
         Ok(bytes)
     }
@@ -278,7 +287,7 @@ impl ExtraGba {
     // A sandboxed picker's temporary path won't be readable at next launch.
     // Reuse only an identical private copy. Clearing a selection never deletes a file.
     fn keep(self, path: &Path, dir: &Path) -> Result<PathBuf, String> {
-        let bytes = saito_files::read(path).map_err(|e| e.to_string())?;
+        let bytes = self.read_checked(path)?;
         saito_files::create_dir_all(dir).map_err(|e| e.to_string())?;
         let stowed = saito_files::stowed(dir);
         // Only publish a complete copy to settings. Skip occupied names, including interrupted
@@ -288,7 +297,7 @@ impl ExtraGba {
             let name = if n == 0 { self.game.to_owned() } else { format!("{}-{n}", self.game) };
             let dest = dir.join(format!("{name}.gba"));
             if stowed.contains(&dest) || saito_files::exists(&dest) {
-                if self.validate(&dest).is_ok() {
+                if self.read_checked(&dest).is_ok_and(|stored| stored == bytes) {
                     return Ok(dest);
                 }
                 n += 1;
@@ -551,8 +560,10 @@ impl Games {
                 }
             }
         };
-        for (&code, path) in &self.extra_gba {
-            source = source.select_file(code, path);
+        for title in [EXE45, EXEGP] {
+            if let Some(path) = self.extra_gba_file(title) {
+                source = source.select_for_codes(&title.codes(), path);
+            }
         }
         Some(source)
     }
@@ -657,11 +668,14 @@ impl Games {
         }
         if let Some(path) = path {
             self.extra_gba.insert(title.code, path);
-        } else if let Some(base) = fallback
-            && let Ok(roms) = base.find(&[title.code.to_string()])
-            && let saito_extract::source::RomAt::File(file) = &roms[0].at
-        {
-            self.source = Self::with_images(self.source.take(), vec![file.clone()]);
+        } else if let Some(base) = fallback {
+            let codes = title.codes().into_iter().map(str::to_owned).collect::<Vec<_>>();
+            let roms = base.find(&codes).unwrap_or_else(|(_, found)| found);
+            for rom in roms {
+                if let saito_extract::source::RomAt::File(file) = rom.at {
+                    self.source = Self::with_images(self.source.take(), vec![file]);
+                }
+            }
         }
         self.refresh_extra_gba_source();
         self.reload_all();
@@ -2175,6 +2189,33 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires both SAITO_EXEGP_ROM (A89J) and SAITO_EXEGP_US_ROM (A89E)"]
+    fn gp_region_switch_preserves_copies_and_restores_the_original_source() {
+        let dir = tempfile::tempdir().unwrap();
+        let jp = PathBuf::from(std::env::var_os(EXEGP.env).unwrap());
+        let us = PathBuf::from(std::env::var_os("SAITO_EXEGP_US_ROM").unwrap());
+        let saved_jp = EXEGP.keep(&jp, dir.path()).unwrap();
+        let saved_us = EXEGP.keep(&us, dir.path()).unwrap();
+        assert_ne!(saved_jp, saved_us);
+        assert_eq!(EXEGP.keep(&us, dir.path()).unwrap(), saved_us);
+        assert_eq!(EXEGP.read_checked(&saved_jp).unwrap(), std::fs::read(&jp).unwrap());
+        assert_eq!(EXEGP.read_checked(&saved_us).unwrap(), std::fs::read(&us).unwrap());
+
+        for (base, pick, active, inactive) in [(&jp, &saved_us, "A89E", "A89J"), (&us, &saved_jp, "A89J", "A89E")] {
+            let mut games = Games::of(vec![]);
+            let source = RomSource::Files(vec![base.clone()]);
+            games.source = Some(source.clone());
+            games.choose_extra_gba(EXEGP, pick).unwrap();
+            let selected = games.rom_source().unwrap();
+            assert!(selected.find(&[active.into()]).is_ok());
+            assert!(selected.find(&[inactive.into()]).is_err());
+            assert_eq!(saito_extract::extract_extra_backgrounds(selected, EXEGP.game).unwrap().len(), 3);
+            games.replace_extra_gba_with_fallback(EXEGP, None, Some(&source));
+            assert_eq!(games.rom_source(), Some(&source));
+        }
+    }
+
+    #[test]
     fn extra_gba_selection_is_independent_and_rejects_wrong_games() {
         let mut games = Games::of(vec![Entry::of("exe6", State::Loading(0.0))]);
         let temporary = tempfile::tempdir().unwrap();
@@ -2187,7 +2228,9 @@ mod tests {
         for title in [EXE45, EXEGP] {
             if let Some(path) = title.configured(None) {
                 assert_eq!(games.extra_gba_file(title), Some(path.as_path()));
-                let roms = source.find(&[title.code.into()]).unwrap();
+                let bytes = title.read_checked(&path).unwrap();
+                let code = std::str::from_utf8(&bytes[0xac..0xb0]).unwrap();
+                let roms = source.find(&[code.into()]).unwrap();
                 assert_eq!(roms[0].at, saito_extract::source::RomAt::File(path));
             }
         }

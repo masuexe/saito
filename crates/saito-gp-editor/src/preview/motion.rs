@@ -56,7 +56,11 @@ impl Motion {
             }
             Some(Action::SlotAttack {
                 side, chip, impact, ..
-            }) => (side, chip, impact != Impact::Miss),
+            }) => (
+                side,
+                chip,
+                !matches!(impact, Impact::Miss | Impact::Absorbed),
+            ),
             _ => return Self::default(),
         };
         Self::attack(navis, side as usize, id, hit)
@@ -126,6 +130,24 @@ impl Motion {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    #[ignore = "local GP ROM"]
+    fn absorbed_slot_cannon_fires_without_a_hurt_pose() {
+        use saito_gp_battle::{Side, Socket};
+        let rom = std::fs::read(std::env::var_os("SAITO_EXEGP_ROM").unwrap()).unwrap();
+        let navi = Navi::read(&rom, 200).unwrap();
+        let action = Action::SlotAttack {
+            side: Side::Left,
+            slot: Socket::L,
+            chip: 1,
+            impact: Impact::Absorbed,
+        };
+        let motion = Motion::new(Some(action), [&navi; 2], [200; 2]);
+        assert_ne!(motion.tracks[0].tokens, [0; TICKS]);
+        assert_eq!(motion.tracks[1].tokens, [0; TICKS]);
+        assert!(motion.tracks[1].flash.is_none());
+    }
+
     #[test]
     #[ignore = "local A89J"]
     fn matches_captured_token_changes_and_holds() {

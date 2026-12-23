@@ -564,11 +564,11 @@ msgstr "GP 卡组编辑器"
 msgid "Opening GP…"
 msgstr "正在打开 GP…"
 
-msgid "Choose the original Japanese Battle Chip GP image (A89J, 8 MiB). The editor is in Simplified Chinese."
-msgstr "请选择日版《战斗芯片 GP》原版镜像（A89J，8 MiB）。编辑器使用简体中文。"
+msgid "Choose an original 8 MiB Battle Chip GP (A89J) or Battle Chip Challenge (A89E) image. The editor is in Simplified Chinese."
+msgstr "请选择 8 MiB 日版《战斗芯片 GP》(A89J) 或美版《Battle Chip Challenge》(A89E) 原版镜像。编辑器使用简体中文。"
 
-msgid "The GP image could not be opened. Choose an original Japanese A89J .gba file (8 MiB)."
-msgstr "无法打开 GP 镜像。请重新选择日版 A89J 原版 .gba 文件（8 MiB）。"
+msgid "The GP image could not be opened. Choose an original A89J or A89E .gba file (8 MiB)."
+msgstr "无法打开 GP 镜像。请选择 8 MiB 日版 A89J 或美版 A89E 原版 .gba 文件。"
 
 msgid "This action may restart Saito. Close the GP Deck Editor and try again."
 msgstr "此操作可能会重启彩斗。请先关闭 GP 卡组编辑器，再重试。"

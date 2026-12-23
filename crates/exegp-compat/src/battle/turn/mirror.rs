@@ -1,4 +1,4 @@
-//! Neutral previews. Only 200/200 supports manual Slot-In.
+//! Neutral previews. Socket support depends on both decks and their orientation.
 use super::*;
 use crate::R;
 
@@ -73,15 +73,10 @@ pub(super) fn navi_target(card: &Chip) -> Option<Program> {
     }
 }
 
-// These mixed routes were measured with 200 on the left. Keep the slot
-// assignments directional even though ordinary pair coverage is symmetric.
-fn mixed_opponent_slots(catalog: &Catalog, decks: &[Deck; 2]) -> bool {
-    let [left, right] = decks.each_ref().map(Deck::slots);
-    if left[0] != 200 || !matches!(right[0], 210 | 239) || left[R..] != [0, 0] {
-        return false;
-    }
-    matches!(right[R..], [0 | 16, 0 | 1])
-        && right[R..].iter().all(|&id| {
+// R18 and R19 use these exact socket records, even on a short entry.
+fn measured_sockets(catalog: &Catalog, slots: &[u8]) -> bool {
+    matches!(slots, [0 | 16, 0 | 1])
+        && slots.iter().all(|&id| {
             id == 0
                 || catalog.get(id).is_some_and(|chip| {
                     chip.program().is_some()
@@ -91,8 +86,7 @@ fn mixed_opponent_slots(catalog: &Catalog, decks: &[Deck; 2]) -> bool {
 }
 
 impl Turn {
-    /// Barrier and mixed Navi routes require neutral programs. Only the
-    /// measured opponent socket layouts can bypass the empty-socket rule.
+    /// Ordinary matchups are symmetric. Socket probes are directional.
     pub fn neutral_preview(
         catalog: &Catalog,
         decks: [Deck; 2],
@@ -118,8 +112,20 @@ impl Turn {
         {
             return Ok(None);
         }
-        let mixed = !barrier && mixed_opponent_slots(catalog, &decks);
-        if !unrestricted && !mixed && decks.iter().any(|deck| deck.slots()[R..] != [0, 0]) {
+        let [left, right] = decks.each_ref().map(Deck::slots);
+        let mixed = !barrier && left[0] == 200 && matches!(right[0], 210 | 239);
+        let opponent_slots = mixed && left[R..] == [0, 0] && measured_sockets(catalog, &right[R..]);
+        let player_slots = mixed
+            && left[R..] == [16, 1]
+            && right[R..] == [0, 0]
+            && measured_sockets(catalog, &left[R..]);
+        // R19 isolates Cannon against a single Barrier. Do not infer other
+        // layouts, targets or simultaneous entries from this experiment.
+        let shield_probe = *left == [200, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]
+            && *right == [200, 145, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+            && measured_sockets(catalog, &left[R..]);
+        let manual = unrestricted || player_slots || shield_probe;
+        if !manual && !opponent_slots && decks.iter().any(|deck| deck.slots()[R..] != [0, 0]) {
             return Ok(None);
         }
         let mut has_program = false;
@@ -141,13 +147,13 @@ impl Turn {
             }
         }
         // The mixed Slot-In controls include two empty ordinary grids.
-        if !has_program && !mixed {
+        if !has_program && !opponent_slots && !player_slots {
             return Ok(None);
         }
         let mut turn = Self::for_stage(catalog, decks, seed, 0)?;
         turn.mirror = true;
         // Only custom decks may branch away from the captured KO routes.
-        turn.manual_slots = unrestricted;
+        turn.manual_slots = manual;
         Ok(Some(turn))
     }
 
@@ -212,17 +218,16 @@ impl Turn {
                 .is_some_and(|slots| slots[slot as usize].id != 0)
     }
 
-    // The opponent's socket loses HP at the following turn's settlement,
-    // even on a short entry. Its SP changes only if the attack ran.
-    pub(super) fn clear_opponent_sockets(&mut self) -> Result<(), TurnError> {
-        for (i, registered) in self.registered_on[Side::Right as usize]
-            .into_iter()
-            .enumerate()
-        {
-            if registered == Some(self.number() - 1) {
-                self.battle
-                    .apply(0, Input::ObserveChip(Side::Right, R + i, 0))
-                    .map_err(TurnError::Battle)?;
+    // Each registered socket loses HP at the following turn's settlement.
+    // A short entry locks it too, but only an actual attack spends SP.
+    pub(super) fn clear_registered_sockets(&mut self) -> Result<(), TurnError> {
+        for side in [Side::Left, Side::Right] {
+            for (i, registered) in self.registered_on[side as usize].into_iter().enumerate() {
+                if registered == Some(self.number() - 1) {
+                    self.battle
+                        .apply(0, Input::ObserveChip(side, R + i, 0))
+                        .map_err(TurnError::Battle)?;
+                }
             }
         }
         Ok(())

@@ -8,7 +8,7 @@ mod save;
 mod text;
 pub use text::ZhHans;
 
-pub use catalog::{Catalog, Chip};
+pub use catalog::{Catalog, Chip, Region};
 use serde::{Deserialize, Serialize};
 use std::ops::RangeInclusive;
 
