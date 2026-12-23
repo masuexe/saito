@@ -6,8 +6,8 @@ use super::{
     inspector::{load_opponent, slot_row, trial::STAGES},
 };
 use saito_gp_battle::{
-    Action, Battle, Deck, Error, Event, Impact, PredictionError, Side, SlotOutcome, Socket, Stop,
-    poison_decks,
+    Action, Battle, Deck, Error, Event, Impact, NaviOutcome, PredictionError, Side, SlotOutcome,
+    Socket, Stop, poison_decks,
 };
 use slint::{ComponentHandle, Image, ModelRc, Rgb8Pixel, SharedPixelBuffer, VecModel};
 use std::{cell::RefCell, rc::Rc};
@@ -237,7 +237,7 @@ fn frame(s: &Session, battle: &Battle, last: Option<Event>) -> PreviewFrame {
             chip,
             impact,
         }) => show_chip(chip, impact, format!("{}  /  {slot:?} 槽", team(side))),
-        Some(Action::Navi { side, hit }) => {
+        Some(Action::Navi { side, outcome }) => {
             let card = &s.cards[&ids[side as usize]];
             view.actor = format!("{}  /  {}", team(side), card.name).into();
             view.title = if card.id == 200 {
@@ -248,21 +248,23 @@ fn frame(s: &Session, battle: &Battle, last: Option<Event>) -> PreviewFrame {
                 card.action.clone()
             };
             view.art = card.art.clone();
-            view.detail = if !hit {
-                "攻击未命中".into()
-            } else {
-                let element = ids.map(|id| s.catalog.get(id).unwrap().element);
-                let i = side as usize;
-                let label = if exegp_compat::battle::hits_weakness(element[i], element[1 - i]) {
-                    "属性克制"
-                } else {
-                    "命中"
-                };
-                format!(
-                    "{label}  ·  对方 HP −{}",
-                    -(view.left.delta + view.right.delta)
-                )
-                .into()
+            view.detail = match outcome {
+                NaviOutcome::Miss => "攻击未命中".into(),
+                NaviOutcome::Absorbed => "防护罩挡下了攻击".into(),
+                NaviOutcome::Hit => {
+                    let element = ids.map(|id| s.catalog.get(id).unwrap().element);
+                    let i = side as usize;
+                    let label = if exegp_compat::battle::hits_weakness(element[i], element[1 - i]) {
+                        "属性克制"
+                    } else {
+                        "命中"
+                    };
+                    format!(
+                        "{label}  ·  对方 HP −{}",
+                        -(view.left.delta + view.right.delta)
+                    )
+                    .into()
+                }
             };
         }
         Some(Action::SlotIn {
@@ -282,7 +284,11 @@ fn frame(s: &Session, battle: &Battle, last: Option<Event>) -> PreviewFrame {
         Some(Action::Field) => {
             view.actor = "回合结束".into();
             view.title = format!("{}结算", view.field).into();
-            view.detail = format!("双方 HP −{}", -view.left.delta).into();
+            view.detail = if last.is_some_and(|e| e.before.barriers.contains(&true)) {
+                "防护罩失效".into()
+            } else {
+                format!("双方 HP −{}", -view.left.delta).into()
+            };
         }
         Some(Action::Restore) => {
             view.actor = "回合结束".into();
@@ -566,6 +572,36 @@ mod tests {
             assert_eq!(hit.detail, detail);
             assert!(data.stop.contains("KO"));
         }
+    }
+
+    #[test]
+    #[ignore = "local A89J"]
+    fn barrier_preview_shows_absorption_miss_and_expiry() {
+        let rom = fs::read(env::var_os("SAITO_EXEGP_ROM").unwrap()).unwrap();
+        let cat = Catalog::read(&rom).unwrap();
+        let deck = Deck::default().replacing(&cat, 1, 145).unwrap();
+        let rival = Deck::default().replacing(&cat, 0, 239).unwrap();
+        let session = Session::new(cat, Draft::untitled(), deck, &rom);
+        let mut setup = Setup {
+            rival: Some((rival, "Navi".into())),
+            seed: 0x000a,
+            ..Setup::default()
+        };
+        let data = setup.view(&session).unwrap();
+        let frame = |n| data.frames.row_data(n).unwrap();
+        assert_eq!(frame(2).detail, "攻击未命中");
+        assert!(frame(2).left.barrier);
+        assert_eq!(frame(4).detail, "防护罩失效");
+        assert!(!frame(4).left.barrier);
+        assert_eq!(frame(5).title, "恢复 SP");
+        assert_eq!(frame(7).left.hp, 470);
+        assert!(data.stop.contains("KO"));
+        setup.seed = 0xe2ea;
+        let data = setup.view(&session).unwrap();
+        let blocked = data.frames.row_data(2).unwrap();
+        assert_eq!(blocked.detail, "防护罩挡下了攻击");
+        assert!(!blocked.left.barrier);
+        assert_eq!((blocked.left.hp, blocked.left.delta), (500, 0));
     }
 
     #[test]
