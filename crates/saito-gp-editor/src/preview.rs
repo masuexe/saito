@@ -76,6 +76,7 @@ fn team(side: Side) -> &'static str {
 
 fn stop_label(s: &Session, stop: Stop, empty: bool) -> String {
     match stop {
+        Stop::PreviewLimit { turns } => format!("已达 {turns} 回合预览上限，胜负未定"),
         Stop::SelectionLimit => "已完成选槽，后续行动待验证".into(),
         Stop::Transition(_) => "回合衔接条件不符，预览已暂停".into(),
         Stop::NaviActions if empty => "选中路径没有可行动的芯片，可换选槽值或试用毒地示例".into(),
@@ -602,6 +603,24 @@ mod tests {
         assert_eq!(blocked.detail, "防护罩挡下了攻击");
         assert!(!blocked.left.barrier);
         assert_eq!((blocked.left.hp, blocked.left.delta), (500, 0));
+    }
+
+    #[test]
+    #[ignore = "local A89J"]
+    fn perpetual_barrier_mirror_opens_with_a_bounded_preview() {
+        let rom = fs::read(env::var_os("SAITO_EXEGP_ROM").unwrap()).unwrap();
+        let cat = Catalog::read(&rom).unwrap();
+        let deck = Deck::default()
+            .replacing(&cat, 1, 145)
+            .unwrap()
+            .replacing(&cat, 2, 145)
+            .unwrap();
+        let session = Session::new(cat, Draft::untitled(), deck, &rom);
+        let data = Setup::default().view(&session).unwrap();
+        assert_eq!(data.stop, "已达 64 回合预览上限，胜负未定");
+        assert_eq!(data.frames.row_count(), 64 * 6);
+        let last = data.frames.row_data(data.frames.row_count() - 1).unwrap();
+        assert_eq!((last.turn, last.left.hp, last.right.hp), (64, 500, 500));
     }
 
     #[test]

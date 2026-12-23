@@ -63,6 +63,10 @@ pub enum Stop {
         chip: u8,
     },
     SelectionLimit,
+    /// The preview budget was reached without deciding the battle.
+    PreviewLimit {
+        turns: u32,
+    },
     Transition(TurnError),
     FieldSettled,
     MissingWord {

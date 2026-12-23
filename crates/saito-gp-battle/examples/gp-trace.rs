@@ -95,6 +95,10 @@ fn main() -> Result<(), String> {
                 );
                 return Ok(());
             }
+            Err(Stop::PreviewLimit { turns }) => {
+                println!("Reached preview limit after {turns} turns without KO");
+                return Ok(());
+            }
             Err(Stop::SelectionLimit) => {
                 println!("Reached verified selection limit");
                 return Ok(());

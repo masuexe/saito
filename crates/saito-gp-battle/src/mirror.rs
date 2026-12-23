@@ -100,6 +100,15 @@ impl Battle {
         }
         match self.phase {
             Phase::Select => {
+                // Both decks can arm Barrier on every path forever. Bound
+                // retained preview frames at a complete turn, before any
+                // draw for the next selection. This is not a game result.
+                const MAX_PREVIEW_TURNS: u32 = 64;
+                if self.turn.number() >= MAX_PREVIEW_TURNS {
+                    return Err(Stop::PreviewLimit {
+                        turns: self.turn.number(),
+                    });
+                }
                 self.turn = self.turn.reselect().map_err(Stop::Transition)?;
                 self.phase = Phase::Programs;
                 return Ok((Action::Selection, 8));
