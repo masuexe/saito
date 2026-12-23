@@ -38,7 +38,7 @@ local jump = new.action {
     update = function(me: Object, s: { tick: number, floating: boolean })
         if me.step_init == 0 then
             if me:status("moving") or me:status("sliding") or me:status("immobilized") then
-                me:exit_attack()
+                me:exit_attack(true)
                 return
             end
             me.future_panel_x, me.future_panel_y = me.panel_x, me.panel_y
@@ -78,7 +78,7 @@ local jump = new.action {
         elseif t == 79 then
             forest(me)
         elseif t == 89 then
-            me:exit_attack()
+            me:exit_attack(true)
             return
         end
         s.tick += 1
@@ -111,7 +111,7 @@ local leaves = new.action {
             battle.play_sound(gun)
             me:set_animation(18)
         elseif t == 56 then
-            me:exit_attack()
+            me:exit_attack(true)
             return
         end
         s.tick += 1

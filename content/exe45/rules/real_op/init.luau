@@ -50,6 +50,20 @@ local SOUND_REFUSED = asset.sound("refused")
 local SOUND_PA_PART = asset.sound("program-advance-part")
 local SOUND_PA = asset.sound("program-advance")
 
+-- BR4J `AIData + 0x44` Controller-3 request bits (packed into `pending_req`):
+--   0x01 <-> 0x00004000 (R activate)
+--   0x02 <-> 0x00002000 (L activate)
+--   0x04 <-> 0x00020000 (R cancel)
+--   0x08 <-> 0x00010000 (L cancel)
+--   0x10 <-> 0x00000100 (SELECT PA mode)
+local REQ_R = 0x01
+local REQ_L = 0x02
+local REQ_CANCEL_R = 0x04
+local REQ_CANCEL_L = 0x08
+local REQ_PA = 0x10
+local REQ_LR_ACTIVATE = bit32.bor(REQ_R, REQ_L)
+local REQ_LR_ALL = bit32.bor(REQ_R, REQ_L, REQ_CANCEL_R, REQ_CANCEL_L)
+
 export type State = {
     slot_1: Chip?,
     slot_2: Chip?,
@@ -62,6 +76,8 @@ export type State = {
     pa_ticks: number,
     pa_slots: { Chip },
     stance: number,
+    pending_req: number,
+    charge_armed: boolean,
     ai_wait: number,
     attack_stuck: number,
     burst_mode: number,
@@ -91,6 +107,8 @@ real_op.state = {
     pa_ticks = "u8",
     pa_slots = schema.list("chip", PA_MAX_SLOTS),
     stance = "u8",
+    pending_req = "u8",
+    charge_armed = "bool",
     ai_wait = "u16",
     attack_stuck = "u8",
     burst_mode = "u8",
@@ -389,6 +407,8 @@ function real_op.round_start(side: number)
     s.shuffle_ticks = 0
     clear_pa(s)
     s.stance = 0
+    s.pending_req = 0
+    s.charge_armed = false
     s.ai_wait = 12
     s.attack_stuck = 0
     s.burst_mode = 0
@@ -422,6 +442,9 @@ function real_op.interrupted(navi: Object)
     operation.cancel(operation.of(side))
     ai.cancel_stance_charge(side)
     s.stance = 0
+    s.charge_armed = false
+    -- BR4J 0x08024D34 -> 0x080284BC (clears 0x0003E000) & 0x08024D38 -> 0x08028664 (clears 0x00000100).
+    s.pending_req = 0
     s.attack_pending = false
     s.attack_stuck = 0
     if s.pa_mode then
@@ -433,10 +456,25 @@ function real_op.interrupted(navi: Object)
     publish_hud(side, s)
 end
 
+-- BR4J 0x0800D5BC (`EndAction_Clear603F`, `exit_attack()` / `hands_on = true`):
+-- clears pending R/L activate bits (0x4000 | 0x2000) when chip actions, Guard (0x25),
+-- Barrier/Poltergeist (0x0C), ProtoMan Sword (0x0A), IceMan Ice (0x88), or reactive
+-- counters exit. Preserves cancel bits (0x30000) and SELECT (0x100).
+function real_op.attack_ended(side: number, navi: Object)
+    if battle.player(side) ~= navi then
+        return
+    end
+    local s = state()
+    s.pending_req = bit32.band(s.pending_req, bit32.bnot(REQ_LR_ACTIVATE))
+    s.charge_armed = false
+end
+
 local function freeze_side(side: number, s: State)
     operation.cancel(operation.of(side))
     ai.cancel_stance_charge(side)
     s.stance = 0
+    s.pending_req = 0
+    s.charge_armed = false
     s.attack_pending = false
     s.attack_stuck = 0
     s.place_busy = false
@@ -456,6 +494,7 @@ function real_op.fight_tick(side: number)
     local s = state()
     if battle.take_practice_deck_change(side) then
         clear_pa(s)
+        s.pending_req = bit32.band(s.pending_req, bit32.bnot(REQ_PA))
         s.shuffling = false
         s.shuffle_ticks = 0
         if battle.practice_catalog(side) then
@@ -476,7 +515,7 @@ function real_op.fight_tick(side: number)
     if frozen then
         freeze_side(side, s)
     else
-        ai.tick_charge(side, s.stance)
+        ai.tick_charge(side, s.stance, s.charge_armed)
     end
 
     -- 1. Advance this side's operation gauge (BR4J 0x0801F9FC), scaling by FstGauge/SloGauge.
@@ -526,28 +565,43 @@ function real_op.fight_tick(side: number)
     if pressed ~= 0 then
         local catalog, count = battle.practice_catalog(side)
         local remaining = if catalog then count else total_remaining(s)
-        -- Cursor left / right.
-        if bit32.band(pressed, KEY_LEFT) ~= 0 then
+
+        -- BR4J `Controller3PadUpdate` (0x0800C7F2): SELECT > L > R > RIGHT/LEFT are
+        -- mutually exclusive; SELECT/L/R only raise pending bits in `AIData + 0x44`,
+        -- which are consumed exclusively when `Controller3Idle` (0x080B87A4) runs.
+        if bit32.band(pressed, KEY_SELECT) ~= 0 then
+            if not s.pa_mode then
+                if battle.side_gauge(side) >= GAUGE_STD and remaining > 0 then
+                    s.pending_req = bit32.bor(s.pending_req, REQ_PA)
+                else
+                    battle.play_sound_for(side, SOUND_REFUSED)
+                end
+            end
+        elseif bit32.band(pressed, KEY_L) ~= 0 then
+            local navi = battle.player(side)
+            local op = operation.of(side)
+            local beh_l = s.stance == 2
+                and op.mode == nil
+                and op.mark_ticks == 0
+                and not s.pa_mode
+                and (navi == nil or (not navi:status("blind") and not navi:status("confused")))
+            s.pending_req = bit32.bor(s.pending_req, if beh_l then REQ_CANCEL_L else REQ_L)
+        elseif bit32.band(pressed, KEY_R) ~= 0 then
+            local navi = battle.player(side)
+            local op = operation.of(side)
+            local beh_r = s.stance == 1
+                and op.mode == nil
+                and op.mark_ticks == 0
+                and not s.pa_mode
+                and (navi == nil or (not navi:status("blind") and not navi:status("confused")))
+            s.pending_req = bit32.bor(s.pending_req, if beh_r then REQ_CANCEL_R else REQ_R)
+        elseif bit32.band(pressed, KEY_LEFT) ~= 0 then
             if move_cursor(s, -1, catalog) then
                 battle.play_sound_for(side, SOUND_CURSOR)
             end
         elseif bit32.band(pressed, KEY_RIGHT) ~= 0 then
             if move_cursor(s, 1, catalog) then
                 battle.play_sound_for(side, SOUND_CURSOR)
-            end
-        end
-
-        -- SELECT: enter PA input mode (requires gauge >= 0x1500 and at least one chip).
-        if bit32.band(pressed, KEY_SELECT) ~= 0 and not s.pa_mode then
-            if battle.side_gauge(side) >= GAUGE_STD and remaining > 0 then
-                s.pa_mode = true
-                s.pa_ticks = PA_TICKS
-                s.pa_slots = {}
-                s.stance = 0
-                ai.cancel_stance_charge(side)
-                battle.play_sound_for(side, SOUND_PICK)
-            else
-                battle.play_sound_for(side, SOUND_REFUSED)
             end
         end
 
@@ -578,6 +632,7 @@ function real_op.fight_tick(side: number)
                     if battle.push_hand_chip(side, chip, chip_base_damage(side, chip), 0, 0) then
                         -- A moving navi may not dispatch the queued chip until a later tick.
                         ai.cancel_stance_charge(side)
+                        s.charge_armed = false
                         -- BR4J 0x08024DC0: chip record +0x16 bit 0 requires threshold but deducts 0 gauge.
                         if (chip :: any).real_op_free ~= true then
                             add_gauge(side, -cost)
@@ -592,28 +647,71 @@ function real_op.fight_tick(side: number)
                 end
             end
         end
-
-        -- R / L command stances (ignored during PA input mode).
-        if not s.pa_mode then
-            if bit32.band(pressed, KEY_R) ~= 0 then
-                s.stance = if s.stance == 1 then 0 else 1
-                ai.cancel_stance_charge(side)
-                s.attack_stuck = 0
-                s.attack_pending = false
-                s.ai_wait = 0
-                battle.play_sound_for(side, SOUND_CURSOR)
-            elseif bit32.band(pressed, KEY_L) ~= 0 then
-                s.stance = if s.stance == 2 then 0 else 2
-                ai.cancel_stance_charge(side)
-                s.attack_stuck = 0
-                s.attack_pending = false
-                s.ai_wait = 0
-                battle.play_sound_for(side, SOUND_CURSOR)
-            end
-        end
     end
 
     publish_hud(side, s)
+end
+
+-- BR4J `UpdateController3Requests` (0x08025044), called exclusively from `Controller3Idle` (0x080B87B8).
+local function consume_requests(side: number, s: State)
+    local req = s.pending_req
+    if req == 0 then
+        return
+    end
+    if bit32.btest(req, REQ_R) then
+        req = bit32.band(req, bit32.bnot(REQ_R))
+        if s.stance ~= 1 then
+            s.stance = 1
+            ai.cancel_stance_charge(side)
+            s.attack_stuck = 0
+            s.attack_pending = false
+            s.ai_wait = 0
+            battle.play_sound_for(side, SOUND_CURSOR)
+        end
+        -- BR4J 0x0802506A -> 0x08028664: cancels PA mode (emptying gauge if any ingredient entered) & clears REQ_PA.
+        if s.pa_mode then
+            if #s.pa_slots > 0 then
+                battle.set_side_gauge(side, 0)
+            end
+            clear_pa(s)
+        end
+        req = bit32.band(req, bit32.bnot(REQ_PA))
+    end
+    if bit32.btest(req, REQ_L) then
+        req = bit32.band(req, bit32.bnot(REQ_L))
+        if s.stance ~= 2 then
+            s.stance = 2
+            ai.cancel_stance_charge(side)
+            s.attack_stuck = 0
+            s.attack_pending = false
+            s.ai_wait = 0
+            battle.play_sound_for(side, SOUND_CURSOR)
+        end
+        -- BR4J 0x0802508A -> 0x08028664: cancels PA mode & clears REQ_PA.
+        if s.pa_mode then
+            if #s.pa_slots > 0 then
+                battle.set_side_gauge(side, 0)
+            end
+            clear_pa(s)
+        end
+        req = bit32.band(req, bit32.bnot(REQ_PA))
+    end
+    if bit32.btest(req, REQ_PA) then
+        req = bit32.band(req, bit32.bnot(REQ_PA))
+        if not s.pa_mode then
+            s.pa_mode = true
+            s.pa_ticks = PA_TICKS
+            s.pa_slots = {}
+            battle.play_sound_for(side, SOUND_PICK)
+        end
+        -- BR4J 0x080250A4 -> 0x080284BC: clears L/R stance and all L/R request bits.
+        s.stance = 0
+        ai.cancel_stance_charge(side)
+        s.attack_stuck = 0
+        s.attack_pending = false
+        req = bit32.band(req, bit32.bnot(REQ_LR_ALL))
+    end
+    s.pending_req = req
 end
 
 -- Idle controller hook (`hooks.controller`): delegates to `rules/real_op/ai.luau`.
@@ -621,6 +719,15 @@ function real_op.controller(side: number, navi: Object): "nothing" | "chip" | "b
     local s = state()
     if battle.practice_freeze_ai(side) then
         freeze_side(side, s)
+        publish_hud(side, s)
+        return "nothing"
+    end
+    -- BR4J 0x080B87B8: consume pending R/L/SELECT requests, then clear charge-arm bit 0x80 (0x080B87BC).
+    consume_requests(side, s)
+    s.charge_armed = false
+    -- BR4J 0x080B87D0: queued reactive counters (0x600) dispatch right after request consumption,
+    -- skipping the behaviour table for this tick (`idle.rs` invokes `reactive_chip` immediately after).
+    if navi:request("anti_damage_triggered") or navi:request("anti_sword_triggered") or navi:request("guard") then
         publish_hud(side, s)
         return "nothing"
     end
@@ -634,11 +741,13 @@ function real_op.controller(side: number, navi: Object): "nothing" | "chip" | "b
                 battle.set_side_gauge(side, 0)
             end
             clear_pa(s)
-            publish_hud(side, s)
         end
+        publish_hud(side, s)
         return "nothing"
     end
-    return ai.controller(side, navi, s :: any)
+    local out = ai.controller(side, navi, s :: any)
+    publish_hud(side, s)
+    return out
 end
 
 return real_op

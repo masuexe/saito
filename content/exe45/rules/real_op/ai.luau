@@ -50,8 +50,15 @@ local ATTACK_BURST_TABLE: { number } = { 1, 2, 3, 0, 2, 3, 0, 1, 3, 0, 1, 2 }
 
 local OFFSETS_VERTICAL: { { number } } = { { 0, -1 }, { 0, 1 } }
 
+-- BR4J `AIData + 0x44` Controller-3 request bits (shared with `real_op/init.luau`).
+local REQ_LR_CANCEL = 0x0C -- REQ_CANCEL_R (0x04) | REQ_CANCEL_L (0x08)
+local REQ_LR_ALL = 0x0F
+local SOUND_CURSOR = asset.sound("custom-cursor")
+
 export type State = {
     stance: number,
+    pending_req: number,
+    charge_armed: boolean,
     ai_wait: number,
     attack_stuck: number,
     burst_mode: number,
@@ -287,9 +294,9 @@ local function clear_charge(navi: Object)
 end
 
 -- 080280D0: both shoulder buttons charge source 2, using the bound
--- command's delay. Share the actor counter with its glow and hit resets.
+-- command's delay, gated on `AIData + 0x44 & 0x80` (`charge_armed`).
 -- 08027EBE: FinalGun temporarily owns the same source for 120 ticks.
-function ai.tick_charge(side: number, stance: number)
+function ai.tick_charge(side: number, stance: number, charge_armed: boolean)
     local navi = battle.player(side)
     if navi == nil then return end
     local op = operation.of(side)
@@ -300,7 +307,7 @@ function ai.tick_charge(side: number, stance: number)
     if active and op.mode == chips.finalgun then
         delay = operation.GUN_CHARGE
         ticks = delay - op.gun_ticks
-    elseif active and op.mode == nil and op.mark_ticks == 0 and action ~= nil and navi:next_chip() == nil then
+    elseif active and charge_armed and op.mode == nil and op.mark_ticks == 0 and action ~= nil and navi:next_chip() == nil then
         delay = skills.command(side, action).ticks
         ticks = math.min(delay, navi.charge_counter + 1)
     end
@@ -331,16 +338,18 @@ local function fire(side: number, navi: Object, s: State, action: string)
         add_gauge(side, spec.gain)
     end
     clear_charge(navi)
+    s.charge_armed = false
     -- 080283D4: command return r0 clears both buttons via 080284BC.
     -- Only the busters and Guts Machine Gun return zero. Under Saito's optional
     -- EXE4.5 Auto Charge rule, attack charge commands also keep stance active
-    -- for the enabled side(s).
+    -- for the enabled side(s), re-arming `charge_armed` only on the next Idle.
     local auto_charge_bit = if side == 0 then REAL_OP_AUTO_CHARGE_P1 else REAL_OP_AUTO_CHARGE_P2
     local keep_stance = spec.move == "buster"
         or spec.move == "machine"
         or (bit32.btest(battle.effects(), auto_charge_bit) and not AUTO_CHARGE_EXCLUDED[spec.move])
     if not keep_stance then
         s.stance = 0
+        s.pending_req = bit32.band(s.pending_req, bit32.bnot(REQ_LR_ALL))
     end
 end
 
@@ -626,8 +635,25 @@ function ai.controller(side: number, navi: Object, s: State): "nothing" | "chip"
         end
         operation.cancel(op)
     end
+    -- BR4J 0x080280BA: inside `Controller3AttackAI` (behaviour 2 or 10), check
+    -- pending L/R cancel bits (`0x00030000`) before arming charge or dispatching chips.
+    if mode == nil and op.mark_ticks == 0 and s.stance ~= 0
+        and not navi:status("blind") and not navi:status("confused")
+        and bit32.btest(s.pending_req, REQ_LR_CANCEL)
+    then
+        s.stance = 0
+        s.pending_req = bit32.band(s.pending_req, bit32.bnot(REQ_LR_ALL))
+        clear_charge(navi)
+        s.charge_armed = false
+        s.attack_pending = false
+        s.attack_stuck = 0
+        s.ai_wait = 0
+        battle.play_sound_for(side, SOUND_CURSOR)
+        return "nothing"
+    end
     if chip ~= nil then
         clear_charge(navi)
+        s.charge_armed = false
         operation.reset_marking_sub(op)
         s.attack_pending = false
         if not navi:chips_enabled() then
@@ -695,9 +721,17 @@ function ai.controller(side: number, navi: Object, s: State): "nothing" | "chip"
     end
 
     -- Stance identifies the active button for the HUD, independent of its binding.
-    local action = binding(side, s.stance)
+    -- BR4J 0x08024FF4: Blind/Confused (behaviour 7) preempts L/R stances (behaviours 2 and 10),
+    -- suppressing both charging and zero-tick weapon dispatch until the status clears.
+    local status_impaired = navi:status("blind") or navi:status("confused")
+    local action = if status_impaired then nil else binding(side, s.stance)
     if action ~= nil then
         local spec = skills.command(side, action)
+        -- BR4J 0x080280D0..0x080280F4: arm source-2 charge (`AIData + 0x44 |= 0x80`)
+        -- while in attack stance (behaviour 2 or 10) for slots with nonzero charge ticks.
+        if spec.ticks > 0 then
+            s.charge_armed = true
+        end
         -- 08028140: only guard and the two winds use 080284A8.
         -- Barrier, invisibility and Poltergeist use the normal charge AI.
         if spec.move == "guard" or spec.move == "suction" or spec.move == "fan" then

@@ -1067,6 +1067,11 @@ impl Battle {
         self.call_rules(side, RulesHook::ChipEnded, Some(navi), None, None);
     }
 
+    /// The rules' `attack_ended(side, navi)` (on `hands_on` / BR4J `0x0800D5BC` exit).
+    pub(crate) fn rules_attack_ended(&mut self, side: u8, navi: ObjectRef) {
+        self.call_rules(side, RulesHook::AttackEnded, Some(navi), None, None);
+    }
+
     /// The rules' `navi_hit_shown(side, navi)`.
     pub(crate) fn rules_navi_hit_shown(&mut self, side: u8, navi: ObjectRef) {
         self.call_rules(side, RulesHook::NaviHitShown, Some(navi), None, None);

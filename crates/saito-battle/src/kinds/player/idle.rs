@@ -98,6 +98,9 @@ fn decide(b: &mut Battle, r: ObjectRef) {
         if b.game_rules().flow.real_operation() {
             let idle_traps = request::ANTI_DAMAGE_TRIGGERED | request::ANTI_SWORD_TRIGGERED | request::GUARD;
             if ai(b, r).requests & idle_traps != 0 {
+                // BR4J 0x080B87B8 runs `UpdateController3Requests` before `0x080B87D0`
+                // dispatches queued counters (`0x600`).
+                let _ = b.rules_controller(side as u8, r);
                 return reactive_chip(b, r);
             }
         }

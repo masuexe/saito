@@ -762,7 +762,10 @@ impl Player {
             None => return 0,
         };
         let Some((_, hand)) = self.chip_row() else { return 0 };
-        if self.chip_delay != 0 || hand.slots[slot as usize].is_none() || held & CHIP_CONTROLS != 0 {
+        if self.chip_delay != 0
+            || hand.slots[slot as usize].is_none()
+            || held & (CHIP_CONTROLS | keys::L | keys::R) != 0
+        {
             return 0;
         }
         confirm | match (slot + 3 - hand.cursor) % 3 {
@@ -965,7 +968,7 @@ impl Player {
             self.choice = None;
             let side = self.session.battle.setup.local_side;
             let layer_present = self.session.driver.layers()[side as usize & 1].is_some();
-            if self.chip_delay == 0 || eff_buttons & CHIP_CONTROLS != 0 {
+            if (self.chip_delay == 0 && eff_buttons & (keys::L | keys::R) == 0) || eff_buttons & CHIP_CONTROLS != 0 {
                 self.chip_action = None;
             }
             let next_phase = self.local_tactics().map(|st| st.phase);
