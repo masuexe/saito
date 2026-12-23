@@ -418,6 +418,8 @@ fn wire(ui: &AppWindow, app: &Rc<RefCell<App>>) {
     let r = registry.clone();
     nav.on_list(move |id, rows, pitch, row_height, scroll, row_width| r.borrow_mut().list(&id, rows, pitch, row_height, scroll, row_width));
     nav.on_scrolled(|| {});
+    let r = registry.clone();
+    nav.on_saved_scroll(move |id| r.borrow().saved_scroll(&id));
     let weak = ui.as_weak();
     ui.global::<saito_ui::SettingsView>().on_scrolled(move |scroll, view_height, content_height, tops| {
         if let Some(ui) = weak.upgrade() {

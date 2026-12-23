@@ -116,6 +116,11 @@ pub struct Registry {
     items: HashMap<Key, Item>,
     pages: HashMap<String, Page>,
     lists: HashMap<String, List>,
+    /// The active view name (kept in sync with `Nav::view`), used to look up `saved_scrolls`.
+    view: String,
+    /// Saved scroll offsets per view (`view -> (scroller_id -> scroll_px)`), for tabs that preserve scroll
+    /// across unmount/remount (e.g. build editor tabs).
+    saved_scrolls: HashMap<String, HashMap<String, f32>>,
 }
 
 /// What a registered thing holds while it exists: a model of no rows, which the UI keeps in a property and
@@ -251,6 +256,36 @@ impl Registry {
     pub fn list(&mut self, id: &str, rows: i32, pitch: f32, row_height: f32, scroll: f32, row_width: f32) {
         if let Some(l) = self.lists.get_mut(id) {
             (l.rows, l.pitch, l.row_height, l.scroll, l.row_width) = (rows, pitch, row_height, scroll, row_width);
+        }
+    }
+
+    /// Saved scroll offset for `id` in the active view, or `0.0` if none was saved.
+    pub fn saved_scroll(&self, id: &str) -> f32 {
+        if id.is_empty() {
+            return 0.0;
+        }
+        self.saved_scrolls.get(&self.view).and_then(|m| m.get(id)).copied().unwrap_or(0.0).max(0.0)
+    }
+
+    /// Snapshot the scroll offsets of all laid-out lists and pages currently mounted under `view`.
+    fn save_scrolls(&mut self, view: &str) {
+        let entry = self.saved_scrolls.entry(view.to_string()).or_default();
+        for (id, list) in &self.lists {
+            if !id.is_empty() && list.view.h > 0.0 {
+                entry.insert(id.clone(), list.scroll.max(0.0));
+            }
+        }
+        for (id, page) in &self.pages {
+            if !id.is_empty() && page.view.h > 0.0 {
+                entry.insert(id.clone(), page.scroll.max(0.0));
+            }
+        }
+    }
+
+    /// Clear any saved scroll offset for `id` in the active view (e.g. after `list_to_top` / `page_to_top`).
+    fn clear_saved_scroll(&mut self, id: &str) {
+        if let Some(entry) = self.saved_scrolls.get_mut(&self.view) {
+            entry.remove(id);
         }
     }
 
@@ -575,11 +610,28 @@ impl Nav {
         self.scopes.clear();
         self.bare = false;
         self.view = view.to_string();
+        let has_saved_scrolls = {
+            let mut r = self.registry.borrow_mut();
+            r.view = self.view.clone();
+            r.saved_scrolls.get(view).is_some_and(|m| m.values().any(|&v| v > 0.0))
+        };
         self.main = Some(Key::new(main, 0));
         self.focus = None;
         let remembered = self.memory.get(view).cloned();
-        self.reveal_due = if remembered.is_some() { Reveal::Snap } else { Reveal::None };
+        self.reveal_due = if remembered.is_some() && !has_saved_scrolls { Reveal::Snap } else { Reveal::None };
         self.wanted = remembered.or_else(|| self.main.clone());
+    }
+
+    /// Snapshot the current scroll positions of all mounted lists and pages under `view` so returning to it
+    /// restores them.
+    pub fn save_scrolls(&mut self, view: &str) {
+        self.registry.borrow_mut().save_scrolls(view);
+    }
+
+    /// Clear all saved scroll positions whose view name starts with `prefix` (e.g. `"builds."` when closing
+    /// the build editor).
+    pub fn clear_saved_scrolls(&mut self, prefix: &str) {
+        self.registry.borrow_mut().saved_scrolls.retain(|view, _| !view.starts_with(prefix));
     }
 
     /// The view just entered shows no cursor of its own (a replay's viewer, whose keys are all its own:
@@ -911,7 +963,8 @@ impl Nav {
     pub fn list_to_top(&mut self, ui: &AppWindow, id: &str) {
         self.rows.insert(id.to_string(), 0);
         let scroll = {
-            let registry = self.registry.borrow();
+            let mut registry = self.registry.borrow_mut();
+            registry.clear_saved_scroll(id);
             registry.lists.get(id).map(|l| l.scroll).or_else(|| registry.pages.get(id).map(|p| p.scroll)).unwrap_or(0.0)
         };
         if scroll <= 0.0 {
@@ -922,7 +975,11 @@ impl Nav {
 
     /// The scrolling page `id` back at its top (e.g. switching categories or filters on a `ScrollPage`).
     pub fn page_to_top(&mut self, ui: &AppWindow, id: &str) {
-        let scroll = self.registry.borrow().pages.get(id).map_or(0.0, |p| p.scroll);
+        let scroll = {
+            let mut registry = self.registry.borrow_mut();
+            registry.clear_saved_scroll(id);
+            registry.pages.get(id).map_or(0.0, |p| p.scroll)
+        };
         if scroll <= 0.0 {
             return;
         }
@@ -1455,5 +1512,66 @@ mod tests {
         nav.open("lib.", Key::new("lib.rows", 42));
         assert_eq!(nav.wanted, Some(Key::new("lib.rows", 42)));
         assert_eq!(nav.reveal_due, Reveal::Snap);
+    }
+
+    #[test]
+    fn saved_scrolls_preserve_per_view_and_skip_snap_reveal() {
+        let mut nav = Nav::new();
+        let registry = nav.registry();
+
+        // Enter Folder tab and scroll both its folder list and library list.
+        nav.enter("builds.folder", "slot");
+        let slot_tok = Registry::register(&registry, "slot", 0, NavKind::List);
+        let lib_tok = Registry::register(&registry, "lib.rows", 0, NavKind::List);
+        {
+            let mut r = registry.borrow_mut();
+            r.page("slot", rect(0.0, 0.0, 400.0, 400.0), 900.0, 260.0);
+            r.page("lib.rows", rect(420.0, 0.0, 400.0, 400.0), 3000.0, 740.0);
+        }
+        nav.focus("slot", 0);
+        nav.save_scrolls("builds.folder");
+        drop(slot_tok);
+        drop(lib_tok);
+
+        // Switch to Patch Cards tab, which also has a "lib.rows" list: must not collide.
+        nav.enter("builds.patch-cards", "card");
+        assert_eq!(registry.borrow().saved_scroll("lib.rows"), 0.0);
+        let pc_lib = Registry::register(&registry, "lib.rows", 0, NavKind::List);
+        let pc_cards = Registry::register(&registry, "card", 0, NavKind::Page);
+        {
+            let mut r = registry.borrow_mut();
+            r.page("lib.rows", rect(420.0, 0.0, 400.0, 400.0), 2000.0, 510.0);
+            r.page("card", rect(0.0, 0.0, 400.0, 400.0), 1200.0, 180.0);
+        }
+        nav.save_scrolls("builds.patch-cards");
+        drop(pc_lib);
+        drop(pc_cards);
+
+        // Return to Folder tab: both scroll offsets are available and Reveal::Snap is suppressed
+        // so returning doesn't yank the scrolled list back to focused slot 0.
+        nav.enter("builds.folder", "slot");
+        assert_eq!(nav.reveal_due, Reveal::None);
+        assert_eq!(registry.borrow().saved_scroll("slot"), 260.0);
+        assert_eq!(registry.borrow().saved_scroll("lib.rows"), 740.0);
+
+        // Rapid switch away before layout (view.h == 0) must not clobber saved scroll with 0.
+        let unlaid = Registry::register(&registry, "slot", 0, NavKind::List);
+        nav.save_scrolls("builds.folder");
+        assert_eq!(registry.borrow().saved_scroll("slot"), 260.0);
+        // Once laid out at scroll 0, saving overwrites with 0.
+        registry.borrow_mut().page("slot", rect(0.0, 0.0, 400.0, 400.0), 900.0, 0.0);
+        nav.save_scrolls("builds.folder");
+        assert_eq!(registry.borrow().saved_scroll("slot"), 0.0);
+        drop(unlaid);
+
+        // Patch Cards tab still keeps its own saved scrolls until builds.* is cleared.
+        nav.enter("builds.patch-cards", "card");
+        assert_eq!(registry.borrow().saved_scroll("lib.rows"), 510.0);
+        assert_eq!(registry.borrow().saved_scroll("card"), 180.0);
+
+        // Closing the editor clears all builds.* saved scrolls.
+        nav.clear_saved_scrolls("builds.");
+        assert_eq!(registry.borrow().saved_scroll("lib.rows"), 0.0);
+        assert_eq!(registry.borrow().saved_scroll("card"), 0.0);
     }
 }
