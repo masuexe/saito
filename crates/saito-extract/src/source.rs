@@ -415,9 +415,14 @@ impl RomSource {
 
     /// An explicit file selection supersedes earlier images of the same game.
     /// Leave all files on disk alone, including the previous choice.
-    pub fn select_file(mut self, code: &str, path: &Path) -> Self {
+    pub fn select_file(self, code: &str, path: &Path) -> Self {
+        self.select_for_codes(&[code], path)
+    }
+
+    /// Remove alternate regional images from the loose files as well.
+    pub fn select_for_codes(mut self, codes: &[&str], path: &Path) -> Self {
         if let Self::Files(files) | Self::WithFiles { files, .. } = &mut self {
-            files.retain(|p| p != path && file_code(p).ok().flatten().as_deref() != Some(code));
+            files.retain(|p| p != path && file_code(p).ok().flatten().is_none_or(|code| !codes.contains(&code.as_str())));
         }
         self.with_files(vec![path.to_owned()])
     }

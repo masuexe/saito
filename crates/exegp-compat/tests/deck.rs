@@ -172,3 +172,51 @@ fn bilingual_filters_keep_original_names_and_numeric_drafts() {
     assert!(draft.is_ascii());
     assert_eq!(toml::from_str::<Deck>(&draft).unwrap().slots()[1], 4);
 }
+
+#[test]
+fn regional_catalog_uses_its_own_pointers_and_glyphs() {
+    let mut r = rom();
+    r[0xac..0xb0].copy_from_slice(b"A89E");
+    assert!(Catalog::read(&r).is_err());
+    for id in 0..249 {
+        let ptr = 0x22bb8c + id * 4;
+        r[ptr..ptr + 4].copy_from_slice(&0x080ea49cu32.to_le_bytes());
+    }
+    for (i, code) in [0x5eu16, 0x109, 0xeb, 0x104, 0x8004]
+        .into_iter()
+        .enumerate()
+    {
+        let at = 0xea49c + i * 2;
+        r[at..at + 2].copy_from_slice(&code.to_le_bytes());
+    }
+    r[0x22741c] = 60;
+    let cat = Catalog::read(&r).unwrap();
+    assert_eq!(cat.region().code(), "A89E");
+    let card = cat.get(1).unwrap();
+    assert_eq!((card.name.as_str(), card.hp), ("A-az", 60));
+    assert!(card.matches_query("a-AZ"));
+    r[0xea49c] = 11;
+    assert!(Catalog::read(&r).is_err());
+    r[0xaf] = b'P';
+    assert!(Catalog::read(&r).is_err());
+}
+
+#[test]
+#[ignore = "requires local A89J and A89E"]
+fn regional_catalogs_share_every_program_and_navi_record() {
+    let [jp, us] = ["SAITO_EXEGP_ROM", "SAITO_EXEGP_US_ROM"]
+        .map(|key| fs::read(env::var_os(key).unwrap()).unwrap());
+    let cat = Catalog::read(&us).unwrap();
+    assert_eq!(cat.get(1).unwrap().name, "Cannon");
+    assert_eq!(cat.entries().count(), 239);
+    for chip in cat.entries() {
+        let record = |bytes: &Vec<u8>| {
+            let at = exegp_compat::Region::from_rom(bytes)
+                .unwrap()
+                .chip_data_offset()
+                + usize::from(chip.id) * 16;
+            <[u8; 16]>::try_from(&bytes[at..at + 16]).unwrap()
+        };
+        assert_eq!(record(&jp), record(&us), "chip {}", chip.id);
+    }
+}

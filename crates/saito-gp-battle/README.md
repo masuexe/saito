@@ -1,13 +1,13 @@
 # Battle Chip GP simulation
 
 `saito-gp-battle` simulates Japanese A89J program battles and the measured
-round 13–18 turn transitions. The host supplies an [immutable catalog and two physical decks](../exegp-compat/README.md).
+round 13–19 turn transitions. The host supplies an [immutable catalog and two physical decks](../exegp-compat/README.md).
 The library runs entirely in Rust and performs no file I/O. It has no window,
 emulator, SRAM or Saito profile dependency.
 
 ## Run a trace
 
-Point `SAITO_EXEGP_ROM` at your original Japanese image. From the workspace root,
+Point `SAITO_EXEGP_ROM` at your original Japanese or US image. Both use the A89J preview rules. From the workspace root,
 run a measured opening or supply two editor drafts.
 
 ```sh
@@ -45,6 +45,11 @@ sockets empty. Slots 1–9 can all be empty or contain supported neutral
 single-hit attacks. Barrier and manual insertion remain outside this
 [measured setup](https://github.com/masuexe/rockmanexe-reverse/blob/e5147be/docs/exegp/notes/round18-navi-combat.md#mixed-opponent-r-and-l).
 
+R19 also supports the reverse socket assignment for these two matchups.
+Equip the player with R = 16 and L = 1, leaving both opposing sockets empty.
+The same neutral program limits apply. A player can also request an entry
+after reselection or after the first inserted attack.
+
 The [R17 captures](https://github.com/masuexe/rockmanexe-reverse/blob/d2c8f3f/docs/exegp/notes/round17-neutral-navis.md)
 cover two layouts. All five opponents act before 200. A miss still
 spends SP and adds gauge. A hit by 210 also damages every living program
@@ -59,8 +64,11 @@ before the accuracy roll.
 
 Barrier (145) in an ordinary slot also supports continuous preview on
 field 0 for 200 against 200, 208, 209, 210, 211 or 239 and for 208 against
-239, in either order. Both decks must have empty R/L sockets. Other
+239, in either order. Leave R/L empty except for the Cannon setup below. Other
 programs must be supported single-hit attacks with no element.
+For a 200 mirror, the player can equip only L = 1 and the opponent
+only slot 1 = 145. With seed `3F52`, press L after the shield activates.
+It absorbs Cannon and the following charge shot deals 50 damage.
 A miss preserves the shield for the rest of the turn. The next successful
 attack consumes it and deals no damage to the Navi or its programs.
 [Unused protection expires at settlement](https://github.com/masuexe/rockmanexe-reverse/blob/63a21d8/docs/exegp/notes/elemental-programs.md#unused-barrier-at-the-turn-boundary).
@@ -91,8 +99,9 @@ pending they use the same initiative comparison as a program pair.
 A socket must be populated and unregistered to enter. Each side registers
 a given socket at most once per battle, including short entries. HP and SP
 only determine whether the selected attack can run. A miss spends SP.
-`State::opponent_socket_hp` tracks R and L in that order. At the settlement
-of the turn following registration the opponent socket loses all HP, even
+`State::player_socket_hp` and `State::opponent_socket_hp` track R and L in
+that order. At the settlement of the turn following registration the
+registered socket loses all HP, even
 on a short entry that left its SP intact.
 For frame numbers and probe conditions see the
 [R16 captures](https://github.com/masuexe/rockmanexe-reverse/blob/7bc8b4b/docs/exegp/notes/round16-player-slot-in.md).
@@ -224,3 +233,10 @@ The Slot-In checks read the four original traces (148 events) and the
 sibling file `mixed-slots.json` (56 fights, 1,803 events). The latter
 repeats the four controls and records selected paths and the attacking
 record on KO. Both checks compare RNG, HP, SP and gauges through KO.
+
+The R19 checks read `round19-barrier/samples.json` (12 natural routes,
+532 events) and `round19-player/{natural,manual,holdout-natural}.json`
+(29 routes, 1,017 events) under `docs/exegp/samples`. Set
+`SAITO_EXEGP_R19_BARRIER` and `SAITO_EXEGP_R19_PLAYER` to the respective
+sample directories if they live in separate checkouts. These tests
+compare action boundaries through KO and omit forced memory edits.

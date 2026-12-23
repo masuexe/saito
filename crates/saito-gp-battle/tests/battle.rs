@@ -1749,3 +1749,105 @@ fn normal_navi_tie_rolls_accuracy_after_the_extra_draw() {
     assert_eq!(e.after.word, Some(0x9984));
     assert!(e.after.spent[1][0]);
 }
+
+#[test]
+fn player_entry_in_mixed_fights_locks_the_socket_even_when_short() {
+    let cat = catalog(500);
+    let left = Deck::default()
+        .replacing(&cat, exegp_compat::R, 16)
+        .unwrap()
+        .replacing(&cat, exegp_compat::L, 1)
+        .unwrap();
+    let right = Deck::default().replacing(&cat, 0, 239).unwrap();
+    let mut b = Battle::preview(&cat, [left, right], 0xe2ea, 0).unwrap();
+    b.advance().unwrap();
+    let mut short = b.clone();
+    assert!(matches!(
+        short.press(Socket::R).unwrap().action,
+        Action::SlotIn {
+            outcome: SlotOutcome::Short,
+            ..
+        }
+    ));
+    short.advance().unwrap();
+    assert!(!short.can_press(Socket::R));
+    assert!(short.can_press(Socket::L));
+    b.advance().unwrap();
+    for (slot, hp) in [(Socket::R, 440), (Socket::L, 390)] {
+        let mut branch = b.clone();
+        let entry = branch.press(slot).unwrap();
+        assert_eq!(entry.after.gauges, Some([0, 10]));
+        let attack = branch.advance().unwrap();
+        assert_eq!(attack.after.health.navis, [470, hp]);
+        assert!(attack.after.spent[0][slot as usize]);
+        assert!(!branch.can_press(slot));
+        assert!(branch.can_press(if slot == Socket::R {
+            Socket::L
+        } else {
+            Socket::R
+        }));
+    }
+    for turn in [1, 2] {
+        while short.advance().unwrap().action != Action::Restore {}
+        let s = short.state();
+        assert_eq!(s.turn, turn);
+        assert_eq!(
+            s.player_socket_hp,
+            if turn == 1 { [120, 60] } else { [0, 60] }
+        );
+        assert!(!s.spent[0][exegp_compat::R]);
+        short.advance().unwrap();
+    }
+    let right = right.replacing(&cat, 0, 210).unwrap();
+    let mut late = Battle::preview(&cat, [left, right], 0xe2ea, 0).unwrap();
+    while late.state().turn < 6 {
+        late.advance().unwrap();
+    }
+    assert_eq!(late.state().gauges, Some([50, 50]));
+    late.press(Socket::R).unwrap();
+    assert_eq!(late.advance().unwrap().after.health.navis[1], 190);
+}
+
+#[test]
+fn inserted_cannon_spends_the_shield_only_on_hit() {
+    let cat = catalog(500);
+    let left = Deck::default().replacing(&cat, exegp_compat::L, 1).unwrap();
+    let right = Deck::default().replacing(&cat, 1, 145).unwrap();
+    for (seed, impact) in [
+        (0x3f52, Impact::Absorbed),
+        (0x0014, Impact::Miss),
+        (0, Impact::Miss),
+    ] {
+        let mut b = Battle::preview(&cat, [left, right], seed, 0).unwrap();
+        assert!(b.advance().unwrap().after.barriers[1]);
+        b.press(Socket::L).unwrap();
+        let e = b.advance().unwrap();
+        assert!(matches!(e.action,Action::SlotAttack{impact:actual,..} if actual==impact));
+        assert_eq!(e.after.health.navis[1], 500);
+        assert_eq!(e.after.barriers[1], impact == Impact::Miss);
+        assert!(e.after.spent[0][exegp_compat::L]);
+        loop {
+            let e = b.advance().unwrap();
+            if matches!(
+                e.action,
+                Action::Navi {
+                    side: Side::Left,
+                    ..
+                }
+            ) {
+                assert_eq!(
+                    e.after.health.navis[1],
+                    if impact == Impact::Miss { 500 } else { 450 }
+                );
+                assert!(!e.after.barriers[1]);
+                break;
+            }
+        }
+    }
+    for decks in [[right, left], [left, right.replacing(&cat, 2, 1).unwrap()]] {
+        assert_eq!(
+            Battle::preview(&cat, decks, 0, 0).unwrap().state().gauges,
+            None
+        );
+    }
+}

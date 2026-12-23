@@ -168,15 +168,30 @@ pub(crate) struct Navi {
 
 impl Navi {
     pub(crate) fn read(rom: &[u8], id: u8) -> Option<Self> {
-        let layout = match id {
-            200 => Layout {
+        use exegp_compat::Region;
+        let layout = match (Region::from_rom(rom).ok()?, id) {
+            (Region::Us, 200) => Layout {
+                scripts: 0x42f06c,
+                tokens: 0x431c9c,
+                token_count: 37,
+                records: 0x444c10,
+                record_count: 32,
+            },
+            (Region::Us, 239) => Layout {
+                scripts: 0x431af0,
+                tokens: 0x4443c0,
+                token_count: 30,
+                records: 0x551360,
+                record_count: 23,
+            },
+            (Region::Japan, 200) => Layout {
                 scripts: 0x4406e4,
                 tokens: 0x4436e4,
                 token_count: 37,
                 records: 0x4576e4,
                 record_count: 32,
             },
-            239 => Layout {
+            (Region::Japan, 239) => Layout {
                 scripts: 0x443168,
                 tokens: 0x455e08,
                 token_count: 30,
@@ -241,7 +256,12 @@ mod tests {
             assert_eq!(hash.finalize(), expected);
         }
         let mut bad = rom;
-        bad[0x4436e4..0x4436e8].fill(0xff);
+        let token = if &bad[0xac..0xb0] == b"A89E" {
+            0x431c9c
+        } else {
+            0x4436e4
+        };
+        bad[token..token + 4].fill(0xff);
         assert!(Navi::read(&bad, 200).is_none());
         assert!(Navi::read(&bad, 239).is_some());
     }

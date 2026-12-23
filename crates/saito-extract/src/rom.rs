@@ -33,6 +33,8 @@ pub(crate) enum ReadKind {
     Open,
 }
 
+// Only one capture may clear and consume the global read buffer at a time.
+static CAPTURE: Mutex<()> = Mutex::new(());
 static RECORDING: AtomicBool = AtomicBool::new(false);
 static READS: Mutex<Vec<Read>> = Mutex::new(Vec::new());
 
@@ -60,9 +62,7 @@ pub(crate) fn located<T>(at: Option<Arc<str>>, f: impl FnOnce() -> T) -> T {
 /// its result: what a cross-ROM comparison needs to look where the
 /// extraction looks. Reads of bytes that follow one another are one read.
 pub(crate) fn record_reads<T>(f: impl FnOnce() -> T) -> (T, Vec<Read>) {
-    // (One recording at a time: two at once would clear each other's.)
-    static ONE: Mutex<()> = Mutex::new(());
-    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    let _capture = CAPTURE.lock().unwrap_or_else(|e| e.into_inner());
     READS.lock().unwrap().clear();
     RECORDING.store(true, Ordering::Relaxed);
     let out = f();
@@ -205,7 +205,8 @@ mod tests {
         assert_eq!(data, 2 + 8);
         assert!(own.iter().any(|r| r.address == 0x0800_0008 && r.kind == ReadKind::Data));
         assert!(own.iter().any(|r| (r.address, r.len) == (0x0800_000C, 4) && r.kind == ReadKind::Open));
-        // Nothing is recorded outside `record_reads`.
+        // Keep a concurrent test from starting a new capture during this check.
+        let _capture = CAPTURE.lock().unwrap_or_else(|e| e.into_inner());
         rom.u8(0);
         assert!(READS.lock().unwrap().iter().all(|r| r.rom != rom.0.as_ptr() as usize));
     }

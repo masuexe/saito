@@ -450,7 +450,7 @@ impl Turn {
             return Err(TurnError::Unexpected(self.status()));
         };
         let mut next = self.field_phase(self.hp())?;
-        next.clear_opponent_sockets()?;
+        next.clear_registered_sockets()?;
         next.live = Some(draw(&mut word));
         Ok(next)
     }

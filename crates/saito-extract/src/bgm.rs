@@ -19,10 +19,10 @@ pub struct GbaBgmTrack {
 /// Optional audio-only games extracted directly from `RomSource` (e.g. Legacy
 /// Collection Vol. 1 `exe1.dat` / `exe2.dat` or ROM files) without requiring a
 /// playable battle content pack. Candidate ROM codes are listed in preference
-/// order (US → JP → EU).
+/// order. GP keeps the original Japanese default when both are present.
 pub const EXTRA_BGM_GAMES: &[(&str, &[&str])] = &[
     ("exe45", &["BR4J"]),
-    ("exegp", &["A89J"]),
+    ("exegp", &["A89J", "A89E"]),
     ("exe1", &["AREE", "AREJ", "AREP"]),
     ("exe2", &["AE2E", "AE2J", "AE2P"]),
     ("exe3", &["A6BE", "A3XE", "A6BJ", "A3XJ", "A6BP", "A3XP"]),
@@ -386,13 +386,22 @@ pub fn extract_wsc_bgm_bank(bytes: &[u8]) -> Result<wsc::SoundBank, wsc::rom::Ex
     wsc::rom::extract(bytes)
 }
 
+pub(crate) fn extra_roms(source: &crate::RomSource, game: &str) -> Option<Vec<crate::source::Rom>> {
+    let &(_, codes) = EXTRA_BGM_GAMES.iter().find(|&&(g, _)| g == game)?;
+    let wanted: Vec<String> = codes.iter().map(|c| (*c).to_string()).collect();
+    let mut roms = source.find(&wanted).unwrap_or_else(|(_, found)| found);
+    // An explicit GP choice must also win over an alternate region in a
+    // collection or a browser's archived copies. find() orders by code.
+    if game == "exegp" && let crate::RomSource::WithFiles { files, .. } = source {
+        roms.sort_by_key(|r| !matches!(&r.at, crate::source::RomAt::File(path) if files.contains(path)));
+    }
+    Some(roms)
+}
+
 /// Extract an optional audio-only GBA `m4a::SoundBank` for `game` (e.g. `"exe1"` or `"exe2"`)
 /// from `source` if any matching ROM is present. Returns `None` silently if absent.
 pub fn extract_extra_bgm_bank(source: &crate::RomSource, game: &str) -> Option<m4a::SoundBank> {
-    let &(_, codes) = EXTRA_BGM_GAMES.iter().find(|&&(g, _)| g == game)?;
-    let wanted: Vec<String> = codes.iter().map(|c| (*c).to_string()).collect();
-    let roms = source.find(&wanted).unwrap_or_else(|(_, found)| found);
-    for rom in roms {
+    for rom in extra_roms(source, game)? {
         let Ok(bytes) = rom.read() else { continue };
         match m4a::rom::extract(&bytes) {
             Ok((mut bank, _)) => {
@@ -441,6 +450,19 @@ mod tests {
                 assert!(ids.insert(t.song_id), "{game}: duplicate song_id 0x{:03X}", t.song_id);
             }
         }
+    }
+
+    #[test]
+    fn explicit_gp_region_precedes_the_other_region_in_an_archive() {
+        use crate::source::{RomSource, testing::{archive, fake_rom}};
+        let dir = tempfile::tempdir().unwrap();
+        let us = dir.path().join("picked.gba");
+        std::fs::write(&us, fake_rom("A89E", 0x200)).unwrap();
+        archive(&dir.path().join("A89J.zip"), &[("A89J.srl", &fake_rom("A89J", 0x200))]);
+        let base = RomSource::Copies(dir.path().to_owned());
+        let source = base.select_for_codes(&["A89J", "A89E"], &us);
+        let roms = extra_roms(&source, "exegp").unwrap();
+        assert_eq!(roms.iter().map(|r| r.code.as_str()).collect::<Vec<_>>(), ["A89E", "A89J"]);
     }
 
     #[test]

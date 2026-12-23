@@ -19,25 +19,64 @@ pub struct Chip {
     pub defense: u8,
 }
 
+/// The host checks the complete image digest before opening a cartridge.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Region {
+    Japan,
+    Us,
+}
+
+impl Region {
+    pub fn from_rom(rom: &[u8]) -> Result<Self, Error> {
+        if rom.len() != 0x800000 {
+            return Err(Error::Rom);
+        }
+        match &rom[0xac..0xb0] {
+            b"A89J" => Ok(Self::Japan),
+            b"A89E" => Ok(Self::Us),
+            _ => Err(Error::Rom),
+        }
+    }
+
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::Japan => "A89J",
+            Self::Us => "A89E",
+        }
+    }
+
+    pub fn chip_data_offset(self) -> usize {
+        match self {
+            Self::Japan => 0x2a1ae0,
+            Self::Us => 0x22740c,
+        }
+    }
+}
+
 /// Immutable cartridge data shared by the editor and battle snapshots.
 #[derive(Clone, Debug)]
-pub struct Catalog(std::sync::Arc<[Chip]>);
+pub struct Catalog {
+    chips: std::sync::Arc<[Chip]>,
+    region: Region,
+}
 
 impl Catalog {
     pub fn read(rom: &[u8]) -> Result<Self, Error> {
-        if rom.get(0xac..0xb0) != Some(b"A89J") || rom.len() != 0x800000 {
-            return Err(Error::Rom);
-        }
+        let region = Region::from_rom(rom)?;
+        let (names, text) = match region {
+            Region::Japan => (0x2a6248, 0x08140000..0x08180000),
+            Region::Us => (0x22bb8c, 0x08081f00..0x08106000),
+        };
         let mut chips = Vec::new();
         for id in PROGRAMS.chain(NAVIS) {
-            let offset = 0x2a1ae0 + usize::from(id) * 16;
+            let offset = region.chip_data_offset() + usize::from(id) * 16;
             let word = |i: usize| u16::from_le_bytes([rom[offset + i], rom[offset + i + 1]]);
-            let ptr = 0x2a6248 + usize::from(id) * 4;
+            let ptr = names + usize::from(id) * 4;
             let address = u32::from_le_bytes(rom[ptr..ptr + 4].try_into().unwrap());
-            if !(0x08140000..0x08180000).contains(&address) || address % 2 != 0 {
+            if !text.contains(&address) || address % 2 != 0 {
                 return Err(Error::Rom);
             }
-            let name = name(&rom[address as usize - 0x08000000..])?;
+            let name = name(region, &rom[address as usize - 0x08000000..])?;
             let element = (word(8) >> 12) as u8;
             if element > 4 {
                 return Err(Error::Rom);
@@ -55,24 +94,31 @@ impl Catalog {
                 defense: rom[offset + 13],
             });
         }
-        Ok(Self(chips.into()))
+        Ok(Self {
+            chips: chips.into(),
+            region,
+        })
+    }
+
+    pub fn region(&self) -> Region {
+        self.region
     }
 
     pub fn get(&self, id: u8) -> Option<&Chip> {
-        self.0
+        self.chips
             .binary_search_by_key(&id, |c| c.id)
             .ok()
-            .map(|i| &self.0[i])
+            .map(|i| &self.chips[i])
     }
 
     pub fn entries(&self) -> impl Iterator<Item = &Chip> {
-        self.0.iter()
+        self.chips.iter()
     }
 }
 
-// A89J name glyphs only. Version glyphs use two display characters but
+// Japanese version glyphs use two display characters but
 // count once towards the length stored by the terminator.
-fn name(bytes: &[u8]) -> Result<String, Error> {
+fn name(region: Region, bytes: &[u8]) -> Result<String, Error> {
     const KANA: &str = concat!(
         "アイウエオカキクケコサシスセソタチツテトナニヌネノ",
         "ハヒフヘホマミムメモヤユヨラリルレロワ",
@@ -86,14 +132,17 @@ fn name(bytes: &[u8]) -> Result<String, Error> {
             0x8000..=0x80ff if i > 0 && usize::from(code & 255) == i => return Ok(out),
             0 => out.push(' '),
             1..=10 => out.push((b'0' + code as u8 - 1) as char),
+            0x5e..=0x77 => out.push((b'A' + code as u8 - 0x5e) as char),
+            0x7d => out.push('+'),
+            0xeb..=0x104 if region == Region::Us => out.push((b'a' + (code - 0xeb) as u8) as char),
+            0x109 if region == Region::Us => out.push('-'),
+            _ if region == Region::Us => return Err(Error::Rom),
             0x37 => out.push_str("V2"),
             0x38 => out.push_str("V3"),
             0x10c => out.push_str("V4"),
             0x10d => out.push_str("V5"),
             11..=0x5d => out.push(KANA.chars().nth(usize::from(code - 11)).ok_or(Error::Rom)?),
-            0x5e..=0x77 => out.push((b'A' + code as u8 - 0x5e) as char),
             0x78 => out.push('ー'),
-            0x7d => out.push('+'),
             _ => return Err(Error::Rom),
         }
     }

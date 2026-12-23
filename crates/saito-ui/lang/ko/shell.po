@@ -590,11 +590,11 @@ msgstr "GP 덱 편집기"
 msgid "Opening GP…"
 msgstr "GP 여는 중…"
 
-msgid "Choose the original Japanese Battle Chip GP image (A89J, 8 MiB). The editor is in Simplified Chinese."
-msgstr "일본판 배틀칩 GP 원본 ROM(A89J, 8 MiB)을 선택하세요. 편집기는 중국어 간체로 표시됩니다."
+msgid "Choose an original 8 MiB Battle Chip GP (A89J) or Battle Chip Challenge (A89E) image. The editor is in Simplified Chinese."
+msgstr "일본판 배틀칩 GP(A89J) 또는 북미판 Battle Chip Challenge(A89E) 원본 ROM(8 MiB)을 선택하세요. 편집기는 중국어 간체로 표시됩니다."
 
-msgid "The GP image could not be opened. Choose an original Japanese A89J .gba file (8 MiB)."
-msgstr "GP ROM을 열 수 없습니다. 일본판 A89J 원본 .gba 파일(8 MiB)을 선택하세요."
+msgid "The GP image could not be opened. Choose an original A89J or A89E .gba file (8 MiB)."
+msgstr "GP ROM을 열 수 없습니다. A89J 또는 A89E 원본 .gba 파일(8 MiB)을 선택하세요."
 
 msgid "This action may restart Saito. Close the GP Deck Editor and try again."
 msgstr "이 작업을 수행하면 Saito가 다시 시작될 수 있습니다. GP 덱 편집기를 닫고 다시 시도하세요."

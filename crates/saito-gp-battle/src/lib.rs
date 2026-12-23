@@ -33,6 +33,8 @@ pub struct State {
     /// Slot-In gauges in left/right order on supported neutral previews.
     pub gauges: Option<[u8; 2]>,
     pub barriers: [bool; 2],
+    /// Player R and L HP, including registered sockets awaiting removal.
+    pub player_socket_hp: [u16; 2],
     /// Opponent R and L HP, including registered sockets awaiting removal.
     pub opponent_socket_hp: [u16; 2],
     pub turn: u32,
@@ -124,6 +126,8 @@ impl Battle {
             turn: self.turn.number(),
             gauges: self.gauges,
             barriers: [Side::Left, Side::Right].map(|side| self.turn.barrier_active(side)),
+            player_socket_hp: [Socket::R, Socket::L]
+                .map(|slot| self.turn.chip_hp(Side::Left, slot as usize).unwrap()),
             opponent_socket_hp: [Socket::R, Socket::L]
                 .map(|slot| self.turn.chip_hp(Side::Right, slot as usize).unwrap()),
             paths: self.paths(),

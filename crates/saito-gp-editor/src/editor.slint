@@ -10,7 +10,7 @@ import { ListView } from "std-widgets.slint";
 export struct Card {
     icon: image, art: image,
     id: int, name: string, hp: int, ap: int, mb: int, sp: int,
-    element: string, budget: string, issue: string, japanese: string,
+    element: string, budget: string, issue: string, original: string,
     stats: string, effect: string, action: string,
 }
 
@@ -170,7 +170,7 @@ component Details inherits Rectangle {
                 font-size: 13px; width: root.preview ? 28px : 40px;
             }
             Caption {text: root.card.name; color: Theme.text; font-size: 17px; font-weight: 600;}
-            Caption {text: root.card.japanese; horizontal-alignment: right; font-size: 13px;}
+            Caption {text: root.card.original; horizontal-alignment: right; font-size: 13px;}
         }
         HorizontalLayout {
             spacing: 10px;
@@ -374,7 +374,7 @@ export component Editor inherits Window {
                     Rectangle {
                         height: 42px; border-radius: 6px; background: Theme.inset;
                         border-width: 1px; border-color: search.has-focus ? Theme.cursor : Theme.dim;
-                        if search.text == "": Caption {x: 12px; text: "搜索中日文名称、效果、招式或编号"; width: parent.width - 24px;}
+                        if search.text == "": Caption {x: 12px; text: "搜索中文、原名、效果、招式或编号"; width: parent.width - 24px;}
                         search := TextInput {
                             x: 12px; width: parent.width - 48px; height: parent.height;
                             enabled: !root.confirm && !root.moving && !root.managing && !root.debugging && !root.previewing;

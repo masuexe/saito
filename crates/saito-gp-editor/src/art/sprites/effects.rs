@@ -55,16 +55,22 @@ pub(crate) enum Effect {
 }
 
 fn layer(rom: &[u8], effect: Effect) -> Option<Facings> {
+    use exegp_compat::Region;
+    let [shot, colors, needles, charge, satellite, satellite_colors] =
+        match Region::from_rom(rom).ok()? {
+            Region::Japan => [0x3c7ce0, 0x3c7d30, 0x3dda84, 0x3fb7a4, 0x4273c8, 0x427ebc],
+            Region::Us => [0x3b7328, 0x3b7378, 0x3cd0cc, 0x3eadec, 0x415d50, 0x416844],
+        };
     let (bank, objects, base, origin) = match effect {
         Effect::Shot => (
-            Bank::read(rom.get(0x3c7ce0..)?, Some(rom.get(0x3c7d30..)?))?,
+            Bank::read(rom.get(shot..)?, Some(rom.get(colors..)?))?,
             SHOT,
             0x100,
             28,
         ),
-        Effect::Needles => (Bank::read(rom.get(0x3dda84..)?, None)?, NEEDLES, 0x100, 28),
+        Effect::Needles => (Bank::read(rom.get(needles..)?, None)?, NEEDLES, 0x100, 28),
         Effect::Charge => (
-            Bank::read(rom.get(0x3fb7a4..)?, Some(rom.get(0x3c7d30..)?))?,
+            Bank::read(rom.get(charge..)?, Some(rom.get(colors..)?))?,
             CHARGE,
             0x100,
             28,
@@ -73,9 +79,9 @@ fn layer(rom: &[u8], effect: Effect) -> Option<Facings> {
         // by the thirteen pieces in this sample. They start at tile 0x210.
         Effect::Satellite => (
             Bank {
-                tiles: rom.get(0x4273c8..0x4273c8 + 8 * 0x160)?,
+                tiles: rom.get(satellite..satellite + 8 * 0x160)?,
                 chunk: 0x160,
-                colors: palette(rom.get(0x427ebc + 12..)?)?,
+                colors: palette(rom.get(satellite_colors + 12..)?)?,
             },
             SATELLITE,
             0x210,

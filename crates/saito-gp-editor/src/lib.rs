@@ -66,7 +66,7 @@ fn reason(error: Error) -> String {
         Error::Capacity { used, max } => format!("主槽超限  {used} / {max} MB"),
         Error::SlotIn { used, max } => format!("单槽超限  {used} / {max} MB"),
         Error::MissingNavi => "需要有效的领航员".into(),
-        Error::Rom => "请检查 SAITO_EXEGP_ROM，需要 8 MiB 日版 A89J".into(),
+        Error::Rom => "请检查 SAITO_EXEGP_ROM，需要 8 MiB 日版 A89J 或美版 A89E".into(),
         Error::Save => "未找到有效存档，请检查文件和存档栏位".into(),
         Error::Slot | Error::InvalidChip => "芯片编号或槽位无效".into(),
     }
@@ -79,7 +79,7 @@ fn card(chip: &Chip, rom: &[u8]) -> Card {
         icon: art::icon(rom, chip.id).unwrap_or_default(),
         art: art::artwork(rom, chip.id).unwrap_or_default(),
         name: chip.display_name().into(),
-        japanese: chip.name.as_str().into(),
+        original: chip.name.as_str().into(),
         stats: text
             .map_or("", |t| t.stats.as_str())
             .replace(' ', "    ")
@@ -298,8 +298,8 @@ impl Session {
         ui.set_can_redo(!self.history.future.is_empty());
         ui.set_status(if self.message.is_empty() {
             format!(
-                "A89J    /    领航员容量加成 +{} MB    ·    R 和 L 不计入主槽容量",
-                self.deck.bonus()
+                "{}    /    日版预览规则    ·    领航员容量加成 +{} MB    ·    R 和 L 不计入主槽容量",
+                self.catalog.region().code(), self.deck.bonus()
             )
             .into()
         } else {
@@ -312,7 +312,7 @@ pub fn run_standalone() -> Result<(), String> {
     let mut args = env::args_os().skip(1);
     let path = PathBuf::from(args.next().unwrap_or_else(|| "deck.gp.toml".into()));
     if path.as_os_str() == "--help" || path.as_os_str() == "-h" {
-        println!("SAITO_EXEGP_ROM=/path/to/A89J.gba deck [构筑.gp.toml [只读存档.sav [1|2]]]");
+        println!("SAITO_EXEGP_ROM=/path/to/gp.gba deck [构筑.gp.toml [只读存档.sav [1|2]]]");
         return Ok(());
     }
     let rom = env::var_os("SAITO_EXEGP_ROM").ok_or_else(|| reason(Error::Rom))?;
