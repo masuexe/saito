@@ -7,15 +7,14 @@
 
 local warning = require("../../navis/warning")
 local jump = require("../../navis/jump")
-local roster = require("../../navis/roster")
 local skills = require("../../navis/skills")
-local exelib_panels = require("@exelib/panels")
 local panels = require("@exelib/auto_battle/panels")
 local place = require("../auto_battle/place")
 
 local chips = require("../../chips")
 local operation = require("../operation")
 local marking = require("./marking")
+local operated_mode = require("./mode")
 
 local ai = {}
 
@@ -23,6 +22,9 @@ local GAUGE_MAX = 0x4000
 -- Saito EXE4.5 per-side battle effect bits (`setup::effects::REAL_OP_AUTO_CHARGE_P1` / `_P2`).
 local REAL_OP_AUTO_CHARGE_P1 = 0x0000_0040
 local REAL_OP_AUTO_CHARGE_P2 = 0x0000_0020
+-- Post-attack Idle/Move cooldown before Auto Charge re-arms the next charge
+-- (30 ticks ≈ 0.50 s at 59.7275 Hz), keeping manual re-pressing faster.
+local AUTO_CHARGE_REARM_TICKS = 30
 -- Non-attack / dimming commands that must always drop stance after firing even
 -- when Auto Charge is enabled.
 local AUTO_CHARGE_EXCLUDED: { [string]: boolean } = {
@@ -59,6 +61,8 @@ export type State = {
     stance: number,
     pending_req: number,
     charge_armed: boolean,
+    auto_charge_cooldown: number,
+    auto_charge_held: boolean,
     ai_wait: number,
     attack_stuck: number,
     burst_mode: number,
@@ -296,18 +300,42 @@ end
 -- 080280D0: both shoulder buttons charge source 2, using the bound
 -- command's delay, gated on `AIData + 0x44 & 0x80` (`charge_armed`).
 -- 08027EBE: FinalGun temporarily owns the same source for 120 ticks.
-function ai.tick_charge(side: number, stance: number, charge_armed: boolean)
+function ai.tick_charge(side: number, s: State)
     local navi = battle.player(side)
     if navi == nil then return end
     local op = operation.of(side)
-    local action = binding(side, stance)
+    local action = binding(side, s.stance)
     local current = navi:navi_action()
     local active = current == "idle" or current == "move" or current == jump.wood or current == jump.knight
+    -- Tick down the post-attack Auto Charge re-arm gap only after returning from the attack
+    -- (never during attack frames, chips, modes, marking, or Blind/Confused).
+    if s.auto_charge_cooldown > 0 then
+        local auto_charge_bit = if side == 0 then REAL_OP_AUTO_CHARGE_P1 else REAL_OP_AUTO_CHARGE_P2
+        if s.auto_charge_held and not bit32.btest(battle.effects(), auto_charge_bit) then
+            s.stance = 0
+            s.auto_charge_held = false
+            s.auto_charge_cooldown = 0
+            s.pending_req = bit32.band(s.pending_req, bit32.bnot(REQ_LR_ALL))
+            clear_charge(navi)
+            return
+        end
+        if active
+            and op.mode == nil
+            and op.mark_ticks == 0
+            and action ~= nil
+            and navi:next_chip() == nil
+            and not navi:status("blind")
+            and not navi:status("confused")
+            and not navi:status("dead")
+        then
+            s.auto_charge_cooldown -= 1
+        end
+    end
     local ticks, delay = 0, 0
     if active and op.mode == chips.finalgun then
         delay = operation.GUN_CHARGE
         ticks = delay - op.gun_ticks
-    elseif active and charge_armed and op.mode == nil and op.mark_ticks == 0 and action ~= nil and navi:next_chip() == nil then
+    elseif active and s.charge_armed and s.auto_charge_cooldown == 0 and op.mode == nil and op.mark_ticks == 0 and action ~= nil and navi:next_chip() == nil then
         delay = skills.command(side, action).ticks
         ticks = math.min(delay, navi.charge_counter + 1)
     end
@@ -342,13 +370,23 @@ local function fire(side: number, navi: Object, s: State, action: string)
     -- 080283D4: command return r0 clears both buttons via 080284BC.
     -- Only the busters and Guts Machine Gun return zero. Under Saito's optional
     -- EXE4.5 Auto Charge rule, attack charge commands also keep stance active
-    -- for the enabled side(s), re-arming `charge_armed` only on the next Idle.
+    -- for the enabled side(s), waiting `AUTO_CHARGE_REARM_TICKS` after the attack
+    -- ends before re-arming `charge_armed` on Idle.
     local auto_charge_bit = if side == 0 then REAL_OP_AUTO_CHARGE_P1 else REAL_OP_AUTO_CHARGE_P2
-    local keep_stance = spec.move == "buster"
-        or spec.move == "machine"
-        or (bit32.btest(battle.effects(), auto_charge_bit) and not AUTO_CHARGE_EXCLUDED[spec.move])
-    if not keep_stance then
+    local native_keep = spec.move == "buster" or spec.move == "machine"
+    local auto_keep = not native_keep
+        and bit32.btest(battle.effects(), auto_charge_bit)
+        and not AUTO_CHARGE_EXCLUDED[spec.move]
+    if native_keep then
+        s.auto_charge_held = false
+        s.auto_charge_cooldown = 0
+    elseif auto_keep then
+        s.auto_charge_held = true
+        s.auto_charge_cooldown = AUTO_CHARGE_REARM_TICKS
+    else
         s.stance = 0
+        s.auto_charge_held = false
+        s.auto_charge_cooldown = 0
         s.pending_req = bit32.band(s.pending_req, bit32.bnot(REQ_LR_ALL))
     end
 end
@@ -445,183 +483,6 @@ local function run_attack_ai(navi: Object, target: Object, distance: number, s: 
     end
 end
 
--- BR4J 0x08024B94 (`GetCommandPause` 0x08024B78): per-navi base recovery lag
--- indexed by NaviStats +0x23 (0..=22), added to `(rng_positive() & 7)`.
-local COMMAND_PAUSE: { number } = {
-    12, 5, 30, 10, 5, 15, 20, 3, 20, 30, 30, 10, 40, 40, 40, 4, 8, 30, 16, 4, 16, 16, 8,
-}
-
-local function command_pause(navi: Object): number
-    local id = battle.navi(navi.alliance).navi.id
-    local row = roster[id]
-    local base = if row then COMMAND_PAUSE[row.index + 1] or 12 else 12
-    return base + bit32.band(battle.rng_positive(), 7)
-end
-
--- BR4J 0x08024BAC + 0x08024B78: direct move used by operated modes with
--- per-navi command pause as movement end lag. Always consumes `command_pause`
--- when called (matching BR4J calling 0x08024B78 before 0x08024BAC).
-local function mode_move(navi: Object, tx: number, ty: number)
-    local lag = command_pause(navi)
-    if tx ~= 0 and navi:can_move() then
-        jump.start(navi, tx, ty, lag)
-    end
-end
-
--- BR4J 0x08027C86: pick a random walkable panel in `row` meeting `step_condition`.
--- Draws RNG unconditionally whenever `n > 0` (matching 0x08027C94).
-local function random_walkable_in_row(navi: Object, row: number): (number, number)
-    local req, forbid = panels.step_condition(navi)
-    local found: { number } = {}
-    for x = 1, 6 do
-        if field.check(x, row, req, forbid) then
-            found[#found + 1] = x
-        end
-    end
-    local n = #found
-    if n == 0 then
-        return 0, 0
-    end
-    local pick = (battle.rng_positive() % n) + 1
-    return found[pick], row
-end
-
-local function fire_mode_weapon(navi: Object, weapon: Chip, damage: number?, hit_param: number?)
-    navi:load_chip_attack(weapon)
-    if damage ~= nil then
-        navi.attack_damage = damage
-    end
-    if hit_param ~= nil then
-        navi.hit_param = hit_param
-    end
-    navi:start_chip_attack(weapon, 2)
-end
-
--- BR4J 0x08027BBC..0x08027F50. These actions use a fresh attack
--- block and leave the confirmed hand and its queued bonuses alone.
--- None of the four modes gate on `s.ai_wait`; movement pacing uses
--- `GetCommandPause` passed as `StartController3Move` end lag.
-local function run_mode(side: number, navi: Object, s: State, mode: Chip)
-    local op = operation.of(side)
-    if mode == chips.finalgun then
-        if op.gun_ticks == 0 then
-            operation.cancel(op)
-            clear_charge(navi)
-            navi:load_chip_attack(chips.finalgunshot)
-            navi:start_chip_attack(chips.finalgunshot, 2)
-            return
-        end
-        -- BR4J 0x08027EF8: draw `GetCommandPause` first, try 1 panel backward
-        -- using `gPanelTestWords` (`step_condition`), else random vertical neighbor
-        -- excluding `ENEMY_ATTACK[side]` (`0x08027F5C`), moving with `lag`.
-        local req, forbid = panels.step_condition(navi)
-        local lag = command_pause(navi)
-        local back_x = navi.panel_x - panels.enemy_direction(navi)
-        if field.valid(back_x, navi.panel_y) and field.check(back_x, navi.panel_y, req, forbid) then
-            if navi:can_move() then
-                jump.start(navi, back_x, navi.panel_y, lag)
-            end
-            return
-        end
-        local side_idx = bit32.band(navi.alliance, 1)
-        local v_forbid = bit32.bor(forbid, ENEMY_ATTACK[side_idx])
-        local cand_y: { number } = {}
-        for _, d in OFFSETS_VERTICAL do
-            local ny = navi.panel_y + d[2]
-            if field.valid(navi.panel_x, ny) and field.check(navi.panel_x, ny, req, v_forbid) then
-                cand_y[#cand_y + 1] = ny
-            end
-        end
-        if #cand_y > 0 and navi:can_move() then
-            local pick = (battle.rng_positive() % #cand_y) + 1
-            jump.start(navi, navi.panel_x, cand_y[pick], lag)
-        end
-        return
-    end
-    local _, target = tactics_of(side, s)
-    if target == nil then
-        return
-    end
-
-    if mode == chips.cannonmode then
-        -- BR4J 0x08027BBC: state 0 aligns to target row (direct move, mode_sub = 4)
-        -- or fires Cannon if already aligned / no walkable panel exists; state 4 fires Cannon.
-        if op.mode_sub == 4 then
-            op.mode_sub = 0
-            fire_mode_weapon(navi, chips.cannon, nil, nil)
-            return
-        end
-        if target.panel_y == navi.panel_y then
-            fire_mode_weapon(navi, chips.cannon, nil, nil)
-            return
-        end
-        local tx, ty = random_walkable_in_row(navi, target.panel_y)
-        if tx == 0 then
-            tx, ty = panels.random_own(navi)
-        end
-        if tx == 0 then
-            fire_mode_weapon(navi, chips.cannon, nil, nil)
-        else
-            op.mode_sub = 4
-            mode_move(navi, tx, ty)
-        end
-    elseif mode == chips.ballmode then
-        -- BR4J 0x08027CAC: state 0 fires CannonBall when 3 panels behind target in same row;
-        -- else moves directly to (target.x - 3*dir, target.y) if walkable (staying in state 0),
-        -- or falls back to a random own panel with mode_sub = 4; state 4 fires CannonBall.
-        if op.mode_sub == 4 then
-            op.mode_sub = 0
-            fire_mode_weapon(navi, chips.ball, 100, 30)
-            return
-        end
-        local dir = panels.enemy_direction(navi)
-        if navi.panel_x + 3 * dir == target.panel_x and navi.panel_y == target.panel_y then
-            fire_mode_weapon(navi, chips.ball, 100, 30)
-            return
-        end
-        local req, forbid = panels.step_condition(navi)
-        local want_x, want_y = target.panel_x - 3 * dir, target.panel_y
-        if field.valid(want_x, want_y) and field.check(want_x, want_y, req, forbid) then
-            mode_move(navi, want_x, want_y)
-            return
-        end
-        op.mode_sub = 4
-        local rx, ry = panels.random_own(navi)
-        if rx ~= 0 then
-            mode_move(navi, rx, ry)
-        end
-    else
-        -- BR4J 0x08027DA8 (SwordMode): state 0 fires LongSwrd (hit_param 20) when on the
-        -- front-most own panel in target's row; else moves directly to the front-most walkable
-        -- panel in target's row (`closest_in_row`) or fallback own panel with mode_sub = 4;
-        -- state 4 fires LongSwrd (hit_param 30).
-        if op.mode_sub == 4 then
-            op.mode_sub = 0
-            fire_mode_weapon(navi, chips.longswrd, nil, 30)
-            return
-        end
-        local dir = panels.enemy_direction(navi)
-        local ahead = field.panel(navi.panel_x + dir, navi.panel_y)
-        local at_front = ahead == nil or ahead.alliance ~= navi.alliance
-        if navi.panel_y == target.panel_y and at_front then
-            fire_mode_weapon(navi, chips.longswrd, nil, 20)
-            return
-        end
-        local req, forbid = panels.step_condition(navi)
-        local tx = exelib_panels.closest_in_row(navi.alliance, target.panel_y, req, forbid)
-        local ty = target.panel_y
-        if tx == 0 then
-            tx, ty = panels.random_own(navi)
-        end
-        if tx == 0 then
-            fire_mode_weapon(navi, chips.longswrd, nil, 20)
-        else
-            op.mode_sub = 4
-            mode_move(navi, tx, ty)
-        end
-    end
-end
-
 -- Idle controller hook (`hooks.controller`): drives the operator automatically.
 function ai.controller(side: number, navi: Object, s: State): "nothing" | "chip" | "buster" | "moved"
     -- 1. Execute queued Battle Chips in hand (highest priority; preserves R stance per BR4J 0x08028100).
@@ -630,7 +491,8 @@ function ai.controller(side: number, navi: Object, s: State): "nothing" | "chip"
     local mode = op.mode
     if mode ~= nil then
         if chip == nil or chip == mode then
-            run_mode(side, navi, s, mode)
+            local _, target = tactics_of(side, s)
+            operated_mode.run(side, navi, target, mode, clear_charge)
             return "nothing"
         end
         operation.cancel(op)
@@ -642,6 +504,8 @@ function ai.controller(side: number, navi: Object, s: State): "nothing" | "chip"
         and bit32.btest(s.pending_req, REQ_LR_CANCEL)
     then
         s.stance = 0
+        s.auto_charge_held = false
+        s.auto_charge_cooldown = 0
         s.pending_req = bit32.band(s.pending_req, bit32.bnot(REQ_LR_ALL))
         clear_charge(navi)
         s.charge_armed = false
@@ -654,6 +518,13 @@ function ai.controller(side: number, navi: Object, s: State): "nothing" | "chip"
     if chip ~= nil then
         clear_charge(navi)
         s.charge_armed = false
+        if s.auto_charge_held then
+            s.stance = 0
+            s.auto_charge_held = false
+            s.auto_charge_cooldown = 0
+            s.pending_req = bit32.band(s.pending_req, bit32.bnot(REQ_LR_ALL))
+            s.attack_stuck = 0
+        end
         operation.reset_marking_sub(op)
         s.attack_pending = false
         if not navi:chips_enabled() then
@@ -716,7 +587,7 @@ function ai.controller(side: number, navi: Object, s: State): "nothing" | "chip"
     -- 2. Marking (BR4J 0x08024FF4 behaviour 0): takes priority over PA mode and R/L stance.
     if op.mark_ticks > 0 then
         clear_charge(navi)
-        marking.step(side, navi, op, command_pause)
+        marking.step(side, navi, op, operated_mode.command_pause)
         return "nothing"
     end
 
@@ -728,8 +599,9 @@ function ai.controller(side: number, navi: Object, s: State): "nothing" | "chip"
     if action ~= nil then
         local spec = skills.command(side, action)
         -- BR4J 0x080280D0..0x080280F4: arm source-2 charge (`AIData + 0x44 |= 0x80`)
-        -- while in attack stance (behaviour 2 or 10) for slots with nonzero charge ticks.
-        if spec.ticks > 0 then
+        -- while in attack stance (behaviour 2 or 10) for slots with nonzero charge ticks,
+        -- once any post-attack Auto Charge re-arm cooldown has elapsed.
+        if spec.ticks > 0 and s.auto_charge_cooldown == 0 then
             s.charge_armed = true
         end
         -- 08028140: only guard and the two winds use 080284A8.
