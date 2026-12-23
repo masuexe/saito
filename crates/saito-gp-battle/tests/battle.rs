@@ -952,6 +952,35 @@ fn socket_deck(cat: &Catalog, r: u8, l: u8) -> Deck {
 }
 
 #[test]
+fn every_path_arming_barrier_stops_before_the_next_selection() {
+    let cat = catalog(500);
+    let deck = Deck::default()
+        .replacing(&cat, 1, 145)
+        .unwrap()
+        .replacing(&cat, 2, 145)
+        .unwrap();
+    let mut battle = Battle::preview(&cat, [deck; 2], 0xe2ea, 0).unwrap();
+    for turn in 1..=64 {
+        if turn > 1 {
+            assert_eq!(battle.advance().unwrap().action, Action::Selection);
+        }
+        // Two shields, two absorbed shots and SP restoration.
+        for _ in 0..4 {
+            battle.advance().unwrap();
+        }
+        let event = battle.advance().unwrap();
+        assert_eq!(event.action, Action::Restore);
+        assert_eq!(event.after.turn, turn);
+        assert_eq!(event.after.health.navis, [500; 2]);
+    }
+    let last = battle.state();
+    for _ in 0..2 {
+        assert_eq!(battle.advance(), Err(Stop::PreviewLimit { turns: 64 }));
+        assert_eq!(battle.state(), last);
+    }
+}
+
+#[test]
 fn mirror_barriers_are_spent_independently_before_the_next_attack() {
     let cat = catalog(500);
     let deck = socket_deck(&cat, 0, 0).replacing(&cat, 1, 145).unwrap();

@@ -61,6 +61,11 @@ attack consumes it and deals no damage to the Navi or its programs.
 In that case `Action::Field` takes the settlement draw and the subsequent
 `Action::Restore` takes none.
 
+A neutral preview can run indefinitely if both sides arm Barrier on
+every path. To bound memory in callers that retain every event, the
+preview stops after 64 complete turns with `Stop::PreviewLimit`. This
+leaves the result undecided and consumes no further selection draws.
+
 Other inputs fall back to `Battle::new` with its original limits. The editor's manual
 debugger continues to use the program trial rules.
 
