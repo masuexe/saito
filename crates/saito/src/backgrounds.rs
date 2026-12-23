@@ -197,11 +197,42 @@ fn extra_background_name(game: &str, key: &str, lang: &str) -> Option<&'static s
     }
 }
 
+/// Paired `(primary, derivative)` titles that share battle backgrounds:
+/// - `(exe1, oss)`: OSS shares EXE1's 17 battle backgrounds and adds its exclusive `clock-comp`.
+/// - `(exe4, exe45)`: EXE4.5 shares EXE4's 27 battle backgrounds (`0x00..=0x1A`) and adds 7
+///   exclusive backgrounds (`internet-1..3`, `undernet-45`, `tournament-green/blue/gold`).
+const SHARED_PAIRS: [(&str, &str); 2] = [
+    (exe1_compat::ROOT, oss_compat::ROOT),
+    (exe4_compat::ROOT, exe45_compat::ROOT),
+];
+
+/// The canonical game whose title prefix and series sort slot represent `(game, background)` in
+/// cross-game lists: shared scenes from a derivative title (`oss` -> `exe1`, `exe45` -> `exe4`)
+/// always display and sort under their primary title, while derivative-exclusive scenes keep their
+/// own title.
+pub fn display_game<'a>(game: &'a str, background: &str) -> &'a str {
+    for (primary, derivative) in SHARED_PAIRS {
+        if game == derivative && rom_order(primary, background) != u32::MAX {
+            return primary;
+        }
+    }
+    game
+}
+
 /// Game `game`'s background `background` (its name in the game) as a list shows it, in the language
-/// shown: the game's name, then the background's ("BN4 ACDC Area"); one its locales don't name, by its name in
-/// the game's graphics.
+/// shown: its canonical game's name, then the background's ("BN4 ACDC Area"); one its locales don't
+/// name, by its name in the game's graphics.
 pub fn name(game: &str, background: &str) -> String {
-    format!("{} {}", Shell::game_name(game), local_name(game, background))
+    let canonical = display_game(game, background);
+    let label = NAMES
+        .with(|n| {
+            let n = n.borrow();
+            n.get(&(canonical.to_string(), background.to_string()))
+                .or_else(|| n.get(&(game.to_string(), background.to_string())))
+                .cloned()
+        })
+        .unwrap_or_else(|| background.to_string());
+    format!("{} {label}", Shell::game_name(canonical))
 }
 
 /// For a picker that only shows the current game's own artwork.
@@ -209,24 +240,21 @@ pub fn local_name(game: &str, background: &str) -> String {
     NAMES.with(|n| n.borrow().get(&(game.to_string(), background.to_string())).cloned()).unwrap_or_else(|| background.to_string())
 }
 
-/// The paired game whose shared battle backgrounds mirror `game` (`exe1` <-> `oss`), if any.
+/// The paired game whose shared battle backgrounds mirror `game` (`exe1` <-> `oss`, `exe4` <-> `exe45`), if any.
 pub fn shared_counterpart_game(game: &str) -> Option<&'static str> {
-    if game == exe1_compat::ROOT {
-        Some(oss_compat::ROOT)
-    } else if game == oss_compat::ROOT {
-        Some(exe1_compat::ROOT)
-    } else {
-        None
+    for (primary, derivative) in SHARED_PAIRS {
+        if game == primary {
+            return Some(derivative);
+        }
+        if game == derivative {
+            return Some(primary);
+        }
     }
+    None
 }
 
 /// Whether `(bg_game, bg_name)` duplicates a shared scene from a sibling title that is already
 /// offered in the locally available background pool.
-///
-/// Covered pairs `(primary, derivative)`:
-/// - `(exe1, oss)`: OSS shares EXE1's 17 battle backgrounds and adds its exclusive `clock-comp`.
-/// - `(exe4, exe45)`: EXE4.5 shares EXE4's 27 battle backgrounds (`0x00..=0x1A`) and adds 7
-///   exclusive backgrounds (`internet-1..3`, `undernet-45`, `tournament-green/blue/gold`).
 ///
 /// When both titles' ROMs are locally available:
 /// - While playing the derivative title, keep its own backgrounds (preserving its native panel
@@ -241,10 +269,6 @@ pub fn is_redundant_in_pool(
     bg_game: &str,
     bg_name: &str,
 ) -> bool {
-    const SHARED_PAIRS: [(&str, &str); 2] = [
-        (exe1_compat::ROOT, oss_compat::ROOT),
-        (exe4_compat::ROOT, exe45_compat::ROOT),
-    ];
     let available = |g: &str| current_game == g || others.game(g).is_some();
     for (primary, derivative) in SHARED_PAIRS {
         if !(available(primary) && available(derivative)) {
@@ -360,6 +384,47 @@ mod tests {
                 assert!([9, 22, 43].into_iter().any(|tick| draw(tick) != first), "{game}/{} frozen", spec.key);
             }
         }
+    }
+
+    #[test]
+    fn shared_derivative_backgrounds_display_under_primary_game() {
+        Shell::read_game_names(&["exe1", "exe4", "exe45", "oss"], "zh-Hans");
+        // EXE4 / EXE4.5: shared scenes always show EXE4; 4.5-only scenes keep EXE4.5.
+        assert_eq!(display_game("exe45", "spacectr-hp"), "exe4");
+        assert_eq!(display_game("exe45", "colosseum"), "exe4");
+        assert_eq!(display_game("exe45", "internet-1"), "exe45");
+        assert_eq!(display_game("exe45", "undernet-45"), "exe45");
+        assert_eq!(display_game("exe45", "tournament-green"), "exe45");
+        assert_eq!(name("exe45", "spacectr-hp"), "EXE4 宇宙基地的首页");
+        assert_eq!(name("exe45", "internet-1"), "EXE4.5 互联网1");
+        assert_eq!(name("exe45", "tournament-green"), "EXE4.5 淘汰赛（绿）");
+
+        // EXE1 / EXEOSS: shared scenes always show EXE1; OSS-only clock-comp keeps EXEOSS.
+        assert_eq!(display_game("oss", "school-comp"), "exe1");
+        assert_eq!(display_game("oss", "rocket-comp"), "exe1");
+        assert_eq!(display_game("oss", "clock-comp"), "oss");
+        assert_eq!(name("oss", "school-comp"), "EXE1 学校的电脑");
+        assert_eq!(name("oss", "clock-comp"), "EXEOSS 时钟的电脑");
+
+        // Japanese and English titles match the primary game for shared scenes.
+        Shell::read_game_names(&["exe1", "exe4", "exe45", "oss"], "ja");
+        assert_eq!(name("exe45", "acdc-area"), name("exe4", "acdc-area"));
+        assert_eq!(name("exe45", "acdc-area"), "EXE4 秋原エリア");
+        assert_eq!(name("oss", "school-comp"), "EXE1 学校の電脳");
+        assert_eq!(name("oss", "clock-comp"), "EXEOSS とけいの電脳");
+
+        Shell::read_game_names(&["exe1", "exe4", "exe45", "oss"], "en");
+        assert_eq!(name("exe45", "acdc-area"), name("exe4", "acdc-area"));
+        assert!(name("exe45", "internet-1").starts_with("EXE4.5 "));
+        assert_eq!(name("oss", "school-comp"), "BN1 School Comp");
+        assert_eq!(name("oss", "clock-comp"), "EXEOSS Clock Comp");
+
+        // Counterpart pairing covers both (exe1 <-> oss) and (exe4 <-> exe45).
+        assert_eq!(shared_counterpart_game("exe1"), Some("oss"));
+        assert_eq!(shared_counterpart_game("oss"), Some("exe1"));
+        assert_eq!(shared_counterpart_game("exe4"), Some("exe45"));
+        assert_eq!(shared_counterpart_game("exe45"), Some("exe4"));
+        assert_eq!(shared_counterpart_game("exe6"), None);
     }
 
     #[test]
