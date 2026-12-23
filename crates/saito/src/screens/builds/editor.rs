@@ -947,15 +947,17 @@ impl Editor {
     pub fn show(&mut self, shell: &mut Shell) {
         shell.lock_game(true);
         self.sync_navi_bgm(shell);
-        self.show_frame(shell);
         let at = self.at as i32;
-        let (tab, draft) = self.tab();
-        shell.nav.enter(name(tab.id()), tab.main());
+        let tab_id = self.tabs[self.at].id();
+        let tab_main = self.tabs[self.at].main();
+        shell.nav.enter(name(tab_id), tab_main);
         // (A tab with nothing of its own to focus has the focus on its word in the bar.)
-        if tab.main() == "tab" {
+        if tab_main == "tab" {
             shell.nav.focus("tab", at);
         }
+        self.show_frame(shell);
         let _timing = crate::builds::Timing::start("show tab");
+        let (tab, draft) = self.tab();
         tab.show(shell, draft);
     }
 
@@ -975,6 +977,7 @@ impl Editor {
         shell.ui().global::<saito_ui::Drag>().invoke_end();
         let (tab, draft) = self.tab();
         tab.hide(shell, draft);
+        shell.nav.clear_saved_scrolls("builds.");
         self.save(shell);
         shell.set_screen_bgm_override(None);
         shell.lock_game(false);
@@ -1152,6 +1155,7 @@ impl Editor {
         if let Some(to) = target
             && to != self.at
         {
+            shell.nav.save_scrolls(name(self.tabs[self.at].id()));
             let way = if to > self.at { 1 } else { -1 };
             self.at = to;
             shell.ui().global::<BuildsView>().set_tab_way(way);
@@ -1193,6 +1197,7 @@ impl Editor {
         if to == self.at || to >= self.tabs.len() || !self.enabled(to) {
             return;
         }
+        shell.nav.save_scrolls(name(self.tabs[self.at].id()));
         shell.ui().global::<saito_ui::Drag>().invoke_end();
         let (tab, draft) = self.tab();
         tab.hide(shell, draft);
@@ -1232,6 +1237,7 @@ impl Editor {
     fn show_marks(&mut self, shell: &mut Shell) {
         if !self.enabled(self.at) {
             if self.rules.is_none() {
+                shell.nav.save_scrolls(name(self.tabs[self.at].id()));
                 let (tab, draft) = self.tab();
                 tab.hide(shell, draft);
                 self.at = 0;
@@ -1713,6 +1719,7 @@ impl Editor {
             }
             _ => {
                 let Some(shown) = self.draft.under().cloned() else { return };
+                shell.nav.save_scrolls(name(self.tabs[self.at].id()));
                 let back = shell.ui().global::<saito_ui::RulesetView>().get_editor_word().to_string();
                 shell.sound.play(crate::sound::Cue::Pick);
                 self.rules = RulesPage::open(shell, self.draft.kit.clone(), shown, false, &back);

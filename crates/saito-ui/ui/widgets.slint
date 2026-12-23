@@ -2171,11 +2171,30 @@ component Scroller inherits Rectangle {
     property <length> slid;
     property <int> slides;
     property <length> focus-y: 1px;
+    property <length> pending-scroll;
     callback user-scrolled();
     // A row being dragged into it (`Drag.into`: one of its own, or a library's) near its top or bottom edge, or a
     // little past it: it scrolls that way, and where the row would land is asked again. -1 up, 1 down, 0 neither.
     property <length> edge: Theme.handheld ? 48px : 32px;
     property <int> edging: !Drag.on || Drag.into != root.nav || Drag.x < root.ax || Drag.x > root.ax + self.width ? 0 : (Drag.y < root.ay + root.edge && Drag.y > root.ay - 3 * root.edge) ? -1 : (Drag.y > root.ay + self.height - root.edge && Drag.y < root.ay + self.height + 3 * root.edge) ? 1 : 0;
+    function apply-pending-scroll() {
+        if root.pending-scroll <= 0px {
+            return;
+        }
+        if root.list && root.count == 0 {
+            root.pending-scroll = 0px;
+            return;
+        }
+        if self.height > 0px && root.content > 0px {
+            let target = clamp(root.pending-scroll, 0px, max(0px, root.content-height - self.height));
+            root.pending-scroll = 0px;
+            root.slid = 0px;
+            if target > 0px {
+                root.focus-y = -target;
+                root.content-y = -target;
+            }
+        }
+    }
     function clamp-scroll() {
         if root.content-y < min(0px, self.height - root.content-height) {
             root.slid = 0px;
@@ -2188,6 +2207,9 @@ component Scroller inherits Rectangle {
         }
     }
     function place() {
+        if root.nav == "" {
+            return;
+        }
         if root.list {
             Nav.page(root.nav, root.ax, root.ay, root.view-width, self.height, root.content-height, root.scroll);
             Nav.list(root.nav, root.count, root.pitch, root.row-height, root.scroll, root.view-width);
@@ -2243,6 +2265,7 @@ component Scroller inherits Rectangle {
         content: root.content-height;
         scroll: root.scroll - root.offset;
         scroll-to(y) => {
+            root.pending-scroll = 0px;
             root.slid = 0px;
             root.focus-y = 1px;
             root.content-y = -clamp(y, 0px, max(0px, root.content-height - root.height));
@@ -2252,8 +2275,25 @@ component Scroller inherits Rectangle {
     }
 
     init => {
-        token = Nav.register(root.nav, 0, root.list ? NavKind.list : NavKind.page);
-        place();
+        if root.nav != "" {
+            token = Nav.register(root.nav, 0, root.list ? NavKind.list : NavKind.page);
+            root.pending-scroll = Nav.saved-scroll(root.nav);
+            apply-pending-scroll();
+            place();
+        }
+    }
+    changed nav => {
+        if root.nav != "" {
+            token = Nav.register(root.nav, 0, root.list ? NavKind.list : NavKind.page);
+            if root.scroll == 0px {
+                root.pending-scroll = Nav.saved-scroll(root.nav);
+                apply-pending-scroll();
+            }
+            place();
+        } else {
+            token = [];
+            root.pending-scroll = 0px;
+        }
     }
     changed ax => {
         place();
@@ -2265,16 +2305,19 @@ component Scroller inherits Rectangle {
         place();
     }
     changed height => {
+        apply-pending-scroll();
         clamp-scroll();
         place();
     }
     changed count => {
         if root.list {
+            apply-pending-scroll();
             clamp-scroll();
             place();
         }
     }
     changed content => {
+        apply-pending-scroll();
         clamp-scroll();
         place();
     }
@@ -2284,12 +2327,14 @@ component Scroller inherits Rectangle {
             root.focus-y = 1px;
         } else {
             root.focus-y = 1px;
+            root.pending-scroll = 0px;
             root.user-scrolled();
         }
         Nav.scrolled();
     }
     changed seq => {
         if Nav.reveal-id == root.nav {
+            root.pending-scroll = 0px;
             root.slid = root.content-y;
             root.focus-y = !Nav.reveal-free
                 ? clamp(root.content-y - Nav.reveal-dy, min(0px, self.height - root.content-height), 0px)

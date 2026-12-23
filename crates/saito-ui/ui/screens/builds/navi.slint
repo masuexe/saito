@@ -1432,6 +1432,7 @@ export component NaviTab inherits Rectangle {
             y: 48px;
             width: max(0px, parent.width - 2 * root.pad + 12px);
             height: max(0px, parent.height - self.y - root.pad);
+            nav: "navi.overview.";
             content-height: desktop-ov-body.preferred-height;
             desktop-ov-body := OverviewWideBody {
                 x: 0;
@@ -1466,6 +1467,7 @@ export component NaviTab inherits Rectangle {
             y: 12px;
             width: max(0px, parent.width - 24px + 12px);
             height: max(0px, parent.height - 24px);
+            nav: "navi.overview.";
             content-height: sideways-ov-body.preferred-height;
             sideways-ov-body := OverviewCompactBody {
                 x: 0;

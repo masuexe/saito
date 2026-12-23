@@ -91,6 +91,8 @@ export global Nav {
     callback edit-kept(string);
     // The wheel or a drag scrolled something: the cursor's place is out of date until the controls say theirs.
     callback scrolled();
+    // Saved scroll offset for a `ListView` or `ScrollPage` in the active view (0px if none).
+    callback saved-scroll(string) -> length;
 }
 
 // The clicks and drags of a build's list's rows (docs/app.md §8), as their touch (`Focusable`, or `RowTouch` in a
