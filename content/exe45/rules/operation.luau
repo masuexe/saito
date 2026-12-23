@@ -8,7 +8,11 @@ export type State = {
     mode: Chip?,
     mode_ticks: number,
     mode_sub: number,
+    mode_timed: boolean,
     mark_ticks: number,
+    mark_sub: number,
+    mark_wait: number,
+    mark_wait_init: boolean,
     power_ticks: number,
     power_element: number,
     black_weapon: boolean,
@@ -19,7 +23,11 @@ operation.state = {
     mode = "chip",
     mode_ticks = "u16",
     mode_sub = "u8",
+    mode_timed = "bool",
     mark_ticks = "u16",
+    mark_sub = "u8",
+    mark_wait = "i16",
+    mark_wait_init = "bool",
     power_ticks = "u16",
     power_element = "u8",
     black_weapon = "bool",
@@ -30,10 +38,17 @@ function operation.of(side: number): State
     return rules.state_of(side) :: State
 end
 
+function operation.reset_marking_sub(s: State)
+    s.mark_sub = 0
+    s.mark_wait = 0
+    s.mark_wait_init = false
+end
+
 function operation.cancel(s: State)
     s.mode = nil
     s.mode_ticks = 0
     s.mode_sub = 0
+    s.mode_timed = false
     s.gun_ticks = 0
 end
 
@@ -41,6 +56,7 @@ function operation.reset(side: number)
     local s = operation.of(side)
     operation.cancel(s)
     s.mark_ticks = 0
+    operation.reset_marking_sub(s)
     s.power_ticks = 0
     s.black_weapon = false
 end
@@ -49,6 +65,9 @@ function operation.tick(side: number)
     local s = operation.of(side)
     if s.mark_ticks > 0 then
         s.mark_ticks -= 1
+        if s.mark_ticks == 0 then
+            operation.reset_marking_sub(s)
+        end
         -- BR4J 0x08024C7C -> 0x0800B8E8(2): refresh 2-tick invulnerability
         -- (complete damage immunity + flashing green glow at 0x08010D7C).
         local navi = battle.player(side)
@@ -62,11 +81,14 @@ function operation.tick(side: number)
     end
     if s.mode_ticks > 0 then
         s.mode_ticks -= 1
-        if s.mode_ticks == 0 then
+        if s.mode_ticks == 0 and s.mode_timed then
+            -- BR4J 0x08027BE2 / 0x08027CD2 / 0x08027DCE cancel Cannon/Ball/Sword
+            -- modes when +0x2E reaches 0; FinalGun (0x08027E98) ignores +0x2E.
             operation.cancel(s)
-        elseif s.gun_ticks > 0 then
-            s.gun_ticks -= 1
         end
+    end
+    if s.gun_ticks > 0 then
+        s.gun_ticks -= 1
     end
 end
 

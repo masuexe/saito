@@ -410,14 +410,25 @@ function real_op.countered(side: number, _victim: Object)
     battle.add_side_gauge(side, GAUGE_MEGA)
 end
 
--- BR4J 0x08024D3E tests mode 3. A hit can still cancel a fully
--- charged gun until idle starts the barrage and clears that mode.
-function real_op.hit(side: number, _navi: Object)
-    local op = operation.of(side)
-    if op.mode == chips.finalgun then
-        operation.cancel(op)
-        ai.cancel_stance_charge(side)
+-- BR4J 0x080113A0 (Flinch), 0x0801142A (Paralysis), 0x080114FE (Drag) -> 0x08024D1E:
+-- clears operated modes (+0xB = 0xFF, +0x2E = 0), PA mode (+0x50 = 0, emptying gauge
+-- if any PA ingredient was entered via 0x08028664), and R/L stance (0x080284BC).
+-- Leaves Marking (+0x16), element power timers, and BlackWeapon untouched.
+function real_op.interrupted(navi: Object)
+    local side = navi.alliance
+    local s = rules.state_of(side) :: State
+    operation.cancel(operation.of(side))
+    ai.cancel_stance_charge(side)
+    s.stance = 0
+    s.attack_pending = false
+    s.attack_stuck = 0
+    if s.pa_mode then
+        if #s.pa_slots > 0 then
+            battle.set_side_gauge(side, 0)
+        end
+        clear_pa(s)
     end
+    publish_hud(side, s)
 end
 
 -- Per-tick Controller-3 HUD/gauge/input update (called from `hooks.fight_tick`).
@@ -576,8 +587,10 @@ end
 -- Idle controller hook (`hooks.controller`): delegates to `rules/real_op/ai.luau`.
 function real_op.controller(side: number, navi: Object): "nothing" | "chip" | "buster" | "moved"
     local s = state()
-    -- BR4J behaviour 9 (0x08028650) occupies idle in place of aiming or firing.
-    if s.pa_mode then
+    local op = operation.of(side)
+    -- BR4J 0x08024FF4: operated modes (+0xB != 0xFF) and Marking (+0x16 != 0)
+    -- take priority over PA input behaviour 9 (0x08028650).
+    if s.pa_mode and op.mode == nil and op.mark_ticks == 0 then
         s.pa_ticks -= 1
         if s.pa_ticks == 0 then
             if #s.pa_slots > 0 then

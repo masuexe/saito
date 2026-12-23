@@ -101,7 +101,6 @@ local rules: Rules = {
     },
     hooks = {
         chip_prepared = operation.chip_prepared,
-        navi_hit_shown = real_op.hit,
         round_setup = function(side: number)
             save.round_setup(side)
         end,

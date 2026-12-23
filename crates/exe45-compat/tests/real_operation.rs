@@ -1777,21 +1777,81 @@ fn elemental_powers_apply_to_matching_chips_only_and_replace_each_other() {
 }
 
 #[test]
-fn marking_advances_and_black_weapon_trades_hp_for_buster_power() {
+fn marking_advances_without_shooting_and_black_weapon_trades_hp_for_buster_power() {
+    use saito_battle::kinds::player::{NaviAction, EngineAction};
+
     let mut b = fight_with("marking");
     let me = b.player(0).unwrap();
     let other = b.player(1).unwrap();
+    let actor = b.player_actor(0).unwrap();
     let hp = b.objects.get(other).hp;
-    for _ in 0..150 {
+    // Move opponent to top row (y=1) so Marking must both step forward to x=3 and align vertically.
+    b.objects.get_mut(other).panel.y = 1;
+    b.objects.get_mut(other).future_panel.y = 1;
+    let mut marking_started = false;
+    let mut saw_aligned = false;
+    for _ in 0..200 {
         step(&mut b, 0, 0);
+        if b.hands[0].remaining() == 0 && b.actors.get(actor).navi_action == NaviAction::Idle {
+            marking_started = true;
+        }
+        if marking_started {
+            // S-399 / BR4J 0x080B85E8 -> OperatedCommand(0) -> gCommandNothing:
+            // Marking must NEVER fire buster or any R/L weapon while active!
+            assert!(
+                matches!(
+                    b.actors.get(actor).navi_action,
+                    NaviAction::Idle | NaviAction::Engine(EngineAction::Move)
+                ),
+                "Marking must not run any weapon/buster action (S-399 / BR4J 0x080B85E8), got {:?}",
+                b.actors.get(actor).navi_action
+            );
+        }
+        let p = b.objects.get(me).panel;
+        if p.x == 3 && p.y == 1 {
+            saw_aligned = true;
+        }
     }
-    assert_eq!(b.objects.get(me).panel.x, 3);
-    assert!(b.objects.get(other).hp < hp);
+    assert!(marking_started && saw_aligned, "Marking must step to front column x=3 and align with opponent row y=1");
+    assert_eq!(b.objects.get(other).hp, hp, "Marking must deal 0 damage (no buster shots, S-399)");
+
+    // Even with R stance pressed while Marking is active, Marking (BR4J 0x08024FF4 behaviour 0)
+    // suppresses R/L charging and firing (no buster / charge shot / instant Guard).
+    step(&mut b, keys::R, 0);
+    for _ in 0..120 {
+        step(&mut b, 0, 0);
+        assert_eq!(charge_anim(&b, 0), None, "Marking must suppress R/L charge glow");
+        assert!(
+            matches!(
+                b.actors.get(actor).navi_action,
+                NaviAction::Idle | NaviAction::Engine(EngineAction::Move)
+            ),
+            "Marking with R stance must not fire any weapon/buster action, got {:?}",
+            b.actors.get(actor).navi_action
+        );
+    }
+    assert_eq!(b.objects.get(other).hp, hp, "Marking with R stance must still deal 0 damage");
+
     queue(&mut b, "blackweapon");
     let hp = b.objects.get(me).hp;
+    let mut saw_black_palette = false;
+    let mut saw_white_flash = false;
     for _ in 0..350 {
         step(&mut b, 0, 0);
+        for r in b.objects.in_order() {
+            if b.local_kind_key(r) == "blackweapon/actor" {
+                let s = b.objects.sprite(r);
+                if s.look.palette == 1 {
+                    saw_black_palette = true;
+                }
+                if s.look.white {
+                    saw_white_flash = true;
+                }
+            }
+        }
     }
+    assert!(saw_black_palette, "BlackWeapon must flash the navi's black silhouette palette (BR4J 0x0800C39E)");
+    assert!(!saw_white_flash, "BlackWeapon must not use white flash");
     assert_eq!((b.stats[0].rapid, b.stats[0].charge, b.stats[0].bugs.hp_drain), (4, 4, 6));
     assert_eq!(b.stats[1].bugs.hp_drain, 0);
     assert!(b.objects.get(me).hp < hp);
@@ -2033,6 +2093,12 @@ fn chip_records_match_br4j_when_available() {
         }
         assert_eq!((chip.rarity, chip.mb, chip.hit_param, chip.flags.0), (row[5], row[6], row[10], row[9]), "{key}");
     }
+    // Also verify internal FinalGunShot (`0x182`) record bytes directly against BR4J.
+    let fg_row = &rom[0x1af0c + 0x182 * 44..0x1af0c + 0x183 * 44];
+    let fg = content.chip(content.defs.chip_by_key("finalgunshot").unwrap());
+    assert_eq!(fg.family.0, fg_row[7], "finalgunshot family");
+    assert_eq!(fg.damage, u16::from_le_bytes([fg_row[26], fg_row[27]]), "finalgunshot damage");
+    assert_eq!((fg.rarity, fg.mb, fg.hit_param, fg.flags.0), (fg_row[5], fg_row[6], fg_row[10], fg_row[9]), "finalgunshot header");
     assert_eq!(offered, 286);
     assert_eq!(checked, 316);
 }
@@ -4176,6 +4242,117 @@ fn marking_grants_invulnerability_green_glow_and_overrides_stance_pulse() {
         step(&mut b, 0, 0);
     }
     assert_eq!(b.objects.get(me).hp, hp_before, "Marking invulnerability must block incoming damage");
+}
+
+#[test]
+fn flinch_cancels_all_operated_modes_and_non_flinching_hits_keep_finalgun() {
+    use saito_battle::kinds::player::NaviAction;
+
+    // 1. BR4J 0x080113A0 -> 0x08024D1E: Flinch cancels CannonMode, CannonBallMode, SwordMode, and FinalGun.
+    for (mode, weapon) in [
+        ("cannonmode", "cannon"),
+        ("ballmode", "ball"),
+        ("swordmode", "longswrd"),
+    ] {
+        let mut b = fight_with(mode);
+        let me = b.player(0).unwrap();
+        let actor = b.player_actor(0).unwrap();
+        let weapon_id = b.content.defs.chip_by_key(weapon).unwrap();
+        // Wait until the mode has fired once so we know it is active.
+        let mut active = false;
+        for _ in 0..150 {
+            step(&mut b, 0, 0);
+            if b.actors.get(actor).attack.chip == Some(weapon_id) {
+                active = true;
+                break;
+            }
+        }
+        assert!(active, "{mode} did not activate");
+        // Trigger a flinch (Action 3 -> BR4J 0x08024D1E).
+        saito_battle::kinds::player::set_navi_action(&mut b, me, NaviAction::Flinch);
+        b.objects.get_mut(me).phase_init = 0;
+        b.actors.get_mut(actor).attack.chip = None;
+        for _ in 0..200 {
+            step(&mut b, 0, 0);
+            assert_ne!(
+                b.actors.get(actor).attack.chip,
+                Some(weapon_id),
+                "{mode} must stay cancelled after flinch (BR4J 0x08024D1E)"
+            );
+        }
+    }
+
+    // 2. Non-flinching hit (MetalMan's native SuperArmor): does NOT enter Action 3/4/5,
+    //    so FinalGun must NOT be cancelled!
+    let mut b = operator_battle("metalman");
+    let fg = b.content.defs.chip_by_key("finalgun").unwrap();
+    assert!(b.hands[0].push_real_op(fg, 50, 0, 0));
+    let me = b.player(0).unwrap();
+    let other = b.player(1).unwrap();
+    b.objects.get_mut(other).hp = 1000;
+    for _ in 0..70 {
+        step(&mut b, 0, 0);
+    }
+    let enemy_hit = b.content.defs.chip_by_key("protoman").unwrap();
+    assert!(b.hands[1].push_real_op(enemy_hit, 100, 0, 0));
+    let hp_before = b.objects.get(me).hp;
+    for _ in 0..600 {
+        step(&mut b, 0, 0);
+    }
+    assert!(b.objects.get(me).hp < hp_before, "SuperArmor navi must still take damage");
+    assert_eq!(
+        b.objects.get(other).hp,
+        400,
+        "Non-flinching damage must not cancel FinalGun (BR4J 0x08024D1E only runs on Flinch/Paralysis/Drag)"
+    );
+}
+
+#[test]
+fn finalgunshot_skips_knightman_layer_and_junkman_shadow_and_starts_in_anim_0a() {
+    // 1. KnightMan (navi 17): BR4J 0x0809115A skips EquipNaviCopyLayer during FinalGunShot.
+    let mut kb = operator_battle("knightman");
+    let fg = kb.content.defs.chip_by_key("finalgun").unwrap();
+    assert!(kb.hands[0].push_real_op(fg, 50, 0, 0));
+    let mut saw_actor = false;
+    let mut saw_init_anim_0a = false;
+    for _ in 0..420 {
+        step(&mut kb, 0, 0);
+        for r in kb.objects.in_order() {
+            let o = kb.objects.get(r);
+            if kb.local_kind_key(r) == "finalgunshot/actor" {
+                saw_actor = true;
+                if o.anim == 0x0A {
+                    saw_init_anim_0a = true;
+                }
+                assert!(
+                    o.related[1].is_none(),
+                    "FinalGunShot must skip KnightMan's mace layer (BR4J 0x0809115A)"
+                );
+            }
+        }
+    }
+    assert!(saw_actor, "KnightMan FinalGunShot actor never spawned");
+    assert!(saw_init_anim_0a, "FinalGunShot actor must start in anim 0x0A (BR4J 0x08091122)");
+
+    // 2. JunkMan (navi 10): BR4J 0x08091112 / 0x08090F72 suppresses ground shadow.
+    let mut jb = operator_battle("junkman");
+    let fg = jb.content.defs.chip_by_key("finalgun").unwrap();
+    assert!(jb.hands[0].push_real_op(fg, 50, 0, 0));
+    let mut saw_junk_actor = false;
+    for _ in 0..420 {
+        step(&mut jb, 0, 0);
+        for r in jb.objects.in_order() {
+            if jb.local_kind_key(r) == "finalgunshot/actor" {
+                saw_junk_actor = true;
+                assert_eq!(
+                    jb.objects.sprite(r).look.shadow,
+                    saito_battle::object::sprite::Shadow::Hidden,
+                    "FinalGunShot must suppress JunkMan's shadow (BR4J 0x08091112)"
+                );
+            }
+        }
+    }
+    assert!(saw_junk_actor, "JunkMan FinalGunShot actor never spawned");
 }
 
 #[test]
