@@ -136,7 +136,7 @@ pub fn format_steps_arrows(steps: &[u16]) -> String {
     const DIRS: u16 = keys::UP | keys::DOWN | keys::LEFT | keys::RIGHT;
     steps
         .iter()
-        .map(|&w| {
+        .filter_map(|&w| {
             let dir = match w & DIRS {
                 x if x == keys::DOWN => "↓",
                 x if x == keys::UP => "↑",
@@ -149,13 +149,13 @@ pub fn format_steps_arrows(steps: &[u16]) -> String {
                 _ => "",
             };
             if w & keys::B != 0 && !dir.is_empty() {
-                format!("{dir}+B")
+                Some(format!("{dir}+B"))
             } else if w & keys::B != 0 {
-                "B".to_string()
+                Some("B".to_string())
             } else if !dir.is_empty() {
-                dir.to_string()
+                Some(dir.to_string())
             } else {
-                "A".to_string()
+                None
             }
         })
         .collect::<Vec<_>>()
@@ -462,7 +462,7 @@ mod tests {
     #[test]
     fn arrow_formatting_matches_sequences() {
         assert_eq!(format_steps_arrows(SEQ_LONGSWRD), "↓ ↘ →");
-        assert_eq!(format_steps_arrows(SEQ_ELEMSONIC), "B A B ← ↓ ↑");
-        assert_eq!(format_steps_arrows(SEQ_GUTSTRGT), "B A B ↓ ← → B");
+        assert_eq!(format_steps_arrows(SEQ_ELEMSONIC), "B B ← ↓ ↑");
+        assert_eq!(format_steps_arrows(SEQ_GUTSTRGT), "B B ↓ ← → B");
     }
 }
