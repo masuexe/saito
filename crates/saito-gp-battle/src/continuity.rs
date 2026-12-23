@@ -64,7 +64,7 @@ pub(super) fn verified_turns(catalog: &Catalog, decks: [Deck; 2], seed: u16, sta
 pub(super) enum Phase {
     Programs,
     Charge,
-    Insert,
+    Insert(Socket),
     Field,
     Restore,
     Select,
@@ -74,9 +74,19 @@ pub(super) enum Phase {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Action {
     Program(Attempt, Impact),
-    SlotIn { insert: bool },
-    SlotAttack { chip: u8, impact: Impact },
-    Navi { side: Side, hit: bool },
+    SlotIn {
+        slot: Socket,
+        outcome: SlotOutcome,
+    },
+    SlotAttack {
+        slot: Socket,
+        chip: u8,
+        impact: Impact,
+    },
+    Navi {
+        side: Side,
+        hit: bool,
+    },
     Field,
     Restore,
     Selection,
@@ -93,8 +103,8 @@ pub struct Event {
 impl Battle {
     /// Advance one verified event. Includes the separate R14 example when selected.
     pub fn advance(&mut self) -> Result<Event, Stop> {
-        if let Some(mirror) = self.mirror {
-            return self.advance_mirror(mirror);
+        if let Some(gauges) = self.gauges {
+            return self.advance_mirror(gauges);
         }
         let before = self.state();
         let (action, draws) = match self.phase {
@@ -126,7 +136,7 @@ impl Battle {
                 };
                 (Action::Selection, 8)
             }
-            Phase::Insert | Phase::End => return Err(Stop::SelectionLimit),
+            Phase::Insert(_) | Phase::End => return Err(Stop::SelectionLimit),
         };
         Ok(Event {
             action,

@@ -88,9 +88,9 @@ fn main() -> Result<(), String> {
                 );
                 return Ok(());
             }
-            Err(Stop::SlotIn) => {
+            Err(Stop::SlotIn { chip }) => {
                 println!(
-                    "Stopped before opponent Slot-In  RNG {:04X}",
+                    "Stopped before unsupported opponent Slot-In chip {chip}  RNG {:04X}",
                     battle.state().word.unwrap()
                 );
                 return Ok(());

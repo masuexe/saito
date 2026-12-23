@@ -8,6 +8,7 @@ use super::{
     selection::{draw, slot_paths},
 };
 use crate::{Catalog, Chip, Deck};
+pub use mirror::{SlotEntry, SlotOutcome, Socket};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Attempt {
@@ -498,8 +499,26 @@ impl Turn {
         }
         let unsupported = PredictionError::Battle(Error::UnsupportedChip(action.chip));
         let card = self.battle.catalog.get(action.chip).ok_or(unsupported)?;
+        let (next, impact, draws) = self.resolve_attack(card, Some(action))?;
+        Ok(Prediction {
+            action,
+            draws,
+            impact,
+            next,
+        })
+    }
+
+    // An opponent Slot-In uses the same targeting and damage rolls, but
+    // has no initiative tie and leaves every pending pair open.
+    fn resolve_attack(
+        &self,
+        card: &Chip,
+        regular: Option<Attempt>,
+    ) -> Result<(Self, Impact, u8), PredictionError> {
+        let side = regular.map_or(Side::Right, |action| action.side);
+        let unsupported = PredictionError::Battle(Error::UnsupportedChip(card.id));
         let before_accuracy = self.before_accuracy(card);
-        let program = match (self.mirror, action.chip) {
+        let program = match (self.mirror, card.id) {
             (true, 36) => Some(Program::FixedRear),
             (true, 85) => Some(Program::Navi),
             _ => card.program(),
@@ -508,13 +527,13 @@ impl Turn {
             return Err(unsupported);
         }
         let mut word = self.live.ok_or(PredictionError::MissingWord)?;
-        let mut draws = 1 + u8::from(action.tied);
+        let mut draws = 1 + u8::from(regular.is_some_and(|action| action.tied));
         for _ in 0..draws {
             draw(&mut word);
         }
         let mut next = self.clone();
-        let foe = action.side.other();
-        let limit = self.limit(action.side, card);
+        let foe = side.other();
+        let limit = self.limit(side, card);
         let missed =
             if before_accuracy.is_some() || program == Some(Program::Recover) || limit >= 100 {
                 false
@@ -543,7 +562,8 @@ impl Turn {
                     card.ap
                 }
             } else {
-                next.hit(action).map_err(PredictionError::Battle)?;
+                next.hit(regular.ok_or(unsupported)?)
+                    .map_err(PredictionError::Battle)?;
                 if next.hp().contains(&0) {
                     return Err(PredictionError::LethalHit(foe));
                 }
@@ -607,14 +627,11 @@ impl Turn {
             draws += 1;
             draw(&mut word);
         }
-        next.close(action, before_accuracy);
+        if let Some(action) = regular {
+            next.close(action, before_accuracy);
+        }
         next.live = Some(word);
-        Ok(Prediction {
-            action,
-            draws,
-            impact,
-            next,
-        })
+        Ok((next, impact, draws))
     }
 
     /// Deck-based trials stop projecting after the first manual step.

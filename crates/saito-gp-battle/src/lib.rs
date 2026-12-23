@@ -14,7 +14,7 @@ pub use exegp_compat::{
     Catalog, Deck,
     battle::{
         Error, Side,
-        turn::{Attempt, Impact, PredictionError, TurnError},
+        turn::{Attempt, Impact, PredictionError, SlotOutcome, Socket, TurnError},
     },
 };
 
@@ -58,8 +58,10 @@ pub enum Stop {
     },
     NaviActions,
     RequiresAdvance,
-    /// The next input is an unobserved opponent Slot-In decision.
-    SlotIn,
+    /// The selected socket needs an unsupported attack.
+    SlotIn {
+        chip: u8,
+    },
     SelectionLimit,
     Transition(TurnError),
     FieldSettled,
@@ -83,7 +85,7 @@ pub struct Battle {
     turn: Turn,
     phase: Phase,
     verified_turns: u32,
-    mirror: Option<mirror::Mirror>,
+    gauges: Option<[u8; 2]>,
     spent: [[bool; 12]; 2],
 }
 
@@ -93,7 +95,7 @@ impl Battle {
         Ok(Self {
             decks,
             phase: Phase::Programs,
-            mirror: None,
+            gauges: None,
             verified_turns: continuity::verified_turns(catalog, decks, seed, stage),
             spent: [[false; 12]; 2],
             turn: Turn::for_stage(catalog, decks, seed, stage)?,
@@ -114,7 +116,7 @@ impl Battle {
         });
         State {
             turn: self.turn.number(),
-            gauges: self.mirror.map(|m| m.gauges),
+            gauges: self.gauges,
             barriers: [Side::Left, Side::Right].map(|side| self.turn.barrier_active(side)),
             paths: self.paths(),
             spent: self.spent,
@@ -131,7 +133,7 @@ impl Battle {
     /// consuming the acting slot. Repeating a stopped step is safe.
     pub fn step(&mut self) -> Result<ProgramEvent, Stop> {
         // R14 interleaves inserted actions with program pairs.
-        if self.mirror.is_some() {
+        if self.gauges.is_some() {
             return Err(Stop::RequiresAdvance);
         }
         self.program()
@@ -169,7 +171,7 @@ impl Battle {
     /// rejected observation cannot partially modify a future replay.
     pub fn field_after_navis(&mut self, observed: Health) -> Result<FieldEvent, TurnError> {
         let status = self.turn.status();
-        if status != Status::Complete || self.phase != Phase::Programs || self.mirror.is_some() {
+        if status != Status::Complete || self.phase != Phase::Programs || self.gauges.is_some() {
             return Err(TurnError::Unexpected(status));
         }
         let mut branch = self.turn.clone();

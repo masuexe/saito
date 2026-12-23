@@ -1,7 +1,27 @@
-//! A89J R14, neutral 200/200 install at frame 2419. The observed opponent
-//! record 22 is an input. No general R/L selection rule is implied.
+//! Neutral 200/200 previews, including the R14 opening and R15 automatic Slot-In.
 use super::*;
 use crate::{L, R};
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[repr(usize)]
+pub enum Socket {
+    R = crate::R,
+    L = crate::L,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum SlotOutcome {
+    Insert,
+    Short,
+    Unavailable,
+}
+
+#[derive(Clone, Debug)]
+pub struct SlotEntry {
+    pub next: Turn,
+    pub slot: Socket,
+    pub outcome: SlotOutcome,
+}
 
 const PLAYER: [u8; 12] = [200, 1, 31, 7, 6, 36, 19, 8, 30, 85, 4, 9];
 const OPPONENT: [u8; 12] = [200, 1, 4, 7, 5, 1, 1, 23, 0, 1, 16, 1];
@@ -33,7 +53,7 @@ fn supported_attack(card: &Chip) -> bool {
 
 impl Turn {
     /// A custom neutral preview can continue across turns only if every
-    /// regular slot uses a known attack. Slot-In remains a separate input.
+    /// regular slot uses a known attack. Sockets are checked on entry.
     pub fn neutral_preview(
         catalog: &Catalog,
         decks: [Deck; 2],
@@ -129,54 +149,70 @@ impl Turn {
     }
 
     /// A failed gate only peeks at the first draw. Entry commits both.
-    /// The boolean distinguishes insertion from skipping to settlement.
-    pub fn mirror_entry(&self, gauge: u8) -> Result<Option<(Self, bool)>, TurnError> {
+    /// Selection uses the record tag, even if the socket is already spent.
+    pub fn mirror_entry(
+        &self,
+        gauge: u8,
+        spent: &[bool; 12],
+    ) -> Result<Option<SlotEntry>, TurnError> {
         let mut word = self.mirror_word()?;
-        // R15: L is eligible from 60, R from 70. Empty sockets cannot
-        // trigger entry. HP and SP affect the later attack only.
         let slots = self.battle.slots(Side::Right).unwrap();
-        if gauge < 60 || (slots[L].id == 0 && (gauge < 70 || slots[R].id == 0)) {
+        let slot = if gauge >= 70 && slots[R].id != 0 {
+            Socket::R
+        } else if gauge >= 60 && slots[L].id != 0 {
+            Socket::L
+        } else {
             return Ok(None);
-        }
-        // R14 table at 08150EBC. Natural gauges saturate at 99.
-        let cut = *[81, 84, 88, 91, 93, 95, 96, 97]
+        };
+        // R14 table at 08150EBC. Natural gauges reach 100 on action 20.
+        let cut = *[81, 84, 88, 91, 93, 95, 96, 97, 100]
             .get(usize::from(gauge / 5 - 12))
             .ok_or(TurnError::Unexpected(self.status()))?;
         if draw(&mut word) % 100 >= 50 {
             return Ok(None);
         }
-        let insert = draw(&mut word) % 100 < cut;
+        let outcome = if draw(&mut word) % 100 >= cut {
+            SlotOutcome::Short
+        } else if spent[slot as usize] || self.socket_attack(slot)?.is_none() {
+            SlotOutcome::Unavailable
+        } else {
+            SlotOutcome::Insert
+        };
         let mut next = self.clone();
         next.live = Some(word);
-        Ok(Some((next, insert)))
+        Ok(Some(SlotEntry {
+            next,
+            slot,
+            outcome,
+        }))
+    }
+
+    // Reject unsupported effects before committing the entry draws, but
+    // only if the selected record can actually attack.
+    fn socket_attack(&self, slot: Socket) -> Result<Option<&Chip>, TurnError> {
+        let record = &self.battle.slots(Side::Right).unwrap()[slot as usize];
+        let unsupported = TurnError::Battle(Error::UnsupportedChip(record.id));
+        let chip = self.battle.catalog.get(record.id).ok_or(unsupported)?;
+        if record.hp == 0 || chip.sp == 0 {
+            return Ok(None);
+        }
+        supported_attack(chip)
+            .then_some(Some(chip))
+            .ok_or(unsupported)
     }
 
     /// External action, never consumes one of the three paired attempts.
-    pub fn mirror_insert(&self) -> Result<(Self, Impact, u8), TurnError> {
-        let mut word = self.mirror_word()?;
-        let side = Side::Right;
-        let id = self.battle.slots(side).unwrap()[L].id;
-        let chip = self
-            .battle
-            .catalog
-            .get(id)
-            .ok_or(TurnError::Battle(Error::UnsupportedChip(id)))?;
-        if id != 1 || chip.sp == 0 || self.chip_hp(side, L) == Some(0) {
-            return Err(TurnError::Battle(Error::UnsupportedChip(id)));
-        }
-        let mut next = self.clone();
-        draw(&mut word);
-        let hit = i32::from(draw(&mut word) % 99 + 1) <= self.limit(side, chip);
-        let impact = if hit {
-            next.battle
-                .resolve(0, side, Source::Slot(L))
-                .map_err(TurnError::Battle)?;
-            Impact::NaviOnly
-        } else {
-            Impact::Miss
-        };
-        next.live = Some(word);
-        Ok((next, impact, 2))
+    pub fn mirror_insert(&self, slot: Socket) -> Result<(Self, Impact, u8), TurnError> {
+        self.mirror_word()?;
+        let chip = self.socket_attack(slot)?.ok_or_else(|| {
+            let id = self.battle.slots(Side::Right).unwrap()[slot as usize].id;
+            TurnError::Battle(Error::UnsupportedChip(id))
+        })?;
+        self.resolve_attack(chip, None)
+            .map_err(|reason| match reason {
+                PredictionError::Battle(error) => TurnError::Battle(error),
+                _ => TurnError::Unexpected(self.status()),
+            })
     }
 
     pub fn mirror_navi(&self, spent: [bool; 2]) -> Result<(Self, Side, u8), TurnError> {
