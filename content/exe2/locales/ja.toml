@@ -410,3 +410,6 @@ language = "ja"
 "charge_shot.elec" = "ラビリング"
 "charge_shot.wood" = "コガラシ"
 "back_special.shield" = "シールド"
+
+[stats]
+"navi_chips" = "ナビチップ"

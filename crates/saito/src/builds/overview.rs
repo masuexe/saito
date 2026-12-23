@@ -333,11 +333,11 @@ pub(crate) fn mugshot_offset(face: &slint::Image) -> f32 {
     ((31 - right) as f32 - left as f32) / 2.0
 }
 
-/// The early games put Navi chips in the second count and have neither
-/// a Giga class nor a Regular chip memory budget.
+/// The early games (EXE1, OSS, EXE2) use a single Navi chip limit rather than
+/// separate Mega and Giga chip classes.
 pub fn navi_chip_limit(game: &str) -> bool {
     let caps = saito_match::capabilities::for_game(game);
-    caps.flat_standard_copy_limit && !caps.regular_mb_limit && caps.default_giga_copies == 0
+    caps.flat_standard_copy_limit && caps.default_giga_copies != 1
 }
 
 /// Real Operation (EXE4.5) has no Rapid/Charge upgrades, no Custom screen,
@@ -351,7 +351,17 @@ pub fn real_operation_stats(game: &str) -> bool {
 pub fn overview_stats(words: &Words, overview: Option<&Overview>) -> Vec<StatLine> {
     let early = navi_chip_limit(&words.kit.game);
     let real_op = real_operation_stats(&words.kit.game);
-    let Some(o) = overview else { return vec![StatLine::default(); if real_op { 4 } else if early { 6 } else { 8 }] };
+    let has_regular = saito_match::capabilities::for_game(&words.kit.game).regular_mb_limit;
+    let Some(o) = overview else {
+        let len = if real_op {
+            4
+        } else if early {
+            6 + usize::from(has_regular)
+        } else {
+            8
+        };
+        return vec![StatLine::default(); len];
+    };
     let line = |s: Stat| stat_line(String::new(), s);
     let mut stats = if real_op {
         let say = words.ui.global::<saito_ui::BuildWords>();
@@ -362,11 +372,18 @@ pub fn overview_stats(words: &Words, overview: Option<&Overview>) -> Vec<StatLin
             stat_line(say.invoke_giga_chips().into(), o.giga),
         ]
     } else {
+        let say = words.ui.global::<saito_ui::BuildWords>();
         let mut stats = vec![line(o.hp), meter_line(o.attack), meter_line(o.rapid), meter_line(o.charge), line(o.custom)];
         if early {
             stats.push(stat_line(words.names.text(build::STATS_TABLE, "navi_chips").unwrap_or_default(), o.mega));
+            if has_regular {
+                stats.push(StatLine {
+                    label: say.invoke_regular_memory_label(),
+                    value: say.invoke_megabytes(o.regular_memory.value),
+                    ..line(o.regular_memory)
+                });
+            }
         } else {
-            let say = words.ui.global::<saito_ui::BuildWords>();
             let memory = StatLine { value: say.invoke_megabytes(o.regular_memory.value), ..line(o.regular_memory) };
             stats.extend([line(o.mega), line(o.giga), memory]);
         }
@@ -591,6 +608,16 @@ mod tests {
             let o = Checked::of(&exe5, "exe5", &side).overview(&exe5, &side).unwrap();
             let b = o.bugs.iter().find(|b| matches!(b, Bug::Named { key, .. } if key == "buster_blanks")).unwrap();
             assert_eq!(bug_note_for("exe5", "zh-Hans", &o, b).as_deref(), Some(expected_zh));
+        }
+    }
+
+    #[test]
+    fn navi_chip_limit_applies_to_exe1_oss_and_exe2_only() {
+        for game in ["exe1", oss_compat::ROOT, "exe2"] {
+            assert!(super::navi_chip_limit(game), "{game} should use Navi chip limit");
+        }
+        for game in ["exe3", "exe4", "exe45", "exe5", "exe6"] {
+            assert!(!super::navi_chip_limit(game), "{game} should use Mega/Giga chip limits");
         }
     }
 }

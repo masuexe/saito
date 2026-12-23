@@ -410,3 +410,6 @@ language = "zh-Hans"
 "charge_shot.elec" = "兔环"
 "charge_shot.wood" = "秋风落叶"
 "back_special.shield" = "盾"
+
+[stats]
+"navi_chips" = "领航员芯片"
