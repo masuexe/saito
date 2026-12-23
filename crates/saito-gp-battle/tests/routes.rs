@@ -207,6 +207,12 @@ fn record_changes(cat: &Catalog, decks: &[Deck; 2], e: Event) -> (Vec<Value>, Ve
             }
         }
     }
+    for (i, old) in state.opponent_socket_hp.into_iter().enumerate() {
+        let new = e.after.opponent_socket_hp[i];
+        if old != new {
+            hp.push(json!([record(1, exegp_compat::R + i), old, new]));
+        }
+    }
     (hp, sp)
 }
 
@@ -276,8 +282,8 @@ fn a89j_mirror_matches_every_transition_through_ko() {
     assert_eq!(battle.advance(), Err(Stop::KnockedOut(Side::Right)));
 }
 
-fn navi_captures(round: u8) -> Value {
-    let path = env::var_os(format!("SAITO_EXEGP_R{round}_SAMPLES"))
+fn navi_capture_path(round: u8) -> PathBuf {
+    env::var_os(format!("SAITO_EXEGP_R{round}_SAMPLES"))
         .map(PathBuf::from)
         .unwrap_or_else(|| {
             let root = env::var_os("ROCKMANEXE_REVERSE_DIR")
@@ -286,8 +292,11 @@ fn navi_captures(round: u8) -> Value {
                     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../rockmanexe-reverse")
                 });
             root.join(format!("docs/exegp/samples/round{round}/samples.json"))
-        });
-    serde_json::from_slice(&fs::read(path).unwrap()).unwrap()
+        })
+}
+
+fn navi_captures(round: u8) -> Value {
+    serde_json::from_slice(&fs::read(navi_capture_path(round)).unwrap()).unwrap()
 }
 
 fn check_navi_fight(cat: &Catalog, decks: [Deck; 2], seed: u16, row: &Value, round: u8) -> usize {
@@ -321,8 +330,22 @@ fn check_navi_fight(cat: &Catalog, decks: [Deck; 2], seed: u16, row: &Value, rou
                     before.barriers[target] && !e.after.barriers[target],
                     "{context}"
                 );
-                json!(record(side as usize, 0))
+                // The slot probe labels the final hit by its phase. Its SP
+                // change still identifies the attacking record.
+                if sample[2] == "ko" && e.after.health.navis.contains(&0) {
+                    json!("ko")
+                } else {
+                    json!(record(side as usize, 0))
+                }
             }
+            Action::SlotIn {
+                side: Side::Right, ..
+            } => json!("slot_entry"),
+            Action::SlotAttack {
+                side: Side::Right,
+                slot,
+                ..
+            } => json!(record(1, slot as usize)),
             Action::Field => {
                 assert!(before.barriers.contains(&true), "{context}");
                 assert_eq!(e.after.barriers, [false; 2], "{context}");
@@ -467,4 +490,44 @@ fn a89j_barrier_fights_match_through_ko_or_expiry() {
         assert_eq!(seen.len(), fights, "{key}");
         assert_eq!(count, events, "{key}");
     }
+}
+
+#[test]
+#[ignore = "requires local A89J and round 18 captures"]
+fn a89j_mixed_opponent_slot_in_matches_empty_grid_controls_and_r_attacks() {
+    let cat = Catalog::read(&fs::read(env::var_os("SAITO_EXEGP_ROM").unwrap()).unwrap()).unwrap();
+    let data = navi_captures(18);
+    assert_eq!(data["field"], 0);
+    let rows = data["slot_in_routes"].as_array().unwrap();
+    let mut count = 0;
+    let mut seen = std::collections::BTreeSet::new();
+    for row in rows {
+        let (decks, seed) = round18_decks(&cat, row);
+        assert_eq!(seed, 0xe2ea);
+        assert_eq!(decks[0], Deck::default());
+        let right = decks[1].slots();
+        assert_eq!(right[1..exegp_compat::R], [0; 9]);
+        assert_eq!(right[exegp_compat::L], 0);
+        assert!(seen.insert((right[0], right[exegp_compat::R])));
+        count += check_navi_fight(&cat, decks, seed, row, 18);
+    }
+    assert_eq!(seen, [(210, 0), (210, 16), (239, 0), (239, 16)].into());
+    assert_eq!(count, 148);
+}
+
+#[test]
+#[ignore = "requires local A89J and round 18 mixed socket captures"]
+fn a89j_mixed_opponent_socket_layouts_match_through_ko() {
+    let cat = Catalog::read(&fs::read(env::var_os("SAITO_EXEGP_ROM").unwrap()).unwrap()).unwrap();
+    let path = navi_capture_path(18).with_file_name("mixed-slots.json");
+    let rows: Vec<Value> = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
+    let mut count = 0;
+    let mut seen = std::collections::BTreeSet::new();
+    for row in &rows {
+        let (decks, seed) = round18_decks(&cat, row);
+        assert!(seen.insert((decks.map(|deck| *deck.slots()), seed)));
+        count += check_navi_fight(&cat, decks, seed, row, 18);
+    }
+    assert_eq!(seen.len(), 56);
+    assert_eq!(count, 1803);
 }

@@ -76,7 +76,7 @@ fn team(side: Side) -> &'static str {
 
 fn stop_label(s: &Session, stop: Stop, empty: bool) -> String {
     match stop {
-        Stop::PreviewLimit { turns } => format!("已达 {turns} 回合预览上限，胜负未定"),
+        Stop::PreviewLimit { turns } => format!("第 {turns} 回合结束，胜负判定待验证"),
         Stop::SelectionLimit => "已完成选槽，后续行动待验证".into(),
         Stop::Transition(_) => "回合衔接条件不符，预览已暂停".into(),
         Stop::NaviActions if empty => "选中路径没有可行动的芯片，可换选槽值或试用毒地示例".into(),
@@ -607,6 +607,45 @@ mod tests {
 
     #[test]
     #[ignore = "local A89J"]
+    fn mixed_opponent_entries_and_attacks_are_separate_preview_steps() {
+        let rom = fs::read(env::var_os("SAITO_EXEGP_ROM").unwrap()).unwrap();
+        let cat = Catalog::read(&rom).unwrap();
+        let draft = Deck::default();
+        let session = Session::new(cat, Draft::untitled(), draft, &rom);
+        for (id, l, step, slot, word, damage) in
+            [(210, 0, 27, "R", "B762", 10), (239, 1, 23, "L", "3670", 60)]
+        {
+            let other = draft
+                .replacing(&session.catalog, 0, id)
+                .unwrap()
+                .replacing(&session.catalog, exegp_compat::R, 16)
+                .unwrap()
+                .replacing(&session.catalog, exegp_compat::L, l)
+                .unwrap();
+            let data = Setup {
+                rival: Some((other, "Navi".into())),
+                ..Setup::default()
+            }
+            .view(&session)
+            .unwrap();
+            let entry = data.frames.row_data(step).unwrap();
+            let attack = data.frames.row_data(step + 1).unwrap();
+            assert_eq!(entry.title, "Slot-In");
+            assert_eq!(entry.detail, format!("插入 {slot} 槽芯片"));
+            assert_eq!(entry.word, word);
+            assert!(entry.gauge.ends_with("对手 0"));
+            assert_eq!(entry.left.delta, 0);
+            assert_eq!(attack.actor, entry.actor);
+            assert_eq!(attack.left.delta, -damage);
+            assert!(attack.gauge.ends_with("对手 5"));
+            assert!(!data.has_sockets && !attack.can_r && !attack.can_l);
+            assert!(data.stop.contains("KO"));
+        }
+        assert_eq!(session.deck, draft);
+    }
+
+    #[test]
+    #[ignore = "local A89J"]
     fn perpetual_barrier_mirror_opens_with_a_bounded_preview() {
         let rom = fs::read(env::var_os("SAITO_EXEGP_ROM").unwrap()).unwrap();
         let cat = Catalog::read(&rom).unwrap();
@@ -617,10 +656,10 @@ mod tests {
             .unwrap();
         let session = Session::new(cat, Draft::untitled(), deck, &rom);
         let data = Setup::default().view(&session).unwrap();
-        assert_eq!(data.stop, "已达 64 回合预览上限，胜负未定");
-        assert_eq!(data.frames.row_count(), 64 * 6);
+        assert_eq!(data.stop, "第 10 回合结束，胜负判定待验证");
+        assert_eq!(data.frames.row_count(), 10 * 6 - 1);
         let last = data.frames.row_data(data.frames.row_count() - 1).unwrap();
-        assert_eq!((last.turn, last.left.hp, last.right.hp), (64, 500, 500));
+        assert_eq!((last.turn, last.left.hp, last.right.hp), (10, 500, 500));
     }
 
     #[test]

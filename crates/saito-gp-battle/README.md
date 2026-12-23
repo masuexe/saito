@@ -31,13 +31,19 @@ unsupported socket attack. At least one ordinary slot must be populated. Both de
 ordinary sockets (1–9) must contain only empty slots or supported single-hit
 attacks (IDs 1–32, 40–45, 48, 55–57, 66–68, 85, 98–100).
 
-Other verified field 0 pairings require empty R/L sockets on both sides
-and neutral ordinary attacks. Either player can take either side.
+The following field 0 pairings support either orientation with empty
+R/L sockets and at least one supported neutral ordinary attack.
 
 - 200 against 208, 209, 210, 211 or 239
 - 208 against 209, 210 or 211
 - 211 against 209 or 210
 - 239 against itself
+
+For 200 on the left against 210 or 239 on the right, the opponent can
+also use R with chip 16, L with chip 1, or both. Leave the player's
+sockets empty. Slots 1–9 can all be empty or contain supported neutral
+single-hit attacks. Barrier and manual insertion remain outside this
+[measured setup](https://github.com/masuexe/rockmanexe-reverse/blob/e5147be/docs/exegp/notes/round18-navi-combat.md#mixed-opponent-r-and-l).
 
 The [R17 captures](https://github.com/masuexe/rockmanexe-reverse/blob/d2c8f3f/docs/exegp/notes/round17-neutral-navis.md)
 cover two layouts. All five opponents act before 200. A miss still
@@ -61,10 +67,10 @@ attack consumes it and deals no damage to the Navi or its programs.
 In that case `Action::Field` takes the settlement draw and the subsequent
 `Action::Restore` takes none.
 
-A neutral preview can run indefinitely if both sides arm Barrier on
-every path. To bound memory in callers that retain every event, the
-preview stops after 64 complete turns with `Stop::PreviewLimit`. This
-leaves the result undecided and consumes no further selection draws.
+If both Navis survive turn 10, the game enters the result phase. The
+preview returns `Stop::PreviewLimit` after the last attack, before any
+result draws or SP restoration. The winner rule is unverified. A KO on
+turn 10 still ends the battle immediately.
 
 Other inputs fall back to `Battle::new` with its original limits. The editor's manual
 debugger continues to use the program trial rules.
@@ -85,6 +91,9 @@ pending they use the same initiative comparison as a program pair.
 A socket must be populated and unregistered to enter. Each side registers
 a given socket at most once per battle, including short entries. HP and SP
 only determine whether the selected attack can run. A miss spends SP.
+`State::opponent_socket_hp` tracks R and L in that order. At the settlement
+of the turn following registration the opponent socket loses all HP, even
+on a short entry that left its SP intact.
 For frame numbers and probe conditions see the
 [R16 captures](https://github.com/masuexe/rockmanexe-reverse/blob/7bc8b4b/docs/exegp/notes/round16-player-slot-in.md).
 
@@ -210,3 +219,8 @@ the word before and after each attack and the draw count. The Barrier
 check compares another 1,029 events in 40 traces. Of those, 36 reach KO
 and four stop at an unused shield's expiry. The recorder labels that
 last draw `end`. The simulation continues with SP restoration.
+
+The Slot-In checks read the four original traces (148 events) and the
+sibling file `mixed-slots.json` (56 fights, 1,803 events). The latter
+repeats the four controls and records selected paths and the attacking
+record on KO. Both checks compare RNG, HP, SP and gauges through KO.

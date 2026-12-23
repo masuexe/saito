@@ -1,4 +1,4 @@
-//! Neutral previews. Only 200/200 supports Slot-In.
+//! Neutral previews. Only 200/200 supports manual Slot-In.
 use super::*;
 use crate::R;
 
@@ -73,10 +73,26 @@ pub(super) fn navi_target(card: &Chip) -> Option<Program> {
     }
 }
 
+// These mixed routes were measured with 200 on the left. Keep the slot
+// assignments directional even though ordinary pair coverage is symmetric.
+fn mixed_opponent_slots(catalog: &Catalog, decks: &[Deck; 2]) -> bool {
+    let [left, right] = decks.each_ref().map(Deck::slots);
+    if left[0] != 200 || !matches!(right[0], 210 | 239) || left[R..] != [0, 0] {
+        return false;
+    }
+    matches!(right[R..], [0 | 16, 0 | 1])
+        && right[R..].iter().all(|&id| {
+            id == 0
+                || catalog.get(id).is_some_and(|chip| {
+                    chip.program().is_some()
+                        && matches!((chip.id, chip.hp, chip.sp), (16, 120, 40) | (1, 60, 150))
+                })
+        })
+}
+
 impl Turn {
-    /// A custom neutral preview can continue across turns only if every
-    /// regular slot is supported. Barrier and mixed Navi routes require
-    /// neutral programs and empty sockets on both sides.
+    /// Barrier and mixed Navi routes require neutral programs. Only the
+    /// measured opponent socket layouts can bypass the empty-socket rule.
     pub fn neutral_preview(
         catalog: &Catalog,
         decks: [Deck; 2],
@@ -102,11 +118,12 @@ impl Turn {
         {
             return Ok(None);
         }
+        let mixed = !barrier && mixed_opponent_slots(catalog, &decks);
+        if !unrestricted && !mixed && decks.iter().any(|deck| deck.slots()[R..] != [0, 0]) {
+            return Ok(None);
+        }
         let mut has_program = false;
         for deck in &decks {
-            if !unrestricted && deck.slots()[R..] != [0, 0] {
-                return Ok(None);
-            }
             for &id in &deck.slots()[1..R] {
                 if id == 0 {
                     continue;
@@ -123,7 +140,8 @@ impl Turn {
                 }
             }
         }
-        if !has_program {
+        // The mixed Slot-In controls include two empty ordinary grids.
+        if !has_program && !mixed {
             return Ok(None);
         }
         let mut turn = Self::for_stage(catalog, decks, seed, 0)?;
@@ -187,11 +205,27 @@ impl Turn {
 
     pub fn socket_available(&self, side: Side, slot: Socket) -> bool {
         (side == Side::Right || self.manual_slots)
-            && !self.entered[side as usize][slot as usize - R]
+            && self.registered_on[side as usize][slot as usize - R].is_none()
             && self
                 .battle
                 .slots(side)
                 .is_some_and(|slots| slots[slot as usize].id != 0)
+    }
+
+    // The opponent's socket loses HP at the following turn's settlement,
+    // even on a short entry. Its SP changes only if the attack ran.
+    pub(super) fn clear_opponent_sockets(&mut self) -> Result<(), TurnError> {
+        for (i, registered) in self.registered_on[Side::Right as usize]
+            .into_iter()
+            .enumerate()
+        {
+            if registered == Some(self.number() - 1) {
+                self.battle
+                    .apply(0, Input::ObserveChip(Side::Right, R + i, 0))
+                    .map_err(TurnError::Battle)?;
+            }
+        }
+        Ok(())
     }
 
     /// A failed opponent gate only peeks at the first draw. Previously
@@ -247,7 +281,7 @@ impl Turn {
             SlotOutcome::Insert
         };
         let mut next = self.clone();
-        next.entered[side as usize][slot as usize - R] = true;
+        next.registered_on[side as usize][slot as usize - R] = Some(self.number());
         next.live = Some(word);
         Ok(SlotEntry {
             next,

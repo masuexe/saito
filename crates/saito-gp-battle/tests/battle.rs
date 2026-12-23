@@ -831,9 +831,31 @@ fn mirror_preview_keeps_unsupported_decks_on_program_trials() {
         ),
         (
             cannon,
-            other.replacing(&cat, exegp_compat::L, 1).unwrap(),
+            other.replacing(&cat, exegp_compat::L, 16).unwrap(),
             0,
         ),
+        (
+            cannon,
+            other.replacing(&cat, exegp_compat::R, 1).unwrap(),
+            0,
+        ),
+        (socket_deck(&cat, 16, 0), other, 0),
+        (
+            cannon,
+            other.replacing(&cat, exegp_compat::L, 1).unwrap(),
+            1,
+        ),
+        (
+            cannon.replacing(&cat, 1, 145).unwrap(),
+            other.replacing(&cat, exegp_compat::R, 16).unwrap(),
+            0,
+        ),
+        (
+            cannon,
+            socket_deck(&cat, 16, 1).replacing(&cat, 0, 208).unwrap(),
+            0,
+        ),
+        (other, socket_deck(&cat, 16, 1), 0),
         (other, cannon.replacing(&cat, 3, 8).unwrap(), 0),
         (
             socket_deck(&cat, 1, 0),
@@ -952,32 +974,177 @@ fn socket_deck(cat: &Catalog, r: u8, l: u8) -> Deck {
 }
 
 #[test]
-fn every_path_arming_barrier_stops_before_the_next_selection() {
+fn mixed_opponent_slots_require_the_measured_catalog() {
+    let cat = catalog_with_cannon(500, 61);
+    let left = Deck::default().replacing(&cat, 3, 7).unwrap();
+    let right = Deck::default()
+        .replacing(&cat, 0, 210)
+        .unwrap()
+        .replacing(&cat, exegp_compat::L, 1)
+        .unwrap();
+    let preview = Battle::preview(&cat, [left, right], 0xe2ea, 0).unwrap();
+    assert_eq!(preview.state().gauges, None);
+}
+
+#[test]
+fn mixed_opponent_uses_l_at_sixty_and_prefers_r_at_seventy() {
+    let cat = catalog(500);
+    let right = Deck::default()
+        .replacing(&cat, 0, 239)
+        .unwrap()
+        .replacing(&cat, exegp_compat::R, 16)
+        .unwrap()
+        .replacing(&cat, exegp_compat::L, 1)
+        .unwrap();
+    for (seed, step, slot, gauge, outcome, word, remaining) in [
+        (
+            0xe2ea,
+            23,
+            Socket::L,
+            60,
+            SlotOutcome::Insert,
+            0x3670,
+            [120, 0],
+        ),
+        (
+            0x000f,
+            27,
+            Socket::R,
+            70,
+            SlotOutcome::Insert,
+            0x829e,
+            [0, 60],
+        ),
+        (
+            0x428d,
+            25,
+            Socket::L,
+            60,
+            SlotOutcome::Short,
+            0x33e1,
+            [120, 0],
+        ),
+    ] {
+        let mut battle = Battle::preview(&cat, [Deck::default(), right], seed, 0).unwrap();
+        for _ in 1..step {
+            let event = battle.advance().unwrap();
+            assert!(!matches!(event.action, Action::SlotIn { .. }));
+            assert!(!battle.can_press(Socket::R) && !battle.can_press(Socket::L));
+        }
+        let entry = battle.advance().unwrap();
+        assert_eq!(
+            entry.action,
+            Action::SlotIn {
+                side: Side::Right,
+                slot,
+                outcome
+            }
+        );
+        assert_eq!(entry.before.gauges, Some([gauge; 2]));
+        assert_eq!(entry.after.gauges, Some([gauge, 0]));
+        assert_eq!((entry.draws, entry.after.word), (2, Some(word)));
+        let next = battle.advance().unwrap();
+        let inserted = outcome == SlotOutcome::Insert;
+        if inserted {
+            assert!(
+                matches!(next.action, Action::SlotAttack { side: Side::Right, slot: used, .. } if used == slot)
+            );
+        } else {
+            assert!(matches!(
+                next.action,
+                Action::Navi {
+                    side: Side::Right,
+                    ..
+                }
+            ));
+        }
+        assert_eq!(next.after.spent[1][slot as usize], inserted);
+        let mut branch = battle.clone();
+        loop {
+            let e = battle.advance().unwrap();
+            assert_eq!(e, branch.advance().unwrap());
+            assert_eq!(e.before.opponent_socket_hp, [120, 60]);
+            if e.action == Action::Restore && e.after.turn == entry.after.turn + 1 {
+                assert_eq!(e.after.opponent_socket_hp, remaining);
+                assert_eq!(e.after.spent[1][slot as usize], inserted);
+                break;
+            }
+        }
+    }
+}
+
+#[test]
+fn inserted_attack_can_damage_selected_chips_or_end_a_mixed_fight() {
+    let cat = catalog(500);
+    let left = socket_deck(&cat, 0, 0);
+    for (id, l, step, slot, hp) in [
+        (210, 0, 23, Socket::R, [40, 170]),
+        (239, 1, 18, Socket::L, [0, 350]),
+    ] {
+        let right = socket_deck(&cat, 16, l).replacing(&cat, 0, id).unwrap();
+        let mut battle = Battle::preview(&cat, [left, right], 0xa731, 0).unwrap();
+        for _ in 1..step {
+            battle.advance().unwrap();
+        }
+        let attack = battle.advance().unwrap();
+        assert!(
+            matches!(attack.action, Action::SlotAttack { side: Side::Right, slot: used, .. } if used == slot)
+        );
+        assert_eq!(attack.after.health.navis, hp);
+        if slot == Socket::L {
+            assert_eq!(battle.advance(), Err(Stop::KnockedOut(Side::Left)));
+        } else {
+            assert_eq!(attack.after.health.programs[0], [30, 120, 0]);
+        }
+    }
+}
+
+#[test]
+fn perpetual_barriers_stop_before_the_turn_ten_result_draws() {
     let cat = catalog(500);
     let deck = Deck::default()
         .replacing(&cat, 1, 145)
         .unwrap()
         .replacing(&cat, 2, 145)
         .unwrap();
-    let mut battle = Battle::preview(&cat, [deck; 2], 0xe2ea, 0).unwrap();
-    for turn in 1..=64 {
-        if turn > 1 {
-            assert_eq!(battle.advance().unwrap().action, Action::Selection);
+    for (seed, word) in [(0xe2ea, 0xde34), (0x1b7c, 0xcffe), (0xc4d9, 0x77a9)] {
+        let mut battle = Battle::preview(&cat, [deck; 2], seed, 0).unwrap();
+        for turn in 1..=10 {
+            if turn > 1 {
+                assert_eq!(battle.advance().unwrap().action, Action::Restore);
+                assert_eq!(battle.advance().unwrap().action, Action::Selection);
+            }
+            // Two shields and two absorbed shots.
+            for _ in 0..4 {
+                battle.advance().unwrap();
+            }
         }
-        // Two shields, two absorbed shots and SP restoration.
-        for _ in 0..4 {
-            battle.advance().unwrap();
+        let last = battle.state();
+        assert_eq!(last.turn, 10);
+        assert_eq!(last.health.navis, [500; 2]);
+        assert_eq!(last.word, Some(word));
+        assert!(last.spent.iter().all(|side| side[0]));
+        for _ in 0..2 {
+            assert_eq!(battle.advance(), Err(Stop::PreviewLimit { turns: 10 }));
+            assert_eq!(battle.state(), last);
         }
-        let event = battle.advance().unwrap();
-        assert_eq!(event.action, Action::Restore);
-        assert_eq!(event.after.turn, turn);
-        assert_eq!(event.after.health.navis, [500; 2]);
+    }
+}
+
+#[test]
+fn last_turn_ko_takes_precedence_over_the_preview_limit() {
+    let cat = catalog(500);
+    let left = Deck::default().replacing(&cat, 1, 145).unwrap();
+    let right = Deck::default().replacing(&cat, 0, 239).unwrap();
+    let mut battle = Battle::preview(&cat, [left, right], 0x000a, 0).unwrap();
+    for _ in 0..46 {
+        battle.advance().unwrap();
     }
     let last = battle.state();
-    for _ in 0..2 {
-        assert_eq!(battle.advance(), Err(Stop::PreviewLimit { turns: 64 }));
-        assert_eq!(battle.state(), last);
-    }
+    assert_eq!(last.turn, 10);
+    assert_eq!(last.health.navis, [380, 0]);
+    assert_eq!(last.word, Some(9932));
+    assert_eq!(battle.advance(), Err(Stop::KnockedOut(Side::Right)));
 }
 
 #[test]
