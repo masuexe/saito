@@ -30,7 +30,7 @@ pub struct Health {
 pub struct State {
     pub health: Health,
     pub stage: u8,
-    /// Slot-In gauges in left/right order on neutral mirror previews.
+    /// Slot-In gauges in left/right order on supported neutral previews.
     pub gauges: Option<[u8; 2]>,
     pub barriers: [bool; 2],
     pub turn: u32,

@@ -238,14 +238,15 @@ fn frame(s: &Session, battle: &Battle, last: Option<Event>) -> PreviewFrame {
             impact,
         }) => show_chip(chip, impact, format!("{}  /  {slot:?} 槽", team(side))),
         Some(Action::Navi { side, hit }) => {
-            let card = &s.cards[&battle.decks()[side as usize].slots()[0]];
+            let card = &s.cards[&ids[side as usize]];
             view.actor = format!("{}  /  {}", team(side), card.name).into();
-            view.title = if ids[side as usize] == 200 {
-                "蓄力射击"
+            view.title = if card.id == 200 {
+                "蓄力射击".into()
+            } else if card.action.is_empty() {
+                "普通攻击".into()
             } else {
-                "普通攻击"
-            }
-            .into();
+                card.action.clone()
+            };
             view.art = card.art.clone();
             view.detail = if !hit {
                 "攻击未命中".into()
@@ -564,6 +565,34 @@ mod tests {
         assert_eq!((last.turn, last.left.hp, last.right.hp), (6, 0, 20));
         assert_eq!(last.word, "4281");
         assert!(data.stop.contains("KO"));
+
+        let mixed = |id| {
+            Setup {
+                rival: Some((
+                    deck.replacing(&session.catalog, 0, id).unwrap(),
+                    "Navi".into(),
+                )),
+                ..Setup::default()
+            }
+            .view(&session)
+            .unwrap()
+        };
+        let normal = mixed(239);
+        assert_eq!(normal.frames.row_data(6).unwrap().detail, "攻击未命中");
+        assert_eq!(normal.frames.row_data(21).unwrap().word, "E7FE");
+        assert!(normal.stop.contains("KO"));
+        let area = mixed(210);
+        let hit = area.frames.row_data(6).unwrap();
+        assert_eq!(hit.title, "落雷 电属性");
+        assert_eq!(hit.left.delta, -20);
+        assert!(
+            hit.left
+                .slots
+                .iter()
+                .all(|slot| slot.loss == 20 && slot.recent)
+        );
+        assert_eq!(area.frames.row_data(24).unwrap().right.hp, 0);
+        assert_eq!(session.deck, deck);
 
         let rival = deck
             .replacing(&session.catalog, exegp_compat::R, 16)

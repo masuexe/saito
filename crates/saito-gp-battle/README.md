@@ -29,8 +29,16 @@ The editor and custom CLI use `Battle::preview`. On field 0, two catalog
 Navis 200 can exchange charge shots, restore SP and reselect until KO or an
 unsupported socket attack. At least one ordinary slot must be populated. Both decks'
 ordinary sockets (1–9) must contain only empty slots or supported single-hit
-attacks (IDs 1–32, 40–45, 48, 55–57, 66–68, 85, 98–100). Other inputs
-fall back to `Battle::new` with its original limits. The editor's manual
+attacks (IDs 1–32, 40–45, 48, 55–57, 66–68, 85, 98–100).
+
+On field 0, 200 can also face 208, 209, 210, 211 or 239 on either side.
+Both R/L pairs must be empty and all ordinary attacks must be neutral.
+The [R17 captures](https://github.com/masuexe/rockmanexe-reverse/blob/d2c8f3f/docs/exegp/notes/round17-neutral-navis.md)
+cover two layouts. Each of these five Navis acts before 200. A miss still
+spends SP and adds gauge. A hit by 210 also damages every living program
+on the opponent's current path, including those that have acted.
+
+Other inputs fall back to `Battle::new` with its original limits. The editor's manual
 debugger continues to use the program trial rules.
 
 Each attack adds 5 to each gauge below 100. In a custom preview, call
@@ -160,3 +168,9 @@ With the [round 14 fixtures](https://github.com/masuexe/rockmanexe-reverse/blob/
 the mirror test checks all 24 transitions through frame 12660 against
 `docs/exegp/samples/round14/samples.json`. Normal CI tests use a synthetic
 catalog for all three seeds.
+
+The R17 check compares all 901 transitions in 40 fights with the opening
+decks, field and seed as the only simulation inputs. It reads
+`docs/exegp/samples/round17/samples.json` from the knowledge base. If
+`ROCKMANEXE_REVERSE_DIR` points to a separate checkout with R13/R14,
+set `SAITO_EXEGP_R17_SAMPLES` to the R17 JSON file in the main checkout.

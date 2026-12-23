@@ -135,6 +135,7 @@ fn field_damage(hp: u16, damage: u16) -> u16 {
 enum Attack {
     Program(Attempt),
     Socket { side: Side, tied: bool },
+    Navi { side: Side, tied: bool },
 }
 
 impl Turn {
@@ -525,20 +526,26 @@ impl Turn {
     ) -> Result<(Self, Impact, u8), PredictionError> {
         let (side, tied, regular) = match attack {
             Attack::Program(a) => (a.side, a.tied, Some(a)),
-            Attack::Socket { side, tied } => (side, tied, None),
+            Attack::Socket { side, tied } | Attack::Navi { side, tied } => (side, tied, None),
         };
         let unsupported = PredictionError::Battle(Error::UnsupportedChip(card.id));
         let before_accuracy = self.before_accuracy(card);
-        let program = match (self.mirror, card.id) {
-            (true, 36) => Some(Program::FixedRear),
-            (true, 85) => Some(Program::Navi),
+        let program = match attack {
+            Attack::Navi { .. } => mirror::navi_target(card),
+            _ if self.mirror && card.id == 36 => Some(Program::FixedRear),
+            _ if self.mirror && card.id == 85 => Some(Program::Navi),
             _ => card.program(),
         };
         if before_accuracy.is_none() && program.is_none() {
             return Err(unsupported);
         }
         let mut word = self.live.ok_or(PredictionError::MissingWord)?;
-        let mut draws = 1 + u8::from(tied);
+        let base = if matches!(attack, Attack::Navi { .. }) {
+            3
+        } else {
+            1
+        };
+        let mut draws = base + u8::from(tied);
         for _ in 0..draws {
             draw(&mut word);
         }

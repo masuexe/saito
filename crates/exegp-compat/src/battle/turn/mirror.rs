@@ -1,4 +1,4 @@
-//! Neutral 200/200 previews, including the R14 opening and R15 automatic Slot-In.
+//! Neutral previews. Only 200/200 supports Slot-In.
 use super::*;
 use crate::R;
 
@@ -51,31 +51,49 @@ fn supported_attack(card: &Chip) -> bool {
     ) == (85, 100, 20, 120, 0x805, 75)
 }
 
+// R17 measures these targets against 200. An effect word alone does
+// not establish the behavior of a different Navi.
+pub(super) fn navi_target(card: &Chip) -> Option<Program> {
+    match (
+        card.id,
+        card.hp,
+        card.sp,
+        card.ap,
+        card.effect_word,
+        card.accuracy,
+        card.defense,
+    ) {
+        (200, 500, 30, 50, 0x10, 97, 89) => Some(Program::Rear),
+        (210, 450, 160, 20, 0x4021, 82, 88) => Some(Program::All),
+        (208, 500, 30, 60, 0x2040, 85, 96)
+        | (209, 500, 40, 60, 0x1041, 84, 77)
+        | (211, 600, 10, 80, 0x3040, 82, 73)
+        | (239, 500, 50, 30, 0, 70, 75) => Some(Program::Navi),
+        _ => None,
+    }
+}
+
 impl Turn {
     /// A custom neutral preview can continue across turns only if every
-    /// regular slot uses a known attack. Sockets are checked on entry.
+    /// regular slot uses a known attack. Mixed pairs require neutral
+    /// programs and empty sockets on both sides.
     pub fn neutral_preview(
         catalog: &Catalog,
         decks: [Deck; 2],
         seed: u16,
     ) -> Result<Option<Self>, Error> {
-        let Some(navi) = catalog.get(200) else {
-            return Ok(None);
-        };
-        if (
-            navi.hp,
-            navi.sp,
-            navi.ap,
-            navi.effect_word,
-            navi.accuracy,
-            navi.defense,
-        ) != (500, 30, 50, 0x10, 97, 89)
+        let ids = decks.map(|deck| deck.slots()[0]);
+        let mixed = ids != [200; 2];
+        if !ids.contains(&200)
+            || ids
+                .iter()
+                .any(|&id| catalog.get(id).and_then(navi_target).is_none())
         {
             return Ok(None);
         }
         let mut has_program = false;
         for deck in &decks {
-            if deck.slots()[0] != 200 {
+            if mixed && deck.slots()[R..] != [0, 0] {
                 return Ok(None);
             }
             for &id in &deck.slots()[1..R] {
@@ -83,7 +101,10 @@ impl Turn {
                     continue;
                 }
                 has_program = true;
-                if !catalog.get(id).is_some_and(supported_attack) {
+                if !catalog
+                    .get(id)
+                    .is_some_and(|card| supported_attack(card) && (!mixed || card.element == 0))
+                {
                     return Ok(None);
                 }
             }
@@ -94,7 +115,7 @@ impl Turn {
         let mut turn = Self::for_stage(catalog, decks, seed, 0)?;
         turn.mirror = true;
         // Only custom decks may branch away from the captured KO routes.
-        turn.manual_slots = true;
+        turn.manual_slots = !mixed;
         Ok(Some(turn))
     }
 
@@ -239,7 +260,6 @@ impl Turn {
         &self,
         pending: [Option<Socket>; 2],
     ) -> Result<(Self, Side, Impact, u8), TurnError> {
-        let word = self.mirror_word()?;
         if pending[Side::Left as usize].is_some() && !self.manual_slots {
             return Err(TurnError::Unexpected(self.status()));
         }
@@ -250,6 +270,29 @@ impl Turn {
                 cards[i] = self.socket_attack(side, slot)?;
             }
         }
+        self.resolve_pair(cards, |side, tied| Attack::Socket { side, tied })
+    }
+
+    pub fn mirror_navi(&self, spent: [bool; 2]) -> Result<(Self, Side, Impact, u8), TurnError> {
+        if self.status() != Status::Complete {
+            return Err(TurnError::Unexpected(self.status()));
+        }
+        let cards = [Side::Left, Side::Right].map(|side| {
+            let id = self.battle.slots(side).unwrap()[0].id;
+            self.battle
+                .catalog
+                .get(id)
+                .filter(|_| !spent[side as usize])
+        });
+        self.resolve_pair(cards, |side, tied| Attack::Navi { side, tied })
+    }
+
+    fn resolve_pair(
+        &self,
+        cards: [Option<&Chip>; 2],
+        attack: impl FnOnce(Side, bool) -> Attack,
+    ) -> Result<(Self, Side, Impact, u8), TurnError> {
+        let word = self.mirror_word()?;
         let [left, right] = cards.map(|card| card.map(Record::from).unwrap_or_default());
         let (side, tied) = match initiative::compare(left, right, Some(word)) {
             Order::Only(side) => (side, false),
@@ -257,53 +300,12 @@ impl Turn {
             _ => return Err(TurnError::Unexpected(self.status())),
         };
         let card = cards[side as usize].ok_or(TurnError::Unexpected(self.status()))?;
-        let (next, impact, draws) = self
-            .resolve_attack(card, Attack::Socket { side, tied })
-            .map_err(|reason| match reason {
-                PredictionError::Battle(error) => TurnError::Battle(error),
-                _ => TurnError::Unexpected(self.status()),
-            })?;
+        let (next, impact, draws) =
+            self.resolve_attack(card, attack(side, tied))
+                .map_err(|reason| match reason {
+                    PredictionError::Battle(error) => TurnError::Battle(error),
+                    _ => TurnError::Unexpected(self.status()),
+                })?;
         Ok((next, side, impact, draws))
-    }
-
-    pub fn mirror_navi(&self, spent: [bool; 2]) -> Result<(Self, Side, u8), TurnError> {
-        let mut word = self.mirror_word()?;
-        if self.status() != Status::Complete {
-            return Err(TurnError::Unexpected(self.status()));
-        }
-        let card = self.battle.catalog.get(200).unwrap();
-        let [left, right] = spent.map(|used| {
-            if used {
-                Record::default()
-            } else {
-                Record::from(card)
-            }
-        });
-        let (side, tied) = match initiative::compare(left, right, Some(word)) {
-            Order::Only(side) => (side, false),
-            Order::First(side, reason) => (side, reason == Reason::Tie),
-            _ => return Err(TurnError::Unexpected(self.status())),
-        };
-        let draws = 3 + u8::from(tied);
-        for _ in 0..draws {
-            draw(&mut word);
-        }
-        let mut next = self.clone();
-        let foe = side.other();
-        if let Some(slot) = self.last_living(foe) {
-            let hp = self.chip_hp(foe, slot).unwrap().saturating_sub(card.ap);
-            next.battle
-                .apply(0, Input::ObserveChip(foe, slot, hp))
-                .map_err(TurnError::Battle)?;
-        }
-        next.battle
-            .resolve(0, side, Source::Slot(0))
-            .map_err(TurnError::Battle)?;
-        let victory = next.hp()[Side::Right as usize] == 0;
-        if victory {
-            draw(&mut word);
-        }
-        next.live = Some(word);
-        Ok((next, side, draws + u8::from(victory)))
     }
 }

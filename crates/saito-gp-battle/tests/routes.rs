@@ -275,3 +275,103 @@ fn a89j_mirror_matches_every_transition_through_ko() {
     }
     assert_eq!(battle.advance(), Err(Stop::KnockedOut(Side::Right)));
 }
+
+#[test]
+#[ignore = "requires local A89J and round 17 captures"]
+fn a89j_mixed_navis_match_through_first_ko() {
+    let cat = Catalog::read(&fs::read(env::var_os("SAITO_EXEGP_ROM").unwrap()).unwrap()).unwrap();
+    let path = env::var_os("SAITO_EXEGP_R17_SAMPLES")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            let root = env::var_os("ROCKMANEXE_REVERSE_DIR")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| {
+                    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../rockmanexe-reverse")
+                });
+            root.join("docs/exegp/samples/round17/samples.json")
+        });
+    let data: Value = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
+    let routes = data.as_array().unwrap();
+    let sparse = [1, 0, 7, 0, 0, 19, 23, 0, 0];
+    let dense = [4, 55, 40, 2, 16, 85, 17, 1, 5];
+    let openings = [
+        (0xe2ea, sparse),
+        (0x428d, sparse),
+        (0xa731, sparse),
+        (0x1b7d, dense),
+    ];
+    let mut count = 0;
+    let mut routes = routes.iter();
+    for (seed, grid) in openings {
+        let base = grid
+            .into_iter()
+            .enumerate()
+            .fold(Deck::default(), |deck, (i, id)| {
+                deck.replacing(&cat, i + 1, id).unwrap()
+            });
+        for [left, right] in [239, 208, 209, 210, 211]
+            .into_iter()
+            .flat_map(|id| [[200, id], [id, 200]])
+        {
+            let row = routes.next().unwrap();
+            assert_eq!(row["left"], left);
+            assert_eq!(row["right"], right);
+            assert_eq!(row["seed"], seed);
+            let decks = [left, right].map(|id| base.replacing(&cat, 0, id).unwrap());
+            let mut battle = Battle::preview(&cat, decks, seed, 0).unwrap();
+            let start = battle.state();
+            assert_eq!(row["initial"], start.word.unwrap());
+            assert_eq!(row["paths"], json!(start.paths));
+            for sample in row["events"].as_array().unwrap() {
+                let before = battle.state();
+                let e = battle.advance().unwrap();
+                assert_eq!(before, e.before);
+                assert_eq!(battle.state(), e.after);
+                let context = format!("{left}/{right} {seed:04X} frame {}", sample[0]);
+                let action = match e.action {
+                    Action::Program(a, _) => json!(record(a.side as usize, a.slot)),
+                    Action::Navi { side, hit } => {
+                        assert_eq!(
+                            hit,
+                            before.health.navis != e.after.health.navis,
+                            "{context}"
+                        );
+                        json!(record(side as usize, 0))
+                    }
+                    Action::Restore => json!("restore"),
+                    Action::Selection => json!(e.after.paths),
+                    _ => panic!("unexpected socket at {context}"),
+                };
+                let (hp, sp) = record_changes(&cat, &decks, e);
+                let mut word = before.word.unwrap();
+                for _ in 0..e.draws {
+                    word = word.wrapping_add(0x8d94).wrapping_mul(5).swap_bytes();
+                }
+                assert_eq!(word, e.after.word.unwrap(), "{context}");
+                assert_eq!(
+                    sample,
+                    &json!([
+                        sample[0],
+                        e.after.turn,
+                        action,
+                        word,
+                        e.after.health.navis,
+                        e.after.gauges,
+                        hp,
+                        sp
+                    ]),
+                    "{context}"
+                );
+                count += 1;
+            }
+            let loser = if battle.state().health.navis[0] == 0 {
+                Side::Left
+            } else {
+                Side::Right
+            };
+            assert_eq!(battle.advance(), Err(Stop::KnockedOut(loser)));
+        }
+    }
+    assert!(routes.next().is_none());
+    assert_eq!(count, 901);
+}

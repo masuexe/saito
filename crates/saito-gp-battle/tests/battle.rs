@@ -69,6 +69,7 @@ fn catalog_with_cannon(right_hp: u16, cannon_ap: u16) -> Catalog {
         (120, 80, 120, 80, 0xd0, 100, 0),
         (124, 20, 60, 300, 0xd0, 100, 0),
         (145, 120, 200, 0, 0x283, 100, 0),
+        (208, 500, 30, 60, 0x2040, 85, 96),
         (209, 500, 40, 60, 0x1041, 84, 77),
         (210, 450, 160, 20, 0x4021, 82, 88),
         (211, 600, 10, 80, 0x3040, 82, 73),
@@ -810,10 +811,23 @@ fn mirror_preview_keeps_unsupported_decks_on_program_trials() {
     let cat = catalog(500);
     let plain = Deck::default();
     let cannon = plain.replacing(&cat, 1, 1).unwrap();
+    let other = cannon.replacing(&cat, 0, 239).unwrap();
     for (left, right, field) in [
         (plain, plain, 0),
         (cannon, cannon, 1),
-        (cannon, cannon.replacing(&cat, 0, 239).unwrap(), 0),
+        (other, other, 0),
+        (other, cannon, 1),
+        (
+            other,
+            cannon.replacing(&cat, exegp_compat::R, 1).unwrap(),
+            0,
+        ),
+        (
+            cannon,
+            other.replacing(&cat, exegp_compat::L, 1).unwrap(),
+            0,
+        ),
+        (other, cannon.replacing(&cat, 3, 8).unwrap(), 0),
         (cannon, cannon.replacing(&cat, 2, 145).unwrap(), 0),
         (cannon, cannon.replacing(&cat, 3, 119).unwrap(), 0),
         (cannon, cannon.replacing(&cat, 6, 33).unwrap(), 0),
@@ -1270,4 +1284,56 @@ fn a_short_opponent_entry_disables_that_socket_even_with_full_sp() {
         e.next.mirror_entry(75, &[false; 12]).unwrap().unwrap().slot,
         Socket::R
     );
+}
+
+#[test]
+fn mixed_navis_act_before_200_and_spend_speed_even_on_a_miss() {
+    let cat = catalog(500);
+    let base = socket_deck(&cat, 0, 0);
+    for (id, damage, final_hp) in [
+        (239, 0, [310, 0]),
+        (208, 60, [0, 20]),
+        (209, 60, [130, 0]),
+        (210, 20, [270, 0]),
+        (211, 80, [0, 100]),
+    ] {
+        let rival = base.replacing(&cat, 0, id).unwrap();
+        let mut battle = Battle::preview(&cat, [base, rival], 0xe2ea, 0).unwrap();
+        for _ in 0..5 {
+            battle.advance().unwrap();
+        }
+        let e = battle.advance().unwrap();
+        assert_eq!(
+            e.action,
+            Action::Navi {
+                side: Side::Right,
+                hit: damage != 0
+            }
+        );
+        assert_eq!(e.draws, 4);
+        assert!(e.after.spent[1][0]);
+        assert_eq!(e.after.gauges, Some([30; 2]));
+        assert_eq!(e.after.health.navis[0], 370 - damage);
+        assert_eq!(
+            e.after.health.programs[0],
+            if id == 210 {
+                [40, 130, 210]
+            } else {
+                [60, 150, 230]
+            }
+        );
+        let mut result = battle.advance();
+        for _ in 0..30 {
+            if result.is_err() {
+                break;
+            }
+            result = battle.advance();
+        }
+        assert!(matches!(result, Err(Stop::KnockedOut(_))));
+        assert_eq!(battle.state().health.navis, final_hp);
+    }
+    let altered = catalog(501);
+    let rival = base.replacing(&altered, 0, 239).unwrap();
+    let battle = Battle::preview(&altered, [rival, base], 0xe2ea, 0).unwrap();
+    assert_eq!(battle.state().gauges, None);
 }
