@@ -1,6 +1,6 @@
 //! Neutral 200/200 previews, including the R14 opening and R15 automatic Slot-In.
 use super::*;
-use crate::{L, R};
+use crate::R;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(usize)]
@@ -93,6 +93,8 @@ impl Turn {
         }
         let mut turn = Self::for_stage(catalog, decks, seed, 0)?;
         turn.mirror = true;
+        // Only custom decks may branch away from the captured KO routes.
+        turn.manual_slots = true;
         Ok(Some(turn))
     }
 
@@ -148,71 +150,120 @@ impl Turn {
         Err(TurnError::Unexpected(self.status()))
     }
 
-    /// A failed gate only peeks at the first draw. Entry commits both.
-    /// Selection uses the record tag, even if the socket is already spent.
+    pub fn socket_available(&self, side: Side, slot: Socket) -> bool {
+        (side == Side::Right || self.manual_slots)
+            && !self.entered[side as usize][slot as usize - R]
+            && self
+                .battle
+                .slots(side)
+                .is_some_and(|slots| slots[slot as usize].id != 0)
+    }
+
+    /// A failed opponent gate only peeks at the first draw. Previously
+    /// registered sockets are excluded even if their entry ran short.
     pub fn mirror_entry(
         &self,
         gauge: u8,
         spent: &[bool; 12],
     ) -> Result<Option<SlotEntry>, TurnError> {
         let mut word = self.mirror_word()?;
-        let slots = self.battle.slots(Side::Right).unwrap();
-        let slot = if gauge >= 70 && slots[R].id != 0 {
+        let slot = if gauge >= 70 && self.socket_available(Side::Right, Socket::R) {
             Socket::R
-        } else if gauge >= 60 && slots[L].id != 0 {
+        } else if gauge >= 60 && self.socket_available(Side::Right, Socket::L) {
             Socket::L
         } else {
             return Ok(None);
         };
-        // R14 table at 08150EBC. Natural gauges reach 100 on action 20.
-        let cut = *[81, 84, 88, 91, 93, 95, 96, 97, 100]
-            .get(usize::from(gauge / 5 - 12))
-            .ok_or(TurnError::Unexpected(self.status()))?;
         if draw(&mut word) % 100 >= 50 {
             return Ok(None);
         }
+        self.slot_entry(Side::Right, slot, gauge, spent[slot as usize], word)
+            .map(Some)
+    }
+
+    /// Player requests at an action boundary skip the opponent's 50% gate.
+    pub fn player_entry(&self, gauge: u8, slot: Socket) -> Result<SlotEntry, TurnError> {
+        if gauge < 5 || !self.socket_available(Side::Left, slot) {
+            return Err(TurnError::Unexpected(self.status()));
+        }
+        self.slot_entry(Side::Left, slot, gauge, false, self.mirror_word()?)
+    }
+
+    fn slot_entry(
+        &self,
+        side: Side,
+        slot: Socket,
+        gauge: u8,
+        spent: bool,
+        mut word: u16,
+    ) -> Result<SlotEntry, TurnError> {
+        // A89J 08150EBC, verified for every natural gauge in R16.
+        const CUT: [u16; 21] = [
+            0, 10, 20, 22, 25, 30, 38, 48, 59, 67, 73, 77, 81, 84, 88, 91, 93, 95, 96, 97, 100,
+        ];
+        let cut = *CUT
+            .get(usize::from(gauge / 5))
+            .ok_or(TurnError::Unexpected(self.status()))?;
         let outcome = if draw(&mut word) % 100 >= cut {
             SlotOutcome::Short
-        } else if spent[slot as usize] || self.socket_attack(slot)?.is_none() {
+        } else if spent || self.socket_attack(side, slot)?.is_none() {
             SlotOutcome::Unavailable
         } else {
             SlotOutcome::Insert
         };
         let mut next = self.clone();
+        next.entered[side as usize][slot as usize - R] = true;
         next.live = Some(word);
-        Ok(Some(SlotEntry {
+        Ok(SlotEntry {
             next,
             slot,
             outcome,
-        }))
+        })
     }
 
-    // Reject unsupported effects before committing the entry draws, but
-    // only if the selected record can actually attack.
-    fn socket_attack(&self, slot: Socket) -> Result<Option<&Chip>, TurnError> {
-        let record = &self.battle.slots(Side::Right).unwrap()[slot as usize];
+    fn socket_attack(&self, side: Side, slot: Socket) -> Result<Option<&Chip>, TurnError> {
+        let record = &self.battle.slots(side).unwrap()[slot as usize];
         let unsupported = TurnError::Battle(Error::UnsupportedChip(record.id));
         let chip = self.battle.catalog.get(record.id).ok_or(unsupported)?;
         if record.hp == 0 || chip.sp == 0 {
             return Ok(None);
         }
-        supported_attack(chip)
-            .then_some(Some(chip))
-            .ok_or(unsupported)
+        if !supported_attack(chip) {
+            return Err(unsupported);
+        }
+        Ok(Some(chip))
     }
 
-    /// External action, never consumes one of the three paired attempts.
-    pub fn mirror_insert(&self, slot: Socket) -> Result<(Self, Impact, u8), TurnError> {
-        self.mirror_word()?;
-        let chip = self.socket_attack(slot)?.ok_or_else(|| {
-            let id = self.battle.slots(Side::Right).unwrap()[slot as usize].id;
-            TurnError::Battle(Error::UnsupportedChip(id))
-        })?;
-        self.resolve_attack(chip, None)
+    /// Both entries are checked before comparing the inserted attacks.
+    pub fn mirror_insert(
+        &self,
+        pending: [Option<Socket>; 2],
+    ) -> Result<(Self, Side, Impact, u8), TurnError> {
+        let word = self.mirror_word()?;
+        if pending[Side::Left as usize].is_some() && !self.manual_slots {
+            return Err(TurnError::Unexpected(self.status()));
+        }
+        let mut cards = [None; 2];
+        for side in [Side::Left, Side::Right] {
+            let i = side as usize;
+            if let Some(slot) = pending[i] {
+                cards[i] = self.socket_attack(side, slot)?;
+            }
+        }
+        let [left, right] = cards.map(|card| card.map(Record::from).unwrap_or_default());
+        let (side, tied) = match initiative::compare(left, right, Some(word)) {
+            Order::Only(side) => (side, false),
+            Order::First(side, reason) => (side, reason == Reason::Tie),
+            _ => return Err(TurnError::Unexpected(self.status())),
+        };
+        let card = cards[side as usize].ok_or(TurnError::Unexpected(self.status()))?;
+        let (next, impact, draws) = self
+            .resolve_attack(card, Attack::Socket { side, tied })
             .map_err(|reason| match reason {
                 PredictionError::Battle(error) => TurnError::Battle(error),
                 _ => TurnError::Unexpected(self.status()),
-            })
+            })?;
+        Ok((next, side, impact, draws))
     }
 
     pub fn mirror_navi(&self, spent: [bool; 2]) -> Result<(Self, Side, u8), TurnError> {

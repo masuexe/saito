@@ -680,6 +680,27 @@ fn r14_only_accepts_verified_openings_and_requires_full_events() {
 }
 
 #[test]
+fn fixed_ko_examples_reject_manual_entries_without_changing_the_replay() {
+    let cat = catalog(500);
+    for seed in [0xe2ea, 0x1b7d, 0x6a51] {
+        let mut battle = Battle::mirror(&cat, seed).unwrap();
+        battle.advance().unwrap();
+        let mut control = battle.clone();
+        let before = battle.state();
+        assert_eq!(before.gauges, Some([5, 5]));
+        for slot in [Socket::R, Socket::L] {
+            assert!(!battle.can_press(slot));
+            assert!(battle.press(slot).is_err());
+            assert_eq!(battle.state(), before);
+        }
+        assert_eq!(battle.advance(), control.advance());
+        let (turn, _) = exegp_compat::battle::turn::Turn::mirror_opening(&cat, seed).unwrap();
+        assert!(turn.player_entry(100, Socket::R).is_err());
+        assert!(turn.mirror_insert([Some(Socket::R), None]).is_err());
+    }
+}
+
+#[test]
 fn r14_slot_entry_resume_and_lethal_damage() {
     let cat = catalog(500);
     for (seed, actions, hp, word, insert) in [
@@ -691,7 +712,12 @@ fn r14_slot_entry_resume_and_lethal_damage() {
         let mut events = vec![];
         while let Ok(e) = battle.advance() {
             assert!(events.len() < 24);
-            if let Action::SlotIn { slot, outcome } = e.action {
+            if let Action::SlotIn {
+                slot,
+                outcome,
+                side: Side::Right,
+            } = e.action
+            {
                 assert_eq!(slot, Socket::L);
                 assert_eq!(
                     outcome,
@@ -711,6 +737,7 @@ fn r14_slot_entry_resume_and_lethal_damage() {
                     assert!(matches!(
                         next.action,
                         Action::SlotAttack {
+                            side: Side::Right,
                             slot: Socket::L,
                             chip: 1,
                             impact: Impact::NaviOnly
@@ -838,7 +865,7 @@ fn empty_opponent_l_socket_rejects_explicit_insertion() {
         .unwrap()
         .unwrap();
     assert!(matches!(
-        turn.mirror_insert(Socket::L),
+        turn.mirror_insert([None, Some(Socket::L)]),
         Err(TurnError::Battle(Error::UnsupportedChip(0)))
     ));
 }
@@ -986,6 +1013,7 @@ fn r15_blind_openings_trigger_immediately_after_third_selection() {
         assert_eq!(
             entry.action,
             Action::SlotIn {
+                side: Side::Right,
                 slot,
                 outcome: SlotOutcome::Insert
             }
@@ -1040,6 +1068,7 @@ fn inserted_attacks_damage_the_path_without_spending_a_pair_and_can_end_battle()
         assert_eq!(
             entry.action,
             Action::SlotIn {
+                side: Side::Right,
                 slot: Socket::R,
                 outcome: SlotOutcome::Insert
             }
@@ -1085,6 +1114,7 @@ fn short_entry_resumes_and_missed_socket_stays_spent_across_restoration() {
             assert_eq!(
                 entry.action,
                 Action::SlotIn {
+                    side: Side::Right,
                     slot: Socket::L,
                     outcome: SlotOutcome::Short
                 }
@@ -1102,6 +1132,7 @@ fn short_entry_resumes_and_missed_socket_stays_spent_across_restoration() {
             assert_eq!(
                 next.action,
                 Action::SlotAttack {
+                    side: Side::Right,
                     slot: Socket::L,
                     chip: 1,
                     impact: Impact::Miss
@@ -1148,4 +1179,95 @@ fn full_gauges_reach_100_and_use_the_last_slot_in_cutoff() {
         let entry = turn.mirror_entry(gauge, &[false; 12]).unwrap().unwrap();
         assert_eq!((entry.outcome, entry.next.word()), (outcome, Some(0xe41f)));
     }
+}
+
+#[test]
+fn player_press_is_one_draw_and_can_interrupt_the_last_charge_shot() {
+    let cat = catalog(500);
+    let decks = [socket_deck(&cat, 4, 9), socket_deck(&cat, 0, 0)];
+    let mut b = Battle::preview(&cat, decks, 0xe2ea, 0).unwrap();
+    let start = b.state();
+    assert!(b.press(Socket::R).is_err());
+    assert_eq!(b.state(), start);
+    b.advance().unwrap();
+    let mut short = b.clone();
+    let e = short.press(Socket::R).unwrap();
+    assert_eq!(
+        e.action,
+        Action::SlotIn {
+            side: Side::Left,
+            slot: Socket::R,
+            outcome: SlotOutcome::Short
+        }
+    );
+    assert_eq!(
+        (e.draws, e.after.word, e.after.gauges),
+        (1, Some(0xe533), Some([0, 5]))
+    );
+    let next = short.advance().unwrap();
+    assert_eq!(next.after.word, Some(0x1534));
+    assert!(!next.after.spent[0][exegp_compat::R]);
+    assert!(!short.can_press(Socket::R));
+    assert!(short.can_press(Socket::L));
+    for _ in 1..23 {
+        b.advance().unwrap();
+    }
+    assert_eq!(b.state().word, Some(0x175c));
+    for slot in [Socket::R, Socket::L] {
+        let mut branch = b.clone();
+        let e = branch.press(slot).unwrap();
+        assert_eq!(
+            (e.draws, e.after.word, e.after.gauges),
+            (1, Some(0xb038), Some([0, 75]))
+        );
+        let ko = branch.advance().unwrap();
+        assert!(matches!(ko.action,Action::SlotAttack{side:Side::Left,slot:s,..} if s==slot));
+        assert_eq!(
+            (ko.after.word, ko.after.health.navis, ko.after.gauges),
+            (Some(0xe8b0), [170, 0], Some([5, 80]))
+        );
+        assert!(ko.after.spent[0][slot as usize]);
+        assert_eq!(branch.advance(), Err(Stop::KnockedOut(Side::Right)));
+    }
+    assert_eq!(b.advance().unwrap().after.health.navis, [120, 20]);
+}
+
+#[test]
+fn simultaneous_entries_compare_both_sockets_before_resuming() {
+    use exegp_compat::battle::turn::Turn;
+    let cat = catalog(500);
+    for (l, r, first, word) in [
+        (4, 16, Side::Left, 0x3dde),
+        (16, 4, Side::Right, 0x3dde),
+        (4, 4, Side::Right, 0x3af9),
+    ] {
+        let decks = [socket_deck(&cat, l, 9), socket_deck(&cat, r, 1)];
+        let turn = Turn::neutral_preview(&cat, decks, 0x4c1c).unwrap().unwrap();
+        assert_eq!(turn.word(), Some(2));
+        let player = turn.player_entry(100, Socket::R).unwrap();
+        assert_eq!(player.next.word(), Some(0xeec3));
+        let opponent = player.next.mirror_entry(75, &[false; 12]).unwrap().unwrap();
+        assert_eq!(opponent.next.word(), Some(0x0545));
+        assert!(!opponent.next.socket_available(Side::Right, Socket::R));
+        let (next, side, _, _) = opponent.next.mirror_insert([Some(Socket::R); 2]).unwrap();
+        assert_eq!((side, next.word()), (first, Some(word)));
+    }
+}
+
+#[test]
+fn a_short_opponent_entry_disables_that_socket_even_with_full_sp() {
+    use exegp_compat::battle::turn::Turn;
+    let cat = catalog(500);
+    let deck = socket_deck(&cat, 16, 1);
+    let turn = Turn::neutral_preview(&cat, [deck; 2], 0x7d8f)
+        .unwrap()
+        .unwrap();
+    let e = turn.mirror_entry(60, &[false; 12]).unwrap().unwrap();
+    assert_eq!(e.outcome, SlotOutcome::Short);
+    assert!(!e.next.socket_available(Side::Right, Socket::L));
+    assert!(e.next.mirror_entry(60, &[false; 12]).unwrap().is_none());
+    assert_eq!(
+        e.next.mirror_entry(75, &[false; 12]).unwrap().unwrap().slot,
+        Socket::R
+    );
 }

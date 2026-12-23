@@ -1,7 +1,7 @@
 # Battle Chip GP simulation
 
 `saito-gp-battle` simulates Japanese A89J program battles and the measured
-round 13–15 turn transitions. The host supplies an [immutable catalog and two physical decks](../exegp-compat/README.md).
+round 13–16 turn transitions. The host supplies an [immutable catalog and two physical decks](../exegp-compat/README.md).
 The library runs entirely in Rust and performs no file I/O. It has no window,
 emulator, SRAM or Saito profile dependency.
 
@@ -33,19 +33,30 @@ attacks (IDs 1–32, 40–45, 48, 55–57, 66–68, 85, 98–100). Other inputs
 fall back to `Battle::new` with its original limits. The editor's manual
 debugger continues to use the program trial rules.
 
-The automatic opponent Slot-In check runs after each action and each
-selection. Each attack adds 5 to each gauge below 100. At gauge 70 or higher a populated R takes priority. Otherwise a
-populated L is eligible from 60. A failed check preserves the RNG word.
-Entry consumes two draws and resets only the opponent gauge. The next event
-is an extra attack if the check succeeds and the chosen socket has HP and SP.
-Short entries and unavailable sockets resume the pending action or turn end.
-There is no retry on the other socket. Even a miss spends the socket for
-the rest of the battle.
+Each attack adds 5 to each gauge below 100. In a custom preview, call
+`Battle::can_press(Socket::R)` or `Battle::can_press(Socket::L)` after a
+regular program or Navi action. Use `press(slot)` to register the chosen
+socket in that window. The returned entry event consumes one draw and
+resets the player's gauge. This API models decisions at action boundaries.
+It does not simulate the frame-by-frame button polling of the original.
+
+`advance()` checks the opponent after selections, actions and player entries.
+At gauge 70 or higher an eligible R takes priority. Otherwise an eligible L
+can enter from 60. A failed check preserves the word. An opponent entry
+consumes two draws and resets the opponent gauge. When both attacks are
+pending they use the same initiative comparison as a program pair.
+
+A socket must be populated and unregistered to enter. Each side registers
+a given socket at most once per battle, including short entries. HP and SP
+only determine whether the selected attack can run. A miss spends SP.
+For frame numbers and probe conditions see the
+[R16 captures](https://github.com/masuexe/rockmanexe-reverse/blob/7bc8b4b/docs/exegp/notes/round16-player-slot-in.md).
 
 Inserted attacks use the same supported single-hit effects as ordinary slots.
 They can damage pending chips or end the battle without consuming a program
-pair. If the chosen attack is unsupported, `Stop::SlotIn { chip }` leaves the
-pre-entry word, HP, SP and gauges unchanged.
+pair. An unsupported opponent attack returns `Stop::SlotIn { chip }`.
+For an unsupported player attack, `press` returns a `TurnError`. Both leave
+the pre-entry word, HP, SP and gauges unchanged.
 
 The [R15 captures](https://github.com/masuexe/rockmanexe-reverse/blob/211f5ac/docs/exegp/notes/round15-slot-in.md)
 show that chip 85 leaves all program HP intact. The empty-socket mirror
@@ -60,8 +71,8 @@ Chip 36 remains restricted to the measured R14 example.
 Both Navis are 200. The two decks differ. The Rust engine computes events from
 selection through the lethal hit, including SP restoration, gauge changes and
 the extra KO draw. The same automatic selection rules choose L (record 22)
-for the two successful insertions below. Manual Slot-In and post-KO
-handling remain outside the preview.
+for the two successful insertions below. These fixed examples disable player input.
+The preview ends on KO.
 
 | Seed | Actions | Opponent Slot-In | Final HP | Final word |
 |---|---|---|---|---|

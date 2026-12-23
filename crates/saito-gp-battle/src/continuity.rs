@@ -64,7 +64,9 @@ pub(super) fn verified_turns(catalog: &Catalog, decks: [Deck; 2], seed: u16, sta
 pub(super) enum Phase {
     Programs,
     Charge,
-    Insert(Socket),
+    AfterAttack,
+    PlayerReady(Socket),
+    Insert([Option<Socket>; 2]),
     Field,
     Restore,
     Select,
@@ -75,10 +77,12 @@ pub(super) enum Phase {
 pub enum Action {
     Program(Attempt, Impact),
     SlotIn {
+        side: Side,
         slot: Socket,
         outcome: SlotOutcome,
     },
     SlotAttack {
+        side: Side,
         slot: Socket,
         chip: u8,
         impact: Impact,
@@ -136,7 +140,9 @@ impl Battle {
                 };
                 (Action::Selection, 8)
             }
-            Phase::Insert(_) | Phase::End => return Err(Stop::SelectionLimit),
+            Phase::AfterAttack | Phase::PlayerReady(_) | Phase::Insert(_) | Phase::End => {
+                return Err(Stop::SelectionLimit);
+            }
         };
         Ok(Event {
             action,

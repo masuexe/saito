@@ -6,7 +6,7 @@ use super::{
     inspector::{load_opponent, slot_row, trial::STAGES},
 };
 use saito_gp_battle::{
-    Action, Battle, Deck, Error, Event, Impact, PredictionError, Side, SlotOutcome, Stop,
+    Action, Battle, Deck, Error, Event, Impact, PredictionError, Side, SlotOutcome, Socket, Stop,
     poison_decks,
 };
 use slint::{ComponentHandle, Image, ModelRc, Rgb8Pixel, SharedPixelBuffer, VecModel};
@@ -48,6 +48,7 @@ enum Scenario {
 #[derive(Clone)]
 struct Setup {
     scenario: Scenario,
+    presses: Vec<(usize, Socket)>,
     rival: Option<(Deck, String)>,
     seed: u16,
     stage: u8,
@@ -57,6 +58,7 @@ impl Default for Setup {
     fn default() -> Self {
         Self {
             scenario: Scenario::Custom,
+            presses: Vec::new(),
             rival: None,
             seed: 0xe2ea,
             stage: 0,
@@ -109,7 +111,7 @@ fn frame(s: &Session, battle: &Battle, last: Option<Event>) -> PreviewFrame {
     let actor = match action {
         Some(Action::Program(a, _)) => Some(a.side),
         Some(Action::Navi { side, .. }) => Some(side),
-        Some(Action::SlotAttack { .. }) => Some(Side::Right),
+        Some(Action::SlotAttack { side, .. }) => Some(side),
         _ => None,
     };
     // Fall back as a pair so the two sides always use the same visual scale.
@@ -173,6 +175,8 @@ fn frame(s: &Session, battle: &Battle, last: Option<Event>) -> PreviewFrame {
     };
     let mut view = PreviewFrame {
         turn: state.turn as i32,
+        can_r: battle.can_press(Socket::R),
+        can_l: battle.can_press(Socket::L),
         contact: motion.contact as i32,
         left: fighter(Side::Left),
         right: fighter(Side::Right),
@@ -227,9 +231,12 @@ fn frame(s: &Session, battle: &Battle, last: Option<Event>) -> PreviewFrame {
             impact,
             format!("{}  /  {:02}", team(a.side), a.slot),
         ),
-        Some(Action::SlotAttack { slot, chip, impact }) => {
-            show_chip(chip, impact, format!("对手  /  {slot:?} 槽"))
-        }
+        Some(Action::SlotAttack {
+            side,
+            slot,
+            chip,
+            impact,
+        }) => show_chip(chip, impact, format!("{}  /  {slot:?} 槽", team(side))),
         Some(Action::Navi { side, hit }) => {
             let card = &s.cards[&battle.decks()[side as usize].slots()[0]];
             view.actor = format!("{}  /  {}", team(side), card.name).into();
@@ -250,15 +257,16 @@ fn frame(s: &Session, battle: &Battle, last: Option<Event>) -> PreviewFrame {
                 .into()
             };
         }
-        Some(Action::SlotIn { slot, outcome }) => {
-            view.actor = format!("对手  /  {slot:?} 槽").into();
+        Some(Action::SlotIn {
+            side,
+            slot,
+            outcome,
+        }) => {
+            view.actor = format!("{}  /  {slot:?} 槽", team(side)).into();
             view.title = "Slot-In".into();
             view.detail = match outcome {
                 SlotOutcome::Insert => format!("插入 {slot:?} 槽芯片"),
-                SlotOutcome::Short if state.spent.iter().all(|side| side[0]) => {
-                    "未插入，回合结束".into()
-                }
-                SlotOutcome::Short => "未插入，继续本回合".into(),
+                SlotOutcome::Short => "本次未插入攻击".into(),
                 SlotOutcome::Unavailable => "槽位已用或失效，未发动攻击".into(),
             }
             .into();
@@ -311,16 +319,34 @@ impl Setup {
         };
         let mut battle = battle.map_err(|e| format!("构筑无法预览  {e:?}"))?;
         let mut frames = vec![frame(s, &battle, None)];
+        let mut presses = self.presses.iter().copied().peekable();
         let stop = loop {
+            if let Some((_, slot)) = presses.next_if(|(at, _)| *at == frames.len() - 1) {
+                let event = battle.press(slot).map_err(|err| match err {
+                    saito_gp_battle::TurnError::Battle(Error::UnsupportedChip(chip)) => {
+                        format!("{}的插入效果待验证", s.cards[&chip].name)
+                    }
+                    _ => format!("当前无法插入 {slot:?} 槽"),
+                })?;
+                frames.push(frame(s, &battle, Some(event)));
+                continue;
+            }
             match battle.advance() {
                 Ok(e) => frames.push(frame(s, &battle, Some(e))),
                 Err(reason) => break reason,
             }
         };
+        if presses.next().is_some() {
+            return Err("已超出可插入的步骤".into());
+        }
         let empty = frames.len() == 1;
         Ok(PreviewData {
             frames: ModelRc::new(VecModel::from(frames)),
             ticks: motion::TICKS as i32,
+            has_sockets: self.scenario == Scenario::Custom
+                && battle.state().gauges.is_some()
+                && s.deck.slots()[exegp_compat::R..].iter().any(|&id| id != 0),
+            manual: !self.presses.is_empty(),
             seed: format!("{seed:04X}").into(),
             field: STAGES[stage as usize].into(),
             opponent: name.into(),
@@ -333,7 +359,26 @@ impl Setup {
 
     fn configure(&mut self, s: &Session, op: PreviewOp, text: &str) -> Result<PreviewData, String> {
         let mut next = self.clone();
+        if !matches!(op, PreviewOp::PressR | PreviewOp::PressL) {
+            next.presses.clear();
+        }
         match op {
+            PreviewOp::ClearPresses => {}
+            PreviewOp::PressR | PreviewOp::PressL => {
+                if self.scenario != Scenario::Custom {
+                    return Err("请切换到当前构筑".into());
+                }
+                let at = text.parse::<usize>().map_err(|_| "步骤无效")?;
+                next.presses.retain(|&(step, _)| step < at);
+                next.presses.push((
+                    at,
+                    if op == PreviewOp::PressR {
+                        Socket::R
+                    } else {
+                        Socket::L
+                    },
+                ));
+            }
             PreviewOp::Open => next = Self::default(),
             PreviewOp::Demo => next.scenario = Scenario::Poison,
             PreviewOp::Custom => next.scenario = Scenario::Custom,
@@ -537,6 +582,49 @@ mod tests {
         assert_eq!(frame(24).left.delta, -10);
         assert_eq!(frame(25).title, "蓄力射击");
         assert_eq!(frame(30).word, "2A3C");
+    }
+
+    #[test]
+    #[ignore = "local A89J"]
+    fn manual_slot_rebuilds_the_suffix_and_can_be_cleared() {
+        let rom = fs::read(env::var_os("SAITO_EXEGP_ROM").unwrap()).unwrap();
+        let cat = Catalog::read(&rom).unwrap();
+        let deck = [
+            (1, 1),
+            (3, 7),
+            (6, 19),
+            (7, 23),
+            (exegp_compat::R, 4),
+            (exegp_compat::L, 9),
+        ]
+        .into_iter()
+        .fold(Deck::default(), |d, (i, id)| {
+            d.replacing(&cat, i, id).unwrap()
+        });
+        let session = Session::new(cat, Draft::untitled(), deck, &rom);
+        let mut setup = Setup::default();
+        let manual = setup.configure(&session, PreviewOp::PressR, "22").unwrap();
+        let frame = |n| manual.frames.row_data(n).unwrap();
+        assert!(manual.manual && manual.has_sockets && frame(22).can_r);
+        assert_eq!(frame(22).word, "5B07");
+        assert_eq!(frame(23).word, "078B");
+        assert_eq!(frame(24).word, "9BE9");
+        assert!(frame(24).left.acting);
+        assert_eq!(frame(24).right.hp, 40);
+        assert_eq!(frame(27).word, "544F");
+        assert!(setup.configure(&session, PreviewOp::PressL, "23").is_err());
+        assert_eq!(setup.presses, [(22, Socket::R)]);
+        let rewind = setup.configure(&session, PreviewOp::PressL, "1").unwrap();
+        assert_eq!(setup.presses, [(1, Socket::L)]);
+        let resumed = rewind.frames.row_data(3).unwrap();
+        assert_eq!(resumed.word, "1534");
+        assert!(resumed.can_r && !resumed.can_l);
+        let cleared = setup
+            .configure(&session, PreviewOp::ClearPresses, "")
+            .unwrap();
+        assert!(!cleared.manual);
+        assert_eq!(cleared.frames.row_count(), 31);
+        assert_eq!(session.deck, deck);
     }
 
     #[test]
