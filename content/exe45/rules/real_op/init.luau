@@ -382,7 +382,9 @@ function real_op.round_start(side: number)
         end
         s.draw = rest
     end
-    s.cursor = 0
+    -- BR4J: Real Operation opens with the cursor on the center slot (slot 1),
+    -- falling back to slot 0 if fewer than two chips were dealt.
+    s.cursor = if s.slot_2 ~= nil then 1 else 0
     s.shuffling = false
     s.shuffle_ticks = 0
     clear_pa(s)
@@ -438,8 +440,10 @@ function real_op.fight_tick(side: number)
         clear_pa(s)
         s.shuffling = false
         s.shuffle_ticks = 0
-        s.cursor = 0
-        if not battle.practice_catalog(side) then
+        if battle.practice_catalog(side) then
+            s.cursor = 0
+        else
+            s.cursor = if s.slot_2 ~= nil then 1 else 0
             snap_cursor(s)
         end
     end

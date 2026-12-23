@@ -3328,10 +3328,10 @@ mod tests {
         }
         let original = b.real_op_hud;
         real_op_step(&mut live, &mut b, keys::R);
-        // The viewer moves on the first repeat tick of a held direction.
+        // The viewer opens on center slot 1 and moves to slot 2 on the first repeat tick of RIGHT.
         real_op_step(&mut live, &mut b, keys::RIGHT);
         real_op_step(&mut live, &mut b, keys::RIGHT);
-        assert!(matches!(b.tactics.as_ref().unwrap().sides[0].phase, TacticsPhase::ChipInfo { slot: 1, .. }));
+        assert!(matches!(b.tactics.as_ref().unwrap().sides[0].phase, TacticsPhase::ChipInfo { slot: 2, .. }));
         let delta = content.defs.chip_by_key("deltaray").unwrap();
         live.set_chip_catalog(Some(ChipCatalog { chips: vec![delta], cursor: 0, advance: CatalogAdvance::Keep }), &mut b);
         assert_eq!(b.real_op_hud[0].unwrap().slots, [Some(delta), None, None]);
@@ -3356,10 +3356,16 @@ mod tests {
         real_op_step(&mut live, &mut b, keys::A);
         let hud = b.real_op_hud[0].unwrap();
         assert_eq!(hud.deck_remaining, 29);
-        assert_eq!(hud.slots[0], Some(live.set().folders()[0].chips[3].id));
+        assert_eq!(hud.slots[1], Some(live.set().folders()[0].chips[3].id));
         assert_eq!(b.gauge_for(0), CustomGauge::FULL);
         live.set_training(options, &mut b);
         real_op_step(&mut live, &mut b, 0);
+        for _ in 0..180 {
+            if !b.is_dimmed() {
+                break;
+            }
+            real_op_step(&mut live, &mut b, 0);
+        }
         real_op_step(&mut live, &mut b, keys::B);
         assert!(b.gauge_for(0) < CustomGauge::FULL);
     }

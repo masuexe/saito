@@ -672,7 +672,11 @@ impl Battle {
         hud.shuffling = false;
         hud.pa_mode = false;
         hud.pa_count = 0;
-        let first = hud.slots.iter().position(Option::is_some);
+        let first = if practice.catalog.is_none() && hud.slots[1].is_some() {
+            Some(1)
+        } else {
+            hud.slots.iter().position(Option::is_some)
+        };
         hud.cursor = first.unwrap_or(0) as u8;
         if let Some(tactics) = &mut self.tactics
             && let TacticsPhase::ChipInfo { return_to_target, .. } = tactics.sides[local].phase

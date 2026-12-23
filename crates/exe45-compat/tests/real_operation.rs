@@ -192,7 +192,7 @@ fn enters_real_operation_fighting_with_three_slots_and_gauge_rates() {
 
     let hud0 = b.real_op_hud[0].expect("left RealOpHud");
     assert!(hud0.slots.iter().all(|s| s.is_some()), "all 3 bottom slots dealt");
-    assert_eq!(hud0.cursor, 0);
+    assert_eq!(hud0.cursor, 1);
     assert_eq!(hud0.deck_remaining, 30);
     assert!(!hud0.shuffling);
     assert!(!hud0.pa_mode);
@@ -257,8 +257,12 @@ fn cursor_confirm_refill_shuffle_and_stances() {
     let mut b = start_battle(&guarded, 11);
     advance_to_fight(&mut b);
 
-    // Move cursor right -> 1, left -> 0, left -> wraps to 2.
+    // Starts at center slot (1): move right -> 2, left -> 1, left -> 0, left -> wraps to 2.
+    assert_eq!(b.real_op_hud[0].unwrap().cursor, 1);
     step(&mut b, keys::RIGHT, 0);
+    assert_eq!(b.real_op_hud[0].unwrap().cursor, 2);
+    step(&mut b, 0, 0);
+    step(&mut b, keys::LEFT, 0);
     assert_eq!(b.real_op_hud[0].unwrap().cursor, 1);
     step(&mut b, 0, 0);
     step(&mut b, keys::LEFT, 0);
@@ -1408,14 +1412,14 @@ fn tactics_chip_info_run_message_two_player_chain_and_rollback_determinism() {
         assert_eq!(b.tactics.as_ref().unwrap().sides[1].phase, TacticsPhase::Target);
         step(b, 0, 0);
 
-        // Side 0 presses R -> ChipInfo viewer, cycles RIGHT/LEFT, exits with R.
+        // Side 0 presses R -> ChipInfo viewer (opens on center slot 1), cycles RIGHT to slot 2, exits with R.
         step(b, keys::R, 0);
-        assert!(matches!(b.tactics.as_ref().unwrap().sides[0].phase, TacticsPhase::ChipInfo { slot: 0, return_to_target: true }));
+        assert!(matches!(b.tactics.as_ref().unwrap().sides[0].phase, TacticsPhase::ChipInfo { slot: 1, return_to_target: true }));
         step(b, 0, 0);
         for _ in 0..4 {
             step(b, keys::RIGHT, 0);
         }
-        assert!(matches!(b.tactics.as_ref().unwrap().sides[0].phase, TacticsPhase::ChipInfo { slot: 1, return_to_target: true }));
+        assert!(matches!(b.tactics.as_ref().unwrap().sides[0].phase, TacticsPhase::ChipInfo { slot: 2, return_to_target: true }));
         step(b, 0, 0);
         step(b, keys::R, 0);
         assert_eq!(b.tactics.as_ref().unwrap().sides[0].phase, TacticsPhase::Target);
@@ -1597,7 +1601,7 @@ fn starter_folder_can_form_giga_cannon_without_spending_atk_plus_as_a_boost() {
     let plus = b.content.defs.chip_by_key("atk-10").unwrap();
     let result = b.content.defs.chip_by_key("gigacan1").unwrap();
     assert_eq!(b.real_op_hud[0].unwrap().slots, [Some(cannon), Some(cannon), Some(plus)]);
-    for key in [keys::SELECT, keys::LEFT, keys::A, keys::RIGHT, keys::A, keys::RIGHT, keys::A] {
+    for key in [keys::SELECT, keys::RIGHT, keys::A, keys::RIGHT, keys::A, keys::RIGHT, keys::A] {
         step(&mut b, key, 0);
         step(&mut b, 0, 0);
     }
@@ -1643,8 +1647,8 @@ fn consecutive_boosts_replace_each_other_and_previews_do_not_consume_them() {
     use saito_battle::kinds::player::next_chip_bonus;
     let mut b = start_battle(STARTER_FOLDER_TOML, 739);
     advance_to_fight(&mut b);
-    // Normal A on the starter folder's third slot activates Atk+10.
-    step(&mut b, keys::LEFT, 0);
+    // Normal A on the starter folder's third slot (right of starting center slot 1) activates Atk+10.
+    step(&mut b, keys::RIGHT, 0);
     step(&mut b, keys::A, 0);
     for _ in 0..60 {
         if b.sides[0].special_attack_bonus != 0 {

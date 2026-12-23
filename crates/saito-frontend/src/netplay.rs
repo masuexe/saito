@@ -2019,12 +2019,12 @@ mod tests {
         for player in &mut players {
             player.frame();
             assert!(player.takes_pointer());
-            player.point(event(Moved, 120.0));
+            player.point(event(Moved, 40.0));
         }
         step(&mut players);
-        // Both hover the middle slot. One clicks it, the other clicks the right slot.
-        for (player, x) in players.iter_mut().zip([120.0, 200.0]) {
-            assert_eq!(player.last_effective_buttons(), keys::RIGHT);
+        // Both hover the left slot (from starting center slot 1). One clicks it, the other clicks the middle slot.
+        for (player, x) in players.iter_mut().zip([40.0, 120.0]) {
+            assert_eq!(player.last_effective_buttons(), keys::LEFT);
             player.point(event(Down, x));
             player.point(event(Up, x));
         }
@@ -2035,7 +2035,7 @@ mod tests {
         for player in &players {
             for (side, hand) in player.battle().real_op_hud.iter().enumerate() {
                 let hand = hand.unwrap();
-                assert_eq!(hand.cursor, side as u8 + 1);
+                assert_eq!(hand.cursor, side as u8);
                 assert_eq!(hand.deck_remaining, before[side].unwrap().deck_remaining - 1);
             }
         }

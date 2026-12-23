@@ -1725,7 +1725,7 @@ mod tests {
         for delay in [0, 3] {
             let mut p = operation_player(delay);
             wait_for_tactics(&mut p, TacticsPhase::Target);
-            assert_eq!(p.battle().real_op_hud[0].unwrap().cursor, 0);
+            assert_eq!(p.battle().real_op_hud[0].unwrap().cursor, 1);
 
             // In 320x200 (CENTER origin = (40, 20)), slot `s` card occupies x = 40 + s * 80 .. +80, y = 28..164.
             let card_slots = |p: &mut Player| {
@@ -1735,22 +1735,28 @@ mod tests {
                     .collect::<Vec<_>>()
             };
 
-            // Click slot 1 directly from Target (while cursor is on slot 0): every rendered
-            // ChipInfo frame must already show slot 1 — never flashing slot 0 first.
-            click(&mut p, 160.0, 192.0);
+            // Click slot 0 directly from Target (while cursor is on center slot 1): every rendered
+            // ChipInfo frame must already show slot 0 — never flashing slot 1 first.
+            click(&mut p, 80.0, 192.0);
             let mut saw_chip_info = false;
             for _ in 0..40 {
                 assert!(p.tick(0));
                 if matches!(p.local_tactics().map(|s| s.phase), Some(TacticsPhase::ChipInfo { .. })) {
                     saw_chip_info = true;
-                    assert_eq!(card_slots(&mut p), [1], "must not flash slot 0 before landing on slot 1");
+                    assert_eq!(card_slots(&mut p), [0], "must not flash slot 1 before landing on slot 0");
                 }
-                if p.local_tactics().is_some_and(|s| s.phase == TacticsPhase::ChipInfo { slot: 1, return_to_target: true }) {
+                if p.local_tactics().is_some_and(|s| s.phase == TacticsPhase::ChipInfo { slot: 0, return_to_target: true }) {
                     break;
                 }
             }
             assert!(saw_chip_info);
-            assert_eq!(p.local_tactics().unwrap().phase, TacticsPhase::ChipInfo { slot: 1, return_to_target: true });
+            assert_eq!(p.local_tactics().unwrap().phase, TacticsPhase::ChipInfo { slot: 0, return_to_target: true });
+            p.frame();
+
+            // Move to slot 1 via its right arrow so we can test both arrows on slot 1.
+            let right_arrow = arrow_hit(&mut p, 1).expect("right arrow on slot 0");
+            click(&mut p, (right_arrow.x + right_arrow.w / 2) as f32, (right_arrow.y + right_arrow.h / 2) as f32);
+            wait_for_tactics(&mut p, TacticsPhase::ChipInfo { slot: 1, return_to_target: true });
             p.frame();
 
             // Clicking inside the cartridge card itself (outside the arrows) shows arrow cursor and does not close.
@@ -2561,8 +2567,8 @@ mod tests {
         let mut p = operation_bar(0);
         let event = |kind, x| PointerEvent { kind, button: PointerButton::Primary, x, y: 192.0 };
         let before = p.battle().real_op_hud[0].unwrap();
-        assert_eq!(before.cursor, 0);
-        for (x, slot) in [(200.0, 2), (199.9, 1), (40.0, 0)] {
+        assert_eq!(before.cursor, 1);
+        for (x, slot) in [(40.0, 0), (200.0, 2), (199.9, 1)] {
             p.point(event(Moved, x));
             assert!(p.tick(0));
             assert_eq!(p.last_effective_buttons(), keys::LEFT);
@@ -2586,7 +2592,7 @@ mod tests {
             assert!(p.tick(0));
             assert_eq!(p.last_effective_buttons(), 0);
         }
-        assert_eq!(p.battle().real_op_hud[0].unwrap().cursor, 2);
+        assert_eq!(p.battle().real_op_hud[0].unwrap().cursor, 0);
     }
 
     #[test]
@@ -2606,7 +2612,7 @@ mod tests {
         p.point(event(Up, 240.0));
         p.point(event(Moved, 80.0));
         assert!(p.tick(0));
-        assert_eq!(p.last_effective_buttons(), keys::LEFT | keys::A);
+        assert_eq!(p.last_effective_buttons(), keys::RIGHT | keys::A);
         assert_eq!(p.battle().real_op_hud[0].unwrap().cursor, 2);
     }
 
@@ -2617,27 +2623,27 @@ mod tests {
         let mut p = operation_bar(3);
         let event = |kind, x| PointerEvent { kind, button: PointerButton::Primary, x, y: 192.0 };
         let before = p.battle().real_op_hud[0].unwrap();
-        p.point(event(Moved, 160.0));
+        p.point(event(Moved, 240.0));
         assert!(p.tick(0));
         assert_eq!(p.last_effective_buttons(), keys::RIGHT);
         assert!(p.takes_pointer());
+        p.point(event(Moved, 160.0));
         p.point(event(Moved, 80.0));
-        p.point(event(Moved, 240.0));
         for _ in 0..3 {
             assert!(p.tick(0));
             assert_eq!(p.last_effective_buttons(), 0);
         }
-        assert_eq!(p.battle().real_op_hud[0].unwrap().cursor, 1);
+        assert_eq!(p.battle().real_op_hud[0].unwrap().cursor, 2);
         assert!(p.tick(0));
         assert_eq!(p.last_effective_buttons(), keys::RIGHT);
-        p.point(event(Down, 240.0));
+        p.point(event(Down, 80.0));
         assert!(p.tick(0));
-        p.point(event(Up, 240.0));
+        p.point(event(Up, 80.0));
         for _ in 0..2 {
             assert!(p.tick(0));
             assert_eq!(p.last_effective_buttons(), 0);
         }
-        assert_eq!(p.battle().real_op_hud[0].unwrap().cursor, 2);
+        assert_eq!(p.battle().real_op_hud[0].unwrap().cursor, 0);
         assert!(p.tick(0));
         assert_eq!(p.last_effective_buttons(), keys::A);
         for _ in 0..3 {
@@ -2645,7 +2651,7 @@ mod tests {
             assert_eq!(p.last_effective_buttons(), 0);
         }
         let after = p.battle().real_op_hud[0].unwrap();
-        assert_eq!(after.cursor, 2);
+        assert_eq!(after.cursor, 0);
         assert_eq!(after.deck_remaining, before.deck_remaining - 1);
     }
 
