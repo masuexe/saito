@@ -78,6 +78,8 @@ export type State = {
     stance: number,
     pending_req: number,
     charge_armed: boolean,
+    auto_charge_cooldown: number,
+    auto_charge_held: boolean,
     ai_wait: number,
     attack_stuck: number,
     burst_mode: number,
@@ -109,6 +111,8 @@ real_op.state = {
     stance = "u8",
     pending_req = "u8",
     charge_armed = "bool",
+    auto_charge_cooldown = "u8",
+    auto_charge_held = "bool",
     ai_wait = "u16",
     attack_stuck = "u8",
     burst_mode = "u8",
@@ -409,6 +413,8 @@ function real_op.round_start(side: number)
     s.stance = 0
     s.pending_req = 0
     s.charge_armed = false
+    s.auto_charge_cooldown = 0
+    s.auto_charge_held = false
     s.ai_wait = 12
     s.attack_stuck = 0
     s.burst_mode = 0
@@ -443,6 +449,8 @@ function real_op.interrupted(navi: Object)
     ai.cancel_stance_charge(side)
     s.stance = 0
     s.charge_armed = false
+    s.auto_charge_cooldown = 0
+    s.auto_charge_held = false
     -- BR4J 0x08024D34 -> 0x080284BC (clears 0x0003E000) & 0x08024D38 -> 0x08028664 (clears 0x00000100).
     s.pending_req = 0
     s.attack_pending = false
@@ -475,6 +483,8 @@ local function freeze_side(side: number, s: State)
     s.stance = 0
     s.pending_req = 0
     s.charge_armed = false
+    s.auto_charge_cooldown = 0
+    s.auto_charge_held = false
     s.attack_pending = false
     s.attack_stuck = 0
     s.place_busy = false
@@ -515,7 +525,7 @@ function real_op.fight_tick(side: number)
     if frozen then
         freeze_side(side, s)
     else
-        ai.tick_charge(side, s.stance, s.charge_armed)
+        ai.tick_charge(side, s :: any)
     end
 
     -- 1. Advance this side's operation gauge (BR4J 0x0801F9FC), scaling by FstGauge/SloGauge.
@@ -633,6 +643,16 @@ function real_op.fight_tick(side: number)
                         -- A moving navi may not dispatch the queued chip until a later tick.
                         ai.cancel_stance_charge(side)
                         s.charge_armed = false
+                        -- Saito Auto Charge rule: using a Battle Chip stops an active Auto Charge
+                        -- continuation immediately, requiring a manual L/R press after the chip.
+                        if s.auto_charge_held then
+                            s.stance = 0
+                            s.auto_charge_held = false
+                            s.auto_charge_cooldown = 0
+                            s.pending_req = bit32.band(s.pending_req, bit32.bnot(REQ_LR_ALL))
+                            s.attack_pending = false
+                            s.attack_stuck = 0
+                        end
                         -- BR4J 0x08024DC0: chip record +0x16 bit 0 requires threshold but deducts 0 gauge.
                         if (chip :: any).real_op_free ~= true then
                             add_gauge(side, -cost)
@@ -662,6 +682,8 @@ local function consume_requests(side: number, s: State)
         req = bit32.band(req, bit32.bnot(REQ_R))
         if s.stance ~= 1 then
             s.stance = 1
+            s.auto_charge_held = false
+            s.auto_charge_cooldown = 0
             ai.cancel_stance_charge(side)
             s.attack_stuck = 0
             s.attack_pending = false
@@ -681,6 +703,8 @@ local function consume_requests(side: number, s: State)
         req = bit32.band(req, bit32.bnot(REQ_L))
         if s.stance ~= 2 then
             s.stance = 2
+            s.auto_charge_held = false
+            s.auto_charge_cooldown = 0
             ai.cancel_stance_charge(side)
             s.attack_stuck = 0
             s.attack_pending = false
@@ -706,6 +730,8 @@ local function consume_requests(side: number, s: State)
         end
         -- BR4J 0x080250A4 -> 0x080284BC: clears L/R stance and all L/R request bits.
         s.stance = 0
+        s.auto_charge_held = false
+        s.auto_charge_cooldown = 0
         ai.cancel_stance_charge(side)
         s.attack_stuck = 0
         s.attack_pending = false
