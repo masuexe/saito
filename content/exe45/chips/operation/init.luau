@@ -18,12 +18,13 @@ local function command(id: string): Action
             local s = operation.of(user.alliance)
             if id == "marking" then
                 s.mark_ticks = 600
+                operation.reset_marking_sub(s)
             else
                 s.mode = user.attack_chip
                 s.mode_ticks = 360
-                if id == "finalgun" then
-                    s.gun_ticks = operation.GUN_CHARGE
-                end
+                s.mode_sub = 0
+                s.mode_timed = id ~= "finalgun"
+                s.gun_ticks = if id == "finalgun" then operation.GUN_CHARGE else 0
             end
         end,
     }
@@ -73,9 +74,21 @@ end
 
 -- Both freeze actions use a copy of the user's sprite. Wait for that
 -- actor to restore the user and release its holder before undimming.
-local function animated(id: string, tick: (Object) -> ()): (Object) -> ()
+local function animated(
+    id: string,
+    tick: (Object) -> (),
+    opts: {
+        init_anim: number?,
+        layer_stepping: FormOverlayStepping?,
+        skip_knightman_layer: boolean?,
+    }?
+): (Object) -> ()
     local actor = glow.make {
         id = id .. "/actor",
+        init_anim = if opts then opts.init_anim else nil,
+        layer_stepping = if opts then opts.layer_stepping else nil,
+        skip_knightman_layer = if opts then opts.skip_knightman_layer else nil,
+        no_junkman_shadow = true,
         act = function(me: Object)
             if me.phase_init == 0 then
                 dimming.hide_user_sparing(glow.navi_of(me, id))
@@ -100,9 +113,20 @@ local function animated(id: string, tick: (Object) -> ()): (Object) -> ()
     end
 end
 
+-- BR4J 0x0800C39E -> 0x0800C3BD[NaviStats +0x23]: per-navi all-black silhouette palette index.
+local BLACK_PALETTE: { number } = {
+    1, 2, 1, 2, 2, 1, 2, 2, 1, 2, 2, 1, 2, 1, 1, 2, 1, 1, 2, 1, 1, 2, 1,
+}
+
 local function black_weapon(me: Object)
-    -- The two countdowns at 0x08091004 and 0x08091040 include zero.
-    me.sprite.white = me.timer <= 60 and bit32.band(60 - me.timer, 2) ~= 0
+    -- BR4J 0x08091004..0x0809103E: 61-tick countdown (60..=0), toggling between the
+    -- navi's normal palette (`0x0800C9BC`) and its black silhouette palette (`0x0800C39E`)
+    -- whenever bit 1 of the remaining count (`timer & 2`) is set, then 31-tick hold (`30..=0`).
+    local navi = glow.navi_of(me, "blackweapon")
+    if me.timer <= 60 then
+        local black = BLACK_PALETTE[attachment.navi_index(me) + 1] or 1
+        me.sprite.palette = if bit32.band(60 - me.timer, 2) ~= 0 then black else navi.sprite.palette
+    end
     me.timer += 1
     if me.timer < 92 then
         return
@@ -116,17 +140,23 @@ local function black_weapon(me: Object)
     glow.done(me)
 end
 
--- 0x080911AC/0x08091224: fire on tick 1 of each five-tick shot,
--- then wait for the eight-tick counter to underflow.
+-- BR4J 0x080910E8 / 0x080911AC / 0x08091224: init tick stays in anim 0x0A,
+-- then 12 shots of 14 ticks each (5 ticks in anim 0x12 firing on tick 1 with
+-- muzzle flash cleared after tick 4, then 9-tick cooldown).
 local shot = asset.sound("buster-shot")
 local function barrage(me: Object)
-    if me.timer >= 12 * 14 then
+    if me.timer == 0 then
+        me.timer = 1
+        return
+    end
+    local b = me.timer - 1
+    if b >= 12 * 14 then
         (me.state :: { held: Object? }).held = nil
         glow.back(me)
         glow.done(me)
         return
     end
-    local t = me.timer % 14
+    local t = b % 14
     if t == 0 then
         me:set_animation(0x12)
     elseif t == 1 then
@@ -286,7 +316,9 @@ return {
         hit_param = 0,
         lockout = 0,
         flags = { "dimming", "library" },
-        dimming = controller("blackweapon", animated("blackweapon", black_weapon)),
+        dimming = controller("blackweapon", animated("blackweapon", black_weapon, {
+            layer_stepping = "while_dimmed",
+        })),
         auto_battle = { class = "into_reach", range = "ahead_then_column" },
     } :: Chip,
     finalgun = {
@@ -306,7 +338,7 @@ return {
     finalgunshot = {
         codes = {},
         element = "null",
-        family = "null",
+        family = "summon",
         class = "special",
         rarity = 0,
         mb = 6,
@@ -315,7 +347,10 @@ return {
         lockout = 0,
         flags = { "dimming", "has_damage" },
         real_op_direct = true,
-        dimming = controller("finalgunshot", animated("finalgunshot", barrage)),
+        dimming = controller("finalgunshot", animated("finalgunshot", barrage, {
+            init_anim = 0x0A,
+            skip_knightman_layer = true,
+        })),
         auto_battle = { class = "at_once" },
     } :: Chip,
 }

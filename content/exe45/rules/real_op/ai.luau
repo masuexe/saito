@@ -299,7 +299,7 @@ function ai.tick_charge(side: number, stance: number)
     if active and op.mode == chips.finalgun then
         delay = operation.GUN_CHARGE
         ticks = delay - op.gun_ticks
-    elseif active and op.mode == nil and action ~= nil and navi:next_chip() == nil then
+    elseif active and op.mode == nil and op.mark_ticks == 0 and action ~= nil and navi:next_chip() == nil then
         delay = skills.command(side, action).ticks
         ticks = math.min(delay, navi.charge_counter + 1)
     end
@@ -489,27 +489,47 @@ end
 
 -- BR4J 0x08027BBC..0x08027F50. These actions use a fresh attack
 -- block and leave the confirmed hand and its queued bonuses alone.
+-- None of the four modes gate on `s.ai_wait`; movement pacing uses
+-- `GetCommandPause` passed as `StartController3Move` end lag.
 local function run_mode(side: number, navi: Object, s: State, mode: Chip)
     local op = operation.of(side)
-    if mode == chips.finalgun and op.gun_ticks == 0 then
-        operation.cancel(op)
-        clear_charge(navi)
-        navi:load_chip_attack(chips.finalgunshot)
-        navi:start_chip_attack(chips.finalgunshot, 2)
-        return
-    end
-    if s.ai_wait > 0 then
-        s.ai_wait -= 1
+    if mode == chips.finalgun then
+        if op.gun_ticks == 0 then
+            operation.cancel(op)
+            clear_charge(navi)
+            navi:load_chip_attack(chips.finalgunshot)
+            navi:start_chip_attack(chips.finalgunshot, 2)
+            return
+        end
+        -- BR4J 0x08027EF8: draw `GetCommandPause` first, try 1 panel backward
+        -- using `gPanelTestWords` (`step_condition`), else random vertical neighbor
+        -- excluding `ENEMY_ATTACK[side]` (`0x08027F5C`), moving with `lag`.
+        local req, forbid = panels.step_condition(navi)
+        local lag = command_pause(navi)
+        local back_x = navi.panel_x - panels.enemy_direction(navi)
+        if field.valid(back_x, navi.panel_y) and field.check(back_x, navi.panel_y, req, forbid) then
+            if navi:can_move() then
+                jump.start(navi, back_x, navi.panel_y, lag)
+            end
+            return
+        end
+        local side_idx = bit32.band(navi.alliance, 1)
+        local v_forbid = bit32.bor(forbid, ENEMY_ATTACK[side_idx])
+        local cand_y: { number } = {}
+        for _, d in OFFSETS_VERTICAL do
+            local ny = navi.panel_y + d[2]
+            if field.valid(navi.panel_x, ny) and field.check(navi.panel_x, ny, req, v_forbid) then
+                cand_y[#cand_y + 1] = ny
+            end
+        end
+        if #cand_y > 0 and navi:can_move() then
+            local pick = (battle.rng_positive() % #cand_y) + 1
+            jump.start(navi, navi.panel_x, cand_y[pick], lag)
+        end
         return
     end
     local _, target = tactics_of(side, s)
     if target == nil then
-        return
-    end
-    if mode == chips.finalgun then
-        if step_toward(navi, s, navi.panel_x - panels.enemy_direction(navi), navi.panel_y) or dodge_vertical(navi, s) then
-            s.ai_wait += 12
-        end
         return
     end
 
@@ -604,20 +624,83 @@ local function column_owned_count(col: number, side: number): number
     return n
 end
 
--- Marking (0x080B85A8) seeks a forward step when the entire next column is owned,
--- then the opponent's row, and fires the bound command when aligned.
-local function mark(side: number, navi: Object, s: State, action: string?)
+-- BR4J 0x080B85A8..0x080B8676 (`MarkingIdle`):
+-- - State 0 (`0x080B85A8`): advance forward if the full next column is owned and
+--   the panel ahead passes `gPanelTestWords` (`step_condition`); else if aligned
+--   with the opposing navi's row, invoke `OperatedCommand([op-state + 0x7])`,
+--   which in Real Operation (flag `0x1E30` clear, `+0x7 == 0`) dispatches to
+--   `gCommandRoutinesKind0` = `gCommandNothing` (no attack/shot); else step 1
+--   panel vertically toward the opponent's row, or enter state 4 if blocked.
+-- - State 4 (`0x080B8626`): pick a random walkable vertical neighbor via
+--   `step_condition` (or stay on current panel), start move with lag 0, enter state 8.
+-- - State 8 (`0x080B8658`): pause `GetCommandPause(navi) + 1` ticks, then return to state 0.
+local function mark(side: number, navi: Object, op: operation.State)
+    if op.mark_sub == 8 then
+        if not op.mark_wait_init then
+            op.mark_wait = command_pause(navi)
+            op.mark_wait_init = true
+        end
+        op.mark_wait -= 1
+        if op.mark_wait < 0 then
+            op.mark_sub = 0
+            op.mark_wait_init = false
+        end
+        return
+    end
+
+    local req, forbid = panels.step_condition(navi)
+
+    if op.mark_sub == 4 then
+        local cand_y: { number } = {}
+        for _, d in OFFSETS_VERTICAL do
+            local ny = navi.panel_y + d[2]
+            if field.valid(navi.panel_x, ny) and field.check(navi.panel_x, ny, req, forbid) then
+                cand_y[#cand_y + 1] = ny
+            end
+        end
+        local ty = navi.panel_y
+        if #cand_y > 0 then
+            ty = cand_y[(battle.rng_positive() % #cand_y) + 1]
+        end
+        op.mark_sub = 8
+        op.mark_wait_init = false
+        if navi:can_move() then
+            jump.start(navi, navi.panel_x, ty, 0)
+        end
+        return
+    end
+
+    local next_x = navi.panel_x + panels.enemy_direction(navi)
+    if column_owned_count(next_x, navi.alliance) >= 3
+        and field.valid(next_x, navi.panel_y)
+        and field.check(next_x, navi.panel_y, req, forbid)
+    then
+        op.mark_sub = 8
+        op.mark_wait_init = false
+        if navi:can_move() then
+            jump.start(navi, next_x, navi.panel_y, 0)
+        end
+        return
+    end
+
     local enemy = battle.player(1 - side)
     if enemy == nil then
         return
     end
-    local next_x = navi.panel_x + panels.enemy_direction(navi)
-    if column_owned_count(next_x, navi.alliance) >= 3 and step_toward(navi, s, next_x, navi.panel_y) then
-        s.ai_wait += 12
-    elseif navi.panel_y == enemy.panel_y then
-        fire(side, navi, s, action or "buster")
-    elseif step_toward(navi, s, navi.panel_x, enemy.panel_y) then
-        s.ai_wait += 12
+    if navi.panel_y == enemy.panel_y then
+        -- BR4J 0x080B85E8: OperatedCommand(0) -> gCommandNothing (no shot, 0 gauge).
+        return
+    end
+    local dy = if enemy.panel_y > navi.panel_y then 1 else -1
+    local ny = navi.panel_y + dy
+    if field.valid(navi.panel_x, ny) and field.check(navi.panel_x, ny, req, forbid) then
+        op.mark_sub = 8
+        op.mark_wait_init = false
+        if navi:can_move() then
+            jump.start(navi, navi.panel_x, ny, 0)
+        end
+    else
+        op.mark_sub = 4
     end
 end
 
@@ -636,6 +719,7 @@ function ai.controller(side: number, navi: Object, s: State): "nothing" | "chip"
     end
     if chip ~= nil then
         clear_charge(navi)
+        operation.reset_marking_sub(op)
         s.attack_pending = false
         if not navi:chips_enabled() then
             return "nothing"
@@ -694,6 +778,13 @@ function ai.controller(side: number, navi: Object, s: State): "nothing" | "chip"
     -- Clear any stale chip placement state once hand is empty.
     clear_place_state(s)
 
+    -- 2. Marking (BR4J 0x08024FF4 behaviour 0): takes priority over PA mode and R/L stance.
+    if op.mark_ticks > 0 then
+        clear_charge(navi)
+        mark(side, navi, op)
+        return "nothing"
+    end
+
     -- Stance identifies the active button for the HUD, independent of its binding.
     local action = binding(side, s.stance)
     if action ~= nil then
@@ -713,11 +804,6 @@ function ai.controller(side: number, navi: Object, s: State): "nothing" | "chip"
     -- Wait countdown between steps / attack bursts (`0x08028082` / `0x080283AE`).
     if s.ai_wait > 0 then
         s.ai_wait -= 1
-        return "nothing"
-    end
-
-    if op.mark_ticks > 0 then
-        mark(side, navi, s, action)
         return "nothing"
     end
 

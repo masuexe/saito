@@ -5,6 +5,7 @@ local skills = require("@self/skills")
 local junk = require("@self/junk")
 local cloud = require("@self/cloud")
 local idle = require("./objects/idle_layers")
+local real_op = require("./rules/real_op")
 
 -- BR4J 0800E938: these three navis wear actor 57 on top of their body.
 -- The chip summon of Bass instead uses a second animation bank on 08-19.
@@ -58,6 +59,7 @@ for key, row in roster do
         sprite = asset.sprite(if key == "bass" then "bass-navi" else key),
         element = row.element,
         post_init = if key == "thunderman" then cloud.spawn elseif key == "junkman" then junk.init else nil,
+        interrupted = real_op.interrupted,
         forms = if n == 0 then {} else nil,
         buster_bonus = 0,
         move_lag = { 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4 },

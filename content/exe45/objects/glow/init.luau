@@ -29,6 +29,14 @@ export type Spec = {
     id: string,
     -- Its action, each tick (its user's row of 0x080CD034): ends with `glow.back` and `glow.done`.
     act: (me: Object) -> (),
+    -- Optional initial animation index (default 0).
+    init_anim: number?,
+    -- Optional stepping mode for the worn copy layer (e.g. BlackWeapon's `0x08090FCC`).
+    layer_stepping: FormOverlayStepping?,
+    -- Skip `EquipNaviCopyLayer` for KnightMan (`0x0809115A` in FinalGunShot).
+    skip_knightman_layer: boolean?,
+    -- Suppress ground shadow for JunkMan (`0x08090F72` / `0x08091112`).
+    no_junkman_shadow: boolean?,
 }
 
 export type Glow = {
@@ -89,15 +97,18 @@ function glow.make(spec: Spec): Glow
         end
         local sprite = me.sprite
         looks.load_like(sprite, navi)
-        sprite.shadow = "ground"
+        local navi_id = battle.navi(me.alliance).navi.id
+        sprite.shadow = if spec.no_junkman_shadow and navi_id == "junkman" then "hidden" else "ground"
         me.visible = true
         local p = navi.pos
         me.pos = Vec3.new(p.x, p.y, p.z)
         -- 0x0800BFFE: the navi's palette (the one it wears).
         sprite.palette = navi.sprite.palette
         sprite:set_flip(bit32.bxor(me.alliance, me.flip))
-        layers.equip_copy(me)
-        me.anim, me.anim_loaded = 0, 0xFF
+        if not (spec.skip_knightman_layer and navi_id == "knightman") then
+            layers.equip_copy(me, spec.layer_stepping)
+        end
+        me.anim, me.anim_loaded = spec.init_anim or 0, 0xFF
         me:set_lifecycle("update")
         tick(me)
     end
