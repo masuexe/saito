@@ -49,7 +49,7 @@ pub enum Order {
 // High nibble of record +0x08. Fire beats wood, wood beats electric,
 // electric beats water, and water beats fire. All four beat neutral.
 fn advantage(a: u8, b: u8) -> bool {
-    matches!((a, b), (1..=4, 0) | (1, 3) | (3, 4) | (4, 2) | (2, 1))
+    matches!((a, b), (1..=4, 0)) || super::hits_weakness(a, b)
 }
 
 /// The first pair in the measured setup uses the word left by the eight

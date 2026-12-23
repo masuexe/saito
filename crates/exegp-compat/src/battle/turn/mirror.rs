@@ -51,7 +51,7 @@ fn supported_attack(card: &Chip) -> bool {
     ) == (85, 100, 20, 120, 0x805, 75)
 }
 
-// R17 measures these targets against 200. An effect word alone does
+// R17 and R18 measure these targets. An effect word alone does
 // not establish the behavior of a different Navi.
 pub(super) fn navi_target(card: &Chip) -> Option<Program> {
     match (
@@ -75,25 +75,29 @@ pub(super) fn navi_target(card: &Chip) -> Option<Program> {
 
 impl Turn {
     /// A custom neutral preview can continue across turns only if every
-    /// regular slot uses a known attack. Mixed pairs require neutral
-    /// programs and empty sockets on both sides.
+    /// regular slot uses a known attack. Outside 200/200 both decks
+    /// require neutral programs and empty sockets.
     pub fn neutral_preview(
         catalog: &Catalog,
         decks: [Deck; 2],
         seed: u16,
     ) -> Result<Option<Self>, Error> {
-        let ids = decks.map(|deck| deck.slots()[0]);
-        let mixed = ids != [200; 2];
-        if !ids.contains(&200)
-            || ids
-                .iter()
-                .any(|&id| catalog.get(id).and_then(navi_target).is_none())
+        let mut ids = decks.map(|deck| deck.slots()[0]);
+        ids.sort_unstable();
+        let rockman_mirror = ids == [200; 2];
+        // Pair coverage is symmetric. Sorting here leaves the actual sides intact.
+        if !matches!(
+            ids,
+            [200, _] | [208, 209..=211] | [209 | 210, 211] | [239, 239]
+        ) || ids
+            .iter()
+            .any(|&id| catalog.get(id).and_then(navi_target).is_none())
         {
             return Ok(None);
         }
         let mut has_program = false;
         for deck in &decks {
-            if mixed && deck.slots()[R..] != [0, 0] {
+            if !rockman_mirror && deck.slots()[R..] != [0, 0] {
                 return Ok(None);
             }
             for &id in &deck.slots()[1..R] {
@@ -101,10 +105,9 @@ impl Turn {
                     continue;
                 }
                 has_program = true;
-                if !catalog
-                    .get(id)
-                    .is_some_and(|card| supported_attack(card) && (!mixed || card.element == 0))
-                {
+                if !catalog.get(id).is_some_and(|card| {
+                    supported_attack(card) && (rockman_mirror || card.element == 0)
+                }) {
                     return Ok(None);
                 }
             }
@@ -115,7 +118,7 @@ impl Turn {
         let mut turn = Self::for_stage(catalog, decks, seed, 0)?;
         turn.mirror = true;
         // Only custom decks may branch away from the captured KO routes.
-        turn.manual_slots = !mixed;
+        turn.manual_slots = rockman_mirror;
         Ok(Some(turn))
     }
 

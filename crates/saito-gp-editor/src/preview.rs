@@ -251,8 +251,15 @@ fn frame(s: &Session, battle: &Battle, last: Option<Event>) -> PreviewFrame {
             view.detail = if !hit {
                 "攻击未命中".into()
             } else {
+                let element = ids.map(|id| s.catalog.get(id).unwrap().element);
+                let i = side as usize;
+                let label = if exegp_compat::battle::hits_weakness(element[i], element[1 - i]) {
+                    "属性克制"
+                } else {
+                    "命中"
+                };
                 format!(
-                    "命中  ·  对方 HP −{}",
+                    "{label}  ·  对方 HP −{}",
                     -(view.left.delta + view.right.delta)
                 )
                 .into()
@@ -529,6 +536,36 @@ mod tests {
                 .stop
                 .contains("待验证")
         );
+    }
+
+    #[test]
+    #[ignore = "local A89J"]
+    fn elemental_preview_distinguishes_weakness_from_speed() {
+        let rom = fs::read(env::var_os("SAITO_EXEGP_ROM").unwrap()).unwrap();
+        let cat = Catalog::read(&rom).unwrap();
+        let deck = [(0, 208), (1, 1), (3, 7), (6, 19), (7, 23)]
+            .into_iter()
+            .fold(Deck::default(), |deck, (slot, id)| {
+                deck.replacing(&cat, slot, id).unwrap()
+            });
+        let session = Session::new(cat, Draft::untitled(), deck, &rom);
+        for (id, detail) in [
+            (209, "属性克制  ·  对方 HP −100"),
+            (211, "命中  ·  对方 HP −60"),
+        ] {
+            let setup = Setup {
+                rival: Some((
+                    deck.replacing(&session.catalog, 0, id).unwrap(),
+                    "Navi".into(),
+                )),
+                ..Setup::default()
+            };
+            let data = setup.view(&session).unwrap();
+            let hit = data.frames.row_data(6).unwrap();
+            assert_eq!(hit.title, "冰霜塔 水属性");
+            assert_eq!(hit.detail, detail);
+            assert!(data.stop.contains("KO"));
+        }
     }
 
     #[test]

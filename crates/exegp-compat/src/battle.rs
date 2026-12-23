@@ -171,6 +171,20 @@ impl crate::Chip {
     }
 }
 
+/// A89J element IDs that grant bonus damage. An elemental attack can
+/// have initiative over neutral without receiving this bonus.
+pub fn hits_weakness(attack: u8, defender: u8) -> bool {
+    matches!((attack, defender), (1, 3) | (2, 1) | (3, 4) | (4, 2))
+}
+
+fn scaled_damage(amount: u32, scale: u32) -> u32 {
+    if scale == 10 {
+        amount
+    } else {
+        (amount / 10 * scale).div_ceil(10) * 10
+    }
+}
+
 fn effect(chip: &crate::Chip) -> Result<Effect, Error> {
     let (id, ap) = (chip.id, chip.ap);
     if let Some(program) = chip.program() {
@@ -398,11 +412,7 @@ impl Battle {
         let before = self.hp;
         let target = match effect(chip)? {
             Effect::Damage(amount) => {
-                let amount = if scale == 10 {
-                    amount
-                } else {
-                    (amount / 10 * scale).div_ceil(10) * 10
-                };
+                let amount = scaled_damage(amount, scale);
                 let target = actor.other();
                 self.set_hp(
                     target,

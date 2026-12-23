@@ -257,10 +257,7 @@ impl Turn {
             let e = self.battle.catalog.get(action.chip).unwrap().element;
             let same = e != 0 && e == self.navi(action.side).0;
             let field = matches!((e, stage), (1, 3) | (4, 2 | 4));
-            let weakness = matches!(
-                (e, self.navi(action.side.other()).0),
-                (1, 3) | (2, 1) | (3, 4) | (4, 2)
-            );
+            let weakness = super::hits_weakness(e, self.navi(action.side.other()).0);
             scale += 6 * (u32::from(same) + u32::from(field) + u32::from(weakness));
         }
         self.battle
@@ -572,9 +569,13 @@ impl Turn {
             Impact::Absorbed
         } else {
             let loss = if self.mirror {
-                // Neutral mirror hits damage programs for full AP even on
-                // overkill. Chip 36 gains one base AP per turn.
-                if program == Some(Program::FixedRear) {
+                // Scale the full hit before clamping HP on each target.
+                // A Navi attack gets the weakness bonus but no same-element bonus.
+                if matches!(attack, Attack::Navi { .. })
+                    && super::hits_weakness(card.element, self.navi(foe).0)
+                {
+                    super::scaled_damage(u32::from(card.ap), 16) as u16
+                } else if program == Some(Program::FixedRear) {
                     card.ap * self.number() as u16
                 } else {
                     card.ap

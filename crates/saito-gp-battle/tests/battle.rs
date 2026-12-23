@@ -815,7 +815,14 @@ fn mirror_preview_keeps_unsupported_decks_on_program_trials() {
     for (left, right, field) in [
         (plain, plain, 0),
         (cannon, cannon, 1),
-        (other, other, 0),
+        (other, other.replacing(&cat, 0, 208).unwrap(), 0),
+        (other, other.replacing(&cat, exegp_compat::L, 1).unwrap(), 0),
+        (other, other.replacing(&cat, 3, 8).unwrap(), 0),
+        (
+            cannon.replacing(&cat, 0, 209).unwrap(),
+            cannon.replacing(&cat, 0, 210).unwrap(),
+            0,
+        ),
         (other, cannon, 1),
         (
             other,
@@ -1336,4 +1343,69 @@ fn mixed_navis_act_before_200_and_spend_speed_even_on_a_miss() {
     let rival = base.replacing(&altered, 0, 239).unwrap();
     let battle = Battle::preview(&altered, [rival, base], 0xe2ea, 0).unwrap();
     assert_eq!(battle.state().gauges, None);
+}
+
+#[test]
+fn navi_weakness_affects_order_and_damage_in_either_orientation() {
+    let cat = catalog(500);
+    let deck = |id| socket_deck(&cat, 0, 0).replacing(&cat, 0, id).unwrap();
+    // R18, E2EA. Water vs wood is a speed comparison with no damage bonus.
+    for (first, second, damage, draws) in [
+        (208, 209, 100, 3),
+        (209, 211, 100, 3),
+        (211, 210, 130, 4),
+        (210, 208, 40, 4),
+        (208, 211, 60, 3),
+    ] {
+        for (ids, side) in [
+            ([first, second], Side::Left),
+            ([second, first], Side::Right),
+        ] {
+            let mut battle = Battle::preview(&cat, ids.map(deck), 0xe2ea, 0).unwrap();
+            for _ in 0..5 {
+                assert!(matches!(
+                    battle.advance().unwrap().action,
+                    Action::Program(..)
+                ));
+            }
+            let e = battle.advance().unwrap();
+            assert_eq!(e.action, Action::Navi { side, hit: true });
+            assert_eq!(e.draws, draws);
+            let target = 1 - side as usize;
+            let mut expected = e.before.health;
+            expected.navis[target] -= damage;
+            if first == 210 {
+                for hp in &mut expected.programs[target] {
+                    *hp = hp.saturating_sub(damage);
+                }
+            }
+            assert_eq!(e.after.health, expected);
+            assert_eq!(e.after.gauges, Some([30; 2]));
+        }
+    }
+}
+
+#[test]
+fn normal_navi_tie_rolls_accuracy_after_the_extra_draw() {
+    let cat = catalog(500);
+    let deck = socket_deck(&cat, 0, 0).replacing(&cat, 0, 239).unwrap();
+    let mut battle = Battle::preview(&cat, [deck; 2], 0x428d, 0).unwrap();
+    for _ in 0..28 {
+        battle.advance().unwrap();
+    }
+    // The fourth draw would hit (46). The fifth misses (97 > 95).
+    let e = battle.advance().unwrap();
+    assert_eq!(e.before.turn, 6);
+    assert_eq!(
+        e.action,
+        Action::Navi {
+            side: Side::Right,
+            hit: false
+        }
+    );
+    assert_eq!(e.draws, 5);
+    assert_eq!(e.before.health, e.after.health);
+    assert_eq!(e.after.health.navis, [120; 2]);
+    assert_eq!(e.after.word, Some(0x9984));
+    assert!(e.after.spent[1][0]);
 }
