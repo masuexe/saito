@@ -117,7 +117,7 @@ pub struct Turn {
     stage: Option<u8>,
     mirror: bool,
     manual_slots: bool,
-    entered: [[bool; 2]; 2],
+    registered_on: [[Option<u32>; 2]; 2],
     field_settled: bool,
     barriers: [Barrier; 2],
 }
@@ -153,7 +153,7 @@ impl Turn {
             stage: None,
             mirror: false,
             manual_slots: false,
-            entered: [[false; 2]; 2],
+            registered_on: [[None; 2]; 2],
             field_settled: false,
             barriers: [Barrier::None; 2],
         })
@@ -450,6 +450,7 @@ impl Turn {
             return Err(TurnError::Unexpected(self.status()));
         };
         let mut next = self.field_phase(self.hp())?;
+        next.clear_opponent_sockets()?;
         next.live = Some(draw(&mut word));
         Ok(next)
     }
