@@ -333,7 +333,8 @@ fn cursor_confirm_refill_shuffle_and_stances() {
     assert_eq!(b.real_op_hud[0].unwrap().stance, 0);
     step(&mut b, 0, 0);
 
-    // Ensure enough gauge for L guard (-0x0B00), then press L and verify stance clears after guard fires.
+    // Ensure enough gauge for L guard (-0x0B00), then press L and verify guard executes,
+    // drains gauge, and clears stance (BR4J 0x080284A8 -> 0x080284B6 runs on Idle).
     for _ in 0..120 {
         if b.gauge_for(0) >= 0x1500 {
             break;
@@ -341,11 +342,9 @@ fn cursor_confirm_refill_shuffle_and_stances() {
         step(&mut b, 0, 0);
     }
     let pre_guard = b.gauge_for(0);
-    step(&mut b, keys::L, 0);
-    assert_eq!(b.real_op_hud[0].unwrap().stance, 2);
     let mut guard_drained = false;
-    for _ in 0..60 {
-        step(&mut b, 0, 0);
+    for t in 0..60 {
+        step(&mut b, if t == 0 { keys::L } else { 0 }, 0);
         if b.real_op_hud[0].unwrap().stance == 0 && b.gauge_for(0) < pre_guard {
             guard_drained = true;
             break;
@@ -1012,16 +1011,27 @@ fn stance_pulse_tracks_battle_time_for_both_viewers() {
     let left = b.player(0).unwrap();
     let right = b.player(1).unwrap();
     let blue = [4, 8, 12, 16, 20, 24, 28, 31, 31, 28, 24, 20, 16, 12, 8, 4];
-    for frame in 0..40 {
+    // BR4J 0x0801469C (`ApplyController3StancePulse`) runs BEFORE 0x080146CA (`Controller3Idle` ->
+    // `UpdateController3Requests`), so stance pulses begin on the frame after the press and stop
+    // on the frame after the cancel is consumed on Idle.
+    let mut r_active = false;
+    let mut l_active = false;
+    for frame in 0..60 {
         let r = if frame == 0 || frame == 22 { keys::R } else { 0 };
         let l = if frame == 5 || frame == 32 { keys::L } else { 0 };
+        let expect_r = r_active;
+        let expect_l = l_active;
         step(&mut b, r, l);
         let pulse = blue[b.round.battle_time as usize & 15] << 10;
         for viewer in 0..=1 {
-            assert_eq!(b.look_for(left, viewer).color_shader, if frame < 22 { pulse } else { 0 }, "R frame {frame}");
-            assert_eq!(b.look_for(right, viewer).color_shader, if (5..32).contains(&frame) { pulse } else { 0 }, "L frame {frame}");
+            assert_eq!(b.look_for(left, viewer).color_shader, if expect_r { pulse } else { 0 }, "R frame {frame}");
+            assert_eq!(b.look_for(right, viewer).color_shader, if expect_l { pulse } else { 0 }, "L frame {frame}");
         }
+        r_active = b.real_op_hud[0].unwrap().stance == 1;
+        l_active = b.real_op_hud[1].unwrap().stance == 2;
     }
+    assert!(!r_active, "R stance must have cancelled");
+    assert!(!l_active, "L stance must have cancelled");
 }
 
 #[test]
@@ -1063,8 +1073,9 @@ fn stance_pulse_yields_to_status_and_stops_on_pa_entry() {
     ];
     step(&mut b, keys::SELECT, 0);
     assert!(b.real_op_hud[0].unwrap().pa_mode);
-    // BR4J 0x0801113A runs at 0x080146AC (after stance pulse and paralysis blink):
-    // PA input mode pulses gold over a 32-tick cycle for both viewers and overrides paralysis.
+    // BR4J 0x0801113A runs at 0x080146AC (before 0x080146CA `Controller3Idle` consumes `REQ_PA`),
+    // so PA gold pulsing begins on the next frame and overrides stance pulse and paralysis blink.
+    step(&mut b, 0, 0);
     for tick in 0..32u32 {
         if tick == 10 {
             b.collision.get_mut(c).f1 |= f1::PARALYZED;
@@ -2461,7 +2472,7 @@ fn operator_shots_reach_a_stationary_opponent() {
         b.collision.get_mut(c).status_timers[timer::IMMOBILIZE] = 500;
         let before = b.objects.get(enemy).hp;
         step(&mut b, keys::R, 0);
-        for _ in 0..320 {
+        for _ in 0..380 {
             step(&mut b, 0, 0);
         }
         assert!(b.objects.get(enemy).hp < before, "{name}");
@@ -3099,12 +3110,52 @@ fn heavy_operators_jump_for_35_ticks_and_restore_their_collision_on_landing() {
                 replay = Some(b.clone());
             }
         }
-        assert!(b.actors.get(b.player_actor(0).unwrap()).charge_counter >= 45, "{name}");
+        // BR4J 0x0800C7F2 + 0x0800D60E + 0x080B87B8: pressing R mid-jump buffers REQ_R
+        // until Idle after landing (charge stays 0 during the jump), whereas an already-armed
+        // stance before takeoff keeps charging throughout the jump.
+        let digest_51 = b.digest();
+        assert_eq!(b.actors.get(b.player_actor(0).unwrap()).charge_counter, 0, "{name}: mid-jump R does not charge before landing");
+        assert_eq!(b.real_op_hud[0].unwrap().stance, 0, "{name}: mid-jump R stays deferred until Idle");
         let mut replay = replay.unwrap();
         for _ in 25..=51 {
             step(&mut replay, 0, 0);
         }
-        assert_eq!(b.digest(), replay.digest());
+        assert_eq!(digest_51, replay.digest());
+        for _ in 0..5 {
+            step(&mut b, 0, 0);
+        }
+        assert_eq!(b.real_op_hud[0].unwrap().stance, 1, "{name}: buffered R activates on Idle after landing");
+        assert!(b.actors.get(b.player_actor(0).unwrap()).charge_counter > 0, "{name}: charging starts after landing");
+        // Verify pre-armed stance charges continuously across an actual 52-tick jump.
+        let mut armed = operator_battle(name);
+        let armed_user = armed.player(0).unwrap();
+        step(&mut armed, keys::R, 0);
+        step(&mut armed, 0, 0);
+        assert!(armed.actors.get(armed.player_actor(0).unwrap()).charge_counter > 0, "{name}: armed before jump");
+        // Flag the panel ahead as threatened so `run_attack_ai` triggers a dodge jump while charging.
+        let mut jumped = false;
+        let mut charge_at_takeoff = 0u16;
+        for _ in 0..30 {
+            let p = armed.objects.get(armed_user).panel;
+            if let Some(panel) = armed.field.panel_mut(p.x + 1, p.y) {
+                panel.flags |= 0x1000_0000;
+            }
+            step(&mut armed, 0, 0);
+            if armed.objects.get(armed_user).anim == 4 {
+                jumped = true;
+                charge_at_takeoff = armed.actors.get(armed.player_actor(0).unwrap()).charge_counter;
+                break;
+            }
+        }
+        assert!(jumped, "{name}: pre-armed navi must actually start a jump");
+        for _ in 0..40 {
+            step(&mut armed, 0, 0);
+        }
+        assert!(
+            armed.actors.get(armed.player_actor(0).unwrap()).charge_counter >= charge_at_takeoff + 35,
+            "{name}: pre-armed charge must keep advancing while airborne (start={charge_at_takeoff}, now={})",
+            armed.actors.get(armed.player_actor(0).unwrap()).charge_counter
+        );
     }
 }
 
@@ -3130,7 +3181,7 @@ fn knightman_throws_with_l_and_swings_with_r() {
         let hp = b.objects.get(enemy).hp;
         let mut positions = Vec::new();
         let mut hidden = 0;
-        for tick in 0..360 {
+        for tick in 0..420 {
             step(&mut b, if tick == 0 { input } else { 0 }, 0);
             if !b.visible_to(worn, 0) {
                 hidden += 1;
@@ -4149,19 +4200,22 @@ fn auto_charge_excludes_defensive_wind_and_poltergeist_skills() {
         let mut b = stationary_target(navi);
         b.setup.settings.effects |= REAL_OP_AUTO_CHARGE_P1;
         // Fight starts with gauge = 0x1500 (>= 0x0B00 cost for guard/barrier/shadow/winds).
-        assert!(b.gauge_for(0) >= 0x0B00);
-        step(&mut b, key, 0);
+        let pre_gauge = b.gauge_for(0);
+        assert!(pre_gauge >= 0x0B00);
         let expected_stance = if key == keys::R { 1 } else { 2 };
-        assert_eq!(b.real_op_hud[0].unwrap().stance, expected_stance, "{label}: stance activates");
-        let mut dropped = false;
-        for _ in 0..ticks {
-            step(&mut b, 0, 0);
-            if b.real_op_hud[0].unwrap().stance == 0 {
-                dropped = true;
-                break;
+        step(&mut b, key, 0);
+        let mut executed_and_dropped = b.real_op_hud[0].unwrap().stance == 0 && b.gauge_for(0) < pre_gauge;
+        if !executed_and_dropped {
+            assert_eq!(b.real_op_hud[0].unwrap().stance, expected_stance, "{label}: stance activates");
+            for _ in 0..ticks {
+                step(&mut b, 0, 0);
+                if b.real_op_hud[0].unwrap().stance == 0 {
+                    executed_and_dropped = true;
+                    break;
+                }
             }
         }
-        assert!(dropped, "{label}: excluded skill must drop stance after firing even with Auto Charge On");
+        assert!(executed_and_dropped, "{label}: excluded skill must drop stance after firing even with Auto Charge On");
     }
 }
 
@@ -4624,5 +4678,444 @@ fn metalman_blade_is_slash_not_piercing_or_breaking() {
             before,
             "Metal Blade (BR4J Attack 8F: self_type 7 = slash) must not bypass status_bit={status_bit:#x}",
         );
+    }
+}
+
+#[test]
+fn lr_input_cleared_by_chip_and_d5bc_attacks_matching_br4j() {
+    use saito_battle::kinds::player::{EngineAction, NaviAction};
+
+    let is_attack = |b: &Battle, p: saito_battle::object::ObjectRef| {
+        b.objects.get(p).actor.is_some_and(|id| {
+            !matches!(
+                b.actors.get(id).navi_action,
+                NaviAction::Idle | NaviAction::Flinch | NaviAction::Paralysis | NaviAction::Drag | NaviAction::Engine(EngineAction::Move)
+            )
+        })
+    };
+
+    // 1. Battle Chip (Cannon -> BR4J 0x0800D5BC clears 0x603F): pressing R or L during
+    //    attack frames must NOT activate stance mid-attack AND must be discarded on exit.
+    for key in [keys::R, keys::L] {
+        let mut b = stationary_target("megaman");
+        let p0 = b.player(0).unwrap();
+        queue(&mut b, "cannon");
+        let mut entered = false;
+        for _ in 0..40 {
+            step(&mut b, 0, 0);
+            if is_attack(&b, p0) {
+                entered = true;
+                break;
+            }
+        }
+        assert!(entered, "Cannon must enter attack frames");
+        step(&mut b, key, 0);
+        assert_eq!(b.real_op_hud[0].unwrap().stance, 0, "key={key:#x} must not activate stance mid-chip");
+        assert_eq!(b.look_for(p0, 0).color_shader, 0, "no stance pulse mid-chip");
+        // Wait for Cannon to exit back to Idle and run a few Idle ticks.
+        let mut returned_idle = false;
+        for _ in 0..80 {
+            step(&mut b, 0, 0);
+            if !is_attack(&b, p0) {
+                returned_idle = true;
+                break;
+            }
+        }
+        assert!(returned_idle, "Cannon must finish");
+        for _ in 0..5 {
+            step(&mut b, 0, 0);
+        }
+        assert_eq!(b.real_op_hud[0].unwrap().stance, 0, "BR4J 0x0800D5BC must wipe R/L pressed during Cannon (key={key:#x})");
+        assert_eq!(b.actors.get(b.player_actor(0).unwrap()).charge_counter, 0);
+    }
+
+    // 2. Guard (BR4J Action 0x25 -> 0x0800D5BC): pressing R during Guard is wiped on exit.
+    {
+        let mut b = stationary_target("megaman");
+        let p0 = b.player(0).unwrap();
+        step(&mut b, keys::L, 0); // Guard fires immediately on Idle
+        assert!(is_attack(&b, p0), "MegaMan Guard must be in attack frames");
+        step(&mut b, keys::R, 0);
+        assert_eq!(b.real_op_hud[0].unwrap().stance, 0, "R during Guard must not activate mid-Guard");
+        for _ in 0..80 {
+            step(&mut b, 0, 0);
+        }
+        assert!(!is_attack(&b, p0), "Guard must finish");
+        assert_eq!(b.real_op_hud[0].unwrap().stance, 0, "BR4J 0x0800D5BC must wipe R pressed during Guard");
+    }
+
+    // 3. ProtoMan Sword (Action 0x0A -> 0x0800D5BC) and IceMan Ice (Action 0x88 -> 0x0800D5BC):
+    //    pressing R during their attack frames is wiped on exit (with Auto Charge OFF).
+    for navi in ["protoman", "iceman"] {
+        let mut b = stationary_target(navi);
+        let p0 = b.player(0).unwrap();
+        step(&mut b, keys::R, 0);
+        let mut entered = false;
+        for _ in 0..200 {
+            step(&mut b, 0, 0);
+            if is_attack(&b, p0) {
+                entered = true;
+                break;
+            }
+        }
+        assert!(entered, "{navi} R attack must fire");
+        assert_eq!(b.real_op_hud[0].unwrap().stance, 0, "{navi} drops stance on fire");
+        step(&mut b, keys::R, 0);
+        assert_eq!(b.real_op_hud[0].unwrap().stance, 0, "{navi}: R mid-attack must not activate");
+        let mut exited = false;
+        for _ in 0..80 {
+            step(&mut b, 0, 0);
+            if !is_attack(&b, p0) {
+                exited = true;
+                break;
+            }
+        }
+        assert!(exited, "{navi} attack must end");
+        for _ in 0..5 {
+            step(&mut b, 0, 0);
+        }
+        assert_eq!(b.real_op_hud[0].unwrap().stance, 0, "{navi}: BR4J 0x0800D5BC must wipe R pressed during attack");
+    }
+
+    // 4. Existing R stance + Battle Chip:
+    //    - Pressing L during the chip (switch) is wiped by 0x0800D5BC -> stays R (1).
+    //    - Pressing R during the chip (cancel 0x20000, outside 0x603F) survives -> cancels to 0 on Idle.
+    for (mid_key, expected_after) in [(keys::L, 1u8), (keys::R, 0u8)] {
+        let mut b = stationary_target("megaman");
+        let p0 = b.player(0).unwrap();
+        step(&mut b, keys::R, 0);
+        assert_eq!(b.real_op_hud[0].unwrap().stance, 1);
+        queue(&mut b, "cannon");
+        let mut entered = false;
+        for _ in 0..40 {
+            step(&mut b, 0, 0);
+            if is_attack(&b, p0) {
+                entered = true;
+                break;
+            }
+        }
+        assert!(entered);
+        step(&mut b, mid_key, 0);
+        // Mid-chip stance must not change yet.
+        assert_eq!(b.real_op_hud[0].unwrap().stance, 1, "mid_key={mid_key:#x} must not mutate stance during Cannon");
+        for _ in 0..80 {
+            step(&mut b, 0, 0);
+            if !is_attack(&b, p0) {
+                break;
+            }
+        }
+        step(&mut b, 0, 0);
+        assert_eq!(b.real_op_hud[0].unwrap().stance, expected_after, "after Cannon with mid_key={mid_key:#x}");
+    }
+}
+
+#[test]
+fn lr_input_deferred_to_idle_across_d5ec_weapon_attacks_matching_br4j() {
+    use saito_battle::kinds::player::{EngineAction, NaviAction};
+
+    let is_attack = |b: &Battle, p: saito_battle::object::ObjectRef| {
+        b.objects.get(p).actor.is_some_and(|id| {
+            !matches!(
+                b.actors.get(id).navi_action,
+                NaviAction::Idle | NaviAction::Flinch | NaviAction::Paralysis | NaviAction::Drag | NaviAction::Engine(EngineAction::Move)
+            )
+        })
+    };
+
+    // Roll Arrow (0x2D) and MegaMan ChargedShot (0x24) end via BR4J 0x0800D5EC (clears 0x3F only):
+    // pressing R mid-attack does NOT activate stance, pulse, or charge during the attack frames,
+    // and pressing R twice mid-attack does NOT toggle it off; it activates cleanly on the first Idle tick.
+    for navi in ["roll", "megaman"] {
+        let mut b = stationary_target(navi);
+        let p0 = b.player(0).unwrap();
+        step(&mut b, keys::R, 0);
+        let mut entered = false;
+        for _ in 0..200 {
+            step(&mut b, 0, 0);
+            if is_attack(&b, p0) {
+                entered = true;
+                break;
+            }
+        }
+        assert!(entered, "{navi} charge attack must fire");
+        assert_eq!(b.real_op_hud[0].unwrap().stance, 0);
+        // Press R twice during attack frames: must stay 0 throughout the attack and NOT toggle off.
+        step(&mut b, keys::R, 0);
+        assert_eq!(b.real_op_hud[0].unwrap().stance, 0, "{navi}: no immediate stance mid-attack");
+        assert_eq!(b.look_for(p0, 0).color_shader, 0, "{navi}: no blue pulse mid-attack");
+        step(&mut b, 0, 0);
+        if is_attack(&b, p0) {
+            step(&mut b, keys::R, 0);
+            assert_eq!(b.real_op_hud[0].unwrap().stance, 0, "{navi}: second R mid-attack still deferred");
+        }
+        // Wait for attack to exit to Idle (0x0800D5EC preserves 0x4000).
+        let mut exited = false;
+        for _ in 0..80 {
+            if !is_attack(&b, p0) {
+                exited = true;
+                break;
+            }
+            assert_eq!(b.real_op_hud[0].unwrap().stance, 0, "{navi}: stance stays 0 until attack ends");
+            assert_eq!(b.actors.get(b.player_actor(0).unwrap()).charge_counter, 0);
+            step(&mut b, 0, 0);
+        }
+        assert!(exited);
+        // First Idle tick consumes buffered REQ_R and arms charge; next tick begins charging.
+        step(&mut b, 0, 0);
+        assert_eq!(b.real_op_hud[0].unwrap().stance, 1, "{navi}: buffered R activates on first Idle tick after D5EC");
+        step(&mut b, 0, 0);
+        assert!(b.actors.get(b.player_actor(0).unwrap()).charge_counter >= 1, "{navi}: charging starts after Idle arm");
+    }
+}
+
+#[test]
+fn flinch_paralysis_and_drag_stop_lr_and_auto_charge_matching_br4j() {
+    use saito_battle::collision::{f1, timer};
+    use saito_battle::kinds::player::{NaviAction, set_navi_action};
+    use saito_battle::setup::effects::REAL_OP_AUTO_CHARGE_P1;
+
+    // 1. Flinch from a real hit (Cannon) stops active L/R stance both with Auto Charge OFF and ON.
+    for auto_charge in [false, true] {
+        let mut b = open_field();
+        if auto_charge {
+            b.setup.settings.effects |= REAL_OP_AUTO_CHARGE_P1;
+        }
+        let p0 = b.player(0).unwrap();
+        let c0 = b.objects.get(p0).collision.unwrap();
+        step(&mut b, keys::R, 0);
+        assert_eq!(b.real_op_hud[0].unwrap().stance, 1);
+        for _ in 0..15 {
+            step(&mut b, 0, 0);
+        }
+        assert!(b.actors.get(b.player_actor(0).unwrap()).charge_counter > 0);
+        // Enemy fires Cannon to flinch P1.
+        let cannon = b.content.defs.chip_by_key("cannon").unwrap();
+        assert!(b.hands[1].push_real_op(cannon, 40, 0, 0));
+        let mut flinched = false;
+        for _ in 0..80 {
+            step(&mut b, 0, 0);
+            if b.collision.get(c0).f1 & f1::FLINCHING != 0 {
+                flinched = true;
+                break;
+            }
+        }
+        assert!(flinched, "P1 must flinch from Cannon (auto_charge={auto_charge})");
+        assert_eq!(b.real_op_hud[0].unwrap().stance, 0, "Flinch must stop L/R (BR4J 0x080113A0 -> 0x08024D1E)");
+        assert_eq!(b.actors.get(b.player_actor(0).unwrap()).charge_counter, 0);
+        // After flinch finishes, stance must stay 0 (even with Auto Charge ON).
+        for _ in 0..40 {
+            step(&mut b, 0, 0);
+        }
+        assert_eq!(b.real_op_hud[0].unwrap().stance, 0, "Auto Charge must stay stopped after flinch");
+    }
+
+    // 2. Non-flinch hit (SuperArmor) must NOT stop L/R or Auto Charge.
+    {
+        let mut b = open_field();
+        b.setup.settings.effects |= REAL_OP_AUTO_CHARGE_P1;
+        let p0 = b.player(0).unwrap();
+        let c0 = b.objects.get(p0).collision.unwrap();
+        b.collision.get_mut(c0).f1 |= f1::SUPERARMOR;
+        let hp_before = b.objects.get(p0).hp;
+        step(&mut b, keys::R, 0);
+        assert_eq!(b.real_op_hud[0].unwrap().stance, 1);
+        let cannon = b.content.defs.chip_by_key("cannon").unwrap();
+        assert!(b.hands[1].push_real_op(cannon, 40, 0, 0));
+        let mut took_damage = false;
+        for _ in 0..80 {
+            step(&mut b, 0, 0);
+            if b.objects.get(p0).hp < hp_before {
+                took_damage = true;
+                break;
+            }
+        }
+        assert!(took_damage, "SuperArmor navi must take Cannon damage");
+        assert_eq!(b.real_op_hud[0].unwrap().stance, 1, "Non-flinch hit must NOT stop L/R");
+    }
+
+    // 3. Paralysis and Drag also stop active L/R stance (BR4J 0x0801142A / 0x080114FE -> 0x08024D1E).
+    for action in [NaviAction::Paralysis, NaviAction::Drag] {
+        let mut b = stationary_target("megaman");
+        b.setup.settings.effects |= REAL_OP_AUTO_CHARGE_P1;
+        let p0 = b.player(0).unwrap();
+        let c0 = b.objects.get(p0).collision.unwrap();
+        step(&mut b, keys::R, 0);
+        assert_eq!(b.real_op_hud[0].unwrap().stance, 1);
+        if action == NaviAction::Paralysis {
+            b.collision.get_mut(c0).f1 |= f1::PARALYZED;
+            b.collision.get_mut(c0).status_timers[timer::PARALYZE] = 30;
+        }
+        set_navi_action(&mut b, p0, action);
+        b.objects.get_mut(p0).phase = 0;
+        b.objects.get_mut(p0).phase_init = 0;
+        step(&mut b, 0, 0);
+        assert_eq!(b.real_op_hud[0].unwrap().stance, 0, "{action:?} must stop L/R");
+    }
+
+    // 4. L/R pressed DURING flinch recovery (after entry) does not activate during flinch,
+    //    and activates on the first Idle tick after flinch ends (BR4J 0x0801140C clears 0x43F only).
+    {
+        let mut b = stationary_target("megaman");
+        let p0 = b.player(0).unwrap();
+        set_navi_action(&mut b, p0, NaviAction::Flinch);
+        b.objects.get_mut(p0).phase = 0;
+        b.objects.get_mut(p0).phase_init = 0;
+        step(&mut b, 0, 0); // Flinch entry (runs interrupted)
+        step(&mut b, keys::R, 0); // Press R during flinch recovery
+        assert_eq!(b.real_op_hud[0].unwrap().stance, 0, "R during flinch must not activate mid-flinch");
+        for _ in 0..35 {
+            step(&mut b, 0, 0);
+        }
+        assert_eq!(b.real_op_hud[0].unwrap().stance, 1, "R pressed during flinch recovery activates on Idle");
+    }
+}
+
+#[test]
+fn auto_charge_respects_idle_charge_arm_and_d5bc_input_limits() {
+    use saito_battle::kinds::player::{EngineAction, NaviAction};
+    use saito_battle::setup::effects::REAL_OP_AUTO_CHARGE_P1;
+
+    let is_attack = |b: &Battle, p: saito_battle::object::ObjectRef| {
+        b.objects.get(p).actor.is_some_and(|id| {
+            !matches!(
+                b.actors.get(id).navi_action,
+                NaviAction::Idle | NaviAction::Flinch | NaviAction::Paralysis | NaviAction::Drag | NaviAction::Engine(EngineAction::Move)
+            )
+        })
+    };
+
+    // 1. Even with Auto Charge ON, pressing R from neutral during a Battle Chip (D5BC)
+    //    must NOT start Auto Charge.
+    {
+        let mut b = stationary_target("roll");
+        b.setup.settings.effects |= REAL_OP_AUTO_CHARGE_P1;
+        let p0 = b.player(0).unwrap();
+        queue(&mut b, "cannon");
+        for _ in 0..40 {
+            step(&mut b, 0, 0);
+            if is_attack(&b, p0) {
+                break;
+            }
+        }
+        assert!(is_attack(&b, p0));
+        step(&mut b, keys::R, 0);
+        for _ in 0..80 {
+            step(&mut b, 0, 0);
+        }
+        assert_eq!(b.real_op_hud[0].unwrap().stance, 0, "R during Cannon must not start Auto Charge");
+    }
+
+    // 2. After firing a charge attack under Auto Charge, charge_counter must remain 0 throughout
+    //    the attack AND on the first Idle tick (while Controller3Idle re-arms 0x80), starting at
+    //    1 on the tick after Idle — matching a frame-perfect manual BR4J input.
+    {
+        let mut b = stationary_target("roll");
+        b.setup.settings.effects |= REAL_OP_AUTO_CHARGE_P1;
+        let p0 = b.player(0).unwrap();
+        step(&mut b, keys::R, 0);
+        // Wait for Roll Arrow to start.
+        let mut started = false;
+        for _ in 0..80 {
+            step(&mut b, 0, 0);
+            if is_attack(&b, p0) {
+                started = true;
+                break;
+            }
+        }
+        assert!(started);
+        // Wait until Roll Arrow finishes (returns to Idle at end of tick T+K).
+        for _ in 0..80 {
+            assert_eq!(b.actors.get(b.player_actor(0).unwrap()).charge_counter, 0, "no charging during attack frames");
+            step(&mut b, 0, 0);
+            if !is_attack(&b, p0) {
+                break;
+            }
+        }
+        assert!(!is_attack(&b, p0));
+        // Tick T+K+1 (first Idle tick): fight_tick runs BEFORE Controller3Idle re-arms charge_armed,
+        // so charge_counter is still 0 on T+K+1 and becomes 1 on T+K+2.
+        step(&mut b, 0, 0);
+        assert_eq!(b.actors.get(b.player_actor(0).unwrap()).charge_counter, 0, "T+K+1 re-arms charge without ticking early");
+        step(&mut b, 0, 0);
+        assert_eq!(b.actors.get(b.player_actor(0).unwrap()).charge_counter, 1, "T+K+2 ticks charge to 1");
+    }
+
+    // 3. Pressing R during ProtoMan Sword (D5BC) while Auto Charge is ON sets REQ_CANCEL_R
+    //    (0x20000, outside 0x603F), staying 1 mid-swing and cancelling cleanly on Idle.
+    {
+        let mut b = stationary_target("protoman");
+        b.setup.settings.effects |= REAL_OP_AUTO_CHARGE_P1;
+        let p0 = b.player(0).unwrap();
+        step(&mut b, keys::R, 0);
+        let mut started = false;
+        for _ in 0..160 {
+            step(&mut b, 0, 0);
+            if is_attack(&b, p0) {
+                started = true;
+                break;
+            }
+        }
+        assert!(started, "ProtoMan Sword must start");
+        step(&mut b, keys::R, 0);
+        assert_eq!(b.real_op_hud[0].unwrap().stance, 1, "cancel is deferred until Idle");
+        for _ in 0..60 {
+            step(&mut b, 0, 0);
+            if !is_attack(&b, p0) {
+                break;
+            }
+        }
+        step(&mut b, 0, 0);
+        assert_eq!(b.real_op_hud[0].unwrap().stance, 0, "Auto Charge cancels on Idle after ProtoMan Sword");
+    }
+
+    // 4. BR4J 0x080B87B8 -> 0x080B87D0: pending R pressed on the same Idle tick as a queued
+    //    reactive counter (ANTI_DAMAGE_TRIGGERED) is consumed into stance before the counter
+    //    runs, so stance survives the counter's 0x0800D5BC exit.
+    {
+        use saito_battle::actor::request;
+        let mut b = stationary_target("megaman");
+        let p0 = b.player(0).unwrap();
+        let a0 = b.player_actor(0).unwrap();
+        let antidmg = b.content.defs.chip_by_key("antidmg").unwrap();
+        b.linked[0] = saito_battle::battle::LinkedRecord {
+            chip: Some(antidmg),
+            bonus: 0,
+            damage: 100,
+            owner: Some(p0),
+            object: None,
+        };
+        b.actors.get_mut(a0).requests |= request::ANTI_DAMAGE_TRIGGERED;
+        step(&mut b, keys::R, 0);
+        assert_eq!(b.real_op_hud[0].unwrap().stance, 1, "REQ_R consumed before AntiDmg counter runs");
+        for _ in 0..80 {
+            step(&mut b, 0, 0);
+        }
+        assert_eq!(b.real_op_hud[0].unwrap().stance, 1, "active stance survives AntiDmg counter");
+    }
+
+    // 5. BR4J 0x08024FF4: Blind/Confused (behaviour 7) preempts zero-tick weapons (Buster) too,
+    //    so L Buster does not keep firing while blind.
+    {
+        use saito_battle::collision::{f1, timer};
+        let mut b = open_field();
+        let p0 = b.player(0).unwrap();
+        let p1 = b.player(1).unwrap();
+        let c0 = b.objects.get(p0).collision.unwrap();
+        let c1 = b.objects.get(p1).collision.unwrap();
+        b.collision.get_mut(c1).f1 |= f1::IMMOBILIZED;
+        b.collision.get_mut(c1).status_timers[timer::IMMOBILIZE] = 200;
+        step(&mut b, keys::L, 0);
+        assert_eq!(b.real_op_hud[0].unwrap().stance, 2);
+        // Apply Blind for 60 ticks and verify MegaMan deals no buster damage while blind.
+        b.collision.get_mut(c0).f1 |= f1::BLIND;
+        b.collision.get_mut(c0).status_timers[timer::BLIND] = 60;
+        for _ in 0..20 {
+            step(&mut b, 0, 0);
+        }
+        let hp_during_blind = b.objects.get(p1).hp;
+        for _ in 0..30 {
+            step(&mut b, 0, 0);
+        }
+        assert_eq!(b.objects.get(p1).hp, hp_during_blind, "Blind must suppress L Buster firing");
     }
 }

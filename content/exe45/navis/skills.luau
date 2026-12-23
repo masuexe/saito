@@ -97,7 +97,9 @@ local function attack(name: string, anim: number, first: number, count: number, 
                 launch(me, s, t // spacing)
             end
             if s.tick >= last then
-                me:exit_attack()
+                -- BR4J: IceMan Action 0x88 calls 0x0800D5BC (clearing pending L/R);
+                -- all other operator weapon actions call 0x0800D5EC (preserving pending L/R).
+                me:exit_attack(name ~= "ice")
             else
                 s.tick += 1
             end

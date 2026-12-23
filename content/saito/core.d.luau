@@ -2271,6 +2271,9 @@ export type RulesSpec = {
         -- `sub_801171C`: the navi's chip attack ends, after its lockout is handed on, before its requests and charge
         -- are cleared.
         chip_ended: ((side: number, navi: Object) -> ())?,
+        -- A non-move attack exits via `exit_attack()` (`hands_on = true`, BR4J `0x0800D5BC`), as opposed to
+        -- `exit_attack(true)` (BR4J `0x0800D5EC`).
+        attack_ended: ((side: number, navi: Object) -> ())?,
         -- A hit on the side's player navi shows (white, then its sounds), before its sounds.
         navi_hit_shown: ((side: number, navi: Object) -> ())?,
         -- An obstacle's reaction (after the damage and the crushing hits) leaves it standing, outside the dimming and

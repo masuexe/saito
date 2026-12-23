@@ -3426,7 +3426,9 @@ mod tests {
         let standard = ["cannon", "hicannon", "m-cannon", "airshot"].map(|key| content.defs.chip_by_key(key).unwrap());
         live.set_chip_catalog(Some(ChipCatalog { chips: standard.to_vec(), cursor: 0, advance: CatalogAdvance::Keep }), &mut b);
         real_op_step(&mut live, &mut b, 0);
-        real_op_step(&mut live, &mut b, keys::RIGHT | keys::A | keys::SELECT);
+        // BR4J 0x0800C7F2 + 0x08025044: SELECT has priority over RIGHT and enters PA mode on Idle.
+        real_op_step(&mut live, &mut b, keys::SELECT);
+        real_op_step(&mut live, &mut b, keys::RIGHT | keys::A);
         let hud = b.real_op_hud[0].unwrap();
         assert_eq!(hud.pa_count, 1);
         assert_eq!(hud.cursor, 1);

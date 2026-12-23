@@ -1058,6 +1058,10 @@ fn end_attack_with(b: &mut Battle, r: ObjectRef, hands_on: bool) {
             let side = b.objects.get(r).alliance;
             b.rules_chip_ended(side, r);
         }
+        if hands_on {
+            let side = b.objects.get(r).alliance;
+            b.rules_attack_ended(side, r);
+        }
         let a = ai_mut(b, r);
         a.buffered_move = 0;
         a.requests &= !(request::ATTACKS | clears);

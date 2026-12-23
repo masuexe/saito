@@ -610,6 +610,11 @@ pub enum RulesHook {
     /// DS's 0x0200634C, where NumberMan's DiceBons may follow). Its result
     /// is unused.
     ChipEnded,
+    /// `attack_ended(side, navi)`: a non-move attack exits via the full
+    /// lockout-handing path (`exit_attack()` / `hands_on = true`, BR4J
+    /// `0x0800D5BC` clearing `0x603F`, as opposed to `exit_attack(true)` /
+    /// BR4J `0x0800D5EC` clearing `0x3F`). Its result is unused.
+    AttackEnded,
     /// `navi_hit_shown(side, navi)`: a hit on the side's player navi shows
     /// (white, then its sounds: EXE5's `applyDamageToPlayer`, 0x080185A2),
     /// before its sounds (where the DS's 0x02062C40 picks MegaMan's hurt
@@ -831,6 +836,7 @@ impl RulesHook {
             RulesHook::HitSwallowed => "hit_swallowed",
             RulesHook::ChipReady => "chip_ready",
             RulesHook::ChipEnded => "chip_ended",
+            RulesHook::AttackEnded => "attack_ended",
             RulesHook::NaviHitShown => "navi_hit_shown",
             RulesHook::ObstacleReaction => "obstacle_reaction",
             RulesHook::StatusReset => "status_reset",
@@ -856,7 +862,7 @@ impl RulesHook {
         }
     }
 
-    pub const ALL: [RulesHook; 74] = [
+    pub const ALL: [RulesHook; 75] = [
         RulesHook::RoundSetup,
         RulesHook::RoundStart,
         RulesHook::TurnOpened,
@@ -906,6 +912,7 @@ impl RulesHook {
         RulesHook::HitSwallowed,
         RulesHook::ChipReady,
         RulesHook::ChipEnded,
+        RulesHook::AttackEnded,
         RulesHook::NaviHitShown,
         RulesHook::ObstacleReaction,
         RulesHook::StatusReset,
