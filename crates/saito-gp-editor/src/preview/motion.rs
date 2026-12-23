@@ -1,7 +1,7 @@
 //! The battle already resolved the event. This module owns only visual time.
 //! Frame offsets are relative to the first visible pose in R4-S01 episodes.
 use crate::art::{Effect, Navi};
-use saito_gp_battle::{Action, Impact, Side};
+use saito_gp_battle::{Action, Impact};
 
 pub(super) const TICKS: usize = 90;
 
@@ -52,9 +52,9 @@ impl Motion {
                 ),
             },
             Some(Action::Navi { side, hit }) => (side, ids[side as usize], hit),
-            Some(Action::SlotAttack { chip, impact, .. }) => {
-                (Side::Right, chip, impact != Impact::Miss)
-            }
+            Some(Action::SlotAttack {
+                side, chip, impact, ..
+            }) => (side, chip, impact != Impact::Miss),
             _ => return Self::default(),
         };
         Self::attack(navis, side as usize, id, hit)

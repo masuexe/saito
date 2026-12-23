@@ -116,6 +116,8 @@ pub struct Turn {
     /// None preserves the fixed R9 comparison (neutral, 89/75).
     stage: Option<u8>,
     mirror: bool,
+    manual_slots: bool,
+    entered: [[bool; 2]; 2],
     field_settled: bool,
     barriers: [Barrier; 2],
 }
@@ -128,6 +130,11 @@ fn field_damage(hp: u16, damage: u16) -> u16 {
     } else {
         hp - damage
     }
+}
+
+enum Attack {
+    Program(Attempt),
+    Socket { side: Side, tied: bool },
 }
 
 impl Turn {
@@ -144,6 +151,8 @@ impl Turn {
             live: Some(initiative::opening_word(seed)),
             stage: None,
             mirror: false,
+            manual_slots: false,
+            entered: [[false; 2]; 2],
             field_settled: false,
             barriers: [Barrier::None; 2],
         })
@@ -499,7 +508,7 @@ impl Turn {
         }
         let unsupported = PredictionError::Battle(Error::UnsupportedChip(action.chip));
         let card = self.battle.catalog.get(action.chip).ok_or(unsupported)?;
-        let (next, impact, draws) = self.resolve_attack(card, Some(action))?;
+        let (next, impact, draws) = self.resolve_attack(card, Attack::Program(action))?;
         Ok(Prediction {
             action,
             draws,
@@ -508,14 +517,16 @@ impl Turn {
         })
     }
 
-    // An opponent Slot-In uses the same targeting and damage rolls, but
-    // has no initiative tie and leaves every pending pair open.
+    // Inserted attacks share targeting and damage rolls, leaving all pairs open.
     fn resolve_attack(
         &self,
         card: &Chip,
-        regular: Option<Attempt>,
+        attack: Attack,
     ) -> Result<(Self, Impact, u8), PredictionError> {
-        let side = regular.map_or(Side::Right, |action| action.side);
+        let (side, tied, regular) = match attack {
+            Attack::Program(a) => (a.side, a.tied, Some(a)),
+            Attack::Socket { side, tied } => (side, tied, None),
+        };
         let unsupported = PredictionError::Battle(Error::UnsupportedChip(card.id));
         let before_accuracy = self.before_accuracy(card);
         let program = match (self.mirror, card.id) {
@@ -527,7 +538,7 @@ impl Turn {
             return Err(unsupported);
         }
         let mut word = self.live.ok_or(PredictionError::MissingWord)?;
-        let mut draws = 1 + u8::from(regular.is_some_and(|action| action.tied));
+        let mut draws = 1 + u8::from(tied);
         for _ in 0..draws {
             draw(&mut word);
         }

@@ -2,18 +2,18 @@ import { Theme } from "../../saito-ui/ui/theme.slint";
 import { Caption, Action } from "controls.slint";
 import { SlotRow } from "diagram.slint";
 
-export enum PreviewOp { open, demo, ko, next-seed, custom, mirror, opponent, seed, stage }
+export enum PreviewOp { open, demo, ko, next-seed, custom, mirror, opponent, seed, stage, press-r, press-l, clear-presses }
 export struct Fighter {
     name: string, art: image, poses: [image], effect: image, effect-start: int, effect-end: int, hp: int, maximum: int, delta: int,
     acting: bool, barrier: bool, slots: [SlotRow],
 }
 export struct PreviewFrame {
     turn: int, contact: int, left: Fighter, right: Fighter, field: string, word: string,
-    gauge: string, title: string, actor: string, detail: string, art: image,
+    can-r: bool, can-l: bool, gauge: string, title: string, actor: string, detail: string, art: image,
 }
 export struct PreviewData {
     ticks: int, frames: [PreviewFrame], field: string, seed: string, opponent: string,
-    mirror: bool, ko: bool, demo: bool, stop: string,
+    has-sockets: bool, manual: bool, mirror: bool, ko: bool, demo: bool, stop: string,
 }
 
 component Digit inherits Caption {
@@ -164,6 +164,12 @@ export component Preview inherits Rectangle {
             input.text = root.data.seed;
         }
     }
+    function press(op: PreviewOp) {
+        root.playing = false;
+        let step = root.position;
+        root.error = root.configure(op, "" + step);
+        if root.error == "" { root.seek(step + 1); }
+    }
     function scrub(value: int) {
         root.playing = false;
         root.cursor = clamp(value, 0, root.total);
@@ -269,6 +275,9 @@ export component Preview inherits Rectangle {
                 color: root.error != "" ? Theme.bad : root.position == root.end ? Theme.secondary : Theme.text;
                 horizontal-stretch: 1; font-size: 15px;
             }
+            if root.data.manual: Action { label: "清除插入"; width: 80px; min-height: 28px; clicked => {root.apply(PreviewOp.clear-presses,"");} }
+            if root.data.has-sockets: Action { label: "插入 R"; width: 68px; min-height: 28px; enabled: root.frame.can-r && !root.pending; clicked => {root.press(PreviewOp.press-r);} }
+            if root.data.has-sockets: Action { label: "插入 L"; width: 68px; min-height: 28px; enabled: root.frame.can-l && !root.pending; clicked => {root.press(PreviewOp.press-l);} }
             if !root.data.demo && root.frame.gauge != "": Caption {
                 text: root.pending ? root.previous.gauge : root.frame.gauge;
                 color: Theme.text; font-size: 15px;

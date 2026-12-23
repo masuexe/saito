@@ -36,6 +36,64 @@ impl Battle {
         }
     }
 
+    pub fn can_press(&self, slot: Socket) -> bool {
+        self.phase == Phase::AfterAttack
+            && self.gauges.is_some_and(|g| g[0] >= 5)
+            && !self.turn.hp().contains(&0)
+            && self.turn.socket_available(Side::Left, slot)
+    }
+
+    /// Register one key during the preceding action and resolve the entry at
+    /// the next event boundary. The automatic check follows on advance().
+    pub fn press(&mut self, slot: Socket) -> Result<Event, TurnError> {
+        if !self.can_press(slot) {
+            return Err(TurnError::Unexpected(self.turn.status()));
+        }
+        let before = self.state();
+        let gauges = self.gauges.as_mut().unwrap();
+        let entry = self.turn.player_entry(gauges[0], slot)?;
+        self.turn = entry.next;
+        gauges[0] = 0;
+        self.phase = if entry.outcome == SlotOutcome::Insert {
+            Phase::PlayerReady(slot)
+        } else {
+            Phase::Programs
+        };
+        Ok(Event {
+            before,
+            after: self.state(),
+            draws: 1,
+            action: Action::SlotIn {
+                side: Side::Left,
+                slot,
+                outcome: entry.outcome,
+            },
+        })
+    }
+
+    fn insert(&mut self, mut pending: [Option<Socket>; 2]) -> Result<(Action, u8), Stop> {
+        let (next, side, impact, draws) =
+            self.turn.mirror_insert(pending).map_err(Stop::Transition)?;
+        let i = side as usize;
+        let slot = pending[i].take().expect("acting socket");
+        self.turn = next;
+        self.spent[i][slot as usize] = true;
+        self.phase = if pending == [None; 2] {
+            Phase::Programs
+        } else {
+            Phase::Insert(pending)
+        };
+        Ok((
+            Action::SlotAttack {
+                side,
+                slot,
+                chip: self.decks[i].slots()[slot as usize],
+                impact,
+            },
+            draws,
+        ))
+    }
+
     fn mirror_action(&mut self, gauges: &mut [u8; 2]) -> Result<(Action, u8), Stop> {
         if let Status::KnockedOut(side) = self.turn.status() {
             return Err(Stop::KnockedOut(side));
@@ -46,24 +104,12 @@ impl Battle {
                 self.phase = Phase::Programs;
                 return Ok((Action::Selection, 8));
             }
-            Phase::Insert(slot) => {
-                let (next, impact, draws) =
-                    self.turn.mirror_insert(slot).map_err(Stop::Transition)?;
-                self.turn = next;
-                self.spent[1][slot as usize] = true;
-                self.phase = Phase::Programs;
-                return Ok((
-                    Action::SlotAttack {
-                        slot,
-                        chip: self.decks[1].slots()[slot as usize],
-                        impact,
-                    },
-                    draws,
-                ));
-            }
-            Phase::Programs => {
-                // Check after selection and after each action, including the last
-                // Navi. A short or unavailable entry leaves the queue intact.
+            Phase::Insert(pending) => return self.insert(pending),
+            Phase::Programs | Phase::AfterAttack | Phase::PlayerReady(_) => {
+                let player = match self.phase {
+                    Phase::PlayerReady(slot) => Some(slot),
+                    _ => None,
+                };
                 let entry = self
                     .turn
                     .mirror_entry(gauges[1], &self.spent[1])
@@ -74,16 +120,23 @@ impl Battle {
                 if let Some(entry) = entry {
                     self.turn = entry.next;
                     gauges[1] = 0;
-                    if entry.outcome == SlotOutcome::Insert {
-                        self.phase = Phase::Insert(entry.slot);
-                    }
+                    let opponent = (entry.outcome == SlotOutcome::Insert).then_some(entry.slot);
+                    self.phase = if player.is_none() && opponent.is_none() {
+                        Phase::Programs
+                    } else {
+                        Phase::Insert([player, opponent])
+                    };
                     return Ok((
                         Action::SlotIn {
+                            side: Side::Right,
                             slot: entry.slot,
                             outcome: entry.outcome,
                         },
                         2,
                     ));
+                }
+                if player.is_some() {
+                    return self.insert([player, None]);
                 }
                 if self.turn.status() != Status::Complete {
                     let event = self.program()?;
@@ -125,6 +178,9 @@ impl Battle {
                     *gauge += 5;
                 }
             }
+        }
+        if matches!(action, Action::Program(..) | Action::Navi { .. }) {
+            self.phase = Phase::AfterAttack;
         }
         self.gauges = Some(gauges);
         Ok(Event {
