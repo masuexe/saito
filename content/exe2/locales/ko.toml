@@ -410,3 +410,6 @@ language = "ko"
 "charge_shot.elec" = "재프 링"
 "charge_shot.wood" = "토네이도"
 "back_special.shield" = "실드"
+
+[stats]
+"navi_chips" = "내비 칩"

@@ -410,3 +410,6 @@ language = "en"
 "charge_shot.elec" = "ZapRing"
 "charge_shot.wood" = "Tornado"
 "back_special.shield" = "Shield"
+
+[stats]
+"navi_chips" = "Navi chips"

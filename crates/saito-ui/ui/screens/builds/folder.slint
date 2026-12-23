@@ -1966,7 +1966,7 @@ export component FolderTab inherits Rectangle {
     property <length> pane-height: root.height - root.pane-y - (Theme.sideways ? 0px : 18px);
     // A phone: optional ABD profile bar at top, then the counts' box, then the folder in one column under it.
     property <length> phone-abd-y: Theme.phone && FolderView.abd-count > 0 ? 26px : 0px;
-    property <length> counts-height: (FolderView.counts.tags ? 90px : FolderView.counts.navi-limit ? 46px : 68px) + 22px;
+    property <length> counts-height: (FolderView.counts.tags ? 90px : (!FolderView.counts.navi-limit || FolderView.counts.regulars) ? 68px : 46px) + 22px;
     // The folder's header on desktop: title + SORT + CLEAR on line 1, counts on line 2.
     property <length> counts-width: chips.width + mega.width + 12px + (FolderView.counts.navi-limit ? 0px : giga.width + 12px) + (FolderView.counts.regulars ? regular.width + 12px : 0px) + (FolderView.counts.tags ? tag.width + 12px : 0px);
     property <length> counts-y: root.pane-y + 24px;
@@ -2134,7 +2134,7 @@ export component FolderTab inherits Rectangle {
     }
 
     mega := CountBox {
-        x: Theme.phone ? (chips.icon-fits ? 32px : 12px) + chips.width + 16px : Theme.sideways ? 24px + chips.width : (FolderView.counts.navi-limit ? root.counts-right : giga.x - 12px) - self.width;
+        x: Theme.phone ? (chips.icon-fits ? 32px : 12px) + chips.width + 16px : Theme.sideways ? 24px + chips.width : (FolderView.counts.navi-limit ? (FolderView.counts.regulars ? regular.x - 12px : root.counts-right) : giga.x - 12px) - self.width;
         y: chips.y;
         label: FolderView.counts.navi-limit ? @tr("Navi") : @tr("Mega");
         value: FolderView.counts.mega;
@@ -2156,7 +2156,7 @@ export component FolderTab inherits Rectangle {
 
     regular := CountBox {
         visible: FolderView.counts.regulars;
-        x: Theme.phone ? parent.width / 2 : Theme.sideways ? 12px : (FolderView.counts.tags ? tag.x - 12px : root.counts-right) - self.width;
+        x: Theme.phone ? (FolderView.counts.navi-limit ? 12px : parent.width / 2) : Theme.sideways ? 12px : (FolderView.counts.tags ? tag.x - 12px : root.counts-right) - self.width;
         y: Theme.sideways ? root.pane-y + 48px : giga.y;
         label: Theme.handheld ? @tr("Regular") : @tr("Reg");
         value: FolderView.counts.regular;

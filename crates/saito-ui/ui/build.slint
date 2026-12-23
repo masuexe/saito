@@ -477,6 +477,9 @@ export global BuildWords {
     public pure function giga-chips() -> string {
         return @tr("Giga chips");
     }
+    public pure function regular-memory-label() -> string {
+        return @tr("Regular memory");
+    }
     public pure function needs-megabytes(n: int) -> string {
         return @tr("Needs {} MB", n);
     }
@@ -1593,7 +1596,7 @@ export component BuildOverview inherits Rectangle {
                 meter: root.desktop && stat.meter;
                 width: root.single ? root.inner : root.narrow ? root.inner / 2 - 8px : 240px;
                 narrow: root.narrow && !root.single;
-                label: stat.label != "" ? stat.label : root.narrow && !root.single ? root.narrow-labels[i] : root.stat-labels[i];
+                label: stat.label != "" ? (root.narrow && !root.single && stat.label == @tr("Regular memory") ? @tr("Regular") : stat.label) : root.narrow && !root.single ? root.narrow-labels[i] : root.stat-labels[i];
                 stat: stat;
             }
 
