@@ -1761,8 +1761,15 @@ impl Places {
         }
         let mut backgrounds: Vec<String> = saito_match::ids::pool_backgrounds(content).into_iter().map(str::to_string).collect();
         backgrounds.sort_by_cached_key(|b| {
-            pool_background(content, game, b)
-                .map(|(of, name)| (crate::games::media_order(of), crate::backgrounds::rom_order(of, name), natural(name)))
+            pool_background(content, game, b).map(|(of, name)| {
+                let display = crate::backgrounds::display_game(of, name);
+                (
+                    crate::games::media_order(display),
+                    crate::backgrounds::rom_order(display, name),
+                    natural(name),
+                    crate::games::media_order(of),
+                )
+            })
         });
         Places { arenas, arena_weights, backgrounds }
     }
@@ -3123,8 +3130,10 @@ mod tests {
                     && backgrounds.contains(&"EXE6 ウラインターネット".to_string())
                     && backgrounds.contains(&"EXEOSS とけいの電脳".to_string())
                     && backgrounds.contains(&"EXE5 ネビュラグレイ".to_string())
-                    && backgrounds.contains(&"EXE4.5 秋原エリア".to_string())
-                    && backgrounds.contains(&"EXE4 デューオ".to_string()),
+                    && backgrounds.contains(&"EXE4.5 インターネット1".to_string())
+                    && backgrounds.contains(&"EXE4 デューオ".to_string())
+                    && !backgrounds.contains(&"EXE4.5 秋原エリア".to_string())
+                    && !backgrounds.contains(&"EXEOSS 学校の電脳".to_string()),
                 "{game}"
             );
             let own = |b: &str| !b.contains(':');
