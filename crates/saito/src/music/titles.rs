@@ -21,6 +21,7 @@ pub fn track_title(game: &str, song: &str, lang: &str) -> Option<&'static str> {
         "exe5" => exe5_title(song, lang),
         "exe45" => exe45_title(song, lang),
         "exegp" => exegp_title(song, lang),
+        saito_extract::EXEN1B_GAME => exen1b_title(song, lang),
         "exe6" => exe6_title(song, lang),
         _ => None,
     }
@@ -386,22 +387,45 @@ fn exe45_title(song: &str, lang: &str) -> Option<&'static str> {
 
 fn exegp_title(song: &str, lang: &str) -> Option<&'static str> {
     Some(match song {
-        // Sound BOX (Disc 6) zh-Hans titles:
-        "title-screen" => pick(lang, "Title Screen", "タイトル", "主题曲（标题）", "타이틀"),
-        "announcement" => pick(lang, "GP Announcement", "グランプリ開催", "战斗芯片GP开幕", "그랑프리 개막"),
-        "tender-moments" => pick(lang, "Quiet Moments", "安らぎ", "角色BGM3（美露）", "평온한 시간"),
-        "player-select" => pick(lang, "Player Select", "プレイヤーセレクト", "角色选择 / 主菜单", "플레이어 선택"),
-        "story" => pick(lang, "NetBattler Story", "ネットバトラーの物語", "角色BGM2（迪卡欧、玛莉） / PET菜单", "넷 배틀러 이야기"),
-        "chip-shop" => pick(lang, "Chip Shop", "チップショップ", "战斗芯片商店", "칩 상점"),
+        // ROCKMAN.EXE SOUND BOX Disc 6 (CPCA-10415, tracks 6-1..6-16):
+        "title-screen" => pick(lang, "Main Theme (Title)", "メインテーマ（タイトル）", "主题曲（标题）", "메인 테마 (타이틀)"),
+        "announcement" => pick(lang, "Battle Chip GP Opening", "バトルチップGP開催", "战斗芯片GP开幕", "배틀 칩 GP 개막"),
+        "tender-moments" => pick(lang, "Character BGM 3 (Mayl)", "キャラクターBGM3（メイル）", "角色BGM3（美露）", "캐릭터 BGM 3 (메이루)"),
+        "player-select" => pick(lang, "Character Select / Main Menu", "キャラクターセレクト/メインメニュー", "角色选择 / 主菜单", "캐릭터 선택 / 메인 메뉴"),
+        "story" => pick(lang, "Character BGM 2 (Dex, Mary) / PET Menu", "キャラクターBGM2（デカオ、マリィ）/PETメニュー", "角色BGM2（迪卡欧、玛莉） / PET菜单", "캐릭터 BGM 2 (데카오, 마리) / PET 메뉴"),
+        "chip-shop" => pick(lang, "Battle Chip Shop", "バトルチップショップ", "战斗芯片商店", "배틀 칩 상점"),
         "program-deck" => pick(lang, "Program Deck", "プログラムデッキ", "程序卡组", "프로그램 덱"),
-        "tournament-select" => pick(lang, "Tournament Select", "大会セレクト", "战斗芯片GP会场", "대회 선택"),
-        "suspense" => pick(lang, "Suspense", "不穏な空気", "角色BGM1（热斗、快太）", "수상한 분위기"),
-        "pet" => pick(lang, "PET Settings", "PET設定", "角色BGM4（炎山）", "PET 설정"),
-        "navi-battle" => pick(lang, "Navi Battle", "ナビバトル", "战斗BGM1", "내비 배틀"),
-        "rival-battle" => pick(lang, "Rival Battle", "強敵とのバトル", "战斗BGM2（决赛）", "강적 배틀"),
-        "final-battle" => pick(lang, "Final Battle", "ファイナルバトル", "战斗BGM3（最终战、联机对战）", "결승전"),
-        "victory" => pick(lang, "Victory", "勝利", "对战表 / 战斗胜利！", "승리"),
-        "celebration" => pick(lang, "Awards Ceremony", "表彰式", "战斗芯片GP夺冠", "시상식"),
+        "tournament-select" => pick(lang, "Battle Chip GP Venue", "バトルチップGP会場", "战斗芯片GP会场", "배틀 칩 GP 회장"),
+        "suspense" => pick(lang, "Character BGM 1 (Lan, Kai)", "キャラクターBGM1（熱斗、快太）", "角色BGM1（热斗、快太）", "캐릭터 BGM 1 (넷토, 카이타)"),
+        "pet" => pick(lang, "Character BGM 4 (Chaud)", "キャラクターBGM4（炎山）", "角色BGM4（炎山）", "캐릭터 BGM 4 (엔잔)"),
+        "navi-battle" => pick(lang, "Battle BGM 1", "バトルBGM1", "战斗BGM1", "배틀 BGM 1"),
+        "rival-battle" => pick(lang, "Battle BGM 2 (Finals)", "バトルBGM2（決勝戦）", "战斗BGM2（决赛）", "배틀 BGM 2 (결승전)"),
+        "final-battle" => pick(lang, "Battle BGM 3 (Final Battle, NetBattle)", "バトルBGM3（ファイナルバトル、通信対戦）", "战斗BGM3（最终战、联机对战）", "배틀 BGM 3 (파이널 배틀, 통신 대전)"),
+        "victory" => pick(lang, "Matchups / Battle Victory!", "対戦カード/バトル勝利!", "对战表 / 战斗胜利！", "대진표 / 배틀 승리!"),
+        "celebration" => pick(lang, "Battle Chip GP Champion", "バトルチップGP優勝", "战斗芯片GP夺冠", "배틀 칩 GP 우승"),
+        "credits" => pick(lang, "Staff Roll", "スタッフロール", "制作人员名单", "스태프 롤"),
+        _ => return None,
+    })
+}
+
+fn exen1b_title(song: &str, lang: &str) -> Option<&'static str> {
+    Some(match song {
+        // ROCKMAN.EXE SOUND BOX Disc 6 (CPCA-10415, tracks 6-17..6-32):
+        "title-screen" => pick(lang, "Main Theme (Title)", "メインテーマ（タイトル）", "主题曲（标题）", "메인 테마 (타이틀)"),
+        "announcement" => pick(lang, "Battle Chip GP Opening / Free Battle", "バトルチップGP開催/フリーバトル", "战斗芯片GP开幕 / 自由对战", "배틀 칩 GP 개막 / 프리 배틀"),
+        "player-select" => pick(lang, "Main Menu", "メインメニュー", "主菜单", "메인 메뉴"),
+        "tender-moments" => pick(lang, "Internet Area", "インターネットエリア", "因特网区域", "인터넷 에어리어"),
+        "story" => pick(lang, "PET Menu", "PETメニュー", "PET菜单", "PET 메뉴"),
+        "suspense" => pick(lang, "Friend Battle Tournament", "フレンドバトル大会", "好友对战大会", "프렌드 배틀 대회"),
+        "chip-shop" => pick(lang, "Battle Chip Shop", "バトルチップショップ", "战斗芯片商店", "배틀 칩 상점"),
+        "tournament-select" => pick(lang, "Battle Chip GP Venue", "バトルチップGP会場", "战斗芯片GP会场", "배틀 칩 GP 회장"),
+        "program-deck" => pick(lang, "Program Deck", "プログラムデッキ", "程序卡组", "프로그램 덱"),
+        "navi-battle" => pick(lang, "Battle BGM 1", "バトルBGM1", "战斗BGM1", "배틀 BGM 1"),
+        "rival-battle" => pick(lang, "Battle BGM 2 (Semifinals)", "バトルBGM2（準決勝）", "战斗BGM2（半决赛）", "배틀 BGM 2 (준결승)"),
+        "pet" => pick(lang, "Bass Appears!", "フォルテ登場!", "佛鲁迪登场！", "포르테 등장!"),
+        "final-battle" => pick(lang, "Battle BGM 3 (Finals)", "バトルBGM3（決勝戦）", "战斗BGM3（决赛）", "배틀 BGM 3 (결승전)"),
+        "victory" => pick(lang, "Battle Victory!", "バトル勝利!", "战斗胜利！", "배틀 승리!"),
+        "celebration" => pick(lang, "Battle Chip GP Champion", "バトルチップGP優勝", "战斗芯片GP夺冠", "배틀 칩 GP 우승"),
         "credits" => pick(lang, "Staff Roll", "スタッフロール", "制作人员名单", "스태프 롤"),
         _ => return None,
     })

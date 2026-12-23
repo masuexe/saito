@@ -155,8 +155,8 @@ impl Downloads {
 }
 
 /// Display order shared by the practice pickers and the music library.
-/// Full target series order: EXE1, EXE2, EXE3, EXE4, EXE4.5, EXE5, EXE6, OSS, GP
-/// (followed by future titles: N1, PoN, LoN, Transmission, WS, SF1, SF2, SF3).
+/// Full target series order: EXE1, EXE2, EXE3, EXE4, EXE4.5, EXE5, EXE6, OSS, GP, N1B
+/// (followed by future titles: PoN, LoN, Transmission, WS, SF1, SF2, SF3).
 pub(crate) fn media_order(game: &str) -> usize {
     const GAMES: &[&str] = &[
         exe1_compat::ROOT,
@@ -168,8 +168,70 @@ pub(crate) fn media_order(game: &str) -> usize {
         exe6_compat::ROOT,
         oss_compat::ROOT,
         EXEGP.game,
+        EXEN1B.game,
     ];
     GAMES.iter().position(|&id| id == game).unwrap_or(GAMES.len())
+}
+
+/// Optional WonderSwan Color N1 Battle ROM descriptor (audio-only).
+#[derive(Clone, Copy)]
+pub(crate) struct ExtraWsc {
+    pub game: &'static str,
+    pub env: &'static str,
+    pub label: &'static str,
+}
+
+pub(crate) const EXEN1B: ExtraWsc = ExtraWsc {
+    game: saito_extract::EXEN1B_GAME,
+    env: "SAITO_EXEN1B_ROM",
+    label: "EXEN1B (.wsc)",
+};
+
+impl ExtraWsc {
+    pub(crate) fn read_and_extract(self, path: &Path) -> Result<saito_audio::wsc::SoundBank, String> {
+        let len = saito_files::metadata(path).map_err(|e| e.to_string())?.len();
+        if len != saito_audio::wsc::rom::N1_ROM_SIZE as u64 {
+            return Err("expected an original Rockman EXE N1 Battle (.wsc) image".into());
+        }
+        let bytes = saito_files::read(path).map_err(|e| e.to_string())?;
+        saito_extract::extract_wsc_bgm_bank(&bytes).map_err(|e| e.to_string())
+    }
+
+    fn configured(self, saved: Option<&Path>) -> Option<PathBuf> {
+        let path = saved.map(Path::to_owned).or_else(|| std::env::var_os(self.env).map(PathBuf::from))?;
+        self.read_and_extract(&path).ok().map(|_| path)
+    }
+
+    fn keep(self, path: &Path, dir: &Path) -> Result<PathBuf, String> {
+        let bytes = saito_files::read(path).map_err(|e| e.to_string())?;
+        saito_files::create_dir_all(dir).map_err(|e| e.to_string())?;
+        let stowed = saito_files::stowed(dir);
+        let mut n = 0;
+        loop {
+            let name = if n == 0 { self.game.to_owned() } else { format!("{}-{n}", self.game) };
+            let dest = dir.join(format!("{name}.wsc"));
+            if stowed.contains(&dest) || saito_files::exists(&dest) {
+                if saito_files::read(&dest).ok().as_deref() == Some(bytes.as_slice()) {
+                    return Ok(dest);
+                }
+                n += 1;
+                continue;
+            }
+            #[cfg(target_arch = "wasm32")]
+            saito_files::stow(&dest, bytes).map_err(|e| e.to_string())?;
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                use std::io::Write;
+                let mut file = saito_files::OpenOptions::new().write(true).create_new(true).open(&dest).map_err(|e| e.to_string())?;
+                if let Err(why) = file.write_all(&bytes).and_then(|()| file.sync_all()) {
+                    drop(file);
+                    let _ = saito_files::remove_file(&dest);
+                    return Err(why.to_string());
+                }
+            }
+            return Ok(dest);
+        }
+    }
 }
 
 /// The two optional JP images have distinct file pickers and fallback paths.
@@ -263,6 +325,7 @@ pub struct Games {
     /// with no ROMs found for it yet.
     chosen: Vec<PathBuf>,
     extra_gba: BTreeMap<&'static str, PathBuf>,
+    exen1b: Option<PathBuf>,
     /// The games whose newer content arrived while they were loaded or loading: each is played from it once
     /// [`Games::apply_arrived`] says (at the main menu).
     arrived: Vec<String>,
@@ -273,11 +336,11 @@ pub struct Games {
     /// Content of a game other than the one it plays (a replay's, made on another revision), loaded to play: each
     /// by its content directory, the last few asked for ([`Games::want_other`]).
     others: Vec<Entry>,
-    /// Optional audio-only GBA sound banks extracted directly from `source` for non-playable
-    /// Legacy Collection titles (e.g. `"exe1"`, `"exe2"`), used by the Music Library (`S-135`).
-    extra_sound: HashMap<String, Arc<saito_audio::m4a::SoundBank>>,
-    /// The `RomSource` for which optional extra sound loading was already kicked off.
-    extra_sound_source: Option<RomSource>,
+    /// Optional audio-only sound banks extracted for non-playable titles
+    /// (GBA `exe1`/`exe2`/`exe45`/`exegp` or WSC `exen1b`), used by the Music Library (`S-135`).
+    extra_sound: HashMap<String, saito_audio::AudioBank>,
+    /// The `(RomSource, exen1b)` pair for which optional extra sound loading was already kicked off.
+    extra_sound_source: Option<(Option<RomSource>, Option<PathBuf>)>,
     extra_sound_pending: usize,
     /// Changes when another game's music becomes available, even during a practice battle.
     pub music_revision: u64,
@@ -297,12 +360,13 @@ impl Games {
     /// (the settings') or where Steam has it; in development, `$SAITO_ROMS`'s. With `own_data` (not the screenshot
     /// pass's, which leaves the player's data folder as it is), the packs folder of the app before it read its ROMs
     /// at each start is deleted, once.
-    pub fn find(chosen: &[PathBuf], images: &BTreeMap<String, PathBuf>, own_data: bool) -> Games {
+    pub fn find(chosen: &[PathBuf], images: &BTreeMap<String, PathBuf>, exen1b: Option<&Path>, own_data: bool) -> Games {
         if own_data {
             remove_packs();
         }
         let mut games = Games { chosen: chosen.to_vec(), ..Games::read_of(Vec::new()) };
         games.configure_extra_gba(images);
+        games.configure_exen1b(exen1b);
         let ids = match crate::contents::games() {
             Ok(ids) => ids,
             Err(why) => {
@@ -497,6 +561,58 @@ impl Games {
         self.extra_gba.get(title.code).map(PathBuf::as_path)
     }
 
+    fn configure_exen1b(&mut self, saved: Option<&Path>) {
+        #[cfg(target_arch = "wasm32")]
+        if let Some(path) = saved
+            && path.parent() == Some(copies().as_path())
+            && !saito_files::is_file(path)
+        {
+            let path = path.to_owned();
+            if let Err(why) = saito_threads::spawn("restoring EXEN1B WSC", move || {
+                if saito_files::fetch(std::slice::from_ref(&path)).is_err() || EXEN1B.read_and_extract(&path).is_err() {
+                    return;
+                }
+                let _ = slint::invoke_from_event_loop(move || crate::with_app(|app| {
+                    if app.shell.settings.exen1b_rom.as_deref() == Some(path.as_path()) {
+                        app.shell.games.exen1b = Some(path);
+                        app.shell.games.load_extra_sound();
+                    }
+                }));
+            }) {
+                crate::errors::log("restoring EXEN1B WSC", &why);
+            }
+            return;
+        }
+        self.exen1b = EXEN1B.configured(saved);
+    }
+
+    pub(crate) fn exen1b_file(&self) -> Option<&Path> {
+        self.exen1b.as_deref()
+    }
+
+    pub(crate) fn choose_exen1b(&mut self, path: &Path) -> Result<PathBuf, String> {
+        let bank = EXEN1B.read_and_extract(path)?;
+        let saved = if saito_dialogs::FOLDERS_READ_AGAIN {
+            path.to_owned()
+        } else {
+            EXEN1B.keep(path, &copies())?
+        };
+        self.exen1b = Some(saved.clone());
+        self.set_extra_sound(vec![(EXEN1B.game.to_owned(), Arc::new(bank).into())]);
+        Ok(saved)
+    }
+
+    pub(crate) fn clear_exen1b(&mut self) {
+        self.exen1b = EXEN1B.configured(None);
+        self.extra_sound.remove(EXEN1B.game);
+        self.music_revision += 1;
+        if let Some(path) = self.exen1b.clone()
+            && let Ok(bank) = EXEN1B.read_and_extract(&path)
+        {
+            self.set_extra_sound(vec![(EXEN1B.game.to_owned(), Arc::new(bank).into())]);
+        }
+    }
+
     pub(crate) fn choose_extra_gba(&mut self, title: ExtraGba, path: &Path) -> Result<PathBuf, String> {
         title.validate(path)?;
         let input = RomSource::Files(vec![path.to_owned()]);
@@ -512,7 +628,7 @@ impl Games {
 
     pub(crate) fn install_extra_gba(&mut self, title: ExtraGba, path: PathBuf, bank: saito_audio::m4a::SoundBank) {
         self.replace_extra_gba(title, Some(path));
-        self.set_extra_sound(vec![(title.game.to_owned(), Arc::new(bank))]);
+        self.set_extra_sound(vec![(title.game.to_owned(), Arc::new(bank).into())]);
     }
 
     pub(crate) fn clear_extra_gba(&mut self, title: ExtraGba) {
@@ -520,7 +636,7 @@ impl Games {
         self.extra_sound.remove(title.game);
         self.music_revision += 1;
         if let Some(bank) = self.media_source().and_then(|src| saito_extract::extract_extra_bgm_bank(&src, title.game)) {
-            self.set_extra_sound(vec![(title.game.to_owned(), Arc::new(bank))]);
+            self.set_extra_sound(vec![(title.game.to_owned(), Arc::new(bank).into())]);
         }
     }
 
@@ -833,20 +949,20 @@ impl Games {
         codes
     }
 
-    /// Optional audio-only GBA sound bank (e.g. `"exe1"`, `"exe2"`) extracted from `RomSource`, if present.
-    pub fn extra_sound(&self, id: &str) -> Option<&Arc<saito_audio::m4a::SoundBank>> {
+    /// Optional audio-only sound bank (e.g. `"exe1"`, `"exe2"`, `"exegp"`, `"exen1b"`), if present.
+    pub fn extra_sound(&self, id: &str) -> Option<&saito_audio::AudioBank> {
         self.extra_sound.get(id)
     }
 
     /// Record audio-only sound banks extracted on a background thread.
-    pub fn set_extra_sound(&mut self, banks: Vec<(String, Arc<saito_audio::m4a::SoundBank>)>) {
+    pub fn set_extra_sound(&mut self, banks: Vec<(String, saito_audio::AudioBank)>) {
         self.extra_sound.extend(banks);
         self.music_revision += 1;
     }
 
     #[cfg(test)]
-    pub(crate) fn insert_extra_sound(&mut self, id: &str, bank: Arc<saito_audio::m4a::SoundBank>) {
-        self.extra_sound.insert(id.to_string(), bank);
+    pub(crate) fn insert_extra_sound(&mut self, id: &str, bank: impl Into<saito_audio::AudioBank>) {
+        self.extra_sound.insert(id.to_string(), bank.into());
     }
 
     pub(crate) fn extra_sound_loading(&self) -> bool {
@@ -862,19 +978,32 @@ impl Games {
     /// Spawn a background pass to extract optional audio-only sound banks
     /// whenever a new source is discovered. Missing ROMs are silently ignored.
     fn load_extra_sound(&mut self) {
-        let Some(source) = self.media_source() else { return };
-        if self.extra_sound_source.as_ref() == Some(&source) {
+        let source = self.media_source();
+        let exen1b = self.exen1b.clone();
+        if source.is_none() && exen1b.is_none() {
             return;
         }
-        self.extra_sound_source = Some(source.clone());
+        let key = (source.clone(), exen1b.clone());
+        if self.extra_sound_source.as_ref() == Some(&key) {
+            return;
+        }
+        self.extra_sound_source = Some(key);
         let selected = self.extra_gba.clone();
+        let selected_exen1b = exen1b.clone();
         self.extra_sound_pending += 1;
         let started = saito_threads::spawn("loading extra bgm", move || {
-            let mut banks = Vec::new();
-            for &(game, _) in saito_extract::EXTRA_BGM_GAMES {
-                if let Some(bank) = saito_extract::extract_extra_bgm_bank(&source, game) {
-                    banks.push((game.to_string(), Arc::new(bank)));
+            let mut banks: Vec<(String, saito_audio::AudioBank)> = Vec::new();
+            if let Some(source) = &source {
+                for &(game, _) in saito_extract::EXTRA_BGM_GAMES {
+                    if let Some(bank) = saito_extract::extract_extra_bgm_bank(source, game) {
+                        banks.push((game.to_string(), Arc::new(bank).into()));
+                    }
                 }
+            }
+            if let Some(path) = &exen1b
+                && let Ok(bank) = EXEN1B.read_and_extract(path)
+            {
+                banks.push((EXEN1B.game.to_string(), Arc::new(bank).into()));
             }
             let _ = slint::invoke_from_event_loop(move || {
                 crate::with_app(|app| {
@@ -885,9 +1014,11 @@ impl Games {
                     }
                     // An image can be cleared while the startup task is reading it.
                     banks.retain(|(game, _)| {
-                        [EXE45, EXEGP].iter().all(|title| {
+                        let gba_ok = [EXE45, EXEGP].iter().all(|title| {
                             game != title.game || selected.get(title.code) == app.shell.games.extra_gba.get(title.code)
-                        })
+                        });
+                        let wsc_ok = game != EXEN1B.game || selected_exen1b == app.shell.games.exen1b;
+                        gba_ok && wsc_ok
                     });
                     app.shell.games.set_extra_sound(banks);
                     crate::screens::settings::show_extra_gba(&app.shell);
@@ -1188,6 +1319,7 @@ impl Games {
             incomplete: Vec::new(),
             chosen: Vec::new(),
             extra_gba: BTreeMap::new(),
+            exen1b: None,
             arrived: Vec::new(),
             downloads: Default::default(),
             catalog_asked: false,
@@ -2192,10 +2324,39 @@ mod tests {
 
     #[test]
     fn media_order_follows_series_order() {
-        let order = ["exe1", "exe2", "exe3", "exe4", "exe45", "exe5", "exe6", "oss", "exegp", "unknown"];
+        let order = ["exe1", "exe2", "exe3", "exe4", "exe45", "exe5", "exe6", "oss", "exegp", "exen1b", "unknown"];
         for (index, id) in order.into_iter().enumerate() {
             assert_eq!(media_order(id), index, "{id}");
         }
+    }
+
+    #[test]
+    fn choose_and_clear_exen1b_validates_and_loads_audio_bank() {
+        let mut games = Games::read_of(Vec::new());
+        let bad_dir = tempfile::tempdir().unwrap();
+        let bad_path = bad_dir.path().join("bad.wsc");
+        std::fs::write(&bad_path, b"not a wsc rom").unwrap();
+        assert!(games.choose_exen1b(&bad_path).is_err());
+        assert!(games.extra_sound(EXEN1B.game).is_none());
+
+        let Some(real_path) = std::env::var_os(EXEN1B.env).map(PathBuf::from) else { return };
+        let saved = games.choose_exen1b(&real_path).expect("valid N1 Battle ROM");
+        assert_eq!(saved, real_path);
+        assert_eq!(games.exen1b_file(), Some(real_path.as_path()));
+        let bank = games.extra_sound(EXEN1B.game).expect("loaded EXEN1B bank");
+        for track in saito_extract::EXEN1B_BGM_TRACKS {
+            assert!(bank.has_song(track.song_id), "missing {}", track.key);
+            assert_eq!(bank.is_looping(track.song_id), Some(track.looping), "looping {}", track.key);
+        }
+
+        // ExtraWsc::keep must not reuse a different file occupying `exen1b.wsc`, and reuses an identical copy.
+        let copy_dir = tempfile::tempdir().unwrap();
+        let stale = copy_dir.path().join("exen1b.wsc");
+        std::fs::write(&stale, b"stale-different-bytes").unwrap();
+        let kept = EXEN1B.keep(&real_path, copy_dir.path()).unwrap();
+        assert_ne!(kept, stale, "must not reuse a non-identical existing file");
+        let kept_again = EXEN1B.keep(&real_path, copy_dir.path()).unwrap();
+        assert_eq!(kept_again, kept, "must reuse an identical stowed copy");
     }
 
     /// The game opened on is the one remembered if it can be played, else BN6, else the first that can; one whose
@@ -2672,7 +2833,7 @@ mod tests {
 
             // The library and practice menu may already be open when the bank arrives.
             let bank = saito_extract::extract_extra_bgm_bank(games.source.as_ref().unwrap(), game).unwrap();
-            games.set_extra_sound(vec![(game.into(), Arc::new(bank))]);
+            games.set_extra_sound(vec![(game.into(), Arc::new(bank).into())]);
         }
         let catalog = music::catalog(&games);
         let defaults = music::offered_for_practice(&games, &[]);

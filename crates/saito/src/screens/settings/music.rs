@@ -41,10 +41,11 @@ enum Filter {
     Exe6,
     Oss,
     ExeGp,
+    ExeN1B,
 }
 
 impl Filter {
-    const ALL: [Filter; 12] = [
+    const ALL: [Filter; 13] = [
         Filter::All,
         Filter::Favorites,
         Filter::Exe1,
@@ -57,6 +58,7 @@ impl Filter {
         Filter::Exe6,
         Filter::Oss,
         Filter::ExeGp,
+        Filter::ExeN1B,
     ];
 
     fn matches(self, entry: &CatalogEntry, shell: &Shell) -> bool {
@@ -68,6 +70,7 @@ impl Filter {
             Filter::Exe3 => entry.game == "exe3" && !entry.is_ds,
             Filter::Exe45 => entry.game == "exe45",
             Filter::ExeGp => entry.game == "exegp",
+            Filter::ExeN1B => entry.game == saito_extract::EXEN1B_GAME,
             Filter::Exe4 => entry.game == "exe4" && !entry.is_ds,
             Filter::Exe5 => entry.game == "exe5" && !entry.is_ds,
             Filter::Exe5Ds => entry.game == "exe5" && entry.is_ds,
@@ -175,7 +178,7 @@ impl MusicLibrary {
         let lang = shell.i18n.code;
         self.filters = Filter::ALL.into_iter().filter(|&f| match f {
             Filter::Oss => shell.games.get(oss_compat::ROOT).is_some(),
-            Filter::Exe45 | Filter::ExeGp => count_for(f) > 0,
+            Filter::Exe45 | Filter::ExeGp | Filter::ExeN1B => count_for(f) > 0,
             _ => true,
         }).collect();
         let tabs: Vec<Tab> = self.filters.iter()
@@ -190,6 +193,7 @@ impl MusicLibrary {
                     Filter::Exe3 => crate::lang::format_parens(&music::game_badge("exe3", false), &n_str, lang),
                     Filter::Exe45 => crate::lang::format_parens(&music::game_badge("exe45", false), &n_str, lang),
                     Filter::ExeGp => crate::lang::format_parens(&music::game_badge("exegp", false), &n_str, lang),
+                    Filter::ExeN1B => crate::lang::format_parens(&music::game_badge(saito_extract::EXEN1B_GAME, false), &n_str, lang),
                     Filter::Exe4 => crate::lang::format_parens(&music::game_badge("exe4", false), &n_str, lang),
                     Filter::Exe5 => crate::lang::format_parens(&music::game_badge("exe5", false), &n_str, lang),
                     Filter::Exe5Ds => crate::lang::format_parens(&music::game_badge("exe5", true), &n_str, lang),

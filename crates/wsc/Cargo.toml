@@ -1,0 +1,8 @@
+[package]
+name = "wsc"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+description = "Pure-Rust WonderSwan Color (Rockman EXE N1 Battle) sound driver and 4-channel PSG synthesizer"
+
+[dependencies]

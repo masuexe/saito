@@ -566,3 +566,52 @@ fn voice_bank_mixes_at_effects_level_and_clones_deterministically() {
     a.tick(&mut muted);
     assert!(muted.iter().all(|s| s[0] == 0.0 && s[1] == 0.0), "effects=0 must mute voices");
 }
+
+#[test]
+fn wsc_theme_mixes_with_m4a_effects_and_handles_pinch_and_rollback() {
+    let mut pitch_table = [0u16; 96];
+    pitch_table[45] = 0x0729;
+    let track_data = vec![0xF6, 0, 0xF7, 0, 0xF5, 0, 0xFD, 12, 45, 16, 0xF0, 0xFB, 0xFF];
+    let wsc_bank = Arc::new(wsc::SoundBank {
+        pitch_table,
+        drum_map: [0; 48],
+        waveforms: vec![[0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0, 0, 0, 0, 0, 0, 0, 0]],
+        pitch_envelopes: vec![wsc::bank::PitchEnvelope { steps: vec![(1, 0)], loop_to: None }],
+        volume_envelopes: vec![wsc::bank::VolumeEnvelope { steps: vec![(1, 0)] }],
+        pan_table: [0; 32],
+        drum_blob: Vec::new(),
+        drums: Vec::new(),
+        song_blob: track_data,
+        songs: vec![
+            None,
+            None,
+            Some(wsc::bank::Song { tracks: vec![(5, 0)], looping: true }),
+        ],
+    });
+
+    let theme = Theme::wsc(wsc_bank, 2);
+    let (banks, songs) = with_theme(vec![bank()], &Songs::numbers(0x200), &[VIRUS_BATTLE], &theme);
+    let mut a = BattleAudio::with_banks(banks, songs);
+    let mut out = Vec::new();
+    a.handle_actions([
+        CueAction::Play(SoundCue::Music(VIRUS_BATTLE)),
+        CueAction::Play(SoundCue::Effect(SoundId(0x94))),
+    ]);
+    for _ in 0..10 {
+        a.tick(&mut out);
+    }
+    assert_eq!((a.playing_music_of(BankId(0)), a.playing_music_of(BankId(1))), (None, Some(2)));
+    assert!(a.driver().player(PlayerId(16)).unwrap().is_playing(), "M4A SFX plays alongside WSC BGM");
+    let peak = out.iter().flat_map(|s| *s).map(f32::abs).fold(0.0_f32, f32::max);
+    assert!(peak > 0.05 && peak <= 1.0, "audible mixed audio, peak={peak}");
+
+    // Pinch + rollback Winner transition
+    a.handle_actions([CueAction::Play(SoundCue::Pinch(true)), CueAction::Play(SoundCue::Music(WINNER))]);
+    a.tick(&mut out);
+    a.tick(&mut out);
+    assert_eq!((a.playing_music_of(BankId(0)), a.playing_music_of(BankId(1))), (Some(0x1F), None));
+    a.handle_actions([CueAction::Cancel(SoundCue::Music(WINNER))]);
+    a.tick(&mut out);
+    a.tick(&mut out);
+    assert_eq!((a.playing_music_of(BankId(0)), a.playing_music_of(BankId(1))), (None, Some(2)));
+}
