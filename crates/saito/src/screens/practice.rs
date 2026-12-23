@@ -631,6 +631,9 @@ fn row(option: PracticeOption, session: &Session, thumbs: &thumbs::Thumbs, delay
     if option == PracticeOption::ModernPreset {
         return PracticeRow { option, text: session.modern_preset_label.as_str().into(), ..Default::default() };
     }
+    if option == PracticeOption::Action {
+        return PracticeRow { option, value: action_ui_value(session.opponent.in_fight), ..Default::default() };
+    }
     if option == PracticeOption::ChipCategory {
         let kind = match session.catalog_deck.category_section(session.chip_category) {
             None => 0,
@@ -785,12 +788,31 @@ pub(crate) fn dummys_build(shell: &Shell) -> Option<usize> {
     shell.practice.session.as_ref().filter(|s| !s.builds.is_empty()).map(|s| s.dummys)
 }
 
-/// The dummy's Actions, in the row's order (practice.slint words them by their place: `PracticeView.fights`
-/// says whether Fights is among them). EXE4 and EXE5 append `InFight::AbdInspect`; EXE5 also appends `InFight::DarkInvs`.
+/// Stable UI kind ID for `PracticeOption::Action` (`practice.slint` `PracticeView.value`).
+fn action_ui_value(in_fight: InFight) -> i32 {
+    match in_fight {
+        InFight::StandsStill => 0,
+        InFight::MovesAround => 1,
+        InFight::AttacksAtRandom => 2,
+        InFight::Ai => 3,
+        InFight::SecondPad => 4,
+        InFight::AbdInspect => 5,
+        InFight::DarkInvs => 6,
+        InFight::Dodges => 7,
+    }
+}
+
+/// The dummy's Actions, in the row's order (`action_ui_value` maps each variant to its stable
+/// `practice.slint` label). EXE4.5 inserts `InFight::Dodges` right after `StandsStill`;
+/// EXE4 and EXE5 append `InFight::AbdInspect`; EXE5 also appends `InFight::DarkInvs`.
 #[cfg(feature = "ai")]
 const ACTIONS: [InFight; 5] = [InFight::StandsStill, InFight::MovesAround, InFight::AttacksAtRandom, InFight::Ai, InFight::SecondPad];
 #[cfg(not(feature = "ai"))]
 const ACTIONS: [InFight; 4] = [InFight::StandsStill, InFight::MovesAround, InFight::AttacksAtRandom, InFight::SecondPad];
+#[cfg(feature = "ai")]
+const EXE45_ACTIONS: [InFight; 6] = [InFight::StandsStill, InFight::Dodges, InFight::MovesAround, InFight::AttacksAtRandom, InFight::Ai, InFight::SecondPad];
+#[cfg(not(feature = "ai"))]
+const EXE45_ACTIONS: [InFight; 5] = [InFight::StandsStill, InFight::Dodges, InFight::MovesAround, InFight::AttacksAtRandom, InFight::SecondPad];
 #[cfg(feature = "ai")]
 const ABD_ACTIONS: [InFight; 6] = [InFight::StandsStill, InFight::MovesAround, InFight::AttacksAtRandom, InFight::Ai, InFight::SecondPad, InFight::AbdInspect];
 #[cfg(not(feature = "ai"))]
@@ -801,8 +823,11 @@ const EXE5_ACTIONS: [InFight; 7] = [InFight::StandsStill, InFight::MovesAround, 
 const EXE5_ACTIONS: [InFight; 6] = [InFight::StandsStill, InFight::MovesAround, InFight::AttacksAtRandom, InFight::SecondPad, InFight::AbdInspect, InFight::DarkInvs];
 
 fn actions_for(game: &str) -> &'static [InFight] {
-    if saito_match::capabilities::for_game(game).practice_dark_invs {
+    let caps = saito_match::capabilities::for_game(game);
+    if caps.practice_dark_invs {
         &EXE5_ACTIONS
+    } else if caps.practice_real_op_dodges {
+        &EXE45_ACTIONS
     } else if saito_match::abd_mode::supported(game) {
         &ABD_ACTIONS
     } else {
@@ -3024,8 +3049,12 @@ mod tests {
         assert_eq!(dummy(InFight::Ai).on_custom_screen, OnCustomScreen::Ai);
         assert_eq!(dummy(InFight::AbdInspect).on_custom_screen, OnCustomScreen::PicksNothing);
         assert_eq!(dummy(InFight::DarkInvs).on_custom_screen, OnCustomScreen::PicksNothing);
-        for game in ["exe2", "exe3", "exe4", "exe5", "exe6"] {
+        for game in ["exe2", "exe3", "exe4", "exe45", "exe5", "exe6"] {
             assert!(actions_for(game).contains(&InFight::AttacksAtRandom), "{game} offers autonomous AttacksAtRandom dummy");
+        }
+        assert_eq!(actions_for("exe45")[..2], [InFight::StandsStill, InFight::Dodges], "EXE4.5 puts frozen StandsStill first and neutral Dodges second");
+        for game in ["exe1", "exe2", "exe3", "exe4", "exe5", "exe6"] {
+            assert!(!actions_for(game).contains(&InFight::Dodges), "{game} hides EXE4.5 Dodges dummy");
         }
         assert!(actions_for("exe4").contains(&InFight::AbdInspect), "EXE4 offers ABD Inspect dummy");
         assert!(!actions_for("exe4").contains(&InFight::DarkInvs), "EXE4 hides DarkInvs dummy");
@@ -3035,9 +3064,12 @@ mod tests {
         assert!(!actions_for("exe6").contains(&InFight::DarkInvs), "EXE6 hides DarkInvs dummy");
         assert!(!actions_for("exe3").contains(&InFight::AbdInspect), "EXE3 hides ABD Inspect dummy");
         assert!(!actions_for("exe3").contains(&InFight::DarkInvs), "EXE3 hides DarkInvs dummy");
-        for in_fight in [InFight::StandsStill, InFight::MovesAround, InFight::AttacksAtRandom, InFight::SecondPad] {
+        for in_fight in [InFight::StandsStill, InFight::Dodges, InFight::MovesAround, InFight::AttacksAtRandom, InFight::SecondPad] {
             assert_eq!(dummy(in_fight).on_custom_screen, OnCustomScreen::PicksFirst, "{in_fight:?}");
         }
+        let ui_ids: Vec<i32> = InFight::ALL.into_iter().map(action_ui_value).collect();
+        let unique: std::collections::HashSet<i32> = ui_ids.iter().copied().collect();
+        assert_eq!(unique.len(), InFight::ALL.len(), "every InFight variant maps to a distinct PracticeView.value ID");
         assert_eq!(dummy(InFight::StandsStill), Opponent::default());
     }
 

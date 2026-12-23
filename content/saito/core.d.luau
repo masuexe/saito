@@ -1383,6 +1383,7 @@ declare battle: {
     side_input: (side: number) -> (number, number, number),
     player_folder: (side: number) -> { Chip },
     practice_folder_order: () -> boolean,
+    practice_freeze_ai: (side: number) -> boolean,
     take_practice_deck_change: (side: number) -> boolean,
     practice_catalog: (side: number) -> ({ Chip? }?, number),
     consume_practice_slot: (side: number, slot: number) -> boolean,

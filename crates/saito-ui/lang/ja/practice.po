@@ -55,6 +55,10 @@ msgstr "行動"
 msgid "Stands still"
 msgstr "動かない"
 
+# EXE4.5-only dummy action: original neutral Controller-3 AI (tracks formation and dodges threats without attacking).
+msgid "Dodges"
+msgstr "待機回避"
+
 msgid "Moves around"
 msgstr "動き回る"
 

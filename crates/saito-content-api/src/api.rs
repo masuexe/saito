@@ -1835,6 +1835,8 @@ pub trait CoreApi {
     fn player_folder(&self, side: u8) -> Vec<crate::ChipHandle>;
     /// Whether the real-time opening deal uses the arranged practice folder.
     fn practice_folder_order(&self) -> bool;
+    /// Whether Real Operation autonomous AI is frozen for `side` (Practice stationary dummy).
+    fn practice_freeze_ai(&self, side: u8) -> bool;
     /// Acknowledge a pending real-time practice deck switch for this side.
     fn take_practice_deck_change(&mut self, side: u8) -> bool;
     /// Visible slots and size of the active real-time practice deck.

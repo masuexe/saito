@@ -1413,6 +1413,10 @@ impl CoreApi for Battle {
         self.real_op_practice.folder_order
     }
 
+    fn practice_freeze_ai(&self, side: u8) -> bool {
+        self.real_op_practice.freeze_ai[side as usize & 1]
+    }
+
     fn take_practice_deck_change(&mut self, side: u8) -> bool {
         side == self.setup.local_side && std::mem::take(&mut self.real_op_practice.deck_changed)
     }

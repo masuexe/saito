@@ -271,9 +271,10 @@ fn parse(mut it: impl Iterator<Item = String>) -> Result<Args, String> {
             "--opponent" => {
                 a.opponent = Some(match value("--opponent")?.as_str() {
                     "still" => InFight::StandsStill,
+                    "dodges" => InFight::Dodges,
                     "moves" => InFight::MovesAround,
                     "attacks" => InFight::AttacksAtRandom,
-                    s => return Err(format!("bad --opponent {s:?} (still, moves or attacks)")),
+                    s => return Err(format!("bad --opponent {s:?} (still, dodges, moves or attacks)")),
                 });
             }
             "--headless" => a.headless = Some(value("--headless")?),
@@ -767,12 +768,19 @@ fn main() {
         if let Some(path) = &args.save_match {
             save_match(&content, &m, seed, path);
         }
-        if let Some(path) = &args.record {
-            recording = Some(recorder(&content, &saito_match::Match { seed: Some(seed), ..m.clone() }, path));
-        }
         let mut live = LivePlayer::new(saito_match::Set::of(&content, &m, seed));
         if let Some(in_fight) = args.opponent {
             live.set_opponent(Opponent { in_fight, ..live.opponent() });
+        }
+        if let Some(path) = &args.record {
+            if !live.can_record() {
+                fail(if content.rules().flow.real_operation() && live.opponent().in_fight == InFight::StandsStill {
+                    "EXE4.5 --opponent still freezes AI and cannot be recorded (use --opponent dodges, moves, or attacks)"
+                } else {
+                    "this opponent mode cannot be recorded"
+                });
+            }
+            recording = Some(recorder(&content, &saito_match::Match { seed: Some(seed), ..m.clone() }, path));
         }
         drivers.push(Box::new(live));
     } else if let Some(path) = args.traces.first() {
@@ -833,6 +841,7 @@ mod tests {
             vec!["--match", "exe6.toml", "--audit-content", "--lookups", "s.tsv"],
             vec!["--match", "m.toml", "--mute", "--headless", "100,300", "--out", "o", "--keys", "100:a"],
             vec!["--match", "m.toml", "--headless", "1-600", "--opponent", "attacks", "--record", "set.saitoreplay"],
+            vec!["--match", "m.toml", "--headless", "1-600", "--opponent", "dodges", "--record", "set.saitoreplay"],
             vec!["--replay", "set.saitoreplay", "--headless", "1-60", "--side", "right"],
             vec!["--match", "m.toml", "--show-folders", "--save-match", "played.toml"],
             vec!["--replay", "set.saitoreplay"],
@@ -871,7 +880,7 @@ mod tests {
             (vec!["--match", "m.toml", "--side", "left"], "--side goes with --replay or a trace"),
             (vec!["--match", "m.toml", "--opponent", "moves"], "--opponent plays the other side of a match file's set played headless (--match FILE --headless F)"),
             (vec!["--replay", "r.saitoreplay", "--headless", "1", "--opponent", "still"], "--opponent plays the other side of a match file's set played headless (--match FILE --headless F)"),
-            (vec!["--match", "m.toml", "--headless", "1", "--opponent", "ai"], "bad --opponent \"ai\" (still, moves or attacks)"),
+            (vec!["--match", "m.toml", "--headless", "1", "--opponent", "ai"], "bad --opponent \"ai\" (still, dodges, moves or attacks)"),
             (vec!["a.jsonl", "b.jsonl", "--headless", "1"], "one trace at a time (several with --audit)"),
             (vec!["--match", "m.toml", "--objects"], "--objects, --time, --mark, --png-scale, --width and --height go with --headless"),
             (vec!["--match", "m.toml", "--width", "284"], "--objects, --time, --mark, --png-scale, --width and --height go with --headless"),
