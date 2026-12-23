@@ -62,15 +62,13 @@ pub enum Music {
 /// Follow background first, then each available game's battle themes in library order.
 pub fn offered(games: &Games) -> Vec<Music> {
     let mut out = vec![Music::Background];
-    for &(game, _) in saito_extract::EXTRA_BGM_GAMES {
+    for &game in saito_extract::EXTRA_AUDIO_GAMES {
         if games.read(game).is_some() {
             continue;
         }
         let Some(bank) = games.extra_sound(game) else { continue };
         for entry in saito_extract::gba_bgm_tracks(game) {
-            if saito_extract::gba_bgm_is_battle_theme(game, entry.key)
-                && bank.song(saito_audio::m4a::SongId(entry.song_id)).is_some()
-            {
+            if saito_extract::gba_bgm_is_battle_theme(game, entry.key) && bank.has_song(entry.song_id) {
                 out.push(Music::Theme { game: game.to_string(), song: entry.key.to_string() });
             }
         }
@@ -275,17 +273,17 @@ pub struct CatalogEntry {
     pub is_battle_theme: bool,
 }
 
-/// Resolve any track (including non-looping short jingles) from an optional audio-only bank (`exe1` / `exe2`).
+/// Resolve any track (including non-looping short jingles) from an optional audio-only bank (`exe1`/`exe2`/`exegp`/`exen1b`).
 fn resolve_extra_preview(games: &Games, game: &str, song: &str) -> Option<(saito_audio::Theme, bool)> {
     let bank = games.extra_sound(game)?;
     let entry = saito_extract::gba_bgm_track(game, song)?;
-    let song_data = bank.song(saito_audio::m4a::SongId(entry.song_id))?;
+    let native_looping = bank.is_looping(entry.song_id)?;
     let is_battle = saito_extract::gba_bgm_is_battle_theme(game, entry.key);
-    let looping = entry.looping && (is_battle || song_data.is_looping());
-    Some((saito_audio::Theme::m4a(bank.clone(), entry.song_id), looping))
+    let looping = entry.looping && (is_battle || native_looping);
+    Some((saito_audio::Theme { bank: bank.clone(), song: entry.song_id }, looping))
 }
 
-/// Resolve a looping track from an optional audio-only bank (`exe1` / `exe2`) for battle or menu BGM.
+/// Resolve a looping track from an optional audio-only bank for battle or menu BGM.
 fn resolve_extra_theme(games: &Games, game: &str, song: &str) -> Option<saito_audio::Theme> {
     let (theme, looping) = resolve_extra_preview(games, game, song)?;
     looping.then_some(theme)
@@ -294,15 +292,15 @@ fn resolve_extra_theme(games: &Games, game: &str, song: &str) -> Option<saito_au
 /// Complete BGM catalog in tab order, preserving each game's own track order.
 pub fn catalog(games: &Games) -> Vec<CatalogEntry> {
     let mut out = Vec::new();
-    for &(game, _) in saito_extract::EXTRA_BGM_GAMES {
+    for &game in saito_extract::EXTRA_AUDIO_GAMES {
         if games.read(game).is_some() {
             continue;
         }
         let Some(bank) = games.extra_sound(game) else { continue };
         for entry in saito_extract::gba_bgm_tracks(game) {
-            if let Some(song_data) = bank.song(saito_audio::m4a::SongId(entry.song_id)) {
+            if let Some(native_looping) = bank.is_looping(entry.song_id) {
                 let is_battle_theme = saito_extract::gba_bgm_is_battle_theme(game, entry.key);
-                let looping = entry.looping && (is_battle_theme || song_data.is_looping());
+                let looping = entry.looping && (is_battle_theme || native_looping);
                 out.push(CatalogEntry {
                     key: track_key(game, entry.key),
                     game: game.to_string(),
@@ -343,6 +341,7 @@ pub fn game_badge(game: &str, is_ds: bool) -> String {
         "exe1" => return if cjk { "EXE1" } else { "BN1" }.to_string(),
         "exe2" => return if cjk { "EXE2" } else { "BN2" }.to_string(),
         "exe3" => return if cjk { "EXE3" } else { "BN3" }.to_string(),
+        saito_extract::EXEN1B_GAME => return "EXEN1B".to_string(),
         _ => {}
     }
     Shell::game_name(game)
@@ -1465,7 +1464,7 @@ mod tests {
             crate::shell::Shell::read_game_names(&["exe3", "exe4", "exe5", "exe6"], lang);
             assert_eq!(game_badge("exe1", false), if lang == "en" { "BN1" } else { "EXE1" });
             assert_eq!(game_badge("exe2", false), if lang == "en" { "BN2" } else { "EXE2" });
-            for game in ["exe1", "exe2", "exe3", "exe4", "exe5", "exe6", "exe45", "exegp"] {
+            for game in ["exe1", "exe2", "exe3", "exe4", "exe5", "exe6", "exe45", "exegp", saito_extract::EXEN1B_GAME] {
                 for track in saito_extract::gba_bgm_tracks(game) {
                     let title = track_title(game, track.key);
                     assert!(!title.is_empty(), "{lang} {game}/{} empty", track.key);
@@ -1547,6 +1546,13 @@ mod tests {
         assert_eq!(track_title("exe45", "windman-theme"), "风人的主题曲");
         assert_eq!(track_title("exegp", "title-screen"), "主题曲（标题）");
         assert_eq!(track_title("exegp", "credits"), "制作人员名单");
+        assert_eq!(track_title("exegp", "rival-battle"), "战斗BGM2（决赛）");
+        assert_eq!(track_title("exegp", "pet"), "角色BGM4（炎山）");
+        assert_eq!(track_title("exen1b", "tender-moments"), "因特网区域");
+        assert_eq!(track_title("exen1b", "suspense"), "好友对战大会");
+        assert_eq!(track_title("exen1b", "rival-battle"), "战斗BGM2（半决赛）");
+        assert_eq!(track_title("exen1b", "pet"), "佛鲁迪登场！");
+        assert_eq!(track_title("exen1b", "final-battle"), "战斗BGM3（决赛）");
 
         // Sequential rotation advances round-by-round wrapping cleanly.
         reset_favorite_cursor();
@@ -1615,5 +1621,82 @@ mod tests {
             assert_eq!(exe45_navi_bgm_key(navi).as_deref(), Some(expected.as_str()), "missing theme for {navi}");
         }
         assert_eq!(exe45_navi_bgm_key("unknown-navi"), None);
+    }
+
+    #[test]
+    fn exen1b_catalog_preview_battle_themes_and_gp_arrangements() {
+        let mut pitch_table = [0u16; 96];
+        pitch_table[45] = 0x0729;
+        // Song 0x02 non-looping, 0x03..=0x11 looping
+        let non_loop_track = vec![0xF6, 0, 0xF7, 0, 0xF5, 0, 0xFD, 12, 45, 10, 0xFF];
+        let loop_track_off = non_loop_track.len();
+        let mut song_blob = non_loop_track;
+        song_blob.extend_from_slice(&[0xF6, 0, 0xF7, 0, 0xF5, 0, 0xFD, 12, 45, 10, 0xF0, 0xFB, 0xFF]);
+        let mut songs = vec![None; 0x12];
+        songs[0x02] = Some(saito_audio::wsc::bank::Song { tracks: vec![(5, 0)], looping: false });
+        for id in 0x03..=0x11 {
+            songs[id] = Some(saito_audio::wsc::bank::Song { tracks: vec![(5, loop_track_off)], looping: true });
+        }
+        let wsc_bank = Arc::new(saito_audio::wsc::SoundBank {
+            pitch_table,
+            drum_map: [0; 48],
+            waveforms: vec![[0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0, 0, 0, 0, 0, 0, 0, 0]],
+            pitch_envelopes: vec![saito_audio::wsc::bank::PitchEnvelope { steps: vec![(1, 0)], loop_to: None }],
+            volume_envelopes: vec![saito_audio::wsc::bank::VolumeEnvelope { steps: vec![(1, 0)] }],
+            pan_table: [0; 32],
+            drum_blob: Vec::new(),
+            drums: Vec::new(),
+            song_blob,
+            songs,
+        });
+
+        let mut all = games(&["exe6"]);
+        let exe6_ready = all.read("exe6").unwrap();
+        let saito_audio::AudioBank::M4a(gp_template) = exe6_ready.loaded.sound.as_ref().unwrap().bank.clone() else {
+            panic!("expected M4A bank");
+        };
+        let mut gp_bank = (*gp_template).clone();
+        while gp_bank.songs.len() <= 17 {
+            gp_bank.songs.push(gp_bank.songs[0].clone());
+        }
+        all.insert_extra_sound("exegp", Arc::new(gp_bank));
+        all.insert_extra_sound(saito_extract::EXEN1B_GAME, wsc_bank);
+
+        // Catalog lists all 16 EXEN1B tracks: only title-screen is non-looping; 3 are battle themes.
+        let n1_entries: Vec<_> = catalog(&all)
+            .into_iter()
+            .filter(|e| e.game == saito_extract::EXEN1B_GAME)
+            .collect();
+        assert_eq!(n1_entries.len(), 16);
+        assert!(!n1_entries[0].looping);
+        assert_eq!(n1_entries[0].song, "title-screen");
+        assert!(n1_entries[1..].iter().all(|e| e.looping));
+        let n1_battles: Vec<&str> = n1_entries.iter().filter(|e| e.is_battle_theme).map(|e| e.song.as_str()).collect();
+        assert_eq!(n1_battles, vec!["navi-battle", "rival-battle", "final-battle"]);
+
+        // Preview resolves non-looping title; menu BGM rejects non-looping title and accepts looping tracks.
+        assert!(matches!(resolve_preview(&all, "exen1b/title-screen"), Some((_, false))));
+        assert!(resolve_menu_bgm(&all, "exen1b/title-screen").is_none());
+        assert!(resolve_menu_bgm(&all, "exen1b/navi-battle").is_some());
+
+        // Offered battle themes include all 3 EXEN1B battle themes.
+        let themes = offered(&all);
+        for song in ["navi-battle", "rival-battle", "final-battle"] {
+            assert!(themes.contains(&Music::Theme { game: "exen1b".into(), song: song.into() }));
+        }
+
+        // Arrangements pair GP battle backgrounds (`bears` -> navi-battle, `waves` -> rival-battle) with EXEN1B.
+        for (bg_name, expected_song) in [("bears", "navi-battle"), ("waves", "rival-battle")] {
+            let Some(bg_id) = exe6_ready.content().background_handle("exegp", bg_name) else { continue };
+            let arr = Arrangements::for_background(&all, &exe6_ready, bg_id)
+                .unwrap_or_else(|| panic!("expected arrangement for exegp:{bg_name}"));
+            let mut seen_games = std::collections::HashSet::new();
+            for seed in 0..64 {
+                let picked = arr.pick(seed, 0);
+                assert_eq!(picked.song, expected_song);
+                seen_games.insert(picked.game);
+            }
+            assert!(seen_games.contains("exegp") && seen_games.contains("exen1b"), "expected both exegp and exen1b in {bg_name}, got {seen_games:?}");
+        }
     }
 }

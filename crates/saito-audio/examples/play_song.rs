@@ -71,6 +71,10 @@ fn main() {
                 Some(s) => eprintln!("{id:#05x}: player {}, priority {}, bank {}", s.player, s.player_priority, s.bank),
                 None => eprintln!("{id:#05x}: no such song"),
             },
+            saito_audio::AudioBank::Wsc(b) => match b.song(wsc::SongId(id)) {
+                Some(s) => eprintln!("{id:#05x}: {} tracks, looping {}", s.tracks.len(), s.looping),
+                None => eprintln!("{id:#05x}: no such song"),
+            },
         }
     }
     let frames = (seconds * FPS) as usize;

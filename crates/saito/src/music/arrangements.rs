@@ -29,6 +29,9 @@ fn groups(game: &str, song: &str, name: &str, shared: bool) -> Option<Groups> {
         ("exe5", "virus-battle") => &[&[("exe5", "virus-battle"), ("exe5", "ds-virus-battle")]],
         ("exe5", "boss-battle") => &[&[("exe5", "boss-battle"), ("exe5", "ds-boss-battle")]],
         ("exe5", "final-battle") => &[&[("exe5", "final-battle"), ("exe5", "ds-final-battle")]],
+        ("exegp", "navi-battle") => &[&[("exegp", "navi-battle")], &[("exen1b", "navi-battle")]],
+        ("exegp", "rival-battle") => &[&[("exegp", "rival-battle")], &[("exen1b", "rival-battle")]],
+        ("exegp", "final-battle") => &[&[("exegp", "final-battle")], &[("exen1b", "final-battle")]],
         _ => return None,
     })
 }

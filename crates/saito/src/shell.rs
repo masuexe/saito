@@ -449,6 +449,7 @@ impl Shell {
                 }
             });
         }
+        names.entry(saito_extract::EXEN1B_GAME.to_string()).or_insert_with(|| "EXEN1B".to_string());
         GAME_NAMES.with(|n| *n.borrow_mut() = names);
         crate::music::name_themes(ids.iter().copied(), lang);
         crate::backgrounds::name_backgrounds(ids.iter().copied(), lang);
@@ -1458,7 +1459,7 @@ impl Shell {
             if !paths.is_empty() {
                 let _ = slint::invoke_from_event_loop(move || {
                     crate::with_app(|app| app.chosen(purpose, &paths));
-                    if !saito_dialogs::FOLDERS_READ_AGAIN && matches!(purpose, "exe45-rom" | "exegp-rom") {
+                    if !saito_dialogs::FOLDERS_READ_AGAIN && matches!(purpose, "exe45-rom" | "exegp-rom" | "exen1b-rom") {
                         let root = saito_files::folders::temporary().unwrap_or_else(|| "/".into()).join("picked");
                         discard_extra_gba_picks(&root, &paths);
                     }
@@ -1706,7 +1707,7 @@ impl App {
         if crate::contents::oss_enabled() || crate::contents::exe1_enabled() {
             sources.extend(settings.oss_rom.iter().cloned());
         }
-        let games = Games::find(&sources, &settings.extra_gba_roms, !still);
+        let games = Games::find(&sources, &settings.extra_gba_roms, settings.exen1b_rom.as_deref(), !still);
         let custom_themes_allowed = if still { false } else { crate::geo::initial_allowed() };
         let initial_theme = if custom_themes_allowed { settings.ui_theme.as_str() } else { crate::themes::DEFAULT_THEME };
         let initial_backdrop = if still { None } else { games.backdrop_source() };
