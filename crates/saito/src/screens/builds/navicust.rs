@@ -125,10 +125,12 @@ pub struct Navicust {
     first: i32,
     columns: i32,
     /// The game's programs, each once, in its library's order; the list, those of them whose names hold the search;
+    /// the row the cursor was last on (or picked from) so reopening the phone sheet returns there;
     /// and the color chosen for each, by its place among the program's (one not chosen yet: `color`).
     programs: Vec<u16>,
     search: String,
     rows: Vec<u16>,
+    row: usize,
     chosen: HashMap<u16, u8>,
     /// The piece in hand, and the cell of the grid the cursor holds it by.
     held: Option<Held>,
@@ -478,6 +480,7 @@ impl Navicust {
         let Some(&piece) = self.rows.get(row) else { return };
         let legal = self.legal_colors(draft, piece);
         let Some(&real) = legal.get(color) else { return };
+        self.row = row;
         self.chosen.insert(piece, real);
         self.show_list(shell, draft);
         self.show_strip(shell, draft);
@@ -1069,6 +1072,7 @@ impl Navicust {
     /// compresses every copy of a program in one color alike).
     fn take(&mut self, shell: &mut Shell, draft: &mut Draft, row: usize) {
         let Some((piece, color)) = self.row(draft, row) else { return };
+        self.row = row;
         // (One the build's ruleset holds back isn't taken: the strip says so, docs/design/app-ui.md §2.68.)
         if !draft.allows(grid::PIECES_FIELD, piece) {
             self.notice = Some(shell.ui().global::<BuildWords>().invoke_not_allowed_here().to_string());
@@ -1387,12 +1391,23 @@ impl Navicust {
         self.show_strip(shell, draft);
     }
 
-    /// A phone's sheet of the programs opens, the focus on the list's first row (on its search, where the list is
-    /// empty).
+    /// The focus target when opening a phone's programs sheet: the row the cursor was last on (clamped to the
+    /// current filtered list), or the search field when the list is empty.
+    fn sheet_focus(&self) -> crate::nav::Key {
+        if self.rows.is_empty() {
+            crate::nav::Key::new("programs.search", 0)
+        } else {
+            let row = self.row.min(self.rows.len().saturating_sub(1)) as i32;
+            crate::nav::Key::new("programs", row)
+        }
+    }
+
+    /// A phone's sheet of the programs opens, the focus on the row the cursor was last on (on its search, where the
+    /// list is empty).
     fn open_sheet(&mut self, shell: &mut Shell) {
         let ui = shell.ui();
         let view = ui.global::<NavicustView>();
-        let to = if view.get_programs().row_count() == 0 { crate::nav::Key::new("programs.search", 0) } else { crate::nav::Key::new("programs", 0) };
+        let to = self.sheet_focus();
         view.set_sheet(true);
         shell.nav.open(SHEET, to);
     }
@@ -1605,6 +1620,7 @@ impl Tab for Navicust {
                 } else {
                     shell.set_search_match_description(!shell.settings.search_match_description);
                 }
+                self.row = 0;
                 self.search_list(shell, draft);
                 self.show_list(shell, draft);
                 shell.sound.play(Cue::Pick);
@@ -1679,6 +1695,9 @@ impl Tab for Navicust {
             self.show_board(shell, draft);
         }
         let in_list = id == "programs" || id == "programs.search";
+        if id == "programs" {
+            self.row = index.max(0) as usize;
+        }
         if in_list != self.in_list {
             self.in_list = in_list;
             shell.ui().global::<NavicustView>().set_in_list(in_list);
@@ -1708,6 +1727,7 @@ impl Tab for Navicust {
             return;
         }
         self.search = text.chars().filter(|c| !c.is_control()).take(SEARCH_LENGTH).collect();
+        self.row = 0;
         self.search_list(shell, draft);
         self.hovered = None;
         self.show_list(shell, draft);
@@ -1901,5 +1921,26 @@ mod tests {
         let under_5ds = Checked::under(&content, "exe5", &ds_side, &rulesets, rulesets.preset("masters_5ds").unwrap());
         assert!(!piece_entry_flagged(&under_5ds.problems, 0));
         assert!(!piece_entry_flagged(&under_5ds.problems, 1), "DS-only HP+500 yellow is legal under 5DS: {:?}", under_5ds.problems);
+    }
+
+    /// Reopening the NaviCust program sheet restores the last selected row, clamping to the filtered list and
+    /// falling back to the search field when empty (S-400).
+    #[test]
+    fn program_sheet_focus_remembers_last_row() {
+        let mut nav = Navicust::default();
+        assert_eq!(nav.sheet_focus(), crate::nav::Key::new("programs.search", 0));
+
+        nav.rows = vec![10, 20, 30, 40];
+        assert_eq!(nav.sheet_focus(), crate::nav::Key::new("programs", 0));
+
+        nav.row = 2;
+        assert_eq!(nav.sheet_focus(), crate::nav::Key::new("programs", 2));
+
+        // Shrinking the filtered list clamps the remembered row to the last available entry.
+        nav.rows = vec![10, 20];
+        assert_eq!(nav.sheet_focus(), crate::nav::Key::new("programs", 1));
+
+        nav.rows.clear();
+        assert_eq!(nav.sheet_focus(), crate::nav::Key::new("programs.search", 0));
     }
 }
