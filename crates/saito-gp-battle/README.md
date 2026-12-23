@@ -31,12 +31,25 @@ unsupported socket attack. At least one ordinary slot must be populated. Both de
 ordinary sockets (1–9) must contain only empty slots or supported single-hit
 attacks (IDs 1–32, 40–45, 48, 55–57, 66–68, 85, 98–100).
 
-On field 0, 200 can also face 208, 209, 210, 211 or 239 on either side.
-Both R/L pairs must be empty and all ordinary attacks must be neutral.
+Other verified field 0 pairings require empty R/L sockets on both sides
+and neutral ordinary attacks. Either player can take either side.
+
+- 200 against 208, 209, 210, 211 or 239
+- 208 against 209, 210 or 211
+- 211 against 209 or 210
+- 239 against itself
+
 The [R17 captures](https://github.com/masuexe/rockmanexe-reverse/blob/d2c8f3f/docs/exegp/notes/round17-neutral-navis.md)
-cover two layouts. Each of these five Navis acts before 200. A miss still
+cover two layouts. All five opponents act before 200. A miss still
 spends SP and adds gauge. A hit by 210 also damages every living program
 on the opponent's current path, including those that have acted.
+
+In the R18 pairings water beats fire, fire beats wood, wood beats electric
+and electric beats water. The advantaged Navi acts first and deals 1.6× AP
+rounded up to the next ten on each target. An elemental Navi attacking a
+neutral opponent gets priority only. IceMan (208) and WoodMan (211) use SP
+order with base damage. In a 239 mirror the first action spends a tie draw
+before the accuracy roll.
 
 Other inputs fall back to `Battle::new` with its original limits. The editor's manual
 debugger continues to use the program trial rules.
@@ -174,3 +187,8 @@ decks, field and seed as the only simulation inputs. It reads
 `docs/exegp/samples/round17/samples.json` from the knowledge base. If
 `ROCKMANEXE_REVERSE_DIR` points to a separate checkout with R13/R14,
 set `SAITO_EXEGP_R17_SAMPLES` to the R17 JSON file in the main checkout.
+
+The R18 elemental check reads `docs/exegp/samples/round18/samples.json`
+or `SAITO_EXEGP_R18_SAMPLES`. It verifies 39 fights through KO including
+the word before and after each attack and the draw count. The separate
+Barrier experiments are outside this check.

@@ -276,11 +276,8 @@ fn a89j_mirror_matches_every_transition_through_ko() {
     assert_eq!(battle.advance(), Err(Stop::KnockedOut(Side::Right)));
 }
 
-#[test]
-#[ignore = "requires local A89J and round 17 captures"]
-fn a89j_mixed_navis_match_through_first_ko() {
-    let cat = Catalog::read(&fs::read(env::var_os("SAITO_EXEGP_ROM").unwrap()).unwrap()).unwrap();
-    let path = env::var_os("SAITO_EXEGP_R17_SAMPLES")
+fn navi_captures(round: u8) -> Value {
+    let path = env::var_os(format!("SAITO_EXEGP_R{round}_SAMPLES"))
         .map(PathBuf::from)
         .unwrap_or_else(|| {
             let root = env::var_os("ROCKMANEXE_REVERSE_DIR")
@@ -288,9 +285,77 @@ fn a89j_mixed_navis_match_through_first_ko() {
                 .unwrap_or_else(|| {
                     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../rockmanexe-reverse")
                 });
-            root.join("docs/exegp/samples/round17/samples.json")
+            root.join(format!("docs/exegp/samples/round{round}/samples.json"))
         });
-    let data: Value = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
+    serde_json::from_slice(&fs::read(path).unwrap()).unwrap()
+}
+
+fn check_navi_fight(cat: &Catalog, decks: [Deck; 2], seed: u16, row: &Value, round: u8) -> usize {
+    let [left, right] = decks.map(|d| d.slots()[0]);
+    let mut battle = Battle::preview(cat, decks, seed, 0).unwrap();
+    let start = battle.state();
+    let initial = if round == 18 {
+        "initial_word"
+    } else {
+        "initial"
+    };
+    assert_eq!(row[initial], start.word.unwrap());
+    assert_eq!(row["paths"], json!(start.paths));
+    for sample in row["events"].as_array().unwrap() {
+        let before = battle.state();
+        let e = battle.advance().unwrap();
+        assert_eq!(before, e.before);
+        assert_eq!(battle.state(), e.after);
+        let context = format!("{left}/{right} {seed:04X} frame {}", sample[0]);
+        let action = match e.action {
+            Action::Program(a, _) => json!(record(a.side as usize, a.slot)),
+            Action::Navi { side, hit } => {
+                assert_eq!(
+                    hit,
+                    before.health.navis != e.after.health.navis,
+                    "{context}"
+                );
+                json!(record(side as usize, 0))
+            }
+            Action::Restore => json!("restore"),
+            Action::Selection => json!(e.after.paths),
+            _ => panic!("unexpected socket at {context}"),
+        };
+        let (hp, sp) = record_changes(cat, &decks, e);
+        let mut word = before.word.unwrap();
+        for _ in 0..e.draws {
+            word = word.wrapping_add(0x8d94).wrapping_mul(5).swap_bytes();
+        }
+        assert_eq!(word, e.after.word.unwrap(), "{context}");
+        let mut fields = vec![sample[0].clone(), json!(e.after.turn), action];
+        match round {
+            17 => fields.push(json!(word)),
+            18 => fields.extend([json!(before.word), json!(word), json!(e.draws)]),
+            _ => unreachable!(),
+        }
+        fields.extend([
+            json!(e.after.health.navis),
+            json!(e.after.gauges),
+            json!(hp),
+            json!(sp),
+        ]);
+        let actual = Value::Array(fields);
+        assert_eq!(sample, &actual, "{context}");
+    }
+    let loser = if battle.state().health.navis[0] == 0 {
+        Side::Left
+    } else {
+        Side::Right
+    };
+    assert_eq!(battle.advance(), Err(Stop::KnockedOut(loser)));
+    row["events"].as_array().unwrap().len()
+}
+
+#[test]
+#[ignore = "requires local A89J and round 17 captures"]
+fn a89j_mixed_navis_match_through_first_ko() {
+    let cat = Catalog::read(&fs::read(env::var_os("SAITO_EXEGP_ROM").unwrap()).unwrap()).unwrap();
+    let data = navi_captures(17);
     let routes = data.as_array().unwrap();
     let sparse = [1, 0, 7, 0, 0, 19, 23, 0, 0];
     let dense = [4, 55, 40, 2, 16, 85, 17, 1, 5];
@@ -318,60 +383,37 @@ fn a89j_mixed_navis_match_through_first_ko() {
             assert_eq!(row["right"], right);
             assert_eq!(row["seed"], seed);
             let decks = [left, right].map(|id| base.replacing(&cat, 0, id).unwrap());
-            let mut battle = Battle::preview(&cat, decks, seed, 0).unwrap();
-            let start = battle.state();
-            assert_eq!(row["initial"], start.word.unwrap());
-            assert_eq!(row["paths"], json!(start.paths));
-            for sample in row["events"].as_array().unwrap() {
-                let before = battle.state();
-                let e = battle.advance().unwrap();
-                assert_eq!(before, e.before);
-                assert_eq!(battle.state(), e.after);
-                let context = format!("{left}/{right} {seed:04X} frame {}", sample[0]);
-                let action = match e.action {
-                    Action::Program(a, _) => json!(record(a.side as usize, a.slot)),
-                    Action::Navi { side, hit } => {
-                        assert_eq!(
-                            hit,
-                            before.health.navis != e.after.health.navis,
-                            "{context}"
-                        );
-                        json!(record(side as usize, 0))
-                    }
-                    Action::Restore => json!("restore"),
-                    Action::Selection => json!(e.after.paths),
-                    _ => panic!("unexpected socket at {context}"),
-                };
-                let (hp, sp) = record_changes(&cat, &decks, e);
-                let mut word = before.word.unwrap();
-                for _ in 0..e.draws {
-                    word = word.wrapping_add(0x8d94).wrapping_mul(5).swap_bytes();
-                }
-                assert_eq!(word, e.after.word.unwrap(), "{context}");
-                assert_eq!(
-                    sample,
-                    &json!([
-                        sample[0],
-                        e.after.turn,
-                        action,
-                        word,
-                        e.after.health.navis,
-                        e.after.gauges,
-                        hp,
-                        sp
-                    ]),
-                    "{context}"
-                );
-                count += 1;
-            }
-            let loser = if battle.state().health.navis[0] == 0 {
-                Side::Left
-            } else {
-                Side::Right
-            };
-            assert_eq!(battle.advance(), Err(Stop::KnockedOut(loser)));
+            count += check_navi_fight(&cat, decks, seed, row, 17);
         }
     }
     assert!(routes.next().is_none());
     assert_eq!(count, 901);
+}
+
+#[test]
+#[ignore = "requires local A89J and round 18 captures"]
+fn a89j_elemental_navi_fights_match_through_first_ko() {
+    let cat = Catalog::read(&fs::read(env::var_os("SAITO_EXEGP_ROM").unwrap()).unwrap()).unwrap();
+    let data = navi_captures(18);
+    assert_eq!(data["field"], 0);
+    let mut seen = std::collections::BTreeSet::new();
+    let mut count = 0;
+    for row in data["elemental_routes"].as_array().unwrap() {
+        let seed = u16::try_from(row["seed"].as_u64().unwrap()).unwrap();
+        let decks = ["left", "right"].map(|side| {
+            let id = u8::try_from(row[side].as_u64().unwrap()).unwrap();
+            let grid: [u8; 11] =
+                serde_json::from_value(row[format!("{side}_grid")].clone()).unwrap();
+            std::iter::once(id)
+                .chain(grid)
+                .enumerate()
+                .fold(Deck::default(), |deck, (slot, id)| {
+                    deck.replacing(&cat, slot, id).unwrap()
+                })
+        });
+        assert!(seen.insert((decks.map(|deck| deck.slots()[0]), seed)));
+        count += check_navi_fight(&cat, decks, seed, row, 18);
+    }
+    assert_eq!(seen.len(), 39);
+    assert_eq!(count, 819);
 }
