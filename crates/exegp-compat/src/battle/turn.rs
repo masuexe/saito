@@ -199,12 +199,14 @@ impl Turn {
             - 15 * i32::from(water_penalty)
     }
 
+    fn is_barrier(chip: &Chip) -> bool {
+        (chip.id, chip.effect_word, chip.ap, chip.sp, chip.accuracy) == (145, 0x0283, 0, 200, 100)
+    }
+
     // Field setters, holes and barrier activation bypass accuracy and targeting.
     fn before_accuracy(&self, chip: &Chip) -> Option<Impact> {
         let stage = self.stage?;
-        if (chip.id, chip.effect_word, chip.ap, chip.sp, chip.accuracy)
-            == (145, 0x0283, 0, 200, 100)
-        {
+        if Self::is_barrier(chip) {
             return Some(Impact::Barrier);
         }
         if (184..=190).contains(&chip.id) {
@@ -224,10 +226,11 @@ impl Turn {
         self.barriers[side as usize] == Barrier::Active
     }
 
-    /// The program captures do not establish field damage or persistence
-    /// across turns when a barrier may still be armed.
+    /// Only the neutral preview can track a known shield through the Navi
+    /// phase. An external observation may have consumed it without a trace.
     pub fn has_unresolved_barrier(&self) -> bool {
-        self.barriers != [Barrier::None; 2]
+        self.barriers.contains(&Barrier::Unknown)
+            || (!(self.mirror && self.stage == Some(0)) && self.barriers.contains(&Barrier::Active))
     }
 
     pub fn can_confirm_hit(&self, chip: u8) -> bool {
@@ -376,6 +379,7 @@ impl Turn {
             };
         }
         next.battle.observe(0, result).map_err(TurnError::Battle)?;
+        next.barriers = [Barrier::None; 2];
         next.field_settled = true;
         next.live = None;
         Ok(next)

@@ -1,6 +1,6 @@
 //! Compare the public event stream with the cartridge captures. Only the
 //! opening decks, selection word and starting field go into the simulation.
-use saito_gp_battle::{Action, Battle, Catalog, Deck, Event, Impact, Side, Stop};
+use saito_gp_battle::{Action, Battle, Catalog, Deck, Event, Impact, NaviOutcome, Side, Stop};
 use serde_json::{Value, json};
 use std::{env, fs, path::PathBuf};
 
@@ -309,15 +309,27 @@ fn check_navi_fight(cat: &Catalog, decks: [Deck; 2], seed: u16, row: &Value, rou
         let context = format!("{left}/{right} {seed:04X} frame {}", sample[0]);
         let action = match e.action {
             Action::Program(a, _) => json!(record(a.side as usize, a.slot)),
-            Action::Navi { side, hit } => {
+            Action::Navi { side, outcome } => {
                 assert_eq!(
-                    hit,
+                    outcome == NaviOutcome::Hit,
                     before.health.navis != e.after.health.navis,
+                    "{context}"
+                );
+                let target = 1 - side as usize;
+                assert_eq!(
+                    outcome == NaviOutcome::Absorbed,
+                    before.barriers[target] && !e.after.barriers[target],
                     "{context}"
                 );
                 json!(record(side as usize, 0))
             }
+            Action::Field => {
+                assert!(before.barriers.contains(&true), "{context}");
+                assert_eq!(e.after.barriers, [false; 2], "{context}");
+                json!("end")
+            }
             Action::Restore => json!("restore"),
+            Action::Selection if sample[2] == "selection" => json!("selection"),
             Action::Selection => json!(e.after.paths),
             _ => panic!("unexpected socket at {context}"),
         };
@@ -341,6 +353,16 @@ fn check_navi_fight(cat: &Catalog, decks: [Deck; 2], seed: u16, row: &Value, rou
         ]);
         let actual = Value::Array(fields);
         assert_eq!(sample, &actual, "{context}");
+    }
+    // The original R18 recorder stopped on a word change without an SP
+    // change. These four traces end at shield expiry, before SP restoration.
+    let events = row["events"].as_array().unwrap();
+    if events.last().unwrap()[2] == "end" {
+        assert_eq!(round, 18);
+        let restore = battle.advance().unwrap();
+        assert_eq!((restore.action, restore.draws), (Action::Restore, 0));
+        assert_eq!(restore.before.word, restore.after.word);
+        return events.len();
     }
     let loser = if battle.state().health.navis[0] == 0 {
         Side::Left
@@ -390,6 +412,21 @@ fn a89j_mixed_navis_match_through_first_ko() {
     assert_eq!(count, 901);
 }
 
+fn round18_decks(cat: &Catalog, row: &Value) -> ([Deck; 2], u16) {
+    let seed = u16::try_from(row["seed"].as_u64().unwrap()).unwrap();
+    let decks = ["left", "right"].map(|side| {
+        let id = u8::try_from(row[side].as_u64().unwrap()).unwrap();
+        let grid: [u8; 11] = serde_json::from_value(row[format!("{side}_grid")].clone()).unwrap();
+        std::iter::once(id)
+            .chain(grid)
+            .enumerate()
+            .fold(Deck::default(), |deck, (slot, id)| {
+                deck.replacing(cat, slot, id).unwrap()
+            })
+    });
+    (decks, seed)
+}
+
 #[test]
 #[ignore = "requires local A89J and round 18 captures"]
 fn a89j_elemental_navi_fights_match_through_first_ko() {
@@ -399,21 +436,35 @@ fn a89j_elemental_navi_fights_match_through_first_ko() {
     let mut seen = std::collections::BTreeSet::new();
     let mut count = 0;
     for row in data["elemental_routes"].as_array().unwrap() {
-        let seed = u16::try_from(row["seed"].as_u64().unwrap()).unwrap();
-        let decks = ["left", "right"].map(|side| {
-            let id = u8::try_from(row[side].as_u64().unwrap()).unwrap();
-            let grid: [u8; 11] =
-                serde_json::from_value(row[format!("{side}_grid")].clone()).unwrap();
-            std::iter::once(id)
-                .chain(grid)
-                .enumerate()
-                .fold(Deck::default(), |deck, (slot, id)| {
-                    deck.replacing(&cat, slot, id).unwrap()
-                })
-        });
+        let (decks, seed) = round18_decks(&cat, row);
         assert!(seen.insert((decks.map(|deck| deck.slots()[0]), seed)));
         count += check_navi_fight(&cat, decks, seed, row, 18);
     }
     assert_eq!(seen.len(), 39);
     assert_eq!(count, 819);
+}
+
+#[test]
+#[ignore = "requires local A89J and round 18 captures"]
+fn a89j_barrier_fights_match_through_ko_or_expiry() {
+    let cat = Catalog::read(&fs::read(env::var_os("SAITO_EXEGP_ROM").unwrap()).unwrap()).unwrap();
+    let data = navi_captures(18);
+    assert_eq!(data["field"], 0);
+    for (key, fights, events) in [
+        ("barrier_routes", 6, 181),
+        ("barrier_navi_routes", 6, 146),
+        ("barrier_miss_routes", 18, 441),
+        ("barrier_after_miss_routes", 10, 261),
+    ] {
+        let mut seen = std::collections::BTreeSet::new();
+        let mut count = 0;
+        for row in data[key].as_array().unwrap() {
+            let (decks, seed) = round18_decks(&cat, row);
+            assert!(decks[0].slots()[1..exegp_compat::R].contains(&145));
+            assert!(seen.insert((decks.map(|deck| deck.slots()[0]), seed)));
+            count += check_navi_fight(&cat, decks, seed, row, 18);
+        }
+        assert_eq!(seen.len(), fights, "{key}");
+        assert_eq!(count, events, "{key}");
+    }
 }

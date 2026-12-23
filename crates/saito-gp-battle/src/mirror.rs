@@ -148,20 +148,32 @@ impl Battle {
                         self.turn.mirror_navi(spent).map_err(Stop::Transition)?;
                     self.turn = next;
                     self.spent[side as usize][0] = true;
-                    return Ok((
-                        Action::Navi {
-                            side,
-                            hit: impact != Impact::Miss,
-                        },
-                        draws,
-                    ));
+                    let outcome = match impact {
+                        Impact::Miss => NaviOutcome::Miss,
+                        Impact::Absorbed => NaviOutcome::Absorbed,
+                        _ => NaviOutcome::Hit,
+                    };
+                    return Ok((Action::Navi { side, outcome }, draws));
                 }
             }
+            Phase::Restore => {}
             _ => return Err(Stop::SelectionLimit),
         }
-        // Neutral settlement and SP restoration share a frame. The
-        // inserted socket is outside the restored selection.
-        self.turn = self.turn.settle_field().map_err(Stop::Transition)?;
+        // A shield left after a miss expires on the field draw. In those
+        // captures SP is restored 12 frames later without another draw.
+        let mut draws = 0;
+        if self.phase != Phase::Restore {
+            let expires = [Side::Left, Side::Right]
+                .into_iter()
+                .any(|s| self.turn.barrier_active(s));
+            self.turn = self.turn.settle_field().map_err(Stop::Transition)?;
+            if expires {
+                self.phase = Phase::Restore;
+                return Ok((Action::Field, 1));
+            }
+            draws = 1;
+        }
+        // The inserted socket is outside the restored selection.
         for (slots, path) in self.spent.iter_mut().zip(self.turn.paths()) {
             slots[0] = false;
             for slot in path {
@@ -169,7 +181,7 @@ impl Battle {
             }
         }
         self.phase = Phase::Select;
-        Ok((Action::Restore, 1))
+        Ok((Action::Restore, draws))
     }
 
     pub(super) fn advance_mirror(&mut self, mut gauges: [u8; 2]) -> Result<Event, Stop> {

@@ -1,7 +1,7 @@
 # Battle Chip GP simulation
 
 `saito-gp-battle` simulates Japanese A89J program battles and the measured
-round 13–16 turn transitions. The host supplies an [immutable catalog and two physical decks](../exegp-compat/README.md).
+round 13–18 turn transitions. The host supplies an [immutable catalog and two physical decks](../exegp-compat/README.md).
 The library runs entirely in Rust and performs no file I/O. It has no window,
 emulator, SRAM or Saito profile dependency.
 
@@ -50,6 +50,16 @@ rounded up to the next ten on each target. An elemental Navi attacking a
 neutral opponent gets priority only. IceMan (208) and WoodMan (211) use SP
 order with base damage. In a 239 mirror the first action spends a tie draw
 before the accuracy roll.
+
+Barrier (145) in an ordinary slot also supports continuous preview on
+field 0 for 200 against 200, 208, 209, 210, 211 or 239 and for 208 against
+239, in either order. Both decks must have empty R/L sockets. Other
+programs must be supported single-hit attacks with no element.
+A miss preserves the shield for the rest of the turn. The next successful
+attack consumes it and deals no damage to the Navi or its programs.
+[Unused protection expires at settlement](https://github.com/masuexe/rockmanexe-reverse/blob/63a21d8/docs/exegp/notes/elemental-programs.md#unused-barrier-at-the-turn-boundary).
+In that case `Action::Field` takes the settlement draw and the subsequent
+`Action::Restore` takes none.
 
 Other inputs fall back to `Battle::new` with its original limits. The editor's manual
 debugger continues to use the program trial rules.
@@ -153,7 +163,8 @@ the R12 example and tests. Custom runs never inject these values.
   For `Impact::All`, compare the three program HP pairs on the defending
   side to obtain each actual loss. Spent programs can still be damaged.
 - `State::barriers` tracks protection in left/right order. `Impact::Barrier`
-  activates protection and `Impact::Absorbed` spends it. `Impact::Multi(n)`
+  activates protection and `Impact::Absorbed` spends it. For `Action::Navi`,
+  `NaviOutcome` distinguishes `Hit`, `Miss` and `Absorbed`. `Impact::Multi(n)`
   reports the hit count for a single action. HP changes already include all hits.
 - At `Stop::NaviActions`, a verifier can supply one post-Navi observation via
   `field_after_navis`. It validates both living Navis and losses to all selected
@@ -190,5 +201,7 @@ set `SAITO_EXEGP_R17_SAMPLES` to the R17 JSON file in the main checkout.
 
 The R18 elemental check reads `docs/exegp/samples/round18/samples.json`
 or `SAITO_EXEGP_R18_SAMPLES`. It verifies 39 fights through KO including
-the word before and after each attack and the draw count. The separate
-Barrier experiments are outside this check.
+the word before and after each attack and the draw count. The Barrier
+check compares another 1,029 events in 40 traces. Of those, 36 reach KO
+and four stop at an unused shield's expiry. The recorder labels that
+last draw `end`. The simulation continues with SP restoration.

@@ -1,6 +1,6 @@
 use saito_gp_battle::{
-    Action, Battle, Catalog, Deck, Error, Health, Impact, PredictionError, Side, SlotOutcome,
-    Socket, Stop, TurnError,
+    Action, Battle, Catalog, Deck, Error, Health, Impact, NaviOutcome, PredictionError, Side,
+    SlotOutcome, Socket, Stop, TurnError,
 };
 
 fn decks() -> [Deck; 2] {
@@ -238,7 +238,7 @@ fn native_turns_carry_damage_and_restore_sp() {
         events[7].action,
         Action::Navi {
             side: Side::Right,
-            hit: false
+            outcome: NaviOutcome::Miss
         }
     );
     assert!(events[7].after.spent[1][0]);
@@ -835,7 +835,17 @@ fn mirror_preview_keeps_unsupported_decks_on_program_trials() {
             0,
         ),
         (other, cannon.replacing(&cat, 3, 8).unwrap(), 0),
-        (cannon, cannon.replacing(&cat, 2, 145).unwrap(), 0),
+        (
+            socket_deck(&cat, 1, 0),
+            cannon.replacing(&cat, 2, 145).unwrap(),
+            0,
+        ),
+        (
+            cannon.replacing(&cat, 3, 8).unwrap(),
+            cannon.replacing(&cat, 2, 145).unwrap(),
+            0,
+        ),
+        (cannon, cannon.replacing(&cat, 2, 145).unwrap(), 1),
         (cannon, cannon.replacing(&cat, 3, 119).unwrap(), 0),
         (cannon, cannon.replacing(&cat, 6, 33).unwrap(), 0),
     ] {
@@ -939,6 +949,130 @@ fn socket_deck(cat: &Catalog, r: u8, l: u8) -> Deck {
     .fold(Deck::default(), |deck, (slot, id)| {
         deck.replacing(cat, slot, id).unwrap()
     })
+}
+
+#[test]
+fn mirror_barriers_are_spent_independently_before_the_next_attack() {
+    let cat = catalog(500);
+    let deck = socket_deck(&cat, 0, 0).replacing(&cat, 1, 145).unwrap();
+    let mut battle = Battle::preview(&cat, [deck; 2], 0xe2ea, 0).unwrap();
+    battle.advance().unwrap();
+    assert_eq!(battle.advance().unwrap().after.barriers, [true; 2]);
+    for remaining in [[false, true], [false, false]] {
+        let event = battle.advance().unwrap();
+        assert!(matches!(event.action, Action::Program(_, Impact::Absorbed)));
+        assert_eq!(event.after.barriers, remaining);
+        assert_eq!(event.after.health, event.before.health);
+    }
+    let next = battle.advance().unwrap();
+    assert_eq!(next.after.health.navis, [430, 500]);
+    assert_eq!(next.after.health.programs[0][2], 230);
+}
+
+#[test]
+fn barrier_blocks_the_whole_navi_attack_once_including_spent_programs() {
+    let cat = catalog(500);
+    let left = socket_deck(&cat, 0, 0).replacing(&cat, 1, 145).unwrap();
+    let right = Deck::default().replacing(&cat, 0, 210).unwrap();
+    let mut battle = Battle::preview(&cat, [left, right], 0xe2ea, 0).unwrap();
+    let arm = battle.advance().unwrap();
+    assert!(matches!(arm.action, Action::Program(_, Impact::Barrier)));
+    assert!(arm.after.spent[0][1]);
+    assert_eq!(arm.after.barriers, [true, false]);
+    for _ in 0..2 {
+        battle.advance().unwrap();
+    }
+    let blocked = battle.advance().unwrap();
+    assert_eq!(
+        blocked.action,
+        Action::Navi {
+            side: Side::Right,
+            outcome: NaviOutcome::Absorbed
+        }
+    );
+    assert_eq!(blocked.before.health, blocked.after.health);
+    assert_eq!(blocked.after.barriers, [false; 2]);
+    assert_eq!(blocked.after.gauges, Some([20; 2]));
+    assert!(blocked.after.spent[1][0]);
+    assert_eq!((blocked.draws, blocked.after.word), (4, Some(50508)));
+    for _ in 0..4 {
+        battle.advance().unwrap();
+    }
+    let hit = battle.advance().unwrap();
+    assert_eq!(
+        hit.action,
+        Action::Navi {
+            side: Side::Right,
+            outcome: NaviOutcome::Hit
+        }
+    );
+    assert_eq!(hit.after.health.navis, [480, 290]);
+    assert_eq!(hit.after.health.programs[0], [0, 0, 20]);
+}
+
+#[test]
+fn two_missed_programs_leave_the_barrier_for_the_incoming_navi() {
+    let cat = catalog(500);
+    let base = socket_deck(&cat, 0, 0);
+    let left = base
+        .replacing(&cat, 0, 208)
+        .unwrap()
+        .replacing(&cat, 1, 145)
+        .unwrap();
+    let right = base.replacing(&cat, 0, 239).unwrap();
+    let mut battle = Battle::preview(&cat, [left, right], 0x1b7c, 0).unwrap();
+    for _ in 0..8 {
+        battle.advance().unwrap();
+    }
+    for _ in 0..2 {
+        let miss = battle.advance().unwrap();
+        assert!(matches!(miss.action, Action::Program(_, Impact::Miss)));
+        assert_eq!(miss.after.barriers, [true, false]);
+        battle.advance().unwrap();
+    }
+    let blocked = battle.advance().unwrap();
+    assert_eq!(
+        blocked.action,
+        Action::Navi {
+            side: Side::Right,
+            outcome: NaviOutcome::Absorbed
+        }
+    );
+    assert_eq!(blocked.after.health.navis, [340, 380]);
+    assert_eq!(blocked.after.gauges, Some([55; 2]));
+    assert_eq!(blocked.after.barriers, [false; 2]);
+}
+
+#[test]
+fn unused_barrier_expires_before_sp_restore_and_cannot_protect_next_turn() {
+    let cat = catalog(500);
+    let left = Deck::default().replacing(&cat, 1, 145).unwrap();
+    let right = Deck::default().replacing(&cat, 0, 239).unwrap();
+    let mut battle = Battle::preview(&cat, [left, right], 0x000a, 0).unwrap();
+    battle.advance().unwrap();
+    let miss = battle.advance().unwrap();
+    assert_eq!(
+        miss.action,
+        Action::Navi {
+            side: Side::Right,
+            outcome: NaviOutcome::Miss
+        }
+    );
+    assert_eq!(miss.after.barriers, [true, false]);
+    battle.advance().unwrap();
+    let expiry = battle.advance().unwrap();
+    assert_eq!((expiry.action, expiry.draws), (Action::Field, 1));
+    assert_eq!(expiry.after.barriers, [false; 2]);
+    assert_eq!(expiry.after.spent, expiry.before.spent);
+    assert_eq!(expiry.after.word, Some(59482));
+    let restore = battle.advance().unwrap();
+    assert_eq!((restore.action, restore.draws), (Action::Restore, 0));
+    assert_eq!(restore.after.spent, [[false; 12]; 2]);
+    assert_eq!(restore.after.word, expiry.after.word);
+    assert_eq!(battle.advance().unwrap().action, Action::Selection);
+    let hit = battle.advance().unwrap();
+    assert_eq!(hit.after.health.navis, [470, 450]);
+    assert_eq!(hit.after.word, Some(33888));
 }
 
 #[test]
@@ -1144,7 +1278,7 @@ fn short_entry_resumes_and_missed_socket_stays_spent_across_restoration() {
                 next.action,
                 Action::Navi {
                     side: Side::Right,
-                    hit: true
+                    outcome: NaviOutcome::Hit
                 }
             );
             assert_eq!(next.after.word, Some(0xc119));
@@ -1314,7 +1448,11 @@ fn mixed_navis_act_before_200_and_spend_speed_even_on_a_miss() {
             e.action,
             Action::Navi {
                 side: Side::Right,
-                hit: damage != 0
+                outcome: if damage == 0 {
+                    NaviOutcome::Miss
+                } else {
+                    NaviOutcome::Hit
+                }
             }
         );
         assert_eq!(e.draws, 4);
@@ -1369,7 +1507,13 @@ fn navi_weakness_affects_order_and_damage_in_either_orientation() {
                 ));
             }
             let e = battle.advance().unwrap();
-            assert_eq!(e.action, Action::Navi { side, hit: true });
+            assert_eq!(
+                e.action,
+                Action::Navi {
+                    side,
+                    outcome: NaviOutcome::Hit
+                }
+            );
             assert_eq!(e.draws, draws);
             let target = 1 - side as usize;
             let mut expected = e.before.health;
@@ -1400,7 +1544,7 @@ fn normal_navi_tie_rolls_accuracy_after_the_extra_draw() {
         e.action,
         Action::Navi {
             side: Side::Right,
-            hit: false
+            outcome: NaviOutcome::Miss
         }
     );
     assert_eq!(e.draws, 5);

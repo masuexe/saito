@@ -8,7 +8,7 @@
 mod continuity;
 mod mirror;
 use continuity::Phase;
-pub use continuity::{Action, Event, poison_decks};
+pub use continuity::{Action, Event, NaviOutcome, poison_decks};
 use exegp_compat::battle::turn::{Status, Turn};
 pub use exegp_compat::{
     Catalog, Deck,

@@ -74,6 +74,13 @@ pub(super) enum Phase {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum NaviOutcome {
+    Hit,
+    Miss,
+    Absorbed,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Action {
     Program(Attempt, Impact),
     SlotIn {
@@ -89,7 +96,7 @@ pub enum Action {
     },
     Navi {
         side: Side,
-        hit: bool,
+        outcome: NaviOutcome,
     },
     Field,
     Restore,
@@ -161,6 +168,11 @@ impl Battle {
         } else {
             Phase::Field
         };
-        Ok((Action::Navi { side, hit }, draws))
+        let outcome = if hit {
+            NaviOutcome::Hit
+        } else {
+            NaviOutcome::Miss
+        };
+        Ok((Action::Navi { side, outcome }, draws))
     }
 }
