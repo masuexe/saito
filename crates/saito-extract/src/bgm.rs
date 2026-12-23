@@ -32,7 +32,9 @@ pub const EXTRA_BGM_GAMES: &[(&str, &[&str])] = &[
 pub const EXEN1B_GAME: &str = "exen1b";
 
 /// All optional audio-only titles (GBA M4A + WSC PSG) that may populate `extra_sound`.
-pub const EXTRA_AUDIO_GAMES: &[&str] = &["exe45", "exegp", EXEN1B_GAME, "exe1", "exe2", "exe3"];
+pub fn extra_audio_games() -> impl Iterator<Item = &'static str> {
+    EXTRA_BGM_GAMES.iter().map(|&(g, _)| g).chain(std::iter::once(EXEN1B_GAME))
+}
 
 /// Complete EXE1 (BN1) GBA BGM catalog (`0x000..=0x015`), ordered per Legacy Collection Vol. 1.
 pub const EXE1_BGM_TRACKS: &[GbaBgmTrack] = &[

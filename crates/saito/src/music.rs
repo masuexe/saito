@@ -62,7 +62,7 @@ pub enum Music {
 /// Follow background first, then each available game's battle themes in library order.
 pub fn offered(games: &Games) -> Vec<Music> {
     let mut out = vec![Music::Background];
-    for &game in saito_extract::EXTRA_AUDIO_GAMES {
+    for game in saito_extract::extra_audio_games() {
         if games.read(game).is_some() {
             continue;
         }
@@ -292,7 +292,7 @@ fn resolve_extra_theme(games: &Games, game: &str, song: &str) -> Option<saito_au
 /// Complete BGM catalog in tab order, preserving each game's own track order.
 pub fn catalog(games: &Games) -> Vec<CatalogEntry> {
     let mut out = Vec::new();
-    for &game in saito_extract::EXTRA_AUDIO_GAMES {
+    for game in saito_extract::extra_audio_games() {
         if games.read(game).is_some() {
             continue;
         }
