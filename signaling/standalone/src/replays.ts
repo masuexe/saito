@@ -4,6 +4,14 @@ import type http from "node:http";
 import { inspectReplay, rewriteReplayInfoText } from "./replay-sanitize.js";
 
 export type ReplayResult = "p1" | "p2" | "draw" | "unfinished";
+export type ReplayChannel = "stable" | "canary";
+
+export function replayChannel(engine: string): ReplayChannel {
+	const dash = engine.indexOf("-");
+	if (dash < 0) return "stable";
+	const firstTag = engine.slice(dash + 1).split(".")[0];
+	return firstTag.toLowerCase() === "canary" ? "canary" : "stable";
+}
 
 export interface ReplayRecord {
 	id: string;
@@ -186,10 +194,23 @@ export class ReplayStore {
 		url: URL, client: string, isCollection: boolean, itemMatch: RegExpMatchArray | null): Promise<boolean> {
 		if (isCollection && (req.method === "GET" || req.method === "HEAD")) {
 			const game = url.searchParams.get("game") ?? undefined;
+			const rawChannel = url.searchParams.get("channel")?.trim().toLowerCase();
+			let channel: ReplayChannel | undefined;
+			if (!rawChannel) {
+				// Default omitted channel to stable so older Stable clients stop seeing Canary replays.
+				channel = "stable";
+			} else if (rawChannel === "stable" || rawChannel === "canary") {
+				channel = rawChannel;
+			} else if (rawChannel === "all") {
+				channel = undefined;
+			} else {
+				sendJson(res, 400, { error: "invalid channel" });
+				return true;
+			}
 			const rawLimit = Number(url.searchParams.get("limit") ?? "50");
 			const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? rawLimit : 50;
 			const replays = await db.query<ReplayRecord[]>({
-				op: "list", game: game && cleanStr(game, 32) || undefined,
+				op: "list", game: game && cleanStr(game, 32) || undefined, channel,
 				limit: Math.min(this.config.maxCount, Math.max(1, Math.floor(limit))),
 			});
 			const body = JSON.stringify({ replays });
