@@ -111,21 +111,21 @@ impl Turn {
         ids.sort_unstable();
         let barrier = decks.iter().any(|deck| deck.slots()[1..R].contains(&145));
         let [left, right] = decks.each_ref().map(Deck::slots);
-        let roll_blues_pair = matches!(ids, [201 | 203, 201 | 203 | 239]);
-        let empty_grids = roll_blues_pair || matches!(ids, [200, 201 | 203] | [239, 239]);
-        // Swords work on either grid, with or without Barrier.
+        // All pairings of these four Navis support swords and Barrier on either grid.
+        let sword_pair = ids.iter().all(|id| matches!(id, 200 | 201 | 203 | 239));
+        let empty_grids = sword_pair && !matches!(ids, [200, 200 | 239]);
         let sword = decks
             .iter()
             .any(|deck| deck.slots()[1..R].iter().any(|id| matches!(id, 36..=38)));
-        if sword && !roll_blues_pair && !matches!(ids, [200, 200 | 201 | 203]) {
+        if sword && !sword_pair {
             return Ok(None);
         }
         let unrestricted = ids == [200; 2] && !barrier && !sword;
         // Pair coverage is symmetric. Sorting here leaves the actual sides intact.
         let supported_pair = match ids {
             [208, 239] => barrier,
-            [208, 209..=211] | [209 | 210, 211] | [239, 239] => !barrier,
-            _ => ids[0] == 200 || roll_blues_pair,
+            [208, 209..=211] | [209 | 210, 211] => !barrier,
+            _ => ids[0] == 200 || sword_pair,
         };
         if !supported_pair
             || ids
@@ -134,7 +134,7 @@ impl Turn {
         {
             return Ok(None);
         }
-        let mixed = !barrier && left[0] == 200 && matches!(right[0], 210 | 239);
+        let mixed = !barrier && !sword && left[0] == 200 && matches!(right[0], 210 | 239);
         let opponent_slots = mixed && left[R..] == [0, 0] && measured_sockets(catalog, &right[R..]);
         let player_slots = mixed
             && left[R..] == [16, 1]

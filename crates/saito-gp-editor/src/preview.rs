@@ -828,6 +828,40 @@ mod tests {
 
     #[test]
     #[ignore = "local GP ROM"]
+    fn variable_sword_against_normal_navi_can_consume_a_shield_on_roll_99() {
+        let rom = fs::read(env::var_os("SAITO_EXEGP_ROM").unwrap()).unwrap();
+        let cat = Catalog::read(&rom).unwrap();
+        let sword = Deck::default().replacing(&cat, 1, 38).unwrap();
+        let shield = Deck::default()
+            .replacing(&cat, 0, 239)
+            .unwrap()
+            .replacing(&cat, 1, 145)
+            .unwrap();
+        let session = Session::new(cat, Draft::untitled(), sword, &rom);
+        // Branch 2 hits through 97. Branch 3 reaches 99 and still rolls accuracy.
+        for (seed, detail, guarded, hp, word) in [
+            (0x0698, "防护罩挡下了攻击", false, 450, "5C33"),
+            (0x0817, "攻击未命中", true, 500, "D34D"),
+            (0x0014, "防护罩挡下了攻击", false, 450, "EC22"),
+        ] {
+            let data = Setup {
+                seed,
+                rival: Some((shield, "Navi".into())),
+                ..Setup::default()
+            }
+            .view(&session)
+            .unwrap();
+            let sword = data.frames.row_data(2).unwrap();
+            assert_eq!(sword.detail, detail);
+            assert_eq!(sword.right.barrier, guarded);
+            let shot = data.frames.row_data(4).unwrap();
+            assert_eq!((shot.right.barrier, shot.right.hp), (false, hp));
+            assert_eq!(shot.word, word);
+        }
+    }
+
+    #[test]
+    #[ignore = "local GP ROM"]
     fn blues_sword_can_spend_rolls_shield_before_his_attack() {
         let rom = fs::read(env::var_os("SAITO_EXEGP_ROM").unwrap()).unwrap();
         let cat = Catalog::read(&rom).unwrap();
@@ -940,24 +974,41 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "local A89J"]
+    #[ignore = "local GP ROM"]
     fn perpetual_barrier_mirror_ends_with_a_lottery() {
         let rom = fs::read(env::var_os("SAITO_EXEGP_ROM").unwrap()).unwrap();
         let cat = Catalog::read(&rom).unwrap();
-        let deck = Deck::default()
+        let shield = Deck::default()
             .replacing(&cat, 1, 145)
             .unwrap()
             .replacing(&cat, 2, 145)
             .unwrap();
-        let session = Session::new(cat, Draft::untitled(), deck, &rom);
-        let data = Setup::default().view(&session).unwrap();
-        assert_eq!(data.stop, "第 10 回合结束，判定我方获胜");
-        assert_eq!(data.frames.row_count(), 10 * 6);
-        let last = data.frames.row_data(data.frames.row_count() - 1).unwrap();
-        assert_eq!((last.turn, last.left.hp, last.right.hp), (10, 500, 500));
-        assert_eq!(last.title, "我方获胜");
-        assert_eq!(last.detail, "双方损失相同，抽签决胜");
-        assert_eq!(last.word, "664C");
+        for (navi, seed, frames, winner, word) in [
+            (200, 0xe2ea, 60, "我方获胜", "664C"),
+            (239, 0x000c, 61, "我方获胜", "5D0A"),
+            (239, 0x000f, 62, "对手获胜", "AABF"),
+        ] {
+            let deck = shield.replacing(&cat, 0, navi).unwrap();
+            let session = Session::new(cat.clone(), Draft::untitled(), deck, &rom);
+            let data = Setup {
+                seed,
+                ..Setup::default()
+            }
+            .view(&session)
+            .unwrap();
+            assert_eq!(data.stop, format!("第 10 回合结束，判定{winner}").as_str());
+            assert_eq!(data.frames.row_count(), frames);
+            if navi == 239 {
+                let expiry = data.frames.row_data(frames - 2).unwrap();
+                assert_eq!(expiry.detail, "防护罩失效");
+                assert!(!expiry.left.barrier && !expiry.right.barrier);
+            }
+            let last = data.frames.row_data(frames - 1).unwrap();
+            assert_eq!((last.turn, last.left.hp, last.right.hp), (10, 500, 500));
+            assert_eq!(last.title, winner);
+            assert_eq!(last.detail, "双方损失相同，抽签决胜");
+            assert_eq!(last.word, word);
+        }
     }
 
     #[test]

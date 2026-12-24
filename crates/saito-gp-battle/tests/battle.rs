@@ -1827,6 +1827,88 @@ fn navi_weakness_affects_order_and_damage_in_either_orientation() {
 }
 
 #[test]
+fn normal_navi_mirror_settles_unused_barriers_before_the_lottery() {
+    let cat = catalog(500);
+    let shield = Deck::default()
+        .replacing(&cat, 0, 239)
+        .unwrap()
+        .replacing(&cat, 1, 145)
+        .unwrap()
+        .replacing(&cat, 2, 145)
+        .unwrap();
+    for (seed, draws, word, winner) in [
+        (0x0001, 2, 0x951a, Side::Left),
+        (0x0005, 2, 0x006b, Side::Right),
+        (0x000c, 1, 0x5d0a, Side::Left),
+        (0x000f, 1, 0xaabf, Side::Right),
+    ] {
+        let mut battle = Battle::preview(&cat, [shield; 2], seed, 0).unwrap();
+        let mut expired = false;
+        let end = (0..100)
+            .map(|_| battle.advance().unwrap())
+            .find(|e| {
+                if e.after.turn == 10 && e.action == Action::Field {
+                    assert_eq!((e.draws, e.after.barriers), (1, [false; 2]));
+                    expired = true;
+                }
+                matches!(e.action, Action::Decision(_))
+            })
+            .unwrap();
+        assert_eq!(expired, draws == 1);
+        assert_eq!((end.after.turn, end.after.health.navis), (10, [500; 2]));
+        assert_eq!((end.draws, end.after.word), (draws, Some(word)));
+        assert_eq!(
+            end.action,
+            Action::Decision(Decision {
+                winner,
+                reason: DecisionReason::Lottery
+            })
+        );
+    }
+}
+
+#[test]
+fn normal_navi_mirror_breaks_sword_and_navi_ties_separately() {
+    let cat = catalog(500);
+    let deck = Deck::default()
+        .replacing(&cat, 0, 239)
+        .unwrap()
+        .replacing(&cat, 1, 145)
+        .unwrap()
+        .replacing(&cat, 3, 38)
+        .unwrap();
+    let mut battle = Battle::preview(&cat, [deck; 2], 0xe2ea, 0).unwrap();
+    let shields = advance_events(&mut battle, 2);
+    assert_eq!(shields.after.barriers, [true; 2]);
+    for (side, draws, word, barriers) in [
+        (Side::Right, 4, 0xe82d, [false, true]),
+        (Side::Left, 3, 0xfaa6, [false; 2]),
+    ] {
+        let e = battle.advance().unwrap();
+        assert!(
+            matches!(e.action, Action::Program(a, Impact::Absorbed) if a.side == side && a.chip == 38)
+        );
+        assert_eq!((e.draws, e.after.word), (draws, Some(word)));
+        assert_eq!(e.after.barriers, barriers);
+    }
+    for (side, draws, word, hp) in [
+        (Side::Right, 5, 0x387c, [470, 500]),
+        (Side::Left, 4, 0x67d4, [470; 2]),
+    ] {
+        let e = battle.advance().unwrap();
+        assert_eq!(
+            e.action,
+            Action::Navi {
+                side,
+                outcome: NaviOutcome::Hit
+            }
+        );
+        assert_eq!((e.draws, e.after.word), (draws, Some(word)));
+        assert_eq!(e.after.health.navis, hp);
+    }
+}
+
+#[test]
 fn normal_navi_tie_rolls_accuracy_after_the_extra_draw() {
     let cat = catalog(500);
     let deck = socket_deck(&cat, 0, 0).replacing(&cat, 0, 239).unwrap();
@@ -2408,6 +2490,37 @@ fn blues_draws_from_the_original_path_even_with_empty_slots() {
 }
 
 #[test]
+fn normal_navi_sword_keeps_spent_and_empty_targets_on_the_path() {
+    let cat = catalog(500);
+    let normal = Deck::default().replacing(&cat, 0, 239).unwrap();
+    let sword = normal.replacing(&cat, 6, 36).unwrap();
+    let mut defender = normal;
+    for slot in [1, 3, 6] {
+        defender = defender.replacing(&cat, slot, 4).unwrap();
+    }
+    let gap = normal
+        .replacing(&cat, 1, 7)
+        .unwrap()
+        .replacing(&cat, 3, 7)
+        .unwrap();
+    for (deck, step, word, hp) in [
+        (defender, 4, 0xb168, [40, 40, 10]),
+        (gap, 3, 0x5429, [150, 150, 0]),
+    ] {
+        let mut battle = Battle::preview(&cat, [sword, deck], 0x006d, 0).unwrap();
+        let hit = advance_events(&mut battle, step);
+        assert_eq!(hit.before.paths[1], [1, 3, 6]);
+        assert_eq!(hit.before.spent[1][6], step == 4);
+        assert!(
+            matches!(hit.action, Action::Program(a, Impact::Hit { slot: 6, .. }) if a.chip == 36)
+        );
+        assert_eq!((hit.draws, hit.after.word), (3, Some(word)));
+        assert_eq!(hit.after.health.navis[1], 470);
+        assert_eq!(hit.after.health.programs[1], hp);
+    }
+}
+
+#[test]
 fn sword_scales_by_turn_and_can_hit_the_middle_position() {
     let cat = catalog(500);
     let rock = socket_deck(&cat, 0, 0);
@@ -2563,6 +2676,11 @@ fn r28_roll_and_blues_against_normal_navi_reach_ko_or_a_decision() {
 }
 
 #[test]
+fn r29_normal_navi_swords_and_barriers_reach_ko_or_a_decision() {
+    check_special_openings(include_str!("fixtures/exegp-r29.json"), (177, 7241, 47));
+}
+
+#[test]
 fn r22_sword_and_blues_previews_cover_both_grids() {
     let cat = catalog(500);
     let cases: Vec<serde_json::Value> =
@@ -2704,12 +2822,19 @@ fn special_previews_reject_unmeasured_combinations() {
             );
         }
     }
+    // The measured 200 vs 239 socket layouts do not include swords on either grid.
+    let player_slots = socket.replacing(&cat, exegp_compat::L, 1).unwrap();
+    let opponent_slot = other.replacing(&cat, exegp_compat::R, 16).unwrap();
+    for deck in [sword, muramasa, variable] {
+        let normal_sword = deck.replacing(&cat, 0, 239).unwrap();
+        reject_pair(deck, opponent_slot);
+        reject_pair(player_slots, normal_sword);
+        reject_pair(normal_sword, opponent_slot);
+        reject_pair(normal_sword, fire);
+    }
     for (deck, opponent) in [
-        (sword, other),
-        (muramasa, other),
-        (variable, other),
-        (other.replacing(&cat, 1, 36).unwrap(), other),
-        (other.replacing(&cat, 1, 145).unwrap(), other),
+        (other.replacing(&cat, 1, 145).unwrap(), opponent_slot),
+        (other, other.replacing(&cat, 1, 120).unwrap()),
         (sword.replacing(&cat, 2, 12).unwrap(), rock),
         (roll, blues.replacing(&cat, 1, 12).unwrap()),
         (blues, roll.replacing(&cat, 1, 12).unwrap()),

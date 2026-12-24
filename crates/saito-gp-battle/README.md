@@ -1,7 +1,7 @@
 # Battle Chip GP simulation
 
 `saito-gp-battle` simulates Japanese A89J program battles and the measured
-round 13–28 turn transitions. The host supplies an [immutable catalog and two physical decks](../exegp-compat/README.md).
+round 13–29 turn transitions. The host supplies an [immutable catalog and two physical decks](../exegp-compat/README.md).
 The library runs entirely in Rust and performs no file I/O. It has no window,
 emulator, SRAM or Saito profile dependency.
 
@@ -77,7 +77,7 @@ otherwise. These counts exclude any victory draw.
 For 200 on the left against 210 or 239 on the right, the opponent can
 also use R with chip 16, L with chip 1, or both. Leave the player's
 sockets empty. Slots 1–9 can all be empty or contain supported neutral
-single-hit attacks. Barrier and manual insertion remain outside this
+single-hit attacks. Swords, Barrier and manual insertion remain outside this
 [measured setup](https://github.com/masuexe/rockmanexe-reverse/blob/e5147be/docs/exegp/notes/round18-navi-combat.md#mixed-opponent-r-and-l).
 
 R19 also supports the reverse socket assignment for these two matchups.
@@ -97,10 +97,10 @@ neutral opponent gets priority only. IceMan (208) and WoodMan (211) use SP
 order with base damage. In a 239 mirror the first action spends a tie draw
 before the accuracy roll.
 
-Barrier (145) in an ordinary slot also supports continuous preview on
-field 0 for 200 against 200, 201, 203, 208, 209, 210, 211 or 239, as well as
-201 against 203 and 239 against 201, 203 or 208, in either order.
-Mirrors of 201 and 203 also work. Leave R/L empty except for the Cannon setup below.
+On field 0, Barrier (145) works in ordinary slots for any pairing of
+200, 201, 203 and 239, including mirrors. It also works for 200 against
+208–211 and 208 against 239, in either order. Leave R/L empty except
+for the Cannon setup below.
 Other programs must be supported single-hit attacks with no element. The
 [sword rules](#swords-in-ordinary-slots) below apply to 36–38.
 For a 200 mirror, the player can equip only L = 1 and the opponent
@@ -167,9 +167,8 @@ an extra draw in the observed endings.
 
 ### Swords in ordinary slots
 
-Chips 36–38 work on either grid for any pairing of 200, Roll (201)
-and ProtoMan (203), including mirrors. They also work for 239 against
-201 or 203 in either order.
+Chips 36–38 work on either grid for any pairing of MegaMan (200),
+Roll (201), ProtoMan (203) and Normal Navi (239), including mirrors.
 Use field 0 with both R/L pairs empty. The swords can repeat and mix with
 each other, Barrier (145) and supported neutral single-hit attacks.
 Leave out elemental attacks.
@@ -202,6 +201,11 @@ tie draw and any victory draw.
   uses the second draw modulo four to select damage and accuracy together
   from `(70,65)`, `(80,72)`, `(90,72)` and `(180,74)` in that order.
   The third draw checks accuracy. Only unblocked hits take a fourth draw for targeting.
+  [Against Normal Navi](https://github.com/masuexe/rockmanexe-reverse/blob/9c72063/docs/exegp/notes/round29-normal-swords.md),
+  the 180-damage branch has a limit of 99. It still takes the accuracy
+  draw even though every possible roll hits. At seed `0014`, 200 with
+  38 in slot 1 rolls 99 against 239 with 145 in slot 1. The sword
+  consumes Barrier and the charge shot leaves 239 at 450 HP.
 
 ### Round 14
 
@@ -382,6 +386,12 @@ and 32 decisions). They exercise both accuracy cutoffs for 239 with
 four shield layouts, Muramasa rolls 86 and 87 against 239, and all
 three spent or empty target positions for ProtoMan.
 
+The [R29 openings](tests/fixtures/exegp-r29.json) cover 200 against
+239 in both orientations and 239 mirrors (177 battles, 7,241 records,
+130 KOs and 47 decisions). They check sword accuracy against Barrier,
+independent speed ties, spent and empty targets, swords destroyed
+before acting and turn-ten lotteries with and without shield expiry.
+
 For a full comparison on Linux, set `SAITO_EXEGP_ROM` to the original
 Japanese A89J image and `SAITO_EXEGP_TEST_SAVE` to the disposable R17 test
 save. The [R20 recorder](https://github.com/masuexe/rockmanexe-reverse/blob/0fe2553/scripts/exegp_round20_navis.py)
@@ -399,6 +409,7 @@ python3 tools/exegp_compare.py --cases crates/saito-gp-battle/tests/fixtures/exe
 python3 tools/exegp_compare.py --cases crates/saito-gp-battle/tests/fixtures/exegp-r26.json --out target/r26.json
 python3 tools/exegp_compare.py --cases crates/saito-gp-battle/tests/fixtures/exegp-r27.json --out target/r27.json
 python3 tools/exegp_compare.py --cases crates/saito-gp-battle/tests/fixtures/exegp-r28.json --out target/r28.json
+python3 tools/exegp_compare.py --cases crates/saito-gp-battle/tests/fixtures/exegp-r29.json --out target/r29.json
 ```
 
 The recorder uses fresh temporary copies of both inputs for each fight.
