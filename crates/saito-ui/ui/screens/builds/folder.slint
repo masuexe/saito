@@ -13,7 +13,7 @@
 import { Theme, Audit, I18n } from "../../theme.slint";
 import { Nav, Focusable, Drag } from "../../nav.slint";
 import { Shell, Hint, PadButton } from "../../shell.slint";
-import { Cut, PanelBack, Label, Field, Select, Button, ButtonKind, ListView, RowTouch, ArrowDown, Refusal, ProblemNote, WordButton, Reach, SearchModeBar } from "../../widgets.slint";
+import { Cut, PanelBack, Label, Field, Select, Button, ButtonKind, ListView, RowTouch, ArrowDown, ArrowUp, Refusal, ProblemNote, WordButton, Reach, SearchModeBar } from "../../widgets.slint";
 import { Tween, Flash, Shake, Count } from "../../motion.slint";
 import { ChipCell, ChipKind, ChipAlign, ChipRow, VersionTag, VersionMark, AlignIcon, AlignMark, AlignDetailBadge } from "../../build.slint";
 
@@ -157,6 +157,11 @@ export global FolderView {
     ];
     // The strip.
     in property <ChipDetail> detail;
+    // Handheld single-chip inline detail expansion (style B, exclusive, no expand-all).
+    in property <int> lib-expanded: -1;
+    in property <ChipDetail> lib-detail;
+    in property <int> slot-expanded: -1;
+    in property <ChipDetail> slot-detail;
     // The folder: its entries, the one being filled, and what it holds. The one being filled has the chosen row's
     // mark while the focus is on it or in the library, the cursor shown or not (after a click the cursor is hidden,
     // and the focus stays on the entry clicked: the mark is what shows it); -1, no entry marked.
@@ -443,6 +448,105 @@ export global FolderDrag {
     }
 }
 
+// Compact expand/collapse chevron button for handheld single-chip inline details.
+component ChipExpandButton inherits Rectangle {
+    in property <length> hit-height: self.height;
+    in property <string> nav;
+    in property <int> nav-index;
+    in property <bool> expanded;
+    width: 28px;
+    background: root.expanded ? Theme.tint : (hit.has-hover ? Theme.tint-hover : transparent);
+
+    if !root.expanded: ArrowDown {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        fill: hit.has-hover ? Theme.cursor : Theme.muted;
+    }
+
+    if root.expanded: ArrowUp {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        fill: Theme.cursor;
+    }
+
+    hit := Focusable {
+        y: 0;
+        height: root.hit-height;
+        nav: root.nav;
+        nav-index: root.nav-index;
+    }
+}
+
+// Handheld inline single-chip detail drawer (style B): chip artwork, element, class/MB/attack facts,
+// full wrapped description, and any refusal/problem note.
+component ChipDetailDrawer inherits Rectangle {
+    in property <ChipDetail> detail;
+    property <bool> bad: root.detail.problem != "" || root.detail.fault != "";
+    height: max(70px, body.preferred-height + 14px);
+    background: Theme.inset;
+    border-width: 1px;
+    border-color: root.bad ? Theme.bad.with-alpha(0.7) : Theme.cursor.with-alpha(0.55);
+    border-radius: 4px;
+
+    Image {
+        x: 8px;
+        y: 8px;
+        width: 64px;
+        height: 54px;
+        source: root.detail.art;
+        image-rendering: pixelated;
+    }
+
+    body := VerticalLayout {
+        x: 80px;
+        y: 7px;
+        width: max(0px, parent.width - 88px);
+        spacing: 4px;
+        alignment: start;
+
+        HorizontalLayout {
+            spacing: 6px;
+            alignment: start;
+            Image {
+                width: root.detail.there ? 14px : 0px;
+                height: 14px;
+                source: root.detail.element;
+                image-rendering: self.source.width > 16 ? smooth : pixelated;
+            }
+
+            for fact in root.detail.facts: Text {
+                text: fact;
+                color: Theme.secondary-text;
+                font-family: Theme.body;
+                font-size: 11.5px;
+                font-weight: 600;
+                vertical-alignment: center;
+            }
+
+            AlignDetailBadge {
+                align: root.detail.align;
+            }
+        }
+
+        if root.detail.description != "": Text {
+            text: root.detail.description;
+            color: Theme.text;
+            font-family: Theme.body;
+            font-size: 12px;
+            wrap: word-wrap;
+        }
+
+        if root.bad: Text {
+            text: root.detail.problem != "" ? root.detail.problem : root.detail.fault;
+            color: Theme.bad;
+            font-family: Theme.body;
+            font-size: 11px;
+            font-weight: 600;
+            wrap: word-wrap;
+        }
+    }
+}
+
 // A folder's entry as a list row (26 tall on desktop, 40 on handheld): the chip's row, and a click on it the
 // entry's. (Its touch is its own; it is in one list, and copied into it: docs/app.md §14.) `dy` is where it is
 // shifted to while another is dragged (the one dragged is drawn under the pointer, `gone` here).
@@ -451,11 +555,13 @@ component SlotRow inherits Rectangle {
     in property <int> index;
     in property <length> dy;
     in property <bool> gone;
+    in property <bool> expanded;
+    property <bool> show-expand: Theme.handheld && FolderView.slots[root.index].there && !FolderDrag.on;
     height: Theme.handheld ? 40px : Theme.chip-row;
     ChipRow {
         x: 0;
         y: root.dy;
-        width: root.width;
+        width: root.show-expand ? max(0px, root.width - 28px) : root.width;
         big: Theme.handheld;
         chip: FolderView.slots[root.index];
         number: FolderDrag.shown(root.index) + 1;
@@ -469,12 +575,22 @@ component SlotRow inherits Rectangle {
 
     touch := RowTouch {
         y: 0;
+        width: root.show-expand ? max(0px, parent.width - 28px) : parent.width;
         height: root.hit-height;
         nav: "slot";
         nav-index: root.index;
         drag: "slot";
         removable: true;
         describes: true;
+    }
+
+    if root.show-expand: ChipExpandButton {
+        x: parent.width - self.width;
+        y: root.dy;
+        height: parent.height;
+        nav: "slot.detail";
+        nav-index: root.index;
+        expanded: root.expanded;
     }
 }
 
@@ -579,9 +695,11 @@ component LibraryRowView inherits Rectangle {
     in property <LibraryRow> line;
     in property <int> nav-index;
     in property <length> dx;
+    in property <bool> expanded;
     property <bool> merged: FolderView.merge-codes;
     property <bool> row-focused: Nav.id == "lib.rows" && Nav.index == root.nav-index;
     property <int> hover-code: -1;
+    property <length> expand-w: Theme.handheld ? 28px : 0px;
     property <length> top-y: (Theme.handheld && root.merged) ? 4px : 0px;
     property <length> top-h: (Theme.handheld && root.merged) ? 26px : self.height;
     property <length> pill-w: Theme.handheld ? 34px : 20px;
@@ -592,9 +710,9 @@ component LibraryRowView inherits Rectangle {
     property <length> codes-used-w: root.line.codes.length > 0 ? root.line.codes.length * root.pill-pitch - root.pill-gap : 0px;
     property <length> codes-x: Theme.handheld ? 32px : self.width - 8px - root.codes-col-w;
     property <length> codes-y: Theme.handheld ? 33px : (self.height - root.pill-h) / 2;
-    property <length> code-x: self.width - 8px - 18px;
+    property <length> code-x: self.width - 8px - root.expand-w - 18px;
     property <length> element-x: !FolderView.has-chip-codes || (root.merged && Theme.handheld)
-        ? self.width - 8px - 16px : (root.merged ? root.codes-x : root.code-x) - 8px - 16px;
+        ? self.width - 8px - root.expand-w - 16px : (root.merged ? root.codes-x : root.code-x) - 8px - 16px;
     // On handheld, place a compact MB column right before the element icon on the top line, and
     // place any alignment badge to its left (reclaiming unused width per row).
     // On desktop, keep [MB] [Attack] [Align] [Element] [Code(s)] aligned across rows.
@@ -870,6 +988,15 @@ component LibraryRowView inherits Rectangle {
                 }
             }
         }
+    }
+
+    if Theme.handheld: ChipExpandButton {
+        x: parent.width - self.width;
+        y: 0px;
+        height: root.merged ? root.top-y + root.top-h + 2px : parent.height;
+        nav: "lib.detail";
+        nav-index: root.nav-index;
+        expanded: root.expanded;
     }
 }
 
@@ -1902,6 +2029,7 @@ component LibraryPane inherits Rectangle {
     }
 
     list := ListView {
+        property <bool> show-lib-drawer: Theme.handheld && !FolderView.pa-mode && FolderView.lib-expanded >= 0 && FolderView.lib-detail.there;
         visible: !FolderView.pa-mode;
         x: Theme.phone ? 0px : 4px;
         y: root.effective-list-top;
@@ -1911,19 +2039,38 @@ component LibraryPane inherits Rectangle {
         count: FolderView.rows.length;
         row-height: Theme.handheld ? (FolderView.merge-codes ? 62px : Theme.list-row) : Theme.chip-row;
         chosen: self.focused-row;
+        expanded-row: self.show-lib-drawer ? FolderView.lib-expanded : -1;
+        expanded-height: self.show-lib-drawer ? lib-inline-drawer.height + 4px : 0px;
         // (A mouse's drag on a row takes its chip into the folder: the wheel scrolls.)
         mouse-pan: Theme.phone;
         for slot in list.shown: LibraryRowView {
             property <int> at: list.first + slot;
-            y: self.at * list.pitch;
+            y: list.row-y(self.at);
             hit-height: list.row-hit-height(self.at);
             width: list.row-width;
             height: list.row-height;
             line: FolderView.rows[self.at];
             nav-index: self.at;
+            expanded: self.at == FolderView.lib-expanded;
             dx: self.at == FolderView.refused ? shake.dx : 0px;
 
             Rectangle { }  // (Copied in: docs/app.md §14.)
+        }
+    }
+
+    Rectangle {
+        visible: list.show-lib-drawer;
+        x: list.x;
+        y: list.y;
+        width: list.row-width;
+        height: list.height;
+        clip: true;
+
+        lib-inline-drawer := ChipDetailDrawer {
+            x: 2px;
+            y: list.row-y(max(0, FolderView.lib-expanded)) + list.row-height - list.scroll + list.offset;
+            width: max(0px, parent.width - 4px);
+            detail: FolderView.lib-detail;
         }
     }
 
@@ -2216,6 +2363,7 @@ export component FolderTab inherits Rectangle {
 
     // The folder's 30 entries as one scrollable list (1×30).
     folder := ListView {
+        property <bool> show-slot-drawer: Theme.handheld && !FolderDrag.on && FolderView.slot-expanded >= 0 && FolderView.slot-detail.there;
         x: Theme.phone ? 0px : 4px;
         y: Theme.phone ? root.phone-abd-y + root.counts-height + 12px : Theme.sideways ? root.pane-y + 72px : root.pane-y + 52px;
         width: Theme.phone ? parent.width : root.pane-width - 8px;
@@ -2225,27 +2373,38 @@ export component FolderTab inherits Rectangle {
         row-height: Theme.handheld ? 40px : Theme.chip-row;
         // (While an entry is dragged, the gap is where it is: no row is marked.)
         chosen: FolderDrag.on ? -1 : FolderView.marked;
+        expanded-row: self.show-slot-drawer ? FolderView.slot-expanded : -1;
+        expanded-height: self.show-slot-drawer ? slot-inline-drawer.height + 4px : 0px;
         // (A mouse's drag on an entry moves it: the wheel scrolls.)
         mouse-pan: false;
         for at in folder.shown: SlotRow {
-            y: self.index * folder.pitch;
+            y: folder.row-y(self.index);
             hit-height: folder.row-hit-height(self.index);
             width: folder.row-width;
             index: folder.first + at;
             dy: (FolderDrag.shown(self.index) - self.index) * folder.pitch;
             gone: FolderDrag.on && self.index == Drag.from;
+            expanded: self.index == FolderView.slot-expanded;
 
             Rectangle { }  // (Copied in: docs/app.md §14.)
         }
     }
 
-    // (Where an entry dragged would land and the landing flash, clipped to the list's view.)
+    // (Where an entry dragged would land, the landing flash, and the handheld inline detail drawer, clipped to the list's view.)
     Rectangle {
         x: folder.x;
         y: folder.y;
         width: folder.row-width;
         height: folder.height;
         clip: true;
+        slot-inline-drawer := ChipDetailDrawer {
+            x: 2px;
+            y: folder.row-y(max(0, FolderView.slot-expanded)) + folder.row-height - folder.scroll + folder.offset;
+            width: max(0px, parent.width - 4px);
+            visible: folder.show-slot-drawer;
+            detail: FolderView.slot-detail;
+        }
+
         DropGap {
             x: 0;
             y: max(0, FolderDrag.to) * folder.pitch - folder.scroll;
@@ -2258,7 +2417,7 @@ export component FolderTab inherits Rectangle {
 
         Flash {
             x: 0;
-            y: FolderView.landed * folder.pitch - folder.scroll;
+            y: folder.row-y(FolderView.landed) - folder.scroll;
             width: parent.width;
             height: folder.row-height;
             seq: FolderView.landed-seq;
