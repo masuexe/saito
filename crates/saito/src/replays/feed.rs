@@ -159,10 +159,25 @@ fn parse_list_bytes(bytes: &[u8]) -> Result<Vec<FeedItem>, String> {
     Ok(parsed.replays.into_iter().filter(|r| is_valid_id(&r.id)).collect())
 }
 
-/// Fetch the recent replays list for `game` from `{base}/replays`.
-pub async fn fetch_list(base: &str, game: &str, limit: usize) -> Result<Vec<FeedItem>, String> {
+/// Query parameter value identifying the release channel (`stable` or `canary`).
+pub fn channel_param(is_canary: bool) -> &'static str {
+    if is_canary { "canary" } else { "stable" }
+}
+
+/// Whether `item` belongs to the given release channel (`stable` vs `canary`).
+pub fn matches_channel(item: &FeedItem, is_canary: bool) -> bool {
+    saito_frontend::lobby::is_canary_version(&item.engine) == is_canary
+}
+
+fn list_url(base: &str, game: &str, limit: usize, is_canary: bool) -> String {
     let base = base.trim_end_matches('/');
-    let url = format!("{base}/replays?game={game}&limit={limit}");
+    let channel = channel_param(is_canary);
+    format!("{base}/replays?game={game}&channel={channel}&limit={limit}")
+}
+
+/// Fetch the recent replays list for `game` on the current build's channel from `{base}/replays`.
+pub async fn fetch_list(base: &str, game: &str, limit: usize) -> Result<Vec<FeedItem>, String> {
+    let url = list_url(base, game, limit, crate::canary::IS_CANARY);
     let bytes = crate::http::get(&url, MAX_LIST_BYTES).await?;
     #[cfg(not(target_arch = "wasm32"))]
     {
@@ -300,5 +315,40 @@ mod tests {
         assert!(!is_valid_id("0123456789abcde"));
         assert!(!is_valid_id("../etc/passwd0000"));
         assert!(!is_valid_id("0123456789ABCDEF"));
+    }
+
+    #[test]
+    fn list_url_includes_release_channel() {
+        assert_eq!(
+            list_url("https://signal.example.com/", "exe6", 50, false),
+            "https://signal.example.com/replays?game=exe6&channel=stable&limit=50"
+        );
+        assert_eq!(
+            list_url("https://signal.example.com", "exe1", 25, true),
+            "https://signal.example.com/replays?game=exe1&channel=canary&limit=25"
+        );
+    }
+
+    #[test]
+    fn matches_channel_isolates_stable_and_canary() {
+        let item = |engine: &str| FeedItem {
+            id: "0123456789abcdef".into(),
+            game: "exe6".into(),
+            engine: engine.into(),
+            content_hash: String::new(),
+            played_at: 0,
+            uploaded_at: 0,
+            names: [String::new(), String::new()],
+            score: [0, 0],
+            rounds: 1,
+            ticks: 60,
+            result: String::new(),
+            size: 128,
+        };
+        assert!(matches_channel(&item("0.19.0"), false));
+        assert!(!matches_channel(&item("0.19.0"), true));
+        assert!(matches_channel(&item("0.19.0-canary.42"), true));
+        assert!(!matches_channel(&item("0.19.0-canary.42"), false));
+        assert!(matches_channel(&item("0.19.0-CANARY.1"), true));
     }
 }

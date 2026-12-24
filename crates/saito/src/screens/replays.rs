@@ -1153,7 +1153,7 @@ impl Replays {
             self.feed.loading = false;
             match res {
                 Ok(mut items) => {
-                    items.retain(|item| item.game.is_empty() || item.game == game);
+                    filter_feed_items(&mut items, &game, crate::canary::IS_CANARY);
                     self.feed.items = items;
                     self.feed.status.clear();
                 }
@@ -2738,6 +2738,14 @@ fn blit_still(src: &[u32], dst: &mut [u32], width: usize, height: usize) {
     }
 }
 
+/// Keep only recent replays matching `game` (or unspecified game) and the active release channel.
+fn filter_feed_items(items: &mut Vec<crate::replays::feed::FeedItem>, game: &str, is_canary: bool) {
+    items.retain(|item| {
+        (item.game.is_empty() || item.game == game)
+            && crate::replays::feed::matches_channel(item, is_canary)
+    });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2917,5 +2925,37 @@ mod tests {
         );
         assert!(feed.take_download_arrival(Some("exe4.5")).is_none());
         assert!(feed.take_download_arrival(Some("exe5")).is_none());
+    }
+
+    #[test]
+    fn filter_feed_items_separates_stable_and_canary_replays() {
+        let make = |id: &str, game: &str, engine: &str| crate::replays::feed::FeedItem {
+            id: id.into(),
+            game: game.into(),
+            engine: engine.into(),
+            content_hash: String::new(),
+            played_at: 0,
+            uploaded_at: 0,
+            names: ["P1".into(), "P2".into()],
+            score: [2, 0],
+            rounds: 2,
+            ticks: 300,
+            result: "p1".into(),
+            size: 512,
+        };
+        let sample = vec![
+            make("0000000000000001", "exe6", "0.19.0"),
+            make("0000000000000002", "exe6", "0.19.0-canary.42"),
+            make("0000000000000003", "exe5", "0.19.0"),
+            make("0000000000000004", "exe5", "0.19.0-canary.42"),
+        ];
+
+        let mut stable = sample.clone();
+        filter_feed_items(&mut stable, "exe6", false);
+        assert_eq!(stable.iter().map(|i| i.id.as_str()).collect::<Vec<_>>(), ["0000000000000001"]);
+
+        let mut canary = sample;
+        filter_feed_items(&mut canary, "exe6", true);
+        assert_eq!(canary.iter().map(|i| i.id.as_str()).collect::<Vec<_>>(), ["0000000000000002"]);
     }
 }
