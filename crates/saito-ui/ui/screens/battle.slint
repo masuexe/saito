@@ -97,48 +97,54 @@ export component MenuOverlay inherits Rectangle {
     }
 }
 
-// The connection's quality, in a corner for the whole match: four bars and the round trip, or how long the link
-// has been down. A click on it opens the link panel over it, and another closes it.
+// The connection's quality, in a corner for the whole match (or in the top control bar under the picture on
+// portrait phones so it never covers the battle screen, e.g. EXE4.5's bottom chip hand): four bars and the round
+// trip, or how long the link has been down. A click on it opens the link panel over it, and another closes it.
 component Connection inherits Rectangle {
     // Compact sizing in mobile landscape when the virtual pad is hidden so it fits cleanly inside the side gutter.
     in property <bool> compact: false;
-    // (One width whichever it says: room for the longest thing it says, the link down with all its time left.)
-    width: root.compact && Shell.connection-down < 0 ? max(92px, ping-text.preferred-width + 52px) : max(132px, longest.preferred-width + 28px);
-    height: 30px;
+    // Icon-only mode on narrow portrait screens when the Inputs toggle is also shown (normal link only).
+    in property <bool> icon-only: false;
+    // Optional horizontal cap (e.g. portrait control bar during reconnect) so it never collides with left buttons.
+    in property <length> cap-width: 0px;
+    property <bool> show-icon-only: root.icon-only && Shell.connection-down < 0;
+    property <length> natural-width: Shell.connection-down < 0
+        ? (root.show-icon-only ? 40px : max(Theme.phone ? 76px : 84px, ping-text.preferred-width + 48px))
+        : max(84px, ping-text.preferred-width + 20px);
+    width: root.cap-width > 0px ? min(root.cap-width, root.natural-width) : root.natural-width;
+    height: Theme.phone ? 40px : 30px;
     Rectangle {
         background: Theme.shade;
         border-width: 1px;
         border-color: Shell.connection-open || hit.has-hover ? Theme.cursor : Theme.line;
     }
 
-    longest := Text {
-        visible: false;
-        text: @tr("Reconnecting {} s", 30);
-        font-family: Theme.body;
-        font-size: 13px;
-        font-weight: 700;
-    }
-
     Bars {
-        x: 12px;
+        x: root.show-icon-only ? (parent.width - self.width) / 2 : 10px;
+        y: (parent.height - self.height) / 2;
         visible: Shell.connection-down < 0;
         level: Shell.connection-level;
     }
 
     ping-text := Mono {
-        x: Shell.connection-down < 0 ? 42px : 12px;
-        width: parent.width - self.x - 12px;
+        visible: !root.show-icon-only;
+        x: Shell.connection-down < 0 ? 38px : 10px;
+        y: 0;
+        width: max(0px, parent.width - self.x - 10px);
+        height: parent.height;
         text: Shell.connection-down >= 0 ? @tr("Reconnecting {} s", Shell.connection-down) : (Shell.connection-ping < 0 ? "" : @tr("{} ms", Shell.connection-ping));
         color: Shell.connection-down >= 0 ? Theme.bad : Theme.text;
         font-family: Shell.connection-down >= 0 ? Theme.body : Theme.mono;
-        horizontal-alignment: right;
+        horizontal-alignment: Shell.connection-down >= 0 ? center : right;
+        vertical-alignment: center;
+        overflow: elide;
     }
 
     // (On a phone what is tapped is 44 tall: the corner's touch reaches past its box.)
     hit := TouchArea {
         mouse-cursor: self.enabled ? MouseCursor.pointer : MouseCursor.default;
-        y: Theme.handheld ? -7px : 0;
-        height: Theme.handheld ? 44px : parent.height;
+        y: Theme.handheld ? -(max(44px, parent.height) - parent.height) / 2 : 0px;
+        height: Theme.handheld ? max(44px, parent.height) : parent.height;
         clicked => {
             Shell.connection-open = !Shell.connection-open;
         }
@@ -643,6 +649,7 @@ component SwitchKey inherits Rectangle {
 // screen offers it).
 component TouchPad inherits Rectangle {
     in property <bool> inputs-toggle-shown: false;
+    in property <length> right-reserve: 0px;
     menu := Button {
         x: 0;
         y: 0;
@@ -663,9 +670,9 @@ component TouchPad inherits Rectangle {
     Text {
         x: (Shell.can-rotate ? rotate.x + rotate.width : menu.width) + 12px;
         y: 0;
-        width: max(0px, parent.width - self.x - (root.inputs-toggle-shown ? 96px : 0px));
+        width: max(0px, parent.width - self.x - root.right-reserve);
         height: menu.height;
-        visible: self.width >= 56px;
+        visible: self.width >= 48px;
         text: Shell.battle-note;
         color: Theme.muted;
         font-family: Theme.body;
@@ -1119,7 +1126,9 @@ export component BattleScreen inherits Rectangle {
     }
 
     // (A phone held sideways: with virtual pad on, at the foot right of MENU; with virtual pad hidden,
-    // moved into the side margin outside the battle picture so nothing covers the field, S-123.)
+    // moved into the side margin outside the battle picture so nothing covers the field, S-123.
+    // On a phone upright: anchored to the right of the TouchPad control bar under the picture so it never
+    // covers the battle screen (e.g. EXE4.5's bottom chip hand), with fixed right anchor during reconnects.)
     property <bool> overlay: Theme.phone-app && !Theme.phone;
     property <bool> overlay-no-pad: self.overlay && !Shell.landscape-pad;
     property <length> overlay-u: root.height / 100;
@@ -1129,20 +1138,44 @@ export component BattleScreen inherits Rectangle {
     property <length> left-gutter: max(0px, Shell.picture-x);
     property <bool> online-inputs-active: Shell.battle == BattleKind.online && Shell.battle-inputs-shown;
     property <length> online-inputs-lift: self.online-inputs-active && !Theme.phone && !self.overlay ? 30px : 0px;
+    // Fixed right anchor on portrait phones: InputTogglePill is pinned at the far right (`76px` wide + `6px` gap),
+    // and Connection sits immediately to its left, expanding only leftward on reconnect without shifting either pill.
+    property <length> portrait-inputs-reserve: root.inputs-toggle-shown ? 82px : 0px;
+    property <length> portrait-conn-right: root.width - Theme.margin - self.portrait-inputs-reserve;
+    property <bool> portrait-tight: Theme.phone && root.inputs-toggle-shown && root.width < 380px;
+    property <length> portrait-conn-max-w: max(84px, self.portrait-conn-right - Theme.margin - (Shell.can-rotate ? 168px : 88px));
+
+    if Theme.phone: TouchPad {
+        inputs-toggle-shown: root.inputs-toggle-shown;
+        right-reserve: root.portrait-inputs-reserve + (Shell.connection-shown ? corner.width + 8px : 0px);
+        x: Theme.margin;
+        y: root.picture-height + 16px;
+        width: parent.width - 2 * Theme.margin;
+        height: parent.height - self.y - Theme.margin;
+
+        Rectangle { }  // (Copied in: docs/app.md §14.)
+    }
+
     corner := Connection {
         compact: root.overlay-no-pad;
+        icon-only: root.portrait-tight;
+        cap-width: Theme.phone ? root.portrait-conn-max-w : 0px;
         transform-origin: { x: self.width, y: self.height };
         transform-scale: root.overlay-no-pad ? min(1, root.right-room / self.width) : 1;
         x: root.overlay-no-pad
             ? parent.width - self.width - PadMath.gutter-inset(root.right-gutter, min(self.width, root.right-room), root.overlay-u)
             : root.overlay
                 ? (parent.width + parent.height * 0.21) / 2 + parent.height * 0.03
-                : parent.width - self.width - (Theme.phone ? Theme.margin : root.online-inputs-active ? 16px : 56px);
+                : Theme.phone
+                    ? root.portrait-conn-right - self.width
+                    : parent.width - self.width - (root.online-inputs-active ? 16px : 56px);
         y: root.overlay-no-pad
             ? parent.height - 3 * root.overlay-u - self.height
             : root.overlay
                 ? parent.height - parent.height * 0.03 - (parent.height * 0.085 + self.height) / 2
-                : (Theme.phone ? root.picture-height : parent.height) - self.height - 16px - root.online-inputs-lift;
+                : Theme.phone
+                    ? root.picture-height + 16px
+                    : parent.height - self.height - 16px - root.online-inputs-lift;
         visible: Shell.connection-shown;
 
         Rectangle { }  // (Copied in: docs/app.md §14.)
@@ -1522,16 +1555,6 @@ export component BattleScreen inherits Rectangle {
         width: min(340px, parent.width - 2 * Theme.margin);
         x: clamp(corner.x + corner.width - self.width, Theme.margin, max(Theme.margin, parent.width - Theme.margin - self.width));
         y: max(8px, corner.y - self.height - 8px);
-
-        Rectangle { }  // (Copied in: docs/app.md §14.)
-    }
-
-    if Theme.phone: TouchPad {
-        inputs-toggle-shown: root.inputs-toggle-shown;
-        x: Theme.margin;
-        y: root.picture-height + 16px;
-        width: parent.width - 2 * Theme.margin;
-        height: parent.height - self.y - Theme.margin;
 
         Rectangle { }  // (Copied in: docs/app.md §14.)
     }

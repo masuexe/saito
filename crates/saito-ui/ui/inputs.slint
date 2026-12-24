@@ -709,7 +709,7 @@ export component InputTogglePill inherits Rectangle {
     in property <bool> opens-down: false;
     property <bool> show-up: root.opens-down ? root.expanded : !root.expanded;
     property <length> pad-x: root.icon-only ? 0px : 8px;
-    width: root.icon-only ? 24px : max(68px, row.preferred-width + 2 * root.pad-x);
+    width: root.icon-only ? 24px : max(Theme.phone ? 76px : 68px, row.preferred-width + 2 * root.pad-x);
     height: Theme.phone ? 40px : 24px;
     Rectangle {
         background: Theme.shade;
