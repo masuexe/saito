@@ -70,6 +70,23 @@ export struct PickMark {
     value: string,
 }
 
+// One category tab in the 2A categorized game switcher (`Shell.game-picker-tabs`).
+export struct GamePickerTab {
+    label: string,
+    count: int,
+}
+
+// One selectable game/section tile in the 2A categorized game switcher (`Shell.game-picker-items`,
+// `Shell.game-picker-recent`).
+export struct GamePickerItem {
+    id: string,
+    name: string,
+    color: color,
+    current: bool,
+    ready: bool,
+    warming: bool,
+}
+
 export struct DialogButton {
     text: string,
     kind: ButtonKind,
@@ -275,6 +292,19 @@ export global Shell {
     // it where the game can't change (inside a build, the lobby, a replay): the name stays, without its arrows.
     in property <string> game;
     in property <bool> game-locked;
+    // 2A categorized game switcher overlay (`Shell::open_game_picker`).
+    in property <bool> game-picker;
+    in property <[GamePickerTab]> game-picker-tabs;
+    in property <int> game-picker-tab;
+    in property <[GamePickerItem]> game-picker-recent;
+    in property <[GamePickerItem]> game-picker-items;
+    in property <length> game-picker-x;
+    in property <length> game-picker-y;
+    in property <length> game-picker-width;
+    // Localized category labels read by Rust when populating `game-picker-tabs`.
+    out property <string> cat-mainline: @tr("Mainline");
+    out property <string> cat-spinoff: @tr("Spin-offs");
+    out property <string> cat-minigame: @tr("Minigames");
     // The footer's status where a screen has none of its own: the player's name.
     in property <string> player;
     in property <string> version;
@@ -1346,6 +1376,195 @@ export component Cursor inherits Rectangle {
 
 // ---- The header and the footer -------------------------------------------------------------------------
 
+// Composite header game switcher (`1A` + `2A`): left/right arrows step within the active category;
+// clicking the center (or confirming via keyboard/gamepad) opens the 2A 3-tab category drawer.
+component GameSwitcher inherits Rectangle {
+    in property <string> nav;
+    in property <string> value;
+    in property <length> value-width: 102px;
+    in property <bool> locked;
+    in property <bool> open;
+    property <string> last;
+    property <string> old;
+    property <int> dir: 1;
+    property <int> changes;
+    property <length> face: Theme.handheld ? 14px : 16px;
+    property <length> smallest: 11px;
+    property <length> text-room: root.locked ? root.value-width - 4px : max(24px, root.value-width - 24px);
+    property <length> size: measured.preferred-width <= root.text-room + 0.5px ? root.face : max(root.smallest, floor(root.face * (root.text-room / measured.preferred-width) / 0.5px) * 0.5px);
+    property <length> last-size: root.face;
+    property <length> old-size: root.face;
+    property <length> reach: Theme.handheld ? max(0px, (44px - root.height) / 2) : 0px;
+    height: 36px;
+    width: root.value-width + 72px;
+    horizontal-stretch: 0;
+
+    measured := Text {
+        visible: false;
+        text: root.value;
+        font-family: Theme.display;
+        font-size: root.face;
+        font-weight: Theme.display-bold;
+        letter-spacing: 0.6px;
+    }
+
+    slide := Tween {
+        seq: root.changes;
+        duration: Theme.brisk;
+        settled: root.changes == 0;
+    }
+
+    hit := Focusable {
+        nav: root.nav;
+        kind: NavKind.button;
+        enabled: !root.locked;
+    }
+
+    // Left arrow (step previous in current category).
+    Rectangle {
+        x: 0;
+        width: 32px;
+        visible: !root.locked;
+        border-width: 1px;
+        border-color: Theme.line;
+        background: left.pressed ? Theme.action : left.has-hover ? Theme.raised-hover : Theme.raised;
+        ArrowLeft {
+            fill: left.pressed ? Theme.action-ink : Theme.text;
+        }
+
+        left := TouchArea {
+            mouse-cursor: MouseCursor.pointer;
+            x: Theme.handheld ? -8px : 0px;
+            y: -root.reach;
+            width: Theme.handheld ? 44px : parent.width;
+            height: parent.height + 2 * root.reach;
+            enabled: !root.locked;
+            clicked => {
+                Nav.point(root.nav, 0);
+                Nav.step(root.nav, 0, -1);
+            }
+        }
+    }
+
+    // Center trigger: click/tap opens the 2A 3-tab category drawer; wheel steps within current category.
+    Rectangle {
+        x: 36px;
+        width: root.value-width;
+        border-width: root.locked ? 0px : 1px;
+        border-color: root.open ? Theme.cursor : (center-touch.has-hover ? Theme.muted : Theme.line.with-alpha(0.55));
+        background: root.locked ? transparent : (root.open ? Theme.tint : (center-touch.pressed ? Theme.raised-hover : (center-touch.has-hover ? Theme.raised : Theme.inset.with-alpha(0.75))));
+
+        Rectangle {
+            x: root.locked ? 2px : 6px;
+            width: root.text-room;
+            height: parent.height;
+            clip: true;
+
+            Text {
+                x: (1 - slide.t) * root.dir * 18px;
+                width: parent.width;
+                text: root.value;
+                color: Theme.text;
+                font-family: Theme.display;
+                font-size: root.size;
+                font-weight: Theme.display-bold;
+                letter-spacing: 0.6px;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                overflow: elide;
+                opacity: slide.t;
+            }
+
+            Text {
+                x: -slide.t * root.dir * 18px;
+                width: parent.width;
+                text: slide.linear < 1 ? root.old : "";
+                color: Theme.text;
+                font-family: Theme.display;
+                font-size: root.old-size;
+                font-weight: Theme.display-bold;
+                letter-spacing: 0.6px;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                overflow: elide;
+                opacity: 1 - slide.t;
+            }
+        }
+
+        // Caret indicator showing the center opens the category drawer.
+        Path {
+            x: parent.width - 15px;
+            y: (parent.height - 6px) / 2;
+            width: 10px;
+            height: 6px;
+            visible: !root.locked;
+            viewbox-width: 10;
+            viewbox-height: 6;
+            stroke: root.open || center-touch.has-hover ? Theme.cursor : Theme.muted;
+            stroke-width: 1.8px;
+            commands: root.open ? "M 1.5 4.8 L 5 1.2 L 8.5 4.8" : "M 1.5 1.2 L 5 4.8 L 8.5 1.2";
+        }
+
+        center-touch := TouchArea {
+            mouse-cursor: !root.locked ? MouseCursor.pointer : MouseCursor.default;
+            y: -root.reach;
+            height: parent.height + 2 * root.reach;
+            enabled: !root.locked;
+            clicked => {
+                Nav.point(root.nav, 0);
+                Nav.activate(root.nav, 0);
+            }
+            scroll-event(ev) => {
+                if !root.locked && ev.delta-y != 0px {
+                    Nav.point(root.nav, 0);
+                    Nav.step(root.nav, 0, ev.delta-y < 0px ? 1 : -1);
+                    return accept;
+                }
+                return reject;
+            }
+        }
+    }
+
+    // Right arrow (step next in current category).
+    Rectangle {
+        x: root.value-width + 40px;
+        width: 32px;
+        visible: !root.locked;
+        border-width: 1px;
+        border-color: Theme.line;
+        background: right.pressed ? Theme.action : right.has-hover ? Theme.raised-hover : Theme.raised;
+        ArrowRight {
+            fill: right.pressed ? Theme.action-ink : Theme.text;
+        }
+
+        right := TouchArea {
+            mouse-cursor: MouseCursor.pointer;
+            x: Theme.handheld ? -4px : 0px;
+            y: -root.reach;
+            width: Theme.handheld ? 44px : parent.width;
+            height: parent.height + 2 * root.reach;
+            enabled: !root.locked;
+            clicked => {
+                Nav.point(root.nav, 0);
+                Nav.step(root.nav, 0, 1);
+            }
+        }
+    }
+
+    init => {
+        root.last = root.value;
+        root.last-size = root.size;
+    }
+    changed value => {
+        root.old = root.last;
+        root.old-size = root.last-size;
+        root.last = root.value;
+        root.last-size = root.size;
+        root.dir = Nav.step-dir;
+        root.changes += 1;
+    }
+}
+
 // The header, the same on every menu screen: Back, naming where it goes; the screen's title with a cyan bar
 // before it (a field, where it is a name changed in place); at the right the game, between its arrows where it can
 // change. The main menu has the logo in
@@ -1612,14 +1831,14 @@ export component Header inherits Rectangle {
     }
 
     // The game.
-    game := Stepper {
+    game := GameSwitcher {
         x: parent.width - root.pad - self.width;
-        value-width: Theme.handheld ? 56px : 84px;
+        value-width: Theme.handheld ? 70px : 102px;
         visible: root.game;
         nav: root.game ? "game" : "";
         value: Shell.game;
-        title: true;
         locked: Shell.game-locked;
+        open: Shell.game-picker;
     }
 
     changed over => {
@@ -2336,6 +2555,340 @@ export component PickerLayer inherits Rectangle {
                 nav-index: i;
 
                 Rectangle { }  // (Copied in: docs/app.md §14.)
+            }
+        }
+    }
+}
+
+// One tile in the 2A categorized game switcher grid.
+component GameTile inherits Rectangle {
+    in property <GamePickerItem> item;
+    in property <int> nav-index;
+    background: root.item.current ? Theme.tint : (touch.has-hover ? Theme.raised-hover : Theme.raised);
+    border-width: root.item.current ? 2px : 1px;
+    border-color: root.item.current ? root.item.color : (touch.has-hover ? Theme.muted : Theme.line.with-alpha(0.65));
+
+    // Left accent stripe in the game's resolved theme color.
+    Rectangle {
+        x: 0;
+        y: 0;
+        width: 4px;
+        height: parent.height;
+        background: root.item.color;
+    }
+
+    // Readiness status dot: green = fully ready, amber = prewarming/loading, muted = on-demand.
+    Rectangle {
+        x: parent.width - 14px;
+        y: 8px;
+        width: 7px;
+        height: 7px;
+        border-radius: 4px;
+        background: root.item.ready ? #42f582 : root.item.warming ? #ffb648 : Theme.dim.with-alpha(0.55);
+    }
+
+    Text {
+        x: 12px;
+        y: 0;
+        width: max(0px, parent.width - 28px);
+        height: parent.height;
+        text: root.item.name;
+        color: Theme.text;
+        font-family: Theme.display;
+        font-size: Theme.handheld ? 14px : 15px;
+        font-weight: Theme.display-bold;
+        letter-spacing: 0.4px;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+
+    touch := Focusable {
+        nav: "gpick.item";
+        nav-index: root.nav-index;
+    }
+}
+
+// The 2A categorized game switcher overlay: 3 category tabs (Mainline / Spin-offs / Minigames),
+// a compact recent-games quick strip, and a direct-select color-coded grid. Opens under the header
+// switcher on desktop and rises as a bottom sheet on phones.
+export component GamePickerLayer inherits Rectangle {
+    property <int> columns: Theme.phone ? 2 : 3;
+    property <length> pad: Theme.handheld ? 10px : 12px;
+    property <length> gap: Theme.handheld ? 6px : 8px;
+    property <length> tab-h: 40px;
+    property <bool> show-recent: Shell.game-picker-recent.length > 1;
+    property <length> recent-h: root.show-recent ? 38px : 0px;
+    property <length> foot-h: Theme.handheld ? 0px : 28px;
+    property <length> cell-h: Theme.handheld ? 52px : 54px;
+    property <length> panel-w: Theme.phone ? self.width : Shell.game-picker-width;
+    property <length> grid-inner-w: root.panel-w - 2 * root.pad - 12px;
+    property <length> cell-w: max(72px, (root.grid-inner-w - (root.columns - 1) * root.gap) / root.columns);
+    property <int> item-rows: Shell.game-picker-items.length == 0 ? 0 : ceil(Shell.game-picker-items.length / root.columns);
+    property <length> raw-grid-h: root.item-rows == 0 ? 78px : root.item-rows * root.cell-h + (root.item-rows - 1) * root.gap;
+    property <length> max-grid-h: max(84px, (Theme.handheld ? self.height * 0.56 : self.height - Shell.game-picker-y - 24px) - root.tab-h - root.recent-h - root.foot-h - 2 * root.pad - 4px);
+    property <length> grid-h: min(root.raw-grid-h, root.max-grid-h);
+    property <length> panel-h: root.tab-h + root.recent-h + root.grid-h + 2 * root.pad + root.foot-h + 4px;
+
+    arrive := Tween {
+        duration: Theme.quick;
+    }
+
+    TouchArea {
+        clicked => {
+            Nav.activate("gpick.close", 0);
+        }
+        scroll-event => {
+            return accept;
+        }
+    }
+
+    Rectangle {
+        background: Theme.handheld ? Theme.shade : transparent;
+        opacity: arrive.t;
+    }
+
+    panel := Rectangle {
+        x: Theme.phone ? 0px : Shell.game-picker-x;
+        y: Theme.handheld ? parent.height - self.height + (1 - arrive.t) * 24px : Shell.game-picker-y - (1 - arrive.t) * 6px;
+        width: root.panel-w;
+        height: root.panel-h;
+        opacity: arrive.t;
+        background: Theme.panel;
+        border-width: 2px;
+        border-color: Theme.line;
+        drop-shadow-blur: 18px;
+        drop-shadow-color: #000000b0;
+
+        // Swallow clicks inside the panel so they don't close the overlay.
+        TouchArea {
+            scroll-event => {
+                return accept;
+            }
+        }
+
+        // Top 3 category tabs.
+        Rectangle {
+            x: 2px;
+            y: 2px;
+            width: parent.width - 4px;
+            height: root.tab-h;
+            background: Theme.inset;
+
+            for tab[i] in Shell.game-picker-tabs: tab-box := Rectangle {
+                property <bool> active: i == Shell.game-picker-tab;
+                property <length> tw: parent.width / max(1, Shell.game-picker-tabs.length);
+                x: i * self.tw;
+                y: 0;
+                width: self.tw;
+                height: parent.height;
+                background: self.active ? Theme.tint : (tab-hit.has-hover ? Theme.tint-hover : transparent);
+
+                HorizontalLayout {
+                    alignment: center;
+                    spacing: 6px;
+                    Text {
+                        text: tab.label;
+                        color: tab-box.active ? Theme.cursor : Theme.muted;
+                        font-family: Theme.display;
+                        font-size: 13px;
+                        font-weight: Theme.display-bold;
+                        vertical-alignment: center;
+                    }
+                    Rectangle {
+                        y: (parent.height - 18px) / 2;
+                        width: max(20px, cnt.preferred-width + 8px);
+                        height: 18px;
+                        border-width: 1px;
+                        border-color: tab-box.active ? Theme.cursor : Theme.line.with-alpha(0.5);
+                        cnt := Text {
+                            text: "\{tab.count}";
+                            color: tab-box.active ? Theme.cursor : Theme.muted;
+                            font-family: Theme.mono;
+                            font-size: 10px;
+                            font-weight: 700;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+
+                // Underline indicator for active tab (shape + border, never color alone).
+                Rectangle {
+                    x: 0;
+                    y: parent.height - 3px;
+                    width: parent.width;
+                    height: 3px;
+                    visible: tab-box.active;
+                    background: Theme.cursor;
+                }
+
+                tab-hit := Focusable {
+                    nav: "gpick.tab";
+                    nav-index: i;
+                }
+            }
+
+            Rectangle {
+                x: 0;
+                y: parent.height - 1px;
+                width: parent.width;
+                height: 1px;
+                background: Theme.line.with-alpha(0.45);
+            }
+        }
+
+        // Recent games quick-jump strip.
+        if root.show-recent: Rectangle {
+            x: 2px;
+            y: 2px + root.tab-h;
+            width: parent.width - 4px;
+            height: root.recent-h;
+            background: Theme.inset.with-alpha(0.65);
+
+            HorizontalLayout {
+                padding-left: root.pad;
+                padding-right: root.pad;
+                spacing: 6px;
+                alignment: start;
+
+                Text {
+                    text: @tr("game-picker" => "Recent");
+                    color: Theme.dim;
+                    font-family: Theme.body;
+                    font-size: 11px;
+                    vertical-alignment: center;
+                }
+
+                for item[i] in Shell.game-picker-recent: Rectangle {
+                    y: (parent.height - 24px) / 2;
+                    width: rec-lbl.preferred-width + 24px;
+                    height: 24px;
+                    background: item.current ? Theme.tint : (rec-hit.has-hover ? Theme.raised-hover : Theme.raised);
+                    border-width: 1px;
+                    border-color: item.current ? item.color : (rec-hit.has-hover ? Theme.cursor : Theme.line.with-alpha(0.55));
+
+                    Rectangle {
+                        x: 7px;
+                        y: (parent.height - 6px) / 2;
+                        width: 6px;
+                        height: 6px;
+                        background: item.color;
+                    }
+
+                    rec-lbl := Text {
+                        x: 17px;
+                        width: self.preferred-width;
+                        height: parent.height;
+                        text: item.name;
+                        color: Theme.text;
+                        font-family: Theme.display;
+                        font-size: 11px;
+                        font-weight: Theme.display-bold;
+                        vertical-alignment: center;
+                    }
+
+                    rec-hit := Focusable {
+                        nav: "gpick.recent";
+                        nav-index: i;
+                    }
+                }
+            }
+
+            Rectangle {
+                x: 0;
+                y: parent.height - 1px;
+                width: parent.width;
+                height: 1px;
+                background: Theme.line.with-alpha(0.35);
+            }
+        }
+
+        // Category items grid (or empty state when category has no installed games yet).
+        if Shell.game-picker-items.length == 0: Rectangle {
+            x: 2px + root.pad;
+            y: 2px + root.tab-h + root.recent-h + root.pad;
+            width: parent.width - 4px - 2 * root.pad;
+            height: root.grid-h;
+            Text {
+                width: parent.width;
+                height: parent.height;
+                text: @tr("No games in this category yet.");
+                color: Theme.muted;
+                font-family: Theme.body;
+                font-size: 13px;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                wrap: word-wrap;
+            }
+        }
+
+        if Shell.game-picker-items.length > 0: ScrollPage {
+            x: 2px + root.pad;
+            y: 2px + root.tab-h + root.recent-h + root.pad;
+            width: parent.width - 4px - root.pad - 4px;
+            height: root.grid-h;
+            nav: "gpick.grid";
+            content-height: root.raw-grid-h;
+
+            for item[i] in Shell.game-picker-items: GameTile {
+                x: Math.mod(i, root.columns) * (root.cell-w + root.gap);
+                y: floor(i / root.columns) * (root.cell-h + root.gap);
+                width: root.cell-w;
+                height: root.cell-h;
+                item: item;
+                nav-index: i;
+
+                Rectangle { }  // (Copied in: docs/app.md §14.)
+            }
+        }
+
+        // Desktop legend footer.
+        if !Theme.handheld: Rectangle {
+            x: 2px;
+            y: parent.height - 2px - root.foot-h;
+            width: parent.width - 4px;
+            height: root.foot-h;
+            background: Theme.inset;
+
+            Rectangle {
+                x: 0;
+                y: 0;
+                width: parent.width;
+                height: 1px;
+                background: Theme.line.with-alpha(0.35);
+            }
+
+            HorizontalLayout {
+                padding-left: root.pad;
+                padding-right: root.pad;
+                alignment: space-between;
+
+                HorizontalLayout {
+                    spacing: 6px;
+                    alignment: start;
+                    Rectangle {
+                        y: (parent.height - 7px) / 2;
+                        width: 7px;
+                        height: 7px;
+                        border-radius: 4px;
+                        background: #42f582;
+                    }
+                    Text {
+                        text: @tr("game-picker" => "Ready");
+                        color: Theme.muted;
+                        font-family: Theme.body;
+                        font-size: 11px;
+                        vertical-alignment: center;
+                    }
+                }
+
+                Text {
+                    text: @tr("L/R Switch category");
+                    color: Theme.muted;
+                    font-family: Theme.body;
+                    font-size: 11px;
+                    vertical-alignment: center;
+                }
             }
         }
     }

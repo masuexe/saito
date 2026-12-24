@@ -572,3 +572,26 @@ msgstr "GPのROMを開けません。A89J または A89E のオリジナル .gba
 
 msgid "This action may restart Saito. Close the GP Deck Editor and try again."
 msgstr "この操作で Saito が再起動する場合があります。GP デッキエディターを閉じてから、もう一度お試しください。"
+
+msgid "Mainline"
+msgstr "本編"
+
+msgid "Spin-offs"
+msgstr "外伝"
+
+msgid "Minigames"
+msgstr "ミニゲーム"
+
+msgctxt "game-picker"
+msgid "Recent"
+msgstr "最近"
+
+msgctxt "game-picker"
+msgid "Ready"
+msgstr "準備済み"
+
+msgid "No games in this category yet."
+msgstr "このカテゴリにはまだ作品がありません。"
+
+msgid "L/R Switch category"
+msgstr "L/R カテゴリ切替"

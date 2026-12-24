@@ -15,7 +15,7 @@ use crate::errors::UserError;
 use crate::games::{EXE45, EXEGP, EXEN1B, EXETM, ExtraGba, exetm_packs_dir, is_owned_exetm_pack, resolve_exetm_path};
 use crate::input::{Action, Bindings, KeyPress, Scroll, bind_cap, key_name, mouse_name, pad_cap, pad_name};
 use crate::screens::{Screen, ScreenId};
-use crate::settings::{COLOR_SLOT_COUNT, DEFAULT_SIGNAL_SERVER, Exe3HudStylePref, FavoriteBgmMode, OpponentHpPositionPref, OpponentNameDisplayPref, ScreenOrientation, UI_SURFACE_SHIFT_MAX, UI_SURFACE_SHIFT_MIN, UiSurfaceTone, clean_name, clean_signaling_server, clean_signaling_server_draft};
+use crate::settings::{COLOR_SLOT_COUNT, DEFAULT_SIGNAL_SERVER, Exe3HudStylePref, FavoriteBgmMode, OpponentHpPositionPref, OpponentNameDisplayPref, PreloadGamesPref, ScreenOrientation, UI_SURFACE_SHIFT_MAX, UI_SURFACE_SHIFT_MIN, UiSurfaceTone, clean_name, clean_signaling_server, clean_signaling_server_draft};
 use crate::shell::Shell;
 use crate::sound::Cue;
 use saito_frontend::game::Enhancements;
@@ -117,7 +117,8 @@ fn group_of(id: &str) -> Option<i32> {
         | "set.name-code.cancel"
         | "set.language"
         | "set.updates"
-        | "set.check-now" => 0,
+        | "set.check-now"
+        | "set.preload-games" => 0,
         "set.search-fuzzy" | "set.search-desc" | "set.folder-merge-codes" => 1,
         "set.ui-theme" | "set.ui-theme-import" | "set.ui-color" | "set.animated-backdrop" | "set.animated-backdrop-in-battle" | "set.motion" | "set.picture" | "set.fullscreen" | "set.orientation" | "set.status-bar" | "set.performance-mode" | "set.reduce-flashes" | "set.text" | "set.hud" | "set.smooth" | "set.fill" | "set.hd-chip-art" => 2,
         "set.opponent-hp-position" | "set.opponent-name-display" | "set.tournament-intro-color" | "set.exe3-hud-style" | "set.hide-aura-number" | "set.sync-dark-buster-arm" | "set.classic-deletion-firework" | "set.same-opponent-colors" | "set.left-align-chip-names" => 3,
@@ -1125,6 +1126,7 @@ pub fn show_values(shell: &Shell, binding: &Binding) {
     view.set_opponent_name_display(s.opponent_name_display.as_index() as i32);
     sync_tournament_intro_color_view(shell);
     view.set_check_updates(s.check_updates);
+    view.set_preload_games(s.preload_games.as_index() as i32);
     let ui_shell = ui.global::<saito_ui::Shell>();
     ui_shell.set_search_fuzzy_multilang(s.search_fuzzy_multilang);
     ui_shell.set_search_match_description(s.search_match_description);
@@ -2576,6 +2578,11 @@ impl Screen for Settings {
                 self.show(shell);
             }
             "set.updates" => self.set_check_updates(shell, !shell.settings.check_updates),
+            "set.preload-games" => {
+                let next = PreloadGamesPref::from_index(shell.settings.preload_games.as_index() as i32 + 1);
+                shell.set_preload_games(next);
+                self.show(shell);
+            }
             "set.search-fuzzy" => {
                 shell.set_search_fuzzy_multilang(!shell.settings.search_fuzzy_multilang);
                 self.show(shell);
@@ -2775,6 +2782,11 @@ impl Screen for Settings {
                 self.show(shell);
             }
             "set.updates" => self.set_check_updates(shell, by > 0),
+            "set.preload-games" => {
+                let next = PreloadGamesPref::from_index(shell.settings.preload_games.as_index() as i32 + by);
+                shell.set_preload_games(next);
+                self.show(shell);
+            }
             "set.search-fuzzy" => {
                 shell.set_search_fuzzy_multilang(by > 0);
                 self.show(shell);
@@ -2937,6 +2949,10 @@ impl Screen for Settings {
                 self.show(shell);
             }
             "set.updates" => self.set_check_updates(shell, choice == 1),
+            "set.preload-games" => {
+                shell.set_preload_games(PreloadGamesPref::from_index(choice));
+                self.show(shell);
+            }
             "set.search-fuzzy" => {
                 shell.set_search_fuzzy_multilang(choice == 1);
                 self.show(shell);

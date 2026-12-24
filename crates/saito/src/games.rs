@@ -154,6 +154,50 @@ impl Downloads {
     }
 }
 
+/// Top-level switcher category for games and upcoming modes (1A / 2A / 3A).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum GameCategory {
+    /// Mainline numbered series (EXE1–EXE6).
+    Mainline = 0,
+    /// Spin-off titles (EXE4.5, EXEGP, OSS, PoN, LoN, etc.).
+    Spinoff = 1,
+    /// Minigames & arcade modes (official Star Catcher, SSR2, implanted minigames).
+    Minigame = 2,
+}
+
+impl GameCategory {
+    pub const ALL: [Self; 3] = [Self::Mainline, Self::Spinoff, Self::Minigame];
+
+    pub const fn as_index(self) -> usize {
+        self as usize
+    }
+
+    pub const fn from_index(index: i32) -> Self {
+        match index.rem_euclid(3) {
+            1 => Self::Spinoff,
+            2 => Self::Minigame,
+            _ => Self::Mainline,
+        }
+    }
+}
+
+/// Classify a game or section id into its switcher category without hardcoding literal game IDs.
+pub fn category_of(game: &str) -> GameCategory {
+    if game == exe1_compat::ROOT
+        || game == exe2_compat::ROOT
+        || game == exe3_compat::ROOT
+        || game == exe4_compat::ROOT
+        || game == exe5_compat::ROOT
+        || game == exe6_compat::ROOT
+    {
+        GameCategory::Mainline
+    } else if game.starts_with("mg-") || game.starts_with("minigame:") {
+        GameCategory::Minigame
+    } else {
+        GameCategory::Spinoff
+    }
+}
+
 /// Display order shared by the practice pickers and the music library.
 /// Full target series order: EXE1, EXE2, EXE3, EXE4, EXE4.5, EXE5, EXE6, OSS, GP, N1B, EXETM
 /// (followed by future titles: PoN, LoN, WS, SF1, SF2, SF3).
@@ -1587,6 +1631,25 @@ impl Games {
             sections.push(EXEGP.game.to_owned());
         }
         sections
+    }
+
+    /// Sections available on the current screen that belong to `category`, in display order.
+    pub fn sections_in_category(&self, main_menu: bool, category: GameCategory) -> Vec<String> {
+        self.sections(main_menu)
+            .into_iter()
+            .filter(|id| category_of(id) == category)
+            .collect()
+    }
+
+    /// Cycle within `current`'s category (`1A`: L/R and `< >` stay inside the active category).
+    /// Returns `None` if fewer than two sections exist in that category.
+    pub fn cycle_in_category(&self, main_menu: bool, current: &str, by: i32) -> Option<String> {
+        let in_cat = self.sections_in_category(main_menu, category_of(current));
+        if in_cat.len() < 2 {
+            return None;
+        }
+        let at = in_cat.iter().position(|id| id == current).unwrap_or(0) as i32;
+        Some(in_cat[(at + by).rem_euclid(in_cat.len() as i32) as usize].clone())
     }
 
     pub fn first_section(&self, remembered: Option<&str>) -> Option<String> {
@@ -3389,5 +3452,33 @@ mod tests {
             "stale in-flight EXE1 load must transition to NotLoaded for a fresh voiced reload"
         );
         assert_eq!(games.take_notice(), None, "discarded stale load must not emit LoadFailed notice");
+    }
+
+    #[test]
+    fn game_categories_and_in_category_cycling_isolate_mainline_spinoff_and_minigame() {
+        assert_eq!(category_of("exe1"), GameCategory::Mainline);
+        assert_eq!(category_of("exe6"), GameCategory::Mainline);
+        assert_eq!(category_of("exe45"), GameCategory::Spinoff);
+        assert_eq!(category_of("oss"), GameCategory::Spinoff);
+        assert_eq!(category_of("exegp"), GameCategory::Spinoff);
+        assert_eq!(category_of("pon"), GameCategory::Spinoff);
+        assert_eq!(category_of("lon"), GameCategory::Spinoff);
+        assert_eq!(category_of("mg-star"), GameCategory::Minigame);
+        assert_eq!(category_of("minigame:ssr2"), GameCategory::Minigame);
+
+        let ids = ["exe1", "exe2", "exe6", "exe45", "oss", "mg-star"];
+        let games = Games::of(ids.iter().map(|id| Entry::of(id, State::NotLoaded)).collect());
+
+        assert_eq!(games.sections_in_category(false, GameCategory::Mainline), ["exe1", "exe2", "exe6"]);
+        assert_eq!(games.sections_in_category(false, GameCategory::Spinoff), ["exe45", "oss"]);
+        assert_eq!(games.sections_in_category(false, GameCategory::Minigame), ["mg-star"]);
+
+        // 1A: cycling wraps strictly inside the active category.
+        assert_eq!(games.cycle_in_category(false, "exe6", 1).as_deref(), Some("exe1"));
+        assert_eq!(games.cycle_in_category(false, "exe1", -1).as_deref(), Some("exe6"));
+        assert_eq!(games.cycle_in_category(false, "exe45", 1).as_deref(), Some("oss"));
+        assert_eq!(games.cycle_in_category(false, "oss", 1).as_deref(), Some("exe45"));
+        // Single-item category has nothing to cycle to.
+        assert_eq!(games.cycle_in_category(false, "mg-star", 1), None);
     }
 }

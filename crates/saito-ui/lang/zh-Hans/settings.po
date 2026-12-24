@@ -1093,3 +1093,9 @@ msgstr "居中"
 msgctxt "chip names"
 msgid "Left"
 msgstr "左对齐"
+
+msgid "Preload games"
+msgstr "后台预热世代"
+
+msgid "Prewarm other games sequentially in the background after startup for faster switching."
+msgstr "启动进入主界面后，在后台低优先级顺序预热其他世代，减少首次切换卡顿。"

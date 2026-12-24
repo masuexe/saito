@@ -203,6 +203,8 @@ export global SettingsView {
     in property <bool> check-updates;
     in property <bool> can-update;
     in property <string> update-note;
+    // 0 = Off, 1 = Mainline, 2 = All (`4OK`).
+    in property <int> preload-games;
     in property <bool> keyboard-only-custom;
     in property <bool> oss-shield-shortcut;
     // 0 = Off, 1 = Pad (auto when using gamepad), 2 = On (always).
@@ -983,6 +985,26 @@ component SettingsPage inherits Page {
                         y: 4px;
                         nav: "set.check-now";
                         text: I18n.upper(@tr("Check now"));
+                    }
+                }
+
+                if root.row-shown(73): Rectangle {
+                    height: preload-games-row.height;
+                    preload-games-row := SettingLabel {
+                        label: @tr("Preload games");
+                        note: @tr("Prewarm other games sequentially in the background after startup for faster switching.");
+                        control-x: root.control-x;
+                        control-width: root.control-width;
+                    }
+
+                    Seg {
+                        x: root.control-x;
+                        y: 6px;
+                        nav: "set.preload-games";
+                        first: I18n.upper(@tr("Off"));
+                        second: I18n.upper(@tr("Mainline"));
+                        third: I18n.upper(@tr("All"));
+                        chosen: SettingsView.preload-games;
                     }
                 }
                 }
