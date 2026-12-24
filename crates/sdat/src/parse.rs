@@ -37,6 +37,54 @@ pub(crate) fn rd32(buf: &[u8], off: usize) -> Result<u32, Error> {
     Ok(u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
 }
 
+/// Extract a single Nitro `STRM` entry by its index in the SDAT `STRM` table (`INFO[7]`),
+/// returning `Ok(None)` if the archive has no `STRM` table or the entry is absent.
+pub fn extract_sdat_strm(sdat: &[u8], strm_id: u16) -> Result<Option<crate::Stream>, Error> {
+    if sdat.len() < 0x30 || &sdat[0..4] != b"SDAT" {
+        return Err(err("not an SDAT archive"));
+    }
+    let info_off = rd32(sdat, 0x18)? as usize;
+    let info_len = rd32(sdat, 0x1C)? as usize;
+    let fat_off = rd32(sdat, 0x20)? as usize;
+    let fat_len = rd32(sdat, 0x24)? as usize;
+    if info_off.checked_add(info_len).is_none_or(|e| e > sdat.len())
+        || fat_off.checked_add(fat_len).is_none_or(|e| e > sdat.len())
+    {
+        return Err(err("SDAT INFO/FAT bounds exceed file size"));
+    }
+    if sdat.get(info_off..info_off + 4) != Some(b"INFO") || sdat.get(fat_off..fat_off + 4) != Some(b"FAT ") {
+        return Err(err("SDAT missing INFO or FAT block"));
+    }
+    let rel = rd32(sdat, info_off + 8 + 7 * 4)? as usize;
+    if rel == 0 {
+        return Ok(None);
+    }
+    let list = info_off.checked_add(rel).ok_or_else(|| err("STRM list overflow"))?;
+    let count = rd32(sdat, list)? as usize;
+    let i = usize::from(strm_id);
+    if i >= count {
+        return Ok(None);
+    }
+    let entry_rel = rd32(sdat, list + 4 + i * 4)? as usize;
+    if entry_rel == 0 {
+        return Ok(None);
+    }
+    let at = info_off.checked_add(entry_rel).ok_or_else(|| err("STRM record overflow"))?;
+    let file_id = rd16(sdat, at)? as usize;
+    let volume = *sdat.get(at + 4).ok_or_else(|| err("truncated STRM info"))?;
+    let fat_count = rd32(sdat, fat_off + 8)? as usize;
+    if file_id >= fat_count {
+        return Err(err(format!("SDAT file id {file_id} out of range ({fat_count})")));
+    }
+    let rec = fat_off + 12 + file_id * 16;
+    let foff = rd32(sdat, rec)? as usize;
+    let fsz = rd32(sdat, rec + 4)? as usize;
+    let file = sdat
+        .get(foff..foff.checked_add(fsz).ok_or_else(|| err("file range overflow"))?)
+        .ok_or_else(|| err(format!("SDAT file {file_id} out of bounds")))?;
+    Ok(Some(crate::Stream::read(file, volume)?))
+}
+
 /// Extract only the requested sequence IDs (`seq_ids`) along with every
 /// instrument bank (`SBNK`) and wave archive (`SWAR`) they reference.
 ///

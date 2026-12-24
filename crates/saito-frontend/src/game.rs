@@ -624,9 +624,14 @@ impl Loaded {
 
         if let Some(ds_bank) = sound.ds_bank.as_ref() {
             for entry in saito_extract::EXE5DS_BGM_TRACKS {
-                if let Some(song_data) = ds_bank.song(sdat::SongId(entry.seq_id)) {
+                let native_looping = ds_bank
+                    .streams
+                    .get(&entry.seq_id)
+                    .map(sdat::Stream::is_looping)
+                    .or_else(|| ds_bank.song(sdat::SongId(entry.seq_id)).map(sdat::Song::is_looping));
+                if let Some(native_looping) = native_looping {
                     let is_battle_theme = saito_extract::EXE5DS_BATTLE_THEMES.iter().any(|&(k, _, _)| k == entry.key);
-                    let looping = entry.looping && (is_battle_theme || song_data.is_looping());
+                    let looping = entry.looping && (is_battle_theme || native_looping);
                     out.push(CatalogTrack {
                         song: entry.key.to_string(),
                         looping,
@@ -649,9 +654,13 @@ impl Loaded {
         }
         if let Some(entry) = saito_extract::EXE5DS_BGM_TRACKS.iter().find(|t| t.key == song) {
             let ds_bank = sound.ds_bank.as_ref()?.clone();
-            let song_data = ds_bank.song(sdat::SongId(entry.seq_id))?;
+            let native_looping = ds_bank
+                .streams
+                .get(&entry.seq_id)
+                .map(sdat::Stream::is_looping)
+                .or_else(|| ds_bank.song(sdat::SongId(entry.seq_id)).map(sdat::Song::is_looping))?;
             let is_battle_theme = saito_extract::EXE5DS_BATTLE_THEMES.iter().any(|&(k, _, _)| k == entry.key);
-            let looping = entry.looping && (is_battle_theme || song_data.is_looping());
+            let looping = entry.looping && (is_battle_theme || native_looping);
             return Some((saito_audio::Theme::sdat(ds_bank, entry.seq_id), looping));
         }
         if let Some(entry) = saito_extract::gba_bgm_track(&self.game.name, song) {
@@ -702,9 +711,13 @@ impl Loaded {
                 return None;
             }
             let ds_bank = self.sound.as_ref()?.ds_bank.as_ref()?.clone();
-            let song_data = ds_bank.song(sdat::SongId(entry.seq_id))?;
+            let native_looping = ds_bank
+                .streams
+                .get(&entry.seq_id)
+                .map(sdat::Stream::is_looping)
+                .or_else(|| ds_bank.song(sdat::SongId(entry.seq_id)).map(sdat::Song::is_looping))?;
             let is_battle_theme = saito_extract::EXE5DS_BATTLE_THEMES.iter().any(|&(k, _, _)| k == entry.key);
-            if !is_battle_theme && !song_data.is_looping() {
+            if !is_battle_theme && !native_looping {
                 return None;
             }
             return Some(saito_audio::Theme::sdat(ds_bank, entry.seq_id));

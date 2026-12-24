@@ -2738,7 +2738,6 @@ mod tests {
         let catalog = crate::music::catalog(&games);
         assert!(catalog.iter().any(|e| e.game == EXETM.game && e.song == "navi-battle" && e.is_battle_theme));
         assert!(catalog.iter().any(|e| e.game == EXETM.game && e.song == "credits" && !e.looping));
-        assert!(catalog.iter().any(|e| e.game == EXETM.game && e.song == "opening" && !e.looping));
 
         // Verify next_pack_path skips an existing occupied file instead of overwriting it.
         let copy_dir = tempfile::tempdir().unwrap();

@@ -5,14 +5,13 @@ use std::sync::Arc;
 
 use gcn::disc::Disc;
 use gcn::pack::write_pack;
-use gcn::{Driver, SONG_ENDING, SONG_OPENING, SONG_OPENING_VOCAL, SongId, SoundBank};
+use gcn::{Driver, SONG_ENDING, SONG_OPENING_VOCAL, SongId, SoundBank};
 
 fn verify_disc_bank(path: &Path, expected_id: &[u8; 6], expect_jp_vocal: bool) {
     let file = File::open(path).expect("open real RVZ");
     let bank = Arc::new(SoundBank::open_reader(Box::new(file)).expect("parse Transmission RVZ"));
     assert_eq!(bank.game_id(), expected_id);
     assert_eq!(bank.has_song(SongId(SONG_OPENING_VOCAL)), expect_jp_vocal);
-    assert!(bank.has_song(SongId(SONG_OPENING)));
     assert!(bank.has_song(SongId(SONG_ENDING)));
 
     // Verify every BGM track (0..30) plus available OP/ED THP tracks decode cleanly.
@@ -20,7 +19,6 @@ fn verify_disc_bank(path: &Path, expected_id: &[u8; 6], expect_jp_vocal: bool) {
     if expect_jp_vocal {
         all_ids.push(SONG_OPENING_VOCAL);
     }
-    all_ids.push(SONG_OPENING);
     all_ids.push(SONG_ENDING);
 
     for id in all_ids {
@@ -72,7 +70,7 @@ fn reads_real_us_rvz_and_roundtrips_audio_pack_when_configured() {
     assert_eq!(pack_bank.game_id(), b"GREE08");
     assert_eq!(pack_bank.track_count(), rvz_bank.track_count());
 
-    for id in [0u16, 16, 20, SONG_OPENING, SONG_ENDING] {
+    for id in [0u16, 16, 20, SONG_ENDING] {
         let mut d_rvz = Driver::new(rvz_bank.clone());
         let mut d_pack = Driver::new(pack_bank.clone());
         d_rvz.start(SongId(id));
@@ -101,5 +99,5 @@ fn reads_real_us_deflate_zip_via_scratch_when_configured() {
     let disc = res.expect("open US RVZ from deflate zip");
     assert_eq!(&disc.game_id, b"GREE08");
     assert_eq!(disc.dsp_entries.len(), 30);
-    assert_eq!(disc.thp_entries.len(), 2);
+    assert_eq!(disc.thp_entries.len(), 1);
 }

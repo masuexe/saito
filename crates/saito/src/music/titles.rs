@@ -336,6 +336,14 @@ fn ds_title(base: &str, lang: &str) -> Option<&'static str> {
             "战斗主题 - EXE 4.5 STYLE -",
             "배틀 테마 - EXE 4.5 STYLE -",
         )),
+        "be-somewhere" => Some("Be Somewhere"),
+        "opening" => Some(pick(
+            lang,
+            "Opening Theme (US/EU)",
+            "オープニングテーマ（海外版）",
+            "开场主题曲（欧美版）",
+            "오프닝 테마 (해외판)",
+        )),
         other => exe5_title(other, lang),
     }
 }
@@ -465,8 +473,7 @@ fn exetm_title(song: &str, lang: &str) -> Option<&'static str> {
         "revival-of-zero" => pick(lang, "Revival of Zero", "ゼロの復活", "杰洛复活", "제로의 부활"),
         "credits" => pick(lang, "Ending", "エンディング", "结局", "엔딩"),
         "game-over" => pick(lang, "Game Over", "ゲームオーバー", "Game Over", "게임 오버"),
-        // Disc movie openings & ROM-only extra:
-        "opening" => pick(lang, "Opening Movie", "オープニングムービー", "开场动画", "오프닝 무비"),
+        // JP-only vocal OP movie & ROM-only extra:
         "opening-vocal" => pick(
             lang,
             "Opening Movie (Kaze wo Tsukinukete)",

@@ -28,7 +28,5 @@ pub const FPS: f64 = 16_777_216.0 / 280_896.0;
 
 /// Song ID for the JP-only vocal Opening / Attract movie (`THPFiles/i20advtz.thp`).
 pub const SONG_OPENING_VOCAL: u16 = 30;
-/// Song ID for the Opening movie (`THPFiles/i21opnng.thp`).
-pub const SONG_OPENING: u16 = 31;
 /// Song ID for the Ending / Staff Roll movie (`THPFiles/i23sroll.thp`).
 pub const SONG_ENDING: u16 = 32;
