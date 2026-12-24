@@ -101,8 +101,11 @@ impl Turn {
         if special_navi && barrier {
             return Ok(None);
         }
-        // R20 measured 36 alone in the player's first slot against 200.
-        let sword = *left == [200, 36, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] && right[0] == 200 && !barrier;
+        // R22 covers either grid, including repeated swords and equal SP.
+        let sword = decks.iter().any(|deck| deck.slots()[1..R].contains(&36));
+        if sword && (barrier || !matches!(ids, [200, 200 | 203])) {
+            return Ok(None);
+        }
         let unrestricted = ids == [200; 2] && !barrier && !sword;
         // Pair coverage is symmetric. Sorting here leaves the actual sides intact.
         let supported_pair = if barrier {
@@ -136,7 +139,7 @@ impl Turn {
             return Ok(None);
         }
         let mut has_program = false;
-        for (side, deck) in decks.iter().enumerate() {
+        for deck in &decks {
             for &id in &deck.slots()[1..R] {
                 if id == 0 {
                     continue;
@@ -144,10 +147,8 @@ impl Turn {
                 has_program = true;
                 if !catalog.get(id).is_some_and(|card| {
                     if id == 36 {
-                        sword
-                            && side == 0
-                            && (card.hp, card.sp, card.ap, card.effect_word, card.accuracy)
-                                == (150, 30, 30, 0x32, 70)
+                        (card.hp, card.sp, card.ap, card.effect_word, card.accuracy)
+                            == (150, 30, 30, 0x32, 70)
                     } else if id == 145 {
                         Self::is_barrier(card) && card.hp == 120
                     } else {
