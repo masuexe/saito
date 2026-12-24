@@ -1,7 +1,7 @@
 # Battle Chip GP simulation
 
 `saito-gp-battle` simulates Japanese A89J program battles and the measured
-round 13–24 turn transitions. The host supplies an [immutable catalog and two physical decks](../exegp-compat/README.md).
+round 13–25 turn transitions. The host supplies an [immutable catalog and two physical decks](../exegp-compat/README.md).
 The library runs entirely in Rust and performs no file I/O. It has no window,
 emulator, SRAM or Saito profile dependency.
 
@@ -143,8 +143,8 @@ an extra draw in the observed endings.
 
 ### Swords in ordinary slots
 
-Chips 36–38 work on either grid for 200 against 200 or ProtoMan (203)
-in either order. Use field 0 with both R/L pairs empty. The swords can
+Chips 36–38 work on either grid for 200 against 200, Roll (201) or
+ProtoMan (203) in either order. Use field 0 with both R/L pairs empty. The swords can
 repeat and mix with each other, Barrier (145) and supported neutral
 single-hit attacks. Leave out elemental attacks.
 
@@ -167,6 +167,9 @@ tie draw and any victory draw.
   deals 10 at full health. Otherwise it uses the attacking Navi's missing
   HP at the moment of attack, rounded down to a multiple of ten. Missing
   1–9 HP yields a zero-damage hit that still takes the third draw.
+  [Roll uses her own 400 HP maximum](https://github.com/masuexe/rockmanexe-reverse/blob/d272111/docs/exegp/notes/round25-roll-swords.md).
+  After she heals from 280 to 330 HP through Barrier, the next Muramasa
+  deals 70. If she takes another 120 damage first, it deals 190.
 - [Variable Sword (38)](https://github.com/masuexe/rockmanexe-reverse/blob/1af0d10/docs/exegp/notes/round22-variable.md)
   uses the second draw modulo four to select damage and accuracy together
   from `(70,65)`, `(80,72)`, `(90,72)` and `(180,74)` in that order.
@@ -328,6 +331,11 @@ The [R24 openings](tests/fixtures/exegp-r24.json) cover 49 battles
 boundary of each sword branch against both defense values, simultaneous
 shields and ProtoMan following a blocked hit or a miss.
 
+The [R25 openings](tests/fixtures/exegp-r25.json) cover Roll against
+200 in both orientations (82 battles, 3,478 records, 56 KOs and 26
+decisions). They test sword accuracy against both defenses, tied actions,
+healing through Barrier and damage taken before the next Muramasa.
+
 For a full comparison on Linux, set `SAITO_EXEGP_ROM` to the original
 Japanese A89J image and `SAITO_EXEGP_TEST_SAVE` to the disposable R17 test
 save. The [R20 recorder](https://github.com/masuexe/rockmanexe-reverse/blob/0fe2553/scripts/exegp_round20_navis.py)
@@ -341,6 +349,7 @@ python3 tools/exegp_compare.py --replay target/r22.json
 python3 tools/exegp_compare.py --cases crates/saito-gp-battle/tests/fixtures/exegp-r22-special.json --out target/r22-special.json
 python3 tools/exegp_compare.py --cases crates/saito-gp-battle/tests/fixtures/exegp-r23.json --out target/r23.json
 python3 tools/exegp_compare.py --cases crates/saito-gp-battle/tests/fixtures/exegp-r24.json --out target/r24.json
+python3 tools/exegp_compare.py --cases crates/saito-gp-battle/tests/fixtures/exegp-r25.json --out target/r25.json
 ```
 
 The recorder uses fresh temporary copies of both inputs for each fight.

@@ -700,6 +700,42 @@ mod tests {
 
     #[test]
     #[ignore = "local GP ROM"]
+    fn roll_sword_miss_leaves_barrier_for_the_healing_attack() {
+        let rom = fs::read(env::var_os("SAITO_EXEGP_ROM").unwrap()).unwrap();
+        let cat = Catalog::read(&rom).unwrap();
+        let roll = Deck::default()
+            .replacing(&cat, 0, 201)
+            .unwrap()
+            .replacing(&cat, 1, 37)
+            .unwrap();
+        let shield = Deck::default().replacing(&cat, 1, 145).unwrap();
+        let session = Session::new(cat, Draft::untitled(), roll, &rom);
+        for (seed, sword_detail, heal_detail, damage) in [
+            (0x0008, "防护罩挡下了攻击", "对方 HP −50  ·  回复 50", 50),
+            (0x0352, "攻击未命中", "防护罩挡下了攻击  ·  回复 50 HP", 0),
+        ] {
+            let data = Setup {
+                seed,
+                rival: Some((shield, "Navi".into())),
+                ..Setup::default()
+            }
+            .view(&session)
+            .unwrap();
+            let sword = data.frames.row_data(2).unwrap();
+            assert_eq!(sword.detail, sword_detail);
+            assert_eq!(sword.right.barrier, damage == 0);
+            let heal = data.frames.row_data(4).unwrap();
+            assert_eq!(heal.detail, heal_detail);
+            assert_eq!(
+                (heal.left.hp, heal.left.delta, heal.right.delta),
+                (400, 50, -damage)
+            );
+            assert!(!heal.right.barrier);
+        }
+    }
+
+    #[test]
+    #[ignore = "local GP ROM"]
     fn variable_sword_and_blues_share_one_opposing_barrier() {
         let rom = fs::read(env::var_os("SAITO_EXEGP_ROM").unwrap()).unwrap();
         let cat = Catalog::read(&rom).unwrap();

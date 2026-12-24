@@ -2046,6 +2046,54 @@ fn roll_heals_through_barrier_and_a_miss_leaves_it_armed_until_expiry() {
 }
 
 #[test]
+fn muramasa_uses_rolls_hp_after_healing_and_any_new_damage() {
+    let cat = catalog(500);
+    let mut roll = Deck::default().replacing(&cat, 0, 201).unwrap();
+    for (slot, id) in [(1, 37), (2, 37), (3, 145), (4, 145), (5, 145)] {
+        roll = roll.replacing(&cat, slot, id).unwrap();
+    }
+    let rock = Deck::default().replacing(&cat, 1, 3).unwrap();
+    let shield = rock.replacing(&cat, 3, 145).unwrap();
+    // Only the left grid selects slot 1 again on turn two. With Roll
+    // on the right, the faster cannon fires again before her sword.
+    for (decks, side, outcome, damage, word) in [
+        (
+            [roll, shield],
+            Side::Left,
+            NaviOutcome::Absorbed,
+            70,
+            0x691c,
+        ),
+        ([roll, rock], Side::Left, NaviOutcome::Hit, 70, 0x5932),
+        ([rock, roll], Side::Right, NaviOutcome::Hit, 190, 0x691c),
+    ] {
+        let mut battle = Battle::preview(&cat, decks, 0xe2ea, 0).unwrap();
+        let i = side as usize;
+        let first = advance_events(&mut battle, 2);
+        assert_eq!(first.after.health.navis[i], 280);
+        assert_eq!(first.after.health.navis[1 - i], 380);
+
+        let mut events = (0..10).map(|_| battle.advance().unwrap());
+        let heal = events
+            .find(|e| matches!(e.action, Action::Navi { side: actor, .. } if actor == side))
+            .unwrap();
+        assert_eq!(heal.action, Action::Navi { side, outcome });
+        assert_eq!(heal.after.health.navis[i], 330);
+
+        let second = events
+            .find(|e| matches!(e.action, Action::Program(a, _) if a.side == side && a.chip == 37))
+            .unwrap();
+        assert_eq!(second.before.turn, 2);
+        assert_eq!(second.before.health.navis[i], 400 - damage);
+        assert_eq!(
+            second.before.health.navis[1 - i] - second.after.health.navis[1 - i],
+            damage
+        );
+        assert_eq!((second.draws, second.after.word), (3, Some(word)));
+    }
+}
+
+#[test]
 fn sword_accuracy_determines_whether_barrier_blocks_blues() {
     let cat = catalog(500);
     let shield = Deck::default().replacing(&cat, 1, 145).unwrap();
@@ -2254,6 +2302,11 @@ fn r24_shielded_openings_reach_ko_or_a_decision() {
 }
 
 #[test]
+fn r25_roll_sword_openings_reach_ko_or_a_decision() {
+    check_special_openings(include_str!("fixtures/exegp-r25.json"), (82, 3478, 26));
+}
+
+#[test]
 fn r22_sword_and_blues_previews_cover_both_grids() {
     let cat = catalog(500);
     let cases: Vec<serde_json::Value> =
@@ -2335,25 +2388,28 @@ fn special_previews_reject_unmeasured_combinations() {
     let mixed = blues.replacing(&cat, 9, 36).unwrap();
     let muramasa = rock.replacing(&cat, 1, 37).unwrap();
     let variable = rock.replacing(&cat, 1, 38).unwrap();
-    for deck in [roll, blues, sword, mixed, muramasa, variable] {
+    let roll_sword = roll.replacing(&cat, 1, 37).unwrap();
+    let reject_pair = |deck, opponent| {
+        for decks in [[deck, opponent], [opponent, deck]] {
+            assert_eq!(
+                Battle::preview(&cat, decks, 0xe2ea, 0)
+                    .unwrap()
+                    .state()
+                    .gauges,
+                None
+            );
+        }
+    };
+    for deck in [roll, blues, sword, mixed, muramasa, variable, roll_sword] {
         for opponent in [
             other,
             socket,
             barrier.replacing(&cat, exegp_compat::R, 16).unwrap(),
             barrier.replacing(&cat, 3, 12).unwrap(),
             fire,
-            roll,
             rock.replacing(&cat, exegp_compat::L, 1).unwrap(),
         ] {
-            for decks in [[deck, opponent], [opponent, deck]] {
-                assert_eq!(
-                    Battle::preview(&cat, decks, 0xe2ea, 0)
-                        .unwrap()
-                        .state()
-                        .gauges,
-                    None
-                );
-            }
+            reject_pair(deck, opponent);
         }
         assert_eq!(
             Battle::preview(&cat, [deck, rock], 0xe2ea, 1)
@@ -2365,16 +2421,15 @@ fn special_previews_reject_unmeasured_combinations() {
     }
     for (deck, opponent) in [
         (sword.replacing(&cat, 2, 12).unwrap(), rock),
-        (sword.replacing(&cat, 2, 145).unwrap(), roll),
+        (roll, roll),
+        (roll, blues),
+        (mixed, roll),
+        (roll_sword, roll),
+        (roll_sword, blues),
+        (roll_sword, barrier.replacing(&cat, 0, 201).unwrap()),
         (variable, barrier.replacing(&cat, 0, 208).unwrap()),
         (blues, barrier.replacing(&cat, 0, 203).unwrap()),
     ] {
-        assert_eq!(
-            Battle::preview(&cat, [deck, opponent], 0xe2ea, 0)
-                .unwrap()
-                .state()
-                .gauges,
-            None
-        );
+        reject_pair(deck, opponent);
     }
 }
