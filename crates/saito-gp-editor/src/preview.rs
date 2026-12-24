@@ -598,6 +598,52 @@ mod tests {
 
     #[test]
     #[ignore = "local GP ROM"]
+    fn elecmans_sword_and_navi_attack_scale_differently_against_iceman() {
+        let rom = fs::read(env::var_os("SAITO_EXEGP_ROM").unwrap()).unwrap();
+        let cat = Catalog::read(&rom).unwrap();
+        let sword = Deck::default()
+            .replacing(&cat, 0, 210)
+            .unwrap()
+            .replacing(&cat, 1, 36)
+            .unwrap();
+        let session = Session::new(cat, Draft::untitled(), sword, &rom);
+        for (id, detail, hp, losses, word) in [
+            (208, "属性克制  ·  对方 HP −40", 430, [40, 10, 40], "FAA6"),
+            (209, "命中  ·  对方 HP −20", 450, [20, 10, 20], "609E"),
+        ] {
+            let mut rival = Deck::default().replacing(&session.catalog, 0, id).unwrap();
+            for slot in [1, 3, 6, 7] {
+                rival = rival.replacing(&session.catalog, slot, 4).unwrap();
+            }
+            let data = Setup {
+                seed: 0xe2ea,
+                rival: Some((rival, "Navi".into())),
+                ..Setup::default()
+            }
+            .view(&session)
+            .unwrap();
+            let cut = data.frames.row_data(2).unwrap();
+            assert_eq!(cut.right.hp, 470);
+            assert_eq!(cut.right.slots.row_data(1).unwrap().hp, 10);
+            let hit = data.frames.row_data(5).unwrap();
+            assert!(hit.left.acting);
+            assert_eq!(hit.detail, detail);
+            assert_eq!(hit.right.hp, hp);
+            assert_eq!(hit.word, word);
+            assert!(hit.right.slots.iter().all(|slot| slot.recent));
+            assert_eq!(
+                hit.right
+                    .slots
+                    .iter()
+                    .map(|slot| slot.loss)
+                    .collect::<Vec<_>>(),
+                losses
+            );
+        }
+    }
+
+    #[test]
+    #[ignore = "local GP ROM"]
     fn inserted_cannon_can_be_blocked_in_the_editor() {
         let rom = fs::read(env::var_os("SAITO_EXEGP_ROM").unwrap()).unwrap();
         let cat = Catalog::read(&rom).unwrap();

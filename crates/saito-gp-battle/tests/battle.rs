@@ -822,7 +822,7 @@ fn mirror_preview_keeps_unsupported_decks_on_program_trials() {
         (other, other.replacing(&cat, 3, 8).unwrap(), 0),
         (
             cannon.replacing(&cat, 0, 209).unwrap(),
-            cannon.replacing(&cat, 0, 210).unwrap(),
+            cannon.replacing(&cat, 0, 209).unwrap(),
             0,
         ),
         (other, cannon, 1),
@@ -2550,6 +2550,85 @@ fn sword_scales_by_turn_and_can_hit_the_middle_position() {
 }
 
 #[test]
+fn swords_can_expose_a_navi_to_weakness_or_base_damage() {
+    let cat = catalog(500);
+    let deck = |id, chip| {
+        Deck::default()
+            .replacing(&cat, 0, id)
+            .unwrap()
+            .replacing(&cat, 1, chip)
+            .unwrap()
+    };
+    // The first four pairs use elemental priority. The other two use SP.
+    // The seeds roll exactly the sword's hit limit, then one above it.
+    for (first, second, hit, miss, loss, draws) in [
+        (208, 209, 0x0b05, 0x006d, 100, 3),
+        (209, 211, 0x01c5, 0x0026, 100, 3),
+        (211, 210, 0x0091, 0x0153, 130, 4),
+        (210, 208, 0x0756, 0x002e, 40, 4),
+        (208, 211, 0x01c5, 0x0026, 60, 3),
+        (210, 209, 0x0a76, 0x006d, 20, 3),
+    ] {
+        let sword = deck(first, 36);
+        let shield = deck(second, 145);
+        for (seed, cut, outcome, damage) in [
+            (hit, Impact::Absorbed, NaviOutcome::Hit, loss),
+            (miss, Impact::Miss, NaviOutcome::Absorbed, 0),
+        ] {
+            for (decks, side) in [
+                ([sword, shield], Side::Left),
+                ([shield, sword], Side::Right),
+            ] {
+                let mut battle = Battle::preview(&cat, decks, seed, 0).unwrap();
+                let target = 1 - side as usize;
+                let strike = advance_events(&mut battle, 2);
+                assert!(
+                    matches!(strike.action, Action::Program(a, impact) if a.chip == 36 && impact == cut)
+                );
+                assert_eq!(strike.after.barriers[target], cut == Impact::Miss);
+                assert_eq!(strike.after.health, strike.before.health);
+                let attack = battle.advance().unwrap();
+                assert_eq!(attack.action, Action::Navi { side, outcome });
+                assert_eq!(attack.draws, draws);
+                assert_eq!(attack.after.barriers, [false; 2]);
+                let mut expected = attack.before.health;
+                expected.navis[target] -= damage;
+                if first == 210 {
+                    expected.programs[target][0] -= damage;
+                }
+                assert_eq!(attack.after.health, expected);
+            }
+        }
+    }
+}
+
+#[test]
+fn muramasa_uses_missing_hp_before_woodmans_weakness_hit() {
+    let cat = catalog(500);
+    let deck = |id| {
+        Deck::default()
+            .replacing(&cat, 0, id)
+            .unwrap()
+            .replacing(&cat, 1, 1)
+            .unwrap()
+            .replacing(&cat, 3, 37)
+            .unwrap()
+    };
+    let mut battle = Battle::preview(&cat, [deck(211), deck(210)], 0xe2ea, 0).unwrap();
+    // Both Cannons hit. The neutral swords deal 60 and then 120.
+    let cut = advance_events(&mut battle, 3);
+    assert_eq!(cut.before.health.navis, [540, 390]);
+    assert_eq!(cut.after.health.navis, [540, 330]);
+    assert_eq!(cut.after.health.programs[1][0], 0);
+    let reply = battle.advance().unwrap();
+    assert_eq!(reply.after.health.navis, [420, 330]);
+    // SP 10 beats SP 160. WoodMan's own attack gets the weakness bonus.
+    let attack = battle.advance().unwrap();
+    assert_eq!(attack.after.health.navis, [420, 200]);
+    assert_eq!((attack.draws, attack.after.word), (4, Some(0x387c)));
+}
+
+#[test]
 fn variable_sword_skips_accuracy_on_the_180_damage_branch_against_woodman() {
     let cat = catalog(500);
     let sword = Deck::default().replacing(&cat, 6, 38).unwrap();
@@ -2767,6 +2846,11 @@ fn r30_elemental_sword_openings_reach_ko_or_a_decision() {
 }
 
 #[test]
+fn r31_swords_between_elemental_navis_reach_ko_or_a_decision() {
+    check_special_openings(include_str!("fixtures/exegp-r31.json"), (414, 12899, 20));
+}
+
+#[test]
 fn r22_sword_and_blues_previews_cover_both_grids() {
     let cat = catalog(500);
     let cases: Vec<serde_json::Value> =
@@ -2909,6 +2993,11 @@ fn special_previews_reject_unmeasured_combinations() {
     }
     for id in 208..=211 {
         let elemental = rock.replacing(&cat, 0, id).unwrap();
+        let opponent = rock
+            .replacing(&cat, 0, if id == 208 { 209 } else { 208 })
+            .unwrap();
+        reject_pair(elemental, opponent);
+        reject_pair(elemental, elemental.replacing(&cat, 1, 145).unwrap());
         for deck in [roll, blues, roll_sword, mixed] {
             reject_pair(deck, elemental);
         }
@@ -2916,15 +3005,28 @@ fn special_previews_reject_unmeasured_combinations() {
             let elemental_sword = deck.replacing(&cat, 0, id).unwrap();
             reject_pair(elemental_sword, other);
             reject_pair(elemental_sword, fire);
-            reject_pair(elemental_sword, rock.replacing(&cat, 0, 208).unwrap());
+            reject_pair(elemental_sword, elemental);
+            for (slot, chip) in [
+                (exegp_compat::R, 16),
+                (exegp_compat::L, 1),
+                (1, 12),
+                (1, 120),
+            ] {
+                reject_pair(
+                    elemental_sword,
+                    opponent.replacing(&cat, slot, chip).unwrap(),
+                );
+            }
             reject_pair(deck, elemental.replacing(&cat, 2, 120).unwrap());
-            assert_eq!(
-                Battle::preview(&cat, [deck, elemental], 0xe2ea, 1)
-                    .unwrap()
-                    .state()
-                    .gauges,
-                None
-            );
+            for decks in [[deck, elemental], [elemental_sword, opponent]] {
+                assert_eq!(
+                    Battle::preview(&cat, decks, 0xe2ea, 1)
+                        .unwrap()
+                        .state()
+                        .gauges,
+                    None
+                );
+            }
         }
     }
     // The measured 200 vs 210 or 239 socket layouts do not include swords on either grid.
