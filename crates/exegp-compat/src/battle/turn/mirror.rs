@@ -111,13 +111,13 @@ impl Turn {
         ids.sort_unstable();
         let barrier = decks.iter().any(|deck| deck.slots()[1..R].contains(&145));
         let [left, right] = decks.each_ref().map(Deck::slots);
-        let roll_vs_blues = ids == [201, 203];
-        let empty_grids = roll_vs_blues || matches!(ids, [200, 201 | 203] | [239, 239]);
+        let roll_blues_pair = matches!(ids, [201 | 203, 201 | 203]);
+        let empty_grids = roll_blues_pair || matches!(ids, [200, 201 | 203] | [239, 239]);
         // Swords work on either grid, with or without Barrier.
         let sword = decks
             .iter()
             .any(|deck| deck.slots()[1..R].iter().any(|id| matches!(id, 36..=38)));
-        if sword && !roll_vs_blues && !matches!(ids, [200, 200 | 201 | 203]) {
+        if sword && !roll_blues_pair && !matches!(ids, [200, 200 | 201 | 203]) {
             return Ok(None);
         }
         let unrestricted = ids == [200; 2] && !barrier && !sword;
@@ -125,7 +125,7 @@ impl Turn {
         let supported_pair = match ids {
             [208, 239] => barrier,
             [208, 209..=211] | [209 | 210, 211] | [239, 239] => !barrier,
-            _ => ids[0] == 200 || roll_vs_blues,
+            _ => ids[0] == 200 || roll_blues_pair,
         };
         if !supported_pair
             || ids
