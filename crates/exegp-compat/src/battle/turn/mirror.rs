@@ -111,23 +111,21 @@ impl Turn {
         ids.sort_unstable();
         let barrier = decks.iter().any(|deck| deck.slots()[1..R].contains(&145));
         let [left, right] = decks.each_ref().map(Deck::slots);
-        let empty_grids = matches!(ids, [200, 201 | 203] | [239, 239]);
-        // Swords work on either grid, with or without Barrier (R22, R24, R25).
+        let roll_vs_blues = ids == [201, 203];
+        let empty_grids = roll_vs_blues || matches!(ids, [200, 201 | 203] | [239, 239]);
+        // Swords work on either grid, with or without Barrier.
         let sword = decks
             .iter()
             .any(|deck| deck.slots()[1..R].iter().any(|id| matches!(id, 36..=38)));
-        if sword && !matches!(ids, [200, 200 | 201 | 203]) {
+        if sword && !roll_vs_blues && !matches!(ids, [200, 200 | 201 | 203]) {
             return Ok(None);
         }
         let unrestricted = ids == [200; 2] && !barrier && !sword;
         // Pair coverage is symmetric. Sorting here leaves the actual sides intact.
-        let supported_pair = if barrier {
-            matches!(ids, [200, _] | [208, 239])
-        } else {
-            matches!(
-                ids,
-                [200, _] | [208, 209..=211] | [209 | 210, 211] | [239, 239]
-            )
+        let supported_pair = match ids {
+            [208, 239] => barrier,
+            [208, 209..=211] | [209 | 210, 211] | [239, 239] => !barrier,
+            _ => ids[0] == 200 || roll_vs_blues,
         };
         if !supported_pair
             || ids
@@ -183,7 +181,7 @@ impl Turn {
                 }
             }
         }
-        // Mixed Slot-In, R20 Navi controls and R23 decisions include two empty grids.
+        // Only measured Navi pairs and mixed Slot-In support two empty grids.
         if !has_program && !opponent_slots && !player_slots && !empty_grids {
             return Ok(None);
         }

@@ -736,6 +736,45 @@ mod tests {
 
     #[test]
     #[ignore = "local GP ROM"]
+    fn blues_sword_can_spend_rolls_shield_before_his_attack() {
+        let rom = fs::read(env::var_os("SAITO_EXEGP_ROM").unwrap()).unwrap();
+        let cat = Catalog::read(&rom).unwrap();
+        let roll = Deck::default()
+            .replacing(&cat, 0, 201)
+            .unwrap()
+            .replacing(&cat, 1, 145)
+            .unwrap();
+        let blues = Deck::default()
+            .replacing(&cat, 0, 203)
+            .unwrap()
+            .replacing(&cat, 1, 37)
+            .unwrap();
+        let session = Session::new(cat, Draft::untitled(), roll, &rom);
+        let mut setup = Setup {
+            seed: 0x00de,
+            rival: Some((blues, "Navi".into())),
+            ..Setup::default()
+        };
+        let data = setup.view(&session).unwrap();
+        let frame = |step| data.frames.row_data(step).unwrap();
+        assert_eq!(frame(2).detail, "防护罩挡下了攻击");
+        assert!(!frame(2).left.barrier);
+        assert_eq!(frame(3).left.hp, 340);
+        assert_eq!(frame(4).detail, "未命中  ·  回复 50 HP");
+        assert_eq!((frame(4).left.hp, frame(4).right.hp), (390, 550));
+
+        setup.seed = 0x002c;
+        let data = setup.view(&session).unwrap();
+        let frame = |step| data.frames.row_data(step).unwrap();
+        assert_eq!(frame(2).detail, "攻击未命中");
+        assert!(frame(2).left.barrier);
+        assert_eq!(frame(3).detail, "防护罩挡下了攻击");
+        assert!(!frame(3).left.barrier);
+        assert_eq!((frame(4).left.hp, frame(4).right.hp), (400, 500));
+    }
+
+    #[test]
+    #[ignore = "local GP ROM"]
     fn variable_sword_and_blues_share_one_opposing_barrier() {
         let rom = fs::read(env::var_os("SAITO_EXEGP_ROM").unwrap()).unwrap();
         let cat = Catalog::read(&rom).unwrap();
