@@ -2138,6 +2138,113 @@ fn sword_accuracy_determines_whether_barrier_blocks_blues() {
 }
 
 #[test]
+fn blues_and_roll_check_both_accuracy_boundaries_before_healing() {
+    use NaviOutcome::{Hit, Miss};
+    let cat = catalog(500);
+    let roll = Deck::default().replacing(&cat, 0, 201).unwrap();
+    let blues = Deck::default().replacing(&cat, 0, 203).unwrap();
+    // Blues rolls 93 or 94, then Roll rolls 86 or 87.
+    for (seed, first, second, word, hp) in [
+        (0x199e, Hit, Hit, 0x0dde, [390, 500]),
+        (0x2e82, Miss, Hit, 0xe3b9, [400, 500]),
+        (0x5997, Hit, Miss, 0xb04b, [390, 550]),
+        (0x01f0, Miss, Miss, 0xfaee, [400, 550]),
+    ] {
+        let mut battle = Battle::preview(&cat, [roll, blues], seed, 0).unwrap();
+        let attack = battle.advance().unwrap();
+        assert_eq!(
+            attack.action,
+            Action::Navi {
+                side: Side::Right,
+                outcome: first
+            }
+        );
+        assert_eq!(attack.draws, if first == Hit { 5 } else { 4 });
+        assert_eq!(
+            attack.after.health.navis[0],
+            if first == Hit { 340 } else { 400 }
+        );
+        let heal = battle.advance().unwrap();
+        assert_eq!(
+            heal.action,
+            Action::Navi {
+                side: Side::Left,
+                outcome: second
+            }
+        );
+        assert_eq!((heal.draws, heal.after.word), (4, Some(word)));
+        assert_eq!(heal.after.health.navis, hp);
+    }
+}
+
+#[test]
+fn simultaneous_misses_expire_both_shields_in_one_field_draw() {
+    let cat = catalog(500);
+    let decks = [201, 203].map(|id| {
+        Deck::default()
+            .replacing(&cat, 0, id)
+            .unwrap()
+            .replacing(&cat, 1, 145)
+            .unwrap()
+            .replacing(&cat, 2, 145)
+            .unwrap()
+    });
+    let mut battle = Battle::preview(&cat, decks, 0x62d3, 0).unwrap();
+    advance_events(&mut battle, 2);
+    for side in [Side::Right, Side::Left] {
+        let miss = battle.advance().unwrap();
+        assert_eq!(
+            miss.action,
+            Action::Navi {
+                side,
+                outcome: NaviOutcome::Miss
+            }
+        );
+        assert_eq!((miss.draws, miss.after.barriers), (4, [true; 2]));
+    }
+    let expiry = battle.advance().unwrap();
+    assert_eq!((expiry.action, expiry.draws), (Action::Field, 1));
+    assert_eq!(
+        (expiry.after.barriers, expiry.after.word),
+        ([false; 2], Some(0x4a37))
+    );
+    let restore = battle.advance().unwrap();
+    assert_eq!((restore.action, restore.draws), (Action::Restore, 0));
+}
+
+#[test]
+fn blues_targets_rolls_original_path_including_spent_and_empty_slots() {
+    let cat = catalog(500);
+    let blues = Deck::default().replacing(&cat, 0, 203).unwrap();
+    let mut roll = Deck::default().replacing(&cat, 0, 201).unwrap();
+    for slot in [1, 3, 6] {
+        roll = roll.replacing(&cat, slot, 7).unwrap();
+    }
+    for (seed, word, hp) in [
+        (0x0081, 0x7a3d, [90, 150, 150]),
+        (0x006d, 0x0661, [150, 90, 150]),
+        (0x01ab, 0x7ff4, [150, 150, 90]),
+    ] {
+        let mut battle = Battle::preview(&cat, [blues, roll], seed, 0).unwrap();
+        let hit = advance_events(&mut battle, 4);
+        assert_eq!(hit.before.paths[1], [1, 3, 6]);
+        assert!(
+            hit.before.paths[1]
+                .iter()
+                .all(|&slot| hit.before.spent[1][slot])
+        );
+        assert_eq!((hit.draws, hit.after.word), (5, Some(word)));
+        assert_eq!(hit.after.health.programs[1], hp);
+    }
+    let gap = roll.replacing(&cat, 3, 0).unwrap();
+    let mut battle = Battle::preview(&cat, [blues, gap], 0x0077, 0).unwrap();
+    let hit = advance_events(&mut battle, 3);
+    assert_eq!((hit.draws, hit.after.word), (5, Some(0xad38)));
+    assert_eq!(hit.after.health.navis[1], 340);
+    assert_eq!(hit.after.health.programs[1], [150, 0, 150]);
+}
+
+#[test]
 fn blues_draws_from_the_original_path_even_with_empty_slots() {
     let cat = catalog(500);
     let rock = socket_deck(&cat, 0, 0);
@@ -2307,6 +2414,11 @@ fn r25_roll_sword_openings_reach_ko_or_a_decision() {
 }
 
 #[test]
+fn r26_roll_vs_blues_openings_reach_ko_or_a_decision() {
+    check_special_openings(include_str!("fixtures/exegp-r26.json"), (100, 4229, 49));
+}
+
+#[test]
 fn r22_sword_and_blues_previews_cover_both_grids() {
     let cat = catalog(500);
     let cases: Vec<serde_json::Value> =
@@ -2419,13 +2531,27 @@ fn special_previews_reject_unmeasured_combinations() {
             None
         );
     }
+    assert_eq!(
+        Battle::preview(&cat, [roll_sword, mixed], 0xe2ea, 1)
+            .unwrap()
+            .state()
+            .gauges,
+        None
+    );
     for (deck, opponent) in [
         (sword.replacing(&cat, 2, 12).unwrap(), rock),
         (roll, roll),
-        (roll, blues),
-        (mixed, roll),
+        (blues, blues),
+        (mixed, blues),
+        (roll, blues.replacing(&cat, 1, 12).unwrap()),
+        (blues, roll.replacing(&cat, 1, 12).unwrap()),
         (roll_sword, roll),
-        (roll_sword, blues),
+        (
+            roll_sword,
+            blues.replacing(&cat, exegp_compat::R, 16).unwrap(),
+        ),
+        (mixed, roll.replacing(&cat, exegp_compat::L, 1).unwrap()),
+        (roll_sword, blues.replacing(&cat, 1, 120).unwrap()),
         (roll_sword, barrier.replacing(&cat, 0, 201).unwrap()),
         (variable, barrier.replacing(&cat, 0, 208).unwrap()),
         (blues, barrier.replacing(&cat, 0, 203).unwrap()),
