@@ -2464,15 +2464,23 @@ impl<'a> Names<'a> {
 
 #[allow(dead_code)]
 /// A description's lines as one: a space where a break falls between two
-/// Latin letters (`MegaBstr\nAttck +1`), none between others (Japanese
-/// lines run on: `ロックバスターの\n攻撃力が1アップ!`).
+/// non-whitespace ASCII characters (`MegaBstr\nAttck +1`), none between
+/// others (Japanese/Chinese lines run on: `ロックバスターの\n攻撃力が1アップ!`).
+/// A locale entry that wants a clause-break space in single-line UI can place
+/// a trailing ASCII space before `\n` (`对敌人展开陷阱 \n将剑攻击挡下反击！`);
+/// in-battle multiline boxes strip trailing line spaces while `one_line` keeps
+/// the single space without doubling it.
 pub fn one_line(d: &str) -> String {
     let chars: Vec<char> = d.chars().collect();
     let mut out = String::new();
     for (i, &c) in chars.iter().enumerate() {
         if c != '\n' {
             out.push(c);
-        } else if i > 0 && chars[i - 1].is_ascii() && chars.get(i + 1).is_some_and(|n| n.is_ascii()) {
+        } else if i > 0
+            && chars[i - 1].is_ascii()
+            && !chars[i - 1].is_ascii_whitespace()
+            && chars.get(i + 1).is_some_and(|n| n.is_ascii() && !n.is_ascii_whitespace())
+        {
             out.push(' ');
         }
     }
@@ -2482,6 +2490,18 @@ pub fn one_line(d: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `one_line` joins ASCII word breaks with a space, runs CJK lines together by default,
+    /// and preserves explicit trailing-space clause breaks without doubling spaces.
+    #[test]
+    fn one_line_joins_and_preserves_clause_spaces() {
+        assert_eq!(one_line("MegaBstr\nAttck +1"), "MegaBstr Attck +1");
+        assert_eq!(one_line("ロックバスターの\n攻撃力が1アップ!"), "ロックバスターの攻撃力が1アップ!");
+        assert_eq!(one_line("攻击前方\n1个敌人的\n加农炮"), "攻击前方1个敌人的加农炮");
+        assert_eq!(one_line("对敌人展开陷阱 \n将剑攻击挡下反击！"), "对敌人展开陷阱 将剑攻击挡下反击！");
+        assert_eq!(one_line("一定时间内 \nHP+100"), "一定时间内 HP+100");
+        assert_eq!(one_line("Hits enemy \nand stuns"), "Hits enemy and stuns");
+    }
 
     /// A game whose load fails is no longer one to play, and is given once for the player to be told of; the
     /// others stay.
