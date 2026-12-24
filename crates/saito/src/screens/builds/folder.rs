@@ -334,6 +334,9 @@ pub struct Folder {
     pa_row: usize,
     pa_variants: HashMap<ChipHandle, usize>,
     pa_refused: i32,
+    /// Handheld inline single-chip detail expansion (exclusive per list, no expand-all).
+    lib_expanded: Option<usize>,
+    slot_expanded: Option<usize>,
 }
 
 impl Default for Folder {
@@ -371,6 +374,8 @@ impl Default for Folder {
             pa_row: 0,
             pa_variants: HashMap::new(),
             pa_refused: 0,
+            lib_expanded: None,
+            slot_expanded: None,
         }
     }
 }
@@ -446,6 +451,7 @@ impl Folder {
 
     /// The library's merged rows, as sorted and searched.
     fn list(&mut self, shell: &Shell, draft: &Draft) {
+        self.lib_expanded = None;
         let content = draft.content();
         let kit = &draft.kit;
         if self.chips.is_empty()
@@ -957,6 +963,87 @@ impl Folder {
         self.show_pa_library(shell, draft);
     }
 
+    /// Build a `ChipDetail` for `chip`, shared between the desktop top strip and handheld inline drawers.
+    fn chip_detail_for(&self, shell: &Shell, draft: &Draft, folder: &Chips, chip: Option<FolderChip>, problem: String, fault: String) -> ChipDetail {
+        let content = draft.content();
+        let kit = &draft.kit;
+        let ui = shell.ui();
+        let say = ui.global::<saito_ui::BuildWords>();
+        draft.with_words(shell, |words| {
+            let Some(chip) = chip else {
+                return ChipDetail { problem: problem.into(), fault: fault.into(), ..Default::default() };
+            };
+            let record = content.chip(chip.id);
+            let held = folder.chips().filter(|c| c.id == chip.id).count() as i32;
+            let dark = record.flags.has(saito_battle::content::ChipFlags::DARK);
+            let mut facts = vec![say.invoke_class(kind(record.class), dark), say.invoke_megabytes(record.mb as i32)];
+            if let Some(attack) = build::chip_attack(content, draft.checked.given(), chip.id).display() {
+                facts.push(say.invoke_attack(attack.into()));
+            }
+            if held > 0 {
+                facts.push(say.invoke_in_folder(held));
+            }
+            ChipDetail {
+                there: true,
+                art: kit.pictures.art(chip.id, shell.settings.hd_chip_art),
+                name: words.names.chip(chip.id).into(),
+                kind: kind(record.class),
+                code: words.kit.chip_code_text(chip.code),
+                description: description(words, chip.id).into(),
+                element: kit.pictures.chip_element(chip.id, shell.settings.hd_chip_art),
+                facts: ModelRc::new(VecModel::from(facts)),
+                problem: problem.into(),
+                fault: fault.into(),
+                align: chip_align(content, &kit.game, chip.id),
+                ..Default::default()
+            }
+        })
+    }
+
+    /// Push handheld inline single-chip details for the expanded library row and folder slot.
+    fn show_inline_details(&self, shell: &Shell, draft: &Draft) {
+        let content = draft.content();
+        let folder = draft.side().folder(content);
+        let ui = shell.ui();
+        let view = ui.global::<FolderView>();
+
+        if let Some(row) = self.lib_expanded.filter(|&r| !self.pa_mode && r < self.rows.len()) {
+            let entry = &self.rows[row];
+            let code = self.active_code(entry);
+            let chip = FolderChip::new(entry.id, code);
+            let refusal = self.row_refusal(shell, draft, chip);
+            view.set_lib_expanded(row as i32);
+            view.set_lib_detail(self.chip_detail_for(shell, draft, &folder, Some(chip), refusal, String::new()));
+        } else {
+            view.set_lib_expanded(-1);
+            view.set_lib_detail(ChipDetail::default());
+        }
+
+        if let Some(slot) = self.slot_expanded.filter(|&i| folder.chips.get(i).copied().flatten().is_some()) {
+            let chip = folder.chips[slot];
+            let fields = self.fields(content);
+            let fault = draft.line(shell, entry_problems(draft, &fields, &folder, slot).into_iter().chain(unplaced(draft, &fields, &folder)));
+            view.set_slot_expanded(slot as i32);
+            view.set_slot_detail(self.chip_detail_for(shell, draft, &folder, chip, String::new(), fault));
+        } else {
+            view.set_slot_expanded(-1);
+            view.set_slot_detail(ChipDetail::default());
+        }
+    }
+
+    /// Why `chip` can't go into the folder right now, or empty if allowed.
+    fn row_refusal(&self, shell: &Shell, draft: &Draft, chip: FolderChip) -> String {
+        let fact = draft.content().defs.fact_name(PlayerFact::Folder).unwrap_or_default();
+        if !draft.allows(fact, chip.id.0) {
+            return shell.ui().global::<saito_ui::BuildWords>().invoke_not_allowed_here().to_string();
+        }
+        self.offered
+            .as_ref()
+            .and_then(|v| v.refusal(chip.id))
+            .map(|wrong| draft.with_words(shell, |words| words.refusal(chip.id, wrong)))
+            .unwrap_or_default()
+    }
+
     /// The strip: the chip under the cursor, an entry's or a row's; while the pointer is on one, that one.
     fn show_detail(&self, shell: &Shell, draft: &Draft) {
         let content = draft.content();
@@ -1014,6 +1101,7 @@ impl Folder {
                 }
             });
             view.set_detail(detail);
+            self.show_inline_details(shell, draft);
             return;
         }
         let chip = match hovered.or(self.described) {
@@ -1041,36 +1129,9 @@ impl Folder {
             }
             _ => String::new(),
         };
-        let detail = draft.with_words(shell, |words| {
-            // (Why the last mark asked of the entry wasn't made: the strip's refusal, said before what is against it.)
-            let problem = notice.unwrap_or_default();
-            let Some(chip) = chip else { return ChipDetail { problem: problem.into(), fault: fault.into(), ..Default::default() } };
-            let record = content.chip(chip.id);
-            let held = folder.chips().filter(|c| c.id == chip.id).count() as i32;
-            let dark = record.flags.has(saito_battle::content::ChipFlags::DARK);
-            let mut facts = vec![say.invoke_class(kind(record.class), dark), say.invoke_megabytes(record.mb as i32)];
-            if let Some(attack) = build::chip_attack(content, draft.checked.given(), chip.id).display() {
-                facts.push(say.invoke_attack(attack.into()));
-            }
-            if held > 0 {
-                facts.push(say.invoke_in_folder(held));
-            }
-            ChipDetail {
-                there: true,
-                art: kit.pictures.art(chip.id, shell.settings.hd_chip_art),
-                name: words.names.chip(chip.id).into(),
-                kind: kind(record.class),
-                code: words.kit.chip_code_text(chip.code),
-                description: description(words, chip.id).into(),
-                element: kit.pictures.chip_element(chip.id, shell.settings.hd_chip_art),
-                facts: ModelRc::new(VecModel::from(facts)),
-                problem: problem.into(),
-                fault: fault.into(),
-                align: chip_align(content, &kit.game, chip.id),
-                ..Default::default()
-            }
-        });
+        let detail = self.chip_detail_for(shell, draft, &folder, chip, notice.unwrap_or_default(), fault);
         view.set_detail(detail);
+        self.show_inline_details(shell, draft);
     }
 
     /// The build's folder changed: the rules are asked again, and everything is shown anew.
@@ -1338,6 +1399,7 @@ impl Folder {
     fn clear(&mut self, shell: &mut Shell, draft: &mut Draft) {
         self.tagging = None;
         self.notice = None;
+        self.slot_expanded = None;
         let target = self.slot.unwrap_or(0);
         self.slot = Some(target);
         if draft.edit(|content, side| side.folder(content) != Chips::EMPTY && side.set_folder(content, &Chips::EMPTY).is_ok()) {
@@ -1370,6 +1432,7 @@ impl Folder {
         view.set_landed(to as i32);
         view.set_landed_seq(self.landed);
         self.slot = Some(to);
+        self.slot_expanded = None;
         self.described = Some(Described::Slot(to));
         self.notice = None;
         self.changed(shell, draft);
@@ -1386,11 +1449,13 @@ impl Folder {
         self.row = 0;
         self.list(shell, draft);
         self.show_library(shell, draft);
+        self.show_inline_details(shell, draft);
         let ui = shell.ui();
         shell.nav.list_to_top(&ui, "lib.rows");
     }
 
     fn sort_folder(&mut self, shell: &mut Shell, draft: &mut Draft, choice: usize) {
+        self.slot_expanded = None;
         let has_codes = draft.kit.has_chip_codes();
         let count = folder_sorts(has_codes).count();
         if choice < count {
@@ -1577,6 +1642,21 @@ impl Tab for Folder {
                 }
             }
             "lib.rows" => self.put(shell, draft, index.max(0) as usize),
+            "lib.detail" if index >= 0 => {
+                let r = index as usize;
+                let opening = self.lib_expanded != Some(r);
+                self.lib_expanded = if opening && r < self.rows.len() { Some(r) } else { None };
+                shell.sound.play(if opening { Cue::Pick } else { Cue::Back });
+                self.show_inline_details(shell, draft);
+            }
+            "slot.detail" if index >= 0 => {
+                let i = index as usize;
+                let has_chip = draft.side().folder(draft.content()).chips.get(i).copied().flatten().is_some();
+                let opening = self.slot_expanded != Some(i) && has_chip;
+                self.slot_expanded = if opening { Some(i) } else { None };
+                shell.sound.play(if opening { Cue::Pick } else { Cue::Back });
+                self.show_inline_details(shell, draft);
+            }
             "lib.pa" => self.import_pa(shell, draft, index.max(0) as usize),
             "lib.mode-chips" => {
                 if self.pa_mode {
@@ -1642,6 +1722,7 @@ impl Tab for Folder {
                 self.row = 0;
                 self.list(shell, draft);
                 self.show_library(shell, draft);
+                self.show_inline_details(shell, draft);
                 shell.nav.list_to_top(&ui, "lib.rows");
             }
             "lib.search-fuzzy" | "lib.search-desc" => {

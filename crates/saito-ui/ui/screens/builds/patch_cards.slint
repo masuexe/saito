@@ -880,9 +880,8 @@ component CardsLibraryPane inherits Rectangle {
     property <length> tools-y: root.mode-y + root.mode-h + 6px;
     property <length> below-tools-y: root.tools-y + root.tools-h + 6px;
     property <length> filter-h: PatchCardsView.filter-open ? filter-drawer.height + 6px : 0px;
-    property <bool> show-single-drawer: !PatchCardsView.lib-show-details && PatchCardsView.library-detail.there;
-    property <length> drawer-h: root.show-single-drawer ? lib-detail-box.height + 8px : 0px;
-    property <length> list-y: root.below-tools-y + root.filter-h + root.drawer-h;
+    property <bool> show-single-drawer: !PatchCardsView.lib-show-details && PatchCardsView.library-expanded >= 0 && PatchCardsView.library-detail.there;
+    property <length> list-y: root.below-tools-y + root.filter-h;
     shake := Shake {
         seq: PatchCardsView.refused-seq;
     }
@@ -1021,81 +1020,6 @@ component CardsLibraryPane inherits Rectangle {
         cap-height: min(210px, max(110px, (parent.height - root.below-tools-y) * 0.45));
     }
 
-    lib-detail-box := Rectangle {
-        x: 0;
-        y: root.below-tools-y + root.filter-h;
-        width: parent.width;
-        height: root.show-single-drawer ? lib-detail-head.height + lib-detail-drawer.height + 4px : 0px;
-        visible: root.show-single-drawer;
-        clip: true;
-
-        lib-detail-head := Rectangle {
-            x: 0;
-            y: 0;
-            width: parent.width;
-            height: 24px;
-            background: Theme.raised;
-            border-width: 1px;
-            border-color: Theme.line;
-
-            Text {
-                x: 8px;
-                width: 30px;
-                height: parent.height;
-                text: PatchCardsView.library-detail.number;
-                color: Theme.dim;
-                font-family: Theme.mono;
-                font-size: 11px;
-                vertical-alignment: center;
-            }
-
-            Text {
-                x: 42px;
-                width: max(0px, parent.width - 42px - lib-facts.width - 34px);
-                height: parent.height;
-                text: PatchCardsView.library-detail.name;
-                color: Theme.text;
-                font-family: Theme.body;
-                font-size: 12px;
-                font-weight: 700;
-                vertical-alignment: center;
-                overflow: elide;
-            }
-
-            lib-facts := Text {
-                x: parent.width - 28px - self.width - 4px;
-                width: min(self.preferred-width, 96px);
-                height: parent.height;
-                text: PatchCardsView.library-detail.facts;
-                color: Theme.muted;
-                font-family: Theme.mono;
-                font-size: 11px;
-                horizontal-alignment: right;
-                vertical-alignment: center;
-                overflow: elide;
-            }
-
-            ExpandButton {
-                x: parent.width - self.width;
-                y: 0;
-                height: parent.height;
-                nav: root.show-single-drawer ? "lib.detail-close" : "";
-                nav-index: 0;
-                expanded: true;
-            }
-        }
-
-        lib-detail-drawer := CardDetailDrawer {
-            x: 0;
-            y: lib-detail-head.height - 1px;
-            width: parent.width;
-            parameters: PatchCardsView.library-detail.first;
-            abilities: PatchCardsView.library-detail.second;
-            tip: PatchCardsView.library-detail.tip;
-            bad: PatchCardsView.library-detail.problem != "" || PatchCardsView.library-detail.fault != "";
-        }
-    }
-
     if PatchCardsView.rows.length == 0: Text {
         x: 0;
         y: root.list-y + 16px;
@@ -1112,29 +1036,57 @@ component CardsLibraryPane inherits Rectangle {
         vertical-alignment: center;
     }
 
-    if !PatchCardsView.lib-show-details: list := ListView {
+    if !PatchCardsView.lib-show-details: Rectangle {
         x: Theme.phone ? 0px : 4px;
         y: root.list-y;
         width: parent.width - self.x;
         height: max(0px, parent.height - self.y);
-        nav: "lib.rows";
-        count: PatchCardsView.rows.length;
-        row-height: Theme.list-row;
-        chosen: self.focused-row;
-        // (A mouse's drag on a row takes its card into the build's: the wheel scrolls.)
-        mouse-pan: Theme.phone;
-        for slot in list.shown: CardLibraryRowView {
-            property <int> at: list.first + slot;
-            y: self.at * list.pitch;
-            width: list.row-width;
-            height: list.row-height;
-            hit-height: list.row-hit-height(self.at);
-            card: PatchCardsView.rows[self.at];
-            nav-index: self.at;
-            expanded: self.at == PatchCardsView.library-expanded;
-            dx: self.at == PatchCardsView.refused ? shake.dx : 0px;
 
-            Rectangle { }  // (Copied in: docs/app.md §14.)
+        list := ListView {
+            x: 0;
+            y: 0;
+            width: parent.width;
+            height: parent.height;
+            nav: "lib.rows";
+            count: PatchCardsView.rows.length;
+            row-height: Theme.list-row;
+            chosen: self.focused-row;
+            expanded-row: root.show-single-drawer ? PatchCardsView.library-expanded : -1;
+            expanded-height: root.show-single-drawer ? lib-inline-drawer.height + 4px : 0px;
+            // (A mouse's drag on a row takes its card into the build's: the wheel scrolls.)
+            mouse-pan: Theme.phone;
+            for slot in list.shown: CardLibraryRowView {
+                property <int> at: list.first + slot;
+                y: list.row-y(self.at);
+                width: list.row-width;
+                height: list.row-height;
+                hit-height: list.row-hit-height(self.at);
+                card: PatchCardsView.rows[self.at];
+                nav-index: self.at;
+                expanded: self.at == PatchCardsView.library-expanded;
+                dx: self.at == PatchCardsView.refused ? shake.dx : 0px;
+
+                Rectangle { }  // (Copied in: docs/app.md §14.)
+            }
+        }
+
+        Rectangle {
+            x: 0;
+            y: 0;
+            width: list.row-width;
+            height: parent.height;
+            clip: true;
+
+            lib-inline-drawer := CardDetailDrawer {
+                x: 0;
+                y: list.row-y(max(0, PatchCardsView.library-expanded)) + list.row-height - 1px - list.scroll + list.offset;
+                width: parent.width;
+                visible: root.show-single-drawer;
+                parameters: PatchCardsView.library-detail.first;
+                abilities: PatchCardsView.library-detail.second;
+                tip: PatchCardsView.library-detail.tip;
+                bad: PatchCardsView.library-detail.problem != "" || PatchCardsView.library-detail.fault != "";
+            }
         }
     }
 

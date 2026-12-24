@@ -2146,6 +2146,9 @@ component Scroller inherits Rectangle {
     in property <length> pitch;
     in property <length> row-height;
     in property <int> chosen: -1;
+    // Optional single inline-expanded row below `expanded-row`, shifting later rows by `expanded-height`.
+    in property <int> expanded-row: -1;
+    in property <length> expanded-height: 0px;
     // How tall what is scrolled is, as the container says it.
     in property <length> content;
     // The flickable's own, linked both ways: a drag moves it, a reveal sets it.
@@ -2158,10 +2161,17 @@ component Scroller inherits Rectangle {
     // Suppress reveal slide offset while a drag is active so rows don't shift unexpectedly mid-drag.
     out property <length> offset: Drag.on ? 0px : root.slid * (1 - slide.t);
     // Keep `shown` dependent ONLY on count, viewport height, and pitch — NEVER on `offset`, `Drag.on`, `slide.t`,
-    // or `scroll` — because Slint's integer `for` repeater allocates a new `ModelRc` on every dirty re-evaluation
-    // and compares by pointer identity (`Rc::ptr_eq`), destroying all row instances and dropping active pointer grabs.
+    // `scroll`, or `expanded-height` — because Slint's integer `for` repeater allocates a new `ModelRc` on every dirty
+    // re-evaluation and compares by pointer identity (`Rc::ptr_eq`), destroying all row instances and dropping active
+    // pointer grabs.
     out property <int> shown: max(0, min(root.count, ceil(self.height / root.pitch) + 2));
-    out property <int> first: max(0, min(root.count - root.shown, floor((root.scroll - root.offset) / root.pitch)));
+    property <length> vis-y: root.scroll - root.offset;
+    property <bool> has-expanded: root.expanded-row >= 0 && root.expanded-row < root.count && root.expanded-height > 0px;
+    property <length> expanded-top: (root.expanded-row + 1) * root.pitch;
+    property <int> raw-first: !root.has-expanded || root.vis-y <= root.expanded-top
+        ? floor(root.vis-y / root.pitch)
+        : (root.vis-y < root.expanded-top + root.expanded-height ? root.expanded-row : floor((root.vis-y - root.expanded-height) / root.pitch));
+    out property <int> first: max(0, min(root.count - root.shown, root.raw-first));
     // The row the focus is on, or -1.
     out property <int> focused-row: Nav.id == root.nav ? Nav.index : -1;
     property <int> seq: Nav.reveal-seq;
@@ -2244,7 +2254,7 @@ component Scroller inherits Rectangle {
             height: root.content-height;
             Marker {
                 x: 0;
-                y: max(0, root.chosen) * root.pitch;
+                y: max(0, root.chosen) * root.pitch + (root.has-expanded && root.chosen > root.expanded-row ? root.expanded-height : 0px);
                 height: root.row-height;
                 visible: root.chosen >= 0 && root.chosen < root.count;
                 animate y {
@@ -2414,14 +2424,21 @@ export component ListView inherits Rectangle {
     in property <length> gap: 2px;
     // The row marked, or -1.
     in property <int> chosen: -1;
+    // Optional single inline-expanded row below `expanded-row`, shifting later rows by `expanded-height`.
+    in property <int> expanded-row: -1;
+    in property <length> expanded-height: 0px;
     // A mouse's drag scrolls it (a touch's always does).
     in property <bool> mouse-pan: true;
     out property <length> pitch: root.row-height + root.gap;
+    public pure function row-y(index: int) -> length {
+        return index * root.pitch + (root.expanded-row >= 0 && root.expanded-row < root.count && root.expanded-height > 0px && index > root.expanded-row ? root.expanded-height : 0px);
+    }
     // Extend the row's mouse target through the gap, keeping its artwork and the list bounds unchanged.
     public pure function row-hit-height(index: int) -> length {
         return !Theme.handheld && index + 1 < root.count ? root.pitch : root.row-height;
     }
     out property <length> scroll: scroller.scroll;
+    out property <length> offset: scroller.offset;
     out property <int> first: scroller.first;
     out property <int> shown: scroller.shown;
     out property <length> row-width: flick.width;
@@ -2437,7 +2454,9 @@ export component ListView inherits Rectangle {
         pitch: root.pitch;
         row-height: root.row-height;
         chosen: root.chosen;
-        content: root.count * root.pitch - root.gap;
+        expanded-row: root.expanded-row;
+        expanded-height: root.expanded-height;
+        content: root.count * root.pitch - root.gap + (root.expanded-row >= 0 && root.expanded-row < root.count && root.expanded-height > 0px ? root.expanded-height : 0px);
         content-y <=> flick.content-y;
     }
 
