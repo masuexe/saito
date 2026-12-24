@@ -6280,3 +6280,87 @@ fn s402_target_change_preserves_charge_and_committed_protoman_sword_fires_after_
         );
     }
 }
+
+#[test]
+fn real_op_chips_execute_instead_of_being_swallowed_while_sliding_on_ice_or_wind() {
+    use saito_battle::{collision::f1, field::PanelType, kinds::player::NaviAction};
+
+    // 1. Ice slide (`f1::SLIDING` active): BR4J `StartController3Chip` (0x080249B6) does not
+    //    block on `f1::SLIDING`, so confirming a chip while sliding must execute it rather than
+    //    silently popping and swallowing the chip from the hand.
+    {
+        let mut b = placed_operator_battle("megaman", 2, 2, 5, 2);
+        let p0 = b.player(0).unwrap();
+        let a0 = b.player_actor(0).unwrap();
+        let c0 = b.objects.get(p0).collision.unwrap();
+        for x in 1..=3 {
+            b.field.panel_mut(x, 2).unwrap().kind = PanelType(7); // Ice
+        }
+        // Hurt MegaMan so Recov10 visibly heals when executed.
+        b.objects.get_mut(p0).hp = 500;
+        // Start an active ice slide from (2,2) -> (3,2).
+        b.collision.get_mut(c0).f1 |= f1::SLIDING;
+        {
+            let o0 = b.objects.get_mut(p0);
+            o0.slide_state = 4;
+            o0.slide_dx = 1;
+            o0.slide_dy = 0;
+            o0.slide_tiles = 1;
+            o0.slide_timer = 4;
+            o0.future_panel = saito_content_api::PanelPos { x: 3, y: 2 };
+        }
+        queue(&mut b, "recov10");
+
+        let mut saw_recov_action = false;
+        let mut fired_while_sliding = false;
+        for _ in 0..30 {
+            step(&mut b, 0, 0);
+            if let NaviAction::Content(aid) = b.actors.get(a0).navi_action {
+                if b.content.defs.action(aid).key.contains("recov") {
+                    saw_recov_action = true;
+                    if b.collision.get(c0).f1 & f1::SLIDING != 0 {
+                        fired_while_sliding = true;
+                    }
+                    break;
+                }
+            }
+        }
+        assert!(saw_recov_action, "Recov10 queued during ice slide must execute, never be swallowed");
+        assert!(fired_while_sliding, "BR4J StartController3Chip fires immediately even while SLIDING");
+        for _ in 0..30 {
+            step(&mut b, 0, 0);
+        }
+        assert_eq!(b.objects.get(p0).hp, 510, "Recov10 must heal 10 HP");
+    }
+
+    // 2. Live WindMan wind gusts pushing MegaMan (`f1::SLIDING` from gust): a chip confirmed
+    //    while being pushed by WindMan's wind must still execute and heal instead of getting eaten.
+    {
+        let desc = STARTER_FOLDER_TOML
+            .replace("[right]\nnavi = \"megaman\"", "[right]\nnavi = \"windman\"\naction_l = \"shield\"")
+            .replace("[[round]]", "[[round]]\nstage = \"netbattle-1\"");
+        let mut b = start_battle(&desc, 7);
+        advance_to_fight(&mut b);
+        let p0 = b.player(0).unwrap();
+        let c0 = b.objects.get(p0).collision.unwrap();
+        b.objects.get_mut(p0).hp = 500;
+        b.real_op_tactics[0].distance = 1; // keep MegaMan forward so Fan gust pushes him left
+        // Activate right-side WindMan's Fan (L) so gusts blow across side 0.
+        step(&mut b, 0, keys::L);
+        let mut saw_wind_slide = false;
+        for _ in 0..180 {
+            step(&mut b, 0, 0);
+            if b.collision.get(c0).f1 & f1::SLIDING != 0 {
+                saw_wind_slide = true;
+                queue(&mut b, "recov10");
+                break;
+            }
+        }
+        assert!(saw_wind_slide, "WindMan's Fan gust should trigger SLIDING on side 0");
+        for _ in 0..60 {
+            step(&mut b, 0, 0);
+        }
+        assert_eq!(b.hands[0].remaining(), 0, "queued Recov10 should complete");
+        assert!(b.objects.get(p0).hp >= 510, "Recov10 confirmed during WindMan gust must heal, not be swallowed (hp={})", b.objects.get(p0).hp);
+    }
+}

@@ -28,12 +28,14 @@ mod damage_flags {
 /// The chip-use sound of a damage bonus (`SOUND_HIT_87`).
 const BONUS_SOUND: crate::content::SoundRole = crate::content::SoundRole::DamageBonus;
 
-/// `sub_800FB54`: when a chip request is up (and not sliding), take the
-/// next chip and start its action. Returns the attack's chip (the game
-/// returns 0xFFFF for no use), itself none for the game's 0.
+/// `sub_800FB54`: when a chip request is up (and not sliding, outside EXE4.5
+/// Real Operation where BR4J `StartController3Chip` `0x080249B6` does not gate
+/// on `f1::SLIDING`), take the next chip and start its action. Returns the
+/// attack's chip (the game returns 0xFFFF for no use), itself none for 0.
 pub(crate) fn use_chip(b: &mut Battle, r: ObjectRef) -> Option<Option<ChipHandle>> {
     let requested = ai(b, r).requests & (request::CHIP | request::CHARGED_CHIP | request::ALT_CHIP);
-    if flag1(b, r) & f1::SLIDING != 0 || requested == 0 {
+    let blocked_by_slide = !b.game_rules().flow.real_operation() && flag1(b, r) & f1::SLIDING != 0;
+    if blocked_by_slide || requested == 0 {
         return None;
     }
     let mut charge = 0;

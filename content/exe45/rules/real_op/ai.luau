@@ -97,7 +97,7 @@ local function clear_place_state(s: State)
     s.place_retries = 0
 end
 
-local function fire_hand_chip(side: number, navi: Object, s: State): "chip" | "nothing"
+local function fire_hand_chip(_side: number, navi: Object, s: State): "chip" | "nothing"
     clear_place_state(s)
     -- Never clobber an active Move (`EngineAction::Move`) or `f1::MOVING` and panel reservations leak.
     if navi:status("moving") then
@@ -107,7 +107,7 @@ local function fire_hand_chip(side: number, navi: Object, s: State): "chip" | "n
     if navi:use_chip() then
         return "chip"
     end
-    battle.advance_hand(side)
+    -- Never advance/discard the hand if `use_chip` declined; retry on the next idle tick.
     return "nothing"
 end
 
