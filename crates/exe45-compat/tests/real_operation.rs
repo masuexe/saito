@@ -4573,18 +4573,90 @@ fn real_op_confirm_and_shuffle_play_br4j_sfx() {
     assert!(has_sound(&b, "real-op-chip"), "A confirm must play real-op-chip (0x1C2)");
     assert!(!has_sound(&b, "custom-ok"), "A confirm must not play custom-ok (0x080)");
 
-    // Press B to shuffle and verify shuffle ticks play 0x1D2 (`real-op-shuffle`).
+    // Press B to shuffle: BR4J StartController3Shuffle (0x080253AE) plays no extra confirm SFX,
+    // and UpdateController3Shuffle (0x08025314) runs on the same frame, firing 0x1D2 (`real-op-shuffle`)
+    // exactly 5 times on ticks 0, 10, 20, 30, 40 without ever playing `custom-pick`.
     b.sides[0].gauge = 0x1500;
-    step(&mut b, keys::B, 0);
-    let mut saw_shuffle = false;
-    for _ in 0..55 {
-        step(&mut b, 0, 0);
+    let mut shuffle_ticks = Vec::new();
+    for t in 0..=55 {
+        step(&mut b, if t == 0 { keys::B } else { 0 }, 0);
+        assert!(
+            !has_sound(&b, "custom-pick"),
+            "B shuffle must not play custom-pick (tick {t})"
+        );
         if has_sound(&b, "real-op-shuffle") {
-            saw_shuffle = true;
-            break;
+            shuffle_ticks.push(t);
         }
     }
-    assert!(saw_shuffle, "Shuffle ticks must play real-op-shuffle (0x1D2)");
+    assert_eq!(
+        shuffle_ticks,
+        vec![0, 10, 20, 30, 40],
+        "Shuffle must play real-op-shuffle (0x1D2) 5 times starting on the B-press frame"
+    );
+    assert!(!b.real_op_hud[0].unwrap().shuffling, "shuffle must finish after 50 frames");
+}
+
+#[test]
+fn exe45_timebomb_skips_0x80000_blocked_enemy_front_panels() {
+    use saito_battle::collision::{CollisionId, f1, timer};
+    use saito_battle::object::PanelPos;
+
+    // BR4J 0x080ADE64 forbids 0x0F88_0080 (including bit 0x0008_0000) when selecting a free
+    // panel in the enemy's front column; without 0x0008_0000, bomb.luau could pick a panel
+    // that countdown.luau's appear() check later rejects with a smoke puff.
+    let template = STARTER_FOLDER_TOML.replace("[[round]]", "[[round]]\nstage = \"netbattle-1\"");
+    for seed in 1..=8u32 {
+        let mut b = start_battle(&template, seed);
+        advance_to_fight(&mut b);
+        let bomb_kind = b.content.defs.kind_by_key("timebomb/countdown").expect("timebomb/countdown kind");
+        // Place both navis face-to-face on the front line: left (3, 2), right (4, 2), keeping
+        // side 1 immobilized on (4, 2) so it does not step onto (4, 3) before dimming starts.
+        let (p0, p1) = (b.player(0).unwrap(), b.player(1).unwrap());
+        for (p, x, y) in [(p0, 3, 2), (p1, 4, 2)] {
+            let o = b.objects.get_mut(p);
+            o.panel = PanelPos { x, y };
+            o.future_panel = o.panel;
+        }
+        let c1 = b.objects.get(p1).collision.unwrap();
+        b.collision.get_mut(c1).f1 |= f1::IMMOBILIZED;
+        b.collision.get_mut(c1).status_timers[timer::IMMOBILIZE] = 600;
+        b.collision.get_mut(CollisionId(31)).self_flags = 0x0008_0000;
+        b.collision.masks[1 * 8 + 4] |= 0x8000_0000 >> 31;
+        b.collision.get_mut(CollisionId(30)).self_flags = 0x0400_0000;
+        b.collision.masks[2 * 8 + 4] |= 0x8000_0000 >> 30;
+        b.field.refresh(&b.content.rules().panels, &b.collision, 4, 1);
+        b.field.refresh(&b.content.rules().panels, &b.collision, 4, 2);
+        assert_ne!(b.field.flags(4, 1) & 0x0008_0000, 0);
+        assert_ne!(b.field.flags(4, 2) & 0x0400_0000, 0);
+
+        let timebomb = b.content.defs.chip_by_key("timebomb").unwrap();
+        assert!(b.hands[0].push_real_op(timebomb, 150, 0, 0));
+        let mut landed = None;
+        for _ in 0..80 {
+            step(&mut b, 0, 0);
+            if let Some(pos) = b.objects.in_order().find_map(|r| {
+                let o = b.objects.get(r);
+                (o.kind == bomb_kind).then_some((o.panel.x, o.panel.y))
+            }) {
+                landed = Some(pos);
+                break;
+            }
+        }
+        assert_eq!(
+            landed,
+            Some((4, 3)),
+            "seed {seed}: TimeBomb must avoid body at (4, 2) and 0x0008_0000 blocker at (4, 1) and land on (4, 3)"
+        );
+        // Advance past the 16-tick rise animation and confirm the bomb stays alive (no puff).
+        for _ in 0..25 {
+            step(&mut b, 0, 0);
+        }
+        let still_alive = b.objects.in_order().any(|r| {
+            let o = b.objects.get(r);
+            o.kind == bomb_kind && o.panel == PanelPos { x: 4, y: 3 }
+        });
+        assert!(still_alive, "seed {seed}: TimeBomb at (4, 3) must survive its rise animation");
+    }
 }
 
 #[test]

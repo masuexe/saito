@@ -513,6 +513,22 @@ local function freeze_side(side: number, s: State)
     end
 end
 
+-- BR4J `UpdateController3Shuffle` (0x08025314): 50-frame countdown, shuffling + SFX 0x1D2
+-- whenever the decremented counter mod 10 == 9 (ticks 49, 39, 29, 19, 9).
+local function step_shuffle(side: number, s: State)
+    if s.shuffle_ticks == 0 then
+        s.shuffling = false
+        return
+    end
+    s.shuffle_ticks -= 1
+    if s.shuffle_ticks % SHUFFLE_INTERVAL == 9 then
+        if not battle.shuffle_practice_catalog(side) then
+            shuffle_deck(s)
+        end
+        battle.play_sound_for(side, SOUND_REAL_OP_SHUFFLE)
+    end
+end
+
 -- Per-tick Controller-3 HUD/gauge/input update (called from `hooks.fight_tick`).
 function real_op.fight_tick(side: number)
     local s = state()
@@ -566,20 +582,9 @@ function real_op.fight_tick(side: number)
         return
     end
 
-    -- 2. Shuffle animation countdown (50 ticks, reshuffle every 10 ticks).
+    -- 2. Shuffle animation countdown (BR4J 0x08025314).
     if s.shuffling then
-        if s.shuffle_ticks > 0 then
-            s.shuffle_ticks -= 1
-            if s.shuffle_ticks % SHUFFLE_INTERVAL == 9 then
-                if not battle.shuffle_practice_catalog(side) then
-                    shuffle_deck(s)
-                end
-                battle.play_sound_for(side, SOUND_REAL_OP_SHUFFLE)
-            end
-        end
-        if s.shuffle_ticks == 0 then
-            s.shuffling = false
-        end
+        step_shuffle(side, s)
         publish_hud(side, s)
         return
     end
@@ -629,13 +634,14 @@ function real_op.fight_tick(side: number)
             end
         end
 
-        -- BR4J 0x08025140: B can shuffle during PA input. A takes priority.
+        -- BR4J 0x08025140 -> 0x080253AE (`StartController3Shuffle`) + same-frame 0x08025314
+        -- (`UpdateController3Shuffle`): B plays no extra confirm SFX; the first 0x1D2 fires immediately.
         if bit32.band(pressed, KEY_B) ~= 0 and bit32.band(pressed, KEY_A) == 0 then
             if battle.side_gauge(side) >= GAUGE_STD and remaining > 2 then
                 add_gauge(side, -GAUGE_STD)
                 s.shuffling = true
                 s.shuffle_ticks = SHUFFLE_TICKS
-                battle.play_sound_for(side, SOUND_PICK)
+                step_shuffle(side, s)
                 publish_hud(side, s)
                 return
             else
