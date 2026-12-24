@@ -48,7 +48,8 @@ return {
     rng1_per_frame = false,
     chip_icons = "navi_offset",
     hide_icons_during_enemy_dim = true,
-    used_chip_ticks = 33,
+    -- B6XJ OV0 0x02070800 (`Act00_ChipLaunch`): OSS does not display opponent non-dimming chip names.
+    used_chip_ticks = 0,
     used_chips_end_early = false,
     bug_flicker = false,
     panel_trail = "always",

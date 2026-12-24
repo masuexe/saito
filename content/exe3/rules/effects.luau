@@ -55,7 +55,8 @@ return {
     telop_shows_damage = false,
     rng1_per_frame = false,
     chip_icons = "navi_offset",
-    used_chip_ticks = 33,
+    -- A6BE 0x080109C8 / 0x0801019C: remote non-dimming chip name stays up for 0x5A (90) ticks.
+    used_chip_ticks = 90,
     used_chips_end_early = false,
     bug_flicker = false,
     panel_trail = "always",

@@ -330,6 +330,8 @@ local slasher: Chip = {
     hit_param = 0,
     lockout = 0,
     flags = { "has_damage", "standard_library", "library" },
+    -- A6BE 0x080B47AE (`cmp r0, #0x2B`): Slasher skips remote used-chip naming on use.
+    traits = { "not_named_on_use" },
 }
 
 -- Muramasa (0x0CA): Mega sword dealing damage equal to user's missing HP (cap 999), 2x1 LongSwrd, SFX `0x75` (`0x080B17AC[9]`)!

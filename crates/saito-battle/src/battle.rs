@@ -3455,6 +3455,10 @@ impl Battle {
     /// 0x080164B4, the second block), the name takes the place of the
     /// side's telop there.
     pub(crate) fn show_used_chip(&mut self, side: u8, chip: ChipHandle, damage: u16, bonus: u16) {
+        let ticks = self.game_rules().effects.used_chip_ticks;
+        if ticks == 0 {
+            return;
+        }
         let shows_damage = self.content.chip(chip).flags.0 & crate::content::ChipFlags::HAS_DAMAGE != 0;
         let (damage, bonus) = if shows_damage { (damage, bonus) } else { (0, 0) };
         if self.game_rules().effects.telops == crate::content::Telops::Apart && self.is_remote(side & 1) {
@@ -3472,7 +3476,7 @@ impl Battle {
             damage: shown_damage,
             doubled,
             bonus: shown_bonus,
-            ticks: self.game_rules().effects.used_chip_ticks,
+            ticks,
         });
     }
 

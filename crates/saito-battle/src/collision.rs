@@ -1167,6 +1167,14 @@ mod tests {
         assert_eq!(b.used_chips[0].unwrap().damage, 0x8123);
         assert!(!b.used_chips[0].unwrap().doubled);
 
+        // used_chip_ticks = 0 suppresses remote non-dimming chip naming (EXE1 / OSS).
+        let mut c_zero = (*b.content).clone();
+        c_zero.rules_mut().effects.used_chip_ticks = 0;
+        b.content = Arc::new(c_zero);
+        b.used_chips = [None; 2];
+        b.show_used_chip(0, chip, 80, 0);
+        assert_eq!(b.used_chips[0], None);
+
         // double_bit = None disables doubling while still applying the damage mask.
         let mut c2 = (*b.content).clone();
         c2.rules_mut().effects.damage_word.plain = false;

@@ -760,7 +760,7 @@ impl DsVoiceObserver {
                 return None;
             }
             let chip = actor.attack.chip?;
-            let is_pa_shot = actor.attack.kind == 2 && (cur_pa_active || self.prev_pa_active);
+            let is_chip_attack = actor.attack.kind == 2;
             let is_buster_override = actor.attack.kind == 1
                 && matches!(
                     actor.navi_action,
@@ -770,7 +770,7 @@ impl DsVoiceObserver {
                             saito_battle::content::ChipUsage::Action(action) if action == h
                         )
                 );
-            (is_pa_shot || is_buster_override).then_some((
+            (is_chip_attack || is_buster_override).then_some((
                 chip,
                 actor.attack.kind,
                 actor.attack.step,
