@@ -1,7 +1,7 @@
 # Battle Chip GP simulation
 
 `saito-gp-battle` simulates Japanese A89J program battles and the measured
-round 13–31 turn transitions. The host supplies an [immutable catalog and two physical decks](../exegp-compat/README.md).
+round 13–32 turn transitions. The host supplies an [immutable catalog and two physical decks](../exegp-compat/README.md).
 The library runs entirely in Rust and performs no file I/O. It has no window,
 emulator, SRAM or Saito profile dependency.
 
@@ -33,12 +33,20 @@ attacks (IDs 1–32, 40–45, 48, 55–57, 66–68, 85, 98–100). Chips 36–38
 additional restrictions described below.
 
 The following field 0 pairings support either orientation with empty
-R/L sockets and supported neutral ordinary attacks. At least one ordinary
-slot must be occupied unless both Navis are 239.
+R/L sockets and supported neutral ordinary attacks.
 
-- 200 against 208, 209, 210, 211 or 239
-- Any two distinct Navis among 208, 209, 210 and 211
-- 239 against itself, including two empty grids
+- 200 against 208, 209, 210, 211 or 239 with at least one occupied ordinary slot
+- Any two different Navis among 208–211 with at least one occupied ordinary slot
+- Mirrors of 208, 209, 210, 211 or 239, including two empty grids
+
+[Elemental Navi mirrors](https://github.com/masuexe/rockmanexe-reverse/blob/84cde79/docs/exegp/notes/round32-elemental-mirrors.md)
+break each speed tie independently. In the Navi phase the second draw
+selects the first actor (even left, odd right). IceMan and ElecMan
+check accuracy on draw five and the reply on draw four, hitting through
+89 and 94 respectively. FireMan and WoodMan skip accuracy, spending
+four draws then three. These counts exclude the victory draw.
+With empty grids at `E2EA`, IceMan reaches a lottery at 20 HP each.
+ElecMan ends at 290 / 270 HP and the left side wins on HP lost.
 
 On field 0, [R20 Navi previews](https://github.com/masuexe/rockmanexe-reverse/blob/abc111b/docs/exegp/notes/round20-navis.md)
 support 200 against Roll (201) or ProtoMan (203) in either order. Leave R/L
@@ -99,7 +107,7 @@ the accuracy roll.
 
 On field 0, Barrier (145) works in ordinary slots for any pairing of
 200, 201, 203 and 239, including mirrors. It also works for 200 against
-208–211, any two distinct Navis among 208–211 and 208 against 239,
+208–211, all pairings among 208–211 including mirrors, and 208 against 239,
 in either order. Leave R/L empty except for the Cannon setup below.
 Other programs must be supported single-hit attacks with no element. The
 [sword rules](#swords-in-ordinary-slots) below apply to 36–38.
@@ -173,7 +181,8 @@ They also work for [MegaMan against IceMan, FireMan, ElecMan or WoodMan](https:/
 (208–211) in either order. The elemental Navi acts first in the Navi
 phase and deals base damage on a hit.
 [Two different elemental Navis](https://github.com/masuexe/rockmanexe-reverse/blob/e7c037e/docs/exegp/notes/round31-elemental-matchups.md)
-from the same four can also face each other. A neutral sword keeps
+from the same four can also face each other. Each of the four can
+also use swords in a mirror. A neutral sword keeps
 its own damage even if its owner has the elemental advantage.
 At `E2EA` give left ElecMan only 36 in slot 1 and the right Navi
 chip 4 in slots 1, 3, 6 and 7. The sword deals 30 against either
@@ -421,6 +430,12 @@ of distinct elemental Navis in both orientations (414 battles,
 against Barrier, weakness and SP order, damage to spent chips and
 Muramasa after earlier damage in the same turn.
 
+The [R32 openings](tests/fixtures/exegp-r32.json) cover all four elemental
+mirrors (300 battles, 12,508 records, 193 KOs and 107 decisions).
+They include empty grids, all eight orders of the three separate ties
+for Barrier, Variable Sword and the Navis, sword accuracy boundaries
+and turn-ten lotteries with and without final shield expiry.
+
 For a full comparison on Linux, set `SAITO_EXEGP_ROM` to the original
 Japanese A89J image and `SAITO_EXEGP_TEST_SAVE` to the disposable R17 test
 save. The [R20 recorder](https://github.com/masuexe/rockmanexe-reverse/blob/0fe2553/scripts/exegp_round20_navis.py)
@@ -441,6 +456,7 @@ python3 tools/exegp_compare.py --cases crates/saito-gp-battle/tests/fixtures/exe
 python3 tools/exegp_compare.py --cases crates/saito-gp-battle/tests/fixtures/exegp-r29.json --out target/r29.json
 python3 tools/exegp_compare.py --cases crates/saito-gp-battle/tests/fixtures/exegp-r30.json --out target/r30.json
 python3 tools/exegp_compare.py --cases crates/saito-gp-battle/tests/fixtures/exegp-r31.json --out target/r31.json
+python3 tools/exegp_compare.py --cases crates/saito-gp-battle/tests/fixtures/exegp-r32.json --out target/r32.json
 ```
 
 The recorder uses fresh temporary copies of both inputs for each fight.

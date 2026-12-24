@@ -112,14 +112,14 @@ impl Turn {
         let barrier = decks.iter().any(|deck| deck.slots()[1..R].contains(&145));
         let [left, right] = decks.each_ref().map(Deck::slots);
         let neutral_pair = ids.iter().all(|id| matches!(id, 200 | 201 | 203 | 239));
-        let empty_grids = neutral_pair && !matches!(ids, [200, 200 | 239]);
+        let elemental_pair = ids.iter().all(|id| matches!(id, 208..=211));
+        let empty_grids = (neutral_pair && !matches!(ids, [200, 200 | 239]))
+            || (elemental_pair && ids[0] == ids[1]);
         let sword = decks
             .iter()
             .any(|deck| deck.slots()[1..R].iter().any(|id| matches!(id, 36..=38)));
         let unrestricted = ids == [200; 2] && !barrier && !sword;
-        // Elemental matchups cover distinct Navis only. IceMan vs Normal Navi
-        // still requires Barrier and has no measured sword opening.
-        let elemental_pair = ids[0] != ids[1] && ids.iter().all(|id| matches!(id, 208..=211));
+        // IceMan vs Normal Navi still requires Barrier and excludes swords.
         let supported_pair = neutral_pair
             || elemental_pair
             || matches!(ids, [200, 208..=211])

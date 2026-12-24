@@ -823,7 +823,7 @@ fn mirror_preview_keeps_unsupported_decks_on_program_trials() {
         (
             cannon.replacing(&cat, 0, 209).unwrap(),
             cannon.replacing(&cat, 0, 209).unwrap(),
-            0,
+            1,
         ),
         (other, cannon, 1),
         (
@@ -1231,6 +1231,32 @@ fn time_up_uses_all_slots_then_hp_loss_then_lottery() {
         assert_eq!(battle.state(), e.after);
     }
     assert_eq!((cases.len(), records), (8, 407));
+}
+
+#[test]
+fn elecman_can_win_on_the_last_chip_destruction_despite_lower_hp() {
+    let cat = catalog(500);
+    let elec = Deck::default().replacing(&cat, 0, 210).unwrap();
+    let decks = [38, 145].map(|id| elec.replacing(&cat, 1, id).unwrap());
+    let mut battle = Battle::preview(&cat, decks, 0x0226, 0).unwrap();
+    // The last reply destroys the spent Variable Sword. Barrier survives at 20 HP.
+    let reply = advance_events(&mut battle, 52);
+    assert_eq!(reply.before.health.programs[0][0], 20);
+    assert_eq!(reply.after.health.programs[0][0], 0);
+    assert_eq!(reply.after.health.programs[1][0], 20);
+    assert_eq!(reply.after.health.navis, [250, 40]);
+    let end = battle.advance().unwrap();
+    assert_eq!(
+        (end.after.turn, end.draws, end.after.word),
+        (10, 1, Some(0xfd67))
+    );
+    assert_eq!(
+        end.action,
+        Action::Decision(Decision {
+            winner: Side::Right,
+            reason: DecisionReason::Destroyed([1, 0]),
+        })
+    );
 }
 
 #[test]
@@ -1827,22 +1853,25 @@ fn navi_weakness_affects_order_and_damage_in_either_orientation() {
 }
 
 #[test]
-fn normal_navi_mirror_settles_unused_barriers_before_the_lottery() {
+fn mirrors_settle_unused_barriers_before_the_lottery() {
     let cat = catalog(500);
     let shield = Deck::default()
-        .replacing(&cat, 0, 239)
-        .unwrap()
         .replacing(&cat, 1, 145)
         .unwrap()
         .replacing(&cat, 2, 145)
         .unwrap();
-    for (seed, draws, word, winner) in [
-        (0x0001, 2, 0x951a, Side::Left),
-        (0x0005, 2, 0x006b, Side::Right),
-        (0x000c, 1, 0x5d0a, Side::Left),
-        (0x000f, 1, 0xaabf, Side::Right),
+    // At 0005 the first Navi on turn ten rolls 90. IceMan misses but ElecMan hits.
+    // The expiry event takes the settlement draw only in the IceMan mirror.
+    for (id, hp, seed, draws, word, winner) in [
+        (239, 500, 0x0001, 2, 0x951a, Side::Left),
+        (239, 500, 0x0005, 2, 0x006b, Side::Right),
+        (239, 500, 0x000c, 1, 0x5d0a, Side::Left),
+        (239, 500, 0x000f, 1, 0xaabf, Side::Right),
+        (208, 500, 0x0005, 1, 0x006b, Side::Right),
+        (210, 450, 0x0005, 2, 0x006b, Side::Right),
     ] {
-        let mut battle = Battle::preview(&cat, [shield; 2], seed, 0).unwrap();
+        let deck = shield.replacing(&cat, 0, id).unwrap();
+        let mut battle = Battle::preview(&cat, [deck; 2], seed, 0).unwrap();
         let mut expired = false;
         let end = (0..100)
             .map(|_| battle.advance().unwrap())
@@ -1855,7 +1884,7 @@ fn normal_navi_mirror_settles_unused_barriers_before_the_lottery() {
             })
             .unwrap();
         assert_eq!(expired, draws == 1);
-        assert_eq!((end.after.turn, end.after.health.navis), (10, [500; 2]));
+        assert_eq!((end.after.turn, end.after.health.navis), (10, [hp; 2]));
         assert_eq!((end.draws, end.after.word), (draws, Some(word)));
         assert_eq!(
             end.action,
@@ -1868,43 +1897,60 @@ fn normal_navi_mirror_settles_unused_barriers_before_the_lottery() {
 }
 
 #[test]
-fn normal_navi_mirror_breaks_sword_and_navi_ties_separately() {
+fn mirrors_break_barrier_sword_and_navi_ties_separately() {
     let cat = catalog(500);
-    let deck = Deck::default()
-        .replacing(&cat, 0, 239)
-        .unwrap()
-        .replacing(&cat, 1, 145)
-        .unwrap()
-        .replacing(&cat, 3, 38)
-        .unwrap();
-    let mut battle = Battle::preview(&cat, [deck; 2], 0xe2ea, 0).unwrap();
-    let shields = advance_events(&mut battle, 2);
-    assert_eq!(shields.after.barriers, [true; 2]);
-    for (side, draws, word, barriers) in [
-        (Side::Right, 4, 0xe82d, [false, true]),
-        (Side::Left, 3, 0xfaa6, [false; 2]),
+    // E2EA gives the first shield to the left, the first sword and Navi attack
+    // to the right. FireMan and WoodMan skip the Navi accuracy draw.
+    for (id, hp, damage, draws, first, second) in [
+        (239, 500, 30, 5, 0x387c, 0x67d4),
+        (208, 500, 60, 5, 0x387c, 0x67d4),
+        (209, 500, 60, 4, 0x8b44, 0x3a58),
+        (210, 450, 20, 5, 0x387c, 0x67d4),
+        (211, 600, 80, 4, 0x8b44, 0x3a58),
     ] {
-        let e = battle.advance().unwrap();
-        assert!(
-            matches!(e.action, Action::Program(a, Impact::Absorbed) if a.side == side && a.chip == 38)
-        );
-        assert_eq!((e.draws, e.after.word), (draws, Some(word)));
-        assert_eq!(e.after.barriers, barriers);
-    }
-    for (side, draws, word, hp) in [
-        (Side::Right, 5, 0x387c, [470, 500]),
-        (Side::Left, 4, 0x67d4, [470; 2]),
-    ] {
-        let e = battle.advance().unwrap();
-        assert_eq!(
-            e.action,
-            Action::Navi {
-                side,
-                outcome: NaviOutcome::Hit
-            }
-        );
-        assert_eq!((e.draws, e.after.word), (draws, Some(word)));
-        assert_eq!(e.after.health.navis, hp);
+        let deck = Deck::default()
+            .replacing(&cat, 0, id)
+            .unwrap()
+            .replacing(&cat, 1, 145)
+            .unwrap()
+            .replacing(&cat, 3, 38)
+            .unwrap();
+        let mut battle = Battle::preview(&cat, [deck; 2], 0xe2ea, 0).unwrap();
+        assert_eq!(battle.advance().unwrap().after.barriers, [true, false]);
+        assert_eq!(battle.advance().unwrap().after.barriers, [true; 2]);
+        for (side, count, word, barriers) in [
+            (Side::Right, 4, 0xe82d, [false, true]),
+            (Side::Left, 3, 0xfaa6, [false; 2]),
+        ] {
+            let e = battle.advance().unwrap();
+            assert!(
+                matches!(e.action, Action::Program(a, Impact::Absorbed) if a.side == side && a.chip == 38)
+            );
+            assert_eq!((e.draws, e.after.word), (count, Some(word)));
+            assert_eq!(e.after.barriers, barriers);
+        }
+        for (side, count, word, navis) in [
+            (Side::Right, draws, first, [hp - damage, hp]),
+            (Side::Left, draws - 1, second, [hp - damage; 2]),
+        ] {
+            let e = battle.advance().unwrap();
+            assert_eq!(
+                e.action,
+                Action::Navi {
+                    side,
+                    outcome: NaviOutcome::Hit
+                }
+            );
+            assert_eq!((e.draws, e.after.word), (count, Some(word)));
+            assert_eq!(e.after.health.navis, navis);
+            let target = 1 - side as usize;
+            let expected = if id == 210 {
+                [100, 140, 0]
+            } else {
+                [120, 160, 0]
+            };
+            assert_eq!(e.after.health.programs[target], expected);
+        }
     }
 }
 
@@ -2296,6 +2342,38 @@ fn navi_mirrors_break_the_tie_once_before_checking_accuracy() {
             [
                 (Right, Miss, 5, 0x440c, [550, 550]),
                 (Left, Hit, 5, 0xda65, [550, 490]),
+            ],
+        ),
+        (
+            208,
+            0xad4d,
+            [
+                (Left, Hit, 5, 0xd2b8, [500, 440]),
+                (Right, Miss, 4, 0xd94c, [500, 440]),
+            ],
+        ),
+        (
+            208,
+            0xa542,
+            [
+                (Right, Miss, 5, 0xaa81, [500, 500]),
+                (Left, Hit, 4, 0xc3a3, [500, 440]),
+            ],
+        ),
+        (
+            210,
+            0x3c85,
+            [
+                (Left, Hit, 5, 0xa203, [450, 430]),
+                (Right, Miss, 4, 0xbf68, [450, 430]),
+            ],
+        ),
+        (
+            210,
+            0x03da,
+            [
+                (Right, Miss, 5, 0xd639, [450, 450]),
+                (Left, Hit, 4, 0xb241, [450, 430]),
             ],
         ),
     ] {
@@ -2851,6 +2929,11 @@ fn r31_swords_between_elemental_navis_reach_ko_or_a_decision() {
 }
 
 #[test]
+fn r32_elemental_mirrors_reach_ko_or_a_decision() {
+    check_special_openings(include_str!("fixtures/exegp-r32.json"), (300, 12508, 107));
+}
+
+#[test]
 fn r22_sword_and_blues_previews_cover_both_grids() {
     let cat = catalog(500);
     let cases: Vec<serde_json::Value> =
@@ -2997,7 +3080,10 @@ fn special_previews_reject_unmeasured_combinations() {
             .replacing(&cat, 0, if id == 208 { 209 } else { 208 })
             .unwrap();
         reject_pair(elemental, opponent);
-        reject_pair(elemental, elemental.replacing(&cat, 1, 145).unwrap());
+        reject_pair(
+            elemental,
+            elemental.replacing(&cat, exegp_compat::L, 1).unwrap(),
+        );
         for deck in [roll, blues, roll_sword, mixed] {
             reject_pair(deck, elemental);
         }
@@ -3005,20 +3091,22 @@ fn special_previews_reject_unmeasured_combinations() {
             let elemental_sword = deck.replacing(&cat, 0, id).unwrap();
             reject_pair(elemental_sword, other);
             reject_pair(elemental_sword, fire);
-            reject_pair(elemental_sword, elemental);
             for (slot, chip) in [
                 (exegp_compat::R, 16),
                 (exegp_compat::L, 1),
                 (1, 12),
                 (1, 120),
             ] {
-                reject_pair(
-                    elemental_sword,
-                    opponent.replacing(&cat, slot, chip).unwrap(),
-                );
+                for rival in [elemental, opponent] {
+                    reject_pair(elemental_sword, rival.replacing(&cat, slot, chip).unwrap());
+                }
             }
             reject_pair(deck, elemental.replacing(&cat, 2, 120).unwrap());
-            for decks in [[deck, elemental], [elemental_sword, opponent]] {
+            for decks in [
+                [deck, elemental],
+                [elemental_sword, opponent],
+                [elemental_sword; 2],
+            ] {
                 assert_eq!(
                     Battle::preview(&cat, decks, 0xe2ea, 1)
                         .unwrap()
