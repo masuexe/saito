@@ -159,25 +159,25 @@ impl Battle {
             Phase::Restore => {}
             _ => return Err(Stop::SelectionLimit),
         }
-        // A89J enters the result phase after the tenth turn. Its draws
-        // differ from normal settlement and the winner rule is unknown.
+        // Unused shields expire on a separate field draw, even on turn ten
+        // (R22 Roll, 3F40). The later restore or result is a separate event.
+        if [Side::Left, Side::Right]
+            .into_iter()
+            .any(|s| self.turn.barrier_active(s))
+        {
+            self.turn = self.turn.settle_field().map_err(Stop::Transition)?;
+            self.phase = Phase::Restore;
+            return Ok((Action::Field, 1));
+        }
+        // Stop before the unverified result phase, including SP restoration.
         if self.turn.number() >= 10 {
             return Err(Stop::PreviewLimit {
                 turns: self.turn.number(),
             });
         }
-        // A shield left after a miss expires on the field draw. In those
-        // captures SP is restored 12 frames later without another draw.
         let mut draws = 0;
         if self.phase != Phase::Restore {
-            let expires = [Side::Left, Side::Right]
-                .into_iter()
-                .any(|s| self.turn.barrier_active(s));
             self.turn = self.turn.settle_field().map_err(Stop::Transition)?;
-            if expires {
-                self.phase = Phase::Restore;
-                return Ok((Action::Field, 1));
-            }
             draws = 1;
         }
         // The inserted socket is outside the restored selection.

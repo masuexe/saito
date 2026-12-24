@@ -774,6 +774,12 @@ fn check_captured_preview(cat: &Catalog, row: &Value) -> usize {
                 }
                 None
             }
+            Action::Field => {
+                assert_eq!(sample["kind"], "action", "{context}");
+                assert!(before.barriers.contains(&true));
+                assert_eq!(e.after.barriers, [false; 2]);
+                None
+            }
             Action::Restore => {
                 assert_eq!(sample["kind"], "restore");
                 None
@@ -872,18 +878,13 @@ fn r20_swords() {
     let mut count = (0, 0);
     for row in runs {
         total_events += row["events"].as_array().unwrap().len();
-        let decks = captured_decks(&cat, row);
-        if matches!(decks[0].slots()[1], 37 | 38) {
-            let seed = u16::from_str_radix(row["seed"].as_str().unwrap(), 16).unwrap();
-            let battle = Battle::preview(&cat, decks, seed, 0).unwrap();
-            assert_eq!(battle.state().gauges, None, "{}", row["id"]);
-        } else if let Some(edit) = row.get("edit") {
-            assert_eq!(edit["after"], json!([999, 999]));
+        if let Some(edit) = row.get("edit") {
+            assert_eq!(edit["field"], "navi_hp");
         } else {
             count.0 += 1;
             count.1 += check_captured_preview(&cat, row);
         }
     }
     assert_eq!((runs.len(), total_events), (32, 709));
-    assert_eq!(count, (8, 209));
+    assert_eq!(count, (20, 497));
 }
