@@ -449,10 +449,104 @@ pub struct BattleAudio {
 
 mod nitro;
 
+/// Separate M4A drivers for background music (`MUSIC_PLAYER`) and sound effects
+/// (every other player) sharing one GBA sound bank, so sound effects never steal
+/// PSG or Direct Sound channels from the music.
+#[derive(Clone)]
+struct M4a {
+    music: Driver,
+    effects: Driver,
+    mix: Vec<[f32; 2]>,
+}
+
+impl M4a {
+    fn new(bank: Arc<SoundBank>) -> Self {
+        Self { music: Driver::new(bank.clone()), effects: Driver::new(bank), mix: Vec::new() }
+    }
+
+    fn is_music_song(&self, id: SongId) -> bool {
+        self.music.bank().song(id).is_some_and(|s| s.player == MUSIC_PLAYER)
+    }
+
+    fn set_levels(&mut self, music: u16, effects: u16) {
+        for player in 0..self.music.players().len() {
+            let id = PlayerId(player as u8);
+            let level = if id == MUSIC_PLAYER { music } else { effects };
+            self.music.set_level(id, level);
+            self.effects.set_level(id, level);
+        }
+    }
+
+    fn set_mixer(&mut self, mixer: Mixer) {
+        self.music.set_mixer(mixer);
+        self.effects.set_mixer(mixer);
+    }
+
+    fn apply(&mut self, request: Request) {
+        match request {
+            Request::Start(id) => {
+                if self.is_music_song(id) {
+                    self.music.start(id);
+                } else {
+                    self.effects.start(id);
+                }
+            }
+            Request::Stop(id) => {
+                if self.is_music_song(id) {
+                    self.music.stop_song(id);
+                } else {
+                    self.effects.stop_song(id);
+                }
+            }
+            Request::StopAll => {
+                self.music.stop_all();
+                self.effects.stop_all();
+            }
+            Request::Tempo { player, tempo } => {
+                if player == MUSIC_PLAYER {
+                    self.music.set_tempo(player, tempo);
+                } else {
+                    self.effects.set_tempo(player, tempo);
+                }
+            }
+            Request::Pitch { player, tracks, pitch } => {
+                if player == MUSIC_PLAYER {
+                    self.music.set_pitch(player, tracks, pitch);
+                } else {
+                    self.effects.set_pitch(player, tracks, pitch);
+                }
+            }
+            Request::Volume { player, tracks, volume } => {
+                if player == MUSIC_PLAYER {
+                    self.music.set_volume(player, tracks, volume);
+                } else {
+                    self.effects.set_volume(player, tracks, volume);
+                }
+            }
+        }
+    }
+
+    fn render(&mut self, queue: &mut Vec<Request>, out: &mut Vec<[f32; 2]>) {
+        let start = out.len();
+        self.music.step_frame();
+        self.effects.step_frame();
+        for r in queue.drain(..) {
+            self.apply(r);
+        }
+        self.music.take_output(out);
+        self.mix.clear();
+        self.effects.take_output(&mut self.mix);
+        for (sample, fx) in out[start..].iter_mut().zip(&self.mix) {
+            sample[0] = (sample[0] + fx[0]).clamp(-1.0, 1.0);
+            sample[1] = (sample[1] + fx[1]).clamp(-1.0, 1.0);
+        }
+    }
+}
+
 /// One bank's sound driver (GBA M4A, NDS NitroComposer SDAT, WSC PSG, or GameCube DSP/THP).
 #[derive(Clone)]
 enum BankDriver {
-    M4a(Driver),
+    M4a(M4a),
     Sdat(nitro::Nitro),
     Wsc(wsc::Driver),
     Gcn(gcn::Driver),
@@ -485,7 +579,7 @@ fn apply_gcn(driver: &mut gcn::Driver, request: Request) {
 impl BankDriver {
     fn new(bank: AudioBank) -> Self {
         match bank {
-            AudioBank::M4a(b) => BankDriver::M4a(Driver::new(b)),
+            AudioBank::M4a(b) => BankDriver::M4a(M4a::new(b)),
             AudioBank::Sdat(b) => BankDriver::Sdat(nitro::Nitro::new(b)),
             AudioBank::Wsc(b) => BankDriver::Wsc(wsc::Driver::new(b)),
             AudioBank::Gcn(b) => BankDriver::Gcn(gcn::Driver::new(b)),
@@ -494,7 +588,7 @@ impl BankDriver {
 
     fn matches(&self, bank: &AudioBank) -> bool {
         match (self, bank) {
-            (BankDriver::M4a(d), AudioBank::M4a(b)) => Arc::ptr_eq(d.bank(), b),
+            (BankDriver::M4a(d), AudioBank::M4a(b)) => Arc::ptr_eq(d.music.bank(), b),
             (BankDriver::Sdat(d), AudioBank::Sdat(b)) => Arc::ptr_eq(d.music.bank(), b),
             (BankDriver::Wsc(d), AudioBank::Wsc(b)) => Arc::ptr_eq(d.bank(), b),
             (BankDriver::Gcn(d), AudioBank::Gcn(b)) => Arc::ptr_eq(d.bank(), b),
@@ -506,10 +600,7 @@ impl BankDriver {
         let level = |l: f32| (l.clamp(0.0, 1.0) * 256.0).round() as u16;
         match self {
             BankDriver::M4a(driver) => {
-                for player in 0..driver.players().len() {
-                    let id = PlayerId(player as u8);
-                    driver.set_level(id, level(if id == MUSIC_PLAYER { music } else { effects }));
-                }
+                driver.set_levels(level(music), level(effects));
             }
             BankDriver::Sdat(driver) => {
                 driver.set_levels(level(music), level(effects));
@@ -822,11 +913,7 @@ impl BattleAudio {
             if i == 0 {
                 match &mut p.driver {
                     BankDriver::M4a(d) => {
-                        d.step_frame();
-                        for r in std::mem::take(&mut p.queue) {
-                            r.apply(d);
-                        }
-                        d.take_output(out);
+                        d.render(&mut p.queue, out);
                     }
                     BankDriver::Sdat(d) => {
                         d.render(None, out);
@@ -854,11 +941,7 @@ impl BattleAudio {
                 self.mix.clear();
                 match &mut p.driver {
                     BankDriver::M4a(d) => {
-                        d.step_frame();
-                        for r in std::mem::take(&mut p.queue) {
-                            r.apply(d);
-                        }
-                        d.take_output(&mut self.mix);
+                        d.render(&mut p.queue, &mut self.mix);
                     }
                     BankDriver::Sdat(d) => {
                         d.render(Some(frame_len), &mut self.mix);
@@ -890,10 +973,10 @@ impl BattleAudio {
         }
     }
 
-    /// The first bank's GBA M4A driver.
+    /// The first bank's GBA M4A music driver.
     pub fn driver(&self) -> &Driver {
         match &self.banks[0].driver {
-            BankDriver::M4a(d) => d,
+            BankDriver::M4a(d) => &d.music,
             BankDriver::Sdat(_) => panic!("bank 0 is an SDAT bank, not M4A"),
             BankDriver::Wsc(_) => panic!("bank 0 is a WSC bank, not M4A"),
             BankDriver::Gcn(_) => panic!("bank 0 is a GCN bank, not M4A"),
@@ -902,17 +985,35 @@ impl BattleAudio {
 
     pub fn driver_mut(&mut self) -> &mut Driver {
         match &mut self.banks[0].driver {
-            BankDriver::M4a(d) => d,
+            BankDriver::M4a(d) => &mut d.music,
             BankDriver::Sdat(_) => panic!("bank 0 is an SDAT bank, not M4A"),
             BankDriver::Wsc(_) => panic!("bank 0 is a WSC bank, not M4A"),
             BankDriver::Gcn(_) => panic!("bank 0 is a GCN bank, not M4A"),
         }
     }
 
-    /// Bank `bank`'s GBA M4A driver (`None` if out of bounds or not an M4A bank).
+    /// The first bank's GBA M4A sound-effects driver.
+    pub fn effects_driver(&self) -> &Driver {
+        match &self.banks[0].driver {
+            BankDriver::M4a(d) => &d.effects,
+            BankDriver::Sdat(_) => panic!("bank 0 is an SDAT bank, not M4A"),
+            BankDriver::Wsc(_) => panic!("bank 0 is a WSC bank, not M4A"),
+            BankDriver::Gcn(_) => panic!("bank 0 is a GCN bank, not M4A"),
+        }
+    }
+
+    /// Bank `bank`'s GBA M4A music driver (`None` if out of bounds or not an M4A bank).
     pub fn driver_of(&self, bank: BankId) -> Option<&Driver> {
         match &self.banks.get(bank.index())?.driver {
-            BankDriver::M4a(d) => Some(d),
+            BankDriver::M4a(d) => Some(&d.music),
+            BankDriver::Sdat(_) | BankDriver::Wsc(_) | BankDriver::Gcn(_) => None,
+        }
+    }
+
+    /// Bank `bank`'s GBA M4A sound-effects driver (`None` if out of bounds or not an M4A bank).
+    pub fn effects_driver_of(&self, bank: BankId) -> Option<&Driver> {
+        match &self.banks.get(bank.index())?.driver {
+            BankDriver::M4a(d) => Some(&d.effects),
             BankDriver::Sdat(_) | BankDriver::Wsc(_) | BankDriver::Gcn(_) => None,
         }
     }
@@ -929,7 +1030,7 @@ impl BattleAudio {
     /// M4A, SDAT, WSC, and GCN banks).
     pub fn playing_music_of(&self, bank: BankId) -> Option<u16> {
         match &self.banks.get(bank.index())?.driver {
-            BankDriver::M4a(d) => d.player(MUSIC_PLAYER).filter(|m| m.is_playing()).and_then(|m| m.song()).map(|s| s.0),
+            BankDriver::M4a(d) => d.music.player(MUSIC_PLAYER).filter(|m| m.is_playing()).and_then(|m| m.song()).map(|s| s.0),
             BankDriver::Sdat(d) => d.music.song().map(|s| s.0),
             BankDriver::Wsc(d) => d.song().map(|s| s.0),
             BankDriver::Gcn(d) => d.song().map(|s| s.0),

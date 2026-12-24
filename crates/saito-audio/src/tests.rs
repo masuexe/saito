@@ -126,11 +126,11 @@ fn a_canceled_effect_stops() {
     let mut out = Vec::new();
     a.handle_actions([CueAction::Play(SoundCue::Effect(SoundId(0x94)))]);
     a.tick(&mut out);
-    assert_eq!(a.driver().player(PlayerId(16)).unwrap().song(), Some(SongId(0x94)));
-    assert!(a.driver().player(PlayerId(16)).unwrap().is_playing());
+    assert_eq!(a.effects_driver().player(PlayerId(16)).unwrap().song(), Some(SongId(0x94)));
+    assert!(a.effects_driver().player(PlayerId(16)).unwrap().is_playing());
     a.handle_actions([CueAction::Cancel(SoundCue::Effect(SoundId(0x94)))]);
     a.tick(&mut out);
-    assert!(!a.driver().player(PlayerId(16)).unwrap().is_playing());
+    assert!(!a.effects_driver().player(PlayerId(16)).unwrap().is_playing());
 }
 
 #[test]
@@ -149,7 +149,7 @@ fn a_cue_sounds_two_frames_later_as_in_the_game() {
 }
 
 #[test]
-fn effects_play_over_the_music() {
+fn effects_do_not_steal_music_channels() {
     let mut a = BattleAudio::new(bank(), Songs::numbers(0x200));
     let mut out = Vec::new();
     a.handle(&[SoundCue::Music(VIRUS_BATTLE)]);
@@ -159,8 +159,101 @@ fn effects_play_over_the_music() {
     a.handle(&[SoundCue::Effect(SoundId(0x94))]);
     a.tick(&mut out);
     a.tick(&mut out);
-    let owners: Vec<_> = a.driver().channels().iter().map(|c| c.owner.map(|o| o.0)).collect();
-    assert_eq!(owners, [Some(PlayerId(16))], "the effect took the music's square channel");
+    let music_owners: Vec<_> = a.driver().channels().iter().map(|c| c.owner.map(|o| o.0)).collect();
+    let effect_owners: Vec<_> = a.effects_driver().channels().iter().map(|c| c.owner.map(|o| o.0)).collect();
+    assert_eq!(music_owners, [Some(MUSIC_PLAYER)], "music keeps its square channel");
+    assert_eq!(effect_owners, [Some(PlayerId(16))], "effect plays on its own square channel");
+
+    // Independent host levels mute one driver without touching the other.
+    a.set_levels(0.0, 1.0);
+    out.clear();
+    a.tick(&mut out);
+    assert!(out.iter().flatten().any(|s| s.abs() > 0.01), "effect still audible with music muted");
+    a.set_levels(1.0, 0.0);
+    out.clear();
+    a.tick(&mut out);
+    assert!(out.iter().flatten().any(|s| s.abs() > 0.01), "music still audible with effects muted");
+
+    // StopMusic (StopAll) stops both drivers.
+    a.handle(&[SoundCue::StopMusic]);
+    a.tick(&mut out);
+    assert!(!a.driver().player(MUSIC_PLAYER).unwrap().is_playing());
+    assert!(!a.effects_driver().player(PlayerId(16)).unwrap().is_playing());
+}
+
+#[test]
+fn direct_sound_effects_do_not_steal_music_channels() {
+    let sample = Sample { rate: 13379 * 1024, loop_start: Some(0), data: vec![64, 64, -64, -64], tail: 64 };
+    let ds_voice = Voice {
+        kind: VoiceKind::DirectSound { sample: SampleId(0), fixed: false },
+        key: 60,
+        pan: None,
+        length: 0,
+        envelope: Envelope { attack: 255, decay: 0, sustain: 255, release: 0 },
+    };
+    let track = |key| Track {
+        commands: vec![
+            Command::Tempo(75),
+            Command::Volume(100),
+            Command::Voice(0),
+            Command::Note { gate: 0, key: Some(key), velocity: Some(100) },
+            Command::Wait(96),
+            Command::Goto(4),
+        ],
+    };
+    let mut songs = vec![None; 0x95];
+    // 4-track music fills all 4 Direct Sound channels.
+    songs[0x15] = Some(Song {
+        player: MUSIC_PLAYER,
+        priority: 20,
+        reverb: None,
+        voicegroup: VoicegroupId(0),
+        tracks: vec![track(48), track(52), track(55), track(60)],
+    });
+    // Higher-priority Direct Sound effect.
+    songs[0x94] = Some(Song {
+        player: PlayerId(16),
+        priority: 128,
+        reverb: None,
+        voicegroup: VoicegroupId(0),
+        tracks: vec![track(72)],
+    });
+    let players = (0..32)
+        .map(|p| PlayerConfig { max_tracks: if p == 31 { 8 } else { 2 }, uses_priority: p != 31, track_order: p as u8 })
+        .collect();
+    let ds_bank = Arc::new(SoundBank {
+        mixer: m4a::bank::MixerConfig { mix_rate: 10512, ds_channels: 4, master_volume: 15, reverb: 0, dac_resolution: 1 },
+        players,
+        songs,
+        voicegroups: vec![Voicegroup { voices: vec![ds_voice] }],
+        key_maps: vec![],
+        samples: vec![sample],
+        waves: vec![],
+    });
+
+    let mut a = BattleAudio::new(ds_bank, Songs::numbers(0x200));
+    let mut out = Vec::new();
+    a.handle(&[SoundCue::Music(VIRUS_BATTLE)]);
+    for _ in 0..3 {
+        a.tick(&mut out);
+    }
+    assert_eq!(a.driver().channels().len(), 4, "all 4 DS channels held by music");
+
+    a.handle(&[SoundCue::Effect(SoundId(0x94))]);
+    a.tick(&mut out);
+    a.tick(&mut out);
+    assert_eq!(a.driver().channels().len(), 4, "music keeps all 4 DS channels");
+    assert_eq!(a.effects_driver().channels().len(), 1, "effect sounds on its own DS channel");
+
+    // Volume control routes per-player to music vs effects driver independently.
+    a.handle(&[SoundCue::Volume { player: 31, volume: 0x40 }, SoundCue::Volume { player: 16, volume: 0x80 }]);
+    let mut snap = a.clone();
+    let (mut sa, mut sb) = (Vec::new(), Vec::new());
+    for _ in 0..4 {
+        a.tick(&mut sa);
+        snap.tick(&mut sb);
+    }
+    assert_eq!(sa, sb, "cloned split-M4A BattleAudio renders identically");
 }
 
 #[test]
@@ -258,7 +351,7 @@ fn a_theme_plays_in_place_of_the_battles_music() {
     a.tick(&mut out);
     a.tick(&mut out);
     assert_eq!((music_of(&a, 0), music_of(&a, 1)), (None, Some(SongId(0x16))), "the theme, on its own bank's driver");
-    assert!(a.driver().player(PlayerId(16)).unwrap().is_playing(), "the effect on the battle's");
+    assert!(a.effects_driver().player(PlayerId(16)).unwrap().is_playing(), "the effect on the battle's");
     // The low-HP music's pitch and tempo are the music's: the theme's.
     a.handle(&[SoundCue::Pinch(true)]);
     a.tick(&mut out);
@@ -304,7 +397,7 @@ fn a_canceled_change_moves_the_music_back_to_the_theme() {
     a.tick(&mut out);
     a.tick(&mut out);
     assert_eq!((music_of(&a, 0), music_of(&a, 1)), (None, Some(SongId(0x16))), "the theme is the music again");
-    assert!(a.driver().player(PlayerId(16)).unwrap().is_playing(), "the effect sounds on");
+    assert!(a.effects_driver().player(PlayerId(16)).unwrap().is_playing(), "the effect sounds on");
     // And the theme is the music: playing it again changes nothing, and a
     // stop taken back starts it again.
     a.handle_actions([CueAction::Play(SoundCue::Music(VIRUS_BATTLE))]);
@@ -351,8 +444,8 @@ fn a_change_of_songs_restarts_the_music() {
     assert_eq!((music_of(&a, 0), music_of(&a, 1)), (None, Some(SongId(0x16))), "the theme at once, on its own driver");
     let theirs = a.driver_of(BankId(1)).unwrap();
     assert_eq!(theirs.player(MUSIC_PLAYER).unwrap().tempo_step(), 150 * 0x11A / 0x100, "the low-HP switch kept on");
-    assert_eq!((theirs.level(MUSIC_PLAYER), theirs.level(PlayerId(16))), (128, 256), "at the host's levels");
-    assert!(a.driver().player(PlayerId(16)).unwrap().is_playing(), "the battle's effect plays on");
+    assert_eq!((theirs.level(MUSIC_PLAYER), a.effects_driver_of(BankId(1)).unwrap().level(PlayerId(16))), (128, 256), "at the host's levels");
+    assert!(a.effects_driver().player(PlayerId(16)).unwrap().is_playing(), "the battle's effect plays on");
     // The game's own again: back on the battle's driver, the theme's bank silent.
     a.set_songs(own.0.clone(), own.1.clone());
     a.tick(&mut out);
@@ -511,7 +604,7 @@ fn sdat_theme_mixes_with_m4a_effects_and_handles_pinch_and_rollback() {
         a.tick(&mut out);
     }
     assert_eq!((a.playing_music_of(BankId(0)), a.playing_music_of(BankId(1))), (None, Some(21)));
-    assert!(a.driver().player(PlayerId(16)).unwrap().is_playing(), "M4A SFX plays alongside SDAT BGM");
+    assert!(a.effects_driver().player(PlayerId(16)).unwrap().is_playing(), "M4A SFX plays alongside SDAT BGM");
     let peak = out.iter().flat_map(|s| *s).map(f32::abs).fold(0.0_f32, f32::max);
     assert!(peak > 0.05 && peak <= 1.0, "audible mixed audio, peak={peak}");
 
@@ -601,7 +694,7 @@ fn wsc_theme_mixes_with_m4a_effects_and_handles_pinch_and_rollback() {
         a.tick(&mut out);
     }
     assert_eq!((a.playing_music_of(BankId(0)), a.playing_music_of(BankId(1))), (None, Some(2)));
-    assert!(a.driver().player(PlayerId(16)).unwrap().is_playing(), "M4A SFX plays alongside WSC BGM");
+    assert!(a.effects_driver().player(PlayerId(16)).unwrap().is_playing(), "M4A SFX plays alongside WSC BGM");
     let peak = out.iter().flat_map(|s| *s).map(f32::abs).fold(0.0_f32, f32::max);
     assert!(peak > 0.05 && peak <= 1.0, "audible mixed audio, peak={peak}");
 
@@ -644,7 +737,7 @@ fn gcn_theme_mixes_with_m4a_effects_and_handles_pinch_and_rollback() {
         a.tick(&mut out);
     }
     assert_eq!((a.playing_music_of(BankId(0)), a.playing_music_of(BankId(1))), (None, Some(16)));
-    assert!(a.driver().player(PlayerId(16)).unwrap().is_playing(), "M4A SFX plays alongside GCN BGM");
+    assert!(a.effects_driver().player(PlayerId(16)).unwrap().is_playing(), "M4A SFX plays alongside GCN BGM");
     let peak = out.iter().flat_map(|s| *s).map(f32::abs).fold(0.0_f32, f32::max);
     assert!(peak > 0.05 && peak <= 1.0, "audible mixed audio, peak={peak}");
 

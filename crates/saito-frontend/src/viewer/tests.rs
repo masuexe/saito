@@ -956,9 +956,9 @@ fn live_audio_follows_real_time_through_soft_pacing() {
     let dt = time_of(1) + Duration::from_nanos(1);
     for fast in [false, true] {
         let mut v = live_viewer(&content, &replay);
-        v.push_ticks(&replay.ticks[..if fast { 260 } else { 65 }]);
-        // Skip the opening music and low-HP cues, then play known test sounds.
-        v.catch_up_step(10, 0);
+        v.push_ticks(&replay.ticks[..if fast { 260 } else { 75 }]);
+        // Skip the opening music, low-HP and intro cues, then play known test sounds.
+        v.catch_up_step(20, 0);
         v.live.buffering = false;
         v.live.target = if fast { LIVE_BUFFER_BASE_TARGET } else { LIVE_BUFFER_MAX_TARGET };
         let mut reference = audio(&content);
@@ -976,7 +976,7 @@ fn live_audio_follows_real_time_through_soft_pacing() {
             let mut actual = Vec::new();
             v.take_samples(&mut actual);
             assert!(actual == expected, "fast={fast}, frame={frame}");
-            if frame == 10 {
+            if frame == 10 || frame == 41 {
                 assert!(actual.iter().any(|s| s[0] != 0.0));
             }
         }
