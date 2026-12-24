@@ -935,11 +935,17 @@ fn action_choices_swap_and_round_trip_all_six_bindings() {
 
 #[test]
 fn shots_follow_each_sides_button_binding() {
+    use saito_battle::collision::{f1, timer};
     let swapped = STARTER_FOLDER_TOML.replace("[right]", "[right]\naction_r = \"buster\"\naction_l = \"charge\"");
     for (key, expected) in [(keys::R, [30, 3]), (keys::L, [3, 30])] {
         let mut b = start_battle(&swapped, 7);
         advance_to_fight(&mut b);
         let targets = [b.player(1).unwrap(), b.player(0).unwrap()];
+        for p in targets {
+            let c = b.objects.get(p).collision.unwrap();
+            b.collision.get_mut(c).f1 |= f1::IMMOBILIZED;
+            b.collision.get_mut(c).status_timers[timer::IMMOBILIZE] = 400;
+        }
         let hp = targets.map(|p| b.objects.get(p).hp);
         let mut damage = [0; 2];
         step(&mut b, key, key);
@@ -2461,6 +2467,7 @@ fn operator_shots_reach_a_stationary_opponent() {
         let mut b = operator_battle(name);
         let enemy = b.player(1).unwrap();
         if matches!(name, "gutsman" | "knightman") {
+            b.real_op_tactics[0].distance = 1;
             b.real_op_tactics[1].distance = 1;
             for _ in 0..32 {
                 step(&mut b, 0, 0);
@@ -3170,6 +3177,7 @@ fn knightman_throws_with_l_and_swings_with_r() {
         let worn = b.objects.get(user).related[1].unwrap();
         let enemy = b.player(1).unwrap();
         if input == keys::R {
+            b.real_op_tactics[0].distance = 1;
             b.real_op_tactics[1].distance = 1;
             for _ in 0..32 {
                 step(&mut b, 0, 0);
@@ -5938,6 +5946,7 @@ fn metalman_fist_holds_moving_flag_throughout_action_and_captures_strike_column(
     use saito_battle::{collision::f1, kinds::player::NaviAction};
 
     let mut b = placed_operator_battle("metalman", 3, 2, 4, 2);
+    b.real_op_tactics[0].distance = 1;
     let p0 = b.player(0).unwrap();
     let p1 = b.player(1).unwrap();
     let a0 = b.player_actor(0).unwrap();
@@ -5964,4 +5973,310 @@ fn metalman_fist_holds_moving_flag_throughout_action_and_captures_strike_column(
     assert!(!dropped_early, "Metal Fist must hold MOVING through the entire action so gusts cannot displace him");
     assert_eq!(exit_t, Some(109));
     assert!(b.objects.get(p1).hp < hp_before, "Metal Fist must strike the captured panel (4,2)");
+}
+
+#[test]
+fn s402_aquaman_and_operators_obey_tactics_distance_without_per_move_overrides() {
+    use saito_battle::kinds::player::NaviAction;
+    // BR4J `Controller3AttackAI` (0x08028254) always aims via `CannonAim` (0x08025528) using the
+    // player's tactics distance (`op-state +0x0E`). None of the 21 Navis override distance per move.
+    // Specifically: AquaMan must NOT force moving to dist=2 (the water ball landing distance).
+    for &(navi, key, expected_action, dist, start_x, enemy_x) in &[
+        ("aquaman", keys::R, "operator/aqua/action", 4u8, 1u8, 5u8),
+        ("aquaman", keys::R, "operator/aqua/action", 3u8, 2u8, 5u8),
+        ("gutsman", keys::R, "operator/hammer/action", 4u8, 1u8, 5u8),
+        ("metalman", keys::L, "operator/fist/action", 4u8, 1u8, 5u8),
+        ("knightman", keys::R, "operator/spin/action", 4u8, 1u8, 5u8),
+        ("numberman", keys::R, "operator/dice/action", 1u8, 3u8, 4u8),
+        ("iceman", keys::R, "operator/ice/action", 1u8, 3u8, 4u8),
+    ] {
+        let mut b = placed_operator_battle(navi, start_x, 2, enemy_x, 2);
+        b.real_op_tactics[0].distance = dist;
+        let p0 = b.player(0).unwrap();
+        let a0 = b.player_actor(0).unwrap();
+
+        let mut fired = false;
+        for t in 0..260 {
+            step(&mut b, if t == 0 { key } else { 0 }, 0);
+            assert_eq!(
+                b.objects.get(p0).panel,
+                saito_content_api::PanelPos { x: start_x, y: 2 },
+                "{navi} (tactics dist={dist}) must stay at CannonAim ({start_x}, 2) instead of overriding distance"
+            );
+            if let NaviAction::Content(aid) = b.actors.get(a0).navi_action {
+                let action_key = b.content.defs.action(aid).key.as_str();
+                assert_eq!(
+                    action_key, expected_action,
+                    "{navi} must enter {expected_action} directly instead of {action_key}"
+                );
+                fired = true;
+                break;
+            }
+        }
+        assert!(fired, "{navi} must release {expected_action} at tactics dist={dist}");
+    }
+}
+
+#[test]
+fn s402_protoman_charged_sword_uses_br4j_state_16_chip_use_positioning() {
+    use saito_battle::kinds::player::NaviAction;
+    use saito_content_api::PanelPos;
+
+    // 1. Face-to-face (`dist = 1`): ProtoMan at (3,2) vs enemy at (4,2) already satisfies LongSwrd
+    //    `two_in_row = { {1, 0}, {2, 0} }` and must slash directly from (3,2) without backing up to (2,2).
+    {
+        let mut b = placed_operator_battle("protoman", 3, 2, 4, 2);
+        b.real_op_tactics[0].distance = 1;
+        let p0 = b.player(0).unwrap();
+        let p1 = b.player(1).unwrap();
+        let a0 = b.player_actor(0).unwrap();
+        let hp_before = b.objects.get(p1).hp;
+
+        let mut slashed = false;
+        for t in 0..120 {
+            step(&mut b, if t == 0 { keys::R } else { 0 }, 0);
+            assert_eq!(
+                b.objects.get(p0).panel,
+                PanelPos { x: 3, y: 2 },
+                "face-to-face ProtoMan must not back up to dist=2 before slashing"
+            );
+            if let NaviAction::Content(aid) = b.actors.get(a0).navi_action {
+                assert_eq!(b.content.defs.action(aid).key, "longswrd/action");
+                slashed = true;
+                break;
+            }
+        }
+        assert!(slashed, "ProtoMan must slash LongSwrd face-to-face");
+        for _ in 0..20 {
+            step(&mut b, 0, 0);
+        }
+        assert_eq!(hp_before - b.objects.get(p1).hp, 80, "ProtoMan LongSwrd deals (2+1)*20+20 = 80");
+        assert_eq!(b.real_op_hud[0].unwrap().stance, 0, "stance clears after LongSwrd executes");
+    }
+
+    // 2. Reachable target (`(1,2)` vs `(5,2)` with tactics dist=4): after 40-tick charge at `(1,2)`,
+    //    State 0x10 (`0x0802842C`) runs `DispatchChipUse(LongSwrd)` and warps directly in ONE move
+    //    from `(1,2)` -> `(3,2)` (Manhattan distance 2, never stepping on `(2,2)`), keeping full charge
+    //    until executing LongSwrd and hitting `(5,2)`.
+    {
+        let mut b = placed_operator_battle("protoman", 1, 2, 5, 2);
+        b.real_op_tactics[0].distance = 4;
+        let p0 = b.player(0).unwrap();
+        let p1 = b.player(1).unwrap();
+        let a0 = b.player_actor(0).unwrap();
+        let hp_before = b.objects.get(p1).hp;
+
+        let mut visited: Vec<PanelPos> = vec![b.objects.get(p0).panel];
+        let mut saw_full_charge_during_warp = false;
+        let mut slashed_at = None;
+        for t in 0..150 {
+            step(&mut b, if t == 0 { keys::R } else { 0 }, 0);
+            let cur = b.objects.get(p0).panel;
+            if *visited.last().unwrap() != cur {
+                visited.push(cur);
+            }
+            if matches!(
+                b.actors.get(a0).navi_action,
+                NaviAction::Engine(saito_battle::kinds::player::EngineAction::Move)
+            ) && b.actors.get(a0).charge_level == 2
+            {
+                saw_full_charge_during_warp = true;
+            }
+            if let NaviAction::Content(aid) = b.actors.get(a0).navi_action {
+                if b.content.defs.action(aid).key == "longswrd/action" {
+                    slashed_at = Some(cur);
+                    break;
+                }
+            }
+        }
+        assert_eq!(
+            visited,
+            vec![PanelPos { x: 1, y: 2 }, PanelPos { x: 3, y: 2 }],
+            "ProtoMan must warp directly from (1,2) to (3,2) in one move without stepping onto (2,2)"
+        );
+        assert!(saw_full_charge_during_warp, "ProtoMan keeps full charge glow during State 16 warp");
+        assert_eq!(slashed_at, Some(PanelPos { x: 3, y: 2 }));
+        for _ in 0..20 {
+            step(&mut b, 0, 0);
+        }
+        assert_eq!(hp_before - b.objects.get(p1).hp, 80);
+    }
+
+    // 3. Unreachable target (`(1,2)` vs `(6,2)` with tactics dist=5): no own panel (cols 1..=3) can
+    //    reach col 6 with `two_in_row`, so State 0x10 wanders randomly across own area 5 times
+    //    (using direct `random_own` moves, not 1-panel stepping) before slashing and clearing stance.
+    {
+        let mut b = placed_operator_battle("protoman", 1, 2, 6, 2);
+        b.real_op_tactics[0].distance = 5;
+        let p0 = b.player(0).unwrap();
+        let a0 = b.player_actor(0).unwrap();
+
+        let mut moves = 0usize;
+        let mut saw_multi_tile_wander = false;
+        let mut prev = b.objects.get(p0).panel;
+        let mut slashed = false;
+        for t in 0..260 {
+            step(&mut b, if t == 0 { keys::R } else { 0 }, 0);
+            let cur = b.objects.get(p0).panel;
+            if cur != prev {
+                let manhattan = cur.x.abs_diff(prev.x) + cur.y.abs_diff(prev.y);
+                if manhattan > 1 {
+                    saw_multi_tile_wander = true;
+                }
+                moves += 1;
+                prev = cur;
+            }
+            if let NaviAction::Content(aid) = b.actors.get(a0).navi_action {
+                if b.content.defs.action(aid).key == "longswrd/action" {
+                    slashed = true;
+                    break;
+                }
+            }
+        }
+        assert_eq!(moves, 5, "ProtoMan State 16 must wander exactly 5 times before forcing slash");
+        assert!(saw_multi_tile_wander, "State 16 fallback wander uses random_own direct moves, not 1-panel steps");
+        assert!(slashed, "ProtoMan must slash LongSwrd after 5 failed State 16 wanders");
+        assert_eq!(b.real_op_hud[0].unwrap().stance, 0);
+    }
+}
+
+#[test]
+fn s402_plantman_releases_charge_when_cannon_aim_is_unreachable() {
+    use saito_battle::{field::PanelType, kinds::player::NaviAction};
+
+    // Place PlantMan at (1,2) vs enemy at (5,1) with tactics dist=3 -> CannonAim = (2,1).
+    // Turn (2,1) into a hole so PlantMan can never stand on CannonAim. Even though PlantMan can
+    // dodge vertically and step back toward (2,1), `attack_stuck` (`op-state +0x4F`) must NOT reset
+    // on `StepTowardPanel` success (BR4J 0x08028320), so PlantMan must release Plant Vine after 6
+    // failed step attempts instead of staying charged forever.
+    let mut b = placed_operator_battle("plantman", 1, 2, 5, 1);
+    b.real_op_tactics[0].distance = 3;
+    b.field.panel_mut(2, 1).unwrap().kind = PanelType(0); // hole
+
+    let p1 = b.player(1).unwrap();
+    let a0 = b.player_actor(0).unwrap();
+    let hp_before = b.objects.get(p1).hp;
+
+    let mut fired = false;
+    for t in 0..320 {
+        step(&mut b, if t == 0 { keys::R } else { 0 }, 0);
+        if let NaviAction::Content(aid) = b.actors.get(a0).navi_action {
+            if b.content.defs.action(aid).key == "operator/plant/action" {
+                fired = true;
+                break;
+            }
+        }
+    }
+    assert!(fired, "PlantMan must release charged Plant Vine even when CannonAim (2,1) is a hole");
+    for _ in 0..80 {
+        step(&mut b, 0, 0);
+    }
+    assert!(b.objects.get(p1).hp < hp_before, "Plant Vine must still hit enemy at (5,1)");
+    assert_eq!(b.real_op_hud[0].unwrap().stance, 0, "stance clears after releasing Plant Vine");
+}
+
+#[test]
+fn s402_lr_activation_snaps_once_to_cannon_aim_matching_br4j_state_0c() {
+    use saito_content_api::PanelPos;
+
+    // BR4J `Controller3PadUpdate` sets `AIData +0x44 |= 0x8000` on R/L activation; State 0 consumes
+    // it and transitions to State 0x0C (`0x080283FA`), snapping directly to `CannonAim` once if not
+    // already there. Subsequent movement in stance uses 1-panel orthogonal steps.
+    let mut b = placed_operator_battle("megaman", 1, 1, 5, 3);
+    b.real_op_tactics[0].distance = 3; // CannonAim = (2, 3)
+    let p0 = b.player(0).unwrap();
+
+    step(&mut b, keys::R, 0);
+    let mut first_dest = None;
+    let start = b.objects.get(p0).panel;
+    for _ in 0..20 {
+        step(&mut b, 0, 0);
+        let cur = b.objects.get(p0).panel;
+        if cur != start {
+            first_dest = Some(cur);
+            break;
+        }
+    }
+    assert_eq!(
+        first_dest,
+        Some(PanelPos { x: 2, y: 3 }),
+        "pressing R while off CannonAim must snap directly to (2,3) in one move (BR4J 0x080283FA)"
+    );
+}
+
+#[test]
+fn s402_target_change_preserves_charge_and_committed_protoman_sword_fires_after_charge_clear() {
+    use saito_battle::kinds::player::{EngineAction, NaviAction};
+
+    // 1. Target-change yield (`0x080280AA`) must preserve accumulated charge rather than clearing it.
+    {
+        let desc = STARTER_FOLDER_TOML
+            .replace("[left]\nnavi = \"megaman\"", "[left]\nnavi = \"protoman\"")
+            .replace("[[round]]", "[[round]]\nstage = \"netbattle-25\"");
+        let mut b = start_battle(&desc, 7);
+        advance_to_fight(&mut b);
+        let boulder = b
+            .objects
+            .in_order()
+            .find(|&r| b.local_kind_key(r) == "boulder")
+            .expect("netbattle-25 starts with boulders");
+        b.real_op_tactics[0].target = Some(boulder);
+        let a0 = b.player_actor(0).unwrap();
+
+        step(&mut b, keys::R, 0);
+        for _ in 0..25 {
+            step(&mut b, 0, 0);
+        }
+        let charge_before = b.actors.get(a0).charge_counter;
+        assert!(charge_before >= 15, "expected accumulated charge before target change (got {charge_before})");
+
+        // Switch target mid-charge (simulating destroyed boulder fallback).
+        b.real_op_tactics[0].target = None;
+        step(&mut b, 0, 0);
+        step(&mut b, 0, 0);
+        let charge_after = b.actors.get(a0).charge_counter;
+        assert!(
+            charge_after >= charge_before,
+            "target-change yield must pause rather than reset charge (before={charge_before}, after={charge_after})"
+        );
+    }
+
+    // 2. ProtoMan State 16 Sub 8 (`0x0802848A`) must still execute LongSwrd if a reactive
+    //    counter cleared charge during positioning without cancelling stance/phase 16.
+    {
+        let mut b = placed_operator_battle("protoman", 1, 2, 5, 2);
+        b.real_op_tactics[0].distance = 4;
+        let a0 = b.player_actor(0).unwrap();
+        let mut cleared_mid_warp = false;
+        let mut slashed = false;
+        let mut slash_tick = None;
+        for t in 0..100 {
+            step(&mut b, if t == 0 { keys::R } else { 0 }, 0);
+            if !cleared_mid_warp
+                && matches!(b.actors.get(a0).navi_action, NaviAction::Engine(EngineAction::Move))
+                && b.actors.get(a0).charge_level == 2
+            {
+                // Simulate reactive counter (`EndAction_Clear603F`) wiping charge mid-State-16.
+                let actor = b.actors.get_mut(a0);
+                actor.charge_counter = 0;
+                actor.charge_source = 0;
+                actor.charge_level = 0;
+                cleared_mid_warp = true;
+            }
+            if let NaviAction::Content(aid) = b.actors.get(a0).navi_action {
+                if b.content.defs.action(aid).key == "longswrd/action" {
+                    slashed = true;
+                    slash_tick = Some(t);
+                    break;
+                }
+            }
+        }
+        assert!(cleared_mid_warp, "should have intercepted ProtoMan mid-State-16 warp");
+        assert!(slashed, "committed ProtoMan State 16 sword must still slash without recharging");
+        assert!(
+            slash_tick.unwrap() < 75,
+            "must execute immediately after arrival rather than recharging 40 ticks (tick={:?})",
+            slash_tick
+        );
+    }
 }
