@@ -26,6 +26,8 @@ fn catalog_with_cannon(right_hp: u16, cannon_ap: u16) -> Catalog {
     rom[0x140000..0x140004].copy_from_slice(&[11, 0, 1, 0x80]);
     for (id, hp, sp, ap, effect, accuracy, defense) in [
         (200, 500, 30, 50, 0x10, 97, 89),
+        (201, 400, 20, 50, 0x08, 79, 95),
+        (203, 550, 40, 60, 0x35, 88, 93),
         (239, right_hp, 50, 30, 0, 70, 75),
         (1, 60, 150, cannon_ap, 0, 85, 0),
         (2, 90, 140, 80, 0, 81, 0),
@@ -893,7 +895,7 @@ fn mirror_preview_keeps_unsupported_decks_on_program_trials() {
 }
 
 #[test]
-fn sword_probes_are_not_generalized_to_custom_battles() {
+fn sword_probes_do_not_enable_two_sword_decks() {
     let cat = catalog(500);
     for id in 36..=38 {
         let deck = Deck::default().replacing(&cat, 1, id).unwrap();
@@ -1847,6 +1849,156 @@ fn inserted_cannon_spends_the_shield_only_on_hit() {
     for decks in [[right, left], [left, right.replacing(&cat, 2, 1).unwrap()]] {
         assert_eq!(
             Battle::preview(&cat, decks, 0, 0).unwrap().state().gauges,
+            None
+        );
+    }
+}
+
+fn advance_events(battle: &mut Battle, count: usize) -> saito_gp_battle::Event {
+    for _ in 1..count {
+        battle.advance().unwrap();
+    }
+    battle.advance().unwrap()
+}
+
+#[test]
+fn roll_heals_on_hits_misses_and_ko() {
+    let cat = catalog(500);
+    let rock = Deck::default();
+    let roll = rock.replacing(&cat, 0, 201).unwrap();
+    let mut battle = Battle::preview(&cat, [rock, roll], 0xe2ea, 0).unwrap();
+    for (turn, outcome, hp, word) in [
+        (1, NaviOutcome::Hit, 450, 0xe82d),
+        (2, NaviOutcome::Miss, 450, 0x2f8f),
+    ] {
+        let shot = battle.advance().unwrap();
+        assert_eq!(shot.after.health.navis[1], 350);
+        let e = battle.advance().unwrap();
+        assert_eq!(
+            e.action,
+            Action::Navi {
+                side: Side::Right,
+                outcome
+            }
+        );
+        assert_eq!(e.after.turn, turn);
+        assert_eq!((e.draws, e.after.word), (4, Some(word)));
+        assert_eq!(e.after.health.navis, [hp, 400]);
+        assert!(e.after.spent[1][0]);
+        assert_eq!(battle.advance().unwrap().action, Action::Restore);
+        assert_eq!(battle.advance().unwrap().action, Action::Selection);
+    }
+    let rock = socket_deck(&cat, 0, 0);
+    let roll = rock.replacing(&cat, 0, 201).unwrap();
+    let mut battle = Battle::preview(&cat, [roll, rock], 0xe2ea, 0).unwrap();
+    let ko = advance_events(&mut battle, 31);
+    assert_eq!(ko.before.health.navis, [50, 20]);
+    assert_eq!(ko.after.health.navis, [100, 0]);
+    assert_eq!((ko.draws, ko.after.word), (5, Some(0xb762)));
+    assert_eq!(battle.advance(), Err(Stop::KnockedOut(Side::Right)));
+}
+
+#[test]
+fn blues_draws_from_the_original_path_even_with_empty_slots() {
+    let cat = catalog(500);
+    let rock = socket_deck(&cat, 0, 0);
+    let blues = rock.replacing(&cat, 0, 203).unwrap();
+    let mut battle = Battle::preview(&cat, [blues, rock], 0x428d, 0).unwrap();
+    for (steps, word, target) in [
+        (5, 0xe669, Some(2)),
+        (7, 0x3c2e, Some(1)),
+        (6, 0x2185, None),
+    ] {
+        let e = advance_events(&mut battle, steps);
+        assert_eq!(
+            e.action,
+            Action::Navi {
+                side: Side::Left,
+                outcome: NaviOutcome::Hit
+            }
+        );
+        assert_eq!((e.draws, e.after.word), (5, Some(word)));
+        assert_eq!(e.before.health.navis[1] - e.after.health.navis[1], 60);
+        let mut expected = e.before.health.programs;
+        if let Some(j) = target {
+            expected[1][j] -= 60;
+        }
+        assert_eq!(e.after.health.programs, expected);
+    }
+}
+
+#[test]
+fn sword_scales_by_turn_and_can_hit_the_middle_position() {
+    let cat = catalog(500);
+    let rock = socket_deck(&cat, 0, 0);
+    let sword = Deck::default().replacing(&cat, 1, 36).unwrap();
+    let mut battle = Battle::preview(&cat, [sword, rock], 0x428d, 0).unwrap();
+    battle.advance().unwrap();
+    let e = battle.advance().unwrap();
+    assert!(matches!(
+        e.action,
+        Action::Program(
+            _,
+            Impact::Hit {
+                slot: 3,
+                before: 150,
+                after: 120
+            }
+        )
+    ));
+    assert_eq!((e.draws, e.after.word), (3, Some(0xf55c)));
+    battle = Battle::preview(&cat, [sword, Deck::default()], 0xe2ea, 0).unwrap();
+    let e = advance_events(&mut battle, 14);
+    assert_eq!(e.after.turn, 4);
+    assert_eq!(
+        (e.before.health.navis[1], e.after.health.navis[1]),
+        (320, 200)
+    );
+}
+
+#[test]
+fn r20_does_not_enable_unmeasured_combinations() {
+    let cat = catalog(500);
+    let rock = Deck::default();
+    let other = rock.replacing(&cat, 0, 239).unwrap();
+    let socket = rock.replacing(&cat, exegp_compat::R, 16).unwrap();
+    let barrier = rock.replacing(&cat, 1, 145).unwrap();
+    let fire = rock.replacing(&cat, 3, 12).unwrap();
+    let sword = rock.replacing(&cat, 1, 36).unwrap();
+    for deck in [
+        rock.replacing(&cat, 0, 201).unwrap(),
+        rock.replacing(&cat, 0, 203).unwrap(),
+        sword,
+    ] {
+        for opponent in [other, socket, barrier, fire, sword] {
+            for decks in [[deck, opponent], [opponent, deck]] {
+                assert_eq!(
+                    Battle::preview(&cat, decks, 0xe2ea, 0)
+                        .unwrap()
+                        .state()
+                        .gauges,
+                    None
+                );
+            }
+        }
+        assert_eq!(
+            Battle::preview(&cat, [deck, rock], 0xe2ea, 1)
+                .unwrap()
+                .state()
+                .gauges,
+            None
+        );
+    }
+    for decks in [
+        [rock, sword],
+        [sword.replacing(&cat, 2, 1).unwrap(), rock],
+        [rock.replacing(&cat, 2, 36).unwrap(), rock],
+    ] {
+        assert_eq!(
+            Battle::preview(&cat, decks, 0xe2ea, 0)
+                .unwrap()
+                .state()
+                .gauges,
             None
         );
     }

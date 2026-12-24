@@ -91,7 +91,6 @@ enum Program {
     Rear,
     All,
     Random,
-    FixedRear,
     Recover,
 }
 

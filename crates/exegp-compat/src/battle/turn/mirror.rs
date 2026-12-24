@@ -35,8 +35,7 @@ fn deck(catalog: &Catalog, ids: [u8; 12], side: Side) -> Result<Deck, Error> {
         })
 }
 
-// The 36–38 probes do not distinguish fixed targets from random hits
-// across seeds. Keep 36 confined to the captured R14 example.
+// Shared by ordinary slots and Slot-In. The R20 sword is ordinary-only.
 fn supported_attack(card: &Chip) -> bool {
     matches!(
         card.program(),
@@ -51,7 +50,7 @@ fn supported_attack(card: &Chip) -> bool {
     ) == (85, 100, 20, 120, 0x805, 75)
 }
 
-// R17 and R18 measure these targets. An effect word alone does
+// R17, R18 and R20 measure these targets. An effect word alone does
 // not establish the behavior of a different Navi.
 pub(super) fn navi_target(card: &Chip) -> Option<Program> {
     match (
@@ -64,6 +63,8 @@ pub(super) fn navi_target(card: &Chip) -> Option<Program> {
         card.defense,
     ) {
         (200, 500, 30, 50, 0x10, 97, 89) => Some(Program::Rear),
+        (201, 400, 20, 50, 0x08, 79, 95) => Some(Program::Navi),
+        (203, 550, 40, 60, 0x35, 88, 93) => Some(Program::Random),
         (210, 450, 160, 20, 0x4021, 82, 88) => Some(Program::All),
         (208, 500, 30, 60, 0x2040, 85, 96)
         | (209, 500, 40, 60, 0x1041, 84, 77)
@@ -95,7 +96,14 @@ impl Turn {
         let mut ids = decks.map(|deck| deck.slots()[0]);
         ids.sort_unstable();
         let barrier = decks.iter().any(|deck| deck.slots()[1..R].contains(&145));
-        let unrestricted = ids == [200; 2] && !barrier;
+        let [left, right] = decks.each_ref().map(Deck::slots);
+        let special_navi = matches!(ids, [200, 201 | 203]);
+        if special_navi && barrier {
+            return Ok(None);
+        }
+        // R20 measured 36 alone in the player's first slot against 200.
+        let sword = *left == [200, 36, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] && right[0] == 200 && !barrier;
+        let unrestricted = ids == [200; 2] && !barrier && !sword;
         // Pair coverage is symmetric. Sorting here leaves the actual sides intact.
         let supported_pair = if barrier {
             matches!(ids, [200, _] | [208, 239])
@@ -112,7 +120,6 @@ impl Turn {
         {
             return Ok(None);
         }
-        let [left, right] = decks.each_ref().map(Deck::slots);
         let mixed = !barrier && left[0] == 200 && matches!(right[0], 210 | 239);
         let opponent_slots = mixed && left[R..] == [0, 0] && measured_sockets(catalog, &right[R..]);
         let player_slots = mixed
@@ -129,14 +136,19 @@ impl Turn {
             return Ok(None);
         }
         let mut has_program = false;
-        for deck in &decks {
+        for (side, deck) in decks.iter().enumerate() {
             for &id in &deck.slots()[1..R] {
                 if id == 0 {
                     continue;
                 }
                 has_program = true;
                 if !catalog.get(id).is_some_and(|card| {
-                    if id == 145 {
+                    if id == 36 {
+                        sword
+                            && side == 0
+                            && (card.hp, card.sp, card.ap, card.effect_word, card.accuracy)
+                                == (150, 30, 30, 0x32, 70)
+                    } else if id == 145 {
                         Self::is_barrier(card) && card.hp == 120
                     } else {
                         supported_attack(card) && (unrestricted || card.element == 0)
@@ -146,8 +158,8 @@ impl Turn {
                 }
             }
         }
-        // The mixed Slot-In controls include two empty ordinary grids.
-        if !has_program && !opponent_slots && !player_slots {
+        // Mixed Slot-In and R20 Navi controls include two empty grids.
+        if !has_program && !opponent_slots && !player_slots && !special_navi {
             return Ok(None);
         }
         let mut turn = Self::for_stage(catalog, decks, seed, 0)?;
