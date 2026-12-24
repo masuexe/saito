@@ -1,7 +1,7 @@
 # Battle Chip GP simulation
 
 `saito-gp-battle` simulates Japanese A89J program battles and the measured
-round 13–19 turn transitions. The host supplies an [immutable catalog and two physical decks](../exegp-compat/README.md).
+round 13–22 turn transitions. The host supplies an [immutable catalog and two physical decks](../exegp-compat/README.md).
 The library runs entirely in Rust and performs no file I/O. It has no window,
 emulator, SRAM or Saito profile dependency.
 
@@ -29,7 +29,8 @@ The editor and custom CLI use `Battle::preview`. On field 0, two catalog
 Navis 200 can exchange charge shots, restore SP and reselect until KO or an
 unsupported socket attack. At least one ordinary slot must be populated. Both decks'
 ordinary sockets (1–9) must contain only empty slots or supported single-hit
-attacks (IDs 1–32, 40–45, 48, 55–57, 66–68, 85, 98–100).
+attacks (IDs 1–32, 40–45, 48, 55–57, 66–68, 85, 98–100). Chip 36 has
+additional restrictions described below.
 
 The following field 0 pairings support either orientation with empty
 R/L sockets and at least one supported neutral ordinary attack.
@@ -126,12 +127,16 @@ show that chip 85 leaves all program HP intact. The empty-socket mirror
 reaches player defeat at frame 13057 with word 4281. Only victory consumes
 an extra draw in the observed endings.
 
-The [R20 sword setup](https://github.com/masuexe/rockmanexe-reverse/blob/abc111b/docs/exegp/notes/round20-swords.md)
-uses 200 against 200 on field 0 with empty R/L. Put 36 alone in player
-slot 1. The opponent can use supported neutral single-hit attacks or an
-empty grid. A hit deals 30 times the turn number.
+Chip 36 works in any ordinary slot on either side for 200 against 200 or
+200 against ProtoMan (203) in either order. Use field 0 and leave R/L
+empty on both sides. Repeated copies can share the grid with supported
+neutral single-hit attacks. Empty slots are allowed. Leave out Barrier,
+elemental attacks and other Navi pairs.
+[A hit](https://github.com/masuexe/rockmanexe-reverse/blob/abc111b/docs/exegp/notes/round20-swords.md)
+deals 30 times the turn number.
 [The third draw](https://github.com/masuexe/rockmanexe-reverse/blob/0fe2553/docs/exegp/notes/round21-swords.md)
-selects one path position for the same damage. For example, at seed `428D` against
+selects one path position for the same damage, counting from the attack
+after any tie draw. For example, put 36 alone in left slot 1. At seed `428D` against
 `[1,0,7,0,0,19,23,0,0]` the first hit damages slot 3, the middle
 position. Chips 37 and 38 remain outside continuous preview.
 
@@ -264,3 +269,33 @@ It checks 26 Navi fights (824 records) and eight natural chip 36 fights
 preview limit. At that limit it checks that the battle stops before
 the result draw. The other 24 sword captures exercise unsupported chips
 or alter starting HP and are excluded from the replay counts.
+
+### Compare new openings with mGBA
+
+The [R22 cases](tests/fixtures/exegp-r22.json) contain 36 openings. Each
+entry has a unique `id`, a four-digit hexadecimal `seed` and two arrays
+(`left`, `right`). Each array starts with the Navi ID followed by slots
+1 through 9. Use 0 for empty slots. Field 0 and empty R/L are fixed.
+The regular synthetic-catalog test checks all 18 sword positions, equal
+SP, a ProtoMan follow-up and the total of 870 records including selections.
+
+For a full comparison on Linux, set `SAITO_EXEGP_ROM` to the original
+Japanese A89J image and `SAITO_EXEGP_TEST_SAVE` to the disposable R17 test
+save. The [R20 recorder](https://github.com/masuexe/rockmanexe-reverse/blob/0fe2553/scripts/exegp_round20_navis.py)
+requires libmgba 0.10.2 and a sibling `rockmanexe-reverse` checkout.
+Pass `--reverse PATH` to override `ROCKMANEXE_REVERSE_DIR`. From the
+workspace root, run the following commands.
+
+```sh
+python3 tools/exegp_compare.py --cases crates/saito-gp-battle/tests/fixtures/exegp-r22.json --out target/r22.json
+python3 tools/exegp_compare.py --replay target/r22.json
+```
+
+The recorder uses fresh temporary copies of both inputs for each fight.
+Omit `--out` for a temporary capture. Existing files are never overwritten.
+Replay requires only the Japanese image and captured JSON in addition to
+Python and the Rust toolchain. Rust starts from the catalog, decks and seed.
+It checks the opening records, selected paths, actors, HP and SP changes,
+gauges, random words and draw counts through KO or the turn-ten preview
+limit. Targets identify slots whose HP changed. A hit on an empty or
+destroyed slot leaves no target in this recording format.

@@ -895,9 +895,9 @@ fn mirror_preview_keeps_unsupported_decks_on_program_trials() {
 }
 
 #[test]
-fn sword_probes_do_not_enable_two_sword_decks() {
+fn muramasa_and_variable_sword_mirrors_remain_unverified() {
     let cat = catalog(500);
-    for id in 36..=38 {
+    for id in 37..=38 {
         let deck = Deck::default().replacing(&cat, 1, id).unwrap();
         for seed in [0xe2ea, 0x9b21] {
             let mut b = Battle::preview(&cat, [deck; 2], seed, 0).unwrap();
@@ -1341,8 +1341,7 @@ fn r15_gate_uses_opponent_tags_before_checking_hp_or_sp() {
 fn r15_blind_openings_trigger_immediately_after_third_selection() {
     let cat = catalog(500);
     let mut decks = *Battle::mirror(&cat, 0xe2ea).unwrap().decks();
-    // None of the three player paths uses slot 5. Remove the example-only
-    // chip 36 so these seeds run through the ordinary custom preview.
+    // None of these paths uses slot 5. Keep chip 36 out of Slot-In previews.
     decks[0] = decks[0].replacing(&cat, 5, 0).unwrap();
     for (seed, before, after, gauge, slot, actions) in [
         (0xc0de, 0x0920, 0x995c, 65, Socket::L, 15),
@@ -1957,20 +1956,103 @@ fn sword_scales_by_turn_and_can_hit_the_middle_position() {
 }
 
 #[test]
-fn r20_does_not_enable_unmeasured_combinations() {
+fn r22_sword_and_blues_previews_cover_both_grids() {
+    let cat = catalog(500);
+    let cases: Vec<serde_json::Value> =
+        serde_json::from_str(include_str!("fixtures/exegp-r22.json")).unwrap();
+    let mut slots = [[false; 9]; 2];
+    let mut records = 0;
+    for case in &cases {
+        let decks = ["left", "right"].map(|side| {
+            let ids: [u8; 10] = serde_json::from_value(case[side].clone()).unwrap();
+            ids.into_iter()
+                .enumerate()
+                .fold(Deck::default(), |deck, (slot, id)| {
+                    deck.replacing(&cat, slot, id).unwrap()
+                })
+        });
+        let seed = u16::from_str_radix(case["seed"].as_str().unwrap(), 16).unwrap();
+        let mut battle = Battle::preview(&cat, decks, seed, 0).unwrap();
+        let name = case["id"].as_str().unwrap();
+        assert_eq!(battle.state().gauges, Some([0, 0]), "{name}");
+        records += 1; // Opening selection
+        for step in 1..=100 {
+            let event = match battle.advance() {
+                Ok(e) => e,
+                Err(Stop::KnockedOut(_)) => break,
+                Err(err) => panic!("{name} step {step}: {err:?}"),
+            };
+            records += 1;
+            if let Action::Program(a, _) = event.action
+                && a.chip == 36
+            {
+                slots[a.side as usize][a.slot - 1] = true;
+            }
+            match (name, step) {
+                ("mirrors-6209", 1 | 2) => {
+                    // Equal speed costs one extra draw only for the first attack.
+                    let (side, draws, word, slot) = if step == 1 {
+                        (Side::Left, 4, 0xc5aa, 3)
+                    } else {
+                        (Side::Right, 3, 0x0ddc, 6)
+                    };
+                    assert!(
+                        matches!(event.action, Action::Program(a, Impact::Hit {slot: target, ..})
+                        if a.side == side && a.slot == 1 && target == slot)
+                    );
+                    assert_eq!((event.draws, event.after.word), (draws, Some(word)));
+                }
+                ("sword-right-9", 6) => {
+                    assert!(
+                        matches!(event.action, Action::Program(a, Impact::Hit { slot: 7, before: 30, after: 0 })
+                        if a.side == Side::Right && a.slot == 9 && a.chip == 36)
+                    );
+                    assert_eq!((event.draws, event.after.word), (3, Some(0x99b9)));
+                }
+                ("blues-1-0-6209", 7) => {
+                    assert_eq!(
+                        event.action,
+                        Action::Navi {
+                            side: Side::Right,
+                            outcome: NaviOutcome::Hit
+                        }
+                    );
+                    assert!(event.before.spent[0][6]);
+                    assert_eq!(event.after.paths[0][2], 6);
+                    assert_eq!(event.before.health.programs[0][2], 110);
+                    assert_eq!(event.after.health.programs[0][2], 50);
+                    assert_eq!((event.draws, event.after.word), (5, Some(0x2819)));
+                }
+                _ => {}
+            }
+        }
+        assert!(battle.state().health.navis.contains(&0), "{name}");
+    }
+    assert_eq!(slots, [[true; 9]; 2]);
+    assert_eq!((cases.len(), records), (36, 870));
+}
+
+#[test]
+fn special_previews_reject_unmeasured_combinations() {
     let cat = catalog(500);
     let rock = Deck::default();
     let other = rock.replacing(&cat, 0, 239).unwrap();
     let socket = rock.replacing(&cat, exegp_compat::R, 16).unwrap();
     let barrier = rock.replacing(&cat, 1, 145).unwrap();
     let fire = rock.replacing(&cat, 3, 12).unwrap();
+    let roll = rock.replacing(&cat, 0, 201).unwrap();
+    let blues = rock.replacing(&cat, 0, 203).unwrap();
     let sword = rock.replacing(&cat, 1, 36).unwrap();
-    for deck in [
-        rock.replacing(&cat, 0, 201).unwrap(),
-        rock.replacing(&cat, 0, 203).unwrap(),
-        sword,
-    ] {
-        for opponent in [other, socket, barrier, fire, sword] {
+    let mixed = blues.replacing(&cat, 9, 36).unwrap();
+    for deck in [roll, blues, sword, mixed] {
+        for opponent in [
+            other,
+            socket,
+            barrier,
+            fire,
+            roll,
+            rock.replacing(&cat, exegp_compat::L, 1).unwrap(),
+        ] {
             for decks in [[deck, opponent], [opponent, deck]] {
                 assert_eq!(
                     Battle::preview(&cat, decks, 0xe2ea, 0)
@@ -1989,13 +2071,10 @@ fn r20_does_not_enable_unmeasured_combinations() {
             None
         );
     }
-    for decks in [
-        [rock, sword],
-        [sword.replacing(&cat, 2, 1).unwrap(), rock],
-        [rock.replacing(&cat, 2, 36).unwrap(), rock],
-    ] {
+    for id in [12, 37, 38, 145] {
+        let deck = sword.replacing(&cat, 2, id).unwrap();
         assert_eq!(
-            Battle::preview(&cat, decks, 0xe2ea, 0)
+            Battle::preview(&cat, [deck, rock], 0xe2ea, 0)
                 .unwrap()
                 .state()
                 .gauges,
