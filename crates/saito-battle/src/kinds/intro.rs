@@ -123,9 +123,21 @@ fn rng1_step(state: &mut u32) -> u32 {
     next
 }
 
-/// Precomputed deterministic scanline schedule for a given visual `seed`:
-/// for each scanline `y` in `40..152`, `(spawn_tick_0based, width_px, right_to_left)`.
-pub type ScanlineSchedule = [(u16, i32, bool); SCANLINE_COUNT];
+/// Precomputed deterministic scanline schedule for a given visual `seed`
+/// covering original-screen rows `[y_min, y_max)`:
+/// each entry is `(spawn_tick_0based, width_px, right_to_left)`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ScanlineSchedule {
+    pub y_min: i32,
+    pub rows: Vec<(u16, i32, bool)>,
+}
+
+impl ScanlineSchedule {
+    #[inline]
+    pub fn y_max(&self) -> i32 {
+        self.y_min + self.rows.len() as i32
+    }
+}
 
 impl TournamentIntro {
     pub const fn new(seed: u32) -> Self {
@@ -198,27 +210,48 @@ impl TournamentIntro {
     }
 
     /// Build the deterministic per-scanline sweep schedule from `self.seed`
-    /// matching `B4WE 0x080E1BA4` (112-swap shuffle via `RNG1`) and
-    /// `0x080E1CA8..0x080E1CDC` (pairs of width 120 & 40 with random L/R direction).
+    /// for the original EXE4 scanline band (`40..152`), matching `B4WE 0x080E1BA4`
+    /// (112-swap shuffle via `RNG1`) and `0x080E1CA8..0x080E1CDC` (pairs of width
+    /// 120 & 40 with random L/R direction).
     pub fn scanline_schedule(&self) -> ScanlineSchedule {
+        self.scanline_schedule_for_range(SCANLINE_Y_MIN as i32, SCANLINE_Y_MAX as i32)
+    }
+
+    /// Build the deterministic per-scanline sweep schedule covering at least
+    /// `40..152`, expanded to `[y_min, y_max)` when tall Navis (e.g. EXE4.5
+    /// top-row starters) extend above `y = 40` or below `y = 152`.
+    ///
+    /// When `[y_min, y_max)` stays within `40..152`, this produces the exact
+    /// original 112-row schedule. When expanded, extra rows are paced evenly
+    /// across the same 56 spawn ticks so [`SCANLINE_TICKS`] stays unchanged.
+    pub fn scanline_schedule_for_range(&self, y_min: i32, y_max: i32) -> ScanlineSchedule {
+        let y_min = y_min.min(SCANLINE_Y_MIN as i32);
+        let y_max = y_max.max(SCANLINE_Y_MAX as i32);
+        let count = (y_max - y_min).max(0) as usize;
+
         let mut rng = self.seed;
-        let mut order: [u8; SCANLINE_COUNT] = core::array::from_fn(|i| i as u8);
-        for _ in 0..SCANLINE_COUNT {
-            let a = ((rng1_step(&mut rng) & 0x7FFF_FFFF) as usize) % SCANLINE_COUNT;
-            let b = ((rng1_step(&mut rng) & 0x7FFF_FFFF) as usize) % SCANLINE_COUNT;
+        let mut order: Vec<usize> = (0..count).collect();
+        for _ in 0..count {
+            let a = ((rng1_step(&mut rng) & 0x7FFF_FFFF) as usize) % count;
+            let b = ((rng1_step(&mut rng) & 0x7FFF_FFFF) as usize) % count;
             order.swap(a, b);
         }
-        let mut schedule: ScanlineSchedule = [(0, BAR_WIDTH_WIDE, false); SCANLINE_COUNT];
-        for pair in 0..(SCANLINE_COUNT / 2) {
+        let mut rows = vec![(0u16, BAR_WIDTH_WIDE, false); count];
+        let base_pairs = SCANLINE_COUNT / 2;
+        let total_pairs = count.div_ceil(2);
+        for pair in 0..total_pairs {
+            let spawn_tick = ((pair * base_pairs) / total_pairs) as u16;
             let dir_a = (rng1_step(&mut rng) & 0x8000) != 0;
-            let row_a = order[pair * 2] as usize;
-            schedule[row_a] = (pair as u16, BAR_WIDTH_WIDE, dir_a);
+            let row_a = order[pair * 2];
+            rows[row_a] = (spawn_tick, BAR_WIDTH_WIDE, dir_a);
 
-            let dir_b = (rng1_step(&mut rng) & 0x8000) != 0;
-            let row_b = order[pair * 2 + 1] as usize;
-            schedule[row_b] = (pair as u16, BAR_WIDTH_NARROW, dir_b);
+            if pair * 2 + 1 < count {
+                let dir_b = (rng1_step(&mut rng) & 0x8000) != 0;
+                let row_b = order[pair * 2 + 1];
+                rows[row_b] = (spawn_tick, BAR_WIDTH_NARROW, dir_b);
+            }
         }
-        schedule
+        ScanlineSchedule { y_min, rows }
     }
 
     /// Compute the HBlank window state for original-screen row `orig_y` on a frame
@@ -230,10 +263,10 @@ impl TournamentIntro {
         if !matches!(self.phase, TournamentPhase::Scanlines) {
             return ScanlineWindow::Revealed;
         }
-        if orig_y < SCANLINE_Y_MIN as i32 || orig_y >= SCANLINE_Y_MAX as i32 {
+        if orig_y < schedule.y_min || orig_y >= schedule.y_max() {
             return ScanlineWindow::Hidden;
         }
-        let (spawn_pair, base_width, right_to_left) = schedule[(orig_y as usize) - SCANLINE_Y_MIN];
+        let (spawn_pair, base_width, right_to_left) = schedule.rows[(orig_y - schedule.y_min) as usize];
         if self.tick <= spawn_pair {
             return ScanlineWindow::Hidden;
         }
@@ -660,6 +693,45 @@ mod tests {
                 tourney_rem, normal_rem,
                 "tournament intro must match normal EXE5 opening Invis remaining ticks with 0-tick delta (variant {bug_variant})"
             );
+        }
+    }
+
+    #[test]
+    fn tournament_intro_scanline_schedule_expands_for_tall_top_row_navis() {
+        let mut ti = TournamentIntro::new(0xDEAD_BEEF);
+        ti.phase = TournamentPhase::Scanlines;
+        ti.tick = SCANLINE_TICKS;
+
+        // Default range preserves the exact original 112-row band (40..152).
+        let base = ti.scanline_schedule();
+        assert_eq!(base.y_min, SCANLINE_Y_MIN as i32);
+        assert_eq!(base.y_max(), SCANLINE_Y_MAX as i32);
+        assert_eq!(base.rows.len(), SCANLINE_COUNT);
+        assert_eq!(ti.scanline_window(&base, 39, 240), ScanlineWindow::Hidden);
+        assert_eq!(ti.scanline_window(&base, 152, 240), ScanlineWindow::Hidden);
+
+        // Expanded range (including odd row count, e.g. tall top-row EXE4.5 Navi
+        // reaching y=17 and an extra bottom row y=154) sweeps every row within
+        // the original SCANLINE_TICKS budget without leaving any row hidden.
+        for (y_min, y_max) in [(17, 152), (16, 155), (-4, 152)] {
+            let expanded = ti.scanline_schedule_for_range(y_min, y_max);
+            assert_eq!(expanded.y_min, y_min);
+            assert_eq!(expanded.y_max(), y_max);
+            assert_eq!(expanded.rows.len(), (y_max - y_min) as usize);
+            assert_eq!(ti.scanline_window(&expanded, y_min - 1, 240), ScanlineWindow::Hidden);
+            assert_eq!(ti.scanline_window(&expanded, y_max, 240), ScanlineWindow::Hidden);
+            for y in y_min..y_max {
+                let (spawn_tick, _, _) = expanded.rows[(y - y_min) as usize];
+                assert!(
+                    spawn_tick < SCANLINE_TICKS,
+                    "row {y} spawn tick {spawn_tick} must precede SCANLINE_TICKS"
+                );
+                assert_ne!(
+                    ti.scanline_window(&expanded, y, 240),
+                    ScanlineWindow::Hidden,
+                    "row {y} must be swept/revealed by end of Scanlines phase"
+                );
+            }
         }
     }
 }

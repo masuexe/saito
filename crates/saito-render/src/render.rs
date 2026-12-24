@@ -1596,11 +1596,39 @@ fn apply_tournament_overlay(
     size: compose::Size,
     pixels: &mut [u16],
 ) {
-    use saito_battle::kinds::intro::{GRID_H_ROWS, GRID_V_COLS, ScanlineWindow, TournamentPhase};
+    use saito_battle::kinds::intro::{
+        GRID_H_ROWS, GRID_V_COLS, SCANLINE_Y_MAX, SCANLINE_Y_MIN, ScanlineWindow, TournamentPhase,
+    };
 
     let (ox, oy) = size.origin(compose::Anchor::CENTER);
     let w = size.width as i32;
     let h = size.height as i32;
+
+    // Measure hologram sprite vertical bounds before drawing the wireframe grid
+    // (whose bottom line sits at `orig_y = 152 == SCANLINE_Y_MAX`). Tall Navis
+    // starting on the top row (e.g. EXE4.5) can extend above `orig_y = 40`;
+    // expand the scanline band only as far as needed so standard battles stay
+    // on the exact original `40..152` range.
+    let mut scanline_y_min = SCANLINE_Y_MIN as i32;
+    let mut scanline_y_max = SCANLINE_Y_MAX as i32;
+    if ti.phase == TournamentPhase::Scanlines {
+        let top_limit = (oy + SCANLINE_Y_MIN as i32).clamp(0, h) as usize;
+        for fy in 0..top_limit {
+            let row = &pixels[fy * size.width..(fy + 1) * size.width];
+            if row.iter().any(|&px| px != 0x0000) {
+                scanline_y_min = fy as i32 - oy;
+                break;
+            }
+        }
+        let bottom_start = (oy + SCANLINE_Y_MAX as i32).clamp(0, h) as usize;
+        for fy in (bottom_start..size.height).rev() {
+            let row = &pixels[fy * size.width..(fy + 1) * size.width];
+            if row.iter().any(|&px| px != 0x0000) {
+                scanline_y_max = fy as i32 - oy + 1;
+                break;
+            }
+        }
+    }
 
     // 1. Wireframe hologram grid (`BG3`, priority 0): 5 horizontal panel rows
     //    spanning the viewport width + 5 vertical panel column dividers.
@@ -1646,19 +1674,26 @@ fn apply_tournament_overlay(
     }
 
     // 2. HBlank scanline laser bar & reveal mask (`WIN0`/`WIN1`/`WINOUT`).
-    if matches!(ti.phase, TournamentPhase::FadeIn | TournamentPhase::Scanlines) {
-        let schedule = match *cache {
-            Some((seed, sched)) if seed == ti.seed => sched,
-            _ => {
-                let sched = ti.scanline_schedule();
-                *cache = Some((ti.seed, sched));
+    if ti.phase == TournamentPhase::FadeIn {
+        pixels.fill(0x0000);
+    } else if ti.phase == TournamentPhase::Scanlines {
+        let schedule = match cache.as_ref() {
+            Some((seed, sched))
+                if *seed == ti.seed
+                    && sched.y_min == scanline_y_min
+                    && sched.y_max() == scanline_y_max =>
+            {
                 sched
+            }
+            _ => {
+                let sched = ti.scanline_schedule_for_range(scanline_y_min, scanline_y_max);
+                &cache.insert((ti.seed, sched)).1
             }
         };
         for fy in 0..size.height {
             let orig_y = fy as i32 - oy;
             let row = &mut pixels[fy * size.width..(fy + 1) * size.width];
-            match ti.scanline_window(&schedule, orig_y, w) {
+            match ti.scanline_window(schedule, orig_y, w) {
                 ScanlineWindow::Hidden => row.fill(0x0000),
                 ScanlineWindow::Revealed => {}
                 ScanlineWindow::Sweeping { bar_start, bar_end, revealed_start, revealed_end } => {
@@ -2877,6 +2912,54 @@ mod tests {
         for &(x, _, _) in &GRID_V_COLS {
             assert_eq!(f_grid_custom.pixels[100 * 240 + x as usize], custom_bgr, "vertical col {x} uses custom color");
         }
+    }
+
+    #[test]
+    fn tournament_intro_scanlines_cover_tall_top_row_sprites_without_clipping() {
+        use saito_battle::kinds::intro::{
+            SCANLINE_TICKS, SCANLINE_Y_MAX, SCANLINE_Y_MIN, TournamentIntro, TournamentPhase,
+        };
+
+        let size = compose::Size { width: 240, height: 160 };
+        let mut cache = None;
+
+        // 1. Standard sprite within 40..152 keeps the exact original 40..152 band
+        //    (the y=152 bottom grid line must NOT expand y_max to 153).
+        let mut std_pixels = vec![0x0000u16; size.width * size.height];
+        std_pixels[80 * size.width + 60] = TOURNAMENT_GREEN;
+        let ti_std = TournamentIntro { phase: TournamentPhase::Scanlines, tick: 25, bg_fade: 0x100, seed: 77 };
+        apply_tournament_overlay(&mut cache, ti_std, TOURNAMENT_GREEN, size, &mut std_pixels);
+        let (_, sched) = cache.as_ref().expect("schedule cached");
+        assert_eq!(sched.y_min, SCANLINE_Y_MIN as i32);
+        assert_eq!(sched.y_max(), SCANLINE_Y_MAX as i32);
+
+        // 2. Tall top-row Navi extending to orig_y = 16 (< 40) expands y_min to 16,
+        //    sweeps and reveals y = 16 during Scanlines, and keeps y = 15 pure black.
+        let mut saw_laser_on_16 = false;
+        let mut saw_revealed_sprite_on_16 = false;
+        for tick in 1..=SCANLINE_TICKS {
+            let mut pixels = vec![0x0000u16; size.width * size.height];
+            pixels[16 * size.width + 60] = TOURNAMENT_GREEN;
+            let ti = TournamentIntro { phase: TournamentPhase::Scanlines, tick, bg_fade: 0x100, seed: 77 };
+            apply_tournament_overlay(&mut cache, ti, TOURNAMENT_GREEN, size, &mut pixels);
+
+            let (_, sched) = cache.as_ref().expect("expanded schedule cached");
+            assert_eq!(sched.y_min, 16);
+            assert_eq!(sched.y_max(), SCANLINE_Y_MAX as i32);
+            assert!(
+                pixels[15 * size.width..16 * size.width].iter().all(|&p| p == 0x0000),
+                "row above tall sprite head stays black on tick {tick}"
+            );
+            let row16 = &pixels[16 * size.width..17 * size.width];
+            if row16.iter().filter(|&&p| p == TOURNAMENT_GREEN).count() > 1 {
+                saw_laser_on_16 = true;
+            }
+            if row16[60] == TOURNAMENT_GREEN && row16.iter().filter(|&&p| p == TOURNAMENT_GREEN).count() == 1 {
+                saw_revealed_sprite_on_16 = true;
+            }
+        }
+        assert!(saw_laser_on_16, "row 16 must be swept by a scanline laser bar");
+        assert!(saw_revealed_sprite_on_16, "tall sprite pixel at row 16 must be revealed during Scanlines");
     }
 
     #[test]
