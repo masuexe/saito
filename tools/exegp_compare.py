@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -43,6 +44,27 @@ def specs(path):
                    left=deck(case["left"]), right=deck(case["right"]))
 
 
+def capture_battle(task):
+    # Read the result byte before releasing this battle's private core.
+    import exegp_round20_navis as mgba
+
+    rom, save, case = task
+    mgba.dyn._quiet_stdout()
+    with tempfile.TemporaryDirectory() as folder:
+        image = shutil.copyfile(rom, Path(folder) / "test.gba")
+        fixture = shutil.copyfile(save, Path(folder) / "test.sav")
+        core = mgba.dyn.Core(str(image), str(fixture))
+        mgba.opening(core, case["seed"])
+        left, right = (mgba.side(*case[k]) for k in ("left", "right"))
+        mgba.install(core, image.read_bytes(), left, right)
+        # Shield-heavy turn-ten battles can exceed the R20 limit of 29,000 frames.
+        row = mgba.capture(core, case["seed"], limit=55001)
+        row.update(id=case["id"], group=case["group"], left=left, right=right)
+        if row["events"][-1]["actor"] is None:
+            row["result"] = core.r8(mgba.BLOCK + 4)
+        return row
+
+
 def capture(args, path):
     if not args.save or not args.save.is_file():
         raise ValueError("set --save or SAITO_EXEGP_TEST_SAVE to the R17 test fixture")
@@ -51,15 +73,12 @@ def capture(args, path):
         raise ValueError(f"missing R20 capture script under {scripts}")
     sys.dont_write_bytecode = True
     sys.path.insert(0, str(scripts))
-    import exegp_round20_navis as mgba
-
-    # The upstream harness copies both inputs into a fresh directory per battle.
     tasks = [(args.rom, args.save, case) for case in specs(args.cases)]
     with ProcessPoolExecutor(max_workers=args.workers) as pool:
-        rows = list(pool.map(mgba.run, tasks))
+        rows = list(pool.map(capture_battle, tasks))
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("x") as output:
-        json.dump(dict(schema="exegp-preview-1", rom="A89J", field=0, runs=rows),
+        json.dump(dict(schema="exegp-preview-2", rom="A89J", field=0, runs=rows),
                   output, separators=(",", ":"))
     print(f"Captured {len(rows)} battles in {path}", flush=True)
 

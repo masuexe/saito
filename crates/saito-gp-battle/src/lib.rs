@@ -14,7 +14,10 @@ pub use exegp_compat::{
     Catalog, Deck,
     battle::{
         Error, Side,
-        turn::{Attempt, Impact, PredictionError, SlotOutcome, Socket, TurnError},
+        turn::{
+            Attempt, Decision, DecisionReason, Impact, PredictionError, SlotOutcome, Socket,
+            TurnError,
+        },
     },
 };
 
@@ -67,10 +70,8 @@ pub enum Stop {
         chip: u8,
     },
     SelectionLimit,
-    /// Reached the last turn without KO. The result phase is unverified.
-    PreviewLimit {
-        turns: u32,
-    },
+    /// The last event settled turn ten without a KO.
+    Decided(Decision),
     Transition(TurnError),
     FieldSettled,
     MissingWord {

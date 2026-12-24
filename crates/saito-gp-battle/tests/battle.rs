@@ -1,6 +1,6 @@
 use saito_gp_battle::{
-    Action, Battle, Catalog, Deck, Error, Health, Impact, NaviOutcome, PredictionError, Side,
-    SlotOutcome, Socket, Stop, TurnError,
+    Action, Battle, Catalog, Decision, DecisionReason, Deck, Error, Health, Impact, NaviOutcome,
+    PredictionError, Side, SlotOutcome, Socket, Stop, TurnError,
 };
 
 fn decks() -> [Deck; 2] {
@@ -1106,14 +1106,18 @@ fn inserted_attack_can_damage_selected_chips_or_end_a_mixed_fight() {
 }
 
 #[test]
-fn perpetual_barriers_stop_before_the_turn_ten_result_draws() {
+fn perpetual_barriers_reach_a_single_turn_ten_lottery() {
     let cat = catalog(500);
     let deck = Deck::default()
         .replacing(&cat, 1, 145)
         .unwrap()
         .replacing(&cat, 2, 145)
         .unwrap();
-    for (seed, word) in [(0xe2ea, 0xde34), (0x1b7c, 0xcffe), (0xc4d9, 0x77a9)] {
+    for (seed, word, after, winner) in [
+        (0xe2ea, 0xde34, 0x664c, Side::Left),
+        (0x1b7c, 0xcffe, 0x030a, Side::Left),
+        (0xc4d9, 0x77a9, 0x66b9, Side::Right),
+    ] {
         let mut battle = Battle::preview(&cat, [deck; 2], seed, 0).unwrap();
         for turn in 1..=10 {
             if turn > 1 {
@@ -1130,15 +1134,107 @@ fn perpetual_barriers_stop_before_the_turn_ten_result_draws() {
         assert_eq!(last.health.navis, [500; 2]);
         assert_eq!(last.word, Some(word));
         assert!(last.spent.iter().all(|side| side[0]));
+        let decision = Decision {
+            winner,
+            reason: DecisionReason::Lottery,
+        };
+        let mut replay = battle.clone();
+        let e = battle.advance().unwrap();
+        assert_eq!(replay.advance(), Ok(e));
+        assert_eq!(e.action, Action::Decision(decision));
+        assert_eq!((e.draws, e.after.word), (2, Some(after)));
+        assert_eq!(e.after.spent, [[false; 12]; 2]);
+        assert_eq!(e.after.gauges, last.gauges);
         for _ in 0..2 {
-            assert_eq!(battle.advance(), Err(Stop::PreviewLimit { turns: 10 }));
-            assert_eq!(battle.state(), last);
+            assert_eq!(battle.advance(), Err(Stop::Decided(decision)));
+            assert_eq!(battle.state(), e.after);
         }
     }
 }
 
 #[test]
-fn last_turn_ko_takes_precedence_over_the_preview_limit() {
+fn turn_api_cannot_reroll_a_decision_or_select_turn_eleven() {
+    let cat = catalog(500);
+    let deck = Deck::default().replacing(&cat, 0, 239).unwrap();
+    let mut turn = exegp_compat::battle::turn::Turn::neutral_preview(&cat, [deck; 2], 0x1b7c)
+        .unwrap()
+        .unwrap();
+    for number in 1..=10 {
+        if number > 1 {
+            turn = turn.reselect().unwrap();
+        }
+        let (first, side, _, _) = turn.mirror_navi([false; 2]).unwrap();
+        let mut spent = [false; 2];
+        spent[side as usize] = true;
+        turn = first.mirror_navi(spent).unwrap().0;
+        assert!(turn.mirror_decision().is_err());
+        turn = turn.settle_field().unwrap();
+        if number < 10 {
+            assert!(turn.mirror_decision().is_err());
+        }
+    }
+    assert!(turn.reselect().is_err());
+    assert_eq!(
+        turn.mirror_decision().unwrap().reason,
+        DecisionReason::Lottery
+    );
+    assert!(turn.mirror_decision().is_err());
+    assert!(turn.reselect().is_err());
+    assert_eq!(turn.word(), Some(0xf17b));
+}
+
+#[test]
+fn time_up_uses_all_slots_then_hp_loss_then_lottery() {
+    use DecisionReason::{Destroyed, HpLost, Lottery};
+    use Side::{Left, Right};
+    let cat = catalog(500);
+    let cases: Vec<serde_json::Value> =
+        serde_json::from_str(include_str!("fixtures/exegp-r23.json")).unwrap();
+    let mut records = cases.len();
+    for case in &cases {
+        let mut battle = fixture_opening(&cat, case);
+        let name = case["id"].as_str().unwrap();
+        let (winner, reason, draws, word) = match name {
+            "hp-left" => (Left, HpLost([240, 270]), 1, 0x704d),
+            "hp-right" => (Right, HpLost([300, 270]), 1, 0x4d5a),
+            "lottery-right" => (Right, Lottery, 2, 0xf17b),
+            "lottery-left" => (Left, Lottery, 2, 0x664c),
+            "broken-left" => (Right, Destroyed([1, 0]), 1, 0xe9e3),
+            "broken-right" => (Left, Destroyed([0, 1]), 1, 0x9f09),
+            "expiry-hp" => (Left, HpLost([0, 150]), 0, 0x5519),
+            "expiry-lottery" => (Left, Lottery, 1, 0x38ac),
+            _ => panic!("unexpected R23 opening {name}"),
+        };
+        let e = (0..100)
+            .map(|_| {
+                records += 1;
+                battle.advance().unwrap()
+            })
+            .find(|e| matches!(e.action, Action::Decision(_)))
+            .unwrap();
+        let decision = Decision { winner, reason };
+        assert_eq!(e.action, Action::Decision(decision), "{name}");
+        assert_eq!(
+            (e.after.turn, e.draws, e.after.word),
+            (10, draws, Some(word)),
+            "{name}"
+        );
+        if name == "broken-left" {
+            // Roll is at full HP, but lost chip 4 outside the final path.
+            assert_eq!(e.after.health.navis, [400, 450]);
+            assert!(!e.before.paths[0].contains(&9));
+        }
+        if name == "broken-right" {
+            assert!(!e.before.paths[1].contains(&2));
+        }
+        assert_eq!(battle.advance(), Err(Stop::Decided(decision)));
+        assert_eq!(battle.state(), e.after);
+    }
+    assert_eq!((cases.len(), records), (8, 407));
+}
+
+#[test]
+fn last_turn_ko_takes_precedence_over_the_decision() {
     let cat = catalog(500);
     let left = Deck::default().replacing(&cat, 1, 145).unwrap();
     let right = Deck::default().replacing(&cat, 0, 239).unwrap();
@@ -1928,15 +2024,23 @@ fn roll_heals_through_barrier_and_a_miss_leaves_it_armed_until_expiry() {
             assert_eq!((expiry.action, expiry.draws), (Action::Field, 1));
             let restore = battle.advance().unwrap();
             assert_eq!((restore.action, restore.draws), (Action::Restore, 0));
-            // Turn ten still expires the shield but stops before SP restoration.
+            // On turn ten the expiry precedes a zero-draw decision.
             let last = (0..100)
                 .map(|_| battle.advance().unwrap())
                 .find(|e| e.after.turn == 10 && e.action == Action::Field)
                 .unwrap();
             assert_eq!((last.draws, last.after.word), (1, Some(0x5519)));
             assert_eq!(last.after.barriers, [false; 2]);
-            assert_eq!(battle.advance(), Err(Stop::PreviewLimit { turns: 10 }));
-            assert_eq!(battle.state(), last.after);
+            let e = battle.advance().unwrap();
+            let decision = Decision {
+                winner: Side::Left,
+                reason: DecisionReason::HpLost([0, 150]),
+            };
+            assert_eq!(e.action, Action::Decision(decision));
+            assert_eq!((e.draws, e.after.word), (0, Some(0x5519)));
+            assert_eq!(e.after.spent, [[false; 12]; 2]);
+            assert_eq!(battle.advance(), Err(Stop::Decided(decision)));
+            assert_eq!(battle.state(), e.after);
         }
     }
 }
@@ -2048,7 +2152,7 @@ fn swords_use_current_hp_and_the_original_path_after_cannon_fires() {
     }
 }
 
-fn r22_opening(cat: &Catalog, case: &serde_json::Value) -> Battle {
+fn fixture_opening(cat: &Catalog, case: &serde_json::Value) -> Battle {
     let decks = ["left", "right"].map(|side| {
         let ids: [u8; 10] = serde_json::from_value(case[side].clone()).unwrap();
         ids.into_iter()
@@ -2062,24 +2166,22 @@ fn r22_opening(cat: &Catalog, case: &serde_json::Value) -> Battle {
 }
 
 #[test]
-fn r22_special_openings_reach_ko_or_the_turn_limit() {
+fn r22_special_openings_reach_ko_or_a_decision() {
     let cat = catalog(500);
     let cases: Vec<serde_json::Value> =
         serde_json::from_str(include_str!("fixtures/exegp-r22-special.json")).unwrap();
     let mut records = cases.len(); // Opening selections
-    let mut limits = 0;
+    let mut decisions = 0;
     for case in &cases {
-        let mut battle = r22_opening(&cat, case);
+        let mut battle = fixture_opening(&cat, case);
         let name = case["id"].as_str().unwrap();
         assert_eq!(battle.state().gauges, Some([0, 0]), "{name}");
         for step in 1..=100 {
             match battle.advance() {
                 Ok(_) => records += 1,
                 Err(Stop::KnockedOut(_)) => break,
-                Err(Stop::PreviewLimit { turns: 10 }) => {
-                    // The recorder includes the result boundary as its last row.
-                    records += 1;
-                    limits += 1;
+                Err(Stop::Decided(_)) => {
+                    decisions += 1;
                     break;
                 }
                 Err(err) => panic!("{name} step {step}: {err:?}"),
@@ -2093,7 +2195,7 @@ fn r22_special_openings_reach_ko_or_the_turn_limit() {
             assert_eq!(end.word, Some(0x5690));
         }
     }
-    assert_eq!((cases.len(), records, limits), (46, 1368, 11));
+    assert_eq!((cases.len(), records, decisions), (46, 1368, 11));
 }
 
 #[test]
@@ -2104,7 +2206,7 @@ fn r22_sword_and_blues_previews_cover_both_grids() {
     let mut slots = [[false; 9]; 2];
     let mut records = 0;
     for case in &cases {
-        let mut battle = r22_opening(&cat, case);
+        let mut battle = fixture_opening(&cat, case);
         let name = case["id"].as_str().unwrap();
         assert_eq!(battle.state().gauges, Some([0, 0]), "{name}");
         records += 1; // Opening selection

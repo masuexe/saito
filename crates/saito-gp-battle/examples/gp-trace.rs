@@ -95,8 +95,11 @@ fn main() -> Result<(), String> {
                 );
                 return Ok(());
             }
-            Err(Stop::PreviewLimit { turns }) => {
-                println!("Reached preview limit after {turns} turns without KO");
+            Err(Stop::Decided(decision)) => {
+                println!(
+                    "Time up  {:?} wins by {:?}",
+                    decision.winner, decision.reason
+                );
                 return Ok(());
             }
             Err(Stop::SelectionLimit) => {

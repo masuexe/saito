@@ -8,7 +8,7 @@ use super::{
     selection::{draw, slot_paths},
 };
 use crate::{Catalog, Chip, Deck};
-pub use mirror::{SlotEntry, SlotOutcome, Socket};
+pub use mirror::{Decision, DecisionReason, SlotEntry, SlotOutcome, Socket};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Attempt {
@@ -107,6 +107,13 @@ enum Barrier {
     Unknown,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Settlement {
+    Pending,
+    Field,
+    Decided,
+}
+
 #[derive(Clone, Debug)]
 pub struct Turn {
     battle: Battle,
@@ -118,7 +125,7 @@ pub struct Turn {
     mirror: bool,
     manual_slots: bool,
     registered_on: [[Option<u32>; 2]; 2],
-    field_settled: bool,
+    settlement: Settlement,
     barriers: [Barrier; 2],
 }
 
@@ -163,7 +170,7 @@ impl Turn {
             mirror: false,
             manual_slots: false,
             registered_on: [[None; 2]; 2],
-            field_settled: false,
+            settlement: Settlement::Pending,
             barriers: [Barrier::None; 2],
         })
     }
@@ -338,7 +345,7 @@ impl Turn {
     }
 
     pub fn status(&self) -> Status {
-        if self.field_settled {
+        if self.settlement != Settlement::Pending {
             return Status::FieldSettled;
         }
         for side in [Side::Left, Side::Right] {
@@ -389,7 +396,7 @@ impl Turn {
         }
         next.battle.observe(0, result).map_err(TurnError::Battle)?;
         next.barriers = [Barrier::None; 2];
-        next.field_settled = true;
+        next.settlement = Settlement::Field;
         next.live = None;
         Ok(next)
     }
@@ -465,8 +472,11 @@ impl Turn {
     }
 
     pub fn reselect(&self) -> Result<Self, TurnError> {
-        let (true, Some(seed), false) =
-            (self.field_settled, self.live, self.has_unresolved_barrier())
+        if self.mirror && self.number() >= 10 {
+            return Err(TurnError::Unexpected(self.status()));
+        }
+        let (Settlement::Field, Some(seed), false) =
+            (self.settlement, self.live, self.has_unresolved_barrier())
         else {
             return Err(TurnError::Unexpected(self.status()));
         };
@@ -477,7 +487,7 @@ impl Turn {
         next.paths = slot_paths(seed);
         next.live = Some(initiative::opening_word(seed));
         next.closed = [[false; 3]; 2];
-        next.field_settled = false;
+        next.settlement = Settlement::Pending;
         Ok(next)
     }
 
@@ -681,7 +691,7 @@ impl Turn {
     /// The fixed sample still estimates known draw counts from that point,
     /// assuming the remaining chips survive.
     pub fn forecast(&self) -> [Forecast; 3] {
-        if self.field_settled || self.hp().contains(&0) {
+        if self.settlement != Settlement::Pending || self.hp().contains(&0) {
             return [Forecast {
                 blocked: false,
                 order: Order::Skip,

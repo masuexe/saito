@@ -23,6 +23,20 @@ pub struct SlotEntry {
     pub outcome: SlotOutcome,
 }
 
+/// A89J time-up verdict. Counts and HP losses use left/right order.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Decision {
+    pub winner: Side,
+    pub reason: DecisionReason,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum DecisionReason {
+    Destroyed([u8; 2]),
+    HpLost([u16; 2]),
+    Lottery,
+}
+
 const PLAYER: [u8; 12] = [200, 1, 31, 7, 6, 36, 19, 8, 30, 85, 4, 9];
 const OPPONENT: [u8; 12] = [200, 1, 4, 7, 5, 1, 1, 23, 0, 1, 16, 1];
 
@@ -97,7 +111,7 @@ impl Turn {
         ids.sort_unstable();
         let barrier = decks.iter().any(|deck| deck.slots()[1..R].contains(&145));
         let [left, right] = decks.each_ref().map(Deck::slots);
-        let special_navi = matches!(ids, [200, 201 | 203]);
+        let empty_grids = matches!(ids, [200, 201 | 203] | [239, 239]);
         if ids == [200, 203] && barrier {
             return Ok(None);
         }
@@ -172,8 +186,8 @@ impl Turn {
                 }
             }
         }
-        // Mixed Slot-In and R20 Navi controls include two empty grids.
-        if !has_program && !opponent_slots && !player_slots && !special_navi {
+        // Mixed Slot-In, R20 Navi controls and R23 decisions include two empty grids.
+        if !has_program && !opponent_slots && !player_slots && !empty_grids {
             return Ok(None);
         }
         let mut turn = Self::for_stage(catalog, decks, seed, 0)?;
@@ -225,7 +239,7 @@ impl Turn {
     fn mirror_word(&self) -> Result<u16, TurnError> {
         if self.mirror
             && self.stage == Some(0)
-            && !self.field_settled
+            && self.settlement == Settlement::Pending
             && !self.hp().contains(&0)
             && !self.has_unresolved_barrier()
             && let Some(word) = self.live
@@ -350,6 +364,46 @@ impl Turn {
             }
         }
         self.resolve_pair(cards, |side, tied| Attack::Socket { side, tied })
+    }
+
+    /// Resolve A89J 0x0802E7BC after field settlement and socket cleanup.
+    /// The host restores SP and records the terminal event.
+    pub fn mirror_decision(&mut self) -> Result<Decision, TurnError> {
+        let Some(mut word) = self.live.filter(|_| {
+            self.mirror
+                && self.stage == Some(0)
+                && self.number() == 10
+                && self.settlement == Settlement::Field
+        }) else {
+            return Err(TurnError::Unexpected(self.status()));
+        };
+        // All eleven chip records count, including cleared R/L sockets and
+        // chips outside the final selected path. Empty slots never count.
+        let destroyed = [Side::Left, Side::Right].map(|side| {
+            self.battle.slots(side).unwrap()[1..]
+                .iter()
+                .filter(|slot| slot.id != 0 && slot.hp == 0)
+                .count() as u8
+        });
+        let lost = std::array::from_fn(|i| self.battle.maximum[i] - self.hp()[i]);
+        let reason = if destroyed[0] != destroyed[1] {
+            DecisionReason::Destroyed(destroyed)
+        } else if lost[0] != lost[1] {
+            DecisionReason::HpLost(lost)
+        } else {
+            DecisionReason::Lottery
+        };
+        let left_wins = match reason {
+            DecisionReason::Destroyed([left, right]) => left < right,
+            DecisionReason::HpLost([left, right]) => left < right,
+            DecisionReason::Lottery => draw(&mut word) & 1 == 0,
+        };
+        self.live = Some(word);
+        self.settlement = Settlement::Decided;
+        Ok(Decision {
+            winner: if left_wins { Side::Left } else { Side::Right },
+            reason,
+        })
     }
 
     pub fn mirror_navi(&self, spent: [bool; 2]) -> Result<(Self, Side, Impact, u8), TurnError> {
