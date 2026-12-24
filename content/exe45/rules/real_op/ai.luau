@@ -2,39 +2,22 @@
 -- EXE4.5 Real Operation Controller-3 navi AI.
 --
 -- Mirrors BR4J `Controller3Idle` (0x080B87A4), `Controller3DefaultAI` (0x08027F6C),
--- `Controller3AttackAI` (0x080280A8 / 0x08028254), `Controller3ChipUse` (0x080B8990),
--- `CannonAim` (0x08025528), and the 1-panel orthogonal stepping helpers (0x080256A0..0x08025764).
+-- `Controller3ChipUse` (0x080B8990), `CannonAim` (0x08025528), and the 1-panel
+-- orthogonal stepping helpers (0x080256A0..0x08025764). Delegates active L/R
+-- attack stance (`0x080280A8` / `0x08028254`) to `./attack.luau`.
 
 local warning = require("../../navis/warning")
 local jump = require("../../navis/jump")
-local skills = require("../../navis/skills")
 local panels = require("@exelib/auto_battle/panels")
 local place = require("../auto_battle/place")
 
 local chips = require("../../chips")
 local operation = require("../operation")
+local attack = require("./attack")
 local marking = require("./marking")
 local operated_mode = require("./mode")
 
 local ai = {}
-
-local GAUGE_MAX = 0x4000
--- Saito EXE4.5 per-side battle effect bits (`setup::effects::REAL_OP_AUTO_CHARGE_P1` / `_P2`).
-local REAL_OP_AUTO_CHARGE_P1 = 0x0000_0040
-local REAL_OP_AUTO_CHARGE_P2 = 0x0000_0020
--- Post-attack Idle/Move cooldown before Auto Charge re-arms the next charge
--- (30 ticks ≈ 0.50 s at 59.7275 Hz), keeping manual re-pressing faster.
-local AUTO_CHARGE_REARM_TICKS = 30
--- Non-attack / dimming commands that must always drop stance after firing even
--- when Auto Charge is enabled.
-local AUTO_CHARGE_EXCLUDED: { [string]: boolean } = {
-    guard = true,
-    barrier = true,
-    shadow = true,
-    suction = true,
-    fan = true,
-    polter = true,
-}
 
 -- BR4J `0x080B8A26`: after 5 failed chip positioning cycles, force-fire on the next idle tick.
 local MAX_PLACE_RETRIES = 5
@@ -46,15 +29,11 @@ local ENEMY_BODY: { [number]: number } = { [0] = 0x04000000, [1] = 0x08000000 }
 local PANEL_LAVA_FLAG = 0x1000
 local ELEMENT_FIRE = 1
 
--- BR4J `0x0802851C`: R-attack burst/pause transition table (indexed by prev_mode * 2 + (rng % 4)).
--- Values 0..2 trigger an attack after 1 tick; value 3 pauses 8 ticks.
-local ATTACK_BURST_TABLE: { number } = { 1, 2, 3, 0, 2, 3, 0, 1, 3, 0, 1, 2 }
-
 local OFFSETS_VERTICAL: { { number } } = { { 0, -1 }, { 0, 1 } }
 
 -- BR4J `AIData + 0x44` Controller-3 request bits (shared with `real_op/init.luau`).
 local REQ_LR_CANCEL = 0x0C -- REQ_CANCEL_R (0x04) | REQ_CANCEL_L (0x08)
-local REQ_LR_ALL = 0x0F
+local REQ_LR_ALL = 0x2F    -- 0x0003E000 (all L/R activate, cancel, and snap bits)
 local SOUND_CURSOR = asset.sound("custom-cursor")
 
 export type State = {
@@ -66,7 +45,10 @@ export type State = {
     ai_wait: number,
     attack_stuck: number,
     burst_mode: number,
-    attack_pending: boolean,
+    attack_phase: number,
+    sword_sub: number,
+    prev_behaviour: number,
+    prev_target: Object?,
     distance: number,
     place_retries: number,
     place_step: number,
@@ -78,15 +60,8 @@ export type State = {
     sword_pick: number,
 }
 
-local function add_gauge(side: number, delta: number)
-    local g = battle.side_gauge(side) + delta
-    if g < 0 then
-        g = 0
-    elseif g > GAUGE_MAX then
-        g = GAUGE_MAX
-    end
-    battle.set_side_gauge(side, g)
-end
+ai.tick_charge = attack.tick_charge
+ai.cancel_stance_charge = attack.cancel_stance_charge
 
 local function tactics_of(side: number, s: State): (number, Object?)
     local dist, target = battle.real_op_tactics(side)
@@ -136,20 +111,27 @@ local function fire_hand_chip(side: number, navi: Object, s: State): "chip" | "n
     return "nothing"
 end
 
--- BR4J `0x0800CF28` + `0x08025AAC` + `0x08025750`: walkable panel condition that also
--- forbids incoming enemy attacks and (unless Fire or FloatShoes) Lava panels.
-local function safe_step_condition(navi: Object): (number, number)
+-- BR4J `0x0800CF28` + `0x08025AAC` (`StepTowardPanel` 0x08025764): walkable panel condition
+-- forbidding Lava (unless Fire or FloatShoes), without excluding `ENEMY_ATTACK[side]`.
+local function toward_step_condition(navi: Object): (number, number)
     local req, forbid = panels.step_condition(navi)
-    local side = bit32.band(navi.alliance, 1)
-    forbid = bit32.bor(forbid, ENEMY_ATTACK[side])
     if not navi:status("float_shoe") and navi.element ~= ELEMENT_FIRE then
         forbid = bit32.bor(forbid, PANEL_LAVA_FLAG)
     end
     return req, forbid
 end
 
+-- BR4J `0x0800CF28` + `0x08025750` + `0x08025AAC` (`StepAdjacent*` 0x080256A0..0x08025718):
+-- walkable panel condition that also forbids incoming enemy attacks and Lava panels.
+local function dodge_step_condition(navi: Object): (number, number)
+    local req, forbid = toward_step_condition(navi)
+    local side = bit32.band(navi.alliance, 1)
+    forbid = bit32.bor(forbid, ENEMY_ATTACK[side])
+    return req, forbid
+end
+
 -- BR4J `0x080255E8`: panel has an enemy attack, enemy body, or enemy warning.
--- Does not test floor hazards (poison/lava); only `safe_step_condition` (`0x08025AAC`) excludes lava when stepping.
+-- Does not test floor hazards (poison/lava); only `ApplyLavaStepExclude` (`0x08025AAC`) excludes lava when stepping.
 local function panel_threatened(navi: Object, x: number, y: number): boolean
     if not field.valid(x, y) then
         return false
@@ -197,12 +179,13 @@ local function commit_step(navi: Object, s: State, tx: number, ty: number): bool
         return false
     end
     jump.start(navi, tx, ty)
-    -- BR4J `0x080241D8` + `0x08028082` (`sub #1; bge` counts down `wait + 1` idle ticks: 1..=8).
+    -- BR4J `0x080241D8` + `0x08028082`/`0x080283AE` (`sub #1; bge` counts down `wait + 1` idle ticks: 1..=8).
     s.ai_wait = 1 + bit32.band(battle.rng_positive(), 7)
+    s.attack_phase = 4
     return true
 end
 
--- BR4J `0x08025764`: step 1 orthogonal panel toward `(tx, ty)` onto a safe walkable cell.
+-- BR4J `0x08025764`: step 1 orthogonal panel toward `(tx, ty)` onto a walkable cell avoiding lava and warnings.
 local function step_toward(navi: Object, s: State, tx: number, ty: number): boolean
     if not navi:can_move() then
         return false
@@ -213,7 +196,7 @@ local function step_toward(navi: Object, s: State, tx: number, ty: number): bool
     if dx == 0 and dy == 0 then
         return false
     end
-    local req, forbid = safe_step_condition(navi)
+    local req, forbid = toward_step_condition(navi)
     local cand_x: { number } = {}
     local cand_y: { number } = {}
     if dx ~= 0 and field.check(cx + dx, cy, req, forbid) and not warning.warned(cx + dx, cy, nil) then
@@ -238,7 +221,7 @@ local function step_adjacent(navi: Object, s: State, offsets: { { number } }): b
         return false
     end
     local cx, cy = navi.panel_x, navi.panel_y
-    local req, forbid = safe_step_condition(navi)
+    local req, forbid = dodge_step_condition(navi)
     local cand_x: { number } = {}
     local cand_y: { number } = {}
     for _, d in offsets do
@@ -270,126 +253,25 @@ local function dodge_ud_back(navi: Object, s: State): boolean
     return step_adjacent(navi, s, { { 0, -1 }, { 0, 1 }, { -dir, 0 } })
 end
 
--- BR4J `0x080284D6`: pick next R-attack burst/pause step from `0x0802851C`.
-local function schedule_attack(s: State, ready: boolean)
-    if not ready then
-        return
-    end
-    local idx = s.burst_mode * 2 + (battle.rng_positive() % 4) + 1
-    local next_mode = ATTACK_BURST_TABLE[idx] or 0
-    s.burst_mode = next_mode
-    if next_mode < 3 then
-        s.ai_wait = 1
-        s.attack_pending = true
-    else
-        s.ai_wait = 8
-        s.attack_pending = false
-    end
-end
-
-local function binding(side: number, stance: number): string?
-    if stance == 0 then return nil end
-    local setup = rules.setup_of(side)
-    return if stance == 1 then setup.action_r else setup.action_l
-end
-
-local function clear_charge(navi: Object)
-    navi.charge_counter, navi.charge_source, navi.charge_level = 0, 0, 0
-end
-
--- 080280D0: both shoulder buttons charge source 2, using the bound
--- command's delay, gated on `AIData + 0x44 & 0x80` (`charge_armed`).
--- 08027EBE: FinalGun temporarily owns the same source for 120 ticks.
-function ai.tick_charge(side: number, s: State)
-    local navi = battle.player(side)
-    if navi == nil then return end
-    local op = operation.of(side)
-    local action = binding(side, s.stance)
-    local current = navi:navi_action()
-    local active = current == "idle" or current == "move" or current == jump.wood or current == jump.knight
-    -- Tick down the post-attack Auto Charge re-arm gap only after returning from the attack
-    -- (never during attack frames, chips, modes, marking, or Blind/Confused).
-    if s.auto_charge_cooldown > 0 then
-        local auto_charge_bit = if side == 0 then REAL_OP_AUTO_CHARGE_P1 else REAL_OP_AUTO_CHARGE_P2
-        if s.auto_charge_held and not bit32.btest(battle.effects(), auto_charge_bit) then
-            s.stance = 0
-            s.auto_charge_held = false
-            s.auto_charge_cooldown = 0
-            s.pending_req = bit32.band(s.pending_req, bit32.bnot(REQ_LR_ALL))
-            clear_charge(navi)
-            return
-        end
-        if active
-            and op.mode == nil
-            and op.mark_ticks == 0
-            and action ~= nil
-            and navi:next_chip() == nil
-            and not navi:status("blind")
-            and not navi:status("confused")
-            and not navi:status("dead")
-        then
-            s.auto_charge_cooldown -= 1
-        end
-    end
-    local ticks, delay = 0, 0
-    if active and op.mode == chips.finalgun then
-        delay = operation.GUN_CHARGE
-        ticks = delay - op.gun_ticks
-    elseif active and s.charge_armed and s.auto_charge_cooldown == 0 and op.mode == nil and op.mark_ticks == 0 and action ~= nil and navi:next_chip() == nil then
-        delay = skills.command(side, action).ticks
-        ticks = math.min(delay, navi.charge_counter + 1)
-    end
-    if delay == 0 or navi:status("dead") then
-        clear_charge(navi)
-        return
-    end
-    -- 0800C57A: the first nine ticks have no glow. Engine level 2 is
-    -- BR4J level 3 (full), selecting animation 2 of effect 5.
-    navi.charge_counter = ticks
-    navi.charge_source = 2
-    navi.charge_level = if ticks >= delay then 2 elseif ticks >= 10 then 1 else 0
-end
-
-function ai.cancel_stance_charge(side: number)
-    local navi = battle.player(side)
-    if navi ~= nil and operation.of(side).mode ~= chips.finalgun then
-        clear_charge(navi)
-    end
-end
-
-local function fire(side: number, navi: Object, s: State, action: string)
-    local spec = skills.command(side, action)
-    if navi.charge_counter < spec.ticks then
-        return
-    end
-    if skills.fire(navi, spec) then
-        add_gauge(side, spec.gain)
-    end
-    clear_charge(navi)
-    s.charge_armed = false
-    -- 080283D4: command return r0 clears both buttons via 080284BC.
-    -- Only the busters and Guts Machine Gun return zero. Under Saito's optional
-    -- EXE4.5 Auto Charge rule, attack charge commands also keep stance active
-    -- for the enabled side(s), waiting `AUTO_CHARGE_REARM_TICKS` after the attack
-    -- ends before re-arming `charge_armed` on Idle.
-    local auto_charge_bit = if side == 0 then REAL_OP_AUTO_CHARGE_P1 else REAL_OP_AUTO_CHARGE_P2
-    local native_keep = spec.move == "buster" or spec.move == "machine"
-    local auto_keep = not native_keep
-        and bit32.btest(battle.effects(), auto_charge_bit)
-        and not AUTO_CHARGE_EXCLUDED[spec.move]
-    if native_keep then
-        s.auto_charge_held = false
-        s.auto_charge_cooldown = 0
-    elseif auto_keep then
-        s.auto_charge_held = true
-        s.auto_charge_cooldown = AUTO_CHARGE_REARM_TICKS
-    else
-        s.stance = 0
-        s.auto_charge_held = false
-        s.auto_charge_cooldown = 0
-        s.pending_req = bit32.band(s.pending_req, bit32.bnot(REQ_LR_ALL))
-    end
-end
+local NAV: {
+    cannon_aim: (navi: Object, target: Object, distance: number) -> (number, number),
+    panel_threatened: (navi: Object, x: number, y: number) -> boolean,
+    front_threatened: (navi: Object, x: number, y: number) -> boolean,
+    enemy_ahead_in_row: (navi: Object) -> boolean,
+    step_toward: (navi: Object, s: State, tx: number, ty: number) -> boolean,
+    dodge_vertical: (navi: Object, s: State) -> boolean,
+    dodge_4dir: (navi: Object, s: State) -> boolean,
+    clear_place_state: (s: State) -> (),
+} = {
+    cannon_aim = cannon_aim,
+    panel_threatened = panel_threatened,
+    front_threatened = front_threatened,
+    enemy_ahead_in_row = enemy_ahead_in_row,
+    step_toward = step_toward,
+    dodge_vertical = dodge_vertical,
+    dodge_4dir = dodge_4dir,
+    clear_place_state = clear_place_state,
+}
 
 -- BR4J `0x08027F6C` (`Controller3DefaultAI`): 1-panel formation tracking & hazard avoidance.
 local function run_default_ai(navi: Object, target: Object, distance: number, s: State)
@@ -409,7 +291,6 @@ local function run_default_ai(navi: Object, target: Object, distance: number, s:
     if not panel_threatened(navi, aim_x, aim_y) then
         if not front_threatened(navi, aim_x, aim_y) then
             if step_toward(navi, s, aim_x, aim_y) then
-                s.attack_stuck = 0
                 return
             end
             if dodge_vertical(navi, s) then
@@ -429,73 +310,67 @@ local function run_default_ai(navi: Object, target: Object, distance: number, s:
     end
 end
 
--- BR4J `0x08028254` (`Controller3AttackAI`, R-attack stance): 1-panel alignment, dodging, and firing.
-local function run_attack_ai(navi: Object, target: Object, distance: number, s: State, ready: boolean)
-    -- 080282AA skips CannonAim until 08028528 reports full charge.
-    -- The hazard check at 08028350 still runs while waiting.
-    if not ready then
-        if front_threatened(navi, navi.panel_x, navi.panel_y) then
-            dodge_4dir(navi, s)
-        end
-        return
-    end
-    local aim_x, aim_y = cannon_aim(navi, target, math.max(1, distance))
-    if navi.panel_x == aim_x and navi.panel_y == aim_y then
-        if panel_threatened(navi, navi.panel_x, navi.panel_y) then
-            if dodge_4dir(navi, s) then
-                return
-            end
-        end
-        if front_threatened(navi, navi.panel_x, navi.panel_y) then
-            if dodge_vertical(navi, s) then
-                return
-            end
-        else
-            schedule_attack(s, ready)
-            return
-        end
-    elseif not panel_threatened(navi, aim_x, aim_y) then
-        if not front_threatened(navi, aim_x, aim_y) then
-            if step_toward(navi, s, aim_x, aim_y) then
-                s.attack_stuck = 0
-                return
-            end
-            s.attack_stuck += 1
-            if s.attack_stuck > 5 then
-                s.attack_stuck = 0
-                schedule_attack(s, ready)
-                return
-            end
-            if dodge_vertical(navi, s) then
-                return
-            end
-        end
-    else
-        if front_threatened(navi, navi.panel_x, navi.panel_y) then
-            if dodge_4dir(navi, s) then
-                return
-            end
+-- BR4J `0x08024FF4` (`GetController3BehaviourIndex`): maps current state to 0..=10.
+local function behaviour_index(navi: Object, mode: Chip?, mark_ticks: number, stance: number): number
+    if mode ~= nil then
+        if mode == chips.cannonmode then return 3
+        elseif mode == chips.ballmode then return 4
+        elseif mode == chips.swordmode then return 5
+        else return 6
         end
     end
-
-    if enemy_ahead_in_row(navi) then
-        schedule_attack(s, ready)
+    if mark_ticks > 0 then
+        return 0
     end
+    if navi:status("blind") or navi:status("confused") then
+        return 7
+    end
+    if stance == 1 then
+        return 2
+    elseif stance == 2 then
+        return 10
+    end
+    return 1
 end
 
 -- Idle controller hook (`hooks.controller`): drives the operator automatically.
 function ai.controller(side: number, navi: Object, s: State): "nothing" | "chip" | "buster" | "moved"
-    -- 1. Execute queued Battle Chips in hand (highest priority; preserves R stance per BR4J 0x08028100).
+    -- 1. Execute queued Battle Chips in hand (highest priority; preserves R/L stance per BR4J 0x08028100).
     local chip = navi:next_chip()
     local op = operation.of(side)
     local mode = op.mode
     if mode ~= nil then
         if chip == nil or chip == mode then
+            local beh = behaviour_index(navi, mode, op.mark_ticks, s.stance)
+            if beh ~= s.prev_behaviour then
+                s.prev_behaviour = beh
+                s.attack_phase = 0
+                s.sword_sub = 0
+                s.ai_wait = 0
+                if mode ~= chips.finalgun then
+                    attack.clear_charge(navi)
+                end
+            end
             local _, target = tactics_of(side, s)
-            operated_mode.run(side, navi, target, mode, clear_charge)
+            operated_mode.run(side, navi, target, mode, attack.clear_charge)
             return "nothing"
         end
         operation.cancel(op)
+    end
+    -- BR4J 0x080B880C: reset sub-state, wait timer, and charge when Controller-3 behaviour
+    -- changes (when not actively running `Controller3ChipUse` for a hand chip).
+    if chip == nil then
+        local beh = behaviour_index(navi, op.mode, op.mark_ticks, s.stance)
+        if beh ~= s.prev_behaviour then
+            if s.attack_phase == 16 then
+                clear_place_state(s)
+            end
+            s.prev_behaviour = beh
+            s.attack_phase = 0
+            s.sword_sub = 0
+            s.ai_wait = 0
+            attack.clear_charge(navi)
+        end
     end
     -- BR4J 0x080280BA: inside `Controller3AttackAI` (behaviour 2 or 10), check
     -- pending L/R cancel bits (`0x00030000`) before arming charge or dispatching chips.
@@ -503,20 +378,27 @@ function ai.controller(side: number, navi: Object, s: State): "nothing" | "chip"
         and not navi:status("blind") and not navi:status("confused")
         and bit32.btest(s.pending_req, REQ_LR_CANCEL)
     then
+        if s.attack_phase == 16 then
+            clear_place_state(s)
+        end
         s.stance = 0
         s.auto_charge_held = false
         s.auto_charge_cooldown = 0
         s.pending_req = bit32.band(s.pending_req, bit32.bnot(REQ_LR_ALL))
-        clear_charge(navi)
+        attack.clear_charge(navi)
         s.charge_armed = false
-        s.attack_pending = false
+        s.attack_phase = 0
+        s.sword_sub = 0
         s.attack_stuck = 0
         s.ai_wait = 0
         battle.play_sound_for(side, SOUND_CURSOR)
         return "nothing"
     end
     if chip ~= nil then
-        clear_charge(navi)
+        if s.attack_phase == 16 then
+            clear_place_state(s)
+        end
+        attack.clear_charge(navi)
         s.charge_armed = false
         if s.auto_charge_held then
             s.stance = 0
@@ -526,7 +408,8 @@ function ai.controller(side: number, navi: Object, s: State): "nothing" | "chip"
             s.attack_stuck = 0
         end
         operation.reset_marking_sub(op)
-        s.attack_pending = false
+        s.attack_phase = 0
+        s.sword_sub = 0
         if not navi:chips_enabled() then
             return "nothing"
         end
@@ -581,73 +464,40 @@ function ai.controller(side: number, navi: Object, s: State): "nothing" | "chip"
         return fire_hand_chip(side, navi, s)
     end
 
-    -- Clear any stale chip placement state once hand is empty.
-    clear_place_state(s)
+    -- Clear any stale chip placement state once hand is empty (unless ProtoMan State 16 owns it).
+    if s.attack_phase ~= 16 then
+        clear_place_state(s)
+    end
 
     -- 2. Marking (BR4J 0x08024FF4 behaviour 0): takes priority over PA mode and R/L stance.
     if op.mark_ticks > 0 then
-        clear_charge(navi)
+        attack.clear_charge(navi)
         marking.step(side, navi, op, operated_mode.command_pause)
         return "nothing"
     end
 
-    -- Stance identifies the active button for the HUD, independent of its binding.
-    -- BR4J 0x08024FF4: Blind/Confused (behaviour 7) preempts L/R stances (behaviours 2 and 10),
-    -- suppressing both charging and zero-tick weapon dispatch until the status clears.
+    -- 3. Active R/L attack stance (`0x080280A8` / `0x08028254`).
+    -- BR4J 0x08024FF4: Blind/Confused (behaviour 7) preempts L/R stances (behaviours 2 and 10).
     local status_impaired = navi:status("blind") or navi:status("confused")
-    local action = if status_impaired then nil else binding(side, s.stance)
+    local action = if status_impaired then nil else attack.binding(side, s.stance)
     if action ~= nil then
-        local spec = skills.command(side, action)
-        -- BR4J 0x080280D0..0x080280F4: arm source-2 charge (`AIData + 0x44 |= 0x80`)
-        -- while in attack stance (behaviour 2 or 10) for slots with nonzero charge ticks,
-        -- once any post-attack Auto Charge re-arm cooldown has elapsed.
-        if spec.ticks > 0 and s.auto_charge_cooldown == 0 then
-            s.charge_armed = true
-        end
-        -- 08028140: only guard and the two winds use 080284A8.
-        -- Barrier, invisibility and Poltergeist use the normal charge AI.
-        if spec.move == "guard" or spec.move == "suction" or spec.move == "fan" then
-            if navi.charge_counter >= spec.ticks then
-                fire(side, navi, s, action)
-                s.attack_pending = false
-                s.attack_stuck = 0
-                return "nothing"
-            end
-        end
-    end
-
-    -- Wait countdown between steps / attack bursts (`0x08028082` / `0x080283AE`).
-    if s.ai_wait > 0 then
-        s.ai_wait -= 1
+        local dist, enemy = tactics_of(side, s)
+        attack.step(side, navi, dist, enemy, action, s, NAV)
         return "nothing"
     end
 
-    -- 3. Attack stance (`0x08028254`): execute queued burst shot or step 1 panel & aim.
-    if action ~= nil then
-        if s.attack_pending then
-            s.attack_pending = false
-            s.attack_stuck = 0
-            fire(side, navi, s, action)
-            return "nothing"
-        end
-        local dist, enemy = tactics_of(side, s)
-        if enemy ~= nil then
-            local spec = skills.command(side, action)
-            local move = spec.move
-            if move == "sword" or move == "aqua" then
-                dist = 2
-            elseif move == "spin" or move == "fist" or move == "hammer" then
-                dist = 1
-            elseif move == "dice" or move == "ice" or move == "ball" then
-                dist = 3
-            end
-            run_attack_ai(navi, enemy, dist, s, navi.charge_counter >= spec.ticks)
+    -- Wait countdown between steps in neutral AI (`0x08028082`).
+    if s.ai_wait > 0 then
+        s.ai_wait -= 1
+        if s.ai_wait == 0 then
+            s.attack_phase = 0
         end
         return "nothing"
     end
 
     -- 4. Neutral Controller-3 movement (`0x08027F6C`): 1-panel formation & threat avoidance.
-    s.attack_pending = false
+    s.attack_phase = 0
+    s.sword_sub = 0
     local dist, enemy = tactics_of(side, s)
     if enemy ~= nil then
         run_default_ai(navi, enemy, dist, s)
