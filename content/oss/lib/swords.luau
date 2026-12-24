@@ -68,9 +68,9 @@ function swords.action(spec: Spec): Action
         update = function(me: Object, s: State)
             if me.step_init == 0 then
                 me:set_animation(anims.sword_swing(me))
-                -- Act00 samples Muramasa damage here, after any HP change since Custom.
+                -- B6XJ OV0 0x0206F7E0..0x0206F7F0: Muramasa samples lost HP at swing start, capped at 400 (0x0190).
                 if spec.lost_hp then
-                    me.attack_damage = math.max(0, me.max_hp - me.hp)
+                    me.attack_damage = math.min(400, math.max(0, me.max_hp - me.hp))
                 end
                 me:set_status("using_action", true)
                 attachment.attach(obj_attachment.kind, me, arm_look, "related", { anim = 0 })

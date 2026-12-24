@@ -51,7 +51,8 @@ return {
     telop_shows_damage = false,
     rng1_per_frame = false,
     chip_icons = "navi_offset",
-    used_chip_ticks = 33,
+    -- AE2E 0x0800E13C / 0x0800D32C: remote non-dimming chip name stays up for 0x5A (90) ticks.
+    used_chip_ticks = 90,
     used_chips_end_early = false,
     bug_flicker = false,
     panel_trail = "always",
