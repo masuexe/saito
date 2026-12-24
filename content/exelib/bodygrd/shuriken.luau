@@ -23,7 +23,7 @@ export type Look = {
     id: string,
     sprite: SpriteAsset,
     land_sound: Sound,
-    puff: Effect,
+    puff: Effect?,
     self_type: CollisionType,
     target: CollisionType,
     started: ((me: Object) -> ())?,
@@ -43,14 +43,16 @@ local function start(me: Object, look: Look)
     end
 end
 
--- `sub_80CFFBC`: dive, highlighting the panel; shown with a puff halfway;
--- landed, hit.
+-- `sub_80CFFBC`: dive, highlighting the panel; shown with a puff halfway
+-- when configured; landed, hit.
 local function dive(me: Object, look: Look)
     field.highlight(me.panel_x, me.panel_y)
     if me.timer == SHOWS_AT then
         me.anim, me.anim_loaded = 0, 0xFF
         me.visible = true
-        battle.effect(me.pos, look.puff)
+        if look.puff then
+            battle.effect(me.pos, look.puff)
+        end
     end
     local t = me.timer - 1
     me.timer = t
