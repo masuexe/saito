@@ -12,7 +12,7 @@ mod music;
 mod search;
 
 use crate::errors::UserError;
-use crate::games::{EXE45, EXEGP, EXEN1B, ExtraGba};
+use crate::games::{EXE45, EXEGP, EXEN1B, EXETM, ExtraGba, exetm_packs_dir, is_owned_exetm_pack, resolve_exetm_path};
 use crate::input::{Action, Bindings, KeyPress, Scroll, bind_cap, key_name, mouse_name, pad_cap, pad_name};
 use crate::screens::{Screen, ScreenId};
 use crate::settings::{COLOR_SLOT_COUNT, DEFAULT_SIGNAL_SERVER, Exe3HudStylePref, FavoriteBgmMode, OpponentHpPositionPref, OpponentNameDisplayPref, ScreenOrientation, UI_SURFACE_SHIFT_MAX, UI_SURFACE_SHIFT_MIN, UiSurfaceTone, clean_name, clean_signaling_server, clean_signaling_server_draft};
@@ -124,7 +124,7 @@ fn group_of(id: &str) -> Option<i32> {
         "set.music" | "set.music-mute" | "set.effects" | "set.effects-mute" | "set.music-library" | "set.favorite-bgm" | "set.menu-bgm" | "set.exe4-cut-in-sfx" | "set.exe45-navi-bgm" | "set.exe5ds-music" | "set.exe5ds-voices" | "set.oss-voices" | "set.mic-shout" | "set.mic-sensitivity" | "set.mic-test" | "set.quick-shout-tier" => 4,
         "set.key" | "set.button" | "set.reset" | "set.keyboard-only" | "set.oss-shield-shortcut" | "set.input-display" | "set.modern-mode" | "set.modern-preset" | "set.landscape-pad" | "set.touch-layout" => 5,
         "set.delay" | "set.server" | "set.auto-upload" => 6,
-        "set.collection" | "set.exe45-rom" | "set.exe45-rom-clear" | "set.exegp-rom" | "set.exegp-rom-clear" | "set.exen1b-rom" | "set.exen1b-rom-clear" | "set.oss-rom" | "set.oss-rom-clear" | "set.hd-chip-art-import" | "set.exe5ds-rom" | "set.exe5ds-rom-clear" | "set.nearby" | "set.nearby.send" | "set.folder" | "set.folder-move" | "set.install-folder" | "set.install-move" | "set.abd-format" | "set.abd-export" => 7,
+        "set.collection" | "set.exe45-rom" | "set.exe45-rom-clear" | "set.exegp-rom" | "set.exegp-rom-clear" | "set.exen1b-rom" | "set.exen1b-rom-clear" | "set.exetm-rom" | "set.exetm-rom-clear" | "set.oss-rom" | "set.oss-rom-clear" | "set.hd-chip-art-import" | "set.exe5ds-rom" | "set.exe5ds-rom-clear" | "set.nearby" | "set.nearby.send" | "set.folder" | "set.folder-move" | "set.install-folder" | "set.install-move" | "set.abd-format" | "set.abd-export" => 7,
         "set.about" => 8,
         _ => return None,
     })
@@ -1059,6 +1059,30 @@ pub(crate) fn show_extra_gba(shell: &Shell) {
     };
     view.set_exen1b_rom(exen1b_status);
     view.set_exen1b_rom_clearable(exen1b_saved.is_some());
+
+    let exetm_saved = shell.settings.exetm_rom.as_ref();
+    let exetm_env = std::env::var_os(EXETM.env).map(std::path::PathBuf::from);
+    let exetm_configured = shell.games.exetm_file();
+    let exetm_loaded = shell.games.extra_sound(EXETM.game).is_some();
+    let exetm_importing = EXETM_IMPORTING.load(std::sync::atomic::Ordering::Acquire);
+    let exetm_status: slint::SharedString = if exetm_importing {
+        view.get_asset_loading()
+    } else if let Some(path) = exetm_saved.or(exetm_env.as_ref()) {
+        let file = asset_name(path);
+        let origin = if exetm_saved.is_none() { format!(" ({})", EXETM.env) } else { String::new() };
+        if exetm_configured.is_none() || (!exetm_loaded && !shell.games.extra_sound_loading()) {
+            format!("{} · {} ({file})", view.get_asset_failed(), view.get_asset_invalid()).into()
+        } else {
+            let status = if exetm_loaded { view.get_asset_loaded() } else { view.get_asset_loading() };
+            format!("{status} · {file}{origin}").into()
+        }
+    } else if exetm_loaded {
+        format!("{} · EXETM", view.get_asset_loaded()).into()
+    } else {
+        Default::default()
+    };
+    view.set_exetm_rom(exetm_status);
+    view.set_exetm_rom_clearable(exetm_saved.is_some() && !exetm_importing);
 }
 
 pub(crate) fn remember_extra_gba(shell: &mut Shell, title: ExtraGba, path: std::path::PathBuf) {
@@ -1507,6 +1531,7 @@ enum PendingRomClear {
     Exe45,
     ExeGp,
     ExeN1B,
+    ExeTm,
     Exe5Ds,
 }
 
@@ -1517,10 +1542,13 @@ impl PendingRomClear {
             Self::Exe45 => "EXE4.5 (.gba)",
             Self::ExeGp => "EXEGP (.gba)",
             Self::ExeN1B => "EXEN1B (.wsc)",
+            Self::ExeTm => EXETM.label,
             Self::Exe5Ds => "EXE5DS (.nds)",
         }
     }
 }
+
+static EXETM_IMPORTING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 const CONTROLS_RESET_DIALOG: &str = "controls.reset";
 const ROM_CLEAR_DIALOG: &str = "rom.clear";
@@ -1787,6 +1815,7 @@ impl Settings {
             PendingRomClear::Exe45 => shell.settings.extra_gba_roms.contains_key(EXE45.code),
             PendingRomClear::ExeGp => shell.settings.extra_gba_roms.contains_key(EXEGP.code),
             PendingRomClear::ExeN1B => shell.settings.exen1b_rom.is_some(),
+            PendingRomClear::ExeTm => shell.settings.exetm_rom.is_some(),
             PendingRomClear::Exe5Ds => shell.settings.exe5ds_rom.is_some(),
         };
         if !configured {
@@ -1794,6 +1823,12 @@ impl Settings {
         }
         self.pending_rom_clear = Some(kind);
         let deletes_copy = (kind == PendingRomClear::Oss && shell.settings.oss_rom.is_none())
+            || (kind == PendingRomClear::ExeTm
+                && shell
+                    .settings
+                    .exetm_rom
+                    .as_deref()
+                    .is_some_and(|p| is_owned_exetm_pack(p, shell.settings.exetm_rom_managed)))
             || (kind == PendingRomClear::Exe5Ds && shell.settings.exe5ds_rom.as_deref().is_some_and(is_managed_exe5ds_copy));
         let ui = shell.ui();
         let view = ui.global::<SettingsView>();
@@ -1837,6 +1872,18 @@ impl Settings {
                     shell.games.clear_exen1b();
                     shell.save_settings();
                     shell.sync_menu_bgm();
+                    self.show(shell);
+                }
+            }
+            PendingRomClear::ExeTm => {
+                if let Some(prev) = shell.settings.exetm_rom.take() {
+                    let prev_managed = std::mem::take(&mut shell.settings.exetm_rom_managed);
+                    shell.games.clear_exetm();
+                    shell.sound.stop_preview();
+                    shell.sync_menu_bgm();
+                    if shell.try_save_settings().is_ok() && is_owned_exetm_pack(&prev, prev_managed) {
+                        let _ = saito_files::remove_stowed(&resolve_exetm_path(&prev));
+                    }
                     self.show(shell);
                 }
             }
@@ -2576,9 +2623,11 @@ impl Screen for Settings {
             "set.exe45-rom" => shell.choose_files(EXE45.label, &["gba"], "exe45-rom"),
             "set.exegp-rom" => shell.choose_files(EXEGP.label, &["gba"], "exegp-rom"),
             "set.exen1b-rom" => shell.choose_files(EXEN1B.label, &["wsc"], "exen1b-rom"),
+            "set.exetm-rom" => shell.choose_files(EXETM.label, &["rvz", "iso", "gcm", "zip", "gcnbgm"], "exetm-rom"),
             "set.exe45-rom-clear" => self.ask_clear_rom(shell, PendingRomClear::Exe45),
             "set.exegp-rom-clear" => self.ask_clear_rom(shell, PendingRomClear::ExeGp),
             "set.exen1b-rom-clear" => self.ask_clear_rom(shell, PendingRomClear::ExeN1B),
+            "set.exetm-rom-clear" => self.ask_clear_rom(shell, PendingRomClear::ExeTm),
             "set.exe5ds-rom" => {
                 shell.choose_files("EXE5DS / BN5DS ROM (*.nds)", &["nds"], "exe5ds-rom");
             }
@@ -3260,6 +3309,72 @@ impl Screen for Settings {
     }
 
     fn chosen(&mut self, shell: &mut Shell, purpose: &str, paths: &[std::path::PathBuf]) {
+        if purpose == "exetm-rom" {
+            let paths_owned = paths.to_vec();
+            let cleanup_picked = !saito_dialogs::FOLDERS_READ_AGAIN;
+            let discard = move |picked: &[std::path::PathBuf]| {
+                if cleanup_picked {
+                    let root = saito_files::folders::temporary().unwrap_or_else(|| "/".into()).join("picked");
+                    crate::shell::discard_extra_gba_picks(&root, picked);
+                }
+            };
+            let picked = match paths_owned.as_slice() {
+                [path] => path.clone(),
+                [] => return,
+                _ => {
+                    discard(&paths_owned);
+                    crate::errors::log("selecting a GameCube image", &"choose one EXETM (.rvz / .iso / .gcm / .zip) image");
+                    shell.fail(UserError::LoadFailed { game: EXETM.label.into() });
+                    return;
+                }
+            };
+            if EXETM_IMPORTING.swap(true, std::sync::atomic::Ordering::AcqRel) {
+                discard(&paths_owned);
+                shell.sound.play(Cue::Refused);
+                return;
+            }
+            if shell.screen() == ScreenId::Settings {
+                show_extra_gba(shell);
+            }
+            let packs_dir = exetm_packs_dir();
+            let started = saito_threads::spawn("importing EXETM audio", move || {
+                let result = EXETM.open_or_pack(&picked, &packs_dir);
+                discard(&paths_owned);
+                let _ = slint::invoke_from_event_loop(move || {
+                    EXETM_IMPORTING.store(false, std::sync::atomic::Ordering::Release);
+                    crate::with_app(|app| match result {
+                        Ok(imported) => {
+                            let prev = app.shell.settings.exetm_rom.replace(imported.stored_path.clone());
+                            let prev_managed = std::mem::replace(&mut app.shell.settings.exetm_rom_managed, imported.managed);
+                            app.shell.games.install_exetm(&imported.stored_path, imported.bank);
+                            app.shell.sound.stop_preview();
+                            app.shell.sync_menu_bgm();
+                            if app.shell.try_save_settings().is_ok()
+                                && let Some(prev) = prev
+                                && is_owned_exetm_pack(&prev, prev_managed)
+                                && resolve_exetm_path(&prev) != resolve_exetm_path(&imported.stored_path)
+                            {
+                                let _ = saito_files::remove_stowed(&resolve_exetm_path(&prev));
+                            }
+                            app.shell.sound.play(Cue::Pick);
+                            if app.shell.screen() == ScreenId::Settings {
+                                show_extra_gba(&app.shell);
+                            }
+                        }
+                        Err(why) => {
+                            crate::errors::log("selecting a GameCube image", &why);
+                            app.shell.fail(UserError::LoadFailed { game: EXETM.label.into() });
+                        }
+                    });
+                });
+            });
+            if let Err(why) = started {
+                EXETM_IMPORTING.store(false, std::sync::atomic::Ordering::Release);
+                crate::errors::log("starting EXETM import", &why);
+                shell.fail(UserError::LoadFailed { game: EXETM.label.into() });
+            }
+            return;
+        }
         if purpose == "exen1b-rom" {
             let result = match paths {
                 [path] => shell.games.choose_exen1b(path),
@@ -3887,7 +4002,12 @@ mod tests {
         assert_eq!(PendingRomClear::Exe45.label(), "EXE4.5 (.gba)");
         assert_eq!(PendingRomClear::ExeGp.label(), "EXEGP (.gba)");
         assert_eq!(PendingRomClear::ExeN1B.label(), "EXEN1B (.wsc)");
+        assert_eq!(PendingRomClear::ExeTm.label(), EXETM.label);
         assert_eq!(PendingRomClear::Exe5Ds.label(), "EXE5DS (.nds)");
+        assert!(is_owned_exetm_pack(std::path::Path::new(".stowed/exetm/exetm.gcnbgm"), true));
+        assert!(!is_owned_exetm_pack(std::path::Path::new(".stowed/exetm/exetm.gcnbgm"), false));
+        assert!(!is_owned_exetm_pack(&crate::games::copies().join("exetm.gcnbgm"), true));
+        assert!(!is_owned_exetm_pack(std::path::Path::new("/tmp/exetm.gcnbgm"), true));
         assert!(is_managed_exe5ds_copy(&crate::games::copies().join("exe5ds.nds")));
         assert!(!is_managed_exe5ds_copy(&crate::games::copies().join("custom.nds")));
         assert!(!is_managed_exe5ds_copy(std::path::Path::new("/tmp/exe5ds.nds")));

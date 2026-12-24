@@ -615,3 +615,54 @@ fn wsc_theme_mixes_with_m4a_effects_and_handles_pinch_and_rollback() {
     a.tick(&mut out);
     assert_eq!((a.playing_music_of(BankId(0)), a.playing_music_of(BankId(1))), (None, Some(2)));
 }
+
+#[test]
+fn gcn_theme_mixes_with_m4a_effects_and_handles_pinch_and_rollback() {
+    let mut coefs = [0i16; 16];
+    coefs[0] = 2048;
+    let mut dsp = vec![0u8; gcn::dsp::HEADER_SIZE + 2 * gcn::dsp::FRAME_BYTES];
+    dsp[0..4].copy_from_slice(&28u32.to_be_bytes());
+    dsp[4..8].copy_from_slice(&32u32.to_be_bytes());
+    dsp[8..12].copy_from_slice(&32_000u32.to_be_bytes());
+    dsp[0x1C..0x1E].copy_from_slice(&coefs[0].to_be_bytes());
+    dsp[gcn::dsp::HEADER_SIZE..gcn::dsp::HEADER_SIZE + 8]
+        .copy_from_slice(&[0x09, 0x11, 0x11, 0x11, 0x11, 0x00, 0x00, 0x00]);
+    dsp[gcn::dsp::HEADER_SIZE + 8..gcn::dsp::HEADER_SIZE + 16]
+        .copy_from_slice(&[0x09, 0xFF, 0xFF, 0xFF, 0xFF, 0x00, 0x00, 0x00]);
+    let track = gcn::bank::TrackData::from_dsp_pair(&dsp, &dsp, 120, true, 0).unwrap();
+    let gcn_bank = Arc::new(gcn::SoundBank::from_tracks(*b"GREJ08", [(gcn::SongId(16), track)]));
+
+    let theme = Theme::gcn(gcn_bank, 16);
+    let (banks, songs) = with_theme(vec![bank()], &Songs::numbers(0x200), &[VIRUS_BATTLE], &theme);
+    let mut a = BattleAudio::with_banks(banks, songs);
+    let mut out = Vec::new();
+    a.handle_actions([
+        CueAction::Play(SoundCue::Music(VIRUS_BATTLE)),
+        CueAction::Play(SoundCue::Effect(SoundId(0x94))),
+    ]);
+    for _ in 0..10 {
+        a.tick(&mut out);
+    }
+    assert_eq!((a.playing_music_of(BankId(0)), a.playing_music_of(BankId(1))), (None, Some(16)));
+    assert!(a.driver().player(PlayerId(16)).unwrap().is_playing(), "M4A SFX plays alongside GCN BGM");
+    let peak = out.iter().flat_map(|s| *s).map(f32::abs).fold(0.0_f32, f32::max);
+    assert!(peak > 0.05 && peak <= 1.0, "audible mixed audio, peak={peak}");
+
+    // Deterministic rollback snapshot & Pinch + Winner cancel
+    let mut snap = a.clone();
+    let (mut sa, mut sb) = (Vec::new(), Vec::new());
+    a.handle_actions([CueAction::Play(SoundCue::Pinch(true))]);
+    snap.handle_actions([CueAction::Play(SoundCue::Pinch(true))]);
+    a.tick(&mut sa);
+    snap.tick(&mut sb);
+    assert_eq!(sa, sb);
+
+    a.handle_actions([CueAction::Play(SoundCue::Music(WINNER))]);
+    a.tick(&mut out);
+    a.tick(&mut out);
+    assert_eq!((a.playing_music_of(BankId(0)), a.playing_music_of(BankId(1))), (Some(0x1F), None));
+    a.handle_actions([CueAction::Cancel(SoundCue::Music(WINNER))]);
+    a.tick(&mut out);
+    a.tick(&mut out);
+    assert_eq!((a.playing_music_of(BankId(0)), a.playing_music_of(BankId(1))), (None, Some(16)));
+}

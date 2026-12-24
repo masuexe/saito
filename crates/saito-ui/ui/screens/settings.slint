@@ -236,6 +236,8 @@ export global SettingsView {
     in property <bool> exegp-rom-clearable;
     in property <string> exen1b-rom;
     in property <bool> exen1b-rom-clearable;
+    in property <string> exetm-rom;
+    in property <bool> exetm-rom-clearable;
     // Whether the configured EXE5DS ROM comes from saved settings (and can therefore be cleared from the UI, unlike $SAITO_EXE5DS_ROM).
     in property <bool> exe5ds-rom-clearable: false;
     // Play the dimming-sparkle SFX (0x10D) on EXE4 cut-ins, which are silent in the original GBA game (S-180).
@@ -2336,6 +2338,15 @@ component SettingsPage inherits Page {
                     note: SettingsView.exen1b-rom;
                     nav: "set.exen1b-rom";
                     clearable: SettingsView.exen1b-rom-clearable;
+                    control-x: root.control-x;
+                    control-width: root.control-width;
+                }
+
+                if root.row-shown(72): RomSetting {
+                    label: "EXETM (.rvz / .iso)";
+                    note: SettingsView.exetm-rom;
+                    nav: "set.exetm-rom";
+                    clearable: SettingsView.exetm-rom-clearable;
                     control-x: root.control-x;
                     control-width: root.control-width;
                 }

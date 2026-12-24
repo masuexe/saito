@@ -155,8 +155,8 @@ impl Downloads {
 }
 
 /// Display order shared by the practice pickers and the music library.
-/// Full target series order: EXE1, EXE2, EXE3, EXE4, EXE4.5, EXE5, EXE6, OSS, GP, N1B
-/// (followed by future titles: PoN, LoN, Transmission, WS, SF1, SF2, SF3).
+/// Full target series order: EXE1, EXE2, EXE3, EXE4, EXE4.5, EXE5, EXE6, OSS, GP, N1B, EXETM
+/// (followed by future titles: PoN, LoN, WS, SF1, SF2, SF3).
 pub(crate) fn media_order(game: &str) -> usize {
     const GAMES: &[&str] = &[
         exe1_compat::ROOT,
@@ -169,6 +169,7 @@ pub(crate) fn media_order(game: &str) -> usize {
         oss_compat::ROOT,
         EXEGP.game,
         EXEN1B.game,
+        EXETM.game,
     ];
     GAMES.iter().position(|&id| id == game).unwrap_or(GAMES.len())
 }
@@ -230,6 +231,248 @@ impl ExtraWsc {
                 }
             }
             return Ok(dest);
+        }
+    }
+}
+
+/// Optional GameCube *Rockman EXE Transmission* image descriptor (audio-only, on-demand reads).
+#[derive(Clone, Copy)]
+pub(crate) struct ExtraGcn {
+    pub game: &'static str,
+    pub env: &'static str,
+    pub label: &'static str,
+}
+
+pub(crate) const EXETM: ExtraGcn = ExtraGcn {
+    game: saito_extract::EXETM_GAME,
+    env: "SAITO_EXETM_ROM",
+    label: "EXETM (.rvz / .iso)",
+};
+
+/// Directory inside the active data folder storing Saito-extracted `.gcnbgm` audio packs
+/// (kept separate from `.stowed/roms/` so Canary's Stable ROM sync never overwrites it).
+pub(crate) fn exetm_packs_dir() -> PathBuf {
+    crate::paths::data().join(saito_files::STOWED).join("exetm")
+}
+
+/// Resolve a saved `exetm_rom` path (relative managed pack paths are anchored at `crate::paths::data()`
+/// so moving the data folder preserves managed packs automatically).
+pub(crate) fn resolve_exetm_path(path: &Path) -> PathBuf {
+    if path.is_relative() {
+        crate::paths::data().join(path)
+    } else {
+        path.to_owned()
+    }
+}
+
+/// Whether `(path, managed)` is a Saito-owned `.gcnbgm` pack safe to delete on clear/replace.
+/// Never deletes a user-selected file unless Saito explicitly recorded `managed = true` on import.
+pub(crate) fn is_owned_exetm_pack(path: &Path, managed: bool) -> bool {
+    if !managed {
+        return false;
+    }
+    let resolved = resolve_exetm_path(path);
+    resolved.parent() == Some(exetm_packs_dir().as_path())
+        && resolved.extension().is_some_and(|e| e.eq_ignore_ascii_case("gcnbgm"))
+}
+
+/// Result of importing an EXETM disc image or audio pack.
+pub(crate) struct ExetmImport {
+    /// Path to persist in `settings.exetm_rom` (relative `.stowed/exetm/<file>` when managed;
+    /// original absolute path when linked in place on desktop).
+    pub stored_path: PathBuf,
+    /// True only when Saito created a new managed `.gcnbgm` pack inside [`exetm_packs_dir()`].
+    pub managed: bool,
+    pub bank: saito_audio::gcn::SoundBank,
+}
+
+impl ExtraGcn {
+    pub(crate) fn open_bank(self, path: &Path) -> Result<saito_audio::gcn::SoundBank, String> {
+        let resolved = resolve_exetm_path(path);
+        saito_extract::open_gcn_bgm_bank(&resolved).map_err(|e| e.to_string())
+    }
+
+    fn configured(self, saved: Option<&Path>) -> Option<PathBuf> {
+        let path = saved
+            .map(resolve_exetm_path)
+            .or_else(|| std::env::var_os(self.env).map(PathBuf::from))?;
+        saito_files::is_file(&path).then_some(path)
+    }
+
+    /// Open `path` directly on desktop when random-accessible (`.rvz`/`.iso`/`.gcm`/`.gcnbgm`/Stored `.zip`),
+    /// copying zero bytes. For Deflate-compressed `.zip` archives or sandboxed mobile/WASM pickers
+    /// (`!FOLDERS_READ_AGAIN`), extract only the audio tracks into a compact `.gcnbgm` pack inside `dir`.
+    pub(crate) fn open_or_pack(self, path: &Path, dir: &Path) -> Result<ExetmImport, String> {
+        use saito_audio::gcn::{OpenError, disc::Disc, pack};
+        use std::io::Read;
+
+        let make_stored = |dest: &Path| -> PathBuf {
+            if let Ok(rel) = dest.strip_prefix(crate::paths::data()) {
+                rel.to_path_buf()
+            } else {
+                dest.to_path_buf()
+            }
+        };
+
+        match saito_extract::open_gcn_bgm_bank(path) {
+            Ok(bank) => {
+                if saito_dialogs::FOLDERS_READ_AGAIN {
+                    return Ok(ExetmImport {
+                        stored_path: path.to_owned(),
+                        managed: false,
+                        bank,
+                    });
+                }
+                // Mobile / web sandbox: if already a compact pack, stow it; otherwise extract audio-only pack.
+                let mut magic = [0u8; 8];
+                let is_pack = saito_files::File::open(path)
+                    .and_then(|mut f| f.read_exact(&mut magic))
+                    .is_ok()
+                    && &magic == pack::PACK_MAGIC;
+                if is_pack {
+                    let bytes = saito_files::read(path).map_err(|e| e.to_string())?;
+                    let dest = self.write_pack_bytes(dir, &bytes)?;
+                    let bank = saito_extract::open_gcn_bgm_bank(&dest).map_err(|e| e.to_string())?;
+                    return Ok(ExetmImport {
+                        stored_path: make_stored(&dest),
+                        managed: true,
+                        bank,
+                    });
+                }
+                let file = saito_files::File::open(path).map_err(|e| e.to_string())?;
+                let mut disc = Disc::open(Box::new(file)).map_err(|e| e.to_string())?;
+                let dest = self.write_pack_from_disc(dir, &mut disc)?;
+                let bank = saito_extract::open_gcn_bgm_bank(&dest).map_err(|e| e.to_string())?;
+                Ok(ExetmImport {
+                    stored_path: make_stored(&dest),
+                    managed: true,
+                    bank,
+                })
+            }
+            Err(OpenError::UnsupportedCompression(_)) if Self::is_zip(path) => {
+                let dest = self.extract_deflate_zip_to_pack(path, dir)?;
+                let bank = saito_extract::open_gcn_bgm_bank(&dest).map_err(|e| e.to_string())?;
+                Ok(ExetmImport {
+                    stored_path: make_stored(&dest),
+                    managed: true,
+                    bank,
+                })
+            }
+            Err(e) => Err(e.to_string()),
+        }
+    }
+
+    fn is_zip(path: &Path) -> bool {
+        use std::io::Read;
+        let mut magic = [0u8; 4];
+        saito_files::File::open(path)
+            .and_then(|mut f| f.read_exact(&mut magic))
+            .is_ok()
+            && &magic == b"PK\x03\x04"
+    }
+
+    fn next_pack_path(self, dir: &Path) -> PathBuf {
+        let stowed = saito_files::stowed(dir);
+        let mut n = 0usize;
+        loop {
+            let name = if n == 0 { self.game.to_owned() } else { format!("{}-{n}", self.game) };
+            let dest = dir.join(format!("{name}.gcnbgm"));
+            if !stowed.contains(&dest) && !saito_files::exists(&dest) {
+                return dest;
+            }
+            n += 1;
+        }
+    }
+
+    fn write_pack_bytes(self, dir: &Path, bytes: &[u8]) -> Result<PathBuf, String> {
+        saito_files::create_dir_all(dir).map_err(|e| e.to_string())?;
+        let dest = self.next_pack_path(dir);
+        #[cfg(target_arch = "wasm32")]
+        saito_files::stow_sync(&dest, bytes.to_vec()).map_err(|e| e.to_string())?;
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            use std::io::Write;
+            let mut file = saito_files::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&dest)
+                .map_err(|e| e.to_string())?;
+            if let Err(why) = file.write_all(bytes).and_then(|()| file.sync_all()) {
+                drop(file);
+                let _ = saito_files::remove_file(&dest);
+                return Err(why.to_string());
+            }
+        }
+        Ok(dest)
+    }
+
+    fn write_pack_from_disc(self, dir: &Path, disc: &mut saito_audio::gcn::disc::Disc) -> Result<PathBuf, String> {
+        saito_files::create_dir_all(dir).map_err(|e| e.to_string())?;
+        let dest = self.next_pack_path(dir);
+        #[cfg(target_arch = "wasm32")]
+        {
+            let mut buf = std::io::Cursor::new(Vec::new());
+            saito_audio::gcn::pack::write_pack(disc, &mut buf).map_err(|e| e.to_string())?;
+            saito_files::stow_sync(&dest, buf.into_inner()).map_err(|e| e.to_string())?;
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let mut file = saito_files::OpenOptions::new()
+                .read(true)
+                .write(true)
+                .create_new(true)
+                .open(&dest)
+                .map_err(|e| e.to_string())?;
+            if let Err(why) = saito_audio::gcn::pack::write_pack(disc, &mut file)
+                .map_err(|e| e.to_string())
+                .and_then(|()| file.sync_all().map_err(|e| e.to_string()))
+            {
+                drop(file);
+                let _ = saito_files::remove_file(&dest);
+                return Err(why);
+            }
+        }
+        Ok(dest)
+    }
+
+    fn extract_deflate_zip_to_pack(self, path: &Path, dir: &Path) -> Result<PathBuf, String> {
+        #[cfg(target_arch = "wasm32")]
+        {
+            let _ = (path, dir);
+            return Err("compressed .zip GameCube images are too large to unpack in the browser; please extract the .rvz or .gcnbgm file first".into());
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            saito_files::create_dir_all(dir).map_err(|e| e.to_string())?;
+            let zip_file = saito_files::File::open(path).map_err(|e| e.to_string())?;
+            struct RemoveOnDrop(PathBuf);
+            impl Drop for RemoveOnDrop {
+                fn drop(&mut self) {
+                    let _ = saito_files::remove_file(&self.0);
+                }
+            }
+            let pid = std::process::id();
+            let mut n = 0u64;
+            let (tmp_path, scratch) = loop {
+                let candidate = dir.join(format!(".{}-{pid}-{n}.tmp", self.game));
+                match saito_files::OpenOptions::new()
+                    .read(true)
+                    .write(true)
+                    .create_new(true)
+                    .open(&candidate)
+                {
+                    Ok(file) => break (candidate, file),
+                    Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                        n = n.wrapping_add(1);
+                    }
+                    Err(e) => return Err(e.to_string()),
+                }
+            };
+            // Only register cleanup after exclusive creation succeeds so we never remove an unrelated file.
+            let _cleanup = RemoveOnDrop(tmp_path);
+            let mut disc = saito_audio::gcn::disc::Disc::open_zip_via_scratch(Box::new(zip_file), scratch)
+                .map_err(|e| e.to_string())?;
+            self.write_pack_from_disc(dir, &mut disc)
         }
     }
 }
@@ -335,6 +578,7 @@ pub struct Games {
     chosen: Vec<PathBuf>,
     extra_gba: BTreeMap<&'static str, PathBuf>,
     exen1b: Option<PathBuf>,
+    exetm: Option<PathBuf>,
     /// The games whose newer content arrived while they were loaded or loading: each is played from it once
     /// [`Games::apply_arrived`] says (at the main menu).
     arrived: Vec<String>,
@@ -346,10 +590,10 @@ pub struct Games {
     /// by its content directory, the last few asked for ([`Games::want_other`]).
     others: Vec<Entry>,
     /// Optional audio-only sound banks extracted for non-playable titles
-    /// (GBA `exe1`/`exe2`/`exe45`/`exegp` or WSC `exen1b`), used by the Music Library (`S-135`).
+    /// (GBA `exe1`/`exe2`/`exe45`/`exegp`, WSC `exen1b`, or GameCube `exetm`), used by the Music Library (`S-135`).
     extra_sound: HashMap<String, saito_audio::AudioBank>,
-    /// The `(RomSource, exen1b)` pair for which optional extra sound loading was already kicked off.
-    extra_sound_source: Option<(Option<RomSource>, Option<PathBuf>)>,
+    /// The `(RomSource, exen1b, exetm)` tuple for which optional extra sound loading was already kicked off.
+    extra_sound_source: Option<(Option<RomSource>, Option<PathBuf>, Option<PathBuf>)>,
     extra_sound_pending: usize,
     /// Changes when another game's music becomes available, even during a practice battle.
     pub music_revision: u64,
@@ -369,13 +613,20 @@ impl Games {
     /// (the settings') or where Steam has it; in development, `$SAITO_ROMS`'s. With `own_data` (not the screenshot
     /// pass's, which leaves the player's data folder as it is), the packs folder of the app before it read its ROMs
     /// at each start is deleted, once.
-    pub fn find(chosen: &[PathBuf], images: &BTreeMap<String, PathBuf>, exen1b: Option<&Path>, own_data: bool) -> Games {
+    pub fn find(
+        chosen: &[PathBuf],
+        images: &BTreeMap<String, PathBuf>,
+        exen1b: Option<&Path>,
+        exetm: Option<&Path>,
+        own_data: bool,
+    ) -> Games {
         if own_data {
             remove_packs();
         }
         let mut games = Games { chosen: chosen.to_vec(), ..Games::read_of(Vec::new()) };
         games.configure_extra_gba(images);
         games.configure_exen1b(exen1b);
+        games.configure_exetm(exetm);
         let ids = match crate::contents::games() {
             Ok(ids) => ids,
             Err(why) => {
@@ -621,6 +872,58 @@ impl Games {
             && let Ok(bank) = EXEN1B.read_and_extract(&path)
         {
             self.set_extra_sound(vec![(EXEN1B.game.to_owned(), Arc::new(bank).into())]);
+        }
+    }
+
+    fn configure_exetm(&mut self, saved: Option<&Path>) {
+        #[cfg(target_arch = "wasm32")]
+        if let Some(raw) = saved {
+            let path = resolve_exetm_path(raw);
+            if path.parent() == Some(exetm_packs_dir().as_path()) && !saito_files::is_file(&path) {
+                let raw_saved = raw.to_owned();
+                if let Err(why) = saito_threads::spawn("restoring EXETM audio", move || {
+                    if saito_files::fetch(std::slice::from_ref(&path)).is_err() || EXETM.open_bank(&path).is_err() {
+                        return;
+                    }
+                    let _ = slint::invoke_from_event_loop(move || crate::with_app(|app| {
+                        if app.shell.settings.exetm_rom.as_deref() == Some(raw_saved.as_path()) {
+                            app.shell.games.exetm = Some(path);
+                            app.shell.games.load_extra_sound();
+                        }
+                    }));
+                }) {
+                    crate::errors::log("restoring EXETM audio", &why);
+                }
+                return;
+            }
+        }
+        self.exetm = EXETM.configured(saved);
+    }
+
+    pub(crate) fn exetm_file(&self) -> Option<&Path> {
+        self.exetm.as_deref()
+    }
+
+    pub(crate) fn install_exetm(&mut self, stored_path: &Path, bank: saito_audio::gcn::SoundBank) {
+        self.exetm = Some(resolve_exetm_path(stored_path));
+        self.set_extra_sound(vec![(EXETM.game.to_owned(), Arc::new(bank).into())]);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn choose_exetm(&mut self, path: &Path) -> Result<PathBuf, String> {
+        let imported = EXETM.open_or_pack(path, &exetm_packs_dir())?;
+        self.install_exetm(&imported.stored_path, imported.bank);
+        Ok(imported.stored_path)
+    }
+
+    pub(crate) fn clear_exetm(&mut self) {
+        self.exetm = EXETM.configured(None);
+        self.extra_sound.remove(EXETM.game);
+        self.music_revision += 1;
+        if let Some(path) = self.exetm.clone()
+            && let Ok(bank) = EXETM.open_bank(&path)
+        {
+            self.set_extra_sound(vec![(EXETM.game.to_owned(), Arc::new(bank).into())]);
         }
     }
 
@@ -994,16 +1297,18 @@ impl Games {
     fn load_extra_sound(&mut self) {
         let source = self.media_source();
         let exen1b = self.exen1b.clone();
-        if source.is_none() && exen1b.is_none() {
+        let exetm = self.exetm.clone();
+        if source.is_none() && exen1b.is_none() && exetm.is_none() {
             return;
         }
-        let key = (source.clone(), exen1b.clone());
+        let key = (source.clone(), exen1b.clone(), exetm.clone());
         if self.extra_sound_source.as_ref() == Some(&key) {
             return;
         }
         self.extra_sound_source = Some(key);
         let selected = self.extra_gba.clone();
         let selected_exen1b = exen1b.clone();
+        let selected_exetm = exetm.clone();
         self.extra_sound_pending += 1;
         let started = saito_threads::spawn("loading extra bgm", move || {
             let mut banks: Vec<(String, saito_audio::AudioBank)> = Vec::new();
@@ -1019,6 +1324,11 @@ impl Games {
             {
                 banks.push((EXEN1B.game.to_string(), Arc::new(bank).into()));
             }
+            if let Some(path) = &exetm
+                && let Ok(bank) = EXETM.open_bank(path)
+            {
+                banks.push((EXETM.game.to_string(), Arc::new(bank).into()));
+            }
             let _ = slint::invoke_from_event_loop(move || {
                 crate::with_app(|app| {
                     app.shell.games.extra_sound_pending -= 1;
@@ -1032,7 +1342,8 @@ impl Games {
                             game != title.game || selected.get(title.code) == app.shell.games.extra_gba.get(title.code)
                         });
                         let wsc_ok = game != EXEN1B.game || selected_exen1b == app.shell.games.exen1b;
-                        gba_ok && wsc_ok
+                        let gcn_ok = game != EXETM.game || selected_exetm == app.shell.games.exetm;
+                        gba_ok && wsc_ok && gcn_ok
                     });
                     app.shell.games.set_extra_sound(banks);
                     crate::screens::settings::show_extra_gba(&app.shell);
@@ -1334,6 +1645,7 @@ impl Games {
             chosen: Vec::new(),
             extra_gba: BTreeMap::new(),
             exen1b: None,
+            exetm: None,
             arrived: Vec::new(),
             downloads: Default::default(),
             catalog_asked: false,
@@ -2367,7 +2679,7 @@ mod tests {
 
     #[test]
     fn media_order_follows_series_order() {
-        let order = ["exe1", "exe2", "exe3", "exe4", "exe45", "exe5", "exe6", "oss", "exegp", "exen1b", "unknown"];
+        let order = ["exe1", "exe2", "exe3", "exe4", "exe45", "exe5", "exe6", "oss", "exegp", "exen1b", "exetm", "unknown"];
         for (index, id) in order.into_iter().enumerate() {
             assert_eq!(media_order(id), index, "{id}");
         }
@@ -2400,6 +2712,43 @@ mod tests {
         assert_ne!(kept, stale, "must not reuse a non-identical existing file");
         let kept_again = EXEN1B.keep(&real_path, copy_dir.path()).unwrap();
         assert_eq!(kept_again, kept, "must reuse an identical stowed copy");
+    }
+
+    #[test]
+    fn choose_and_clear_exetm_validates_and_loads_audio_bank() {
+        let mut games = Games::read_of(Vec::new());
+        let bad_dir = tempfile::tempdir().unwrap();
+        let bad_path = bad_dir.path().join("bad.rvz");
+        std::fs::write(&bad_path, b"not a gamecube disc").unwrap();
+        assert!(games.choose_exetm(&bad_path).is_err());
+        assert!(games.extra_sound(EXETM.game).is_none());
+
+        let Some(real_path) = std::env::var_os(EXETM.env).map(PathBuf::from) else { return };
+        let saved = games.choose_exetm(&real_path).expect("valid Transmission image");
+        assert_eq!(saved, real_path, "desktop RVZ/ISO must be linked in place without copying");
+        assert_eq!(games.exetm_file(), Some(real_path.as_path()));
+        let bank = games.extra_sound(EXETM.game).expect("loaded EXETM bank");
+        for track in saito_extract::EXETM_BGM_TRACKS {
+            if track.song_id == saito_audio::gcn::SONG_OPENING_VOCAL && !bank.has_song(track.song_id) {
+                continue; // US/EU discs omit JP vocal attract movie
+            }
+            assert!(bank.has_song(track.song_id), "missing {}", track.key);
+            assert_eq!(bank.is_looping(track.song_id), Some(track.looping), "looping {}", track.key);
+        }
+        let catalog = crate::music::catalog(&games);
+        assert!(catalog.iter().any(|e| e.game == EXETM.game && e.song == "navi-battle" && e.is_battle_theme));
+        assert!(catalog.iter().any(|e| e.game == EXETM.game && e.song == "credits" && !e.looping));
+        assert!(catalog.iter().any(|e| e.game == EXETM.game && e.song == "opening" && !e.looping));
+
+        // Verify next_pack_path skips an existing occupied file instead of overwriting it.
+        let copy_dir = tempfile::tempdir().unwrap();
+        let occupied = copy_dir.path().join("exetm.gcnbgm");
+        std::fs::write(&occupied, b"existing").unwrap();
+        assert_ne!(EXETM.next_pack_path(copy_dir.path()), occupied);
+
+        games.clear_exetm();
+        // Clearing with SAITO_EXETM_ROM set falls back to env; with env cleared it removes the bank.
+        assert!(games.extra_sound(EXETM.game).is_some());
     }
 
     /// The game opened on is the one remembered if it can be played, else BN6, else the first that can; one whose

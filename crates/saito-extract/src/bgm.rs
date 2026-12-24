@@ -31,9 +31,16 @@ pub const EXTRA_BGM_GAMES: &[(&str, &[&str])] = &[
 /// Game ID for *Rockman EXE N1 Battle* (WonderSwan Color, audio-only optional ROM).
 pub const EXEN1B_GAME: &str = "exen1b";
 
-/// All optional audio-only titles (GBA M4A + WSC PSG) that may populate `extra_sound`.
+/// Game ID for *Rockman EXE Transmission* / *Mega Man Network Transmission*
+/// (Nintendo GameCube, audio-only optional disc image).
+pub const EXETM_GAME: &str = "exetm";
+
+/// All optional audio-only titles (GBA M4A + WSC PSG + GameCube DSP/THP) that may populate `extra_sound`.
 pub fn extra_audio_games() -> impl Iterator<Item = &'static str> {
-    EXTRA_BGM_GAMES.iter().map(|&(g, _)| g).chain(std::iter::once(EXEN1B_GAME))
+    EXTRA_BGM_GAMES
+        .iter()
+        .map(|&(g, _)| g)
+        .chain([EXEN1B_GAME, EXETM_GAME])
 }
 
 /// Complete EXE1 (BN1) GBA BGM catalog (`0x000..=0x015`), ordered per Legacy Collection Vol. 1.
@@ -344,7 +351,48 @@ pub const EXEN1B_BGM_TRACKS: &[GbaBgmTrack] = &[
     GbaBgmTrack { key: "credits", song_id: 0x11, looping: true },
 ];
 
-/// Built-in GBA / WSC BGM catalog for `game` (`"exe1"`..=`"exe6"`, `"exe45"`, `"exegp"`, `"exen1b"`).
+/// *Rockman EXE Transmission* / *Mega Man Network Transmission* (Nintendo GameCube),
+/// ordered per *ROCKMAN EXE TRANSMISSION SOUND TRACK* (SuperSweep, `SRIN-1105`, tracks 01–28),
+/// with the disc's OP movies (`i21opnng.thp`, JP-only `i20advtz.thp`) and ROM-only unused track
+/// (`BM20_32`) appended at the end.
+pub const EXETM_BGM_TRACKS: &[GbaBgmTrack] = &[
+    GbaBgmTrack { key: "title-screen", song_id: 0, looping: true },
+    GbaBgmTrack { key: "peaceful-event", song_id: 24, looping: true },
+    GbaBgmTrack { key: "densan-area", song_id: 1, looping: true },
+    GbaBgmTrack { key: "net-on-fire", song_id: 2, looping: true },
+    GbaBgmTrack { key: "eyecatch", song_id: 21, looping: false },
+    GbaBgmTrack { key: "nettos-room", song_id: 22, looping: true },
+    GbaBgmTrack { key: "garden-comp", song_id: 3, looping: true },
+    GbaBgmTrack { key: "elec-town-comp", song_id: 4, looping: true },
+    GbaBgmTrack { key: "waterworks-comp", song_id: 5, looping: true },
+    GbaBgmTrack { key: "bank-comp", song_id: 6, looping: true },
+    GbaBgmTrack { key: "navi-battle", song_id: 16, looping: true },
+    GbaBgmTrack { key: "clear", song_id: 20, looping: false },
+    GbaBgmTrack { key: "arcade-comp", song_id: 7, looping: true },
+    GbaBgmTrack { key: "power-plant-comp", song_id: 8, looping: true },
+    GbaBgmTrack { key: "suspicious-event", song_id: 25, looping: true },
+    GbaBgmTrack { key: "old-generation-area", song_id: 9, looping: true },
+    GbaBgmTrack { key: "gravity-anomaly-area", song_id: 10, looping: true },
+    GbaBgmTrack { key: "zero-gravity-area", song_id: 11, looping: true },
+    GbaBgmTrack { key: "zero-account", song_id: 12, looping: true },
+    GbaBgmTrack { key: "vs-zero", song_id: 17, looping: true },
+    GbaBgmTrack { key: "threat-event", song_id: 26, looping: true },
+    GbaBgmTrack { key: "new-determination", song_id: 27, looping: true },
+    GbaBgmTrack { key: "legendary-www-area", song_id: 14, looping: true },
+    GbaBgmTrack { key: "www-ruins-comp", song_id: 13, looping: true },
+    GbaBgmTrack { key: "undernet", song_id: 15, looping: true },
+    GbaBgmTrack { key: "firewall", song_id: 18, looping: true },
+    GbaBgmTrack { key: "dream-virus-r", song_id: 19, looping: true },
+    GbaBgmTrack { key: "revival-of-zero", song_id: 28, looping: true },
+    GbaBgmTrack { key: "credits", song_id: gcn::SONG_ENDING, looping: false },
+    GbaBgmTrack { key: "game-over", song_id: 29, looping: false },
+    // Disc movie openings & ROM-only extra:
+    GbaBgmTrack { key: "opening", song_id: gcn::SONG_OPENING, looping: false },
+    GbaBgmTrack { key: "opening-vocal", song_id: gcn::SONG_OPENING_VOCAL, looping: false },
+    GbaBgmTrack { key: "unused-event", song_id: 23, looping: false },
+];
+
+/// Built-in GBA / WSC / GameCube BGM catalog for `game`.
 pub fn gba_bgm_tracks(game: &str) -> &'static [GbaBgmTrack] {
     match game {
         "exe1" => EXE1_BGM_TRACKS,
@@ -355,6 +403,7 @@ pub fn gba_bgm_tracks(game: &str) -> &'static [GbaBgmTrack] {
         "exe45" => EXE45_BGM_TRACKS,
         "exegp" => EXEGP_BGM_TRACKS,
         EXEN1B_GAME => EXEN1B_BGM_TRACKS,
+        EXETM_GAME => EXETM_BGM_TRACKS,
         "exe6" => EXE6_BGM_TRACKS,
         _ => &[],
     }
@@ -371,6 +420,7 @@ pub fn gba_bgm_is_battle_theme(game: &str, key: &str) -> bool {
     match game {
         "exe45" => matches!(key, "virus-battle" | "boss-battle" | "tournament-battle"),
         "exegp" | EXEN1B_GAME => matches!(key, "navi-battle" | "rival-battle" | "final-battle"),
+        EXETM_GAME => matches!(key, "navi-battle" | "vs-zero" | "firewall" | "dream-virus-r"),
         "exe1" => matches!(key, "operation" | "net-battle" | "final-battle"),
         "exe2" => matches!(key, "virus-battle" | "boss-battle" | "final-battle"),
         "exe3" => matches!(key, "virus-battle" | "boss-battle" | "final-battle" | "tournament-battle"),
@@ -384,6 +434,13 @@ pub fn gba_bgm_is_battle_theme(game: &str, key: &str) -> bool {
 /// Extract a WonderSwan Color [`wsc::SoundBank`] from a *Rockman EXE N1 Battle* `.wsc` image.
 pub fn extract_wsc_bgm_bank(bytes: &[u8]) -> Result<wsc::SoundBank, wsc::rom::ExtractError> {
     wsc::rom::extract(bytes)
+}
+
+/// Open a *Rockman EXE Transmission* GameCube disc image (`.rvz`, `.iso`, `.gcm`,
+/// Stored `.zip`) or compact `.gcnbgm` audio pack for lazy on-demand playback.
+pub fn open_gcn_bgm_bank(path: &std::path::Path) -> Result<gcn::SoundBank, gcn::OpenError> {
+    let file = saito_files::File::open(path)?;
+    gcn::SoundBank::open_reader(Box::new(file))
 }
 
 pub(crate) fn extra_roms(source: &crate::RomSource, game: &str) -> Option<Vec<crate::source::Rom>> {
@@ -440,7 +497,7 @@ mod tests {
 
     #[test]
     fn catalogs_have_unique_keys_and_song_ids() {
-        for game in ["exe1", "exe2", "exe3", "exe4", "exe5", "exe6", "exe45", "exegp", EXEN1B_GAME] {
+        for game in ["exe1", "exe2", "exe3", "exe4", "exe5", "exe6", "exe45", "exegp", EXEN1B_GAME, EXETM_GAME] {
             let tracks = gba_bgm_tracks(game);
             assert!(!tracks.is_empty(), "{game} catalog empty");
             let mut keys = HashSet::new();

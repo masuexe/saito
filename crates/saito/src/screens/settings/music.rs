@@ -6,12 +6,15 @@
 
 use crate::input::{Action, KeyPress};
 use crate::music::{self, CatalogEntry};
+use crate::screens::ScreenId;
 use crate::settings::FavoriteBgmMode;
 use crate::shell::Shell;
 use crate::sound::Cue;
 use i_slint_backend_winit::winit::keyboard::KeyCode;
 use saito_ui::{MusicTrackRow, MusicView, SettingsView, Tab};
 use slint::{ComponentHandle, ModelRc, VecModel};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 /// Focus view name for the music library subscreen.
 const VIEW: &str = "settings.music";
@@ -42,10 +45,11 @@ enum Filter {
     Oss,
     ExeGp,
     ExeN1B,
+    ExeTm,
 }
 
 impl Filter {
-    const ALL: [Filter; 13] = [
+    const ALL: [Filter; 14] = [
         Filter::All,
         Filter::Favorites,
         Filter::Exe1,
@@ -59,6 +63,7 @@ impl Filter {
         Filter::Oss,
         Filter::ExeGp,
         Filter::ExeN1B,
+        Filter::ExeTm,
     ];
 
     fn matches(self, entry: &CatalogEntry, shell: &Shell) -> bool {
@@ -71,6 +76,7 @@ impl Filter {
             Filter::Exe45 => entry.game == "exe45",
             Filter::ExeGp => entry.game == "exegp",
             Filter::ExeN1B => entry.game == saito_extract::EXEN1B_GAME,
+            Filter::ExeTm => entry.game == saito_extract::EXETM_GAME,
             Filter::Exe4 => entry.game == "exe4" && !entry.is_ds,
             Filter::Exe5 => entry.game == "exe5" && !entry.is_ds,
             Filter::Exe5Ds => entry.game == "exe5" && entry.is_ds,
@@ -94,6 +100,8 @@ pub struct MusicLibrary {
     bound_backgrounds: Vec<String>,
     /// Last preview key seen on screen, so UI refreshes automatically when a short jingle finishes.
     last_preview: Option<String>,
+    /// Generation counter canceling stale async GCN preview preloads when the player switches tracks or closes the screen.
+    preview_seq: Arc<AtomicU64>,
     /// Tracks both playable games and optional ROMs, including replacements.
     music_revision: u64,
 }
@@ -159,6 +167,7 @@ impl MusicLibrary {
 
     pub fn close(&mut self, shell: &mut Shell) {
         if self.open {
+            self.preview_seq.fetch_add(1, Ordering::AcqRel);
             shell.sound.stop_preview();
             self.last_preview = None;
             self.open = false;
@@ -178,7 +187,7 @@ impl MusicLibrary {
         let lang = shell.i18n.code;
         self.filters = Filter::ALL.into_iter().filter(|&f| match f {
             Filter::Oss => shell.games.get(oss_compat::ROOT).is_some(),
-            Filter::Exe45 | Filter::ExeGp | Filter::ExeN1B => count_for(f) > 0,
+            Filter::Exe45 | Filter::ExeGp | Filter::ExeN1B | Filter::ExeTm => count_for(f) > 0,
             _ => true,
         }).collect();
         let tabs: Vec<Tab> = self.filters.iter()
@@ -194,6 +203,7 @@ impl MusicLibrary {
                     Filter::Exe45 => crate::lang::format_parens(&music::game_badge("exe45", false), &n_str, lang),
                     Filter::ExeGp => crate::lang::format_parens(&music::game_badge("exegp", false), &n_str, lang),
                     Filter::ExeN1B => crate::lang::format_parens(&music::game_badge(saito_extract::EXEN1B_GAME, false), &n_str, lang),
+                    Filter::ExeTm => crate::lang::format_parens(&music::game_badge(saito_extract::EXETM_GAME, false), &n_str, lang),
                     Filter::Exe4 => crate::lang::format_parens(&music::game_badge("exe4", false), &n_str, lang),
                     Filter::Exe5 => crate::lang::format_parens(&music::game_badge("exe5", false), &n_str, lang),
                     Filter::Exe5Ds => crate::lang::format_parens(&music::game_badge("exe5", true), &n_str, lang),
@@ -370,13 +380,40 @@ impl MusicLibrary {
         self.entries = entries;
     }
 
+    fn start_preview_resolved(&mut self, shell: &mut Shell, key: &str, theme: saito_audio::Theme, looping: bool) {
+        let seq = self.preview_seq.fetch_add(1, Ordering::AcqRel) + 1;
+        if let saito_audio::AudioBank::Gcn(ref bank) = theme.bank {
+            let song_id = saito_audio::gcn::SongId(theme.song);
+            if bank.try_get_loaded(song_id).is_none() {
+                let bank = bank.clone();
+                let key = key.to_string();
+                let song = theme.song;
+                let seq_ref = self.preview_seq.clone();
+                let _ = saito_threads::spawn("preloading EXETM preview", move || {
+                    if bank.preload(song_id) {
+                        let _ = slint::invoke_from_event_loop(move || {
+                            crate::with_app(|app| {
+                                if seq_ref.load(Ordering::Acquire) == seq && app.shell.screen() == ScreenId::Settings {
+                                    app.shell.sound.start_preview(&key, saito_audio::Theme::gcn(bank, song), looping);
+                                }
+                            });
+                        });
+                    }
+                });
+                return;
+            }
+        }
+        shell.sound.start_preview(key, theme, looping);
+    }
+
     fn toggle_play_at(&mut self, shell: &mut Shell, index: usize) {
         let Some(entry) = self.entries.get(index).cloned() else { return };
         self.chosen = index;
         if shell.sound.preview_key() == Some(entry.key.as_str()) {
+            self.preview_seq.fetch_add(1, Ordering::AcqRel);
             shell.sound.stop_preview();
         } else if let Some((theme, looping)) = music::resolve_preview(&shell.games, &entry.key) {
-            shell.sound.start_preview(&entry.key, theme, looping);
+            self.start_preview_resolved(shell, &entry.key, theme, looping);
         } else {
             shell.sound.play(Cue::Refused);
         }
@@ -387,7 +424,7 @@ impl MusicLibrary {
         let Some(entry) = self.entries.get(index).cloned() else { return };
         self.chosen = index;
         if let Some((theme, looping)) = music::resolve_preview(&shell.games, &entry.key) {
-            shell.sound.start_preview(&entry.key, theme, looping);
+            self.start_preview_resolved(shell, &entry.key, theme, looping);
         } else {
             shell.sound.play(Cue::Refused);
         }

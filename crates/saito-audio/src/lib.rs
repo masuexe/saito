@@ -109,17 +109,20 @@ impl Songs {
         }
     }
 }
+pub use gcn;
 pub use m4a;
 pub use sdat;
 pub use wsc;
 
 /// A sound bank playable by [`BattleAudio`]: a GBA M4A sound bank, an
-/// NDS NitroComposer (`SDAT`) sound bank, or a WonderSwan Color (`wsc`) sound bank.
+/// NDS NitroComposer (`SDAT`) sound bank, a WonderSwan Color (`wsc`) sound bank,
+/// or a GameCube (`gcn`) on-demand DSP/THP sound bank.
 #[derive(Clone)]
 pub enum AudioBank {
     M4a(Arc<SoundBank>),
     Sdat(Arc<sdat::SoundBank>),
     Wsc(Arc<wsc::SoundBank>),
+    Gcn(Arc<gcn::SoundBank>),
 }
 
 impl AudioBank {
@@ -129,6 +132,7 @@ impl AudioBank {
             Self::M4a(b) => b.song(m4a::SongId(song)).is_some_and(|s| !s.tracks.is_empty()),
             Self::Sdat(b) => b.streams.contains_key(&song) || b.song(sdat::SongId(song)).is_some_and(|s| !s.data.is_empty()),
             Self::Wsc(b) => b.song(wsc::SongId(song)).is_some_and(|s| !s.tracks.is_empty()),
+            Self::Gcn(b) => b.has_song(gcn::SongId(song)),
         }
     }
 
@@ -137,6 +141,7 @@ impl AudioBank {
             Self::M4a(b) => Some(b.song(m4a::SongId(song))?.is_looping()),
             Self::Sdat(b) => b.streams.get(&song).map(sdat::Stream::is_looping).or_else(|| b.song(sdat::SongId(song)).map(sdat::Song::is_looping)),
             Self::Wsc(b) => Some(b.song(wsc::SongId(song))?.is_looping()),
+            Self::Gcn(b) => b.is_looping(gcn::SongId(song)),
         }
     }
 
@@ -146,6 +151,7 @@ impl AudioBank {
             (AudioBank::M4a(a), AudioBank::M4a(b)) => Arc::ptr_eq(a, b),
             (AudioBank::Sdat(a), AudioBank::Sdat(b)) => Arc::ptr_eq(a, b),
             (AudioBank::Wsc(a), AudioBank::Wsc(b)) => Arc::ptr_eq(a, b),
+            (AudioBank::Gcn(a), AudioBank::Gcn(b)) => Arc::ptr_eq(a, b),
             _ => false,
         }
     }
@@ -166,6 +172,12 @@ impl From<Arc<sdat::SoundBank>> for AudioBank {
 impl From<Arc<wsc::SoundBank>> for AudioBank {
     fn from(bank: Arc<wsc::SoundBank>) -> Self {
         AudioBank::Wsc(bank)
+    }
+}
+
+impl From<Arc<gcn::SoundBank>> for AudioBank {
+    fn from(bank: Arc<gcn::SoundBank>) -> Self {
+        AudioBank::Gcn(bank)
     }
 }
 
@@ -213,6 +225,10 @@ impl Theme {
 
     pub fn wsc(bank: Arc<wsc::SoundBank>, song: u16) -> Theme {
         Theme { bank: AudioBank::Wsc(bank), song }
+    }
+
+    pub fn gcn(bank: Arc<gcn::SoundBank>, song: u16) -> Theme {
+        Theme { bank: AudioBank::Gcn(bank), song }
     }
 }
 
@@ -433,12 +449,13 @@ pub struct BattleAudio {
 
 mod nitro;
 
-/// One bank's sound driver (GBA M4A, NDS NitroComposer SDAT, or WSC PSG).
+/// One bank's sound driver (GBA M4A, NDS NitroComposer SDAT, WSC PSG, or GameCube DSP/THP).
 #[derive(Clone)]
 enum BankDriver {
     M4a(Driver),
     Sdat(nitro::Nitro),
     Wsc(wsc::Driver),
+    Gcn(gcn::Driver),
 }
 
 fn apply_wsc(driver: &mut wsc::Driver, request: Request) {
@@ -453,12 +470,25 @@ fn apply_wsc(driver: &mut wsc::Driver, request: Request) {
     }
 }
 
+fn apply_gcn(driver: &mut gcn::Driver, request: Request) {
+    match request {
+        Request::Start(id) => driver.start(gcn::SongId(id.0)),
+        Request::Stop(id) => driver.stop_song(gcn::SongId(id.0)),
+        Request::StopAll => driver.stop_all(),
+        Request::Tempo { player, tempo } if player == MUSIC_PLAYER => driver.set_tempo(tempo),
+        Request::Pitch { player, pitch, .. } if player == MUSIC_PLAYER => driver.set_pitch(pitch),
+        Request::Volume { player, volume, .. } if player == MUSIC_PLAYER => driver.set_volume(volume),
+        Request::Tempo { .. } | Request::Pitch { .. } | Request::Volume { .. } => {}
+    }
+}
+
 impl BankDriver {
     fn new(bank: AudioBank) -> Self {
         match bank {
             AudioBank::M4a(b) => BankDriver::M4a(Driver::new(b)),
             AudioBank::Sdat(b) => BankDriver::Sdat(nitro::Nitro::new(b)),
             AudioBank::Wsc(b) => BankDriver::Wsc(wsc::Driver::new(b)),
+            AudioBank::Gcn(b) => BankDriver::Gcn(gcn::Driver::new(b)),
         }
     }
 
@@ -467,6 +497,7 @@ impl BankDriver {
             (BankDriver::M4a(d), AudioBank::M4a(b)) => Arc::ptr_eq(d.bank(), b),
             (BankDriver::Sdat(d), AudioBank::Sdat(b)) => Arc::ptr_eq(d.music.bank(), b),
             (BankDriver::Wsc(d), AudioBank::Wsc(b)) => Arc::ptr_eq(d.bank(), b),
+            (BankDriver::Gcn(d), AudioBank::Gcn(b)) => Arc::ptr_eq(d.bank(), b),
             _ => false,
         }
     }
@@ -484,6 +515,9 @@ impl BankDriver {
                 driver.set_levels(level(music), level(effects));
             }
             BankDriver::Wsc(driver) => {
+                driver.set_level(level(music));
+            }
+            BankDriver::Gcn(driver) => {
                 driver.set_level(level(music));
             }
         }
@@ -807,6 +841,13 @@ impl BattleAudio {
                         }
                         d.take_output(out);
                     }
+                    BankDriver::Gcn(d) => {
+                        d.step_frame();
+                        for r in p.queue.drain(..) {
+                            apply_gcn(d, r);
+                        }
+                        d.take_output(out);
+                    }
                 }
                 frame_len = out.len() - start;
             } else {
@@ -831,6 +872,12 @@ impl BattleAudio {
                             apply_wsc(d, r);
                         }
                     }
+                    BankDriver::Gcn(d) => {
+                        d.render_samples(frame_len, &mut self.mix);
+                        for r in p.queue.drain(..) {
+                            apply_gcn(d, r);
+                        }
+                    }
                 }
                 for (o, m) in out[start..].iter_mut().zip(&self.mix) {
                     o[0] = (o[0] + m[0]).clamp(-1.0, 1.0);
@@ -849,6 +896,7 @@ impl BattleAudio {
             BankDriver::M4a(d) => d,
             BankDriver::Sdat(_) => panic!("bank 0 is an SDAT bank, not M4A"),
             BankDriver::Wsc(_) => panic!("bank 0 is a WSC bank, not M4A"),
+            BankDriver::Gcn(_) => panic!("bank 0 is a GCN bank, not M4A"),
         }
     }
 
@@ -857,6 +905,7 @@ impl BattleAudio {
             BankDriver::M4a(d) => d,
             BankDriver::Sdat(_) => panic!("bank 0 is an SDAT bank, not M4A"),
             BankDriver::Wsc(_) => panic!("bank 0 is a WSC bank, not M4A"),
+            BankDriver::Gcn(_) => panic!("bank 0 is a GCN bank, not M4A"),
         }
     }
 
@@ -864,7 +913,7 @@ impl BattleAudio {
     pub fn driver_of(&self, bank: BankId) -> Option<&Driver> {
         match &self.banks.get(bank.index())?.driver {
             BankDriver::M4a(d) => Some(d),
-            BankDriver::Sdat(_) | BankDriver::Wsc(_) => None,
+            BankDriver::Sdat(_) | BankDriver::Wsc(_) | BankDriver::Gcn(_) => None,
         }
     }
 
@@ -872,17 +921,18 @@ impl BattleAudio {
     pub fn sdat_driver_of(&self, bank: BankId) -> Option<&sdat::Driver> {
         match &self.banks.get(bank.index())?.driver {
             BankDriver::Sdat(d) => Some(&d.music),
-            BankDriver::M4a(_) | BankDriver::Wsc(_) => None,
+            BankDriver::M4a(_) | BankDriver::Wsc(_) | BankDriver::Gcn(_) => None,
         }
     }
 
     /// The song currently playing on `bank`'s music player (works uniformly for
-    /// M4A, SDAT, and WSC banks).
+    /// M4A, SDAT, WSC, and GCN banks).
     pub fn playing_music_of(&self, bank: BankId) -> Option<u16> {
         match &self.banks.get(bank.index())?.driver {
             BankDriver::M4a(d) => d.player(MUSIC_PLAYER).filter(|m| m.is_playing()).and_then(|m| m.song()).map(|s| s.0),
             BankDriver::Sdat(d) => d.music.song().map(|s| s.0),
             BankDriver::Wsc(d) => d.song().map(|s| s.0),
+            BankDriver::Gcn(d) => d.song().map(|s| s.0),
         }
     }
 }

@@ -75,7 +75,8 @@ fn sync_tree(src_root: &Path, dst_root: &Path, allow_hardlink: bool) -> std::io:
         for entry in entries.flatten() {
             let src_path = entry.path();
             let file_name = entry.file_name();
-            if file_name.to_string_lossy().ends_with(".part") {
+            let lossy = file_name.to_string_lossy();
+            if lossy.ends_with(".part") || lossy.ends_with(".gcnbgm") {
                 continue;
             }
             let dst_path = dst_dir.join(&file_name);
@@ -170,9 +171,13 @@ mod tests {
         fs::remove_file(canary.join("builds/exe6/main.toml")).unwrap();
         // Adding a new ROM in Stable SHOULD sync on the next startup.
         fs::write(stable.join(".stowed/roms/exe3.zip"), b"exe3-rom").unwrap();
+        // Managed `.gcnbgm` audio packs must never be overwritten across channels.
+        fs::write(stable.join(".stowed/roms/exetm.gcnbgm"), b"stable-pack").unwrap();
+        fs::write(canary.join(".stowed/roms/exetm.gcnbgm"), b"canary-jp-pack-different-len").unwrap();
         sync_from_stable_dirs(&stable, &canary).unwrap();
         assert!(!canary.join("builds/exe6/main.toml").exists());
         assert_eq!(fs::read(canary.join(".stowed/roms/exe3.zip")).unwrap(), b"exe3-rom");
+        assert_eq!(fs::read(canary.join(".stowed/roms/exetm.gcnbgm")).unwrap(), b"canary-jp-pack-different-len");
 
         // 3. Only legacy_collection paths were seeded into Canary settings (not player name or other settings).
         let seeded: toml::Table = toml::from_str(&fs::read_to_string(canary.join("settings.toml")).unwrap()).unwrap();

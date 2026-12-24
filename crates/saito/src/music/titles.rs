@@ -22,6 +22,7 @@ pub fn track_title(game: &str, song: &str, lang: &str) -> Option<&'static str> {
         "exe45" => exe45_title(song, lang),
         "exegp" => exegp_title(song, lang),
         saito_extract::EXEN1B_GAME => exen1b_title(song, lang),
+        saito_extract::EXETM_GAME => exetm_title(song, lang),
         "exe6" => exe6_title(song, lang),
         _ => None,
     }
@@ -431,6 +432,59 @@ fn exen1b_title(song: &str, lang: &str) -> Option<&'static str> {
     })
 }
 
+fn exetm_title(song: &str, lang: &str) -> Option<&'static str> {
+    Some(match song {
+        // ROCKMAN EXE TRANSMISSION SOUND TRACK (SuperSweep, SRIN-1105, tracks 01–28):
+        "title-screen" => pick(lang, "Title", "タイトル", "标题", "타이틀"),
+        "peaceful-event" => pick(lang, "Peaceful Event", "平和イベント", "和平事件", "평화 이벤트"),
+        "densan-area" => pick(lang, "Densan Area", "デンサンエリア", "电算区域", "덴산 에어리어"),
+        "net-on-fire" => pick(lang, "Net on Fire", "火事のインターネット", "着火的因特网", "화재가 난 인터넷"),
+        "eyecatch" => pick(lang, "Eye-Catch", "アイキャッチ", "过场插画", "아이캐치"),
+        "nettos-room" => pick(lang, "Lan's Room", "熱斗の部屋", "热斗的房间", "넷토의 방"),
+        "garden-comp" => pick(lang, "Garden Cyberworld", "庭園の電脳世界", "庭园的电脑世界", "정원의 전뇌세계"),
+        "elec-town-comp" => pick(lang, "Electric Town Cyberworld", "電気街の電脳世界", "电器街的电脑世界", "전자상가의 전뇌세계"),
+        "waterworks-comp" => pick(lang, "Waterworks Cyberworld", "水道局の電脳世界", "自来水局的电脑世界", "수도국의 전뇌세계"),
+        "bank-comp" => pick(lang, "Bank Cyberworld", "銀行の電脳世界", "银行的电脑世界", "은행의 전뇌세계"),
+        "navi-battle" => pick(lang, "Navi Battle", "ナビバトル", "领航员对战", "내비 배틀"),
+        "clear" => pick(lang, "Clear", "クリア", "过关", "클리어"),
+        "arcade-comp" => pick(lang, "Arcade Cyberworld", "ゲームセンターの電脳世界", "游戏厅的电脑世界", "오락실의 전뇌세계"),
+        "power-plant-comp" => pick(lang, "Power Plant Cyberworld", "発電所の電脳世界", "发电厂的电脑世界", "발전소의 전뇌세계"),
+        "suspicious-event" => pick(lang, "Suspicious Event", "怪しいイベント", "诡异事件", "수상한 이벤트"),
+        "old-generation-area" => pick(lang, "Old Generation Area", "旧世代エリア", "旧世代区域", "구세대 에어리어"),
+        "gravity-anomaly-area" => pick(lang, "Gravity Anomaly Area", "重力異常エリア", "重力异常区域", "중력 이상 에어리어"),
+        "zero-gravity-area" => pick(lang, "Zero-Gravity Area", "無重力エリア", "无重力区域", "무중력 에어리어"),
+        "zero-account" => pick(lang, "Zero Account", "ゼロアカウント", "零号账号", "제로 어카운트"),
+        "vs-zero" => pick(lang, "VS. Zero", "vs.ゼロ", "VS. 杰洛", "VS. 제로"),
+        "threat-event" => pick(lang, "Threat Appearance Event", "脅威の出現イベント", "威胁现身事件", "위협 출현 이벤트"),
+        "new-determination" => pick(lang, "New Determination", "新たな決意", "新的决心", "새로운 결의"),
+        "legendary-www-area" => pick(lang, "Legendary WWW Area", "伝説のWWWエリア", "传说中的WWW区域", "전설의 WWW 에어리어"),
+        "www-ruins-comp" => pick(lang, "WWW Ruins Cyberworld", "WWW跡地の電脳世界", "WWW遗址的电脑世界", "WWW 옛터의 전뇌세계"),
+        "undernet" => pick(lang, "Undernet", "ウラインターネット", "里因特网", "언더넷"),
+        "firewall" => pick(lang, "Firewall", "ファイアウォール", "防火墙", "방화벽"),
+        "dream-virus-r" => pick(lang, "Dream Virus R", "ドリームウイルスR", "梦幻病毒R", "드림 바이러스 R"),
+        "revival-of-zero" => pick(lang, "Revival of Zero", "ゼロの復活", "杰洛复活", "제로의 부활"),
+        "credits" => pick(lang, "Ending", "エンディング", "结局", "엔딩"),
+        "game-over" => pick(lang, "Game Over", "ゲームオーバー", "Game Over", "게임 오버"),
+        // Disc movie openings & ROM-only extra:
+        "opening" => pick(lang, "Opening Movie", "オープニングムービー", "开场动画", "오프닝 무비"),
+        "opening-vocal" => pick(
+            lang,
+            "Opening Movie (Kaze wo Tsukinukete)",
+            "オープニングムービー（風を突き抜けて）",
+            "开场动画（風を突き抜けて）",
+            "오프닝 무비 (바람을 뚫고)",
+        ),
+        "unused-event" => pick(
+            lang,
+            "Unused Track (BM20_32)",
+            "未使用曲（BM20_32）",
+            "未使用曲目（BM20_32）",
+            "미사용 곡 (BM20_32)",
+        ),
+        _ => return None,
+    })
+}
+
 fn exe6_title(song: &str, lang: &str) -> Option<&'static str> {
     Some(match song {
         // Legacy Collection Vol. 2 — Rockman EXE 6 track order:
@@ -492,4 +546,20 @@ fn exe6_title(song: &str, lang: &str) -> Option<&'static str> {
         ),
         _ => return None,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_exetm_catalog_track_has_localized_titles() {
+        for track in saito_extract::EXETM_BGM_TRACKS {
+            for lang in ["en", "ja", "zh-Hans", "ko"] {
+                let title = track_title(saito_extract::EXETM_GAME, track.key, lang)
+                    .unwrap_or_else(|| panic!("missing {lang} title for exetm/{}", track.key));
+                assert!(!title.is_empty());
+            }
+        }
+    }
 }

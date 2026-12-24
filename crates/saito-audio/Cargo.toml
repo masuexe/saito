@@ -9,6 +9,7 @@ description = "Plays the battle engine's sound cues through the M4A sound driver
 m4a.workspace = true
 sdat.workspace = true
 wsc.workspace = true
+gcn.workspace = true
 saito-battle.workspace = true
 cpal = { workspace = true, optional = true }
 

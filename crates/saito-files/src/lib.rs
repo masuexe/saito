@@ -20,7 +20,7 @@ pub use platform::files::*;
 
 #[cfg(web)]
 pub use stowed::listed;
-pub use stowed::{STOWED, fetch, stow, stowed};
+pub use stowed::{STOWED, fetch, remove_stowed, stow, stow_sync, stowed};
 
 /// Whether anything is at `path`.
 pub fn exists(path: impl AsRef<Path>) -> bool {

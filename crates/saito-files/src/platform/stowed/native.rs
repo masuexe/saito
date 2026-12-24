@@ -10,6 +10,10 @@ pub fn stow(path: &Path, bytes: Vec<u8>) -> io::Result<()> {
     std::fs::write(path, bytes)
 }
 
+pub fn stow_sync(path: &Path, bytes: Vec<u8>) -> io::Result<()> {
+    stow(path, bytes)
+}
+
 pub fn stowed(dir: &Path) -> Vec<PathBuf> {
     let Ok(read) = std::fs::read_dir(dir) else { return Vec::new() };
     let mut out: Vec<PathBuf> = read.flatten().map(|e| e.path()).filter(|p| p.is_file()).collect();
@@ -20,4 +24,12 @@ pub fn stowed(dir: &Path) -> Vec<PathBuf> {
 pub fn fetch(paths: &[PathBuf]) -> io::Result<()> {
     let _ = paths;
     Ok(())
+}
+
+pub fn remove_stowed(path: &Path) -> io::Result<()> {
+    match std::fs::remove_file(path) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e),
+    }
 }
