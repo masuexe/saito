@@ -218,6 +218,33 @@ pub(crate) fn media_order(game: &str) -> usize {
     GAMES.iter().position(|&id| id == game).unwrap_or(GAMES.len())
 }
 
+/// Background preloading order by competitive PvP popularity:
+/// EXE6, EXE5, EXE4, EXE3, EXE2, EXE1, OSS, EXE4.5, EXEGP (followed by any other titles in `media_order`).
+pub(crate) fn preload_order(game: &str) -> usize {
+    const GAMES: &[&str] = &[
+        exe6_compat::ROOT,
+        exe5_compat::ROOT,
+        exe4_compat::ROOT,
+        exe3_compat::ROOT,
+        exe2_compat::ROOT,
+        exe1_compat::ROOT,
+        oss_compat::ROOT,
+        EXE45.game,
+        EXEGP.game,
+    ];
+    GAMES.iter().position(|&id| id == game).unwrap_or(GAMES.len())
+}
+
+/// Sort candidate playable game IDs for background preloading:
+/// recently played games first (in recency order), then by PvP popularity ([`preload_order`]),
+/// falling back to [`media_order`] for unlisted titles.
+pub(crate) fn sort_for_preload(ids: &mut [String], recent: &[String]) {
+    ids.sort_by_key(|id| {
+        let recent_rank = recent.iter().position(|r| r == id).unwrap_or(recent.len());
+        (recent_rank, preload_order(id), media_order(id))
+    });
+}
+
 /// Optional WonderSwan Color N1 Battle ROM descriptor (audio-only).
 #[derive(Clone, Copy)]
 pub(crate) struct ExtraWsc {
@@ -1739,6 +1766,13 @@ impl Games {
         ids
     }
 
+    /// Playable games ordered for background preloading: recently played first, then by PvP popularity.
+    pub fn preload_candidates(&self, recent: &[String]) -> Vec<String> {
+        let mut ids = self.playable();
+        sort_for_preload(&mut ids, recent);
+        ids
+    }
+
     /// How far `id`'s loading is, 0 to 1 (1: it is ready); while its content is downloaded, how far that is.
     pub fn progress(&self, id: &str) -> f32 {
         match self.get(id).map(|e| &e.state) {
@@ -2746,6 +2780,28 @@ mod tests {
         for (index, id) in order.into_iter().enumerate() {
             assert_eq!(media_order(id), index, "{id}");
         }
+    }
+
+    #[test]
+    fn preload_order_follows_pvp_popularity() {
+        let order = ["exe6", "exe5", "exe4", "exe3", "exe2", "exe1", "oss", "exe45", "exegp", "unknown"];
+        for (index, id) in order.into_iter().enumerate() {
+            assert_eq!(preload_order(id), index, "{id}");
+        }
+    }
+
+    #[test]
+    fn sort_for_preload_prioritizes_recent_then_popularity() {
+        let mut ids: Vec<String> = ["exe1", "exe2", "exe3", "exe4", "exe45", "exe5", "exe6", "oss", "exegp"]
+            .into_iter()
+            .map(String::from)
+            .collect();
+        sort_for_preload(&mut ids, &[]);
+        assert_eq!(ids, ["exe6", "exe5", "exe4", "exe3", "exe2", "exe1", "oss", "exe45", "exegp"]);
+
+        let recent = vec!["exe3".into(), "exe45".into(), "nonexistent".into(), "oss".into()];
+        sort_for_preload(&mut ids, &recent);
+        assert_eq!(ids, ["exe3", "exe45", "oss", "exe6", "exe5", "exe4", "exe2", "exe1", "exegp"]);
     }
 
     #[test]
