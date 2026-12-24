@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, VecDeque};
 use std::fmt;
 use std::io::{self, Read, Seek, SeekFrom};
 
-use crate::{SONG_ENDING, SONG_OPENING, SONG_OPENING_VOCAL};
+use crate::{SONG_ENDING, SONG_OPENING_VOCAL};
 
 const RVZ_MAGIC: &[u8; 4] = b"RVZ\x01";
 const GC_DISC_MAGIC: u32 = 0xC233_9F3D;
@@ -507,7 +507,6 @@ impl Disc {
         let mut thp_entries = Vec::new();
         for (song_id, path, volume) in [
             (SONG_OPENING_VOCAL, "thpfiles/i20advtz.thp", 115u8),
-            (SONG_OPENING, "thpfiles/i21opnng.thp", 115u8),
             (SONG_ENDING, "thpfiles/i23sroll.thp", 115u8),
         ] {
             if let Some(&(off, size)) = files.get(path) {

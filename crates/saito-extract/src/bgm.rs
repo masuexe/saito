@@ -353,7 +353,7 @@ pub const EXEN1B_BGM_TRACKS: &[GbaBgmTrack] = &[
 
 /// *Rockman EXE Transmission* / *Mega Man Network Transmission* (Nintendo GameCube),
 /// ordered per *ROCKMAN EXE TRANSMISSION SOUND TRACK* (SuperSweep, `SRIN-1105`, tracks 01–28),
-/// with the disc's OP movies (`i21opnng.thp`, JP-only `i20advtz.thp`) and ROM-only unused track
+/// with the JP-only vocal OP movie (`i20advtz.thp`) and ROM-only unused track
 /// (`BM20_32`) appended at the end.
 pub const EXETM_BGM_TRACKS: &[GbaBgmTrack] = &[
     GbaBgmTrack { key: "title-screen", song_id: 0, looping: true },
@@ -386,8 +386,7 @@ pub const EXETM_BGM_TRACKS: &[GbaBgmTrack] = &[
     GbaBgmTrack { key: "revival-of-zero", song_id: 28, looping: true },
     GbaBgmTrack { key: "credits", song_id: gcn::SONG_ENDING, looping: false },
     GbaBgmTrack { key: "game-over", song_id: 29, looping: false },
-    // Disc movie openings & ROM-only extra:
-    GbaBgmTrack { key: "opening", song_id: gcn::SONG_OPENING, looping: false },
+    // JP-only vocal OP movie & ROM-only extra:
     GbaBgmTrack { key: "opening-vocal", song_id: gcn::SONG_OPENING_VOCAL, looping: false },
     GbaBgmTrack { key: "unused-event", song_id: 23, looping: false },
 ];

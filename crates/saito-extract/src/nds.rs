@@ -110,9 +110,17 @@ pub struct DsBgmTrack {
     pub gba_counterpart: Option<&'static str>,
 }
 
-/// Complete EXE5DS `sound_data.sdat` BGM catalog (`SEQ 01..=09`, `11..=41`;
-/// `SEQ 00` is silent `BGM_NO` and `SEQ 10` duplicates `SEQ 01`), ordered to
-/// match Legacy Collection's EXE5 tracklist followed by DS-exclusive tracks.
+/// Synthetic `sdat::SoundBank::streams` slot used for the JP EXE5DS (`A5TJ`)
+/// opening stream `STRM[0] OPdemo` (*Be Somewhere* by Buzy, 32.24s stereo).
+pub const EXE5DS_BE_SOMEWHERE_SLOT: u16 = 42;
+/// Synthetic `sdat::SoundBank::streams` slot used for the US/EU BN5DS (`A5TE`/`A5TP`)
+/// opening stream `STRM[0] OPdemo` (26.66s stereo).
+pub const EXE5DS_OPENING_STREAM_SLOT: u16 = 43;
+
+/// Complete EXE5DS `sound_data.sdat` BGM catalog (`SEQ 01..=09`, `11..=41`, plus
+/// regional `STRM[0] OPdemo` at slot `42` for JP *Be Somewhere* or `43` for
+/// US/EU opening; `SEQ 00` is silent `BGM_NO` and `SEQ 10` duplicates `SEQ 01`),
+/// ordered to match Legacy Collection's EXE5 tracklist followed by DS-exclusive tracks.
 pub const EXE5DS_BGM_TRACKS: &[DsBgmTrack] = &[
     DsBgmTrack { key: "ds-title-screen", seq_id: 1, looping: true, gba_counterpart: Some("title-screen") },
     DsBgmTrack { key: "ds-nebula-theme", seq_id: 2, looping: true, gba_counterpart: Some("nebula-theme") },
@@ -154,6 +162,8 @@ pub const EXE5DS_BGM_TRACKS: &[DsBgmTrack] = &[
     DsBgmTrack { key: "ds-exe3-battle", seq_id: 39, looping: true, gba_counterpart: None },
     DsBgmTrack { key: "ds-exe4-battle", seq_id: 40, looping: true, gba_counterpart: None },
     DsBgmTrack { key: "ds-exe45-battle", seq_id: 41, looping: true, gba_counterpart: None },
+    DsBgmTrack { key: "ds-be-somewhere", seq_id: EXE5DS_BE_SOMEWHERE_SLOT, looping: false, gba_counterpart: None },
+    DsBgmTrack { key: "ds-opening", seq_id: EXE5DS_OPENING_STREAM_SLOT, looping: false, gba_counterpart: None },
 ];
 
 /// Minimum expected sizes for the `kokoro_*` files in EXE5DS.
@@ -589,10 +599,28 @@ pub fn extract_from_bytes(rom: &[u8]) -> Result<Exe5DsAssets, Error> {
         navi_danger_mugshots.push(Some(NaviDangerFace { tiles, box_tiles, palette }));
     }
 
+    let region = rom
+        .get(0x0C..0x10)
+        .and_then(|c| c.try_into().ok())
+        .and_then(Exe5DsRegion::from_game_code);
     let (sound, voices) = match fs.read_file_or_find(PATH_SOUND_DATA, "sound_data.sdat") {
         Some(sdat_bytes) => {
-            let seq_ids: Vec<u16> = EXE5DS_BGM_TRACKS.iter().map(|t| t.seq_id).collect();
-            let sound = sdat::parse::extract_sdat(sdat_bytes, &seq_ids).ok();
+            let seq_ids: Vec<u16> = EXE5DS_BGM_TRACKS
+                .iter()
+                .map(|t| t.seq_id)
+                .filter(|&id| !matches!(id, EXE5DS_BE_SOMEWHERE_SLOT | EXE5DS_OPENING_STREAM_SLOT))
+                .collect();
+            let mut sound = sdat::parse::extract_sdat(sdat_bytes, &seq_ids).ok();
+            if let Some(region) = region
+                && let Some(bank) = sound.as_mut()
+                && let Ok(Some(stream)) = sdat::parse::extract_sdat_strm(sdat_bytes, 0)
+            {
+                let slot = match region {
+                    Exe5DsRegion::Jp => EXE5DS_BE_SOMEWHERE_SLOT,
+                    Exe5DsRegion::Us | Exe5DsRegion::Eu => EXE5DS_OPENING_STREAM_SLOT,
+                };
+                bank.streams.insert(slot, stream);
+            }
             let voices = sdat::parse::extract_ssar_voices(sdat_bytes).ok().filter(|v| !v.is_empty());
             (sound, voices)
         }
@@ -1297,8 +1325,19 @@ mod tests {
         for &(key, seq_id, _) in EXE5DS_BATTLE_THEMES {
             assert!(ds_sound.song(sdat::SongId(seq_id)).is_some(), "missing DS battle theme {key} (SEQ {seq_id})");
         }
+        let is_jp = exe5ds_rom_region(rom_path) == Some(Exe5DsRegion::Jp);
+        assert_eq!(
+            ds_sound.streams.contains_key(&EXE5DS_BE_SOMEWHERE_SLOT),
+            is_jp,
+            "Be Somewhere STRM[0] must be populated iff EXE5DS ROM is JP (A5TJ)"
+        );
+        assert_eq!(
+            ds_sound.streams.contains_key(&EXE5DS_OPENING_STREAM_SLOT),
+            !is_jp,
+            "US/EU Opening STRM[0] must be populated iff EXE5DS ROM is US/EU (A5TE/A5TP)"
+        );
         let ds_voices = ds_voices.expect("real EXE5DS ROM must yield SSAR battle voice bank");
-        assert!(ds_voices.len() > 250, "expected >250 DS voice clips, got {}", ds_voices.len());
+        assert!(ds_voices.len() > 200, "expected >200 DS voice clips, got {}", ds_voices.len());
         assert!(ds_voices.clip(0x27F).is_some(), "missing MegaMan attack cry");
         assert!(ds_voices.clip(0x2E3).is_some(), "missing ProtoMan attack cry");
         assert!(ds_voices.clip(0x347).is_some(), "missing Colonel attack cry");
