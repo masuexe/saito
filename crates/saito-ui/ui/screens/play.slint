@@ -1467,8 +1467,8 @@ component LobbyBody inherits Rectangle {
             visible: !PlayView.waiting;
             enabled: !PlayView.waiting;
             nav: "lobby.ready";
-            text: PlayView.ready ? I18n.upper(@tr("Not ready")) : I18n.upper(@tr("Ready"));
-            kind: ButtonKind.main;
+            text: PlayView.ready ? I18n.upper(@tr("Unready")) : I18n.upper(@tr("Ready"));
+            kind: PlayView.ready ? ButtonKind.ghost : ButtonKind.main;
             big: Theme.handheld;
         }
 

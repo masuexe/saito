@@ -137,6 +137,9 @@ msgstr "准备就绪"
 msgid "Not ready"
 msgstr "未准备"
 
+msgid "Unready"
+msgstr "取消准备"
+
 msgid "First to"
 msgstr "先胜"
 
