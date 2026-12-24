@@ -210,7 +210,7 @@ pub fn prepare_tactics<'a>(
 /// The lines printed so far, each with the characters of it shown (as
 /// `text_tiles` composes them).
 fn printed(chatbox: &Chatbox, string: &str, translated: bool) -> Vec<(String, usize)> {
-    let lines: Vec<&str> = string.split('\n').take(3).collect();
+    let lines: Vec<&str> = string.split('\n').take(3).map(|l| l.trim_end_matches(' ')).collect();
     let units: Vec<usize> = lines.iter().map(|l| l.chars().count()).collect();
     lines.into_iter().zip(shown(chatbox, &units, translated)).filter(|&(_, n)| n > 0).map(|(l, n)| (l.to_string(), n)).collect()
 }

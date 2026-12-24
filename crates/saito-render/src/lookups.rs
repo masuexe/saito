@@ -411,6 +411,7 @@ pub fn dialogue(font: &DialogueFont, lookup: Lookup, string: &str, problems: &mu
         .split('\n')
         .take(3)
         .map(|line| {
+            let line = line.trim_end_matches(' ');
             let (glyphs, missing) = crate::fonts::dialogue_glyphs(font, line);
             if first && !missing.is_empty() {
                 problems.note(format!("the chatbox's {line:?}: the game's dialogue font has no glyph for {missing:?}"));

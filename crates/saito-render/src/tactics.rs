@@ -1034,7 +1034,7 @@ fn draw_chip_info_card<'a>(
     if let Some(desc) = text.strings.chip_description(&b.content, chip) {
         let text_pal = assets.hud.chatbox.text_palette;
         let ink = text_pal[assets.hud.dialogue_font.ink() as usize];
-        let desc_lines: Vec<&str> = desc.text.lines().take(3).collect();
+        let desc_lines: Vec<&str> = desc.text.lines().take(3).map(|l| l.trim_end_matches(' ')).collect();
         let hscale = text.shared_hscale(&desc_lines, Role::Dialogue, 72);
         for (y, line) in [80, 96, 112].into_iter().zip(desc_lines) {
             let font = &gfx.chip_card_font;
