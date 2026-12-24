@@ -2413,6 +2413,83 @@ fn blues_mirror_keeps_the_target_draw_after_the_tie_break() {
 }
 
 #[test]
+fn elemental_attacks_and_rolls_reply_follow_different_accuracy_limits() {
+    use NaviOutcome::{Hit, Miss};
+    let cat = catalog(500);
+    let roll = Deck::default().replacing(&cat, 0, 201).unwrap();
+    // Last hit and first miss against Roll's defense of 95. Even WoodMan
+    // (10 SP) goes first. Roll skips accuracy against FireMan and WoodMan.
+    for (id, hit, miss, wounded, healed, hp, draws) in [
+        (208, 0x001f, 0x00d7, 340, 390, 500, 4),
+        (209, 0x00cc, 0x001f, 340, 390, 500, 3),
+        (210, 0x0010, 0x0021, 380, 400, 450, 4),
+        (211, 0x0010, 0x0021, 320, 370, 600, 3),
+    ] {
+        let rival = Deck::default().replacing(&cat, 0, id).unwrap();
+        for (seed, outcome, before, after) in [(hit, Hit, wounded, healed), (miss, Miss, 400, 400)]
+        {
+            let mut battle = Battle::preview(&cat, [roll, rival], seed, 0).unwrap();
+            let attack = battle.advance().unwrap();
+            assert_eq!(
+                attack.action,
+                Action::Navi {
+                    side: Side::Right,
+                    outcome
+                }
+            );
+            assert_eq!(attack.draws, 4);
+            assert_eq!(attack.after.health.navis, [before, hp]);
+            let heal = battle.advance().unwrap();
+            assert_eq!(
+                heal.action,
+                Action::Navi {
+                    side: Side::Left,
+                    outcome: Hit
+                }
+            );
+            assert_eq!(heal.draws, draws);
+            assert_eq!(heal.after.health.navis, [after, hp - 50]);
+        }
+    }
+}
+
+#[test]
+fn roll_heals_on_both_sides_of_the_accuracy_cutoff_against_barrier() {
+    use NaviOutcome::{Absorbed, Miss};
+    let cat = catalog(500);
+    let roll = Deck::default().replacing(&cat, 0, 201).unwrap();
+    // IceMan takes rolls through 83 and ElecMan through 91. A miss
+    // preserves the shield, but neither outcome cancels Roll's recovery.
+    for (id, hit, miss, hp, wounded, healed) in [
+        (208, 0x000a, 0x0009, 500, 340, 390),
+        (210, 0x0014, 0x0046, 450, 380, 400),
+    ] {
+        let rival = Deck::default()
+            .replacing(&cat, 0, id)
+            .unwrap()
+            .replacing(&cat, 1, 145)
+            .unwrap()
+            .replacing(&cat, 2, 145)
+            .unwrap();
+        for (seed, outcome) in [(hit, Absorbed), (miss, Miss)] {
+            let mut battle = Battle::preview(&cat, [rival, roll], seed, 0).unwrap();
+            let reply = advance_events(&mut battle, 3);
+            assert_eq!(reply.before.health.navis, [hp, wounded]);
+            assert_eq!(
+                reply.action,
+                Action::Navi {
+                    side: Side::Right,
+                    outcome
+                }
+            );
+            assert_eq!(reply.draws, 4);
+            assert_eq!(reply.after.health.navis, [hp, healed]);
+            assert_eq!(reply.after.barriers, [outcome == Miss, false]);
+        }
+    }
+}
+
+#[test]
 fn elemental_navis_act_before_normal_navi_without_weakness_damage() {
     let cat = catalog(500);
     let deck = |id| Deck::default().replacing(&cat, 0, id).unwrap();
@@ -3026,6 +3103,11 @@ fn r33_normal_navi_against_elemental_navis_reaches_ko_or_a_decision() {
 }
 
 #[test]
+fn r34_roll_against_elemental_navis_reaches_ko_or_a_decision() {
+    check_special_openings(include_str!("fixtures/exegp-r34.json"), (440, 19527, 207));
+}
+
+#[test]
 fn r22_sword_and_blues_previews_cover_both_grids() {
     let cat = catalog(500);
     let cases: Vec<serde_json::Value> =
@@ -3172,19 +3254,21 @@ fn special_previews_reject_unmeasured_combinations() {
             .replacing(&cat, 0, if id == 208 { 209 } else { 208 })
             .unwrap();
         reject_pair(elemental, opponent);
+        for rival in [roll, other] {
+            reject_pair(
+                elemental,
+                rival.replacing(&cat, exegp_compat::R, 16).unwrap(),
+            );
+            reject_pair(
+                rival,
+                elemental.replacing(&cat, exegp_compat::L, 1).unwrap(),
+            );
+        }
         reject_pair(
             elemental,
-            other.replacing(&cat, exegp_compat::R, 16).unwrap(),
-        );
-        reject_pair(
-            other,
             elemental.replacing(&cat, exegp_compat::L, 1).unwrap(),
         );
-        reject_pair(
-            elemental,
-            elemental.replacing(&cat, exegp_compat::L, 1).unwrap(),
-        );
-        for deck in [roll, blues, roll_sword, mixed] {
+        for deck in [blues, mixed] {
             reject_pair(deck, elemental);
         }
         for deck in [sword, muramasa, variable] {
@@ -3196,18 +3280,21 @@ fn special_previews_reject_unmeasured_combinations() {
                 (1, 12),
                 (1, 120),
             ] {
-                for rival in [elemental, opponent, other] {
+                for rival in [elemental, opponent, roll, other] {
                     reject_pair(elemental_sword, rival.replacing(&cat, slot, chip).unwrap());
                 }
-                reject_pair(
-                    deck.replacing(&cat, 0, 239).unwrap(),
-                    elemental.replacing(&cat, slot, chip).unwrap(),
-                );
+                for navi in [201, 239] {
+                    reject_pair(
+                        deck.replacing(&cat, 0, navi).unwrap(),
+                        elemental.replacing(&cat, slot, chip).unwrap(),
+                    );
+                }
             }
             reject_pair(deck, elemental.replacing(&cat, 2, 120).unwrap());
             for decks in [
                 [deck, elemental],
                 [elemental_sword, opponent],
+                [elemental_sword, roll],
                 [elemental_sword, other],
                 [elemental_sword; 2],
             ] {

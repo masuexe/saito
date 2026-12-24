@@ -113,17 +113,17 @@ impl Turn {
         let [left, right] = decks.each_ref().map(Deck::slots);
         let neutral_pair = ids.iter().all(|id| matches!(id, 200 | 201 | 203 | 239));
         let elemental_pair = ids.iter().all(|id| matches!(id, 208..=211));
-        let normal_vs_elemental = matches!(ids, [208..=211, 239]);
+        let roll_or_normal_vs_elemental = matches!(ids, [201, 208..=211] | [208..=211, 239]);
         let empty_grids = (neutral_pair && !matches!(ids, [200, 200 | 239]))
             || (elemental_pair && ids[0] == ids[1])
-            || normal_vs_elemental;
+            || roll_or_normal_vs_elemental;
         let sword = decks
             .iter()
             .any(|deck| deck.slots()[1..R].iter().any(|id| matches!(id, 36..=38)));
         let unrestricted = ids == [200; 2] && !barrier && !sword;
         let supported_pair = neutral_pair
             || elemental_pair
-            || normal_vs_elemental
+            || roll_or_normal_vs_elemental
             || matches!(ids, [200, 208..=211]);
         if !supported_pair
             || ids

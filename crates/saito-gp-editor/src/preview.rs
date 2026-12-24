@@ -1056,6 +1056,39 @@ mod tests {
 
     #[test]
     #[ignore = "local GP ROM"]
+    fn roll_recovers_after_woodman_and_wins_on_net_hp_lost() {
+        let rom = fs::read(env::var_os("SAITO_EXEGP_ROM").unwrap()).unwrap();
+        let cat = Catalog::read(&rom).unwrap();
+        let roll = Deck::default().replacing(&cat, 0, 201).unwrap();
+        let wood = Deck::default().replacing(&cat, 0, 211).unwrap();
+        for (player, rival, winner, losses) in [
+            (roll, wood, "我方获胜", "损失 HP  我方 150 / 对手 500"),
+            (wood, roll, "对手获胜", "损失 HP  我方 500 / 对手 150"),
+        ] {
+            let session = Session::new(cat.clone(), Draft::untitled(), player, &rom);
+            let data = Setup {
+                seed: 0xe2ea,
+                rival: Some((rival, "Navi".into())),
+                ..Setup::default()
+            }
+            .view(&session)
+            .unwrap();
+            let attack = data.frames.row_data(1).unwrap();
+            assert_eq!(attack.left.acting, player == wood);
+            assert_eq!(attack.detail, "命中  ·  对方 HP −80");
+            let reply = data.frames.row_data(2).unwrap();
+            assert_eq!(reply.left.acting, player == roll);
+            assert_eq!(reply.detail, "对方 HP −50  ·  回复 50");
+            assert_eq!(reply.left.delta, if player == roll { 50 } else { -50 });
+            let end = data.frames.row_data(data.frames.row_count() - 1).unwrap();
+            assert_eq!(end.turn, 10);
+            assert_eq!(end.title, winner);
+            assert_eq!(end.detail, losses);
+        }
+    }
+
+    #[test]
+    #[ignore = "local GP ROM"]
     fn elecman_beats_normal_navi_on_hp_lost_despite_lower_remaining_hp() {
         let rom = fs::read(env::var_os("SAITO_EXEGP_ROM").unwrap()).unwrap();
         let cat = Catalog::read(&rom).unwrap();
