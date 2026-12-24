@@ -137,6 +137,9 @@ msgstr "준비 완료"
 msgid "Not ready"
 msgstr "준비 중"
 
+msgid "Unready"
+msgstr "준비 취소"
+
 msgid "First to"
 msgstr "선승"
 
