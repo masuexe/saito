@@ -29,7 +29,7 @@ The editor and custom CLI use `Battle::preview`. On field 0, two catalog
 Navis 200 can exchange charge shots, restore SP and reselect until KO or an
 unsupported socket attack. At least one ordinary slot must be populated. Both decks'
 ordinary sockets (1–9) must contain only empty slots or supported single-hit
-attacks (IDs 1–32, 40–45, 48, 55–57, 66–68, 85, 98–100). Chip 36 has
+attacks (IDs 1–32, 40–45, 48, 55–57, 66–68, 85, 98–100). Chips 36–38 have
 additional restrictions described below.
 
 The following field 0 pairings support either orientation with empty
@@ -43,8 +43,9 @@ R/L sockets and at least one supported neutral ordinary attack.
 On field 0, [R20 Navi previews](https://github.com/masuexe/rockmanexe-reverse/blob/abc111b/docs/exegp/notes/round20-navis.md)
 support 200 against Roll (201) or ProtoMan (203) in either order. Leave R/L
 empty and use supported neutral single-hit attacks or empty grids. Roll
-acts after 200 and recovers 50 HP even when the attack misses or ends
-the fight. ProtoMan acts before 200 and deals 60 damage.
+acts after 200 and recovers up to 50 HP even when the attack misses,
+[is absorbed by Barrier](https://github.com/masuexe/rockmanexe-reverse/blob/1af0d10/docs/exegp/notes/round22-roll.md)
+or ends the fight. ProtoMan acts before 200 and deals 60 damage.
 [The fifth draw](https://github.com/masuexe/rockmanexe-reverse/blob/0fe2553/docs/exegp/notes/round21-navis.md)
 selects one position on the original opposing path, including spent,
 empty and destroyed slots. A victory draw comes after targeting.
@@ -73,7 +74,7 @@ order with base damage. In a 239 mirror the first action spends a tie draw
 before the accuracy roll.
 
 Barrier (145) in an ordinary slot also supports continuous preview on
-field 0 for 200 against 200, 208, 209, 210, 211 or 239 and for 208 against
+field 0 for 200 against 200, 201, 208, 209, 210, 211 or 239 and for 208 against
 239, in either order. Leave R/L empty except for the Cannon setup below. Other
 programs must be supported single-hit attacks with no element.
 For a 200 mirror, the player can equip only L = 1 and the opponent
@@ -86,8 +87,8 @@ In that case `Action::Field` takes the settlement draw and the subsequent
 `Action::Restore` takes none.
 
 If both Navis survive turn 10, the game enters the result phase. The
-preview returns `Stop::PreviewLimit` after the last attack, before any
-result draws or SP restoration. The winner rule is unverified. A KO on
+preview resolves any unused shield with `Action::Field`, then returns
+`Stop::PreviewLimit` before result draws or SP restoration. The winner rule is unverified. A KO on
 turn 10 still ends the battle immediately.
 
 Other inputs fall back to `Battle::new` with its original limits. The editor's manual
@@ -127,18 +128,31 @@ show that chip 85 leaves all program HP intact. The empty-socket mirror
 reaches player defeat at frame 13057 with word 4281. Only victory consumes
 an extra draw in the observed endings.
 
-Chip 36 works in any ordinary slot on either side for 200 against 200 or
-200 against ProtoMan (203) in either order. Use field 0 and leave R/L
-empty on both sides. Repeated copies can share the grid with supported
-neutral single-hit attacks. Empty slots are allowed. Leave out Barrier,
-elemental attacks and other Navi pairs.
-[A hit](https://github.com/masuexe/rockmanexe-reverse/blob/abc111b/docs/exegp/notes/round20-swords.md)
-deals 30 times the turn number.
-[The third draw](https://github.com/masuexe/rockmanexe-reverse/blob/0fe2553/docs/exegp/notes/round21-swords.md)
-selects one path position for the same damage, counting from the attack
-after any tie draw. For example, put 36 alone in left slot 1. At seed `428D` against
-`[1,0,7,0,0,19,23,0,0]` the first hit damages slot 3, the middle
-position. Chips 37 and 38 remain outside continuous preview.
+### Swords in ordinary slots
+
+Chips 36–38 work on either grid for 200 against 200 or ProtoMan (203)
+in either order. Use field 0 with both R/L pairs empty. The swords can
+repeat and mix with each other and supported neutral single-hit attacks.
+Leave out Barrier and elemental attacks.
+
+Each hit damages the opposing Navi and one position on the original
+[three-slot path](https://github.com/masuexe/rockmanexe-reverse/blob/0fe2553/docs/exegp/notes/round21-swords.md).
+Spent slots still take damage. Empty and destroyed slots consume the target
+draw without redirecting the hit. Draw counts below exclude the initiative
+tie draw and any victory draw.
+
+- [Chip 36](https://github.com/masuexe/rockmanexe-reverse/blob/abc111b/docs/exegp/notes/round20-swords.md)
+  deals 30 times the turn number. The third draw picks the target.
+  With 36 alone in left slot 1, seed `428D` against
+  `[1,0,7,0,0,19,23,0,0]` hits slot 3, the middle position.
+- [Muramasa (37)](https://github.com/masuexe/rockmanexe-reverse/blob/1af0d10/docs/exegp/notes/round22-muramasa.md)
+  deals 10 at full health. Otherwise it uses the attacking Navi's missing
+  HP at the moment of attack, rounded down to a multiple of ten. Missing
+  1–9 HP yields a zero-damage hit that still takes the third draw.
+- [Variable Sword (38)](https://github.com/masuexe/rockmanexe-reverse/blob/1af0d10/docs/exegp/notes/round22-variable.md)
+  uses the second draw modulo four to select damage and accuracy together
+  from `(70,65)`, `(80,72)`, `(90,72)` and `(180,74)` in that order.
+  The third draw checks accuracy. Only hits take a fourth draw for targeting.
 
 ### Round 14
 
@@ -264,11 +278,11 @@ compare action boundaries through KO and omit forced memory edits.
 
 The R20 check reads `round20-navis/samples.json` and `round20-swords/samples.json`
 from `docs/exegp/samples` or the directory specified by `SAITO_EXEGP_R20`.
-It checks 26 Navi fights (824 records) and eight natural chip 36 fights
-(209 records) from the opening selection through KO or the turn-ten
+It checks 26 Navi fights (824 records) and 20 natural sword fights
+(497 records) from the opening selection through KO or the turn-ten
 preview limit. At that limit it checks that the battle stops before
-the result draw. The other 24 sword captures exercise unsupported chips
-or alter starting HP and are excluded from the replay counts.
+the result draw. The remaining 12 sword captures alter starting HP
+and are excluded from the replay counts.
 
 ### Compare new openings with mGBA
 
@@ -278,6 +292,13 @@ entry has a unique `id`, a four-digit hexadecimal `seed` and two arrays
 1 through 9. Use 0 for empty slots. Field 0 and empty R/L are fixed.
 The regular synthetic-catalog test checks all 18 sword positions, equal
 SP, a ProtoMan follow-up and the total of 870 records including selections.
+
+The [additional R22 cases](tests/fixtures/exegp-r22-special.json) cover
+Muramasa, all four Variable Sword accuracy boundaries, mixed swords,
+ties and Roll with Barrier on either or both sides. The 46 openings
+produce 1,368 records, including 35 KOs and 11 turn-ten result boundaries.
+In `roll-left-0-3F40` the last shield expires before the preview stops.
+The word changes from `777D` to `5519` and SP remains spent.
 
 For a full comparison on Linux, set `SAITO_EXEGP_ROM` to the original
 Japanese A89J image and `SAITO_EXEGP_TEST_SAVE` to the disposable R17 test
@@ -289,6 +310,7 @@ workspace root, run the following commands.
 ```sh
 python3 tools/exegp_compare.py --cases crates/saito-gp-battle/tests/fixtures/exegp-r22.json --out target/r22.json
 python3 tools/exegp_compare.py --replay target/r22.json
+python3 tools/exegp_compare.py --cases crates/saito-gp-battle/tests/fixtures/exegp-r22-special.json --out target/r22-special.json
 ```
 
 The recorder uses fresh temporary copies of both inputs for each fight.

@@ -35,7 +35,7 @@ fn deck(catalog: &Catalog, ids: [u8; 12], side: Side) -> Result<Deck, Error> {
         })
 }
 
-// Shared by ordinary slots and Slot-In. The R20 sword is ordinary-only.
+// Shared by ordinary slots and Slot-In. Swords 36–38 are ordinary-only.
 fn supported_attack(card: &Chip) -> bool {
     matches!(
         card.program(),
@@ -98,11 +98,13 @@ impl Turn {
         let barrier = decks.iter().any(|deck| deck.slots()[1..R].contains(&145));
         let [left, right] = decks.each_ref().map(Deck::slots);
         let special_navi = matches!(ids, [200, 201 | 203]);
-        if special_navi && barrier {
+        if ids == [200, 203] && barrier {
             return Ok(None);
         }
         // R22 covers either grid, including repeated swords and equal SP.
-        let sword = decks.iter().any(|deck| deck.slots()[1..R].contains(&36));
+        let sword = decks
+            .iter()
+            .any(|deck| deck.slots()[1..R].iter().any(|id| matches!(id, 36..=38)));
         if sword && (barrier || !matches!(ids, [200, 200 | 203])) {
             return Ok(None);
         }
@@ -146,9 +148,20 @@ impl Turn {
                 }
                 has_program = true;
                 if !catalog.get(id).is_some_and(|card| {
-                    if id == 36 {
-                        (card.hp, card.sp, card.ap, card.effect_word, card.accuracy)
-                            == (150, 30, 30, 0x32, 70)
+                    if matches!(id, 36..=38) {
+                        matches!(
+                            (
+                                id,
+                                card.hp,
+                                card.sp,
+                                card.ap,
+                                card.effect_word,
+                                card.accuracy
+                            ),
+                            (36, 150, 30, 30, 0x32, 70)
+                                | (37, 60, 10, 10, 0x33, 61)
+                                | (38, 160, 20, 0, 0x34, 70)
+                        )
                     } else if id == 145 {
                         Self::is_barrier(card) && card.hp == 120
                     } else {

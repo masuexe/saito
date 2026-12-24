@@ -138,6 +138,15 @@ enum Attack {
     Navi { side: Side, tied: bool },
 }
 
+// Muramasa uses HP at the instant of the hit. Missing 1–9 HP still
+// consumes the target draw, even though both targets take zero damage.
+fn muramasa_damage(maximum: u16, current: u16) -> u16 {
+    match maximum - current {
+        0 => 10,
+        missing => missing / 10 * 10,
+    }
+}
+
 impl Turn {
     pub fn new(
         catalog: &Catalog,
@@ -192,9 +201,9 @@ impl Turn {
         (navi.element, navi.defense)
     }
 
-    fn limit(&self, side: Side, chip: &Chip) -> i32 {
+    fn limit(&self, side: Side, accuracy: u8) -> i32 {
         let water_penalty = self.stage == Some(2) && self.navi(side).0 != 2;
-        100 + i32::from(chip.accuracy)
+        100 + i32::from(accuracy)
             - i32::from(self.navi(side.other()).1)
             - 15 * i32::from(water_penalty)
     }
@@ -412,7 +421,7 @@ impl Turn {
         let mut next = self.clone();
         next.live = Some(word);
         let card = self.battle.catalog.get(id).unwrap();
-        if side == Side::Right && i32::from(word % 99 + 1) > self.limit(side, card) {
+        if side == Side::Right && i32::from(word % 99 + 1) > self.limit(side, card.accuracy) {
             return Ok((next, false, draws));
         }
         let foe = side.other();
@@ -534,7 +543,9 @@ impl Turn {
         let before_accuracy = self.before_accuracy(card);
         let program = match attack {
             Attack::Navi { .. } => mirror::navi_target(card),
-            Attack::Program(_) if self.mirror && card.id == 36 => Some(Program::Random),
+            Attack::Program(_) if self.mirror && matches!(card.id, 36..=38) => {
+                Some(Program::Random)
+            }
             _ if self.mirror && card.id == 85 => Some(Program::Navi),
             _ => card.program(),
         };
@@ -553,7 +564,15 @@ impl Turn {
         }
         let mut next = self.clone();
         let foe = side.other();
-        let limit = self.limit(side, card);
+        // Variable Sword chooses damage and accuracy together, after initiative
+        // and the ordinary action draw, even when the accuracy roll will miss.
+        let (ap, accuracy) = if self.mirror && regular.is_some() && card.id == 38 {
+            draws += 1;
+            [(70, 65), (80, 72), (90, 72), (180, 74)][usize::from(draw(&mut word) % 4)]
+        } else {
+            (card.ap, card.accuracy)
+        };
+        let limit = self.limit(side, accuracy);
         let missed =
             if before_accuracy.is_some() || program == Some(Program::Recover) || limit >= 100 {
                 false
@@ -582,8 +601,10 @@ impl Turn {
                     super::scaled_damage(u32::from(card.ap), 16) as u16
                 } else if card.id == 36 {
                     card.ap * self.number() as u16
+                } else if card.id == 37 {
+                    muramasa_damage(self.battle.maximum[side as usize], self.hp()[side as usize])
                 } else {
-                    card.ap
+                    ap
                 }
             } else {
                 next.hit(regular.ok_or(unsupported)?)
@@ -735,7 +756,9 @@ impl Turn {
                 if program == Program::Random {
                     return None;
                 }
-                1 + usize::from(program != Program::Recover && self.limit(action.side, card) < 100)
+                1 + usize::from(
+                    program != Program::Recover && self.limit(action.side, card.accuracy) < 100,
+                )
             } else if self.stage.is_some() {
                 return None;
             } else {
@@ -800,4 +823,22 @@ impl Turn {
         }
         Ok(attempt)
     }
+}
+
+#[test]
+fn muramasa_rounds_missing_hp_down_except_at_full_health() {
+    for (hp, damage) in [
+        (500, 10),
+        (499, 0),
+        (491, 0),
+        (490, 10),
+        (481, 10),
+        (480, 20),
+        (1, 490),
+    ] {
+        assert_eq!(muramasa_damage(500, hp), damage);
+    }
+    assert_eq!(muramasa_damage(550, 550), 10);
+    assert_eq!(muramasa_damage(550, 500), 50);
+    assert_eq!(muramasa_damage(550, 1), 540);
 }

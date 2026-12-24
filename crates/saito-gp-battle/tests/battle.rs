@@ -895,20 +895,24 @@ fn mirror_preview_keeps_unsupported_decks_on_program_trials() {
 }
 
 #[test]
-fn muramasa_and_variable_sword_mirrors_remain_unverified() {
+fn special_swords_spend_one_tie_draw_before_the_first_attack() {
     let cat = catalog(500);
-    for id in 37..=38 {
+    for (id, draws, word, hp, reply_draws, reply_word) in [
+        (37, 4, 0xe533, 490, 2, 0x1534),
+        (38, 5, 0xe33d, 420, 4, 0x609e),
+    ] {
         let deck = Deck::default().replacing(&cat, 1, id).unwrap();
-        for seed in [0xe2ea, 0x9b21] {
-            let mut b = Battle::preview(&cat, [deck; 2], seed, 0).unwrap();
-            let start = b.state();
-            assert_eq!(start.gauges, None);
-            assert!(matches!(
-                b.advance(),
-                Err(Stop::Unverified { .. } | Stop::NaviActions)
-            ));
-            assert_eq!(b.state(), start);
-        }
+        let mut b = Battle::preview(&cat, [deck; 2], 0xe2ea, 0).unwrap();
+        let first = b.advance().unwrap();
+        assert!(matches!(first.action, Action::Program(a, _) if a.tied && a.side == Side::Left));
+        assert_eq!((first.draws, first.after.word), (draws, Some(word)));
+        assert_eq!(first.after.health.navis, [500, hp]);
+        let second = b.advance().unwrap();
+        assert!(matches!(second.action, Action::Program(a, _) if !a.tied && a.side == Side::Right));
+        assert_eq!(
+            (second.draws, second.after.word),
+            (reply_draws, Some(reply_word))
+        );
     }
 }
 
@@ -1898,6 +1902,46 @@ fn roll_heals_on_hits_misses_and_ko() {
 }
 
 #[test]
+fn roll_heals_through_barrier_and_a_miss_leaves_it_armed_until_expiry() {
+    let cat = catalog(500);
+    let roll = Deck::default().replacing(&cat, 0, 201).unwrap();
+    let shield = Deck::default().replacing(&cat, 1, 145).unwrap();
+    for (seed, outcome, word) in [
+        (0x1a2b, NaviOutcome::Absorbed, 0x72f2),
+        (0x3f40, NaviOutcome::Miss, 0xaf2c),
+    ] {
+        let mut battle = Battle::preview(&cat, [roll, shield], seed, 0).unwrap();
+        let e = advance_events(&mut battle, 3);
+        assert_eq!(
+            e.action,
+            Action::Navi {
+                side: Side::Left,
+                outcome
+            }
+        );
+        assert_eq!(e.before.health.navis, [350, 500]);
+        assert_eq!(e.after.health.navis, [400, 500]);
+        assert_eq!((e.draws, e.after.word), (4, Some(word)));
+        assert_eq!(e.after.barriers, [false, outcome == NaviOutcome::Miss]);
+        if outcome == NaviOutcome::Miss {
+            let expiry = battle.advance().unwrap();
+            assert_eq!((expiry.action, expiry.draws), (Action::Field, 1));
+            let restore = battle.advance().unwrap();
+            assert_eq!((restore.action, restore.draws), (Action::Restore, 0));
+            // Turn ten still expires the shield but stops before SP restoration.
+            let last = (0..100)
+                .map(|_| battle.advance().unwrap())
+                .find(|e| e.after.turn == 10 && e.action == Action::Field)
+                .unwrap();
+            assert_eq!((last.draws, last.after.word), (1, Some(0x5519)));
+            assert_eq!(last.after.barriers, [false; 2]);
+            assert_eq!(battle.advance(), Err(Stop::PreviewLimit { turns: 10 }));
+            assert_eq!(battle.state(), last.after);
+        }
+    }
+}
+
+#[test]
 fn blues_draws_from_the_original_path_even_with_empty_slots() {
     let cat = catalog(500);
     let rock = socket_deck(&cat, 0, 0);
@@ -1956,6 +2000,103 @@ fn sword_scales_by_turn_and_can_hit_the_middle_position() {
 }
 
 #[test]
+fn variable_sword_checks_the_chosen_accuracy_before_targeting() {
+    let cat = catalog(500);
+    let sword = Deck::default().replacing(&cat, 1, 38).unwrap();
+    // Each pair rolls exactly the branch cutoff, then one point above it.
+    for (hit, miss, damage, hit_word, miss_word) in [
+        (0x00fa, 0x007e, 70, 0xfb6d, 0x6475),
+        (0x01c6, 0x04fd, 80, 0x91db, 0x65a5),
+        (0x1211, 0x0161, 90, 0xad3a, 0x86e7),
+        (0x07a2, 0x021f, 180, 0x9d37, 0x17ec),
+    ] {
+        for (seed, word) in [(hit, hit_word), (miss, miss_word)] {
+            let mut b = Battle::preview(&cat, [sword, Deck::default()], seed, 0).unwrap();
+            let e = b.advance().unwrap();
+            assert_eq!(e.after.word, Some(word));
+            assert!(e.after.spent[0][1]);
+            if seed == hit {
+                assert!(matches!(
+                    e.action,
+                    Action::Program(_, Impact::Hit { before: 0, .. })
+                ));
+                assert_eq!((e.draws, e.after.health.navis), (4, [500, 500 - damage]));
+            } else {
+                assert!(matches!(e.action, Action::Program(_, Impact::Miss)));
+                assert_eq!((e.draws, e.after.health), (3, e.before.health));
+            }
+        }
+    }
+}
+
+#[test]
+fn swords_use_current_hp_and_the_original_path_after_cannon_fires() {
+    let cat = catalog(500);
+    let foe = socket_deck(&cat, 0, 0);
+    for (id, slot, before, hp, draws, word) in
+        [(37, 1, 60, 440, 3, 0xe33d), (38, 3, 150, 320, 4, 0x1534)]
+    {
+        let sword = Deck::default().replacing(&cat, 1, id).unwrap();
+        let mut battle = Battle::preview(&cat, [sword, foe], 0xe2ea, 0).unwrap();
+        let e = advance_events(&mut battle, 2);
+        assert!(e.before.spent[1][1]);
+        assert_eq!(e.before.health.navis, [440, 500]);
+        assert_eq!(e.after.health.navis, [440, hp]);
+        assert!(matches!(e.action, Action::Program(_, impact)
+            if impact == Impact::Hit { slot, before, after: 0 }));
+        assert_eq!((e.draws, e.after.word), (draws, Some(word)));
+    }
+}
+
+fn r22_opening(cat: &Catalog, case: &serde_json::Value) -> Battle {
+    let decks = ["left", "right"].map(|side| {
+        let ids: [u8; 10] = serde_json::from_value(case[side].clone()).unwrap();
+        ids.into_iter()
+            .enumerate()
+            .fold(Deck::default(), |deck, (slot, id)| {
+                deck.replacing(cat, slot, id).unwrap()
+            })
+    });
+    let seed = u16::from_str_radix(case["seed"].as_str().unwrap(), 16).unwrap();
+    Battle::preview(cat, decks, seed, 0).unwrap()
+}
+
+#[test]
+fn r22_special_openings_reach_ko_or_the_turn_limit() {
+    let cat = catalog(500);
+    let cases: Vec<serde_json::Value> =
+        serde_json::from_str(include_str!("fixtures/exegp-r22-special.json")).unwrap();
+    let mut records = cases.len(); // Opening selections
+    let mut limits = 0;
+    for case in &cases {
+        let mut battle = r22_opening(&cat, case);
+        let name = case["id"].as_str().unwrap();
+        assert_eq!(battle.state().gauges, Some([0, 0]), "{name}");
+        for step in 1..=100 {
+            match battle.advance() {
+                Ok(_) => records += 1,
+                Err(Stop::KnockedOut(_)) => break,
+                Err(Stop::PreviewLimit { turns: 10 }) => {
+                    // The recorder includes the result boundary as its last row.
+                    records += 1;
+                    limits += 1;
+                    break;
+                }
+                Err(err) => panic!("{name} step {step}: {err:?}"),
+            }
+            assert!(step < 100, "{name} exceeded the event budget");
+        }
+        if name == "mixed-200-203-620A" {
+            // Right-side Muramasa uses ProtoMan's 550 max HP and KOs the left Navi.
+            let end = battle.state();
+            assert_eq!(end.health.navis, [0, 250]);
+            assert_eq!(end.word, Some(0x5690));
+        }
+    }
+    assert_eq!((cases.len(), records, limits), (46, 1368, 11));
+}
+
+#[test]
 fn r22_sword_and_blues_previews_cover_both_grids() {
     let cat = catalog(500);
     let cases: Vec<serde_json::Value> =
@@ -1963,16 +2104,7 @@ fn r22_sword_and_blues_previews_cover_both_grids() {
     let mut slots = [[false; 9]; 2];
     let mut records = 0;
     for case in &cases {
-        let decks = ["left", "right"].map(|side| {
-            let ids: [u8; 10] = serde_json::from_value(case[side].clone()).unwrap();
-            ids.into_iter()
-                .enumerate()
-                .fold(Deck::default(), |deck, (slot, id)| {
-                    deck.replacing(&cat, slot, id).unwrap()
-                })
-        });
-        let seed = u16::from_str_radix(case["seed"].as_str().unwrap(), 16).unwrap();
-        let mut battle = Battle::preview(&cat, decks, seed, 0).unwrap();
+        let mut battle = r22_opening(&cat, case);
         let name = case["id"].as_str().unwrap();
         assert_eq!(battle.state().gauges, Some([0, 0]), "{name}");
         records += 1; // Opening selection
@@ -2044,7 +2176,9 @@ fn special_previews_reject_unmeasured_combinations() {
     let blues = rock.replacing(&cat, 0, 203).unwrap();
     let sword = rock.replacing(&cat, 1, 36).unwrap();
     let mixed = blues.replacing(&cat, 9, 36).unwrap();
-    for deck in [roll, blues, sword, mixed] {
+    let muramasa = rock.replacing(&cat, 1, 37).unwrap();
+    let variable = rock.replacing(&cat, 1, 38).unwrap();
+    for deck in [roll, blues, sword, mixed, muramasa, variable] {
         for opponent in [
             other,
             socket,
@@ -2053,6 +2187,9 @@ fn special_previews_reject_unmeasured_combinations() {
             roll,
             rock.replacing(&cat, exegp_compat::L, 1).unwrap(),
         ] {
+            if deck == roll && opponent == barrier {
+                continue;
+            }
             for decks in [[deck, opponent], [opponent, deck]] {
                 assert_eq!(
                     Battle::preview(&cat, decks, 0xe2ea, 0)
@@ -2071,7 +2208,7 @@ fn special_previews_reject_unmeasured_combinations() {
             None
         );
     }
-    for id in [12, 37, 38, 145] {
+    for id in [12, 145] {
         let deck = sword.replacing(&cat, 2, id).unwrap();
         assert_eq!(
             Battle::preview(&cat, [deck, rock], 0xe2ea, 0)

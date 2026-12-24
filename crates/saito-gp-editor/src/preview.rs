@@ -257,6 +257,9 @@ fn frame(s: &Session, battle: &Battle, last: Option<Event>) -> PreviewFrame {
                     format!("未命中  ·  回复 {} HP", delta[i]).into()
                 }
                 NaviOutcome::Miss => "攻击未命中".into(),
+                NaviOutcome::Absorbed if delta[i] > 0 => {
+                    format!("防护罩挡下了攻击  ·  回复 {} HP", delta[i]).into()
+                }
                 NaviOutcome::Absorbed => "防护罩挡下了攻击".into(),
                 NaviOutcome::Hit if delta[i] > 0 => {
                     format!("对方 HP −{damage}  ·  回复 {}", delta[i]).into()
@@ -658,6 +661,27 @@ mod tests {
             assert_eq!(miss.detail, "未命中  ·  回复 50 HP");
             assert_eq!(miss.left.delta + miss.right.delta, 50);
         }
+    }
+
+    #[test]
+    #[ignore = "local GP ROM"]
+    fn roll_shows_healing_when_barrier_absorbs_the_attack() {
+        let rom = fs::read(env::var_os("SAITO_EXEGP_ROM").unwrap()).unwrap();
+        let cat = Catalog::read(&rom).unwrap();
+        let roll = Deck::default().replacing(&cat, 0, 201).unwrap();
+        let shield = Deck::default().replacing(&cat, 1, 145).unwrap();
+        let session = Session::new(cat, Draft::untitled(), roll, &rom);
+        let data = Setup {
+            seed: 0x1a2b,
+            rival: Some((shield, "Navi".into())),
+            ..Setup::default()
+        }
+        .view(&session)
+        .unwrap();
+        let hit = data.frames.row_data(3).unwrap();
+        assert_eq!(hit.detail, "防护罩挡下了攻击  ·  回复 50 HP");
+        assert_eq!((hit.left.delta, hit.right.delta), (50, 0));
+        assert!(!hit.right.barrier);
     }
 
     #[test]
