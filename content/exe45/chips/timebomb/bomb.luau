@@ -61,9 +61,9 @@ local NO_BOMB = new.effect { sprite = small_puff_sprite, anim = 1, palette = 0, 
 
 -- The panel the bomb takes: on the field, solid, with no body on it (0x080E4E26).
 local STANDS, BODIES = 0x0001_0010, 0x0F80_0000
--- The other side's solid panels (0x080E4D74, 0x080E4D7C by the user's side: the owner bit 0x20 set for side 1's,
--- clear for side 0's), and those of them with nothing on them (0x080E4D84, 0x080E4D8C).
-local SOLID, SIDE_1, OCCUPIED = 0x10, 0x20, 0x0F80_0080
+-- The other side's solid panels (BR4J 0x080ADE4C/0x080ADE54, EXE4 0x080E4D74/0x080E4D7C by the user's side: the owner
+-- bit 0x20 set for side 1's, clear for side 0's), and those of them with nothing on them (BR4J 0x080ADE5C/0x080ADE64).
+local SOLID, SIDE_1, OCCUPIED = 0x10, 0x20, 0x0F88_0080
 
 -- The conditions for the other side's panels: solid, and with `forbid`.
 local function other_side(side: number, forbid: number): (number, number)
