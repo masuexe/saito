@@ -2046,6 +2046,50 @@ fn roll_heals_through_barrier_and_a_miss_leaves_it_armed_until_expiry() {
 }
 
 #[test]
+fn sword_accuracy_determines_whether_barrier_blocks_blues() {
+    let cat = catalog(500);
+    let shield = Deck::default().replacing(&cat, 1, 145).unwrap();
+    let blues = Deck::default().replacing(&cat, 0, 203).unwrap();
+    // Each pair rolls exactly the cutoff and then one above it.
+    for (id, seed, impact, word) in [
+        (36, 0x0145, Impact::Absorbed, 0x2679),
+        (36, 0x0091, Impact::Miss, 0x2b0e),
+        (37, 0x0008, Impact::Absorbed, 0x9384),
+        (37, 0x0352, Impact::Miss, 0xfca3),
+        (38, 0x07a8, Impact::Absorbed, 0xacac),
+        (38, 0x0eea, Impact::Miss, 0xabe8),
+    ] {
+        let deck = blues.replacing(&cat, 1, id).unwrap();
+        let mut battle = Battle::preview(&cat, [deck, shield], seed, 0).unwrap();
+        let sword = advance_events(&mut battle, 2);
+        assert!(matches!(sword.action, Action::Program(a, result)
+            if a.chip == id && result == impact));
+        assert_eq!(sword.draws, if id == 38 { 3 } else { 2 });
+        assert_eq!(sword.after.health, sword.before.health);
+        let guarded = impact == Impact::Miss;
+        assert_eq!(sword.after.barriers, [false, guarded]);
+
+        let follow = battle.advance().unwrap();
+        let (outcome, draws, hp) = if guarded {
+            assert_eq!(follow.after.health, follow.before.health);
+            (NaviOutcome::Absorbed, 4, 500)
+        } else {
+            (NaviOutcome::Hit, 5, 440)
+        };
+        assert_eq!(
+            follow.action,
+            Action::Navi {
+                side: Side::Left,
+                outcome
+            }
+        );
+        assert_eq!((follow.draws, follow.after.word), (draws, Some(word)));
+        assert_eq!(follow.after.barriers, [false; 2]);
+        assert_eq!(follow.after.health.navis, [550, hp]);
+    }
+}
+
+#[test]
 fn blues_draws_from_the_original_path_even_with_empty_slots() {
     let cat = catalog(500);
     let rock = socket_deck(&cat, 0, 0);
@@ -2165,11 +2209,9 @@ fn fixture_opening(cat: &Catalog, case: &serde_json::Value) -> Battle {
     Battle::preview(cat, decks, seed, 0).unwrap()
 }
 
-#[test]
-fn r22_special_openings_reach_ko_or_a_decision() {
+fn check_special_openings(fixture: &str, expected: (usize, usize, usize)) {
     let cat = catalog(500);
-    let cases: Vec<serde_json::Value> =
-        serde_json::from_str(include_str!("fixtures/exegp-r22-special.json")).unwrap();
+    let cases: Vec<serde_json::Value> = serde_json::from_str(fixture).unwrap();
     let mut records = cases.len(); // Opening selections
     let mut decisions = 0;
     for case in &cases {
@@ -2195,7 +2237,20 @@ fn r22_special_openings_reach_ko_or_a_decision() {
             assert_eq!(end.word, Some(0x5690));
         }
     }
-    assert_eq!((cases.len(), records, decisions), (46, 1368, 11));
+    assert_eq!((cases.len(), records, decisions), expected);
+}
+
+#[test]
+fn r22_special_openings_reach_ko_or_a_decision() {
+    check_special_openings(
+        include_str!("fixtures/exegp-r22-special.json"),
+        (46, 1368, 11),
+    );
+}
+
+#[test]
+fn r24_shielded_openings_reach_ko_or_a_decision() {
+    check_special_openings(include_str!("fixtures/exegp-r24.json"), (49, 2155, 13));
 }
 
 #[test]
@@ -2284,14 +2339,12 @@ fn special_previews_reject_unmeasured_combinations() {
         for opponent in [
             other,
             socket,
-            barrier,
+            barrier.replacing(&cat, exegp_compat::R, 16).unwrap(),
+            barrier.replacing(&cat, 3, 12).unwrap(),
             fire,
             roll,
             rock.replacing(&cat, exegp_compat::L, 1).unwrap(),
         ] {
-            if deck == roll && opponent == barrier {
-                continue;
-            }
             for decks in [[deck, opponent], [opponent, deck]] {
                 assert_eq!(
                     Battle::preview(&cat, decks, 0xe2ea, 0)
@@ -2310,10 +2363,14 @@ fn special_previews_reject_unmeasured_combinations() {
             None
         );
     }
-    for id in [12, 145] {
-        let deck = sword.replacing(&cat, 2, id).unwrap();
+    for (deck, opponent) in [
+        (sword.replacing(&cat, 2, 12).unwrap(), rock),
+        (sword.replacing(&cat, 2, 145).unwrap(), roll),
+        (variable, barrier.replacing(&cat, 0, 208).unwrap()),
+        (blues, barrier.replacing(&cat, 0, 203).unwrap()),
+    ] {
         assert_eq!(
-            Battle::preview(&cat, [deck, rock], 0xe2ea, 0)
+            Battle::preview(&cat, [deck, opponent], 0xe2ea, 0)
                 .unwrap()
                 .state()
                 .gauges,
