@@ -699,6 +699,41 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "local GP ROM"]
+    fn variable_sword_and_blues_share_one_opposing_barrier() {
+        let rom = fs::read(env::var_os("SAITO_EXEGP_ROM").unwrap()).unwrap();
+        let cat = Catalog::read(&rom).unwrap();
+        let blues = Deck::default()
+            .replacing(&cat, 0, 203)
+            .unwrap()
+            .replacing(&cat, 1, 38)
+            .unwrap();
+        let shield = Deck::default().replacing(&cat, 1, 145).unwrap();
+        let session = Session::new(cat, Draft::untitled(), blues, &rom);
+        for (seed, detail, guarded, hp, word) in [
+            (0x07a8, "防护罩挡下了攻击", false, 440, "ACAC"),
+            (0x0eea, "攻击未命中", true, 500, "ABE8"),
+        ] {
+            let data = Setup {
+                seed,
+                rival: Some((shield, "Navi".into())),
+                ..Setup::default()
+            }
+            .view(&session)
+            .unwrap();
+            let sword = data.frames.row_data(2).unwrap();
+            assert_eq!(sword.detail, detail);
+            assert_eq!((sword.right.barrier, sword.right.hp), (guarded, 500));
+            let follow = data.frames.row_data(3).unwrap();
+            assert_eq!((follow.right.barrier, follow.right.hp), (false, hp));
+            assert_eq!(follow.word, word);
+            if guarded {
+                assert_eq!(follow.detail, "防护罩挡下了攻击");
+            }
+        }
+    }
+
+    #[test]
     #[ignore = "local A89J"]
     fn mixed_opponent_entries_and_attacks_are_separate_preview_steps() {
         let rom = fs::read(env::var_os("SAITO_EXEGP_ROM").unwrap()).unwrap();

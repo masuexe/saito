@@ -1,7 +1,7 @@
 # Battle Chip GP simulation
 
 `saito-gp-battle` simulates Japanese A89J program battles and the measured
-round 13–23 turn transitions. The host supplies an [immutable catalog and two physical decks](../exegp-compat/README.md).
+round 13–24 turn transitions. The host supplies an [immutable catalog and two physical decks](../exegp-compat/README.md).
 The library runs entirely in Rust and performs no file I/O. It has no window,
 emulator, SRAM or Saito profile dependency.
 
@@ -46,7 +46,7 @@ support 200 against Roll (201) or ProtoMan (203) in either order. Leave R/L
 empty and use supported neutral single-hit attacks or empty grids. Roll
 acts after 200 and recovers up to 50 HP even when the attack misses,
 [is absorbed by Barrier](https://github.com/masuexe/rockmanexe-reverse/blob/1af0d10/docs/exegp/notes/round22-roll.md)
-or ends the fight. ProtoMan acts before 200 and deals 60 damage.
+or ends the fight. ProtoMan acts before 200 and deals 60 damage on an unblocked hit.
 [The fifth draw](https://github.com/masuexe/rockmanexe-reverse/blob/0fe2553/docs/exegp/notes/round21-navis.md)
 selects one position on the original opposing path, including spent,
 empty and destroyed slots. A victory draw comes after targeting.
@@ -75,9 +75,10 @@ order with base damage. In a 239 mirror the first action spends a tie draw
 before the accuracy roll.
 
 Barrier (145) in an ordinary slot also supports continuous preview on
-field 0 for 200 against 200, 201, 208, 209, 210, 211 or 239 and for 208 against
+field 0 for 200 against 200, 201, 203, 208, 209, 210, 211 or 239 and for 208 against
 239, in either order. Leave R/L empty except for the Cannon setup below. Other
-programs must be supported single-hit attacks with no element.
+programs must be supported single-hit attacks with no element. The
+[sword rules](#swords-in-ordinary-slots) below apply to 36–38.
 For a 200 mirror, the player can equip only L = 1 and the opponent
 only slot 1 = 145. With seed `3F52`, press L after the shield activates.
 It absorbs Cannon and the following charge shot deals 50 damage.
@@ -144,10 +145,15 @@ an extra draw in the observed endings.
 
 Chips 36–38 work on either grid for 200 against 200 or ProtoMan (203)
 in either order. Use field 0 with both R/L pairs empty. The swords can
-repeat and mix with each other and supported neutral single-hit attacks.
-Leave out Barrier and elemental attacks.
+repeat and mix with each other, Barrier (145) and supported neutral
+single-hit attacks. Leave out elemental attacks.
 
-Each hit damages the opposing Navi and one position on the original
+[Against Barrier](https://github.com/masuexe/rockmanexe-reverse/blob/87ca3d4/docs/exegp/notes/round24-sword-barrier.md),
+a miss leaves the shield active. A blocked hit consumes it. Both skip
+the random target draw, so 36 and 37 take two draws, 38 takes three
+and ProtoMan takes four. Variable Sword still selects its branch.
+
+Each unblocked hit damages the opposing Navi and one position on the original
 [three-slot path](https://github.com/masuexe/rockmanexe-reverse/blob/0fe2553/docs/exegp/notes/round21-swords.md).
 Spent slots still take damage. Empty and destroyed slots consume the target
 draw without redirecting the hit. Draw counts below exclude the initiative
@@ -164,7 +170,7 @@ tie draw and any victory draw.
 - [Variable Sword (38)](https://github.com/masuexe/rockmanexe-reverse/blob/1af0d10/docs/exegp/notes/round22-variable.md)
   uses the second draw modulo four to select damage and accuracy together
   from `(70,65)`, `(80,72)`, `(90,72)` and `(180,74)` in that order.
-  The third draw checks accuracy. Only hits take a fourth draw for targeting.
+  The third draw checks accuracy. Only unblocked hits take a fourth draw for targeting.
 
 ### Round 14
 
@@ -317,6 +323,11 @@ The [R23 cases](tests/fixtures/exegp-r23.json) cover eight timeouts
 chip. The opponent wins with 450/500 HP and no broken chips. At `006F`
 a shield expires before the lottery and the final word is `38AC`.
 
+The [R24 openings](tests/fixtures/exegp-r24.json) cover 49 battles
+(2,155 records, 36 KOs and 13 decisions). They include the accuracy
+boundary of each sword branch against both defense values, simultaneous
+shields and ProtoMan following a blocked hit or a miss.
+
 For a full comparison on Linux, set `SAITO_EXEGP_ROM` to the original
 Japanese A89J image and `SAITO_EXEGP_TEST_SAVE` to the disposable R17 test
 save. The [R20 recorder](https://github.com/masuexe/rockmanexe-reverse/blob/0fe2553/scripts/exegp_round20_navis.py)
@@ -329,6 +340,7 @@ python3 tools/exegp_compare.py --cases crates/saito-gp-battle/tests/fixtures/exe
 python3 tools/exegp_compare.py --replay target/r22.json
 python3 tools/exegp_compare.py --cases crates/saito-gp-battle/tests/fixtures/exegp-r22-special.json --out target/r22-special.json
 python3 tools/exegp_compare.py --cases crates/saito-gp-battle/tests/fixtures/exegp-r23.json --out target/r23.json
+python3 tools/exegp_compare.py --cases crates/saito-gp-battle/tests/fixtures/exegp-r24.json --out target/r24.json
 ```
 
 The recorder uses fresh temporary copies of both inputs for each fight.

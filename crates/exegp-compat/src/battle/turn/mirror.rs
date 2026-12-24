@@ -112,14 +112,11 @@ impl Turn {
         let barrier = decks.iter().any(|deck| deck.slots()[1..R].contains(&145));
         let [left, right] = decks.each_ref().map(Deck::slots);
         let empty_grids = matches!(ids, [200, 201 | 203] | [239, 239]);
-        if ids == [200, 203] && barrier {
-            return Ok(None);
-        }
-        // R22 covers either grid, including repeated swords and equal SP.
+        // R24 verifies Barrier against both the swords and Navi 203.
         let sword = decks
             .iter()
             .any(|deck| deck.slots()[1..R].iter().any(|id| matches!(id, 36..=38)));
-        if sword && (barrier || !matches!(ids, [200, 200 | 203])) {
+        if sword && !matches!(ids, [200, 200 | 203]) {
             return Ok(None);
         }
         let unrestricted = ids == [200; 2] && !barrier && !sword;
