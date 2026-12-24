@@ -2178,6 +2178,81 @@ fn blues_and_roll_check_both_accuracy_boundaries_before_healing() {
 }
 
 #[test]
+fn navi_mirrors_break_the_tie_once_before_checking_accuracy() {
+    use NaviOutcome::{Hit, Miss};
+    use Side::{Left, Right};
+    let cat = catalog(500);
+    // Each pair rolls the hit limit and the first miss, in opposite orders.
+    for (id, seed, actions) in [
+        (
+            201,
+            0x1dba,
+            [
+                (Right, Hit, 5, 0xc4c7, [350, 400]),
+                (Left, Miss, 4, 0xbaba, [400, 400]),
+            ],
+        ),
+        (
+            201,
+            0x11d2,
+            [
+                (Left, Miss, 5, 0xd758, [400, 400]),
+                (Right, Hit, 4, 0x28ee, [350, 400]),
+            ],
+        ),
+        (
+            203,
+            0xd470,
+            [
+                (Left, Hit, 6, 0x7482, [550, 490]),
+                (Right, Miss, 4, 0xf212, [550, 490]),
+            ],
+        ),
+        (
+            203,
+            0x1700,
+            [
+                (Right, Miss, 5, 0x440c, [550, 550]),
+                (Left, Hit, 5, 0xda65, [550, 490]),
+            ],
+        ),
+    ] {
+        let deck = Deck::default().replacing(&cat, 0, id).unwrap();
+        let mut battle = Battle::preview(&cat, [deck; 2], seed, 0).unwrap();
+        for (side, outcome, draws, word, hp) in actions {
+            let e = battle.advance().unwrap();
+            assert_eq!(e.action, Action::Navi { side, outcome });
+            assert_eq!((e.draws, e.after.word), (draws, Some(word)));
+            assert_eq!(e.after.health.navis, hp);
+        }
+    }
+}
+
+#[test]
+fn blues_mirror_keeps_the_target_draw_after_the_tie_break() {
+    let cat = catalog(500);
+    let blues = Deck::default().replacing(&cat, 0, 203).unwrap();
+    let mut defender = blues;
+    for slot in [1, 3, 6] {
+        defender = defender.replacing(&cat, slot, 7).unwrap();
+    }
+    // Removing slot 1 changes the number of earlier actions. Both runs still target it.
+    let gap = defender.replacing(&cat, 1, 0).unwrap();
+    for (deck, step, word, hp) in [
+        (defender, 4, 0x2922, [90, 150, 150]),
+        (gap, 3, 0x7941, [0, 150, 150]),
+    ] {
+        let mut battle = Battle::preview(&cat, [blues, deck], 0x002e, 0).unwrap();
+        let hit = advance_events(&mut battle, step);
+        assert_eq!(hit.before.paths[1], [1, 3, 6]);
+        assert_eq!(hit.before.spent[1][1], step == 4);
+        assert_eq!((hit.draws, hit.after.word), (6, Some(word)));
+        assert_eq!(hit.after.health.navis[1], 490);
+        assert_eq!(hit.after.health.programs[1], hp);
+    }
+}
+
+#[test]
 fn simultaneous_misses_expire_both_shields_in_one_field_draw() {
     let cat = catalog(500);
     let decks = [201, 203].map(|id| {
@@ -2419,6 +2494,11 @@ fn r26_roll_vs_blues_openings_reach_ko_or_a_decision() {
 }
 
 #[test]
+fn r27_roll_and_blues_mirrors_reach_ko_or_a_decision() {
+    check_special_openings(include_str!("fixtures/exegp-r27.json"), (102, 4511, 60));
+}
+
+#[test]
 fn r22_sword_and_blues_previews_cover_both_grids() {
     let cat = catalog(500);
     let cases: Vec<serde_json::Value> =
@@ -2538,23 +2618,34 @@ fn special_previews_reject_unmeasured_combinations() {
             .gauges,
         None
     );
+    for deck in [roll, blues] {
+        for (slot, id) in [
+            (exegp_compat::R, 16),
+            (exegp_compat::L, 1),
+            (1, 12),
+            (1, 120),
+        ] {
+            reject_pair(deck, deck.replacing(&cat, slot, id).unwrap());
+        }
+        assert_eq!(
+            Battle::preview(&cat, [deck; 2], 0xe2ea, 1)
+                .unwrap()
+                .state()
+                .gauges,
+            None
+        );
+    }
     for (deck, opponent) in [
         (sword.replacing(&cat, 2, 12).unwrap(), rock),
-        (roll, roll),
-        (blues, blues),
-        (mixed, blues),
         (roll, blues.replacing(&cat, 1, 12).unwrap()),
         (blues, roll.replacing(&cat, 1, 12).unwrap()),
-        (roll_sword, roll),
         (
             roll_sword,
             blues.replacing(&cat, exegp_compat::R, 16).unwrap(),
         ),
         (mixed, roll.replacing(&cat, exegp_compat::L, 1).unwrap()),
         (roll_sword, blues.replacing(&cat, 1, 120).unwrap()),
-        (roll_sword, barrier.replacing(&cat, 0, 201).unwrap()),
         (variable, barrier.replacing(&cat, 0, 208).unwrap()),
-        (blues, barrier.replacing(&cat, 0, 203).unwrap()),
     ] {
         reject_pair(deck, opponent);
     }

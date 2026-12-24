@@ -1,7 +1,7 @@
 # Battle Chip GP simulation
 
 `saito-gp-battle` simulates Japanese A89J program battles and the measured
-round 13–26 turn transitions. The host supplies an [immutable catalog and two physical decks](../exegp-compat/README.md).
+round 13–27 turn transitions. The host supplies an [immutable catalog and two physical decks](../exegp-compat/README.md).
 The library runs entirely in Rust and performs no file I/O. It has no window,
 emulator, SRAM or Saito profile dependency.
 
@@ -58,6 +58,13 @@ in the Navi phase and hits on rolls through 93. A miss or a blocked hit
 takes four draws. An unblocked hit takes a fifth draw to select a target.
 Roll hits through 86 and recovers up to 50 HP even on a miss.
 
+[Roll and ProtoMan mirrors](https://github.com/masuexe/rockmanexe-reverse/blob/9c23f18/docs/exegp/notes/round27-navi-mirrors.md)
+use the same field and deck restrictions. The second draw of the Navi
+phase breaks the speed tie (even for left, odd for right). The first
+actor checks accuracy on draw five, the second on draw four of its own
+action. Roll hits through 84 and ProtoMan through 95. Only an unblocked
+ProtoMan hit takes an extra target draw, even on an empty grid.
+
 For 200 on the left against 210 or 239 on the right, the opponent can
 also use R with chip 16, L with chip 1, or both. Leave the player's
 sockets empty. Slots 1–9 can all be empty or contain supported neutral
@@ -83,8 +90,9 @@ before the accuracy roll.
 
 Barrier (145) in an ordinary slot also supports continuous preview on
 field 0 for 200 against 200, 201, 203, 208, 209, 210, 211 or 239, as well as
-201 against 203 and 208 against 239, in either order. Leave R/L empty except for the Cannon setup below. Other
-programs must be supported single-hit attacks with no element. The
+201 against 203 and 208 against 239, in either order. Mirrors of 201
+and 203 also work. Leave R/L empty except for the Cannon setup below.
+Other programs must be supported single-hit attacks with no element. The
 [sword rules](#swords-in-ordinary-slots) below apply to 36–38.
 For a 200 mirror, the player can equip only L = 1 and the opponent
 only slot 1 = 145. With seed `3F52`, press L after the shield activates.
@@ -150,8 +158,8 @@ an extra draw in the observed endings.
 
 ### Swords in ordinary slots
 
-Chips 36–38 work on either grid for 200 against 200, Roll (201) or
-ProtoMan (203), and for Roll against ProtoMan. Either orientation works.
+Chips 36–38 work on either grid for any pairing of 200, Roll (201)
+and ProtoMan (203), including mirrors.
 Use field 0 with both R/L pairs empty. The swords can repeat and mix with
 each other, Barrier (145) and supported neutral single-hit attacks.
 Leave out elemental attacks.
@@ -350,6 +358,12 @@ include the four combinations of rolls 93/94 and 86/87 with neither,
 either or both shields active, plus spent and empty slots at each of
 the three target positions.
 
+The [R27 openings](tests/fixtures/exegp-r27.json) cover Roll and
+ProtoMan mirrors (102 battles, 4,511 records, 42 KOs and 60 decisions).
+The first 64 cross both initiative orders with all four shield layouts
+and both sides of each accuracy cutoff. The other 38 include swords,
+recovery and ProtoMan targeting spent and empty slots.
+
 For a full comparison on Linux, set `SAITO_EXEGP_ROM` to the original
 Japanese A89J image and `SAITO_EXEGP_TEST_SAVE` to the disposable R17 test
 save. The [R20 recorder](https://github.com/masuexe/rockmanexe-reverse/blob/0fe2553/scripts/exegp_round20_navis.py)
@@ -365,6 +379,7 @@ python3 tools/exegp_compare.py --cases crates/saito-gp-battle/tests/fixtures/exe
 python3 tools/exegp_compare.py --cases crates/saito-gp-battle/tests/fixtures/exegp-r24.json --out target/r24.json
 python3 tools/exegp_compare.py --cases crates/saito-gp-battle/tests/fixtures/exegp-r25.json --out target/r25.json
 python3 tools/exegp_compare.py --cases crates/saito-gp-battle/tests/fixtures/exegp-r26.json --out target/r26.json
+python3 tools/exegp_compare.py --cases crates/saito-gp-battle/tests/fixtures/exegp-r27.json --out target/r27.json
 ```
 
 The recorder uses fresh temporary copies of both inputs for each fight.

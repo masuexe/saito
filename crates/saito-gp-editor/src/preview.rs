@@ -736,6 +736,53 @@ mod tests {
 
     #[test]
     #[ignore = "local GP ROM"]
+    fn roll_mirror_shows_each_sides_recovery_after_muramasa() {
+        let rom = fs::read(env::var_os("SAITO_EXEGP_ROM").unwrap()).unwrap();
+        let cat = Catalog::read(&rom).unwrap();
+        let mut roll = Deck::default();
+        for (slot, id) in [(0, 201), (1, 1), (3, 37)] {
+            roll = roll.replacing(&cat, slot, id).unwrap();
+        }
+        let session = Session::new(cat, Draft::untitled(), roll, &rom);
+        let data = Setup::default().view(&session).unwrap();
+        assert!(data.mirror);
+        let miss = data.frames.row_data(5).unwrap();
+        assert_eq!(miss.detail, "未命中  ·  回复 50 HP");
+        assert_eq!((miss.left.hp, miss.right.hp), (330, 220));
+        let hit = data.frames.row_data(6).unwrap();
+        assert_eq!(hit.detail, "对方 HP −50  ·  回复 50");
+        assert_eq!((hit.left.delta, hit.right.delta), (-50, 50));
+        assert_eq!((hit.left.hp, hit.right.hp), (280, 270));
+    }
+
+    #[test]
+    #[ignore = "local GP ROM"]
+    fn blues_mirror_distinguishes_a_blocked_hit_from_a_miss() {
+        let rom = fs::read(env::var_os("SAITO_EXEGP_ROM").unwrap()).unwrap();
+        let cat = Catalog::read(&rom).unwrap();
+        let mut blues = Deck::default().replacing(&cat, 0, 203).unwrap();
+        for slot in [1, 2] {
+            blues = blues.replacing(&cat, slot, 145).unwrap();
+        }
+        let session = Session::new(cat, Draft::untitled(), blues, &rom);
+        let data = Setup {
+            seed: 0x19f7,
+            ..Setup::default()
+        }
+        .view(&session)
+        .unwrap();
+        let frame = |step| data.frames.row_data(step).unwrap();
+        assert_eq!(frame(3).detail, "防护罩挡下了攻击");
+        assert!(!frame(3).left.barrier);
+        assert_eq!(frame(4).detail, "攻击未命中");
+        assert!(frame(4).right.barrier);
+        assert!(!frame(5).right.barrier);
+        assert_eq!(frame(5).word, "27E3");
+        assert_eq!((frame(5).left.hp, frame(5).right.hp), (550, 550));
+    }
+
+    #[test]
+    #[ignore = "local GP ROM"]
     fn blues_sword_can_spend_rolls_shield_before_his_attack() {
         let rom = fs::read(env::var_os("SAITO_EXEGP_ROM").unwrap()).unwrap();
         let cat = Catalog::read(&rom).unwrap();
