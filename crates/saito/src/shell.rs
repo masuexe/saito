@@ -3785,15 +3785,17 @@ impl App {
     fn step_background_preload(&mut self) {
         let preload = self.shell.settings.preload_games;
         let need_cross_game_assets = matches!(self.shell.screen, ScreenId::Settings | ScreenId::Practice);
-        if preload != PreloadGamesPref::Off || need_cross_game_assets {
+        let candidates = (preload != PreloadGamesPref::Off || need_cross_game_assets)
+            .then(|| self.shell.games.preload_candidates(&self.shell.settings.recent_games));
+        if let Some(candidates) = candidates.as_deref() {
             let any_loading = self.shell.games.list.iter().any(|e| matches!(e.state, State::Loading(_)));
             if !any_loading {
-                let next_disk = self.shell.games.playable().into_iter().find(|gid| {
+                let next_disk = candidates.iter().find(|gid| {
                     (need_cross_game_assets || preload.includes(category_of(gid)))
                         && matches!(self.shell.games.get(gid).map(|e| &e.state), Some(State::NotLoaded))
                 });
                 if let Some(other) = next_disk {
-                    self.shell.load(&other);
+                    self.shell.load(other);
                     self.shell.refresh_game_picker_status();
                 }
             }
@@ -3821,13 +3823,13 @@ impl App {
             self.shell.swap.is_some() || self.shell.game_load_due.is_some() || self.shell.looks.is_transitioning(),
         );
         if input_idle && spaced && menu_idle {
-            let next_runtime = self.shell.games.playable().into_iter().find(|gid| {
+            let next_runtime = candidates.as_deref().into_iter().flatten().find(|gid| {
                 preload.includes(category_of(gid))
                     && self.shell.games.read(gid).is_some()
                     && self.shell.games.ready(gid).is_none()
             });
             if let Some(other) = next_runtime {
-                self.shell.games.load_runtime(&other);
+                self.shell.games.load_runtime(other);
                 // Measure spacing from completion so consecutive blocking calls never stack back-to-back.
                 self.shell.last_bg_runtime_prewarm = Some(Instant::now());
                 self.shell.refresh_game_picker_status();
