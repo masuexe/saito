@@ -6,7 +6,7 @@ use crate::builds::search::{Query, SearchOptions};
 pub const GROUP_COUNT: usize = 9;
 
 /// Total number of searchable row slots in `SettingsPage` (`0..ROW_COUNT`).
-pub const ROW_COUNT: usize = 73;
+pub const ROW_COUNT: usize = 74;
 
 /// Runtime visibility flags matching the conditional `if ...:` blocks in `settings.slint`.
 #[derive(Clone, Copy, Debug, Default)]
@@ -171,6 +171,7 @@ const ROWS: [RowMeta; ROW_COUNT] = [
     RowMeta { group: 4, nav: "set.exe45-navi-bgm", top_room: 72.0, cond: Cond::Always, en: "EXE4.5 build editor Navi theme music BGM character", keywords: "构筑编辑 领航员 主题曲 角色音乐 ナビ テーマ曲 ビルド編集 내비 테마곡 빌드 편집" },
     RowMeta { group: 7, nav: "set.exen1b-rom", top_room: 72.0, cond: Cond::Always, en: "EXEN1B N1 Battle WonderSwan Color WSC ROM SAITO_EXEN1B_ROM music BGM", keywords: "游戏资源 音乐 曲库 镜像 音楽 배경 음악 ワンダースワン" },
     RowMeta { group: 7, nav: "set.exetm-rom", top_room: 72.0, cond: Cond::Always, en: "EXETM Transmission MMNT GameCube GCN RVZ ISO GCM ZIP ROM SAITO_EXETM_ROM music BGM", keywords: "游戏资源 传输 音乐 曲库 镜像 トランスミッション ゲームキューブ 音楽 배경 음악" },
+    RowMeta { group: 0, nav: "set.preload-games", top_room: 40.0, cond: Cond::Always, en: "Preload games background prewarm startup instant switch mainline all", keywords: "后台预热世代 预加载 预热 启动 加载 卡顿 切换 世代 正作 全部 プリロード 事前読み込み 切り替え 사전 로드 미리 불러오기" },
 ];
 
 /// Evaluated visibility & counts for the current settings search query.
@@ -344,6 +345,9 @@ mod tests {
         assert!(evaluate("领航员主题曲", &desktop).row_visible[70]);
         assert!(evaluate("对手配色", &desktop).row_visible[64]);
         assert!(!evaluate("对手配色", &no_exe1_oss).row_visible[64]);
+        assert!(evaluate("预热", &desktop).row_visible[73]);
+        assert!(evaluate("preload", &desktop).row_visible[73]);
+        assert!(evaluate("プリロード", &desktop).row_visible[73]);
     }
 
     #[test]

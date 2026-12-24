@@ -9,17 +9,17 @@
 
 use crate::battle::{Battle, Loading};
 use crate::errors::UserError;
-use crate::games::{EXEGP, Games, Notice, Ready, State};
+use crate::games::{EXEGP, GameCategory, Games, Notice, Ready, State, category_of};
 use crate::input::{Action, Bindings, KeyPress, Keys, Pad, Scroll, bind_cap, menu_action, scroll_key};
 use crate::nav::{Did, Direction, Key, Nav, Rect};
 use crate::screens::{self, Screen, ScreenId};
-use crate::settings::{OrientationLock, ScreenOrientation, Settings, TOUCH_SCALE_MAX, TOUCH_SCALE_MIN, TouchControlLayout, TouchPadLayout, resolve_orientation};
+use crate::settings::{OrientationLock, PreloadGamesPref, ScreenOrientation, Settings, TOUCH_SCALE_MAX, TOUCH_SCALE_MIN, TouchControlLayout, TouchPadLayout, resolve_orientation};
 use crate::sound::{Cue, Sound};
 use saito_battle::input::keys;
 use saito_frontend::game::Enhancements;
 use saito_dialogs::Filter;
 use crate::page::text_entry::Entry;
-use saito_ui::{AppWindow, ButtonKind, DialogButton, Theme};
+use saito_ui::{AppWindow, ButtonKind, DialogButton, GamePickerItem, GamePickerTab, Theme};
 use saito_updater::Status;
 use i_slint_backend_winit::WinitWindowAccessor;
 use i_slint_backend_winit::winit::event::{ElementState, KeyEvent, MouseButton, TouchPhase};
@@ -74,6 +74,14 @@ const MENU_WIDTH: f32 = 200.0;
 const MARKED_WIDTH: f32 = 264.0;
 /// The widest a sheet of choices is on a phone held sideways (upright it is the window's width).
 const SHEET_WIDTH: f32 = 480.0;
+/// Width of the desktop 2A categorized game switcher overlay.
+const GAME_PICKER_WIDTH: f32 = 420.0;
+/// Debounce window when rapidly stepping through unloaded games (`4OK`: pass-through never loads).
+const GAME_SWITCH_DEBOUNCE: Duration = Duration::from_millis(200);
+/// Minimum idle period after the last user input before prewarming another game's runtime in background.
+const BG_RUNTIME_IDLE: Duration = Duration::from_millis(450);
+/// Minimum spacing between consecutive background runtime prewarms so the UI stays responsive.
+const BG_RUNTIME_SPACING: Duration = Duration::from_millis(500);
 
 /// A grid of pictures' sizes (`Shell::pick_grid`; the UI's `PickerLayer` lays it out by the same): its columns, a
 /// cell's width (on a phone, the sheet's width shared by its three), the gap between cells, the room under a
@@ -160,6 +168,13 @@ struct Picking {
     owner: ScreenId,
     key: Key,
     dim: Vec<bool>,
+}
+
+/// The 2A categorized game switcher overlay currently open.
+struct GamePickerState {
+    tab: GameCategory,
+    recent_ids: Vec<String>,
+    item_ids: Vec<String>,
 }
 
 /// The screen on screen is leaving: what to show once it has, and when.
@@ -269,6 +284,10 @@ pub struct Shell {
     /// The frames the bar has shown the selected game's parts as read, before its runtime is loaded (which
     /// holds the window still: the bar is drawn first).
     runtime_due: u8,
+    /// When a rapid step (`L`/`R`, `<`/`>`) lands on an unloaded game, wait briefly before triggering disk/runtime load (`4OK`).
+    game_load_due: Option<Instant>,
+    /// Timestamp of the last idle background runtime prewarm (`4OK`).
+    last_bg_runtime_prewarm: Option<Instant>,
     screen: ScreenId,
     /// Temporary screen-owned menu BGM override (e.g. EXE4.5 build editor Navi theme); takes precedence over menu/submenu BGM while set.
     screen_bgm_override: Option<String>,
@@ -282,6 +301,7 @@ pub struct Shell {
     pub edit_selection: Option<Box<(crate::builds::store::Listed, crate::builds::store::Build)>>,
     pub(crate) dialog: Option<Asked>,
     picking: Option<Picking>,
+    game_picker: Option<GamePickerState>,
     pub(crate) tournament_color_dialog: Option<crate::screens::settings::TournamentColorDialogState>,
     pub(crate) ui_color_dialog: Option<crate::screens::settings::UiColorDialogState>,
     pub battle: Option<Battle>,
@@ -459,6 +479,9 @@ impl Shell {
     /// Where the game can't change (inside a build, a lobby, a replay), its name stays in the header without
     /// its arrows.
     pub fn lock_game(&mut self, locked: bool) {
+        if locked {
+            self.close_game_picker();
+        }
         self.ui().global::<saito_ui::Shell>().set_game_locked(locked);
     }
 
@@ -469,6 +492,9 @@ impl Shell {
     fn can_swipe_menu(&self) -> bool {
         let ui = self.ui();
         let shell_ui = ui.global::<saito_ui::Shell>();
+        let has_peers = self.game.as_deref().is_some_and(|cur| {
+            self.games.sections_in_category(self.screen == ScreenId::Menu, category_of(cur)).len() >= 2
+        });
         !self.still
             && !self.nav.grabbed()
             && self.swap.is_none()
@@ -476,11 +502,29 @@ impl Shell {
             && !self.loading_battle()
             && self.dialog.is_none()
             && self.picking.is_none()
+            && self.game_picker.is_none()
             && !self.nav.editing()
             && !shell_ui.get_loading()
             && !shell_ui.get_versus()
-            && self.games.sections(self.screen == ScreenId::Menu).len() >= 2
+            && has_peers
             && !self.game_locked()
+    }
+
+    /// Whether `id` is immediately usable without triggering disk extraction or runtime initialization.
+    fn is_section_ready(&self, id: &str) -> bool {
+        (cfg!(gp_editor) && id == EXEGP.game) || self.games.ready(id).is_some()
+    }
+
+    /// Whether `id` is actively downloading, extracting, or queued for background runtime prewarm.
+    fn is_section_warming(&self, id: &str) -> bool {
+        if cfg!(gp_editor) && id == EXEGP.game {
+            return false;
+        }
+        match self.games.get(id).map(|e| &e.state) {
+            Some(State::Loading(_) | State::Downloading(_)) => true,
+            Some(State::Ready(_)) if self.games.ready(id).is_none() => self.settings.preload_games.includes(category_of(id)),
+            _ => false,
+        }
     }
 
     /// Select a game: it loads if it hasn't, and the screen shown is shown again with it once it is ready. Its
@@ -492,16 +536,48 @@ impl Shell {
     /// [`Shell::select_game`], its look sweeping in from side `from` (-1 the left, 1 the right: the side of the
     /// arrow pressed).
     fn select_game_from(&mut self, id: &str, from: i32) {
+        self.select_game_inner(id, from, false);
+    }
+
+    fn select_game_inner(&mut self, id: &str, from: i32, debounced: bool) {
         if self.game.as_deref() == Some(id) {
+            if !debounced {
+                self.flush_game_load_debounce();
+            }
             return;
         }
         self.game = Some(id.to_string());
         self.settings.game = Some(id.to_string());
+        self.settings.record_recent_game(id);
         self.save_settings();
-        self.show_section(id, from);
+        if debounced && !self.is_section_ready(id) {
+            self.game_load_due = Some(Instant::now() + GAME_SWITCH_DEBOUNCE);
+            self.show_section(id, from, false);
+        } else {
+            self.game_load_due = None;
+            self.show_section(id, from, true);
+        }
     }
 
-    fn show_section(&mut self, id: &str, from: i32) {
+    /// Whether a rapid game-switch debounce is still pending before loading the newly selected game.
+    pub(crate) fn game_switch_debouncing(&self) -> bool {
+        self.game_load_due.is_some()
+    }
+
+    /// Trigger any debounced game load immediately (timer elapsed or user committed an action).
+    pub(crate) fn flush_game_load_debounce(&mut self) {
+        if self.game_load_due.take().is_none() {
+            return;
+        }
+        let Some(id) = self.game.clone() else { return };
+        if !self.gp_section() {
+            self.games.prefer(&id);
+            self.load(&id);
+            self.preload_menu_bgm_game();
+        }
+    }
+
+    fn show_section(&mut self, id: &str, from: i32, start_load: bool) {
         let ui = self.ui();
         let view = ui.global::<saito_ui::Shell>();
         view.set_gp_section(self.gp_section());
@@ -509,7 +585,7 @@ impl Shell {
             if self.nav.focused().is_some_and(|key| key.id == "replays") {
                 self.nav.focus("play", 0);
             }
-        } else {
+        } else if start_load {
             self.games.prefer(id);
             self.load(id);
             self.preload_menu_bgm_game();
@@ -519,15 +595,26 @@ impl Shell {
         view.set_no_games(false);
     }
 
-    /// Cycle through the current screen's sections. EXEGP is only selectable on the main menu.
+    /// Cycle within the active game's category (`1A`: L/R and `< >` stay inside Mainline / Spin-offs / Minigames).
     pub fn step_game(&mut self, by: i32) {
-        let games = self.games.sections(self.screen == ScreenId::Menu);
-        if games.len() < 2 || self.game_locked() {
+        if self.game_locked() {
             return;
         }
-        let at = self.game.as_ref().and_then(|g| games.iter().position(|id| id == g)).unwrap_or(0) as i32;
-        let next = games[(at + by).rem_euclid(games.len() as i32) as usize].clone();
-        self.select_game_from(&next, by.signum());
+        let Some(current) = self.game.as_deref() else { return };
+        let Some(next) = self.games.cycle_in_category(self.screen == ScreenId::Menu, current, by) else {
+            return;
+        };
+        self.select_game_inner(&next, by.signum(), true);
+    }
+
+    /// Update the background preloading policy and persist it (`4OK`).
+    pub fn set_preload_games(&mut self, pref: PreloadGamesPref) {
+        if self.settings.preload_games == pref {
+            return;
+        }
+        self.settings.preload_games = pref;
+        self.save_settings();
+        self.refresh_game_picker_status();
     }
 
     /// The loading screen's note where no game can be played for want of content: none published for this line
@@ -586,6 +673,7 @@ impl Shell {
             crate::with_app(|app| {
                 app.shell.games.step(&id, step);
                 app.shell.sync_menu_bgm();
+                app.shell.refresh_game_picker_status();
             });
         });
     }
@@ -1253,6 +1341,7 @@ impl Shell {
         let ui = self.ui();
         let shell = ui.global::<saito_ui::Shell>();
         self.close_picker();
+        self.close_game_picker();
         shell.set_dialog_title(dialog.title.as_str().into());
         shell.set_dialog_message(dialog.message.as_str().into());
         shell.set_dialog_buttons(ModelRc::new(VecModel::from(dialog.buttons)));
@@ -1476,6 +1565,145 @@ impl Shell {
         Some(picking)
     }
 
+    /// Open the 2A 3-tab categorized game switcher anchored to the header switcher (or bottom sheet on phones).
+    pub(crate) fn open_game_picker(&mut self) {
+        if self.game_locked() || self.battle.is_some() || self.dialog.is_some() {
+            return;
+        }
+        let main_menu = self.screen == ScreenId::Menu;
+        if self.games.sections(main_menu).is_empty() {
+            return;
+        }
+        if self.game_picker.is_some() {
+            self.close_game_picker();
+            return;
+        }
+        self.close_picker();
+        let tab = self.game.as_deref().map(category_of).unwrap_or(GameCategory::Mainline);
+        let ui = self.ui();
+        let shell = ui.global::<saito_ui::Shell>();
+        let room = self.room();
+        let by = self.rect_of(&Key::new("game", 0)).within(&room);
+        let sheet = self.scale.handheld();
+        let width = if self.scale.phone {
+            room.w
+        } else if self.scale.sideways {
+            room.w.min(SHEET_WIDTH)
+        } else {
+            GAME_PICKER_WIDTH.min((room.w - 16.0).max(260.0))
+        };
+        let x = if sheet {
+            (room.w - width) / 2.0
+        } else {
+            (by.right() - width).min(room.w - width - 8.0).max(8.0)
+        };
+        let y = (by.bottom() + 6.0).max(8.0);
+        shell.set_game_picker_width(width);
+        shell.set_game_picker_x(x);
+        shell.set_game_picker_y(y);
+        self.game_picker = Some(GamePickerState { tab, recent_ids: Vec::new(), item_ids: Vec::new() });
+        let initial_focus = self.sync_game_picker_view(tab);
+        shell.set_game_picker(true);
+        self.nav.open("gpick.", initial_focus.clone());
+        self.nav.focus(&initial_focus.id, initial_focus.index);
+    }
+
+    fn sync_game_picker_view(&mut self, tab: GameCategory) -> Key {
+        let ui = self.ui();
+        let shell = ui.global::<saito_ui::Shell>();
+        let main_menu = self.screen == ScreenId::Menu;
+        let all_sections = self.games.sections(main_menu);
+
+        let tabs: Vec<GamePickerTab> = GameCategory::ALL
+            .iter()
+            .map(|&cat| {
+                let label = match cat {
+                    GameCategory::Mainline => shell.get_cat_mainline(),
+                    GameCategory::Spinoff => shell.get_cat_spinoff(),
+                    GameCategory::Minigame => shell.get_cat_minigame(),
+                };
+                let count = all_sections.iter().filter(|id| category_of(id) == cat).count() as i32;
+                GamePickerTab { label, count }
+            })
+            .collect();
+
+        let make_item = |id: &str| GamePickerItem {
+            id: id.into(),
+            name: Shell::game_name(id).into(),
+            color: self.looks.look_of_opt(Some(id)).cursor,
+            current: self.game.as_deref() == Some(id),
+            ready: self.is_section_ready(id),
+            warming: self.is_section_warming(id),
+        };
+
+        let mut recent_ids: Vec<String> = self
+            .settings
+            .recent_games
+            .iter()
+            .filter(|id| all_sections.iter().any(|s| s == *id))
+            .take(4)
+            .cloned()
+            .collect();
+        if let Some(cur) = self.game.as_deref()
+            && all_sections.iter().any(|s| s == cur)
+            && !recent_ids.iter().any(|r| r == cur)
+        {
+            recent_ids.insert(0, cur.to_string());
+            recent_ids.truncate(4);
+        }
+        let recent_items: Vec<GamePickerItem> = recent_ids.iter().map(|id| make_item(id)).collect();
+
+        let item_ids = self.games.sections_in_category(main_menu, tab);
+        let items: Vec<GamePickerItem> = item_ids.iter().map(|id| make_item(id)).collect();
+
+        let focus = if let Some(pos) = self.game.as_deref().and_then(|cur| item_ids.iter().position(|id| id == cur)) {
+            Key::new("gpick.item", pos as i32)
+        } else if !item_ids.is_empty() {
+            Key::new("gpick.item", 0)
+        } else {
+            Key::new("gpick.tab", tab.as_index() as i32)
+        };
+
+        shell.set_game_picker_tab(tab.as_index() as i32);
+        shell.set_game_picker_tabs(ModelRc::new(VecModel::from(tabs)));
+        shell.set_game_picker_recent(ModelRc::new(VecModel::from(recent_items)));
+        shell.set_game_picker_items(ModelRc::new(VecModel::from(items)));
+        if let Some(state) = &mut self.game_picker {
+            state.tab = tab;
+            state.recent_ids = recent_ids;
+            state.item_ids = item_ids;
+        }
+        focus
+    }
+
+    pub(crate) fn switch_game_picker_tab(&mut self, tab: GameCategory) {
+        if self.game_picker.as_ref().is_none_or(|s| s.tab == tab) {
+            return;
+        }
+        let focus = self.sync_game_picker_view(tab);
+        self.nav.focus(&focus.id, focus.index);
+    }
+
+    pub(crate) fn step_game_picker_tab(&mut self, by: i32) {
+        let Some(cur) = self.game_picker.as_ref().map(|s| s.tab) else { return };
+        let next = GameCategory::from_index(cur.as_index() as i32 + by);
+        self.switch_game_picker_tab(next);
+    }
+
+    pub(crate) fn refresh_game_picker_status(&mut self) {
+        let Some(tab) = self.game_picker.as_ref().map(|s| s.tab) else { return };
+        let _ = self.sync_game_picker_view(tab);
+    }
+
+    pub(crate) fn close_game_picker(&mut self) -> bool {
+        if self.game_picker.take().is_none() {
+            return false;
+        }
+        self.ui().global::<saito_ui::Shell>().set_game_picker(false);
+        self.nav.close("gpick.");
+        true
+    }
+
     // ---- The system's ------------------------------------------------------------------------------------
 
     /// Copy `text` to the system's clipboard (an invite's code, an address).
@@ -1632,6 +1860,7 @@ impl Shell {
         }
         if resized || turned {
             self.close_picker();
+            self.close_game_picker();
         }
         turned
     }
@@ -1779,6 +2008,8 @@ impl App {
             custom_themes_allowed,
             announced: None,
             runtime_due: 0,
+            game_load_due: None,
+            last_bg_runtime_prewarm: None,
             screen: ScreenId::Menu,
             screen_bgm_override: None,
             swap: None,
@@ -1788,6 +2019,7 @@ impl App {
             edit_selection: None,
             dialog: None,
             picking: None,
+            game_picker: None,
             tournament_color_dialog: None,
             ui_color_dialog: None,
             battle: None,
@@ -1894,7 +2126,8 @@ impl App {
         match first {
             Some(id) => {
                 self.shell.game = Some(id.clone());
-                self.shell.show_section(&id, 0);
+                self.shell.settings.record_recent_game(&id);
+                self.shell.show_section(&id, 0, true);
                 // The menu can be constructed before the Slint navigation callbacks are wired.
                 // Start under the loading screen even for a section with no runtime to load.
                 if self.shell.gp_section() {
@@ -1976,6 +2209,8 @@ impl App {
         self.shell.finish_swap();
         self.call(from, |s, shell| s.hide(shell));
         self.shell.close_picker();
+        self.shell.close_game_picker();
+        self.shell.flush_game_load_debounce();
         crate::screens::settings::close_tournament_color_dialog(&mut self.shell);
         crate::screens::settings::close_ui_color_dialog(&mut self.shell);
         // (What was shown this frame is the screen before's.)
@@ -2045,7 +2280,36 @@ impl App {
                     CHOOSE_SOURCE | "set.collection" => self.choose_source(),
                     "source.exe45" => self.shell.choose_files(crate::games::EXE45.label, &["gba"], "exe45-rom"),
                     CHOOSE_OSS | "set.oss-rom" => self.shell.choose_files("EXEOSS (B6XJ)", &["nds"], CHOOSE_OSS),
-                    "game" | "" => {}
+                    "game" => self.shell.open_game_picker(),
+                    "gpick.close" => {
+                        self.shell.close_game_picker();
+                    }
+                    "gpick.tab" => {
+                        self.shell.switch_game_picker_tab(GameCategory::from_index(key.index));
+                    }
+                    "gpick.recent" => {
+                        let picked = self.shell.game_picker.as_ref().and_then(|s| s.recent_ids.get(key.index.max(0) as usize).cloned());
+                        self.shell.close_game_picker();
+                        if let Some(id) = picked {
+                            self.shell.select_game(&id);
+                            #[cfg(gp_editor)]
+                            if !self.shell.gp_section() && self.shell.ui().global::<saito_ui::Shell>().get_gp_opening() {
+                                self.shell.gp_cancel_open();
+                            }
+                        }
+                    }
+                    "gpick.item" => {
+                        let picked = self.shell.game_picker.as_ref().and_then(|s| s.item_ids.get(key.index.max(0) as usize).cloned());
+                        self.shell.close_game_picker();
+                        if let Some(id) = picked {
+                            self.shell.select_game(&id);
+                            #[cfg(gp_editor)]
+                            if !self.shell.gp_section() && self.shell.ui().global::<saito_ui::Shell>().get_gp_opening() {
+                                self.shell.gp_cancel_open();
+                            }
+                        }
+                    }
+                    "" => {}
                     id if id.starts_with("tcolor.") => {
                         crate::screens::settings::activate_tournament_color(&mut self.shell, id, key.index);
                     }
@@ -2054,7 +2318,9 @@ impl App {
                     }
                     id => {
                         let hearer = self.hearer_of(id);
-                        self.call(hearer, |s, shell| s.activate(shell, id, key.index));
+                        if !self.shell.game_switch_debouncing() || hearer == ScreenId::Menu {
+                            self.call(hearer, |s, shell| s.activate(shell, id, key.index));
+                        }
                     }
                 }
             }
@@ -2072,7 +2338,7 @@ impl App {
                     crate::screens::settings::step_tournament_color(&mut self.shell, &key.id, by);
                 } else if key.id.starts_with("ucolor.") {
                     crate::screens::settings::step_ui_color_dialog(&mut self.shell, &key.id, by);
-                } else {
+                } else if !self.shell.game_switch_debouncing() {
                     let hearer = self.hearer_of(&key.id);
                     self.call(hearer, |s, shell| s.step(shell, &key.id, key.index, by));
                 }
@@ -2082,7 +2348,7 @@ impl App {
                     crate::screens::settings::edit_tournament_color(&mut self.shell, &key.id, &text, done);
                 } else if key.id.starts_with("ucolor.") {
                     crate::screens::settings::edit_ui_color(&mut self.shell, &key.id, &text, done);
-                } else {
+                } else if !self.shell.game_switch_debouncing() {
                     let hearer = self.hearer_of(&key.id);
                     self.call(hearer, |s, shell| s.edit(shell, &key.id, key.index, &text, done));
                 }
@@ -2200,6 +2466,8 @@ impl App {
     fn back(&mut self) {
         if self.shell.picking.is_some() {
             self.picked(None);
+        } else if self.shell.close_game_picker() {
+            self.shell.sound.play(Cue::Back);
         } else if let Some(cancel) = self.shell.dialog.as_ref().map(|d| d.cancel) {
             self.answer(cancel);
         } else if self.shell.tournament_color_dialog.is_some() {
@@ -2232,6 +2500,7 @@ impl App {
     pub fn system_back(&mut self) -> bool {
         self.shell.finish_swap();
         let has_overlay = self.shell.picking.is_some()
+            || self.shell.game_picker.is_some()
             || self.shell.dialog.is_some()
             || self.shell.tournament_color_dialog.is_some()
             || self.shell.ui_color_dialog.is_some()
@@ -2310,10 +2579,12 @@ impl App {
         let ui = self.shell.ui();
         let over = self.shell.dialog.is_some()
             || self.shell.picking.is_some()
+            || self.shell.game_picker.is_some()
             || self.shell.tournament_color_dialog.is_some()
             || self.shell.ui_color_dialog.is_some();
+        let debouncing = self.shell.game_switch_debouncing();
         // (A view whose keys are its own takes them first: `Screen::claim`.)
-        if !over && !self.shell.nav.grabbed() {
+        if !over && !debouncing && !self.shell.nav.grabbed() {
             let hearer = self.hearer();
             if self.call(hearer, |s, shell| s.claim(shell, action)).unwrap_or(false) {
                 self.settle();
@@ -2373,9 +2644,17 @@ impl App {
             Action::Menu if self.shell.battle.as_ref().is_some_and(Battle::menu_open) && !over => self.shell.close_menu(),
             Action::Menu => {}
             Action::Back => self.back(),
+            Action::Previous | Action::Next if self.shell.game_picker.is_some() => {
+                self.shell.sound.play(Cue::Cursor);
+                self.shell.step_game_picker_tab(if action == Action::Previous { -1 } else { 1 });
+            }
             Action::Previous | Action::Next | Action::Delete | Action::Alternate if !over => {
-                let hearer = self.hearer();
-                let taken = self.call(hearer, |s, shell| s.action(shell, action)).unwrap_or(false);
+                let taken = if debouncing {
+                    false
+                } else {
+                    let hearer = self.hearer();
+                    self.call(hearer, |s, shell| s.action(shell, action)).unwrap_or(false)
+                };
                 // The shoulders change the game where the header offers it.
                 if !taken && self.shell.battle.is_none() && self.shell.screen != ScreenId::Settings {
                     match action {
@@ -2417,7 +2696,7 @@ impl App {
                     crate::screens::settings::choose_tournament_color(&mut self.shell, &id, index, choice);
                 } else if id.starts_with("ucolor.") {
                     crate::screens::settings::choose_ui_color_dialog(&mut self.shell, &id, index, choice);
-                } else {
+                } else if !self.shell.game_switch_debouncing() {
                     let hearer = self.hearer_of(&id);
                     self.call(hearer, |s, shell| s.choose(shell, &id, index, choice));
                 }
@@ -2905,10 +3184,12 @@ impl App {
         }
         let over = self.shell.dialog.is_some()
             || self.shell.picking.is_some()
+            || self.shell.game_picker.is_some()
             || self.shell.tournament_color_dialog.is_some()
             || self.shell.ui_color_dialog.is_some();
+        let debouncing = self.shell.game_switch_debouncing();
         if self.shell.chord {
-            if press.primary && !over {
+            if press.primary && !over && !debouncing {
                 let hearer = self.hearer();
                 let taken = self.call(hearer, |s, shell| s.shortcut(shell, &press)).unwrap_or(false);
                 self.settle();
@@ -2920,7 +3201,7 @@ impl App {
             return false;
         }
         // The screen may want the key for itself (a key being bound, a letter that acts on a row).
-        if !over {
+        if !over && !debouncing {
             let hearer = self.hearer();
             let taken = self.call(hearer, |s, shell| s.key(shell, &press)).unwrap_or(false);
             self.settle();
@@ -3114,6 +3395,7 @@ impl App {
             && !matches!(key.id.as_str(), "back" | "game")
             && !key.id.starts_with("dialog.")
             && !key.id.starts_with("pick.")
+            && !key.id.starts_with("gpick.")
         {
             let hearer = self.hearer_of(&key.id);
             self.call(hearer, |s, shell| s.focused(shell, &key.id, key.index));
@@ -3165,10 +3447,11 @@ impl App {
         }
         let over = self.shell.dialog.is_some()
             || self.shell.picking.is_some()
+            || self.shell.game_picker.is_some()
             || self.shell.tournament_color_dialog.is_some()
             || self.shell.ui_color_dialog.is_some();
         let mut taken = false;
-        if !over && !self.shell.nav.editing() {
+        if !over && !self.shell.game_switch_debouncing() && !self.shell.nav.editing() {
             for button in &events.buttons {
                 let hearer = self.hearer();
                 taken |= self.call(hearer, |s, shell| s.button(shell, *button)).unwrap_or(false);
@@ -3194,6 +3477,7 @@ impl App {
         }
         let over = self.shell.dialog.is_some()
             || self.shell.picking.is_some()
+            || self.shell.game_picker.is_some()
             || self.shell.tournament_color_dialog.is_some()
             || self.shell.ui_color_dialog.is_some();
         let hearer = self.hearer();
@@ -3421,8 +3705,15 @@ impl App {
                     self.shell.refresh();
                     self.settle();
                 }
+                self.step_background_preload();
             }
             return;
+        }
+        if let Some(due) = self.shell.game_load_due {
+            if Instant::now() < due {
+                return;
+            }
+            self.shell.flush_game_load_debounce();
         }
         // Start loading any cross-game custom main-menu BGM pack in parallel as soon as its ROMs are ready.
         self.shell.preload_menu_bgm_game();
@@ -3462,15 +3753,7 @@ impl App {
                     self.shell.refresh();
                     self.settle();
                 }
-                // A newly imported game or a discarded in-flight load can become
-                // available after the selected game was already shown.
-                let pending: Vec<_> = self.shell.games.list.iter()
-                    .filter(|e| matches!(e.state, State::NotLoaded))
-                    .map(|e| e.id.clone())
-                    .collect();
-                for other in pending {
-                    self.shell.load(&other);
-                }
+                self.step_background_preload();
             }
             state @ (Some(State::Failed) | Some(State::NoRoms) | Some(State::NoContent { .. }) | None) => {
                 // It can't be played: BN6 if it can be, else the first that can (`Games::first_choice`). One that
@@ -3494,6 +3777,60 @@ impl App {
             Some(State::Loading(_) | State::Reading | State::AwaitingRoms) => {
                 shell.set_loading(true);
                 shell.set_loading_progress(self.shell.games.progress(&id));
+            }
+        }
+    }
+
+    /// 4OK: gentle sequential background preloading + on-demand cross-game asset reads for Settings/Practice.
+    fn step_background_preload(&mut self) {
+        let preload = self.shell.settings.preload_games;
+        let need_cross_game_assets = matches!(self.shell.screen, ScreenId::Settings | ScreenId::Practice);
+        if preload != PreloadGamesPref::Off || need_cross_game_assets {
+            let any_loading = self.shell.games.list.iter().any(|e| matches!(e.state, State::Loading(_)));
+            if !any_loading {
+                let next_disk = self.shell.games.playable().into_iter().find(|gid| {
+                    (need_cross_game_assets || preload.includes(category_of(gid)))
+                        && matches!(self.shell.games.get(gid).map(|e| &e.state), Some(State::NotLoaded))
+                });
+                if let Some(other) = next_disk {
+                    self.shell.load(&other);
+                    self.shell.refresh_game_picker_status();
+                }
+            }
+        }
+        // Prewarm at most one background game's synchronous Luau runtime only when completely idle on Main Menu,
+        // never during live sessions (lobbies, spectating, replay viewing, battles, overlays, or transitions).
+        if preload == PreloadGamesPref::Off {
+            return;
+        }
+        let now = Instant::now();
+        let input_idle = self.shell.last_input.is_none_or(|t| now.saturating_duration_since(t) >= BG_RUNTIME_IDLE);
+        let spaced = self.shell.last_bg_runtime_prewarm.is_none_or(|t| now.saturating_duration_since(t) >= BG_RUNTIME_SPACING);
+        let menu_idle = can_prewarm_runtime(
+            self.shell.screen,
+            self.shell.still,
+            self.shell.stay_awake,
+            self.shell.spectating,
+            self.shell.watching_replay,
+            self.shell.battle.is_some() || self.shell.loading_battle(),
+            self.shell.dialog.is_some()
+                || self.shell.picking.is_some()
+                || self.shell.game_picker.is_some()
+                || self.shell.tournament_color_dialog.is_some()
+                || self.shell.ui_color_dialog.is_some(),
+            self.shell.swap.is_some() || self.shell.game_load_due.is_some() || self.shell.looks.is_transitioning(),
+        );
+        if input_idle && spaced && menu_idle {
+            let next_runtime = self.shell.games.playable().into_iter().find(|gid| {
+                preload.includes(category_of(gid))
+                    && self.shell.games.read(gid).is_some()
+                    && self.shell.games.ready(gid).is_none()
+            });
+            if let Some(other) = next_runtime {
+                self.shell.games.load_runtime(&other);
+                // Measure spacing from completion so consecutive blocking calls never stack back-to-back.
+                self.shell.last_bg_runtime_prewarm = Some(Instant::now());
+                self.shell.refresh_game_picker_status();
             }
         }
     }
@@ -3594,6 +3931,29 @@ enum SystemBackAction {
     Background,
 }
 
+/// Only allow synchronous main-thread runtime prewarming when sitting idle at the Main Menu with no live
+/// session, overlay, or transition active.
+#[allow(clippy::too_many_arguments)]
+fn can_prewarm_runtime(
+    screen: ScreenId,
+    still: bool,
+    stay_awake: bool,
+    spectating: bool,
+    watching_replay: bool,
+    in_battle: bool,
+    has_overlay: bool,
+    transitioning: bool,
+) -> bool {
+    screen == ScreenId::Menu
+        && !still
+        && !stay_awake
+        && !spectating
+        && !watching_replay
+        && !in_battle
+        && !has_overlay
+        && !transitioning
+}
+
 #[cfg_attr(not(target_os = "android"), allow(dead_code))]
 fn decide_system_back(
     battle_has_keys: bool,
@@ -3684,6 +4044,23 @@ mod tests {
         for screen in [ScreenId::Play, ScreenId::Practice, ScreenId::Builds, ScreenId::Replays, ScreenId::Settings] {
             assert_eq!(decide_system_back(false, TacticsBack::Unhandled, false, false, false, screen), SystemBackAction::Back, "{screen:?}");
         }
+    }
+
+    #[test]
+    fn runtime_prewarm_only_runs_when_idle_on_main_menu() {
+        assert!(can_prewarm_runtime(ScreenId::Menu, false, false, false, false, false, false, false));
+        // Never prewarm outside the Main Menu (lobbies, replays, builds, practice, settings).
+        for screen in [ScreenId::Play, ScreenId::Practice, ScreenId::Builds, ScreenId::Replays, ScreenId::Settings] {
+            assert!(!can_prewarm_runtime(screen, false, false, false, false, false, false, false), "{screen:?}");
+        }
+        // Never prewarm during active links, spectating, replay playback, battles, overlays, or transitions.
+        assert!(!can_prewarm_runtime(ScreenId::Menu, true, false, false, false, false, false, false));
+        assert!(!can_prewarm_runtime(ScreenId::Menu, false, true, false, false, false, false, false));
+        assert!(!can_prewarm_runtime(ScreenId::Menu, false, false, true, false, false, false, false));
+        assert!(!can_prewarm_runtime(ScreenId::Menu, false, false, false, true, false, false, false));
+        assert!(!can_prewarm_runtime(ScreenId::Menu, false, false, false, false, true, false, false));
+        assert!(!can_prewarm_runtime(ScreenId::Menu, false, false, false, false, false, true, false));
+        assert!(!can_prewarm_runtime(ScreenId::Menu, false, false, false, false, false, false, true));
     }
 
     /// A select's list is as tall as its rows, up to ten and to the room the window has by the select: under

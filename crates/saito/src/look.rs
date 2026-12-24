@@ -367,6 +367,10 @@ impl Looks {
         };
         crate::themes::apply_ui_color_styled(&base, self.ui_color.spec_for(game), self.ui_color.light, self.ui_color.shift)
     }
+
+    pub(crate) fn is_transitioning(&self) -> bool {
+        self.fading.is_some() || self.coming.is_some()
+    }
 }
 
 fn apply_theme_globals(ui: &AppWindow, active: &crate::themes::ResolvedTheme) {

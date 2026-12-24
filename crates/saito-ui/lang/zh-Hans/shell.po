@@ -572,3 +572,26 @@ msgstr "无法打开 GP 镜像。请选择 8 MiB 日版 A89J 或美版 A89E 原�
 
 msgid "This action may restart Saito. Close the GP Deck Editor and try again."
 msgstr "此操作可能会重启彩斗。请先关闭 GP 卡组编辑器，再重试。"
+
+msgid "Mainline"
+msgstr "正作"
+
+msgid "Spin-offs"
+msgstr "外传"
+
+msgid "Minigames"
+msgstr "小游戏"
+
+msgctxt "game-picker"
+msgid "Recent"
+msgstr "最近常用"
+
+msgctxt "game-picker"
+msgid "Ready"
+msgstr "已就绪"
+
+msgid "No games in this category yet."
+msgstr "该分类暂无可用作品。"
+
+msgid "L/R Switch category"
+msgstr "L/R 切换分类"

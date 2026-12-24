@@ -6,7 +6,7 @@
 
 import { Theme, Audit } from "theme.slint";
 import { Nav, NavKind, Drag } from "nav.slint";
-import { Shell, Screen, BattleKind, Backdrop, Cursor, DialogLayer, PickerLayer, Fx, JackIn } from "shell.slint";
+import { Shell, Screen, BattleKind, Backdrop, Cursor, DialogLayer, PickerLayer, GamePickerLayer, Fx, JackIn } from "shell.slint";
 import { Pulse } from "motion.slint";
 import { LoadingScreen } from "screens/loading.slint";
 import { MenuScreen } from "screens/menu.slint";
@@ -26,7 +26,7 @@ import { UiColorDialog } from "ui_color.slint";
 export { Theme, Audit, Nav, NavKind }
 export { Drag } from "nav.slint";
 export { Look, PatternKind, I18n } from "theme.slint";
-export { Shell, Screen, BattleKind, DialogButton, PickMark, VersusCard, LinkFigures, InputHistoryItem, PadButton, PadControlPos, PadLayout, ErrorKind, Errors, UpdateWords, NearbyState, NearbyWords, Fx, Ground, CircuitSegment, PatternPaths } from "shell.slint";
+export { Shell, Screen, BattleKind, DialogButton, PickMark, GamePickerTab, GamePickerItem, VersusCard, LinkFigures, InputHistoryItem, PadButton, PadControlPos, PadLayout, ErrorKind, Errors, UpdateWords, NearbyState, NearbyWords, Fx, Ground, CircuitSegment, PatternPaths } from "shell.slint";
 export { ButtonKind } from "widgets.slint";
 // What any screen shows of a build, and its words (`crate::builds`).
 export { BuildWords } from "build.slint";
@@ -296,6 +296,9 @@ export component AppWindow inherits Window {
             }
         }
         if Shell.picker: PickerLayer {
+            Rectangle { }  // (Copied in: docs/app.md §14.)
+        }
+        if Shell.game-picker: GamePickerLayer {
             Rectangle { }  // (Copied in: docs/app.md §14.)
         }
         if Shell.dialog: DialogLayer {

@@ -1094,3 +1094,9 @@ msgstr "中央"
 msgctxt "chip names"
 msgid "Left"
 msgstr "左寄せ"
+
+msgid "Preload games"
+msgstr "事前読み込み"
+
+msgid "Prewarm other games sequentially in the background after startup for faster switching."
+msgstr "起動後に他の作品をバックグラウンドで順次読み込み、切り替え時の待ち時間を減らします。"

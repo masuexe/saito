@@ -164,6 +164,61 @@ impl TouchPadLayouts {
     }
 }
 
+/// Background game preloading policy after startup (`4OK`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PreloadGamesPref {
+    /// Load other games only when selected (default on mobile/web to conserve RAM).
+    Off,
+    /// Prewarm mainline games (EXE1–EXE6) sequentially in the background after startup.
+    Mainline,
+    /// Prewarm all playable games sequentially in the background after startup.
+    All,
+}
+
+impl Default for PreloadGamesPref {
+    fn default() -> Self {
+        #[cfg(any(target_os = "android", target_os = "ios", target_arch = "wasm32"))]
+        {
+            Self::Off
+        }
+        #[cfg(not(any(target_os = "android", target_os = "ios", target_arch = "wasm32")))]
+        {
+            Self::Mainline
+        }
+    }
+}
+
+impl PreloadGamesPref {
+    pub fn as_index(self) -> usize {
+        match self {
+            Self::Off => 0,
+            Self::Mainline => 1,
+            Self::All => 2,
+        }
+    }
+
+    pub fn from_index(index: i32) -> Self {
+        match index.rem_euclid(3) {
+            1 => Self::Mainline,
+            2 => Self::All,
+            _ => Self::Off,
+        }
+    }
+
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+
+    pub fn includes(self, category: crate::games::GameCategory) -> bool {
+        match self {
+            Self::Off => false,
+            Self::Mainline => category == crate::games::GameCategory::Mainline,
+            Self::All => true,
+        }
+    }
+}
+
 /// EXE3 HUD & Custom Screen version policy (`Settings::exe3_hud_style`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -637,6 +692,12 @@ pub struct Settings {
     pub animated_backdrop_in_battle: bool,
     /// The game last used: the one the app opens on.
     pub game: Option<String>,
+    /// Recently selected games (most recent first, capped at 4) for quick access in the 2A switcher.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub recent_games: Vec<String>,
+    /// Background preloading policy for non-active games after startup (`4OK`).
+    #[serde(default, skip_serializing_if = "PreloadGamesPref::is_default")]
+    pub preload_games: PreloadGamesPref,
     /// The most the battle's picture is, in multiples of 240 by 160; 0: the largest that fits.
     pub picture_size: u32,
     pub full_screen: bool,
@@ -881,6 +942,8 @@ impl Default for Settings {
             animated_backdrop: true,
             animated_backdrop_in_battle: false,
             game: None,
+            recent_games: Vec::new(),
+            preload_games: PreloadGamesPref::default(),
             picture_size: 0,
             full_screen: false,
             landscape_touch_pad: true,
@@ -957,6 +1020,19 @@ impl Default for Settings {
 }
 
 impl Settings {
+    /// Record `id` at the front of `recent_games` (deduplicated, capped at 4).
+    /// Returns true if the order changed.
+    pub fn record_recent_game(&mut self, id: &str) -> bool {
+        const MAX_RECENT: usize = 4;
+        if self.recent_games.first().map(String::as_str) == Some(id) && self.recent_games.len() <= MAX_RECENT {
+            return false;
+        }
+        self.recent_games.retain(|g| g != id);
+        self.recent_games.insert(0, id.to_string());
+        self.recent_games.truncate(MAX_RECENT);
+        true
+    }
+
     /// Current library search matching options (`S-197`).
     pub fn search_options(&self) -> crate::builds::search::SearchOptions {
         crate::builds::search::SearchOptions {
@@ -2006,5 +2082,33 @@ mod tests {
         assert_eq!(decoded.normalized_ui_color_slots()[1], None);
         assert_eq!(decoded.normalized_ui_color_slots()[3].as_deref(), Some("#FFBE42"));
         assert_eq!(decoded.normalized_tournament_color_slots()[2].as_deref(), Some("#00E5FF"));
+    }
+
+    #[test]
+    fn preload_games_and_recent_games_round_trip() {
+        use crate::games::GameCategory;
+
+        assert!(!PreloadGamesPref::Off.includes(GameCategory::Mainline));
+        assert!(PreloadGamesPref::Mainline.includes(GameCategory::Mainline));
+        assert!(!PreloadGamesPref::Mainline.includes(GameCategory::Spinoff));
+        assert!(PreloadGamesPref::All.includes(GameCategory::Spinoff));
+        assert!(PreloadGamesPref::All.includes(GameCategory::Minigame));
+
+        let mut s = Settings::default();
+        let default_toml = toml::to_string(&s).unwrap();
+        assert!(!default_toml.contains("preload_games"));
+        assert!(!default_toml.contains("recent_games"));
+
+        s.preload_games = PreloadGamesPref::All;
+        for id in ["exe1", "exe2", "exe45", "oss", "exe6", "exe45"] {
+            s.record_recent_game(id);
+        }
+        assert_eq!(s.recent_games, ["exe45", "exe6", "oss", "exe2"]);
+        assert!(!s.record_recent_game("exe45"));
+
+        let encoded = toml::to_string(&s).unwrap();
+        let decoded: Settings = toml::from_str(&encoded).unwrap();
+        assert_eq!(decoded.preload_games, PreloadGamesPref::All);
+        assert_eq!(decoded.recent_games, ["exe45", "exe6", "oss", "exe2"]);
     }
 }

@@ -598,3 +598,26 @@ msgstr "GP ROM을 열 수 없습니다. A89J 또는 A89E 원본 .gba 파일(8 Mi
 
 msgid "This action may restart Saito. Close the GP Deck Editor and try again."
 msgstr "이 작업을 수행하면 Saito가 다시 시작될 수 있습니다. GP 덱 편집기를 닫고 다시 시도하세요."
+
+msgid "Mainline"
+msgstr "본편"
+
+msgid "Spin-offs"
+msgstr "외전"
+
+msgid "Minigames"
+msgstr "미니게임"
+
+msgctxt "game-picker"
+msgid "Recent"
+msgstr "최근"
+
+msgctxt "game-picker"
+msgid "Ready"
+msgstr "준비됨"
+
+msgid "No games in this category yet."
+msgstr "이 카테고리에 아직 이용 가능한 작품이 없습니다."
+
+msgid "L/R Switch category"
+msgstr "L/R 카테고리 전환"
