@@ -783,6 +783,51 @@ mod tests {
 
     #[test]
     #[ignore = "local GP ROM"]
+    fn muramasa_decides_whether_normal_navis_barrier_blocks_the_follow_up() {
+        let rom = fs::read(env::var_os("SAITO_EXEGP_ROM").unwrap()).unwrap();
+        for (id, hp, target, word, blocked) in [
+            (201, 400, 450, "A045", "防护罩挡下了攻击  ·  回复 30 HP"),
+            (203, 520, 440, "3DE5", "防护罩挡下了攻击"),
+        ] {
+            let cat = Catalog::read(&rom).unwrap();
+            let deck = |navi, chip| {
+                Deck::default()
+                    .replacing(&cat, 0, navi)
+                    .unwrap()
+                    .replacing(&cat, 1, chip)
+                    .unwrap()
+            };
+            let player = deck(id, 37);
+            let normal = deck(239, 145);
+            let session = Session::new(cat, Draft::untitled(), player, &rom);
+            let mut setup = Setup {
+                seed: 0x0218,
+                rival: Some((normal, "Navi".into())),
+                ..Setup::default()
+            };
+            let data = setup.view(&session).unwrap();
+            let sword = data.frames.row_data(2).unwrap();
+            assert_eq!(sword.detail, "防护罩挡下了攻击");
+            assert!(!sword.right.barrier);
+            let hit = data.frames.row_data(4).unwrap();
+            assert_eq!(hit.right.hp, target);
+            assert_eq!(hit.word, word);
+
+            setup.seed = 0x016b;
+            let data = setup.view(&session).unwrap();
+            let miss = data.frames.row_data(2).unwrap();
+            assert_eq!(miss.detail, "攻击未命中");
+            assert!(miss.right.barrier);
+            let reply = data.frames.row_data(4).unwrap();
+            assert_eq!(reply.detail, blocked);
+            assert_eq!((reply.left.hp, reply.right.hp), (hp, 500));
+            assert_eq!(reply.word, "4E63");
+            assert!(!reply.right.barrier);
+        }
+    }
+
+    #[test]
+    #[ignore = "local GP ROM"]
     fn blues_sword_can_spend_rolls_shield_before_his_attack() {
         let rom = fs::read(env::var_os("SAITO_EXEGP_ROM").unwrap()).unwrap();
         let cat = Catalog::read(&rom).unwrap();

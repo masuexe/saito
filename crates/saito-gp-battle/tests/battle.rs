@@ -2253,6 +2253,65 @@ fn blues_mirror_keeps_the_target_draw_after_the_tie_break() {
 }
 
 #[test]
+fn normal_navi_rolls_first_then_roll_and_blues_skip_accuracy() {
+    use NaviOutcome::{Hit, Miss};
+    let cat = catalog(500);
+    let normal = Deck::default().replacing(&cat, 0, 239).unwrap();
+    // Normal rolls 75/76 against Roll and 77/78 against Blues.
+    for (id, seed, outcome, hp, draws, word, final_hp) in [
+        (201, 0x001d, Hit, 370, 3, 0xfae0, [400, 450]),
+        (201, 0x008d, Miss, 400, 3, 0xff79, [400, 450]),
+        (203, 0x0045, Hit, 520, 4, 0x8e82, [520, 440]),
+        (203, 0x0084, Miss, 550, 4, 0x1398, [550, 440]),
+    ] {
+        let deck = Deck::default().replacing(&cat, 0, id).unwrap();
+        let mut battle = Battle::preview(&cat, [deck, normal], seed, 0).unwrap();
+        let first = battle.advance().unwrap();
+        assert_eq!(
+            first.action,
+            Action::Navi {
+                side: Side::Right,
+                outcome
+            }
+        );
+        assert_eq!((first.draws, first.after.health.navis), (4, [hp, 500]));
+        let reply = battle.advance().unwrap();
+        assert_eq!(
+            reply.action,
+            Action::Navi {
+                side: Side::Left,
+                outcome: Hit
+            }
+        );
+        assert_eq!((reply.draws, reply.after.word), (draws, Some(word)));
+        assert_eq!(reply.after.health.navis, final_hp);
+    }
+}
+
+#[test]
+fn blues_fourth_draw_targets_the_normal_navis_original_path() {
+    let cat = catalog(500);
+    let blues = Deck::default().replacing(&cat, 0, 203).unwrap();
+    let mut normal = Deck::default().replacing(&cat, 0, 239).unwrap();
+    for slot in [1, 3, 6] {
+        normal = normal.replacing(&cat, slot, 7).unwrap();
+    }
+    let gap = normal.replacing(&cat, 6, 0).unwrap();
+    for (deck, steps, word, hp) in [
+        (normal, 5, 0x8c5d, [150, 150, 90]),
+        (gap, 4, 0xeb88, [150, 150, 0]),
+    ] {
+        let mut battle = Battle::preview(&cat, [deck, blues], 0x006f, 0).unwrap();
+        let hit = advance_events(&mut battle, steps);
+        assert_eq!(hit.before.paths[0], [1, 3, 6]);
+        assert_eq!(hit.before.spent[0][6], steps == 5);
+        assert_eq!((hit.draws, hit.after.word), (4, Some(word)));
+        assert_eq!(hit.after.health.navis[0], 440);
+        assert_eq!(hit.after.health.programs[0], hp);
+    }
+}
+
+#[test]
 fn simultaneous_misses_expire_both_shields_in_one_field_draw() {
     let cat = catalog(500);
     let decks = [201, 203].map(|id| {
@@ -2499,6 +2558,11 @@ fn r27_roll_and_blues_mirrors_reach_ko_or_a_decision() {
 }
 
 #[test]
+fn r28_roll_and_blues_against_normal_navi_reach_ko_or_a_decision() {
+    check_special_openings(include_str!("fixtures/exegp-r28.json"), (116, 4654, 32));
+}
+
+#[test]
 fn r22_sword_and_blues_previews_cover_both_grids() {
     let cat = catalog(500);
     let cases: Vec<serde_json::Value> =
@@ -2594,7 +2658,7 @@ fn special_previews_reject_unmeasured_combinations() {
     };
     for deck in [roll, blues, sword, mixed, muramasa, variable, roll_sword] {
         for opponent in [
-            other,
+            rock.replacing(&cat, 0, 208).unwrap(),
             socket,
             barrier.replacing(&cat, exegp_compat::R, 16).unwrap(),
             barrier.replacing(&cat, 3, 12).unwrap(),
@@ -2625,17 +2689,27 @@ fn special_previews_reject_unmeasured_combinations() {
             (1, 12),
             (1, 120),
         ] {
-            reject_pair(deck, deck.replacing(&cat, slot, id).unwrap());
+            let changed = deck.replacing(&cat, slot, id).unwrap();
+            reject_pair(deck, changed);
+            reject_pair(other, changed);
+            reject_pair(deck, other.replacing(&cat, slot, id).unwrap());
         }
-        assert_eq!(
-            Battle::preview(&cat, [deck; 2], 0xe2ea, 1)
-                .unwrap()
-                .state()
-                .gauges,
-            None
-        );
+        for decks in [[deck; 2], [deck, other], [other, deck]] {
+            assert_eq!(
+                Battle::preview(&cat, decks, 0xe2ea, 1)
+                    .unwrap()
+                    .state()
+                    .gauges,
+                None
+            );
+        }
     }
     for (deck, opponent) in [
+        (sword, other),
+        (muramasa, other),
+        (variable, other),
+        (other.replacing(&cat, 1, 36).unwrap(), other),
+        (other.replacing(&cat, 1, 145).unwrap(), other),
         (sword.replacing(&cat, 2, 12).unwrap(), rock),
         (roll, blues.replacing(&cat, 1, 12).unwrap()),
         (blues, roll.replacing(&cat, 1, 12).unwrap()),
