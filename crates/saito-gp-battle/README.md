@@ -1,7 +1,7 @@
 # Battle Chip GP simulation
 
 `saito-gp-battle` simulates Japanese A89J program battles and the measured
-round 13–22 turn transitions. The host supplies an [immutable catalog and two physical decks](../exegp-compat/README.md).
+round 13–23 turn transitions. The host supplies an [immutable catalog and two physical decks](../exegp-compat/README.md).
 The library runs entirely in Rust and performs no file I/O. It has no window,
 emulator, SRAM or Saito profile dependency.
 
@@ -33,12 +33,13 @@ attacks (IDs 1–32, 40–45, 48, 55–57, 66–68, 85, 98–100). Chips 36–38
 additional restrictions described below.
 
 The following field 0 pairings support either orientation with empty
-R/L sockets and at least one supported neutral ordinary attack.
+R/L sockets and supported neutral ordinary attacks. At least one ordinary
+slot must be occupied unless both Navis are 239.
 
 - 200 against 208, 209, 210, 211 or 239
 - 208 against 209, 210 or 211
 - 211 against 209 or 210
-- 239 against itself
+- 239 against itself, including two empty grids
 
 On field 0, [R20 Navi previews](https://github.com/masuexe/rockmanexe-reverse/blob/abc111b/docs/exegp/notes/round20-navis.md)
 support 200 against Roll (201) or ProtoMan (203) in either order. Leave R/L
@@ -86,10 +87,21 @@ attack consumes it and deals no damage to the Navi or its programs.
 In that case `Action::Field` takes the settlement draw and the subsequent
 `Action::Restore` takes none.
 
-If both Navis survive turn 10, the game enters the result phase. The
-preview resolves any unused shield with `Action::Field`, then returns
-`Stop::PreviewLimit` before result draws or SP restoration. The winner rule is unverified. A KO on
-turn 10 still ends the battle immediately.
+If both Navis survive turn 10, the final event restores selected SP and
+reports [the cartridge decision](https://github.com/masuexe/rockmanexe-reverse/blob/95a35ca/docs/exegp/notes/round23-decision.md)
+as `Action::Decision`. A KO still ends the battle immediately.
+
+1. The side with fewer destroyed chips wins. Count occupied slots with zero
+   HP across both the grid and R/L after pending socket clears.
+2. If those counts match, the side missing less Navi HP wins. Each Navi
+   uses its own maximum HP, so healing can change the result.
+3. If both losses also match, one extra draw selects left on even and right
+   on odd. An earlier shield expiry already paid the field draw.
+
+`Decision::winner` identifies the winning side. The reason carries the
+deciding counts or losses in left/right order, or `DecisionReason::Lottery`.
+Further calls to `advance()` return `Stop::Decided` with the same decision
+and leave the state unchanged.
 
 Other inputs fall back to `Battle::new` with its original limits. The editor's manual
 debugger continues to use the program trial rules.
@@ -280,8 +292,8 @@ The R20 check reads `round20-navis/samples.json` and `round20-swords/samples.jso
 from `docs/exegp/samples` or the directory specified by `SAITO_EXEGP_R20`.
 It checks 26 Navi fights (824 records) and 20 natural sword fights
 (497 records) from the opening selection through KO or the turn-ten
-preview limit. At that limit it checks that the battle stops before
-the result draw. The remaining 12 sword captures alter starting HP
+decision, including the final draw count and SP changes.
+The remaining 12 sword captures alter starting HP
 and are excluded from the replay counts.
 
 ### Compare new openings with mGBA
@@ -297,8 +309,13 @@ The [additional R22 cases](tests/fixtures/exegp-r22-special.json) cover
 Muramasa, all four Variable Sword accuracy boundaries, mixed swords,
 ties and Roll with Barrier on either or both sides. The 46 openings
 produce 1,368 records, including 35 KOs and 11 turn-ten result boundaries.
-In `roll-left-0-3F40` the last shield expires before the preview stops.
-The word changes from `777D` to `5519` and SP remains spent.
+In `roll-left-0-3F40` the last shield expires and the word changes from
+`777D` to `5519`. The decision restores SP without another draw.
+
+The [R23 cases](tests/fixtures/exegp-r23.json) cover eight timeouts
+(407 records). Seed `0001` gives Roll full HP and an off-path destroyed
+chip. The opponent wins with 450/500 HP and no broken chips. At `006F`
+a shield expires before the lottery and the final word is `38AC`.
 
 For a full comparison on Linux, set `SAITO_EXEGP_ROM` to the original
 Japanese A89J image and `SAITO_EXEGP_TEST_SAVE` to the disposable R17 test
@@ -311,6 +328,7 @@ workspace root, run the following commands.
 python3 tools/exegp_compare.py --cases crates/saito-gp-battle/tests/fixtures/exegp-r22.json --out target/r22.json
 python3 tools/exegp_compare.py --replay target/r22.json
 python3 tools/exegp_compare.py --cases crates/saito-gp-battle/tests/fixtures/exegp-r22-special.json --out target/r22-special.json
+python3 tools/exegp_compare.py --cases crates/saito-gp-battle/tests/fixtures/exegp-r23.json --out target/r23.json
 ```
 
 The recorder uses fresh temporary copies of both inputs for each fight.
@@ -318,6 +336,8 @@ Omit `--out` for a temporary capture. Existing files are never overwritten.
 Replay requires only the Japanese image and captured JSON in addition to
 Python and the Rust toolchain. Rust starts from the catalog, decks and seed.
 It checks the opening records, selected paths, actors, HP and SP changes,
-gauges, random words and draw counts through KO or the turn-ten preview
-limit. Targets identify slots whose HP changed. A hit on an empty or
+gauges, random words and draw counts through KO or the turn-ten decision.
+New captures (`exegp-preview-2`) also check the winner and reason against
+the result byte at 0x0200B814. Older captures lack that byte and still
+support event comparison. Targets identify slots whose HP changed. A hit on an empty or
 destroyed slot leaves no target in this recording format.

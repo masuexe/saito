@@ -6,8 +6,8 @@ use super::{
     inspector::{load_opponent, slot_row, trial::STAGES},
 };
 use saito_gp_battle::{
-    Action, Battle, Deck, Error, Event, Impact, NaviOutcome, PredictionError, Side, SlotOutcome,
-    Socket, Stop, poison_decks,
+    Action, Battle, DecisionReason, Deck, Error, Event, Impact, NaviOutcome, PredictionError, Side,
+    SlotOutcome, Socket, Stop, poison_decks,
 };
 use slint::{ComponentHandle, Image, ModelRc, Rgb8Pixel, SharedPixelBuffer, VecModel};
 use std::{cell::RefCell, rc::Rc};
@@ -76,7 +76,7 @@ fn team(side: Side) -> &'static str {
 
 fn stop_label(s: &Session, stop: Stop, empty: bool) -> String {
     match stop {
-        Stop::PreviewLimit { turns } => format!("第 {turns} 回合结束，胜负判定待验证"),
+        Stop::Decided(decision) => format!("第 10 回合结束，判定{}获胜", team(decision.winner)),
         Stop::SelectionLimit => "已完成选槽，后续行动待验证".into(),
         Stop::Transition(_) => "回合衔接条件不符，预览已暂停".into(),
         Stop::NaviActions if empty => "选中路径没有可行动的芯片，可换选槽值或试用毒地示例".into(),
@@ -297,6 +297,20 @@ fn frame(s: &Session, battle: &Battle, last: Option<Event>) -> PreviewFrame {
             } else {
                 format!("双方 HP −{}", -view.left.delta).into()
             };
+        }
+        Some(Action::Decision(decision)) => {
+            view.actor = "回合结束".into();
+            view.title = format!("{}获胜", team(decision.winner)).into();
+            view.detail = match decision.reason {
+                DecisionReason::Destroyed([left, right]) => {
+                    format!("芯片被击破  我方 {left} / 对手 {right}")
+                }
+                DecisionReason::HpLost([left, right]) => {
+                    format!("损失 HP  我方 {left} / 对手 {right}")
+                }
+                DecisionReason::Lottery => "双方损失相同，抽签决胜".into(),
+            }
+            .into();
         }
         Some(Action::Restore) => {
             view.actor = "回合结束".into();
@@ -725,7 +739,7 @@ mod tests {
 
     #[test]
     #[ignore = "local A89J"]
-    fn perpetual_barrier_mirror_opens_with_a_bounded_preview() {
+    fn perpetual_barrier_mirror_ends_with_a_lottery() {
         let rom = fs::read(env::var_os("SAITO_EXEGP_ROM").unwrap()).unwrap();
         let cat = Catalog::read(&rom).unwrap();
         let deck = Deck::default()
@@ -735,10 +749,57 @@ mod tests {
             .unwrap();
         let session = Session::new(cat, Draft::untitled(), deck, &rom);
         let data = Setup::default().view(&session).unwrap();
-        assert_eq!(data.stop, "第 10 回合结束，胜负判定待验证");
-        assert_eq!(data.frames.row_count(), 10 * 6 - 1);
+        assert_eq!(data.stop, "第 10 回合结束，判定我方获胜");
+        assert_eq!(data.frames.row_count(), 10 * 6);
         let last = data.frames.row_data(data.frames.row_count() - 1).unwrap();
         assert_eq!((last.turn, last.left.hp, last.right.hp), (10, 500, 500));
+        assert_eq!(last.title, "我方获胜");
+        assert_eq!(last.detail, "双方损失相同，抽签决胜");
+        assert_eq!(last.word, "664C");
+    }
+
+    #[test]
+    #[ignore = "local GP ROM"]
+    fn time_up_shows_the_deciding_counts_in_player_order() {
+        let rom = fs::read(env::var_os("SAITO_EXEGP_ROM").unwrap()).unwrap();
+        let cat = Catalog::read(&rom).unwrap();
+        let roll = Deck::default().replacing(&cat, 0, 201).unwrap();
+        let shield = Deck::default().replacing(&cat, 1, 145).unwrap();
+        let extra = roll
+            .replacing(&cat, 1, 145)
+            .unwrap()
+            .replacing(&cat, 9, 4)
+            .unwrap();
+        for (player, rival, seed, title, detail) in [
+            (
+                extra,
+                shield.replacing(&cat, 2, 145).unwrap(),
+                1,
+                "对手获胜",
+                "芯片被击破  我方 1 / 对手 0",
+            ),
+            (
+                roll,
+                shield,
+                0x3f40,
+                "我方获胜",
+                "损失 HP  我方 0 / 对手 150",
+            ),
+        ] {
+            let session = Session::new(cat.clone(), Draft::untitled(), player, &rom);
+            let data = Setup {
+                seed,
+                rival: Some((rival, "Navi".into())),
+                ..Setup::default()
+            }
+            .view(&session)
+            .unwrap();
+            let end = data.frames.row_data(data.frames.row_count() - 1).unwrap();
+            assert_eq!(end.title, title);
+            assert_eq!(end.detail, detail);
+            assert!(!end.can_r && !end.can_l);
+            assert_eq!(session.deck, player);
+        }
     }
 
     #[test]

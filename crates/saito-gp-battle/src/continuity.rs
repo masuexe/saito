@@ -70,6 +70,7 @@ pub(super) enum Phase {
     Field,
     Restore,
     Select,
+    Decided(Decision),
     End,
 }
 
@@ -101,6 +102,7 @@ pub enum Action {
     Field,
     Restore,
     Selection,
+    Decision(Decision),
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -147,6 +149,7 @@ impl Battle {
                 };
                 (Action::Selection, 8)
             }
+            Phase::Decided(decision) => return Err(Stop::Decided(decision)),
             Phase::InputWindow | Phase::PlayerReady(_) | Phase::Insert(_) | Phase::End => {
                 return Err(Stop::SelectionLimit);
             }

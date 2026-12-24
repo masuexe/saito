@@ -156,6 +156,7 @@ impl Battle {
                     return Ok((Action::Navi { side, outcome }, draws));
                 }
             }
+            Phase::Decided(decision) => return Err(Stop::Decided(decision)),
             Phase::Restore => {}
             _ => return Err(Stop::SelectionLimit),
         }
@@ -169,17 +170,22 @@ impl Battle {
             self.phase = Phase::Restore;
             return Ok((Action::Field, 1));
         }
-        // Stop before the unverified result phase, including SP restoration.
-        if self.turn.number() >= 10 {
-            return Err(Stop::PreviewLimit {
-                turns: self.turn.number(),
-            });
-        }
-        let mut draws = 0;
-        if self.phase != Phase::Restore {
-            self.turn = self.turn.settle_field().map_err(Stop::Transition)?;
-            draws = 1;
-        }
+        // A separate shield expiry has already spent the field draw.
+        let (mut next, mut draws) = if self.phase == Phase::Restore {
+            (self.turn.clone(), 0)
+        } else {
+            (self.turn.settle_field().map_err(Stop::Transition)?, 1)
+        };
+        let action = if next.number() == 10 {
+            let decision = next.mirror_decision().map_err(Stop::Transition)?;
+            draws += u8::from(decision.reason == DecisionReason::Lottery);
+            self.phase = Phase::Decided(decision);
+            Action::Decision(decision)
+        } else {
+            self.phase = Phase::Select;
+            Action::Restore
+        };
+        self.turn = next;
         // The inserted socket is outside the restored selection.
         for (slots, path) in self.spent.iter_mut().zip(self.turn.paths()) {
             slots[0] = false;
@@ -187,8 +193,7 @@ impl Battle {
                 slots[slot] = false;
             }
         }
-        self.phase = Phase::Select;
-        Ok((Action::Restore, draws))
+        Ok((action, draws))
     }
 
     pub(super) fn advance_mirror(&mut self, mut gauges: [u8; 2]) -> Result<Event, Stop> {

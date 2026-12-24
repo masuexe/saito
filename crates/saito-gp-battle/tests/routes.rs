@@ -1,7 +1,7 @@
 //! Compare the public event stream with the cartridge captures. Only the
 //! opening decks, selection word and starting field go into the simulation.
 use saito_gp_battle::{
-    Action, Battle, Catalog, Deck, Event, Impact, NaviOutcome, Side, Socket, Stop,
+    Action, Battle, Catalog, DecisionReason, Deck, Event, Impact, NaviOutcome, Side, Socket, Stop,
 };
 use serde_json::{Value, json};
 use std::{env, fs, path::PathBuf};
@@ -149,7 +149,9 @@ fn a89j_continuous_routes_match_every_transition() {
             let actor = match e.action {
                 Action::Program(a, _) => Some((a.side, a.slot)),
                 Action::Navi { side, .. } => Some((side, 0)),
-                Action::SlotIn { .. } | Action::SlotAttack { .. } => panic!("unexpected R14 event"),
+                Action::SlotIn { .. } | Action::SlotAttack { .. } | Action::Decision(_) => {
+                    panic!("unexpected R14 event")
+                }
                 Action::Field | Action::Restore | Action::Selection => None,
             };
             actual["kind"] = match e.action {
@@ -744,18 +746,12 @@ fn check_captured_preview(cat: &Catalog, row: &Value) -> usize {
     for key in ["chip_hp", "chip_sp", "targets"] {
         assert_eq!(first[key], json!([]), "{name} {key}");
     }
+    let mut verdict = None;
     for sample in &events[1..] {
         let context = format!("{name} frame {}", sample["frame"]);
         let before = battle.state();
         assert_eq!(sample["word_before"], word(before), "{context}");
         assert_eq!(sample["gauge_before"], json!(before.gauges), "{context}");
-        if sample["kind"] == "settle" && sample["actor"].is_null() {
-            assert_eq!(sample, events.last().unwrap());
-            assert_eq!(battle.advance(), Err(Stop::PreviewLimit { turns: 10 }));
-            assert_eq!(before, battle.state());
-            assert_eq!(sample["navi_hp"], json!(before.health.navis));
-            return events.len();
-        }
         let e = battle
             .advance()
             .unwrap_or_else(|err| panic!("{context}: {err:?}"));
@@ -772,6 +768,25 @@ fn check_captured_preview(cat: &Catalog, row: &Value) -> usize {
                 } else {
                     assert_eq!(e.after.paths, before.paths);
                 }
+                None
+            }
+            Action::Decision(decision) => {
+                assert_eq!(sample["kind"], "settle", "{context}");
+                assert_eq!(sample, events.last().unwrap());
+                assert_eq!(e.after.turn, 10);
+                if let Some(code) = row.get("result") {
+                    let reason = match decision.reason {
+                        DecisionReason::Destroyed(_) => 1,
+                        DecisionReason::HpLost(_) => 2,
+                        DecisionReason::Lottery => 3,
+                    };
+                    assert_eq!(
+                        *code,
+                        ((decision.winner as u8 + 1) << 4) | reason,
+                        "{context}"
+                    );
+                }
+                verdict = Some(decision);
                 None
             }
             Action::Field => {
@@ -820,12 +835,15 @@ fn check_captured_preview(cat: &Catalog, row: &Value) -> usize {
         assert_eq!(sample["chip_hp"], json!(hp), "{context}");
         assert_eq!(sample["chip_sp"], json!(sp), "{context}");
     }
-    let loser = if battle.state().health.navis[0] == 0 {
-        Side::Left
-    } else {
-        Side::Right
+    let end = battle.state();
+    let stop = match verdict {
+        Some(decision) => Stop::Decided(decision),
+        None if end.health.navis[0] == 0 => Stop::KnockedOut(Side::Left),
+        None if end.health.navis[1] == 0 => Stop::KnockedOut(Side::Right),
+        None => panic!("{name}: incomplete capture"),
     };
-    assert_eq!(battle.advance(), Err(Stop::KnockedOut(loser)), "{name}");
+    assert_eq!(battle.advance(), Err(stop), "{name}");
+    assert_eq!(battle.state(), end);
     events.len()
 }
 
@@ -845,7 +863,10 @@ fn compare_captured_previews() {
         .unwrap_or_else(|| r20_samples().join("round20-navis/samples.json"));
     let data: Value = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
     if custom.is_some() {
-        assert_eq!(data["schema"], "exegp-preview-1");
+        assert!(matches!(
+            data["schema"].as_str(),
+            Some("exegp-preview-1" | "exegp-preview-2")
+        ));
         assert_eq!(data["rom"], "A89J");
         assert_eq!(data["field"], 0);
     }
@@ -859,6 +880,14 @@ fn compare_captured_previews() {
             !name.is_empty() && names.insert(name),
             "invalid capture id {name}"
         );
+        if data["schema"] == "exegp-preview-2" {
+            let last = row["events"].as_array().unwrap().last().unwrap();
+            assert_eq!(
+                row.get("result").is_some(),
+                last["actor"].is_null(),
+                "{name}"
+            );
+        }
         events += check_captured_preview(&cat, row);
     }
     if custom.is_none() {
