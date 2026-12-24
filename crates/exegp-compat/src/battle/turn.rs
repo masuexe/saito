@@ -534,7 +534,7 @@ impl Turn {
         let before_accuracy = self.before_accuracy(card);
         let program = match attack {
             Attack::Navi { .. } => mirror::navi_target(card),
-            _ if self.mirror && card.id == 36 => Some(Program::FixedRear),
+            Attack::Program(_) if self.mirror && card.id == 36 => Some(Program::Random),
             _ if self.mirror && card.id == 85 => Some(Program::Navi),
             _ => card.program(),
         };
@@ -580,7 +580,7 @@ impl Turn {
                     && super::hits_weakness(card.element, self.navi(foe).0)
                 {
                     super::scaled_damage(u32::from(card.ap), 16) as u16
-                } else if program == Some(Program::FixedRear) {
+                } else if card.id == 36 {
                     card.ap * self.number() as u16
                 } else {
                     card.ap
@@ -611,18 +611,11 @@ impl Turn {
                         destroyed,
                     }
                 }
-                target @ (Program::Random | Program::FixedRear | Program::Rear) => {
-                    let slot = if target != Program::Rear {
+                target @ (Program::Random | Program::Rear) => {
+                    let slot = if target == Program::Random {
                         // Index the original path even if the chosen slot is empty or dead.
                         draws += 1;
-                        let pick = draw(&mut word);
-                        Some(
-                            path[if target == Program::FixedRear {
-                                2
-                            } else {
-                                usize::from(pick % 3)
-                            }],
-                        )
+                        Some(path[usize::from(draw(&mut word) % 3)])
                     } else {
                         self.last_living(foe)
                     };
@@ -645,6 +638,11 @@ impl Turn {
             }
             impact
         };
+        // Roll recovers even on a failed accuracy check or a lethal hit.
+        if matches!(attack, Attack::Navi { .. }) && card.id == 201 {
+            next.battle
+                .set_hp(side, (self.hp()[side as usize] + card.ap).min(card.hp));
+        }
         // R8/R14 victories add a draw. The R15 loss at frame 13057
         // ends on the ordinary action draw (8C46 -> 4281).
         if next.hp()[Side::Right as usize] == 0 {

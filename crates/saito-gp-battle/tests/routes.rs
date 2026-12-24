@@ -285,17 +285,19 @@ fn a89j_mirror_matches_every_transition_through_ko() {
     assert_eq!(battle.advance(), Err(Stop::KnockedOut(Side::Right)));
 }
 
+fn sample_root() -> PathBuf {
+    env::var_os("ROCKMANEXE_REVERSE_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../rockmanexe-reverse")
+        })
+        .join("docs/exegp/samples")
+}
+
 fn navi_capture_path(round: u8) -> PathBuf {
     env::var_os(format!("SAITO_EXEGP_R{round}_SAMPLES"))
         .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            let root = env::var_os("ROCKMANEXE_REVERSE_DIR")
-                .map(PathBuf::from)
-                .unwrap_or_else(|| {
-                    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../rockmanexe-reverse")
-                });
-            root.join(format!("docs/exegp/samples/round{round}/samples.json"))
-        })
+        .unwrap_or_else(|| sample_root().join(format!("round{round}/samples.json")))
 }
 
 fn navi_captures(round: u8) -> Value {
@@ -683,4 +685,137 @@ fn r19_player_entry_and_controls() {
         }
     }
     assert_eq!(count, 1017);
+}
+
+fn r20_decks(cat: &Catalog, row: &Value) -> [Deck; 2] {
+    ["left", "right"].map(|side| {
+        let deck = &row[side];
+        let grid: [u8; 9] = serde_json::from_value(deck["grid"].clone()).unwrap();
+        assert_eq!(deck["sockets"], json!([0, 0]));
+        let navi: u8 = serde_json::from_value(deck["navi"].clone()).unwrap();
+        std::iter::once(navi)
+            .chain(grid)
+            .enumerate()
+            .fold(Deck::default(), |d, (slot, id)| {
+                d.replacing(cat, slot, id).unwrap()
+            })
+    })
+}
+
+fn check_r20(cat: &Catalog, row: &Value) -> usize {
+    let decks = r20_decks(cat, row);
+    let seed = u16::from_str_radix(row["seed"].as_str().unwrap(), 16).unwrap();
+    let mut battle = Battle::preview(cat, decks, seed, 0).unwrap();
+    let events = row["events"].as_array().unwrap();
+    let name = &row["id"];
+    if matches!(decks[0].slots()[1], 37 | 38) {
+        assert_eq!(battle.state().gauges, None, "{name}");
+        return 0;
+    }
+    // An HP intervention cannot be replayed from the catalog opening.
+    if row.get("edit").is_some() {
+        assert_eq!(row["edit"]["after"], json!([999, 999]));
+        return 0;
+    }
+    let start = battle.state();
+    let word = |s: saito_gp_battle::State| format!("{:04X}", s.word.unwrap());
+    assert_eq!(row["initial"]["word"], word(start), "{name}");
+    assert_eq!(row["initial"]["paths"], json!(start.paths), "{name}");
+    let first = &events[0];
+    assert_eq!(first["kind"], "selection");
+    assert_eq!(first["draws"], 0);
+    assert_eq!(first["word_after"], word(start));
+    assert_eq!(first["paths"], json!(start.paths));
+    assert_eq!(first["navi_hp"], json!(start.health.navis));
+    assert_eq!(first["gauge_after"], json!(start.gauges));
+    for sample in &events[1..] {
+        let context = format!("{name} frame {}", sample["frame"]);
+        let before = battle.state();
+        assert_eq!(sample["word_before"], word(before), "{context}");
+        assert_eq!(sample["gauge_before"], json!(before.gauges), "{context}");
+        if sample["kind"] == "settle" && sample["actor"].is_null() {
+            assert_eq!(sample, events.last().unwrap());
+            assert_eq!(battle.advance(), Err(Stop::PreviewLimit { turns: 10 }));
+            assert_eq!(before, battle.state());
+            assert_eq!(sample["navi_hp"], json!(before.health.navis));
+            return events.len();
+        }
+        let e = battle
+            .advance()
+            .unwrap_or_else(|err| panic!("{context}: {err:?}"));
+        assert_eq!(e.before, before);
+        assert_eq!(e.after, battle.state());
+        let actor = match e.action {
+            Action::Program(a, _) => Some(record(a.side as usize, a.slot)),
+            Action::Navi { side, .. } => Some(record(side as usize, 0)),
+            Action::Selection => {
+                assert_eq!(sample["kind"], "selection");
+                // The recorder omits duplicate paths on reselection.
+                if let Some(paths) = sample.get("paths") {
+                    assert_eq!(*paths, json!(e.after.paths), "{context}");
+                } else {
+                    assert_eq!(e.after.paths, before.paths);
+                }
+                None
+            }
+            Action::Restore => {
+                assert_eq!(sample["kind"], "restore");
+                None
+            }
+            _ => panic!("{context}: {:?}", e.action),
+        };
+        assert_eq!(sample["actor"], json!(actor), "{context}");
+        assert_eq!(sample["turn"], e.after.turn, "{context}");
+        assert_eq!(sample["draws"], e.draws, "{context}");
+        assert_eq!(sample["word_after"], word(e.after), "{context}");
+        assert_eq!(sample["navi_hp"], json!(e.after.health.navis), "{context}");
+        assert_eq!(sample["gauge_after"], json!(e.after.gauges), "{context}");
+        let (mut hp, sp) = record_changes(cat, &decks, e);
+        for i in 0..2 {
+            let old = before.health.navis[i];
+            let new = e.after.health.navis[i];
+            if old != new {
+                hp.push(json!([record(i, 0), old, new]));
+            }
+        }
+        hp.sort_by_key(|change| change[0].as_i64().unwrap());
+        assert_eq!(sample["chip_hp"], json!(hp), "{context}");
+        assert_eq!(sample["chip_sp"], json!(sp), "{context}");
+    }
+    let loser = if battle.state().health.navis[0] == 0 {
+        Side::Left
+    } else {
+        Side::Right
+    };
+    assert_eq!(battle.advance(), Err(Stop::KnockedOut(loser)), "{name}");
+    events.len()
+}
+
+#[test]
+#[ignore = "local GP ROM and round20 swords and navis"]
+fn r20_swords_and_navi_actions() {
+    let cat = Catalog::read(&fs::read(env::var_os("SAITO_EXEGP_ROM").unwrap()).unwrap()).unwrap();
+    let dir = env::var_os("SAITO_EXEGP_R20")
+        .map(PathBuf::from)
+        .unwrap_or_else(sample_root);
+    for (group, total, expected) in [
+        ("navis", (26, 824), (26, 824)),
+        ("swords", (32, 709), (8, 209)),
+    ] {
+        let path = dir.join(format!("round20-{group}/samples.json"));
+        let data: Value = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
+        let runs = data["runs"].as_array().unwrap();
+        let events = runs
+            .iter()
+            .map(|r| r["events"].as_array().unwrap().len())
+            .sum::<usize>();
+        assert_eq!((runs.len(), events), total);
+        let mut count = (0, 0);
+        for row in runs {
+            let n = check_r20(&cat, row);
+            count.0 += usize::from(n != 0);
+            count.1 += n;
+        }
+        assert_eq!(count, expected);
+    }
 }

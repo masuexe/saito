@@ -249,22 +249,26 @@ fn frame(s: &Session, battle: &Battle, last: Option<Event>) -> PreviewFrame {
                 card.action.clone()
             };
             view.art = card.art.clone();
+            let i = side as usize;
+            let delta = [view.left.delta, view.right.delta];
+            let damage = -delta[1 - i];
             view.detail = match outcome {
+                NaviOutcome::Miss if delta[i] > 0 => {
+                    format!("未命中  ·  回复 {} HP", delta[i]).into()
+                }
                 NaviOutcome::Miss => "攻击未命中".into(),
                 NaviOutcome::Absorbed => "防护罩挡下了攻击".into(),
+                NaviOutcome::Hit if delta[i] > 0 => {
+                    format!("对方 HP −{damage}  ·  回复 {}", delta[i]).into()
+                }
                 NaviOutcome::Hit => {
                     let element = ids.map(|id| s.catalog.get(id).unwrap().element);
-                    let i = side as usize;
                     let label = if exegp_compat::battle::hits_weakness(element[i], element[1 - i]) {
                         "属性克制"
                     } else {
                         "命中"
                     };
-                    format!(
-                        "{label}  ·  对方 HP −{}",
-                        -(view.left.delta + view.right.delta)
-                    )
-                    .into()
+                    format!("{label}  ·  对方 HP −{damage}").into()
                 }
             };
         }
@@ -625,6 +629,35 @@ mod tests {
         assert_eq!(blocked.detail, "防护罩挡下了攻击");
         assert!(!blocked.left.barrier);
         assert_eq!((blocked.left.hp, blocked.left.delta), (500, 0));
+    }
+
+    #[test]
+    #[ignore = "local GP ROM"]
+    fn roll_attack_shows_damage_separately_from_healing() {
+        let rom = fs::read(env::var_os("SAITO_EXEGP_ROM").unwrap()).unwrap();
+        let cat = Catalog::read(&rom).unwrap();
+        let roll = Deck::default().replacing(&cat, 0, 201).unwrap();
+        for player in [false, true] {
+            let (deck, rival) = if player {
+                (roll, Deck::default())
+            } else {
+                (Deck::default(), roll)
+            };
+            let session = Session::new(cat.clone(), Draft::untitled(), deck, &rom);
+            let data = Setup {
+                rival: Some((rival, "Navi".into())),
+                ..Setup::default()
+            }
+            .view(&session)
+            .unwrap();
+            let hit = data.frames.row_data(2).unwrap();
+            assert_eq!(hit.detail, "对方 HP −50  ·  回复 50");
+            assert_eq!(hit.left.delta, if player { 50 } else { -50 });
+            assert_eq!(hit.right.delta, -hit.left.delta);
+            let miss = data.frames.row_data(6).unwrap();
+            assert_eq!(miss.detail, "未命中  ·  回复 50 HP");
+            assert_eq!(miss.left.delta + miss.right.delta, 50);
+        }
     }
 
     #[test]

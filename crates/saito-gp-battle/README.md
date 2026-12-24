@@ -39,6 +39,15 @@ R/L sockets and at least one supported neutral ordinary attack.
 - 211 against 209 or 210
 - 239 against itself
 
+On field 0, [R20 Navi previews](https://github.com/masuexe/rockmanexe-reverse/blob/abc111b/docs/exegp/notes/round20-navis.md)
+support 200 against Roll (201) or ProtoMan (203) in either order. Leave R/L
+empty and use supported neutral single-hit attacks or empty grids. Roll
+acts after 200 and recovers 50 HP even when the attack misses or ends
+the fight. ProtoMan acts before 200 and deals 60 damage.
+[The fifth draw](https://github.com/masuexe/rockmanexe-reverse/blob/0fe2553/docs/exegp/notes/round21-navis.md)
+selects one position on the original opposing path, including spent,
+empty and destroyed slots. A victory draw comes after targeting.
+
 For 200 on the left against 210 or 239 on the right, the opponent can
 also use R with chip 16, L with chip 1, or both. Leave the player's
 sockets empty. Slots 1–9 can all be empty or contain supported neutral
@@ -115,9 +124,16 @@ the pre-entry word, HP, SP and gauges unchanged.
 The [R15 captures](https://github.com/masuexe/rockmanexe-reverse/blob/211f5ac/docs/exegp/notes/round15-slot-in.md)
 show that chip 85 leaves all program HP intact. The empty-socket mirror
 reaches player defeat at frame 13057 with word 4281. Only victory consumes
-an extra draw in the observed endings. The sword probes for IDs 36–38 do
-not establish damage and targeting across arbitrary seeds and HP values.
-Chip 36 remains restricted to the measured R14 example.
+an extra draw in the observed endings.
+
+The [R20 sword setup](https://github.com/masuexe/rockmanexe-reverse/blob/abc111b/docs/exegp/notes/round20-swords.md)
+uses 200 against 200 on field 0 with empty R/L. Put 36 alone in player
+slot 1. The opponent can use supported neutral single-hit attacks or an
+empty grid. A hit deals 30 times the turn number.
+[The third draw](https://github.com/masuexe/rockmanexe-reverse/blob/0fe2553/docs/exegp/notes/round21-swords.md)
+selects one path position for the same damage. For example, at seed `428D` against
+`[1,0,7,0,0,19,23,0,0]` the first hit damages slot 3, the middle
+position. Chips 37 and 38 remain outside continuous preview.
 
 ### Round 14
 
@@ -240,3 +256,11 @@ The R19 checks read `round19-barrier/samples.json` (12 natural routes,
 `SAITO_EXEGP_R19_BARRIER` and `SAITO_EXEGP_R19_PLAYER` to the respective
 sample directories if they live in separate checkouts. These tests
 compare action boundaries through KO and omit forced memory edits.
+
+The R20 check reads `round20-navis/samples.json` and `round20-swords/samples.json`
+from `docs/exegp/samples` or the directory specified by `SAITO_EXEGP_R20`.
+It checks 26 Navi fights (824 records) and eight natural chip 36 fights
+(209 records) from the opening selection through KO or the turn-ten
+preview limit. At that limit it checks that the battle stops before
+the result draw. The other 24 sword captures exercise unsupported chips
+or alter starting HP and are excluded from the replay counts.
