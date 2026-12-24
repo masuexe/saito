@@ -1742,6 +1742,45 @@ impl Battle {
         }
     }
 
+    /// Hide every visual attachment owned by `navi` so none linger on screen
+    /// while `tick_escape_forfeit` bypasses the regular object update loop.
+    fn hide_escaped_navi_attachments(&mut self, navi: ObjectRef) {
+        let (related_overlay, second_overlay, actor, collision) = {
+            let o = self.objects.get(navi);
+            (o.related[1], o.second_overlay, o.actor, o.collision)
+        };
+        let mut attachments = [None; 13];
+        let mut n = 0;
+        let mut push = |r: Option<ObjectRef>| {
+            if let Some(r) = r {
+                attachments[n] = Some(r);
+                n += 1;
+            }
+        };
+        push(related_overlay);
+        push(second_overlay);
+        if let Some(a) = actor {
+            let a = self.actors.get(a);
+            push(a.barrier_visual);
+            push(a.charge_glow);
+            push(a.full_synchro_aura);
+            push(a.overlay);
+            push(a.target_marker);
+        }
+        if let Some(c) = collision {
+            let c = self.collision.get(c);
+            for link in c.links {
+                push(link);
+            }
+            push(c.vine_visual);
+        }
+        for o in attachments[..n].iter().flatten().copied() {
+            if self.objects.is_allocated(o) {
+                self.objects.get_mut(o).set_visible(false);
+            }
+        }
+    }
+
     /// Step the disconnect/forfeit escape sequence:
     /// dim + Escape telop -> warp out escaping navi -> undim + original Draw banner -> fade out.
     fn tick_escape_forfeit(&mut self) {
@@ -1782,6 +1821,7 @@ impl Battle {
                             ef.warp = Some(warp);
                         } else {
                             crate::dimming::hide_user(self, navi);
+                            self.hide_escaped_navi_attachments(navi);
                         }
                     }
                     self.play_escape_vanish_sound();
@@ -1797,6 +1837,12 @@ impl Battle {
                         let image = self.objects.get(warp);
                         let old = [image.related[1], image.second_overlay];
                         crate::kinds::update(self, warp);
+                        if let Some(navi) = self.player(ef.side)
+                            && !self.visible_to(navi, 0)
+                            && !self.visible_to(navi, 1)
+                        {
+                            self.hide_escaped_navi_attachments(navi);
+                        }
                         if self.objects.is_allocated(warp) {
                             let image = self.objects.get(warp);
                             let layers = [image.related[1].or(old[0]), image.second_overlay.or(old[1])];

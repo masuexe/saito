@@ -1018,7 +1018,7 @@ pub(crate) fn queue_objects_with_masks<'a>(
     let exe45_bass_sheet = (game_id == Some("exe45")).then(|| sprite_id_by_local_name(&b.content, "bass")).flatten();
     let allow_hide_aura_number = enhancements.hide_aura_number && !matches!(game_id, Some("exe1" | "exe2" | "exe3" | "oss"));
     let hologram_phase = b.tournament_intro.is_some_and(|t| t.green_hologram_sprites());
-    let pre_fight_tourney = b.tournament_intro_enabled() && b.round.battle_time == 0;
+    let pre_fight_tourney = b.tournament_intro_enabled() && b.round.battle_time == 0 && b.escape_forfeit.is_none();
     // BR4J 08020EC4 highlights the target. Its form overlay copies the
     // same shading even in the tactics menu (080909EC, 08090A34).
     let flash = tactics_flash_override

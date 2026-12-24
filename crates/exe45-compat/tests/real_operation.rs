@@ -2729,6 +2729,53 @@ fn escape_warp_retires_both_windman_layers() {
 }
 
 #[test]
+fn escape_forfeit_hides_worn_layers_and_barrier_visuals() {
+    for name in ["bass", "fireman", "knightman", "windman"] {
+        let template = STARTER_FOLDER_TOML.replace("megaman", name);
+        for side in 0..2u8 {
+            let mut b = start_battle(&template, 7);
+            advance_to_fight(&mut b);
+            let navi = b.player(side).unwrap();
+            let first = b.objects.get(navi).related[1]
+                .unwrap_or_else(|| panic!("{name} side {side} should wear a primary layer"));
+            let second = b.objects.get(navi).second_overlay;
+            let barrier = b.objects.get(navi).actor.and_then(|a| b.actors.get(a).barrier_visual);
+            assert!(b.visible_to(first, 0) && b.visible_to(first, 1), "{name} side {side} primary layer visible before escape");
+
+            let mut input = [PlayerTick::buttons(0); 2];
+            input[side as usize].escape = true;
+            b.tick(&input, TickEvents::default());
+
+            let mut reached_draw = false;
+            for _ in 0..180 {
+                step(&mut b, 0, 0);
+                if b.escape_forfeit.is_some_and(|ef| ef.phase >= 3) {
+                    reached_draw = true;
+                    break;
+                }
+            }
+            assert!(reached_draw, "{name} side {side} did not reach Draw banner phase");
+            for viewer in 0..2u8 {
+                assert!(!b.visible_to(navi, viewer), "{name} side {side} navi still visible to viewer {viewer}");
+                assert!(!b.visible_to(first, viewer), "{name} side {side} primary layer still visible to viewer {viewer}");
+                if let Some(layer) = second {
+                    assert!(!b.visible_to(layer, viewer), "{name} side {side} second overlay still visible to viewer {viewer}");
+                }
+                if let Some(vis) = barrier
+                    && b.objects.is_allocated(vis)
+                {
+                    assert!(!b.visible_to(vis, viewer), "{name} side {side} barrier visual still visible to viewer {viewer}");
+                }
+            }
+            let other = b.player(side ^ 1).unwrap();
+            let other_first = b.objects.get(other).related[1].unwrap();
+            assert!(b.visible_to(other, 0) && b.visible_to(other, 1), "{name} side {side} opponent must stay visible");
+            assert!(b.visible_to(other_first, 0) && b.visible_to(other_first, 1), "{name} side {side} opponent layer must stay visible");
+        }
+    }
+}
+
+#[test]
 fn operator_specials_land_once_and_release_the_button_on_either_side() {
     use saito_battle::collision::{f1, timer};
     for (name, damage) in [("bass", 140), ("shadowman", 100), ("junkman", 100), ("metalman", 60)] {
