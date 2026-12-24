@@ -2883,6 +2883,7 @@ export component GamePickerLayer inherits Rectangle {
                 }
 
                 Text {
+                    visible: Shell.game-picker-tabs.length > 1;
                     text: @tr("L/R Switch category");
                     color: Theme.muted;
                     font-family: Theme.body;
