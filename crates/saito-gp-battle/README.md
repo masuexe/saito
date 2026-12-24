@@ -1,7 +1,7 @@
 # Battle Chip GP simulation
 
 `saito-gp-battle` simulates Japanese A89J program battles and the measured
-round 13–29 turn transitions. The host supplies an [immutable catalog and two physical decks](../exegp-compat/README.md).
+round 13–30 turn transitions. The host supplies an [immutable catalog and two physical decks](../exegp-compat/README.md).
 The library runs entirely in Rust and performs no file I/O. It has no window,
 emulator, SRAM or Saito profile dependency.
 
@@ -169,16 +169,19 @@ an extra draw in the observed endings.
 
 Chips 36–38 work on either grid for any pairing of MegaMan (200),
 Roll (201), ProtoMan (203) and Normal Navi (239), including mirrors.
+They also work for [MegaMan against IceMan, FireMan, ElecMan or WoodMan](https://github.com/masuexe/rockmanexe-reverse/blob/4b8eddb/docs/exegp/notes/round30-elemental-swords.md)
+(208–211) in either order. The elemental Navi acts first in the Navi
+phase and deals base damage on a hit.
 Use field 0 with both R/L pairs empty. The swords can repeat and mix with
 each other, Barrier (145) and supported neutral single-hit attacks.
 Leave out elemental attacks.
 
 [Against Barrier](https://github.com/masuexe/rockmanexe-reverse/blob/87ca3d4/docs/exegp/notes/round24-sword-barrier.md),
 a miss leaves the shield active. A blocked hit consumes it. Both skip
-the random target draw, so 36 and 37 take two draws, 38 takes three
-and ProtoMan takes four against 200, 201 or 203. Against 239,
-a blocked ProtoMan attack takes three. Variable Sword still selects
-its branch.
+the random target draw. Chips 36 and 37 take two draws. Chip 38
+takes three except on the 180-damage branch against WoodMan, which
+takes two. A blocked ProtoMan attack takes four draws against 200,
+201 or 203 and three against 239.
 
 Each unblocked hit damages the opposing Navi and one position on the original
 [three-slot path](https://github.com/masuexe/rockmanexe-reverse/blob/0fe2553/docs/exegp/notes/round21-swords.md).
@@ -200,7 +203,13 @@ tie draw and any victory draw.
 - [Variable Sword (38)](https://github.com/masuexe/rockmanexe-reverse/blob/1af0d10/docs/exegp/notes/round22-variable.md)
   uses the second draw modulo four to select damage and accuracy together
   from `(70,65)`, `(80,72)`, `(90,72)` and `(180,74)` in that order.
-  The third draw checks accuracy. Only unblocked hits take a fourth draw for targeting.
+  Usually the third draw checks accuracy and only unblocked hits take
+  a fourth draw for targeting. Against WoodMan (defense 73), the limits
+  are 92, 99, 99 and 101. Only the last branch skips accuracy and uses
+  the third draw for targeting. At seed `008F`, give MegaMan only 38 in
+  slot 6 and WoodMan chip 4 in slots 1, 3 and 6. The third draw (`2F94`)
+  selects spent slot 1. The sword destroys the chip and leaves WoodMan
+  at 420 HP.
   [Against Normal Navi](https://github.com/masuexe/rockmanexe-reverse/blob/9c72063/docs/exegp/notes/round29-normal-swords.md),
   the 180-damage branch has a limit of 99. It still takes the accuracy
   draw even though every possible roll hits. At seed `0014`, 200 with
@@ -392,6 +401,12 @@ The [R29 openings](tests/fixtures/exegp-r29.json) cover 200 against
 independent speed ties, spent and empty targets, swords destroyed
 before acting and turn-ten lotteries with and without shield expiry.
 
+The [R30 openings](tests/fixtures/exegp-r30.json) cover 200 against
+208–211 in both orientations (304 battles, 11,200 records, 282 KOs
+and 22 decisions). They check both sides of the sword accuracy limits
+where a miss is possible, targeting after a skipped accuracy draw,
+elemental priority and damage to spent chips after Barrier breaks.
+
 For a full comparison on Linux, set `SAITO_EXEGP_ROM` to the original
 Japanese A89J image and `SAITO_EXEGP_TEST_SAVE` to the disposable R17 test
 save. The [R20 recorder](https://github.com/masuexe/rockmanexe-reverse/blob/0fe2553/scripts/exegp_round20_navis.py)
@@ -410,6 +425,7 @@ python3 tools/exegp_compare.py --cases crates/saito-gp-battle/tests/fixtures/exe
 python3 tools/exegp_compare.py --cases crates/saito-gp-battle/tests/fixtures/exegp-r27.json --out target/r27.json
 python3 tools/exegp_compare.py --cases crates/saito-gp-battle/tests/fixtures/exegp-r28.json --out target/r28.json
 python3 tools/exegp_compare.py --cases crates/saito-gp-battle/tests/fixtures/exegp-r29.json --out target/r29.json
+python3 tools/exegp_compare.py --cases crates/saito-gp-battle/tests/fixtures/exegp-r30.json --out target/r30.json
 ```
 
 The recorder uses fresh temporary copies of both inputs for each fight.

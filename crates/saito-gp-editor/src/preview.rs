@@ -862,6 +862,41 @@ mod tests {
 
     #[test]
     #[ignore = "local GP ROM"]
+    fn woodman_acts_before_the_charge_shot_after_variable_sword() {
+        let rom = fs::read(env::var_os("SAITO_EXEGP_ROM").unwrap()).unwrap();
+        let cat = Catalog::read(&rom).unwrap();
+        let sword = Deck::default().replacing(&cat, 1, 38).unwrap();
+        let shield = Deck::default()
+            .replacing(&cat, 0, 211)
+            .unwrap()
+            .replacing(&cat, 1, 145)
+            .unwrap();
+        let session = Session::new(cat, Draft::untitled(), sword, &rom);
+        for (seed, detail, guarded, word, hp) in [
+            (0x05b4, "攻击未命中", true, "3491", 600),
+            (0x0014, "防护罩挡下了攻击", false, "766F", 550),
+        ] {
+            let data = Setup {
+                seed,
+                rival: Some((shield, "Navi".into())),
+                ..Setup::default()
+            }
+            .view(&session)
+            .unwrap();
+            let cut = data.frames.row_data(2).unwrap();
+            assert_eq!(cut.detail, detail);
+            assert_eq!(cut.right.barrier, guarded);
+            assert_eq!(cut.word, word);
+            assert!(data.frames.row_data(3).unwrap().right.acting);
+            let shot = data.frames.row_data(4).unwrap();
+            assert!(shot.left.acting);
+            assert_eq!(shot.right.hp, hp);
+            assert!(!shot.right.barrier);
+        }
+    }
+
+    #[test]
+    #[ignore = "local GP ROM"]
     fn blues_sword_can_spend_rolls_shield_before_his_attack() {
         let rom = fs::read(env::var_os("SAITO_EXEGP_ROM").unwrap()).unwrap();
         let cat = Catalog::read(&rom).unwrap();
