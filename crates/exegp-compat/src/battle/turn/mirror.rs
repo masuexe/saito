@@ -111,7 +111,7 @@ impl Turn {
         ids.sort_unstable();
         let barrier = decks.iter().any(|deck| deck.slots()[1..R].contains(&145));
         let [left, right] = decks.each_ref().map(Deck::slots);
-        let roll_blues_pair = matches!(ids, [201 | 203, 201 | 203]);
+        let roll_blues_pair = matches!(ids, [201 | 203, 201 | 203 | 239]);
         let empty_grids = roll_blues_pair || matches!(ids, [200, 201 | 203] | [239, 239]);
         // Swords work on either grid, with or without Barrier.
         let sword = decks
