@@ -80,6 +80,13 @@ pub struct Stage<'a> {
     field: &'a Field,
     /// The background, from its own game's graphics.
     background: Option<&'a Background>,
+    /// Effective tile wrap dimensions `(width, height)` for `background`.
+    /// On a non-scrolling axis whose tilemap repeats a smaller motif whose
+    /// period does not divide the full map dimension (e.g. EXE4.5 Internet 2's
+    /// 10-tile vertical motif inside a 32-tile GBA screenblock), wrapping at
+    /// the motif's period keeps the GBA viewport identical while eliminating
+    /// seams in extended widescreen/portrait viewports.
+    background_wrap: (i32, i32),
     /// Background palettes 0..16.
     pub palettes: [Palette; 16],
     /// Tile replacements from running animations: (first tile, frame).
@@ -198,6 +205,7 @@ impl<'a> Stage<'a> {
         let mut scroll = (0, 0);
         let mut sub = (0, 0);
         let mut shifts = Vec::new();
+        let background_wrap = background.map_or((0, 0), background_wrap_tiles);
         if let Some(bg) = background {
             if let Some(p) = bg.palette {
                 palettes[0] = p;
@@ -251,7 +259,7 @@ impl<'a> Stage<'a> {
                 *slot = slot.map(|c| crate::compose::apply_fade(c, pre_flash_dim));
             }
         }
-        Stage { field, background, palettes, tile_anims, scroll, sub, art }
+        Stage { field, background, background_wrap, palettes, tile_anims, scroll, sub, art }
     }
 
     /// A tile of the shared tile block by number.
@@ -299,7 +307,8 @@ impl<'a> Stage<'a> {
     /// that screen's edges.
     pub fn draw_background(&self, layer: &mut Layer) {
         let Some(bg) = self.background else { return };
-        let (w, h) = (bg.map_width as i32 * 8, bg.map_height as i32 * 8);
+        let (wrap_w, wrap_h) = self.background_wrap;
+        let (w, h) = (wrap_w * 8, wrap_h * 8);
         if w == 0 || h == 0 {
             return;
         }
@@ -311,8 +320,8 @@ impl<'a> Stage<'a> {
         for ty in 0..=(layer.height as i32 / 8 + 1) {
             for tx in 0..=(layer.width as i32 / 8 + 1) {
                 let (px, py) = (first + tx * 8, first_row + ty * 8);
-                let mx = ((px + sx) / 8).rem_euclid(bg.map_width as i32) as usize;
-                let my = ((py + sy) / 8).rem_euclid(bg.map_height as i32) as usize;
+                let mx = ((px + sx) / 8).rem_euclid(wrap_w) as usize;
+                let my = ((py + sy) / 8).rem_euclid(wrap_h) as usize;
                 let e = bg.map[my * bg.map_width as usize + mx];
                 self.put(layer, e, px, py);
             }
@@ -332,7 +341,8 @@ impl<'a> Stage<'a> {
     pub fn draw_background_wide(&self, (left, top): (i32, i32), (w, h): (usize, usize), backdrop: u16, color: impl Fn(u16) -> u16) -> Vec<u16> {
         let mut out = vec![color(backdrop); w * h];
         let Some(bg) = self.background else { return out };
-        let (mw, mh) = (bg.map_width as i32 * 8, bg.map_height as i32 * 8);
+        let (wrap_w, wrap_h) = self.background_wrap;
+        let (mw, mh) = (wrap_w * 8, wrap_h * 8);
         if mw == 0 || mh == 0 {
             return out;
         }
@@ -343,8 +353,8 @@ impl<'a> Stage<'a> {
         for ty in 0..=(h as i32 / 8 + 1) {
             for tx in 0..=(w as i32 / 8 + 1) {
                 let (px, py) = (first + tx * 8, first_row + ty * 8);
-                let mx = ((left + px + sx) / 8).rem_euclid(bg.map_width as i32) as usize;
-                let my = ((top + py + sy) / 8).rem_euclid(bg.map_height as i32) as usize;
+                let mx = ((left + px + sx) / 8).rem_euclid(wrap_w) as usize;
+                let my = ((top + py + sy) / 8).rem_euclid(wrap_h) as usize;
                 let e = bg.map[my * bg.map_width as usize + mx];
                 let Some(tile) = self.tile(e.tile) else { continue };
                 let palette = &self.palettes[e.palette as usize & 15];
@@ -540,6 +550,53 @@ fn panel_palette(anim: &PaletteAnim, calls: u32) -> Option<Palette> {
         timer = anim.frames[frame].1 as i32;
     }
     Some(anim.frames[frame].0)
+}
+
+/// Effective `(width, height)` in tiles to wrap `bg` by when rendering.
+///
+/// GBA battle backgrounds live in a 32x32 screenblock, but the hardware screen
+/// is only 30x20 tiles. When a background does not scroll along an axis, its
+/// repeating motif's period sometimes does not divide 32 (e.g. EXE4.5
+/// Internet 2's 10-tile vertical motif or EXE4 Lan's HP's 18-tile vertical
+/// motif, both scrolling horizontally only). Wrapping at the motif's period
+/// keeps every tile inside `0..map_dim` identical to the original map while
+/// preventing cut-off seams in extended widescreen/portrait views.
+fn background_wrap_tiles(bg: &Background) -> (i32, i32) {
+    let mw = bg.map_width as usize;
+    let mh = bg.map_height as usize;
+    if mw == 0 || mh == 0 || bg.map.len() < mw * mh {
+        return (mw as i32, mh as i32);
+    }
+    let scrolls_x = bg.scroll.0 != 0 || bg.speeding.is_some_and(|s| s.step.0 != 0);
+    let scrolls_y = bg.scroll.1 != 0 || bg.speeding.is_some_and(|s| s.step.1 != 0);
+    let wrap_w = if scrolls_x {
+        mw
+    } else {
+        axis_wrap_period(mw, |x1, x2| (0..mh).all(|y| bg.map[y * mw + x1] == bg.map[y * mw + x2]))
+    };
+    let wrap_h = if scrolls_y {
+        mh
+    } else {
+        axis_wrap_period(mh, |y1, y2| bg.map[y1 * mw..(y1 + 1) * mw] == bg.map[y2 * mw..(y2 + 1) * mw])
+    };
+    (wrap_w as i32, wrap_h as i32)
+}
+
+/// Smallest period `p` along a non-scrolling axis of length `len` that covers
+/// at least 1.5 non-uniform cycles (`3 * p <= 2 * len`) and does not evenly
+/// divide `len`; otherwise `len`.
+fn axis_wrap_period(len: usize, eq: impl Fn(usize, usize) -> bool) -> usize {
+    let max_period = (2 * len) / 3;
+    for p in 1..=max_period {
+        let overlap = len - p;
+        if (0..overlap).all(|i| eq(i, i + p)) {
+            if len % p != 0 && (1..overlap).any(|i| !eq(0, i)) {
+                return p;
+            }
+            return len;
+        }
+    }
+    len
 }
 
 /// Which frame of a GFX animation shows after `calls` updates
@@ -871,5 +928,70 @@ mod tests {
         assert_eq!(seq, vec![0, 0, 1, 2, 2, 2, 1, 2, 2]);
         a.repeat_from = None;
         assert_eq!(anim_frame(&a, 50), Some(2));
+    }
+
+    #[test]
+    fn non_scrolling_periodic_backgrounds_wrap_seamlessly_in_extended_viewports() {
+        let b = battle(["normal", "normal", "normal"]);
+        let c = &b.content;
+        let a = Bundle { field: field(&["normal"], 0, [RED, 0]), ..Bundle::default() };
+        let graphics = Graphics::of(&a);
+        // 10 distinct solid tiles (colors 1..=10) repeating every 10 rows inside a 32x32 map,
+        // mirroring EXE4.5 Internet 2 (horizontal scroll only, 10-tile vertical motif).
+        let tiles = Tiles {
+            pixels: (0..10)
+                .flat_map(|t| std::iter::repeat_n((t + 1) as u8, Tiles::TILE))
+                .collect(),
+        };
+        let palette: [u16; 16] = std::array::from_fn(|i| i as u16 * 0x0421);
+        let entry = |tile| MapEntry { tile, hflip: false, vflip: false, palette: 0 };
+        let map: Vec<MapEntry> = (0..32)
+            .flat_map(|y| std::iter::repeat_n(entry(0x200 + (y % 10) as u16), 32))
+            .collect();
+        let bg = Background {
+            tiles,
+            first_tile: 0x200,
+            map,
+            map_width: 32,
+            map_height: 32,
+            palette: Some(palette),
+            scroll: (-8, 0),
+            ..Background::default()
+        };
+        let stage = Stage::new(&graphics, c, Some(&bg), StageClock::default(), false);
+        assert_eq!(stage.background_wrap, (32, 10));
+
+        // Portrait layer spanning above y=0 and past y=256 (32 tiles): every row continues
+        // the 10-tile vertical motif with no seam at y=0 or y=256.
+        let mut portrait = Layer::new(3, 1);
+        portrait.set_size(crate::compose::Size::new(WIDTH, 400));
+        stage.draw_background(&mut portrait);
+        let top = -portrait.origin().1;
+        let wide = stage.draw_background_wide((0, top), (WIDTH, 400), 0, |p| p);
+        assert_eq!(wide, portrait.pixels);
+        for screen_y in 0..400 {
+            let world_y = top + screen_y as i32;
+            let expected_row = world_y.div_euclid(8).rem_euclid(10) as usize;
+            assert_eq!(
+                portrait.pixels[screen_y * WIDTH],
+                palette[expected_row + 1],
+                "world_y={world_y} should match motif row {expected_row}"
+            );
+        }
+
+        // A vertically scrolling axis keeps the hardware 32-tile wrap.
+        let scrolling = Background { scroll: (0, -4), ..bg.clone() };
+        assert_eq!(background_wrap_tiles(&scrolling), (32, 32));
+
+        // A scenic non-periodic map with uniform blank sky at top and bottom (rows 0..12 and 20..32)
+        // must NOT be shrunk to period 20.
+        let scenic_map: Vec<MapEntry> = (0..32)
+            .flat_map(|y| {
+                let tile = if (12..20).contains(&y) { 0x201 } else { 0x200 };
+                std::iter::repeat_n(entry(tile), 32)
+            })
+            .collect();
+        let scenic = Background { map: scenic_map, scroll: (0, 0), ..bg };
+        assert_eq!(background_wrap_tiles(&scenic), (32, 32));
     }
 }
