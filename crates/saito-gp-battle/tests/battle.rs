@@ -2550,6 +2550,87 @@ fn sword_scales_by_turn_and_can_hit_the_middle_position() {
 }
 
 #[test]
+fn variable_sword_skips_accuracy_on_the_180_damage_branch_against_woodman() {
+    let cat = catalog(500);
+    let sword = Deck::default().replacing(&cat, 6, 38).unwrap();
+    let mut wood = Deck::default().replacing(&cat, 0, 211).unwrap();
+    for slot in [1, 3, 6] {
+        wood = wood.replacing(&cat, slot, 4).unwrap();
+    }
+    // Against defense 73 the limits are 92, 99, 99 and 101.
+    // In every case draws three and four would select different slots.
+    for (seed, hp, draws, word, target) in [
+        (0x026d, 530, 4, 0xe3b4, 6),
+        (0x006d, 520, 4, 0xec3a, 1),
+        (0x0099, 510, 4, 0x1e68, 6),
+        (0x008f, 420, 3, 0x2f94, 1),
+    ] {
+        let mut battle = Battle::preview(&cat, [sword, wood], seed, 0).unwrap();
+        let hit = advance_events(&mut battle, 4);
+        assert_eq!(hit.before.paths[1], [1, 3, 6]);
+        assert!(hit.before.spent[1][target]);
+        assert!(
+            matches!(hit.action, Action::Program(a, Impact::Hit {slot, before: 40, after: 0})
+            if a.chip == 38 && slot == target)
+        );
+        assert_eq!((hit.draws, hit.after.word), (draws, Some(word)));
+        assert_eq!(hit.after.health.navis, [410, hp]);
+        // WoodMan acts before MegaMan despite having only 10 SP to MegaMan's 30.
+        let first = battle.advance().unwrap();
+        assert!(matches!(
+            first.action,
+            Action::Navi {
+                side: Side::Right,
+                ..
+            }
+        ));
+        assert_eq!(first.draws, 4);
+    }
+}
+
+#[test]
+fn elecmans_sword_can_expose_both_megaman_and_the_spent_barrier() {
+    let cat = catalog(500);
+    let shield = Deck::default().replacing(&cat, 1, 145).unwrap();
+    let sword = Deck::default()
+        .replacing(&cat, 0, 210)
+        .unwrap()
+        .replacing(&cat, 1, 36)
+        .unwrap();
+    // The sword rolls 81 and 82. ElecMan's subsequent attack passes accuracy in both cases.
+    for (seed, impact, outcome, hp, chip_hp, word) in [
+        (0x0145, Impact::Absorbed, NaviOutcome::Hit, 480, 100, 0xbdda),
+        (
+            0x0091,
+            Impact::Miss,
+            NaviOutcome::Absorbed,
+            500,
+            120,
+            0x2b0e,
+        ),
+    ] {
+        let mut battle = Battle::preview(&cat, [shield, sword], seed, 0).unwrap();
+        let cut = advance_events(&mut battle, 2);
+        assert!(
+            matches!(cut.action, Action::Program(a, result) if a.chip == 36 && result == impact)
+        );
+        assert_eq!(cut.after.barriers[0], impact == Impact::Miss);
+        let attack = battle.advance().unwrap();
+        assert_eq!(
+            attack.action,
+            Action::Navi {
+                side: Side::Right,
+                outcome
+            }
+        );
+        assert_eq!((attack.draws, attack.after.word), (4, Some(word)));
+        assert_eq!(attack.after.barriers, [false; 2]);
+        assert_eq!(attack.after.health.navis, [hp, 450]);
+        assert_eq!(attack.after.health.programs[0][0], chip_hp);
+    }
+}
+
+#[test]
 fn variable_sword_checks_the_chosen_accuracy_before_targeting() {
     let cat = catalog(500);
     let sword = Deck::default().replacing(&cat, 1, 38).unwrap();
@@ -2681,6 +2762,11 @@ fn r29_normal_navi_swords_and_barriers_reach_ko_or_a_decision() {
 }
 
 #[test]
+fn r30_elemental_sword_openings_reach_ko_or_a_decision() {
+    check_special_openings(include_str!("fixtures/exegp-r30.json"), (304, 11200, 22));
+}
+
+#[test]
 fn r22_sword_and_blues_previews_cover_both_grids() {
     let cat = catalog(500);
     let cases: Vec<serde_json::Value> =
@@ -2776,7 +2862,6 @@ fn special_previews_reject_unmeasured_combinations() {
     };
     for deck in [roll, blues, sword, mixed, muramasa, variable, roll_sword] {
         for opponent in [
-            rock.replacing(&cat, 0, 208).unwrap(),
             socket,
             barrier.replacing(&cat, exegp_compat::R, 16).unwrap(),
             barrier.replacing(&cat, 3, 12).unwrap(),
@@ -2822,16 +2907,40 @@ fn special_previews_reject_unmeasured_combinations() {
             );
         }
     }
-    // The measured 200 vs 239 socket layouts do not include swords on either grid.
-    let player_slots = socket.replacing(&cat, exegp_compat::L, 1).unwrap();
-    let opponent_slot = other.replacing(&cat, exegp_compat::R, 16).unwrap();
-    for deck in [sword, muramasa, variable] {
-        let normal_sword = deck.replacing(&cat, 0, 239).unwrap();
-        reject_pair(deck, opponent_slot);
-        reject_pair(player_slots, normal_sword);
-        reject_pair(normal_sword, opponent_slot);
-        reject_pair(normal_sword, fire);
+    for id in 208..=211 {
+        let elemental = rock.replacing(&cat, 0, id).unwrap();
+        for deck in [roll, blues, roll_sword, mixed] {
+            reject_pair(deck, elemental);
+        }
+        for deck in [sword, muramasa, variable] {
+            let elemental_sword = deck.replacing(&cat, 0, id).unwrap();
+            reject_pair(elemental_sword, other);
+            reject_pair(elemental_sword, fire);
+            reject_pair(elemental_sword, rock.replacing(&cat, 0, 208).unwrap());
+            reject_pair(deck, elemental.replacing(&cat, 2, 120).unwrap());
+            assert_eq!(
+                Battle::preview(&cat, [deck, elemental], 0xe2ea, 1)
+                    .unwrap()
+                    .state()
+                    .gauges,
+                None
+            );
+        }
     }
+    // The measured 200 vs 210 or 239 socket layouts do not include swords on either grid.
+    let player_slots = socket.replacing(&cat, exegp_compat::L, 1).unwrap();
+    for id in [210, 239] {
+        let opponent = rock.replacing(&cat, 0, id).unwrap();
+        let opponent_slot = opponent.replacing(&cat, exegp_compat::R, 16).unwrap();
+        for deck in [sword, muramasa, variable] {
+            let opponent_sword = deck.replacing(&cat, 0, id).unwrap();
+            reject_pair(deck, opponent_slot);
+            reject_pair(player_slots, opponent_sword);
+            reject_pair(opponent_sword, opponent_slot);
+            reject_pair(opponent_sword, fire);
+        }
+    }
+    let opponent_slot = other.replacing(&cat, exegp_compat::R, 16).unwrap();
     for (deck, opponent) in [
         (other.replacing(&cat, 1, 145).unwrap(), opponent_slot),
         (other, other.replacing(&cat, 1, 120).unwrap()),
@@ -2844,7 +2953,10 @@ fn special_previews_reject_unmeasured_combinations() {
         ),
         (mixed, roll.replacing(&cat, exegp_compat::L, 1).unwrap()),
         (roll_sword, blues.replacing(&cat, 1, 120).unwrap()),
-        (variable, barrier.replacing(&cat, 0, 208).unwrap()),
+        (
+            variable.replacing(&cat, 0, 239).unwrap(),
+            barrier.replacing(&cat, 0, 208).unwrap(),
+        ),
     ] {
         reject_pair(deck, opponent);
     }
