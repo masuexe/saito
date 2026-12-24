@@ -770,6 +770,12 @@ pub struct Settings {
     /// Optional WonderSwan Color Rockman EXE N1 Battle (`.wsc`) image for music playback.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub exen1b_rom: Option<std::path::PathBuf>,
+    /// Optional GameCube Rockman EXE Transmission (`.rvz`/`.iso`/`.gcm`/`.zip`/`.gcnbgm`) image for music playback.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exetm_rom: Option<std::path::PathBuf>,
+    /// True only when `exetm_rom` points to a Saito-extracted managed `.gcnbgm` audio pack under the data folder.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub exetm_rom_managed: bool,
     /// Optional external folder scanned recursively for GBA and DS saves and `.saitotactic` builds (S-161).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub saves_folder: Option<std::path::PathBuf>,
@@ -930,6 +936,8 @@ impl Default for Settings {
             oss_rom: None,
             extra_gba_roms: BTreeMap::new(),
             exen1b_rom: None,
+            exetm_rom: None,
+            exetm_rom_managed: false,
             saves_folder: None,
             exe5ds_rom: None,
             exe5ds_music: true,

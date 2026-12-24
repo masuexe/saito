@@ -22,6 +22,12 @@ pub fn stow(path: &Path, bytes: Vec<u8>) -> io::Result<()> {
     system::stow(path, bytes)
 }
 
+/// Like [`stow`], but on web waits for the OPFS write worker to finish and returns its `io::Result`
+/// (must only be called from a background worker thread, never on the browser main thread).
+pub fn stow_sync(path: &Path, bytes: Vec<u8>) -> io::Result<()> {
+    system::stow_sync(path, bytes)
+}
+
 /// The stowed files in folder `dir`, read into the app's files or not, by path, in order.
 pub fn stowed(dir: &Path) -> Vec<PathBuf> {
     system::stowed(dir)
@@ -32,4 +38,10 @@ pub fn stowed(dir: &Path) -> Vec<PathBuf> {
 /// only for files read in already). On the desktop they are files like any other, and nothing is done.
 pub fn fetch(paths: &[PathBuf]) -> io::Result<()> {
     system::fetch(paths)
+}
+
+/// Remove a previously stowed file from both the app's files and persistent browser storage
+/// (OPFS on web; `std::fs::remove_file` on desktop/mobile). Ignores `NotFound`.
+pub fn remove_stowed(path: &Path) -> io::Result<()> {
+    system::remove_stowed(path)
 }

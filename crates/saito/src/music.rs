@@ -289,6 +289,15 @@ fn resolve_extra_theme(games: &Games, game: &str, song: &str) -> Option<saito_au
     looping.then_some(theme)
 }
 
+/// Resolve a looping track for battle playback, preloading lazy GCN track data off the audio thread.
+fn resolve_extra_battle_theme(games: &Games, game: &str, song: &str) -> Option<saito_audio::Theme> {
+    let theme = resolve_extra_theme(games, game, song)?;
+    if let saito_audio::AudioBank::Gcn(ref bank) = theme.bank {
+        bank.preload(saito_audio::gcn::SongId(theme.song));
+    }
+    Some(theme)
+}
+
 /// Complete BGM catalog in tab order, preserving each game's own track order.
 pub fn catalog(games: &Games) -> Vec<CatalogEntry> {
     let mut out = Vec::new();
@@ -342,6 +351,7 @@ pub fn game_badge(game: &str, is_ds: bool) -> String {
         "exe2" => return if cjk { "EXE2" } else { "BN2" }.to_string(),
         "exe3" => return if cjk { "EXE3" } else { "BN3" }.to_string(),
         saito_extract::EXEN1B_GAME => return "EXEN1B".to_string(),
+        saito_extract::EXETM_GAME => return "EXETM".to_string(),
         _ => {}
     }
     Shell::game_name(game)
@@ -696,7 +706,7 @@ pub fn sound(games: &Games, ready: &Ready, music: &Music) -> Option<SoundParts> 
         Music::Theme { game, song } => games
             .read(game)
             .and_then(|of| of.loaded.theme(song))
-            .or_else(|| resolve_extra_theme(games, game, song)),
+            .or_else(|| resolve_extra_battle_theme(games, game, song)),
     };
     Some(sound.parts(ready.content(), theme.as_ref()))
 }
@@ -765,7 +775,7 @@ pub fn round_music(games: &Games, ready: &Ready, music: &Music) -> Option<Arc<Ro
                 let Some(song) = extra_background_song(ready, game, name) else { continue };
                 let key = (game.to_string(), song.to_string());
                 if !made.contains_key(&key) {
-                    let Some(theme) = resolve_extra_theme(games, game, song) else { continue };
+                    let Some(theme) = resolve_extra_battle_theme(games, game, song) else { continue };
                     made.insert(key.clone(), sound.parts(content, Some(&theme)));
                 }
                 by_background.insert(id, made[&key].clone());

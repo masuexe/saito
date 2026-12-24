@@ -12,6 +12,7 @@ saito-files = { path = "../saito-files" }
 m4a.workspace = true
 sdat.workspace = true
 wsc.workspace = true
+gcn.workspace = true
 saito-assets = { path = "../saito-assets" }
 saito-content-api = { path = "../saito-content-api" }
 # The recipes' VM (`saito_luau::tool`) and its binding.

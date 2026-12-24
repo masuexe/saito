@@ -50,6 +50,14 @@ async fn keep(at: &str, bytes: &[u8]) -> Result<(), JsValue> {
     Ok(())
 }
 
+/// Remove `at` from the page's storage (if present).
+async fn drop_file(at: &str) -> Result<(), JsValue> {
+    let (parts, name) = split(at);
+    let dir = folder(&parts, false).await?;
+    JsFuture::from(dir.remove_entry(name)).await?;
+    Ok(())
+}
+
 /// The bytes at `at` in the page's storage.
 async fn read(at: &str) -> Result<Vec<u8>, JsValue> {
     let (parts, name) = split(at);
@@ -91,6 +99,39 @@ pub fn stow(path: &Path, bytes: Vec<u8>) -> io::Result<()> {
             }
         })
     })
+}
+
+pub fn stow_sync(path: &Path, bytes: Vec<u8>) -> io::Result<()> {
+    let at = in_storage(path)?;
+    let bytes_for_opfs = bytes.clone();
+    let done: Arc<(Mutex<Option<io::Result<()>>>, Condvar)> = Arc::default();
+    let told = done.clone();
+    let name = path.display().to_string();
+    saito_threads::spawn_async("stowing sync", move || {
+        Box::pin(async move {
+            let result = keep(&at, &bytes_for_opfs)
+                .await
+                .map_err(|why| io::Error::other(format!("keeping {name}: {why:?}")));
+            if let Ok(mut slot) = told.0.lock() {
+                *slot = Some(result);
+            }
+            told.1.notify_all();
+        })
+    })?;
+    let mut slot = done.0.lock().map_err(|_| io::Error::other("stowing stopped"))?;
+    let result = loop {
+        if let Some(res) = slot.take() {
+            break res;
+        }
+        slot = done.1.wait(slot).map_err(|_| io::Error::other("stowing stopped"))?;
+    };
+    result?;
+    if let Some(dir) = path.parent() {
+        files::create_dir_all(dir)?;
+    }
+    files::write(path, &bytes)?;
+    listed(path.to_path_buf());
+    Ok(())
 }
 
 pub fn stowed(dir: &Path) -> Vec<PathBuf> {
@@ -135,4 +176,24 @@ pub fn fetch(paths: &[PathBuf]) -> io::Result<()> {
         }
         slot = done.1.wait(slot).map_err(|_| io::Error::other("fetching stopped"))?;
     }
+}
+
+pub fn remove_stowed(path: &Path) -> io::Result<()> {
+    if let Ok(mut known) = saito_threads::lock(&KNOWN) {
+        known.remove(path);
+    }
+    match files::remove_file(path) {
+        Ok(()) => {}
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e),
+    }
+    let at = in_storage(path)?;
+    let name = path.display().to_string();
+    saito_threads::spawn_async("removing stowed", move || {
+        Box::pin(async move {
+            if let Err(why) = drop_file(&at).await {
+                log::warn!("removing stowed {name}: {why:?}");
+            }
+        })
+    })
 }

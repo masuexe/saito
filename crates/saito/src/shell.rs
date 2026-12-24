@@ -450,6 +450,7 @@ impl Shell {
             });
         }
         names.entry(saito_extract::EXEN1B_GAME.to_string()).or_insert_with(|| "EXEN1B".to_string());
+        names.entry(saito_extract::EXETM_GAME.to_string()).or_insert_with(|| "EXETM".to_string());
         GAME_NAMES.with(|n| *n.borrow_mut() = names);
         crate::music::name_themes(ids.iter().copied(), lang);
         crate::backgrounds::name_backgrounds(ids.iter().copied(), lang);
@@ -638,6 +639,32 @@ impl Shell {
             return;
         };
         if let Some(theme) = crate::music::resolve_menu_bgm(&self.games, &key) {
+            if let saito_audio::AudioBank::Gcn(ref bank) = theme.bank {
+                let song_id = saito_audio::gcn::SongId(theme.song);
+                match bank.load_state(song_id) {
+                    saito_audio::gcn::TrackLoadState::Loaded => {}
+                    saito_audio::gcn::TrackLoadState::Failed => {
+                        self.sound.set_custom_menu_pending(false);
+                        self.sound.set_custom_menu_music(None, None);
+                        return;
+                    }
+                    saito_audio::gcn::TrackLoadState::Unloaded => {
+                        let bank = bank.clone();
+                        let started = saito_threads::spawn("preloading EXETM menu bgm", move || {
+                            let _ = bank.preload(song_id);
+                            let _ = slint::invoke_from_event_loop(move || crate::with_app(|app| app.shell.sync_menu_bgm()));
+                        });
+                        if started.is_ok() {
+                            self.sound.set_custom_menu_pending(true);
+                            self.sound.set_custom_menu_music(None, None);
+                        } else {
+                            self.sound.set_custom_menu_pending(false);
+                            self.sound.set_custom_menu_music(None, None);
+                        }
+                        return;
+                    }
+                }
+            }
             self.sound.set_custom_menu_pending(false);
             self.sound.set_custom_menu_music(Some(&key), Some(theme));
             return;
@@ -770,12 +797,18 @@ impl Shell {
 
     /// Keep the settings as they are now.
     pub fn save_settings(&self) {
+        let _ = self.try_save_settings();
+    }
+
+    /// Persist settings and report whether writing succeeded (used before deleting superseded managed files).
+    pub fn try_save_settings(&self) -> Result<(), String> {
         if self.keep_nothing {
-            return;
+            return Ok(());
         }
-        if let Err(why) = self.settings.save() {
+        self.settings.save().map_err(|why| {
             crate::errors::log("keeping the settings", &why);
-        }
+            why.to_string()
+        })
     }
 
     /// Show the app and the battle in the language `code`: the app's strings from its catalog at once, the
@@ -1707,7 +1740,7 @@ impl App {
         if crate::contents::oss_enabled() || crate::contents::exe1_enabled() {
             sources.extend(settings.oss_rom.iter().cloned());
         }
-        let games = Games::find(&sources, &settings.extra_gba_roms, settings.exen1b_rom.as_deref(), !still);
+        let games = Games::find(&sources, &settings.extra_gba_roms, settings.exen1b_rom.as_deref(), settings.exetm_rom.as_deref(), !still);
         let custom_themes_allowed = if still { false } else { crate::geo::initial_allowed() };
         let initial_theme = if custom_themes_allowed { settings.ui_theme.as_str() } else { crate::themes::DEFAULT_THEME };
         let initial_backdrop = if still { None } else { games.backdrop_source() };
@@ -3590,7 +3623,7 @@ fn decide_system_back(
 }
 
 /// Only the sandbox picker's own numbered lots contain disposable copies.
-fn discard_extra_gba_picks(root: &std::path::Path, paths: &[std::path::PathBuf]) {
+pub(crate) fn discard_extra_gba_picks(root: &std::path::Path, paths: &[std::path::PathBuf]) {
     for path in paths {
         let Some(lot) = path.parent() else { continue };
         if lot.parent() == Some(root) && lot.file_name().is_some_and(|n| n.to_string_lossy().parse::<u64>().is_ok()) {
