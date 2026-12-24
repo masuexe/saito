@@ -1056,6 +1056,43 @@ mod tests {
 
     #[test]
     #[ignore = "local GP ROM"]
+    fn empty_elemental_mirrors_display_the_actual_finish() {
+        let rom = fs::read(env::var_os("SAITO_EXEGP_ROM").unwrap()).unwrap();
+        let cat = Catalog::read(&rom).unwrap();
+        for (id, turn, hp, word) in [
+            (208, 10, [20, 20], "65F5"),
+            (209, 9, [20, 0], "6A7B"),
+            (210, 10, [290, 270], "704D"),
+            (211, 8, [0, 40], "5771"),
+        ] {
+            let deck = Deck::default().replacing(&cat, 0, id).unwrap();
+            let session = Session::new(cat.clone(), Draft::untitled(), deck, &rom);
+            let data = Setup {
+                seed: 0xe2ea,
+                ..Setup::default()
+            }
+            .view(&session)
+            .unwrap();
+            assert!(data.mirror && !data.has_sockets);
+            let end = data.frames.row_data(data.frames.row_count() - 1).unwrap();
+            assert_eq!((end.turn, [end.left.hp, end.right.hp]), (turn, hp));
+            assert_eq!(end.word, word);
+            match id {
+                208 => {
+                    assert_eq!(end.title, "对手获胜");
+                    assert_eq!(end.detail, "双方损失相同，抽签决胜");
+                }
+                210 => {
+                    assert_eq!(end.title, "我方获胜");
+                    assert_eq!(end.detail, "损失 HP  我方 160 / 对手 180");
+                }
+                _ => assert!(data.stop.contains("KO")),
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "local GP ROM"]
     fn perpetual_barrier_mirror_ends_with_a_lottery() {
         let rom = fs::read(env::var_os("SAITO_EXEGP_ROM").unwrap()).unwrap();
         let cat = Catalog::read(&rom).unwrap();
