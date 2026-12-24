@@ -1056,6 +1056,49 @@ mod tests {
 
     #[test]
     #[ignore = "local GP ROM"]
+    fn elecman_beats_normal_navi_on_hp_lost_despite_lower_remaining_hp() {
+        let rom = fs::read(env::var_os("SAITO_EXEGP_ROM").unwrap()).unwrap();
+        let cat = Catalog::read(&rom).unwrap();
+        let elec = Deck::default().replacing(&cat, 0, 210).unwrap();
+        let normal = Deck::default().replacing(&cat, 0, 239).unwrap();
+        for (player, rival, hp, winner, losses) in [
+            (
+                elec,
+                normal,
+                [270, 300],
+                "我方获胜",
+                "损失 HP  我方 180 / 对手 200",
+            ),
+            (
+                normal,
+                elec,
+                [300, 270],
+                "对手获胜",
+                "损失 HP  我方 200 / 对手 180",
+            ),
+        ] {
+            let session = Session::new(cat.clone(), Draft::untitled(), player, &rom);
+            let data = Setup {
+                seed: 0xe2ea,
+                rival: Some((rival, "Navi".into())),
+                ..Setup::default()
+            }
+            .view(&session)
+            .unwrap();
+            assert!(!data.mirror && !data.has_sockets);
+            let first = data.frames.row_data(1).unwrap();
+            assert_eq!(first.detail, "命中  ·  对方 HP −20");
+            assert_eq!(first.left.acting, player == elec);
+            let end = data.frames.row_data(data.frames.row_count() - 1).unwrap();
+            assert_eq!((end.turn, [end.left.hp, end.right.hp]), (10, hp));
+            assert_eq!(end.word, "02A1");
+            assert_eq!(end.title, winner);
+            assert_eq!(end.detail, losses);
+        }
+    }
+
+    #[test]
+    #[ignore = "local GP ROM"]
     fn empty_elemental_mirrors_display_the_actual_finish() {
         let rom = fs::read(env::var_os("SAITO_EXEGP_ROM").unwrap()).unwrap();
         let cat = Catalog::read(&rom).unwrap();

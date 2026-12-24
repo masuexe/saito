@@ -1,7 +1,7 @@
 # Battle Chip GP simulation
 
 `saito-gp-battle` simulates Japanese A89J program battles and the measured
-round 13–32 turn transitions. The host supplies an [immutable catalog and two physical decks](../exegp-compat/README.md).
+round 13–33 turn transitions. The host supplies an [immutable catalog and two physical decks](../exegp-compat/README.md).
 The library runs entirely in Rust and performs no file I/O. It has no window,
 emulator, SRAM or Saito profile dependency.
 
@@ -37,6 +37,7 @@ R/L sockets and supported neutral ordinary attacks.
 
 - 200 against 208, 209, 210, 211 or 239 with at least one occupied ordinary slot
 - Any two different Navis among 208–211 with at least one occupied ordinary slot
+- 239 against 208, 209, 210 or 211, including two empty grids
 - Mirrors of 208, 209, 210, 211 or 239, including two empty grids
 
 [Elemental Navi mirrors](https://github.com/masuexe/rockmanexe-reverse/blob/84cde79/docs/exegp/notes/round32-elemental-mirrors.md)
@@ -81,6 +82,13 @@ draw against defense 75. Roll uses three draws and heals up to 50 HP.
 ProtoMan takes three draws if blocked and a fourth to select a target
 otherwise. These counts exclude any victory draw.
 
+[Normal Navi against IceMan, FireMan, ElecMan or WoodMan](https://github.com/masuexe/rockmanexe-reverse/blob/654f004/docs/exegp/notes/round33-normal-elemental.md)
+also works in either order. The elemental Navi acts first, deals base
+damage and skips accuracy against defense 75. Normal Navi checks
+accuracy on its fourth draw, hitting through 74, 93, 82 and 97
+respectively. With both grids empty at `E2EA`, ElecMan wins at 270 HP
+against Normal Navi at 300 HP. They lost 180 and 200 HP respectively.
+
 For 200 on the left against 210 or 239 on the right, the opponent can
 also use R with chip 16, L with chip 1, or both. Leave the player's
 sockets empty. Slots 1–9 can all be empty or contain supported neutral
@@ -106,9 +114,9 @@ base damage. In a 239 mirror the first action spends a tie draw before
 the accuracy roll.
 
 On field 0, Barrier (145) works in ordinary slots for any pairing of
-200, 201, 203 and 239, including mirrors. It also works for 200 against
-208–211, all pairings among 208–211 including mirrors, and 208 against 239,
-in either order. Leave R/L empty except for the Cannon setup below.
+200, 201, 203 and 239, including mirrors. It also works for 200 or 239
+against any of 208–211 in either order, and for all pairings among
+208–211 including mirrors. Leave R/L empty except for the Cannon setup below.
 Other programs must be supported single-hit attacks with no element. The
 [sword rules](#swords-in-ordinary-slots) below apply to 36–38.
 For a 200 mirror, the player can equip only L = 1 and the opponent
@@ -178,8 +186,9 @@ an extra draw in the observed endings.
 Chips 36–38 work on either grid for any pairing of MegaMan (200),
 Roll (201), ProtoMan (203) and Normal Navi (239), including mirrors.
 They also work for [MegaMan against IceMan, FireMan, ElecMan or WoodMan](https://github.com/masuexe/rockmanexe-reverse/blob/4b8eddb/docs/exegp/notes/round30-elemental-swords.md)
-(208–211) in either order. The elemental Navi acts first in the Navi
-phase and deals base damage on a hit.
+(208–211) in either order. Normal Navi can face the same four with
+swords on either grid. Against MegaMan or Normal Navi, the elemental
+Navi acts first in the Navi phase and deals base damage on a hit.
 [Two different elemental Navis](https://github.com/masuexe/rockmanexe-reverse/blob/e7c037e/docs/exegp/notes/round31-elemental-matchups.md)
 from the same four can also face each other. Each of the four can
 also use swords in a mirror. A neutral sword keeps
@@ -436,6 +445,12 @@ They include empty grids, all eight orders of the three separate ties
 for Barrier, Variable Sword and the Navis, sword accuracy boundaries
 and turn-ten lotteries with and without final shield expiry.
 
+The [R33 openings](tests/fixtures/exegp-r33.json) cover Normal Navi
+against 208–211 in both orientations (360 battles, 14,017 records,
+264 KOs and 96 decisions). They test elemental priority, reply accuracy
+with zero, one or two shields, swords on either grid and decisions
+between Navis with different maximum HP.
+
 For a full comparison on Linux, set `SAITO_EXEGP_ROM` to the original
 Japanese A89J image and `SAITO_EXEGP_TEST_SAVE` to the disposable R17 test
 save. The [R20 recorder](https://github.com/masuexe/rockmanexe-reverse/blob/0fe2553/scripts/exegp_round20_navis.py)
@@ -457,6 +472,7 @@ python3 tools/exegp_compare.py --cases crates/saito-gp-battle/tests/fixtures/exe
 python3 tools/exegp_compare.py --cases crates/saito-gp-battle/tests/fixtures/exegp-r30.json --out target/r30.json
 python3 tools/exegp_compare.py --cases crates/saito-gp-battle/tests/fixtures/exegp-r31.json --out target/r31.json
 python3 tools/exegp_compare.py --cases crates/saito-gp-battle/tests/fixtures/exegp-r32.json --out target/r32.json
+python3 tools/exegp_compare.py --cases crates/saito-gp-battle/tests/fixtures/exegp-r33.json --out target/r33.json
 ```
 
 The recorder uses fresh temporary copies of both inputs for each fight.
