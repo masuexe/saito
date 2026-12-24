@@ -2982,6 +2982,8 @@ impl Battle {
             // EXE4's 0x08007A2E: either player's L or R with the gauge full
             // asks for the screen on this tick (0x0800718E: the battle
             // pauses, each side's rules hear it, the fight's result is 6).
+            // Rules with a `custom_hold` hook (OSS `B6XJ OV0 0x0206CE96`
+            // stolen-panel return flash) may hold before entering Custom.
             if self.joypad_custom_request() {
                 self.paused = true;
                 for side in 0..2u8 {
@@ -2989,7 +2991,14 @@ impl Battle {
                         self.notify_side(side, RulesHook::CustomRequested);
                     }
                 }
-                self.fight.result = 6;
+                let hold = (0..2u8).map(|side| self.rules_custom_hold(side)).max().unwrap_or(0);
+                if hold > 0 {
+                    self.set_fight_state(fight::CUSTOM_HOLD);
+                    self.fight.timer = hold as i16;
+                    self.fight.init = 4;
+                } else {
+                    self.fight.result = 6;
+                }
             }
             return;
         }
@@ -3031,7 +3040,11 @@ impl Battle {
         }
         self.fight.timer -= 1;
         if self.fight.timer <= 0 {
-            self.set_fight_state(fight::CUSTOM_REVERT);
+            if self.game_rules().flow.custom_request == crate::content::CustomRequest::Joypads {
+                self.fight.result = 6;
+            } else {
+                self.set_fight_state(fight::CUSTOM_REVERT);
+            }
         }
     }
 

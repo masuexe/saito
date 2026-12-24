@@ -78,9 +78,6 @@ local oss_rules: Rules = {
         end,
         -- on entry to Custom, even if this player sends no chips.
         custom_requested = function(side: number)
-            if side == 0 then
-                grab.turn_end()
-            end
             lock.cancel(side)
             local navi = battle.player(side)
             if navi and navi.has_collision then
@@ -97,6 +94,12 @@ local oss_rules: Rules = {
                     navi.charge_shot_weapon = def_charge
                 end
             end
+        end,
+        custom_hold = function(side: number): number?
+            if side == 0 then
+                return grab.custom_hold()
+            end
+            return nil
         end,
         custom_closed = function(side: number)
             pa.clear(side)
