@@ -2323,7 +2323,7 @@ fn native_armor_undershirt_and_opening_barriers_against_cannon() {
 fn operator_weapons_wait_for_their_slot_and_replay_from_mid_charge() {
     // All BusterUPs collected. Zero means a non-damaging command.
     let primary = [30, 20, 100, 0, 15, 90, 60, 80, 30, 60, 100, 60, 80, 50, 100, 200, 120, 70, 60, 40, 140];
-    let secondary = [0, 0, 25, 0, 0, 0, 0, 0, 0, 150, 100, 0, 30, 0, 0, 100, 90, 0, 0, 0, 9];
+    let secondary = [0, 0, 10, 0, 0, 0, 0, 0, 0, 150, 100, 0, 30, 0, 0, 100, 90, 0, 0, 0, 9];
     let delay = [0, 180, 0, 0, 0, 0, 0, 0, 0, 120, 90, 0, 80, 0, 120, 80, 90, 0, 0, 0, 80];
     for (i, (name, _, ticks)) in OPERATORS.into_iter().enumerate() {
         for (key, min_ticks, expected) in [(keys::R, ticks, primary[i]), (keys::L, delay[i], secondary[i])] {
@@ -2663,11 +2663,11 @@ fn shadowman_vanish_throw_and_landing_cues_follow_the_jump() {
     }
     let first = heard[0].0;
     assert_eq!(heard, [
-        (first, "trap-vanish".into(), 0),
-        (first + 19, "boomerang".into(), 48),
+        (first, "trap-vanish".into(), 160),
+        (first + 6, "boomerang".into(), 48),
         // BR4J calls 08000534 twice for 95 on this tick (080A0AFE, 080A0B22).
-        (first + 35, "panel-crack".into(), 48),
-        (first + 35, "panel-crack".into(), 48),
+        (first + 22, "panel-crack".into(), 48),
+        (first + 22, "panel-crack".into(), 48),
     ]);
     assert_eq!(b.objects.get(player).pos.z, 0);
 }
@@ -5215,4 +5215,753 @@ fn auto_charge_respects_idle_charge_arm_and_d5bc_input_limits() {
         }
         assert_eq!(b.objects.get(p1).hp, hp_during_blind, "Blind must suppress L Buster firing");
     }
+}
+
+/// Start an open-field battle with `navi_name` on side 0 (all BusterUPs collected)
+/// and a stationary MegaMan dummy on side 1, placed at `(p0_x, p0_y)` and `(p1_x, p1_y)`.
+fn placed_operator_battle(navi_name: &str, p0_x: u8, p0_y: u8, p1_x: u8, p1_y: u8) -> Battle {
+    use saito_battle::collision::{f1, timer};
+    let mut b = operator_battle(navi_name);
+    let p0 = b.player(0).unwrap();
+    let p1 = b.player(1).unwrap();
+    for (r, x, y) in [(p0, p0_x, p0_y), (p1, p1_x, p1_y)] {
+        let (cx, cy) = saito_battle::kinds::player::panel_coordinates(x, y);
+        let o = b.objects.get_mut(r);
+        o.panel = saito_content_api::PanelPos { x, y };
+        o.future_panel = o.panel;
+        o.pos = saito_content_api::Vec3 { x: cx, y: cy, z: 0 };
+        if let Some(c) = o.collision {
+            b.collision.get_mut(c).panel = o.panel;
+        }
+    }
+    let c1 = b.objects.get(p1).collision.unwrap();
+    b.collision.get_mut(c1).f1 |= f1::IMMOBILIZED;
+    b.collision.get_mut(c1).status_timers[timer::IMMOBILIZE] = 600;
+    b
+}
+
+/// Trigger `action_key` (`keys::R` or `keys::L`) and step until the operator has
+/// executed tick `t = 0` of its weapon action, returning `(start_tick, action_key)`.
+fn run_until_operator_action(b: &mut Battle, key: u16, limit: usize) -> (usize, String) {
+    use saito_battle::kinds::player::NaviAction;
+    let a0 = b.player_actor(0).unwrap();
+    for tick in 0..limit {
+        step(b, if tick == 0 { key } else { 0 }, 0);
+        if let NaviAction::Content(action_id) = b.actors.get(a0).navi_action {
+            let name = b.content.defs.action(action_id).key.clone();
+            if name.starts_with("operator/") {
+                // `start_weapon` transitions `navi_action` during Idle; the next step runs `t = 0`.
+                step(b, 0, 0);
+                return (tick + 1, name);
+            }
+        }
+    }
+    panic!("operator action never started for key {key}");
+}
+
+#[test]
+fn roll_arrow_matches_br4j_charge_anim_restart_speed_highlight_and_recovery() {
+    use saito_battle::kinds::player::NaviAction;
+
+    // 1. Charge time = 20 ticks (BR4J 0x08024228[1*3+2] = 0x14).
+    let mut b = placed_operator_battle("roll", 2, 2, 5, 2);
+    let a0 = b.player_actor(0).unwrap();
+    step(&mut b, keys::R, 0);
+    for tick in 1..20 {
+        step(&mut b, 0, 0);
+        assert_eq!(b.actors.get(a0).charge_counter, tick, "charge tick {tick}");
+        assert!(b.actors.get(a0).charge_level < 2, "must not reach full before tick 20");
+    }
+    step(&mut b, 0, 0);
+    assert_eq!(b.actors.get(a0).charge_counter, 20);
+    assert_eq!(b.actors.get(a0).charge_level, 2, "Roll reaches full charge on tick 20");
+
+    // 2. Trace Action 0x2D tick-by-tick (0..=45) once Roll starts shooting.
+    let mut b = placed_operator_battle("roll", 2, 2, 5, 2);
+    let p0 = b.player(0).unwrap();
+    let a0 = b.player_actor(0).unwrap();
+    let c0 = b.objects.get(p0).collision.unwrap();
+    let (_, action_name) = run_until_operator_action(&mut b, keys::R, 120);
+    assert_eq!(action_name, "operator/arrow/action");
+
+    // At t=0: anim=7, counter window=20.
+    assert_eq!(b.objects.get(p0).anim, 7);
+    assert_eq!(b.collision.get(c0).counter_timer, 20);
+
+    let mut arrow_ref = None;
+    let mut arrow_x_t10 = None;
+    let mut arrow_x_t11 = None;
+    let mut saw_anim_restart_t10 = false;
+    let mut saw_idle_t16 = false;
+    let mut exit_t = None;
+
+    for t in 1..=50 {
+        step(&mut b, 0, 0);
+        let o0 = b.objects.get(p0);
+        if t == 10 {
+            assert_eq!(o0.anim, 7, "t=10 must hold/restart anim 7");
+            saw_anim_restart_t10 = b.objects.sprite(p0).steps <= 1;
+            // FlyingShot[6] spawns on t=10 at speed 4 px/tick with highlight=true.
+            if let Some(r) = b.objects.in_order().find(|&r| b.local_kind_key(r) == "flying-shot") {
+                arrow_ref = Some(r);
+                arrow_x_t10 = Some(b.objects.get(r).pos.x);
+            }
+        } else if t == 11 {
+            if let Some(r) = arrow_ref {
+                if b.objects.is_allocated(r) {
+                    arrow_x_t11 = Some(b.objects.get(r).pos.x);
+                }
+            }
+        } else if t == 16 {
+            saw_idle_t16 = o0.anim == 0;
+        }
+        if exit_t.is_none() && !matches!(b.actors.get(a0).navi_action, NaviAction::Content(_)) {
+            exit_t = Some(t);
+            break;
+        }
+    }
+    assert!(saw_anim_restart_t10, "Roll must restart anim 7 on t=10 release");
+    assert!(saw_idle_t16, "Roll must switch to idle anim 0 on t=16 (BR4J 0x080B8FC6)");
+    assert_eq!(exit_t, Some(45), "Roll Action 0x2D must exit on t=45 (BR4J 0x080B8FD6)");
+    assert_eq!(
+        arrow_x_t11.unwrap() - arrow_x_t10.unwrap(),
+        0x4_0000,
+        "Roll Arrow must travel at FlyingShot[6] speed 4 px/tick, not RollSoul's 10 px/tick"
+    );
+
+    // 3. Roll Arrow (FlyingShot[6], range = 6) reaches all the way across the field (x=1 -> x=6).
+    let mut b = placed_operator_battle("roll", 1, 2, 6, 2);
+    let p0 = b.player(0).unwrap();
+    let p1 = b.player(1).unwrap();
+    let c0 = b.objects.get(p0).collision.unwrap();
+    b.collision.get_mut(c0).f1 |= saito_battle::collision::f1::IMMOBILIZED;
+    b.collision.get_mut(c0).status_timers[saito_battle::collision::timer::IMMOBILIZE] = 200;
+    let hp_before = b.objects.get(p1).hp;
+    run_until_operator_action(&mut b, keys::R, 120);
+    for _ in 0..80 {
+        step(&mut b, 0, 0);
+    }
+    assert!(b.objects.get(p1).hp < hp_before, "Roll Arrow must reach across the full field (x=1 -> x=6)");
+}
+
+/// Start an open-field battle with `navi_name` on side 1 (facing left) and a
+/// stationary dummy on side 0, placed at `(p0_x, p0_y)` and `(p1_x, p1_y)`.
+fn placed_right_operator_battle(navi_name: &str, p0_x: u8, p0_y: u8, p1_x: u8, p1_y: u8) -> Battle {
+    use saito_battle::collision::{f1, timer};
+    let description = STARTER_FOLDER_TOML
+        .replace("[right]\nnavi = \"megaman\"", &format!("[right]\nnavi = \"{navi_name}\""))
+        .replace("[right]", "[right]\naction_l = \"shield\"")
+        .replace("[[round]]", "[[round]]\nstage = \"netbattle-1\"");
+    let mut b = start_battle(&description, 7);
+    advance_to_fight(&mut b);
+    let p0 = b.player(0).unwrap();
+    let p1 = b.player(1).unwrap();
+    for (r, x, y) in [(p0, p0_x, p0_y), (p1, p1_x, p1_y)] {
+        let (cx, cy) = saito_battle::kinds::player::panel_coordinates(x, y);
+        let o = b.objects.get_mut(r);
+        o.panel = saito_content_api::PanelPos { x, y };
+        o.future_panel = o.panel;
+        o.pos = saito_content_api::Vec3 { x: cx, y: cy, z: 0 };
+        if let Some(c) = o.collision {
+            b.collision.get_mut(c).panel = o.panel;
+        }
+    }
+    let c0 = b.objects.get(p0).collision.unwrap();
+    b.collision.get_mut(c0).f1 |= f1::IMMOBILIZED;
+    b.collision.get_mut(c0).status_timers[timer::IMMOBILIZE] = 600;
+    b
+}
+
+#[test]
+fn gutsman_machine_gun_and_hammer_match_br4j_anim_range_damage_and_warnings() {
+    use saito_battle::kinds::player::NaviAction;
+
+    // 1. Machine Gun (Action 0x46, Attack 0xB6): anim 7 restarts on each of 5 shots,
+    //    counter window 20 opens at t=16, damage = (Attack+1)*2 = 10, exits with anim 0 at t=82.
+    let mut b = placed_operator_battle("gutsman", 2, 2, 5, 2);
+    let p0 = b.player(0).unwrap();
+    let p1 = b.player(1).unwrap();
+    let a0 = b.player_actor(0).unwrap();
+    let c0 = b.objects.get(p0).collision.unwrap();
+    let hp_before = b.objects.get(p1).hp;
+
+    let (_, action_name) = run_until_operator_action(&mut b, keys::L, 60);
+    assert_eq!(action_name, "operator/machine/action");
+    assert_eq!(b.actors.get(a0).attack.damage, 10, "BR4J 0x08023A88: (Attack+1)*2 = 10");
+    assert_eq!(b.collision.get(c0).counter_timer, 0, "counter window must NOT open at t=0");
+
+    let mut restarted_ticks = Vec::new();
+    let mut warned_ticks = Vec::new();
+    let mut saw_machine_round = false;
+    let mut counter_opened_at = None;
+    let mut exit_t = None;
+
+    for t in 1..=90 {
+        step(&mut b, 0, 0);
+        if b.objects.in_order().any(|r| b.local_kind_key(r) == "operator/machine-round") {
+            saw_machine_round = true;
+        }
+        if counter_opened_at.is_none() && b.collision.get(c0).counter_timer > 0 {
+            counter_opened_at = Some((t, b.collision.get(c0).counter_timer));
+        }
+        if matches!(t, 17 | 28 | 39 | 50 | 61) {
+            if b.objects.get(p0).anim == 7 && b.objects.sprite(p0).steps <= 1 {
+                restarted_ticks.push(t);
+            }
+            let has_reg6 = b.objects.in_order().any(|r| {
+                b.local_kind_key(r) == "operator/panel-warning" && b.objects.get(r).timer2 == 6
+            });
+            if has_reg6 {
+                warned_ticks.push(t);
+            }
+        }
+        if exit_t.is_none() && !matches!(b.actors.get(a0).navi_action, NaviAction::Content(_)) {
+            exit_t = Some(t);
+            assert_eq!(b.objects.get(p0).anim, 0, "GutsMan returns to anim 0 on exit");
+            break;
+        }
+    }
+    assert!(saw_machine_round, "Action 0x46 must spawn Attack 0xB6 (`operator/machine-round`)");
+    assert_eq!(counter_opened_at, Some((16, 20)), "counter window 20 opens at t=16");
+    assert_eq!(restarted_ticks, [17, 28, 39, 50, 61], "anim 7 must restart for all 5 shots");
+    assert_eq!(warned_ticks, [17, 28, 39, 50, 61], "region-6 warning emitted on all 5 shots");
+    assert_eq!(exit_t, Some(82), "Action 0x46 exits at t=82");
+    assert_eq!(hp_before - b.objects.get(p1).hp, 50, "5 shots x 10 damage hits distance 3 (x=2 -> x=5)");
+
+    // 2. Machine Gun range verification on BOTH sides (BR4J Attack 0xB6 limit=2 ->
+    //    hits 1..=3 panels ahead, stops before 4 panels ahead).
+    for (guts_x, enemy_x, should_hit) in [(3, 4, true), (2, 4, true), (2, 5, true), (1, 5, false)] {
+        let mut b = placed_operator_battle("gutsman", guts_x, 2, enemy_x, 2);
+        let p0 = b.player(0).unwrap();
+        let p1 = b.player(1).unwrap();
+        let c0 = b.objects.get(p0).collision.unwrap();
+        b.collision.get_mut(c0).f1 |= saito_battle::collision::f1::IMMOBILIZED;
+        b.collision.get_mut(c0).status_timers[saito_battle::collision::timer::IMMOBILIZE] = 200;
+        let hp0 = b.objects.get(p1).hp;
+        run_until_operator_action(&mut b, keys::L, 60);
+        for _ in 0..85 {
+            step(&mut b, 0, 0);
+        }
+        let dealt = hp0 - b.objects.get(p1).hp;
+        assert_eq!(dealt > 0, should_hit, "side-0 GutsMan at x={guts_x} shooting enemy at x={enemy_x} (dealt={dealt})");
+    }
+    for (enemy_x, guts_x, should_hit) in [(3, 4, true), (3, 5, true), (2, 5, true), (2, 6, false)] {
+        let mut b = placed_right_operator_battle("gutsman", enemy_x, 2, guts_x, 2);
+        let p0 = b.player(0).unwrap();
+        let p1 = b.player(1).unwrap();
+        let a1 = b.player_actor(1).unwrap();
+        let c1 = b.objects.get(p1).collision.unwrap();
+        b.collision.get_mut(c1).f1 |= saito_battle::collision::f1::IMMOBILIZED;
+        b.collision.get_mut(c1).status_timers[saito_battle::collision::timer::IMMOBILIZE] = 200;
+        let hp0 = b.objects.get(p0).hp;
+        let mut started = false;
+        for tick in 0..60 {
+            step(&mut b, 0, if tick == 0 { keys::L } else { 0 });
+            if let NaviAction::Content(id) = b.actors.get(a1).navi_action {
+                if b.content.defs.action(id).key == "operator/machine/action" {
+                    started = true;
+                    break;
+                }
+            }
+        }
+        assert!(started, "side-1 GutsMan Machine Gun never started (guts_x={guts_x}, enemy_x={enemy_x})");
+        for _ in 0..90 {
+            step(&mut b, 0, 0);
+        }
+        let dealt = hp0 - b.objects.get(p0).hp;
+        assert_eq!(dealt > 0, should_hit, "side-1 GutsMan at x={guts_x} shooting enemy at x={enemy_x} (dealt={dealt})");
+    }
+
+    // 3. Guts Hammer (Action 0x44): anim 0 at t=41, exits at t=71, falling rocks emit 64-tick AI warning.
+    let mut b = placed_operator_battle("gutsman", 3, 2, 4, 2);
+    let p0 = b.player(0).unwrap();
+    let a0 = b.player_actor(0).unwrap();
+    let (_, action_name) = run_until_operator_action(&mut b, keys::R, 150);
+    assert_eq!(action_name, "operator/hammer/action");
+    let mut saw_idle_t41 = false;
+    let mut saw_rock_warning = false;
+    let mut exit_t = None;
+    for t in 1..=80 {
+        step(&mut b, 0, 0);
+        if t == 41 {
+            saw_idle_t41 = b.objects.get(p0).anim == 0;
+        }
+        if b.objects.in_order().any(|r| {
+            b.local_kind_key(r) == "operator/panel-warning" && b.objects.get(r).timer >= 60
+        }) {
+            saw_rock_warning = true;
+        }
+        if exit_t.is_none() && !matches!(b.actors.get(a0).navi_action, NaviAction::Content(_)) {
+            exit_t = Some(t);
+        }
+    }
+    assert!(saw_idle_t41, "Guts Hammer switches to anim 0 at t=41 (BR4J 0x080B9A5E)");
+    assert_eq!(exit_t, Some(71), "Guts Hammer exits at t=71 (BR4J 0x080B9A78)");
+    assert!(saw_rock_warning, "Falling rock emits 64-tick AI warning (BR4J 0x08097F84)");
+}
+
+#[test]
+fn metalman_blade_spawns_in_front_and_turns_cleanly_on_outer_rows() {
+    // Place MetalMan on top row (2, 1) and an enemy on the return row (2, 3) to verify:
+    // 1. Counter window 15 opens at t=34 (not t=0).
+    // 2. Blade spawns at pos.x = owner.x + 26 px (panel_x = owner.panel_x + 1, in front of MetalMan).
+    // 3. Blade reaches far column (x=6), turns down to row 3, and returns to hit (2, 3)!
+    let mut b = placed_operator_battle("metalman", 2, 1, 2, 3);
+    let p0 = b.player(0).unwrap();
+    let p1 = b.player(1).unwrap();
+    let c0 = b.objects.get(p0).collision.unwrap();
+    b.collision.get_mut(c0).f1 |= saito_battle::collision::f1::IMMOBILIZED;
+    b.collision.get_mut(c0).status_timers[saito_battle::collision::timer::IMMOBILIZE] = 200;
+    let hp_before = b.objects.get(p1).hp;
+    let (_, action_name) = run_until_operator_action(&mut b, keys::R, 140);
+    assert_eq!(action_name, "operator/blade/action");
+    assert_eq!(b.collision.get(c0).counter_timer, 0, "counter window must NOT open at t=0");
+
+    let owner_pos_x = b.objects.get(p0).pos.x;
+    let owner_panel_x = b.objects.get(p0).panel.x;
+    let mut counter_opened_at = None;
+    let mut blade_trace: Vec<(i32, i32, u8, u8)> = Vec::new();
+
+    for t in 1..=140 {
+        step(&mut b, 0, 0);
+        if counter_opened_at.is_none() && b.collision.get(c0).counter_timer > 0 {
+            counter_opened_at = Some((t, b.collision.get(c0).counter_timer));
+        }
+        for r in b.objects.in_order() {
+            if b.local_kind_key(r) == "operator/metal-blade" {
+                let o = b.objects.get(r);
+                let col_x = b.collision.get(o.collision.unwrap()).panel.x;
+                blade_trace.push((o.pos.x, o.pos.y, col_x, o.panel.y));
+            }
+        }
+    }
+    assert_eq!(counter_opened_at, Some((34, 15)), "Metal Blade counter window 15 opens at t=34");
+    assert!(blade_trace.len() > 20, "blade must stay active across its outer-row loop");
+    // Tick 0 (init, BR4J 0x080A5C74..0x080A5C96): visual pos.x is +26 px in front,
+    // while collision stays on MetalMan's original panel until Tick 1.
+    assert_eq!(
+        blade_trace[0].0,
+        owner_pos_x + 0x1A_0000,
+        "Metal Blade visual must spawn 26 px in front of MetalMan (BR4J 0x080A5C92)"
+    );
+    assert_eq!(
+        blade_trace[0].2, owner_panel_x,
+        "init registers collision on MetalMan's panel before the first update (BR4J 0x080A5C74)"
+    );
+    // Tick 1 (BR4J 0x080A5D0C + 0x080A5CDA): waypoint setup tick with 0 movement,
+    // transferring collision onto owner.panel_x + 1.
+    assert_eq!(blade_trace[1].0, blade_trace[0].0, "Tick 1 must hold position during waypoint-0 setup");
+    assert_eq!(
+        blade_trace[1].2,
+        owner_panel_x + 1,
+        "Tick 1 transfers collision onto panel ahead of MetalMan (BR4J 0x080A5CDA)"
+    );
+    assert_eq!(blade_trace[2].0, blade_trace[1].0 + 0x4_0000, "Tick 2 begins advancing at +4 px/tick");
+
+    // Verify both outer-row corner turns include the 1-tick waypoint setup pause (BR4J 0x080A5DC8 -> 0x080A5D0C).
+    let (far_x, top_y) = saito_battle::kinds::player::panel_coordinates(6, 1);
+    let (_, bot_y) = saito_battle::kinds::player::panel_coordinates(6, 3);
+    let turn1 = blade_trace.iter().position(|&(x, y, _, _)| x == far_x && y == top_y).expect("must snap to (6,1)");
+    assert_eq!(blade_trace[turn1 + 1].0, far_x, "turn-1 setup tick holds X");
+    assert_eq!(blade_trace[turn1 + 1].1, top_y, "turn-1 setup tick holds Y (BR4J 0x080A5DC8 -> 0x080A5D0C)");
+    assert_eq!(blade_trace[turn1 + 2].1, top_y + 0x4_0000, "vertical leg resumes 1 tick after setup");
+
+    let turn2 = blade_trace.iter().position(|&(x, y, _, _)| x == far_x && y == bot_y).expect("must snap to (6,3)");
+    assert_eq!(blade_trace[turn2 + 1].0, far_x, "turn-2 setup tick holds X");
+    assert_eq!(blade_trace[turn2 + 1].1, bot_y, "turn-2 setup tick holds Y");
+    assert_eq!(blade_trace[turn2 + 2].0, far_x - 0x4_0000, "return leg resumes 1 tick after setup");
+    assert!(b.objects.get(p1).hp < hp_before, "returning outer-row blade must hit target on row 3");
+
+    // Side-1 symmetry check: MetalMan at (5, 1) facing left spawns blade at x - 26 px,
+    // collision on panel 5 at Tick 0 and panel 4 at Tick 1, reaches x=1, turns to row 3, and hits (5, 3).
+    let mut b = placed_right_operator_battle("metalman", 5, 3, 5, 1);
+    let p0 = b.player(0).unwrap();
+    let p1 = b.player(1).unwrap();
+    let a1 = b.player_actor(1).unwrap();
+    let c1 = b.objects.get(p1).collision.unwrap();
+    b.collision.get_mut(c1).f1 |= saito_battle::collision::f1::IMMOBILIZED;
+    b.collision.get_mut(c1).status_timers[saito_battle::collision::timer::IMMOBILIZE] = 200;
+    let hp_before = b.objects.get(p0).hp;
+    let owner_pos_x = b.objects.get(p1).pos.x;
+    let owner_panel_x = b.objects.get(p1).panel.x;
+    let mut started = false;
+    for tick in 0..140 {
+        step(&mut b, 0, if tick == 0 { keys::R } else { 0 });
+        if let saito_battle::kinds::player::NaviAction::Content(id) = b.actors.get(a1).navi_action {
+            if b.content.defs.action(id).key == "operator/blade/action" {
+                started = true;
+                break;
+            }
+        }
+    }
+    assert!(started, "side-1 MetalMan blade never started");
+    let mut s1_trace: Vec<(i32, u8)> = Vec::new();
+    for _ in 0..150 {
+        step(&mut b, 0, 0);
+        for r in b.objects.in_order() {
+            if b.local_kind_key(r) == "operator/metal-blade" {
+                let o = b.objects.get(r);
+                let col_x = b.collision.get(o.collision.unwrap()).panel.x;
+                s1_trace.push((o.pos.x, col_x));
+            }
+        }
+    }
+    assert_eq!(s1_trace[0].0, owner_pos_x - 0x1A_0000, "side-1 Metal Blade visual spawns -26 px in front");
+    assert_eq!(s1_trace[0].1, owner_panel_x, "side-1 init collision stays on owner panel");
+    assert_eq!(s1_trace[1].1, owner_panel_x - 1, "side-1 Tick 1 collision moves to panel x-1");
+    assert!(b.objects.get(p0).hp < hp_before, "side-1 returning outer-row blade hits target on row 3");
+}
+
+#[test]
+fn starman_shining_star_inflicts_confusion_sparkles_warning_and_no_counter() {
+    use saito_battle::{SoundCue, collision::f1, kinds::player::NaviAction};
+    use saito_content_api::{AssetKind, keys::local};
+
+    let mut b = placed_operator_battle("starman", 2, 2, 5, 2);
+    let p0 = b.player(0).unwrap();
+    let p1 = b.player(1).unwrap();
+    let a0 = b.player_actor(0).unwrap();
+    let c0 = b.objects.get(p0).collision.unwrap();
+    let c1 = b.objects.get(p1).collision.unwrap();
+
+    let (_, action_name) = run_until_operator_action(&mut b, keys::R, 140);
+    assert_eq!(action_name, "operator/star/action");
+
+    let mut saw_counter = false;
+    let mut star_spawned_at = None;
+    let mut exit_t = None;
+    let mut saw_star_sfx = false;
+    let mut saw_confusion_sfx = false;
+    let mut saw_warning = false;
+    let mut saw_star_sparkles = false;
+    let mut saw_sparkle_vfx = false;
+    let mut saw_burst_vfx = false;
+
+    for t in 0..=80 {
+        if t > 0 {
+            step(&mut b, 0, 0);
+        }
+        if b.collision.get(c0).counter_timer > 0 {
+            saw_counter = true;
+        }
+        if star_spawned_at.is_none()
+            && b.objects.in_order().any(|r| b.local_kind_key(r) == "operator/star")
+        {
+            star_spawned_at = Some(t);
+        }
+        if b.objects.in_order().any(|r| {
+            b.local_kind_key(r) == "operator/panel-warning" && b.objects.get(r).timer >= 35
+        }) {
+            saw_warning = true;
+        }
+        if b.objects.in_order().any(|r| b.local_kind_key(r) == "operator/star-sparkles") {
+            saw_star_sparkles = true;
+        }
+        for r in b.objects.in_order() {
+            if let Some(id) = b.objects.sprite(r).id {
+                let name = local(b.content.assets.name(AssetKind::Sprite, id.0).unwrap());
+                if name == "sparkle" {
+                    saw_sparkle_vfx = true;
+                } else if name == "burst" {
+                    saw_burst_vfx = true;
+                }
+            }
+        }
+        for cue in b.sound_cues_for(0) {
+            if let SoundCue::Effect(id) = cue {
+                let name = local(b.content.assets.name(AssetKind::Sound, id.0).unwrap());
+                if name == "falling-star" {
+                    saw_star_sfx = true;
+                } else if name == "confusion" {
+                    saw_confusion_sfx = true;
+                }
+            }
+        }
+        if t > 0 && exit_t.is_none() && !matches!(b.actors.get(a0).navi_action, NaviAction::Content(_)) {
+            exit_t = Some(t);
+            assert_eq!(b.objects.get(p0).anim, 0, "StarMan returns to anim 0 on exit");
+        }
+    }
+
+    assert!(!saw_counter, "StarMan Action 0x8B has NO counter window in BR4J");
+    assert_eq!(star_spawned_at, Some(4), "Attack 0xA5 launches on t=4 (BR4J 0x080BEE76)");
+    assert_eq!(exit_t, Some(21), "Action 0x8B exits on t=21 (BR4J 0x080BEDB4)");
+    assert!(saw_warning, "Attack 0xA5 emits 40-tick AI warning (BR4J 0x080A81BC)");
+    assert!(saw_star_sfx, "Attack 0xA5 plays falling-star SFX (0x1CF)");
+    assert!(saw_star_sparkles, "Attack 0xA5 spawns Effect 0x17 sparkle shower on landing");
+    assert!(saw_sparkle_vfx, "Effect 0x17 emits 10-17 sparkle visuals");
+    assert!(!saw_burst_vfx, "Attack 0xA5 must NOT spawn orange fire burst explosion");
+    assert!(b.collision.get(c1).f1 & f1::CONFUSED != 0, "Shining Star must inflict Confusion (status_base 0x20)");
+    assert!(saw_confusion_sfx, "Confusion hit must play confusion SFX");
+}
+
+#[test]
+fn shadowman_shuriken_matches_br4j_timing_height_no_midair_puff_and_warning() {
+    use saito_battle::kinds::player::NaviAction;
+    use saito_content_api::{AssetKind, keys::local};
+
+    let mut b = placed_operator_battle("shadowman", 2, 2, 5, 2);
+    let p0 = b.player(0).unwrap();
+    let a0 = b.player_actor(0).unwrap();
+    let c0 = b.objects.get(p0).collision.unwrap();
+
+    let (_, action_name) = run_until_operator_action(&mut b, keys::R, 140);
+    assert_eq!(action_name, "operator/shuriken/action");
+
+    // t=0: vanish puff at z=32 (0x20_0000), ShadowMan lifted to z=160 (0xA0_0000), NO counter window.
+    assert_eq!(b.objects.get(p0).pos.z, 0xA0_0000);
+    assert_eq!(b.collision.get(c0).counter_timer, 0);
+    let vanish_puff_z: Vec<i32> = b.objects.in_order().filter_map(|r| {
+        let id = b.objects.sprite(r).id?;
+        (local(b.content.assets.name(AssetKind::Sprite, id.0)?) == "small-puff").then_some(b.objects.get(r).pos.z)
+    }).collect();
+    assert_eq!(vanish_puff_z, [0x20_0000], "vanish puff must spawn at pos.z + 32 (BR4J 0x080BF0C8)");
+
+    let mut saw_counter = false;
+    let mut saw_shuriken_warning = false;
+    let mut saw_midair_puff = false;
+    let mut landed_at = None;
+    let mut exit_t = None;
+
+    for t in 1..=100 {
+        step(&mut b, 0, 0);
+        if b.collision.get(c0).counter_timer > 0 {
+            saw_counter = true;
+        }
+        if t == 2 {
+            assert_eq!(b.objects.get(p0).anim, 3);
+            assert_eq!(b.objects.get(p0).pos.z, 0x30_0000);
+        }
+        if t == 6 {
+            assert_eq!(b.objects.get(p0).anim, 16);
+            assert!(b.objects.in_order().any(|r| b.local_kind_key(r) == "operator/shuriken"));
+            saw_shuriken_warning = b.objects.in_order().any(|r| {
+                b.local_kind_key(r) == "operator/panel-warning" && b.objects.get(r).timer >= 14
+            });
+        }
+        // During dive (t=7..=22), BR4J param1=0 must NOT spawn a mid-air small-puff (0x080A0ADA).
+        if (7..=22).contains(&t) {
+            for r in b.objects.in_order() {
+                if let Some(id) = b.objects.sprite(r).id {
+                    if local(b.content.assets.name(AssetKind::Sprite, id.0).unwrap()) == "small-puff"
+                        && b.objects.get(r).pos.z > 0x20_0000
+                    {
+                        saw_midair_puff = true;
+                    }
+                }
+            }
+        }
+        if landed_at.is_none() && t > 6 && b.objects.get(p0).pos.z == 0 {
+            landed_at = Some(t);
+            assert_eq!(b.objects.get(p0).anim, 0);
+        }
+        if exit_t.is_none() && !matches!(b.actors.get(a0).navi_action, NaviAction::Content(_)) {
+            exit_t = Some(t);
+            break;
+        }
+    }
+    assert!(!saw_counter, "ShadowMan Action 0x76 has NO counter window in BR4J");
+    assert!(saw_shuriken_warning, "Attack 0x5C must emit 15-tick AI warning (BR4J 0x080A0AB4)");
+    assert!(!saw_midair_puff, "ShadowMan param1=0 shuriken must NOT spawn a mid-air puff (BR4J 0x080A0ADA)");
+    assert_eq!(landed_at, Some(43), "ShadowMan lands at t=43 (BR4J 0x080BF1CC)");
+    assert_eq!(exit_t, Some(93), "ShadowMan Action 0x76 exits at t=93 (BR4J 0x080BF20A)");
+}
+
+#[test]
+fn all_operator_weapon_actions_match_br4j_counter_windows_and_durations() {
+    use saito_battle::{collision::{f1, timer}, kinds::player::NaviAction};
+
+    // Exact BR4J (navi, button, expected_action_key, counter_window: Option<(open_tick, duration)>, exit_tick).
+    // Counter timer decrements once on the tick it is opened, so observed timer = duration - 1.
+    let specs: &[(&str, u16, &str, Option<(usize, u8)>, usize)] = &[
+        ("roll",       keys::R, "operator/arrow/action",    Some((0,  20)), 45),
+        ("gutsman",    keys::R, "operator/hammer/action",   Some((0,  20)), 71),
+        ("gutsman",    keys::L, "operator/machine/action",  Some((16, 20)), 82),
+        ("searchman",  keys::R, "operator/scope/action",    Some((8,  20)), 110),
+        ("fireman",    keys::R, "operator/flame/action",    Some((0,  20)), 72),
+        ("thunderman", keys::R, "operator/thunder/action",  Some((39, 10)), 150),
+        ("numberman",  keys::R, "operator/dice/action",     Some((0,  20)), 51),
+        ("metalman",   keys::R, "operator/blade/action",    Some((34, 15)), 94),
+        ("metalman",   keys::L, "operator/fist/action",     Some((41, 10)), 109),
+        ("junkman",    keys::R, "operator/press/action",    Some((55, 16)), 105),
+        ("aquaman",    keys::R, "operator/aqua/action",     Some((0,  16)), 48),
+        ("woodman",    keys::R, "operator/forest/action",   Some((68, 20)), 89),
+        ("woodman",    keys::L, "operator/leaves/action",   Some((0,  20)), 56),
+        ("starman",    keys::R, "operator/star/action",     None,           21),
+        ("shadowman",  keys::R, "operator/shuriken/action", None,           93),
+        ("knightman",  keys::L, "operator/ball/action",     Some((1,  16)), 92),
+        ("knightman",  keys::R, "operator/spin/action",     Some((1,  16)), 59),
+        ("napalmman",  keys::R, "operator/napalm/action",   Some((1,  16)), 54),
+        ("napalmman",  keys::L, "operator/bomb/action",     None,           49),
+        ("iceman",     keys::R, "operator/ice/action",      Some((0,  16)), 26),
+        ("elecman",    keys::R, "operator/electric/action", Some((0,  16)), 21),
+        ("plantman",   keys::R, "operator/plant/action",    Some((13, 16)), 56),
+        ("bass",       keys::L, "operator/rapid/action",    Some((0,  20)), 84),
+        ("bass",       keys::R, "operator/burst/action",    Some((29, 20)), 112),
+    ];
+
+    for &(navi, key, expected_action, expected_counter, expected_exit) in specs {
+        let mut b = placed_operator_battle(navi, 2, 2, 5, 2);
+        let p0 = b.player(0).unwrap();
+        let a0 = b.player_actor(0).unwrap();
+        let c0 = b.objects.get(p0).collision.unwrap();
+        // Immobilize the attacker only for non-jumping/non-dashing skills: WoodMan's forest
+        // aborts if immobilized (BR4J 0x080BE4E6), and Bass's burst waits at t=21 until free (0x080C0DEC).
+        if !matches!(expected_action, "operator/forest/action" | "operator/burst/action") {
+            b.collision.get_mut(c0).f1 |= f1::IMMOBILIZED;
+            b.collision.get_mut(c0).status_timers[timer::IMMOBILIZE] = 300;
+        }
+        // Keep the opponent alive and harmless so Bass Burst (lands on x=4, y=2) isn't blocked.
+        if expected_action == "operator/burst/action" {
+            let p1 = b.player(1).unwrap();
+            let (cx, cy) = saito_battle::kinds::player::panel_coordinates(5, 2);
+            b.objects.get_mut(p1).panel = saito_content_api::PanelPos { x: 5, y: 2 };
+            b.objects.get_mut(p1).pos = saito_content_api::Vec3 { x: cx, y: cy, z: 0 };
+        }
+        let (_, action_name) = run_until_operator_action(&mut b, key, 260);
+        assert_eq!(action_name, expected_action, "{navi} key={key}");
+
+        let mut opened = None;
+        if b.collision.get(c0).counter_timer > 0 {
+            opened = Some((0usize, b.collision.get(c0).counter_timer));
+        }
+        let mut exit_t = None;
+        for t in 1..=(expected_exit + 10) {
+            step(&mut b, 0, 0);
+            if opened.is_none() && b.collision.get(c0).counter_timer > 0 {
+                opened = Some((t, b.collision.get(c0).counter_timer));
+            }
+            if exit_t.is_none() && !matches!(b.actors.get(a0).navi_action, NaviAction::Content(_)) {
+                exit_t = Some(t);
+                break;
+            }
+        }
+        assert_eq!(opened, expected_counter, "{navi} ({expected_action}) counter window");
+        assert_eq!(exit_t, Some(expected_exit), "{navi} ({expected_action}) exit tick");
+    }
+}
+
+#[test]
+fn bass_burst_waits_for_immobilization_before_dashing_and_recovers_after() {
+    use saito_battle::{collision::{f1, timer}, kinds::player::NaviAction};
+
+    let mut b = placed_operator_battle("bass", 2, 2, 5, 2);
+    let p0 = b.player(0).unwrap();
+    let p1 = b.player(1).unwrap();
+    let a0 = b.player_actor(0).unwrap();
+    let c0 = b.objects.get(p0).collision.unwrap();
+    let hp_before = b.objects.get(p1).hp;
+
+    let (_, action_name) = run_until_operator_action(&mut b, keys::R, 240);
+    assert_eq!(action_name, "operator/burst/action");
+
+    // Immobilize Bass at t=10 for 20 ticks (covers t=10..=29, holding dash at t=21 for 10 ticks).
+    let mut counter_opened_at = None;
+    let mut dashed_while_immobilized = false;
+    let mut exit_t = None;
+    for t in 1..=140 {
+        if t == 10 {
+            b.collision.get_mut(c0).f1 |= f1::IMMOBILIZED;
+            b.collision.get_mut(c0).status_timers[timer::IMMOBILIZE] = 20;
+        }
+        step(&mut b, 0, 0);
+        if b.collision.get(c0).f1 & f1::IMMOBILIZED != 0 && b.objects.get(p0).panel.x != 2 {
+            dashed_while_immobilized = true;
+        }
+        if counter_opened_at.is_none() && b.collision.get(c0).counter_timer > 0 {
+            counter_opened_at = Some((t, b.collision.get(c0).counter_timer));
+        }
+        if exit_t.is_none() && !matches!(b.actors.get(a0).navi_action, NaviAction::Content(_)) {
+            exit_t = Some(t);
+            break;
+        }
+    }
+    assert!(!dashed_while_immobilized, "Bass Burst must not dash while immobilized (BR4J 0x080C0DEC)");
+    let (open_t, dur) = counter_opened_at.expect("Bass Burst must resume and fire after immobilization ends");
+    assert!(open_t > 29, "counter window must be delayed past t=29 while immobilized (got t={open_t})");
+    assert_eq!(dur, 20);
+    assert!(exit_t.unwrap() > 112, "exit must be delayed by the immobilization wait");
+    assert!(b.objects.get(p1).hp < hp_before, "delayed Bass Burst must still complete and hit");
+}
+
+#[test]
+fn thunderman_mid_volley_blindness_draws_random_targets_per_bolt() {
+    use saito_battle::collision::{f1, timer};
+
+    // Run two identical battles where ThunderMan starts his 3-bolt volley; in the second,
+    // inflict Blind right after bolt 1 (t=40) without flinching.
+    let run = |blind_after_bolt1: bool| -> (Vec<(u8, u8)>, u32) {
+        let mut b = placed_operator_battle("thunderman", 2, 2, 5, 2);
+        let p0 = b.player(0).unwrap();
+        let c0 = b.objects.get(p0).collision.unwrap();
+        b.collision.get_mut(c0).f1 |= f1::IMMOBILIZED;
+        b.collision.get_mut(c0).status_timers[timer::IMMOBILIZE] = 300;
+        let (_, action_name) = run_until_operator_action(&mut b, keys::R, 140);
+        assert_eq!(action_name, "operator/thunder/action");
+
+        let mut bolts = Vec::new();
+        for t in 1..=105 {
+            if blind_after_bolt1 && t == 40 {
+                b.collision.get_mut(c0).f1 |= f1::BLIND;
+                b.collision.get_mut(c0).status_timers[timer::BLIND] = 120;
+            }
+            step(&mut b, 0, 0);
+            if matches!(t, 39 | 69 | 99) {
+                // Capture newly spawned thunman/thunder bolt panel.
+                let spawned = b.objects.in_order()
+                    .filter(|&r| b.local_kind_key(r) == "thunman/thunder")
+                    .last()
+                    .map(|r| {
+                        let o = b.objects.get(r);
+                        (o.panel.x, o.panel.y)
+                    })
+                    .expect("bolt must spawn on t=39/69/99");
+                bolts.push(spawned);
+            }
+        }
+        (bolts, b.rng.state)
+    };
+
+    let (clear_bolts, clear_rng) = run(false);
+    let (blind_bolts, blind_rng) = run(true);
+    assert_eq!(clear_bolts, [(5, 2), (5, 2), (5, 2)], "unimpaired bolts all target enemy (5,2)");
+    assert_eq!(blind_bolts[0], (5, 2), "bolt 1 before blindness still targets (5,2)");
+    assert_ne!(blind_rng, clear_rng, "blind bolts 2 & 3 must consume 2 RNG draws each (BR4J 0x080BB812..0x080BB826)");
+    assert!(
+        blind_bolts[1..] != [(5, 2), (5, 2)],
+        "blind bolts 2 & 3 must use random (1..=6, 1..=3) panels rather than tracking (5,2)"
+    );
+}
+
+#[test]
+fn metalman_fist_holds_moving_flag_throughout_action_and_captures_strike_column() {
+    use saito_battle::{collision::f1, kinds::player::NaviAction};
+
+    let mut b = placed_operator_battle("metalman", 3, 2, 4, 2);
+    let p0 = b.player(0).unwrap();
+    let p1 = b.player(1).unwrap();
+    let a0 = b.player_actor(0).unwrap();
+    let c0 = b.objects.get(p0).collision.unwrap();
+    let hp_before = b.objects.get(p1).hp;
+
+    let (_, action_name) = run_until_operator_action(&mut b, keys::L, 200);
+    assert_eq!(action_name, "operator/fist/action");
+    assert_ne!(b.collision.get(c0).f1 & f1::MOVING, 0, "Metal Fist sets MOVING on t=0 (BR4J 0x080BD354)");
+
+    let mut dropped_early = false;
+    let mut exit_t = None;
+    for t in 1..=115 {
+        step(&mut b, 0, 0);
+        if exit_t.is_none() && !matches!(b.actors.get(a0).navi_action, NaviAction::Content(_)) {
+            exit_t = Some(t);
+            assert_eq!(b.collision.get(c0).f1 & f1::MOVING, 0, "Metal Fist clears MOVING on exit (BR4J 0x080BD4F2)");
+            break;
+        }
+        if t < 109 && b.collision.get(c0).f1 & f1::MOVING == 0 {
+            dropped_early = true;
+        }
+    }
+    assert!(!dropped_early, "Metal Fist must hold MOVING through the entire action so gusts cannot displace him");
+    assert_eq!(exit_t, Some(109));
+    assert!(b.objects.get(p1).hp < hp_before, "Metal Fist must strike the captured panel (4,2)");
 }

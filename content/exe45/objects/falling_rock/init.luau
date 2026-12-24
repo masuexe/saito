@@ -11,6 +11,7 @@ local falling = require("@exelib/rock/falling")
 local falling_chip = require("@exelib/rock/falling_chip")
 local rock = require("../lib/rock")
 local sparks = require("../lib/sparks")
+local warning = require("../navis/warning")
 
 local falling_rock = {}
 
@@ -51,6 +52,8 @@ function falling_rock.make(id: string): FallingRock
         o.element = element
         o:set_damage_word(damage)
         o.alliance = owner.alliance
+        -- BR4J 0x08097F76: in Real Operation (flag 0x1E30 clear), register a 64-tick AI warning.
+        warning.panel(o, x, y, 0x40)
         return o
     end
 

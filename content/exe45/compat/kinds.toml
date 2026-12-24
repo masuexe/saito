@@ -549,3 +549,6 @@
 "operator/ice-pillar" = { pool = "attack", index = 0xB0 }
 "operator/junk-trash" = { pool = "attack", index = 0x96 }
 "operator/scope-mark" = { pool = "effect", index = 0x31 }
+"operator/star-sparkles" = { pool = "effect", index = 0x17 }
+"operator/shuriken" = { pool = "attack", index = 0x5C }
+"operator/machine-round" = { pool = "attack", index = 0xB6 }

@@ -23,7 +23,8 @@ end
 local aqua = marker("operator/aqua-warning", 20)
 local marked = marker("operator/panel-warning", 0)
 
--- Region 1 is a single panel, 4 a vertical three-panel strip, F a 3x3.
+-- Region 1 is a single panel, 4 a vertical three-panel strip, 6 three ahead,
+-- 8 the forward row, F a 3x3.
 local function panel(me: Object, x: number, y: number, ticks: number, region: number?)
     if x < 1 or x > 6 or not field.valid(x, y) then return end
     local px, py = field.center(x, y)
@@ -47,7 +48,10 @@ local function warned(x: number, y: number, ignore_side: number?): boolean
         if w.alliance ~= ignore_side then
             local region = w.timer2
             local dx, dy = math.abs(w.panel_x - x), math.abs(w.panel_y - y)
-            if region == 8 then
+            if region == 6 then
+                local ahead = (x - w.panel_x) * (1 - 2 * w.alliance)
+                if dy == 0 and ahead >= 0 and ahead <= 2 then return true end
+            elseif region == 8 then
                 if dy == 0 and (x - w.panel_x) * (1 - 2 * w.alliance) >= 0 then return true end
             elseif dx <= (if region == 0xF then 1 else 0) and dy <= (if region == 1 then 0 else 1) then
                 return true

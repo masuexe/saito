@@ -23,7 +23,7 @@ local roster: { [string]: {
     },
     gutsman = {
         index = 2, element = "null", initial = 200, limit = 1300, buster_ups = 4, icons = { -8, -59 },
-        charge = skill("hammer", 100, 15, 10, 50), shield = skill("machine", 0, 1, 5),
+        charge = skill("hammer", 100, 15, 10, 50), shield = skill("machine", 0, 1, 2),
     },
     windman = {
         index = 3, element = "null", initial = 100, limit = 1000, buster_ups = 2, icons = { -12, -84 },

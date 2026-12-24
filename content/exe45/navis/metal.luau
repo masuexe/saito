@@ -1,12 +1,15 @@
 --!strict
--- BR4J attack 8F (080A5C2A). The middle path is straight. From an outer
--- row the blade crosses the far column and returns along the other edge.
+-- BR4J attack 8F (080A5C2A). Spawns 26 px in front of MetalMan (080A5C92 -> 080A1032).
+-- The middle path is straight. From an outer row the blade crosses to the far
+-- column, snaps within `speed` of each waypoint (080A5D92..080A5DC8), crosses
+-- vertically to the opposite edge, and returns along that edge.
 local collision = require("../rules/collision")
 local sparks = require("../lib/sparks")
 local metal = {}
 local blade = asset.sprite("metal-blade")
 local press = asset.sprite("junk-press")
 local speed = 0x4_0000
+local spawn_offset = 0x1A_0000
 
 local function finish(me: Object)
     me.visible = false
@@ -26,18 +29,36 @@ local function fly(me: Object)
     local d = me.facing
     local row = me.action
     local far = if d == 1 then 6 else 1
-    local x = field.center(far, row)
-    local _, y = field.center(far, 4 - row)
-    if me.timer2 == 0 and row ~= 2 and p.x == x then
+    local nx, ny = p.x, p.y
+    -- BR4J 080A5D0C / 080A5D78: even states (0, 2, 4) are waypoint setup ticks
+    -- (`[r5+9] == 0`) that select the next segment without advancing position;
+    -- odd states (1, 3, 5) advance at `speed` and snap within `speed` (080A5D92..080A5DC8).
+    if me.timer2 == 0 then
         me.timer2 = 1
-    elseif me.timer2 == 1 and p.y == y then
-        me.timer2 = 2
-    end
-    if me.timer2 == 1 then
-        me.pos = Vec3.new(p.x, p.y + (2 - row) * speed, p.z)
+    elseif me.timer2 == 1 then
+        nx = p.x + d * speed
+        if row ~= 2 then
+            local tx, ty = field.center(far, row)
+            if math.abs(tx - nx) <= speed and math.abs(ty - ny) <= speed then
+                nx, ny = tx, ty
+                me.timer2 = 2
+            end
+        end
+    elseif me.timer2 == 2 then
+        me.timer2 = 3
+    elseif me.timer2 == 3 then
+        ny = p.y + (2 - row) * speed
+        local tx, ty = field.center(far, 4 - row)
+        if math.abs(tx - nx) <= speed and math.abs(ty - ny) <= speed then
+            nx, ny = tx, ty
+            me.timer2 = 4
+        end
+    elseif me.timer2 == 4 then
+        me.timer2 = 5
     else
-        me.pos = Vec3.new(p.x + (if me.timer2 == 2 then -d else d) * speed, p.y, p.z)
+        nx = p.x - d * speed
     end
+    me.pos = Vec3.new(nx, ny, p.z)
     me:set_panel_from_coordinates()
     if not field.valid(me.panel_x, me.panel_y) then
         finish(me)
@@ -64,15 +85,17 @@ local disc = new.kind {
         if me.lifecycle == "init" then
             load(me, blade)
             me.action, me.timer2 = me.panel_y, 0
-            me.pos = Vec3.new(me.pos.x, me.pos.y, 0x10_0000)
             if not me:create_collision() then
                 me:free()
                 return
             end
-            -- BR4J Attack 8F (0x080A5C6E..0x080A5C7A): collision 7/5 (slash / hits_navis), mod 3, spark 6 (heavy).
+            -- BR4J Attack 8F (0x080A5C6E..0x080A5C7E): register collision on owner's panel
+            -- BEFORE applying the +26 px visual offset (0x080A5C92..0x080A5C96 -> 0x080A1032).
+            -- The first update (0x080A5CDA..0x080A5CDE) transfers collision to owner.panel_x + facing.
             me:setup_collision(collision.slash, collision.hits_navis, 3)
             me.collision:set_hit_effect(sparks.heavy)
             me.collision:present()
+            me.pos = Vec3.new(me.pos.x + me.facing * spawn_offset, me.pos.y, 0x10_0000)
         elseif me.lifecycle == "update" then
             fly(me)
         else
