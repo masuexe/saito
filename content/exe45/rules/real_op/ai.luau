@@ -8,6 +8,7 @@
 
 local warning = require("../../navis/warning")
 local jump = require("../../navis/jump")
+local skills = require("../../navis/skills")
 local panels = require("@exelib/auto_battle/panels")
 local place = require("../auto_battle/place")
 
@@ -21,6 +22,7 @@ local ai = {}
 
 -- BR4J `0x080B8A26`: after 5 failed chip positioning cycles, force-fire on the next idle tick.
 local MAX_PLACE_RETRIES = 5
+local GAUGE_MAX = 0x4000
 
 -- BR4J panel threat / body bitmasks (`0x080255E0`, `0x08025620`, `0x080271A0`).
 local ENEMY_ATTACK: { [number]: number } = { [0] = 0x50000000, [1] = 0xA0000000 }
@@ -30,6 +32,14 @@ local PANEL_LAVA_FLAG = 0x1000
 local ELEMENT_FIRE = 1
 
 local OFFSETS_VERTICAL: { { number } } = { { 0, -1 }, { 0, 1 } }
+-- BR4J `0x08025988`: weighted orthogonal neighbor offsets for Blind/Confused movement
+-- (`{ dx_facing, dy, weight }`: Up=6, Down=6, Forward=2, Backward=2).
+local IMPAIRED_STEP_WEIGHTS: { { number } } = {
+    { 0, -1, 6 },
+    { 0, 1, 6 },
+    { 1, 0, 2 },
+    { -1, 0, 2 },
+}
 
 -- BR4J `AIData + 0x44` Controller-3 request bits (shared with `real_op/init.luau`).
 local REQ_LR_CANCEL = 0x0C -- REQ_CANCEL_R (0x04) | REQ_CANCEL_L (0x08)
@@ -37,6 +47,7 @@ local REQ_LR_ALL = 0x2F    -- 0x0003E000 (all L/R activate, cancel, and snap bit
 local SOUND_CURSOR = asset.sound("custom-cursor")
 
 export type State = {
+    pa_mode: boolean,
     stance: number,
     pending_req: number,
     charge_armed: boolean,
@@ -47,6 +58,10 @@ export type State = {
     burst_mode: number,
     attack_phase: number,
     sword_sub: number,
+    impaired_sub: number,
+    impaired_wait: number,
+    impaired_chip_phase: number,
+    normal_chip_active: boolean,
     prev_behaviour: number,
     prev_target: Object?,
     distance: number,
@@ -105,6 +120,7 @@ local function fire_hand_chip(_side: number, navi: Object, s: State): "chip" | "
     end
     navi:set_request("chip", true)
     if navi:use_chip() then
+        s.normal_chip_active = false
         return "chip"
     end
     -- Never advance/discard the hand if `use_chip` declined; retry on the next idle tick.
@@ -310,8 +326,132 @@ local function run_default_ai(navi: Object, target: Object, distance: number, s:
     end
 end
 
+-- BR4J `0x08025908`: pick a weighted random walkable orthogonal neighbor for
+-- Blind/Confused behaviour 7 (`0x080B8864`). Uses `gPanelTestWords` alone (no
+-- lava, enemy-attack, or warning filtering).
+local function weighted_random_adjacent(navi: Object): (number, number)
+    if not navi:can_move() then
+        return 0, 0
+    end
+    local dir = panels.enemy_direction(navi)
+    local req, forbid = panels.step_condition(navi)
+    local cx, cy = navi.panel_x, navi.panel_y
+    local cand_x: { number } = {}
+    local cand_y: { number } = {}
+    for _, entry in IMPAIRED_STEP_WEIGHTS do
+        local nx = cx + entry[1] * dir
+        local ny = cy + entry[2]
+        if field.valid(nx, ny) and field.check(nx, ny, req, forbid) then
+            for _ = 1, entry[3] do
+                cand_x[#cand_x + 1] = nx
+                cand_y[#cand_y + 1] = ny
+            end
+        end
+    end
+    local n = #cand_x
+    if n == 0 then
+        return 0, 0
+    end
+    local pick = (battle.rng_positive() % n) + 1
+    return cand_x[pick], cand_y[pick]
+end
+
+local function add_gauge(side: number, delta: number)
+    local g = battle.side_gauge(side) + delta
+    if g < 0 then
+        g = 0
+    elseif g > GAUGE_MAX then
+        g = GAUGE_MAX
+    end
+    battle.set_side_gauge(side, g)
+end
+
+-- BR4J `0x080B8894` (Behaviour 7/8 sub-states 0, 4, 8, 12): Blind/Confused
+-- random orthogonal wandering + 25% chance to fire buster (`0x080237BC`).
+local function step_impaired_idle(side: number, navi: Object, s: State)
+    if s.impaired_sub == 4 then
+        s.impaired_sub = 0
+        -- BR4J `0x080237BC`: restore live Rapid from `NaviStatsSource +6` (0 in native EXE4.5),
+        -- then fire buster (`0x08023CE8` for MetalMan, `0x08023936` for others) and add gauge.
+        battle.navi(side).rapid = rules.setup_of(side).buster_rapid
+        local spec = skills.command(side, "buster")
+        if skills.fire(navi, spec) then
+            add_gauge(side, spec.gain)
+        end
+        return
+    elseif s.impaired_sub == 8 or s.impaired_sub == 12 then
+        if s.impaired_wait > 0 then
+            s.impaired_wait -= 1
+            if s.impaired_wait > 0 then
+                return
+            end
+        end
+        s.impaired_sub = if s.impaired_sub == 12 then 4 else 0
+        return
+    end
+
+    -- Sub-state 0 (`0x080B88A4`): weighted orthogonal step, then 4/16 chance -> sub 12 (buster),
+    -- 12/16 chance -> sub 8 (step again), pausing `1 + (rng & 7)` idle ticks.
+    local tx, ty = weighted_random_adjacent(navi)
+    if tx == 0 then
+        return
+    end
+    local roll = bit32.band(bit32.rshift(battle.rng_positive(), 7), 0xF)
+    s.impaired_sub = if roll < 4 then 12 else 8
+    jump.start(navi, tx, ty, 0)
+    s.impaired_wait = 1 + bit32.band(battle.rng_positive(), 7)
+end
+
+-- BR4J `0x080B8908` (`op-state +0xA == 8`): Blind/Confused chip use.
+-- Moves once to a random own panel (`ChipUseFallbackCell` 0x0800FF70), pauses
+-- `max(1, rng & 7)` idle ticks (`0x080B895E` `sub #1; bgt`), then fires the
+-- confirmed head chip blindly without aiming or checking `real_op_direct`.
+local function step_impaired_chip(side: number, navi: Object, s: State): "chip" | "nothing"
+    if s.impaired_chip_phase == 1 then
+        if navi:next_chip() == nil or not navi:chips_enabled() or navi:status("sliding") then
+            s.impaired_chip_phase = 0
+            s.impaired_wait = 0
+            return "nothing"
+        end
+        local tx, ty = panels.random_own(navi)
+        if tx ~= 0 then
+            jump.start(navi, tx, ty, 0)
+            local pause = bit32.band(battle.rng_positive(), 7)
+            s.impaired_wait = math.max(1, pause)
+            s.impaired_chip_phase = 4
+        else
+            s.impaired_chip_phase = 8
+        end
+        return "nothing"
+    elseif s.impaired_chip_phase == 4 then
+        if s.impaired_wait > 0 then
+            s.impaired_wait -= 1
+            if s.impaired_wait > 0 then
+                return "nothing"
+            end
+        end
+        s.impaired_chip_phase = 8
+        return "nothing"
+    end
+    s.impaired_chip_phase = 0
+    s.impaired_wait = 0
+    local next_chip = navi:next_chip()
+    if next_chip == nil then
+        return "nothing"
+    end
+    -- `+0xA == 8` skips `DispatchChipUse`, so clamp any stale `sword_pick` left by a
+    -- previous VarSwrd/NeoVari into the current chip's valid swings range (falling back
+    -- to plain Sword `#swings - 1` rather than indexing past `spec.picks`).
+    local ab = (next_chip :: any).auto_battle
+    local swings: { string }? = if ab ~= nil and ab.class == "sword_swing" then ab.swings else nil
+    if swings ~= nil and #swings > 0 and s.sword_pick >= #swings then
+        s.sword_pick = #swings - 1
+    end
+    return fire_hand_chip(side, navi, s)
+end
+
 -- BR4J `0x08024FF4` (`GetController3BehaviourIndex`): maps current state to 0..=10.
-local function behaviour_index(navi: Object, mode: Chip?, mark_ticks: number, stance: number): number
+local function behaviour_index(navi: Object, mode: Chip?, mark_ticks: number, pa_mode: boolean, stance: number): number
     if mode ~= nil then
         if mode == chips.cannonmode then return 3
         elseif mode == chips.ballmode then return 4
@@ -325,6 +465,9 @@ local function behaviour_index(navi: Object, mode: Chip?, mark_ticks: number, st
     if navi:status("blind") or navi:status("confused") then
         return 7
     end
+    if pa_mode then
+        return 9
+    end
     if stance == 1 then
         return 2
     elseif stance == 2 then
@@ -333,51 +476,176 @@ local function behaviour_index(navi: Object, mode: Chip?, mark_ticks: number, st
     return 1
 end
 
+-- Normal Controller-3 chip positioning and execution (`op-state +0xA == 4`, `0x080B8990`).
+local function run_normal_chip_use(side: number, navi: Object, s: State, op: typeof(operation.of(0)), chip: Chip): "chip" | "nothing"
+    if s.attack_phase == 16 then
+        clear_place_state(s)
+    end
+    attack.clear_charge(navi)
+    s.charge_armed = false
+    if s.auto_charge_held then
+        s.stance = 0
+        s.auto_charge_held = false
+        s.auto_charge_cooldown = 0
+        s.pending_req = bit32.band(s.pending_req, bit32.bnot(REQ_LR_ALL))
+        s.attack_stuck = 0
+    end
+    operation.reset_marking_sub(op)
+    s.attack_phase = 0
+    s.sword_sub = 0
+    if not navi:chips_enabled() then
+        return "nothing"
+    end
+    s.normal_chip_active = true
+    if s.place_chip ~= chip then
+        s.place_busy = false
+        s.place_ready = false
+        s.place_chip = chip
+        s.place_target = nil
+        s.place_retries = 0
+    end
+    -- BR4J 0x080B89D6 branches straight to the hand read for bit 7.
+    if (chip :: any).real_op_direct then
+        return fire_hand_chip(side, navi, s)
+    end
+    s.distance = tactics_of(side, s)
+    local ab = (chip :: any).auto_battle
+    local target = enemy_target(side, s)
+    if ab ~= nil and target ~= nil then
+        -- BR4J `0x080B8A26` -> `0x080B8A3A`: after 5 failed positioning cycles, fire on the
+        -- *next* idle tick (after any fallback wander move has finished), never on the same tick.
+        if s.place_retries >= MAX_PLACE_RETRIES then
+            return fire_hand_chip(side, navi, s)
+        end
+        if s.place_busy and s.place_target ~= nil and s.place_target ~= target then
+            s.place_busy = false
+            s.place_ready = false
+            s.place_target = nil
+            s.place_retries = 0
+        end
+        if not s.place_busy or s.place_target == nil then
+            place.start(s :: any, chip, target)
+        end
+        if place.step(navi, s :: any) then
+            return "nothing"
+        end
+        if s.place_ready then
+            if navi:status("moving") then
+                return "nothing"
+            end
+            return fire_hand_chip(side, navi, s)
+        end
+        s.place_retries += 1
+        return "nothing"
+    end
+    -- Program Advance or chip without auto_battle metadata: step 1 panel toward enemy row, then fire.
+    if target ~= nil and navi.panel_y ~= target.panel_y and s.place_retries < 2 then
+        s.place_retries += 1
+        if step_toward(navi, s, navi.panel_x, target.panel_y) then
+            return "nothing"
+        end
+    end
+    return fire_hand_chip(side, navi, s)
+end
+
 -- Idle controller hook (`hooks.controller`): drives the operator automatically.
-function ai.controller(side: number, navi: Object, s: State): "nothing" | "chip" | "buster" | "moved"
-    -- 1. Execute queued Battle Chips in hand (highest priority; preserves R/L stance per BR4J 0x08028100).
+function ai.controller(side: number, navi: Object, s: State, tick_pa: () -> ()): "nothing" | "chip" | "buster" | "moved"
+    -- 0. BR4J `Controller3Idle` (0x080B87E0): `+0xA == 8` (Blind/Confused chip use)
+    --    runs before the `+0xA == 0` behaviour dispatcher.
+    if s.impaired_chip_phase ~= 0 then
+        return step_impaired_chip(side, navi, s)
+    end
+
     local chip = navi:next_chip()
     local op = operation.of(side)
     local mode = op.mode
+
+    -- Continue already-started normal chip use (`+0xA == 4`, including the post-5th-retry
+    -- force-fire tick where `place_busy` is already false) even if Blind/Confused or PA
+    -- was triggered mid-sequence. ProtoMan State 16 never sets `normal_chip_active`.
+    if s.normal_chip_active then
+        if chip == nil then
+            s.normal_chip_active = false
+        else
+            return run_normal_chip_use(side, navi, s, op, chip)
+        end
+    end
+
+    -- 1. BR4J `0x080B8804`: resolve behaviour index (`0x08024FF4`) and reset sub-state,
+    --    timers, and charge whenever behaviour changes (`0x080B880C`).
+    local beh = behaviour_index(navi, mode, op.mark_ticks, s.pa_mode, s.stance)
+    local has_override_chip = chip ~= nil and (beh == 0 or beh == 1 or beh == 2 or beh == 10 or (mode ~= nil and chip ~= mode))
+    if not has_override_chip and beh ~= s.prev_behaviour then
+        if s.attack_phase == 16 then
+            clear_place_state(s)
+        end
+        s.prev_behaviour = beh
+        s.attack_phase = 0
+        s.sword_sub = 0
+        s.impaired_sub = 0
+        s.impaired_wait = 0
+        s.ai_wait = 0
+        if mode ~= chips.finalgun then
+            attack.clear_charge(navi)
+        end
+    end
+
+    -- 2. Operated modes (behaviours 3..=6: CannonMode, BallMode, SwordMode, FinalGun).
     if mode ~= nil then
         if chip == nil or chip == mode then
-            local beh = behaviour_index(navi, mode, op.mark_ticks, s.stance)
-            if beh ~= s.prev_behaviour then
-                s.prev_behaviour = beh
-                s.attack_phase = 0
-                s.sword_sub = 0
-                s.ai_wait = 0
-                if mode ~= chips.finalgun then
-                    attack.clear_charge(navi)
-                end
-            end
             local _, target = tactics_of(side, s)
             operated_mode.run(side, navi, target, mode, attack.clear_charge)
             return "nothing"
         end
         operation.cancel(op)
+        return run_normal_chip_use(side, navi, s, op, chip)
     end
-    -- BR4J 0x080B880C: reset sub-state, wait timer, and charge when Controller-3 behaviour
-    -- changes (when not actively running `Controller3ChipUse` for a hand chip).
-    if chip == nil then
-        local beh = behaviour_index(navi, op.mode, op.mark_ticks, s.stance)
-        if beh ~= s.prev_behaviour then
-            if s.attack_phase == 16 then
-                clear_place_state(s)
-            end
-            s.prev_behaviour = beh
-            s.attack_phase = 0
-            s.sword_sub = 0
-            s.ai_wait = 0
-            attack.clear_charge(navi)
+
+    -- 3. Marking (behaviour 0: BR4J `0x080B8570`).
+    if beh == 0 then
+        if chip ~= nil then
+            return run_normal_chip_use(side, navi, s, op, chip)
         end
+        attack.clear_charge(navi)
+        marking.step(side, navi, op, operated_mode.command_pause)
+        return "nothing"
     end
-    -- BR4J 0x080280BA: inside `Controller3AttackAI` (behaviour 2 or 10), check
-    -- pending L/R cancel bits (`0x00030000`) before arming charge or dispatching chips.
-    if mode == nil and op.mark_ticks == 0 and s.stance ~= 0
-        and not navi:status("blind") and not navi:status("confused")
-        and bit32.btest(s.pending_req, REQ_LR_CANCEL)
-    then
+
+    -- 4. Blind / Confused (behaviour 7: BR4J `0x080B8864`).
+    --    Preempts PA mode (9), R/L stances (2/10), and Default AI (1).
+    if beh == 7 then
+        if s.attack_phase ~= 16 then
+            clear_place_state(s)
+        end
+        -- BR4J `0x080B8866`: if a confirmed hand chip is ready (`0x08024806`),
+        -- enter `+0xA = 8` (`0x080B8908`), reset charge, and return for this tick.
+        if chip ~= nil and navi:chips_enabled() and not navi:status("sliding") then
+            s.impaired_chip_phase = 1
+            s.impaired_sub = 0
+            attack.clear_charge(navi)
+            s.charge_armed = false
+            if s.auto_charge_held then
+                s.stance = 0
+                s.auto_charge_held = false
+                s.auto_charge_cooldown = 0
+                s.pending_req = bit32.band(s.pending_req, bit32.bnot(REQ_LR_ALL))
+                s.attack_stuck = 0
+            end
+            return "nothing"
+        end
+        step_impaired_idle(side, navi, s)
+        return "nothing"
+    end
+
+    -- 5. PA input mode (behaviour 9: BR4J `0x08028650`).
+    if beh == 9 then
+        tick_pa()
+        return "nothing"
+    end
+
+    -- 6. BR4J `0x080280BA`: inside `Controller3AttackAI` (behaviour 2 or 10), check
+    --    pending L/R cancel bits (`0x00030000`) before arming charge or dispatching chips.
+    if (beh == 2 or beh == 10) and bit32.btest(s.pending_req, REQ_LR_CANCEL) then
         if s.attack_phase == 16 then
             clear_place_state(s)
         end
@@ -394,74 +662,10 @@ function ai.controller(side: number, navi: Object, s: State): "nothing" | "chip"
         battle.play_sound_for(side, SOUND_CURSOR)
         return "nothing"
     end
+
+    -- 7. Normal chip use (`+0xA == 4`, `Controller3ChipUse`) from behaviours 1, 2, 10.
     if chip ~= nil then
-        if s.attack_phase == 16 then
-            clear_place_state(s)
-        end
-        attack.clear_charge(navi)
-        s.charge_armed = false
-        if s.auto_charge_held then
-            s.stance = 0
-            s.auto_charge_held = false
-            s.auto_charge_cooldown = 0
-            s.pending_req = bit32.band(s.pending_req, bit32.bnot(REQ_LR_ALL))
-            s.attack_stuck = 0
-        end
-        operation.reset_marking_sub(op)
-        s.attack_phase = 0
-        s.sword_sub = 0
-        if not navi:chips_enabled() then
-            return "nothing"
-        end
-        if s.place_chip ~= chip then
-            s.place_busy = false
-            s.place_ready = false
-            s.place_chip = chip
-            s.place_target = nil
-            s.place_retries = 0
-        end
-        -- BR4J 0x080B89D6 branches straight to the hand read for bit 7.
-        if (chip :: any).real_op_direct then
-            return fire_hand_chip(side, navi, s)
-        end
-        s.distance = tactics_of(side, s)
-        local ab = (chip :: any).auto_battle
-        local target = enemy_target(side, s)
-        if ab ~= nil and target ~= nil then
-            -- BR4J `0x080B8A26` -> `0x080B8A3A`: after 5 failed positioning cycles, fire on the
-            -- *next* idle tick (after any fallback wander move has finished), never on the same tick.
-            if s.place_retries >= MAX_PLACE_RETRIES then
-                return fire_hand_chip(side, navi, s)
-            end
-            if s.place_busy and s.place_target ~= nil and s.place_target ~= target then
-                s.place_busy = false
-                s.place_ready = false
-                s.place_target = nil
-                s.place_retries = 0
-            end
-            if not s.place_busy or s.place_target == nil then
-                place.start(s :: any, chip, target)
-            end
-            if place.step(navi, s :: any) then
-                return "nothing"
-            end
-            if s.place_ready then
-                if navi:status("moving") then
-                    return "nothing"
-                end
-                return fire_hand_chip(side, navi, s)
-            end
-            s.place_retries += 1
-            return "nothing"
-        end
-        -- Program Advance or chip without auto_battle metadata: step 1 panel toward enemy row, then fire.
-        if target ~= nil and navi.panel_y ~= target.panel_y and s.place_retries < 2 then
-            s.place_retries += 1
-            if step_toward(navi, s, navi.panel_x, target.panel_y) then
-                return "nothing"
-            end
-        end
-        return fire_hand_chip(side, navi, s)
+        return run_normal_chip_use(side, navi, s, op, chip)
     end
 
     -- Clear any stale chip placement state once hand is empty (unless ProtoMan State 16 owns it).
@@ -469,17 +673,8 @@ function ai.controller(side: number, navi: Object, s: State): "nothing" | "chip"
         clear_place_state(s)
     end
 
-    -- 2. Marking (BR4J 0x08024FF4 behaviour 0): takes priority over PA mode and R/L stance.
-    if op.mark_ticks > 0 then
-        attack.clear_charge(navi)
-        marking.step(side, navi, op, operated_mode.command_pause)
-        return "nothing"
-    end
-
-    -- 3. Active R/L attack stance (`0x080280A8` / `0x08028254`).
-    -- BR4J 0x08024FF4: Blind/Confused (behaviour 7) preempts L/R stances (behaviours 2 and 10).
-    local status_impaired = navi:status("blind") or navi:status("confused")
-    local action = if status_impaired then nil else attack.binding(side, s.stance)
+    -- 8. Active R/L attack stance (behaviours 2 and 10: BR4J `0x080280A8` / `0x08028254`).
+    local action = attack.binding(side, s.stance)
     if action ~= nil then
         local dist, enemy = tactics_of(side, s)
         attack.step(side, navi, dist, enemy, action, s, NAV)
@@ -495,7 +690,7 @@ function ai.controller(side: number, navi: Object, s: State): "nothing" | "chip"
         return "nothing"
     end
 
-    -- 4. Neutral Controller-3 movement (`0x08027F6C`): 1-panel formation & threat avoidance.
+    -- 9. Neutral Controller-3 movement (`0x08027F6C`): 1-panel formation & threat avoidance.
     s.attack_phase = 0
     s.sword_sub = 0
     local dist, enemy = tactics_of(side, s)

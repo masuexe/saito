@@ -85,20 +85,14 @@ export type State = {
     ai_wait: number,
     attack_stuck: number,
     burst_mode: number,
-    attack_phase: number,
-    sword_sub: number,
-    prev_behaviour: number,
-    prev_target: Object?,
-    distance: number,
-    place_retries: number,
+    attack_phase: number, sword_sub: number,
+    impaired_sub: number, impaired_wait: number, impaired_chip_phase: number,
+    normal_chip_active: boolean, prev_behaviour: number, prev_target: Object?,
+    distance: number, place_retries: number,
     -- Shared with `rules/auto_battle/place.luau`.
-    place_step: number,
-    place_busy: boolean,
-    place_ready: boolean,
-    place_chip: Chip?,
-    place_target: Object?,
-    next_target: number,
-    sword_pick: number,
+    place_step: number, place_busy: boolean, place_ready: boolean,
+    place_chip: Chip?, place_target: Object?,
+    next_target: number, sword_pick: number,
     junk_delay: number, junk_last: number, junk_prev: number, junk_oldest: number,
 }
 
@@ -121,19 +115,13 @@ real_op.state = {
     ai_wait = "u16",
     attack_stuck = "u8",
     burst_mode = "u8",
-    attack_phase = "u8",
-    sword_sub = "u8",
-    prev_behaviour = "u8",
-    prev_target = "object",
-    distance = "u8",
-    place_retries = "u8",
-    place_step = "u8",
-    place_busy = "bool",
-    place_ready = "bool",
-    place_chip = "chip",
-    place_target = "object",
-    next_target = "u8",
-    sword_pick = "u8",
+    attack_phase = "u8", sword_sub = "u8",
+    impaired_sub = "u8", impaired_wait = "u16", impaired_chip_phase = "u8",
+    normal_chip_active = "bool", prev_behaviour = "u8", prev_target = "object",
+    distance = "u8", place_retries = "u8",
+    place_step = "u8", place_busy = "bool", place_ready = "bool",
+    place_chip = "chip", place_target = "object",
+    next_target = "u8", sword_pick = "u8",
     junk_delay = "u8", junk_last = "u8", junk_prev = "u8", junk_oldest = "u8",
 } :: StateSchema
 
@@ -428,6 +416,10 @@ function real_op.round_start(side: number)
     s.burst_mode = 0
     s.attack_phase = 0
     s.sword_sub = 0
+    s.impaired_sub = 0
+    s.impaired_wait = 0
+    s.impaired_chip_phase = 0
+    s.normal_chip_active = false
     s.prev_behaviour = 1
     s.prev_target = nil
     s.distance = DEFAULT_DISTANCE
@@ -463,6 +455,7 @@ function real_op.interrupted(navi: Object)
     s.auto_charge_cooldown = 0
     s.auto_charge_held = false
     -- BR4J 0x08024D34 -> 0x080284BC (clears 0x0003E000) & 0x08024D38 -> 0x08028664 (clears 0x00000100).
+    -- Leaves op-state +0xA (`impaired_chip_phase`) and +0xC (`impaired_sub`) intact.
     s.pending_req = 0
     s.attack_phase = 0
     s.sword_sub = 0
@@ -499,6 +492,10 @@ local function freeze_side(side: number, s: State)
     s.auto_charge_held = false
     s.attack_phase = 0
     s.sword_sub = 0
+    s.impaired_sub = 0
+    s.impaired_wait = 0
+    s.impaired_chip_phase = 0
+    s.normal_chip_active = false
     s.attack_stuck = 0
     s.prev_target = nil
     s.place_busy = false
@@ -774,11 +771,7 @@ function real_op.controller(side: number, navi: Object): "nothing" | "chip" | "b
     if navi:request("anti_damage_triggered") or navi:request("anti_sword_triggered") or navi:request("guard") then
         return finish_idle("nothing")
     end
-    local op = operation.of(side)
-    -- BR4J 0x08024FF4: operated modes (+0xB != 0xFF) and Marking (+0x16 != 0)
-    -- take priority over PA input behaviour 9 (0x08028650).
-    if s.pa_mode and op.mode == nil and op.mark_ticks == 0 then
-        s.prev_behaviour = 9
+    local out = ai.controller(side, navi, s :: any, function()
         s.pa_ticks -= 1
         if s.pa_ticks == 0 then
             if #s.pa_slots > 0 then
@@ -786,9 +779,7 @@ function real_op.controller(side: number, navi: Object): "nothing" | "chip" | "b
             end
             clear_pa(s)
         end
-        return finish_idle("nothing")
-    end
-    local out = ai.controller(side, navi, s :: any)
+    end)
     return finish_idle(out)
 end
 

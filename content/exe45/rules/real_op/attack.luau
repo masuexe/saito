@@ -42,6 +42,7 @@ local REQ_SNAP_AIM = 0x20 -- 0x00008000 (initial CannonAim snap on R/L activatio
 local REQ_LR_ALL = 0x2F   -- 0x0003E000 (all L/R activate, cancel, and snap bits)
 
 export type State = {
+    pa_mode: boolean,
     stance: number,
     pending_req: number,
     charge_armed: boolean,
@@ -52,6 +53,10 @@ export type State = {
     burst_mode: number,
     attack_phase: number,
     sword_sub: number,
+    impaired_sub: number,
+    impaired_wait: number,
+    impaired_chip_phase: number,
+    normal_chip_active: boolean,
     prev_behaviour: number,
     prev_target: Object?,
     distance: number,
@@ -191,6 +196,10 @@ local function fire(side: number, navi: Object, s: State, action: string, commit
     if not committed and navi.charge_counter < spec.ticks then
         return
     end
+    -- BR4J `0x080237F4` (`RunController3Attack`): sets live Rapid (`NaviStats +6`) to 4
+    -- before executing any L/R command (unlike Blind/Confused buster `0x080237BC`, which
+    -- restores Rapid from `NaviStatsSource +6`).
+    battle.navi(side).rapid = 4
     if skills.fire(navi, spec) then
         add_gauge(side, spec.gain)
     end
