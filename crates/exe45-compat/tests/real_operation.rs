@@ -5317,8 +5317,9 @@ fn auto_charge_respects_idle_charge_arm_and_d5bc_input_limits() {
         assert_eq!(b.real_op_hud[0].unwrap().stance, 1, "active stance survives AntiDmg counter");
     }
 
-    // 5. BR4J 0x08024FF4: Blind/Confused (behaviour 7) preempts zero-tick weapons (Buster) too,
-    //    so L Buster does not keep firing while blind.
+    // 5. BR4J 0x08024FF4: Blind/Confused (behaviour 7, 0x080B8864) preempts L/R stances
+    //    (behaviours 2/10), suppressing stance pulse and stance firing while preserving
+    //    `stance` so L/R resumes once Blind/Confused ends.
     {
         use saito_battle::collision::{f1, timer};
         let mut b = open_field();
@@ -5328,19 +5329,22 @@ fn auto_charge_respects_idle_charge_arm_and_d5bc_input_limits() {
         let c1 = b.objects.get(p1).collision.unwrap();
         b.collision.get_mut(c1).f1 |= f1::IMMOBILIZED;
         b.collision.get_mut(c1).status_timers[timer::IMMOBILIZE] = 200;
-        step(&mut b, keys::L, 0);
-        assert_eq!(b.real_op_hud[0].unwrap().stance, 2);
-        // Apply Blind for 60 ticks and verify MegaMan deals no buster damage while blind.
+        step(&mut b, keys::R, 0);
+        assert_eq!(b.real_op_hud[0].unwrap().stance, 1);
+        // Apply Blind for 60 ticks: behaviour 7 suppresses R Charge Shot charging & blue stance pulse,
+        // while keeping stance = 1 so R Charge resumes after Blind expires.
         b.collision.get_mut(c0).f1 |= f1::BLIND;
         b.collision.get_mut(c0).status_timers[timer::BLIND] = 60;
-        for _ in 0..20 {
+        for _ in 0..40 {
             step(&mut b, 0, 0);
+            assert_eq!(
+                b.actors.get(b.player_actor(0).unwrap()).charge_counter,
+                0,
+                "Blind behaviour 7 must suppress R stance charge accumulation"
+            );
+            assert_eq!(b.look_for(p0, 0).color_shader, 0, "Blind behaviour 7 must suppress blue stance pulse");
         }
-        let hp_during_blind = b.objects.get(p1).hp;
-        for _ in 0..30 {
-            step(&mut b, 0, 0);
-        }
-        assert_eq!(b.objects.get(p1).hp, hp_during_blind, "Blind must suppress L Buster firing");
+        assert_eq!(b.real_op_hud[0].unwrap().stance, 1, "Blind does not clear R stance");
     }
 }
 
@@ -6481,5 +6485,584 @@ fn real_op_chips_execute_instead_of_being_swallowed_while_sliding_on_ice_or_wind
         }
         assert_eq!(b.hands[0].remaining(), 0, "queued Recov10 should complete");
         assert!(b.objects.get(p0).hp >= 510, "Recov10 confirmed during WindMan gust must heal, not be swallowed (hp={})", b.objects.get(p0).hp);
+    }
+}
+
+#[test]
+fn blind_and_confused_wander_and_fire_buster_matching_br4j_behaviour_7() {
+    use saito_battle::{
+        collision::{f1, timer},
+        kinds::player::{EngineAction, NaviAction},
+    };
+
+    // 1. Standing on CannonAim (distance 3: (2,2) vs stationary (5,2)) with NO L/R stance:
+    //    Under BOTH Blind (0x2000) and Confused (0x8000), BR4J Behaviour 7 (0x080B8864)
+    //    wanders via 0x08025908 (6:6:2:2 weighted orthogonal steps) and fires buster via
+    //    0x080237BC (~25% after steps), gaining buster gauge and restoring source Rapid (0).
+    for (label, flag, timer_idx) in [
+        ("blind", f1::BLIND, timer::BLIND),
+        ("confused", f1::CONFUSED, timer::CONFUSE),
+    ] {
+        let mut b = placed_operator_battle("megaman", 2, 2, 5, 2);
+        let p0 = b.player(0).unwrap();
+        let a0 = b.player_actor(0).unwrap();
+        let c0 = b.objects.get(p0).collision.unwrap();
+        // Pre-set rapid=4 (as if an L/R attack ran earlier) to verify 0x080237BC restores rapid=0.
+        b.stats[0].rapid = 4;
+        b.collision.get_mut(c0).f1 |= flag;
+        b.collision.get_mut(c0).status_timers[timer_idx] = 360;
+
+        let mut visited = std::collections::BTreeSet::new();
+        visited.insert((b.objects.get(p0).panel.x, b.objects.get(p0).panel.y));
+        let mut buster_shots = 0u32;
+        let mut prev_buster = false;
+        let mut restored_rapid_on_shot = false;
+        let mut move_starts = 0u32;
+        let mut prev_move = false;
+
+        for _ in 0..320 {
+            step(&mut b, 0, 0);
+            visited.insert((b.objects.get(p0).panel.x, b.objects.get(p0).panel.y));
+            let act = b.actors.get(a0).navi_action;
+            let in_move = matches!(act, NaviAction::Engine(EngineAction::Move));
+            if in_move && !prev_move {
+                move_starts += 1;
+            }
+            prev_move = in_move;
+            let in_buster = matches!(
+                act,
+                NaviAction::Content(id) if b.content.defs.action(id).key.ends_with("megaman/buster/shot")
+            );
+            if in_buster && !prev_buster {
+                buster_shots += 1;
+                if b.stats[0].rapid == 0 {
+                    restored_rapid_on_shot = true;
+                }
+            }
+            prev_buster = in_buster;
+        }
+
+        assert!(
+            visited.len() >= 4 && move_starts >= 8,
+            "{label}: Behaviour 7 must wander around instead of standing still on CannonAim (visited={visited:?}, moves={move_starts})"
+        );
+        assert!(
+            buster_shots >= 2,
+            "{label}: Behaviour 7 must fire buster shots (~25% after steps), got {buster_shots}"
+        );
+        assert!(
+            restored_rapid_on_shot,
+            "{label}: BR4J 0x080237BC must restore live Rapid from NaviStatsSource +6 (0)"
+        );
+    }
+
+    // 2. MetalMan (NaviStats +0x23 == 9) fires his breaking buster (`0x08023CE8`, +0x100 gauge)
+    //    when impaired, while MegaMan gains +0x200 gauge (`0x0802397C`).
+    {
+        let mut b = placed_operator_battle("metalman", 2, 2, 5, 2);
+        let p0 = b.player(0).unwrap();
+        let a0 = b.player_actor(0).unwrap();
+        let c0 = b.objects.get(p0).collision.unwrap();
+        b.collision.get_mut(c0).f1 |= f1::CONFUSED;
+        b.collision.get_mut(c0).status_timers[timer::CONFUSE] = 360;
+        let mut saw_metal_buster = false;
+        for _ in 0..320 {
+            step(&mut b, 0, 0);
+            if let NaviAction::Content(id) = b.actors.get(a0).navi_action {
+                if b.content.defs.action(id).key.ends_with("metalman/buster/shot") {
+                    saw_metal_buster = true;
+                    break;
+                }
+            }
+        }
+        assert!(saw_metal_buster, "MetalMan impaired buster must use breaking shot (BR4J 0x08023CE8)");
+    }
+
+    // 3. Blind/Confused + Immobilized (`f1::IMMOBILIZED`): `0x08025908` calls `0x0800B5C6` and
+    //    returns (0, 0), so Behaviour 7 neither moves nor rolls/fires impaired buster.
+    {
+        let mut b = placed_operator_battle("megaman", 2, 2, 5, 2);
+        let p0 = b.player(0).unwrap();
+        let a0 = b.player_actor(0).unwrap();
+        let c0 = b.objects.get(p0).collision.unwrap();
+        b.collision.get_mut(c0).f1 |= f1::BLIND | f1::IMMOBILIZED;
+        b.collision.get_mut(c0).status_timers[timer::BLIND] = 120;
+        b.collision.get_mut(c0).status_timers[timer::IMMOBILIZE] = 120;
+        for _ in 0..100 {
+            step(&mut b, 0, 0);
+            assert_eq!(
+                (b.objects.get(p0).panel.x, b.objects.get(p0).panel.y),
+                (2, 2),
+                "Immobilized + Blind must not move"
+            );
+            assert!(
+                !matches!(b.actors.get(a0).navi_action, NaviAction::Content(_)),
+                "Immobilized + Blind must not fire impaired buster when 0x08025908 returns 0"
+            );
+        }
+    }
+
+    // 4. L/R Buster (`RunController3Attack`, BR4J 0x080237F4) sets live Rapid = 4 before firing,
+    //    whereas Blind/Confused buster (`0x080237BC`) restores Rapid = 0.
+    {
+        let mut b = open_field();
+        let p0 = b.player(0).unwrap();
+        let p1 = b.player(1).unwrap();
+        let a0 = b.player_actor(0).unwrap();
+        let c1 = b.objects.get(p1).collision.unwrap();
+        b.collision.get_mut(c1).f1 |= f1::IMMOBILIZED;
+        b.collision.get_mut(c1).status_timers[timer::IMMOBILIZE] = 400;
+        assert_eq!(b.stats[0].rapid, 0);
+        step(&mut b, keys::L, 0); // L = buster (default binding in open_field)
+        let mut saw_lr_buster = false;
+        for _ in 0..40 {
+            step(&mut b, 0, 0);
+            if let NaviAction::Content(id) = b.actors.get(a0).navi_action {
+                if b.content.defs.action(id).key.ends_with("megaman/buster/shot") {
+                    saw_lr_buster = true;
+                    break;
+                }
+            }
+        }
+        assert!(saw_lr_buster, "L Buster should fire");
+        assert_eq!(b.stats[0].rapid, 4, "L/R attack must set live Rapid to 4 (BR4J 0x080237F4)");
+        let c0 = b.objects.get(p0).collision.unwrap();
+        b.collision.get_mut(c0).f1 |= f1::BLIND;
+        b.collision.get_mut(c0).status_timers[timer::BLIND] = 360;
+        let mut restored = false;
+        for _ in 0..320 {
+            step(&mut b, 0, 0);
+            if b.stats[0].rapid == 0 {
+                restored = true;
+                break;
+            }
+        }
+        assert!(restored, "Impaired buster must restore Rapid to 0 (BR4J 0x080237BC)");
+    }
+}
+
+#[test]
+fn blind_and_confused_chip_use_warps_randomly_and_fires_blindly_matching_br4j_state_8() {
+    use saito_battle::{
+        collision::{f1, timer},
+        kinds::player::{EngineAction, NaviAction},
+    };
+
+    // 1. Queueing a Battle Chip while Blind/Confused enters BR4J `op-state +0xA == 8` (0x080B8908):
+    //    moves once to a random own panel (`ChipUseFallbackCell`), pauses `1..=7` idle ticks,
+    //    and fires blindly without aiming at the opponent's row/reach.
+    {
+        let mut b = placed_operator_battle("megaman", 2, 3, 5, 3);
+        let p0 = b.player(0).unwrap();
+        let a0 = b.player_actor(0).unwrap();
+        let c0 = b.objects.get(p0).collision.unwrap();
+        b.collision.get_mut(c0).f1 |= f1::CONFUSED;
+        b.collision.get_mut(c0).status_timers[timer::CONFUSE] = 200;
+        queue(&mut b, "cannon");
+
+        let mut moved_before_fire = false;
+        let mut fired_at = None;
+        for _ in 0..80 {
+            step(&mut b, 0, 0);
+            let act = b.actors.get(a0).navi_action;
+            if matches!(act, NaviAction::Engine(EngineAction::Move)) {
+                moved_before_fire = true;
+            }
+            if let NaviAction::Content(id) = act {
+                if b.content.defs.action(id).key.contains("cannon") {
+                    fired_at = Some((b.objects.get(p0).panel.x, b.objects.get(p0).panel.y));
+                    break;
+                }
+            }
+        }
+        assert!(
+            moved_before_fire,
+            "Even when already aligned on enemy row (2,3 vs 5,3), +0xA==8 must move to a random own panel first (0x080B893E)"
+        );
+        let pos = fired_at.expect("Cannon queued while Confused must still execute");
+        assert!(
+            pos != (2, 3),
+            "Cannon queued while Confused must fire from the random own panel (got {pos:?})"
+        );
+    }
+
+    // 2. Even a `real_op_direct` chip (Recov10) goes through `+0xA == 8` (random own panel move +
+    //    wait + fire) when queued under Blind/Confused, because 0x080B8864 never tests +0x16 bit 7.
+    {
+        let mut b = placed_operator_battle("megaman", 2, 2, 5, 2);
+        let p0 = b.player(0).unwrap();
+        let a0 = b.player_actor(0).unwrap();
+        let c0 = b.objects.get(p0).collision.unwrap();
+        b.objects.get_mut(p0).hp = 500;
+        b.collision.get_mut(c0).f1 |= f1::BLIND;
+        b.collision.get_mut(c0).status_timers[timer::BLIND] = 200;
+        queue(&mut b, "recov10");
+
+        let mut moved_before_recov = false;
+        let mut fired_recov = false;
+        for _ in 0..80 {
+            step(&mut b, 0, 0);
+            let act = b.actors.get(a0).navi_action;
+            if matches!(act, NaviAction::Engine(EngineAction::Move)) {
+                moved_before_recov = true;
+            }
+            if let NaviAction::Content(id) = act {
+                if b.content.defs.action(id).key.contains("recov") {
+                    fired_recov = true;
+                    break;
+                }
+            }
+        }
+        assert!(moved_before_recov, "real_op_direct chip queued under Blind must still run +0xA==8 random move");
+        assert!(fired_recov, "Recov10 queued under Blind must execute after the random move");
+        for _ in 0..30 {
+            step(&mut b, 0, 0);
+        }
+        assert_eq!(b.objects.get(p0).hp, 510, "Recov10 must heal 10 HP");
+    }
+
+    // 3. Once `+0xA == 8` has been entered, expiring Blind mid-wait still finishes `+0xA == 8`
+    //    and fires the queued chip cleanly.
+    {
+        let mut b = placed_operator_battle("megaman", 2, 2, 5, 3);
+        let p0 = b.player(0).unwrap();
+        let a0 = b.player_actor(0).unwrap();
+        let c0 = b.objects.get(p0).collision.unwrap();
+        b.collision.get_mut(c0).f1 |= f1::BLIND;
+        b.collision.get_mut(c0).status_timers[timer::BLIND] = 4;
+        queue(&mut b, "cannon");
+        let mut fired = false;
+        for _ in 0..60 {
+            step(&mut b, 0, 0);
+            if let NaviAction::Content(id) = b.actors.get(a0).navi_action {
+                if b.content.defs.action(id).key.contains("cannon") {
+                    fired = true;
+                    break;
+                }
+            }
+        }
+        assert!(fired, "In-flight +0xA==8 chip use must complete even after Blind wears off");
+    }
+}
+
+#[test]
+fn blind_and_confused_priority_preempts_pa_and_lr_but_yields_to_modes_and_marking() {
+    use saito_battle::{
+        collision::{f1, timer},
+        kinds::player::{EngineAction, NaviAction},
+    };
+
+    // 1. BR4J 0x08024FF4: Blind/Confused (behaviour 7) preempts PA input mode (behaviour 9):
+    //    `pa_mode` stays active (gold pulse keeps running via 0x0801113A), `pa_ticks` pauses
+    //    while Blind/Confused runs, the Navi wanders/shoots under Behaviour 7, and PA timeout
+    //    resumes only after Blind/Confused ends.
+    {
+        let mut b = placed_operator_battle("megaman", 2, 2, 5, 2);
+        let p0 = b.player(0).unwrap();
+        let a0 = b.player_actor(0).unwrap();
+        let c0 = b.objects.get(p0).collision.unwrap();
+        b.sides[0].gauge = 0x2000;
+        // Enter PA mode via SELECT.
+        step(&mut b, keys::SELECT, 0);
+        assert!(b.real_op_hud[0].unwrap().pa_mode, "SELECT must enter PA mode");
+
+        // Apply Blind for 120 ticks without flinching.
+        b.collision.get_mut(c0).f1 |= f1::BLIND;
+        b.collision.get_mut(c0).status_timers[timer::BLIND] = 120;
+
+        let mut moved_while_blind_in_pa = false;
+        let mut saw_gold_pulse = false;
+        for _ in 0..115 {
+            step(&mut b, 0, 0);
+            assert!(
+                b.real_op_hud[0].unwrap().pa_mode,
+                "PA mode must remain active while Blind preempts behaviour 9"
+            );
+            if matches!(b.actors.get(a0).navi_action, NaviAction::Engine(EngineAction::Move)) {
+                moved_while_blind_in_pa = true;
+            }
+            let shader = b.look_for(p0, 0).color_shader;
+            if shader != 0 && (shader & 0x7C00) == 0 {
+                saw_gold_pulse = true;
+            }
+        }
+        assert!(
+            moved_while_blind_in_pa,
+            "Behaviour 7 must run (wandering) even while PA mode is active (BR4J 0x08024FF4)"
+        );
+        assert!(
+            saw_gold_pulse,
+            "BR4J 0x0801113A gold pulse still runs while op-state +0x50 != 0 during Blind"
+        );
+
+        // Let Blind expire, then step 160 ticks: PA started with 180 ticks and paused during the
+        // ~120 Blind ticks, so 160 ticks later it must STILL be active (would have expired at tick
+        // 180 if Blind hadn't paused behaviour 9!).
+        for _ in 0..160 {
+            step(&mut b, 0, 0);
+        }
+        assert!(
+            b.real_op_hud[0].unwrap().pa_mode,
+            "PA 180-tick timer must pause while Behaviour 7 preempts Behaviour 9"
+        );
+        // Step another 40 ticks -> PA timer now expires cleanly.
+        for _ in 0..40 {
+            step(&mut b, 0, 0);
+        }
+        assert!(
+            !b.real_op_hud[0].unwrap().pa_mode,
+            "PA mode must resume counting down and expire after Blind wears off"
+        );
+    }
+
+    // 2. BR4J 0x08024FF4: Operated Modes (3..=6) preempt Blind/Confused (7), so CannonMode
+    //    continues firing Cannon rather than switching to Behaviour 7 wandering/buster.
+    {
+        let mut b = placed_operator_battle("megaman", 2, 2, 5, 2);
+        let p0 = b.player(0).unwrap();
+        let a0 = b.player_actor(0).unwrap();
+        let c0 = b.objects.get(p0).collision.unwrap();
+        queue(&mut b, "cannonmode");
+        for _ in 0..80 {
+            step(&mut b, 0, 0);
+            if b.hands[0].remaining() == 0 && matches!(b.actors.get(a0).navi_action, NaviAction::Idle) {
+                break;
+            }
+        }
+        b.collision.get_mut(c0).f1 |= f1::CONFUSED;
+        b.collision.get_mut(c0).status_timers[timer::CONFUSE] = 120;
+        let mut saw_cannon = false;
+        let mut saw_buster = false;
+        for _ in 0..90 {
+            step(&mut b, 0, 0);
+            if let NaviAction::Content(id) = b.actors.get(a0).navi_action {
+                let k = &b.content.defs.action(id).key;
+                if k.contains("cannon") {
+                    saw_cannon = true;
+                } else if k.contains("buster") {
+                    saw_buster = true;
+                }
+            }
+        }
+        assert!(saw_cannon, "CannonMode (behaviour 3) must preempt Confused (behaviour 7)");
+        assert!(!saw_buster, "CannonMode must not fall through to Behaviour 7 impaired buster");
+    }
+
+    // 3. BR4J 0x08024FF4: Marking (behaviour 0) preempts Blind/Confused (7), so Marking keeps
+    //    advancing/aligning without firing impaired buster.
+    {
+        let mut b = placed_operator_battle("megaman", 2, 2, 5, 2);
+        let p0 = b.player(0).unwrap();
+        let a0 = b.player_actor(0).unwrap();
+        let c0 = b.objects.get(p0).collision.unwrap();
+        queue(&mut b, "marking");
+        for _ in 0..80 {
+            step(&mut b, 0, 0);
+            if b.hands[0].remaining() == 0 && matches!(b.actors.get(a0).navi_action, NaviAction::Idle) {
+                break;
+            }
+        }
+        b.collision.get_mut(c0).f1 |= f1::BLIND;
+        b.collision.get_mut(c0).status_timers[timer::BLIND] = 120;
+        for _ in 0..100 {
+            step(&mut b, 0, 0);
+            assert!(
+                !matches!(b.actors.get(a0).navi_action, NaviAction::Content(id) if b.content.defs.action(id).key.contains("buster")),
+                "Marking (behaviour 0) must preempt Blind (behaviour 7) and never fire impaired buster"
+            );
+        }
+    }
+}
+
+#[test]
+fn blind_and_confused_edge_cases_sword_pick_lr_wait_and_op_state_a() {
+    use saito_battle::{
+        collision::{f1, timer},
+        field::PanelType,
+        kinds::player::{EngineAction, NaviAction},
+    };
+
+    // 1. P1-1 regression: normal VarSwrd leaving `sword_pick == 4` (SonicBoom on seed 7)
+    //    followed by NeoVari under Blind/Confused (`+0xA == 8`, skipping `DispatchChipUse`)
+    //    must clamp out-of-range `sword_pick` safely to plain Sword instead of panicking.
+    {
+        let mut b = stationary_target("megaman");
+        let p0 = b.player(0).unwrap();
+        let p1 = b.player(1).unwrap();
+        let a0 = b.player_actor(0).unwrap();
+        let hp_before = b.objects.get(p1).hp;
+        queue(&mut b, "varswrd");
+        for _ in 0..160 {
+            step(&mut b, 0, 0);
+            if b.hands[0].remaining() == 0 && matches!(b.actors.get(a0).navi_action, NaviAction::Idle) {
+                break;
+            }
+        }
+        // Verify VarSwrd actually executed SonicBoom (pick 4, 150 dmg on seed 7).
+        assert_eq!(hp_before - b.objects.get(p1).hp, 150, "VarSwrd should select SonicBoom (pick 4)");
+        let c0 = b.objects.get(p0).collision.unwrap();
+        b.collision.get_mut(c0).f1 |= f1::CONFUSED;
+        b.collision.get_mut(c0).status_timers[timer::CONFUSE] = 200;
+        queue(&mut b, "neovari");
+        let mut fired_neovari = false;
+        for _ in 0..80 {
+            step(&mut b, 0, 0);
+            if matches!(b.actors.get(a0).navi_action, NaviAction::Content(_)) {
+                fired_neovari = true;
+                break;
+            }
+        }
+        assert!(
+            fired_neovari,
+            "NeoVari under Confused after VarSwrd pick 4 must clamp sword_pick safely instead of panicking"
+        );
+    }
+
+    // 2. P1-2 regression: toggling R/L stance during Blind/Confused (`+0xA == 8` wait)
+    //    must NOT zero the impaired wait timer or fire chips earlier.
+    {
+        let mut base = placed_operator_battle("megaman", 2, 2, 5, 2);
+        let p0 = base.player(0).unwrap();
+        let c0 = base.objects.get(p0).collision.unwrap();
+        base.collision.get_mut(c0).f1 |= f1::BLIND;
+        base.collision.get_mut(c0).status_timers[timer::BLIND] = 200;
+        queue(&mut base, "cannon");
+
+        let mut toggled = base.clone();
+        let fire_tick = |b: &mut Battle, press_lr: bool| -> usize {
+            let a0 = b.player_actor(0).unwrap();
+            for t in 0..80 {
+                let k = if press_lr && t % 2 == 1 {
+                    if (t / 2) % 2 == 0 { keys::R } else { keys::L }
+                } else {
+                    0
+                };
+                step(b, k, 0);
+                if let NaviAction::Content(id) = b.actors.get(a0).navi_action {
+                    if b.content.defs.action(id).key.contains("cannon") {
+                        return t;
+                    }
+                }
+            }
+            panic!("Cannon did not fire under Blind");
+        };
+        let t_base = fire_tick(&mut base, false);
+        let t_toggled = fire_tick(&mut toggled, true);
+        assert_eq!(
+            t_toggled, t_base,
+            "Toggling L/R during Blind +0xA==8 must not shorten impaired wait (base={t_base}, toggled={t_toggled})"
+        );
+    }
+
+    // 3. P1-3a regression: ProtoMan State 16 (`place_busy == true`) interrupted by non-flinching
+    //    Blind + confirming Recov10 must NOT treat ProtoMan's `place_busy` as normal `+0xA == 4`;
+    //    Recov10 must route through Behaviour 7 -> `+0xA == 8` (random own-panel move before healing).
+    {
+        let mut b = placed_operator_battle("protoman", 1, 2, 4, 2);
+        let p0 = b.player(0).unwrap();
+        let a0 = b.player_actor(0).unwrap();
+        let c0 = b.objects.get(p0).collision.unwrap();
+        b.objects.get_mut(p0).hp = 500;
+        // Start R (charged Sword: 40 ticks charge) and wait until ProtoMan is fully charged
+        // and enters State 16's cross-panel warp (`Move` action).
+        step(&mut b, keys::R, 0);
+        let mut in_state16_move = false;
+        for _ in 0..120 {
+            step(&mut b, 0, 0);
+            if b.actors.get(a0).charge_counter >= 40
+                && matches!(b.actors.get(a0).navi_action, NaviAction::Engine(EngineAction::Move))
+            {
+                in_state16_move = true;
+                break;
+            }
+        }
+        assert!(in_state16_move, "ProtoMan should enter State 16 warp after full charge");
+        // Apply non-flinching Blind and queue Recov10 (`real_op_direct`) during the warp.
+        b.collision.get_mut(c0).f1 |= f1::BLIND;
+        b.collision.get_mut(c0).status_timers[timer::BLIND] = 200;
+        queue(&mut b, "recov10");
+
+        // Wait for the current State 16 move to finish, then verify a SECOND move (`+0xA == 8`
+        // random own-panel move) occurs before Recov10 executes.
+        let mut finished_first_move = false;
+        let mut saw_second_move = false;
+        let mut fired_recov = false;
+        for _ in 0..80 {
+            step(&mut b, 0, 0);
+            let act = b.actors.get(a0).navi_action;
+            if !finished_first_move {
+                if !matches!(act, NaviAction::Engine(EngineAction::Move)) {
+                    finished_first_move = true;
+                }
+            } else if matches!(act, NaviAction::Engine(EngineAction::Move)) {
+                saw_second_move = true;
+            } else if let NaviAction::Content(id) = act {
+                if b.content.defs.action(id).key.contains("recov") {
+                    fired_recov = true;
+                    break;
+                }
+            }
+        }
+        assert!(
+            saw_second_move && fired_recov,
+            "Recov10 queued during ProtoMan State 16 under Blind must route through +0xA==8 random move (second_move={saw_second_move}, recov={fired_recov})"
+        );
+    }
+
+    // 4. P1-3b regression: after normal Sword positioning fails 5 retries (`place_busy == false`,
+    //    `normal_chip_active == true`, force-fire pending on next idle tick), applying Blind on
+    //    the 5th fallback move must still force-fire Sword immediately (`+0xA == 4`), not divert
+    //    to `+0xA == 8` for a 6th move.
+    {
+        let mut b = placed_operator_battle("megaman", 2, 2, 6, 2);
+        let p0 = b.player(0).unwrap();
+        let a0 = b.player_actor(0).unwrap();
+        let c0 = b.objects.get(p0).collision.unwrap();
+        // Surround MegaMan with holes on column 3 so Sword can never reach (6, 2).
+        for y in 1..=3 {
+            b.field.panel_mut(3, y).unwrap().kind = PanelType(3); // Hole
+        }
+        queue(&mut b, "sword");
+        let mut move_starts = 0u32;
+        let mut prev_move = false;
+        for _ in 0..160 {
+            step(&mut b, 0, 0);
+            let in_move = matches!(b.actors.get(a0).navi_action, NaviAction::Engine(EngineAction::Move));
+            if in_move && !prev_move {
+                move_starts += 1;
+                if move_starts == 5 {
+                    // During the 5th fallback wander move (`place_retries == 5`, `place_busy == false`),
+                    // apply non-flinching Blind: on returning to Idle, `+0xA == 4` must force-fire!
+                    b.collision.get_mut(c0).f1 |= f1::BLIND;
+                    b.collision.get_mut(c0).status_timers[timer::BLIND] = 200;
+                    break;
+                }
+            }
+            prev_move = in_move;
+        }
+        assert_eq!(move_starts, 5, "Sword positioning should perform 5 fallback wander moves");
+        let mut extra_move_started = false;
+        let mut prev_move_after = true;
+        let mut fired_sword = false;
+        for _ in 0..40 {
+            step(&mut b, 0, 0);
+            let act = b.actors.get(a0).navi_action;
+            let in_move = matches!(act, NaviAction::Engine(EngineAction::Move));
+            if in_move && !prev_move_after {
+                extra_move_started = true;
+            }
+            prev_move_after = in_move;
+            if let NaviAction::Content(id) = act {
+                if b.content.defs.action(id).key.contains("sword") {
+                    fired_sword = true;
+                    break;
+                }
+            }
+        }
+        assert!(fired_sword, "Force-fire pending in +0xA==4 must execute Sword");
+        assert!(
+            !extra_move_started,
+            "Post-5th-retry force-fire in +0xA==4 must not be diverted into a 6th move (+0xA==8) by Blind"
+        );
     }
 }
