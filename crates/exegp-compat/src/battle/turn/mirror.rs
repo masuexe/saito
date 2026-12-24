@@ -111,22 +111,19 @@ impl Turn {
         ids.sort_unstable();
         let barrier = decks.iter().any(|deck| deck.slots()[1..R].contains(&145));
         let [left, right] = decks.each_ref().map(Deck::slots);
-        // All pairings of these four Navis support swords and Barrier on either grid.
         let neutral_pair = ids.iter().all(|id| matches!(id, 200 | 201 | 203 | 239));
         let empty_grids = neutral_pair && !matches!(ids, [200, 200 | 239]);
         let sword = decks
             .iter()
             .any(|deck| deck.slots()[1..R].iter().any(|id| matches!(id, 36..=38)));
-        if sword && !neutral_pair && !matches!(ids, [200, 208..=211]) {
-            return Ok(None);
-        }
         let unrestricted = ids == [200; 2] && !barrier && !sword;
-        // Pair coverage is symmetric. Sorting here leaves the actual sides intact.
-        let supported_pair = match ids {
-            [208, 239] => barrier,
-            [208, 209..=211] | [209 | 210, 211] => !barrier,
-            _ => ids[0] == 200 || neutral_pair,
-        };
+        // Elemental matchups cover distinct Navis only. IceMan vs Normal Navi
+        // still requires Barrier and has no measured sword opening.
+        let elemental_pair = ids[0] != ids[1] && ids.iter().all(|id| matches!(id, 208..=211));
+        let supported_pair = neutral_pair
+            || elemental_pair
+            || matches!(ids, [200, 208..=211])
+            || (ids == [208, 239] && barrier && !sword);
         if !supported_pair
             || ids
                 .iter()
