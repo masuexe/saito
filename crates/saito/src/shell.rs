@@ -173,6 +173,8 @@ struct Picking {
 /// The 2A categorized game switcher overlay currently open.
 struct GamePickerState {
     tab: GameCategory,
+    /// Non-empty categories currently shown as tabs in `Shell.game-picker-tabs`.
+    tabs: Vec<GameCategory>,
     recent_ids: Vec<String>,
     item_ids: Vec<String>,
 }
@@ -1601,20 +1603,24 @@ impl Shell {
         shell.set_game_picker_width(width);
         shell.set_game_picker_x(x);
         shell.set_game_picker_y(y);
-        self.game_picker = Some(GamePickerState { tab, recent_ids: Vec::new(), item_ids: Vec::new() });
+        self.game_picker = Some(GamePickerState { tab, tabs: Vec::new(), recent_ids: Vec::new(), item_ids: Vec::new() });
         let initial_focus = self.sync_game_picker_view(tab);
         shell.set_game_picker(true);
         self.nav.open("gpick.", initial_focus.clone());
         self.nav.focus(&initial_focus.id, initial_focus.index);
     }
 
-    fn sync_game_picker_view(&mut self, tab: GameCategory) -> Key {
+    fn sync_game_picker_view(&mut self, requested_tab: GameCategory) -> Key {
         let ui = self.ui();
         let shell = ui.global::<saito_ui::Shell>();
         let main_menu = self.screen == ScreenId::Menu;
         let all_sections = self.games.sections(main_menu);
 
-        let tabs: Vec<GamePickerTab> = GameCategory::ALL
+        let visible_cats = visible_game_picker_tabs(&all_sections, requested_tab);
+        let tab = if visible_cats.contains(&requested_tab) { requested_tab } else { visible_cats[0] };
+        let tab_idx = visible_cats.iter().position(|&c| c == tab).unwrap_or(0);
+
+        let tabs: Vec<GamePickerTab> = visible_cats
             .iter()
             .map(|&cat| {
                 let label = match cat {
@@ -1661,15 +1667,16 @@ impl Shell {
         } else if !item_ids.is_empty() {
             Key::new("gpick.item", 0)
         } else {
-            Key::new("gpick.tab", tab.as_index() as i32)
+            Key::new("gpick.tab", tab_idx as i32)
         };
 
-        shell.set_game_picker_tab(tab.as_index() as i32);
+        shell.set_game_picker_tab(tab_idx as i32);
         shell.set_game_picker_tabs(ModelRc::new(VecModel::from(tabs)));
         shell.set_game_picker_recent(ModelRc::new(VecModel::from(recent_items)));
         shell.set_game_picker_items(ModelRc::new(VecModel::from(items)));
         if let Some(state) = &mut self.game_picker {
             state.tab = tab;
+            state.tabs = visible_cats;
             state.recent_ids = recent_ids;
             state.item_ids = item_ids;
         }
@@ -1685,8 +1692,12 @@ impl Shell {
     }
 
     pub(crate) fn step_game_picker_tab(&mut self, by: i32) {
-        let Some(cur) = self.game_picker.as_ref().map(|s| s.tab) else { return };
-        let next = GameCategory::from_index(cur.as_index() as i32 + by);
+        let Some((cur, tabs)) = self.game_picker.as_ref().map(|s| (s.tab, s.tabs.clone())) else { return };
+        if tabs.len() < 2 {
+            return;
+        }
+        let pos = tabs.iter().position(|&c| c == cur).unwrap_or(0) as i32;
+        let next = tabs[(pos + by).rem_euclid(tabs.len() as i32) as usize];
         self.switch_game_picker_tab(next);
     }
 
@@ -2285,7 +2296,9 @@ impl App {
                         self.shell.close_game_picker();
                     }
                     "gpick.tab" => {
-                        self.shell.switch_game_picker_tab(GameCategory::from_index(key.index));
+                        if let Some(cat) = self.shell.game_picker.as_ref().and_then(|s| s.tabs.get(key.index.max(0) as usize).copied()) {
+                            self.shell.switch_game_picker_tab(cat);
+                        }
                     }
                     "gpick.recent" => {
                         let picked = self.shell.game_picker.as_ref().and_then(|s| s.recent_ids.get(key.index.max(0) as usize).cloned());
@@ -3933,6 +3946,16 @@ enum SystemBackAction {
     Background,
 }
 
+/// Categories shown as tabs in the 2A game picker: hides any empty category (such as Minigames until
+/// minigame packs exist) and falls back to `[active]` only if `sections` is empty.
+fn visible_game_picker_tabs(sections: &[String], active: GameCategory) -> Vec<GameCategory> {
+    let tabs: Vec<GameCategory> = GameCategory::ALL
+        .into_iter()
+        .filter(|&cat| sections.iter().any(|id| category_of(id) == cat))
+        .collect();
+    if tabs.is_empty() { vec![active] } else { tabs }
+}
+
 /// Only allow synchronous main-thread runtime prewarming when sitting idle at the Main Menu with no live
 /// session, overlay, or transition active.
 #[allow(clippy::too_many_arguments)]
@@ -4063,6 +4086,24 @@ mod tests {
         assert!(!can_prewarm_runtime(ScreenId::Menu, false, false, false, false, true, false, false));
         assert!(!can_prewarm_runtime(ScreenId::Menu, false, false, false, false, false, true, false));
         assert!(!can_prewarm_runtime(ScreenId::Menu, false, false, false, false, false, false, true));
+    }
+
+    #[test]
+    fn game_picker_hides_empty_categories_until_populated() {
+        let mainline_only: Vec<String> = ["exe1", "exe6"].into_iter().map(String::from).collect();
+        assert_eq!(visible_game_picker_tabs(&mainline_only, GameCategory::Mainline), [GameCategory::Mainline]);
+
+        let with_spinoffs: Vec<String> = ["exe6", "exe45", "oss"].into_iter().map(String::from).collect();
+        assert_eq!(
+            visible_game_picker_tabs(&with_spinoffs, GameCategory::Mainline),
+            [GameCategory::Mainline, GameCategory::Spinoff]
+        );
+
+        let with_minigames: Vec<String> = ["exe6", "exe45", "mg-star"].into_iter().map(String::from).collect();
+        assert_eq!(
+            visible_game_picker_tabs(&with_minigames, GameCategory::Mainline),
+            [GameCategory::Mainline, GameCategory::Spinoff, GameCategory::Minigame]
+        );
     }
 
     /// A select's list is as tall as its rows, up to ten and to the room the window has by the select: under
