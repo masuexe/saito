@@ -49,7 +49,8 @@ fn deck(catalog: &Catalog, ids: [u8; 12], side: Side) -> Result<Deck, Error> {
         })
 }
 
-// Shared by ordinary slots and Slot-In. Swords 36–38 and Recovery 117–124 are ordinary-only.
+// Shared by ordinary slots and Slot-In. Swords 36–38, Recovery 117–124,
+// Barrier 145 and field setters 184–190 are ordinary-only.
 fn supported_attack(card: &Chip) -> bool {
     matches!(
         card.program(),
@@ -95,6 +96,19 @@ impl Turn {
         decks: [Deck; 2],
         seed: u16,
     ) -> Result<Option<Self>, Error> {
+        Self::stage_preview(catalog, decks, seed, 0)
+    }
+
+    /// All eight verified Navis can face each other on any field (0–6) with optional R/L sockets.
+    pub fn stage_preview(
+        catalog: &Catalog,
+        decks: [Deck; 2],
+        seed: u16,
+        stage: u8,
+    ) -> Result<Option<Self>, Error> {
+        if stage > 6 {
+            return Err(Error::UnsupportedStage(stage));
+        }
         let ids = decks.map(|deck| deck.slots()[0]);
         if ids
             .iter()
@@ -103,11 +117,15 @@ impl Turn {
             return Ok(None);
         }
         let [left, right] = decks.each_ref().map(Deck::slots);
-        let special = decks.iter().any(|deck| {
-            deck.slots()[1..R]
-                .iter()
-                .any(|id| matches!(id, 36..=38 | 51..=54 | 75..=77 | 117..=124 | 145))
-        });
+        let special = stage != 0
+            || decks.iter().any(|deck| {
+                deck.slots()[1..R].iter().any(|id| {
+                    matches!(
+                        id,
+                        36..=38 | 51..=54 | 75..=77 | 117..=124 | 145 | 184..=190
+                    )
+                })
+            });
         let unrestricted = ids == [200; 2] && !special;
         let mut has_program = false;
         for deck in &decks {
@@ -133,6 +151,8 @@ impl Turn {
                         )
                     } else if id == 145 {
                         Self::is_barrier(card) && card.hp == 120
+                    } else if matches!(id, 184..=190) {
+                        Self::field_setter(card).is_some() && card.hp == 10
                     } else if card.program() == Some(Program::Recover) {
                         true
                     } else {
@@ -144,8 +164,8 @@ impl Turn {
             }
         }
         // Preserve the existing stop at the first unsupported insertion for
-        // MegaMan mirrors with ordinary attack programs. Everywhere else,
-        // require verified attack sockets up front.
+        // MegaMan mirrors with ordinary attack programs on field 0. Everywhere
+        // else, require verified attack sockets up front.
         if !(unrestricted && has_program) {
             for &id in left[R..].iter().chain(&right[R..]) {
                 if id != 0
@@ -157,7 +177,7 @@ impl Turn {
                 }
             }
         }
-        let mut turn = Self::for_stage(catalog, decks, seed, 0)?;
+        let mut turn = Self::for_stage(catalog, decks, seed, stage)?;
         turn.mirror = true;
         // Only custom decks may branch away from the captured KO routes.
         turn.manual_slots = true;
@@ -205,7 +225,7 @@ impl Turn {
 
     fn mirror_word(&self) -> Result<u16, TurnError> {
         if self.mirror
-            && self.stage == Some(0)
+            && self.stage.is_some()
             && self.settlement == Settlement::Pending
             && !self.hp().contains(&0)
             && !self.has_unresolved_barrier()
@@ -249,15 +269,28 @@ impl Turn {
 
     /// A failed opponent gate only peeks at the first draw. Previously
     /// registered sockets are excluded even if their entry ran short.
+    /// On Hole (stage 5), AI Slot-In (A89J 0x0802EC7C / 0x0803FC2C) skips
+    /// sockets whose attack is blocked on holes.
     pub fn mirror_entry(
         &self,
         gauge: u8,
         spent: &[bool; 12],
     ) -> Result<Option<SlotEntry>, TurnError> {
         let mut word = self.mirror_word()?;
-        let slot = if gauge >= 70 && self.socket_available(Side::Right, Socket::R) {
+        let eligible = |slot: Socket| {
+            self.socket_available(Side::Right, slot)
+                && !(self.stage == Some(5)
+                    && self.battle.slots(Side::Right).is_some_and(|slots| {
+                        self.battle
+                            .catalog
+                            .get(slots[slot as usize].id)
+                            .and_then(|chip| self.before_accuracy(chip))
+                            == Some(Impact::Blocked)
+                    }))
+        };
+        let slot = if gauge >= 70 && eligible(Socket::R) {
             Socket::R
-        } else if gauge >= 60 && self.socket_available(Side::Right, Socket::L) {
+        } else if gauge >= 60 && eligible(Socket::L) {
             Socket::L
         } else {
             return Ok(None);
@@ -345,7 +378,7 @@ impl Turn {
     pub fn mirror_decision(&mut self) -> Result<Decision, TurnError> {
         let Some(mut word) = self.live.filter(|_| {
             self.mirror
-                && self.stage == Some(0)
+                && self.stage.is_some()
                 && self.number() == 10
                 && self.settlement == Settlement::Field
         }) else {

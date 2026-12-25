@@ -836,11 +836,8 @@ fn empty_grids_play_to_completion_for_all_eight_navis_on_field_zero() {
                 }
             }
             assert_eq!(
-                Battle::preview(&cat, decks, 0xe2ea, 1)
-                    .unwrap()
-                    .state()
-                    .gauges,
-                None
+                Battle::preview(&cat, decks, 0xe2ea, 7).unwrap_err(),
+                Error::UnsupportedStage(7)
             );
         }
     }
@@ -1249,33 +1246,23 @@ fn mirror_preview_keeps_unsupported_decks_on_program_trials() {
     let cannon = plain.replacing(&cat, 1, 1).unwrap();
     let other = cannon.replacing(&cat, 0, 239).unwrap();
     for (left, right, field) in [
-        (plain, plain, 1),
-        (plain, sockets_only(&cat, 16, 0), 1),
-        (sockets_only(&cat, 0, 1), plain, 1),
         (sockets_only(&cat, 16, 1), sockets_only(&cat, 145, 1), 0),
         (sockets_only(&cat, 0, 36), plain, 0),
         (plain, sockets_only(&cat, 120, 0), 0),
+        (plain, sockets_only(&cat, 184, 0), 0),
         (plain, plain.replacing(&cat, 0, 202).unwrap(), 0),
-        (cannon, cannon, 1),
-        (other, other.replacing(&cat, 0, 208).unwrap(), 1),
-        (
-            cannon.replacing(&cat, 0, 209).unwrap(),
-            cannon.replacing(&cat, 0, 209).unwrap(),
-            1,
-        ),
-        (other, cannon, 1),
-        (
-            cannon,
-            other.replacing(&cat, exegp_compat::L, 1).unwrap(),
-            1,
-        ),
-        (cannon, cannon.replacing(&cat, 2, 145).unwrap(), 1),
-        (cannon, cannon.replacing(&cat, 3, 184).unwrap(), 0),
+        (plain, plain.replacing(&cat, 0, 202).unwrap(), 1),
         (cannon, cannon.replacing(&cat, 6, 33).unwrap(), 0),
+        (cannon, cannon.replacing(&cat, 6, 33).unwrap(), 5),
         (
             other,
             other.replacing(&cat, exegp_compat::L, 120).unwrap(),
             0,
+        ),
+        (
+            other,
+            other.replacing(&cat, exegp_compat::L, 184).unwrap(),
+            1,
         ),
         (
             other,
@@ -2491,7 +2478,8 @@ fn inserted_cannon_spends_the_shield_only_on_hit() {
     for decks in [
         [right, left.replacing(&cat, exegp_compat::L, 145).unwrap()],
         [right, left.replacing(&cat, exegp_compat::L, 120).unwrap()],
-        [left, right.replacing(&cat, 2, 184).unwrap()],
+        [right, left.replacing(&cat, exegp_compat::L, 184).unwrap()],
+        [left, right.replacing(&cat, 2, 33).unwrap()],
     ] {
         assert_eq!(
             Battle::preview(&cat, decks, 0, 0).unwrap().state().gauges,
@@ -3686,7 +3674,7 @@ fn special_previews_reject_unmeasured_combinations() {
     let other = rock.replacing(&cat, 0, 239).unwrap();
     let socket = rock.replacing(&cat, exegp_compat::R, 16).unwrap();
     let barrier = rock.replacing(&cat, 1, 145).unwrap();
-    let setter = rock.replacing(&cat, 3, 184).unwrap();
+    let unknown = rock.replacing(&cat, 3, 33).unwrap();
     let roll = rock.replacing(&cat, 0, 201).unwrap();
     let blues = rock.replacing(&cat, 0, 203).unwrap();
     let sword = rock.replacing(&cat, 1, 36).unwrap();
@@ -3695,61 +3683,44 @@ fn special_previews_reject_unmeasured_combinations() {
     let variable = rock.replacing(&cat, 1, 38).unwrap();
     let roll_sword = roll.replacing(&cat, 1, 37).unwrap();
     let reject_pair = |deck, opponent| {
-        for decks in [[deck, opponent], [opponent, deck]] {
-            assert_eq!(
-                Battle::preview(&cat, decks, 0xe2ea, 0)
-                    .unwrap()
-                    .state()
-                    .gauges,
-                None
-            );
+        for stage in [0, 1, 5] {
+            for decks in [[deck, opponent], [opponent, deck]] {
+                assert_eq!(
+                    Battle::preview(&cat, decks, 0xe2ea, stage)
+                        .unwrap()
+                        .state()
+                        .gauges,
+                    None
+                );
+            }
         }
     };
     for deck in [roll, blues, sword, mixed, muramasa, variable, roll_sword] {
         for opponent in [
             rock.replacing(&cat, exegp_compat::R, 120).unwrap(),
             barrier.replacing(&cat, exegp_compat::R, 145).unwrap(),
-            barrier.replacing(&cat, 3, 184).unwrap(),
-            setter,
+            barrier.replacing(&cat, exegp_compat::R, 184).unwrap(),
+            unknown,
             rock.replacing(&cat, exegp_compat::L, 36).unwrap(),
         ] {
             reject_pair(deck, opponent);
         }
         assert_eq!(
-            Battle::preview(&cat, [deck, rock], 0xe2ea, 1)
-                .unwrap()
-                .state()
-                .gauges,
-            None
+            Battle::preview(&cat, [deck, rock], 0xe2ea, 7).unwrap_err(),
+            Error::UnsupportedStage(7)
         );
     }
-    assert_eq!(
-        Battle::preview(&cat, [roll_sword, mixed], 0xe2ea, 1)
-            .unwrap()
-            .state()
-            .gauges,
-        None
-    );
     for deck in [roll, blues] {
         for (slot, id) in [
             (exegp_compat::R, 120),
             (exegp_compat::L, 145),
+            (exegp_compat::L, 184),
             (1, 33),
-            (1, 184),
         ] {
             let changed = deck.replacing(&cat, slot, id).unwrap();
             reject_pair(deck, changed);
             reject_pair(other, changed);
             reject_pair(deck, other.replacing(&cat, slot, id).unwrap());
-        }
-        for decks in [[deck; 2], [deck, other], [other, deck]] {
-            assert_eq!(
-                Battle::preview(&cat, decks, 0xe2ea, 1)
-                    .unwrap()
-                    .state()
-                    .gauges,
-                None
-            );
         }
     }
     for id in 208..=211 {
@@ -3773,16 +3744,16 @@ fn special_previews_reject_unmeasured_combinations() {
         }
         reject_pair(
             elemental,
-            elemental.replacing(&cat, exegp_compat::L, 120).unwrap(),
+            elemental.replacing(&cat, exegp_compat::L, 184).unwrap(),
         );
         for deck in [sword, muramasa, variable] {
             let elemental_sword = deck.replacing(&cat, 0, id).unwrap();
-            reject_pair(elemental_sword, setter);
+            reject_pair(elemental_sword, unknown);
             for (slot, chip) in [
                 (exegp_compat::R, 120),
                 (exegp_compat::L, 145),
+                (exegp_compat::R, 184),
                 (1, 33),
-                (1, 184),
             ] {
                 for rival in [elemental, opponent, roll, blues, other] {
                     reject_pair(elemental_sword, rival.replacing(&cat, slot, chip).unwrap());
@@ -3793,23 +3764,6 @@ fn special_previews_reject_unmeasured_combinations() {
                         elemental.replacing(&cat, slot, chip).unwrap(),
                     );
                 }
-            }
-            reject_pair(deck, elemental.replacing(&cat, 2, 184).unwrap());
-            for decks in [
-                [deck, elemental],
-                [elemental_sword, opponent],
-                [elemental_sword, roll],
-                [elemental_sword, blues],
-                [elemental_sword, other],
-                [elemental_sword; 2],
-            ] {
-                assert_eq!(
-                    Battle::preview(&cat, decks, 0xe2ea, 1)
-                        .unwrap()
-                        .state()
-                        .gauges,
-                    None
-                );
             }
         }
     }
@@ -3822,22 +3776,20 @@ fn special_previews_reject_unmeasured_combinations() {
             reject_pair(deck, opponent_slot);
             reject_pair(bad_socket, opponent_sword);
             reject_pair(opponent_sword, opponent_slot);
-            reject_pair(opponent_sword, setter);
+            reject_pair(opponent_sword, unknown);
         }
     }
     let opponent_slot = other.replacing(&cat, exegp_compat::R, 145).unwrap();
     for (deck, opponent) in [
         (other.replacing(&cat, 1, 145).unwrap(), opponent_slot),
-        (other, other.replacing(&cat, 1, 184).unwrap()),
+        (other, other.replacing(&cat, 1, 33).unwrap()),
         (sword.replacing(&cat, 2, 33).unwrap(), rock),
         (roll, blues.replacing(&cat, 1, 33).unwrap()),
-        (blues, roll.replacing(&cat, 1, 184).unwrap()),
         (
             roll_sword,
             blues.replacing(&cat, exegp_compat::R, 120).unwrap(),
         ),
-        (mixed, roll.replacing(&cat, exegp_compat::L, 120).unwrap()),
-        (roll_sword, blues.replacing(&cat, 1, 184).unwrap()),
+        (mixed, roll.replacing(&cat, exegp_compat::L, 184).unwrap()),
         (
             variable.replacing(&cat, 0, 239).unwrap(),
             barrier
@@ -3849,6 +3801,121 @@ fn special_previews_reject_unmeasured_combinations() {
     ] {
         reject_pair(deck, opponent);
     }
+}
+
+#[test]
+fn fields_setters_clearing_and_hole_rules_work_continuously() {
+    let cat = catalog(500);
+
+    // 1. FireMan Navi (209) vs WoodMan (211) on Grass (3): 2.2x damage (140) and clears Grass -> 0,
+    //    so end-of-turn combines into Restore (1 draw) instead of a separate Action::Field.
+    let fire = Deck::default().replacing(&cat, 0, 209).unwrap();
+    let wood = Deck::default().replacing(&cat, 0, 211).unwrap();
+    let mut b = Battle::preview(&cat, [fire, wood], 0xe2ea, 3).unwrap();
+    let fire_hit = b.advance().unwrap();
+    assert_eq!(fire_hit.after.health.navis, [500, 460]);
+    assert_eq!(fire_hit.after.stage, 0);
+    let wood_hit = b.advance().unwrap();
+    assert_eq!(wood_hit.after.health.navis, [420, 460]);
+    let restore = b.advance().unwrap();
+    assert_eq!((restore.action, restore.draws), (Action::Restore, 1));
+
+    // 2. Full-HP WoodMan on Grass (3) still emits a separate Action::Field (1 draw) before Restore (0).
+    let wood_bar = wood.replacing(&cat, 1, 145).unwrap();
+    let rock_bar = Deck::default().replacing(&cat, 1, 145).unwrap();
+    let mut b_grass = Battle::preview(&cat, [wood_bar, rock_bar], 0xe2ea, 3).unwrap();
+    // Both barriers + both Navis (absorbed) -> no barriers left, WoodMan at 600/600 HP.
+    for _ in 0..4 {
+        b_grass.advance().unwrap();
+    }
+    assert_eq!(b_grass.state().barriers, [false; 2]);
+    assert_eq!(b_grass.state().health.navis[0], 600);
+    let field_ev = b_grass.advance().unwrap();
+    assert_eq!((field_ev.action, field_ev.draws), (Action::Field, 1));
+    assert_eq!(field_ev.after.health.navis[0], 600);
+    let rest_ev = b_grass.advance().unwrap();
+    assert_eq!((rest_ev.action, rest_ev.draws), (Action::Restore, 0));
+
+    // 3. FireMan mirror on Lava (1) skips separate Action::Field and combines into Restore (1 draw).
+    let mut b_lava = Battle::preview(&cat, [fire, fire], 0xe2ea, 1).unwrap();
+    b_lava.advance().unwrap();
+    b_lava.advance().unwrap();
+    let lava_rest = b_lava.advance().unwrap();
+    assert_eq!((lava_rest.action, lava_rest.draws), (Action::Restore, 1));
+
+    // 4. ElecMan chip 68 on Ice (2) vs IceMan: 2.8x (170 dmg), then Navi 2.2x (50 dmg).
+    let elec68 = Deck::default()
+        .replacing(&cat, 0, 210)
+        .unwrap()
+        .replacing(&cat, 1, 68)
+        .unwrap();
+    let ice19 = Deck::default()
+        .replacing(&cat, 0, 208)
+        .unwrap()
+        .replacing(&cat, 1, 19)
+        .unwrap();
+    let mut b_ice = Battle::preview(&cat, [elec68, ice19], 0xe2ea, 2).unwrap();
+    let zap = b_ice.advance().unwrap();
+    assert_eq!(zap.after.health.navis, [450, 330]);
+    assert_eq!(zap.after.health.programs[1][0], 130);
+
+    // 5. Hole (5): Variable Sword (38) and Silver Fist (85) are blocked in 1 draw (no % 4 roll),
+    //    and AI skips hole-blocked R=23 to fall through to L=1 at gauge >= 70.
+    let swords = [(1, 36), (3, 37), (6, 38)]
+        .into_iter()
+        .fold(Deck::default(), |d, (s, id)| {
+            d.replacing(&cat, s, id).unwrap()
+        });
+    let mut b_hole = Battle::preview(&cat, [swords, Deck::default()], 0xe2ea, 5).unwrap();
+    for chip in [36, 37, 38] {
+        let ev = b_hole.advance().unwrap();
+        assert!(matches!(
+            ev.action,
+            Action::Program(a, Impact::Blocked) if a.chip == chip
+        ));
+        assert_eq!(ev.draws, 1);
+    }
+    let opp_fallback = Deck::default()
+        .replacing(&cat, 0, 239)
+        .unwrap()
+        .replacing(&cat, exegp_compat::R, 23)
+        .unwrap()
+        .replacing(&cat, exegp_compat::L, 1)
+        .unwrap();
+    let mut b_ai = Battle::preview(&cat, [Deck::default(), opp_fallback], 0x000f, 5).unwrap();
+    let mut saw_l = false;
+    while let Ok(ev) = b_ai.advance() {
+        if let Action::SlotIn {
+            side: Side::Right,
+            slot,
+            ..
+        } = ev.action
+        {
+            assert_eq!(slot, Socket::L);
+            saw_l = true;
+            break;
+        }
+    }
+    assert!(saw_l);
+
+    // 6. Field setter 188 (Poison) sets stage 6 and triggers separate Action::Field without touching R/L.
+    let poison_set = Deck::default()
+        .replacing(&cat, 1, 188)
+        .unwrap()
+        .replacing(&cat, exegp_compat::R, 16)
+        .unwrap();
+    let mut b_p = Battle::preview(&cat, [poison_set, Deck::default()], 0xe2ea, 0).unwrap();
+    let set_ev = b_p.advance().unwrap();
+    assert!(matches!(
+        set_ev.action,
+        Action::Program(_, Impact::Field(6))
+    ));
+    assert_eq!(set_ev.after.stage, 6);
+    b_p.advance().unwrap();
+    b_p.advance().unwrap();
+    let tick = b_p.advance().unwrap();
+    assert_eq!((tick.action, tick.draws), (Action::Field, 1));
+    assert_eq!(tick.after.player_socket_hp, [120, 0]);
 }
 
 #[test]

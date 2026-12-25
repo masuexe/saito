@@ -56,11 +56,16 @@ impl Motion {
             }
             Some(Action::SlotAttack {
                 side, chip, impact, ..
-            }) => (
-                side,
-                chip,
-                !matches!(impact, Impact::Miss | Impact::Absorbed),
-            ),
+            }) => match impact {
+                Impact::Field(_) | Impact::Barrier | Impact::Blocked | Impact::Recover => {
+                    return Self::default();
+                }
+                _ => (
+                    side,
+                    chip,
+                    !matches!(impact, Impact::Miss | Impact::Absorbed),
+                ),
+            },
             _ => return Self::default(),
         };
         Self::attack(navis, side as usize, id, hit)
@@ -146,6 +151,16 @@ mod tests {
         assert_ne!(motion.tracks[0].tokens, [0; TICKS]);
         assert_eq!(motion.tracks[1].tokens, [0; TICKS]);
         assert!(motion.tracks[1].flash.is_none());
+
+        let blocked = Action::SlotAttack {
+            side: Side::Left,
+            slot: Socket::R,
+            chip: 23,
+            impact: Impact::Blocked,
+        };
+        let idle = Motion::new(Some(blocked), [&navi; 2], [200; 2]);
+        assert_eq!(idle.tracks[0].tokens, [0; TICKS]);
+        assert_eq!(idle.tracks[1].tokens, [0; TICKS]);
     }
 
     #[test]

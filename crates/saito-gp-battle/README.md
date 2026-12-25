@@ -1,7 +1,7 @@
 # Battle Chip GP simulation
 
 `saito-gp-battle` simulates Japanese A89J program battles and the measured
-round 13–41 turn transitions. The host supplies an [immutable catalog and two physical decks](../exegp-compat/README.md).
+round 13–42 turn transitions. The host supplies an [immutable catalog and two physical decks](../exegp-compat/README.md).
 The library runs entirely in Rust and performs no file I/O. It has no window,
 emulator, SRAM or Saito profile dependency.
 
@@ -25,18 +25,27 @@ zero HP change. Unverified program attempts stop before drawing and return an er
 
 ### Custom previews
 
-The editor and custom CLI use `Battle::preview`. On field 0, the eight
+The editor and custom CLI use `Battle::preview`. On all seven fields
+(0–6: Normal, Lava, Ice, Grass, Aluminum, Hole and Poison), the eight
 verified Navis (200, 201, 203, 208–211 and 239) can fight in all 64
 ordered pairs, including mirrors. Both grids may be [completely empty](https://github.com/masuexe/rockmanexe-reverse/blob/8722326/docs/exegp/notes/round36-empty-grids.md),
 and either side may equip all 56 supported neutral, elemental and
 multi-hit attacks (IDs 1–32, 40–45, 48, 51–57, 66–68, 75–77, 85,
 98–100) in both ordinary slots and R/L sockets, alongside Recovery
-(117–124), swords (36–38) and Barrier (145) in ordinary slots.
-Elemental program and socket attacks add `+6` to base scale `10` for
-matching the user's Navi element and `+6` for hitting the defender's
-weakness before rounding up to the next ten. At `E2EA` an empty MegaMan
-mirror reaches turn ten at 50 HP each. The left side fires first and
-wins by KO at step 37 (word `CF83`).
+(117–124), swords (36–38), Barrier (145) and field setters (184–190) in
+ordinary slots. Elemental attacks add `+6` to base scale `10` for
+matching the user's Navi element (programs and sockets), `+6` for an
+amplifying field (Fire on Grass; Elec on Ice or Aluminum), and `+6` for
+hitting the defender's weakness before rounding up to the next ten
+(up to `2.8x` for programs/sockets and `2.2x` for elemental Navis).
+Elemental field clearing (Fire clears Grass, Water clears Lava, Wood
+turns Aluminum into Grass) applies to programs, R/L sockets and Navi
+attacks even on a miss or Barrier absorption. On Hole (5), blocked
+attacks in ordinary slots and manual R/L sockets resolve in one draw
+with zero damage (Variable Sword skips its branch roll), while opponent
+AI Slot-In skips blocked sockets. At `E2EA` on field 0, an empty
+MegaMan mirror reaches turn ten at 50 HP each; the left side fires
+first and wins by KO at step 37 (word `CF83`).
 
 For a MegaMan mirror with only R = 16 and L = 1 on both sides, use
 `E2EA`. After step 22 both Navis have 200 HP and both gauges read 60.
@@ -530,6 +539,17 @@ per-Navi max-HP clamping, Barrier preservation/absorption, Muramasa and
 turn-ten `HpLost` interactions, single gauge increments and lethal
 victory draws.
 
+The [R42 openings](tests/fixtures/exegp-r42.json) enable [all seven
+fields (0–6), field setters (184–190), elemental field clearing and Hole
+Slot-In suppression](https://github.com/masuexe/rockmanexe-reverse/blob/78efd06/docs/exegp/notes/round42-fields.md)
+(48 battles, 1,687 records, 42 KOs and 6 turn-ten decisions), covering
+all 7 starting fields, all 7 field setters, `2.8x` chip and `2.2x` Navi
+field stacking, Ice `-15` accuracy penalty, elemental clearing from
+programs/sockets/Navis, Hole blocking (ordinary, Variable Sword, manual
+R/L, AI suppression and R→L fallback), full R13 poison decks through KO,
+and separate vs combined end-of-turn field settlement including turn-ten
+decisions.
+
 For a full comparison on Linux, set `SAITO_EXEGP_ROM` to the original
 Japanese A89J image and `SAITO_EXEGP_TEST_SAVE` to the disposable R17 test
 save. The [R20 recorder](https://github.com/masuexe/rockmanexe-reverse/blob/0fe2553/scripts/exegp_round20_navis.py)
@@ -560,10 +580,13 @@ python3 tools/exegp_compare.py --cases crates/saito-gp-battle/tests/fixtures/exe
 python3 tools/exegp_compare.py --cases crates/saito-gp-battle/tests/fixtures/exegp-r39.json --out target/r39.json
 python3 tools/exegp_compare.py --cases crates/saito-gp-battle/tests/fixtures/exegp-r40.json --out target/r40.json
 python3 tools/exegp_compare.py --cases crates/saito-gp-battle/tests/fixtures/exegp-r41.json --out target/r41.json
+python3 tools/exegp_compare.py --cases crates/saito-gp-battle/tests/fixtures/exegp-r42.json --out target/r42.json
 ```
 
 Each opening lists a Navi and nine ordinary slots per side. Append R and L
-in that order to specify sockets. Optional `"presses": [[10176, "L"]]`
+in that order to specify sockets. Optional `"field": 0..6` sets the
+starting stage (`0x0200B82D`, default `0`), and optional
+`"presses": [[10176, "L"]]`
 sends a one-frame player input on mGBA frame 10176. Use a separate
 frame for each pulse, after an action has resolved. The recorder checks
 that registration clears the player gauge without spending a draw, then

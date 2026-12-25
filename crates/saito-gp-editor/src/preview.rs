@@ -292,11 +292,36 @@ fn frame(s: &Session, battle: &Battle, last: Option<Event>) -> PreviewFrame {
         Some(Action::Field) => {
             view.actor = "回合结束".into();
             view.title = format!("{}结算", view.field).into();
-            view.detail = if last.is_some_and(|e| e.before.barriers.contains(&true)) {
-                "防护罩失效".into()
-            } else {
-                format!("双方 HP −{}", -view.left.delta).into()
+            let barrier = last.is_some_and(|e| e.before.barriers.contains(&true));
+            let deltas = [view.left.delta, view.right.delta];
+            let hp_text = match deltas {
+                [0, 0] => None,
+                [l, r] if l == r && l < 0 => Some(format!("双方 HP −{}", -l)),
+                [l, r] if l == r && l > 0 => Some(format!("双方回复 {l} HP")),
+                [l, r] => {
+                    let fmt = |side, d: i32| {
+                        if d < 0 {
+                            Some(format!("{side} HP −{}", -d))
+                        } else if d > 0 {
+                            Some(format!("{side}回复 {d} HP"))
+                        } else {
+                            None
+                        }
+                    };
+                    let parts: Vec<_> = [fmt("我方", l), fmt("对手", r)]
+                        .into_iter()
+                        .flatten()
+                        .collect();
+                    Some(parts.join("  ·  "))
+                }
             };
+            view.detail = match (hp_text, barrier) {
+                (Some(text), true) => format!("{text}  ·  防护罩失效"),
+                (Some(text), false) => text,
+                (None, true) => "防护罩失效".into(),
+                (None, false) => "无 HP 变化".into(),
+            }
+            .into();
         }
         Some(Action::Decision(decision)) => {
             view.actor = "回合结束".into();
@@ -493,8 +518,12 @@ mod tests {
         }
         .view(&session)
         .unwrap();
-        assert_eq!(other_field.frames.row_count(), 1);
-        assert!(other_field.stop.contains("没有可行动"));
+        assert_eq!(other_field.frames.row_count(), 27);
+        assert_eq!(other_field.stop, "KO  ·  对手 HP 归零");
+        assert_eq!(
+            other_field.frames.row_data(3).unwrap().detail,
+            "双方 HP −50"
+        );
         let mirror = empty.frames.row_data(0).unwrap();
         assert_eq!(mirror.left.poses.row_data(0).unwrap().size().width, 96);
         assert_eq!(mirror.right.poses.row_data(0).unwrap().size().width, 96);
@@ -1549,6 +1578,59 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "local GP ROM"]
+    fn field_settlement_and_hole_sockets_display_accurately() {
+        let rom = fs::read(env::var_os("SAITO_EXEGP_ROM").unwrap()).unwrap();
+        let cat = Catalog::read(&rom).unwrap();
+        // Lava with FireMan vs MegaMan: one-sided damage ("对手 HP −50").
+        let fire = Deck::default().replacing(&cat, 0, 209).unwrap();
+        let session = Session::new(cat.clone(), Draft::untitled(), fire, &rom);
+        let lava = Setup {
+            stage: 1,
+            rival: Some((Deck::default(), "MegaMan".into())),
+            ..Setup::default()
+        }
+        .view(&session)
+        .unwrap();
+        assert_eq!(lava.frames.row_data(3).unwrap().detail, "对手 HP −50");
+        // Grass with full-HP WoodMan vs MegaMan + Barriers -> "无 HP 变化" after barriers absorb Navis.
+        let wood_bar = Deck::default()
+            .replacing(&cat, 0, 211)
+            .unwrap()
+            .replacing(&cat, 1, 145)
+            .unwrap();
+        let rock_bar = Deck::default().replacing(&cat, 1, 145).unwrap();
+        let session_w = Session::new(cat.clone(), Draft::untitled(), wood_bar, &rom);
+        let grass = Setup {
+            stage: 3,
+            rival: Some((rock_bar, "MegaMan".into())),
+            ..Setup::default()
+        }
+        .view(&session_w)
+        .unwrap();
+        assert_eq!(grass.frames.row_data(5).unwrap().detail, "无 HP 变化");
+        // Poison + unused Barrier -> combined detail.
+        let bar_only = Deck::default()
+            .replacing(&cat, 1, 145)
+            .unwrap()
+            .replacing(&cat, 2, 145)
+            .unwrap();
+        let session_p = Session::new(cat, Draft::untitled(), bar_only, &rom);
+        let poison = Setup {
+            stage: 6,
+            seed: 0x000a,
+            ..Setup::default()
+        }
+        .view(&session_p)
+        .unwrap();
+        let field_step = (0..poison.frames.row_count())
+            .map(|i| poison.frames.row_data(i).unwrap())
+            .find(|f| f.title == "毒地结算")
+            .unwrap();
+        assert!(field_step.detail.contains("双方 HP −20"));
+    }
+
+    #[test]
     #[ignore = "local A89J"]
     fn manual_slot_rebuilds_the_suffix_and_can_be_cleared() {
         let rom = fs::read(env::var_os("SAITO_EXEGP_ROM").unwrap()).unwrap();
@@ -1607,7 +1689,8 @@ mod tests {
         let view = setup
             .configure(&session, PreviewOp::Opponent, path.to_str().unwrap())
             .unwrap();
-        assert_eq!(view.frames.row_count(), 6);
+        assert_eq!(view.frames.row_count(), 29);
+        assert!(view.stop.contains("KO"));
         let fallback = view.frames.row_data(1).unwrap();
         assert_eq!(fallback.contact, 0);
         assert_eq!(fallback.left.poses.row_count(), 0);

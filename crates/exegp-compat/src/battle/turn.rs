@@ -219,17 +219,24 @@ impl Turn {
         (chip.id, chip.effect_word, chip.ap, chip.sp, chip.accuracy) == (145, 0x0283, 0, 200, 100)
     }
 
+    fn field_setter(chip: &Chip) -> Option<u8> {
+        if !(184..=190).contains(&chip.id) {
+            return None;
+        }
+        let dest = [1, 2, 3, 4, 6, 5, 0][usize::from(chip.id - 184)];
+        ((chip.effect_word, chip.ap, chip.sp, chip.accuracy)
+            == (0x00e0 | u16::from(dest), 0, 60, 100))
+            .then_some(dest)
+    }
+
     // Field setters, holes and barrier activation bypass accuracy and targeting.
     fn before_accuracy(&self, chip: &Chip) -> Option<Impact> {
         let stage = self.stage?;
         if Self::is_barrier(chip) {
             return Some(Impact::Barrier);
         }
-        if (184..=190).contains(&chip.id) {
-            let dest = [1, 2, 3, 4, 6, 5, 0][usize::from(chip.id - 184)];
-            return ((chip.effect_word, chip.ap, chip.sp, chip.accuracy)
-                == (0x00e0 | u16::from(dest), 0, 60, 100))
-                .then_some(Impact::Field(dest));
+        if let Some(dest) = Self::field_setter(chip) {
+            return Some(Impact::Field(dest));
         }
         const BLOCKED: [u16; 15] = [
             0x0011, 0x0031, 0x0032, 0x0033, 0x0034, 0x0040, 0x0805, 0x0821, 0x1022, 0x1030, 0x1040,
@@ -242,11 +249,28 @@ impl Turn {
         self.barriers[side as usize] == Barrier::Active
     }
 
-    /// Only the neutral preview can track a known shield through the Navi
+    /// Whether end-of-turn settlement emits a separate `Action::Field` event
+    /// (1 draw) before `Action::Restore` / `Action::Decision` (0 draws).
+    pub fn has_separate_field_phase(&self) -> bool {
+        let barrier = self.barriers.contains(&Barrier::Active);
+        let field = match self.stage {
+            Some(6) => true,
+            Some(1) => [Side::Left, Side::Right]
+                .into_iter()
+                .any(|side| self.navi(side).0 != 1),
+            Some(3) => [Side::Left, Side::Right]
+                .into_iter()
+                .any(|side| self.navi(side).0 == 3),
+            _ => false,
+        };
+        barrier || field
+    }
+
+    /// Only continuous previews can track a known shield through the Navi
     /// phase. An external observation may have consumed it without a trace.
     pub fn has_unresolved_barrier(&self) -> bool {
         self.barriers.contains(&Barrier::Unknown)
-            || (!(self.mirror && self.stage == Some(0)) && self.barriers.contains(&Barrier::Active))
+            || (!(self.mirror && self.stage.is_some()) && self.barriers.contains(&Barrier::Active))
     }
 
     pub fn can_confirm_hit(&self, chip: u8) -> bool {
@@ -459,7 +483,7 @@ impl Turn {
     /// Only measured automatic settlements retain a selection seed.
     /// A manual field_phase observation always leaves the word unknown.
     pub fn settle_field(&self) -> Result<Self, TurnError> {
-        if !(matches!(self.stage, Some(1 | 6)) || self.mirror && self.stage == Some(0)) {
+        if !(matches!(self.stage, Some(1 | 6)) || self.mirror && self.stage.is_some()) {
             return Err(TurnError::Unexpected(self.status()));
         }
         let Some(mut word) = self.live else {
@@ -576,12 +600,14 @@ impl Turn {
         let foe = side.other();
         // Variable Sword chooses damage and accuracy together, after initiative
         // and the ordinary action draw, even when the accuracy roll will miss.
-        let (ap, accuracy) = if self.mirror && regular.is_some() && card.id == 38 {
-            draws += 1;
-            [(70, 65), (80, 72), (90, 72), (180, 74)][usize::from(draw(&mut word) % 4)]
-        } else {
-            (card.ap, card.accuracy)
-        };
+        // Hole blocking short-circuits before the branch roll.
+        let (ap, accuracy) =
+            if before_accuracy.is_none() && self.mirror && regular.is_some() && card.id == 38 {
+                draws += 1;
+                [(70, 65), (80, 72), (90, 72), (180, 74)][usize::from(draw(&mut word) % 4)]
+            } else {
+                (card.ap, card.accuracy)
+            };
         let limit = self.limit(side, accuracy);
         let missed =
             if before_accuracy.is_some() || program == Some(Program::Recover) || limit >= 100 {
@@ -613,15 +639,19 @@ impl Turn {
                     muramasa_damage(self.battle.maximum[side as usize], self.hp()[side as usize])
                 } else if let Some(Program::Multi(hits)) = program {
                     let same = card.element != 0 && card.element == self.navi(side).0;
+                    let field =
+                        matches!((card.element, self.stage), (1, Some(3)) | (4, Some(2 | 4)));
                     let weakness = super::hits_weakness(card.element, self.navi(foe).0);
-                    let scale = 10 + 6 * (u32::from(same) + u32::from(weakness));
+                    let scale = 10 + 6 * (u32::from(same) + u32::from(field) + u32::from(weakness));
                     super::scaled_damage(u32::from(ap) * u32::from(hits), scale) as u16
                 } else {
                     let same = !matches!(attack, Attack::Navi { .. })
                         && card.element != 0
                         && card.element == self.navi(side).0;
+                    let field =
+                        matches!((card.element, self.stage), (1, Some(3)) | (4, Some(2 | 4)));
                     let weakness = super::hits_weakness(card.element, self.navi(foe).0);
-                    let scale = 10 + 6 * (u32::from(same) + u32::from(weakness));
+                    let scale = 10 + 6 * (u32::from(same) + u32::from(field) + u32::from(weakness));
                     super::scaled_damage(u32::from(ap), scale) as u16
                 }
             } else {
@@ -693,6 +723,16 @@ impl Turn {
         if next.hp()[Side::Right as usize] == 0 {
             draws += 1;
             draw(&mut word);
+        }
+        // Elemental field changes apply to programs, inserted sockets and
+        // Navi attacks alike — even on a miss or an absorbed hit — after
+        // damage is evaluated on the original field.
+        if before_accuracy.is_none() {
+            next.stage = match (card.element, next.stage) {
+                (1, Some(3)) | (2, Some(1)) => Some(0),
+                (3, Some(4)) => Some(3),
+                _ => next.stage,
+            };
         }
         if let Some(action) = regular {
             next.close(action, before_accuracy);
