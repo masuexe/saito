@@ -711,7 +711,17 @@ fn check_captured_preview(cat: &Catalog, row: &Value) -> usize {
     assert!(row.get("edit").is_none(), "{name}: modified opening");
     let decks = captured_decks(cat, row);
     let seed = u16::from_str_radix(row["seed"].as_str().unwrap(), 16).unwrap();
-    let mut battle = Battle::preview(cat, decks, seed, 0).unwrap();
+    let parse_field = |key: &str| {
+        row.get(key).map(|value| {
+            value
+                .as_u64()
+                .and_then(|n| u8::try_from(n).ok())
+                .filter(|&n| n <= 6)
+                .unwrap_or_else(|| panic!("{name}: invalid {key} {value}"))
+        })
+    };
+    let field = parse_field("field").unwrap_or(0);
+    let mut battle = Battle::preview(cat, decks, seed, field).unwrap();
     let events = row["events"].as_array().unwrap();
     let start = battle.state();
     assert!(start.gauges.is_some(), "{name}: unsupported preview");
@@ -820,7 +830,10 @@ fn check_captured_preview(cat: &Catalog, row: &Value) -> usize {
             }
             Action::Field => {
                 assert_eq!(sample["kind"], "action", "{context}");
-                assert!(before.barriers.contains(&true));
+                assert!(
+                    before.barriers.contains(&true) || matches!(before.stage, 1 | 3 | 6),
+                    "{context}"
+                );
                 assert_eq!(e.after.barriers, [false; 2]);
                 None
             }
@@ -864,6 +877,9 @@ fn check_captured_preview(cat: &Catalog, row: &Value) -> usize {
         assert_eq!(sample["chip_sp"], json!(sp), "{context}");
     }
     let end = battle.state();
+    if let Some(end_field) = parse_field("end_field") {
+        assert_eq!(end.stage, end_field, "{name}: end_field");
+    }
     let stop = match verdict {
         Some(decision) => Stop::Decided(decision),
         None if end.health.navis[0] == 0 => Stop::KnockedOut(Side::Left),

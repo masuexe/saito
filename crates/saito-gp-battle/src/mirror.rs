@@ -2,17 +2,15 @@
 use super::*;
 
 impl Battle {
-    /// Editor and headless previews can follow supported neutral attacks
-    /// across turns. Other decks keep the standard limits.
+    /// Editor and headless previews can follow supported decks across all
+    /// seven fields (0–6). Other decks keep the standard program-trial limits.
     pub fn preview(
         catalog: &Catalog,
         decks: [Deck; 2],
         seed: u16,
         stage: u8,
     ) -> Result<Self, Error> {
-        if stage == 0
-            && let Some(turn) = Turn::neutral_preview(catalog, decks, seed)?
-        {
+        if let Some(turn) = Turn::stage_preview(catalog, decks, seed, stage)? {
             return Ok(Self::with_mirror(turn, decks));
         }
         Self::new(catalog, decks, seed, stage)
@@ -160,12 +158,10 @@ impl Battle {
             Phase::Restore => {}
             _ => return Err(Stop::SelectionLimit),
         }
-        // Unused shields expire on a separate field draw, even on turn ten
-        // (R22 Roll, 3F40). The later restore or result is a separate event.
-        if [Side::Left, Side::Right]
-            .into_iter()
-            .any(|s| self.turn.barrier_active(s))
-        {
+        // Unused shields and active end-of-turn fields (Poison, Lava with a
+        // non-Fire Navi, Grass with a Wood Navi) settle on a separate field
+        // draw, even on turn ten. The later restore or verdict is separate.
+        if self.phase != Phase::Restore && self.turn.has_separate_field_phase() {
             self.turn = self.turn.settle_field().map_err(Stop::Transition)?;
             self.phase = Phase::Restore;
             return Ok((Action::Field, 1));

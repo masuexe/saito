@@ -31,8 +31,8 @@ def specs(path):
         raise ValueError("expected a non-empty list of battles")
     names = set()
     for case in cases:
-        if not isinstance(case, dict) or set(case) - {"presses"} != {"id", "seed", "left", "right"}:
-            raise ValueError("each battle needs id, seed, left, right and optional presses")
+        if not isinstance(case, dict) or set(case) - {"presses", "field"} != {"id", "seed", "left", "right"}:
+            raise ValueError("each battle needs id, seed, left, right and optional field/presses")
         name = case["id"]
         if not isinstance(name, str) or not name or name in names:
             raise ValueError(f"missing or duplicate id: {name}")
@@ -40,6 +40,9 @@ def specs(path):
         seed = case["seed"]
         if not isinstance(seed, str) or not re.fullmatch(r"[0-9a-fA-F]{4}", seed):
             raise ValueError(f"{name}: expected a four-digit hexadecimal seed")
+        field = case.get("field", 0)
+        if type(field) is not int or not 0 <= field <= 6:
+            raise ValueError(f"{name}: expected field 0..6")
         pressed = case.get("presses", [])
         if not isinstance(pressed, list):
             raise ValueError(f"{name}: expected a list of [frame, button] pairs")
@@ -51,7 +54,7 @@ def specs(path):
             if type(frame) is not int or frame < 2420 or frame in presses or key not in ("R", "L"):
                 raise ValueError(f"{name}: expected a unique battle frame and R or L")
             presses[frame] = key
-        yield dict(id=name, group="custom", seed=int(seed, 16), presses=presses,
+        yield dict(id=name, group="custom", seed=int(seed, 16), field=field, presses=presses,
                    left=deck(case["left"]), right=deck(case["right"]))
 
 
@@ -101,11 +104,16 @@ def capture_battle(task):
         mgba.opening(core, case["seed"])
         left, right = (mgba.side(*case[k]) for k in ("left", "right"))
         mgba.install(core, image.read_bytes(), left, right)
+        if case["field"]:
+            core.w8(0x0200B82D, case["field"])
         # Shield-heavy turn-ten battles can exceed the R20 limit of 29,000 frames.
         row = mgba.capture(core, case["seed"], limit=55001)
         if presses:
             row["events"] = combine_presses(row["events"], presses)
-        row.update(id=case["id"], group=case["group"], left=left, right=right)
+        row.update(id=case["id"], group=case["group"], left=left, right=right,
+                   end_field=core.r8(0x0200B82D))
+        if case["field"]:
+            row["field"] = case["field"]
         if row["events"][-1]["actor"] is None:
             row["result"] = core.r8(mgba.BLOCK + 4)
         return row

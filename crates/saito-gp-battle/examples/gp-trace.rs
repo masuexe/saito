@@ -55,10 +55,13 @@ fn main() -> Result<(), String> {
             }
             _ => return Err(USAGE.into()),
         };
-        (
-            Battle::preview(&catalog, decks, seed, stage).map_err(|e| format!("{e:?}"))?,
-            seed,
-        )
+        let battle = if continuous || demo {
+            Battle::new(&catalog, decks, seed, stage)
+        } else {
+            Battle::preview(&catalog, decks, seed, stage)
+        }
+        .map_err(|e| format!("{e:?}"))?;
+        (battle, seed)
     };
     let opening = battle.state();
     println!(
