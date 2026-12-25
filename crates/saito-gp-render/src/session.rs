@@ -3,8 +3,8 @@
 
 use crate::assets::{BannerKind, GpAssets};
 use crate::render::{
-    BannerOverlay, CardFx, CutInOverlay, DeckSelectionView, FighterView, HpTone, PipState,
-    Portrait, RenderScene,
+    BannerOverlay, CardFx, CutInOverlay, DamagePopup, DeckSelectionView, FighterView, HpTone,
+    PipState, PopupKind, Portrait, RenderScene,
 };
 use exegp_compat::{Catalog, Deck, Region};
 use saito_gp_battle::{
@@ -19,9 +19,22 @@ pub const BGM_VICTORY: u16 = 15;
 
 pub const SFX_GUARD: u16 = 106;
 pub const SFX_DAMAGE: u16 = 107;
+pub const SFX_SLOT_CUTIN: u16 = 108;
 pub const SFX_SLOT_IN: u16 = 114;
+pub const SFX_DECK_TICK: u16 = 114;
 pub const SFX_RECOVER: u16 = 115;
 pub const SFX_HIT: u16 = 118;
+pub const SFX_SHOT: u16 = 127;
+pub const SFX_ELEC: u16 = 131;
+pub const SFX_BARRIER: u16 = 132;
+pub const SFX_SWORD: u16 = 135;
+pub const SFX_THROW: u16 = 148;
+pub const SFX_FLAME: u16 = 149;
+pub const SFX_IMPACT: u16 = 152;
+pub const SFX_HEAVY_HIT: u16 = 159;
+pub const SFX_HEAL_BUFF: u16 = 160;
+pub const SFX_DECK_CONFIRM: u16 = 163;
+pub const SFX_KO: u16 = 169;
 
 /// Dialogue text language inside the 240x160 GBA message box.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -53,6 +66,8 @@ const DIALOG_SLIDE_TICKS: u32 = 8;
 const CARD_SETTLE_TICKS: u32 = 6;
 const BANNER_OUTRO_TICKS: u32 = 76;
 const GUARD_FLY_TICKS: u32 = 36;
+const MULTI_HIT_STRIDE: u32 = 7;
+const SHAKE_TICKS: u32 = 10;
 
 fn other_side(side: Side) -> Side {
     if side == Side::Left {
@@ -118,7 +133,13 @@ pub struct GpSession {
     pending_slot_attack: [Option<Socket>; 2],
     step_duration: u32,
     contact_tick: u32,
+    launch_sfx_fired: bool,
     contact_sfx_fired: bool,
+    /// Number of staggered strikes already emitted for the current event (`0..=hit_count`).
+    emitted_hits: u32,
+    /// Active impact screen-shake countdown (`0` = steady) and peak pixel amplitude (`2` or `3`).
+    shake_remaining: u32,
+    shake_amp: i32,
     /// Smoothly rolling displayed Navi HP (`0..=999`) for authentic GBA tick-down/up.
     displayed_hp: [u16; 2],
     /// Smoothly rolling displayed Slot-In gauges (`0..=100`).
@@ -206,7 +227,11 @@ impl GpSession {
             pending_slot_attack: [None; 2],
             step_duration: OPENING_TICKS,
             contact_tick: 24,
+            launch_sfx_fired: false,
             contact_sfx_fired: false,
+            emitted_hits: 0,
+            shake_remaining: 0,
+            shake_amp: 0,
             displayed_hp: initial_hp,
             displayed_gauges: initial_gauges,
             dialog_open_ticks: 0,
@@ -266,7 +291,11 @@ impl GpSession {
         self.pending_slot_attack = [None; 2];
         self.step_duration = OPENING_TICKS;
         self.contact_tick = 24;
+        self.launch_sfx_fired = false;
         self.contact_sfx_fired = false;
+        self.emitted_hits = 0;
+        self.shake_remaining = 0;
+        self.shake_amp = 0;
         self.displayed_hp = self.battle.state().health.navis;
         self.displayed_gauges = self.battle.state().gauges.unwrap_or([0, 0]);
         self.dialog_open_ticks = 0;
@@ -299,9 +328,18 @@ impl GpSession {
                         outcome: SlotOutcome::Insert,
                         ..
                     }) => 24,
-                    _ => self.contact_tick.min(self.step_duration.saturating_sub(1)),
+                    _ => {
+                        let hits = self.current_event.map_or(1, event_hit_count);
+                        let last_strike =
+                            self.contact_tick + hits.saturating_sub(1) * MULTI_HIT_STRIDE;
+                        last_strike.min(self.step_duration.saturating_sub(1))
+                    }
                 };
+                self.launch_sfx_fired = true;
                 self.contact_sfx_fired = true;
+                self.emitted_hits = self.current_event.map_or(1, event_hit_count);
+                self.shake_remaining = 0;
+                self.shake_amp = 0;
                 self.dialog_open_ticks = if self.uses_dialog_box() {
                     DIALOG_SLIDE_TICKS
                 } else {
@@ -402,25 +440,83 @@ impl GpSession {
         }
 
         self.tick += 1;
+        if self.shake_remaining > 0 {
+            self.shake_remaining -= 1;
+        }
         match self.phase {
             RunPhase::Opening => {
                 self.phase_tick += 1;
+                if self.phase_tick >= OPENING_BANNER_TICKS {
+                    let local_t = self.phase_tick - OPENING_BANNER_TICKS;
+                    emit_deck_select_sfx(local_t, &mut self.cues);
+                }
                 if self.phase_tick >= self.step_duration {
                     self.advance_next_step();
                 }
             }
             RunPhase::PlayingStep => {
                 self.phase_tick += 1;
-                if !self.contact_sfx_fired && self.phase_tick >= self.contact_tick {
-                    self.contact_sfx_fired = true;
-                    if let Some(ev) = self.current_event {
-                        let ko = ev.after.health.navis.contains(&0);
-                        if let Some(sfx) = action_sfx(ev.action, ko) {
+                if let Some(ev) = self.current_event {
+                    // Authentic ROM SFX during PROGRAM DECK route selection & Slot-In Cut-In.
+                    match ev.action {
+                        Action::Selection if self.phase_tick < DECK_SELECT_TICKS => {
+                            emit_deck_select_sfx(self.phase_tick, &mut self.cues);
+                        }
+                        Action::SlotIn {
+                            outcome: SlotOutcome::Insert,
+                            ..
+                        } => {
+                            if self.phase_tick == 1 {
+                                self.cues.push(AudioCue::Sfx(SFX_SLOT_CUTIN));
+                            } else if self.phase_tick == SLOT_IN_CUTIN_TICKS {
+                                self.cues.push(AudioCue::Sfx(SFX_DECK_CONFIRM));
+                            }
+                        }
+                        _ => {}
+                    }
+
+                    // Launch SFX slightly before contact during windup/release.
+                    let launch_tick = self.contact_tick.saturating_sub(6);
+                    if !self.launch_sfx_fired && self.phase_tick >= launch_tick {
+                        self.launch_sfx_fired = true;
+                        if let Some(sfx) = launch_sfx(ev.action) {
                             self.cues.push(AudioCue::Sfx(sfx));
                         }
-                        // Trigger GUARD fly-in even when re-deploying a duplicate copy of the active defense chip.
-                        if let Some(deploy_side) = defense_deploy_side(ev.action) {
-                            self.guard_fly_ticks[deploy_side as usize] = Some(0);
+                    }
+
+                    // Staggered multi-hit strikes (each strike fires its own hit SFX + screen shake!).
+                    let hits = event_hit_count(ev);
+                    let total_dmg = event_max_damage(ev);
+                    let ko = ev.after.health.navis.contains(&0);
+                    while self.emitted_hits < hits {
+                        let strike_tick = self.contact_tick + self.emitted_hits * MULTI_HIT_STRIDE;
+                        if self.phase_tick < strike_tick {
+                            break;
+                        }
+                        let is_last = self.emitted_hits + 1 == hits;
+                        self.emitted_hits += 1;
+                        if !self.contact_sfx_fired {
+                            self.contact_sfx_fired = true;
+                            if let Some(deploy_side) = defense_deploy_side(ev.action) {
+                                self.guard_fly_ticks[deploy_side as usize] = Some(0);
+                            }
+                        }
+                        if total_dmg > 0 {
+                            let per_hit = split_hit_damage(total_dmg, hits, self.emitted_hits - 1);
+                            let sfx = if ko && is_last {
+                                SFX_KO
+                            } else if per_hit >= 100 || (hits > 1 && is_last) {
+                                SFX_HEAVY_HIT
+                            } else {
+                                SFX_IMPACT
+                            };
+                            self.cues.push(AudioCue::Sfx(sfx));
+                            self.shake_remaining = SHAKE_TICKS;
+                            self.shake_amp = if ko || per_hit >= 100 { 3 } else { 2 };
+                        } else if self.emitted_hits == 1
+                            && let Some(sfx) = action_sfx(ev.action, ko)
+                        {
+                            self.cues.push(AudioCue::Sfx(sfx));
                         }
                     }
                 }
@@ -464,7 +560,7 @@ impl GpSession {
             self.last_defense[i] = cur_def;
         }
         for i in 0..2 {
-            let target = target_state.health.navis[i];
+            let target = self.step_target_hp(i, &target_state);
             let cur = self.displayed_hp[i];
             if cur > target {
                 let diff = cur - target;
@@ -519,6 +615,32 @@ impl GpSession {
         let before = self.current_event.map(|e| e.before).unwrap_or(state);
         let pending = self.phase == RunPhase::PlayingStep && self.phase_tick < self.contact_tick;
         if pending { before } else { state }
+    }
+
+    /// Progressive per-strike target HP so multi-hit attacks roll the HP counter across every hit.
+    fn step_target_hp(&self, side_idx: usize, shown: &saito_gp_battle::State) -> u16 {
+        if self.phase != RunPhase::PlayingStep || self.settled_seek {
+            return shown.health.navis[side_idx];
+        }
+        let Some(ev) = self.current_event else {
+            return shown.health.navis[side_idx];
+        };
+        let before_hp = ev.before.health.navis[side_idx];
+        let after_hp = ev.after.health.navis[side_idx];
+        let hits = event_hit_count(ev);
+        if hits <= 1 || before_hp <= after_hp || self.phase_tick < self.contact_tick {
+            return shown.health.navis[side_idx];
+        }
+        let total_dmg = before_hp - after_hp;
+        let landed = ((self.phase_tick - self.contact_tick) / MULTI_HIT_STRIDE + 1).min(hits);
+        if landed >= hits {
+            return after_hp;
+        }
+        let mut dealt = 0u16;
+        for k in 0..landed {
+            dealt = dealt.saturating_add(split_hit_damage(total_dmg, hits, k));
+        }
+        before_hp.saturating_sub(dealt)
     }
 
     fn advance_next_step(&mut self) {
@@ -584,9 +706,13 @@ impl GpSession {
     }
 
     fn start_event(&mut self, ev: Event) {
-        self.step_duration = step_duration_for(ev.action);
+        let hits = event_hit_count(ev);
+        let extra_multi = hits.saturating_sub(1) * MULTI_HIT_STRIDE;
+        self.step_duration = step_duration_for(ev.action) + extra_multi;
         self.contact_tick = contact_frame(ev.action);
+        self.launch_sfx_fired = false;
         self.contact_sfx_fired = false;
+        self.emitted_hits = 0;
         self.settled_seek = false;
         match ev.action {
             Action::SlotIn {
@@ -677,7 +803,10 @@ impl GpSession {
                 self.phase,
                 self.phase_tick,
                 self.contact_tick,
+                self.tick,
+                shown.paralyzed[i],
                 active_step && delta < 0,
+                self.current_event.map_or(1, event_hit_count),
             );
 
             let (visible, ko_flash) = match self.phase {
@@ -691,31 +820,86 @@ impl GpSession {
                 _ => (true, false),
             };
 
-            let elapsed_hit = self.phase_tick.saturating_sub(self.contact_tick);
-            let hit_flash =
-                ko_flash || (just_hit && elapsed_hit < 12 && (elapsed_hit / 3).is_multiple_of(2));
-
-            let popup = if !pending && self.phase == RunPhase::PlayingStep {
+            let hits = self.current_event.map_or(1, event_hit_count);
+            let strike_hit_flash = if active_step && delta < 0 {
                 let elapsed = self.phase_tick.saturating_sub(self.contact_tick);
-                if elapsed < 42 {
-                    let lift = (elapsed as i32 / 3).min(10);
-                    if delta < 0 {
-                        Some((format!("{delta}"), [255, 104, 96, 255], lift))
-                    } else if delta > 0 {
-                        Some((format!("+{delta}"), [96, 240, 144, 255], lift))
-                    } else if is_miss_on(action, side) {
-                        Some(("MISS".into(), [235, 235, 255, 255], lift))
-                    } else if is_guard_on(action, side) {
-                        Some(("GUARD".into(), [120, 228, 255, 255], lift))
-                    } else {
-                        None
-                    }
-                } else {
-                    None
-                }
+                let strike_idx = (elapsed / MULTI_HIT_STRIDE).min(hits.saturating_sub(1));
+                let local_dt = elapsed.saturating_sub(strike_idx * MULTI_HIT_STRIDE);
+                local_dt < 6 && (local_dt / 2).is_multiple_of(2)
             } else {
-                None
+                false
             };
+            let hit_flash = ko_flash || strike_hit_flash;
+
+            let mut popups = Vec::new();
+            if !pending && self.phase == RunPhase::PlayingStep {
+                if delta < 0 {
+                    let total_dmg = (-delta) as u16;
+                    // Non-overlapping staggered slots (>= 11px vertical or >= 28px horizontal separation).
+                    const STAGGER_XY: [(i32, i32); 8] = [
+                        (0, 2),
+                        (-14, -9),
+                        (14, -9),
+                        (-12, -20),
+                        (12, -20),
+                        (0, -29),
+                        (-14, 13),
+                        (14, 13),
+                    ];
+                    let lifetime = if hits > 1 { 30 } else { 42 };
+                    for k in 0..hits {
+                        let start = self.contact_tick + k * MULTI_HIT_STRIDE;
+                        if self.phase_tick < start {
+                            break;
+                        }
+                        let elapsed = self.phase_tick - start;
+                        if elapsed < lifetime {
+                            let amt = split_hit_damage(total_dmg, hits, k);
+                            let (ox, oy) = if hits > 1 {
+                                STAGGER_XY[(k as usize) % STAGGER_XY.len()]
+                            } else {
+                                (0, 0)
+                            };
+                            popups.push(DamagePopup {
+                                kind: PopupKind::Damage(amt),
+                                elapsed,
+                                offset_x: ox,
+                                offset_y: oy,
+                            });
+                        }
+                    }
+                } else if delta > 0 {
+                    let elapsed = self.phase_tick.saturating_sub(self.contact_tick);
+                    if elapsed < 42 {
+                        popups.push(DamagePopup {
+                            kind: PopupKind::Heal(delta as u16),
+                            elapsed,
+                            offset_x: 0,
+                            offset_y: 0,
+                        });
+                    }
+                } else if is_miss_on(action, side) {
+                    let elapsed = self.phase_tick.saturating_sub(self.contact_tick);
+                    if elapsed < 42 {
+                        popups.push(DamagePopup {
+                            kind: PopupKind::Badge("MISS"),
+                            elapsed,
+                            offset_x: 0,
+                            offset_y: 0,
+                        });
+                    }
+                } else if is_guard_on(action, side) {
+                    let elapsed = self.phase_tick.saturating_sub(self.contact_tick);
+                    if elapsed < 42 {
+                        popups.push(DamagePopup {
+                            kind: PopupKind::Badge("GUARD"),
+                            elapsed,
+                            offset_x: 0,
+                            offset_y: 0,
+                        });
+                    }
+                }
+            }
 
             FighterView {
                 navi_id: ids[i],
@@ -731,7 +915,7 @@ impl GpSession {
                 defense_chip: shown.active_defense[i],
                 guard_fly_in: self.guard_fly_ticks[i],
                 paralyzed: shown.paralyzed[i],
-                popup,
+                popups,
             }
         });
 
@@ -817,11 +1001,31 @@ impl GpSession {
                     | Action::Navi { .. }
             )
         ) && self.phase == RunPhase::PlayingStep;
+        let (shake_x, shake_y) = if self.shake_remaining > 0 && !self.settled_seek {
+            let mag = ((self.shake_remaining as i32 * self.shake_amp) + SHAKE_TICKS as i32 - 1)
+                / SHAKE_TICKS as i32;
+            let sx = if (self.shake_remaining / 2).is_multiple_of(2) {
+                mag
+            } else {
+                -mag
+            };
+            let sy = if self.shake_remaining.is_multiple_of(2) {
+                mag / 2
+            } else {
+                -(mag / 2)
+            };
+            (sx, sy)
+        } else {
+            (0, 0)
+        };
+
         RenderScene {
             tick: self.tick,
             bg_id: self.bg_id,
             stage: shown.stage,
             turn: shown.turn as u8,
+            shake_x,
+            shake_y,
             fighters,
             gauges: self.displayed_gauges,
             slot_in_entry,
@@ -1557,17 +1761,131 @@ fn step_duration_for(action: Action) -> u32 {
     }
 }
 
+fn emit_deck_select_sfx(local_t: u32, cues: &mut Vec<AudioCue>) {
+    if matches!(local_t, 14 | 28 | 42) {
+        cues.push(AudioCue::Sfx(SFX_DECK_TICK));
+    } else if local_t == 58 {
+        cues.push(AudioCue::Sfx(SFX_DECK_CONFIRM));
+    }
+}
+
+fn event_hit_count(ev: Event) -> u32 {
+    let dmg = event_max_damage(ev);
+    if dmg == 0 {
+        return 1;
+    }
+    match ev.action {
+        Action::Program(_, Impact::Multi(h))
+        | Action::SlotAttack {
+            impact: Impact::Multi(h),
+            ..
+        }
+        | Action::Defense {
+            impact: Impact::Multi(h),
+            ..
+        } if h >= 2 => u32::from(h).clamp(2, 8),
+        // ROM 3-hit Impact::All chips (`0x0024` 59, `0x3022` 60, `0x1023` 61).
+        Action::Program(a, Impact::All { .. }) if matches!(a.chip, 59..=61) => 3,
+        Action::SlotAttack {
+            chip: 59..=61,
+            impact: Impact::All { .. },
+            ..
+        } => 3,
+        _ => 1,
+    }
+}
+
+fn event_max_damage(ev: Event) -> u16 {
+    let dl = ev.before.health.navis[0].saturating_sub(ev.after.health.navis[0]);
+    let dr = ev.before.health.navis[1].saturating_sub(ev.after.health.navis[1]);
+    dl.max(dr)
+}
+
+fn split_hit_damage(total: u16, hits: u32, idx: u32) -> u16 {
+    let h = hits.max(1) as u16;
+    let base = total / h;
+    let rem = total % h;
+    if idx + 1 == hits { base + rem } else { base }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum ActionMotion {
+    Shot,
+    Sword,
+    Throw,
+    Heavy,
+    NaviSpecial,
+    Defense,
+    Support,
+}
+
+fn classify_motion(chip_id: u8, impact: Option<Impact>, is_navi: bool) -> ActionMotion {
+    if let Some(imp) = impact {
+        match imp {
+            Impact::Barrier | Impact::DefenseSet => return ActionMotion::Defense,
+            Impact::Recover
+            | Impact::Buff { .. }
+            | Impact::Gauge { .. }
+            | Impact::Field(_)
+            | Impact::Wind { .. }
+            | Impact::Evasion { .. }
+            | Impact::MindControl => return ActionMotion::Support,
+            _ => {}
+        }
+    }
+    if is_navi {
+        return ActionMotion::NaviSpecial;
+    }
+    match chip_id {
+        // Swords, blades, knuckles & melee punches (`scripts[18] -> [19]`).
+        23..=38 | 75..=77 | 175 | 177..=179 => ActionMotion::Sword,
+        // Bombs, boomerangs, yo-yo, obstacles & summons (`scripts[15] -> [16]`).
+        16..=22 | 56..=74 | 95..=97 | 107..=109 => ActionMotion::Throw,
+        // Heavy meteors, quakes, breakers, area & multi-column blasts (`scripts[21] -> [22]`).
+        49..=55 | 78..=94 | 101..=106 | 171..=174 | 176 => ActionMotion::Heavy,
+        // Default ranged busters, cannons, vulcans, needles & waves (`scripts[11] -> [12] -> [13]`).
+        _ => ActionMotion::Shot,
+    }
+}
+
+fn launch_sfx(action: Action) -> Option<u16> {
+    let (chip_id, impact, is_navi) = match action {
+        Action::Program(a, imp) => (a.chip, Some(imp), false),
+        Action::SlotAttack { chip, impact, .. } => (chip, Some(impact), false),
+        Action::Navi { outcome, .. } if outcome != NaviOutcome::Paralyzed => (0, None, true),
+        _ => return None,
+    };
+    if matches!(impact, Some(Impact::Paralyzed | Impact::FieldFailed | Impact::BuffFailed)) {
+        return None;
+    }
+    match classify_motion(chip_id, impact, is_navi) {
+        ActionMotion::Sword => Some(SFX_SWORD),
+        ActionMotion::Throw => Some(SFX_THROW),
+        ActionMotion::Heavy => Some(SFX_FLAME),
+        ActionMotion::Shot => Some(SFX_SHOT),
+        ActionMotion::NaviSpecial => Some(SFX_SHOT),
+        ActionMotion::Defense | ActionMotion::Support => None,
+    }
+}
+
 fn contact_frame(action: Action) -> u32 {
     match action {
-        Action::Program(a, _) => match a.chip {
-            1..=7 => 12,
-            16..=22 => 36,
-            23..=38 | 175 | 177..=179 => 20,
-            52 => 39,
-            _ => 18,
+        Action::Program(a, imp) => match classify_motion(a.chip, Some(imp), false) {
+            ActionMotion::Shot => 18,
+            ActionMotion::Sword => 22,
+            ActionMotion::Throw => 28,
+            ActionMotion::Heavy => 34,
+            ActionMotion::Defense | ActionMotion::Support => 18,
+            ActionMotion::NaviSpecial => 30,
         },
-        Action::Navi { .. } => 34,
-        Action::SlotAttack { .. } => 16,
+        Action::Navi { .. } => 30,
+        Action::SlotAttack { chip, impact, .. } => {
+            match classify_motion(chip, Some(impact), false) {
+                ActionMotion::Heavy => 28,
+                ActionMotion::Throw => 24,
+                _ => 18,
+            }
+        }
         Action::Defense { .. } => 20,
         _ => 10,
     }
@@ -1575,30 +1893,39 @@ fn contact_frame(action: Action) -> u32 {
 
 fn action_sfx(action: Action, ko: bool) -> Option<u16> {
     if ko {
-        return Some(SFX_DAMAGE);
+        return Some(SFX_KO);
     }
     match action {
-        Action::SlotIn {
-            outcome: SlotOutcome::Insert,
-            ..
-        } => Some(SFX_SLOT_IN),
+        // SlotIn Cut-In cues (`SFX_SLOT_CUTIN` at tick 1, `SFX_DECK_CONFIRM` after cut-in)
+        // are emitted directly by the cut-in timeline in `tick()` without double-firing.
+        Action::SlotIn { .. } => None,
         Action::Program(_, impact)
         | Action::SlotAttack { impact, .. }
         | Action::Defense { impact, .. } => match impact {
             Impact::Barrier | Impact::DefenseSet | Impact::Absorbed | Impact::Blocked => {
-                Some(SFX_GUARD)
+                Some(SFX_BARRIER)
             }
-            Impact::Recover | Impact::Buff { .. } | Impact::Gauge { .. } => Some(SFX_RECOVER),
-            Impact::Miss | Impact::FieldFailed | Impact::BuffFailed | Impact::Paralyzed => None,
-            _ => Some(SFX_HIT),
+            Impact::Recover | Impact::Buff { .. } | Impact::Gauge { .. } => Some(SFX_HEAL_BUFF),
+            Impact::DefenseHit { destroyed: true } => Some(SFX_HEAVY_HIT),
+            Impact::DefenseHit { destroyed: false } => Some(SFX_IMPACT),
+            Impact::Deleted { slot: Some(_) } | Impact::Jealousy { destroyed: 1.. } => {
+                Some(SFX_HEAVY_HIT)
+            }
+            Impact::Miss
+            | Impact::FieldFailed
+            | Impact::BuffFailed
+            | Impact::Paralyzed
+            | Impact::Deleted { slot: None }
+            | Impact::Jealousy { destroyed: 0 } => None,
+            _ => Some(SFX_IMPACT),
         },
         Action::Navi { outcome, .. } => match outcome {
-            NaviOutcome::Hit => Some(SFX_HIT),
-            NaviOutcome::Absorbed => Some(SFX_GUARD),
-            NaviOutcome::Countered => Some(SFX_DAMAGE),
+            NaviOutcome::Hit => Some(SFX_IMPACT),
+            NaviOutcome::Absorbed => Some(SFX_BARRIER),
+            NaviOutcome::Countered => Some(SFX_HEAVY_HIT),
             NaviOutcome::Miss | NaviOutcome::Paralyzed => None,
         },
-        Action::Field => Some(SFX_DAMAGE),
+        Action::Field => Some(SFX_ELEC),
         _ => None,
     }
 }
@@ -1646,7 +1973,10 @@ fn compute_pose(
     phase: RunPhase,
     phase_tick: u32,
     contact_tick: u32,
+    global_tick: u64,
+    paralyzed: bool,
     took_damage: bool,
+    hit_count: u32,
 ) -> (u8, i32) {
     let Some(sprite) = assets.navi(navi_id) else {
         return (0, 0);
@@ -1655,108 +1985,135 @@ fn compute_pose(
         let frames = &sprite.scripts[script_idx.min(sprite.scripts.len() - 1)];
         frames[(t as usize).min(frames.len() - 1)]
     };
+    let sample_loop = |script_idx: usize, t: u64| -> u8 {
+        let frames = &sprite.scripts[script_idx.min(sprite.scripts.len() - 1)];
+        frames[(t as usize) % frames.len().max(1)]
+    };
 
     if phase != RunPhase::PlayingStep {
-        return (0, 0);
+        return (if paralyzed { sample_loop(7, global_tick) } else { 0 }, 0);
     }
 
-    // Hurt recoil on defender after contact frame!
+    // Hurt recoil on defender after contact (re-triggers on every strike of a multi-hit burst!).
     if took_damage && phase_tick >= contact_tick {
-        let dt = phase_tick - contact_tick;
+        let elapsed = phase_tick - contact_tick;
+        let strike_idx = (elapsed / MULTI_HIT_STRIDE).min(hit_count.saturating_sub(1));
+        let dt = elapsed - strike_idx * MULTI_HIT_STRIDE;
         let tok = sample_script(3, dt);
         let dir = if side == Side::Left { -1 } else { 1 };
-        let shake = if dt < 12 {
-            dir * (if (dt / 2).is_multiple_of(2) { 3 } else { 1 })
+        let shake = if dt < 10 {
+            dir * (if (dt / 2).is_multiple_of(2) { 4 } else { 1 })
         } else {
             0
         };
         return (tok, shake);
     }
 
-    // Actor attack / guard pose!
-    let (actor_side, chip_id, is_defense) = match action {
-        Some(Action::Program(a, impact)) => (
-            Some(a.side),
-            a.chip,
-            matches!(impact, Impact::Barrier | Impact::DefenseSet),
-        ),
+    // Defender brace/guard pose when blocking an incoming strike.
+    if is_guard_on(action, side) && phase_tick >= contact_tick.saturating_sub(2) {
+        let dt = phase_tick.saturating_sub(contact_tick.saturating_sub(2));
+        return (sample_script(4, dt), 0);
+    }
+
+    // Actor attack / defense / support choreography across all 23 ROM Navi scripts!
+    let (actor_side, chip_id, impact, is_navi) = match action {
+        Some(Action::Program(a, imp)) => (Some(a.side), a.chip, Some(imp), false),
         Some(Action::SlotAttack {
             side, chip, impact, ..
         })
         | Some(Action::Defense {
             side, chip, impact, ..
-        }) => (
-            Some(side),
-            chip,
-            matches!(impact, Impact::Barrier | Impact::DefenseSet),
-        ),
+        }) => (Some(side), chip, Some(impact), false),
         Some(Action::Navi { side, outcome }) if outcome != NaviOutcome::Paralyzed => {
-            (Some(side), navi_id, false)
+            (Some(side), navi_id, None, true)
         }
-        _ => (None, 0, false),
+        _ => (None, 0, None, false),
     };
 
     if actor_side != Some(side) {
-        return (0, 0);
+        return (if paralyzed { sample_loop(7, global_tick) } else { 0 }, 0);
+    }
+    if matches!(impact, Some(Impact::Paralyzed)) {
+        return (sample_loop(7, global_tick), 0);
     }
 
-    if is_defense {
-        // Script 6 is the vanish/shadow-only token on several Navis (e.g. ColoredMan);
-        // keep the Navi standing visibly in idle while the barrier/aura ring appears.
-        return (0, 0);
-    }
-
-    let script = match chip_id {
-        23..=38 | 175 | 177..=179 => {
-            if phase_tick < 12 {
-                18
-            } else if phase_tick < 28 {
-                19
+    let motion = classify_motion(chip_id, impact, is_navi);
+    let (script, local_t, lunge) = match motion {
+        ActionMotion::Defense => {
+            // Script 4 is the safe guard/brace pose across all 40 Navi sheets (never vanishes).
+            if phase_tick < 28 {
+                (4, phase_tick, 0)
             } else {
-                0
+                (0, 0, 0)
             }
         }
-        16..=22 | 72..=74 | 95..=97 | 107..=109 => {
-            if phase_tick < 18 {
-                15
-            } else if phase_tick < 42 {
-                16
+        ActionMotion::Support => {
+            // Script 5 is the recover/buff pose.
+            if phase_tick < 30 {
+                (5, phase_tick, 0)
             } else {
-                0
+                (0, 0, 0)
             }
         }
-        200..=238 | 240..=248 => {
-            if phase_tick < 24 {
-                8
+        ActionMotion::Sword => {
+            let dir = if side == Side::Left { 1 } else { -1 };
+            if phase_tick < 14 {
+                (18, phase_tick, dir * ((phase_tick as i32 * 14) / 14))
             } else if phase_tick < 36 {
-                9
-            } else if phase_tick < 52 {
-                10
+                (19, phase_tick - 14, dir * 14)
+            } else if phase_tick < 44 {
+                let rem = (44 - phase_tick) as i32;
+                (0, 0, dir * ((rem * 14) / 8))
             } else {
-                0
+                (0, 0, 0)
             }
         }
-        _ => {
-            if phase_tick < 10 {
-                11
-            } else if phase_tick < 30 {
-                12
-            } else if phase_tick < 44 {
-                13
+        ActionMotion::Throw => {
+            if phase_tick < 18 {
+                (15, phase_tick, 0)
+            } else if phase_tick < 42 {
+                (16, phase_tick - 18, 0)
             } else {
-                0
+                (0, 0, 0)
+            }
+        }
+        ActionMotion::Heavy => {
+            if phase_tick < 26 {
+                (21, phase_tick, 0)
+            } else if phase_tick < 52 {
+                (22, phase_tick - 26, 0)
+            } else {
+                (0, 0, 0)
+            }
+        }
+        ActionMotion::NaviSpecial => {
+            if phase_tick < 20 {
+                (8, phase_tick, 0)
+            } else if phase_tick < 36 {
+                (9, phase_tick - 20, 0)
+            } else if phase_tick < 54 {
+                (10, phase_tick - 36, 0)
+            } else {
+                (0, 0, 0)
+            }
+        }
+        ActionMotion::Shot => {
+            if phase_tick < 10 {
+                (11, phase_tick, 0)
+            } else if phase_tick < 28 {
+                (12, phase_tick - 10, 0)
+            } else if phase_tick < 42 {
+                (13, phase_tick - 28, 0)
+            } else {
+                (0, 0, 0)
             }
         }
     };
+
     let tok = if script == 0 {
         0
     } else {
-        sample_script(script, phase_tick)
-    };
-    let lunge = if matches!(chip_id, 23..=38 | 175 | 177..=179) && (8..30).contains(&phase_tick) {
-        if side == Side::Left { 10 } else { -10 }
-    } else {
-        0
+        sample_script(script, local_t)
     };
     (tok, lunge)
 }

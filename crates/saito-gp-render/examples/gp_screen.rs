@@ -143,32 +143,30 @@ fn dump_samples(rom: &[u8], out_dir: &Path, bg_id: u8) {
         }
     }
 
-    // 6. KO sequence (`NETNAVI LOGOUT` banner + ROM CRT static card + red critical ink).
-    let ko_left = [(0, 200), (1, 32), (3, 32), (6, 32)]
+    // 6. Multi-hit ROM damage digits + hit flash + screen shake (`Vulcan3` chip 52).
+    let mh_left = [(0, 200), (1, 52), (3, 52), (6, 52)]
         .into_iter()
         .fold(Deck::default(), |d, (s, id)| {
             d.replacing(&catalog, s, id).unwrap_or(d)
         });
-    let ko_right = [(0, 234), (1, 1), (3, 1), (6, 1)]
+    let mh_right = [(0, 203), (1, 1), (3, 1), (6, 1)]
         .into_iter()
         .fold(Deck::default(), |d, (s, id)| {
             d.replacing(&catalog, s, id).unwrap_or(d)
         });
-    let mut ko_session =
-        GpSession::new(catalog, [ko_left, ko_right], 0xe2ea, 0, bg_id, false, Lang::ZhHans).unwrap();
-    for _ in 0..2500 {
-        ko_session.tick();
-        let sc = ko_session.scene(&mut assets);
-        if sc.banner.is_some_and(|b| {
-            b.kind == saito_gp_render::BannerKind::NetNaviLogout && b.elapsed >= 24
-        }) {
+    let mut mh_session =
+        GpSession::new(catalog, [mh_left, mh_right], 0xe2ea, 0, bg_id, false, Lang::ZhHans).unwrap();
+    for _ in 0..1500 {
+        mh_session.tick();
+        let sc = mh_session.scene(&mut assets);
+        if sc.fighters[1].popups.len() >= 2 {
             render_scene(&mut assets, &mut font, &sc, &mut frame);
-            save("06_ko_static_logout.png", &frame);
+            save("06_multihit_rom_digits.png", &frame);
             break;
         }
     }
 
-    println!("Wrote Phase 2 verification PNG frames to {}", out_dir.display());
+    println!("Wrote Phase 3 verification PNG frames to {}", out_dir.display());
 }
 
 slint::slint! {

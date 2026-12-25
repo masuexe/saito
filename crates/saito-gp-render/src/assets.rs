@@ -903,6 +903,53 @@ impl CardStatic {
     }
 }
 
+/// Official ROM `8x8` battle floating damage digits `0..=9` (`0x434A40` in `A89J`,
+/// `0x4233C8` in `A89E`, 20-byte `0x21` descriptor: 5x2 tiles + 16-color palette).
+#[derive(Clone)]
+pub struct DamageDigitsAssets {
+    pub digits: [Tile4; 10],
+    /// Authentic white-outlined ROM damage digit palette.
+    pub pal_damage: Palette16,
+    /// Bright green-tinted palette variant for HP recovery numbers.
+    pub pal_heal: Palette16,
+}
+
+impl DamageDigitsAssets {
+    pub fn read(rom: &[u8], region: Region) -> Option<Self> {
+        let desc = match region {
+            Region::Japan => 0x434a40,
+            Region::Us => 0x4233c8,
+        };
+        let t_rel = u32_le(rom, desc)? as usize;
+        let t_len = u32_le(rom, desc + 4)? as usize;
+        let copy = u32_le(rom, desc + 8)? as usize;
+        let p_rel = u32_le(rom, desc + 12)? as usize;
+        let p_len = u32_le(rom, desc + 16)? as usize;
+        if copy != 0x0021_00a0 || t_len != 0x140 || p_len < 32 {
+            return None;
+        }
+        let tiles_off = desc.checked_add(t_rel)?;
+        let tiles_vec = read_tiles(rom, tiles_off, 10)?;
+        let digits: [Tile4; 10] = tiles_vec.try_into().ok()?;
+        let pal_damage = decode_palette(rom, desc.checked_add(12)?.checked_add(p_rel)?)?;
+        let mut pal_heal = pal_damage;
+        for c in pal_heal.iter_mut().skip(1) {
+            // Preserve dark outline pixels; tint bright white/gray glyph body vibrant green.
+            let lum = (u16::from(c[0]) + u16::from(c[1]) + u16::from(c[2])) / 3;
+            if lum >= 160 {
+                *c = [96, 248, 136, c[3]];
+            } else if lum >= 90 {
+                *c = [40, 184, 80, c[3]];
+            }
+        }
+        Some(Self {
+            digits,
+            pal_damage,
+            pal_heal,
+        })
+    }
+}
+
 /// Full cached ROM graphics bundle for rendering 240x160 Battle Chip GP frames.
 pub struct GpAssets {
     rom: Vec<u8>,
@@ -914,6 +961,7 @@ pub struct GpAssets {
     pub cut_ins: [OperatorCutIn; 7],
     pub banners: [BannerArt; 11],
     pub card_static: CardStatic,
+    pub damage_digits: DamageDigitsAssets,
     pub floors: [StageFloor; 7],
     backgrounds: BTreeMap<u8, Option<BattleBg>>,
     navis: BTreeMap<usize, Option<NaviSprite>>,
@@ -931,6 +979,7 @@ impl GpAssets {
         let cut_ins = OperatorCutIn::read_all(rom, region)?;
         let banners = BannerArt::read_all(rom, region)?;
         let card_static = CardStatic::read(rom, region)?;
+        let damage_digits = DamageDigitsAssets::read(rom, region)?;
         let floors = [
             StageFloor::read(rom, region, 0)?,
             StageFloor::read(rom, region, 1)?,
@@ -950,6 +999,7 @@ impl GpAssets {
             cut_ins,
             banners,
             card_static,
+            damage_digits,
             floors,
             backgrounds: BTreeMap::new(),
             navis: BTreeMap::new(),

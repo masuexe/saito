@@ -8,15 +8,19 @@ pub mod render;
 pub mod session;
 pub mod text;
 
-pub use assets::{BannerArt, BannerKind, CardStatic, GpAssets, OperatorCutIn, ProgramDeckAssets};
+pub use assets::{
+    BannerArt, BannerKind, CardStatic, DamageDigitsAssets, GpAssets, OperatorCutIn,
+    ProgramDeckAssets,
+};
 pub use render::{
-    BannerOverlay, CardFx, CutInOverlay, DeckSelectionView, FighterView, Frame, HEIGHT, HpTone,
-    PipState, Portrait, RenderScene, WIDTH, render_scene,
+    BannerOverlay, CardFx, CutInOverlay, DamagePopup, DeckSelectionView, FighterView, Frame,
+    HEIGHT, HpTone, PipState, PopupKind, Portrait, RenderScene, WIDTH, render_scene,
 };
 pub use session::{
     AudioCue, BGM_FINAL_BATTLE, BGM_NAVI_BATTLE, BGM_RIVAL_BATTLE, BGM_VICTORY, GpSession, Lang,
-    ReplayInput, ReplaySummary, SFX_DAMAGE, SFX_GUARD, SFX_HIT, SFX_RECOVER, SFX_SLOT_IN,
-    summarize_replay,
+    ReplayInput, ReplaySummary, SFX_BARRIER, SFX_DAMAGE, SFX_DECK_CONFIRM, SFX_DECK_TICK, SFX_ELEC,
+    SFX_FLAME, SFX_GUARD, SFX_HEAL_BUFF, SFX_HEAVY_HIT, SFX_HIT, SFX_IMPACT, SFX_KO, SFX_RECOVER,
+    SFX_SHOT, SFX_SLOT_CUTIN, SFX_SLOT_IN, SFX_SWORD, SFX_THROW, summarize_replay,
 };
 pub use text::PixelFont;
 
@@ -52,6 +56,7 @@ mod tests {
             assert_eq!(assets.banner(BannerKind::TurnStart).width, 120);
             assert_eq!(assets.banner(BannerKind::NetNaviLogout).width, 144);
             assert_eq!(assets.card_static.tiles.len(), 16);
+            assert_eq!(assets.damage_digits.digits.len(), 10);
             assert_eq!(assets.program_deck.tiles.len(), 48);
             assert_eq!(assets.cut_ins.len(), 7);
             for op in &assets.cut_ins {
@@ -390,5 +395,73 @@ mod tests {
         assert!(saw_guard_fly_in, "expected GUARD badge fly-in animation");
         assert!(saw_slot_entry_bar, "expected row 19 native Slot-In Entry strip");
         assert!(saw_cut_in, "expected full-height Operator Slot-In Cut-In");
+    }
+
+    #[test]
+    #[ignore = "local GP ROM"]
+    fn phase3_rom_damage_digits_multihit_stagger_shake_and_sfx() {
+        let rom = fs::read(env::var_os("SAITO_EXEGP_ROM").unwrap()).unwrap();
+        let catalog = Catalog::read(&rom).unwrap();
+        let mut assets = GpAssets::read(&rom).unwrap();
+        let mut font = PixelFont::new();
+
+        // Chip 52 (Vulcan3 / 3-hit) + Chip 32 (HeroSwrd) + Chip 145 (Barrier) + Chip 110 (Recover)
+        let left = [(0, 200), (1, 52), (3, 32), (6, 52), (exegp_compat::R, 52)]
+            .into_iter()
+            .fold(Deck::default(), |d, (s, id)| d.replacing(&catalog, s, id).unwrap());
+        let right = [(0, 203), (1, 1), (3, 1), (6, 1)]
+            .into_iter()
+            .fold(Deck::default(), |d, (s, id)| d.replacing(&catalog, s, id).unwrap());
+
+        let mut session =
+            GpSession::new(catalog, [left, right], 0xe2ea, 0, 0, false, Lang::ZhHans).unwrap();
+        let mut frame = Frame::new();
+
+        let mut saw_deck_sfx = false;
+        let mut saw_launch_sfx = false;
+        let mut saw_impact_sfx = false;
+        let mut saw_multihit_popups = false;
+        let mut saw_shake = false;
+
+        for _ in 0..2500 {
+            session.tick();
+            for cue in session.take_cues() {
+                match cue {
+                    AudioCue::Sfx(SFX_DECK_TICK | SFX_DECK_CONFIRM) => saw_deck_sfx = true,
+                    AudioCue::Sfx(SFX_SHOT | SFX_SWORD | SFX_FLAME | SFX_THROW) => {
+                        saw_launch_sfx = true
+                    }
+                    AudioCue::Sfx(SFX_IMPACT | SFX_HEAVY_HIT | SFX_KO) => saw_impact_sfx = true,
+                    _ => {}
+                }
+            }
+            let sc = session.scene(&mut assets);
+            render_scene(&mut assets, &mut font, &sc, &mut frame);
+            if sc.shake_x != 0 || sc.shake_y != 0 {
+                saw_shake = true;
+            }
+            if sc.fighters.iter().any(|f| {
+                f.popups
+                    .iter()
+                    .filter(|p| matches!(p.kind, PopupKind::Damage(_)))
+                    .count()
+                    >= 2
+            }) {
+                saw_multihit_popups = true;
+            }
+            if saw_deck_sfx && saw_launch_sfx && saw_impact_sfx && saw_multihit_popups && saw_shake
+            {
+                break;
+            }
+        }
+
+        assert!(saw_deck_sfx, "expected ROM Program Deck selection SFX");
+        assert!(saw_launch_sfx, "expected ROM attack launch SFX");
+        assert!(saw_impact_sfx, "expected ROM hit impact SFX");
+        assert!(
+            saw_multihit_popups,
+            "expected staggered multi-hit ROM bitmap damage popups"
+        );
+        assert!(saw_shake, "expected arena impact screen shake");
     }
 }
