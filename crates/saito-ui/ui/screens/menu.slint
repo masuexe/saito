@@ -21,30 +21,57 @@ component DeckPanel inherits Rectangle {
     background: Theme.inset;
     border-width: 2px;
     border-color: Theme.line;
+    clip: true;
+
+    property <length> pad-x: max(12px, root.width * 0.055);
+    property <length> pad-y: max(10px, root.height * 0.055);
+    property <length> title-h: max(22px, min(48px, root.height * 0.10));
+    property <length> sep-y: root.pad-y + root.title-h + max(4px, root.height * 0.03);
+    property <length> grid-y: root.sep-y + max(10px, root.height * 0.065);
+    property <length> grid-w: max(160px, root.width - 2 * root.pad-x);
+    property <length> grid-h: max(80px, root.height - root.grid-y - root.pad-y);
+    property <length> col-gap: max(10px, min(56px, root.grid-w * 0.088));
+    property <length> box-w: max(28px, (root.grid-w - 3 * root.col-gap) / 4);
+    property <length> row-step: root.grid-h / 8;
+    property <length> box-h: min(72px, max(16px, root.row-step * 1.8));
+    property <length> tag-font: clamp(root.box-h * 0.34, 10px, 24px);
+
     Text {
-        x: 40px; y: 28px; width: parent.width - 80px; height: 48px;
+        x: root.pad-x;
+        y: root.pad-y;
+        width: root.width - 2 * root.pad-x;
+        height: root.title-h;
         text: Shell.gp-label;
         font-family: Theme.display;
-        font-size: 30px;
+        font-size: clamp(root.title-h * 0.65, 14px, 30px);
         font-weight: Theme.display-bold;
         color: Theme.text;
+        vertical-alignment: center;
         overflow: elide;
     }
     Rectangle {
-        x: 40px; y: 94px; width: parent.width - 80px; height: 2px;
+        x: root.pad-x;
+        y: root.sep-y;
+        width: root.width - 2 * root.pad-x;
+        height: 2px;
         background: Theme.line;
     }
     // Each fork joins the two neighboring slots of the next column.
     for col in 3: Rectangle {
-        x: 158px + col * 174px; y: 128px;
-        width: 56px; height: 312px;
+        x: root.pad-x + root.box-w + col * (root.box-w + root.col-gap);
+        y: root.grid-y;
+        width: root.col-gap;
+        height: root.grid-h;
         for row in col + 1: Path {
-            x: 0; y: 116px - col * 40px + row * 80px;
-            width: parent.width; height: 80px;
-            viewbox-width: 56; viewbox-height: 80;
+            x: 0;
+            y: (3 - col + row * 2) * root.row-step - root.row-step + root.box-h / 2;
+            width: parent.width;
+            height: root.row-step * 2;
+            viewbox-width: 56;
+            viewbox-height: 80;
             commands: "M0 40H17L39 0H56 M17 40L39 80H56";
             stroke: Theme.secondary;
-            stroke-width: 3px;
+            stroke-width: root.width < 460px ? 2px : 3px;
         }
     }
     for socket[i] in [
@@ -54,9 +81,12 @@ component DeckPanel inherits Rectangle {
         {name: "06", col: 3, row: 0}, {name: "07", col: 3, row: 2},
         {name: "08", col: 3, row: 4}, {name: "09", col: 3, row: 6}
     ]: Rectangle {
-        x: 40px + socket.col * 174px; y: 128px + socket.row * 40px;
-        width: 118px; height: 72px;
-        border-radius: 6px; border-width: 2px;
+        x: root.pad-x + socket.col * (root.box-w + root.col-gap);
+        y: root.grid-y + socket.row * root.row-step;
+        width: root.box-w;
+        height: root.box-h;
+        border-radius: root.width < 460px ? 4px : 6px;
+        border-width: root.width < 460px ? 1.5px : 2px;
         border-color: i < 3 ? Theme.secondary : Theme.line;
         background: i == 1 ? Theme.secondary-fill : Theme.panel;
         Text {
@@ -65,7 +95,7 @@ component DeckPanel inherits Rectangle {
             vertical-alignment: center;
             font-family: Theme.display;
             font-weight: Theme.display-bold;
-            font-size: 24px;
+            font-size: root.tag-font;
             color: i == 1 ? Theme.secondary-ink : i < 3 ? Theme.secondary-text : Theme.text;
         }
     }

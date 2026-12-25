@@ -1168,6 +1168,7 @@ impl Shell {
             || self.loading.as_ref().is_some_and(Loading::is_fullscreen_battle)
             || self.spectating
             || self.watching_replay
+            || self.gp_in_battle
     }
 
     pub fn apply_orientation(&mut self) {
@@ -1209,6 +1210,13 @@ impl Shell {
     pub fn set_watching_replay(&mut self, active: bool) {
         if self.watching_replay != active {
             self.watching_replay = active;
+            self.apply_orientation();
+        }
+    }
+
+    pub fn set_gp_in_battle(&mut self, active: bool) {
+        if self.gp_in_battle != active {
+            self.gp_in_battle = active;
             self.apply_orientation();
         }
     }

@@ -118,13 +118,13 @@ impl GpReplays {
         if self.watching.is_some() {
             shell.nav.enter(VIEWER, "seek");
             shell.nav.bare();
-            shell.gp_in_battle = true;
+            shell.set_gp_in_battle(true);
             shell.set_watching_replay(true);
             self.sync_viewer_ui(shell);
             return;
         }
 
-        shell.gp_in_battle = false;
+        shell.set_gp_in_battle(false);
         shell.set_watching_replay(false);
         self.refresh_entries(shell);
         self.sync_list_ui(shell);
@@ -136,7 +136,7 @@ impl GpReplays {
         self.pending_delete = None;
         self.still_path = None;
         self.still_frame = None;
-        shell.gp_in_battle = false;
+        shell.set_gp_in_battle(false);
         shell.stay_awake = false;
         shell.set_watching_replay(false);
         shell.lock_game(false);
@@ -438,7 +438,7 @@ impl GpReplays {
             woke: now,
             last_step: 0,
         });
-        shell.gp_in_battle = true;
+        shell.set_gp_in_battle(true);
         shell.set_watching_replay(true);
         shell.nav.enter(VIEWER, "seek");
         shell.nav.bare();
@@ -449,7 +449,7 @@ impl GpReplays {
 
     fn stop_watching(&mut self, shell: &mut Shell) {
         self.watching = None;
-        shell.gp_in_battle = false;
+        shell.set_gp_in_battle(false);
         shell.stay_awake = false;
         shell.set_watching_replay(false);
         shell.ui().global::<ReplaysView>().set_watching(false);

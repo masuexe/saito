@@ -109,6 +109,8 @@ mod inner {
     #[derive(Default)]
     pub struct Gp {
         part: GpPart,
+        hub_tab: usize,
+        editor_tab: usize,
         decks: Vec<SavedDeck>,
         chosen: usize,
         // Match setup
@@ -269,6 +271,7 @@ mod inner {
             let ui = shell.ui();
             let view = ui.global::<GpView>();
             view.set_part(GpPart::Hub);
+            view.set_hub_tab(self.hub_tab as i32);
 
             let Some(rt) = shell.gp_runtime_mut() else {
                 return;
@@ -435,6 +438,7 @@ mod inner {
             let ui = shell.ui();
             let view = ui.global::<GpView>();
             view.set_part(GpPart::Editor);
+            view.set_editor_tab(self.editor_tab as i32);
 
             let Some(saved) = self.decks.get(self.chosen).cloned() else {
                 self.part = GpPart::Hub;
@@ -476,6 +480,13 @@ mod inner {
 
             let editing_navi = self.active_slot == 0;
             let cur_id = deck.slots()[self.active_slot];
+            let slot_tag = SLOT_TAGS[self.active_slot];
+            let active_summary = match (cur_id != 0).then(|| rt.catalog.get(cur_id)).flatten() {
+                Some(c) => format!("{slot_tag} · {} ({}MB)", Self::chip_label(c, zh), c.mb),
+                None => format!("{slot_tag} · —"),
+            };
+            view.set_active_slot_summary(active_summary.into());
+            view.set_active_slot_filled(cur_id != 0);
             let mut entries: Vec<&Chip> = rt
                 .catalog
                 .entries()
@@ -630,7 +641,7 @@ mod inner {
                 last_ready: [false; 4],
             });
             self.part = GpPart::Battle;
-            shell.gp_in_battle = true;
+            shell.set_gp_in_battle(true);
             shell.lock_game(true);
             shell.sound.play(Cue::JackIn);
             self.sync_battle_ui(shell);
@@ -641,9 +652,10 @@ mod inner {
             shell.nav.close("gp.res.");
             self.battle = None;
             self.part = dest;
-            shell.gp_in_battle = false;
+            shell.set_gp_in_battle(false);
             shell.lock_game(true);
             if dest == GpPart::Editor {
+                self.editor_tab = 0;
                 self.undo.clear();
                 self.undo_path = self.active_deck().map(|d| d.path.clone());
                 self.active_slot = 0;
@@ -654,7 +666,12 @@ mod inner {
                 shell.nav.focus("gp.slot", 0);
             } else {
                 self.sync_hub(shell);
-                shell.nav.focus("gp.battle", 0);
+                let target = if shell.scale.phone && self.hub_tab == 0 {
+                    "gp.battle"
+                } else {
+                    "gp.hub.battle"
+                };
+                shell.nav.focus(target, 0);
             }
         }
 
@@ -795,7 +812,7 @@ mod inner {
     impl Screen for Gp {
         fn main(&self) -> &'static str {
             match self.part {
-                GpPart::Hub => "gp.battle",
+                GpPart::Hub => "gp.hub.battle",
                 GpPart::Editor => "gp.slot",
                 GpPart::Battle => "gp.act.menu",
             }
@@ -813,23 +830,23 @@ mod inner {
             self.reload_decks(&catalog, keep.as_deref());
             match self.part {
                 GpPart::Hub => {
-                    shell.gp_in_battle = false;
+                    shell.set_gp_in_battle(false);
                     shell.lock_game(true);
                     self.sync_hub(shell);
                 }
                 GpPart::Editor => {
-                    shell.gp_in_battle = false;
+                    shell.set_gp_in_battle(false);
                     shell.lock_game(true);
                     self.sync_editor(shell);
                 }
                 GpPart::Battle => {
                     if self.battle.is_some() {
-                        shell.gp_in_battle = true;
+                        shell.set_gp_in_battle(true);
                         shell.lock_game(true);
                         self.sync_battle_ui(shell);
                     } else {
                         self.part = GpPart::Hub;
-                        shell.gp_in_battle = false;
+                        shell.set_gp_in_battle(false);
                         self.sync_hub(shell);
                     }
                 }
@@ -841,13 +858,15 @@ mod inner {
             shell.nav.close("gp.res.");
             self.battle = None;
             self.part = GpPart::Hub;
+            self.hub_tab = 0;
+            self.editor_tab = 0;
             self.undo.clear();
             self.undo_path = None;
             self.pending_delete = None;
             self.name_draft.clear();
             self.status_note.clear();
             self.status_error = false;
-            shell.gp_in_battle = false;
+            shell.set_gp_in_battle(false);
             shell.lock_game(false);
         }
 
@@ -855,6 +874,10 @@ mod inner {
             let zh = Self::is_zh(shell);
             match id {
                 // ---- Hub ----
+                "gp.tab.hub" => {
+                    self.hub_tab = (index.max(0) as usize).min(1);
+                    self.sync_hub(shell);
+                }
                 "gp.deck" => {
                     let idx = index.max(0) as usize;
                     if idx < self.decks.len() {
@@ -880,6 +903,7 @@ mod inner {
                             self.search.clear();
                             self.status_note.clear();
                             self.status_error = false;
+                            self.editor_tab = 0;
                             self.part = GpPart::Editor;
                             shell.lock_game(true);
                             self.sync_editor(shell);
@@ -939,7 +963,7 @@ mod inner {
                         cancel: 1,
                     });
                 }
-                "gp.edit" => {
+                "gp.edit" | "gp.hub.edit" => {
                     let Some(cur) = self.active_deck().cloned() else {
                         return;
                     };
@@ -950,17 +974,30 @@ mod inner {
                     self.search.clear();
                     self.status_note.clear();
                     self.status_error = false;
+                    self.editor_tab = 0;
                     self.part = GpPart::Editor;
                     shell.lock_game(true);
                     self.sync_editor(shell);
                     shell.nav.focus("gp.slot", 0);
                 }
-                "gp.battle" => self.start_battle(shell),
+                "gp.battle" | "gp.hub.battle" => self.start_battle(shell),
 
                 // ---- Editor ----
+                "gp.tab.edit" => {
+                    self.editor_tab = (index.max(0) as usize).min(1);
+                    self.sync_editor(shell);
+                }
+                "gp.edit.pick" => {
+                    self.editor_tab = 1;
+                    self.sync_editor(shell);
+                }
                 "gp.slot" => {
                     let idx = (index.max(0) as usize).min(11);
+                    let same = self.active_slot == idx;
                     self.active_slot = idx;
+                    if shell.scale.phone && same {
+                        self.editor_tab = 1;
+                    }
                     self.sync_editor(shell);
                 }
                 "gp.fit" => {
@@ -1104,6 +1141,9 @@ mod inner {
                     }
                     self.sync_battle_ui(shell);
                 }
+                "gp.act.rotate" => {
+                    shell.toggle_battle_orientation();
+                }
                 "gp.act.menu" => {
                     let open = if let Some(b) = &mut self.battle {
                         if b.result_shown {
@@ -1146,20 +1186,20 @@ mod inner {
 
         fn step(&mut self, shell: &mut Shell, id: &str, _index: i32, by: i32) {
             match id {
-                "gp.opp" => {
+                "gp.opp" | "gp.hub.opp" => {
                     let n = self.total_opponents().max(1) as i32;
                     self.opponent_idx = (self.opponent_idx as i32 + by).rem_euclid(n) as usize;
                     self.sync_hub(shell);
                 }
-                "gp.mode" => {
+                "gp.mode" | "gp.hub.mode" => {
                     self.pvp = !self.pvp;
                     self.sync_hub(shell);
                 }
-                "gp.field" => {
+                "gp.field" | "gp.hub.field" => {
                     self.stage = (i32::from(self.stage) + by).rem_euclid(7) as u8;
                     self.sync_hub(shell);
                 }
-                "gp.bg" => {
+                "gp.bg" | "gp.hub.bg" => {
                     self.bg_id = (i32::from(self.bg_id) + by).rem_euclid(57) as u8;
                     self.sync_hub(shell);
                 }
@@ -1383,12 +1423,29 @@ mod inner {
 
         fn back(&mut self, shell: &mut Shell) -> bool {
             match self.part {
-                GpPart::Hub => false,
+                GpPart::Hub => {
+                    if shell.scale.phone && self.hub_tab != 0 {
+                        self.hub_tab = 0;
+                        self.sync_hub(shell);
+                        return true;
+                    }
+                    false
+                }
                 GpPart::Editor => {
+                    if shell.scale.phone && self.editor_tab != 0 {
+                        self.editor_tab = 0;
+                        self.sync_editor(shell);
+                        return true;
+                    }
                     self.part = GpPart::Hub;
                     shell.lock_game(true);
                     self.sync_hub(shell);
-                    shell.nav.focus("gp.edit", 0);
+                    let target = if shell.scale.phone && self.hub_tab == 0 {
+                        "gp.edit"
+                    } else {
+                        "gp.hub.edit"
+                    };
+                    shell.nav.focus(target, 0);
                     true
                 }
                 GpPart::Battle => {
@@ -1436,9 +1493,21 @@ mod inner {
             if purpose != IMPORT_SAV {
                 return;
             }
+            let cleanup = || {
+                if !saito_dialogs::FOLDERS_READ_AGAIN && !paths.is_empty() {
+                    let root = saito_files::folders::temporary().unwrap_or_else(|| "/".into()).join("picked");
+                    crate::shell::discard_extra_gba_picks(&root, paths);
+                }
+            };
+            if self.part != GpPart::Hub {
+                cleanup();
+                return;
+            }
             let Some(path) = paths.first() else { return };
             let zh = Self::is_zh(shell);
-            let Ok(bytes) = saito_files::read(path) else {
+            let bytes = saito_files::read(path);
+            cleanup();
+            let Ok(bytes) = bytes else {
                 self.status_note = if zh { "无法读取存档文件".into() } else { "Failed to read save file".into() };
                 self.status_error = true;
                 self.sync_hub(shell);
