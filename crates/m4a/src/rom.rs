@@ -236,7 +236,22 @@ impl Extractor<'_> {
         let id = VoicegroupId(self.bank_groups.len() as u16);
         self.groups.insert(key, id);
         self.bank_groups.push(Voicegroup::default());
-        let voices = (0..n as u32).map(|i| self.voice(addr + 12 * i, depth)).collect::<Vec<_>>();
+        let voices = (0..n as u32)
+            .map(|i| {
+                i.checked_mul(12)
+                    .and_then(|off| addr.checked_add(off))
+                    .map_or(
+                        Voice {
+                            kind: VoiceKind::Silent,
+                            key: 60,
+                            pan: None,
+                            length: 0,
+                            envelope: Envelope::default(),
+                        },
+                        |at| self.voice(at, depth),
+                    )
+            })
+            .collect::<Vec<_>>();
         self.bank_groups[id.0 as usize].voices = voices;
         Ok(id)
     }
@@ -257,12 +272,16 @@ impl Extractor<'_> {
                 VoiceKind::Silent
             } else if t & 0x40 != 0 {
                 let map_addr = u32::from_le_bytes([b[8], b[9], b[10], b[11]]);
-                match self.key_map(map_addr) {
-                    Some((map, n)) => match self.voicegroup(param, n, depth + 1) {
-                        Ok(group) if self.rom.offset(param).is_ok() => VoiceKind::Split { group, map },
-                        _ => VoiceKind::Silent,
-                    },
-                    None => VoiceKind::Silent,
+                if self.rom.offset(param).is_ok() {
+                    match self.key_map(map_addr) {
+                        Some((map, n)) => match self.voicegroup(param, n, depth + 1) {
+                            Ok(group) => VoiceKind::Split { group, map },
+                            _ => VoiceKind::Silent,
+                        },
+                        None => VoiceKind::Silent,
+                    }
+                } else {
+                    VoiceKind::Silent
                 }
             } else if self.rom.offset(param).is_ok() {
                 match self.voicegroup(param, 128, depth + 1) {

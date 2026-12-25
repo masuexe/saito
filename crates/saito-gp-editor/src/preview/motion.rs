@@ -42,12 +42,9 @@ impl Motion {
     pub fn new(action: Option<Action>, navis: [&Navi; 2], ids: [u8; 2]) -> Self {
         let (side, id, hit) = match action {
             Some(Action::Program(a, impact)) => match impact {
-                Impact::Barrier | Impact::DefenseSet => {
-                    let mut motion = Self::default();
-                    motion.tracks[a.side as usize].script(navis[a.side as usize], 6, 0, 12);
-                    return motion;
-                }
-                Impact::Field(_)
+                Impact::Barrier
+                | Impact::DefenseSet
+                | Impact::Field(_)
                 | Impact::FieldFailed
                 | Impact::Blocked
                 | Impact::Recover
@@ -78,12 +75,9 @@ impl Motion {
             | Some(Action::Defense {
                 side, chip, impact, ..
             }) => match impact {
-                Impact::Barrier | Impact::DefenseSet => {
-                    let mut motion = Self::default();
-                    motion.tracks[side as usize].script(navis[side as usize], 6, 0, 12);
-                    return motion;
-                }
-                Impact::Field(_)
+                Impact::Barrier
+                | Impact::DefenseSet
+                | Impact::Field(_)
                 | Impact::FieldFailed
                 | Impact::Blocked
                 | Impact::Recover

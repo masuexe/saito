@@ -52,6 +52,11 @@ impl Battle {
         self.gauges.is_some() && !self.turn.ai_slotin_enabled()
     }
 
+    /// Whether `side`'s Slot-In socket is populated, living, and unregistered.
+    pub fn socket_available(&self, side: Side, slot: Socket) -> bool {
+        self.turn.socket_available(side, slot)
+    }
+
     pub fn can_press(&self, slot: Socket) -> bool {
         self.can_press_side(Side::Left, slot)
     }

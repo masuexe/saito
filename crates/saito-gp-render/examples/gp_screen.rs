@@ -1,0 +1,354 @@
+//! Standalone 240x160 GBA Battle Chip GP live screen demo & screenshot dumper.
+//!
+//! Run interactively:
+//!   SAITO_EXEGP_ROM=/path/to/exegp.gba cargo run --locked -p saito-gp-render --example gp-screen
+//!
+//! Dump sample comparison PNGs headlessly (no window / no audio):
+//!   SAITO_EXEGP_ROM=/path/to/exegp.gba cargo run --locked -p saito-gp-render --example gp-screen -- --dump /tmp/gp-frames
+
+use exegp_compat::{Catalog, Deck};
+use saito_gp_battle::{Side, Socket};
+use saito_gp_render::{Frame, GpAssets, GpSession, HEIGHT, Lang, PixelFont, WIDTH, render_scene};
+use std::{cell::RefCell, env, fs, path::Path, rc::Rc, sync::Arc};
+
+fn write_png(path: &Path, rgba: &[u8], w: u32, h: u32) {
+    let file = fs::File::create(path).expect("create png");
+    let mut encoder = png::Encoder::new(file, w, h);
+    encoder.set_color(png::ColorType::Rgba);
+    encoder.set_depth(png::BitDepth::Eight);
+    let mut writer = encoder.write_header().expect("png header");
+    writer.write_image_data(rgba).expect("png data");
+}
+
+fn upscale_nearest(rgba: &[u8], w: usize, h: usize, scale: usize) -> Vec<u8> {
+    let sw = w * scale;
+    let sh = h * scale;
+    let mut out = vec![0u8; sw * sh * 4];
+    for y in 0..sh {
+        let sy = y / scale;
+        for x in 0..sw {
+            let sx = x / scale;
+            let si = (sy * w + sx) * 4;
+            let di = (y * sw + x) * 4;
+            out[di..di + 4].copy_from_slice(&rgba[si..si + 4]);
+        }
+    }
+    out
+}
+
+fn demo_decks(catalog: &Catalog, left_navi: u8, right_navi: u8) -> [Deck; 2] {
+    let left = [
+        (0, left_navi),
+        (1, 1),
+        (3, 4),
+        (6, 23),
+        (7, 31),
+        (exegp_compat::R, 4),
+        (exegp_compat::L, 9),
+    ]
+    .into_iter()
+    .fold(Deck::default(), |d, (s, id)| {
+        d.replacing(catalog, s, id).unwrap_or(d)
+    });
+    let right = [
+        (0, right_navi),
+        (1, 1),
+        (3, 145),
+        (6, 19),
+        (7, 188),
+        (exegp_compat::R, 16),
+        (exegp_compat::L, 1),
+    ]
+    .into_iter()
+    .fold(Deck::default(), |d, (s, id)| {
+        d.replacing(catalog, s, id).unwrap_or(d)
+    });
+    [left, right]
+}
+
+fn dump_samples(rom: &[u8], out_dir: &Path, bg_id: u8) {
+    fs::create_dir_all(out_dir).expect("create dump dir");
+    let catalog = Catalog::read(rom).expect("valid GP catalog");
+    let mut assets = GpAssets::read(rom).expect("valid GP assets");
+    let mut font = PixelFont::new();
+    let decks = demo_decks(&catalog, 200, 226); // MegaMan vs ColoredMan!
+    let mut session =
+        GpSession::new(catalog, decks, 0xe2ea, 0, bg_id, false, Lang::Native).unwrap();
+    let mut frame = Frame::new();
+
+    // 1. Opening frame (Native JP/EN "バトルスタート！" matching original GBA screenshot!)
+    let s0 = session.scene(&mut assets);
+    render_scene(&mut assets, &mut font, &s0, &mut frame);
+    write_png(
+        &out_dir.join("01_opening_native.png"),
+        &upscale_nearest(&frame.rgba, WIDTH, HEIGHT, 3),
+        (WIDTH * 3) as u32,
+        (HEIGHT * 3) as u32,
+    );
+
+    // 2. Opening frame in Simplified Chinese
+    session.set_lang(Lang::ZhHans);
+    let s0_zh = session.scene(&mut assets);
+    render_scene(&mut assets, &mut font, &s0_zh, &mut frame);
+    write_png(
+        &out_dir.join("02_opening_zh.png"),
+        &upscale_nearest(&frame.rgba, WIDTH, HEIGHT, 3),
+        (WIDTH * 3) as u32,
+        (HEIGHT * 3) as u32,
+    );
+
+    // 3. Advance into active chip attack & contact frame (damage + pips + gauge!)
+    for _ in 0..320 {
+        session.tick();
+    }
+    let s_mid = session.scene(&mut assets);
+    render_scene(&mut assets, &mut font, &s_mid, &mut frame);
+    write_png(
+        &out_dir.join("03_mid_battle_zh.png"),
+        &upscale_nearest(&frame.rgba, WIDTH, HEIGHT, 3),
+        (WIDTH * 3) as u32,
+        (HEIGHT * 3) as u32,
+    );
+
+    // 4. Advance further until barrier/field/gauge > 25%
+    for _ in 0..540 {
+        session.tick();
+    }
+    let s_late = session.scene(&mut assets);
+    render_scene(&mut assets, &mut font, &s_late, &mut frame);
+    write_png(
+        &out_dir.join("04_late_battle_zh.png"),
+        &upscale_nearest(&frame.rgba, WIDTH, HEIGHT, 3),
+        (WIDTH * 3) as u32,
+        (HEIGHT * 3) as u32,
+    );
+
+    println!("Wrote 4 rendered 3x PNG frames to {}", out_dir.display());
+}
+
+slint::slint! {
+    export component GpScreenWindow inherits Window {
+        title: "EXEGP 240x160 Battle Screen";
+        width: 720px;
+        height: 480px;
+        background: #000000;
+        in property <image> screen;
+        callback key-press(string);
+
+        fs := FocusScope {
+            width: 100%;
+            height: 100%;
+            key-pressed(ev) => {
+                root.key-press(ev.text);
+                accept
+            }
+            Image {
+                width: 100%;
+                height: 100%;
+                source: root.screen;
+                image-rendering: pixelated;
+                image-fit: contain;
+            }
+        }
+    }
+}
+
+fn prepare_audio(rom: &[u8]) -> Option<(saito_audio::AudioOut, usize)> {
+    const REQUIRED: &[u16] = &[
+        saito_gp_render::BGM_NAVI_BATTLE,
+        saito_gp_render::BGM_RIVAL_BATTLE,
+        saito_gp_render::BGM_FINAL_BATTLE,
+        saito_gp_render::BGM_VICTORY,
+        saito_gp_render::SFX_GUARD,
+        saito_gp_render::SFX_DAMAGE,
+        saito_gp_render::SFX_SLOT_IN,
+        saito_gp_render::SFX_RECOVER,
+        saito_gp_render::SFX_HIT,
+    ];
+    let (mut bank, _) = m4a::rom::extract(rom).ok()?;
+    if bank.players.len() != 7
+        || REQUIRED
+            .iter()
+            .any(|&id| bank.song(m4a::SongId(id)).is_none())
+    {
+        return None;
+    }
+    let music = bank.players[0];
+    let empty = m4a::bank::PlayerConfig {
+        max_tracks: 0,
+        ..music
+    };
+    bank.players.resize(32, empty);
+    bank.players.swap(0, 31);
+    for song in bank.songs.iter_mut().flatten() {
+        if song.player == m4a::PlayerId(0) {
+            song.player = m4a::PlayerId(31);
+        }
+    }
+    let count = bank.songs.len();
+    let songs = saito_audio::Songs::numbers(count);
+    let out = saito_audio::AudioOut::new(Arc::new(bank), songs).ok()?;
+    out.set_volume(0.65);
+    Some((out, count))
+}
+
+fn main() {
+    let rom_path = env::var_os("SAITO_EXEGP_ROM")
+        .or_else(|| env::var_os("SAITO_EXEGP_US_ROM"))
+        .expect("set SAITO_EXEGP_ROM or SAITO_EXEGP_US_ROM to a valid 8 MiB GP ROM");
+    let rom = fs::read(rom_path).expect("read GP ROM");
+
+    let args: Vec<String> = env::args().skip(1).collect();
+    let mut bg_id = 0u8;
+    if let Some(pos) = args.iter().position(|a| a == "--bg")
+        && let Some(v) = args.get(pos + 1)
+    {
+        bg_id = v.parse().unwrap_or(0);
+    }
+    if let Some(pos) = args.iter().position(|a| a == "--dump") {
+        let dir = args
+            .get(pos + 1)
+            .map(Path::new)
+            .expect("--dump requires an output directory");
+        dump_samples(&rom, dir, bg_id);
+        return;
+    }
+
+    let catalog = Catalog::read(&rom).expect("valid GP catalog");
+    let assets = GpAssets::read(&rom).expect("valid GP assets");
+    let decks = demo_decks(&catalog, 200, 226);
+    let session = GpSession::new(catalog.clone(), decks, 0xe2ea, 0, bg_id, false, Lang::ZhHans)
+        .expect("valid GP session");
+
+    let ui = GpScreenWindow::new().expect("create Slint window");
+    struct State {
+        catalog: Catalog,
+        assets: GpAssets,
+        font: PixelFont,
+        session: GpSession,
+        frame: Frame,
+        paused: bool,
+        stage: u8,
+        right_navi: u8,
+        audio: Option<(saito_audio::AudioOut, usize)>,
+        audio_on: bool,
+    }
+    let state = Rc::new(RefCell::new(State {
+        catalog,
+        assets,
+        font: PixelFont::new(),
+        session,
+        frame: Frame::new(),
+        paused: false,
+        stage: 0,
+        right_navi: 226,
+        audio: None,
+        audio_on: false,
+    }));
+
+    let st_key = Rc::clone(&state);
+    ui.on_key_press(move |key| {
+        let mut s = st_key.borrow_mut();
+        match key.as_str() {
+            "r" | "R" => {
+                s.session.press(Side::Left, Socket::R);
+            }
+            "l" | "L" => {
+                s.session.press(Side::Left, Socket::L);
+            }
+            " " => s.paused = !s.paused,
+            "b" | "B" => {
+                let next = s.session.bg_id().wrapping_add(1) % 57;
+                s.session.set_bg_id(next);
+            }
+            "t" | "T" => {
+                let next = match s.session.lang() {
+                    Lang::ZhHans => Lang::Native,
+                    Lang::Native => Lang::ZhHans,
+                };
+                s.session.set_lang(next);
+            }
+            "f" | "F" => {
+                s.stage = (s.stage + 1) % 7;
+                let bg = s.session.bg_id();
+                let lang = s.session.lang();
+                let decks = demo_decks(&s.catalog, 200, s.right_navi);
+                if let Ok(next) = GpSession::new(s.catalog.clone(), decks, 0xe2ea, s.stage, bg, false, lang) {
+                    s.session = next;
+                }
+            }
+            "n" | "N" => {
+                s.right_navi = if s.right_navi >= 248 { 200 } else { s.right_navi + 1 };
+                let bg = s.session.bg_id();
+                let lang = s.session.lang();
+                let decks = demo_decks(&s.catalog, 200, s.right_navi);
+                if let Ok(next) = GpSession::new(s.catalog.clone(), decks, 0xe2ea, s.stage, bg, false, lang) {
+                    s.session = next;
+                }
+            }
+            "m" | "M" => {
+                s.audio_on = !s.audio_on;
+                if s.audio_on && s.audio.is_none() {
+                    s.audio = prepare_audio(s.assets.rom());
+                } else if !s.audio_on && let Some((out, _)) = s.audio.as_mut() {
+                    out.handle(&[saito_audio::SoundCue::StopMusic]);
+                }
+            }
+            _ => {}
+        }
+    });
+
+    let timer = slint::Timer::default();
+    let weak = ui.as_weak();
+    let st_tick = Rc::clone(&state);
+    timer.start(
+        slint::TimerMode::Repeated,
+        std::time::Duration::from_millis(16),
+        move || {
+            let Some(ui) = weak.upgrade() else { return };
+            let mut s = st_tick.borrow_mut();
+            if !s.paused {
+                s.session.tick();
+                let cues = s.session.take_cues();
+                if s.audio_on && let Some((out, count)) = s.audio.as_mut() {
+                    let count = *count;
+                    for cue in cues {
+                        match cue {
+                            saito_gp_render::AudioCue::Bgm(id) if usize::from(id) < count => {
+                                out.handle(&[saito_audio::SoundCue::Music(saito_audio::SoundId(id))]);
+                            }
+                            saito_gp_render::AudioCue::Sfx(id) if usize::from(id) < count => {
+                                out.handle(&[saito_audio::SoundCue::Effect(saito_audio::SoundId(id))]);
+                            }
+                            saito_gp_render::AudioCue::Stop => {
+                                out.handle(&[saito_audio::SoundCue::StopMusic]);
+                            }
+                            _ => {}
+                        }
+                    }
+                    if out.buffered() < 0.08 {
+                        out.tick();
+                    }
+                }
+            }
+            let State {
+                assets,
+                font,
+                session,
+                frame,
+                ..
+            } = &mut *s;
+            let scene = session.scene(assets);
+            render_scene(assets, font, &scene, frame);
+            let buf = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(
+                &frame.rgba,
+                WIDTH as u32,
+                HEIGHT as u32,
+            );
+            ui.set_screen(slint::Image::from_rgba8(buf));
+        },
+    );
+
+    println!("Controls: R/L = Slot-In | Space = Pause | B = Next BG | F = Next Field | N = Next Opponent Navi | T = Zh/Native | M = Toggle Audio");
+    ui.run().expect("run Slint window");
+}
