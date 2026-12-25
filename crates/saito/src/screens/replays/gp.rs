@@ -492,7 +492,7 @@ impl GpReplays {
         view.set_total(clock(step_duration(total_steps), true).into());
         view.set_round(cur_turn.min(total_turns));
         view.set_rounds(total_turns);
-        view.set_playing(v.playing && v.session.finished().is_none());
+        view.set_playing(v.playing && !v.session.outro_done());
         view.set_speed(if v.speed_fast { "2×" } else { "" }.into());
         view.set_queued(false);
         view.set_up_next_open(false);
@@ -558,7 +558,7 @@ impl GpReplays {
     fn toggle_play(&mut self, shell: &mut Shell) {
         let mut restarted = false;
         if let Some(v) = &mut self.watching {
-            if v.session.finished().is_some() {
+            if v.session.outro_done() {
                 let _ = v.session.seek_to_step(0);
                 v.last_step = 0;
                 v.playing = true;
@@ -905,7 +905,7 @@ impl GpReplays {
             && self
                 .watching
                 .as_ref()
-                .is_some_and(|v| v.playing && v.session.finished().is_none());
+                .is_some_and(|v| v.playing && !v.session.outro_done());
         shell.stay_awake = busy;
 
         if !shown {
@@ -926,7 +926,7 @@ impl GpReplays {
 
             let mut stepped = false;
             let mut audio_ticks = 0u32;
-            let running = drawing && v.playing && v.session.finished().is_none();
+            let running = drawing && v.playing && !v.session.outro_done();
             if running {
                 let dt = v
                     .last
@@ -950,7 +950,7 @@ impl GpReplays {
                         }
                     }
                     stepped = true;
-                    if v.session.finished().is_some() {
+                    if v.session.outro_done() {
                         break;
                     }
                 }
@@ -963,7 +963,7 @@ impl GpReplays {
             }
 
             let cur_step = v.session.step_index();
-            let step_changed = cur_step != v.last_step || v.session.finished().is_some();
+            let step_changed = cur_step != v.last_step || v.session.outro_done();
             v.last_step = cur_step;
 
             if (stepped || v.surface.stale)
@@ -981,7 +981,7 @@ impl GpReplays {
 
             let recent = last_input.is_some_and(|t| now.saturating_duration_since(t) < HUD_IDLE)
                 || now.saturating_duration_since(v.woke) < HUD_IDLE;
-            let show_hud = phone || picker_open || !v.playing || v.session.finished().is_some() || recent;
+            let show_hud = phone || picker_open || !v.playing || v.session.outro_done() || recent;
             shell.ui().global::<ReplaysView>().set_hud(show_hud);
 
             if step_changed {

@@ -126,7 +126,9 @@ pub struct DialogAssets {
     pub guard_bot: [Tile4; 3],
     pub guard_label: [Tile4; 3],
     pub box_pal: Palette16,
-    /// `BG_PAL[14]` color 3 (`0x58A5` = `#2929B5` blue highlight ink for Navi/Chip names).
+    /// `BG_PAL[13]` color 3 (`0x14B6` = `#B52929` red highlight ink for P1 names & critical text).
+    pub red_ink: Rgba,
+    /// `BG_PAL[14]` color 3 (`0x58A5` = `#2929B5` blue highlight ink for P2 names).
     pub name_ink: Rgba,
     /// Authentic 40x48 Mr. Prog portrait (28 tiles; bottom-right 2 cells reuse tile 4).
     pub prog_tiles: Vec<Tile4>,
@@ -135,10 +137,11 @@ pub struct DialogAssets {
 
 impl DialogAssets {
     pub fn read(rom: &[u8], region: Region) -> Option<Self> {
-        let (box_pal_off, name_pal_off, prog_tiles_off, prog_pal_off, guard_off) = match region {
-            Region::Japan => (0x5c664, 0x5c6c4, 0x3b8104, 0x7d558, 0x434c1c),
-            Region::Us => (0x5c95c, 0x5c9bc, 0x3a7b24, 0x7e168, 0x4235a4),
-        };
+        let (box_pal_off, red_pal_off, name_pal_off, prog_tiles_off, prog_pal_off, guard_off) =
+            match region {
+                Region::Japan => (0x5c664, 0x5c6a4, 0x5c6c4, 0x3b8104, 0x7d558, 0x434c1c),
+                Region::Us => (0x5c95c, 0x5c99c, 0x5c9bc, 0x3a7b24, 0x7e168, 0x4235a4),
+            };
         let chip_hp_bar = [
             read_tile(rom, 0x30e420)?,
             read_tile(rom, 0x30e440)?,
@@ -171,6 +174,7 @@ impl DialogAssets {
             read_tile(rom, guard_off + 19 * 32)?,
             read_tile(rom, guard_off + 20 * 32)?,
         ];
+        let red_pal = decode_palette(rom, red_pal_off)?;
         let name_pal = decode_palette(rom, name_pal_off)?;
         Some(Self {
             tl: read_tile(rom, 0x30c8c0)?,
@@ -208,6 +212,7 @@ impl DialogAssets {
             guard_bot,
             guard_label,
             box_pal: decode_palette(rom, box_pal_off)?,
+            red_ink: red_pal[3],
             name_ink: name_pal[3],
             prog_tiles: read_tiles(rom, prog_tiles_off, 28)?,
             prog_pal: decode_palette(rom, prog_pal_off)?,
@@ -679,6 +684,113 @@ impl ChipIcon {
     }
 }
 
+/// All 11 official GBA battle ribbon banners decoded from the ROM banner bank
+/// (`0x431548` in `A89J`, `0x41FED0` in `A89E`).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[repr(usize)]
+pub enum BannerKind {
+    BattleStart = 0,
+    NetNaviChange = 1,
+    NetNaviLogout = 2,
+    TurnStart = 3,
+    HitDamageJudge = 4,
+    FinalTurn = 5,
+    TimeUp = 6,
+    Win = 7,
+    Lose = 8,
+    Draw = 9,
+    SlotIn = 10,
+}
+
+/// Decoded RGBA8 bitmap for one battle ribbon banner (`width x 16`).
+#[derive(Clone)]
+pub struct BannerArt {
+    pub width: usize,
+    pub height: usize,
+    pub rgba: Vec<u8>,
+}
+
+impl BannerArt {
+    pub fn read_all(rom: &[u8], region: Region) -> Option<[Self; 11]> {
+        let base = match region {
+            Region::Japan => 0x431548,
+            Region::Us => 0x41fed0,
+        };
+        let mut out = Vec::with_capacity(11);
+        for idx in 0..11usize {
+            let desc = base + idx * 20;
+            let t_rel = u32_le(rom, desc)? as usize;
+            let t_len = u32_le(rom, desc + 4)? as usize;
+            let copy = u32_le(rom, desc + 8)? as usize;
+            let p_rel = u32_le(rom, desc + 12)? as usize;
+            let p_len = u32_le(rom, desc + 16)? as usize;
+            let chunk = copy & 0xffff;
+            if (copy >> 16) != 0x21
+                || chunk < 32
+                || !chunk.is_multiple_of(32)
+                || t_len == 0
+                || !t_len.is_multiple_of(chunk)
+                || p_len < 32
+            {
+                return None;
+            }
+            let tiles = rom.get(desc.checked_add(t_rel)?..)?.get(..t_len)?;
+            let pal = decode_palette(rom, desc.checked_add(12)?.checked_add(p_rel)?)?;
+            let tile_cols = chunk / 32;
+            let tile_rows = t_len / chunk;
+            let width = tile_cols * 8;
+            let height = tile_rows * 8;
+            let mut rgba = vec![0u8; width * height * 4];
+            for ty in 0..tile_rows {
+                for tx in 0..tile_cols {
+                    let t_off = ty * chunk + tx * 32;
+                    for y in 0..8 {
+                        for x in 0..8 {
+                            let b = tiles[t_off + y * 4 + x / 2];
+                            let ci = usize::from((b >> (4 * (x % 2))) & 15);
+                            if ci == 0 {
+                                continue;
+                            }
+                            let di = ((ty * 8 + y) * width + (tx * 8 + x)) * 4;
+                            rgba[di..di + 4].copy_from_slice(&pal[ci]);
+                        }
+                    }
+                }
+            }
+            out.push(Self {
+                width,
+                height,
+                rgba,
+            });
+        }
+        out.try_into().ok()
+    }
+}
+
+/// Official ROM CRT TV static noise tiles & 5-shade grayscale palette used on
+/// deleted chips and logged-out Navis (`0x373CF8` in `A89J`, `0x36B038` in `A89E`).
+#[derive(Clone)]
+pub struct CardStatic {
+    pub tiles: Vec<Tile4>,
+    pub palette: Palette16,
+}
+
+impl CardStatic {
+    pub fn read(rom: &[u8], region: Region) -> Option<Self> {
+        let (tiles_off, pal_off) = match region {
+            Region::Japan => (0x373cf8, 0x373ef8),
+            Region::Us => (0x36b038, 0x36b238),
+        };
+        let mut palette = decode_palette(rom, pal_off)?;
+        // Color 0 is opaque black inside the 64x56 CRT static card window.
+        palette[0] = [0, 0, 0, 255];
+        Some(Self {
+            tiles: read_tiles(rom, tiles_off, 16)?,
+            palette,
+        })
+    }
+}
+
 /// Full cached ROM graphics bundle for rendering 240x160 Battle Chip GP frames.
 pub struct GpAssets {
     rom: Vec<u8>,
@@ -686,6 +798,8 @@ pub struct GpAssets {
     pub top_hud: TopHudAssets,
     pub dialog: DialogAssets,
     pub gauge: GaugeAssets,
+    pub banners: [BannerArt; 11],
+    pub card_static: CardStatic,
     pub floors: [StageFloor; 7],
     backgrounds: BTreeMap<u8, Option<BattleBg>>,
     navis: BTreeMap<usize, Option<NaviSprite>>,
@@ -699,6 +813,8 @@ impl GpAssets {
         let top_hud = TopHudAssets::read(rom, region)?;
         let dialog = DialogAssets::read(rom, region)?;
         let gauge = GaugeAssets::read(rom, region)?;
+        let banners = BannerArt::read_all(rom, region)?;
+        let card_static = CardStatic::read(rom, region)?;
         let floors = [
             StageFloor::read(rom, region, 0)?,
             StageFloor::read(rom, region, 1)?,
@@ -714,12 +830,18 @@ impl GpAssets {
             top_hud,
             dialog,
             gauge,
+            banners,
+            card_static,
             floors,
             backgrounds: BTreeMap::new(),
             navis: BTreeMap::new(),
             cards: BTreeMap::new(),
             icons: BTreeMap::new(),
         })
+    }
+
+    pub fn banner(&self, kind: BannerKind) -> &BannerArt {
+        &self.banners[kind as usize]
     }
 
     /// Validated ROM bytes (for optional M4A sound bank extraction by desktop hosts).

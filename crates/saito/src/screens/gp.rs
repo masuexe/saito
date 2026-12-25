@@ -1538,10 +1538,12 @@ mod inner {
                                 crate::errors::log("saving GP replay", &why);
                             }
                         }
-                        b.end_hold = b.end_hold.saturating_add(1);
-                        if b.end_hold >= 75 && !b.result_shown {
-                            b.result_shown = true;
-                            newly_finished = Some(stop);
+                        if b.session.outro_done() {
+                            b.end_hold = b.end_hold.saturating_add(1);
+                            if b.end_hold >= 15 && !b.result_shown {
+                                b.result_shown = true;
+                                newly_finished = Some(stop);
+                            }
                         }
                     }
                     stepped = true;

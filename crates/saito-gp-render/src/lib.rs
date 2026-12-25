@@ -8,9 +8,10 @@ pub mod render;
 pub mod session;
 pub mod text;
 
-pub use assets::GpAssets;
+pub use assets::{BannerArt, BannerKind, CardStatic, GpAssets};
 pub use render::{
-    FighterView, Frame, HEIGHT, HpTone, PipState, Portrait, RenderScene, WIDTH, render_scene,
+    BannerOverlay, CardFx, FighterView, Frame, HEIGHT, HpTone, PipState, Portrait, RenderScene,
+    WIDTH, render_scene,
 };
 pub use session::{
     AudioCue, BGM_FINAL_BATTLE, BGM_NAVI_BATTLE, BGM_RIVAL_BATTLE, BGM_VICTORY, GpSession, Lang,
@@ -45,6 +46,12 @@ mod tests {
             assert_eq!(assets.top_hud.tiles.len(), 96);
             assert_eq!(assets.dialog.prog_tiles.len(), 28);
             assert_eq!(assets.dialog.chip_hp_bar.len(), 7);
+            assert_eq!(assets.banners.len(), 11);
+            assert_eq!(assets.banner(BannerKind::BattleStart).width, 136);
+            assert_eq!(assets.banner(BannerKind::BattleStart).height, 16);
+            assert_eq!(assets.banner(BannerKind::TurnStart).width, 120);
+            assert_eq!(assets.banner(BannerKind::NetNaviLogout).width, 144);
+            assert_eq!(assets.card_static.tiles.len(), 16);
             assert_eq!(assets.floors.len(), 7);
             for bg_id in 0..57u8 {
                 let bg = assets.background(bg_id);
@@ -226,5 +233,92 @@ mod tests {
         assert_eq!(playback.finished(), None);
         playback.seek_to_step(summary.total_steps).unwrap();
         assert_eq!(playback.finished(), Some(stop));
+    }
+
+    #[test]
+    #[ignore = "local GP ROM"]
+    fn phase1_banners_mirrored_cards_rolling_hp_and_ko_static() {
+        let rom = fs::read(env::var_os("SAITO_EXEGP_ROM").unwrap()).unwrap();
+        let catalog = Catalog::read(&rom).unwrap();
+        let mut assets = GpAssets::read(&rom).unwrap();
+        let mut font = PixelFont::new();
+
+        // Strong P1 deck vs low-HP P2 deck so we hit Opening, Left/Right cards, Turn Start,
+        // rolling HP, and KO static + NETNAVI LOGOUT!
+        let left = [(0, 200), (1, 32), (3, 32), (6, 32), (exegp_compat::R, 32)]
+            .into_iter()
+            .fold(Deck::default(), |d, (s, id)| d.replacing(&catalog, s, id).unwrap());
+        let right = [(0, 234), (1, 1), (3, 1), (6, 1)]
+            .into_iter()
+            .fold(Deck::default(), |d, (s, id)| d.replacing(&catalog, s, id).unwrap());
+
+        let mut session =
+            GpSession::new(catalog, [left, right], 0xe2ea, 0, 0, false, Lang::ZhHans).unwrap();
+        let mut frame = Frame::new();
+
+        // Opening shows BATTLE START! banner with no bottom dialog box.
+        let s0 = session.scene(&mut assets);
+        assert_eq!(s0.portrait, Portrait::None);
+        assert_eq!(s0.banner.map(|b| b.kind), Some(BannerKind::BattleStart));
+        render_scene(&mut assets, &mut font, &s0, &mut frame);
+
+        let mut saw_left_card = false;
+        let mut saw_right_card = false;
+        let mut saw_rolling_hp = false;
+        let mut saw_logout_banner = false;
+        let mut saw_win_banner = false;
+        let mut saw_static_card = false;
+        let mut saw_typewriter = false;
+
+        for _ in 0..4000 {
+            session.tick();
+            let sc = session.scene(&mut assets);
+            render_scene(&mut assets, &mut font, &sc, &mut frame);
+            if let Portrait::Card { side, fx, .. } = sc.portrait {
+                if side == Side::Left {
+                    saw_left_card = true;
+                } else {
+                    saw_right_card = true;
+                }
+                if fx == CardFx::Static {
+                    saw_static_card = true;
+                }
+            }
+            if sc.text_reveal.is_some_and(|n| n > 0 && n < 5) {
+                saw_typewriter = true;
+            }
+            let target_hp = session.battle().state().health.navis;
+            if sc.fighters[0].hp != target_hp[0] || sc.fighters[1].hp != target_hp[1] {
+                saw_rolling_hp = true;
+            }
+            if sc.banner.map(|b| b.kind) == Some(BannerKind::NetNaviLogout) {
+                saw_logout_banner = true;
+            }
+            if sc.banner.map(|b| b.kind) == Some(BannerKind::Win) {
+                saw_win_banner = true;
+            }
+            if session.outro_done() {
+                break;
+            }
+        }
+
+        assert!(saw_left_card, "expected Left-side mirrored card");
+        assert!(saw_right_card, "expected Right-side mirrored card");
+        assert!(saw_rolling_hp, "expected smooth rolling HP transition");
+        assert!(saw_typewriter, "expected progressive typewriter reveal");
+        assert!(saw_static_card, "expected ROM CRT static card on KO");
+        assert!(saw_logout_banner, "expected NETNAVI LOGOUT banner on KO");
+        assert!(saw_win_banner, "expected WIN banner before outro_done()");
+        assert!(session.outro_done(), "expected outro_done() to settle cleanly");
+
+        // Regression: resuming after seek_to_step must not rewind typewriter on the sought step.
+        session.seek_to_step(1).unwrap();
+        assert_eq!(session.scene(&mut assets).text_reveal, None);
+        session.tick();
+        assert_eq!(
+            session.scene(&mut assets).text_reveal,
+            None,
+            "resuming a sought step must keep its settled full text until the next event"
+        );
     }
 }
