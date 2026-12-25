@@ -1194,6 +1194,7 @@ impl Play {
             stage::FavoriteBgmConfig {
                 mode: shell.settings.favorite_battle_bgm,
                 favorites: &shell.settings.favorite_music,
+                favorite_pool: &shell.settings.favorite_pool,
                 music_backgrounds: Some(&shell.settings.music_backgrounds),
                 escalating_bgms: shell.settings.escalating_bgms_for(ready.content().game()),
             },
@@ -2680,14 +2681,23 @@ impl Play {
             return;
         }
         let picked = if choice == 0 {
+            let draw_pool = crate::music::available_draw_favorites(
+                &shell.games,
+                &shell.settings.favorite_music,
+                &shell.settings.favorite_pool,
+            );
+            if draw_pool.is_empty() {
+                return;
+            }
+            let keys: Vec<String> = draw_pool.iter().map(|(g, s)| crate::music::track_key(g, s)).collect();
             let seed = crate::screens::menu::clock_seed() ^ crate::music::next_practice_fav_seed();
-            let idx = crate::music::pick_favorite_index(crate::settings::FavoriteBgmMode::Random, favs.len(), seed, row as u32, None);
-            &favs[idx]
+            let idx = crate::music::draw_favorite_index(crate::settings::FavoriteBgmMode::Random, &keys, seed, row as u32, None);
+            draw_pool[idx].clone()
         } else {
             let Some(item) = favs.get((choice - 1) as usize) else { return };
-            item
+            item.clone()
         };
-        let (g, s) = picked;
+        let (g, s) = &picked;
         let key = crate::music::track_key(g, s);
         let bg = match shell.settings.bound_background(&key) {
             Some(canonical) => stage::RoundBg::Named(canonical.to_string()),

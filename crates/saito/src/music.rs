@@ -29,8 +29,8 @@ use saito_frontend::player::{RoundContext, RoundLook};
 use saito_frontend::preload::SoundParts;
 use slint::ComponentHandle;
 use std::cell::RefCell;
-use std::collections::HashMap;
-use std::sync::Arc;
+use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 /// Whether EXE5 default / background / escalating battle music should prefer
@@ -429,6 +429,22 @@ pub fn available_favorites(games: &Games, favorites: &[String]) -> Vec<(String, 
     out
 }
 
+/// Available looping tracks in the active draw pool as `(game, song)` in Music Library order.
+///
+/// When `pool` contains at least one currently available favorited track, only those tracks are returned;
+/// otherwise all currently available tracks from `favorites` are returned.
+pub fn available_draw_favorites(games: &Games, favorites: &[String], pool: &[String]) -> Vec<(String, String)> {
+    if !pool.is_empty() {
+        let fav_set: HashSet<&str> = favorites.iter().map(String::as_str).collect();
+        let filtered: Vec<String> = pool.iter().filter(|k| fav_set.contains(k.as_str())).cloned().collect();
+        let avail = available_favorites(games, &filtered);
+        if !avail.is_empty() {
+            return avail;
+        }
+    }
+    available_favorites(games, favorites)
+}
+
 /// Music options offered in Practice mode: `Arranged`, `Background`, optional `Favorites` (when favorites are
 /// available), each read game's battle themes, plus any additional favorited looping tracks.
 pub fn offered_for_practice(games: &Games, favorites: &[String]) -> Vec<Music> {
@@ -586,6 +602,81 @@ pub fn retheme(shell: &mut Shell, seed: u32) {
 /// Global round-advancing cursor for [`FavoriteBgmMode::Sequential`].
 static FAVORITE_SEQ_CURSOR: AtomicUsize = AtomicUsize::new(0);
 
+/// Session-wide shuffle bag for random favorite picks so every eligible track plays once per cycle.
+#[derive(Clone, Default)]
+struct FavoriteShuffleBag {
+    drawn: HashSet<String>,
+    last: Option<String>,
+}
+
+impl FavoriteShuffleBag {
+    fn draw(&mut self, pool_keys: &[String], seed: u32, round: u32, last_pick: Option<usize>) -> usize {
+        let pool_len = pool_keys.len();
+        debug_assert!(pool_len > 0);
+        if pool_len <= 1 {
+            if let Some(only) = pool_keys.first() {
+                self.drawn.insert(only.clone());
+                self.last = Some(only.clone());
+            }
+            return 0;
+        }
+
+        let mut candidates: Vec<usize> = (0..pool_len)
+            .filter(|&i| !self.drawn.contains(&pool_keys[i]))
+            .collect();
+        if candidates.is_empty() {
+            // Every track in the current pool has been drawn once; reset this pool's cycle.
+            for key in pool_keys {
+                self.drawn.remove(key);
+            }
+            if self.drawn.len() > 512 {
+                self.drawn.clear();
+            }
+            candidates = (0..pool_len).collect();
+        }
+
+        let avoid_key = last_pick.and_then(|i| pool_keys.get(i)).or(self.last.as_ref());
+        if candidates.len() > 1
+            && let Some(avoid) = avoid_key
+        {
+            let filtered: Vec<usize> = candidates
+                .iter()
+                .copied()
+                .filter(|&i| &pool_keys[i] != avoid)
+                .collect();
+            if !filtered.is_empty() {
+                candidates = filtered;
+            }
+        }
+
+        let mut picks = saito_match::pick::Picks::new(seed ^ 0x4641_5652 ^ round.wrapping_mul(0x9E37_79B1));
+        let idx = candidates[picks.below(candidates.len())];
+        let picked_key = pool_keys[idx].clone();
+        self.drawn.insert(picked_key.clone());
+        self.last = Some(picked_key);
+        idx
+    }
+
+    fn record_played(&mut self, key: &str, pool_keys: &[String]) {
+        if pool_keys.len() > 1 && pool_keys.iter().all(|k| self.drawn.contains(k)) {
+            for k in pool_keys {
+                self.drawn.remove(k);
+            }
+            if self.drawn.len() > 512 {
+                self.drawn.clear();
+            }
+        }
+        self.drawn.insert(key.to_string());
+        self.last = Some(key.to_string());
+    }
+}
+
+static FAVORITE_SHUFFLE_BAG: OnceLock<Mutex<FavoriteShuffleBag>> = OnceLock::new();
+
+fn shuffle_bag() -> &'static Mutex<FavoriteShuffleBag> {
+    FAVORITE_SHUFFLE_BAG.get_or_init(|| Mutex::new(FavoriteShuffleBag::default()))
+}
+
 /// Counter used to vary random favorite picks across practice sessions.
 static PRACTICE_FAV_NONCE: AtomicUsize = AtomicUsize::new(1);
 
@@ -616,10 +707,14 @@ pub fn resolve_theme(games: &Games, ready: &Ready, game: &str, song: &str) -> Op
 }
 
 /// Resolve all currently available, looping favorite tracks as `(game, song, SoundParts)` in
-/// the player's saved favorite order. Unavailable games or non-looping entries are silently skipped.
+/// the player's saved favorite order. Unavailable games, duplicates, or non-looping entries are silently skipped.
 pub fn resolve_favorites(games: &Games, ready: &Ready, favorites: &[String]) -> Vec<(String, String, SoundParts)> {
     let mut out = Vec::new();
+    let mut seen = HashSet::new();
     for key in favorites {
+        if !seen.insert(key.as_str()) {
+            continue;
+        }
         let Some((game, song)) = parse_track_key(key) else { continue };
         if let Some(parts) = resolve_theme(games, ready, game, song) {
             out.push((game.to_string(), song.to_string(), parts));
@@ -628,26 +723,99 @@ pub fn resolve_favorites(games: &Games, ready: &Ready, favorites: &[String]) -> 
     out
 }
 
-/// Choose the index into a non-empty favorite pool of length `pool_len` for one round.
+/// Resolve the active draw pool of looping favorites as `(game, song, SoundParts)`.
 ///
-/// - `Sequential`: advances a global cursor by 1 every round, wrapping around.
-/// - `Random`: picks pseudo-randomly from `(seed, round)` and avoids repeating `last_pick`
-///   whenever `pool_len > 1`.
-pub fn pick_favorite_index(mode: FavoriteBgmMode, pool_len: usize, seed: u32, round: u32, last_pick: Option<usize>) -> usize {
+/// When `pool` contains at least one currently available favorited track, only those tracks are returned;
+/// otherwise all currently available tracks from `favorites` are returned.
+pub fn resolve_draw_favorites(
+    games: &Games,
+    ready: &Ready,
+    favorites: &[String],
+    pool: &[String],
+) -> Vec<(String, String, SoundParts)> {
+    if !pool.is_empty() {
+        let fav_set: HashSet<&str> = favorites.iter().map(String::as_str).collect();
+        let filtered: Vec<String> = pool.iter().filter(|k| fav_set.contains(k.as_str())).cloned().collect();
+        let resolved = resolve_favorites(games, ready, &filtered);
+        if !resolved.is_empty() {
+            return resolved;
+        }
+    }
+    resolve_favorites(games, ready, favorites)
+}
+
+/// Snapshot-plan `count` round indices for preloading/replay recording without advancing the
+/// session-wide random shuffle bag until each round is actually played (see [`record_favorite_drawn`]).
+///
+/// In `Sequential` mode this advances the sequential cursor as usual so precomputed sequences stay
+/// deterministic across rounds.
+pub fn plan_favorite_indices(
+    mode: FavoriteBgmMode,
+    pool_keys: &[String],
+    seed: u32,
+    count: usize,
+) -> Vec<usize> {
+    let pool_len = pool_keys.len();
     debug_assert!(pool_len > 0);
-    if pool_len <= 1 {
-        return 0;
+    if count == 0 {
+        return Vec::new();
     }
     match mode {
-        FavoriteBgmMode::Sequential => FAVORITE_SEQ_CURSOR.fetch_add(1, Ordering::Relaxed) % pool_len,
+        FavoriteBgmMode::Sequential => (0..count)
+            .map(|_| {
+                if pool_len <= 1 {
+                    0
+                } else {
+                    FAVORITE_SEQ_CURSOR.fetch_add(1, Ordering::Relaxed) % pool_len
+                }
+            })
+            .collect(),
         FavoriteBgmMode::Random | FavoriteBgmMode::Off => {
-            let mut picks = saito_match::pick::Picks::new(seed ^ 0x4641_5652 ^ round.wrapping_mul(0x9E37_79B1));
-            let mut idx = picks.below(pool_len);
-            if Some(idx) == last_pick {
-                let offset = 1 + picks.below(pool_len - 1);
-                idx = (idx + offset) % pool_len;
+            let mut sandbox = shuffle_bag().lock().unwrap_or_else(|e| e.into_inner()).clone();
+            let mut out = Vec::with_capacity(count);
+            let mut last_pick = None;
+            for r in 0..count {
+                let idx = sandbox.draw(pool_keys, seed, r as u32, last_pick);
+                last_pick = Some(idx);
+                out.push(idx);
             }
-            idx
+            out
+        }
+    }
+}
+
+/// Commit a planned favorite track into the session-wide shuffle bag once its round is actually reached.
+pub fn record_favorite_drawn(key: &str, pool_keys: &[String]) {
+    let mut bag = shuffle_bag().lock().unwrap_or_else(|e| e.into_inner());
+    bag.record_played(key, pool_keys);
+}
+
+/// Choose the index into a non-empty favorite pool (keyed by canonical `"<game>/<song>"`) for one draw.
+///
+/// - `Sequential`: advances a global cursor by 1 every round, wrapping around.
+/// - `Random` / `Off`: draws without replacement from a session-wide shuffle bag so every track in
+///   the active pool plays once per cycle before reshuffling, avoiding back-to-back repeats across
+///   cycles and consecutive rounds whenever `pool_keys.len() > 1`.
+pub fn draw_favorite_index(
+    mode: FavoriteBgmMode,
+    pool_keys: &[String],
+    seed: u32,
+    round: u32,
+    last_pick: Option<usize>,
+) -> usize {
+    let pool_len = pool_keys.len();
+    debug_assert!(pool_len > 0);
+    match mode {
+        FavoriteBgmMode::Sequential => {
+            if pool_len <= 1 {
+                0
+            } else {
+                FAVORITE_SEQ_CURSOR.fetch_add(1, Ordering::Relaxed) % pool_len
+            }
+        }
+        FavoriteBgmMode::Random | FavoriteBgmMode::Off => {
+            let mut bag = shuffle_bag().lock().unwrap_or_else(|e| e.into_inner());
+            bag.draw(pool_keys, seed, round, last_pick)
         }
     }
 }
@@ -661,7 +829,14 @@ pub fn practice_presentation(shell: &Shell, ready: &Ready, seed: u32) -> Option<
                 FavoriteBgmMode::Sequential => FavoriteBgmMode::Sequential,
                 _ => FavoriteBgmMode::Random,
             };
-            practice_favorites_presentation(&shell.games, ready, mode, &shell.settings.favorite_music, seed ^ next_practice_fav_seed())
+            practice_favorites_presentation(
+                &shell.games,
+                ready,
+                mode,
+                &shell.settings.favorite_music,
+                &shell.settings.favorite_pool,
+                seed ^ next_practice_fav_seed(),
+            )
         }
         _ => None,
     }
@@ -684,24 +859,26 @@ fn practice_arrangements(games: &Games, ready: &Ready, seed: u32) -> Option<crat
 
 /// Build a per-round presentation resolver for Practice mode when Favorite Battle BGM is active:
 /// keeps the battle's chosen background intact (`background: None`) while switching to a favorite
-/// track every round.
+/// track every round, honoring an optional draw pool subset (`favorite_pool`).
 pub fn practice_favorites_presentation(
     games: &Games,
     ready: &Ready,
     mode: FavoriteBgmMode,
     favorites: &[String],
+    favorite_pool: &[String],
     seed: u32,
 ) -> Option<crate::battle::BattlePresentation> {
     if mode == FavoriteBgmMode::Off {
         return None;
     }
-    let pool = resolve_favorites(games, ready, favorites);
+    let pool = resolve_draw_favorites(games, ready, favorites, favorite_pool);
     if pool.is_empty() {
         return None;
     }
+    let pool_keys: Vec<String> = pool.iter().map(|(g, s, _)| track_key(g, s)).collect();
     let mut last_pick: Option<usize> = None;
     let resolver = Box::new(move |ctx: RoundContext| {
-        let idx = pick_favorite_index(mode, pool.len(), seed, ctx.round as u32, last_pick);
+        let idx = draw_favorite_index(mode, &pool_keys, seed, ctx.round as u32, last_pick);
         last_pick = Some(idx);
         RoundLook { background: None, sound: Some(pool[idx].2.clone()) }
     });
@@ -1585,16 +1762,21 @@ mod tests {
         assert_eq!(track_title("exen1b", "final-battle"), "战斗BGM3（决赛）");
 
         // Sequential rotation advances round-by-round wrapping cleanly.
+        let rot_keys = vec![
+            "rot/track-0".to_string(),
+            "rot/track-1".to_string(),
+            "rot/track-2".to_string(),
+        ];
         reset_favorite_cursor();
         let seq: Vec<usize> = (0..5)
-            .map(|r| pick_favorite_index(FavoriteBgmMode::Sequential, 3, 42, r, None))
+            .map(|r| draw_favorite_index(FavoriteBgmMode::Sequential, &rot_keys, 42, r, None))
             .collect();
         assert_eq!(seq, vec![0, 1, 2, 0, 1]);
 
         // Random rotation never repeats consecutive rounds when pool has 2+ tracks.
         let mut last = None;
         for r in 0..20 {
-            let next = pick_favorite_index(FavoriteBgmMode::Random, 3, 12345, r, last);
+            let next = draw_favorite_index(FavoriteBgmMode::Random, &rot_keys, 12345, r, last);
             assert!(next < 3);
             assert_ne!(Some(next), last, "round {r} must not repeat previous favorite");
             last = Some(next);
@@ -1624,7 +1806,7 @@ mod tests {
         // Music::Favorites delegates to practice_favorites_presentation (round_music == None).
         assert!(round_music(&all, &six, &Music::Background).is_some());
         assert!(round_music(&all, &six, &Music::Favorites).is_none());
-        assert!(practice_favorites_presentation(&all, &six, FavoriteBgmMode::Random, &favs, 7).is_some());
+        assert!(practice_favorites_presentation(&all, &six, FavoriteBgmMode::Random, &favs, &[], 7).is_some());
     }
 
     /// `S-406`: `available_favorites` orders favorited tracks identically to the Music Library's
@@ -1819,5 +2001,70 @@ mod tests {
         for song in ["boss-battle", "final-battle"] {
             assert!(themes.contains(&Music::Theme { game: "exews".into(), song: song.into() }));
         }
+    }
+
+    #[test]
+    fn shuffle_bag_covers_every_track_per_cycle_without_back_to_back_repeats() {
+        let keys: Vec<String> = ["a", "b", "c", "d", "e"]
+            .iter()
+            .map(|s| format!("test/{s}"))
+            .collect();
+        let mut bag = FavoriteShuffleBag::default();
+        let mut prev: Option<usize> = None;
+        for cycle in 0..4u32 {
+            let mut seen = HashSet::new();
+            for step in 0..keys.len() {
+                let idx = bag.draw(&keys, 42 + cycle * 97, step as u32, None);
+                assert!(seen.insert(idx), "cycle {cycle} step {step} repeated index {idx}");
+                assert_ne!(Some(idx), prev, "cycle {cycle} step {step} repeated previous track across boundary");
+                prev = Some(idx);
+            }
+            assert_eq!(seen.len(), keys.len());
+        }
+
+        // Switching to a smaller draw pool subset restricts draws to the subset; returning to the full
+        // pool continues drawing unplayed tracks first and never repeats the immediately previous track.
+        let sub = vec!["test/a".to_string(), "test/b".to_string()];
+        let first_sub = bag.draw(&sub, 777, 0, None);
+        let second_sub = bag.draw(&sub, 777, 1, None);
+        assert_ne!(first_sub, second_sub);
+        let after_return = bag.draw(&keys, 888, 0, None);
+        assert_ne!(keys[after_return], sub[second_sub]);
+
+        // Single-track pool boundary stays safe.
+        let one = vec!["test/only".to_string()];
+        assert_eq!(bag.draw(&one, 99, 0, None), 0);
+        assert_eq!(bag.draw(&one, 99, 1, Some(0)), 0);
+    }
+
+    #[test]
+    fn draw_favorites_uses_pool_subset_and_falls_back_when_empty_or_unavailable() {
+        let all = games(&["exe4", "exe5", "exe6"]);
+        let six = all.read("exe6").unwrap();
+        let favs = vec![
+            "exe4/virus-battle".to_string(),
+            "exe5/boss-battle".to_string(),
+            "exe6/final-battle".to_string(),
+        ];
+
+        // Empty draw pool -> all available favorites.
+        assert_eq!(available_draw_favorites(&all, &favs, &[]).len(), 3);
+        assert_eq!(resolve_draw_favorites(&all, &six, &favs, &[]).len(), 3);
+
+        // Non-empty draw pool -> only favorited subset.
+        let pool = vec![
+            "exe6/final-battle".to_string(),
+            "exe4/boss-battle".to_string(), // not favorited -> ignored
+        ];
+        let avail = available_draw_favorites(&all, &favs, &pool);
+        assert_eq!(avail, vec![("exe6".to_string(), "final-battle".to_string())]);
+        let resolved = resolve_draw_favorites(&all, &six, &favs, &pool);
+        assert_eq!(resolved.len(), 1);
+        assert_eq!((resolved[0].0.as_str(), resolved[0].1.as_str()), ("exe6", "final-battle"));
+
+        // Draw pool with only unavailable/non-favorited entries -> graceful fallback to full favorites.
+        let unavailable_pool = vec!["exe1/virus-battle".to_string(), "exe4/boss-battle".to_string()];
+        assert_eq!(available_draw_favorites(&all, &favs, &unavailable_pool).len(), 3);
+        assert_eq!(resolve_draw_favorites(&all, &six, &favs, &unavailable_pool).len(), 3);
     }
 }

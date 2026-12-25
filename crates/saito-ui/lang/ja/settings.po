@@ -1100,3 +1100,30 @@ msgstr "事前読み込み"
 
 msgid "Prewarm other games sequentially in the background after startup for faster switching."
 msgstr "起動後に他の作品をバックグラウンドで順次読み込み、切り替え時の待ち時間を減らします。"
+
+msgid "Draw pool"
+msgstr "抽選プール"
+
+msgid "Pool"
+msgstr "抽選"
+
+msgid "{} tracks · {} favorites · {} in pool"
+msgstr "{} 曲 · お気に入り {} 曲 · 抽選 {} 曲"
+
+msgid "Draw pool is empty — random picks use all favorited tracks. Select a favorited track to add it here."
+msgstr "抽選プールは空です（ランダム再生はすべてのお気に入りから抽選されます）。お気に入り曲を選んでここに追加できます。"
+
+msgid "✓ In draw pool"
+msgstr "✓ 抽選プール入り"
+
+msgid "+ Draw pool"
+msgstr "+ 抽選プール"
+
+msgid "Clear pool"
+msgstr "プール空"
+
+msgid "Drawing from {} tracks in draw pool (shuffle bag, no repeats per cycle)."
+msgstr "抽選プールの {} 曲から抽選中（シャッフル方式で1周内は重複なし）。"
+
+msgid "Playing {} tracks from draw pool in order, switching each round."
+msgstr "抽選プールの {} 曲を順番に再生します（ラウンドごとに切り替え）。"

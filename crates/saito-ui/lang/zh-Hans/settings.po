@@ -1099,3 +1099,30 @@ msgstr "后台预热世代"
 
 msgid "Prewarm other games sequentially in the background after startup for faster switching."
 msgstr "启动进入主界面后，在后台低优先级顺序预热其他世代，减少首次切换卡顿。"
+
+msgid "Draw pool"
+msgstr "抽选库"
+
+msgid "Pool"
+msgstr "抽选"
+
+msgid "{} tracks · {} favorites · {} in pool"
+msgstr "共 {} 首 · 已收藏 {} 首 · 抽选库 {} 首"
+
+msgid "Draw pool is empty — random picks use all favorited tracks. Select a favorited track to add it here."
+msgstr "抽选库为空，当前将从全部已收藏曲目中随机抽选。选中任意已收藏曲目即可加入抽选库。"
+
+msgid "✓ In draw pool"
+msgstr "✓ 已在抽选库"
+
+msgid "+ Draw pool"
+msgstr "+ 加入抽选库"
+
+msgid "Clear pool"
+msgstr "清空抽选"
+
+msgid "Drawing from {} tracks in draw pool (shuffle bag, no repeats per cycle)."
+msgstr "当前仅从抽选库的 {} 首曲目中抽选（洗牌袋机制，每轮不重复）。"
+
+msgid "Playing {} tracks from draw pool in order, switching each round."
+msgstr "当前仅按顺序轮播抽选库中的 {} 首曲目，每回合切换一首。"
