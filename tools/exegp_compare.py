@@ -18,11 +18,11 @@ A89J = "6c3ac853d06b0fa70d9ac5a0705841ddb4f0e06cd246894e60bcb1cf824ef025"
 
 
 def deck(values):
-    if (not isinstance(values, list) or len(values) != 10
+    if (not isinstance(values, list) or len(values) not in (10, 12)
             or not all(type(i) is int for i in values)
             or not 200 <= values[0] <= 248 or not all(0 <= i <= 190 for i in values[1:])):
-        raise ValueError("expected one Navi and nine ordinary slots")
-    return [values[0], values[1:], [0, 0]]
+        raise ValueError("expected one Navi, nine ordinary slots and optional R/L")
+    return [values[0], values[1:10], values[10:] or [0, 0]]
 
 
 def specs(path):
@@ -31,8 +31,8 @@ def specs(path):
         raise ValueError("expected a non-empty list of battles")
     names = set()
     for case in cases:
-        if not isinstance(case, dict) or set(case) != {"id", "seed", "left", "right"}:
-            raise ValueError("each battle needs exactly id, seed, left and right")
+        if not isinstance(case, dict) or set(case) - {"presses"} != {"id", "seed", "left", "right"}:
+            raise ValueError("each battle needs id, seed, left, right and optional presses")
         name = case["id"]
         if not isinstance(name, str) or not name or name in names:
             raise ValueError(f"missing or duplicate id: {name}")
@@ -40,8 +40,44 @@ def specs(path):
         seed = case["seed"]
         if not isinstance(seed, str) or not re.fullmatch(r"[0-9a-fA-F]{4}", seed):
             raise ValueError(f"{name}: expected a four-digit hexadecimal seed")
-        yield dict(id=name, group="custom", seed=int(seed, 16),
+        pressed = case.get("presses", [])
+        if not isinstance(pressed, list):
+            raise ValueError(f"{name}: expected a list of [frame, button] pairs")
+        presses = {}
+        for pulse in pressed:
+            if not isinstance(pulse, list) or len(pulse) != 2:
+                raise ValueError(f"{name}: expected [frame, button]")
+            frame, key = pulse
+            if type(frame) is not int or frame < 2420 or frame in presses or key not in ("R", "L"):
+                raise ValueError(f"{name}: expected a unique battle frame and R or L")
+            presses[frame] = key
+        yield dict(id=name, group="custom", seed=int(seed, 16), presses=presses,
                    left=deck(case["left"]), right=deck(case["right"]))
+
+
+def combine_presses(events, presses):
+    # Battle.press reports registration and the later one-draw decision together.
+    pending = presses.copy()
+    combined = []
+    stream = iter(events)
+    for event in stream:
+        key = pending.pop(event["frame"], None)
+        if key is None:
+            combined.append(event)
+            continue
+        if (event["draws"] or event["chip_hp"] or event["chip_sp"]
+                or not event["gauge_before"][0]
+                or event["gauge_after"] != [0, event["gauge_before"][1]]):
+            raise ValueError(f"expected isolated {key} registration at {event['frame']}")
+        decision = next(stream, None)
+        if (not decision or decision["stage"] not in ("03000501", "03000504")
+                or decision["draws"] != 1 or decision["gauge_before"] != event["gauge_after"]
+                or decision["word_before"] != event["word_after"]):
+            raise ValueError(f"missing player decision after frame {event['frame']}")
+        combined.append(dict(decision, press=key, gauge_before=event["gauge_before"]))
+    if pending:
+        raise ValueError(f"unobserved player inputs: {pending}")
+    return combined
 
 
 def capture_battle(task):
@@ -49,16 +85,26 @@ def capture_battle(task):
     import exegp_round20_navis as mgba
 
     rom, save, case = task
+    presses = case["presses"]
+
+    class InputCore(mgba.dyn.Core):
+        def set_keys(self, mask):
+            if presses and (key := presses.get(self.frames() + 1)):
+                mask |= mgba.dyn.KEY_MASKS[key]
+            super().set_keys(mask)
+
     mgba.dyn._quiet_stdout()
     with tempfile.TemporaryDirectory() as folder:
         image = shutil.copyfile(rom, Path(folder) / "test.gba")
         fixture = shutil.copyfile(save, Path(folder) / "test.sav")
-        core = mgba.dyn.Core(str(image), str(fixture))
+        core = InputCore(str(image), str(fixture))
         mgba.opening(core, case["seed"])
         left, right = (mgba.side(*case[k]) for k in ("left", "right"))
         mgba.install(core, image.read_bytes(), left, right)
         # Shield-heavy turn-ten battles can exceed the R20 limit of 29,000 frames.
         row = mgba.capture(core, case["seed"], limit=55001)
+        if presses:
+            row["events"] = combine_presses(row["events"], presses)
         row.update(id=case["id"], group=case["group"], left=left, right=right)
         if row["events"][-1]["actor"] is None:
             row["result"] = core.r8(mgba.BLOCK + 4)

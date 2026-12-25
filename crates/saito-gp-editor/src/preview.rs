@@ -1391,6 +1391,50 @@ mod tests {
 
     #[test]
     #[ignore = "local A89J"]
+    fn sockets_only_mirror_replays_and_clears_manual_input() {
+        let rom = fs::read(env::var_os("SAITO_EXEGP_ROM").unwrap()).unwrap();
+        let cat = Catalog::read(&rom).unwrap();
+        let deck = Deck::default()
+            .replacing(&cat, exegp_compat::R, 16)
+            .unwrap()
+            .replacing(&cat, exegp_compat::L, 1)
+            .unwrap();
+        let session = Session::new(cat, Draft::untitled(), deck, &rom);
+        let mut setup = Setup::default();
+        let automatic = setup.view(&session).unwrap();
+        assert!(automatic.has_sockets && !automatic.manual);
+        let gap = automatic.frames.row_data(22).unwrap();
+        assert!(gap.can_l && gap.can_r);
+        assert_eq!(gap.word, "947D");
+        let end = automatic.frames.row_data(36).unwrap();
+        assert_eq!((end.left.hp, end.right.hp), (0, 50));
+        assert_eq!(end.word, "8E98");
+
+        let manual = setup.configure(&session, PreviewOp::PressL, "22").unwrap();
+        let frame = |n| manual.frames.row_data(n).unwrap();
+        assert!(manual.manual);
+        assert_eq!(frame(23).word, "55AA");
+        assert_eq!(frame(24).word, "14D4");
+        assert!(frame(25).left.acting && frame(26).right.acting);
+        assert_eq!((frame(37).left.hp, frame(37).right.hp), (100, 0));
+        assert_eq!(frame(37).word, "A012");
+
+        let early = setup.configure(&session, PreviewOp::PressR, "1").unwrap();
+        assert_eq!(setup.presses, [(1, Socket::R)]);
+        assert_eq!(early.frames.row_data(2).unwrap().detail, "本次未插入攻击");
+        let reply = early.frames.row_data(3).unwrap();
+        assert!(reply.can_l && !reply.can_r);
+        let cleared = setup
+            .configure(&session, PreviewOp::ClearPresses, "")
+            .unwrap();
+        assert!(!cleared.manual);
+        assert_eq!(cleared.frames.row_count(), automatic.frames.row_count());
+        assert_eq!(cleared.frames.row_data(36).unwrap().word, end.word);
+        assert_eq!(session.deck, deck);
+    }
+
+    #[test]
+    #[ignore = "local A89J"]
     fn manual_slot_rebuilds_the_suffix_and_can_be_cleared() {
         let rom = fs::read(env::var_os("SAITO_EXEGP_ROM").unwrap()).unwrap();
         let cat = Catalog::read(&rom).unwrap();

@@ -1,7 +1,7 @@
 # Battle Chip GP simulation
 
 `saito-gp-battle` simulates Japanese A89J program battles and the measured
-round 13–36 turn transitions. The host supplies an [immutable catalog and two physical decks](../exegp-compat/README.md).
+round 13–37 turn transitions. The host supplies an [immutable catalog and two physical decks](../exegp-compat/README.md).
 The library runs entirely in Rust and performs no file I/O. It has no window,
 emulator, SRAM or Saito profile dependency.
 
@@ -34,9 +34,16 @@ The left side fires first and wins by KO at step 37 (word `CF83`).
 
 Slots 1–9 also accept supported neutral single-hit attacks. MegaMan
 mirrors without swords or Barrier can use the full single-hit list
-(IDs 1–32, 40–45, 48, 55–57, 66–68, 85, 98–100). To use R/L in
-such a mirror, populate at least one ordinary slot across the two decks.
-See below for swords, Barrier and other measured socket layouts.
+(IDs 1–32, 40–45, 48, 55–57, 66–68, 85, 98–100). Either side can
+use these chips in R/L even when [both ordinary grids are empty](https://github.com/masuexe/rockmanexe-reverse/blob/09a379d/docs/exegp/notes/round37-sockets.md).
+In that case all occupied sockets must contain supported single-hit
+attacks. Other socket layouts and restrictions are described below.
+
+For a MegaMan mirror with only R = 16 and L = 1 on both sides, use
+`E2EA`. After step 22 both Navis have 200 HP and both gauges read 60.
+Without input, the opponent enters L and wins with 50 HP. Calling
+`press(Socket::L)` here registers the player's Cannon first. Both
+Cannons enter, the opponent misses and the player wins with 100 HP.
 
 [Elemental Navi mirrors](https://github.com/masuexe/rockmanexe-reverse/blob/84cde79/docs/exegp/notes/round32-elemental-mirrors.md)
 break each speed tie independently. In the Navi phase the second draw
@@ -485,6 +492,12 @@ earlier openings, 35 cases complete the 8 × 8 matrix at `E2EA`.
 The remaining cases test accuracy cutoffs, skipped draws and all
 four combinations of first and last initiative in a MegaMan mirror.
 
+The [R37 openings](tests/fixtures/exegp-r37.json) cover MegaMan mirrors
+with only R/L chips (150 battles, 5,692 records). All 49 supported
+single-hit attacks hit through both manual R and automatic L in separate
+controls. The remaining cases include all 15 nonempty socket layouts,
+short entries, simultaneous insertions and lethal hits.
+
 For a full comparison on Linux, set `SAITO_EXEGP_ROM` to the original
 Japanese A89J image and `SAITO_EXEGP_TEST_SAVE` to the disposable R17 test
 save. The [R20 recorder](https://github.com/masuexe/rockmanexe-reverse/blob/0fe2553/scripts/exegp_round20_navis.py)
@@ -510,12 +523,21 @@ python3 tools/exegp_compare.py --cases crates/saito-gp-battle/tests/fixtures/exe
 python3 tools/exegp_compare.py --cases crates/saito-gp-battle/tests/fixtures/exegp-r34.json --out target/r34.json
 python3 tools/exegp_compare.py --cases crates/saito-gp-battle/tests/fixtures/exegp-r35.json --out target/r35.json
 python3 tools/exegp_compare.py --cases crates/saito-gp-battle/tests/fixtures/exegp-r36.json --out target/r36.json
+python3 tools/exegp_compare.py --cases crates/saito-gp-battle/tests/fixtures/exegp-r37.json --out target/r37.json
 ```
+
+Each opening lists a Navi and nine ordinary slots per side. Append R and L
+in that order to specify sockets. Optional `"presses": [[10176, "L"]]`
+sends a one-frame player input on mGBA frame 10176. Use a separate
+frame for each pulse, after an action has resolved. The recorder checks
+that registration clears the player gauge without spending a draw, then
+combines it with the next decision to match one `Battle::press` event.
+An unobserved input or an intervening action fails the comparison.
 
 The recorder uses fresh temporary copies of both inputs for each fight.
 Omit `--out` for a temporary capture. Existing files are never overwritten.
 Replay requires only the Japanese image and captured JSON in addition to
-Python and the Rust toolchain. Rust starts from the catalog, decks and seed.
+Python and the Rust toolchain. Rust uses the catalog, decks, seed and recorded button inputs.
 It checks the opening records, selected paths, actors, HP and SP changes,
 gauges, random words and draw counts through KO or the turn-ten decision.
 New captures (`exegp-preview-2`) also check the winner and reason against

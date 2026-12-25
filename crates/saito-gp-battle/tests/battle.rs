@@ -866,6 +866,121 @@ fn empty_megaman_mirror_breaks_the_tie_again_before_the_turn_ten_ko() {
     }
 }
 
+fn sockets_only(cat: &Catalog, r: u8, l: u8) -> Deck {
+    Deck::default()
+        .replacing(cat, exegp_compat::R, r)
+        .unwrap()
+        .replacing(cat, exegp_compat::L, l)
+        .unwrap()
+}
+
+#[test]
+fn socket_only_mirrors_preserve_the_opponents_l_and_r_thresholds() {
+    let cat = catalog(500);
+    let deck = sockets_only(&cat, 16, 1);
+    for (seed, step, gauge, slot, word, hp) in [
+        (0xe2ea, 23, 60, Socket::L, 0x082c, [140, 200]),
+        (0x000f, 27, 70, Socket::R, 0xfa50, [140, 150]),
+    ] {
+        let mut battle = Battle::preview(&cat, [Deck::default(), deck], seed, 0).unwrap();
+        let entry = advance_events(&mut battle, step);
+        assert_eq!(
+            entry.action,
+            Action::SlotIn {
+                side: Side::Right,
+                slot,
+                outcome: SlotOutcome::Insert
+            }
+        );
+        assert_eq!(entry.before.gauges, Some([gauge, gauge]));
+        assert_eq!(entry.after.gauges, Some([gauge, 0]));
+        let hit = battle.advance().unwrap();
+        assert_eq!(hit.after.health.navis, hp);
+        assert_eq!(hit.after.word, Some(word));
+    }
+}
+
+#[test]
+fn socket_only_mirror_registers_both_cannons_before_the_speed_tie() {
+    let cat = catalog(500);
+    let deck = sockets_only(&cat, 16, 1);
+    let mut battle = Battle::preview(&cat, [deck; 2], 0xe2ea, 0).unwrap();
+    assert!(!battle.can_press(Socket::L));
+    advance_events(&mut battle, 22);
+    let player = battle.press(Socket::L).unwrap();
+    let opponent = battle.advance().unwrap();
+    for (entry, side, gauge, word, draws) in [
+        (player, Side::Left, [0, 60], 0x55aa, 1),
+        (opponent, Side::Right, [0, 0], 0x14d4, 2),
+    ] {
+        assert_eq!(
+            entry.action,
+            Action::SlotIn {
+                side,
+                slot: Socket::L,
+                outcome: SlotOutcome::Insert
+            }
+        );
+        assert_eq!(entry.after.gauges, Some(gauge));
+        assert_eq!(entry.after.word, Some(word));
+        assert_eq!(entry.draws, draws);
+    }
+    let first = battle.advance().unwrap();
+    assert_eq!(first.after.health.navis, [200, 140]);
+    assert_eq!(first.draws, 3);
+    assert!(!battle.can_press(Socket::R));
+    let reply = battle.advance().unwrap();
+    assert!(matches!(
+        reply.action,
+        Action::SlotAttack {
+            side: Side::Right,
+            impact: Impact::Miss,
+            ..
+        }
+    ));
+    assert_eq!(reply.after.word, Some(0x4281));
+    let cleared = advance_events(&mut battle, 5);
+    assert_eq!(cleared.before.player_socket_hp, [120, 60]);
+    assert_eq!(cleared.before.opponent_socket_hp, [120, 60]);
+    assert_eq!(cleared.after.player_socket_hp, [120, 0]);
+    assert_eq!(cleared.after.opponent_socket_hp, [120, 0]);
+    let ko = advance_events(&mut battle, 6);
+    assert_eq!(ko.after.health.navis, [100, 0]);
+    assert_eq!(ko.after.word, Some(0xa012));
+    assert_eq!(battle.advance(), Err(Stop::KnockedOut(Side::Right)));
+}
+
+#[test]
+fn socket_only_short_entries_lock_each_socket_without_spending_sp() {
+    let cat = catalog(500);
+    let mut battle = Battle::preview(
+        &cat,
+        [sockets_only(&cat, 16, 1), Deck::default()],
+        0xe2ea,
+        0,
+    )
+    .unwrap();
+    for (slot, word) in [(Socket::L, 0xe33d), (Socket::R, 0x609e)] {
+        battle.advance().unwrap();
+        assert!(battle.can_press(slot));
+        let entry = battle.press(slot).unwrap();
+        assert_eq!(
+            entry.action,
+            Action::SlotIn {
+                side: Side::Left,
+                slot,
+                outcome: SlotOutcome::Short
+            }
+        );
+        assert_eq!(entry.after.word, Some(word));
+        assert!(!entry.after.spent[0][slot as usize]);
+    }
+    advance_events(&mut battle, 3);
+    assert!(!battle.can_press(Socket::L) && !battle.can_press(Socket::R));
+    let cleared = advance_events(&mut battle, 2);
+    assert_eq!(cleared.after.player_socket_hp, [0, 0]);
+}
+
 #[test]
 fn mirror_preview_keeps_unsupported_decks_on_program_trials() {
     let cat = catalog(500);
@@ -874,12 +989,11 @@ fn mirror_preview_keeps_unsupported_decks_on_program_trials() {
     let other = cannon.replacing(&cat, 0, 239).unwrap();
     for (left, right, field) in [
         (plain, plain, 1),
-        (
-            plain,
-            plain.replacing(&cat, exegp_compat::R, 16).unwrap(),
-            0,
-        ),
-        (plain.replacing(&cat, exegp_compat::L, 1).unwrap(), plain, 0),
+        (plain, sockets_only(&cat, 16, 0), 1),
+        (sockets_only(&cat, 0, 1), plain, 1),
+        (sockets_only(&cat, 16, 1), sockets_only(&cat, 145, 1), 0),
+        (sockets_only(&cat, 0, 36), plain, 0),
+        (plain, sockets_only(&cat, 52, 0), 0),
         (plain, plain.replacing(&cat, 0, 202).unwrap(), 0),
         (cannon, cannon, 1),
         (other, other.replacing(&cat, 0, 208).unwrap(), 1),
