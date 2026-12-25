@@ -10,6 +10,8 @@ exegp-compat = { path = "../exegp-compat" }
 saito-gp-battle = { path = "../saito-gp-battle" }
 saito-extract = { path = "../saito-extract" }
 saito-assets = { path = "../saito-assets" }
+saito-audio = { path = "../saito-audio" }
+m4a = { workspace = true }
 rfd = "0.15"
 slint = { version = "1.18", default-features = false, features = ["std", "backend-winit", "compat-1-2", "renderer-femtovg", "unstable-winit-030"] }
 tempfile = "3"

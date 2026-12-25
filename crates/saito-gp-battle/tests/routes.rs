@@ -150,7 +150,10 @@ fn a89j_continuous_routes_match_every_transition() {
             let actor = match e.action {
                 Action::Program(a, _) => Some((a.side, a.slot)),
                 Action::Navi { side, .. } => Some((side, 0)),
-                Action::SlotIn { .. } | Action::SlotAttack { .. } | Action::Decision(_) => {
+                Action::SlotIn { .. }
+                | Action::SlotAttack { .. }
+                | Action::Defense { .. }
+                | Action::Decision(_) => {
                     panic!("unexpected R14 event")
                 }
                 Action::Field | Action::Restore | Action::Selection => None,
@@ -784,6 +787,7 @@ fn check_captured_preview(cat: &Catalog, row: &Value) -> usize {
         let actor = match e.action {
             Action::Program(a, _) => Some(record(a.side as usize, a.slot)),
             Action::Navi { side, .. } => Some(record(side as usize, 0)),
+            Action::Defense { .. } => None,
             Action::SlotIn { side, outcome, .. } => {
                 assert_eq!(
                     side == Side::Left,
@@ -831,10 +835,13 @@ fn check_captured_preview(cat: &Catalog, row: &Value) -> usize {
             Action::Field => {
                 assert_eq!(sample["kind"], "action", "{context}");
                 assert!(
-                    before.barriers.contains(&true) || matches!(before.stage, 1 | 3 | 6),
+                    before.barriers.contains(&true)
+                        || before.active_defense.iter().any(Option::is_some)
+                        || matches!(before.stage, 1 | 3 | 6),
                     "{context}"
                 );
                 assert_eq!(e.after.barriers, [false; 2]);
+                assert_eq!(e.after.active_defense, [None; 2]);
                 None
             }
             Action::Restore => {

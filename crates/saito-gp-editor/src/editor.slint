@@ -258,6 +258,7 @@ export component Editor inherits Window {
     in property <PreviewData> battle-preview;
     in property <image> battle-grid;
     callback configure-preview(PreviewOp, string) -> string;
+    callback preview-audio-tick(bool, int, int);
     in-out property <bool> debugging;
     in property <InspectorData> inspector;
     callback inspect(InspectOp, int, string);
@@ -515,6 +516,7 @@ export component Editor inherits Window {
     if root.previewing: Preview {
         data: root.battle-preview; grid: root.battle-grid; compact: root.compact;
         configure(op, text) => { return root.configure-preview(op, text); }
+        audio-tick(playing, bgm, sfx) => { root.preview-audio-tick(playing, bgm, sfx); }
         browse => { return root.browse(FileTask.open); }
         close => { root.previewing = false; }
     }

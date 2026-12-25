@@ -1,6 +1,7 @@
 //! Resolve physical slot pairs. The host schedules the separate R13 Navi,
 //! field and selection operations. No timing or Slot-In input is inferred.
 
+mod engine;
 mod mirror;
 use super::{
     Battle, Error, Input, Program, Side, Source,
@@ -8,6 +9,7 @@ use super::{
     selection::{draw, slot_paths},
 };
 use crate::{Catalog, Chip, Deck};
+pub use engine::ActionResult;
 pub use mirror::{Decision, DecisionReason, SlotEntry, SlotOutcome, Socket};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -35,12 +37,43 @@ pub struct Forecast {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Impact {
     Field(u8),
+    FieldFailed,
     Blocked,
     Barrier,
+    DefenseSet,
+    DefenseHit {
+        destroyed: bool,
+    },
     Absorbed,
+    Countered,
     Multi(u8),
     Miss,
     Recover,
+    BadMed,
+    Buff {
+        slot: usize,
+        delta: u16,
+    },
+    BuffFailed,
+    Gauge {
+        side: Side,
+        delta: i8,
+    },
+    Evasion {
+        side: Side,
+        delta: i8,
+    },
+    Wind {
+        blown: bool,
+    },
+    Deleted {
+        slot: Option<usize>,
+    },
+    Jealousy {
+        destroyed: u8,
+    },
+    MindControl,
+    Paralyzed,
     /// The opposing Navi lost HP with no additional program target.
     NaviOnly,
     /// Counts include spent positions. Individual losses are in the two states.
@@ -114,6 +147,13 @@ enum Settlement {
     Decided,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum DefenseSlot {
+    None,
+    Active { slot: usize },
+    PendingDeathCounter { slot: usize },
+}
+
 #[derive(Clone, Debug)]
 pub struct Turn {
     battle: Battle,
@@ -124,9 +164,17 @@ pub struct Turn {
     stage: Option<u8>,
     mirror: bool,
     manual_slots: bool,
+    ai_slotin_enabled: bool,
     registered_on: [[Option<u32>; 2]; 2],
+    socket_broken: [[bool; 2]; 2],
     settlement: Settlement,
     barriers: [Barrier; 2],
+    defense: [DefenseSlot; 2],
+    slot6_done: [bool; 2],
+    ap: [[u16; 12]; 2],
+    acc: [[u8; 12]; 2],
+    aux: [[u16; 12]; 2],
+    evasion: [u8; 2],
 }
 
 // The low-HP branch takes the low byte of HP - 10 as the damage.
@@ -141,8 +189,9 @@ fn field_damage(hp: u16, damage: u16) -> u16 {
 
 enum Attack {
     Program(Attempt),
-    Socket { side: Side, tied: bool },
+    Socket { side: Side, slot: Socket, tied: bool },
     Navi { side: Side, tied: bool },
+    Defense { side: Side, slot: usize, tied: bool },
 }
 
 // Muramasa uses HP at the instant of the hit. Missing 1–9 HP still
@@ -161,7 +210,7 @@ impl Turn {
         maximum: [u16; 2],
         seed: u16,
     ) -> Result<Self, Error> {
-        Ok(Self {
+        let mut turn = Self {
             battle: Battle::new(catalog, decks.map(Some), maximum)?,
             paths: slot_paths(seed),
             closed: [[false; 3]; 2],
@@ -169,10 +218,20 @@ impl Turn {
             stage: None,
             mirror: false,
             manual_slots: false,
+            ai_slotin_enabled: true,
             registered_on: [[None; 2]; 2],
+            socket_broken: [[false; 2]; 2],
             settlement: Settlement::Pending,
             barriers: [Barrier::None; 2],
-        })
+            defense: [DefenseSlot::None; 2],
+            slot6_done: [false; 2],
+            ap: [[0; 12]; 2],
+            acc: [[0; 12]; 2],
+            aux: [[0; 12]; 2],
+            evasion: [0; 2],
+        };
+        turn.init_engine_state();
+        Ok(turn)
     }
 
     /// Program trial with the Navis from the two physical decks.
@@ -252,7 +311,8 @@ impl Turn {
     /// Whether end-of-turn settlement emits a separate `Action::Field` event
     /// (1 draw) before `Action::Restore` / `Action::Decision` (0 draws).
     pub fn has_separate_field_phase(&self) -> bool {
-        let barrier = self.barriers.contains(&Barrier::Active);
+        let barrier = self.barriers.contains(&Barrier::Active)
+            || (self.mirror && self.has_any_defense_for_field_phase());
         let field = match self.stage {
             Some(6) => true,
             Some(1) => [Side::Left, Side::Right]
@@ -340,10 +400,11 @@ impl Turn {
                 self.chip_hp(side, self.paths[side as usize][index])
                     .unwrap()
             }),
-            order: initiative::compare(
+            order: initiative::compare_with_skip(
                 self.record(Side::Left, index),
                 self.record(Side::Right, index),
                 self.live,
+                u8::from(self.ai_slotin_enabled),
             ),
             word: self.live,
         }
@@ -420,6 +481,7 @@ impl Turn {
         }
         next.battle.observe(0, result).map_err(TurnError::Battle)?;
         next.barriers = [Barrier::None; 2];
+        next.defense = [DefenseSlot::None; 2];
         next.settlement = Settlement::Field;
         next.live = None;
         Ok(next)
@@ -490,29 +552,64 @@ impl Turn {
             return Err(TurnError::Unexpected(self.status()));
         };
         let mut next = self.field_phase(self.hp())?;
-        next.live = Some(draw(&mut word));
+        if self.ai_slotin_enabled {
+            next.live = Some(draw(&mut word));
+        } else {
+            next.live = Some(word);
+        }
         Ok(next)
     }
 
     pub fn reselect(&self) -> Result<Self, TurnError> {
+        let (next, _, _) = self.reselect_with_ai(&mut [0; 2])?;
+        Ok(next)
+    }
+
+    /// Advance turn, run `gBattleStageArrayInit` (respecting MindControl `0x80`),
+    /// and run Turn-Start AI Slot-In (`0x0802E978`) when `ai_slotin_enabled`.
+    /// Returns `(next_turn, draw_count, optional_queued_opponent_socket)`.
+    pub fn reselect_with_ai(
+        &self,
+        gauges: &mut [u8; 2],
+    ) -> Result<(Self, u8, Option<Socket>), TurnError> {
         if self.mirror && self.number() >= 10 {
             return Err(TurnError::Unexpected(self.status()));
         }
-        let (Settlement::Field, Some(seed), false) =
+        let (Settlement::Field, Some(mut word), false) =
             (self.settlement, self.live, self.has_unresolved_barrier())
         else {
             return Err(TurnError::Unexpected(self.status()));
         };
         let mut next = self.clone();
-        next.clear_registered_sockets()?;
+        next.restore_turn_records()?;
         next.battle
             .apply(0, Input::NextTurn)
             .map_err(TurnError::Battle)?;
-        next.paths = slot_paths(seed);
-        next.live = Some(initiative::opening_word(seed));
+        let mut draws = 0u8;
+        for side in [Side::Left, Side::Right] {
+            let i = side as usize;
+            if next.aux[i][0] & 0x80 != 0 {
+                // MindControl (`0x0003`): keep previous path and clear bit 0x80.
+                next.aux[i][0] &= 0x7F;
+            } else {
+                let mut cur = 0usize;
+                for (step, slot) in next.paths[i].iter_mut().enumerate() {
+                    draws += 1;
+                    cur += (step + 1) + usize::from(draw(&mut word) & 1);
+                    *slot = cur;
+                }
+            }
+        }
         next.closed = [[false; 3]; 2];
         next.settlement = Settlement::Pending;
-        Ok(next)
+        let mut queued = None;
+        if next.ai_slotin_enabled {
+            let (q, ai_draws) = next.turn_start_ai_slotin(gauges, &mut word);
+            draws += ai_draws;
+            queued = q;
+        }
+        next.live = Some(word);
+        Ok((next, draws, queued))
     }
 
     /// Current slot HP, including spent or destroyed records.
@@ -531,9 +628,13 @@ impl Turn {
             .ok_or(PredictionError::Battle(Error::InvalidSlot(slot)))?;
         let after = before.saturating_sub(loss);
         if before != after {
-            self.battle
-                .apply(0, Input::ObserveChip(side, slot, after))
-                .map_err(PredictionError::Battle)?;
+            if self.mirror {
+                self.battle.set_chip_hp(side, slot, after);
+            } else {
+                self.battle
+                    .apply(0, Input::ObserveChip(side, slot, after))
+                    .map_err(PredictionError::Battle)?;
+            }
         }
         Ok((before, after))
     }
@@ -571,7 +672,9 @@ impl Turn {
     ) -> Result<(Self, Impact, u8), PredictionError> {
         let (side, tied, regular) = match attack {
             Attack::Program(a) => (a.side, a.tied, Some(a)),
-            Attack::Socket { side, tied } | Attack::Navi { side, tied } => (side, tied, None),
+            Attack::Socket { side, tied, .. }
+            | Attack::Navi { side, tied }
+            | Attack::Defense { side, tied, .. } => (side, tied, None),
         };
         let unsupported = PredictionError::Battle(Error::UnsupportedChip(card.id));
         let before_accuracy = self.before_accuracy(card);
@@ -626,6 +729,7 @@ impl Turn {
                 return Err(PredictionError::UnverifiedBarrier);
             }
             next.barriers[foe as usize] = Barrier::None;
+            next.defense[foe as usize] = DefenseSlot::None;
             Impact::Absorbed
         } else {
             let loss = if self.mirror {
@@ -783,7 +887,12 @@ impl Turn {
     fn close(&mut self, action: Attempt, before_accuracy: Option<Impact>) {
         match before_accuracy {
             Some(Impact::Field(dest)) => self.stage = Some(dest),
-            Some(Impact::Barrier) => self.barriers[action.side as usize] = Barrier::Active,
+            Some(Impact::Barrier) => {
+                let i = action.side as usize;
+                self.barriers[i] = Barrier::Active;
+                self.defense[i] = DefenseSlot::Active { slot: action.slot };
+                self.slot6_done[i] = false;
+            }
             None => {
                 // Elemental changes also occur on a miss or an absorbed hit.
                 let card = self.battle.catalog.get(action.chip).unwrap();

@@ -65,7 +65,10 @@ pub(super) enum Phase {
     Programs,
     Charge,
     InputWindow,
-    PlayerReady(Socket),
+    /// Queued Turn-Start AI Slot-In (`0x0802E978`) awaiting `BattleSlotInStep` resolution.
+    OpponentQueued { slot: Socket, gauge: u8 },
+    /// Manual Slot-In(s) registered during `InputWindow` (supports both sides in PvP).
+    ManualReady([Option<Socket>; 2]),
     Insert([Option<Socket>; 2]),
     Field,
     Restore,
@@ -79,6 +82,8 @@ pub enum NaviOutcome {
     Hit,
     Miss,
     Absorbed,
+    Paralyzed,
+    Countered,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -98,6 +103,13 @@ pub enum Action {
     Navi {
         side: Side,
         outcome: NaviOutcome,
+    },
+    /// End-of-turn Slot-6 active defense trigger (`TimeBomb`, `Prism`, `Balloons`).
+    Defense {
+        side: Side,
+        slot: usize,
+        chip: u8,
+        impact: Impact,
     },
     Field,
     Restore,
@@ -150,7 +162,11 @@ impl Battle {
                 (Action::Selection, 8)
             }
             Phase::Decided(decision) => return Err(Stop::Decided(decision)),
-            Phase::InputWindow | Phase::PlayerReady(_) | Phase::Insert(_) | Phase::End => {
+            Phase::InputWindow
+            | Phase::OpponentQueued { .. }
+            | Phase::ManualReady(_)
+            | Phase::Insert(_)
+            | Phase::End => {
                 return Err(Stop::SelectionLimit);
             }
         };

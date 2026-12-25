@@ -1,7 +1,7 @@
 //! GP artwork layout from Trill's BCC dataview (see README).
 //! Images stay in memory and are optional, independent of deck validation.
 mod sprites;
-use slint::{Image, Rgb8Pixel, SharedPixelBuffer};
+use slint::{Image, Rgb8Pixel, Rgba8Pixel, SharedPixelBuffer};
 pub(crate) use sprites::{Effect, Effects, Navi};
 
 fn word(bytes: &[u8], at: usize) -> Option<usize> {
@@ -91,6 +91,67 @@ pub fn artwork(rom: &[u8], id: u8) -> Option<Image> {
     draw(palette, tiles, 8)
 }
 
+/// Decode one of the 7 battle stage floor strips (`0..=6`: Normal, Lava, Ice,
+/// Grass, Aluminum, Hole, Poison) as a 240x32 RGBA image (index 0 transparent).
+pub fn stage_floor(rom: &[u8], stage: u8) -> Option<Image> {
+    if stage > 6 {
+        return None;
+    }
+    let (desc_tbl, map_tbl) = match exegp_compat::Region::from_rom(rom).ok()? {
+        exegp_compat::Region::Japan => (0x32bb80, 0x333b80),
+        exegp_compat::Region::Us => (0x329430, 0x32afdc),
+    };
+    let idx = usize::from(stage);
+    let desc = desc_tbl + idx * 20;
+    let t_off = word(rom, desc)?;
+    let t_len = word(rom, desc + 4)?;
+    let p_off = word(rom, desc + 12)?;
+    let p_len = word(rom, desc + 16)?;
+    if t_len == 0 || !t_len.is_multiple_of(32) || p_len < 32 {
+        return None;
+    }
+    let tiles = rom.get(desc.checked_add(t_off)?..)?.get(..t_len)?;
+    let colors = palette(rom.get(desc.checked_add(12)?.checked_add(p_off)?..)?)?;
+    let map_slot = map_tbl + idx * 4;
+    let map_base = map_slot.checked_add(word(rom, map_slot)?)?;
+    let hdr = rom.get(map_base..map_base + 8)?;
+    let cols = usize::from(u16::from_le_bytes([hdr[4], hdr[5]]));
+    let rows = usize::from(u16::from_le_bytes([hdr[6], hdr[7]]));
+    if cols != 30 || rows != 4 {
+        return None;
+    }
+    let entries = rom.get(map_base + 8..map_base + 8 + cols * rows * 2)?;
+    let width = cols * 8;
+    let height = rows * 8;
+    let mut pixels = SharedPixelBuffer::<Rgba8Pixel>::new(width as u32, height as u32);
+    let out = pixels.make_mut_slice();
+    for (i, pair) in entries.as_chunks::<2>().0.iter().enumerate() {
+        let entry = u16::from_le_bytes(*pair);
+        let tile_idx = usize::from(entry & 0x3ff);
+        let hflip = (entry & 0x400) != 0;
+        let vflip = (entry & 0x800) != 0;
+        let Some(tile) = tiles.get(tile_idx * 32..tile_idx * 32 + 32) else {
+            continue;
+        };
+        let tx = (i % cols) * 8;
+        let ty = (i / cols) * 8;
+        for y in 0..8 {
+            let sy = if vflip { 7 - y } else { y };
+            for x in 0..8 {
+                let sx = if hflip { 7 - x } else { x };
+                let byte = tile[sy * 4 + sx / 2];
+                let ci = usize::from((byte >> ((sx % 2) * 4)) & 15);
+                if ci == 0 {
+                    continue;
+                }
+                let c = colors[ci];
+                out[(ty + y) * width + (tx + x)] = Rgba8Pixel::new(c.r, c.g, c.b, 255);
+            }
+        }
+    }
+    Some(Image::from_rgba8(pixels))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -126,6 +187,22 @@ mod tests {
         for chip in exegp_compat::Catalog::read(&rom).unwrap().entries() {
             assert_eq!(icon(&rom, chip.id).unwrap().size().to_tuple(), (16, 16));
             assert_eq!(artwork(&rom, chip.id).unwrap().size().to_tuple(), (64, 56));
+        }
+    }
+
+    #[test]
+    #[ignore = "local GP ROM"]
+    fn all_seven_stage_floors_decode_on_both_regions() {
+        for var in ["SAITO_EXEGP_ROM", "SAITO_EXEGP_US_ROM"] {
+            let Some(path) = std::env::var_os(var) else {
+                continue;
+            };
+            let rom = std::fs::read(path).unwrap();
+            for stage in 0..=6 {
+                let img = stage_floor(&rom, stage).expect("valid stage floor strip");
+                assert_eq!(img.size().to_tuple(), (240, 32), "{var} stage {stage}");
+            }
+            assert!(stage_floor(&rom, 7).is_none());
         }
     }
 }

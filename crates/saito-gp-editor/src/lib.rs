@@ -125,8 +125,10 @@ impl History {
 }
 
 struct Session {
+    rom: Vec<u8>,
     cards: BTreeMap<u8, Card>,
-    navis: BTreeMap<u8, art::Navi>,
+    navis: RefCell<BTreeMap<usize, Option<Rc<art::Navi>>>>,
+    floors: [slint::Image; 7],
     effects: art::Effects,
     catalog: Catalog,
     draft: Draft,
@@ -143,12 +145,12 @@ struct Session {
 
 impl Session {
     fn new(catalog: Catalog, draft: Draft, deck: Deck, rom: &[u8]) -> Self {
+        let floors = std::array::from_fn(|i| art::stage_floor(rom, i as u8).unwrap_or_default());
         Self {
+            rom: rom.to_vec(),
             effects: art::Effects::read(rom),
-            navis: [200, 239]
-                .into_iter()
-                .filter_map(|id| Some((id, art::Navi::read(rom, id)?)))
-                .collect(),
+            navis: RefCell::new(BTreeMap::new()),
+            floors,
             cards: catalog
                 .entries()
                 .map(|chip| (chip.id, card(chip, rom)))
@@ -165,6 +167,15 @@ impl Session {
             descending: false,
             message: String::new(),
         }
+    }
+
+    fn navi(&self, id: u8) -> Option<Rc<art::Navi>> {
+        let slot = art::Navi::sprite_slot(id)?;
+        let mut cache = self.navis.borrow_mut();
+        cache
+            .entry(slot)
+            .or_insert_with(|| art::Navi::read(&self.rom, id).map(Rc::new))
+            .clone()
     }
 
     fn place(&mut self, id: u8) {

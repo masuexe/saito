@@ -69,6 +69,7 @@ fn prediction_hint(p: &Prediction) -> String {
             };
             format!("{foe}剩 {} HP  ·  {target}", hp[1 - p.action.side as usize])
         }
+        _ => format!("{actor}完成行动"),
     };
     format!("{detail}  ·  {} 次取值", p.draws)
 }
@@ -168,6 +169,7 @@ impl Trial {
                     Impact::Hit { before: 0, .. } => "空位",
                     Impact::Hit { after: 0, .. } => "破坏",
                     Impact::Hit { .. } => "命中",
+                    _ => "特殊",
                 };
                 let previous = std::mem::replace(&mut self.turn, p.next);
                 self.history

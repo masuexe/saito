@@ -60,8 +60,9 @@ impl<'a> Bank<'a> {
         let colors = match colors {
             Some(colors) => palette(colors)?,
             None => {
-                let block = record.get(word(record, 12)?..)?.get(..word(record, 16)?)?;
-                palette(block.get(12..)?)?
+                let field = record.get(12..)?;
+                let block = field.get(word(field, 0)?..)?.get(..word(record, 16)?)?;
+                palette(block)?
             }
         };
         Some(Self {
@@ -97,7 +98,7 @@ impl<'a> Bank<'a> {
                 let u = part.x + (if part.flip_x { width - x - 1 } else { x }) as i32;
                 let v = part.y + (if part.flip_y { height - y - 1 } else { y }) as i32;
                 if !(0..WIDTH as i32).contains(&u) || !(0..HEIGHT as i32).contains(&v) {
-                    return None;
+                    continue;
                 }
                 let c = self.colors[index as usize];
                 output[v as usize * WIDTH + u as usize] = Rgba8Pixel::new(c.r, c.g, c.b, 255);
@@ -121,7 +122,7 @@ impl Layout {
         let parts = table(rom, entry)?;
         let count = *rom.get(entry + 4)? as usize;
         let index = *rom.get(entry + 5)? as usize;
-        if !(1..=8).contains(&count) || index >= self.record_count {
+        if !(1..=32).contains(&count) || index >= self.record_count {
             return None;
         }
         let bank = Bank::read(rom.get(self.records + index * 20..)?, None)?;
@@ -150,7 +151,7 @@ fn script(bytes: &[u8], tokens: usize) -> Option<Vec<u8>> {
     let mut frames = Vec::new();
     for pair in bytes.as_chunks::<2>().0.iter().take(256) {
         let (token, count) = (pair[0], pair[1]);
-        if (token, count) == (0, 0xff) {
+        if (token, count) == (0, 0xff) || count == 0xfe {
             return (!frames.is_empty()).then_some(frames);
         }
         if token as usize >= tokens || count == 0 || frames.len() + count as usize > 1024 {
@@ -167,50 +168,69 @@ pub(crate) struct Navi {
 }
 
 impl Navi {
+    pub(crate) fn sprite_slot(id: u8) -> Option<usize> {
+        (200..=248).contains(&id).then(|| usize::from(id - 200).min(39))
+    }
+
     pub(crate) fn read(rom: &[u8], id: u8) -> Option<Self> {
         use exegp_compat::Region;
-        let layout = match (Region::from_rom(rom).ok()?, id) {
-            (Region::Us, 200) => Layout {
-                scripts: 0x42f06c,
-                tokens: 0x431c9c,
-                token_count: 37,
-                records: 0x444c10,
-                record_count: 32,
-            },
-            (Region::Us, 239) => Layout {
-                scripts: 0x431af0,
-                tokens: 0x4443c0,
-                token_count: 30,
-                records: 0x551360,
-                record_count: 23,
-            },
-            (Region::Japan, 200) => Layout {
-                scripts: 0x4406e4,
-                tokens: 0x4436e4,
-                token_count: 37,
-                records: 0x4576e4,
-                record_count: 32,
-            },
-            (Region::Japan, 239) => Layout {
-                scripts: 0x443168,
-                tokens: 0x455e08,
-                token_count: 30,
-                records: 0x563e34,
-                record_count: 23,
-            },
-            _ => return None,
+        let slot = Self::sprite_slot(id)?;
+        let (scripts_tbl, tokens_tbl, records_tbl) = match Region::from_rom(rom).ok()? {
+            Region::Japan => (0x440644, 0x443644, 0x457644),
+            Region::Us => (0x42efcc, 0x431bfc, 0x444b70),
+        };
+        let scripts = word(rom, scripts_tbl + slot * 4)?.checked_sub(0x0800_0000)?;
+        let tokens = word(rom, tokens_tbl + slot * 4)?.checked_sub(0x0800_0000)?;
+        let rec_slot = records_tbl + slot * 4;
+        let records = rec_slot.checked_add(word(rom, rec_slot)?)?;
+        let first_parts = word(rom, tokens)?.checked_sub(0x0800_0000)?;
+        let diff = first_parts.checked_sub(tokens)?;
+        if diff == 0 || !diff.is_multiple_of(8) {
+            return None;
+        }
+        let token_count = diff / 8;
+        if !(1..=64).contains(&token_count) {
+            return None;
+        }
+        let mut max_record = 0usize;
+        for t in 0..token_count {
+            let rec_idx = *rom.get(tokens + t * 8 + 5)? as usize;
+            max_record = max_record.max(rec_idx);
+        }
+        let layout = Layout {
+            scripts,
+            tokens,
+            token_count,
+            records,
+            record_count: max_record + 1,
         };
         let poses = (0..layout.token_count)
             .map(|t| layout.token(rom, t))
             .collect::<Option<_>>()?;
-        let scripts = (0..23)
-            .map(|i| script(table(rom, layout.scripts + 4 * i)?, layout.token_count))
-            .collect::<Option<_>>()?;
-        Some(Self { poses, scripts })
+        let mut parsed = Vec::with_capacity(23);
+        let mut valid_count = 0usize;
+        for i in 0..23 {
+            let bytes = table(rom, layout.scripts + 4 * i)?;
+            match script(bytes, layout.token_count) {
+                Some(frames) => {
+                    valid_count += 1;
+                    parsed.push(frames);
+                }
+                // ProtoMan's unused script 6 carries a zero-duration sentinel; fall back to idle.
+                None => parsed.push(vec![0]),
+            }
+        }
+        if valid_count == 0 {
+            return None;
+        }
+        Some(Self {
+            poses,
+            scripts: parsed,
+        })
     }
 
     pub(crate) fn pose(&self, token: u8, side: usize) -> Image {
-        self.poses[token as usize][side].clone()
+        self.poses[usize::from(token).min(self.poses.len() - 1)][side].clone()
     }
 }
 
@@ -264,5 +284,23 @@ mod tests {
         bad[token..token + 4].fill(0xff);
         assert!(Navi::read(&bad, 200).is_none());
         assert!(Navi::read(&bad, 239).is_some());
+    }
+
+    #[test]
+    #[ignore = "local GP ROM"]
+    fn all_49_navis_decode_on_both_regions() {
+        for var in ["SAITO_EXEGP_ROM", "SAITO_EXEGP_US_ROM"] {
+            let Some(path) = std::env::var_os(var) else {
+                continue;
+            };
+            let rom = std::fs::read(path).unwrap();
+            for id in 200..=248 {
+                let navi = Navi::read(&rom, id)
+                    .unwrap_or_else(|| panic!("{var}: failed to decode Navi {id}"));
+                assert!(!navi.poses.is_empty(), "{var} Navi {id} has no poses");
+                assert_eq!(navi.scripts.len(), 23, "{var} Navi {id} scripts");
+                assert_eq!(navi.pose(0, 0).size().to_tuple(), (96, 68));
+            }
+        }
     }
 }

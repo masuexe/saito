@@ -36,6 +36,10 @@ pub struct State {
     /// Slot-In gauges in left/right order on supported neutral previews.
     pub gauges: Option<[u8; 2]>,
     pub barriers: [bool; 2],
+    /// Active defense/barrier/aura/trap/object chip ID in left/right order.
+    pub active_defense: [Option<u8>; 2],
+    /// Navi paralysis status in left/right order.
+    pub paralyzed: [bool; 2],
     /// Player R and L HP, including registered sockets awaiting removal.
     pub player_socket_hp: [u16; 2],
     /// Opponent R and L HP, including registered sockets awaiting removal.
@@ -127,6 +131,8 @@ impl Battle {
             turn: self.turn.number(),
             gauges: self.gauges,
             barriers: [Side::Left, Side::Right].map(|side| self.turn.barrier_active(side)),
+            active_defense: [Side::Left, Side::Right].map(|side| self.turn.active_defense_chip(side)),
+            paralyzed: [Side::Left, Side::Right].map(|side| self.turn.paralyzed(side)),
             player_socket_hp: [Socket::R, Socket::L]
                 .map(|slot| self.turn.chip_hp(Side::Left, slot as usize).unwrap()),
             opponent_socket_hp: [Socket::R, Socket::L]

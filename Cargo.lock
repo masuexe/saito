@@ -6131,8 +6131,10 @@ version = "0.1.0"
 dependencies = [
  "crc32fast",
  "exegp-compat",
+ "m4a",
  "rfd",
  "saito-assets",
+ "saito-audio",
  "saito-extract",
  "saito-gp-battle",
  "slint",

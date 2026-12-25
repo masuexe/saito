@@ -42,28 +42,66 @@ impl Motion {
     pub fn new(action: Option<Action>, navis: [&Navi; 2], ids: [u8; 2]) -> Self {
         let (side, id, hit) = match action {
             Some(Action::Program(a, impact)) => match impact {
-                Impact::Field(_) | Impact::Barrier | Impact::Blocked | Impact::Recover => {
+                Impact::Barrier | Impact::DefenseSet => {
+                    let mut motion = Self::default();
+                    motion.tracks[a.side as usize].script(navis[a.side as usize], 6, 0, 12);
+                    return motion;
+                }
+                Impact::Field(_)
+                | Impact::FieldFailed
+                | Impact::Blocked
+                | Impact::Recover
+                | Impact::Buff { .. }
+                | Impact::BuffFailed
+                | Impact::Gauge { .. }
+                | Impact::Evasion { .. }
+                | Impact::Wind { .. }
+                | Impact::Paralyzed => {
                     return Self::default();
                 }
                 _ => (
                     a.side,
                     a.chip,
-                    !matches!(impact, Impact::Miss | Impact::Absorbed),
+                    !matches!(
+                        impact,
+                        Impact::Miss | Impact::Absorbed | Impact::DefenseHit { .. }
+                    ),
                 ),
             },
-            Some(Action::Navi { side, outcome }) => {
-                (side, ids[side as usize], outcome == NaviOutcome::Hit)
-            }
+            Some(Action::Navi { side, outcome }) => match outcome {
+                NaviOutcome::Paralyzed => return Self::default(),
+                _ => (side, ids[side as usize], outcome == NaviOutcome::Hit),
+            },
             Some(Action::SlotAttack {
                 side, chip, impact, ..
+            })
+            | Some(Action::Defense {
+                side, chip, impact, ..
             }) => match impact {
-                Impact::Field(_) | Impact::Barrier | Impact::Blocked | Impact::Recover => {
+                Impact::Barrier | Impact::DefenseSet => {
+                    let mut motion = Self::default();
+                    motion.tracks[side as usize].script(navis[side as usize], 6, 0, 12);
+                    return motion;
+                }
+                Impact::Field(_)
+                | Impact::FieldFailed
+                | Impact::Blocked
+                | Impact::Recover
+                | Impact::Buff { .. }
+                | Impact::BuffFailed
+                | Impact::Gauge { .. }
+                | Impact::Evasion { .. }
+                | Impact::Wind { .. }
+                | Impact::Paralyzed => {
                     return Self::default();
                 }
                 _ => (
                     side,
                     chip,
-                    !matches!(impact, Impact::Miss | Impact::Absorbed),
+                    !matches!(
+                        impact,
+                        Impact::Miss | Impact::Absorbed | Impact::DefenseHit { .. }
+                    ),
                 ),
             },
             _ => return Self::default(),
@@ -121,9 +159,34 @@ impl Motion {
                 }
                 0
             }
-            // A successful attack can use the shared hurt script even
-            // when its attacking pose has yet to be identified.
-            _ => 0,
+            // Swords and blades (excluding 31 above).
+            23..=38 | 175 | 177..=179 => {
+                let mut t = 0;
+                for (script, hold) in [(2, 0), (1, 0), (18, 0), (19, 1), (2, 0), (1, 0)] {
+                    t = track.script(source, script, t, hold);
+                }
+                20
+            }
+            // Bombs, thrown arcs, balls, and time-bombs.
+            17..=22 | 72..=74 | 95..=97 | 107..=109 => {
+                let t = track.script(source, 15, 0, 0);
+                track.script(source, 16, t, 0);
+                28
+            }
+            // Other Navis (201..=238, 240..=248): use their signature attack scripts.
+            201..=238 | 240..=248 => {
+                let t = track.script(source, 8, 0, 12);
+                let t = track.script(source, 9, t, 0);
+                track.script(source, 10, t, 2);
+                t.saturating_sub(4).min(36)
+            }
+            // Remaining offensive chips (shots, multi-hit, pierce, waves, break, counters).
+            _ => {
+                let t = track.script(source, 11, 0, 0);
+                let t = track.script(source, 12, t, 6);
+                track.script(source, 13, t, 0);
+                t.saturating_sub(3)
+            }
         };
         if hit {
             motion.tracks[foe].script(navis[foe], 3, motion.contact, 0);

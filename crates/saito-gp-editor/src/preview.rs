@@ -1,5 +1,6 @@
 //! Project a bounded battle into display frames. Playback and seeking
 //! only select a frame, so they cannot consume RNG or advance the draft.
+mod audio;
 mod motion;
 use super::{
     Editor, Fighter, PreviewData, PreviewFrame, PreviewOp, Session,
@@ -48,10 +49,13 @@ enum Scenario {
 #[derive(Clone)]
 struct Setup {
     scenario: Scenario,
-    presses: Vec<(usize, Socket)>,
+    presses: Vec<(usize, Side, Socket)>,
     rival: Option<(Deck, String)>,
     seed: u16,
     stage: u8,
+    pvp: bool,
+    audio_available: bool,
+    audio_on: bool,
 }
 
 impl Default for Setup {
@@ -62,6 +66,9 @@ impl Default for Setup {
             rival: None,
             seed: 0xe2ea,
             stage: 0,
+            pvp: false,
+            audio_available: false,
+            audio_on: false,
         }
     }
 }
@@ -106,21 +113,25 @@ fn stop_label(s: &Session, stop: Stop, empty: bool) -> String {
     }
 }
 
-fn frame(s: &Session, battle: &Battle, last: Option<Event>) -> PreviewFrame {
+fn frame(s: &Session, battle: &Battle, last: Option<Event>, pvp: bool) -> PreviewFrame {
     let state = battle.state();
     let action = last.map(|e| e.action);
     let actor = match action {
         Some(Action::Program(a, _)) => Some(a.side),
         Some(Action::Navi { side, .. }) => Some(side),
         Some(Action::SlotAttack { side, .. }) => Some(side),
+        Some(Action::Defense { side, .. }) => Some(side),
         _ => None,
     };
     // Fall back as a pair so the two sides always use the same visual scale.
     let ids = battle.decks().map(|deck| deck.slots()[0]);
-    let navis = match ids.map(|id| s.navis.get(&id)) {
+    let navi_rcs = match ids.map(|id| s.navi(id)) {
         [Some(left), Some(right)] => Some([left, right]),
         _ => None,
     };
+    let navis = navi_rcs
+        .as_ref()
+        .map(|[left, right]| [left.as_ref(), right.as_ref()]);
     let motion = navis
         .map(|n| motion::Motion::new(action, n, ids))
         .unwrap_or_default();
@@ -159,6 +170,10 @@ fn frame(s: &Session, battle: &Battle, last: Option<Event>) -> PreviewFrame {
             .flash
             .map(|(effect, start, end)| (s.effects.image(effect, i), start as i32, end as i32))
             .unwrap_or_default();
+        let defense = state.active_defense[i]
+            .and_then(|chip| s.cards.get(&chip))
+            .map(|card| card.name.clone())
+            .unwrap_or_default();
         Fighter {
             name: navi.name.clone(),
             art: navi.art.clone(),
@@ -171,17 +186,28 @@ fn frame(s: &Session, battle: &Battle, last: Option<Event>) -> PreviewFrame {
             delta: last.map_or(0, |e| hp - i32::from(e.before.health.navis[i])),
             acting: actor == Some(side),
             barrier: state.barriers[i],
+            defense,
+            paralyzed: state.paralyzed[i],
             slots: ModelRc::new(VecModel::from(rows.to_vec())),
         }
     };
+    let ko = state.health.navis.contains(&0);
+    let sfx = action
+        .and_then(|act| audio::action_sfx(act, ko))
+        .map(i32::from)
+        .unwrap_or(0);
     let mut view = PreviewFrame {
         turn: state.turn as i32,
-        can_r: battle.can_press(Socket::R),
-        can_l: battle.can_press(Socket::L),
+        can_r: battle.can_press_side(Side::Left, Socket::R),
+        can_l: battle.can_press_side(Side::Left, Socket::L),
+        can_right_r: pvp && battle.can_press_side(Side::Right, Socket::R),
+        can_right_l: pvp && battle.can_press_side(Side::Right, Socket::L),
+        sfx,
         contact: motion.contact as i32,
         left: fighter(Side::Left),
         right: fighter(Side::Right),
         field: STAGES[state.stage as usize].into(),
+        floor: s.floors[state.stage as usize].clone(),
         gauge: state
             .gauges
             .map(|[left, right]| format!("Slot-In    我方 {left}    /    对手 {right}").into())
@@ -196,14 +222,39 @@ fn frame(s: &Session, battle: &Battle, last: Option<Event>) -> PreviewFrame {
         view.actor = actor.into();
         view.detail = match impact {
             Impact::Field(dest) => format!("场地切换为{}", STAGES[dest as usize]),
+            Impact::FieldFailed => "当前场地无法发动".into(),
             Impact::Blocked => "空洞阻挡了攻击".into(),
             Impact::Barrier => "展开防护罩".into(),
+            Impact::DefenseSet => "部署防御/陷阱".into(),
+            Impact::DefenseHit { destroyed: true } => "击破对方防御芯片".into(),
+            Impact::DefenseHit { destroyed: false } => "命中对方防御芯片".into(),
             Impact::Absorbed => "防护罩挡下了攻击".into(),
+            Impact::Countered => "触发对方反击/陷阱".into(),
             Impact::Multi(hits) => format!(
                 "{hits} 连击  ·  HP −{}",
                 -(view.left.delta + view.right.delta)
             ),
             Impact::Miss => "攻击未命中".into(),
+            Impact::BadMed => format!(
+                "劣质药品反噬  ·  HP −{}",
+                -(view.left.delta + view.right.delta)
+            ),
+            Impact::Buff { slot: 0, delta } => format!("领航员攻击力 +{delta}"),
+            Impact::Buff { slot, delta } => format!("{slot:02} 槽攻击力 +{delta}"),
+            Impact::BuffFailed => "无有效强化目标".into(),
+            Impact::Gauge { side, delta } if delta >= 0 => {
+                format!("{}量表 +{delta}%", team(side))
+            }
+            Impact::Gauge { side, delta } => format!("{}量表 {delta}%", team(side)),
+            Impact::Evasion { side, delta } => format!("{}闪避调整 {:+}", team(side), delta),
+            Impact::Wind { blown: true } => "吹散对方防御并调整命中/闪避".into(),
+            Impact::Wind { blown: false } => "调整命中与闪避".into(),
+            Impact::Deleted { slot: Some(slot) } => format!("直接删除对方 {slot:02} 槽芯片"),
+            Impact::Deleted { slot: None } => "删除未命中有效目标".into(),
+            Impact::Jealousy { destroyed: 0 } => "对方无可删除的插入芯片".into(),
+            Impact::Jealousy { destroyed } => format!("删除对方 {destroyed} 枚插入芯片"),
+            Impact::MindControl => "锁定对方下回合选槽路径".into(),
+            Impact::Paralyzed => "麻痹无法行动".into(),
             Impact::NaviOnly => format!(
                 "命中领航员  ·  HP −{}",
                 -(view.left.delta + view.right.delta)
@@ -238,6 +289,12 @@ fn frame(s: &Session, battle: &Battle, last: Option<Event>) -> PreviewFrame {
             chip,
             impact,
         }) => show_chip(chip, impact, format!("{}  /  {slot:?} 槽", team(side))),
+        Some(Action::Defense {
+            side,
+            slot,
+            chip,
+            impact,
+        }) => show_chip(chip, impact, format!("{}  /  {:02} 触发", team(side), slot)),
         Some(Action::Navi { side, outcome }) => {
             let card = &s.cards[&ids[side as usize]];
             view.actor = format!("{}  /  {}", team(side), card.name).into();
@@ -253,6 +310,8 @@ fn frame(s: &Session, battle: &Battle, last: Option<Event>) -> PreviewFrame {
             let delta = [view.left.delta, view.right.delta];
             let damage = -delta[1 - i];
             view.detail = match outcome {
+                NaviOutcome::Paralyzed => "麻痹无法行动".into(),
+                NaviOutcome::Countered => "触发对方反击/陷阱".into(),
                 NaviOutcome::Miss if delta[i] > 0 => {
                     format!("未命中  ·  回复 {} HP", delta[i]).into()
                 }
@@ -354,8 +413,15 @@ fn frame(s: &Session, battle: &Battle, last: Option<Event>) -> PreviewFrame {
 
 impl Setup {
     fn view(&self, s: &Session) -> Result<PreviewData, String> {
-        let (battle, name, seed, stage) = match self.scenario {
-            Scenario::Ko(seed) => (Battle::mirror(&s.catalog, seed), "KO 示例", seed, 0),
+        let pvp = self.scenario == Scenario::Custom && self.pvp;
+        let (battle, name, seed, stage, right_deck) = match self.scenario {
+            Scenario::Ko(seed) => (
+                Battle::mirror(&s.catalog, seed),
+                "KO 示例",
+                seed,
+                0,
+                Deck::default(),
+            ),
             Scenario::Poison => {
                 let decks = poison_decks(&s.catalog).map_err(super::reason)?;
                 (
@@ -363,6 +429,7 @@ impl Setup {
                     "毒地示例",
                     0xe2ea,
                     0,
+                    decks[1],
                 )
             }
             Scenario::Custom => {
@@ -370,30 +437,30 @@ impl Setup {
                     .rival
                     .as_ref()
                     .map_or((s.deck, "镜像构筑"), |(d, n)| (*d, n.as_str()));
-                (
-                    Battle::preview(&s.catalog, [s.deck, other], self.seed, self.stage),
-                    name,
-                    self.seed,
-                    self.stage,
-                )
+                let b = if pvp {
+                    Battle::preview_pvp(&s.catalog, [s.deck, other], self.seed, self.stage)
+                } else {
+                    Battle::preview(&s.catalog, [s.deck, other], self.seed, self.stage)
+                };
+                (b, name, self.seed, self.stage, other)
             }
         };
         let mut battle = battle.map_err(|e| format!("构筑无法预览  {e:?}"))?;
-        let mut frames = vec![frame(s, &battle, None)];
+        let mut frames = vec![frame(s, &battle, None, pvp)];
         let mut presses = self.presses.iter().copied().peekable();
         let stop = loop {
-            if let Some((_, slot)) = presses.next_if(|(at, _)| *at == frames.len() - 1) {
-                let event = battle.press(slot).map_err(|err| match err {
+            if let Some((_, side, slot)) = presses.next_if(|(at, _, _)| *at == frames.len() - 1) {
+                let event = battle.press_side(side, slot).map_err(|err| match err {
                     saito_gp_battle::TurnError::Battle(Error::UnsupportedChip(chip)) => {
                         format!("{}的插入效果待验证", s.cards[&chip].name)
                     }
-                    _ => format!("当前无法插入 {slot:?} 槽"),
+                    _ => format!("当前无法插入{} {slot:?} 槽", team(side)),
                 })?;
-                frames.push(frame(s, &battle, Some(event)));
+                frames.push(frame(s, &battle, Some(event), pvp));
                 continue;
             }
             match battle.advance() {
-                Ok(e) => frames.push(frame(s, &battle, Some(e))),
+                Ok(e) => frames.push(frame(s, &battle, Some(e), pvp)),
                 Err(reason) => break reason,
             }
         };
@@ -401,12 +468,20 @@ impl Setup {
             return Err("已超出可插入的步骤".into());
         }
         let empty = frames.len() == 1;
+        let opp_navi = battle.decks()[1].slots()[0];
+        let bgm = audio::battle_bgm(opp_navi, self.rival.is_some());
         Ok(PreviewData {
             frames: ModelRc::new(VecModel::from(frames)),
             ticks: motion::TICKS as i32,
             has_sockets: self.scenario == Scenario::Custom
                 && battle.state().gauges.is_some()
                 && s.deck.slots()[exegp_compat::R..].iter().any(|&id| id != 0),
+            has_right_sockets: pvp
+                && battle.state().gauges.is_some()
+                && right_deck.slots()[exegp_compat::R..]
+                    .iter()
+                    .any(|&id| id != 0),
+            pvp,
             manual: !self.presses.is_empty(),
             seed: format!("{seed:04X}").into(),
             field: STAGES[stage as usize].into(),
@@ -414,33 +489,72 @@ impl Setup {
             mirror: self.rival.is_none(),
             demo: self.scenario != Scenario::Custom,
             ko: matches!(self.scenario, Scenario::Ko(_)),
+            bgm: i32::from(bgm),
+            audio_available: self.audio_available,
+            audio_on: self.audio_on,
             stop: stop_label(s, stop, empty).into(),
         })
     }
 
     fn configure(&mut self, s: &Session, op: PreviewOp, text: &str) -> Result<PreviewData, String> {
         let mut next = self.clone();
-        if !matches!(op, PreviewOp::PressR | PreviewOp::PressL) {
+        if !matches!(
+            op,
+            PreviewOp::PressR
+                | PreviewOp::PressL
+                | PreviewOp::PressRightR
+                | PreviewOp::PressRightL
+                | PreviewOp::ToggleAudio
+        ) {
             next.presses.clear();
         }
         match op {
-            PreviewOp::ClearPresses => {}
-            PreviewOp::PressR | PreviewOp::PressL => {
+            PreviewOp::ClearPresses | PreviewOp::ToggleAudio => {}
+            PreviewOp::TogglePvp => next.pvp = !self.pvp,
+            PreviewOp::PressR
+            | PreviewOp::PressL
+            | PreviewOp::PressRightR
+            | PreviewOp::PressRightL => {
                 if self.scenario != Scenario::Custom {
                     return Err("请切换到当前构筑".into());
                 }
+                let side = if matches!(op, PreviewOp::PressRightR | PreviewOp::PressRightL) {
+                    if !self.pvp {
+                        return Err("请先开启双人手动模式".into());
+                    }
+                    Side::Right
+                } else {
+                    Side::Left
+                };
+                let slot = if matches!(op, PreviewOp::PressR | PreviewOp::PressRightR) {
+                    Socket::R
+                } else {
+                    Socket::L
+                };
                 let at = text.parse::<usize>().map_err(|_| "步骤无效")?;
-                next.presses.retain(|&(step, _)| step < at);
-                next.presses.push((
-                    at,
-                    if op == PreviewOp::PressR {
-                        Socket::R
-                    } else {
-                        Socket::L
-                    },
-                ));
+                next.presses.retain(|&(step, _, _)| step < at);
+                // If the opposing side just pressed in this exact same window, canonicalize
+                // to Left-before-Right (matching A89J 0x08028E1C) so UI click order cannot
+                // alter which player receives the earlier RNG roll.
+                if let Some(&(prev_at, prev_side, prev_slot)) = next.presses.last()
+                    && prev_at + 1 == at
+                    && prev_side != side
+                    && side == Side::Left
+                {
+                    next.presses.pop();
+                    next.presses.push((prev_at, Side::Left, slot));
+                    next.presses.push((at, Side::Right, prev_slot));
+                } else {
+                    next.presses.push((at, side, slot));
+                }
             }
-            PreviewOp::Open => next = Self::default(),
+            PreviewOp::Open => {
+                next = Self {
+                    audio_available: self.audio_available,
+                    audio_on: self.audio_on,
+                    ..Self::default()
+                };
+            }
             PreviewOp::Demo => next.scenario = Scenario::Poison,
             PreviewOp::Custom => next.scenario = Scenario::Custom,
             PreviewOp::Ko => next.scenario = Scenario::Ko(0xe2ea),
@@ -463,12 +577,26 @@ impl Setup {
 }
 
 pub(super) fn bind(ui: &Editor, session: Rc<RefCell<Session>>, rom: Vec<u8>) {
+    let preview_audio = Rc::new(RefCell::new(audio::PreviewAudio::new(&rom)));
+    let audio_available = preview_audio.borrow().available();
     ui.set_battle_grid(grid(rom).unwrap_or_default());
     let weak = ui.as_weak();
-    let setup = RefCell::new(Setup::default());
+    let setup = RefCell::new(Setup {
+        audio_available,
+        ..Setup::default()
+    });
+    let audio_for_cfg = Rc::clone(&preview_audio);
     ui.on_configure_preview(move |op, text| {
         let ui = weak.unwrap();
-        match setup.borrow_mut().configure(&session.borrow(), op, &text) {
+        let mut cfg = setup.borrow_mut();
+        if op == PreviewOp::ToggleAudio {
+            let mut a = audio_for_cfg.borrow_mut();
+            let want = !a.enabled();
+            cfg.audio_on = a.set_enabled(want);
+        } else {
+            audio_for_cfg.borrow_mut().stop();
+        }
+        match cfg.configure(&session.borrow(), op, &text) {
             Ok(data) => {
                 ui.set_battle_preview(data);
                 ui.set_previewing(true);
@@ -481,6 +609,20 @@ pub(super) fn bind(ui: &Editor, session: Rc<RefCell<Session>>, rom: Vec<u8>) {
                 err.into()
             }
         }
+    });
+    ui.on_preview_audio_tick(move |playing, bgm, sfx| {
+        let mut a = preview_audio.borrow_mut();
+        if !playing {
+            a.stop();
+            return;
+        }
+        if bgm > 0 {
+            a.play_bgm(bgm as u16);
+        }
+        if sfx > 0 {
+            a.play_sfx(sfx as u16);
+        }
+        a.tick();
     });
 }
 
@@ -531,8 +673,8 @@ mod tests {
         let draft = session.deck;
         let undo = session.history.past.clone();
         let custom = setup.configure(&session, PreviewOp::Open, "").unwrap();
-        assert_eq!(custom.frames.row_count(), 1);
-        assert!(custom.stop.contains("待验证"));
+        assert!(custom.frames.row_count() > 1);
+        assert!(custom.stop.contains("KO") || custom.stop.contains("判定"));
         let sample = setup.configure(&session, PreviewOp::Demo, "").unwrap();
         assert_eq!(sample.frames.row_count(), 18);
         let frame = |i| sample.frames.row_data(i).unwrap();
@@ -597,13 +739,9 @@ mod tests {
         }
         assert_eq!(session.deck, draft);
         assert_eq!(session.history.past, undo);
-        assert!(
-            setup
-                .configure(&session, PreviewOp::Custom, "")
-                .unwrap()
-                .stop
-                .contains("待验证")
-        );
+        let custom_back = setup.configure(&session, PreviewOp::Custom, "").unwrap();
+        assert!(custom_back.frames.row_count() > 1);
+        assert!(custom_back.stop.contains("KO") || custom_back.stop.contains("判定"));
     }
 
     #[test]
@@ -1449,7 +1587,7 @@ mod tests {
         assert_eq!(frame(37).word, "A012");
 
         let early = setup.configure(&session, PreviewOp::PressR, "1").unwrap();
-        assert_eq!(setup.presses, [(1, Socket::R)]);
+        assert_eq!(setup.presses, [(1, Side::Left, Socket::R)]);
         assert_eq!(early.frames.row_data(2).unwrap().detail, "本次未插入攻击");
         let reply = early.frames.row_data(3).unwrap();
         assert!(reply.can_l && !reply.can_r);
@@ -1466,7 +1604,10 @@ mod tests {
         assert!(!chained.frames.row_data(25).unwrap().can_l);
         assert!(chained.frames.row_data(26).unwrap().can_l);
         let second = setup.configure(&session, PreviewOp::PressL, "26").unwrap();
-        assert_eq!(setup.presses, [(22, Socket::R), (26, Socket::L)]);
+        assert_eq!(
+            setup.presses,
+            [(22, Side::Left, Socket::R), (26, Side::Left, Socket::L)]
+        );
         let end2 = second
             .frames
             .row_data(second.frames.row_count() - 1)
@@ -1659,9 +1800,9 @@ mod tests {
         assert_eq!(frame(24).right.hp, 40);
         assert_eq!(frame(27).word, "544F");
         assert!(setup.configure(&session, PreviewOp::PressL, "23").is_err());
-        assert_eq!(setup.presses, [(22, Socket::R)]);
+        assert_eq!(setup.presses, [(22, Side::Left, Socket::R)]);
         let rewind = setup.configure(&session, PreviewOp::PressL, "1").unwrap();
-        assert_eq!(setup.presses, [(1, Socket::L)]);
+        assert_eq!(setup.presses, [(1, Side::Left, Socket::L)]);
         let resumed = rewind.frames.row_data(3).unwrap();
         assert_eq!(resumed.word, "1534");
         assert!(resumed.can_r && !resumed.can_l);
@@ -1719,5 +1860,106 @@ mod tests {
                 .unwrap()
                 .mirror
         );
+    }
+
+    #[test]
+    #[ignore = "local GP ROM"]
+    fn pvp_visuals_and_status_badges_work_end_to_end() {
+        let rom = fs::read(env::var_os("SAITO_EXEGP_ROM").unwrap()).unwrap();
+        let catalog = Catalog::read(&rom).unwrap();
+        // BassGS (206) with ZapRing1 (63, paralyze), LifeAura (154, defense), Poison setter (188),
+        // and R/L sockets (4, 9).
+        let deck = [
+            (0, 206),
+            (1, 63),
+            (3, 154),
+            (6, 188),
+            (exegp_compat::R, 4),
+            (exegp_compat::L, 9),
+        ]
+        .into_iter()
+        .fold(Deck::default(), |d, (slot, id)| {
+            d.replacing(&catalog, slot, id).unwrap()
+        });
+        let session = Session::new(catalog, Draft::untitled(), deck, &rom);
+        let mut setup = Setup::default();
+
+        // Toggle PvP on: both sides have sockets, BassGS uses final-battle BGM (14),
+        // poses load for non-MegaMan Navis, and dynamic 240x32 floor strips are attached.
+        let pvp = setup.configure(&session, PreviewOp::TogglePvp, "").unwrap();
+        assert!(pvp.pvp);
+        assert!(pvp.has_sockets);
+        assert!(pvp.has_right_sockets);
+        assert_eq!(pvp.bgm, i32::from(audio::BGM_FINAL_BATTLE));
+        let f0 = pvp.frames.row_data(0).unwrap();
+        assert_eq!(f0.left.poses.row_count(), motion::TICKS);
+        assert_eq!(f0.right.poses.row_count(), motion::TICKS);
+        assert_eq!(f0.floor.size().to_tuple(), (240, 32));
+
+        // Verify defense badge, paralysis badge, and dynamic floor transition appear.
+        let mut saw_defense = false;
+        let mut saw_paralyze = false;
+        let mut saw_poison_field = false;
+        let mut right_press_step = None;
+        for i in 0..pvp.frames.row_count() {
+            let fr = pvp.frames.row_data(i).unwrap();
+            if !fr.left.defense.is_empty() || !fr.right.defense.is_empty() {
+                saw_defense = true;
+            }
+            if fr.left.paralyzed || fr.right.paralyzed {
+                saw_paralyze = true;
+            }
+            if fr.field == "毒地" {
+                saw_poison_field = true;
+                assert_eq!(fr.floor.size().to_tuple(), (240, 32));
+            }
+            if right_press_step.is_none() && fr.can_right_r {
+                right_press_step = Some(i);
+            }
+        }
+        assert!(saw_defense, "expected active defense badge");
+        assert!(saw_paralyze, "expected paralysis badge");
+        assert!(saw_poison_field, "expected Poison stage transition");
+
+        // Trigger a manual P2 (Right) Slot-In R press and verify it succeeds!
+        let step = right_press_step.expect("expected P2 R slot-in window in PvP");
+        let after_p2 = setup
+            .configure(&session, PreviewOp::PressRightR, &step.to_string())
+            .unwrap();
+        assert!(after_p2.manual);
+        let inserted = after_p2.frames.row_data(step + 1).unwrap();
+        assert_eq!(inserted.title, "Slot-In");
+        assert!(inserted.actor.contains("对手"));
+
+        // P1-2: Clicking P2 then P1 in the same simultaneous window canonicalizes to Left-first,
+        // yielding the exact same battle outcome as clicking P1 then P2.
+        let r4 = Deck::default()
+            .replacing(&session.catalog, exegp_compat::R, 4)
+            .unwrap();
+        let sim_session = Session::new(session.catalog.clone(), Draft::untitled(), r4, &rom);
+        let mut s_lr = Setup::default();
+        let view = s_lr
+            .configure(&sim_session, PreviewOp::TogglePvp, "")
+            .unwrap();
+        let win = (0..view.frames.row_count())
+            .find(|&i| {
+                let f = view.frames.row_data(i).unwrap();
+                f.word == "1534" && f.can_r && f.can_right_r
+            })
+            .expect("simultaneous window at word 1534");
+        let mut s_rl = s_lr.clone();
+        s_lr.configure(&sim_session, PreviewOp::PressR, &win.to_string())
+            .unwrap();
+        let out_lr = s_lr
+            .configure(&sim_session, PreviewOp::PressRightR, &(win + 1).to_string())
+            .unwrap();
+        s_rl.configure(&sim_session, PreviewOp::PressRightR, &win.to_string())
+            .unwrap();
+        let out_rl = s_rl
+            .configure(&sim_session, PreviewOp::PressR, &(win + 1).to_string())
+            .unwrap();
+        assert_eq!(s_lr.presses, s_rl.presses);
+        assert_eq!(out_lr.stop, out_rl.stop);
+        assert_eq!(out_lr.frames.row_count(), out_rl.frames.row_count());
     }
 }
