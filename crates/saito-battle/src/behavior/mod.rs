@@ -57,8 +57,25 @@ thread_local! {
     static LOADS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
-/// Runtimes a thread keeps.
-const CACHED: usize = 8;
+/// A content runtime prepared on another thread, ready to install into the receiving thread's
+/// [`Behaviors`] cache without blocking it.
+pub struct PreparedRuntime {
+    hash: ContentHash,
+    host: Option<saito_luau::PreparedLuau>,
+}
+
+impl std::fmt::Debug for PreparedRuntime {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.debug_struct("PreparedRuntime")
+            .field("hash", &self.hash)
+            .field("has_scripts", &self.host.is_some())
+            .finish()
+    }
+}
+
+/// Runtimes a thread keeps (large enough to hold every playable title plus alternate replay
+/// revisions without background prewarming evicting the active game).
+const CACHED: usize = 16;
 
 /// What the runtime binds for `content`.
 fn plan(content: &Content) -> BindPlan {
@@ -163,6 +180,53 @@ impl Behaviors {
         }
         let host = saito_luau::LuauContent::load(&content.scripts.pack(), &plan(content), options)?;
         Ok(Behaviors { loaded: Some(Rc::new(Loaded { host: Box::new(host) })) })
+    }
+
+    /// Build a standalone runtime with default battle options on any thread so it can be moved
+    /// to the thread that runs battles and installed via [`Behaviors::install`] without blocking
+    /// that thread. Custom runtime options stay scoped to [`with_runtime`] and never enter the
+    /// thread-local default cache.
+    pub fn prepare(content: &Content) -> Result<PreparedRuntime, ContentError> {
+        if !content.defs.defined {
+            return Err(ContentError::new("the content isn't defined (Content::define)"));
+        }
+        let hash = content.hash();
+        if content.defs.functions.is_empty() && content.defs.definitions.is_empty() {
+            return Ok(PreparedRuntime { hash, host: None });
+        }
+        let host = saito_luau::PreparedLuau::load(&content.scripts.pack(), &plan(content), Options::default())?;
+        Ok(PreparedRuntime { hash, host: Some(host) })
+    }
+
+    /// Install a runtime built off-thread by [`Behaviors::prepare`] into this thread's cache.
+    /// Returns `true` when installed, or `false` if this thread already cached it.
+    pub fn install(prepared: PreparedRuntime) -> bool {
+        let PreparedRuntime { hash, host } = prepared;
+        let already = CACHE.with(|c| {
+            let mut c = c.borrow_mut();
+            let Some(i) = c.iter().position(|(h, _)| *h == hash) else {
+                return false;
+            };
+            let entry = c.remove(i);
+            c.push(entry);
+            true
+        });
+        if already {
+            return false;
+        }
+        let b = match host {
+            Some(host) => Behaviors { loaded: Some(Rc::new(Loaded { host: Box::new(host.into_inner()) })) },
+            None => Behaviors::none(),
+        };
+        LOADS.with(|n| n.set(n.get() + 1));
+        CACHE.with(|c| {
+            let mut c = c.borrow_mut();
+            if c.len() == CACHED {
+                c.remove(0);
+            }
+            c.push((hash, b));
+        });
+        true
     }
 
     /// Which runtime runs the content ("none" without scripts).

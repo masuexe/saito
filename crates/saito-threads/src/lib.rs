@@ -36,3 +36,9 @@ pub const SHIM: &str = "saitoShim";
 pub fn spawn(name: &str, work: impl FnOnce() + Send + 'static) -> std::io::Result<()> {
     system::spawn(name, work)
 }
+
+/// Like [`spawn`], lowering the worker's OS scheduling priority where supported so speculative
+/// background work (such as prewarming other games) yields CPU to the UI, battle, and audio threads.
+pub fn spawn_background(name: &str, work: impl FnOnce() + Send + 'static) -> std::io::Result<()> {
+    system::spawn_background(name, work)
+}

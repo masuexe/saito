@@ -63,6 +63,8 @@ use saito_render::strings::DisplayText;
 use saito_render::vfont::{Role, TextRenderer};
 use std::sync::Arc;
 
+pub use saito_battle::behavior::PreparedRuntime;
+
 /// Load `content`'s runtime on this thread, if the thread hasn't it: the
 /// thread that will make and step the battles (and check builds). True
 /// when it was loaded now (the long wait: `preload`'s module docs), false
@@ -71,6 +73,23 @@ pub fn runtime(content: &Content) -> Result<bool, String> {
     let before = Behaviors::loads();
     Behaviors::for_content(content).map_err(|e| e.to_string())?;
     Ok(Behaviors::loads() != before)
+}
+
+/// Whether this thread's runtime cache already holds `content`'s runtime.
+pub fn is_runtime_loaded(content: &Content) -> bool {
+    Behaviors::is_loaded(content.hash())
+}
+
+/// Build `content`'s runtime on a worker thread so it can be installed on the thread that runs
+/// battles via [`install_runtime`] without stalling the UI thread.
+pub fn prepare_runtime(content: &Content) -> Result<PreparedRuntime, String> {
+    Behaviors::prepare(content).map_err(|e| e.to_string())
+}
+
+/// Install a runtime built by [`prepare_runtime`] into this thread's cache. Returns `true` when
+/// installed, or `false` if this thread already cached it.
+pub fn install_runtime(prepared: PreparedRuntime) -> bool {
+    Behaviors::install(prepared)
 }
 
 /// What a player's ticks and pictures made on the way, because nothing had
@@ -583,6 +602,36 @@ mod tests {
             assert!(Behaviors::is_loaded(hash));
             set.start();
             assert_eq!(Behaviors::loads(), 1);
+        });
+    }
+
+    /// `S-405`: a runtime built on a background worker thread (`prepare_runtime`) can be moved
+    /// to the battle thread and installed via `install_runtime` with zero late runtime loads.
+    #[test]
+    fn prepared_runtime_transfers_across_threads_and_runs_battle_without_late_load() {
+        let set = set();
+        let content_for_worker = set.content().clone();
+        let prepared = fresh(move || prepare_runtime(&content_for_worker).unwrap());
+        let duplicate_worker = set.content().clone();
+        let duplicate = fresh(move || prepare_runtime(&duplicate_worker).unwrap());
+        let unused_worker = set.content().clone();
+        let unused = fresh(move || prepare_runtime(&unused_worker).unwrap());
+        fresh(move || {
+            let hash = set.first().content;
+            assert!(!Behaviors::is_loaded(hash));
+            assert!(install_runtime(prepared));
+            assert!(Behaviors::is_loaded(hash));
+            assert_eq!(Behaviors::loads(), 1);
+            // A second completion for the same content is safely discarded.
+            assert!(!install_runtime(duplicate));
+            assert_eq!(Behaviors::loads(), 1);
+            // Dropping an uninstalled prepared runtime on a different thread is safe.
+            drop(unused);
+            // A match started on this thread uses the transferred runtime with zero late loads.
+            let mut player = Player::with(renderer(), None, None, Box::new(LivePlayer::new(set)));
+            assert_eq!(player.late().runtimes, 0);
+            play(&mut player, 400);
+            assert_eq!((player.late().runtimes, Behaviors::loads()), (0, 1));
         });
     }
 

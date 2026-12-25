@@ -666,6 +666,10 @@ pub struct Games {
     /// The `(RomSource, exen1b, exetm)` tuple for which optional extra sound loading was already kicked off.
     extra_sound_source: Option<(Option<RomSource>, Option<PathBuf>, Option<PathBuf>)>,
     extra_sound_pending: usize,
+    /// In-flight off-thread Luau runtime preparations, keyed by game id to the target `Arc<Content>` pointer.
+    runtime_loading: HashMap<String, usize>,
+    /// Total in-flight runtime preparation workers (including superseded ones still exiting).
+    runtime_loading_count: usize,
     /// Changes when another game's music becomes available, even during a practice battle.
     pub music_revision: u64,
 }
@@ -1744,6 +1748,8 @@ impl Games {
             extra_sound: HashMap::new(),
             extra_sound_source: None,
             extra_sound_pending: 0,
+            runtime_loading: HashMap::new(),
+            runtime_loading_count: 0,
             music_revision: 0,
         }
     }
@@ -1786,6 +1792,15 @@ impl Games {
     /// Start reading `id`'s parts on a thread, if it isn't loaded or loading, to be shown in `lang`. `told`
     /// gets each part's end and then the game, in order, on the window's thread.
     pub fn load(&mut self, id: &str, lang: &str, told: impl Fn(String, Step) + Send + Sync + 'static) {
+        self.load_with(id, lang, false, told);
+    }
+
+    /// Like [`Games::load`], running the worker at background scheduling priority for speculative preloading.
+    pub fn load_background(&mut self, id: &str, lang: &str, told: impl Fn(String, Step) + Send + Sync + 'static) {
+        self.load_with(id, lang, true, told);
+    }
+
+    fn load_with(&mut self, id: &str, lang: &str, background: bool, told: impl Fn(String, Step) + Send + Sync + 'static) {
         let options = self.options(id, None);
         let Some(entry) = self.list.iter_mut().find(|e| e.id == id) else { return };
         if !matches!(entry.state, State::NotLoaded) || entry.reload_pending {
@@ -1796,7 +1811,7 @@ impl Games {
         let read = entry.read.take();
         let told = Arc::new(told);
         let named = id.to_string();
-        spawn_load(id, lang, options, read, move |step| {
+        spawn_load(id, lang, options, read, background, move |step| {
             let (id, told) = (named.clone(), told.clone());
             let _ = slint::invoke_from_event_loop(move || told(id, step));
         });
@@ -1830,7 +1845,7 @@ impl Games {
                 let read = self.others[at].read.take();
                 let options = self.options(id, Some(dir));
                 let dir = dir.to_path_buf();
-                spawn_load(id, lang, options, read, move |step| {
+                spawn_load(id, lang, options, read, false, move |step| {
                     let dir = dir.clone();
                     let _ = slint::invoke_from_event_loop(move || crate::with_app(|app| app.shell.games.step_other(&dir, step)));
                 });
@@ -1968,10 +1983,17 @@ fn spawn_read(id: &str, dir: &Path, other: bool) {
 /// Read game `id`'s parts on a thread of their own, as `options` say, to be shown in `lang`, telling `tell` each
 /// part's end and then the game: what it plays checked against what it is published as. Its content as it was read
 /// before (`read`, with the background pool `options` have) is gone on from; else it is read first.
-fn spawn_load(id: &str, lang: &str, options: game::Options, read: Option<Box<ContentLoaded>>, tell: impl Fn(Step) + Send + Sync + 'static) {
+fn spawn_load(
+    id: &str,
+    lang: &str,
+    options: game::Options,
+    read: Option<Box<ContentLoaded>>,
+    background: bool,
+    tell: impl Fn(Step) + Send + Sync + 'static,
+) {
     let (id, lang) = (id.to_string(), lang.to_string());
     let name = format!("loading {id}");
-    let started = saito_threads::spawn(&name, move || {
+    let work = move || {
         let loaded = (|| {
             let said = |e: game::LoadError| format!("{e}\n{}", e.report);
             let read = read.filter(|r| r.pool() == options.pool);
@@ -1998,7 +2020,12 @@ fn spawn_load(id: &str, lang: &str, options: game::Options, read: Option<Box<Con
             Ok((loaded, other))
         })();
         tell(Step::Done(loaded.map(Box::new)));
-    });
+    };
+    let started = if background {
+        saito_threads::spawn_background(&name, work)
+    } else {
+        saito_threads::spawn(&name, work)
+    };
     if let Err(why) = started {
         crate::errors::log(&format!("starting {name}"), &why);
     }
@@ -2289,6 +2316,134 @@ impl Games {
         }
     }
 
+
+    /// Whether `id`'s current loaded content has a runtime build in flight on a worker thread.
+    pub fn is_loading_runtime(&self, id: &str) -> bool {
+        let Some(ready) = self.read(id) else { return false };
+        let ptr = Arc::as_ptr(ready.content()) as usize;
+        self.runtime_loading.get(id).is_some_and(|&p| p == ptr)
+    }
+
+    /// Whether any off-thread runtime build worker is currently running.
+    pub fn any_loading_runtime(&self) -> bool {
+        self.runtime_loading_count > 0
+    }
+
+    /// Start building `id`'s Luau runtime on a worker thread so the UI thread never blocks (`S-405`).
+    /// Reuses an already-cached runtime on this thread immediately (e.g. after asset-only reloads).
+    /// Returns `true` if `id` is now ready or a worker was spawned; returns `false` if not yet read,
+    /// already in flight, or threading is unavailable (callers may fall back to [`Games::load_runtime`]).
+    ///
+    /// `told` receives `Some(result)` on normal completion, or `None` if the worker aborted before
+    /// finishing so callers can clear in-flight tracking and recover.
+    pub fn prewarm_runtime(
+        &mut self,
+        id: &str,
+        background: bool,
+        told: impl Fn(String, Arc<Content>, Option<Result<saito_frontend::preload::PreparedRuntime, String>>) + Send + Sync + 'static,
+    ) -> bool {
+        let Some(ready) = self.read(id) else { return false };
+        if ready.runtime.get() {
+            return true;
+        }
+        // Asset-only reloads (e.g. attaching EXE5DS ROM or HD chip art) create a new `Ready`
+        // for the same `ContentHash`; reuse the thread-local VM immediately without rebuilding.
+        if saito_frontend::preload::is_runtime_loaded(ready.content()) {
+            ready.runtime.set(true);
+            return true;
+        }
+        if self.is_loading_runtime(id) {
+            return false;
+        }
+        let content = Arc::clone(ready.content());
+        let ptr = Arc::as_ptr(&content) as usize;
+        let named = id.to_string();
+        let thread_name = format!("runtime {id}");
+        let cancelled = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        struct FinishGuard<F: Fn(String, Arc<Content>, Option<Result<saito_frontend::preload::PreparedRuntime, String>>) + Send + Sync + 'static> {
+            state: Option<(String, Arc<Content>, F)>,
+            cancelled: Arc<std::sync::atomic::AtomicBool>,
+        }
+        impl<F: Fn(String, Arc<Content>, Option<Result<saito_frontend::preload::PreparedRuntime, String>>) + Send + Sync + 'static> Drop for FinishGuard<F> {
+            fn drop(&mut self) {
+                if let Some((id, content, told)) = self.state.take() {
+                    let cancelled = Arc::clone(&self.cancelled);
+                    let _ = slint::invoke_from_event_loop(move || {
+                        if !cancelled.load(std::sync::atomic::Ordering::Acquire) {
+                            told(id, content, None);
+                        }
+                    });
+                }
+            }
+        }
+        let mut guard = FinishGuard { state: Some((named, content, told)), cancelled: Arc::clone(&cancelled) };
+        let work = move || {
+            let result = {
+                let (_, content, _) = guard.state.as_ref().expect("guard alive");
+                saito_frontend::preload::prepare_runtime(content)
+            };
+            if let Some((id, content, told)) = guard.state.take() {
+                let _ = slint::invoke_from_event_loop(move || told(id, content, Some(result)));
+            }
+        };
+        let started = if background {
+            saito_threads::spawn_background(&thread_name, work)
+        } else {
+            saito_threads::spawn(&thread_name, work)
+        };
+        match started {
+            Ok(()) => {
+                self.runtime_loading.insert(id.to_string(), ptr);
+                self.runtime_loading_count += 1;
+                true
+            }
+            Err(why) => {
+                cancelled.store(true, std::sync::atomic::Ordering::Release);
+                crate::errors::log(&format!("starting {thread_name}"), &why);
+                false
+            }
+        }
+    }
+
+    /// Install an off-thread runtime built by [`Games::prewarm_runtime`] onto this (window) thread.
+    /// Silently discards stale completions if `id` was reloaded or already initialized in the meantime,
+    /// and clears in-flight state if the worker aborted (`result == None`) without failing the game.
+    pub fn finish_runtime(
+        &mut self,
+        id: &str,
+        content: &Arc<Content>,
+        result: Option<Result<saito_frontend::preload::PreparedRuntime, String>>,
+    ) -> bool {
+        self.runtime_loading_count = self.runtime_loading_count.saturating_sub(1);
+        let ptr = Arc::as_ptr(content) as usize;
+        if self.runtime_loading.get(id).is_some_and(|&p| p == ptr) {
+            self.runtime_loading.remove(id);
+        }
+        let Some(result) = result else {
+            return false;
+        };
+        let Some(ready) = self.read(id) else { return false };
+        if !Arc::ptr_eq(ready.content(), content) {
+            return false;
+        }
+        if ready.runtime.get() {
+            return true;
+        }
+        match result {
+            Ok(prepared) => {
+                saito_frontend::preload::install_runtime(prepared);
+                ready.runtime.set(true);
+            }
+            Err(why) => {
+                crate::errors::log(&format!("loading {id}'s runtime"), &why);
+                if let Some(entry) = self.list.iter_mut().find(|e| e.id == id) {
+                    entry.state = State::Failed;
+                }
+                self.notices.push(Notice::LoadFailed(id.to_string()));
+            }
+        }
+        ready.runtime.get()
+    }
 
     /// Load `id`'s runtime on this thread, the window's, if its parts are read and it hasn't it: about a
     /// second, the window still. True if the game is ready after it.
@@ -3556,5 +3711,64 @@ mod tests {
         assert_eq!(games.cycle_in_category(false, "oss", 1).as_deref(), Some("exe45"));
         // Single-item category has nothing to cycle to.
         assert_eq!(games.cycle_in_category(false, "mg-star", 1), None);
+    }
+
+    #[test]
+    fn finish_runtime_installs_off_thread_runtime_and_discards_stale_completions() {
+        let mut games = Games::of(Vec::new());
+        let dir = saito_content::index::content();
+        let loaded = game::load("exe6", &game::Options { content: Some(dir.clone()), roms: None, ..Default::default() })
+            .unwrap_or_else(|e| panic!("{e}\n{}", e.report));
+        let content = Arc::clone(&loaded.game.content);
+        let ready = Rc::new(Ready {
+            loaded,
+            tracks: Default::default(),
+            graphics: Default::default(),
+            runtime: false.into(),
+        });
+        games.list.push(Entry { content: dir, state: State::Ready(ready), ..Entry::of("exe6", State::NotLoaded) });
+
+        // Simulate an in-flight worker for a stale (different) Arc<Content>.
+        let stale_content = Arc::new((*content).clone());
+        let stale_ptr = Arc::as_ptr(&stale_content) as usize;
+        games.runtime_loading.insert("exe6".into(), stale_ptr);
+        games.runtime_loading_count = 1;
+        assert!(!games.is_loading_runtime("exe6"), "stale worker must not block fresh runtime load");
+        assert!(games.any_loading_runtime());
+
+        let worker_content = Arc::clone(&stale_content);
+        let stale_prepared = std::thread::spawn(move || saito_frontend::preload::prepare_runtime(&worker_content)).join().unwrap();
+        assert!(!games.finish_runtime("exe6", &stale_content, Some(stale_prepared)));
+        assert!(!games.any_loading_runtime());
+        assert!(games.ready("exe6").is_none(), "stale completion must not mark current entry ready");
+
+        // An aborted worker (`None`) clears in-flight state without failing the entry.
+        let live_ptr = Arc::as_ptr(&content) as usize;
+        games.runtime_loading.insert("exe6".into(), live_ptr);
+        games.runtime_loading_count = 1;
+        assert!(!games.finish_runtime("exe6", &content, None));
+        assert!(!games.is_loading_runtime("exe6"));
+        assert!(!games.any_loading_runtime());
+        assert!(matches!(games.get("exe6").map(|e| &e.state), Some(State::Ready(_))));
+        assert_eq!(games.take_notice(), None);
+
+        // Now complete a matching off-thread runtime build for the live Arc<Content>.
+        games.runtime_loading.insert("exe6".into(), live_ptr);
+        games.runtime_loading_count = 1;
+        assert!(games.is_loading_runtime("exe6"));
+        let worker_content = Arc::clone(&content);
+        let prepared = std::thread::spawn(move || saito_frontend::preload::prepare_runtime(&worker_content)).join().unwrap();
+        assert!(games.finish_runtime("exe6", &content, Some(prepared)));
+        assert!(!games.is_loading_runtime("exe6"));
+        assert!(!games.any_loading_runtime());
+        assert!(games.ready("exe6").is_some());
+
+        // Asset-only reload with the same ContentHash reuses the thread-local cached runtime immediately.
+        let reloaded_ready = games.read("exe6").unwrap();
+        reloaded_ready.runtime.set(false);
+        assert!(games.ready("exe6").is_none());
+        assert!(games.prewarm_runtime("exe6", true, |_, _, _| {}));
+        assert!(!games.any_loading_runtime(), "cached runtime must be reused without spawning a worker");
+        assert!(games.ready("exe6").is_some());
     }
 }

@@ -330,6 +330,35 @@ pub struct LuauContent {
     modules: BTreeMap<String, LuaValue>,
 }
 
+/// A freshly loaded [`LuauContent`] ready to move once to the thread that will own and execute it.
+///
+/// # Soundness
+///
+/// [`LuauContent::load`] builds a self-contained Luau VM: every temporary `Rc` created while
+/// loading (`loader`, `tags`, `assets`, `module`) is either unwrapped or dropped before `load`
+/// returns so no external alias remains on the builder thread, and all thread-local runtime
+/// hooks (`BUDGET`, `CTX`, `RULES`, `coverage`) are looked up dynamically on the calling thread.
+/// `PreparedLuau` is `!Sync` and `!Clone`, so transferring sole ownership across a thread
+/// boundary and unwrapping it on the destination thread via [`Self::into_inner`] preserves
+/// single-threaded access without `mlua/send` locking overhead during battle ticks.
+pub struct PreparedLuau(LuauContent);
+
+// SAFETY: Sole ownership of a freshly created, unshared `LuauContent` with no thread-bound
+// state is moved across a synchronization boundary; `!Sync` forbids concurrent access.
+unsafe impl Send for PreparedLuau {}
+
+impl PreparedLuau {
+    /// Load a pack's runtime on the current thread so it can be moved to another thread.
+    pub fn load(pack: &Pack, plan: &BindPlan, options: Options) -> Result<PreparedLuau, ContentError> {
+        LuauContent::load(pack, plan, options).map(PreparedLuau)
+    }
+
+    /// Consume the transferred runtime on its destination thread.
+    pub fn into_inner(self) -> LuauContent {
+        self.0
+    }
+}
+
 impl LuauContent {
     /// Load a pack's modules (the define phase), check they define what
     /// `plan` was made from, and bind the functions `plan` names.

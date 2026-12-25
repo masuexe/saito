@@ -71,6 +71,15 @@ fn start(name: &str, work: u32, waits: bool) -> Result<(), JsValue> {
     }
 }
 
+/// Free an unstarted work closure after a worker fails to start so drop guards run.
+unsafe fn drop_work(work: u32, waits: bool) {
+    if waits {
+        drop(unsafe { Box::from_raw(work as *mut AsyncWork) });
+    } else {
+        drop(unsafe { Box::from_raw(work as *mut Work) });
+    }
+}
+
 /// [`start`] on the page, the `tried`th time.
 fn start_here(name: &str, work: u32, waits: bool, tried: u32) -> Result<(), JsValue> {
     let shim = js_sys::Reflect::get(&js_sys::global(), &crate::SHIM.into())?;
@@ -105,6 +114,7 @@ fn start_here(name: &str, work: u32, waits: bool, tried: u32) -> Result<(), JsVa
                     let why = said.get(1).as_string().unwrap_or_default();
                     if tried + 1 >= TRIES {
                         web_sys::console::error_1(&format!("thread {name} didn't start: {why}").into());
+                        unsafe { drop_work(work, waits) };
                         return;
                     }
                     web_sys::console::warn_1(&format!("thread {name} didn't start ({why}): starting it again").into());
@@ -113,11 +123,16 @@ fn start_here(name: &str, work: u32, waits: bool, tried: u32) -> Result<(), JsVa
                         Closure::once_into_js(move || {
                             if let Err(why) = start_here(&name, work, waits, tried + 1) {
                                 web_sys::console::error_2(&format!("thread {name} didn't start:").into(), &why);
+                                unsafe { drop_work(work, waits) };
                             }
                         })
                     };
                     if let Some(window) = web_sys::window() {
-                        let _ = window.set_timeout_with_callback_and_timeout_and_arguments_0(again.unchecked_ref(), 100 * (tried as i32 + 1));
+                        if window.set_timeout_with_callback_and_timeout_and_arguments_0(again.unchecked_ref(), 100 * (tried as i32 + 1)).is_err() {
+                            unsafe { drop_work(work, waits) };
+                        }
+                    } else {
+                        unsafe { drop_work(work, waits) };
                     }
                 }
                 _ => {}
@@ -138,6 +153,10 @@ pub fn spawn(name: &str, work: impl FnOnce() + Send + 'static) -> std::io::Resul
         drop(unsafe { Box::from_raw(work as *mut Work) });
         std::io::Error::other(format!("{why:?}"))
     })
+}
+
+pub fn spawn_background(name: &str, work: impl FnOnce() + Send + 'static) -> std::io::Result<()> {
+    spawn(name, work)
 }
 
 /// Run the future `work` makes on a thread of its own, on its event loop, till it is done: the browser's (a Web

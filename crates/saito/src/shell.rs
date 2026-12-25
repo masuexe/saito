@@ -522,6 +522,9 @@ impl Shell {
         if cfg!(gp_editor) && id == EXEGP.game {
             return false;
         }
+        if self.games.is_loading_runtime(id) {
+            return true;
+        }
         match self.games.get(id).map(|e| &e.state) {
             Some(State::Loading(_) | State::Downloading(_)) => true,
             Some(State::Ready(_)) if self.games.ready(id).is_none() => self.settings.preload_games.includes(category_of(id)),
@@ -673,11 +676,46 @@ impl Shell {
     fn load(&mut self, id: &str) {
         self.games.load(id, self.i18n.code, |id, step| {
             crate::with_app(|app| {
+                let done = matches!(step, crate::games::Step::Done(_));
                 app.shell.games.step(&id, step);
-                app.shell.sync_menu_bgm();
-                app.shell.refresh_game_picker_status();
+                if done {
+                    app.shell.sync_menu_bgm();
+                    app.shell.refresh_game_picker_status();
+                }
             });
         });
+    }
+
+    /// Start loading another game's disk assets at background priority for speculative prewarm or cross-game menus (`S-405`).
+    fn load_background(&mut self, id: &str) {
+        self.games.load_background(id, self.i18n.code, |id, step| {
+            crate::with_app(|app| {
+                let done = matches!(step, crate::games::Step::Done(_));
+                app.shell.games.step(&id, step);
+                if done {
+                    app.shell.last_bg_runtime_prewarm = Some(Instant::now());
+                    app.shell.sync_menu_bgm();
+                    app.shell.refresh_game_picker_status();
+                }
+            });
+        });
+    }
+
+    /// Start building `id`'s Luau runtime off the UI thread (`S-405`).
+    fn prewarm_runtime(&mut self, id: &str, background: bool) -> bool {
+        self.games.prewarm_runtime(id, background, move |id, content, result| {
+            crate::with_app(|app| {
+                let aborted = result.is_none();
+                app.shell.games.finish_runtime(&id, &content, result);
+                if background {
+                    app.shell.last_bg_runtime_prewarm = Some(Instant::now());
+                } else if aborted && app.shell.game.as_deref() == Some(id.as_str()) {
+                    // Foreground worker aborted (e.g. Web Worker failed to start): fall back synchronously.
+                    app.shell.games.load_runtime(&id);
+                }
+                app.shell.refresh_game_picker_status();
+            });
+        })
     }
 
     /// Set or clear a temporary screen-owned menu BGM override (e.g. EXE4.5 build editor Navi theme),
@@ -3739,14 +3777,16 @@ impl App {
             Some(State::Ready(_)) if self.shell.games.ready(&id).is_none() => {
                 // Importing a volume can reload the selected game under the same id.
                 self.shell.announced = None;
-                // Its parts are read: the bar says so for two frames, then its runtime is loaded here, on the
-                // thread that runs the battles (about a second, the window still).
+                // Its parts are read: build its Luau runtime off the UI thread so the loading bar stays live,
+                // falling back to a synchronous load only if threading is unavailable (e.g. WASI).
                 shell.set_loading(true);
                 shell.set_loading_progress(self.shell.games.progress(&id));
-                self.shell.runtime_due += 1;
-                if self.shell.runtime_due > 2 {
-                    self.shell.runtime_due = 0;
-                    self.shell.games.load_runtime(&id);
+                if !self.shell.games.is_loading_runtime(&id) && !self.shell.prewarm_runtime(&id, false) {
+                    self.shell.runtime_due += 1;
+                    if self.shell.runtime_due > 2 {
+                        self.shell.runtime_due = 0;
+                        self.shell.games.load_runtime(&id);
+                    }
                 }
             }
             // (Ready, and shown once the update lets the loading screen go.)
@@ -3794,57 +3834,84 @@ impl App {
         }
     }
 
-    /// 4OK: gentle sequential background preloading + on-demand cross-game asset reads for Settings/Practice.
+    /// 4OK / S-405: serialized, low-priority off-thread background preloading + on-demand cross-game
+    /// asset reads for Settings/Practice/Play/Replays. At most one background worker (disk load or
+    /// runtime build) runs at a time, and Luau runtimes are built off the UI thread and installed instantaneously.
     fn step_background_preload(&mut self) {
         let preload = self.shell.settings.preload_games;
         let need_cross_game_assets = matches!(self.shell.screen, ScreenId::Settings | ScreenId::Practice);
-        let candidates = (preload != PreloadGamesPref::Off || need_cross_game_assets)
-            .then(|| self.shell.games.preload_candidates(&self.shell.settings.recent_games));
-        if let Some(candidates) = candidates.as_deref() {
-            let any_loading = self.shell.games.list.iter().any(|e| matches!(e.state, State::Loading(_)));
-            if !any_loading {
+        let idle_lobby_or_replays = matches!(self.shell.screen, ScreenId::Play | ScreenId::Replays)
+            && self.shell.battle.is_none()
+            && !self.shell.loading_battle()
+            && !self.shell.spectating
+            && !self.shell.watching_replay;
+        if preload == PreloadGamesPref::Off && !need_cross_game_assets && !idle_lobby_or_replays {
+            return;
+        }
+        let any_disk_loading = self.shell.games.list.iter().any(|e| matches!(e.state, State::Loading(_)));
+        if any_disk_loading || self.shell.games.any_loading_runtime() {
+            return;
+        }
+        let candidates = self.shell.games.preload_candidates(&self.shell.settings.recent_games);
+        let now = Instant::now();
+        let spaced = self.shell.last_bg_runtime_prewarm.is_none_or(|t| now.saturating_duration_since(t) >= BG_RUNTIME_SPACING);
+        if preload != PreloadGamesPref::Off {
+            let input_idle = self.shell.last_input.is_none_or(|t| now.saturating_duration_since(t) >= BG_RUNTIME_IDLE);
+            let menu_idle = can_prewarm_runtime(
+                self.shell.screen,
+                self.shell.still,
+                self.shell.stay_awake,
+                self.shell.spectating,
+                self.shell.watching_replay,
+                self.shell.battle.is_some() || self.shell.loading_battle(),
+                self.shell.dialog.is_some()
+                    || self.shell.picking.is_some()
+                    || self.shell.game_picker.is_some()
+                    || self.shell.tournament_color_dialog.is_some()
+                    || self.shell.ui_color_dialog.is_some(),
+                self.shell.swap.is_some() || self.shell.game_load_due.is_some() || self.shell.looks.is_transitioning(),
+            );
+            if input_idle && spaced && menu_idle {
+                // Finish the highest-priority game's runtime before starting the next game's disk extraction,
+                // so the most likely next switch becomes instant-ready first.
+                let next_runtime = candidates.iter().find(|gid| {
+                    preload.includes(category_of(gid))
+                        && self.shell.games.read(gid).is_some()
+                        && self.shell.games.ready(gid).is_none()
+                });
+                if let Some(other) = next_runtime {
+                    if self.shell.prewarm_runtime(other, true) {
+                        self.shell.refresh_game_picker_status();
+                    } else {
+                        // Back off so persistent thread-spawn failures do not spin every idle frame.
+                        self.shell.last_bg_runtime_prewarm = Some(now);
+                    }
+                    return;
+                }
                 let next_disk = candidates.iter().find(|gid| {
-                    (need_cross_game_assets || preload.includes(category_of(gid)))
+                    preload.includes(category_of(gid))
                         && matches!(self.shell.games.get(gid).map(|e| &e.state), Some(State::NotLoaded))
                 });
                 if let Some(other) = next_disk {
-                    self.shell.load(other);
+                    self.shell.load_background(other);
                     self.shell.refresh_game_picker_status();
+                    return;
                 }
             }
         }
-        // Prewarm at most one background game's synchronous Luau runtime only when completely idle on Main Menu,
-        // never during live sessions (lobbies, spectating, replay viewing, battles, overlays, or transitions).
-        if preload == PreloadGamesPref::Off {
-            return;
-        }
-        let now = Instant::now();
-        let input_idle = self.shell.last_input.is_none_or(|t| now.saturating_duration_since(t) >= BG_RUNTIME_IDLE);
-        let spaced = self.shell.last_bg_runtime_prewarm.is_none_or(|t| now.saturating_duration_since(t) >= BG_RUNTIME_SPACING);
-        let menu_idle = can_prewarm_runtime(
-            self.shell.screen,
-            self.shell.still,
-            self.shell.stay_awake,
-            self.shell.spectating,
-            self.shell.watching_replay,
-            self.shell.battle.is_some() || self.shell.loading_battle(),
-            self.shell.dialog.is_some()
-                || self.shell.picking.is_some()
-                || self.shell.game_picker.is_some()
-                || self.shell.tournament_color_dialog.is_some()
-                || self.shell.ui_color_dialog.is_some(),
-            self.shell.swap.is_some() || self.shell.game_load_due.is_some() || self.shell.looks.is_transitioning(),
-        );
-        if input_idle && spaced && menu_idle {
-            let next_runtime = candidates.as_deref().into_iter().flatten().find(|gid| {
-                preload.includes(category_of(gid))
-                    && self.shell.games.read(gid).is_some()
-                    && self.shell.games.ready(gid).is_none()
+        // Keep cross-game audio/backgrounds loading in Settings, Practice, and non-battle Play/Replays screens
+        // (e.g. players entering a lobby right after launch with cross-game favorites or stage BGM).
+        if need_cross_game_assets || (idle_lobby_or_replays && spaced) {
+            let next_disk = candidates.iter().find(|gid| {
+                let wanted = need_cross_game_assets
+                    || (preload != PreloadGamesPref::Off && preload.includes(category_of(gid)))
+                    || self.shell.settings.favorite_music.iter().any(|k| {
+                        crate::music::parse_track_key(k).is_some_and(|(g, _)| g == gid.as_str())
+                    });
+                wanted && matches!(self.shell.games.get(gid).map(|e| &e.state), Some(State::NotLoaded))
             });
-            if let Some(other) = next_runtime {
-                self.shell.games.load_runtime(other);
-                // Measure spacing from completion so consecutive blocking calls never stack back-to-back.
-                self.shell.last_bg_runtime_prewarm = Some(Instant::now());
+            if let Some(other) = next_disk {
+                self.shell.load_background(other);
                 self.shell.refresh_game_picker_status();
             }
         }
