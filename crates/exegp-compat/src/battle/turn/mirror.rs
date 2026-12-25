@@ -107,32 +107,20 @@ impl Turn {
         decks: [Deck; 2],
         seed: u16,
     ) -> Result<Option<Self>, Error> {
-        let mut ids = decks.map(|deck| deck.slots()[0]);
-        ids.sort_unstable();
+        // All eight verified Navis can face each other, even with both grids empty.
+        let ids = decks.map(|deck| deck.slots()[0]);
+        if ids
+            .iter()
+            .any(|&id| catalog.get(id).and_then(navi_target).is_none())
+        {
+            return Ok(None);
+        }
         let barrier = decks.iter().any(|deck| deck.slots()[1..R].contains(&145));
         let [left, right] = decks.each_ref().map(Deck::slots);
-        let neutral_pair = ids.iter().all(|id| matches!(id, 200 | 201 | 203 | 239));
-        let elemental_pair = ids.iter().all(|id| matches!(id, 208..=211));
-        let mixed_pair_allowing_empty_grids =
-            matches!(ids, [201 | 203, 208..=211] | [208..=211, 239]);
-        let empty_grids = (neutral_pair && !matches!(ids, [200, 200 | 239]))
-            || (elemental_pair && ids[0] == ids[1])
-            || mixed_pair_allowing_empty_grids;
         let sword = decks
             .iter()
             .any(|deck| deck.slots()[1..R].iter().any(|id| matches!(id, 36..=38)));
         let unrestricted = ids == [200; 2] && !barrier && !sword;
-        let supported_pair = neutral_pair
-            || elemental_pair
-            || mixed_pair_allowing_empty_grids
-            || matches!(ids, [200, 208..=211]);
-        if !supported_pair
-            || ids
-                .iter()
-                .any(|&id| catalog.get(id).and_then(navi_target).is_none())
-        {
-            return Ok(None);
-        }
         let mixed = !barrier && !sword && left[0] == 200 && matches!(right[0], 210 | 239);
         let opponent_slots = mixed && left[R..] == [0, 0] && measured_sockets(catalog, &right[R..]);
         let player_slots = mixed
@@ -144,10 +132,6 @@ impl Turn {
         let shield_probe = *left == [200, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]
             && *right == [200, 145, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
             && measured_sockets(catalog, &left[R..]);
-        let manual = unrestricted || player_slots || shield_probe;
-        if !manual && !opponent_slots && decks.iter().any(|deck| deck.slots()[R..] != [0, 0]) {
-            return Ok(None);
-        }
         let mut has_program = false;
         for deck in &decks {
             for &id in &deck.slots()[1..R] {
@@ -180,8 +164,9 @@ impl Turn {
                 }
             }
         }
-        // Only measured Navi pairs and mixed Slot-In support two empty grids.
-        if !has_program && !opponent_slots && !player_slots && !empty_grids {
+        // A MegaMan mirror with only R/L chips still lacks a measured Slot-In route.
+        let manual = (unrestricted && has_program) || player_slots || shield_probe;
+        if !manual && !opponent_slots && decks.iter().any(|deck| deck.slots()[R..] != [0, 0]) {
             return Ok(None);
         }
         let mut turn = Self::for_stage(catalog, decks, seed, 0)?;
