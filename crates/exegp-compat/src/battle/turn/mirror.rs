@@ -49,11 +49,11 @@ fn deck(catalog: &Catalog, ids: [u8; 12], side: Side) -> Result<Deck, Error> {
         })
 }
 
-// Shared by ordinary slots and Slot-In. Swords 36–38 are ordinary-only.
+// Shared by ordinary slots and Slot-In. Swords 36–38 and Recovery 117–124 are ordinary-only.
 fn supported_attack(card: &Chip) -> bool {
     matches!(
         card.program(),
-        Some(Program::Navi | Program::Rear | Program::Random | Program::All)
+        Some(Program::Navi | Program::Multi(_) | Program::Rear | Program::Random | Program::All)
     ) || (
         card.id,
         card.hp,
@@ -102,12 +102,13 @@ impl Turn {
         {
             return Ok(None);
         }
-        let barrier = decks.iter().any(|deck| deck.slots()[1..R].contains(&145));
         let [left, right] = decks.each_ref().map(Deck::slots);
-        let sword = decks
-            .iter()
-            .any(|deck| deck.slots()[1..R].iter().any(|id| matches!(id, 36..=38)));
-        let unrestricted = ids == [200; 2] && !barrier && !sword;
+        let special = decks.iter().any(|deck| {
+            deck.slots()[1..R]
+                .iter()
+                .any(|id| matches!(id, 36..=38 | 51..=54 | 75..=77 | 117..=124 | 145))
+        });
+        let unrestricted = ids == [200; 2] && !special;
         let mut has_program = false;
         for deck in &decks {
             for &id in &deck.slots()[1..R] {
@@ -132,6 +133,8 @@ impl Turn {
                         )
                     } else if id == 145 {
                         Self::is_barrier(card) && card.hp == 120
+                    } else if card.program() == Some(Program::Recover) {
+                        true
                     } else {
                         supported_attack(card)
                     }
@@ -141,8 +144,8 @@ impl Turn {
             }
         }
         // Preserve the existing stop at the first unsupported insertion for
-        // MegaMan mirrors with ordinary programs. Everywhere else, require
-        // verified single-hit sockets up front.
+        // MegaMan mirrors with ordinary attack programs. Everywhere else,
+        // require verified attack sockets up front.
         if !(unrestricted && has_program) {
             for &id in left[R..].iter().chain(&right[R..]) {
                 if id != 0
