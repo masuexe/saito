@@ -1,7 +1,7 @@
 # Battle Chip GP simulation
 
 `saito-gp-battle` simulates Japanese A89J program battles and the measured
-round 13–37 turn transitions. The host supplies an [immutable catalog and two physical decks](../exegp-compat/README.md).
+round 13–38 turn transitions. The host supplies an [immutable catalog and two physical decks](../exegp-compat/README.md).
 The library runs entirely in Rust and performs no file I/O. It has no window,
 emulator, SRAM or Saito profile dependency.
 
@@ -172,10 +172,12 @@ debugger continues to use the program trial rules.
 
 Each attack adds 5 to each gauge below 100. In a custom preview, call
 `Battle::can_press(Socket::R)` or `Battle::can_press(Socket::L)` after a
-regular program or Navi action. Use `press(slot)` to register the chosen
-socket in that window. The returned entry event consumes one draw and
-resets the player's gauge. This API models decisions at action boundaries.
-It does not simulate the frame-by-frame button polling of the original.
+regular program, Navi action, reselection, completed inserted attack, or
+opponent short entry (without interrupting a pending socket pair). Use
+`press(slot)` to register the chosen socket in that window. The returned
+entry event consumes one draw and resets the player's gauge. This API
+models decisions at action boundaries. It does not simulate the
+frame-by-frame button polling of the original.
 
 `advance()` checks the opponent after selections, actions and player entries.
 At gauge 70 or higher an eligible R takes priority. Otherwise an eligible L
@@ -498,6 +500,14 @@ single-hit attacks hit through both manual R and automatic L in separate
 controls. The remaining cases include all 15 nonempty socket layouts,
 short entries, simultaneous insertions and lethal hits.
 
+The [R38 openings](tests/fixtures/exegp-r38.json) extend [manual Slot-In
+windows](https://github.com/masuexe/rockmanexe-reverse/blob/b927e1a/docs/exegp/notes/round38-slot-windows.md)
+in MegaMan mirrors (37 battles, 1,364 records). They cover
+reselection presses (including simultaneous checks at gauge 60 and 70),
+chained second sockets right after player or opponent inserted attacks,
+follow-ups after a simultaneous pair finishes, opponent short entries,
+program grids and the turn-two shield probe.
+
 For a full comparison on Linux, set `SAITO_EXEGP_ROM` to the original
 Japanese A89J image and `SAITO_EXEGP_TEST_SAVE` to the disposable R17 test
 save. The [R20 recorder](https://github.com/masuexe/rockmanexe-reverse/blob/0fe2553/scripts/exegp_round20_navis.py)
@@ -524,6 +534,7 @@ python3 tools/exegp_compare.py --cases crates/saito-gp-battle/tests/fixtures/exe
 python3 tools/exegp_compare.py --cases crates/saito-gp-battle/tests/fixtures/exegp-r35.json --out target/r35.json
 python3 tools/exegp_compare.py --cases crates/saito-gp-battle/tests/fixtures/exegp-r36.json --out target/r36.json
 python3 tools/exegp_compare.py --cases crates/saito-gp-battle/tests/fixtures/exegp-r37.json --out target/r37.json
+python3 tools/exegp_compare.py --cases crates/saito-gp-battle/tests/fixtures/exegp-r38.json --out target/r38.json
 ```
 
 Each opening lists a Navi and nine ordinary slots per side. Append R and L
