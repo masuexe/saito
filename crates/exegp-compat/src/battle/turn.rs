@@ -605,10 +605,17 @@ impl Turn {
             let loss = if self.mirror {
                 // Scale the full hit before clamping HP on each target.
                 // A Navi attack gets the weakness bonus but no same-element bonus.
-                if card.id == 36 {
+                if program == Some(Program::Recover) {
+                    0
+                } else if card.id == 36 {
                     card.ap * self.number() as u16
                 } else if card.id == 37 {
                     muramasa_damage(self.battle.maximum[side as usize], self.hp()[side as usize])
+                } else if let Some(Program::Multi(hits)) = program {
+                    let same = card.element != 0 && card.element == self.navi(side).0;
+                    let weakness = super::hits_weakness(card.element, self.navi(foe).0);
+                    let scale = 10 + 6 * (u32::from(same) + u32::from(weakness));
+                    super::scaled_damage(u32::from(ap) * u32::from(hits), scale) as u16
                 } else {
                     let same = !matches!(attack, Attack::Navi { .. })
                         && card.element != 0
@@ -664,9 +671,15 @@ impl Turn {
                 }
             };
             if self.mirror {
-                // Commit KO only after resolving the same hit on the defender's path.
-                next.battle
-                    .set_hp(foe, self.hp()[foe as usize].saturating_sub(loss));
+                if program == Some(Program::Recover) {
+                    let max = self.battle.maximum[side as usize];
+                    next.battle
+                        .set_hp(side, self.hp()[side as usize].saturating_add(ap).min(max));
+                } else {
+                    // Commit KO only after resolving the same hit on the defender's path.
+                    next.battle
+                        .set_hp(foe, self.hp()[foe as usize].saturating_sub(loss));
+                }
             }
             impact
         };

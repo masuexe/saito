@@ -1,7 +1,7 @@
 # Battle Chip GP simulation
 
 `saito-gp-battle` simulates Japanese A89J program battles and the measured
-round 13–40 turn transitions. The host supplies an [immutable catalog and two physical decks](../exegp-compat/README.md).
+round 13–41 turn transitions. The host supplies an [immutable catalog and two physical decks](../exegp-compat/README.md).
 The library runs entirely in Rust and performs no file I/O. It has no window,
 emulator, SRAM or Saito profile dependency.
 
@@ -28,14 +28,15 @@ zero HP change. Unverified program attempts stop before drawing and return an er
 The editor and custom CLI use `Battle::preview`. On field 0, the eight
 verified Navis (200, 201, 203, 208–211 and 239) can fight in all 64
 ordered pairs, including mirrors. Both grids may be [completely empty](https://github.com/masuexe/rockmanexe-reverse/blob/8722326/docs/exegp/notes/round36-empty-grids.md),
-and either side may equip all 49 supported neutral and elemental
-single-hit attacks (IDs 1–32, 40–45, 48, 55–57, 66–68, 85, 98–100) in
-both ordinary slots and R/L sockets, alongside swords (36–38) and
-Barrier (145) in ordinary slots. Elemental program and socket attacks
-add `+6` to base scale `10` for matching the user's Navi element and
-`+6` for hitting the defender's weakness before rounding up to the next
-ten. At `E2EA` an empty MegaMan mirror reaches turn ten at 50 HP each.
-The left side fires first and wins by KO at step 37 (word `CF83`).
+and either side may equip all 56 supported neutral, elemental and
+multi-hit attacks (IDs 1–32, 40–45, 48, 51–57, 66–68, 75–77, 85,
+98–100) in both ordinary slots and R/L sockets, alongside Recovery
+(117–124), swords (36–38) and Barrier (145) in ordinary slots.
+Elemental program and socket attacks add `+6` to base scale `10` for
+matching the user's Navi element and `+6` for hitting the defender's
+weakness before rounding up to the next ten. At `E2EA` an empty MegaMan
+mirror reaches turn ten at 50 HP each. The left side fires first and
+wins by KO at step 37 (word `CF83`).
 
 For a MegaMan mirror with only R = 16 and L = 1 on both sides, use
 `E2EA`. After step 22 both Navis have 200 HP and both gauges read 60.
@@ -521,6 +522,14 @@ single-hit attacks across all eight verified Navis](https://github.com/masuexe/r
 in ordinary slots and manual/automatic R/L sockets alongside Barrier and
 swords.
 
+The [R41 openings](tests/fixtures/exegp-r41.json) enable [Recovery
+(117–124) in ordinary slots and multi-hit attacks (51–54, 75–77) in both
+ordinary slots and R/L sockets across all eight verified Navis](https://github.com/masuexe/rockmanexe-reverse/blob/5b5e082/docs/exegp/notes/round41-recovery-multihit.md)
+(35 battles, 1,286 records, 29 KOs and 6 turn-ten decisions), covering
+per-Navi max-HP clamping, Barrier preservation/absorption, Muramasa and
+turn-ten `HpLost` interactions, single gauge increments and lethal
+victory draws.
+
 For a full comparison on Linux, set `SAITO_EXEGP_ROM` to the original
 Japanese A89J image and `SAITO_EXEGP_TEST_SAVE` to the disposable R17 test
 save. The [R20 recorder](https://github.com/masuexe/rockmanexe-reverse/blob/0fe2553/scripts/exegp_round20_navis.py)
@@ -550,6 +559,7 @@ python3 tools/exegp_compare.py --cases crates/saito-gp-battle/tests/fixtures/exe
 python3 tools/exegp_compare.py --cases crates/saito-gp-battle/tests/fixtures/exegp-r38.json --out target/r38.json
 python3 tools/exegp_compare.py --cases crates/saito-gp-battle/tests/fixtures/exegp-r39.json --out target/r39.json
 python3 tools/exegp_compare.py --cases crates/saito-gp-battle/tests/fixtures/exegp-r40.json --out target/r40.json
+python3 tools/exegp_compare.py --cases crates/saito-gp-battle/tests/fixtures/exegp-r41.json --out target/r41.json
 ```
 
 Each opening lists a Navi and nine ordinary slots per side. Append R and L

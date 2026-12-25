@@ -1516,6 +1516,39 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "local GP ROM"]
+    fn recovery_and_multihit_preview_in_ordinary_slots_and_sockets() {
+        let rom = fs::read(env::var_os("SAITO_EXEGP_ROM").unwrap()).unwrap();
+        let cat = Catalog::read(&rom).unwrap();
+        let left = [(1, 52), (3, 120), (exegp_compat::L, 53)]
+            .into_iter()
+            .fold(Deck::default(), |d, (s, id)| {
+                d.replacing(&cat, s, id).unwrap()
+            });
+        let right = [(1, 145), (3, 77)]
+            .into_iter()
+            .fold(Deck::default(), |d, (s, id)| {
+                d.replacing(&cat, s, id).unwrap()
+            });
+        let session = Session::new(cat, Draft::untitled(), left, &rom);
+        let data = Setup {
+            rival: Some((right, "Rival".into())),
+            ..Setup::default()
+        }
+        .view(&session)
+        .unwrap();
+        // Step 1: right Barrier; step 2: left 52 absorbed; step 3: left 120 recovers 0 at full HP;
+        // step 4: right 77 hits for 150 (3 hits).
+        assert_eq!(data.frames.row_data(2).unwrap().detail, "防护罩挡下了攻击");
+        assert_eq!(data.frames.row_data(3).unwrap().detail, "回复 0 HP");
+        assert_eq!(
+            data.frames.row_data(4).unwrap().detail,
+            "3 连击  ·  HP −150"
+        );
+        assert_eq!(data.frames.row_data(4).unwrap().left.hp, 350);
+    }
+
+    #[test]
     #[ignore = "local A89J"]
     fn manual_slot_rebuilds_the_suffix_and_can_be_cleared() {
         let rom = fs::read(env::var_os("SAITO_EXEGP_ROM").unwrap()).unwrap();
