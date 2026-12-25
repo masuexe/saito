@@ -220,7 +220,8 @@ impl DialogAssets {
     }
 }
 
-/// Bottom Slot-In gauge bar (`row 19`, `y = 152..160`).
+/// Bottom Slot-In gauge bar (`row 19`, `y = 152..160`), including native ROM
+/// `[R]/[L] スロットインエントリー!!` (`A89J`) / `SLOT IN!` (`A89E`) tiles and orb.
 #[derive(Clone)]
 pub struct GaugeAssets {
     pub empty_bar: Tile4,
@@ -235,6 +236,13 @@ pub struct GaugeAssets {
     /// Orange-white gauge digits `0..=9` plus `]1` for `100%`.
     pub digits: [Tile4; 10],
     pub hundred_one: Tile4,
+    /// Native red circular `[R]` and `[L]` badges for row 19 Slot-In entry.
+    pub badge_r: Tile4,
+    pub badge_l: Tile4,
+    /// Native `スロットインエントリー!!` (8 tiles, JP) or `SLOT IN!` (6 tiles, US) strip.
+    pub entry_text: Vec<Tile4>,
+    /// Native `チップ再せんたくOK!!` (8 tiles, JP) or `CHIP OK!` (6 tiles, US) strip.
+    pub chip_ok_text: Vec<Tile4>,
     /// `BG_PAL[3]` (red bar + orange digits), `BG_PAL[4]` (yellow), `BG_PAL[5]` (green arrows/caps).
     pub pal_red: Palette16,
     pub pal_yellow: Palette16,
@@ -243,9 +251,9 @@ pub struct GaugeAssets {
 
 impl GaugeAssets {
     pub fn read(rom: &[u8], region: Region) -> Option<Self> {
-        let (bar_base, tail_base, pal_base) = match region {
-            Region::Japan => (0x31d0c0, 0x31d380, 0x81228),
-            Region::Us => (0x31cf40, 0x31d180, 0x81e38),
+        let (bar_base, tail_base, pal_base, entry_len, ok_len) = match region {
+            Region::Japan => (0x31d0c0, 0x31d380, 0x81228, 8usize, 8usize),
+            Region::Us => (0x31cf40, 0x31d180, 0x81e38, 6usize, 6usize),
         };
         let mut arrows_a = [[0u8; 32]; 4];
         let mut arrows_b = [[0u8; 32]; 4];
@@ -261,6 +269,10 @@ impl GaugeAssets {
         for (i, slot) in digits.iter_mut().enumerate() {
             *slot = read_tile(rom, tail_base + (18 + i) * 32)?;
         }
+        let badge_l = read_tile(rom, bar_base + 4 * 32)?;
+        let entry_text = read_tiles(rom, bar_base + 5 * 32, entry_len)?;
+        let badge_r = read_tile(rom, bar_base + (5 + entry_len) * 32)?;
+        let chip_ok_text = read_tiles(rom, bar_base + (6 + entry_len) * 32, ok_len)?;
         Some(Self {
             empty_bar: read_tile(rom, bar_base)?,
             bar_right_cap: read_tile(rom, bar_base + 32)?,
@@ -272,10 +284,110 @@ impl GaugeAssets {
             fill,
             digits,
             hundred_one: read_tile(rom, tail_base + 28 * 32)?,
+            badge_r,
+            badge_l,
+            entry_text,
+            chip_ok_text,
             pal_red: decode_palette(rom, pal_base)?,
             pal_yellow: decode_palette(rom, pal_base + 32)?,
             pal_green: decode_palette(rom, pal_base + 64)?,
         })
+    }
+}
+
+/// Official ROM `PROGRAM DECK` battle mini-board tiles (`0x30D0C0..0x30D6C0`, identical
+/// in both `A89J` and `A89E`, tiles `0x13D..=0x16C`) and metallic orange/blue frame palettes.
+#[derive(Clone)]
+pub struct ProgramDeckAssets {
+    /// 48 contiguous 4bpp tiles indexed relative to `0x13D` (`idx = tile_id - 0x13D`).
+    pub tiles: Vec<Tile4>,
+    pub pal_orange: Palette16,
+    pub pal_blue: Palette16,
+}
+
+impl ProgramDeckAssets {
+    pub fn read(rom: &[u8], region: Region) -> Option<Self> {
+        let pal_base = match region {
+            Region::Japan => 0x6afc4,
+            Region::Us => 0x6b2bc,
+        };
+        Some(Self {
+            tiles: read_tiles(rom, 0x30d0c0, 48)?,
+            pal_orange: decode_palette(rom, pal_base)?,
+            pal_blue: decode_palette(rom, pal_base + 32)?,
+        })
+    }
+
+    pub fn tile(&self, tile_id: usize) -> Option<&Tile4> {
+        tile_id.checked_sub(0x13d).and_then(|i| self.tiles.get(i))
+    }
+}
+
+/// Full-height `64x160` anime Operator Slot-In Cut-In portrait decoded directly from ROM.
+///
+/// All 7 playable operators sit contiguously at fixed stride `0x1834` starting at
+/// `0x435C60` (`A89J`) / `0x4245E8` (`A89E`):
+/// `0` Lan, `1` Mayl, `2` Dex, `3` Chaud, `4` Kai, `5` Mary, `6` Bass.
+#[derive(Clone)]
+pub struct OperatorCutIn {
+    pub width: usize,
+    pub height: usize,
+    pub rgba: Vec<u8>,
+}
+
+impl OperatorCutIn {
+    pub fn read_all(rom: &[u8], region: Region) -> Option<[Self; 7]> {
+        let base = match region {
+            Region::Japan => 0x435c60,
+            Region::Us => 0x4245e8,
+        };
+        const STRIDE: usize = 0x1834;
+        let mut out = Vec::with_capacity(7);
+        for idx in 0..7usize {
+            let desc = base + idx * STRIDE;
+            let t_rel = u32_le(rom, desc)? as usize;
+            let t_len = u32_le(rom, desc + 4)? as usize;
+            let copy = u32_le(rom, desc + 8)? as usize;
+            let p_rel = u32_le(rom, desc + 12)? as usize;
+            let p_len = u32_le(rom, desc + 16)? as usize;
+            if copy != 0x0021_0200 || t_len != 0x1800 || p_len < 32 {
+                return None;
+            }
+            let tiles = rom.get(desc.checked_add(t_rel)?..)?.get(..t_len)?;
+            let pal = decode_palette(rom, desc.checked_add(12)?.checked_add(p_rel)?)?;
+            let width = 64usize;
+            let height = 160usize;
+            let mut rgba = vec![0u8; width * height * 4];
+            let mut blit_block =
+                |src_col0: usize, src_row0: usize, tw: usize, th: usize, dst_y: usize| {
+                    for ty in 0..th {
+                        for tx in 0..tw {
+                            let t_off = (src_row0 + ty) * 0x200 + (src_col0 + tx) * 32;
+                            for y in 0..8 {
+                                for x in 0..8 {
+                                    let b = tiles[t_off + y * 4 + x / 2];
+                                    let ci = usize::from((b >> (4 * (x % 2))) & 15);
+                                    if ci == 0 {
+                                        continue;
+                                    }
+                                    let di = ((dst_y + ty * 8 + y) * width + (tx * 8 + x)) * 4;
+                                    rgba[di..di + 4].copy_from_slice(&pal[ci]);
+                                }
+                            }
+                        }
+                    }
+                };
+            // Authentic GBA 3-OAM packing: 64x64 top, 64x64 mid, 64x32 bottom.
+            blit_block(0, 0, 8, 8, 0);
+            blit_block(8, 0, 8, 8, 64);
+            blit_block(0, 8, 8, 4, 128);
+            out.push(Self {
+                width,
+                height,
+                rgba,
+            });
+        }
+        out.try_into().ok()
     }
 }
 
@@ -798,6 +910,8 @@ pub struct GpAssets {
     pub top_hud: TopHudAssets,
     pub dialog: DialogAssets,
     pub gauge: GaugeAssets,
+    pub program_deck: ProgramDeckAssets,
+    pub cut_ins: [OperatorCutIn; 7],
     pub banners: [BannerArt; 11],
     pub card_static: CardStatic,
     pub floors: [StageFloor; 7],
@@ -813,6 +927,8 @@ impl GpAssets {
         let top_hud = TopHudAssets::read(rom, region)?;
         let dialog = DialogAssets::read(rom, region)?;
         let gauge = GaugeAssets::read(rom, region)?;
+        let program_deck = ProgramDeckAssets::read(rom, region)?;
+        let cut_ins = OperatorCutIn::read_all(rom, region)?;
         let banners = BannerArt::read_all(rom, region)?;
         let card_static = CardStatic::read(rom, region)?;
         let floors = [
@@ -830,6 +946,8 @@ impl GpAssets {
             top_hud,
             dialog,
             gauge,
+            program_deck,
+            cut_ins,
             banners,
             card_static,
             floors,
@@ -842,6 +960,10 @@ impl GpAssets {
 
     pub fn banner(&self, kind: BannerKind) -> &BannerArt {
         &self.banners[kind as usize]
+    }
+
+    pub fn operator_cut_in(&self, operator_idx: usize) -> &OperatorCutIn {
+        &self.cut_ins[operator_idx.min(self.cut_ins.len() - 1)]
     }
 
     /// Validated ROM bytes (for optional M4A sound bank extraction by desktop hosts).

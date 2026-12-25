@@ -85,58 +85,49 @@ fn dump_samples(rom: &[u8], out_dir: &Path, bg_id: u8) {
         );
     };
 
-    // 1. Opening `BATTLE START!` banner with trailing echoes sliding into center.
-    for _ in 0..12 {
-        session.tick();
-    }
-    let s_enter = session.scene(&mut assets);
-    render_scene(&mut assets, &mut font, &s_enter, &mut frame);
-    save("01_battle_start_slide.png", &frame);
-
-    // 2. Opening `BATTLE START!` centered hold (clean full-height BG2).
-    for _ in 0..20 {
+    // 1. Opening `BATTLE START!` centered hold (clean full-height BG2).
+    for _ in 0..24 {
         session.tick();
     }
     let s_hold = session.scene(&mut assets);
     render_scene(&mut assets, &mut font, &s_hold, &mut frame);
-    save("02_battle_start_hold.png", &frame);
+    save("01_battle_start_hold.png", &frame);
 
-    // 3..5. Capture first Left-side card, first Right-side card, and first TURN START! banner.
-    let mut got_left = false;
-    let mut got_right = false;
+    // 2. Turn 1 `PROGRAM DECK` dual route selection animation (all 3 path slots lit).
+    for _ in 0..90 {
+        session.tick();
+    }
+    let s_deck = session.scene(&mut assets);
+    render_scene(&mut assets, &mut font, &s_deck, &mut frame);
+    save("02_program_deck_select.png", &frame);
+
+    // 3..6. Capture Guard badge fly-in, native Row 19 Slot-In Entry + Operator Cut-In, and Turn Start!
+    let mut got_guard = false;
+    let mut got_cutin = false;
     let mut got_turn = false;
-    for _ in 0..1800 {
+    let mut pressed = false;
+    for _ in 0..3000 {
+        if !pressed && session.battle().can_press(Socket::R) {
+            pressed = session.press(Side::Left, Socket::R);
+        }
         session.tick();
         let sc = session.scene(&mut assets);
-        if !got_left
-            && matches!(
-                sc.portrait,
-                saito_gp_render::Portrait::Card {
-                    side: Side::Left,
-                    fx: saito_gp_render::CardFx::Normal,
-                    ..
-                }
-            )
-            && sc.text_reveal.is_none_or(|n| n >= 16)
+        if !got_guard
+            && sc
+                .fighters
+                .iter()
+                .any(|f| f.guard_fly_in.is_some_and(|t| (10..=26).contains(&t)))
         {
             render_scene(&mut assets, &mut font, &sc, &mut frame);
-            save("03_left_card_red_ink.png", &frame);
-            got_left = true;
+            save("03_guard_fly_in.png", &frame);
+            got_guard = true;
         }
-        if !got_right
-            && matches!(
-                sc.portrait,
-                saito_gp_render::Portrait::Card {
-                    side: Side::Right,
-                    fx: saito_gp_render::CardFx::Normal,
-                    ..
-                }
-            )
-            && sc.text_reveal.is_none_or(|n| n >= 16)
+        if !got_cutin
+            && sc.cut_in.is_some_and(|c| c.elapsed >= 18)
         {
             render_scene(&mut assets, &mut font, &sc, &mut frame);
-            save("04_right_card_blue_ink.png", &frame);
-            got_right = true;
+            save("04_operator_cut_in.png", &frame);
+            got_cutin = true;
         }
         if !got_turn
             && sc.banner.is_some_and(|b| {
@@ -147,7 +138,7 @@ fn dump_samples(rom: &[u8], out_dir: &Path, bg_id: u8) {
             save("05_turn_start_banner.png", &frame);
             got_turn = true;
         }
-        if got_left && got_right && got_turn {
+        if got_guard && got_cutin && got_turn {
             break;
         }
     }
@@ -177,7 +168,7 @@ fn dump_samples(rom: &[u8], out_dir: &Path, bg_id: u8) {
         }
     }
 
-    println!("Wrote Phase 1 verification PNG frames to {}", out_dir.display());
+    println!("Wrote Phase 2 verification PNG frames to {}", out_dir.display());
 }
 
 slint::slint! {
