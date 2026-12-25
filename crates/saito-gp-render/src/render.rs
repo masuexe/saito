@@ -100,6 +100,29 @@ pub struct CutInOverlay {
     pub duration: u32,
 }
 
+/// Kind of floating battle impact popup over a Navi.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum PopupKind {
+    /// Numeric damage drawn with authentic ROM `8x8` white-outlined bitmap digits (`0x434A40`).
+    Damage(u16),
+    /// Numeric HP recovery drawn with green-tinted ROM `8x8` bitmap digits.
+    Heal(u16),
+    /// Outlined status word (`MISS`, `GUARD`).
+    Badge(&'static str),
+}
+
+/// One active floating damage/heal/status popup with independent parabolic bounce timing.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct DamagePopup {
+    pub kind: PopupKind,
+    /// Elapsed 60Hz frames since this popup spawned (`0..42`).
+    pub elapsed: u32,
+    /// Horizontal stagger offset (for multi-hit bursts).
+    pub offset_x: i32,
+    /// Vertical stagger offset (for multi-hit bursts).
+    pub offset_y: i32,
+}
+
 /// Visual state for one fighter on the 240x160 arena.
 #[derive(Clone, Debug)]
 pub struct FighterView {
@@ -124,8 +147,8 @@ pub struct FighterView {
     pub guard_fly_in: Option<u32>,
     /// Paralyzed electric flicker.
     pub paralyzed: bool,
-    /// Optional floating popup text (`-50`, `+50`, `MISS`, `GUARD`).
-    pub popup: Option<(String, [u8; 4], i32)>,
+    /// Active floating damage/heal/status popups (multiple allowed for staggered multi-hit bursts).
+    pub popups: Vec<DamagePopup>,
 }
 
 /// Complete immutable snapshot needed to render one `240x160` Battle Chip GP frame.
@@ -135,6 +158,9 @@ pub struct RenderScene {
     pub bg_id: u8,
     pub stage: u8,
     pub turn: u8,
+    /// Arena impact screen-shake offset in GBA pixels (applied to BG2, stage floor, and Navis; HUD stays steady).
+    pub shake_x: i32,
+    pub shake_y: i32,
     pub fighters: [FighterView; 2],
     pub gauges: [u8; 2],
     /// Native row-19 `[R]/[L] スロットインエントリー!!` / `SLOT IN!` strip per side when queued or firing.
@@ -402,19 +428,19 @@ pub fn render_scene(
     scene: &RenderScene,
     frame: &mut Frame,
 ) {
-    // 1. Layer 0: Full-height scrolling animated BG2 (`y = 0..152`, visible below floor when dialog hides).
-    draw_background(assets, scene.bg_id, scene.tick, frame);
+    // 1. Layer 0: Full-height scrolling animated BG2 (`y = 0..152`, with subtle impact shake).
+    draw_background(assets, scene.bg_id, scene.tick, scene.shake_x, scene.shake_y, frame);
 
-    // 2. Layer 1: Dynamic 240x32 battle stage floor (`y = 64..96`, fields 0..6).
+    // 2. Layer 1: Dynamic 240x32 battle stage floor (`y = 64..96`, fields 0..6, edge-extended on shake).
     let stage = usize::from(scene.stage.min(6));
-    frame.blit_rgba(&assets.floors[stage].rgba, 240, 32, 0, 64, false, false, false);
+    draw_stage_floor(&assets.floors[stage].rgba, scene.shake_x, scene.shake_y, frame);
 
     // 3. Layer 2: Unclipped Left & Right Navis at authentic GBA anchors `(60, 80)` & `(180, 80)`.
     for side in [Side::Left, Side::Right] {
         let i = side as usize;
         let f = &scene.fighters[i];
-        let anchor_x = if side == Side::Left { 60 } else { 180 } + f.offset_x;
-        let anchor_y = 80;
+        let anchor_x = if side == Side::Left { 60 } else { 180 } + f.offset_x + scene.shake_x;
+        let anchor_y = 80 + scene.shake_y;
         let hflip = side == Side::Right;
 
         // Draw Navi OBJ sprite unclipped directly onto the 240x160 arena.
@@ -447,18 +473,9 @@ pub fn render_scene(
             draw_guard_badge(assets, frame, side, chip_id, f.guard_fly_in);
         }
 
-        // Floating damage/heal/status popup above the fighter.
-        if let Some((text, color, lift)) = &f.popup {
-            font.draw_popup(
-                &mut frame.rgba,
-                WIDTH,
-                HEIGHT,
-                anchor_x,
-                (30 - lift).max(16),
-                *color,
-                [16, 16, 24, 255],
-                text,
-            );
+        // Authentic ROM `8x8` bouncy floating damage digits & status popups over struck Navi.
+        for popup in &f.popups {
+            draw_damage_popup(assets, font, anchor_x, *popup, frame);
         }
     }
 
@@ -525,7 +542,109 @@ fn draw_slot_orb(frame: &mut Frame, dst_x: i32, dst_y: i32, bright: bool) {
     }
 }
 
-fn draw_background(assets: &mut GpAssets, bg_id: u8, tick: u64, frame: &mut Frame) {
+fn draw_damage_popup(
+    assets: &GpAssets,
+    font: &mut PixelFont,
+    anchor_x: i32,
+    popup: DamagePopup,
+    frame: &mut Frame,
+) {
+    if popup.elapsed >= 42 {
+        return;
+    }
+    match popup.kind {
+        PopupKind::Damage(amount) | PopupKind::Heal(amount) => {
+            let pal = if matches!(popup.kind, PopupKind::Heal(_)) {
+                &assets.damage_digits.pal_heal
+            } else {
+                &assets.damage_digits.pal_damage
+            };
+            let text = amount.to_string();
+            let count = text.len() as i32;
+            let pitch = 7i32;
+            let total_w = (count - 1) * pitch + 8;
+            let start_x = anchor_x + popup.offset_x - total_w / 2;
+            // Authentic GBA vertical anchor right over the Navi's torso/feet (`y = 66`),
+            // with per-digit 2-frame staggered parabolic hop (`sheet_big_hit.png` row 6).
+            let base_y = 66 + popup.offset_y;
+
+            for (idx, ch) in text.bytes().enumerate() {
+                let d = usize::from(ch.saturating_sub(b'0')).min(9);
+                let stagger = (idx as u32) * 2;
+                if popup.elapsed < stagger {
+                    continue;
+                }
+                let dt = popup.elapsed - stagger;
+                let hop = if dt < 14 {
+                    // Parabolic arc peaking at -10px at dt=6, landing cleanly at 0.
+                    let x = dt as i32 - 6;
+                    -(10 - (x * x * 10) / 36).max(0)
+                } else if dt < 20 {
+                    // Subtle secondary 3px rebound bounce.
+                    let x = dt as i32 - 17;
+                    -(3 - (x * x * 3) / 9).max(0)
+                } else {
+                    0
+                };
+                frame.draw_tile(
+                    &assets.damage_digits.digits[d],
+                    pal,
+                    start_x + idx as i32 * pitch,
+                    base_y + hop,
+                    false,
+                    false,
+                );
+            }
+        }
+        PopupKind::Badge(word) => {
+            let lift = (popup.elapsed as i32 / 3).min(10);
+            let color = if word == "GUARD" {
+                [120, 228, 255, 255]
+            } else {
+                [235, 235, 255, 255]
+            };
+            font.draw_popup(
+                &mut frame.rgba,
+                WIDTH,
+                HEIGHT,
+                anchor_x + popup.offset_x,
+                (44 + popup.offset_y - lift).max(18),
+                color,
+                [16, 16, 24, 255],
+                word,
+            );
+        }
+    }
+}
+
+fn draw_stage_floor(src: &[u8], shake_x: i32, shake_y: i32, frame: &mut Frame) {
+    for y in 0..32usize {
+        let py = 64 + y as i32 + shake_y;
+        if !(0..HEIGHT as i32).contains(&py) {
+            continue;
+        }
+        let row_src = y * WIDTH;
+        for px in 0..WIDTH as i32 {
+            // Clamp-extend outer columns during horizontal shake so BG2 never peeks at edges.
+            let sx = (px - shake_x).clamp(0, WIDTH as i32 - 1) as usize;
+            let si = (row_src + sx) * 4;
+            let a = src[si + 3];
+            if a == 0 {
+                continue;
+            }
+            frame.put_pixel(px, py, [src[si], src[si + 1], src[si + 2], a]);
+        }
+    }
+}
+
+fn draw_background(
+    assets: &mut GpAssets,
+    bg_id: u8,
+    tick: u64,
+    shake_x: i32,
+    shake_y: i32,
+    frame: &mut Frame,
+) {
     if let Some(bg) = assets.background(bg_id) {
         let frame_idx = if bg.frames.len() > 1 {
             ((tick / u64::from(bg.delay.max(1))) as usize) % bg.frames.len()
@@ -535,8 +654,10 @@ fn draw_background(assets: &mut GpAssets, bg_id: u8, tick: u64, frame: &mut Fram
         let src = &bg.frames[frame_idx];
         let bw = bg.width as i32;
         let bh = bg.height as i32;
-        let ox = ((tick as i64 * i64::from(bg.scroll_x)) >> 4).rem_euclid(i64::from(bw)) as i32;
-        let oy = ((tick as i64 * i64::from(bg.scroll_y)) >> 4).rem_euclid(i64::from(bh)) as i32;
+        let ox = (((tick as i64 * i64::from(bg.scroll_x)) >> 4) - i64::from(shake_x))
+            .rem_euclid(i64::from(bw)) as i32;
+        let oy = (((tick as i64 * i64::from(bg.scroll_y)) >> 4) - i64::from(shake_y))
+            .rem_euclid(i64::from(bh)) as i32;
         for y in 0..152i32 {
             let sy = (y + oy).rem_euclid(bh) as usize;
             let row_src = sy * bg.width;
