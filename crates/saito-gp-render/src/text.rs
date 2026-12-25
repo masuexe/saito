@@ -85,9 +85,10 @@ impl PixelFont {
     }
 
     /// Draw wrapped crisp 12px pixel text inside `[x0..x0+max_w, y0..y0+max_h]`
-    /// onto a `240x160` RGBA8 framebuffer.
+    /// onto a `240x160` RGBA8 framebuffer. Supports `\x01` / `\x02` inline color
+    /// toggles (`highlight` for Navi/Chip names, `color` for normal text).
     #[allow(clippy::too_many_arguments)]
-    pub fn draw_wrapped(
+    pub fn draw_wrapped_styled(
         &mut self,
         rgba: &mut [u8],
         frame_w: usize,
@@ -97,14 +98,24 @@ impl PixelFont {
         max_w: i32,
         max_h: i32,
         color: [u8; 4],
+        highlight: [u8; 4],
         text: &str,
     ) {
         let line_h = 15;
         let baseline_offset = 11;
         let mut pen_x = x0;
         let mut pen_y = y0;
+        let mut cur_color = color;
 
         for ch in text.chars() {
+            if ch == '\x01' {
+                cur_color = highlight;
+                continue;
+            }
+            if ch == '\x02' {
+                cur_color = color;
+                continue;
+            }
             if ch == '\n' {
                 pen_x = x0;
                 pen_y += line_h;
@@ -138,11 +149,30 @@ impl PixelFont {
                         continue;
                     }
                     let di = (dy as usize * frame_w + dx as usize) * 4;
-                    rgba[di..di + 4].copy_from_slice(&color);
+                    rgba[di..di + 4].copy_from_slice(&cur_color);
                 }
             }
             pen_x += g.advance;
         }
+    }
+
+    /// Draw wrapped crisp 12px pixel text in a single color.
+    #[allow(clippy::too_many_arguments)]
+    pub fn draw_wrapped(
+        &mut self,
+        rgba: &mut [u8],
+        frame_w: usize,
+        frame_h: usize,
+        x0: i32,
+        y0: i32,
+        max_w: i32,
+        max_h: i32,
+        color: [u8; 4],
+        text: &str,
+    ) {
+        self.draw_wrapped_styled(
+            rgba, frame_w, frame_h, x0, y0, max_w, max_h, color, color, text,
+        );
     }
 
     /// Draw a centered small outlined pixel popup string (e.g. `-50`, `+50`, `MISS`, `GUARD`).

@@ -101,7 +101,8 @@ impl TopHudAssets {
 }
 
 /// Bottom dialogue box 9-slice border (with authentic side tabs), 2x2 animated
-/// green prompt arrow, and Mr. Prog 40x48 portrait.
+/// green prompt arrow, 24-tick Chip HP bar, GUARD badge frame + text, and
+/// Mr. Prog 40x48 portrait.
 #[derive(Clone)]
 pub struct DialogAssets {
     pub tl: Tile4,
@@ -118,7 +119,15 @@ pub struct DialogAssets {
     /// 2x2 green downward prompt arrow frames A & B (`cols 28..29, rows 17..18`).
     pub arrow_a: [Tile4; 4],
     pub arrow_b: [Tile4; 4],
+    /// Authentic 7-tile Chip HP bar under 64x56 card (`0x30E420`: `[`, 0..4 green ticks, `]`).
+    pub chip_hp_bar: [Tile4; 7],
+    /// Authentic metallic `GUARD` badge (`32x16` top, `24x8` bottom, `24x8` `GUARD` label).
+    pub guard_top: [Tile4; 8],
+    pub guard_bot: [Tile4; 3],
+    pub guard_label: [Tile4; 3],
     pub box_pal: Palette16,
+    /// `BG_PAL[14]` color 3 (`0x58A5` = `#2929B5` blue highlight ink for Navi/Chip names).
+    pub name_ink: Rgba,
     /// Authentic 40x48 Mr. Prog portrait (28 tiles; bottom-right 2 cells reuse tile 4).
     pub prog_tiles: Vec<Tile4>,
     pub prog_pal: Palette16,
@@ -126,10 +135,43 @@ pub struct DialogAssets {
 
 impl DialogAssets {
     pub fn read(rom: &[u8], region: Region) -> Option<Self> {
-        let (box_pal_off, prog_tiles_off, prog_pal_off) = match region {
-            Region::Japan => (0x5c664, 0x3b8104, 0x7d558),
-            Region::Us => (0x5c95c, 0x3a7b24, 0x7e168),
+        let (box_pal_off, name_pal_off, prog_tiles_off, prog_pal_off, guard_off) = match region {
+            Region::Japan => (0x5c664, 0x5c6c4, 0x3b8104, 0x7d558, 0x434c1c),
+            Region::Us => (0x5c95c, 0x5c9bc, 0x3a7b24, 0x7e168, 0x4235a4),
         };
+        let chip_hp_bar = [
+            read_tile(rom, 0x30e420)?,
+            read_tile(rom, 0x30e440)?,
+            read_tile(rom, 0x30e460)?,
+            read_tile(rom, 0x30e480)?,
+            read_tile(rom, 0x30e4a0)?,
+            read_tile(rom, 0x30e4c0)?,
+            read_tile(rom, 0x30e4e0)?,
+        ];
+        // 2D OBJ layout at guard_off (stride 6 tiles per row in this bank):
+        // row 0: [0..4] top half of 32x16 frame; row 1: [6..10] bottom half of 32x16 frame
+        // row 2: [12..15] 24x8 bottom bevel; row 3: [18..21] 24x8 "GUARD" label.
+        let guard_top = [
+            read_tile(rom, guard_off)?,
+            read_tile(rom, guard_off + 32)?,
+            read_tile(rom, guard_off + 2 * 32)?,
+            read_tile(rom, guard_off + 3 * 32)?,
+            read_tile(rom, guard_off + 6 * 32)?,
+            read_tile(rom, guard_off + 7 * 32)?,
+            read_tile(rom, guard_off + 8 * 32)?,
+            read_tile(rom, guard_off + 9 * 32)?,
+        ];
+        let guard_bot = [
+            read_tile(rom, guard_off + 12 * 32)?,
+            read_tile(rom, guard_off + 13 * 32)?,
+            read_tile(rom, guard_off + 14 * 32)?,
+        ];
+        let guard_label = [
+            read_tile(rom, guard_off + 18 * 32)?,
+            read_tile(rom, guard_off + 19 * 32)?,
+            read_tile(rom, guard_off + 20 * 32)?,
+        ];
+        let name_pal = decode_palette(rom, name_pal_off)?;
         Some(Self {
             tl: read_tile(rom, 0x30c8c0)?,
             top: read_tile(rom, 0x30c8e0)?,
@@ -161,7 +203,12 @@ impl DialogAssets {
                 read_tile(rom, 0x30e7e0)?,
                 read_tile(rom, 0x30e800)?,
             ],
+            chip_hp_bar,
+            guard_top,
+            guard_bot,
+            guard_label,
             box_pal: decode_palette(rom, box_pal_off)?,
+            name_ink: name_pal[3],
             prog_tiles: read_tiles(rom, prog_tiles_off, 28)?,
             prog_pal: decode_palette(rom, prog_pal_off)?,
         })
@@ -588,6 +635,50 @@ impl CardArt {
     }
 }
 
+/// 16x16 chip/Navi icon decoded directly from ROM (used inside the `GUARD` badge).
+#[derive(Clone)]
+pub struct ChipIcon {
+    pub rgba: Vec<u8>,
+}
+
+impl ChipIcon {
+    pub fn read(rom: &[u8], region: Region, id: u8) -> Option<Self> {
+        let (map_ptr, sheet_ptr) = match region {
+            Region::Japan => (0x1ca764, 0x1cb3b8),
+            Region::Us => (0x170edc, 0x1720bc),
+        };
+        let map_base = rom_ptr(rom, map_ptr)?;
+        let map = rom.get(map_base + usize::from(id) * 8..map_base + usize::from(id) * 8 + 8)?;
+        let start = rom_ptr(rom, sheet_ptr)?;
+        let pal_off = start.checked_sub(160)?;
+        let pal_raw = rom.get(pal_off..pal_off + 32)?;
+        let mut pal = [[0u8; 4]; 16];
+        for (i, slot) in pal.iter_mut().enumerate() {
+            let v = u16::from_le_bytes([pal_raw[i * 2], pal_raw[i * 2 + 1]]);
+            *slot = decode_rgb555(v, true);
+        }
+        let sheet = rom.get(start..)?;
+        let mut rgba = vec![0u8; 16 * 16 * 4];
+        for (idx, pair) in map.as_chunks::<2>().0.iter().enumerate() {
+            let tile_idx = usize::from(u16::from_le_bytes(*pair));
+            if tile_idx > 1023 {
+                return None;
+            }
+            let tile = sheet.get(tile_idx * 32..tile_idx * 32 + 32)?;
+            let tx = (idx % 2) * 8;
+            let ty = (idx / 2) * 8;
+            for y in 0..8 {
+                for x in 0..8 {
+                    let ci = usize::from((tile[y * 4 + x / 2] >> ((x % 2) * 4)) & 15);
+                    let di = ((ty + y) * 16 + (tx + x)) * 4;
+                    rgba[di..di + 4].copy_from_slice(&pal[ci]);
+                }
+            }
+        }
+        Some(Self { rgba })
+    }
+}
+
 /// Full cached ROM graphics bundle for rendering 240x160 Battle Chip GP frames.
 pub struct GpAssets {
     rom: Vec<u8>,
@@ -599,6 +690,7 @@ pub struct GpAssets {
     backgrounds: BTreeMap<u8, Option<BattleBg>>,
     navis: BTreeMap<usize, Option<NaviSprite>>,
     cards: BTreeMap<u8, Option<CardArt>>,
+    icons: BTreeMap<u8, Option<ChipIcon>>,
 }
 
 impl GpAssets {
@@ -626,6 +718,7 @@ impl GpAssets {
             backgrounds: BTreeMap::new(),
             navis: BTreeMap::new(),
             cards: BTreeMap::new(),
+            icons: BTreeMap::new(),
         })
     }
 
@@ -659,6 +752,15 @@ impl GpAssets {
         self.cards
             .entry(id)
             .or_insert_with(|| CardArt::read(rom, region, id))
+            .as_ref()
+    }
+
+    pub fn chip_icon(&mut self, id: u8) -> Option<&ChipIcon> {
+        let rom = &self.rom;
+        let region = self.region;
+        self.icons
+            .entry(id)
+            .or_insert_with(|| ChipIcon::read(rom, region, id))
             .as_ref()
     }
 }

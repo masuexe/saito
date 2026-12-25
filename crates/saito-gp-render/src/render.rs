@@ -28,11 +28,15 @@ pub enum HpTone {
     Red,
 }
 
-/// Portrait shown in the left 40x48 slot of the bottom cream dialogue box.
+/// Portrait or right-side 1:1 64x56 Chip card + 24-tick HP bar shown in the bottom box.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Portrait {
+    /// Full 30-column dialogue box with Mr. Prog 40x48 portrait on the left (`x = 8..48`).
     MrProg,
-    Card(u8),
+    /// Authentic GBA layout: 22-column dialogue box on the left (`x = 0..176`),
+    /// full 1:1 unscaled `64x56` chip/Navi card artwork on the right (`x = 176..240, y = 88..144`),
+    /// and the 24-tick green Chip HP bar directly beneath (`x = 176..240, y = 144..152`).
+    Card { chip_id: u8, hp: u16, max_hp: u16 },
 }
 
 /// Visual state for one fighter on the 240x160 arena.
@@ -73,6 +77,8 @@ pub struct RenderScene {
     pub portrait: Portrait,
     pub message: String,
     pub show_prompt_arrow: bool,
+    /// Whether an action is currently playing (turns center `>>>>` arrows red like GBA).
+    pub in_action: bool,
 }
 
 /// `240x160` RGBA8 framebuffer.
@@ -275,9 +281,10 @@ pub fn render_scene(
             );
         }
 
-        // Draw active barrier / aura / obstacle visual ring around the Navi.
+        // Draw authentic GBA metallic `GUARD` badge + 16x16 chip icon under the HP box
+        // whenever this fighter has an active defense/barrier/trap/counter chip.
         if let Some(chip_id) = f.defense_chip {
-            draw_defense_overlay(frame, anchor_x, anchor_y - 20, chip_id, scene.tick);
+            draw_guard_badge(assets, frame, side, chip_id);
         }
 
         // Floating damage/heal/status popup above the fighter.
@@ -333,27 +340,60 @@ fn draw_background(assets: &mut GpAssets, bg_id: u8, tick: u64, frame: &mut Fram
     }
 }
 
-fn draw_defense_overlay(frame: &mut Frame, cx: i32, cy: i32, chip_id: u8, tick: u64) {
-    // Distinct authentic color rings by defense class (Barrier=cyan, Aura=gold/elem, Stone=gray, Trap=magenta).
-    let color = match chip_id {
-        145 | 152 | 153 => [96, 224, 255, 160],    // Barrier / 100 / 200
-        154 => [255, 232, 96, 180],                // LifeAura
-        146 | 148 => [80, 176, 255, 170],          // AquaAura
-        147 | 150 => [96, 232, 112, 170],          // WoodAura
-        149 => [255, 112, 64, 170],                // HeatAura
-        151 => [255, 224, 72, 170],                // ElecAura
-        135..=139 => [216, 232, 255, 110],         // Invis / DropDown / PopUp
-        140 | 129 => [184, 184, 196, 190],         // StoneBody / RockCube
-        _ => [240, 128, 255, 155],                 // Prism / Balloons / Counter / Trap
-    };
-    let rx = 20 + ((tick / 10) % 2) as i32;
-    let ry = 23 + ((tick / 10) % 2) as i32;
-    for deg in 0..36 {
-        let ang = (deg as f32) * std::f32::consts::TAU / 36.0;
-        let px = cx + (ang.cos() * rx as f32).round() as i32;
-        let py = cy + (ang.sin() * ry as f32).round() as i32;
-        frame.put_pixel(px, py, color);
-        frame.put_pixel(px + 1, py, [color[0], color[1], color[2], color[3] / 2]);
+fn draw_guard_badge(assets: &mut GpAssets, frame: &mut Frame, side: Side, chip_id: u8) {
+    let pal = assets.dialog.box_pal;
+    let top = assets.dialog.guard_top;
+    let bot = assets.dialog.guard_bot;
+    let label = assets.dialog.guard_label;
+
+    if side == Side::Left {
+        // Authentic GBA OAM positions: top 32x16 at (0, 19), bottom 24x8 at (0, 35),
+        // "GUARD" 24x8 at (0, 41), 16x16 chip icon at (3, 22).
+        for row in 0..2usize {
+            for col in 0..4usize {
+                frame.draw_tile(
+                    &top[row * 4 + col],
+                    &pal,
+                    col as i32 * 8,
+                    19 + row as i32 * 8,
+                    false,
+                    false,
+                );
+            }
+        }
+        for (col, tile) in bot.iter().enumerate() {
+            frame.draw_tile(tile, &pal, col as i32 * 8, 35, false, false);
+        }
+        for (col, tile) in label.iter().enumerate() {
+            frame.draw_tile(tile, &pal, col as i32 * 8, 41, false, false);
+        }
+        if let Some(icon) = assets.chip_icon(chip_id) {
+            frame.blit_rgba(&icon.rgba, 16, 16, 3, 22, false, false, false);
+        }
+    } else {
+        // Right side mirrors the metallic frame onto the right edge (`x = 208..240`),
+        // keeping `GUARD` text and the 16x16 icon unflipped for legibility!
+        for row in 0..2usize {
+            for col in 0..4usize {
+                frame.draw_tile(
+                    &top[row * 4 + (3 - col)],
+                    &pal,
+                    208 + col as i32 * 8,
+                    19 + row as i32 * 8,
+                    true,
+                    false,
+                );
+            }
+        }
+        for (col, tile) in bot.iter().rev().enumerate() {
+            frame.draw_tile(tile, &pal, 216 + col as i32 * 8, 35, true, false);
+        }
+        for (col, tile) in label.iter().enumerate() {
+            frame.draw_tile(tile, &pal, 217 + col as i32 * 8, 41, false, false);
+        }
+        if let Some(icon) = assets.chip_icon(chip_id) {
+            frame.blit_rgba(&icon.rgba, 16, 16, 221, 22, false, false, false);
+        }
     }
 }
 
@@ -459,31 +499,44 @@ fn draw_dialog_box(
     scene: &RenderScene,
     frame: &mut Frame,
 ) {
-    // Interior cream background (`y = 92..148`, color 1 of `BG_PAL[11]` = `0x67DF`).
     let cream = assets.dialog.box_pal[1];
-    let ink = assets.dialog.box_pal[3]; // Authentic dark ink (`0x14A5` = #292929)
-    frame.fill_rect(4, 92, 232, 56, cream);
+    let ink = assets.dialog.box_pal[3];
+    let name_ink = assets.dialog.name_ink;
+
+    let box_cols: i32 = match scene.portrait {
+        Portrait::MrProg => 30,
+        Portrait::Card { .. } => 22,
+    };
+    let box_px = box_cols * 8;
+    frame.fill_rect(4, 92, box_px - 8, 56, cream);
 
     let d = &assets.dialog;
     let pal = &d.box_pal;
     // Top border (`row 11`, `y = 88`)
     frame.draw_tile(&d.tl, pal, 0, 88, false, false);
-    for col in 1..29 {
+    for col in 1..(box_cols - 1) {
         frame.draw_tile(&d.top, pal, col * 8, 88, false, false);
     }
-    frame.draw_tile(&d.tr, pal, 29 * 8, 88, false, false);
+    frame.draw_tile(&d.tr, pal, (box_cols - 1) * 8, 88, false, false);
     // Side borders (`rows 12..14` plain, `rows 15..17` authentic side tabs).
     for row in 12..15 {
         frame.draw_tile(&d.left, pal, 0, row * 8, false, false);
-        frame.draw_tile(&d.right, pal, 29 * 8, row * 8, false, false);
+        frame.draw_tile(&d.right, pal, (box_cols - 1) * 8, row * 8, false, false);
     }
     for (idx, row) in (15..18).enumerate() {
         frame.draw_tile(&d.left_tabs[idx], pal, 0, row * 8, false, false);
-        frame.draw_tile(&d.right_tabs[idx], pal, 29 * 8, row * 8, false, false);
+        frame.draw_tile(
+            &d.right_tabs[idx],
+            pal,
+            (box_cols - 1) * 8,
+            row * 8,
+            false,
+            false,
+        );
     }
     // Bottom border (`row 18`, `y = 144`)
     frame.draw_tile(&d.bl, pal, 0, 144, false, false);
-    for col in 1..28 {
+    for col in 1..(box_cols - 2) {
         frame.draw_tile(&d.bot, pal, col * 8, 144, false, false);
     }
     if scene.show_prompt_arrow {
@@ -492,61 +545,80 @@ fn draw_dialog_box(
         } else {
             &d.arrow_b
         };
-        frame.draw_tile(&arrow[0], pal, 28 * 8, 17 * 8, false, false);
-        frame.draw_tile(&arrow[1], pal, 29 * 8, 17 * 8, false, false);
-        frame.draw_tile(&arrow[2], pal, 28 * 8, 18 * 8, false, false);
-        frame.draw_tile(&arrow[3], pal, 29 * 8, 18 * 8, false, false);
+        let ax = (box_cols - 2) * 8;
+        frame.draw_tile(&arrow[0], pal, ax, 17 * 8, false, false);
+        frame.draw_tile(&arrow[1], pal, ax + 8, 17 * 8, false, false);
+        frame.draw_tile(&arrow[2], pal, ax, 18 * 8, false, false);
+        frame.draw_tile(&arrow[3], pal, ax + 8, 18 * 8, false, false);
     } else {
-        frame.draw_tile(&d.bot, pal, 28 * 8, 144, false, false);
-        frame.draw_tile(&d.br, pal, 29 * 8, 144, false, false);
+        frame.draw_tile(&d.bot, pal, (box_cols - 2) * 8, 144, false, false);
+        frame.draw_tile(&d.br, pal, (box_cols - 1) * 8, 144, false, false);
     }
 
-    // Left portrait / chip artwork box (`x = 8..48`, `y = 96..144`, 40x48 px).
     match scene.portrait {
         Portrait::MrProg => {
+            // Left 40x48 Mr. Prog portrait (`x = 8..48, y = 96..144`).
             let prog = &assets.dialog.prog_tiles;
             let ppal = &assets.dialog.prog_pal;
             for idx in 0..30 {
                 let cx = 8 + (idx % 5) as i32 * 8;
                 let cy = 96 + (idx / 5) as i32 * 8;
-                // Authentic GBA BG1 row 17 cols 4..5 reuse tile 4 (solid pink backdrop).
                 let tile_idx = if idx >= 28 { 4 } else { idx };
                 frame.draw_tile(&prog[tile_idx], ppal, cx, cy, false, false);
             }
+            font.draw_wrapped_styled(
+                &mut frame.rgba,
+                WIDTH,
+                HEIGHT,
+                60,
+                96,
+                172,
+                48,
+                ink,
+                name_ink,
+                &scene.message,
+            );
         }
-        Portrait::Card(chip_id) => {
-            // Draw framed 48x42 downsampled card art centered cleanly inside (6, 98)..(54, 140).
-            frame.fill_rect(6, 97, 50, 44, [40, 44, 62, 255]);
+        Portrait::Card {
+            chip_id,
+            hp,
+            max_hp,
+        } => {
+            // Dialogue text inside the 22-column box (`x = 8..168, y = 96..144`).
+            font.draw_wrapped_styled(
+                &mut frame.rgba,
+                WIDTH,
+                HEIGHT,
+                8,
+                96,
+                160,
+                48,
+                ink,
+                name_ink,
+                &scene.message,
+            );
+            // Full 1:1 unscaled 64x56 card artwork on the right (`x = 176..240, y = 88..144`).
+            frame.fill_rect(176, 88, 64, 56, [24, 26, 38, 255]);
             if let Some(card) = assets.card_art(chip_id) {
-                // Nearest 3/4 scale: 64x56 -> 48x42!
-                for dy in 0..42usize {
-                    let sy = dy * card.height / 42;
-                    for dx in 0..48usize {
-                        let sx = dx * card.width / 48;
-                        let si = (sy * card.width + sx) * 4;
-                        frame.put_pixel(
-                            7 + dx as i32,
-                            98 + dy as i32,
-                            [card.rgba[si], card.rgba[si + 1], card.rgba[si + 2], 255],
-                        );
-                    }
-                }
+                frame.blit_rgba(&card.rgba, card.width, card.height, 176, 88, false, false, false);
             }
+            // Authentic 24-tick green Chip HP bar directly beneath the card (`cols 22..30, y = 144`).
+            let bar = &assets.dialog.chip_hp_bar;
+            let bpal = &assets.dialog.box_pal;
+            frame.draw_tile(&bar[0], bpal, 22 * 8, 144, false, false);
+            let ticks: usize = if max_hp == 0 || hp == 0 {
+                0
+            } else {
+                let scaled = (u32::from(hp) * 24).div_ceil(u32::from(max_hp));
+                (scaled as usize).clamp(1, 24)
+            };
+            for col in 0..6usize {
+                let seg = ticks.saturating_sub(col * 4).min(4);
+                frame.draw_tile(&bar[1 + seg], bpal, (23 + col as i32) * 8, 144, false, false);
+            }
+            frame.draw_tile(&bar[6], bpal, 29 * 8, 144, false, false);
         }
     }
-
-    // Crisp 12px pixel dialogue text on the right side (`x = 60..232, y = 96..144`).
-    font.draw_wrapped(
-        &mut frame.rgba,
-        WIDTH,
-        HEIGHT,
-        60,
-        96,
-        172,
-        48,
-        ink,
-        &scene.message,
-    );
 }
 
 fn draw_gauge_bar(assets: &GpAssets, scene: &RenderScene, frame: &mut Frame) {
@@ -555,16 +627,30 @@ fn draw_gauge_bar(assets: &GpAssets, scene: &RenderScene, frame: &mut Frame) {
     // Solid black backing strip for row 19 (`y = 152..160`).
     frame.fill_rect(0, y, WIDTH as i32, 8, [0, 0, 0, 255]);
 
-    // Left outer cap (`col 0`) & Right outer cap (`col 29`, HFLIP).
+    // Authentic GBA bar palette: Yellow (`BG_PAL[4]`) at >= 60% or on Slot-In flash,
+    // Red (`BG_PAL[3]`) below 60%.
     let left_flash = matches!(scene.slot_in_flash, Some((Side::Left, _)))
         && (scene.tick / 4).is_multiple_of(2);
     let right_flash = matches!(scene.slot_in_flash, Some((Side::Right, _)))
         && (scene.tick / 4).is_multiple_of(2);
-    let left_bar_pal = if left_flash { &g.pal_yellow } else { &g.pal_red };
-    let right_bar_pal = if right_flash { &g.pal_yellow } else { &g.pal_red };
+    let left_bar_pal = if left_flash || scene.gauges[0] >= 60 {
+        &g.pal_yellow
+    } else {
+        &g.pal_red
+    };
+    let right_bar_pal = if right_flash || scene.gauges[1] >= 60 {
+        &g.pal_yellow
+    } else {
+        &g.pal_red
+    };
+    let arrow_pal = if scene.in_action {
+        &g.pal_red
+    } else {
+        &g.pal_green
+    };
 
-    frame.draw_tile(&g.outer_cap, &g.pal_green, 0, y, false, false);
-    frame.draw_tile(&g.outer_cap, &g.pal_green, 29 * 8, y, true, false);
+    frame.draw_tile(&g.outer_cap, arrow_pal, 0, y, false, false);
+    frame.draw_tile(&g.outer_cap, arrow_pal, 29 * 8, y, true, false);
 
     // Left bar (`cols 1..9`, 8 tiles = 64 px; 100% fills 64px cleanly).
     let left_px = (usize::from(scene.gauges[0].min(100)) * 64) / 100;
@@ -593,14 +679,14 @@ fn draw_gauge_bar(assets: &GpAssets, scene: &RenderScene, frame: &mut Frame) {
     }
     frame.draw_tile(&g.pct_sign, &g.pal_red, 12 * 8, y, false, false);
 
-    // Center animated green `>>>>` arrows (`cols 13..17`, `BG_PAL[5]`).
+    // Center animated `>>>>` arrows (`cols 13..17`: red during actions, green when ready).
     let arrows = if (scene.tick / 30).is_multiple_of(2) {
         &g.arrows_a
     } else {
         &g.arrows_b
     };
     for (i, tile) in arrows.iter().enumerate() {
-        frame.draw_tile(tile, &g.pal_green, (13 + i as i32) * 8, y, false, false);
+        frame.draw_tile(tile, arrow_pal, (13 + i as i32) * 8, y, false, false);
     }
 
     // Right percentage (`cols 17..21`: [hundred], tens, ones, `%[`).

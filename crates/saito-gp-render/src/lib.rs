@@ -43,14 +43,21 @@ mod tests {
                 .unwrap_or_else(|| panic!("{var}: failed to decode GpAssets"));
             assert_eq!(assets.top_hud.tiles.len(), 96);
             assert_eq!(assets.dialog.prog_tiles.len(), 28);
+            assert_eq!(assets.dialog.chip_hp_bar.len(), 7);
             assert_eq!(assets.floors.len(), 7);
             for bg_id in 0..57u8 {
                 let bg = assets.background(bg_id);
                 assert!(bg.is_some(), "{var}: failed to decode BG {bg_id}");
             }
+            for chip_id in 1..=190u8 {
+                let icon = assets.chip_icon(chip_id);
+                assert!(icon.is_some(), "{var}: failed to decode ChipIcon {chip_id}");
+            }
             for navi_id in 200..=248u8 {
                 let navi = assets.navi(navi_id);
                 assert!(navi.is_some(), "{var}: failed to decode Navi {navi_id}");
+                let icon = assets.chip_icon(navi_id);
+                assert!(icon.is_some(), "{var}: failed to decode Navi ChipIcon {navi_id}");
             }
         }
     }
