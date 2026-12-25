@@ -57,6 +57,8 @@ pub struct Menu {
     #[cfg(gp_editor)]
     gp_reel: Option<GpDemoReel>,
     #[cfg(gp_editor)]
+    gp_replays: Option<Vec<crate::gp_replay::GpReplayFile>>,
+    #[cfg(gp_editor)]
     gp_round: usize,
     /// Where the reel's replays come from: the game they are of, and its latest.
     source: Option<(String, crate::replays::Reel)>,
@@ -128,6 +130,7 @@ impl Screen for Menu {
         #[cfg(gp_editor)]
         {
             self.gp_reel = None;
+            self.gp_replays = None;
         }
         // (Shown again, it makes its reel as it arrives, whatever game was chosen meanwhile.)
         self.shown_game = None;
@@ -141,8 +144,9 @@ impl Screen for Menu {
             #[cfg(gp_editor)]
             "play" if shell.gp_section() => shell.gp_activate(),
             "play" => shell.go(ScreenId::Play),
-            // A confirm can arrive in the same input batch that hid this item.
-            "replays" if !shell.gp_section() => shell.go(ScreenId::Replays),
+            #[cfg(gp_editor)]
+            "replays" if shell.gp_section() => shell.gp_activate_screen(ScreenId::Replays),
+            "replays" => shell.go(ScreenId::Replays),
             "settings" => shell.go(ScreenId::Settings),
             "exit" => shell.quit(),
             _ => {}
@@ -250,11 +254,45 @@ impl Menu {
             Some(r) => r.session.finished().is_some() && r.end_hold >= 120,
         };
         if need_new {
+            if !still && self.gp_replays.is_none() {
+                let saved: Vec<crate::gp_replay::GpReplayFile> =
+                    crate::gp_replay::list_replays_in(&crate::paths::replays())
+                        .into_iter()
+                        .filter_map(|e| e.data.ok())
+                        .take(8)
+                        .collect();
+                self.gp_replays = Some(saved);
+            }
             let round = self.gp_round;
-            let seed = if still { 0xe2ea } else { (clock_seed() as u16) ^ (round as u16).wrapping_mul(0x9e37) };
-            let bg = DEMO_BGS[round % DEMO_BGS.len()];
-            let stage = if still { 0 } else { (round % 7) as u8 };
+            let saved_pick = self
+                .gp_replays
+                .as_ref()
+                .filter(|list| !list.is_empty())
+                .map(|list| list[round % list.len()].clone());
+
             let created = shell.gp_runtime_mut().and_then(|rt| {
+                if let Some(rep) = saved_pick {
+                    let inputs = rep.replay_inputs();
+                    if let Ok(sess) = saito_gp_render::GpSession::replay(
+                        rt.catalog.clone(),
+                        rep.decks,
+                        rep.seed,
+                        rep.stage,
+                        rep.bg_id,
+                        rep.pvp,
+                        lang,
+                        inputs,
+                    ) {
+                        return Some(sess);
+                    }
+                }
+                let seed = if still {
+                    0xe2ea
+                } else {
+                    (clock_seed() as u16) ^ (round as u16).wrapping_mul(0x9e37)
+                };
+                let bg = DEMO_BGS[round % DEMO_BGS.len()];
+                let stage = if still { 0 } else { (round % 7) as u8 };
                 let decks = crate::gp_runtime::demo_match_decks(&rt.catalog, round);
                 saito_gp_render::GpSession::new(rt.catalog.clone(), decks, seed, stage, bg, false, lang).ok()
             });
@@ -298,12 +336,14 @@ impl Menu {
                 if reel.session.finished().is_some() {
                     reel.end_hold = reel.end_hold.saturating_add(1);
                 } else {
-                    // Demo reel triggers occasional R/L Slot-In presses on Left so the viewer sees full gameplay.
-                    let b = reel.session.battle();
-                    if b.can_press(saito_gp_battle::Socket::R) {
-                        let _ = reel.session.press(saito_gp_battle::Side::Left, saito_gp_battle::Socket::R);
-                    } else if b.can_press(saito_gp_battle::Socket::L) {
-                        let _ = reel.session.press(saito_gp_battle::Side::Left, saito_gp_battle::Socket::L);
+                    // Demo reel triggers occasional R/L Slot-In presses on generated battles (replays play their own recorded script).
+                    if !reel.session.is_replay() {
+                        let b = reel.session.battle();
+                        if b.can_press(saito_gp_battle::Socket::R) {
+                            let _ = reel.session.press(saito_gp_battle::Side::Left, saito_gp_battle::Socket::R);
+                        } else if b.can_press(saito_gp_battle::Socket::L) {
+                            let _ = reel.session.press(saito_gp_battle::Side::Left, saito_gp_battle::Socket::L);
+                        }
                     }
                     reel.session.tick();
                     reel.session.take_cues();

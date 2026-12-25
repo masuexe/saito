@@ -589,11 +589,7 @@ impl Shell {
         let ui = self.ui();
         let view = ui.global::<saito_ui::Shell>();
         view.set_gp_section(self.gp_section());
-        if self.gp_section() {
-            if self.nav.focused().is_some_and(|key| key.id == "replays") {
-                self.nav.focus("play", 0);
-            }
-        } else if start_load {
+        if !self.gp_section() && start_load {
             self.games.prefer(id);
             self.load(id);
             self.preload_menu_bgm_game();

@@ -1243,14 +1243,10 @@ mod tests {
 
     #[cfg(gp_editor)]
     #[test]
-    fn gp_menu_skips_replays_and_the_source_picker_opens_the_section() {
-        let m = [
-            at("game", 1092.0, 14.0, 156.0, 36.0),
-            at("play", 32.0, 257.5, 416.0, 96.0),
-            at("settings", 32.0, 361.5, 416.0, 96.0),
-            at("exit", 32.0, 465.5, 416.0, 96.0),
-        ];
-        assert_eq!(from(&m, "play", Direction::Down).as_deref(), Some("settings"));
+    fn gp_menu_includes_replays_and_the_source_picker_opens_the_section() {
+        let m = menu();
+        assert_eq!(from(&m, "play", Direction::Down).as_deref(), Some("replays"));
+        assert_eq!(from(&m, "replays", Direction::Down).as_deref(), Some("settings"));
         assert_eq!(from(&m, "play", Direction::Right).as_deref(), Some("game"));
         let source = [
             at("source.choose", 516.0, 584.0, 120.0, 40.0),

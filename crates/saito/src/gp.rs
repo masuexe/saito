@@ -19,7 +19,8 @@ pub struct Host {
     runtime: Option<GpRuntime>,
     generation: u64,
     loading: bool,
-    enter_after_load: bool,
+    enter_after_load: Option<ScreenId>,
+    pending_prompt_target: Option<ScreenId>,
 }
 
 fn at_entry(shell: &Shell) -> bool {
@@ -70,7 +71,8 @@ impl Shell {
     }
 
     pub fn gp_cancel_open(&mut self) {
-        self.gp.enter_after_load = false;
+        self.gp.enter_after_load = None;
+        self.gp.pending_prompt_target = None;
         self.ui().global::<saito_ui::Shell>().set_gp_opening(false);
     }
 
@@ -94,20 +96,26 @@ impl Shell {
         let Some(path) = self.games.extra_gba_file(EXEGP).map(PathBuf::from) else {
             return;
         };
-        self.gp_load(path, false, false);
+        self.gp_load(path, false, None);
     }
 
-    /// Activate "Play" (`对战`) on the main menu while `EXEGP` is selected:
-    /// opens the in-window GP screen (or prompts for the GP ROM first).
+    /// Activate "Play" (`对战`) on the main menu while `EXEGP` is selected.
     pub fn gp_activate(&mut self) {
+        self.gp_activate_screen(ScreenId::Gp);
+    }
+
+    /// Enter `target` (`ScreenId::Gp` or `ScreenId::Replays`) on the main menu while `EXEGP` is selected,
+    /// loading the GP ROM runtime first or prompting the player to pick a GP ROM if not configured.
+    pub fn gp_activate_screen(&mut self, target: ScreenId) {
         if !at_entry(self) {
             return;
         }
         if self.gp_runtime_mut().is_some() {
-            self.go(ScreenId::Gp);
+            self.go(target);
         } else if let Some(path) = self.games.extra_gba_file(EXEGP) {
-            self.gp_load(path.to_owned(), false, true);
+            self.gp_load(path.to_owned(), false, Some(target));
         } else {
+            self.gp.pending_prompt_target = Some(target);
             prompt(
                 self,
                 self.settings.extra_gba_roms.contains_key(EXEGP.code)
@@ -120,17 +128,21 @@ impl Shell {
         if !at_entry(self) {
             return;
         }
+        let target = self.gp.pending_prompt_target.take().unwrap_or(ScreenId::Gp);
         match paths {
             [] => {}
-            [path] => self.gp_load(path.clone(), true, true),
-            _ => prompt(self, true),
+            [path] => self.gp_load(path.clone(), true, Some(target)),
+            _ => {
+                self.gp.pending_prompt_target = Some(target);
+                prompt(self, true);
+            }
         }
     }
 
-    fn gp_load(&mut self, path: PathBuf, picked: bool, enter: bool) {
+    fn gp_load(&mut self, path: PathBuf, picked: bool, enter: Option<ScreenId>) {
         if self.gp.loading {
-            if enter {
-                self.gp.enter_after_load = true;
+            if let Some(target) = enter {
+                self.gp.enter_after_load = Some(target);
                 self.ui().global::<saito_ui::Shell>().set_gp_opening(true);
             }
             return;
@@ -139,7 +151,7 @@ impl Shell {
         let generation = self.gp.generation;
         self.gp.loading = true;
         self.gp.enter_after_load = enter;
-        if enter {
+        if enter.is_some() {
             self.ui().global::<saito_ui::Shell>().set_gp_opening(true);
         }
         let started = saito_threads::spawn("GP runtime loader", move || {
@@ -151,13 +163,16 @@ impl Shell {
                     }
                     let shell = &mut app.shell;
                     shell.gp.loading = false;
-                    let should_enter = std::mem::take(&mut shell.gp.enter_after_load);
+                    let target = shell.gp.enter_after_load.take();
                     shell.ui().global::<saito_ui::Shell>().set_gp_opening(false);
                     let (runtime, bank) = match loaded {
                         Ok(loaded) => loaded,
                         Err(why) => {
                             crate::errors::log("reading GP image", &why);
-                            if should_enter && at_entry(shell) {
+                            if let Some(t) = target
+                                && at_entry(shell)
+                            {
+                                shell.gp.pending_prompt_target = Some(t);
                                 prompt(shell, true);
                             }
                             return;
@@ -170,8 +185,10 @@ impl Shell {
                     }
                     shell.gp.runtime = Some(runtime);
                     shell.sync_menu_bgm();
-                    if should_enter && at_entry(shell) {
-                        shell.go(ScreenId::Gp);
+                    if let Some(t) = target
+                        && at_entry(shell)
+                    {
+                        shell.go(t);
                         app.settle();
                     }
                 });
@@ -179,10 +196,10 @@ impl Shell {
         });
         if let Err(why) = started {
             self.gp.loading = false;
-            self.gp.enter_after_load = false;
+            self.gp.enter_after_load = None;
             self.ui().global::<saito_ui::Shell>().set_gp_opening(false);
             crate::errors::log("starting GP image reader", &why);
-            if enter {
+            if enter.is_some() {
                 self.fail(crate::errors::UserError::Other);
             }
         }

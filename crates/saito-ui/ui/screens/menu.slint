@@ -81,7 +81,7 @@ export component MenuScreen inherits Page {
     property <length> step: self.item + 8px;
     // The words (three in a phone's app, without EXIT), 8 apart, centered: on a desktop about as tall as the reel
     // beside them.
-    property <int> items: Theme.phone-app || Shell.gp-section ? 3 : 4;
+    property <int> items: Theme.phone-app ? 3 : 4;
     property <length> items-height: self.items * self.item + (self.items - 1) * 8px;
     property <length> items-top: Theme.phone ? self.reel-height + 12px : (self.body-height - self.items-height) / 2;
     property <length> reel-top: Theme.phone ? 0px : (self.body-height - self.reel-height) / 2;
@@ -104,7 +104,7 @@ export component MenuScreen inherits Page {
         }
     }
 
-    if !Shell.gp-section: Arrive {
+    Arrive {
         order: 1;
         MenuItem {
             x: 0;
@@ -120,7 +120,7 @@ export component MenuScreen inherits Page {
         order: 2;
         MenuItem {
             x: 0;
-            y: root.items-top + (Shell.gp-section ? 1 : 2) * root.step;
+            y: root.items-top + 2 * root.step;
             width: root.column;
             nav: "settings";
             text: I18n.upper(@tr("Settings"));

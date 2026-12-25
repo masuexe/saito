@@ -948,34 +948,34 @@ component DetailPanel inherits Rectangle {
         watch := Button {
             x: root.pad;
             y: root.beside ? root.row-1 : root.buttons-y;
-            width: root.beside ? root.inner - 2px - watch-more.width : self.natural-width;
+            width: root.beside ? (Shell.gp-section ? root.inner : root.inner - 2px - watch-more.width) : self.natural-width;
             height: root.beside ? 44px : 40px;
             visible: ReplaysView.tab == 0;
             nav: "watch";
             text: I18n.upper(@tr("Watch"));
             kind: ButtonKind.main;
-            square: true;
+            square: !Shell.gp-section;
             enabled: ReplaysView.tab == 0 && ReplaysView.playable;
         }
 
         watch-more := IconButton {
             x: watch.x + watch.width + 2px;
             y: watch.y;
-            visible: ReplaysView.tab == 0;
+            visible: ReplaysView.tab == 0 && !Shell.gp-section;
             nav: "watch-more";
             icon: Signs.arrow;
             main: true;
-            enabled: ReplaysView.tab == 0 && ReplaysView.playable;
+            enabled: ReplaysView.tab == 0 && ReplaysView.playable && !Shell.gp-section;
         }
 
         export := Button {
             x: root.beside ? root.pad : watch-more.x + watch-more.width + 12px;
             y: root.beside ? root.row-2 : root.buttons-y;
             width: root.beside ? root.inner : self.natural-width;
-            visible: ReplaysView.tab == 0;
+            visible: ReplaysView.tab == 0 && !Shell.gp-section;
             nav: "export";
             text: I18n.upper(@tr("verb" => "Export video"));
-            enabled: ReplaysView.tab == 0 && ReplaysView.playable;
+            enabled: ReplaysView.tab == 0 && ReplaysView.playable && !Shell.gp-section;
         }
 
         Button {
@@ -1141,33 +1141,33 @@ component DetailSheet inherits Rectangle {
             Button {
                 x: 16px;
                 y: root.actions-y;
-                width: root.inner - 42px;
+                width: Shell.gp-section ? root.inner : root.inner - 42px;
                 visible: root.local;
                 nav: "sheet.watch";
                 text: I18n.upper(@tr("Watch"));
                 kind: ButtonKind.main;
-                square: true;
+                square: !Shell.gp-section;
                 enabled: root.local && ReplaysView.playable;
             }
 
             IconButton {
                 x: 16px + root.inner - self.width;
                 y: root.actions-y;
-                visible: root.local;
+                visible: root.local && !Shell.gp-section;
                 nav: "sheet.watch-more";
                 icon: Signs.arrow;
                 main: true;
-                enabled: root.local && ReplaysView.playable;
+                enabled: root.local && ReplaysView.playable && !Shell.gp-section;
             }
 
             Button {
                 x: 16px;
                 y: root.actions-y + 48px;
                 width: root.inner;
-                visible: root.local;
+                visible: root.local && !Shell.gp-section;
                 nav: "sheet.export";
                 text: I18n.upper(@tr("verb" => "Export video"));
-                enabled: root.local && ReplaysView.playable;
+                enabled: root.local && ReplaysView.playable && !Shell.gp-section;
             }
 
             Button {
@@ -1303,7 +1303,9 @@ component ListPage inherits Page {
             headed: Theme.sideways;
             nav: "tab";
             // (The Queue tab only while the queue holds something.)
-            tabs: ReplaysView.queue.length > 0 ? [
+            tabs: Shell.gp-section ? [
+                { text: I18n.upper(@tr("Replays")), enabled: true, flagged: false },
+            ] : ReplaysView.queue.length > 0 ? [
                 { text: I18n.upper(@tr("Replays")), enabled: true, flagged: false },
                 { text: I18n.upper(@tr("Recent")), enabled: true, flagged: false },
                 { text: I18n.upper(@tr("Queue")), enabled: true, flagged: false },
