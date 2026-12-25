@@ -466,7 +466,6 @@ impl Turn {
             return Err(TurnError::Unexpected(self.status()));
         };
         let mut next = self.field_phase(self.hp())?;
-        next.clear_registered_sockets()?;
         next.live = Some(draw(&mut word));
         Ok(next)
     }
@@ -481,6 +480,7 @@ impl Turn {
             return Err(TurnError::Unexpected(self.status()));
         };
         let mut next = self.clone();
+        next.clear_registered_sockets()?;
         next.battle
             .apply(0, Input::NextTurn)
             .map_err(TurnError::Battle)?;

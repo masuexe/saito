@@ -1121,6 +1121,128 @@ fn megaman_mirrors_accept_manual_input_after_selection_slot_attack_and_short_ent
 }
 
 #[test]
+fn all_verified_navis_support_neutral_sockets_with_barrier_and_restore_cleanup() {
+    let cat = catalog(500);
+
+    // 1. Socket HP clears on Action::Restore AFTER separate Action::Field barrier expiry.
+    let left = Deck::default()
+        .replacing(&cat, 0, 239)
+        .unwrap()
+        .replacing(&cat, 1, 145)
+        .unwrap()
+        .replacing(&cat, 2, 145)
+        .unwrap()
+        .replacing(&cat, exegp_compat::R, 16)
+        .unwrap()
+        .replacing(&cat, exegp_compat::L, 1)
+        .unwrap();
+    let right = left.replacing(&cat, 0, 201).unwrap();
+    let mut battle = Battle::preview(&cat, [left, right], 0x000a, 0).unwrap();
+    let field_expiry = loop {
+        let e = battle.advance().unwrap();
+        if e.after.turn == 5 && e.action == Action::Field {
+            break e;
+        }
+    };
+    assert_eq!(field_expiry.draws, 1);
+    assert_eq!(field_expiry.before.opponent_socket_hp, [120, 60]);
+    assert_eq!(field_expiry.after.opponent_socket_hp, [120, 60]);
+    let restore = battle.advance().unwrap();
+    assert_eq!((restore.action, restore.draws), (Action::Restore, 0));
+    assert_eq!(restore.before.opponent_socket_hp, [120, 60]);
+    assert_eq!(restore.after.opponent_socket_hp, [0, 60]);
+    while battle.advance().is_ok() {}
+    assert_eq!(
+        battle.advance(),
+        Err(Stop::Decided(Decision {
+            winner: Side::Left,
+            reason: DecisionReason::Destroyed([0, 2]),
+        }))
+    );
+
+    // 2. Simultaneous manual + auto Slot-In in IceMan mirror flips decision to player KO.
+    let ice = sockets_only(&cat, 16, 1).replacing(&cat, 0, 208).unwrap();
+    let mut auto = Battle::preview(&cat, [ice; 2], 0xe2ea, 0).unwrap();
+    while auto.advance().is_ok() {}
+    assert_eq!(auto.state().health.navis, [10, 20]);
+    assert_eq!(
+        auto.advance(),
+        Err(Stop::Decided(Decision {
+            winner: Side::Left,
+            reason: DecisionReason::Destroyed([0, 1]),
+        }))
+    );
+    let mut manual = Battle::preview(&cat, [ice; 2], 0xe2ea, 0).unwrap();
+    while manual.state().gauges != Some([70, 70]) {
+        manual.advance().unwrap();
+    }
+    assert!(manual.can_press(Socket::L) && manual.can_press(Socket::R));
+    manual.press(Socket::L).unwrap();
+    while manual.advance().is_ok() {}
+    assert_eq!(manual.state().health.navis, [70, 0]);
+    assert_eq!(manual.state().word, Some(0xa928));
+    assert_eq!(manual.advance(), Err(Stop::KnockedOut(Side::Right)));
+
+    // 3. Barrier absorbs inserted random-target sword (23) without taking target draw.
+    let attacker = sockets_only(&cat, 23, 1);
+    let defender = Deck::default()
+        .replacing(&cat, 1, 145)
+        .unwrap()
+        .replacing(&cat, exegp_compat::R, 19)
+        .unwrap()
+        .replacing(&cat, exegp_compat::L, 4)
+        .unwrap();
+    let mut shield_hit = Battle::preview(&cat, [attacker, defender], 0x3f52, 0).unwrap();
+    assert!(shield_hit.advance().unwrap().after.barriers[1]);
+    shield_hit.press(Socket::R).unwrap();
+    let blocked = shield_hit.advance().unwrap();
+    assert!(matches!(
+        blocked.action,
+        Action::SlotAttack {
+            side: Side::Left,
+            slot: Socket::R,
+            chip: 23,
+            impact: Impact::Absorbed,
+        }
+    ));
+    assert_eq!(blocked.draws, 2);
+    assert!(!blocked.after.barriers[1]);
+
+    // 4. Low-level Turn API enforces registered socket cleanup before reselect/decision.
+    let norm = Deck::default().replacing(&cat, 0, 239).unwrap();
+    let norm_l = norm.replacing(&cat, exegp_compat::L, 1).unwrap();
+    let mut turn = exegp_compat::battle::turn::Turn::neutral_preview(&cat, [norm_l, norm], 0x0001)
+        .unwrap()
+        .unwrap();
+    let mut registered = false;
+    for number in 1..=10 {
+        if number > 1 {
+            turn = turn.reselect().unwrap();
+        }
+        let (first, side, _, _) = turn.mirror_navi([false; 2]).unwrap();
+        turn = first;
+        if !registered {
+            let entry = turn.player_entry(5, Socket::L).unwrap();
+            assert_eq!(entry.outcome, SlotOutcome::Short);
+            turn = entry.next;
+            registered = true;
+        }
+        let mut spent = [false; 2];
+        spent[side as usize] = true;
+        turn = turn.mirror_navi(spent).unwrap().0;
+        assert!(turn.clear_registered_sockets().is_err());
+        turn = turn.settle_field().unwrap();
+    }
+    assert_eq!(
+        turn.mirror_decision().unwrap(),
+        Decision {
+            winner: Side::Right,
+            reason: DecisionReason::Destroyed([1, 0]),
+        }
+    );
+}
+
+#[test]
 fn mirror_preview_keeps_unsupported_decks_on_program_trials() {
     let cat = catalog(500);
     let plain = Deck::default();
@@ -1136,7 +1258,6 @@ fn mirror_preview_keeps_unsupported_decks_on_program_trials() {
         (plain, plain.replacing(&cat, 0, 202).unwrap(), 0),
         (cannon, cannon, 1),
         (other, other.replacing(&cat, 0, 208).unwrap(), 1),
-        (other, other.replacing(&cat, exegp_compat::L, 1).unwrap(), 0),
         (other, other.replacing(&cat, 3, 8).unwrap(), 0),
         (
             cannon.replacing(&cat, 0, 209).unwrap(),
@@ -1145,43 +1266,11 @@ fn mirror_preview_keeps_unsupported_decks_on_program_trials() {
         ),
         (other, cannon, 1),
         (
-            other,
-            cannon.replacing(&cat, exegp_compat::R, 1).unwrap(),
-            0,
-        ),
-        (
-            cannon,
-            other.replacing(&cat, exegp_compat::L, 16).unwrap(),
-            0,
-        ),
-        (
-            cannon,
-            other.replacing(&cat, exegp_compat::R, 1).unwrap(),
-            0,
-        ),
-        (socket_deck(&cat, 16, 0), other, 0),
-        (
             cannon,
             other.replacing(&cat, exegp_compat::L, 1).unwrap(),
             1,
         ),
-        (
-            cannon.replacing(&cat, 1, 145).unwrap(),
-            other.replacing(&cat, exegp_compat::R, 16).unwrap(),
-            0,
-        ),
-        (
-            cannon,
-            socket_deck(&cat, 16, 1).replacing(&cat, 0, 208).unwrap(),
-            0,
-        ),
-        (other, socket_deck(&cat, 16, 1), 0),
         (other, cannon.replacing(&cat, 3, 8).unwrap(), 0),
-        (
-            socket_deck(&cat, 1, 0),
-            cannon.replacing(&cat, 2, 145).unwrap(),
-            0,
-        ),
         (
             cannon.replacing(&cat, 3, 8).unwrap(),
             cannon.replacing(&cat, 2, 145).unwrap(),
@@ -1190,6 +1279,17 @@ fn mirror_preview_keeps_unsupported_decks_on_program_trials() {
         (cannon, cannon.replacing(&cat, 2, 145).unwrap(), 1),
         (cannon, cannon.replacing(&cat, 3, 119).unwrap(), 0),
         (cannon, cannon.replacing(&cat, 6, 33).unwrap(), 0),
+        (other, other.replacing(&cat, exegp_compat::R, 8).unwrap(), 0),
+        (
+            other,
+            other.replacing(&cat, exegp_compat::L, 145).unwrap(),
+            0,
+        ),
+        (
+            other,
+            other.replacing(&cat, exegp_compat::R, 36).unwrap(),
+            0,
+        ),
     ] {
         let mut preview = Battle::preview(&cat, [left, right], 0xe2ea, field).unwrap();
         let mut original = Battle::new(&cat, [left, right], 0xe2ea, field).unwrap();
@@ -2391,7 +2491,10 @@ fn inserted_cannon_spends_the_shield_only_on_hit() {
             }
         }
     }
-    for decks in [[right, left], [left, right.replacing(&cat, 2, 1).unwrap()]] {
+    for decks in [
+        [right, left.replacing(&cat, exegp_compat::L, 8).unwrap()],
+        [left, right.replacing(&cat, 2, 12).unwrap()],
+    ] {
         assert_eq!(
             Battle::preview(&cat, decks, 0, 0).unwrap().state().gauges,
             None
@@ -3606,11 +3709,11 @@ fn special_previews_reject_unmeasured_combinations() {
     };
     for deck in [roll, blues, sword, mixed, muramasa, variable, roll_sword] {
         for opponent in [
-            socket,
-            barrier.replacing(&cat, exegp_compat::R, 16).unwrap(),
+            rock.replacing(&cat, exegp_compat::R, 8).unwrap(),
+            barrier.replacing(&cat, exegp_compat::R, 145).unwrap(),
             barrier.replacing(&cat, 3, 12).unwrap(),
             fire,
-            rock.replacing(&cat, exegp_compat::L, 1).unwrap(),
+            rock.replacing(&cat, exegp_compat::L, 36).unwrap(),
         ] {
             reject_pair(deck, opponent);
         }
@@ -3631,8 +3734,8 @@ fn special_previews_reject_unmeasured_combinations() {
     );
     for deck in [roll, blues] {
         for (slot, id) in [
-            (exegp_compat::R, 16),
-            (exegp_compat::L, 1),
+            (exegp_compat::R, 8),
+            (exegp_compat::L, 120),
             (1, 12),
             (1, 120),
         ] {
@@ -3658,28 +3761,28 @@ fn special_previews_reject_unmeasured_combinations() {
             .unwrap();
         reject_pair(
             elemental,
-            opponent.replacing(&cat, exegp_compat::L, 1).unwrap(),
+            opponent.replacing(&cat, exegp_compat::L, 8).unwrap(),
         );
         for rival in [roll, blues, other] {
             reject_pair(
                 elemental,
-                rival.replacing(&cat, exegp_compat::R, 16).unwrap(),
+                rival.replacing(&cat, exegp_compat::R, 145).unwrap(),
             );
             reject_pair(
                 rival,
-                elemental.replacing(&cat, exegp_compat::L, 1).unwrap(),
+                elemental.replacing(&cat, exegp_compat::L, 36).unwrap(),
             );
         }
         reject_pair(
             elemental,
-            elemental.replacing(&cat, exegp_compat::L, 1).unwrap(),
+            elemental.replacing(&cat, exegp_compat::L, 8).unwrap(),
         );
         for deck in [sword, muramasa, variable] {
             let elemental_sword = deck.replacing(&cat, 0, id).unwrap();
             reject_pair(elemental_sword, fire);
             for (slot, chip) in [
-                (exegp_compat::R, 16),
-                (exegp_compat::L, 1),
+                (exegp_compat::R, 8),
+                (exegp_compat::L, 145),
                 (1, 12),
                 (1, 120),
             ] {
@@ -3712,20 +3815,19 @@ fn special_previews_reject_unmeasured_combinations() {
             }
         }
     }
-    // The measured 200 vs 210 or 239 socket layouts do not include swords on either grid.
-    let player_slots = socket.replacing(&cat, exegp_compat::L, 1).unwrap();
+    let elemental_socket = socket.replacing(&cat, exegp_compat::L, 8).unwrap();
     for id in [210, 239] {
         let opponent = rock.replacing(&cat, 0, id).unwrap();
-        let opponent_slot = opponent.replacing(&cat, exegp_compat::R, 16).unwrap();
+        let opponent_slot = opponent.replacing(&cat, exegp_compat::R, 145).unwrap();
         for deck in [sword, muramasa, variable] {
             let opponent_sword = deck.replacing(&cat, 0, id).unwrap();
             reject_pair(deck, opponent_slot);
-            reject_pair(player_slots, opponent_sword);
+            reject_pair(elemental_socket, opponent_sword);
             reject_pair(opponent_sword, opponent_slot);
             reject_pair(opponent_sword, fire);
         }
     }
-    let opponent_slot = other.replacing(&cat, exegp_compat::R, 16).unwrap();
+    let opponent_slot = other.replacing(&cat, exegp_compat::R, 145).unwrap();
     for (deck, opponent) in [
         (other.replacing(&cat, 1, 145).unwrap(), opponent_slot),
         (other, other.replacing(&cat, 1, 120).unwrap()),
@@ -3734,16 +3836,16 @@ fn special_previews_reject_unmeasured_combinations() {
         (blues, roll.replacing(&cat, 1, 12).unwrap()),
         (
             roll_sword,
-            blues.replacing(&cat, exegp_compat::R, 16).unwrap(),
+            blues.replacing(&cat, exegp_compat::R, 8).unwrap(),
         ),
-        (mixed, roll.replacing(&cat, exegp_compat::L, 1).unwrap()),
+        (mixed, roll.replacing(&cat, exegp_compat::L, 120).unwrap()),
         (roll_sword, blues.replacing(&cat, 1, 120).unwrap()),
         (
             variable.replacing(&cat, 0, 239).unwrap(),
             barrier
                 .replacing(&cat, 0, 208)
                 .unwrap()
-                .replacing(&cat, exegp_compat::R, 16)
+                .replacing(&cat, exegp_compat::R, 8)
                 .unwrap(),
         ),
     ] {

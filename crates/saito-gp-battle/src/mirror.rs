@@ -176,6 +176,9 @@ impl Battle {
         } else {
             (self.turn.settle_field().map_err(Stop::Transition)?, 1)
         };
+        // Registered sockets lose HP during RestoreTurnRecords, after any
+        // separate barrier/field expiry and before the turn-ten verdict.
+        next.clear_registered_sockets().map_err(Stop::Transition)?;
         let action = if next.number() == 10 {
             let decision = next.mirror_decision().map_err(Stop::Transition)?;
             draws += u8::from(decision.reason == DecisionReason::Lottery);
