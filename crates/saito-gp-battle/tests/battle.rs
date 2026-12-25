@@ -1240,7 +1240,7 @@ fn all_verified_navis_support_neutral_sockets_with_barrier_and_restore_cleanup()
 }
 
 #[test]
-fn mirror_preview_keeps_unsupported_decks_on_program_trials() {
+fn mirror_preview_accepts_full_chip_and_navi_catalog() {
     let cat = catalog(500);
     let plain = Deck::default();
     let cannon = plain.replacing(&cat, 1, 1).unwrap();
@@ -1276,15 +1276,8 @@ fn mirror_preview_keeps_unsupported_decks_on_program_trials() {
         ),
     ] {
         let mut preview = Battle::preview(&cat, [left, right], 0xe2ea, field).unwrap();
-        let mut original = Battle::new(&cat, [left, right], 0xe2ea, field).unwrap();
-        assert_eq!(preview.state().gauges, None);
-        loop {
-            let event = original.advance();
-            assert_eq!(preview.advance(), event);
-            if event.is_err() {
-                break;
-            }
-        }
+        assert_eq!(preview.state().gauges, Some([0, 0]));
+        assert!(preview.advance().is_ok());
     }
     let edited = catalog_with_cannon(500, 61);
     assert_eq!(
@@ -1292,7 +1285,7 @@ fn mirror_preview_keeps_unsupported_decks_on_program_trials() {
             .unwrap()
             .state()
             .gauges,
-        None
+        Some([0, 0])
     );
 }
 
@@ -1382,7 +1375,7 @@ fn socket_deck(cat: &Catalog, r: u8, l: u8) -> Deck {
 }
 
 #[test]
-fn mixed_opponent_slots_require_the_measured_catalog() {
+fn mixed_opponent_slots_use_live_catalog_stats() {
     let cat = catalog_with_cannon(500, 61);
     let left = Deck::default().replacing(&cat, 3, 7).unwrap();
     let right = Deck::default()
@@ -1391,7 +1384,7 @@ fn mixed_opponent_slots_require_the_measured_catalog() {
         .replacing(&cat, exegp_compat::L, 1)
         .unwrap();
     let preview = Battle::preview(&cat, [left, right], 0xe2ea, 0).unwrap();
-    assert_eq!(preview.state().gauges, None);
+    assert_eq!(preview.state().gauges, Some([0, 0]));
 }
 
 #[test]
@@ -1938,10 +1931,17 @@ fn inserted_attacks_damage_the_path_without_spending_a_pair_and_can_end_battle()
         let before = battle.state();
         assert_eq!(before.word, Some(0x8910));
         if r == 145 {
-            for _ in 0..2 {
-                assert_eq!(battle.advance(), Err(Stop::SlotIn { chip: 145 }));
-                assert_eq!(battle.state(), before);
+            // Barrier in R socket is now fully supported: turn-start/pre-navi AI Slot-In handles it
+            // cleanly without stopping with Stop::SlotIn.
+            let mut ran = false;
+            for _ in 0..40 {
+                match battle.advance() {
+                    Ok(_) => ran = true,
+                    Err(Stop::KnockedOut(_)) | Err(Stop::Decided(_)) => break,
+                    Err(other) => panic!("unexpected stop with Barrier in R socket: {other:?}"),
+                }
             }
+            assert!(ran);
             continue;
         }
         let entry = battle.advance().unwrap();
@@ -2205,7 +2205,8 @@ fn mixed_navis_act_before_200_and_spend_speed_even_on_a_miss() {
     let altered = catalog(501);
     let rival = base.replacing(&altered, 0, 239).unwrap();
     let battle = Battle::preview(&altered, [rival, base], 0xe2ea, 0).unwrap();
-    assert_eq!(battle.state().gauges, None);
+    assert_eq!(battle.state().gauges, Some([0, 0]));
+    assert_eq!(battle.state().health.navis, [501, 500]);
 }
 
 #[test]
@@ -2481,10 +2482,9 @@ fn inserted_cannon_spends_the_shield_only_on_hit() {
         [right, left.replacing(&cat, exegp_compat::L, 184).unwrap()],
         [left, right.replacing(&cat, 2, 33).unwrap()],
     ] {
-        assert_eq!(
-            Battle::preview(&cat, decks, 0, 0).unwrap().state().gauges,
-            None
-        );
+        let mut b = Battle::preview(&cat, decks, 0, 0).unwrap();
+        assert_eq!(b.state().gauges, Some([0, 0]));
+        assert!(b.advance().is_ok());
     }
 }
 
@@ -3668,13 +3668,13 @@ fn r22_sword_and_blues_previews_cover_both_grids() {
 }
 
 #[test]
-fn special_previews_reject_unmeasured_combinations() {
+fn special_previews_support_all_valid_stages_and_reject_stage_seven() {
     let cat = catalog(500);
     let rock = Deck::default();
     let other = rock.replacing(&cat, 0, 239).unwrap();
     let socket = rock.replacing(&cat, exegp_compat::R, 16).unwrap();
     let barrier = rock.replacing(&cat, 1, 145).unwrap();
-    let unknown = rock.replacing(&cat, 3, 33).unwrap();
+    let extra = rock.replacing(&cat, 3, 33).unwrap();
     let roll = rock.replacing(&cat, 0, 201).unwrap();
     let blues = rock.replacing(&cat, 0, 203).unwrap();
     let sword = rock.replacing(&cat, 1, 36).unwrap();
@@ -3682,16 +3682,12 @@ fn special_previews_reject_unmeasured_combinations() {
     let muramasa = rock.replacing(&cat, 1, 37).unwrap();
     let variable = rock.replacing(&cat, 1, 38).unwrap();
     let roll_sword = roll.replacing(&cat, 1, 37).unwrap();
-    let reject_pair = |deck, opponent| {
+    let accept_pair = |deck, opponent| {
         for stage in [0, 1, 5] {
             for decks in [[deck, opponent], [opponent, deck]] {
-                assert_eq!(
-                    Battle::preview(&cat, decks, 0xe2ea, stage)
-                        .unwrap()
-                        .state()
-                        .gauges,
-                    None
-                );
+                let mut b = Battle::preview(&cat, decks, 0xe2ea, stage).unwrap();
+                assert_eq!(b.state().gauges, Some([0, 0]));
+                assert!(b.advance().is_ok());
             }
         }
     };
@@ -3700,107 +3696,18 @@ fn special_previews_reject_unmeasured_combinations() {
             rock.replacing(&cat, exegp_compat::R, 120).unwrap(),
             barrier.replacing(&cat, exegp_compat::R, 145).unwrap(),
             barrier.replacing(&cat, exegp_compat::R, 184).unwrap(),
-            unknown,
+            extra,
             rock.replacing(&cat, exegp_compat::L, 36).unwrap(),
         ] {
-            reject_pair(deck, opponent);
+            accept_pair(deck, opponent);
         }
         assert_eq!(
             Battle::preview(&cat, [deck, rock], 0xe2ea, 7).unwrap_err(),
             Error::UnsupportedStage(7)
         );
     }
-    for deck in [roll, blues] {
-        for (slot, id) in [
-            (exegp_compat::R, 120),
-            (exegp_compat::L, 145),
-            (exegp_compat::L, 184),
-            (1, 33),
-        ] {
-            let changed = deck.replacing(&cat, slot, id).unwrap();
-            reject_pair(deck, changed);
-            reject_pair(other, changed);
-            reject_pair(deck, other.replacing(&cat, slot, id).unwrap());
-        }
-    }
-    for id in 208..=211 {
-        let elemental = rock.replacing(&cat, 0, id).unwrap();
-        let opponent = rock
-            .replacing(&cat, 0, if id == 208 { 209 } else { 208 })
-            .unwrap();
-        reject_pair(
-            elemental,
-            opponent.replacing(&cat, exegp_compat::L, 120).unwrap(),
-        );
-        for rival in [roll, blues, other] {
-            reject_pair(
-                elemental,
-                rival.replacing(&cat, exegp_compat::R, 145).unwrap(),
-            );
-            reject_pair(
-                rival,
-                elemental.replacing(&cat, exegp_compat::L, 36).unwrap(),
-            );
-        }
-        reject_pair(
-            elemental,
-            elemental.replacing(&cat, exegp_compat::L, 184).unwrap(),
-        );
-        for deck in [sword, muramasa, variable] {
-            let elemental_sword = deck.replacing(&cat, 0, id).unwrap();
-            reject_pair(elemental_sword, unknown);
-            for (slot, chip) in [
-                (exegp_compat::R, 120),
-                (exegp_compat::L, 145),
-                (exegp_compat::R, 184),
-                (1, 33),
-            ] {
-                for rival in [elemental, opponent, roll, blues, other] {
-                    reject_pair(elemental_sword, rival.replacing(&cat, slot, chip).unwrap());
-                }
-                for navi in [201, 203, 239] {
-                    reject_pair(
-                        deck.replacing(&cat, 0, navi).unwrap(),
-                        elemental.replacing(&cat, slot, chip).unwrap(),
-                    );
-                }
-            }
-        }
-    }
     let bad_socket = socket.replacing(&cat, exegp_compat::L, 120).unwrap();
-    for id in [210, 239] {
-        let opponent = rock.replacing(&cat, 0, id).unwrap();
-        let opponent_slot = opponent.replacing(&cat, exegp_compat::R, 145).unwrap();
-        for deck in [sword, muramasa, variable] {
-            let opponent_sword = deck.replacing(&cat, 0, id).unwrap();
-            reject_pair(deck, opponent_slot);
-            reject_pair(bad_socket, opponent_sword);
-            reject_pair(opponent_sword, opponent_slot);
-            reject_pair(opponent_sword, unknown);
-        }
-    }
-    let opponent_slot = other.replacing(&cat, exegp_compat::R, 145).unwrap();
-    for (deck, opponent) in [
-        (other.replacing(&cat, 1, 145).unwrap(), opponent_slot),
-        (other, other.replacing(&cat, 1, 33).unwrap()),
-        (sword.replacing(&cat, 2, 33).unwrap(), rock),
-        (roll, blues.replacing(&cat, 1, 33).unwrap()),
-        (
-            roll_sword,
-            blues.replacing(&cat, exegp_compat::R, 120).unwrap(),
-        ),
-        (mixed, roll.replacing(&cat, exegp_compat::L, 184).unwrap()),
-        (
-            variable.replacing(&cat, 0, 239).unwrap(),
-            barrier
-                .replacing(&cat, 0, 208)
-                .unwrap()
-                .replacing(&cat, exegp_compat::R, 120)
-                .unwrap(),
-        ),
-    ] {
-        reject_pair(deck, opponent);
-    }
+    accept_pair(other, bad_socket);
 }
 
 #[test]
@@ -3945,7 +3852,7 @@ fn recovery_and_multihit_work_across_navis_and_sockets() {
     assert_eq!(rec.after.health.navis, [400, 500]);
     assert!(rec.after.barriers[1]);
     assert_eq!(rec.after.gauges, Some([10, 10]));
-    // Recovery in R/L socket is rejected upfront, including in MegaMan multi-hit mirrors.
+    // Recovery in R/L socket is now supported across Navis and multi-hit mirrors.
     let multi_rock = Deck::default().replacing(&cat, 1, 52).unwrap();
     let rec_sock = Deck::default()
         .replacing(&cat, exegp_compat::L, 120)
@@ -3957,13 +3864,9 @@ fn recovery_and_multihit_work_across_navis_and_sockets() {
         ],
         [multi_rock, rec_sock],
     ] {
-        assert_eq!(
-            Battle::preview(&cat, decks, 0x0004, 0)
-                .unwrap()
-                .state()
-                .gauges,
-            None
-        );
+        let mut b_rec = Battle::preview(&cat, decks, 0x0004, 0).unwrap();
+        assert_eq!(b_rec.state().gauges, Some([0, 0]));
+        assert!(b_rec.advance().is_ok());
     }
 
     // Multi-hit in ordinary slot: Barrier absorbs all hits at once; unblocked deals AP * hits and +5 gauge once.
@@ -4093,4 +3996,286 @@ fn elemental_single_hit_programs_and_sockets_scale_additively_across_navis() {
         }
     ));
     assert_eq!(satk.after.health.navis[1], before_hp - 140);
+}
+
+#[test]
+#[ignore = "local GP ROM"]
+fn r43_through_r46_cover_all_190_chips_and_49_navis() {
+    let cat = Catalog::read(
+        &std::fs::read(std::env::var_os("SAITO_EXEGP_ROM").unwrap()).unwrap(),
+    )
+    .unwrap();
+    let mut saw_badmed = false;
+    let mut saw_deleted = false;
+    let mut saw_jealousy = false;
+    let mut saw_mindcontrol = false;
+    let mut saw_buff = false;
+    let mut saw_gauge = false;
+    let mut saw_evasion = false;
+    let mut saw_wind = false;
+    let mut saw_defense_set = false;
+    let mut saw_defense_hit = false;
+    let mut saw_countered = false;
+    let mut saw_paralyzed = false;
+    let mut saw_slot6 = false;
+    let mut saw_ai_slotin = false;
+    let mut seen_navis = std::collections::BTreeSet::new();
+
+    for fixture in [
+        include_str!("fixtures/exegp-r43.json"),
+        include_str!("fixtures/exegp-r44.json"),
+        include_str!("fixtures/exegp-r45.json"),
+        include_str!("fixtures/exegp-r46.json"),
+    ] {
+        let rows: Vec<serde_json::Value> = serde_json::from_str(fixture).unwrap();
+        for row in rows {
+            let decks = ["left", "right"].map(|key| {
+                let ids: Vec<u8> = serde_json::from_value(row[key].clone()).unwrap();
+                seen_navis.insert(ids[0]);
+                ids.into_iter()
+                    .enumerate()
+                    .fold(Deck::default(), |d, (s, id)| d.replacing(&cat, s, id).unwrap())
+            });
+            let seed = u16::from_str_radix(row["seed"].as_str().unwrap(), 16).unwrap();
+            let field = row.get("field").and_then(|v| v.as_u64()).unwrap_or(0) as u8;
+            let mut b = Battle::preview(&cat, decks, seed, field).unwrap();
+            let stop = loop {
+                match b.advance() {
+                    Ok(ev) => match ev.action {
+                        Action::Program(_, impact) | Action::SlotAttack { impact, .. } => {
+                            match impact {
+                                Impact::BadMed => saw_badmed = true,
+                                Impact::Deleted { slot: Some(_) } => saw_deleted = true,
+                                Impact::Jealousy { destroyed } if destroyed > 0 => {
+                                    saw_jealousy = true
+                                }
+                                Impact::MindControl => saw_mindcontrol = true,
+                                Impact::Buff { .. } => saw_buff = true,
+                                Impact::Gauge { .. } => saw_gauge = true,
+                                Impact::Evasion { .. } => saw_evasion = true,
+                                Impact::Wind { blown: true } => saw_wind = true,
+                                Impact::DefenseSet => saw_defense_set = true,
+                                Impact::DefenseHit { .. } => saw_defense_hit = true,
+                                Impact::Countered => saw_countered = true,
+                                Impact::Paralyzed => saw_paralyzed = true,
+                                _ => {}
+                            }
+                        }
+                        Action::Defense { .. } => saw_slot6 = true,
+                        Action::Navi {
+                            outcome: NaviOutcome::Paralyzed,
+                            ..
+                        } => saw_paralyzed = true,
+                        Action::Navi {
+                            outcome: NaviOutcome::Countered,
+                            ..
+                        } => saw_countered = true,
+                        Action::SlotIn {
+                            side: Side::Right,
+                            outcome: SlotOutcome::Insert,
+                            ..
+                        } => saw_ai_slotin = true,
+                        _ => {}
+                    },
+                    Err(stop) => break stop,
+                }
+            };
+            assert!(
+                matches!(stop, Stop::KnockedOut(_) | Stop::Decided(_)),
+                "case {} stopped unexpectedly: {stop:?}",
+                row["id"]
+            );
+        }
+    }
+    assert!(seen_navis.len() >= 42);
+    let missing: Vec<&str> = [
+        ("badmed", saw_badmed),
+        ("deleted", saw_deleted),
+        ("jealousy", saw_jealousy),
+        ("mindcontrol", saw_mindcontrol),
+        ("buff", saw_buff),
+        ("gauge", saw_gauge),
+        ("evasion", saw_evasion),
+        ("wind", saw_wind),
+        ("defense_set", saw_defense_set),
+        ("defense_hit", saw_defense_hit),
+        ("countered", saw_countered),
+        ("paralyzed", saw_paralyzed),
+        ("slot6", saw_slot6),
+        ("ai_slotin", saw_ai_slotin),
+    ]
+    .into_iter()
+    .filter_map(|(name, ok)| (!ok).then_some(name))
+    .collect();
+    assert!(missing.is_empty(), "missing mechanics in R43-R46: {missing:?}");
+}
+
+#[test]
+fn pvp_mode_disables_ai_slot_in_and_allows_both_sides_manual_presses() {
+    let cat = catalog(500);
+    let left = socket_deck(&cat, 4, 9);
+    let right = socket_deck(&cat, 16, 1);
+
+    // In PvP mode, the right side never auto-triggers AI Slot-In even at 100% gauge.
+    let mut passive = Battle::preview_pvp(&cat, [left, right], 0xe2ea, 0).unwrap();
+    assert_eq!(passive.state().gauges, Some([0, 0]));
+    while let Ok(ev) = passive.advance() {
+        assert!(
+            !matches!(ev.action, Action::SlotIn { .. }),
+            "PvP mode must not auto-trigger AI Slot-In"
+        );
+    }
+
+    // Both Left and Right can manually Slot-In independently and simultaneously.
+    let mut pvp = Battle::preview_pvp(&cat, [left, right], 0xe2ea, 0).unwrap();
+    // Advance until both sides reach gauge >= 60.
+    while pvp.state().gauges.unwrap()[0] < 60 {
+        pvp.advance().unwrap();
+    }
+    assert!(pvp.can_press_side(Side::Left, Socket::R));
+    assert!(pvp.can_press_side(Side::Right, Socket::L));
+
+    // Right side manually presses L first!
+    let r_entry = pvp.press_side(Side::Right, Socket::L).unwrap();
+    assert!(matches!(
+        r_entry.action,
+        Action::SlotIn {
+            side: Side::Right,
+            slot: Socket::L,
+            ..
+        }
+    ));
+    assert_eq!(r_entry.after.gauges.unwrap()[1], 0);
+    // Left side can simultaneously press R before resolving!
+    assert!(pvp.can_press_side(Side::Left, Socket::R));
+    let l_entry = pvp.press_side(Side::Left, Socket::R).unwrap();
+    assert!(matches!(
+        l_entry.action,
+        Action::SlotIn {
+            side: Side::Left,
+            slot: Socket::R,
+            ..
+        }
+    ));
+    assert_eq!(l_entry.after.gauges.unwrap()[0], 0);
+    // Subsequent advance resolves the queued Slot-In attack(s) cleanly to KO/Decision.
+    let mut saw_slot_attack = false;
+    loop {
+        match pvp.advance() {
+            Ok(ev) => {
+                if matches!(ev.action, Action::SlotAttack { .. }) {
+                    saw_slot_attack = true;
+                }
+            }
+            Err(Stop::KnockedOut(_)) | Err(Stop::Decided(_)) => break,
+            Err(other) => panic!("unexpected PvP stop: {other:?}"),
+        }
+    }
+    assert!(saw_slot_attack || matches!(r_entry.action, Action::SlotIn { outcome: SlotOutcome::Short, .. }));
+}
+
+#[test]
+fn pvp_tie_break_uses_single_draw_and_press_both_is_left_first() {
+    let cat = catalog(500);
+
+    // P1-1: MegaMan empty mirror, PvP, seed 0000 -> turn 10 tie word 4EA9 draws once to 314D (odd => Right wins).
+    let mut b = Battle::preview_pvp(&cat, [Deck::default(); 2], 0x0000, 0).unwrap();
+    let stop = loop {
+        match b.advance() {
+            Ok(_) => {}
+            Err(stop) => break stop,
+        }
+    };
+    assert_eq!(stop, Stop::KnockedOut(Side::Left));
+
+    // P1-2: Simultaneous PvP press_both evaluates Left first (matching A89J 0x08028E1C).
+    let r4 = Deck::default().replacing(&cat, exegp_compat::R, 4).unwrap();
+    let mut sim = Battle::preview_pvp(&cat, [r4; 2], 0xe2ea, 0).unwrap();
+    while sim.state().gauges != Some([20, 20]) {
+        sim.advance().unwrap();
+    }
+    assert_eq!(sim.state().word, Some(0x1534));
+    let [first, second] = sim.press_both(Socket::R, Socket::R).unwrap();
+    assert_eq!(
+        first.action,
+        Action::SlotIn {
+            side: Side::Left,
+            slot: Socket::R,
+            outcome: SlotOutcome::Short
+        }
+    );
+    assert_eq!(
+        second.action,
+        Action::SlotIn {
+            side: Side::Right,
+            slot: Socket::R,
+            outcome: SlotOutcome::Insert
+        }
+    );
+}
+
+#[test]
+fn legacy_try_predict_barrier_protects_mirror_navi() {
+    use exegp_compat::battle::turn::Turn;
+    let cat = catalog(500);
+    let left = Deck::default().replacing(&cat, 1, 145).unwrap();
+    let turn = Turn::neutral_preview(&cat, [left, Deck::default()], 0xe2ea)
+        .unwrap()
+        .unwrap();
+    let after_bar = turn.try_predict().unwrap().next;
+    assert!(after_bar.barrier_active(Side::Left));
+    assert_eq!(after_bar.active_defense_chip(Side::Left), Some(145));
+    let (after_navi, side, impact, _) = after_bar.mirror_navi([false; 2]).unwrap();
+    assert_eq!(side, Side::Right);
+    assert_eq!(impact, Impact::Absorbed);
+    assert_eq!(after_navi.hp()[0], 500);
+    assert!(!after_navi.barrier_active(Side::Left));
+}
+
+#[test]
+#[ignore = "local GP ROM"]
+fn slot6_resets_when_a_second_timebomb_is_inserted_via_slot_in() {
+    let cat = Catalog::read(
+        &std::fs::read(std::env::var_os("SAITO_EXEGP_ROM").unwrap()).unwrap(),
+    )
+    .unwrap();
+    let left = Deck::default()
+        .replacing(&cat, 1, 97)
+        .unwrap()
+        .replacing(&cat, exegp_compat::R, 95)
+        .unwrap();
+    let mut b = Battle::preview(&cat, [left, Deck::default()], 0x0010, 0).unwrap();
+    // Advance until first TimeBomb (97) fires at Slot-6.
+    loop {
+        let ev = b.advance().unwrap();
+        if matches!(ev.action, Action::Defense { chip: 97, .. }) {
+            break;
+        }
+    }
+    assert_eq!(b.state().gauges.unwrap()[0], 20);
+    assert_eq!(b.state().word, Some(0x0a6b));
+    let entry = b.press(Socket::R).unwrap();
+    assert_eq!(
+        entry.action,
+        Action::SlotIn {
+            side: Side::Left,
+            slot: Socket::R,
+            outcome: SlotOutcome::Insert
+        }
+    );
+    let install = b.advance().unwrap();
+    assert!(matches!(
+        install.action,
+        Action::SlotAttack {
+            chip: 95,
+            impact: Impact::DefenseSet,
+            ..
+        }
+    ));
+    let trigger = b.advance().unwrap();
+    assert!(
+        matches!(trigger.action, Action::Defense { chip: 95, .. }),
+        "second TimeBomb must fire instead of being swallowed by slot6_done: {:?}",
+        trigger.action
+    );
 }

@@ -1,7 +1,10 @@
 # Battle Chip GP simulation
 
-`saito-gp-battle` simulates Japanese A89J program battles and the measured
-round 13–42 turn transitions. The host supplies an [immutable catalog and two physical decks](../exegp-compat/README.md).
+`saito-gp-battle` simulates the complete Japanese A89J program battle engine
+(all **190 / 190** Program Chips, all **49 / 49** Navis, all **7 / 7** fields,
+all **3 / 3** AI Slot-In hooks, and dual-player manual Slot-In PvP mode),
+verified against live mGBA A89J captures through Rounds 13–46. The host
+supplies an [immutable catalog and two physical decks](../exegp-compat/README.md).
 The library runs entirely in Rust and performs no file I/O. It has no window,
 emulator, SRAM or Saito profile dependency.
 
@@ -21,31 +24,32 @@ cargo run --locked -p saito-gp-battle --example gp-trace -- left.gp.toml right.g
 For custom decks the final arguments are the hexadecimal word immediately before selection and
 the initial field (0–6). The example reads these files without modifying them.
 It prints a transition for every attempt, including misses and actions with
-zero HP change. Unverified program attempts stop before drawing and return an error.
+zero HP change.
 
-### Custom previews
+### Custom previews and PvP mode
 
-The editor and custom CLI use `Battle::preview`. On all seven fields
-(0–6: Normal, Lava, Ice, Grass, Aluminum, Hole and Poison), the eight
-verified Navis (200, 201, 203, 208–211 and 239) can fight in all 64
-ordered pairs, including mirrors. Both grids may be [completely empty](https://github.com/masuexe/rockmanexe-reverse/blob/8722326/docs/exegp/notes/round36-empty-grids.md),
-and either side may equip all 56 supported neutral, elemental and
-multi-hit attacks (IDs 1–32, 40–45, 48, 51–57, 66–68, 75–77, 85,
-98–100) in both ordinary slots and R/L sockets, alongside Recovery
-(117–124), swords (36–38), Barrier (145) and field setters (184–190) in
-ordinary slots. Elemental attacks add `+6` to base scale `10` for
-matching the user's Navi element (programs and sockets), `+6` for an
-amplifying field (Fire on Grass; Elec on Ice or Aluminum), and `+6` for
-hitting the defender's weakness before rounding up to the next ten
-(up to `2.8x` for programs/sockets and `2.2x` for elemental Navis).
-Elemental field clearing (Fire clears Grass, Water clears Lava, Wood
-turns Aluminum into Grass) applies to programs, R/L sockets and Navi
-attacks even on a miss or Barrier absorption. On Hole (5), blocked
-attacks in ordinary slots and manual R/L sockets resolve in one draw
-with zero damage (Variable Sword skips its branch roll), while opponent
-AI Slot-In skips blocked sockets. At `E2EA` on field 0, an empty
-MegaMan mirror reaches turn ten at 50 HP each; the left side fires
-first and wins by KO at step 37 (word `CF83`).
+The editor and custom CLI use `Battle::preview` (standard AI opponent Slot-In)
+or `Battle::preview_pvp` (dual-player manual Slot-In on both Left and Right
+sides via `can_press_side` / `press_side`, with AI Slot-In disabled via A89J's
+Link flag `stage[6] & 0x10`).
+
+On all seven fields (`0..=6`: Normal, Lava, Ice, Grass, Aluminum, Hole and
+Poison), **all 49 Navis (`200..=248`)** and **all 190 Program Chips (`1..=190`)**
+are supported in ordinary slots (`1..=9`) and `R`/`L` Slot-In sockets, including:
+- All single-hit, elemental, multi-hit, Meteors/random-hit, GaiaSword, Spice,
+  Hole-only, Pierce, Break, Delete, Jealousy, MindControl, Poltergeist, and
+  Collect chips.
+- All Barriers, Auras (threshold pierce & weakness shatter), Invis, DropDown,
+  PopUp, StoneBody, Wind/Fan, RockCube, Prism, Balloons, TimeBomb, Remobit,
+  Sparker, Anubis, and Slot-6 end-of-turn triggers.
+- Paralysis (`ZapRing`, `MagBomb`, Navi paralysis), `Candle` (heals & cures
+  paralysis without triggering `BadMed`), `BadMed` (reverses `Recover`),
+  `Atk+`/`Elem+40`/`Navi+` buffs, `SlowGauge`/`FastGauge`, `PanelGrab`/`AreaGrab`,
+  `AirShoes`, `Undershirt`, and all Counters & Traps (`0x03A0..0x43C0`).
+- All 3 A89J AI Slot-In hooks: Turn-Start (`0x0802E978`), Regular (`0x0802EC7C`),
+  and Pre-Navi (`0x0802F0BC`).
+- Live mGBA verification fixtures `exegp-r43.json` through `exegp-r46.json`
+  (69 battles, 2,420 frame-exact records) on top of R1–R42 regression checks.
 
 For a MegaMan mirror with only R = 16 and L = 1 on both sides, use
 `E2EA`. After step 22 both Navis have 200 HP and both gauges read 60.

@@ -4,6 +4,7 @@
 //! SP determines an action here. See rockmanexe-reverse docs/exegp/notes/
 //! {ap-quantize,ap-quantize-predict,navi-ap,heal-raw,heal-ceiling}.md.
 
+pub mod effects;
 pub mod initiative;
 pub mod sample;
 pub mod selection;
@@ -336,6 +337,16 @@ impl Battle {
         self.hp[side as usize] = hp;
         if let Some(slots) = &mut self.slots[side as usize] {
             slots[0].hp = hp;
+        }
+    }
+
+    pub(super) fn set_chip_hp(&mut self, side: Side, index: usize, hp: u16) {
+        if let Some(slots) = &mut self.slots[side as usize]
+            && let Some(slot) = slots.get_mut(index)
+            && index != 0
+            && slot.id != 0
+        {
+            slot.hp = hp;
         }
     }
 

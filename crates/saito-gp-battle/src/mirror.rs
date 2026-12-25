@@ -1,9 +1,9 @@
-//! Neutral mirrors share the R15 opponent Slot-In rules.
+//! Continuous A89J previews (`Battle::preview` and `Battle::preview_pvp`).
 use super::*;
 
 impl Battle {
-    /// Editor and headless previews can follow supported decks across all
-    /// seven fields (0–6). Other decks keep the standard program-trial limits.
+    /// Editor and headless previews follow all 190 chips and all 49 Navis across
+    /// all seven fields (0–6) with A89J AI opponent Slot-In.
     pub fn preview(
         catalog: &Catalog,
         decks: [Deck; 2],
@@ -11,6 +11,20 @@ impl Battle {
         stage: u8,
     ) -> Result<Self, Error> {
         if let Some(turn) = Turn::stage_preview(catalog, decks, seed, stage)? {
+            return Ok(Self::with_mirror(turn, decks));
+        }
+        Self::new(catalog, decks, seed, stage)
+    }
+
+    /// Dual-player PvP preview across all seven fields (0–6): AI opponent Slot-In
+    /// is disabled (`stage[6] & 0x10`) and both sides can manually press R/L.
+    pub fn preview_pvp(
+        catalog: &Catalog,
+        decks: [Deck; 2],
+        seed: u16,
+        stage: u8,
+    ) -> Result<Self, Error> {
+        if let Some(turn) = Turn::stage_preview_pvp(catalog, decks, seed, stage)? {
             return Ok(Self::with_mirror(turn, decks));
         }
         Self::new(catalog, decks, seed, stage)
@@ -34,44 +48,95 @@ impl Battle {
         }
     }
 
-    pub fn can_press(&self, slot: Socket) -> bool {
-        self.phase == Phase::InputWindow
-            && self.gauges.is_some_and(|g| g[0] >= 5)
-            && !self.turn.hp().contains(&0)
-            && self.turn.socket_available(Side::Left, slot)
+    pub fn is_pvp(&self) -> bool {
+        self.gauges.is_some() && !self.turn.ai_slotin_enabled()
     }
 
-    /// Register one key during the preceding action and resolve the entry at
-    /// the next event boundary. The automatic check follows on advance().
+    pub fn can_press(&self, slot: Socket) -> bool {
+        self.can_press_side(Side::Left, slot)
+    }
+
+    pub fn can_press_side(&self, side: Side, slot: Socket) -> bool {
+        let i = side as usize;
+        let in_window = match self.phase {
+            Phase::InputWindow => true,
+            // In PvP mode, the second player may also press in the same boundary window
+            // before the pair executes.
+            Phase::ManualReady(pending) if !self.turn.ai_slotin_enabled() => pending[i].is_none(),
+            _ => false,
+        };
+        in_window
+            && (side == Side::Left || !self.turn.ai_slotin_enabled())
+            && self.gauges.is_some_and(|g| g[i] >= 5)
+            && !self.turn.hp().contains(&0)
+            && self.turn.socket_available(side, slot)
+    }
+
+    /// Register one key for `Side::Left` during the preceding action and resolve
+    /// the entry at the next event boundary.
     pub fn press(&mut self, slot: Socket) -> Result<Event, TurnError> {
-        if !self.can_press(slot) {
+        self.press_side(Side::Left, slot)
+    }
+
+    /// Register one manual Slot-In key for `side` (`Side::Right` allowed in PvP mode).
+    pub fn press_side(&mut self, side: Side, slot: Socket) -> Result<Event, TurnError> {
+        if !self.can_press_side(side, slot) {
             return Err(TurnError::Unexpected(self.turn.status()));
         }
         let before = self.state();
+        let i = side as usize;
         let gauges = self.gauges.as_mut().unwrap();
-        let entry = self.turn.player_entry(gauges[0], slot)?;
+        let entry = self.turn.player_entry_side(side, gauges[i], slot)?;
         self.turn = entry.next;
-        gauges[0] = 0;
-        self.phase = if entry.outcome == SlotOutcome::Insert {
-            Phase::PlayerReady(slot)
+        gauges[i] = 0;
+        let mut pending = match self.phase {
+            Phase::ManualReady(p) => p,
+            _ => [None; 2],
+        };
+        if entry.outcome == SlotOutcome::Insert {
+            pending[i] = Some(slot);
+        }
+        self.phase = if pending == [None; 2] {
+            if self.turn.ai_slotin_enabled() {
+                Phase::Programs
+            } else {
+                Phase::InputWindow
+            }
         } else {
-            Phase::Programs
+            Phase::ManualReady(pending)
         };
         Ok(Event {
             before,
             after: self.state(),
-            draws: 1,
+            draws: entry.draws,
             action: Action::SlotIn {
-                side: Side::Left,
+                side,
                 slot,
                 outcome: entry.outcome,
             },
         })
     }
 
-    fn insert(&mut self, mut pending: [Option<Socket>; 2]) -> Result<(Action, u8), Stop> {
-        let (next, side, impact, draws) =
-            self.turn.mirror_insert(pending).map_err(Stop::Transition)?;
+    /// Register simultaneous manual Slot-In keys for both sides in PvP mode.
+    /// Always resolves `Side::Left` before `Side::Right` (matching A89J `0x08028E1C`).
+    pub fn press_both(&mut self, left: Socket, right: Socket) -> Result<[Event; 2], TurnError> {
+        if !self.can_press_side(Side::Left, left) || !self.can_press_side(Side::Right, right) {
+            return Err(TurnError::Unexpected(self.turn.status()));
+        }
+        let first = self.press_side(Side::Left, left)?;
+        let second = self.press_side(Side::Right, right)?;
+        Ok([first, second])
+    }
+
+    fn insert(
+        &mut self,
+        mut pending: [Option<Socket>; 2],
+        gauges: &mut [u8; 2],
+    ) -> Result<(Action, u8), Stop> {
+        let (next, side, impact, draws) = self
+            .turn
+            .mirror_insert_with_gauges(pending, gauges)
+            .map_err(Stop::Transition)?;
         let i = side as usize;
         let slot = pending[i].take().expect("acting socket");
         self.turn = next;
@@ -98,15 +163,46 @@ impl Battle {
         }
         match self.phase {
             Phase::Select => {
-                self.turn = self.turn.reselect().map_err(Stop::Transition)?;
-                self.phase = Phase::Programs;
-                return Ok((Action::Selection, 8));
+                let pre_gauge = gauges[1];
+                let (next, draws, queued) = self
+                    .turn
+                    .reselect_with_ai(gauges)
+                    .map_err(Stop::Transition)?;
+                self.turn = next;
+                self.phase = match queued {
+                    Some(slot) => Phase::OpponentQueued {
+                        slot,
+                        gauge: pre_gauge,
+                    },
+                    None => Phase::Programs,
+                };
+                return Ok((Action::Selection, draws));
             }
-            Phase::Insert(pending) => return self.insert(pending),
-            Phase::Programs | Phase::InputWindow | Phase::PlayerReady(_) => {
-                let player = match self.phase {
-                    Phase::PlayerReady(slot) => Some(slot),
-                    _ => None,
+            Phase::OpponentQueued { slot, gauge } => {
+                let entry = self
+                    .turn
+                    .resolve_queued_opponent_entry(slot, gauge, &self.spent[1])
+                    .map_err(Stop::Transition)?;
+                self.turn = entry.next;
+                self.phase = if entry.outcome == SlotOutcome::Insert {
+                    Phase::Insert([None, Some(slot)])
+                } else {
+                    Phase::Programs
+                };
+                return Ok((
+                    Action::SlotIn {
+                        side: Side::Right,
+                        slot,
+                        outcome: entry.outcome,
+                    },
+                    entry.draws,
+                ));
+            }
+            Phase::Insert(pending) => return self.insert(pending, gauges),
+            Phase::Programs | Phase::InputWindow | Phase::ManualReady(_) => {
+                let manual = match self.phase {
+                    Phase::ManualReady(p) => p,
+                    _ => [None; 2],
                 };
                 let entry = self
                     .turn
@@ -119,10 +215,11 @@ impl Battle {
                     self.turn = entry.next;
                     gauges[1] = 0;
                     let opponent = (entry.outcome == SlotOutcome::Insert).then_some(entry.slot);
-                    self.phase = if player.is_none() && opponent.is_none() {
+                    let pending = [manual[0], opponent];
+                    self.phase = if pending == [None; 2] {
                         Phase::Programs
                     } else {
-                        Phase::Insert([player, opponent])
+                        Phase::Insert(pending)
                     };
                     return Ok((
                         Action::SlotIn {
@@ -130,51 +227,109 @@ impl Battle {
                             slot: entry.slot,
                             outcome: entry.outcome,
                         },
-                        2,
+                        entry.draws,
                     ));
                 }
-                if player.is_some() {
-                    return self.insert([player, None]);
+                if manual != [None; 2] {
+                    return self.insert(manual, gauges);
                 }
                 if self.turn.status() != Status::Complete {
-                    let event = self.program()?;
-                    return Ok((Action::Program(event.action, event.impact), event.draws));
+                    let (action, res) = self
+                        .turn
+                        .mirror_program(gauges)
+                        .map_err(|reason| match self.turn.status() {
+                            Status::Ready(action) => Stop::Unverified { action, reason },
+                            Status::KnockedOut(side) => Stop::KnockedOut(side),
+                            Status::NeedsWord { pair } => Stop::MissingWord { pair },
+                            _ => Stop::SelectionLimit,
+                        })?;
+                    self.turn = res.next;
+                    self.spent[action.side as usize][action.slot] = true;
+                    return Ok((Action::Program(action, res.impact), res.draws));
                 }
                 let spent = self.spent.map(|slots| slots[0]);
                 if spent != [true; 2] {
-                    let (next, side, impact, draws) =
-                        self.turn.mirror_navi(spent).map_err(Stop::Transition)?;
+                    // Pre-Navi Reactive AI Slot-In (`0x0802F0BC`).
+                    let navi_tied = self
+                        .turn
+                        .navi_pair_is_tied(spent)
+                        .map_err(Stop::Transition)?;
+                    if let Some(entry) = self
+                        .turn
+                        .pre_navi_entry(gauges[1], &self.spent[1], navi_tied)
+                        .map_err(Stop::Transition)?
+                    {
+                        self.turn = entry.next;
+                        gauges[1] = 0;
+                        self.phase = if entry.outcome == SlotOutcome::Insert {
+                            Phase::Insert([None, Some(entry.slot)])
+                        } else {
+                            Phase::Programs
+                        };
+                        return Ok((
+                            Action::SlotIn {
+                                side: Side::Right,
+                                slot: entry.slot,
+                                outcome: entry.outcome,
+                            },
+                            entry.draws,
+                        ));
+                    }
+                    let (next, side, impact, countered, draws) = self
+                        .turn
+                        .mirror_navi_with_gauges(spent, gauges)
+                        .map_err(Stop::Transition)?;
                     self.turn = next;
                     self.spent[side as usize][0] = true;
-                    let outcome = match impact {
-                        Impact::Miss => NaviOutcome::Miss,
-                        Impact::Absorbed => NaviOutcome::Absorbed,
-                        _ => NaviOutcome::Hit,
+                    let outcome = if countered {
+                        NaviOutcome::Countered
+                    } else {
+                        match impact {
+                            Impact::Paralyzed => NaviOutcome::Paralyzed,
+                            Impact::Miss => NaviOutcome::Miss,
+                            Impact::Absorbed | Impact::DefenseHit { .. } => NaviOutcome::Absorbed,
+                            _ => NaviOutcome::Hit,
+                        }
                     };
                     return Ok((Action::Navi { side, outcome }, draws));
+                }
+                // Slot-6 end-of-turn active defense triggers (`TimeBomb`, `Prism`, `Balloons`).
+                if let Some((next, side, slot, chip, impact, draws)) =
+                    self.turn.mirror_slot6(gauges).map_err(Stop::Transition)?
+                {
+                    self.turn = next;
+                    return Ok((
+                        Action::Defense {
+                            side,
+                            slot,
+                            chip,
+                            impact,
+                        },
+                        draws,
+                    ));
                 }
             }
             Phase::Decided(decision) => return Err(Stop::Decided(decision)),
             Phase::Restore => {}
             _ => return Err(Stop::SelectionLimit),
         }
-        // Unused shields and active end-of-turn fields (Poison, Lava with a
-        // non-Fire Navi, Grass with a Wood Navi) settle on a separate field
-        // draw, even on turn ten. The later restore or verdict is separate.
+        // Unused shields/defenses and active end-of-turn fields settle on a separate
+        // field draw, even on turn ten. The later restore or verdict is separate.
         if self.phase != Phase::Restore && self.turn.has_separate_field_phase() {
             self.turn = self.turn.settle_field().map_err(Stop::Transition)?;
             self.phase = Phase::Restore;
-            return Ok((Action::Field, 1));
+            let draws = u8::from(self.turn.ai_slotin_enabled());
+            return Ok((Action::Field, draws));
         }
-        // A separate shield expiry has already spent the field draw.
         let (mut next, mut draws) = if self.phase == Phase::Restore {
             (self.turn.clone(), 0)
         } else {
-            (self.turn.settle_field().map_err(Stop::Transition)?, 1)
+            (
+                self.turn.settle_field().map_err(Stop::Transition)?,
+                u8::from(self.turn.ai_slotin_enabled()),
+            )
         };
-        // Registered sockets lose HP during RestoreTurnRecords, after any
-        // separate barrier/field expiry and before the turn-ten verdict.
-        next.clear_registered_sockets().map_err(Stop::Transition)?;
+        next.restore_turn_records().map_err(Stop::Transition)?;
         let action = if next.number() == 10 {
             let decision = next.mirror_decision().map_err(Stop::Transition)?;
             draws += u8::from(decision.reason == DecisionReason::Lottery);
@@ -185,7 +340,6 @@ impl Battle {
             Action::Restore
         };
         self.turn = next;
-        // The inserted socket is outside the restored selection.
         for (slots, path) in self.spent.iter_mut().zip(self.turn.paths()) {
             slots[0] = false;
             for slot in path {
@@ -198,24 +352,15 @@ impl Battle {
     pub(super) fn advance_mirror(&mut self, mut gauges: [u8; 2]) -> Result<Event, Stop> {
         let before = self.state();
         let (action, draws) = self.mirror_action(&mut gauges)?;
-        if matches!(
-            action,
-            Action::Program(..) | Action::Navi { .. } | Action::SlotAttack { .. }
-        ) {
-            for gauge in &mut gauges {
-                if *gauge < 100 {
-                    *gauge += 5;
-                }
-            }
-        }
-        // Manual Slot-In can register after a program, Navi, reselection,
-        // completed inserted attack, or opponent short entry, without
-        // interrupting a pending socket pair.
+        // Manual Slot-In can register after a program, Navi, defense trigger,
+        // reselection, completed inserted attack, or opponent short entry,
+        // without interrupting a pending socket pair or queued turn-start AI Slot-In.
         if self.phase == Phase::Programs
             && matches!(
                 action,
                 Action::Program(..)
                     | Action::Navi { .. }
+                    | Action::Defense { .. }
                     | Action::Selection
                     | Action::SlotAttack { .. }
                     | Action::SlotIn {

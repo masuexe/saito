@@ -2,18 +2,20 @@ import { Theme } from "../../saito-ui/ui/theme.slint";
 import { Caption, Action } from "controls.slint";
 import { SlotRow } from "diagram.slint";
 
-export enum PreviewOp { open, demo, ko, next-seed, custom, mirror, opponent, seed, stage, press-r, press-l, clear-presses }
+export enum PreviewOp { open, demo, ko, next-seed, custom, mirror, opponent, seed, stage, toggle-pvp, press-r, press-l, press-right-r, press-right-l, clear-presses, toggle-audio }
 export struct Fighter {
     name: string, art: image, poses: [image], effect: image, effect-start: int, effect-end: int, hp: int, maximum: int, delta: int,
-    acting: bool, barrier: bool, slots: [SlotRow],
+    acting: bool, barrier: bool, defense: string, paralyzed: bool, slots: [SlotRow],
 }
 export struct PreviewFrame {
-    turn: int, contact: int, left: Fighter, right: Fighter, field: string, word: string,
-    can-r: bool, can-l: bool, gauge: string, title: string, actor: string, detail: string, art: image,
+    turn: int, contact: int, left: Fighter, right: Fighter, field: string, floor: image, word: string,
+    can-r: bool, can-l: bool, can-right-r: bool, can-right-l: bool, sfx: int,
+    gauge: string, title: string, actor: string, detail: string, art: image,
 }
 export struct PreviewData {
     ticks: int, frames: [PreviewFrame], field: string, seed: string, opponent: string,
-    has-sockets: bool, manual: bool, mirror: bool, ko: bool, demo: bool, stop: string,
+    has-sockets: bool, has-right-sockets: bool, pvp: bool, manual: bool, mirror: bool, ko: bool, demo: bool,
+    bgm: int, audio-available: bool, audio-on: bool, stop: string,
 }
 
 component Digit inherits Caption {
@@ -37,7 +39,9 @@ component Player inherits Rectangle {
             height: root.compact ? 32px : 40px; spacing: 10px;
             Digit { text: root.opponent ? "P2" : "P1"; font-size: 21px; color: root.accent; }
             Caption { text: root.fighter.name; horizontal-stretch: 1; font-size: root.compact ? 18px : 23px; font-weight: 700; color: Theme.text; }
-            if root.shown.barrier: Caption { text: "护罩"; color: #ffda74; font-size: 16px; font-weight: 700; }
+            if root.shown.paralyzed: Caption { text: "麻痹"; color: #ffe055; font-size: 15px; font-weight: 700; }
+            if root.shown.defense != "": Caption { text: root.shown.defense; color: #ffda74; font-size: 15px; font-weight: 700; }
+            if root.shown.defense == "" && root.shown.barrier: Caption { text: "护罩"; color: #ffda74; font-size: 15px; font-weight: 700; }
             Digit { text: "HP"; font-size: 16px; color: root.accent; }
             Digit { text: root.shown.hp; font-size: root.compact ? 28px : 36px; }
         }
@@ -140,6 +144,7 @@ export component Preview inherits Rectangle {
     in property <PreviewData> data;
     in property <image> grid;
     callback configure(PreviewOp, string) -> string;
+    callback audio-tick(bool, int, int);
     callback browse() -> string;
     callback close();
     // Cursor zero is the opening snapshot. Each later event owns 90 visual ticks.
@@ -153,11 +158,14 @@ export component Preview inherits Rectangle {
     private property <PreviewFrame> previous: root.data.frames[max(0,root.position - 1)];
     private property <bool> pending: root.tick < root.frame.contact;
     private property <bool> playing;
+    private property <int> last-sfx-pos: -1;
     private property <duration> last-time;
     private property <float> speed: 1;
     private property <string> error;
     function apply(op: PreviewOp, text: string) {
         root.playing = false;
+        root.last-sfx-pos = -1;
+        root.audio-tick(false, 0, 0);
         root.error = root.configure(op, text);
         if root.error == "" {
             root.cursor = 0;
@@ -166,12 +174,16 @@ export component Preview inherits Rectangle {
     }
     function press(op: PreviewOp) {
         root.playing = false;
+        root.last-sfx-pos = -1;
+        root.audio-tick(false, 0, 0);
         let step = root.position;
         root.error = root.configure(op, "" + step);
         if root.error == "" { root.seek(step + 1); }
     }
     function scrub(value: int) {
         root.playing = false;
+        root.last-sfx-pos = -1;
+        root.audio-tick(false, 0, 0);
         root.cursor = clamp(value, 0, root.total);
         root.error = "";
     }
@@ -182,8 +194,13 @@ export component Preview inherits Rectangle {
     function toggle() {
         root.error = "";
         if !root.playing {
-            if root.cursor >= root.total || root.cursor == 0 { root.cursor = 1; }
+            if root.cursor >= root.total || root.cursor == 0 {
+                root.cursor = 1;
+                root.last-sfx-pos = -1;
+            }
             root.last-time = animation-tick();
+        } else {
+            root.audio-tick(false, 0, 0);
         }
         root.playing = !root.playing;
     }
@@ -194,7 +211,14 @@ export component Preview inherits Rectangle {
             let now = animation-tick();
             root.cursor = min(root.total, root.cursor + (now - root.last-time) / 1s * 60 * root.speed);
             root.last-time = now;
-            if root.cursor >= root.total { root.playing = false; }
+            let sfx = (!root.pending && root.position > 0 && root.position != root.last-sfx-pos) ? root.frame.sfx : 0;
+            if sfx != 0 { root.last-sfx-pos = root.position; }
+            let bgm = root.position == root.end && !root.pending ? 15 : root.data.bgm;
+            root.audio-tick(true, bgm, sfx);
+            if root.cursor >= root.total {
+                root.playing = false;
+                root.audio-tick(false, 0, 0);
+            }
         }
     }
     background: @linear-gradient(155deg, Theme.ground-top, Theme.ground-bottom);
@@ -208,6 +232,11 @@ export component Preview inherits Rectangle {
             Action { label: "当前构筑"; width: 90px; active: !root.data.demo; clicked => {root.apply(PreviewOp.custom,"");} }
             Action { label: "毒地示例"; width: 90px; active: root.data.demo && !root.data.ko; clicked => {root.apply(PreviewOp.demo,"");} }
             Action { label: "KO 示例"; width: 90px; active: root.data.ko; clicked => {root.apply(PreviewOp.ko,"");} }
+            if !root.data.demo: Action { label: "双人手动"; width: 90px; active: root.data.pvp; clicked => {root.apply(PreviewOp.toggle-pvp,"");} }
+            if root.data.audio-available: Action {
+                label: root.data.audio-on ? "音效 开" : "音效 关"; width: 78px; active: root.data.audio-on;
+                clicked => { root.error = root.configure(PreviewOp.toggle-audio, ""); }
+            }
             Caption {
                 text: root.data.ko ? (root.pending ? root.previous.gauge : root.frame.gauge) : root.data.demo ? "示例卡组独立于当前构筑" : "对手  /  " + root.data.opponent;
                 horizontal-stretch: 1; horizontal-alignment: right;
@@ -216,17 +245,27 @@ export component Preview inherits Rectangle {
                 label: "载入对手"; width: 90px;
                 clicked => {
                     root.playing = false;
+                    root.audio-tick(false, 0, 0);
                     let path = root.browse();
                     if path != "" {root.apply(PreviewOp.opponent, path);}
                 }
             }
             if !root.data.demo && !root.data.mirror: Action { label: "恢复镜像"; width: 90px; clicked => {root.apply(PreviewOp.mirror,"");} }
-            Action { label: "返回编辑"; width: 92px; clicked => {root.playing = false; root.close();} }
+            Action { label: "返回编辑"; width: 92px; clicked => {root.playing = false; root.audio-tick(false, 0, 0); root.close();} }
         }
         Rectangle {
             vertical-stretch: 1; border-radius: 12px; clip: true; background: #16142a;
             if root.grid.width > 0: Image { width: 100%; height: 100%; source: root.grid; image-rendering: pixelated; image-fit: cover; }
-            Rectangle { background: @linear-gradient(180deg, #080816f0 0%, #0e101f96 51%, #080917ed 100%); }
+            if (root.pending ? root.previous.floor : root.frame.floor).width > 0: Image {
+                y: parent.height * 0.50;
+                width: 100%;
+                height: parent.height * 0.22;
+                source: root.pending ? root.previous.floor : root.frame.floor;
+                image-rendering: pixelated;
+                image-fit: fill;
+                opacity: 0.72;
+            }
+            Rectangle { background: @linear-gradient(180deg, #080816ec 0%, #0e101f7a 48%, #080917e6 100%); }
             HorizontalLayout {
                 padding: root.compact ? 12px : 24px; spacing: root.compact ? 14px : 24px;
                 Player { fighter: root.frame.left; previous: root.previous.left; tick: root.tick; pending: root.pending; compact: root.compact; horizontal-stretch: 1; }
@@ -276,8 +315,10 @@ export component Preview inherits Rectangle {
                 horizontal-stretch: 1; font-size: 15px;
             }
             if root.data.manual: Action { label: "清除插入"; width: 80px; min-height: 28px; clicked => {root.apply(PreviewOp.clear-presses,"");} }
-            if root.data.has-sockets: Action { label: "插入 R"; width: 68px; min-height: 28px; enabled: root.frame.can-r && !root.pending; clicked => {root.press(PreviewOp.press-r);} }
-            if root.data.has-sockets: Action { label: "插入 L"; width: 68px; min-height: 28px; enabled: root.frame.can-l && !root.pending; clicked => {root.press(PreviewOp.press-l);} }
+            if root.data.has-sockets: Action { label: root.data.pvp ? "P1 R" : "插入 R"; width: 64px; min-height: 28px; enabled: root.frame.can-r && !root.pending; clicked => {root.press(PreviewOp.press-r);} }
+            if root.data.has-sockets: Action { label: root.data.pvp ? "P1 L" : "插入 L"; width: 64px; min-height: 28px; enabled: root.frame.can-l && !root.pending; clicked => {root.press(PreviewOp.press-l);} }
+            if root.data.pvp && root.data.has-right-sockets: Action { label: "P2 R"; width: 64px; min-height: 28px; enabled: root.frame.can-right-r && !root.pending; clicked => {root.press(PreviewOp.press-right-r);} }
+            if root.data.pvp && root.data.has-right-sockets: Action { label: "P2 L"; width: 64px; min-height: 28px; enabled: root.frame.can-right-l && !root.pending; clicked => {root.press(PreviewOp.press-right-l);} }
             if !root.data.demo && root.frame.gauge != "": Caption {
                 text: root.pending ? root.previous.gauge : root.frame.gauge;
                 color: Theme.text; font-size: 15px;

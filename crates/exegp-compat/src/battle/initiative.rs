@@ -20,7 +20,7 @@ impl From<&Chip> for Record {
         Self {
             hp: chip.hp,
             sp: chip.sp,
-            element: chip.element,
+            element: super::effects::effective_element(chip.effect_word),
         }
     }
 }
@@ -64,6 +64,17 @@ pub fn opening_word(mut before_selection: u16) -> u16 {
 /// For a tie supply the word at 0x020070F8 just before this comparison.
 /// The comparison reads a copy. Additional draws depend on chip effects.
 pub fn compare(left: Record, right: Record, live_word: Option<u16>) -> Order {
+    compare_with_skip(left, right, live_word, 1)
+}
+
+/// Same as [`compare`], advancing `pre_draws` steps before the tie-break draw
+/// (`1` in single-player AI mode after `0x0802EC7C`, `0` in Link/PvP mode).
+pub fn compare_with_skip(
+    left: Record,
+    right: Record,
+    live_word: Option<u16>,
+    pre_draws: u8,
+) -> Order {
     match (left.eligible(), right.eligible()) {
         (false, false) => return Order::Skip,
         (true, false) => return Order::Only(Left),
@@ -83,7 +94,9 @@ pub fn compare(left: Record, right: Record, live_word: Option<u16>) -> Order {
             let Some(mut word) = live_word else {
                 return Order::NeedsState;
             };
-            draw(&mut word);
+            for _ in 0..pre_draws {
+                draw(&mut word);
+            }
             let side = if draw(&mut word) & 1 == 0 {
                 Left
             } else {
