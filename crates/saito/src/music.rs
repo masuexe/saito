@@ -392,10 +392,19 @@ pub fn resolve_menu_bgm(games: &Games, key: &str) -> Option<saito_audio::Theme> 
         .or_else(|| resolve_extra_theme(games, game, song))
 }
 
-/// Available looping favorite tracks as `(game, song)` in the player's saved favorite order.
+/// Available looping favorite tracks as `(game, song)` ordered to match the Music Library
+/// Favorites tab (`catalog(games)` order), with any valid favorites outside the catalog
+/// appended in saved order (`S-406`).
 pub fn available_favorites(games: &Games, favorites: &[String]) -> Vec<(String, String)> {
+    if favorites.is_empty() {
+        return Vec::new();
+    }
     let mut out = Vec::new();
+    let mut seen = std::collections::HashSet::new();
     for key in favorites {
+        if !seen.insert(key.as_str()) {
+            continue;
+        }
         let Some((game, song)) = parse_track_key(key) else { continue };
         let available = games
             .read(game)
@@ -405,6 +414,16 @@ pub fn available_favorites(games: &Games, favorites: &[String]) -> Vec<(String, 
         if available {
             out.push((game.to_string(), song.to_string()));
         }
+    }
+    if out.len() > 1 {
+        let catalog_order: HashMap<String, usize> = catalog(games)
+            .into_iter()
+            .enumerate()
+            .map(|(i, e)| (e.key, i))
+            .collect();
+        out.sort_by_key(|(game, song)| {
+            catalog_order.get(&track_key(game, song)).copied().unwrap_or(usize::MAX)
+        });
     }
     out
 }
@@ -1605,6 +1624,43 @@ mod tests {
         assert!(round_music(&all, &six, &Music::Background).is_some());
         assert!(round_music(&all, &six, &Music::Favorites).is_none());
         assert!(practice_favorites_presentation(&all, &six, FavoriteBgmMode::Random, &favs, 7).is_some());
+    }
+
+    /// `S-406`: `available_favorites` orders favorited tracks identically to the Music Library's
+    /// Favorites tab (`catalog` order) rather than the order tracks were starred, deduplicating
+    /// repeated keys and excluding non-looping jingles.
+    #[test]
+    fn available_favorites_matches_music_library_catalog_order() {
+        let all = games(&["exe4", "exe5", "exe6"]);
+        let jumbled: Vec<String> = vec![
+            "exe6/final-battle".into(),
+            "exe4/boss-battle".into(),
+            "exe6/winner-1".into(), // non-looping jingle -> excluded
+            "exe6/virus-battle".into(),
+            "exe5/final-battle".into(),
+            "exe4/virus-battle".into(),
+            "exe6/virus-battle".into(), // duplicate -> deduplicated
+            "exe5/virus-battle".into(),
+        ];
+
+        let expected: Vec<(String, String)> = catalog(&all)
+            .into_iter()
+            .filter(|e| e.looping && jumbled.iter().any(|k| k == &e.key))
+            .map(|e| (e.game, e.song))
+            .collect();
+        let actual = available_favorites(&all, &jumbled);
+        assert_eq!(actual, expected);
+        assert_eq!(
+            actual,
+            vec![
+                ("exe4".to_string(), "virus-battle".to_string()),
+                ("exe4".to_string(), "boss-battle".to_string()),
+                ("exe5".to_string(), "virus-battle".to_string()),
+                ("exe5".to_string(), "final-battle".to_string()),
+                ("exe6".to_string(), "virus-battle".to_string()),
+                ("exe6".to_string(), "final-battle".to_string()),
+            ]
+        );
     }
 
     /// `S-189`: When no custom main-menu BGM override is configured for a game, the effective
