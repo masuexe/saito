@@ -2413,6 +2413,81 @@ fn blues_mirror_keeps_the_target_draw_after_the_tie_break() {
 }
 
 #[test]
+fn blues_uses_the_fourth_or_fifth_draw_to_target_a_spent_or_empty_slot() {
+    let cat = catalog(500);
+    let blues = Deck::default().replacing(&cat, 0, 203).unwrap();
+    // Chip 7 always hits. With three copies on the path, seed 006D picks
+    // slot 1 against IceMan but slot 3 against ElecMan (defense exactly 88).
+    for (id, draws, hp, seed, gap, word, programs) in [
+        (208, 5, 440, 0x006d, None, 0xe2e6, [90, 150, 150]),
+        (208, 5, 440, 0x0081, Some(1), 0xc507, [0, 150, 150]),
+        (210, 4, 390, 0x006d, None, 0x6d66, [150, 90, 150]),
+        (210, 4, 390, 0x0099, Some(3), 0xc91c, [150, 0, 150]),
+        (209, 4, 440, 0x01bb, None, 0xfdcd, [150, 150, 90]),
+        (211, 4, 540, 0x0081, Some(6), 0xa72d, [150, 150, 0]),
+    ] {
+        let mut rival = Deck::default().replacing(&cat, 0, id).unwrap();
+        for slot in [1, 3, 6] {
+            if Some(slot) != gap {
+                rival = rival.replacing(&cat, slot, 7).unwrap();
+            }
+        }
+        let mut battle = Battle::preview(&cat, [blues, rival], seed, 0).unwrap();
+        let hit = advance_events(&mut battle, if gap.is_some() { 4 } else { 5 });
+        assert_eq!(
+            hit.action,
+            Action::Navi {
+                side: Side::Left,
+                outcome: NaviOutcome::Hit
+            }
+        );
+        assert_eq!(hit.before.paths[1], [1, 3, 6]);
+        for slot in hit.before.paths[1] {
+            assert_eq!(hit.before.spent[1][slot], Some(slot) != gap);
+        }
+        assert_eq!((hit.draws, hit.after.word), (draws, Some(word)));
+        assert_eq!(hit.after.health.navis[1], hp);
+        assert_eq!(hit.after.health.programs[1], programs);
+    }
+}
+
+#[test]
+fn blues_skips_targeting_on_a_miss_or_block_against_iceman() {
+    use NaviOutcome::{Absorbed, Hit, Miss};
+    let cat = catalog(500);
+    let blues = Deck::default().replacing(&cat, 0, 203).unwrap();
+    let ice = Deck::default().replacing(&cat, 0, 208).unwrap();
+    let shield = ice
+        .replacing(&cat, 1, 145)
+        .unwrap()
+        .replacing(&cat, 2, 145)
+        .unwrap();
+    // Roll 92 then 93 against defense 96, with and without Barrier.
+    for (rival, seed, result, draws, word) in [
+        (ice, 0x00a4, Hit, 5, 0x5eb7),
+        (ice, 0x00a2, Miss, 4, 0x51f5),
+        (shield, 0x0046, Absorbed, 4, 0xe3bf),
+        (shield, 0x0003, Miss, 4, 0x98ba),
+    ] {
+        let mut battle = Battle::preview(&cat, [rival, blues], seed, 0).unwrap();
+        let reply = advance_events(&mut battle, if rival == ice { 2 } else { 3 });
+        assert_eq!(
+            reply.action,
+            Action::Navi {
+                side: Side::Right,
+                outcome: result
+            }
+        );
+        assert_eq!((reply.draws, reply.after.word), (draws, Some(word)));
+        assert_eq!(
+            reply.after.health.navis,
+            [if result == Hit { 440 } else { 500 }, 490]
+        );
+        assert_eq!(reply.after.barriers[0], rival == shield && result == Miss);
+    }
+}
+
+#[test]
 fn elemental_attacks_and_rolls_reply_follow_different_accuracy_limits() {
     use NaviOutcome::{Hit, Miss};
     let cat = catalog(500);
@@ -3108,6 +3183,11 @@ fn r34_roll_against_elemental_navis_reaches_ko_or_a_decision() {
 }
 
 #[test]
+fn r35_blues_against_elemental_navis_reaches_ko_or_a_decision() {
+    check_special_openings(include_str!("fixtures/exegp-r35.json"), (272, 9935, 44));
+}
+
+#[test]
 fn r22_sword_and_blues_previews_cover_both_grids() {
     let cat = catalog(500);
     let cases: Vec<serde_json::Value> =
@@ -3254,7 +3334,7 @@ fn special_previews_reject_unmeasured_combinations() {
             .replacing(&cat, 0, if id == 208 { 209 } else { 208 })
             .unwrap();
         reject_pair(elemental, opponent);
-        for rival in [roll, other] {
+        for rival in [roll, blues, other] {
             reject_pair(
                 elemental,
                 rival.replacing(&cat, exegp_compat::R, 16).unwrap(),
@@ -3268,9 +3348,6 @@ fn special_previews_reject_unmeasured_combinations() {
             elemental,
             elemental.replacing(&cat, exegp_compat::L, 1).unwrap(),
         );
-        for deck in [blues, mixed] {
-            reject_pair(deck, elemental);
-        }
         for deck in [sword, muramasa, variable] {
             let elemental_sword = deck.replacing(&cat, 0, id).unwrap();
             reject_pair(elemental_sword, fire);
@@ -3280,10 +3357,10 @@ fn special_previews_reject_unmeasured_combinations() {
                 (1, 12),
                 (1, 120),
             ] {
-                for rival in [elemental, opponent, roll, other] {
+                for rival in [elemental, opponent, roll, blues, other] {
                     reject_pair(elemental_sword, rival.replacing(&cat, slot, chip).unwrap());
                 }
-                for navi in [201, 239] {
+                for navi in [201, 203, 239] {
                     reject_pair(
                         deck.replacing(&cat, 0, navi).unwrap(),
                         elemental.replacing(&cat, slot, chip).unwrap(),
@@ -3295,6 +3372,7 @@ fn special_previews_reject_unmeasured_combinations() {
                 [deck, elemental],
                 [elemental_sword, opponent],
                 [elemental_sword, roll],
+                [elemental_sword, blues],
                 [elemental_sword, other],
                 [elemental_sword; 2],
             ] {

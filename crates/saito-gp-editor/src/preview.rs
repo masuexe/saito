@@ -803,6 +803,53 @@ mod tests {
 
     #[test]
     #[ignore = "local GP ROM"]
+    fn blues_hits_one_spent_chip_after_elecman_hits_both() {
+        let rom = fs::read(env::var_os("SAITO_EXEGP_ROM").unwrap()).unwrap();
+        let cat = Catalog::read(&rom).unwrap();
+        let deck = |id| {
+            Deck::default()
+                .replacing(&cat, 0, id)
+                .unwrap()
+                .replacing(&cat, 1, 145)
+                .unwrap()
+                .replacing(&cat, 3, 38)
+                .unwrap()
+        };
+        let blues = deck(203);
+        let elec = deck(210);
+        for (player, rival) in [(blues, elec), (elec, blues)] {
+            let session = Session::new(cat.clone(), Draft::untitled(), player, &rom);
+            let data = Setup {
+                seed: 0xe2ea,
+                rival: Some((rival, "Navi".into())),
+                ..Setup::default()
+            }
+            .view(&session)
+            .unwrap();
+            for (step, left_acts, hp, losses) in [
+                (5, player == elec, 530, [20, 20, 0]),
+                (6, player == blues, 390, [60, 0, 0]),
+            ] {
+                let frame = data.frames.row_data(step).unwrap();
+                assert_eq!(frame.left.acting, left_acts);
+                let target = if left_acts { frame.right } else { frame.left };
+                assert_eq!(target.hp, hp);
+                assert!(!target.barrier);
+                assert!(target.slots.iter().take(2).all(|slot| slot.recent));
+                assert_eq!(
+                    target
+                        .slots
+                        .iter()
+                        .map(|slot| slot.loss)
+                        .collect::<Vec<_>>(),
+                    losses
+                );
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "local GP ROM"]
     fn blues_mirror_distinguishes_a_blocked_hit_from_a_miss() {
         let rom = fs::read(env::var_os("SAITO_EXEGP_ROM").unwrap()).unwrap();
         let cat = Catalog::read(&rom).unwrap();
