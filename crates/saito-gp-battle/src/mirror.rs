@@ -209,13 +209,23 @@ impl Battle {
                 }
             }
         }
-        // R19 also records a press after reselection and a second key
-        // after an inserted attack. Never interrupt a pending socket pair.
-        let mixed_window = self.decks[0].slots()[0] == 200
-            && matches!(self.decks[1].slots()[0], 210 | 239)
-            && self.phase == Phase::Programs
-            && matches!(action, Action::Selection | Action::SlotAttack { .. });
-        if mixed_window || matches!(action, Action::Program(..) | Action::Navi { .. }) {
+        // Manual Slot-In can register after a program, Navi, reselection,
+        // completed inserted attack, or opponent short entry, without
+        // interrupting a pending socket pair.
+        if self.phase == Phase::Programs
+            && matches!(
+                action,
+                Action::Program(..)
+                    | Action::Navi { .. }
+                    | Action::Selection
+                    | Action::SlotAttack { .. }
+                    | Action::SlotIn {
+                        side: Side::Right,
+                        outcome: SlotOutcome::Short,
+                        ..
+                    }
+            )
+        {
             self.phase = Phase::InputWindow;
         }
         self.gauges = Some(gauges);

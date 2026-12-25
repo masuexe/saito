@@ -982,6 +982,145 @@ fn socket_only_short_entries_lock_each_socket_without_spending_sp() {
 }
 
 #[test]
+fn megaman_mirrors_accept_manual_input_after_selection_slot_attack_and_short_entry() {
+    let cat = catalog(500);
+    let deck = sockets_only(&cat, 16, 1);
+
+    // 1. After turn-2 reselection: short at E2EA, insert at 0002.
+    let mut sel_short = Battle::preview(&cat, [deck, Deck::default()], 0xe2ea, 0).unwrap();
+    let sel = advance_events(&mut sel_short, 4);
+    assert_eq!(sel.action, Action::Selection);
+    assert!(sel_short.can_press(Socket::L) && sel_short.can_press(Socket::R));
+    let entry = sel_short.press(Socket::L).unwrap();
+    assert_eq!(
+        (entry.action, entry.after.word),
+        (
+            Action::SlotIn {
+                side: Side::Left,
+                slot: Socket::L,
+                outcome: SlotOutcome::Short,
+            },
+            Some(0x3a58)
+        )
+    );
+
+    let mut sel_ins = Battle::preview(&cat, [deck, Deck::default()], 0x0002, 0).unwrap();
+    advance_events(&mut sel_ins, 4);
+    let entry = sel_ins.press(Socket::L).unwrap();
+    assert_eq!(
+        (entry.action, entry.after.word),
+        (
+            Action::SlotIn {
+                side: Side::Left,
+                slot: Socket::L,
+                outcome: SlotOutcome::Insert,
+            },
+            Some(0x20da)
+        )
+    );
+    let atk = sel_ins.advance().unwrap();
+    assert!(matches!(
+        atk.action,
+        Action::SlotAttack {
+            side: Side::Left,
+            slot: Socket::L,
+            ..
+        }
+    ));
+    assert_eq!(atk.after.health.navis, [450, 390]);
+    assert!(sel_ins.can_press(Socket::R) && !sel_ins.can_press(Socket::L));
+
+    // 2. Chained second socket right after player's own inserted attack at gauge 5 (0004).
+    let mut chain = Battle::preview(&cat, [deck, Deck::default()], 0x0004, 0).unwrap();
+    advance_events(&mut chain, 2);
+    assert_eq!(chain.press(Socket::L).unwrap().after.word, Some(0xcd14));
+    let first = chain.advance().unwrap();
+    assert_eq!(first.after.gauges, Some([5, 15]));
+    assert!(chain.can_press(Socket::R) && !chain.can_press(Socket::L));
+    let second_entry = chain.press(Socket::R).unwrap();
+    assert_eq!(
+        (second_entry.action, second_entry.after.word),
+        (
+            Action::SlotIn {
+                side: Side::Left,
+                slot: Socket::R,
+                outcome: SlotOutcome::Insert,
+            },
+            Some(0xcf75)
+        )
+    );
+    let second_atk = chain.advance().unwrap();
+    assert!(matches!(
+        second_atk.action,
+        Action::SlotAttack {
+            side: Side::Left,
+            slot: Socket::R,
+            ..
+        }
+    ));
+    assert!(!chain.can_press(Socket::R) && !chain.can_press(Socket::L));
+
+    // 3. After both simultaneous socket attacks complete (E2EA: R then L inserts and wins).
+    let mut sim = Battle::preview(&cat, [deck; 2], 0xe2ea, 0).unwrap();
+    advance_events(&mut sim, 22);
+    sim.press(Socket::R).unwrap();
+    sim.advance().unwrap(); // opponent L enters
+    sim.advance().unwrap(); // opponent L attacks first; player R still pending
+    assert!(!sim.can_press(Socket::L) && !sim.can_press(Socket::R));
+    let second_sim = sim.advance().unwrap(); // player R attacks
+    assert_eq!(second_sim.after.gauges, Some([10, 10]));
+    assert!(sim.can_press(Socket::L) && !sim.can_press(Socket::R));
+    let follow = sim.press(Socket::L).unwrap();
+    assert_eq!(
+        (follow.action, follow.after.word),
+        (
+            Action::SlotIn {
+                side: Side::Left,
+                slot: Socket::L,
+                outcome: SlotOutcome::Insert,
+            },
+            Some(0x8c46)
+        )
+    );
+    while sim.advance().is_ok() {}
+    assert_eq!(sim.state().health.navis, [40, 0]);
+    assert_eq!(sim.state().word, Some(0x3ee4));
+
+    // 4. Right after opponent's short Slot-In entry (0002: player inserts L).
+    let mut after_short = Battle::preview(&cat, [deck; 2], 0x0002, 0).unwrap();
+    let opp_short = loop {
+        let e = after_short.advance().unwrap();
+        if matches!(
+            e.action,
+            Action::SlotIn {
+                side: Side::Right,
+                outcome: SlotOutcome::Short,
+                ..
+            }
+        ) {
+            break e;
+        }
+    };
+    assert_eq!(opp_short.after.gauges, Some([60, 0]));
+    assert!(after_short.can_press(Socket::L) && after_short.can_press(Socket::R));
+    let player_ins = after_short.press(Socket::L).unwrap();
+    assert_eq!(
+        (player_ins.action, player_ins.after.word),
+        (
+            Action::SlotIn {
+                side: Side::Left,
+                slot: Socket::L,
+                outcome: SlotOutcome::Insert,
+            },
+            Some(0x8f2e)
+        )
+    );
+    while after_short.advance().is_ok() {}
+    assert_eq!(after_short.state().health.navis, [100, 0]);
+    assert_eq!(after_short.state().word, Some(0xd83a));
+}
+
+#[test]
 fn mirror_preview_keeps_unsupported_decks_on_program_trials() {
     let cat = catalog(500);
     let plain = Deck::default();

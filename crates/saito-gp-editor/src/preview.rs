@@ -1424,12 +1424,26 @@ mod tests {
         assert_eq!(early.frames.row_data(2).unwrap().detail, "本次未插入攻击");
         let reply = early.frames.row_data(3).unwrap();
         assert!(reply.can_l && !reply.can_r);
+        let sel = early.frames.row_data(5).unwrap();
+        assert_eq!(sel.title, "选槽完成");
+        assert!(sel.can_l && !sel.can_r);
         let cleared = setup
             .configure(&session, PreviewOp::ClearPresses, "")
             .unwrap();
         assert!(!cleared.manual);
         assert_eq!(cleared.frames.row_count(), automatic.frames.row_count());
         assert_eq!(cleared.frames.row_data(36).unwrap().word, end.word);
+        let chained = setup.configure(&session, PreviewOp::PressR, "22").unwrap();
+        assert!(!chained.frames.row_data(25).unwrap().can_l);
+        assert!(chained.frames.row_data(26).unwrap().can_l);
+        let second = setup.configure(&session, PreviewOp::PressL, "26").unwrap();
+        assert_eq!(setup.presses, [(22, Socket::R), (26, Socket::L)]);
+        let end2 = second
+            .frames
+            .row_data(second.frames.row_count() - 1)
+            .unwrap();
+        assert_eq!((end2.left.hp, end2.right.hp), (40, 0));
+        assert_eq!(end2.word, "3EE4");
         assert_eq!(session.deck, deck);
     }
 
