@@ -68,6 +68,8 @@ mod inner {
         lang: Lang,
         catalog: Catalog,
         decks: [Deck; 2],
+        names: [String; 2],
+        replay_saved: bool,
         last_ready: [bool; 4],
     }
 
@@ -568,6 +570,8 @@ mod inner {
             let stage = self.stage;
             let bg_id = self.bg_id;
 
+            let left_name = saved.name.clone();
+            let right_name = self.opponent_label(Self::is_zh(shell));
             let audio_levels = shell.sound.battle_levels();
             let Some(rt) = shell.gp_runtime_mut() else {
                 return;
@@ -621,6 +625,8 @@ mod inner {
                 lang,
                 catalog,
                 decks: [left, right],
+                names: [left_name, right_name],
+                replay_saved: false,
                 last_ready: [false; 4],
             });
             self.part = GpPart::Battle;
@@ -1516,6 +1522,22 @@ mod inner {
                         }
                     }
                     if let Some(stop) = b.session.finished() {
+                        if !b.replay_saved {
+                            b.replay_saved = true;
+                            let replay = crate::gp_replay::GpReplayFile::new(
+                                crate::gp_replay::now_unix_secs(),
+                                b.names.clone(),
+                                b.pvp,
+                                b.session.seed(),
+                                b.stage,
+                                b.bg_id,
+                                b.decks,
+                                b.session.recorded_inputs(),
+                            );
+                            if let Err(why) = crate::gp_replay::save_replay(&replay) {
+                                crate::errors::log("saving GP replay", &why);
+                            }
+                        }
                         b.end_hold = b.end_hold.saturating_add(1);
                         if b.end_hold >= 75 && !b.result_shown {
                             b.result_shown = true;

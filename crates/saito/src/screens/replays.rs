@@ -29,6 +29,8 @@
 //! ([`thumbnails::Thumbnails`]).
 
 mod export;
+#[cfg(gp_editor)]
+mod gp;
 mod indexing;
 mod queue;
 mod thumbnails;
@@ -462,6 +464,8 @@ struct Elsewhere {
 
 #[derive(Default)]
 pub struct Replays {
+    #[cfg(gp_editor)]
+    gp: gp::GpReplays,
     library: Library,
     /// The other content replays play on.
     elsewhere: Elsewhere,
@@ -2043,6 +2047,11 @@ impl Screen for Replays {
     }
 
     fn show(&mut self, shell: &mut Shell) {
+        #[cfg(gp_editor)]
+        if shell.gp_section() {
+            self.gp.show(shell);
+            return;
+        }
         // The game or the language may have changed under it: the stills are drawn anew.
         self.still.frame = None;
         self.still.asked = None;
@@ -2069,6 +2078,7 @@ impl Screen for Replays {
         }
         shell.ui().global::<ReplaysView>().set_watching(false);
         shell.ui().global::<ReplaysView>().set_tab(self.tab as i32);
+        shell.ui().global::<ReplaysView>().set_search(self.search.as_str().into());
         if !shell.scale.phone {
             self.close_sheet(shell);
         }
@@ -2102,6 +2112,10 @@ impl Screen for Replays {
     }
 
     fn hide(&mut self, shell: &mut Shell) {
+        #[cfg(gp_editor)]
+        if self.gp.is_watching() || shell.gp_section() {
+            self.gp.hide(shell);
+        }
         if let Some(e) = self.export.take() {
             e.close(shell);
         }
@@ -2121,6 +2135,11 @@ impl Screen for Replays {
     }
 
     fn activate(&mut self, shell: &mut Shell, id: &str, index: i32) {
+        #[cfg(gp_editor)]
+        if shell.gp_section() {
+            self.gp.activate(shell, id, index);
+            return;
+        }
         if let Some(what) = id.strip_prefix("export.") {
             // (View: the viewer's side, which the export follows.)
             let other = self.watching.as_ref().map_or(0, |w| w.side() as i32 ^ 1);
@@ -2232,6 +2251,11 @@ impl Screen for Replays {
     }
 
     fn step(&mut self, shell: &mut Shell, id: &str, index: i32, by: i32) {
+        #[cfg(gp_editor)]
+        if shell.gp_section() {
+            self.gp.step(shell, id, by);
+            return;
+        }
         if let Some(what) = id.strip_prefix("export.") {
             if what == "view" {
                 self.export_with_viewer(shell, what, index, Some(((by > 0) as i32, false)));
@@ -2257,6 +2281,11 @@ impl Screen for Replays {
     }
 
     fn choose(&mut self, shell: &mut Shell, id: &str, index: i32, choice: i32) {
+        #[cfg(gp_editor)]
+        if shell.gp_section() {
+            self.gp.choose(shell, id, index, choice);
+            return;
+        }
         if let Some(what) = id.strip_prefix("export.") {
             // (A handle held at `choice` of 10,000 of the replay, `index` 0 the start and 1 the end; `handle-done`: let
             // go there. View: the viewer's side.)
@@ -2344,6 +2373,11 @@ impl Screen for Replays {
     }
 
     fn edit(&mut self, shell: &mut Shell, id: &str, _index: i32, text: &str, _done: bool) {
+        #[cfg(gp_editor)]
+        if shell.gp_section() {
+            self.gp.edit(shell, id, text);
+            return;
+        }
         if id != "search" {
             return;
         }
@@ -2357,6 +2391,11 @@ impl Screen for Replays {
     }
 
     fn focused(&mut self, shell: &mut Shell, id: &str, index: i32) {
+        #[cfg(gp_editor)]
+        if shell.gp_section() {
+            self.gp.focused(shell, id, index);
+            return;
+        }
         if self.watching.is_some() || self.shown_game.as_deref() != shell.game() {
             return;
         }
@@ -2393,6 +2432,10 @@ impl Screen for Replays {
     /// Right from the list goes to the chosen replay's pane, its first button that can be pressed (the pane's other
     /// controls are far below the row, and the All/Online switch over the list nearer by place).
     fn route(&mut self, shell: &mut Shell, action: Action) -> bool {
+        #[cfg(gp_editor)]
+        if shell.gp_section() {
+            return self.gp.route(shell, action);
+        }
         let list = shell.nav.focused().map(|k| k.id.clone());
         if action != Action::Right || self.watching.is_some() || shell.scale.phone {
             return false;
@@ -2408,6 +2451,10 @@ impl Screen for Replays {
     /// The viewer's letters and the keys no action is (the menus' actions are `claim`'s, the keyboard's and the pad's
     /// alike), and the list's E.
     fn key(&mut self, shell: &mut Shell, key: &KeyPress) -> bool {
+        #[cfg(gp_editor)]
+        if shell.gp_section() {
+            return self.gp.key(shell, key);
+        }
         if self.sheet {
             return false;
         }
@@ -2477,6 +2524,10 @@ impl Screen for Replays {
     }
 
     fn action(&mut self, shell: &mut Shell, action: Action) -> bool {
+        #[cfg(gp_editor)]
+        if shell.gp_section() {
+            return self.gp.action(shell, action);
+        }
         // (The viewer's are `claim`'s.)
         if self.up_next || self.watching.is_some() || self.shown_game.as_deref() != shell.game() {
             return false;
@@ -2497,6 +2548,10 @@ impl Screen for Replays {
     /// keys go through (Up, Down, Tab, Enter: `Export::open`), and the shoulders set the range's start and end; Left
     /// and Right still seek. Back is the shell's; the popup up next has its own keys.
     fn claim(&mut self, shell: &mut Shell, action: Action) -> bool {
+        #[cfg(gp_editor)]
+        if shell.gp_section() {
+            return self.gp.claim(shell, action);
+        }
         if self.up_next {
             return false;
         }
@@ -2528,6 +2583,10 @@ impl Screen for Replays {
     }
 
     fn back(&mut self, shell: &mut Shell) -> bool {
+        #[cfg(gp_editor)]
+        if shell.gp_section() {
+            return self.gp.back(shell);
+        }
         if self.sheet {
             self.close_sheet(shell);
             return true;
@@ -2571,6 +2630,11 @@ impl Screen for Replays {
     }
 
     fn answered(&mut self, shell: &mut Shell, tag: &str, choice: usize) {
+        #[cfg(gp_editor)]
+        if shell.gp_section() {
+            self.gp.answered(shell, tag, choice);
+            return;
+        }
         if tag == "clear" && choice == 1 {
             if let Some(queue) = self.queue_mut(shell) {
                 queue.clear();
@@ -2630,6 +2694,11 @@ impl Screen for Replays {
     fn frame(&mut self, shell: &mut Shell, now: Instant, shown: bool) {
         if !self.started {
             self.answer_env(shell);
+        }
+        #[cfg(gp_editor)]
+        if shell.gp_section() {
+            self.gp.frame(shell, now, shown);
+            return;
         }
         if self.watching.is_none() {
             // The selected game can change before `show` runs (e.g. while the new game loads).

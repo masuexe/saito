@@ -14,7 +14,8 @@ pub use render::{
 };
 pub use session::{
     AudioCue, BGM_FINAL_BATTLE, BGM_NAVI_BATTLE, BGM_RIVAL_BATTLE, BGM_VICTORY, GpSession, Lang,
-    SFX_DAMAGE, SFX_GUARD, SFX_HIT, SFX_RECOVER, SFX_SLOT_IN,
+    ReplayInput, ReplaySummary, SFX_DAMAGE, SFX_GUARD, SFX_HIT, SFX_RECOVER, SFX_SLOT_IN,
+    summarize_replay,
 };
 pub use text::PixelFont;
 
@@ -134,5 +135,96 @@ mod tests {
         // Pressing empty L socket must be rejected so pressing valid R still succeeds.
         assert!(!session.press(Side::Left, Socket::L));
         assert!(session.press(Side::Left, Socket::R));
+    }
+
+    #[test]
+    #[ignore = "local GP ROM"]
+    fn deterministic_replay_and_seek_match_live_battle_exactly() {
+        let rom = fs::read(env::var_os("SAITO_EXEGP_ROM").unwrap()).unwrap();
+        let catalog = Catalog::read(&rom).unwrap();
+
+        let left = [
+            (0, 200),
+            (1, 1),
+            (3, 4),
+            (6, 23),
+            (exegp_compat::R, 4),
+            (exegp_compat::L, 9),
+        ]
+        .into_iter()
+        .fold(Deck::default(), |d, (s, id)| d.replacing(&catalog, s, id).unwrap());
+        let right = [(0, 226), (1, 1), (3, 145), (6, 19), (exegp_compat::R, 16)]
+            .into_iter()
+            .fold(Deck::default(), |d, (s, id)| d.replacing(&catalog, s, id).unwrap());
+
+        let mut live =
+            GpSession::new(catalog.clone(), [left, right], 0xe2ea, 0, 17, false, Lang::ZhHans)
+                .unwrap();
+        let mut pressed_r = false;
+        let mut pressed_l = false;
+        for _ in 0..5000 {
+            if !pressed_r && live.battle().can_press(Socket::R) {
+                pressed_r = live.press(Side::Left, Socket::R);
+            } else if pressed_r && !pressed_l && live.battle().can_press(Socket::L) {
+                pressed_l = live.press(Side::Left, Socket::L);
+            }
+            live.tick();
+            if live.finished().is_some() {
+                break;
+            }
+        }
+        assert!(pressed_r, "expected live R Slot-In");
+        let stop = live.finished().expect("live battle finished");
+        let inputs = live.recorded_inputs().to_vec();
+        assert!(!inputs.is_empty(), "expected recorded Slot-In inputs");
+
+        // Headless summary must match live battle outcome & step count.
+        let summary = summarize_replay(&catalog, [left, right], 0xe2ea, 0, false, &inputs).unwrap();
+        assert_eq!(summary.stop, Some(stop));
+        assert_eq!(summary.total_steps, live.step_index());
+        assert!(!summary.turn_starts.is_empty());
+
+        // Playback session must reproduce exact final HP, turn, and Stop outcome.
+        let mut playback = GpSession::replay(
+            catalog.clone(),
+            [left, right],
+            0xe2ea,
+            0,
+            17,
+            false,
+            Lang::ZhHans,
+            inputs.clone(),
+        )
+        .unwrap();
+        // Live presses are ignored in replay mode.
+        assert!(!playback.press(Side::Left, Socket::R));
+        for _ in 0..5000 {
+            playback.tick();
+            if playback.finished().is_some() {
+                break;
+            }
+        }
+        assert_eq!(playback.finished(), Some(stop));
+        assert_eq!(playback.battle().state().health, live.battle().state().health);
+        assert_eq!(playback.battle().state().turn, live.battle().state().turn);
+
+        // Seeking backward to midpoint and playing to end reproduces exact outcome.
+        let mid = summary.total_steps / 2;
+        playback.seek_to_step(mid).unwrap();
+        assert_eq!(playback.step_index(), mid);
+        for _ in 0..5000 {
+            playback.tick();
+            if playback.finished().is_some() {
+                break;
+            }
+        }
+        assert_eq!(playback.finished(), Some(stop));
+        assert_eq!(playback.battle().state().health, live.battle().state().health);
+
+        // Seeking to 100% (summary.total_steps) must land directly in Finished(stop).
+        playback.seek_to_step(0).unwrap();
+        assert_eq!(playback.finished(), None);
+        playback.seek_to_step(summary.total_steps).unwrap();
+        assert_eq!(playback.finished(), Some(stop));
     }
 }

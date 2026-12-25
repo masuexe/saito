@@ -55,10 +55,34 @@ enum RunPhase {
     Finished(Stop),
 }
 
+/// A single deterministic Slot-In input recorded at a logical event step boundary.
+///
+/// Recording inputs by logical `step` (instead of animation frame ticks) ensures saved GP
+/// replays remain 100% deterministic even as battle animations evolve.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ReplayInput {
+    pub step: u32,
+    pub side: Side,
+    pub socket: Socket,
+}
+
+/// Fast headless summary of a deterministic GP replay (total logical steps, turn boundaries, outcome).
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ReplaySummary {
+    pub total_steps: u32,
+    /// Step index at which each turn begins (index 0 = Turn 1).
+    pub turn_starts: Vec<u32>,
+    pub final_turn: u32,
+    pub stop: Option<Stop>,
+}
+
 /// Real-time 60Hz playable & deterministic Battle Chip GP battle runner.
 pub struct GpSession {
     catalog: Catalog,
     region: Region,
+    decks: [Deck; 2],
+    seed: u16,
+    stage: u8,
     battle: Battle,
     bg_id: u8,
     pvp: bool,
@@ -67,6 +91,13 @@ pub struct GpSession {
     phase: RunPhase,
     phase_tick: u32,
     current_event: Option<Event>,
+    /// Count of logical `advance_next_step` events executed so far.
+    step_index: u32,
+    /// Logical inputs actually executed during live play (sorted by `step`).
+    recorded_inputs: Vec<ReplayInput>,
+    /// Optional deterministic replay input script (`Some` = replay playback mode).
+    replay_script: Option<Vec<ReplayInput>>,
+    replay_cursor: usize,
     /// Queued real-time manual Slot-In press requests per side (`Left`, `Right`).
     queued_press: [Option<Socket>; 2],
     contact_tick: u32,
@@ -85,6 +116,36 @@ impl GpSession {
         pvp: bool,
         lang: Lang,
     ) -> Result<Self, Error> {
+        Self::build(catalog, decks, seed, stage, bg_id, pvp, lang, None)
+    }
+
+    /// Create a deterministic replay playback session from recorded event-level Slot-In inputs.
+    #[allow(clippy::too_many_arguments)]
+    pub fn replay(
+        catalog: Catalog,
+        decks: [Deck; 2],
+        seed: u16,
+        stage: u8,
+        bg_id: u8,
+        pvp: bool,
+        lang: Lang,
+        mut inputs: Vec<ReplayInput>,
+    ) -> Result<Self, Error> {
+        inputs.sort_by_key(|i| i.step);
+        Self::build(catalog, decks, seed, stage, bg_id, pvp, lang, Some(inputs))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn build(
+        catalog: Catalog,
+        decks: [Deck; 2],
+        seed: u16,
+        stage: u8,
+        bg_id: u8,
+        pvp: bool,
+        lang: Lang,
+        replay_script: Option<Vec<ReplayInput>>,
+    ) -> Result<Self, Error> {
         let region = catalog.region();
         let battle = if pvp {
             Battle::preview_pvp(&catalog, decks, seed, stage)?
@@ -94,14 +155,21 @@ impl GpSession {
         Ok(Self {
             catalog,
             region,
+            decks,
+            seed,
+            stage,
             battle,
-            bg_id,
+            bg_id: bg_id % 57,
             pvp,
             lang,
             tick: 0,
             phase: RunPhase::Opening,
             phase_tick: 0,
             current_event: None,
+            step_index: 0,
+            recorded_inputs: Vec::new(),
+            replay_script,
+            replay_cursor: 0,
             queued_press: [None; 2],
             contact_tick: 24,
             contact_sfx_fired: false,
@@ -112,6 +180,71 @@ impl GpSession {
 
     pub fn battle(&self) -> &Battle {
         &self.battle
+    }
+
+    pub fn decks(&self) -> [Deck; 2] {
+        self.decks
+    }
+
+    pub fn seed(&self) -> u16 {
+        self.seed
+    }
+
+    pub fn stage(&self) -> u8 {
+        self.stage
+    }
+
+    pub fn step_index(&self) -> u32 {
+        self.step_index
+    }
+
+    /// Recorded event-level manual Slot-In inputs executed during this session.
+    pub fn recorded_inputs(&self) -> &[ReplayInput] {
+        &self.recorded_inputs
+    }
+
+    pub fn is_replay(&self) -> bool {
+        self.replay_script.is_some()
+    }
+
+    /// Deterministically jump to logical event `target_step` (0 = Opening screen).
+    /// Runs the underlying `Battle` headlessly from step 0 so seeking is exact and sub-millisecond.
+    pub fn seek_to_step(&mut self, target_step: u32) -> Result<(), Error> {
+        let battle = if self.pvp {
+            Battle::preview_pvp(&self.catalog, self.decks, self.seed, self.stage)?
+        } else {
+            Battle::preview(&self.catalog, self.decks, self.seed, self.stage)?
+        };
+        self.battle = battle;
+        self.tick = 0;
+        self.phase = RunPhase::Opening;
+        self.phase_tick = 0;
+        self.current_event = None;
+        self.step_index = 0;
+        self.replay_cursor = 0;
+        self.queued_press = [None; 2];
+        self.contact_tick = 24;
+        self.contact_sfx_fired = false;
+        self.bgm_started = false;
+        self.cues.clear();
+
+        if target_step == 0 {
+            return Ok(());
+        }
+        for _ in 0..target_step {
+            if matches!(self.phase, RunPhase::Finished(_)) {
+                break;
+            }
+            self.advance_next_step();
+            // Clear transient SFX cues produced while fast-forwarding through earlier steps.
+            self.cues.clear();
+        }
+        // Keep the sought event visually settled just after contact so stills & scrubs read clearly.
+        if self.phase == RunPhase::PlayingStep {
+            self.phase_tick = self.contact_tick.min(STEP_TICKS.saturating_sub(1));
+            self.contact_sfx_fired = true;
+        }
+        Ok(())
     }
 
     pub fn bg_id(&self) -> u8 {
@@ -145,6 +278,9 @@ impl GpSession {
     /// Rejects empty, destroyed, or already-registered sockets so an invalid
     /// press can never deadlock the player's input queue.
     pub fn press(&mut self, side: Side, slot: Socket) -> bool {
+        if self.replay_script.is_some() {
+            return false;
+        }
         if matches!(self.phase, RunPhase::Finished(_)) {
             return false;
         }
@@ -209,25 +345,57 @@ impl GpSession {
     }
 
     fn advance_next_step(&mut self) {
-        // Check queued manual Slot-In inputs (Left-before-Right, matching A89J 0x08028E1C).
-        // Discard any request whose socket became permanently unavailable (e.g. Jealousy / Short).
-        for side in [Side::Left, Side::Right] {
-            if let Some(slot) = self.queued_press[side as usize] {
-                if !self.battle.socket_available(side, slot) {
-                    self.queued_press[side as usize] = None;
-                } else if self.battle.can_press_side(side, slot) {
-                    self.queued_press[side as usize] = None;
-                    if let Ok(ev) = self.battle.press_side(side, slot) {
+        let cur_step = self.step_index;
+
+        if let Some(script) = &self.replay_script {
+            while let Some(&inp) = script.get(self.replay_cursor) {
+                if inp.step < cur_step {
+                    self.replay_cursor += 1;
+                    continue;
+                }
+                if inp.step == cur_step {
+                    self.replay_cursor += 1;
+                    if self.battle.can_press_side(inp.side, inp.socket)
+                        && let Ok(ev) = self.battle.press_side(inp.side, inp.socket)
+                    {
+                        self.step_index = self.step_index.saturating_add(1);
                         self.start_event(ev);
                         return;
+                    }
+                }
+                break;
+            }
+        } else {
+            // Check queued manual Slot-In inputs (Left-before-Right, matching A89J 0x08028E1C).
+            // Discard any request whose socket became permanently unavailable (e.g. Jealousy / Short).
+            for side in [Side::Left, Side::Right] {
+                if let Some(slot) = self.queued_press[side as usize] {
+                    if !self.battle.socket_available(side, slot) {
+                        self.queued_press[side as usize] = None;
+                    } else if self.battle.can_press_side(side, slot) {
+                        self.queued_press[side as usize] = None;
+                        if let Ok(ev) = self.battle.press_side(side, slot) {
+                            self.recorded_inputs.push(ReplayInput {
+                                step: cur_step,
+                                side,
+                                socket: slot,
+                            });
+                            self.step_index = self.step_index.saturating_add(1);
+                            self.start_event(ev);
+                            return;
+                        }
                     }
                 }
             }
         }
 
         match self.battle.advance() {
-            Ok(ev) => self.start_event(ev),
+            Ok(ev) => {
+                self.step_index = self.step_index.saturating_add(1);
+                self.start_event(ev);
+            }
             Err(stop) => {
+                self.step_index = self.step_index.saturating_add(1);
                 self.phase = RunPhase::Finished(stop);
                 self.phase_tick = 0;
                 self.cues.push(AudioCue::Bgm(BGM_VICTORY));
@@ -713,6 +881,72 @@ impl GpSession {
             (Lang::Native, _) => "OK!".into(),
         }
     }
+}
+
+/// Fast headless simulation of a GP replay returning total logical steps, turn start indices,
+/// and final KO/Decision outcome without rendering any pixels.
+pub fn summarize_replay(
+    catalog: &Catalog,
+    decks: [Deck; 2],
+    seed: u16,
+    stage: u8,
+    pvp: bool,
+    inputs: &[ReplayInput],
+) -> Result<ReplaySummary, Error> {
+    let mut sorted = inputs.to_vec();
+    sorted.sort_by_key(|i| i.step);
+    let mut battle = if pvp {
+        Battle::preview_pvp(catalog, decks, seed, stage)?
+    } else {
+        Battle::preview(catalog, decks, seed, stage)?
+    };
+    let mut step = 0u32;
+    let mut cursor = 0usize;
+    let mut turn_starts = vec![0u32];
+    let mut last_turn = battle.state().turn;
+    let mut stop = None;
+    const MAX_STEPS: u32 = 1024;
+
+    while step < MAX_STEPS {
+        let mut fired = false;
+        while let Some(&inp) = sorted.get(cursor) {
+            if inp.step < step {
+                cursor += 1;
+                continue;
+            }
+            if inp.step == step {
+                cursor += 1;
+                if battle.can_press_side(inp.side, inp.socket)
+                    && battle.press_side(inp.side, inp.socket).is_ok()
+                {
+                    step += 1;
+                    fired = true;
+                }
+            }
+            break;
+        }
+        if !fired {
+            match battle.advance() {
+                Ok(_) => step += 1,
+                Err(s) => {
+                    step += 1;
+                    stop = Some(s);
+                    break;
+                }
+            }
+        }
+        let cur_turn = battle.state().turn;
+        if cur_turn > last_turn {
+            turn_starts.push(step);
+            last_turn = cur_turn;
+        }
+    }
+    Ok(ReplaySummary {
+        total_steps: step,
+        turn_starts,
+        final_turn: battle.state().turn,
+        stop,
+    })
 }
 
 fn contact_frame(action: Action) -> u32 {
