@@ -782,6 +782,9 @@ pub struct Settings {
     /// Ordered list of favorited looping tracks (`"<game>/<song>"`, `S-135`).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub favorite_music: Vec<String>,
+    /// Optional subset of `favorite_music` used for favorite draws (empty = use all favorites).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub favorite_pool: Vec<String>,
     /// Auto-play favorite tracks in battle, switching each round (`S-135`).
     #[serde(skip_serializing_if = "FavoriteBgmMode::is_off")]
     pub favorite_battle_bgm: FavoriteBgmMode,
@@ -985,6 +988,7 @@ impl Default for Settings {
             exe4_cut_in_sfx: true,
             exe45_navi_bgm: true,
             favorite_music: Vec::new(),
+            favorite_pool: Vec::new(),
             favorite_battle_bgm: FavoriteBgmMode::Off,
             menu_bgm: None,
             menu_bgms: BTreeMap::new(),
@@ -1196,9 +1200,11 @@ impl Settings {
     }
 
     /// Toggle a looping track key in `favorite_music`; returns the new favorited state.
+    /// Removing a track from favorites also removes it from `favorite_pool`.
     pub fn toggle_favorite_music(&mut self, key: &str) -> bool {
         if let Some(pos) = self.favorite_music.iter().position(|k| k == key) {
             self.favorite_music.remove(pos);
+            self.favorite_pool.retain(|k| k != key);
             false
         } else if crate::music::is_eligible_loop_key(key) {
             self.favorite_music.push(key.to_string());
@@ -1206,6 +1212,35 @@ impl Settings {
         } else {
             false
         }
+    }
+
+    /// Whether canonical track key `"<game>/<song>"` is currently in the active draw pool (`favorite_pool`).
+    pub fn is_in_favorite_pool(&self, key: &str) -> bool {
+        self.favorite_pool.iter().any(|k| k == key)
+    }
+
+    /// Toggle a favorited track key in `favorite_pool`; returns the new in-pool state.
+    /// Non-favorited or non-looping keys are rejected without altering `favorite_music`.
+    pub fn toggle_favorite_pool(&mut self, key: &str) -> bool {
+        if let Some(pos) = self.favorite_pool.iter().position(|k| k == key) {
+            self.favorite_pool.remove(pos);
+            false
+        } else if self.is_favorite_music(key) && crate::music::is_eligible_loop_key(key) {
+            self.favorite_pool.push(key.to_string());
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Clear `favorite_pool` so favorite draws fall back to all tracks in `favorite_music`.
+    /// Returns `true` if the pool was non-empty.
+    pub fn clear_favorite_pool(&mut self) -> bool {
+        if self.favorite_pool.is_empty() {
+            return false;
+        }
+        self.favorite_pool.clear();
+        true
     }
 
     /// Custom main-menu BGM configured for `game` (falling back to legacy global `menu_bgm` if not yet migrated).
@@ -1326,6 +1361,13 @@ impl Settings {
             .drain(..)
             .map(|k| migrate_legacy_track_key(&k))
             .filter(|k| crate::music::is_eligible_loop_key(k) && seen.insert(k.clone()))
+            .collect();
+        let mut pool_seen = std::collections::HashSet::new();
+        self.favorite_pool = self
+            .favorite_pool
+            .drain(..)
+            .map(|k| migrate_legacy_track_key(&k))
+            .filter(|k| seen.contains(k) && pool_seen.insert(k.clone()))
             .collect();
         self.music_backgrounds = std::mem::take(&mut self.music_backgrounds)
             .into_iter()
@@ -1873,6 +1915,49 @@ mod tests {
         assert_eq!(dirty.favorite_music, vec!["exe6/acdc-town"]);
         assert_eq!(dirty.menu_bgm, None);
         assert!(dirty.menu_bgms.is_empty());
+    }
+
+    #[test]
+    fn favorite_pool_stays_subset_of_favorites_and_roundtrips() {
+        let mut s = Settings::default();
+        assert!(s.toggle_favorite_music("exe6/virus-battle"));
+        assert!(s.toggle_favorite_music("exe6/boss-battle"));
+        assert!(s.toggle_favorite_music("exe5/ds-liberate"));
+
+        // Non-favorited or non-looping keys are rejected without touching favorites.
+        assert!(!s.toggle_favorite_pool("exe4/virus-battle"));
+        assert!(!s.toggle_favorite_pool("exe6/game-over"));
+        assert!(s.favorite_pool.is_empty());
+
+        // Favorited tracks can be toggled in and out of the draw pool.
+        assert!(s.toggle_favorite_pool("exe6/virus-battle"));
+        assert!(s.toggle_favorite_pool("exe5/ds-liberate"));
+        assert!(s.is_in_favorite_pool("exe6/virus-battle"));
+        assert_eq!(s.favorite_pool, vec!["exe6/virus-battle", "exe5/ds-liberate"]);
+
+        // Removing a favorite automatically removes it from the draw pool.
+        assert!(!s.toggle_favorite_music("exe6/virus-battle"));
+        assert!(!s.is_in_favorite_pool("exe6/virus-battle"));
+        assert_eq!(s.favorite_pool, vec!["exe5/ds-liberate"]);
+
+        // TOML roundtrip preserves favorite_pool.
+        let encoded = toml::to_string(&s).unwrap();
+        let decoded: Settings = toml::from_str(&encoded).unwrap();
+        assert_eq!(decoded.favorite_pool, vec!["exe5/ds-liberate"]);
+
+        // Clearing the draw pool leaves favorite_music intact.
+        assert!(s.clear_favorite_pool());
+        assert!(!s.clear_favorite_pool());
+        assert!(s.favorite_pool.is_empty());
+        assert_eq!(s.favorite_music, vec!["exe6/boss-battle", "exe5/ds-liberate"]);
+
+        // Sanitization drops duplicates and non-favorited pool entries from hand-edited TOML.
+        let mut dirty: Settings = toml::from_str(
+            "favorite_music = [\"exe6/acdc-town\", \"exe6/boss-battle\"]\nfavorite_pool = [\"exe6/boss-battle\", \"exe4/virus-battle\", \"exe6/boss-battle\", \"exe6/winner-1\"]\n",
+        )
+        .unwrap();
+        dirty.sanitize_music();
+        assert_eq!(dirty.favorite_pool, vec!["exe6/boss-battle"]);
     }
 
     #[test]

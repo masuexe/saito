@@ -34,6 +34,7 @@ enum Filter {
     #[default]
     All,
     Favorites,
+    DrawPool,
     Exe1,
     Exe2,
     Exe3,
@@ -50,9 +51,10 @@ enum Filter {
 }
 
 impl Filter {
-    const ALL: [Filter; 15] = [
+    const ALL: [Filter; 16] = [
         Filter::All,
         Filter::Favorites,
+        Filter::DrawPool,
         Filter::Exe1,
         Filter::Exe2,
         Filter::Exe3,
@@ -72,6 +74,9 @@ impl Filter {
         match self {
             Filter::All => true,
             Filter::Favorites => shell.settings.is_favorite_music(&entry.key),
+            Filter::DrawPool => {
+                shell.settings.is_favorite_music(&entry.key) && shell.settings.is_in_favorite_pool(&entry.key)
+            }
             Filter::Exe1 => entry.game == "exe1" && !entry.is_ds,
             Filter::Exe2 => entry.game == "exe2" && !entry.is_ds,
             Filter::Exe3 => entry.game == "exe3" && !entry.is_ds,
@@ -185,8 +190,10 @@ impl MusicLibrary {
 
         let count_for = |f: Filter| all.iter().filter(|e| f.matches(e, shell)).count();
         let fav_count = count_for(Filter::Favorites);
+        let pool_count = count_for(Filter::DrawPool);
         let tab_all = view.get_tab_all().to_string();
         let tab_fav = view.get_tab_favorites().to_string();
+        let tab_pool = view.get_tab_pool().to_string();
         let lang = shell.i18n.code;
         self.filters = Filter::ALL.into_iter().filter(|&f| match f {
             Filter::Oss => shell.games.get(oss_compat::ROOT).is_some(),
@@ -200,6 +207,7 @@ impl MusicLibrary {
                 let label = match f {
                     Filter::All => crate::lang::format_parens(&tab_all, &n_str, lang),
                     Filter::Favorites => crate::lang::format_parens(&format!("★ {tab_fav}"), &n_str, lang),
+                    Filter::DrawPool => crate::lang::format_parens(&tab_pool, &n_str, lang),
                     Filter::Exe1 => crate::lang::format_parens(&music::game_badge("exe1", false), &n_str, lang),
                     Filter::Exe2 => crate::lang::format_parens(&music::game_badge("exe2", false), &n_str, lang),
                     Filter::Exe3 => crate::lang::format_parens(&music::game_badge("exe3", false), &n_str, lang),
@@ -214,13 +222,13 @@ impl MusicLibrary {
                     Filter::Exe6 => crate::lang::format_parens(&music::game_badge("exe6", false), &n_str, lang),
                     Filter::Oss => crate::lang::format_parens(&music::game_badge(oss_compat::ROOT, false), &n_str, lang),
                 };
-                let enabled = matches!(f, Filter::All | Filter::Favorites) || n > 0;
+                let enabled = matches!(f, Filter::All | Filter::Favorites | Filter::DrawPool) || n > 0;
                 Tab { text: label.into(), enabled, flagged: false }
             })
             .collect();
 
         // If current game filter has no loaded tracks, fall back to All.
-        if !matches!(self.filter, Filter::All | Filter::Favorites) && count_for(self.filter) == 0 {
+        if !matches!(self.filter, Filter::All | Filter::Favorites | Filter::DrawPool) && count_for(self.filter) == 0 {
             self.filter = Filter::All;
         }
 
@@ -287,6 +295,7 @@ impl MusicLibrary {
                 title: music::track_title(&e.game, &e.song).into(),
                 looping: e.looping,
                 favorite: shell.settings.is_favorite_music(&e.key),
+                in_pool: shell.settings.is_in_favorite_pool(&e.key),
                 playing: preview_key.as_deref() == Some(e.key.as_str()),
                 scene_tag: scene_tag_for(&e.key).into(),
             })
@@ -314,6 +323,8 @@ impl MusicLibrary {
         view.set_chosen(if self.entries.is_empty() { -1 } else { self.chosen as i32 });
         view.set_total_count(all.len() as i32);
         view.set_favorite_count(fav_count as i32);
+        view.set_pool_count(pool_count as i32);
+        view.set_has_saved_pool(!shell.settings.favorite_pool.is_empty());
         view.set_favorite_battle_bgm(shell.settings.favorite_battle_bgm.as_index() as i32);
         view.set_split_menu_bgm(split_menu);
         view.set_menu_target_game(Shell::game_name(&target_game).into());
@@ -347,6 +358,7 @@ impl MusicLibrary {
             view.set_selected_title(music::track_title(&sel.game, &sel.song).into());
             view.set_selected_looping(sel.looping);
             view.set_selected_favorite(shell.settings.is_favorite_music(&sel.key));
+            view.set_selected_in_pool(shell.settings.is_in_favorite_pool(&sel.key));
             view.set_selected_has_scene(sel_has_scene);
             view.set_selected_playing(preview_key.as_deref() == Some(sel.key.as_str()));
             let bound_label = if sel.looping {
@@ -366,6 +378,7 @@ impl MusicLibrary {
             view.set_selected_title(Default::default());
             view.set_selected_looping(false);
             view.set_selected_favorite(false);
+            view.set_selected_in_pool(false);
             view.set_selected_has_scene(false);
             view.set_selected_playing(false);
             view.set_selected_bound_bg(Default::default());
@@ -443,6 +456,19 @@ impl MusicLibrary {
             return;
         }
         shell.settings.toggle_favorite_music(&entry.key);
+        shell.save_settings();
+        shell.sound.play(Cue::Pick);
+        self.show(shell);
+    }
+
+    fn toggle_pool_at(&mut self, shell: &mut Shell, index: usize) {
+        let Some(entry) = self.entries.get(index).cloned() else { return };
+        self.chosen = index;
+        if !entry.looping || !shell.settings.is_favorite_music(&entry.key) {
+            shell.sound.play(Cue::Refused);
+            return;
+        }
+        shell.settings.toggle_favorite_pool(&entry.key);
         shell.save_settings();
         shell.sound.play(Cue::Pick);
         self.show(shell);
@@ -621,7 +647,7 @@ impl MusicLibrary {
 
     fn set_filter(&mut self, shell: &mut Shell, filter: Filter) {
         let all = music::catalog(&shell.games);
-        let enabled = matches!(filter, Filter::All | Filter::Favorites)
+        let enabled = matches!(filter, Filter::All | Filter::Favorites | Filter::DrawPool)
             || all.iter().any(|e| filter.matches(e, shell));
         if !enabled {
             shell.sound.play(Cue::Refused);
@@ -640,7 +666,7 @@ impl MusicLibrary {
         let count = self.filters.len() as i32;
         for step in 1..=count {
             let candidate = self.filters[(cur + by.signum() * step).rem_euclid(count) as usize];
-            let enabled = matches!(candidate, Filter::All | Filter::Favorites)
+            let enabled = matches!(candidate, Filter::All | Filter::Favorites | Filter::DrawPool)
                 || all.iter().any(|e| candidate.matches(e, shell));
             if enabled {
                 self.filter = candidate;
@@ -774,6 +800,18 @@ impl MusicLibrary {
                     self.toggle_favorite_at(shell, self.chosen);
                 }
             }
+            "music.panel.pool" => {
+                if !self.entries.is_empty() {
+                    self.toggle_pool_at(shell, self.chosen);
+                }
+            }
+            "music.panel.clear-pool" => {
+                if shell.settings.clear_favorite_pool() {
+                    shell.save_settings();
+                    shell.sound.play(Cue::Pick);
+                }
+                self.show(shell);
+            }
             "music.panel.scene-bgm" => self.open_scene_bgm_picker(shell),
             "music.panel.split-menu" => self.set_split_menu_bgm(shell, !shell.settings.split_menu_bgm),
             "music.panel.bound-bg" => self.open_bound_bg_picker(shell),
@@ -808,8 +846,9 @@ impl MusicLibrary {
                 self.show(shell);
             }
             "music.panel.clear-favs" => {
-                if !shell.settings.favorite_music.is_empty() {
+                if !shell.settings.favorite_music.is_empty() || !shell.settings.favorite_pool.is_empty() {
                     shell.settings.favorite_music.clear();
+                    shell.settings.favorite_pool.clear();
                     shell.save_settings();
                     shell.sound.play(Cue::Pick);
                 }
@@ -859,6 +898,10 @@ impl MusicLibrary {
         }
         if key.code == KeyCode::KeyF && !self.entries.is_empty() {
             self.toggle_favorite_at(shell, self.chosen);
+            return true;
+        }
+        if key.code == KeyCode::KeyP && !self.entries.is_empty() {
+            self.toggle_pool_at(shell, self.chosen);
             return true;
         }
         false

@@ -386,6 +386,8 @@ struct Session {
     /// The battle's music, as its row says it (`crate::music::shown`: the player's one pick).
     music: String,
     music_revision: u64,
+    /// Active draw-pool keys last observed in Practice so late-loading sound banks refresh `Music::Favorites`.
+    favorite_draw_keys: Vec<String>,
     /// Display label for the Practice Favorites combo selector row (`S-146`).
     favorite_combo: String,
     /// Its picture fills the window.
@@ -1063,6 +1065,14 @@ pub fn start(shell: &mut Shell, mut start: Start) -> Result<(), UserError> {
         arena_weight_filter,
         music: crate::music::shown(shell),
         music_revision: shell.games.music_revision,
+        favorite_draw_keys: crate::music::available_draw_favorites(
+            &shell.games,
+            &shell.settings.favorite_music,
+            &shell.settings.favorite_pool,
+        )
+        .into_iter()
+        .map(|(g, s)| crate::music::track_key(&g, &s))
+        .collect(),
         favorite_combo: if crate::music::available_favorites(&shell.games, &shell.settings.favorite_music).is_empty() {
             view.get_favorite_combo_empty().to_string()
         } else {
@@ -2184,20 +2194,29 @@ impl Practice {
         }
         // Favorite combo (`S-146`): apply a favorited track + its bound background combo directly.
         if option == Some(PracticeOption::FavoriteCombo) {
-            let favs = match change {
-                Change::To(_) => std::mem::take(&mut self.favorite_choices),
-                Change::By(_) => crate::music::available_favorites(&shell.games, &shell.settings.favorite_music),
-            };
-            if !favs.is_empty() {
-                let picked = match change {
-                    Change::To(0) | Change::By(_) => {
+            let picked = match change {
+                Change::To(0) | Change::By(_) => {
+                    let _ = std::mem::take(&mut self.favorite_choices);
+                    let draw_pool = crate::music::available_draw_favorites(
+                        &shell.games,
+                        &shell.settings.favorite_music,
+                        &shell.settings.favorite_pool,
+                    );
+                    if draw_pool.is_empty() {
+                        None
+                    } else {
+                        let keys: Vec<String> = draw_pool.iter().map(|(g, s)| crate::music::track_key(g, s)).collect();
                         let seed = clock_seed() ^ crate::music::next_practice_fav_seed();
-                        let idx = crate::music::pick_favorite_index(crate::settings::FavoriteBgmMode::Random, favs.len(), seed, 0, None);
-                        Some((true, favs[idx].clone()))
+                        let idx = crate::music::draw_favorite_index(crate::settings::FavoriteBgmMode::Random, &keys, seed, 0, None);
+                        Some((true, draw_pool[idx].clone()))
                     }
-                    Change::To(at) => favs.get(at - 1).cloned().map(|item| (false, item)),
-                };
-                if let Some((is_random, (g, s))) = picked {
+                }
+                Change::To(at) => {
+                    let favs = std::mem::take(&mut self.favorite_choices);
+                    favs.get(at - 1).cloned().map(|item| (false, item))
+                }
+            };
+            if let Some((is_random, (g, s))) = picked {
                     let key = crate::music::track_key(&g, &s);
                     let bound = shell.settings.bound_background(&key).map(str::to_string);
                     if let Some(ready) = shell.games.ready(&session.game) {
@@ -2228,7 +2247,6 @@ impl Practice {
                         None => track,
                     };
                     tell_rows(shell, &session, &[PracticeOption::Background, PracticeOption::Music, PracticeOption::FavoriteCombo]);
-                }
             }
             shell.practice.session = Some(session);
             return;
@@ -2807,9 +2825,29 @@ impl Screen for Practice {
             && session.music_revision != shell.games.music_revision
         {
             session.music_revision = shell.games.music_revision;
-            if matches!(shell.practice.visit.music, crate::music::Music::Background | crate::music::Music::Arranged) {
+            let seed = session.seed;
+            let should_retheme = match shell.practice.visit.music {
+                crate::music::Music::Background | crate::music::Music::Arranged => true,
+                crate::music::Music::Favorites => {
+                    let draw_keys: Vec<String> = crate::music::available_draw_favorites(
+                        &shell.games,
+                        &shell.settings.favorite_music,
+                        &shell.settings.favorite_pool,
+                    )
+                    .into_iter()
+                    .map(|(g, s)| crate::music::track_key(&g, &s))
+                    .collect();
+                    if draw_keys != session.favorite_draw_keys {
+                        session.favorite_draw_keys = draw_keys;
+                        true
+                    } else {
+                        false
+                    }
+                }
+                _ => false,
+            };
+            if should_retheme {
                 // Reuse the initial draw when an unrelated sound bank finishes loading.
-                let seed = session.seed;
                 crate::music::retheme(shell, seed);
             }
         }

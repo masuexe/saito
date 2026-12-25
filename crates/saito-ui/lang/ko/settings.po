@@ -1099,3 +1099,30 @@ msgstr "백그라운드 미리 불러오기"
 
 msgid "Prewarm other games sequentially in the background after startup for faster switching."
 msgstr "시작 후 다른 작품을 백그라운드에서 순차적으로 미리 불러와 전환 지연을 줄입니다."
+
+msgid "Draw pool"
+msgstr "추첨 풀"
+
+msgid "Pool"
+msgstr "추첨"
+
+msgid "{} tracks · {} favorites · {} in pool"
+msgstr "{}곡 · 즐겨찾기 {}곡 · 추첨 풀 {}곡"
+
+msgid "Draw pool is empty — random picks use all favorited tracks. Select a favorited track to add it here."
+msgstr "추첨 풀이 비어 있습니다. 비어 있으면 모든 즐겨찾기 곡에서 추첨합니다. 즐겨찾기 곡을 선택해 여기에 추가하세요."
+
+msgid "✓ In draw pool"
+msgstr "✓ 추첨 풀에 있음"
+
+msgid "+ Draw pool"
+msgstr "+ 추첨 풀 추가"
+
+msgid "Clear pool"
+msgstr "풀 비우기"
+
+msgid "Drawing from {} tracks in draw pool (shuffle bag, no repeats per cycle)."
+msgstr "추첨 풀의 {}곡에서만 추첨 중 (셔플 백 방식, 한 바퀴 내 중복 없음)."
+
+msgid "Playing {} tracks from draw pool in order, switching each round."
+msgstr "추첨 풀의 {}곡을 순서대로 재생합니다 (라운드마다 전환)."

@@ -17,6 +17,7 @@ export struct MusicTrackRow {
     title: string,
     looping: bool,
     favorite: bool,
+    in-pool: bool,
     playing: bool,
     scene-tag: string,
 }
@@ -28,6 +29,8 @@ export global MusicView {
     in property <[MusicTrackRow]> rows;
     in property <int> chosen: 0;
     in property <int> favorite-count: 0;
+    in property <int> pool-count: 0;
+    in property <bool> has-saved-pool: false;
     in property <int> total-count: 0;
     // 0 = Off, 1 = Random, 2 = In order.
     in property <int> favorite-battle-bgm: 0;
@@ -52,6 +55,7 @@ export global MusicView {
     in property <string> selected-title;
     in property <bool> selected-looping: true;
     in property <bool> selected-favorite: false;
+    in property <bool> selected-in-pool: false;
     in property <bool> selected-has-scene: false;
     in property <bool> selected-playing: false;
     in property <string> selected-bound-bg;
@@ -62,6 +66,7 @@ export global MusicView {
     // Localized tab & label words read by Rust.
     out property <string> tab-all: @tr("All");
     out property <string> tab-favorites: @tr("Favorites");
+    out property <string> tab-pool: @tr("Draw pool");
     out property <string> bound-bg-none: @tr("None (Unbound)");
     out property <string> tag-menu: @tr("Menu");
     out property <string> tag-title: @tr("Title");
@@ -157,6 +162,24 @@ component TrackRowView inherits Rectangle {
             overflow: elide;
         }
 
+        if root.track.in-pool: Rectangle {
+            width: pool-tag.preferred-width + 10px;
+            height: 18px;
+            y: (parent.height - 18px) / 2;
+            background: Theme.code.with-alpha(0.2);
+            border-width: 1px;
+            border-color: Theme.code;
+            pool-tag := Text {
+                text: @tr("Pool");
+                color: Theme.code;
+                font-family: Theme.body;
+                font-size: 10px;
+                font-weight: 700;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+
         if root.track.scene-tag != "": Rectangle {
             width: menu-tag.preferred-width + 10px;
             height: 18px;
@@ -246,7 +269,9 @@ export component MusicPage inherits Page {
     title: I18n.upper(@tr("Music library"));
     back: I18n.upper(@tr("Settings"));
     game: false;
-    status: @tr("{} tracks · {} favorites", MusicView.total-count, MusicView.favorite-count);
+    status: MusicView.pool-count > 0
+        ? @tr("{} tracks · {} favorites · {} in pool", MusicView.total-count, MusicView.favorite-count, MusicView.pool-count)
+        : @tr("{} tracks · {} favorites", MusicView.total-count, MusicView.favorite-count);
     hints: [
         { key: "↑↓", pad: PadButton.move, text: @tr("Move") },
         { key: Shell.key-a, pad: Shell.pad-a, text: @tr("Play / Stop") },
@@ -303,7 +328,9 @@ export component MusicPage inherits Page {
             visible: MusicView.rows.length == 0;
             text: MusicView.filter == 1
                 ? @tr("No favorite tracks yet. Press ★ on any looping track to add it here.")
-                : @tr("No tracks loaded for this filter yet.");
+                : MusicView.filter == 2
+                    ? @tr("Draw pool is empty — random picks use all favorited tracks. Select a favorited track to add it here.")
+                    : @tr("No tracks loaded for this filter yet.");
         }
     }
 
@@ -423,6 +450,32 @@ export component MusicPage inherits Page {
                         }
                     }
 
+                    // Draw pool toggle & clear (only shown for favorited tracks so non-favorites stay uncluttered).
+                    if MusicView.has-selected && MusicView.selected-favorite: HorizontalLayout {
+                        width: panel-scroll.view-width;
+                        spacing: 6px;
+                        Button {
+                            width: (panel-scroll.view-width - 6px) * 0.66;
+                            height: controls.btn-h;
+                            nav: "music.panel.pool";
+                            compact: true;
+                            tight: Theme.phone;
+                            kind: MusicView.selected-in-pool ? ButtonKind.main : ButtonKind.normal;
+                            text: MusicView.selected-in-pool ? I18n.upper(@tr("✓ In draw pool")) : I18n.upper(@tr("+ Draw pool"));
+                        }
+
+                        Button {
+                            width: (panel-scroll.view-width - 6px) * 0.34;
+                            height: controls.btn-h;
+                            nav: "music.panel.clear-pool";
+                            compact: true;
+                            tight: Theme.phone;
+                            kind: ButtonKind.ghost;
+                            enabled: MusicView.has-saved-pool;
+                            text: I18n.upper(@tr("Clear pool"));
+                        }
+                    }
+
                     // Per-track bound battle background (looping tracks only, S-146).
                     if MusicView.has-selected && MusicView.selected-looping: VerticalLayout {
                         spacing: 4px;
@@ -460,7 +513,11 @@ export component MusicPage inherits Page {
                         }
 
                         Note {
-                            text: @tr("Auto-play favorite tracks in battle, switching each round.");
+                            text: MusicView.favorite-battle-bgm == 1 && MusicView.pool-count > 0
+                                ? @tr("Drawing from {} tracks in draw pool (shuffle bag, no repeats per cycle).", MusicView.pool-count)
+                                : MusicView.favorite-battle-bgm == 2 && MusicView.pool-count > 0
+                                    ? @tr("Playing {} tracks from draw pool in order, switching each round.", MusicView.pool-count)
+                                    : @tr("Auto-play favorite tracks in battle, switching each round.");
                         }
                     }
 
