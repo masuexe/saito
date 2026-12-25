@@ -352,6 +352,7 @@ pub fn game_badge(game: &str, is_ds: bool) -> String {
         "exe3" => return if cjk { "EXE3" } else { "BN3" }.to_string(),
         saito_extract::EXEN1B_GAME => return "EXEN1B".to_string(),
         saito_extract::EXETM_GAME => return "EXETM".to_string(),
+        saito_extract::EXEWS_GAME => return "EXEWS".to_string(),
         _ => {}
     }
     Shell::game_name(game)
@@ -1703,7 +1704,7 @@ mod tests {
         for id in 0x03..=0x11 {
             songs[id] = Some(saito_audio::wsc::bank::Song { tracks: vec![(5, loop_track_off)], looping: true });
         }
-        let wsc_bank = Arc::new(saito_audio::wsc::SoundBank {
+        let wsc_bank = Arc::new(saito_audio::wsc::SoundBank::N1Battle(saito_audio::wsc::bank::N1BattleBank {
             pitch_table,
             drum_map: [0; 48],
             waveforms: vec![[0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0, 0, 0, 0, 0, 0, 0, 0]],
@@ -1714,7 +1715,7 @@ mod tests {
             drums: Vec::new(),
             song_blob,
             songs,
-        });
+        }));
 
         let mut all = games(&["exe6"]);
         let exe6_ready = all.read("exe6").unwrap();
@@ -1763,6 +1764,60 @@ mod tests {
                 seen_games.insert(picked.game);
             }
             assert!(seen_games.contains("exegp") && seen_games.contains("exen1b"), "expected both exegp and exen1b in {bg_name}, got {seen_games:?}");
+        }
+    }
+
+    #[test]
+    fn exews_catalog_preview_and_battle_themes() {
+        let mut pitch_table = [0u16; 143];
+        pitch_table[0x39] = 0x076F;
+        // Song 0x01 non-looping, 0x02..=0x10 looping
+        let mut song_blob = vec![0x08, 0x00, 0x0C, 0x00, 0x39, 8, 0xFF, 0xFF];
+        let loop_off = song_blob.len();
+        song_blob.extend_from_slice(&[0x08, 0x00, 0x0C, 0x00, 0xFD, 0xF0, 0x39, 8, 0xB0, 0xF0]);
+        let mut songs = vec![None; 0x11];
+        songs[0x01] = Some(saito_audio::wsc::bank::WsSong {
+            tracks: vec![saito_audio::wsc::bank::WsTrack { slot: 4, hw_ch: 0, offset: 0 }],
+            looping: false,
+        });
+        for id in 0x02..=0x10 {
+            songs[id] = Some(saito_audio::wsc::bank::WsSong {
+                tracks: vec![saito_audio::wsc::bank::WsTrack { slot: 4, hw_ch: 0, offset: loop_off }],
+                looping: true,
+            });
+        }
+        let ws_bank = Arc::new(saito_audio::wsc::SoundBank::ExeWs(saito_audio::wsc::bank::ExeWsBank {
+            pitch_table,
+            waveforms: vec![[0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0, 0, 0, 0, 0, 0, 0, 0]],
+            volume_envelopes: [0xF0; 160],
+            vol_scale_table: [0xF0; 256],
+            vibrato_table: [0; 256],
+            sweep_table: [0; 15],
+            song_blob,
+            songs,
+        }));
+
+        let mut all = games(&["exe6"]);
+        all.insert_extra_sound(saito_extract::EXEWS_GAME, ws_bank);
+
+        let ws_entries: Vec<_> = catalog(&all)
+            .into_iter()
+            .filter(|e| e.game == saito_extract::EXEWS_GAME)
+            .collect();
+        assert_eq!(ws_entries.len(), 16);
+        assert!(!ws_entries[0].looping);
+        assert_eq!(ws_entries[0].song, "title-screen");
+        assert!(ws_entries[1..].iter().all(|e| e.looping));
+        let ws_battles: Vec<&str> = ws_entries.iter().filter(|e| e.is_battle_theme).map(|e| e.song.as_str()).collect();
+        assert_eq!(ws_battles, vec!["boss-battle", "final-battle"]);
+
+        assert!(matches!(resolve_preview(&all, "exews/title-screen"), Some((_, false))));
+        assert!(resolve_menu_bgm(&all, "exews/title-screen").is_none());
+        assert!(resolve_menu_bgm(&all, "exews/boss-battle").is_some());
+
+        let themes = offered(&all);
+        for song in ["boss-battle", "final-battle"] {
+            assert!(themes.contains(&Music::Theme { game: "exews".into(), song: song.into() }));
         }
     }
 }

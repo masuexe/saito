@@ -23,6 +23,7 @@ pub fn track_title(game: &str, song: &str, lang: &str) -> Option<&'static str> {
         "exegp" => exegp_title(song, lang),
         saito_extract::EXEN1B_GAME => exen1b_title(song, lang),
         saito_extract::EXETM_GAME => exetm_title(song, lang),
+        saito_extract::EXEWS_GAME => exews_title(song, lang),
         "exe6" => exe6_title(song, lang),
         _ => None,
     }
@@ -492,6 +493,29 @@ fn exetm_title(song: &str, lang: &str) -> Option<&'static str> {
     })
 }
 
+fn exews_title(song: &str, lang: &str) -> Option<&'static str> {
+    Some(match song {
+        // Rockman EXE WS (WonderSwan Color, 16 BGM tracks 0x01..=0x10):
+        "title-screen" => pick(lang, "Title Screen", "タイトル画面", "标题画面", "타이틀 화면"),
+        "peaceful" => pick(lang, "Peaceful", "平穏", "和平", "평온"),
+        "suspense" => pick(lang, "Suspense", "不穏", "不安", "불안"),
+        "customize" => pick(lang, "Customize Screen", "カスタマイズ画面", "自定义画面", "커스터마이즈 화면"),
+        "fireman-stage" => pick(lang, "FireMan Stage", "ファイアマンステージ", "火焰人关卡", "파이어맨 스테이지"),
+        "internet-area" => pick(lang, "Internet Area", "インターネットエリア", "因特网区域", "인터넷 에어리어"),
+        "elecman-stage" => pick(lang, "ElecMan Stage", "エレキマンステージ", "电力人关卡", "일렉맨 스테이지"),
+        "magicman-stage" => pick(lang, "MagicMan Stage", "マジックマンステージ", "魔术人关卡", "매직맨 스테이지"),
+        "pharaohman-stage" => pick(lang, "PharaohMan Stage", "ファラオマンステージ", "法老王人关卡", "파라오맨 스테이지"),
+        "snakeman-stage" => pick(lang, "SnakeMan Stage", "スネークマンステージ", "蛇人关卡", "스네이크맨 스테이지"),
+        "www-area" => pick(lang, "WWW Area", "WWWエリア", "WWW区域", "WWW 에어리어"),
+        "boss-battle" => pick(lang, "Boss Battle", "ボス戦", "头目战", "보스전"),
+        "undernet" => pick(lang, "Undernet", "ウラインターネット", "里因特网", "언더넷"),
+        "final-battle" => pick(lang, "VS. Gospel", "VS.ゴスペル", "VS. 戈斯巴鲁", "VS. 고스펠"),
+        "credits" => pick(lang, "Staff Roll", "スタッフロール", "制作人员名单", "스태프 롤"),
+        "ex-mode" => pick(lang, "EX Mode", "EXモード", "EX模式", "EX 모드"),
+        _ => return None,
+    })
+}
+
 fn exe6_title(song: &str, lang: &str) -> Option<&'static str> {
     Some(match song {
         // Legacy Collection Vol. 2 — Rockman EXE 6 track order:
@@ -565,6 +589,17 @@ mod tests {
             for lang in ["en", "ja", "zh-Hans", "ko"] {
                 let title = track_title(saito_extract::EXETM_GAME, track.key, lang)
                     .unwrap_or_else(|| panic!("missing {lang} title for exetm/{}", track.key));
+                assert!(!title.is_empty());
+            }
+        }
+    }
+
+    #[test]
+    fn every_exews_catalog_track_has_localized_titles() {
+        for track in saito_extract::EXEWS_BGM_TRACKS {
+            for lang in ["en", "ja", "zh-Hans", "ko"] {
+                let title = track_title(saito_extract::EXEWS_GAME, track.key, lang)
+                    .unwrap_or_else(|| panic!("missing {lang} title for exews/{}", track.key));
                 assert!(!title.is_empty());
             }
         }

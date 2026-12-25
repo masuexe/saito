@@ -12,7 +12,7 @@ mod music;
 mod search;
 
 use crate::errors::UserError;
-use crate::games::{EXE45, EXEGP, EXEN1B, EXETM, ExtraGba, exetm_packs_dir, is_owned_exetm_pack, resolve_exetm_path};
+use crate::games::{EXE45, EXEGP, EXEN1B, EXETM, EXEWS, ExtraGba, exetm_packs_dir, is_owned_exetm_pack, resolve_exetm_path};
 use crate::input::{Action, Bindings, KeyPress, Scroll, bind_cap, key_name, mouse_name, pad_cap, pad_name};
 use crate::screens::{Screen, ScreenId};
 use crate::settings::{COLOR_SLOT_COUNT, DEFAULT_SIGNAL_SERVER, Exe3HudStylePref, FavoriteBgmMode, OpponentHpPositionPref, OpponentNameDisplayPref, PreloadGamesPref, ScreenOrientation, UI_SURFACE_SHIFT_MAX, UI_SURFACE_SHIFT_MIN, UiSurfaceTone, clean_name, clean_signaling_server, clean_signaling_server_draft};
@@ -125,7 +125,7 @@ fn group_of(id: &str) -> Option<i32> {
         "set.music" | "set.music-mute" | "set.effects" | "set.effects-mute" | "set.music-library" | "set.favorite-bgm" | "set.menu-bgm" | "set.exe4-cut-in-sfx" | "set.exe45-navi-bgm" | "set.exe5ds-music" | "set.exe5ds-voices" | "set.oss-voices" | "set.mic-shout" | "set.mic-sensitivity" | "set.mic-test" | "set.quick-shout-tier" => 4,
         "set.key" | "set.button" | "set.reset" | "set.keyboard-only" | "set.oss-shield-shortcut" | "set.input-display" | "set.modern-mode" | "set.modern-preset" | "set.landscape-pad" | "set.touch-layout" => 5,
         "set.delay" | "set.server" | "set.auto-upload" => 6,
-        "set.collection" | "set.exe45-rom" | "set.exe45-rom-clear" | "set.exegp-rom" | "set.exegp-rom-clear" | "set.exen1b-rom" | "set.exen1b-rom-clear" | "set.exetm-rom" | "set.exetm-rom-clear" | "set.oss-rom" | "set.oss-rom-clear" | "set.hd-chip-art-import" | "set.exe5ds-rom" | "set.exe5ds-rom-clear" | "set.nearby" | "set.nearby.send" | "set.folder" | "set.folder-move" | "set.install-folder" | "set.install-move" | "set.abd-format" | "set.abd-export" => 7,
+        "set.collection" | "set.exe45-rom" | "set.exe45-rom-clear" | "set.exegp-rom" | "set.exegp-rom-clear" | "set.exen1b-rom" | "set.exen1b-rom-clear" | "set.exetm-rom" | "set.exetm-rom-clear" | "set.exews-rom" | "set.exews-rom-clear" | "set.oss-rom" | "set.oss-rom-clear" | "set.hd-chip-art-import" | "set.exe5ds-rom" | "set.exe5ds-rom-clear" | "set.nearby" | "set.nearby.send" | "set.folder" | "set.folder-move" | "set.install-folder" | "set.install-move" | "set.abd-format" | "set.abd-export" => 7,
         "set.about" => 8,
         _ => return None,
     })
@@ -1084,6 +1084,27 @@ pub(crate) fn show_extra_gba(shell: &Shell) {
     };
     view.set_exetm_rom(exetm_status);
     view.set_exetm_rom_clearable(exetm_saved.is_some() && !exetm_importing);
+
+    let exews_saved = shell.settings.exews_rom.as_ref();
+    let exews_env = std::env::var_os(EXEWS.env).map(std::path::PathBuf::from);
+    let exews_configured = shell.games.exews_file();
+    let exews_loaded = shell.games.extra_sound(EXEWS.game).is_some();
+    let exews_status: slint::SharedString = if let Some(path) = exews_saved.or(exews_env.as_ref()) {
+        let file = asset_name(path);
+        let origin = if exews_saved.is_none() { format!(" ({})", EXEWS.env) } else { String::new() };
+        if exews_configured.is_none() || (!exews_loaded && !shell.games.extra_sound_loading()) {
+            format!("{} · {} ({file})", view.get_asset_failed(), view.get_asset_invalid()).into()
+        } else {
+            let status = if exews_loaded { view.get_asset_loaded() } else { view.get_asset_loading() };
+            format!("{status} · {file}{origin}").into()
+        }
+    } else if exews_loaded {
+        format!("{} · EXEWS", view.get_asset_loaded()).into()
+    } else {
+        Default::default()
+    };
+    view.set_exews_rom(exews_status);
+    view.set_exews_rom_clearable(exews_saved.is_some());
 }
 
 pub(crate) fn remember_extra_gba(shell: &mut Shell, title: ExtraGba, path: std::path::PathBuf) {
@@ -1534,6 +1555,7 @@ enum PendingRomClear {
     ExeGp,
     ExeN1B,
     ExeTm,
+    ExeWs,
     Exe5Ds,
 }
 
@@ -1545,6 +1567,7 @@ impl PendingRomClear {
             Self::ExeGp => "EXEGP (.gba)",
             Self::ExeN1B => "EXEN1B (.wsc)",
             Self::ExeTm => EXETM.label,
+            Self::ExeWs => EXEWS.label,
             Self::Exe5Ds => "EXE5DS (.nds)",
         }
     }
@@ -1818,6 +1841,7 @@ impl Settings {
             PendingRomClear::ExeGp => shell.settings.extra_gba_roms.contains_key(EXEGP.code),
             PendingRomClear::ExeN1B => shell.settings.exen1b_rom.is_some(),
             PendingRomClear::ExeTm => shell.settings.exetm_rom.is_some(),
+            PendingRomClear::ExeWs => shell.settings.exews_rom.is_some(),
             PendingRomClear::Exe5Ds => shell.settings.exe5ds_rom.is_some(),
         };
         if !configured {
@@ -1872,6 +1896,14 @@ impl Settings {
             PendingRomClear::ExeN1B => {
                 if shell.settings.exen1b_rom.take().is_some() {
                     shell.games.clear_exen1b();
+                    shell.save_settings();
+                    shell.sync_menu_bgm();
+                    self.show(shell);
+                }
+            }
+            PendingRomClear::ExeWs => {
+                if shell.settings.exews_rom.take().is_some() {
+                    shell.games.clear_exews();
                     shell.save_settings();
                     shell.sync_menu_bgm();
                     self.show(shell);
@@ -2631,10 +2663,12 @@ impl Screen for Settings {
             "set.exegp-rom" => shell.choose_files(EXEGP.label, &["gba"], "exegp-rom"),
             "set.exen1b-rom" => shell.choose_files(EXEN1B.label, &["wsc"], "exen1b-rom"),
             "set.exetm-rom" => shell.choose_files(EXETM.label, &["rvz", "iso", "gcm", "zip", "gcnbgm"], "exetm-rom"),
+            "set.exews-rom" => shell.choose_files(EXEWS.label, &["wsc"], "exews-rom"),
             "set.exe45-rom-clear" => self.ask_clear_rom(shell, PendingRomClear::Exe45),
             "set.exegp-rom-clear" => self.ask_clear_rom(shell, PendingRomClear::ExeGp),
             "set.exen1b-rom-clear" => self.ask_clear_rom(shell, PendingRomClear::ExeN1B),
             "set.exetm-rom-clear" => self.ask_clear_rom(shell, PendingRomClear::ExeTm),
+            "set.exews-rom-clear" => self.ask_clear_rom(shell, PendingRomClear::ExeWs),
             "set.exe5ds-rom" => {
                 shell.choose_files("EXE5DS / BN5DS ROM (*.nds)", &["nds"], "exe5ds-rom");
             }
@@ -3414,6 +3448,29 @@ impl Screen for Settings {
             }
             return;
         }
+        if purpose == "exews-rom" {
+            let result = match paths {
+                [path] => shell.games.choose_exews(path),
+                [] => return,
+                _ => Err("choose one EXEWS (.wsc) image".into()),
+            };
+            match result {
+                Ok(path) => {
+                    shell.settings.exews_rom = Some(path);
+                    shell.save_settings();
+                    shell.sync_menu_bgm();
+                    shell.sound.play(Cue::Pick);
+                    if shell.screen() == ScreenId::Settings {
+                        self.show(shell);
+                    }
+                }
+                Err(why) => {
+                    crate::errors::log("selecting a WSC image", &why);
+                    shell.fail(UserError::LoadFailed { game: EXEWS.label.into() });
+                }
+            }
+            return;
+        }
         if matches!(purpose, "exe45-rom" | "exegp-rom") {
             let title = if purpose == "exe45-rom" { EXE45 } else { EXEGP };
             let result = match paths {
@@ -4019,6 +4076,7 @@ mod tests {
         assert_eq!(PendingRomClear::ExeGp.label(), "EXEGP (.gba)");
         assert_eq!(PendingRomClear::ExeN1B.label(), "EXEN1B (.wsc)");
         assert_eq!(PendingRomClear::ExeTm.label(), EXETM.label);
+        assert_eq!(PendingRomClear::ExeWs.label(), EXEWS.label);
         assert_eq!(PendingRomClear::Exe5Ds.label(), "EXE5DS (.nds)");
         assert!(is_owned_exetm_pack(std::path::Path::new(".stowed/exetm/exetm.gcnbgm"), true));
         assert!(!is_owned_exetm_pack(std::path::Path::new(".stowed/exetm/exetm.gcnbgm"), false));

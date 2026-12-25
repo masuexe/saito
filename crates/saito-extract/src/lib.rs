@@ -35,7 +35,7 @@ mod sprite;
 
 pub use backdrop::{BACKDROP_COPY_FILE, BACKDROP_HASH, BackdropSource, V1_FILE, V2_FILE};
 pub use bgm::{
-    EXEN1B_BGM_TRACKS, EXEN1B_GAME, EXETM_BGM_TRACKS, EXETM_GAME, EXTRA_BGM_GAMES, GbaBgmTrack, extra_audio_games, extract_extra_bgm_bank, extract_wsc_bgm_bank, gba_bgm_is_battle_theme, gba_bgm_track, gba_bgm_tracks, open_gcn_bgm_bank,
+    EXEN1B_BGM_TRACKS, EXEN1B_GAME, EXETM_BGM_TRACKS, EXETM_GAME, EXEWS_BGM_TRACKS, EXEWS_GAME, EXTRA_BGM_GAMES, GbaBgmTrack, extra_audio_games, extract_exews_bgm_bank, extract_extra_bgm_bank, extract_wsc_bgm_bank, gba_bgm_is_battle_theme, gba_bgm_track, gba_bgm_tracks, open_gcn_bgm_bank,
 };
 pub use extra_bg::{
     EXE1_BACKGROUNDS, EXE2_BACKGROUNDS, EXE3_BACKGROUNDS, EXTRA_BG_GAMES, ExtraBackgroundSpec, extract_extra_backgrounds, extra_background_music, extra_backgrounds, has_extra_bg_rom,

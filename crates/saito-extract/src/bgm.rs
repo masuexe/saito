@@ -31,6 +31,9 @@ pub const EXTRA_BGM_GAMES: &[(&str, &[&str])] = &[
 /// Game ID for *Rockman EXE N1 Battle* (WonderSwan Color, audio-only optional ROM).
 pub const EXEN1B_GAME: &str = "exen1b";
 
+/// Game ID for *Rockman EXE WS* (WonderSwan Color, audio-only optional ROM).
+pub const EXEWS_GAME: &str = "exews";
+
 /// Game ID for *Rockman EXE Transmission* / *Mega Man Network Transmission*
 /// (Nintendo GameCube, audio-only optional disc image).
 pub const EXETM_GAME: &str = "exetm";
@@ -40,7 +43,7 @@ pub fn extra_audio_games() -> impl Iterator<Item = &'static str> {
     EXTRA_BGM_GAMES
         .iter()
         .map(|&(g, _)| g)
-        .chain([EXEN1B_GAME, EXETM_GAME])
+        .chain([EXEN1B_GAME, EXETM_GAME, EXEWS_GAME])
 }
 
 /// Complete EXE1 (BN1) GBA BGM catalog (`0x000..=0x015`), ordered per Legacy Collection Vol. 1.
@@ -391,6 +394,27 @@ pub const EXETM_BGM_TRACKS: &[GbaBgmTrack] = &[
     GbaBgmTrack { key: "unused-event", song_id: 23, looping: false },
 ];
 
+/// *Rockman EXE WS* (WonderSwan Color, songs `0x01..=0x10`), ordered by game progression.
+/// Only the title/opening theme (`0x01`) ends without looping.
+pub const EXEWS_BGM_TRACKS: &[GbaBgmTrack] = &[
+    GbaBgmTrack { key: "title-screen", song_id: 0x01, looping: false },
+    GbaBgmTrack { key: "peaceful", song_id: 0x09, looping: true },
+    GbaBgmTrack { key: "suspense", song_id: 0x0A, looping: true },
+    GbaBgmTrack { key: "customize", song_id: 0x0B, looping: true },
+    GbaBgmTrack { key: "fireman-stage", song_id: 0x04, looping: true },
+    GbaBgmTrack { key: "internet-area", song_id: 0x02, looping: true },
+    GbaBgmTrack { key: "elecman-stage", song_id: 0x05, looping: true },
+    GbaBgmTrack { key: "magicman-stage", song_id: 0x03, looping: true },
+    GbaBgmTrack { key: "pharaohman-stage", song_id: 0x0D, looping: true },
+    GbaBgmTrack { key: "snakeman-stage", song_id: 0x0E, looping: true },
+    GbaBgmTrack { key: "www-area", song_id: 0x06, looping: true },
+    GbaBgmTrack { key: "boss-battle", song_id: 0x08, looping: true },
+    GbaBgmTrack { key: "undernet", song_id: 0x07, looping: true },
+    GbaBgmTrack { key: "final-battle", song_id: 0x0F, looping: true },
+    GbaBgmTrack { key: "credits", song_id: 0x0C, looping: true },
+    GbaBgmTrack { key: "ex-mode", song_id: 0x10, looping: true },
+];
+
 /// Built-in GBA / WSC / GameCube BGM catalog for `game`.
 pub fn gba_bgm_tracks(game: &str) -> &'static [GbaBgmTrack] {
     match game {
@@ -403,6 +427,7 @@ pub fn gba_bgm_tracks(game: &str) -> &'static [GbaBgmTrack] {
         "exegp" => EXEGP_BGM_TRACKS,
         EXEN1B_GAME => EXEN1B_BGM_TRACKS,
         EXETM_GAME => EXETM_BGM_TRACKS,
+        EXEWS_GAME => EXEWS_BGM_TRACKS,
         "exe6" => EXE6_BGM_TRACKS,
         _ => &[],
     }
@@ -420,6 +445,7 @@ pub fn gba_bgm_is_battle_theme(game: &str, key: &str) -> bool {
         "exe45" => matches!(key, "virus-battle" | "boss-battle" | "tournament-battle"),
         "exegp" | EXEN1B_GAME => matches!(key, "navi-battle" | "rival-battle" | "final-battle"),
         EXETM_GAME => matches!(key, "navi-battle" | "vs-zero" | "firewall" | "dream-virus-r"),
+        EXEWS_GAME => matches!(key, "boss-battle" | "final-battle"),
         "exe1" => matches!(key, "operation" | "net-battle" | "final-battle"),
         "exe2" => matches!(key, "virus-battle" | "boss-battle" | "final-battle"),
         "exe3" => matches!(key, "virus-battle" | "boss-battle" | "final-battle" | "tournament-battle"),
@@ -433,6 +459,11 @@ pub fn gba_bgm_is_battle_theme(game: &str, key: &str) -> bool {
 /// Extract a WonderSwan Color [`wsc::SoundBank`] from a *Rockman EXE N1 Battle* `.wsc` image.
 pub fn extract_wsc_bgm_bank(bytes: &[u8]) -> Result<wsc::SoundBank, wsc::rom::ExtractError> {
     wsc::rom::extract(bytes)
+}
+
+/// Extract a WonderSwan Color [`wsc::SoundBank`] from a *Rockman EXE WS* `.wsc` image.
+pub fn extract_exews_bgm_bank(bytes: &[u8]) -> Result<wsc::SoundBank, wsc::rom::ExtractError> {
+    wsc::rom::extract_exe_ws(bytes)
 }
 
 /// Open a *Rockman EXE Transmission* GameCube disc image (`.rvz`, `.iso`, `.gcm`,
@@ -496,7 +527,7 @@ mod tests {
 
     #[test]
     fn catalogs_have_unique_keys_and_song_ids() {
-        for game in ["exe1", "exe2", "exe3", "exe4", "exe5", "exe6", "exe45", "exegp", EXEN1B_GAME, EXETM_GAME] {
+        for game in ["exe1", "exe2", "exe3", "exe4", "exe5", "exe6", "exe45", "exegp", EXEN1B_GAME, EXETM_GAME, EXEWS_GAME] {
             let tracks = gba_bgm_tracks(game);
             assert!(!tracks.is_empty(), "{game} catalog empty");
             let mut keys = HashSet::new();

@@ -1,15 +1,17 @@
-//! Pure-Rust WonderSwan Color sound driver and 4-channel wavetable/noise PSG synthesizer
-//! for *Rockman EXE N1 Battle*.
+//! Pure-Rust WonderSwan Color sound drivers and 4-channel wavetable/noise/sweep PSG synthesizer
+//! for *Rockman EXE N1 Battle* and *Rockman EXE WS*.
 //!
 //! Renders stereo `f32` audio at [`OUT_RATE`] (`32768 Hz`), matching `m4a` and `sdat`,
-//! while stepping the original sequencer at WonderSwan's Line-0 frame rate
+//! while stepping the original sequencers at WonderSwan's Line-0 / VBlank frame rate
 //! (`3_072_000 / (159 * 256) ≈ 75.4717 Hz`).
 
 #![forbid(unsafe_code)]
 
 pub mod bank;
 pub mod driver;
+mod psg;
 pub mod rom;
+mod ws_driver;
 
 pub use bank::{SongId, SoundBank};
 pub use driver::Driver;

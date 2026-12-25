@@ -131,7 +131,7 @@ impl AudioBank {
         match self {
             Self::M4a(b) => b.song(m4a::SongId(song)).is_some_and(|s| !s.tracks.is_empty()),
             Self::Sdat(b) => b.streams.contains_key(&song) || b.song(sdat::SongId(song)).is_some_and(|s| !s.data.is_empty()),
-            Self::Wsc(b) => b.song(wsc::SongId(song)).is_some_and(|s| !s.tracks.is_empty()),
+            Self::Wsc(b) => b.has_song(wsc::SongId(song)),
             Self::Gcn(b) => b.has_song(gcn::SongId(song)),
         }
     }
@@ -140,7 +140,7 @@ impl AudioBank {
         match self {
             Self::M4a(b) => Some(b.song(m4a::SongId(song))?.is_looping()),
             Self::Sdat(b) => b.streams.get(&song).map(sdat::Stream::is_looping).or_else(|| b.song(sdat::SongId(song)).map(sdat::Song::is_looping)),
-            Self::Wsc(b) => Some(b.song(wsc::SongId(song))?.is_looping()),
+            Self::Wsc(b) => b.is_looping(wsc::SongId(song)),
             Self::Gcn(b) => b.is_looping(gcn::SongId(song)),
         }
     }
