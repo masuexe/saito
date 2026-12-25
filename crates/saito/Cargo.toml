@@ -87,7 +87,10 @@ exe45-compat = { path = "../exe45-compat" }
 exe3-compat = { path = "../exe3-compat" }
 exe2-compat = { path = "../exe2-compat" }
 exe1-compat = { path = "../exe1-compat" }
+exegp-compat = { path = "../exegp-compat" }
 oss-compat = { path = "../oss-compat" }
+saito-gp-battle = { path = "../saito-gp-battle" }
+saito-gp-render = { path = "../saito-gp-render" }
 # The builds' and the settings' files.
 serde = { version = "1", features = ["derive"] }
 toml = "0.8"
@@ -214,6 +217,3 @@ saito-frontend = { path = "../saito-frontend", features = ["testing"] }
 # The games' tests: content and archives of their own, in folders of their own.
 tempfile = "3"
 saito-extract = { path = "../saito-extract", features = ["testing"] }
-
-[target.'cfg(not(any(target_arch = "wasm32", target_os = "android", target_os = "ios")))'.dependencies]
-saito-gp-editor = { path = "../saito-gp-editor" }

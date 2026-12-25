@@ -99,7 +99,7 @@ export component MenuScreen inherits Page {
             y: root.items-top;
             width: root.column;
             nav: "play";
-            text: I18n.upper(Shell.gp-section ? (Shell.gp-opening ? @tr("Opening GP…") : @tr("Edit")) : @tr("Play"));
+            text: I18n.upper(Shell.gp-section && Shell.gp-opening ? @tr("Opening GP…") : @tr("Play"));
             big: true;
         }
     }
@@ -147,13 +147,13 @@ export component MenuScreen inherits Page {
         duration: Theme.settle;
     }
 
-    if Shell.gp-section: DeckPanel {
+    if Shell.gp-section && !MenuView.playing: DeckPanel {
         x: root.body-width - root.reel-width;
         y: root.reel-top;
         width: root.reel-width;
         height: root.reel-height;
     }
-    if !Shell.gp-section: Arrive {
+    if !Shell.gp-section || MenuView.playing: Arrive {
         order: 2;
         from-x: 24px;
         Rectangle {

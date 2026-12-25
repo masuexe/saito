@@ -19,6 +19,7 @@ import { PracticeMenu, PracticeInputs, PracticeGettingReady, PracticeView } from
 import { BattleInputs } from "inputs.slint";
 import { BuildsScreen, BuildsOverlay } from "screens/builds.slint";
 import { ReplaysScreen, ReplaysOverlay, ReplaysView } from "screens/replays.slint";
+import { GpScreen, GpView, GpPart, GpDeckRow, GpSlotItem, GpCatalogRow } from "screens/gp.slint";
 import { RulesetPage, RulesetView } from "ruleset.slint";
 import { CsProbDialog, CsProbEntry } from "cs_prob.slint";
 import { TournamentColorDialog } from "tournament_color.slint";
@@ -38,6 +39,7 @@ export { PlayView } from "screens/play.slint";
 export { PracticeView } from "screens/practice.slint";
 export { BuildsView, NaviView, FolderView, NavicustView, PatchCardsView, AutoBattleView, PartyView, VirusesView } from "screens/builds.slint";
 export { ReplaysView } from "screens/replays.slint";
+export { GpView, GpPart, GpDeckRow, GpSlotItem, GpCatalogRow } from "screens/gp.slint";
 export { AboutView } from "screens/settings/about.slint";
 export { MusicView, MusicTrackRow } from "screens/settings/music.slint";
 // A ruleset's page, which the lobby and the build editor open over themselves.
@@ -143,6 +145,9 @@ export component AppWindow inherits Window {
             SettingsOverlay {
                 Rectangle { }  // (Copied in: docs/app.md §14.)
             }
+        }
+        if !root.covered && Shell.screen == Screen.gp: GpScreen {
+            Rectangle { }  // (Copied in: docs/app.md §14.)
         }
         if !root.covered && RulesetView.open: RulesetPage {
             Rectangle { }  // (Copied in: docs/app.md §14.)

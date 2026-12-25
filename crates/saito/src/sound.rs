@@ -284,7 +284,6 @@ impl Sound {
     }
 
     /// Key of the currently installed custom menu BGM, if any.
-    #[cfg(test)]
     pub fn custom_menu_music_key(&self) -> Option<&str> {
         self.custom_menu.as_ref().map(|c| c.key.as_str())
     }
