@@ -605,16 +605,17 @@ impl Turn {
             let loss = if self.mirror {
                 // Scale the full hit before clamping HP on each target.
                 // A Navi attack gets the weakness bonus but no same-element bonus.
-                if matches!(attack, Attack::Navi { .. })
-                    && super::hits_weakness(card.element, self.navi(foe).0)
-                {
-                    super::scaled_damage(u32::from(card.ap), 16) as u16
-                } else if card.id == 36 {
+                if card.id == 36 {
                     card.ap * self.number() as u16
                 } else if card.id == 37 {
                     muramasa_damage(self.battle.maximum[side as usize], self.hp()[side as usize])
                 } else {
-                    ap
+                    let same = !matches!(attack, Attack::Navi { .. })
+                        && card.element != 0
+                        && card.element == self.navi(side).0;
+                    let weakness = super::hits_weakness(card.element, self.navi(foe).0);
+                    let scale = 10 + 6 * (u32::from(same) + u32::from(weakness));
+                    super::scaled_damage(u32::from(ap), scale) as u16
                 }
             } else {
                 next.hit(regular.ok_or(unsupported)?)
