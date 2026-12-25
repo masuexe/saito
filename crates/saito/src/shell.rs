@@ -250,6 +250,8 @@ pub struct Shell {
     pub games: Games,
     #[cfg(gp_editor)]
     pub(crate) gp: crate::gp::Host,
+    /// True while the in-window GP screen is running a live battle (mutes menu title BGM).
+    pub(crate) gp_in_battle: bool,
     pub settings: Settings,
     pub sound: Sound,
     pub nav: Nav,
@@ -739,6 +741,26 @@ impl Shell {
             return Some(key.clone());
         }
         let game = self.game.as_deref()?;
+        if self.gp_section() {
+            if self.settings.split_menu_bgm && self.screen != ScreenId::Menu {
+                return Some(
+                    self.settings
+                        .submenu_bgm_for(game)
+                        .unwrap_or("exegp/program-deck")
+                        .to_string(),
+                );
+            }
+            return Some(
+                self.settings
+                    .menu_bgm_for(game)
+                    .unwrap_or(if self.screen == ScreenId::Gp {
+                        "exegp/program-deck"
+                    } else {
+                        "exegp/player-select"
+                    })
+                    .to_string(),
+            );
+        }
         if self.settings.split_menu_bgm && self.screen != ScreenId::Menu {
             Some(crate::music::effective_submenu_bgm_key(game, self.settings.submenu_bgm_for(game)))
         } else {
@@ -2038,6 +2060,7 @@ impl App {
             games,
             #[cfg(gp_editor)]
             gp: Default::default(),
+            gp_in_battle: false,
             settings,
             sound,
             nav: Nav::new(),
@@ -2228,7 +2251,7 @@ impl App {
     }
 
     /// Do what the screens asked of the app while they were called.
-    fn settle(&mut self) {
+    pub(crate) fn settle(&mut self) {
         while !self.shell.asks.is_empty() {
             for ask in std::mem::take(&mut self.shell.asks) {
                 match ask {
@@ -3384,7 +3407,11 @@ impl App {
         }
         self.settle();
         // What must keep its time whatever covers the window: a battle, a screen's link, the screenshot pass.
-        let awake = self.shell.battle.is_some() || self.shell.loading_battle() || self.shell.stay_awake || self.shell.still;
+        let awake = self.shell.battle.is_some()
+            || self.shell.gp_in_battle
+            || self.shell.loading_battle()
+            || self.shell.stay_awake
+            || self.shell.still;
         if awake != self.shell.awake.is_some() {
             self.shell.awake = awake.then(crate::lifecycle::Awake::new);
         }
@@ -3415,7 +3442,12 @@ impl App {
             || (ticks.is_some() && !self.shell.battle.as_ref().is_some_and(|b| silent(b.music)));
         let in_music_library = self.shell.screen == ScreenId::Settings
             && self.shell.ui().global::<saito_ui::SettingsView>().get_music_library();
-        self.shell.sound.want_music(!in_battle && !in_music_library && self.shell.ready().is_some());
+        let has_menu_audio = if self.shell.gp_section() {
+            self.shell.sound.custom_menu_music_key().is_some()
+        } else {
+            self.shell.ready().is_some()
+        };
+        self.shell.sound.want_music(!in_battle && !self.shell.gp_in_battle && !in_music_library && has_menu_audio);
         self.shell.sound.frame(now, ticks, &mut samples);
         // The screen that was leaving has left.
         if self.shell.swap.as_ref().is_some_and(|s| now >= s.at) {
@@ -3761,6 +3793,7 @@ impl App {
                 if self.shell.announced.as_deref() != Some(EXEGP.game) {
                     self.shell.announced = Some(id);
                     shell.set_startup_tip_index(-1);
+                    self.shell.sync_menu_bgm();
                     self.shell.refresh();
                     self.settle();
                 }

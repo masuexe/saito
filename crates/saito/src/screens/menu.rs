@@ -40,10 +40,24 @@ struct PreparingReel {
     needed_backgrounds: Vec<saito_battle::content::BackgroundId>,
 }
 
+#[cfg(gp_editor)]
+struct GpDemoReel {
+    session: saito_gp_render::GpSession,
+    frame: saito_gp_render::Frame,
+    surface: crate::stage::Surface,
+    last: Option<Instant>,
+    accum: f64,
+    end_hold: u32,
+}
+
 #[derive(Default)]
 pub struct Menu {
     reel: Option<Reel>,
     preparing: Option<PreparingReel>,
+    #[cfg(gp_editor)]
+    gp_reel: Option<GpDemoReel>,
+    #[cfg(gp_editor)]
+    gp_round: usize,
     /// Where the reel's replays come from: the game they are of, and its latest.
     source: Option<(String, crate::replays::Reel)>,
     /// The reel's battles, counted for the UI.
@@ -77,11 +91,26 @@ impl Screen for Menu {
         if self.preparing.as_ref().is_some_and(|p| Some(p.reel.game.as_str()) != shell.game()) {
             self.preparing = None;
         }
+        #[cfg(gp_editor)]
+        if !shell.gp_section() {
+            self.gp_reel = None;
+        }
         if self.shown_game.is_some() && self.shown_game.as_deref() != shell.game() {
             let sweep = shell.ui().global::<saito_ui::Theme>().get_settle();
             self.hold = (sweep > 0).then(|| Instant::now() + std::time::Duration::from_millis(sweep as u64) + HOLD_PAST_SWEEP);
         }
         self.shown_game = shell.game().map(str::to_string);
+        #[cfg(gp_editor)]
+        if shell.gp_section() {
+            if let Some(gp_reel) = &mut self.gp_reel {
+                gp_reel.session.set_lang(crate::gp_runtime::GpRuntime::render_lang(shell.i18n.code));
+                gp_reel.surface.stale = true;
+                shell.ui().global::<MenuView>().set_playing(true);
+            } else {
+                shell.ui().global::<MenuView>().set_playing(false);
+            }
+            return;
+        }
         match (&mut self.reel, shell.ready()) {
             // The language may have changed under it: its own drawing.
             (Some(reel), Some((_, ready))) => {
@@ -96,6 +125,10 @@ impl Screen for Menu {
     fn hide(&mut self, _shell: &mut Shell) {
         self.reel = None;
         self.preparing = None;
+        #[cfg(gp_editor)]
+        {
+            self.gp_reel = None;
+        }
         // (Shown again, it makes its reel as it arrives, whatever game was chosen meanwhile.)
         self.shown_game = None;
         self.hold = None;
@@ -123,6 +156,11 @@ impl Screen for Menu {
         // (A game's newer content that arrived while it was loaded is played from here on: `contents.rs`.)
         if !shell.still {
             shell.content_at_menu();
+        }
+        #[cfg(gp_editor)]
+        if shell.gp_section() {
+            self.frame_gp_reel(shell, now);
+            return;
         }
         let Some((game, ready)) = shell.ready() else { return };
         if self.hold.is_some_and(|until| now < until) {
@@ -196,6 +234,97 @@ impl Screen for Menu {
 }
 
 impl Menu {
+    #[cfg(gp_editor)]
+    fn frame_gp_reel(&mut self, shell: &mut Shell, now: Instant) {
+        const DEMO_BGS: &[u8] = &[17, 0, 5, 11, 22, 31];
+        shell.gp_ensure_runtime();
+        if self.hold.is_some_and(|until| now < until) {
+            return;
+        }
+        self.hold = None;
+        let lang = crate::gp_runtime::GpRuntime::render_lang(shell.i18n.code);
+        let still = shell.still;
+
+        let need_new = match &self.gp_reel {
+            None => true,
+            Some(r) => r.session.finished().is_some() && r.end_hold >= 120,
+        };
+        if need_new {
+            let round = self.gp_round;
+            let seed = if still { 0xe2ea } else { (clock_seed() as u16) ^ (round as u16).wrapping_mul(0x9e37) };
+            let bg = DEMO_BGS[round % DEMO_BGS.len()];
+            let stage = if still { 0 } else { (round % 7) as u8 };
+            let created = shell.gp_runtime_mut().and_then(|rt| {
+                let decks = crate::gp_runtime::demo_match_decks(&rt.catalog, round);
+                saito_gp_render::GpSession::new(rt.catalog.clone(), decks, seed, stage, bg, false, lang).ok()
+            });
+            if let Some(mut session) = created {
+                if still {
+                    for _ in 0..320 {
+                        session.tick();
+                    }
+                    session.take_cues();
+                }
+                self.gp_round = self.gp_round.wrapping_add(1);
+                self.gp_reel = Some(GpDemoReel {
+                    session,
+                    frame: saito_gp_render::Frame::new(),
+                    surface: crate::stage::Surface::new(),
+                    last: Some(now),
+                    accum: 0.0,
+                    end_hold: 0,
+                });
+                self.reels += 1;
+                shell.ui().global::<MenuView>().set_playing(true);
+                shell.ui().global::<MenuView>().set_reel_seq(self.reels);
+            } else {
+                shell.ui().global::<MenuView>().set_playing(false);
+                return;
+            }
+        }
+
+        let Some(reel) = &mut self.gp_reel else { return };
+        reel.session.set_lang(lang);
+        let mut stepped = false;
+        if !still {
+            let dt = reel
+                .last
+                .map_or(0.0, |prev| now.saturating_duration_since(prev).as_secs_f64().min(0.1));
+            reel.last = Some(now);
+            reel.accum += dt * 60.0;
+            let ticks = (reel.accum.floor() as u32).min(4);
+            reel.accum -= f64::from(ticks);
+            for _ in 0..ticks {
+                if reel.session.finished().is_some() {
+                    reel.end_hold = reel.end_hold.saturating_add(1);
+                } else {
+                    // Demo reel triggers occasional R/L Slot-In presses on Left so the viewer sees full gameplay.
+                    let b = reel.session.battle();
+                    if b.can_press(saito_gp_battle::Socket::R) {
+                        let _ = reel.session.press(saito_gp_battle::Side::Left, saito_gp_battle::Socket::R);
+                    } else if b.can_press(saito_gp_battle::Socket::L) {
+                        let _ = reel.session.press(saito_gp_battle::Side::Left, saito_gp_battle::Socket::L);
+                    }
+                    reel.session.tick();
+                    reel.session.take_cues();
+                }
+                stepped = true;
+            }
+        }
+
+        if (stepped || reel.surface.stale)
+            && let Some(rt) = shell.gp_runtime_mut()
+        {
+            let scene = reel.session.scene(&mut rt.assets);
+            saito_gp_render::render_scene(&mut rt.assets, &mut rt.font, &scene, &mut reel.frame);
+            reel.surface.stale = true;
+        }
+        let frame = &reel.frame;
+        shell.show_surface(&mut reel.surface, false, |_, out, w, h| {
+            crate::gp_runtime::blit_frame_to_surface(frame, out, w, h);
+        });
+    }
+
     /// The reel's next battle: the next of the game's latest replays that plays on this content, else a set
     /// made for it. None while the replays are still being found.
     fn next_reel(&mut self, shell: &mut Shell, game: &str, ready: &Rc<Ready>) -> Option<PreparingReel> {

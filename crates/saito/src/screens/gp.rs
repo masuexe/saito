@@ -1,0 +1,1573 @@
+//! In-window Battle Chip GP (EXEGP) screen: Deck Hub, 12-socket Program Deck Editor,
+//! and full-viewport 240×160 live battle player.
+
+use crate::input::{Action, KeyPress};
+use crate::screens::{Screen, ScreenId};
+use crate::shell::Shell;
+use web_time::Instant;
+
+#[cfg(not(gp_editor))]
+#[derive(Default)]
+pub struct Gp;
+
+#[cfg(not(gp_editor))]
+impl Screen for Gp {
+    fn show(&mut self, shell: &mut Shell) {
+        shell.go(ScreenId::Menu);
+    }
+}
+
+#[cfg(gp_editor)]
+mod inner {
+    use super::*;
+    use crate::gp_runtime::{
+        DECK_NAME_MAX, GpBattleAudio, GpRuntime, PRESET_OPPONENTS, SavedDeck,
+        blit_frame_to_surface, clean_deck_name, create_new_deck_in, decks_dir, delete_deck,
+        load_or_init_decks_in, preset_opponent_deck, rename_existing_deck, save_existing_deck,
+        starter_deck, unique_deck_name,
+    };
+    use crate::input::{KeyBind, button_index};
+    use crate::nav::Key;
+    use crate::shell::{Dialog, button};
+    use crate::sound::Cue;
+    use crate::stage::Surface;
+    use exegp_compat::{Catalog, Chip, Deck, Error, L, NAVIS, R};
+    use i_slint_backend_winit::winit::keyboard::KeyCode;
+    use pinyin::ToPinyin;
+    use saito_battle::input::keys;
+    use saito_gp_battle::{DecisionReason, Side, Socket, Stop};
+    use saito_gp_render::{Frame, GpSession, Lang, render_scene};
+    use saito_ui::{ButtonKind, GpCatalogRow, GpDeckRow, GpPart, GpSlotItem, GpView};
+    use slint::{ComponentHandle, ModelRc, VecModel};
+    use std::path::PathBuf;
+
+    const IMPORT_SAV: &str = "gp.import-sav";
+    const CONFIRM_DELETE: &str = "gp.delete-confirm";
+
+    const SLOT_TAGS: [&str; 12] = [
+        "NAVI", "01", "02", "03", "04", "05", "06", "07", "08", "09", "R", "L",
+    ];
+
+    struct LiveBattle {
+        session: GpSession,
+        frame: Frame,
+        surface: Surface,
+        audio: Option<GpBattleAudio>,
+        samples: Vec<[f32; 2]>,
+        last: Option<Instant>,
+        accum: f64,
+        sim_tick_count: u64,
+        paused: bool,
+        menu: bool,
+        result_shown: bool,
+        end_hold: u32,
+        pvp: bool,
+        speed_fast: bool,
+        stage: u8,
+        bg_id: u8,
+        lang: Lang,
+        catalog: Catalog,
+        decks: [Deck; 2],
+        last_ready: [bool; 4],
+    }
+
+    #[derive(Default)]
+    struct UndoStack {
+        past: Vec<(Deck, usize)>,
+        future: Vec<(Deck, usize)>,
+    }
+
+    impl UndoStack {
+        fn clear(&mut self) {
+            self.past.clear();
+            self.future.clear();
+        }
+        fn push(&mut self, snap: (Deck, usize)) {
+            self.past.push(snap);
+            self.future.clear();
+        }
+        fn peek_undo(&self) -> Option<(Deck, usize)> {
+            self.past.last().copied()
+        }
+        fn commit_undo(&mut self, cur: (Deck, usize)) {
+            if self.past.pop().is_some() {
+                self.future.push(cur);
+            }
+        }
+        fn peek_redo(&self) -> Option<(Deck, usize)> {
+            self.future.last().copied()
+        }
+        fn commit_redo(&mut self, cur: (Deck, usize)) {
+            if self.future.pop().is_some() {
+                self.past.push(cur);
+            }
+        }
+    }
+
+    #[derive(Default)]
+    pub struct Gp {
+        part: GpPart,
+        decks: Vec<SavedDeck>,
+        chosen: usize,
+        // Match setup
+        opponent_idx: usize,
+        pvp: bool,
+        stage: u8,
+        bg_id: u8,
+        status_note: String,
+        status_error: bool,
+        // Editor state
+        active_slot: usize,
+        undo: UndoStack,
+        undo_path: Option<PathBuf>,
+        pending_delete: Option<PathBuf>,
+        name_draft: String,
+        search: String,
+        elem_filter: usize, // 0=All, 1..=5 elements 0..=4
+        sort_mode: usize,   // 0=ID, 1=MB, 2=AP, 3=HP
+        fit_only: bool,
+        catalog_ids: Vec<u8>,
+        inspected_id: u8,
+        // Live battle state
+        battle: Option<LiveBattle>,
+        battle_round_seq: u32,
+    }
+
+    impl Gp {
+        fn is_zh(shell: &Shell) -> bool {
+            shell.i18n.code.starts_with("zh")
+        }
+
+        fn active_deck(&self) -> Option<&SavedDeck> {
+            self.decks.get(self.chosen)
+        }
+
+        fn reload_decks(&mut self, catalog: &Catalog, keep_name: Option<&str>) {
+            let prev_path = self.active_deck().map(|d| d.path.clone());
+            self.decks = load_or_init_decks_in(&decks_dir(), catalog);
+            if let Some(name) = keep_name
+                && let Some(pos) = self.decks.iter().position(|d| d.name == name)
+            {
+                self.chosen = pos;
+            } else if self.chosen >= self.decks.len() {
+                self.chosen = self.decks.len().saturating_sub(1);
+            }
+            let cur_path = self.active_deck().map(|d| d.path.clone());
+            if cur_path != prev_path {
+                self.undo.clear();
+                self.undo_path = cur_path;
+                self.name_draft = self.active_deck().map_or_else(String::new, |d| d.name.clone());
+            }
+        }
+
+        fn total_opponents(&self) -> usize {
+            // 0 = Mirror, 1..=PRESET_OPPONENTS.len() = Presets, rest = Saved player decks.
+            1 + PRESET_OPPONENTS.len() + self.decks.len()
+        }
+
+        fn opponent_deck(&self, catalog: &Catalog, left: Deck) -> Deck {
+            let total = self.total_opponents().max(1);
+            let idx = self.opponent_idx % total;
+            if idx == 0 {
+                left
+            } else if idx <= PRESET_OPPONENTS.len() {
+                preset_opponent_deck(catalog, idx - 1)
+            } else {
+                let d_idx = idx - 1 - PRESET_OPPONENTS.len();
+                self.decks.get(d_idx).map_or(left, |d| d.deck)
+            }
+        }
+
+        fn opponent_label(&self, zh: bool) -> String {
+            let total = self.total_opponents().max(1);
+            let idx = self.opponent_idx % total;
+            if idx == 0 {
+                if zh { "镜像对战".into() } else { "Mirror Match".into() }
+            } else if idx <= PRESET_OPPONENTS.len() {
+                let p = &PRESET_OPPONENTS[idx - 1];
+                if zh { p.label_zh.into() } else { p.label_en.into() }
+            } else {
+                let d_idx = idx - 1 - PRESET_OPPONENTS.len();
+                let name = self.decks.get(d_idx).map_or("Deck", |d| d.name.as_str());
+                if zh { format!("卡组: {name}") } else { format!("Deck: {name}") }
+            }
+        }
+
+        fn stage_label(stage: u8, zh: bool) -> String {
+            let names_zh = ["普通场地", "岩浆场地", "冰面场地", "草地场地", "铝地场地", "空洞场地", "毒地场地"];
+            let names_en = ["Normal", "Lava", "Ice", "Grass", "Metal", "Hole", "Poison"];
+            let i = usize::from(stage.min(6));
+            if zh { names_zh[i].into() } else { names_en[i].into() }
+        }
+
+        fn elem_name(elem: u8, zh: bool) -> &'static str {
+            let zh_names = ["无", "火", "水", "木", "电"];
+            let en_names = ["None", "Fire", "Aqua", "Wood", "Elec"];
+            let i = usize::from(elem.min(4));
+            if zh { zh_names[i] } else { en_names[i] }
+        }
+
+        fn filter_elem_label(filter: usize, zh: bool) -> String {
+            if filter == 0 {
+                if zh { "全属性".into() } else { "All Elem".into() }
+            } else {
+                Self::elem_name((filter - 1) as u8, zh).into()
+            }
+        }
+
+        fn sort_label(mode: usize, zh: bool) -> String {
+            match (mode % 4, zh) {
+                (0, true) => "编号排序".into(),
+                (1, true) => "MB 排序".into(),
+                (2, true) => "攻击排序".into(),
+                (3, true) => "HP 排序".into(),
+                (0, false) => "Sort: ID".into(),
+                (1, false) => "Sort: MB".into(),
+                (2, false) => "Sort: AP".into(),
+                _ => "Sort: HP".into(),
+            }
+        }
+
+        fn chip_label(chip: &Chip, zh: bool) -> String {
+            if zh {
+                chip.display_name().to_string()
+            } else {
+                chip.name.clone()
+            }
+        }
+
+        fn build_slot_items(&self, rt: &mut GpRuntime, deck: Deck, zh: bool) -> Vec<GpSlotItem> {
+            let slots = deck.slots();
+            (0..12)
+                .map(|i| {
+                    let id = slots[i];
+                    let chip = (id != 0).then(|| rt.catalog.get(id)).flatten();
+                    let chip_name = chip.map_or_else(String::new, |c| Self::chip_label(c, zh));
+                    let mb_text = match chip {
+                        Some(c) => format!("{}MB", c.mb),
+                        None => String::new(),
+                    };
+                    let icon = if id != 0 { rt.icon_image(id) } else { slint::Image::default() };
+                    GpSlotItem {
+                        tag: SLOT_TAGS[i].into(),
+                        chip_name: chip_name.into(),
+                        icon,
+                        mb_text: mb_text.into(),
+                        filled: id != 0,
+                        is_navi: i == 0,
+                        is_socket: i == R || i == L,
+                        selected: self.part == GpPart::Editor && self.active_slot == i,
+                    }
+                })
+                .collect()
+        }
+
+        fn sync_hub(&mut self, shell: &mut Shell) {
+            let zh = Self::is_zh(shell);
+            let ui = shell.ui();
+            let view = ui.global::<GpView>();
+            view.set_part(GpPart::Hub);
+
+            let Some(rt) = shell.gp_runtime_mut() else {
+                return;
+            };
+            let deck_rows: Vec<GpDeckRow> = self
+                .decks
+                .iter()
+                .map(|saved| {
+                    let navi_id = saved.deck.slots()[0];
+                    let navi = rt.catalog.get(navi_id);
+                    let navi_name = navi.map_or_else(|| format!("#{navi_id}"), |c| Self::chip_label(c, zh));
+                    let navi_icon = rt.icon_image(navi_id);
+                    let used = saved.deck.used(&rt.catalog);
+                    let max = saved.deck.capacity(&rt.catalog);
+                    let chips = saved.deck.slots()[1..].iter().filter(|&&id| id != 0).count() as i32;
+                    GpDeckRow {
+                        name: saved.name.clone().into(),
+                        navi_name: navi_name.into(),
+                        navi_icon,
+                        mb_text: format!("{used}/{max}").into(),
+                        chip_count: chips,
+                    }
+                })
+                .collect();
+            view.set_decks(ModelRc::new(VecModel::from(deck_rows)));
+            view.set_chosen_deck(self.chosen as i32);
+
+            if let Some(saved) = self.decks.get(self.chosen).cloned() {
+                let navi_id = saved.deck.slots()[0];
+                let navi_name = rt
+                    .catalog
+                    .get(navi_id)
+                    .map_or_else(|| format!("#{navi_id}"), |c| Self::chip_label(c, zh));
+                let navi_art = rt.card_image(navi_id);
+                let used = saved.deck.used(&rt.catalog);
+                let max = saved.deck.capacity(&rt.catalog);
+                let r_name = rt
+                    .catalog
+                    .get(saved.deck.slots()[R])
+                    .map_or_else(|| "—".to_string(), |c| Self::chip_label(c, zh));
+                let l_name = rt
+                    .catalog
+                    .get(saved.deck.slots()[L])
+                    .map_or_else(|| "—".to_string(), |c| Self::chip_label(c, zh));
+                let slot_items = self.build_slot_items(rt, saved.deck, zh);
+
+                view.set_deck_name(
+                if self.name_draft.is_empty() {
+                    saved.name.clone()
+                } else {
+                    self.name_draft.clone()
+                }
+                .into(),
+            );
+            view.set_status_note(self.status_note.clone().into());
+            view.set_status_error(self.status_error);
+                view.set_deck_navi_name(navi_name.into());
+                view.set_deck_navi_art(navi_art);
+                view.set_deck_mb_summary(format!("{used} / {max} MB").into());
+                view.set_deck_slot_summary(format!("R: {r_name}   ·   L: {l_name}").into());
+                view.set_slots(ModelRc::new(VecModel::from(slot_items)));
+            } else {
+                view.set_deck_name("".into());
+                view.set_deck_navi_name("".into());
+                view.set_deck_navi_art(slint::Image::default());
+                view.set_deck_mb_summary("".into());
+                view.set_deck_slot_summary("".into());
+                view.set_slots(ModelRc::new(VecModel::from(Vec::new())));
+            }
+
+            view.set_opponent_label(self.opponent_label(zh).into());
+            view.set_mode_label(if self.pvp {
+                if zh { "本地双人 PvP" } else { "Local 2P PvP" }
+            } else if zh {
+                "单人对战 CPU"
+            } else {
+                "vs CPU"
+            }
+            .into());
+            view.set_field_label(Self::stage_label(self.stage, zh).into());
+            view.set_bg_label(format!("BG {:02}", self.bg_id).into());
+            view.set_status_note(self.status_note.clone().into());
+            view.set_status_error(self.status_error);
+        }
+
+        fn matches_query(chip: &Chip, query: &str) -> bool {
+            let q = query.trim().to_lowercase();
+            if q.is_empty() {
+                return true;
+            }
+            if chip.display_name().to_lowercase().contains(&q) || chip.name.to_lowercase().contains(&q) {
+                return true;
+            }
+            // Match plain Chinese pinyin or initials (same UX as Saito's chip search).
+            let mut full_py = String::new();
+            let mut init_py = String::new();
+            for ch in chip.display_name().chars() {
+                if let Some(py) = ch.to_pinyin() {
+                    full_py.push_str(py.plain());
+                    if let Some(first) = py.plain().chars().next() {
+                        init_py.push(first);
+                    }
+                } else {
+                    for lc in ch.to_lowercase() {
+                        full_py.push(lc);
+                        init_py.push(lc);
+                    }
+                }
+            }
+            full_py.contains(&q) || init_py.contains(&q)
+        }
+
+        fn sync_inspector(&mut self, shell: &mut Shell, chip_id: u8) {
+            self.inspected_id = chip_id;
+            let zh = Self::is_zh(shell);
+            let ui = shell.ui();
+            let view = ui.global::<GpView>();
+            let Some(rt) = shell.gp_runtime_mut() else {
+                return;
+            };
+            let Some(chip) = rt.catalog.get(chip_id) else {
+                view.set_inspect_art(slint::Image::default());
+                view.set_inspect_name("".into());
+                view.set_inspect_original("".into());
+                view.set_inspect_stats("".into());
+                view.set_inspect_effect("".into());
+                return;
+            };
+            let name = Self::chip_label(chip, zh);
+            let orig = if zh && chip.name != name { chip.name.clone() } else { String::new() };
+            let is_navi = NAVIS.contains(&chip.id);
+            let stats = if is_navi {
+                format!("HP {}   AP {}   CAP {}MB", chip.hp, chip.ap, chip.mb)
+            } else {
+                format!(
+                    "HP {}   SP {}   AP {}   {}MB   {}",
+                    chip.hp,
+                    chip.sp,
+                    chip.ap,
+                    chip.mb,
+                    Self::elem_name(chip.element, zh)
+                )
+            };
+            let effect = chip
+                .zh_hans()
+                .map(|t| {
+                    if let Some(act) = &t.action {
+                        format!("{}  ·  {}", t.effect, act)
+                    } else {
+                        t.effect.clone()
+                    }
+                })
+                .unwrap_or_default();
+            let art = rt.card_image(chip_id);
+            view.set_inspect_art(art);
+            view.set_inspect_name(name.into());
+            view.set_inspect_original(orig.into());
+            view.set_inspect_stats(stats.into());
+            view.set_inspect_effect(effect.into());
+        }
+
+        fn sync_editor(&mut self, shell: &mut Shell) {
+            let zh = Self::is_zh(shell);
+            let ui = shell.ui();
+            let view = ui.global::<GpView>();
+            view.set_part(GpPart::Editor);
+
+            let Some(saved) = self.decks.get(self.chosen).cloned() else {
+                self.part = GpPart::Hub;
+                self.sync_hub(shell);
+                return;
+            };
+            let Some(rt) = shell.gp_runtime_mut() else {
+                return;
+            };
+
+            let deck = saved.deck;
+            let used = deck.used(&rt.catalog);
+            let max = deck.capacity(&rt.catalog);
+            let slot_limit = deck.limit();
+            let mb_text = format!("{used} / {max} MB  (R/L ≤ {slot_limit}MB)");
+            let slot_items = self.build_slot_items(rt, deck, zh);
+
+            view.set_deck_name(
+                if self.name_draft.is_empty() {
+                    saved.name.clone()
+                } else {
+                    self.name_draft.clone()
+                }
+                .into(),
+            );
+            view.set_status_note(self.status_note.clone().into());
+            view.set_status_error(self.status_error);
+            view.set_active_slot(self.active_slot as i32);
+            view.set_editor_mb_text(mb_text.into());
+            view.set_editor_mb_over(used > max);
+            view.set_can_undo(!self.undo.past.is_empty());
+            view.set_can_redo(!self.undo.future.is_empty());
+            view.set_can_clear_slot(self.active_slot != 0 && deck.slots()[self.active_slot] != 0);
+            view.set_search(self.search.clone().into());
+            view.set_elem_label(Self::filter_elem_label(self.elem_filter, zh).into());
+            view.set_sort_label(Self::sort_label(self.sort_mode, zh).into());
+            view.set_fit_only(self.fit_only);
+            view.set_slots(ModelRc::new(VecModel::from(slot_items)));
+
+            let editing_navi = self.active_slot == 0;
+            let cur_id = deck.slots()[self.active_slot];
+            let mut entries: Vec<&Chip> = rt
+                .catalog
+                .entries()
+                .filter(|c| NAVIS.contains(&c.id) == editing_navi)
+                .filter(|c| self.elem_filter == 0 || usize::from(c.element) == self.elem_filter - 1)
+                .filter(|c| Self::matches_query(c, &self.search))
+                .collect();
+
+            match self.sort_mode % 4 {
+                1 => entries.sort_by(|a, b| a.mb.cmp(&b.mb).then_with(|| a.id.cmp(&b.id))),
+                2 => entries.sort_by(|a, b| b.ap.cmp(&a.ap).then_with(|| a.id.cmp(&b.id))),
+                3 => entries.sort_by(|a, b| b.hp.cmp(&a.hp).then_with(|| a.id.cmp(&b.id))),
+                _ => entries.sort_by_key(|c| c.id),
+            }
+
+            let mut rows = Vec::with_capacity(entries.len());
+            let mut ids = Vec::with_capacity(entries.len());
+            struct CatMeta {
+                id: u8,
+                name: String,
+                original: String,
+                mb_text: String,
+                stats_short: String,
+                element: String,
+                equipped: bool,
+                fits: bool,
+            }
+            // Collect metadata first to avoid holding immutable borrow on `rt.catalog` while fetching icons.
+            let collected: Vec<CatMeta> = entries
+                .into_iter()
+                .filter_map(|c| {
+                    let fits = deck.replacing(&rt.catalog, self.active_slot, c.id).is_ok();
+                    if self.fit_only && !fits {
+                        return None;
+                    }
+                    let mb_text = format!("{}MB", c.mb);
+                    let stats_short = if editing_navi {
+                        format!("HP {}  AP {}", c.hp, c.ap)
+                    } else {
+                        format!("HP {}  SP {}  AP {}", c.hp, c.sp, c.ap)
+                    };
+                    Some(CatMeta {
+                        id: c.id,
+                        name: Self::chip_label(c, zh),
+                        original: c.name.clone(),
+                        mb_text,
+                        stats_short,
+                        element: Self::elem_name(c.element, zh).to_string(),
+                        equipped: c.id == cur_id,
+                        fits,
+                    })
+                })
+                .collect();
+
+            for m in collected {
+                let icon = rt.icon_image(m.id);
+                ids.push(m.id);
+                rows.push(GpCatalogRow {
+                    id: i32::from(m.id),
+                    name: m.name.into(),
+                    original: m.original.into(),
+                    icon,
+                    mb_text: m.mb_text.into(),
+                    stats_short: m.stats_short.into(),
+                    element: m.element.into(),
+                    equipped: m.equipped,
+                    fits: m.fits,
+                });
+            }
+            self.catalog_ids = ids;
+            view.set_catalog(ModelRc::new(VecModel::from(rows)));
+
+            let inspect = if cur_id != 0 {
+                cur_id
+            } else {
+                self.catalog_ids.first().copied().unwrap_or(0)
+            };
+            self.sync_inspector(shell, inspect);
+        }
+
+        fn start_battle(&mut self, shell: &mut Shell) {
+            let Some(saved) = self.decks.get(self.chosen).cloned() else {
+                shell.sound.play(Cue::Refused);
+                return;
+            };
+            let lang = GpRuntime::render_lang(shell.i18n.code);
+            let round = self.battle_round_seq;
+            self.battle_round_seq = self.battle_round_seq.wrapping_add(1);
+            let seed = (crate::screens::menu::clock_seed() as u16)
+                ^ (round as u16).wrapping_mul(0x9e37);
+            let pvp = self.pvp;
+            let stage = self.stage;
+            let bg_id = self.bg_id;
+
+            let audio_levels = shell.sound.battle_levels();
+            let Some(rt) = shell.gp_runtime_mut() else {
+                return;
+            };
+            let left = saved.deck;
+            let right = self.opponent_deck(&rt.catalog, left);
+            let Ok(mut session) = GpSession::new(
+                rt.catalog.clone(),
+                [left, right],
+                seed,
+                stage,
+                bg_id,
+                pvp,
+                lang,
+            ) else {
+                shell.sound.play(Cue::Refused);
+                return;
+            };
+            let mut audio = rt
+                .sound_bank
+                .as_ref()
+                .map(|(bank, count)| GpBattleAudio::new(bank.clone(), *count, audio_levels));
+            let cues = session.take_cues();
+            if let Some(a) = &mut audio {
+                a.push_cues(&cues);
+            }
+            let mut frame = Frame::new();
+            let scene = session.scene(&mut rt.assets);
+            render_scene(&mut rt.assets, &mut rt.font, &scene, &mut frame);
+            let catalog = rt.catalog.clone();
+
+            shell.nav.close("gp.menu.");
+            shell.nav.close("gp.res.");
+            self.battle = Some(LiveBattle {
+                session,
+                frame,
+                surface: Surface::new(),
+                audio,
+                samples: Vec::new(),
+                last: Some(Instant::now()),
+                accum: 0.0,
+                sim_tick_count: 0,
+                paused: false,
+                menu: false,
+                result_shown: false,
+                end_hold: 0,
+                pvp,
+                speed_fast: false,
+                stage,
+                bg_id,
+                lang,
+                catalog,
+                decks: [left, right],
+                last_ready: [false; 4],
+            });
+            self.part = GpPart::Battle;
+            shell.gp_in_battle = true;
+            shell.lock_game(true);
+            shell.sound.play(Cue::JackIn);
+            self.sync_battle_ui(shell);
+        }
+
+        fn leave_battle(&mut self, shell: &mut Shell, dest: GpPart) {
+            shell.nav.close("gp.menu.");
+            shell.nav.close("gp.res.");
+            self.battle = None;
+            self.part = dest;
+            shell.gp_in_battle = false;
+            shell.lock_game(true);
+            if dest == GpPart::Editor {
+                self.undo.clear();
+                self.undo_path = self.active_deck().map(|d| d.path.clone());
+                self.active_slot = 0;
+                self.name_draft = self.active_deck().map_or_else(String::new, |d| d.name.clone());
+                self.status_note.clear();
+                self.status_error = false;
+                self.sync_editor(shell);
+                shell.nav.focus("gp.slot", 0);
+            } else {
+                self.sync_hub(shell);
+                shell.nav.focus("gp.battle", 0);
+            }
+        }
+
+        fn sync_battle_ui(&self, shell: &mut Shell) {
+            let Some(b) = &self.battle else { return };
+            let zh = Self::is_zh(shell);
+            let ui = shell.ui();
+            let view = ui.global::<GpView>();
+            view.set_part(GpPart::Battle);
+            view.set_paused(b.paused);
+            view.set_battle_menu(b.menu);
+            view.set_result_shown(b.result_shown);
+            view.set_pvp(b.pvp);
+            view.set_speed_fast(b.speed_fast);
+            view.set_lang_label(match b.lang {
+                Lang::ZhHans => "简体中文",
+                Lang::Native => "ROM 原文",
+            }
+            .into());
+            view.set_battle_bg_label(format!("BG {:02}  ·  {}", b.bg_id, Self::stage_label(b.stage, zh)).into());
+
+            let chip_name = |side: usize, slot: usize| -> String {
+                let id = b.decks[side].slots()[slot];
+                if id == 0 {
+                    "—".into()
+                } else {
+                    b.catalog
+                        .get(id)
+                        .map_or_else(|| format!("#{id}"), |c| Self::chip_label(c, zh))
+                }
+            };
+            view.set_p1_r_label(chip_name(0, R).into());
+            view.set_p1_l_label(chip_name(0, L).into());
+            view.set_p2_r_label(chip_name(1, R).into());
+            view.set_p2_l_label(chip_name(1, L).into());
+
+            let bat = b.session.battle();
+            let ready = [
+                bat.can_press_side(Side::Left, Socket::R),
+                bat.can_press_side(Side::Left, Socket::L),
+                b.pvp && bat.can_press_side(Side::Right, Socket::R),
+                b.pvp && bat.can_press_side(Side::Right, Socket::L),
+            ];
+            view.set_p1_r_ready(ready[0]);
+            view.set_p1_l_ready(ready[1]);
+            view.set_p2_r_ready(ready[2]);
+            view.set_p2_l_ready(ready[3]);
+        }
+
+        fn update_result_banner(&self, shell: &mut Shell, stop: Stop) {
+            let Some(b) = &self.battle else { return };
+            let zh = Self::is_zh(shell);
+            let catalog = &b.catalog;
+            let navi_name = |side: Side| {
+                let id = b.decks[side as usize].slots()[0];
+                catalog.get(id).map_or_else(|| format!("#{id}"), |c| Self::chip_label(c, zh))
+            };
+            let (title, sub) = match stop {
+                Stop::KnockedOut(loser) => {
+                    let winner = if loser == Side::Left { Side::Right } else { Side::Left };
+                    let wname = navi_name(winner);
+                    let side_tag = match (winner, zh) {
+                        (Side::Left, true) => "P1 获胜",
+                        (Side::Right, true) => "P2 获胜",
+                        (Side::Left, false) => "P1 WINS",
+                        (Side::Right, false) => "P2 WINS",
+                    };
+                    (
+                        format!("{side_tag} · {wname}"),
+                        if zh {
+                            format!("第 {} 回合 KO 决胜", b.session.battle().state().turn)
+                        } else {
+                            format!("KO on Turn {}", b.session.battle().state().turn)
+                        },
+                    )
+                }
+                Stop::Decided(d) => {
+                    let wname = navi_name(d.winner);
+                    let why = match (d.reason, zh) {
+                        (DecisionReason::Destroyed([l, r]), true) => format!("击破芯片 {l}/{r}"),
+                        (DecisionReason::HpLost([l, r]), true) => format!("损失 HP {l}/{r}"),
+                        (DecisionReason::Lottery, true) => "抽签决胜".into(),
+                        (DecisionReason::Destroyed([l, r]), false) => format!("Broken {l}/{r}"),
+                        (DecisionReason::HpLost([l, r]), false) => format!("HP Lost {l}/{r}"),
+                        (DecisionReason::Lottery, false) => "Lottery".into(),
+                    };
+                    (
+                        if zh { format!("判定胜出 · {wname}") } else { format!("DECISION · {wname}") },
+                        why,
+                    )
+                }
+                _ => (if zh { "战斗结束".into() } else { "BATTLE END".into() }, String::new()),
+            };
+            let ui = shell.ui();
+            let view = ui.global::<GpView>();
+            view.set_result_title(title.into());
+            view.set_result_sub(sub.into());
+            view.set_result_shown(true);
+        }
+
+        fn press_slot(&mut self, shell: &mut Shell, side: Side, socket: Socket) -> bool {
+            let Some(b) = &mut self.battle else { return false };
+            if b.paused || b.menu || b.result_shown {
+                return false;
+            }
+            if side == Side::Right && !b.pvp {
+                return false;
+            }
+            if b.session.press(side, socket) {
+                shell.sound.play(Cue::Pick);
+                self.sync_battle_ui(shell);
+                true
+            } else {
+                false
+            }
+        }
+
+        fn save_current_deck(&mut self, deck: Deck) -> Result<(), String> {
+            let Some(cur) = self.decks.get_mut(self.chosen) else {
+                return Err("no deck selected".into());
+            };
+            save_existing_deck(cur, deck)
+        }
+
+        fn reason_text(err: Error, zh: bool) -> String {
+            match (err, zh) {
+                (Error::Capacity { used, max }, true) => format!("主槽容量超限：{used} / {max} MB"),
+                (Error::SlotIn { used, max }, true) => format!("R/L 插槽超限：{used} / {max} MB"),
+                (Error::MissingNavi, true) => "需要有效的领航员".into(),
+                (Error::Capacity { used, max }, false) => format!("Deck capacity exceeded: {used} / {max} MB"),
+                (Error::SlotIn { used, max }, false) => format!("Slot-In cap exceeded: {used} / {max} MB"),
+                (Error::MissingNavi, false) => "Valid Navi required".into(),
+                _ => "Invalid placement".into(),
+            }
+        }
+    }
+
+    impl Screen for Gp {
+        fn main(&self) -> &'static str {
+            match self.part {
+                GpPart::Hub => "gp.battle",
+                GpPart::Editor => "gp.slot",
+                GpPart::Battle => "gp.act.menu",
+            }
+        }
+
+        fn show(&mut self, shell: &mut Shell) {
+            let catalog = match shell.gp_runtime_mut() {
+                Some(rt) => rt.catalog.clone(),
+                None => {
+                    shell.go(ScreenId::Menu);
+                    return;
+                }
+            };
+            let keep = self.active_deck().map(|d| d.name.clone());
+            self.reload_decks(&catalog, keep.as_deref());
+            match self.part {
+                GpPart::Hub => {
+                    shell.gp_in_battle = false;
+                    shell.lock_game(true);
+                    self.sync_hub(shell);
+                }
+                GpPart::Editor => {
+                    shell.gp_in_battle = false;
+                    shell.lock_game(true);
+                    self.sync_editor(shell);
+                }
+                GpPart::Battle => {
+                    if self.battle.is_some() {
+                        shell.gp_in_battle = true;
+                        shell.lock_game(true);
+                        self.sync_battle_ui(shell);
+                    } else {
+                        self.part = GpPart::Hub;
+                        shell.gp_in_battle = false;
+                        self.sync_hub(shell);
+                    }
+                }
+            }
+        }
+
+        fn hide(&mut self, shell: &mut Shell) {
+            shell.nav.close("gp.menu.");
+            shell.nav.close("gp.res.");
+            self.battle = None;
+            self.part = GpPart::Hub;
+            self.undo.clear();
+            self.undo_path = None;
+            self.pending_delete = None;
+            self.name_draft.clear();
+            self.status_note.clear();
+            self.status_error = false;
+            shell.gp_in_battle = false;
+            shell.lock_game(false);
+        }
+
+        fn activate(&mut self, shell: &mut Shell, id: &str, index: i32) {
+            let zh = Self::is_zh(shell);
+            match id {
+                // ---- Hub ----
+                "gp.deck" => {
+                    let idx = index.max(0) as usize;
+                    if idx < self.decks.len() {
+                        self.chosen = idx;
+                        self.status_note.clear();
+                        self.status_error = false;
+                        self.sync_hub(shell);
+                    }
+                }
+                "gp.new" => {
+                    let Some(rt) = shell.gp_runtime_mut() else { return };
+                    let catalog = rt.catalog.clone();
+                    let dir = decks_dir();
+                    let name = unique_deck_name(&dir, "MegaMan");
+                    let deck = starter_deck(&catalog);
+                    match create_new_deck_in(&dir, &name, deck) {
+                        Ok(saved) => {
+                            self.reload_decks(&catalog, Some(&saved.name));
+                            self.active_slot = 0;
+                            self.undo.clear();
+                            self.undo_path = Some(saved.path);
+                            self.name_draft = saved.name;
+                            self.search.clear();
+                            self.status_note.clear();
+                            self.status_error = false;
+                            self.part = GpPart::Editor;
+                            shell.lock_game(true);
+                            self.sync_editor(shell);
+                            shell.nav.focus("gp.slot", 0);
+                        }
+                        Err(e) => {
+                            self.status_note = e;
+                            self.status_error = true;
+                            self.sync_hub(shell);
+                        }
+                    }
+                }
+                "gp.import" => {
+                    let label = if zh { "GBA 存档 (.sav)" } else { "GBA Save (.sav)" };
+                    shell.choose_files(label, &["sav", "srm"], IMPORT_SAV);
+                }
+                "gp.dup" => {
+                    let Some(cur) = self.active_deck().cloned() else { return };
+                    let Some(rt) = shell.gp_runtime_mut() else { return };
+                    let catalog = rt.catalog.clone();
+                    let dir = decks_dir();
+                    let name = unique_deck_name(&dir, &cur.name);
+                    if let Ok(saved) = create_new_deck_in(&dir, &name, cur.deck) {
+                        self.reload_decks(&catalog, Some(&saved.name));
+                        self.status_note = if zh {
+                            format!("已复制卡组「{}」", saved.name)
+                        } else {
+                            format!("Duplicated as \"{}\"", saved.name)
+                        };
+                        self.status_error = false;
+                        self.sync_hub(shell);
+                    }
+                }
+                "gp.del" => {
+                    if self.decks.len() <= 1 {
+                        shell.sound.play(Cue::Refused);
+                        return;
+                    }
+                    let Some(cur) = self.active_deck().cloned() else { return };
+                    self.pending_delete = Some(cur.path.clone());
+                    let title = if zh { "删除卡组" } else { "Delete Deck" };
+                    let msg = if zh {
+                        format!("确定删除卡组「{}」吗？此操作无法撤销。", cur.name)
+                    } else {
+                        format!("Delete deck \"{}\"? This cannot be undone.", cur.name)
+                    };
+                    let ok = if zh { "删除" } else { "Delete" };
+                    let cancel = if zh { "取消" } else { "Cancel" };
+                    let mut del_btn = button(ok, ButtonKind::Main);
+                    del_btn.danger = true;
+                    shell.ask(Dialog {
+                        tag: CONFIRM_DELETE,
+                        title: title.into(),
+                        message: msg,
+                        buttons: vec![del_btn, button(cancel, ButtonKind::Normal)],
+                        focus: 1,
+                        cancel: 1,
+                    });
+                }
+                "gp.edit" => {
+                    let Some(cur) = self.active_deck().cloned() else {
+                        return;
+                    };
+                    self.active_slot = 0;
+                    self.undo.clear();
+                    self.undo_path = Some(cur.path.clone());
+                    self.name_draft = cur.name;
+                    self.search.clear();
+                    self.status_note.clear();
+                    self.status_error = false;
+                    self.part = GpPart::Editor;
+                    shell.lock_game(true);
+                    self.sync_editor(shell);
+                    shell.nav.focus("gp.slot", 0);
+                }
+                "gp.battle" => self.start_battle(shell),
+
+                // ---- Editor ----
+                "gp.slot" => {
+                    let idx = (index.max(0) as usize).min(11);
+                    self.active_slot = idx;
+                    self.sync_editor(shell);
+                }
+                "gp.fit" => {
+                    self.fit_only = !self.fit_only;
+                    self.sync_editor(shell);
+                }
+                "gp.clear" => {
+                    if self.active_slot == 0 {
+                        shell.sound.play(Cue::Refused);
+                        return;
+                    }
+                    let Some(cur) = self.active_deck().cloned() else { return };
+                    let Some(rt) = shell.gp_runtime_mut() else { return };
+                    if cur.deck.slots()[self.active_slot] == 0 {
+                        return;
+                    }
+                    if let Ok(next) = cur.deck.replacing(&rt.catalog, self.active_slot, 0) {
+                        match self.save_current_deck(next) {
+                            Ok(()) => {
+                                self.undo.push((cur.deck, self.active_slot));
+                                self.status_note.clear();
+                                self.status_error = false;
+                            }
+                            Err(e) => {
+                                shell.sound.play(Cue::Refused);
+                                self.status_note = e;
+                                self.status_error = true;
+                            }
+                        }
+                        self.sync_editor(shell);
+                    }
+                }
+                "gp.undo" => {
+                    let Some(cur) = self.active_deck().cloned() else { return };
+                    if self.undo_path.as_deref() != Some(cur.path.as_path()) {
+                        self.undo.clear();
+                        self.undo_path = Some(cur.path);
+                        self.sync_editor(shell);
+                        return;
+                    }
+                    if let Some((prev, slot)) = self.undo.peek_undo() {
+                        match self.save_current_deck(prev) {
+                            Ok(()) => {
+                                self.undo.commit_undo((cur.deck, self.active_slot));
+                                self.active_slot = slot;
+                                self.status_note.clear();
+                                self.status_error = false;
+                            }
+                            Err(e) => {
+                                shell.sound.play(Cue::Refused);
+                                self.status_note = e;
+                                self.status_error = true;
+                            }
+                        }
+                        self.sync_editor(shell);
+                    }
+                }
+                "gp.redo" => {
+                    let Some(cur) = self.active_deck().cloned() else { return };
+                    if self.undo_path.as_deref() != Some(cur.path.as_path()) {
+                        self.undo.clear();
+                        self.undo_path = Some(cur.path);
+                        self.sync_editor(shell);
+                        return;
+                    }
+                    if let Some((next, slot)) = self.undo.peek_redo() {
+                        match self.save_current_deck(next) {
+                            Ok(()) => {
+                                self.undo.commit_redo((cur.deck, self.active_slot));
+                                self.active_slot = slot;
+                                self.status_note.clear();
+                                self.status_error = false;
+                            }
+                            Err(e) => {
+                                shell.sound.play(Cue::Refused);
+                                self.status_note = e;
+                                self.status_error = true;
+                            }
+                        }
+                        self.sync_editor(shell);
+                    }
+                }
+                "gp.catalog" => {
+                    let idx = index.max(0) as usize;
+                    let Some(&chip_id) = self.catalog_ids.get(idx) else { return };
+                    let Some(cur) = self.active_deck().cloned() else { return };
+                    let Some(rt) = shell.gp_runtime_mut() else { return };
+                    match cur.deck.replacing(&rt.catalog, self.active_slot, chip_id) {
+                        Ok(next) => {
+                            if next != cur.deck {
+                                match self.save_current_deck(next) {
+                                    Ok(()) => {
+                                        self.undo.push((cur.deck, self.active_slot));
+                                        self.status_note.clear();
+                                        self.status_error = false;
+                                    }
+                                    Err(e) => {
+                                        shell.sound.play(Cue::Refused);
+                                        self.status_note = e;
+                                        self.status_error = true;
+                                    }
+                                }
+                            } else {
+                                self.status_note.clear();
+                                self.status_error = false;
+                            }
+                            self.sync_editor(shell);
+                        }
+                        Err(err) => {
+                            shell.sound.play(Cue::Refused);
+                            self.status_note = Self::reason_text(err, zh);
+                            self.status_error = true;
+                            self.sync_editor(shell);
+                        }
+                    }
+                }
+
+                // ---- Live Battle controls & overlays ----
+                "gp.act.p1r" => {
+                    self.press_slot(shell, Side::Left, Socket::R);
+                }
+                "gp.act.p1l" => {
+                    self.press_slot(shell, Side::Left, Socket::L);
+                }
+                "gp.act.p2r" => {
+                    self.press_slot(shell, Side::Right, Socket::R);
+                }
+                "gp.act.p2l" => {
+                    self.press_slot(shell, Side::Right, Socket::L);
+                }
+                "gp.act.speed" => {
+                    if let Some(b) = &mut self.battle {
+                        b.speed_fast = !b.speed_fast;
+                    }
+                    self.sync_battle_ui(shell);
+                }
+                "gp.act.pause" => {
+                    if let Some(b) = &mut self.battle {
+                        b.paused = !b.paused;
+                        b.last = Some(Instant::now());
+                    }
+                    self.sync_battle_ui(shell);
+                }
+                "gp.act.menu" => {
+                    let open = if let Some(b) = &mut self.battle {
+                        if b.result_shown {
+                            return;
+                        }
+                        b.menu = !b.menu;
+                        b.last = Some(Instant::now());
+                        b.menu
+                    } else {
+                        false
+                    };
+                    self.sync_battle_ui(shell);
+                    if open {
+                        shell.nav.open("gp.menu.", Key::new("gp.menu.resume", 0));
+                    } else {
+                        shell.nav.close("gp.menu.");
+                    }
+                }
+                "gp.menu.resume" => {
+                    if let Some(b) = &mut self.battle {
+                        b.menu = false;
+                        b.paused = false;
+                        b.last = Some(Instant::now());
+                    }
+                    shell.nav.close("gp.menu.");
+                    self.sync_battle_ui(shell);
+                }
+                "gp.menu.rematch" | "gp.res.rematch" => {
+                    self.start_battle(shell);
+                }
+                "gp.menu.edit" | "gp.res.edit" => {
+                    self.leave_battle(shell, GpPart::Editor);
+                }
+                "gp.menu.hub" | "gp.res.hub" => {
+                    self.leave_battle(shell, GpPart::Hub);
+                }
+                _ => {}
+            }
+        }
+
+        fn step(&mut self, shell: &mut Shell, id: &str, _index: i32, by: i32) {
+            match id {
+                "gp.opp" => {
+                    let n = self.total_opponents().max(1) as i32;
+                    self.opponent_idx = (self.opponent_idx as i32 + by).rem_euclid(n) as usize;
+                    self.sync_hub(shell);
+                }
+                "gp.mode" => {
+                    self.pvp = !self.pvp;
+                    self.sync_hub(shell);
+                }
+                "gp.field" => {
+                    self.stage = (i32::from(self.stage) + by).rem_euclid(7) as u8;
+                    self.sync_hub(shell);
+                }
+                "gp.bg" => {
+                    self.bg_id = (i32::from(self.bg_id) + by).rem_euclid(57) as u8;
+                    self.sync_hub(shell);
+                }
+                "gp.elem" => {
+                    self.elem_filter = (self.elem_filter as i32 + by).rem_euclid(6) as usize;
+                    self.sync_editor(shell);
+                }
+                "gp.sort" => {
+                    self.sort_mode = (self.sort_mode as i32 + by).rem_euclid(4) as usize;
+                    self.sync_editor(shell);
+                }
+                "gp.menu.speed" => {
+                    if let Some(b) = &mut self.battle {
+                        b.speed_fast = !b.speed_fast;
+                    }
+                    self.sync_battle_ui(shell);
+                }
+                "gp.menu.lang" => {
+                    if let Some(b) = &mut self.battle {
+                        b.lang = match b.lang {
+                            Lang::ZhHans => Lang::Native,
+                            Lang::Native => Lang::ZhHans,
+                        };
+                        b.session.set_lang(b.lang);
+                        b.surface.stale = true;
+                    }
+                    self.sync_battle_ui(shell);
+                }
+                "gp.menu.bg" => {
+                    if let Some(b) = &mut self.battle {
+                        b.bg_id = (i32::from(b.bg_id) + by).rem_euclid(57) as u8;
+                        self.bg_id = b.bg_id;
+                        b.session.set_bg_id(b.bg_id);
+                        b.surface.stale = true;
+                    }
+                    self.sync_battle_ui(shell);
+                }
+                _ => {}
+            }
+        }
+
+        fn edit(&mut self, shell: &mut Shell, id: &str, _index: i32, text: &str, done: bool) {
+            match id {
+                "gp.search" => {
+                    self.search = text.chars().take(32).collect();
+                    self.sync_editor(shell);
+                }
+                "gp.name" if !done => {
+                    self.name_draft = text.chars().take(DECK_NAME_MAX).collect();
+                    shell.ui().global::<GpView>().set_deck_name(self.name_draft.clone().into());
+                }
+                "gp.name" if done => {
+                    let Some(cur) = self.active_deck().cloned() else { return };
+                    let new_name = clean_deck_name(text);
+                    if new_name == cur.name {
+                        self.name_draft = cur.name;
+                        self.sync_editor(shell);
+                        return;
+                    }
+                    let dir = decks_dir();
+                    match rename_existing_deck(&dir, &cur, &new_name) {
+                        Ok(saved) => {
+                            self.undo_path = Some(saved.path.clone());
+                            self.name_draft = saved.name.clone();
+                            self.status_note.clear();
+                            self.status_error = false;
+                            if let Some(rt) = shell.gp_runtime_mut() {
+                                let catalog = rt.catalog.clone();
+                                self.reload_decks(&catalog, Some(&saved.name));
+                            }
+                        }
+                        Err(e) => {
+                            shell.sound.play(Cue::Refused);
+                            self.name_draft = cur.name;
+                            self.status_note = e;
+                            self.status_error = true;
+                        }
+                    }
+                    self.sync_editor(shell);
+                }
+                _ => {}
+            }
+        }
+
+        fn focused(&mut self, shell: &mut Shell, id: &str, index: i32) {
+            match id {
+                "gp.deck" if self.part == GpPart::Hub => {
+                    let idx = index.max(0) as usize;
+                    if idx < self.decks.len() && idx != self.chosen {
+                        self.chosen = idx;
+                        self.sync_hub(shell);
+                    }
+                }
+                "gp.catalog" if self.part == GpPart::Editor => {
+                    if let Some(&chip_id) = self.catalog_ids.get(index.max(0) as usize)
+                        && chip_id != self.inspected_id
+                    {
+                        self.sync_inspector(shell, chip_id);
+                    }
+                }
+                "gp.slot" if self.part == GpPart::Editor => {
+                    if let Some(saved) = self.decks.get(self.chosen) {
+                        let id = saved.deck.slots()[(index.max(0) as usize).min(11)];
+                        if id != 0 && id != self.inspected_id {
+                            self.sync_inspector(shell, id);
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+
+        fn hovered(&mut self, shell: &mut Shell, id: &str, index: i32, on: bool) {
+            if on
+                && id == "gp.catalog"
+                && self.part == GpPart::Editor
+                && let Some(&chip_id) = self.catalog_ids.get(index.max(0) as usize)
+                && chip_id != self.inspected_id
+            {
+                self.sync_inspector(shell, chip_id);
+            }
+        }
+
+        fn shortcut(&mut self, shell: &mut Shell, key: &KeyPress) -> bool {
+            if self.part != GpPart::Editor {
+                return false;
+            }
+            match key.code {
+                KeyCode::KeyZ => {
+                    self.activate(shell, "gp.undo", 0);
+                    true
+                }
+                KeyCode::KeyY => {
+                    self.activate(shell, "gp.redo", 0);
+                    true
+                }
+                _ => false,
+            }
+        }
+
+        fn action(&mut self, shell: &mut Shell, action: Action) -> bool {
+            if self.part == GpPart::Editor && action == Action::Delete {
+                self.activate(shell, "gp.clear", 0);
+                return true;
+            }
+            false
+        }
+
+        fn key(&mut self, shell: &mut Shell, key: &KeyPress) -> bool {
+            if self.part != GpPart::Battle {
+                return false;
+            }
+            let Some(b) = &self.battle else { return false };
+            if b.menu || b.result_shown {
+                return false;
+            }
+            let r_bound = shell.bindings.keys[button_index(keys::R)];
+            let l_bound = shell.bindings.keys[button_index(keys::L)];
+            let start_bound = shell.bindings.keys[button_index(keys::START)];
+            let code = key.code;
+
+            if code == KeyCode::KeyR || r_bound == KeyBind::Key(code) {
+                self.press_slot(shell, Side::Left, Socket::R);
+                return true;
+            }
+            if code == KeyCode::KeyL || l_bound == KeyBind::Key(code) {
+                self.press_slot(shell, Side::Left, Socket::L);
+                return true;
+            }
+            if b.pvp && code == KeyCode::KeyU {
+                self.press_slot(shell, Side::Right, Socket::R);
+                return true;
+            }
+            if b.pvp && code == KeyCode::KeyI {
+                self.press_slot(shell, Side::Right, Socket::L);
+                return true;
+            }
+            if code == KeyCode::Space {
+                self.activate(shell, "gp.act.pause", 0);
+                return true;
+            }
+            if code == KeyCode::Tab || code == KeyCode::KeyF {
+                self.activate(shell, "gp.act.speed", 0);
+                return true;
+            }
+            if code == KeyCode::KeyT {
+                self.step(shell, "gp.menu.lang", 0, 1);
+                return true;
+            }
+            if code == KeyCode::Escape || start_bound == KeyBind::Key(code) {
+                self.activate(shell, "gp.act.menu", 0);
+                return true;
+            }
+            false
+        }
+
+        fn button(&mut self, shell: &mut Shell, button: saito_gamepad::Button) -> bool {
+            if self.part != GpPart::Battle {
+                return false;
+            }
+            let Some(b) = &self.battle else { return false };
+            if b.menu || b.result_shown {
+                return false;
+            }
+            match button {
+                saito_gamepad::Button::RightShoulder => {
+                    self.press_slot(shell, Side::Left, Socket::R);
+                    true
+                }
+                saito_gamepad::Button::LeftShoulder => {
+                    self.press_slot(shell, Side::Left, Socket::L);
+                    true
+                }
+                saito_gamepad::Button::Start | saito_gamepad::Button::Guide => {
+                    self.activate(shell, "gp.act.menu", 0);
+                    true
+                }
+                _ => false,
+            }
+        }
+
+        fn back(&mut self, shell: &mut Shell) -> bool {
+            match self.part {
+                GpPart::Hub => false,
+                GpPart::Editor => {
+                    self.part = GpPart::Hub;
+                    shell.lock_game(true);
+                    self.sync_hub(shell);
+                    shell.nav.focus("gp.edit", 0);
+                    true
+                }
+                GpPart::Battle => {
+                    if let Some(b) = &mut self.battle {
+                        if b.result_shown {
+                            self.leave_battle(shell, GpPart::Hub);
+                        } else {
+                            b.menu = !b.menu;
+                            b.last = Some(Instant::now());
+                            let open = b.menu;
+                            self.sync_battle_ui(shell);
+                            if open {
+                                shell.nav.open("gp.menu.", Key::new("gp.menu.resume", 0));
+                            } else {
+                                shell.nav.close("gp.menu.");
+                            }
+                        }
+                    } else {
+                        self.leave_battle(shell, GpPart::Hub);
+                    }
+                    true
+                }
+            }
+        }
+
+        fn answered(&mut self, shell: &mut Shell, tag: &str, choice: usize) {
+            if tag == CONFIRM_DELETE {
+                let target = self.pending_delete.take();
+                if choice == 0
+                    && self.decks.len() > 1
+                    && let Some(path) = target
+                    && self.decks.iter().any(|d| d.path == path)
+                {
+                    let _ = delete_deck(&path);
+                    if let Some(rt) = shell.gp_runtime_mut() {
+                        let catalog = rt.catalog.clone();
+                        self.reload_decks(&catalog, None);
+                    }
+                    self.sync_hub(shell);
+                }
+            }
+        }
+
+        fn chosen(&mut self, shell: &mut Shell, purpose: &str, paths: &[PathBuf]) {
+            if purpose != IMPORT_SAV {
+                return;
+            }
+            let Some(path) = paths.first() else { return };
+            let zh = Self::is_zh(shell);
+            let Ok(bytes) = saito_files::read(path) else {
+                self.status_note = if zh { "无法读取存档文件".into() } else { "Failed to read save file".into() };
+                self.status_error = true;
+                self.sync_hub(shell);
+                return;
+            };
+            let Some(rt) = shell.gp_runtime_mut() else { return };
+            let catalog = rt.catalog.clone();
+            let dir = decks_dir();
+            let mut imported = 0usize;
+            let mut first_name: Option<String> = None;
+            for file_idx in 0..2u8 {
+                for deck_idx in 0..3u8 {
+                    if let Ok(deck) = Deck::import_sram_deck(&catalog, &bytes, file_idx, Some(deck_idx)) {
+                        let navi_id = deck.slots()[0];
+                        let navi_label = catalog
+                            .get(navi_id)
+                            .map_or_else(|| format!("F{}D{}", file_idx + 1, deck_idx + 1), |c| Self::chip_label(c, zh));
+                        let name = unique_deck_name(&dir, &format!("{navi_label} (SAV)"));
+                        if let Ok(saved) = create_new_deck_in(&dir, &name, deck) {
+                            if first_name.is_none() {
+                                first_name = Some(saved.name);
+                            }
+                            imported += 1;
+                        }
+                    }
+                }
+            }
+            if imported > 0 {
+                self.reload_decks(&catalog, first_name.as_deref());
+                shell.sound.play(Cue::Pick);
+                self.status_note = if zh {
+                    format!("已从存档导入 {imported} 套卡组")
+                } else {
+                    format!("Imported {imported} deck(s) from save")
+                };
+                self.status_error = false;
+            } else {
+                shell.sound.play(Cue::Refused);
+                self.status_note = if zh { "存档中没有可导入的有效卡组".into() } else { "No valid decks found in save".into() };
+                self.status_error = true;
+            }
+            self.sync_hub(shell);
+        }
+
+        fn frame(&mut self, shell: &mut Shell, now: Instant, shown: bool) {
+            if !shown || self.part != GpPart::Battle {
+                return;
+            }
+            let (music_lvl, sfx_lvl) = shell.sound.battle_levels();
+            let Some(b) = &mut self.battle else { return };
+            if let Some(a) = &mut b.audio {
+                a.set_levels(music_lvl, sfx_lvl);
+            }
+
+            let running = !b.paused && !b.menu && !b.result_shown;
+            let mut stepped = false;
+            let mut audio_ticks = 0u32;
+            let mut newly_finished: Option<Stop> = None;
+
+            if running {
+                let dt = b
+                    .last
+                    .map_or(0.0, |prev| now.saturating_duration_since(prev).as_secs_f64().min(0.1));
+                b.last = Some(now);
+                let rate = if b.speed_fast { 120.0 } else { 60.0 };
+                b.accum += dt * rate;
+                let max_steps = if b.speed_fast { 8 } else { 4 };
+                let ticks = (b.accum.floor() as u32).min(max_steps);
+                b.accum -= f64::from(ticks);
+
+                for _ in 0..ticks {
+                    b.session.tick();
+                    b.sim_tick_count = b.sim_tick_count.wrapping_add(1);
+                    let cues = b.session.take_cues();
+                    if let Some(a) = &mut b.audio {
+                        a.push_cues(&cues);
+                        // Mix audio strictly at 60Hz (every 2nd sim tick at 2x) regardless of monitor refresh rate.
+                        if !b.speed_fast || b.sim_tick_count.is_multiple_of(2) {
+                            a.tick(&mut b.samples);
+                            audio_ticks += 1;
+                        }
+                    }
+                    if let Some(stop) = b.session.finished() {
+                        b.end_hold = b.end_hold.saturating_add(1);
+                        if b.end_hold >= 75 && !b.result_shown {
+                            b.result_shown = true;
+                            newly_finished = Some(stop);
+                        }
+                    }
+                    stepped = true;
+                }
+            } else {
+                b.last = Some(now);
+            }
+
+            if audio_ticks > 0 && !b.samples.is_empty() {
+                shell.play_samples(&mut b.samples, audio_ticks);
+            }
+
+            let cur_ready = {
+                let bat = b.session.battle();
+                [
+                    bat.can_press_side(Side::Left, Socket::R),
+                    bat.can_press_side(Side::Left, Socket::L),
+                    b.pvp && bat.can_press_side(Side::Right, Socket::R),
+                    b.pvp && bat.can_press_side(Side::Right, Socket::L),
+                ]
+            };
+            let ready_changed = cur_ready != b.last_ready;
+            b.last_ready = cur_ready;
+
+            if (stepped || b.surface.stale)
+                && let Some(rt) = shell.gp_runtime_mut()
+            {
+                let scene = b.session.scene(&mut rt.assets);
+                render_scene(&mut rt.assets, &mut rt.font, &scene, &mut b.frame);
+                b.surface.stale = true;
+            }
+
+            let frame = &b.frame;
+            shell.show_surface(&mut b.surface, false, |_, out, w, h| {
+                blit_frame_to_surface(frame, out, w, h);
+            });
+
+            if ready_changed {
+                self.sync_battle_ui(shell);
+            }
+            if let Some(stop) = newly_finished {
+                self.update_result_banner(shell, stop);
+                shell.nav.close("gp.menu.");
+                shell.nav.open("gp.res.", Key::new("gp.res.rematch", 0));
+            }
+        }
+    }
+}
+
+#[cfg(gp_editor)]
+pub use inner::Gp;

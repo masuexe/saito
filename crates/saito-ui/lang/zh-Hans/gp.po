@@ -1,0 +1,55 @@
+# In-window Battle Chip GP (EXEGP) screen
+
+msgid "Battle Chip GP"
+msgstr "战斗芯片 GP"
+
+msgid "+ New Deck"
+msgstr "+ 新建卡组"
+
+msgid "Import .sav"
+msgstr "导入存档"
+
+msgid "Edit Deck"
+msgstr "编辑卡组"
+
+msgid "Field"
+msgstr "场地"
+
+msgid "Start Battle"
+msgstr "开始对战"
+
+msgid "Decks"
+msgstr "卡组"
+
+msgid "Equip"
+msgstr "装备"
+
+msgid "Clear Slot"
+msgstr "清空槽位"
+
+msgid "Search chip or Navi…"
+msgstr "搜索芯片或领航员…"
+
+msgid "Fits ✓"
+msgstr "可装入 ✓"
+
+msgid "All MB"
+msgstr "全部 MB"
+
+msgid "Pause"
+msgstr "暂停"
+
+msgid "Battle Menu"
+msgstr "对战菜单"
+
+msgid "Rematch"
+msgstr "再来一局"
+
+msgid "Speed"
+msgstr "倍速"
+
+msgid "Dialogue"
+msgstr "对话语言"
+
+msgid "Back to Decks"
+msgstr "返回卡组"

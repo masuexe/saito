@@ -26,6 +26,7 @@ mod errors;
 mod games;
 #[cfg(gp_editor)]
 mod gp;
+mod gp_runtime;
 mod geo;
 mod guard;
 mod haptics;

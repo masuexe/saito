@@ -1,0 +1,55 @@
+# In-window Battle Chip GP (EXEGP) screen
+
+msgid "Battle Chip GP"
+msgstr "バトルチップGP"
+
+msgid "+ New Deck"
+msgstr "+ 新規デッキ"
+
+msgid "Import .sav"
+msgstr "セーブ読込"
+
+msgid "Edit Deck"
+msgstr "デッキ編集"
+
+msgid "Field"
+msgstr "フィールド"
+
+msgid "Start Battle"
+msgstr "バトル開始"
+
+msgid "Decks"
+msgstr "デッキ"
+
+msgid "Equip"
+msgstr "セット"
+
+msgid "Clear Slot"
+msgstr "スロット解除"
+
+msgid "Search chip or Navi…"
+msgstr "チップ・ナビを検索…"
+
+msgid "Fits ✓"
+msgstr "容量内 ✓"
+
+msgid "All MB"
+msgstr "すべて"
+
+msgid "Pause"
+msgstr "一時停止"
+
+msgid "Battle Menu"
+msgstr "バトルメニュー"
+
+msgid "Rematch"
+msgstr "再戦"
+
+msgid "Speed"
+msgstr "速度"
+
+msgid "Dialogue"
+msgstr "テキスト言語"
+
+msgid "Back to Decks"
+msgstr "デッキ一覧へ"
