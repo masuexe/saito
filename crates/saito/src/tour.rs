@@ -704,6 +704,46 @@ fn walk(steps: &mut Vec<(u64, Step)>, lang: &'static str, size: &'static str) {
         }),
     );
     shot(&mut add, "battle-connection", Pair::None);
+    if size == "phone" {
+        // Preview Android's full portrait battle bar (`Menu`, `Landscape`, `Connection`, `Inputs`)
+        // in both normal RTT and reconnecting states so collisions are caught across locales.
+        add(
+            SETTLE,
+            Box::new(|ui, app, _| {
+                app.borrow_mut().shell.settings.input_display =
+                    crate::settings::InputDisplayPref::On;
+                let shell = ui.global::<saito_ui::Shell>();
+                shell.set_battle(BattleKind::Online);
+                shell.set_can_rotate(true);
+                shell.set_battle_inputs_shown(true);
+                shell.set_connection_level(2);
+                shell.set_connection_ping(141);
+                shell.set_connection_down(-1);
+            }),
+        );
+        shot(&mut add, "battle-connection-android-bar", Pair::None);
+        add(
+            SETTLE,
+            Box::new(|ui, _, _| {
+                ui.global::<saito_ui::Shell>().set_connection_down(12);
+            }),
+        );
+        shot(&mut add, "battle-connection-android-reconnecting", Pair::None);
+        add(
+            SETTLE,
+            Box::new(|ui, app, _| {
+                app.borrow_mut().shell.settings.input_display =
+                    crate::settings::InputDisplayPref::Off;
+                let shell = ui.global::<saito_ui::Shell>();
+                shell.set_battle(BattleKind::Practice);
+                shell.set_can_rotate(cfg!(target_os = "android"));
+                shell.set_battle_inputs_shown(false);
+                shell.set_connection_level(3);
+                shell.set_connection_ping(42);
+                shell.set_connection_down(-1);
+            }),
+        );
+    }
     // The link panel the corner opens, with a match's figures: a round trip about 42 ms that wanders and
     // spikes once, and a gap where the link was down a moment.
     add(

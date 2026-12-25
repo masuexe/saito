@@ -105,12 +105,16 @@ component Connection inherits Rectangle {
     in property <bool> compact: false;
     // Icon-only mode on narrow portrait screens when the Inputs toggle is also shown (normal link only).
     in property <bool> icon-only: false;
-    // Optional horizontal cap (e.g. portrait control bar during reconnect) so it never collides with left buttons.
+    // Optional horizontal cap (e.g. portrait control bar) so it never collides with left buttons.
     in property <length> cap-width: 0px;
-    property <bool> show-icon-only: root.icon-only && Shell.connection-down < 0;
-    property <length> natural-width: Shell.connection-down < 0
-        ? (root.show-icon-only ? 40px : max(Theme.phone ? 76px : 84px, ping-text.preferred-width + 48px))
-        : max(84px, ping-text.preferred-width + 20px);
+    property <length> pad-x: Theme.phone ? 8px : 10px;
+    property <length> text-x: Shell.connection-down < 0 ? (root.pad-x + 22px + 6px) : root.pad-x;
+    property <length> full-width: Shell.connection-down < 0
+        ? max(Theme.phone ? 76px : 84px, ping-text.preferred-width + root.text-x + root.pad-x)
+        : max(84px, ping-text.preferred-width + 2 * root.pad-x);
+    property <bool> show-icon-only: Shell.connection-down < 0
+        && (root.icon-only || (root.cap-width > 0px && root.cap-width < root.full-width));
+    property <length> natural-width: root.show-icon-only ? 40px : root.full-width;
     width: root.cap-width > 0px ? min(root.cap-width, root.natural-width) : root.natural-width;
     height: Theme.phone ? 40px : 30px;
     Rectangle {
@@ -120,7 +124,7 @@ component Connection inherits Rectangle {
     }
 
     Bars {
-        x: root.show-icon-only ? (parent.width - self.width) / 2 : 10px;
+        x: root.show-icon-only ? (parent.width - self.width) / 2 : root.pad-x;
         y: (parent.height - self.height) / 2;
         visible: Shell.connection-down < 0;
         level: Shell.connection-level;
@@ -128,9 +132,9 @@ component Connection inherits Rectangle {
 
     ping-text := Mono {
         visible: !root.show-icon-only;
-        x: Shell.connection-down < 0 ? 38px : 10px;
+        x: root.text-x;
         y: 0;
-        width: max(0px, parent.width - self.x - 10px);
+        width: max(0px, parent.width - self.x - root.pad-x);
         height: parent.height;
         text: Shell.connection-down >= 0 ? @tr("Reconnecting {} s", Shell.connection-down) : (Shell.connection-ping < 0 ? "" : @tr("{} ms", Shell.connection-ping));
         color: Shell.connection-down >= 0 ? Theme.bad : Theme.text;
@@ -650,25 +654,37 @@ component SwitchKey inherits Rectangle {
 component TouchPad inherits Rectangle {
     in property <bool> inputs-toggle-shown: false;
     in property <length> right-reserve: 0px;
+    out property <length> controls-right: Shell.can-rotate ? rotate.x + rotate.width : menu.width;
+    callback controls-right-changed(length);
     menu := Button {
         x: 0;
         y: 0;
+        tight: true;
+        width: max(56px, self.text-width + 20px);
         nav: "pad.menu";
         text: I18n.upper(@tr("Menu"));
     }
 
     rotate := Button {
-        x: menu.width + 8px;
+        x: menu.width + 6px;
         y: 0;
-        compact: true;
+        tight: true;
+        width: max(56px, self.text-width + 20px);
         visible: Shell.can-rotate;
         enabled: Shell.can-rotate;
         nav: Shell.can-rotate ? "pad.rotate" : "";
         text: I18n.upper(@tr("Landscape"));
     }
 
+    init => {
+        root.controls-right-changed(root.controls-right);
+    }
+    changed controls-right => {
+        root.controls-right-changed(root.controls-right);
+    }
+
     Text {
-        x: (Shell.can-rotate ? rotate.x + rotate.width : menu.width) + 12px;
+        x: root.controls-right + 12px;
         y: 0;
         width: max(0px, parent.width - self.x - root.right-reserve);
         height: menu.height;
@@ -1138,27 +1154,41 @@ export component BattleScreen inherits Rectangle {
     property <length> left-gutter: max(0px, Shell.picture-x);
     property <bool> online-inputs-active: Shell.battle == BattleKind.online && Shell.battle-inputs-shown;
     property <length> online-inputs-lift: self.online-inputs-active && !Theme.phone && !self.overlay ? 30px : 0px;
-    // Fixed right anchor on portrait phones: InputTogglePill is pinned at the far right (`76px` wide + `6px` gap),
+    // Fixed right anchor on portrait phones: InputTogglePill is pinned at the far right (`max(76px, text + 29px)` + `6px` gap),
     // and Connection sits immediately to its left, expanding only leftward on reconnect without shifting either pill.
-    property <length> portrait-inputs-reserve: root.inputs-toggle-shown ? 82px : 0px;
+    portrait-inputs-measure := Text {
+        visible: false;
+        text: I18n.upper(@tr("Inputs"));
+        font-family: Theme.display;
+        font-size: 11px;
+        font-weight: Theme.display-bold;
+        letter-spacing: Theme.cjk ? 0.3px : 0.8px;
+    }
+    property <length> portrait-inputs-pill-w: max(76px, portrait-inputs-measure.preferred-width + 29px);
+    property <length> portrait-inputs-reserve: root.inputs-toggle-shown ? self.portrait-inputs-pill-w + 6px : 0px;
     property <length> portrait-conn-right: root.width - Theme.margin - self.portrait-inputs-reserve;
-    property <bool> portrait-tight: Theme.phone && root.inputs-toggle-shown && root.width < 380px;
-    property <length> portrait-conn-max-w: max(84px, self.portrait-conn-right - Theme.margin - (Shell.can-rotate ? 168px : 88px));
+    // Live right edge of TouchPad's left buttons (`Menu` [+ `Landscape`]), synced from TouchPad so Connection
+    // never overlaps them in any locale or font.
+    property <length> portrait-left-edge: Shell.can-rotate ? 174px : 64px;
+    property <length> portrait-conn-room: max(0px, self.portrait-conn-right - (Theme.margin + self.portrait-left-edge + 6px));
+    property <length> portrait-conn-max-w: max(30px, self.portrait-conn-room);
 
     if Theme.phone: TouchPad {
         inputs-toggle-shown: root.inputs-toggle-shown;
-        right-reserve: root.portrait-inputs-reserve + (Shell.connection-shown ? corner.width + 8px : 0px);
+        right-reserve: root.portrait-inputs-reserve + (Shell.connection-shown ? corner.width + 6px : 0px);
         x: Theme.margin;
         y: root.picture-height + 16px;
         width: parent.width - 2 * Theme.margin;
         height: parent.height - self.y - Theme.margin;
+        controls-right-changed(w) => {
+            root.portrait-left-edge = w;
+        }
 
         Rectangle { }  // (Copied in: docs/app.md §14.)
     }
 
     corner := Connection {
         compact: root.overlay-no-pad;
-        icon-only: root.portrait-tight;
         cap-width: Theme.phone ? root.portrait-conn-max-w : 0px;
         transform-origin: { x: self.width, y: self.height };
         transform-scale: root.overlay-no-pad ? min(1, root.right-room / self.width) : 1;
