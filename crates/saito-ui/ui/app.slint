@@ -7,6 +7,7 @@
 import { Theme, Audit } from "theme.slint";
 import { Nav, NavKind, Drag } from "nav.slint";
 import { Shell, Screen, BattleKind, Backdrop, Cursor, DialogLayer, PickerLayer, GamePickerLayer, Fx, JackIn } from "shell.slint";
+import { Cut } from "widgets.slint";
 import { Pulse } from "motion.slint";
 import { LoadingScreen } from "screens/loading.slint";
 import { MenuScreen } from "screens/menu.slint";
@@ -207,80 +208,91 @@ export component AppWindow inherits Window {
         if SettingsView.ui-color-dialog: UiColorDialog {
             Rectangle { }  // (Copied in: docs/app.md §14.)
         }
-        // Non-blocking Canary update banner shown outside battles when a newer build is detected in the background.
+        // Non-blocking Canary update bar shown outside battles when a newer build is detected in the background.
         if !root.covered && !Shell.dialog && Shell.update-prompt-title != "": Rectangle {
-            x: parent.width - self.width - (Theme.handheld ? 10px : 20px);
-            y: Theme.header + 8px;
-            width: min(parent.width - (Theme.handheld ? 20px : 40px), 380px);
-            height: prompt-col.preferred-height + 20px;
-            background: Theme.bar;
-            border-width: 2px;
-            border-color: Theme.action;
-            border-radius: 6px;
+            width: Theme.phone ? parent.width - 20px : min(parent.width - 32px, 360px);
+            height: 52px;
+            x: Theme.phone ? 10px : parent.width - self.width - (Theme.handheld ? 12px : 20px);
+            y: parent.height - self.height - Theme.footer - (Theme.handheld ? 10px : 14px);
 
-            prompt-col := VerticalLayout {
-                x: 12px;
-                y: 10px;
-                width: parent.width - 24px;
-                spacing: 6px;
+            Cut {
+                width: 100%;
+                height: 100%;
+                cut: 10px;
+                sw: 1.5px;
+                background: Theme.panel;
+                line: Theme.line;
+            }
 
-                HorizontalLayout {
-                    spacing: 8px;
-                    alignment: space-between;
+            Rectangle {
+                x: 0;
+                y: 0;
+                width: 3px;
+                height: parent.height;
+                background: Theme.action;
+            }
+
+            HorizontalLayout {
+                x: 11px;
+                y: 0;
+                width: parent.width - 19px;
+                height: parent.height;
+                spacing: 8px;
+
+                Rectangle {
+                    width: 6px;
+                    Rectangle {
+                        y: (parent.height - self.height) / 2;
+                        width: 6px;
+                        height: 6px;
+                        background: Theme.action;
+                    }
+                }
+
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    spacing: 1px;
+
                     Text {
                         text: Shell.update-prompt-title;
-                        color: Theme.text;
+                        color: Theme.line;
                         font-family: Theme.body;
-                        font-size: 13px;
+                        font-size: 10px;
+                        font-weight: 700;
+                        letter-spacing: Theme.cjk ? 0.3px : 0.6px;
+                        overflow: elide;
+                    }
+
+                    if Shell.update-prompt-version != "": Text {
+                        text: Shell.update-prompt-version;
+                        color: Theme.text;
+                        font-family: Theme.mono;
+                        font-size: 12px;
                         font-weight: 700;
                         overflow: elide;
-                        vertical-alignment: center;
-                        horizontal-stretch: 1;
-                    }
-                    Rectangle {
-                        width: 24px;
-                        height: 22px;
-                        border-radius: 3px;
-                        background: dismiss-area.has-hover ? Theme.line : transparent;
-                        Text {
-                            text: "×";
-                            color: Theme.muted;
-                            font-family: Theme.body;
-                            font-size: 15px;
-                            font-weight: 700;
-                            horizontal-alignment: center;
-                            vertical-alignment: center;
-                        }
-                        dismiss-area := TouchArea {
-                            mouse-cursor: pointer;
-                            clicked => {
-                                Shell.dismiss-update-prompt();
-                            }
-                        }
                     }
                 }
 
-                if Shell.update-prompt-summary != "": Text {
-                    text: Shell.update-prompt-summary;
-                    color: Theme.muted;
-                    font-family: Theme.body;
-                    font-size: 11px;
-                    wrap: word-wrap;
-                }
-
-                HorizontalLayout {
-                    spacing: 8px;
-                    alignment: end;
+                Rectangle {
+                    width: apply-label.preferred-width + 20px;
                     Rectangle {
+                        y: (parent.height - self.height) / 2;
+                        width: parent.width;
                         height: 28px;
-                        width: apply-label.preferred-width + 20px;
-                        border-radius: 4px;
-                        background: apply-area.has-hover ? Theme.action : Theme.action.darker(0.15);
+                        Cut {
+                            width: 100%;
+                            height: 100%;
+                            cut: 6px;
+                            sw: 0px;
+                            background: apply-area.pressed ? Theme.action.darker(0.2) : apply-area.has-hover ? Theme.action.brighter(0.1) : Theme.action;
+                            line: transparent;
+                        }
                         apply-label := Text {
                             text: Shell.update-prompt-action;
                             color: Theme.action-ink;
                             font-family: Theme.body;
-                            font-size: 12px;
+                            font-size: 11px;
                             font-weight: 700;
                             horizontal-alignment: center;
                             vertical-alignment: center;
@@ -289,6 +301,31 @@ export component AppWindow inherits Window {
                             mouse-cursor: pointer;
                             clicked => {
                                 Shell.apply-update-prompt();
+                            }
+                        }
+                    }
+                }
+
+                Rectangle {
+                    width: 26px;
+                    Rectangle {
+                        y: (parent.height - self.height) / 2;
+                        width: 26px;
+                        height: 28px;
+                        background: dismiss-area.has-hover ? Theme.line.with-alpha(0.15) : transparent;
+                        Text {
+                            text: "×";
+                            color: dismiss-area.has-hover ? Theme.text : Theme.muted;
+                            font-family: Theme.body;
+                            font-size: 16px;
+                            font-weight: 700;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                        dismiss-area := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => {
+                                Shell.dismiss-update-prompt();
                             }
                         }
                     }

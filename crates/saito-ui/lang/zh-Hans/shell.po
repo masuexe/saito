@@ -528,6 +528,12 @@ msgstr "请更换其他名称。"
 msgid "Inputs"
 msgstr "输入"
 
+msgid "Update ready"
+msgstr "更新已就绪"
+
+msgid "Canary available"
+msgstr "发现先行版"
+
 msgid "Canary {} ready"
 msgstr "先行版 {} 已就绪"
 

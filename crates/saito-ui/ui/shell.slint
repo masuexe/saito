@@ -279,6 +279,7 @@ export global Shell {
     out property <string> gp-label: @tr("GP Deck Editor");
     // Non-blocking in-app update banner shown outside battles when a background check finds a newer build.
     in property <string> update-prompt-title;
+    in property <string> update-prompt-version;
     in property <string> update-prompt-summary;
     in property <string> update-prompt-action;
     callback apply-update-prompt();
@@ -648,6 +649,8 @@ export global UpdateWords {
         return @tr("Updating to saito {}", version);
     }
     out property <string> failed: @tr("The update couldn't be downloaded. It's tried again next start.");
+    out property <string> ready-label: @tr("Update ready");
+    out property <string> available-label: @tr("Canary available");
     public pure function ready-title(version: string) -> string {
         return @tr("Canary {} ready", version);
     }
