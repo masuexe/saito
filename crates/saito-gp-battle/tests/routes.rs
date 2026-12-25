@@ -1,7 +1,8 @@
 //! Compare the public event stream with the cartridge captures. Only the
-//! opening decks, selection word and starting field go into the simulation.
+//! opening decks, selection word, starting field and player inputs drive the simulation.
 use saito_gp_battle::{
-    Action, Battle, Catalog, DecisionReason, Deck, Event, Impact, NaviOutcome, Side, Socket, Stop,
+    Action, Battle, Catalog, DecisionReason, Deck, Event, Impact, NaviOutcome, Side, SlotOutcome,
+    Socket, Stop,
 };
 use serde_json::{Value, json};
 use std::{env, fs, path::PathBuf};
@@ -693,10 +694,11 @@ fn captured_decks(cat: &Catalog, row: &Value) -> [Deck; 2] {
     ["left", "right"].map(|side| {
         let deck = &row[side];
         let grid: [u8; 9] = serde_json::from_value(deck["grid"].clone()).unwrap();
-        assert_eq!(deck["sockets"], json!([0, 0]));
+        let sockets: [u8; 2] = serde_json::from_value(deck["sockets"].clone()).unwrap();
         let navi: u8 = serde_json::from_value(deck["navi"].clone()).unwrap();
         std::iter::once(navi)
             .chain(grid)
+            .chain(sockets)
             .enumerate()
             .fold(Deck::default(), |d, (slot, id)| {
                 d.replacing(cat, slot, id).unwrap()
@@ -752,14 +754,41 @@ fn check_captured_preview(cat: &Catalog, row: &Value) -> usize {
         let before = battle.state();
         assert_eq!(sample["word_before"], word(before), "{context}");
         assert_eq!(sample["gauge_before"], json!(before.gauges), "{context}");
-        let e = battle
-            .advance()
-            .unwrap_or_else(|err| panic!("{context}: {err:?}"));
+        let e = match sample.get("press") {
+            Some(key) => {
+                let slot = match key.as_str() {
+                    Some("R") => Socket::R,
+                    Some("L") => Socket::L,
+                    _ => panic!("{context}: invalid input {key}"),
+                };
+                battle
+                    .press(slot)
+                    .unwrap_or_else(|err| panic!("{context}: {err:?}"))
+            }
+            None => battle
+                .advance()
+                .unwrap_or_else(|err| panic!("{context}: {err:?}")),
+        };
         assert_eq!(e.before, before);
         assert_eq!(e.after, battle.state());
         let actor = match e.action {
             Action::Program(a, _) => Some(record(a.side as usize, a.slot)),
             Action::Navi { side, .. } => Some(record(side as usize, 0)),
+            Action::SlotIn { side, outcome, .. } => {
+                assert_eq!(
+                    side == Side::Left,
+                    sample.get("press").is_some(),
+                    "{context}"
+                );
+                let stage = match outcome {
+                    SlotOutcome::Insert => "03000504",
+                    SlotOutcome::Short => "03000501",
+                    SlotOutcome::Unavailable => panic!("{context}: unavailable socket"),
+                };
+                assert_eq!(sample["stage"], stage, "{context}");
+                None
+            }
+            Action::SlotAttack { side, slot, .. } => Some(record(side as usize, slot as usize)),
             Action::Selection => {
                 assert_eq!(sample["kind"], "selection");
                 // The recorder omits duplicate paths on reselection.
@@ -799,7 +828,6 @@ fn check_captured_preview(cat: &Catalog, row: &Value) -> usize {
                 assert_eq!(sample["kind"], "restore");
                 None
             }
-            _ => panic!("{context}: {:?}", e.action),
         };
         if actor.is_some() {
             let kind = if e.after.health.navis.contains(&0) {

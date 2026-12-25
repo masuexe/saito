@@ -164,8 +164,20 @@ impl Turn {
                 }
             }
         }
-        // A MegaMan mirror with only R/L chips still lacks a measured Slot-In route.
-        let manual = (unrestricted && has_program) || player_slots || shield_probe;
+        // R37 covers empty MegaMan grids with single-hit sockets. With programs,
+        // preserve the existing stop at the first unsupported insertion.
+        if unrestricted && !has_program {
+            for &id in left[R..].iter().chain(&right[R..]) {
+                if id != 0
+                    && !catalog
+                        .get(id)
+                        .is_some_and(|chip| chip.hp > 0 && chip.sp > 0 && supported_attack(chip))
+                {
+                    return Ok(None);
+                }
+            }
+        }
+        let manual = unrestricted || player_slots || shield_probe;
         if !manual && !opponent_slots && decks.iter().any(|deck| deck.slots()[R..] != [0, 0]) {
             return Ok(None);
         }
