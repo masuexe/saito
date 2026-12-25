@@ -1487,6 +1487,35 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "local GP ROM"]
+    fn elemental_program_preview_scales_same_element_and_weakness() {
+        let rom = fs::read(env::var_os("SAITO_EXEGP_ROM").unwrap()).unwrap();
+        let cat = Catalog::read(&rom).unwrap();
+        let elec = Deck::default()
+            .replacing(&cat, 0, 210)
+            .unwrap()
+            .replacing(&cat, 1, 68)
+            .unwrap();
+        let ice = [(0, 208), (1, 19), (3, 19), (6, 19), (7, 19)]
+            .into_iter()
+            .fold(Deck::default(), |d, (s, id)| {
+                d.replacing(&cat, s, id).unwrap()
+            });
+        let session = Session::new(cat, Draft::untitled(), elec, &rom);
+        let data = Setup {
+            rival: Some((ice, "IceMan".into())),
+            ..Setup::default()
+        }
+        .view(&session)
+        .unwrap();
+        let hit = data.frames.row_data(1).unwrap();
+        assert!(hit.left.acting);
+        assert_eq!(hit.right.hp, 360);
+        assert_eq!(hit.right.delta, -140);
+        assert_eq!(hit.right.slots.row_data(2).unwrap().loss, 140);
+    }
+
+    #[test]
     #[ignore = "local A89J"]
     fn manual_slot_rebuilds_the_suffix_and_can_be_cleared() {
         let rom = fs::read(env::var_os("SAITO_EXEGP_ROM").unwrap()).unwrap();

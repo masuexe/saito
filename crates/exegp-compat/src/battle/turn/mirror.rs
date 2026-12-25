@@ -133,7 +133,7 @@ impl Turn {
                     } else if id == 145 {
                         Self::is_barrier(card) && card.hp == 120
                     } else {
-                        supported_attack(card) && (unrestricted || card.element == 0)
+                        supported_attack(card)
                     }
                 }) {
                     return Ok(None);
@@ -146,12 +146,9 @@ impl Turn {
         if !(unrestricted && has_program) {
             for &id in left[R..].iter().chain(&right[R..]) {
                 if id != 0
-                    && !catalog.get(id).is_some_and(|chip| {
-                        chip.hp > 0
-                            && chip.sp > 0
-                            && supported_attack(chip)
-                            && (unrestricted || chip.element == 0)
-                    })
+                    && !catalog
+                        .get(id)
+                        .is_some_and(|chip| chip.hp > 0 && chip.sp > 0 && supported_attack(chip))
                 {
                     return Ok(None);
                 }
