@@ -1,8 +1,8 @@
 //! 60Hz real-time playable Battle Chip GP session driving `saito-gp-battle::Battle`
 //! and producing `RenderScene` snapshots + M4A audio cues.
 
-use crate::assets::GpAssets;
-use crate::render::{FighterView, HpTone, PipState, Portrait, RenderScene};
+use crate::assets::{BannerKind, GpAssets};
+use crate::render::{BannerOverlay, CardFx, FighterView, HpTone, PipState, Portrait, RenderScene};
 use exegp_compat::{Catalog, Deck, Region};
 use saito_gp_battle::{
     Action, Battle, DecisionReason, Error, Event, Impact, NaviOutcome, Side, SlotOutcome, Socket,
@@ -37,8 +37,13 @@ pub enum AudioCue {
     Stop,
 }
 
-const OPENING_TICKS: u32 = 90;
+const OPENING_TICKS: u32 = 74;
 const STEP_TICKS: u32 = 90;
+const TURN_BANNER_TICKS: u32 = 74;
+const QUICK_STEP_TICKS: u32 = 64;
+const DIALOG_SLIDE_TICKS: u32 = 8;
+const CARD_SETTLE_TICKS: u32 = 6;
+const BANNER_OUTRO_TICKS: u32 = 76;
 
 fn other_side(side: Side) -> Side {
     if side == Side::Left {
@@ -100,8 +105,17 @@ pub struct GpSession {
     replay_cursor: usize,
     /// Queued real-time manual Slot-In press requests per side (`Left`, `Right`).
     queued_press: [Option<Socket>; 2],
+    step_duration: u32,
     contact_tick: u32,
     contact_sfx_fired: bool,
+    /// Smoothly rolling displayed Navi HP (`0..=999`) for authentic GBA tick-down/up.
+    displayed_hp: [u16; 2],
+    /// Smoothly rolling displayed Slot-In gauges (`0..=100`).
+    displayed_gauges: [u8; 2],
+    /// Consecutive frames the bottom dialogue box has been open (drives slide-up on open).
+    dialog_open_ticks: u32,
+    /// True right after `seek_to_step` so stills & scrubs render settled without mid-slide/typewriter.
+    settled_seek: bool,
     bgm_started: bool,
     cues: Vec<AudioCue>,
 }
@@ -152,6 +166,8 @@ impl GpSession {
         } else {
             Battle::preview(&catalog, decks, seed, stage)?
         };
+        let initial_hp = battle.state().health.navis;
+        let initial_gauges = battle.state().gauges.unwrap_or([0, 0]);
         Ok(Self {
             catalog,
             region,
@@ -171,8 +187,13 @@ impl GpSession {
             replay_script,
             replay_cursor: 0,
             queued_press: [None; 2],
+            step_duration: OPENING_TICKS,
             contact_tick: 24,
             contact_sfx_fired: false,
+            displayed_hp: initial_hp,
+            displayed_gauges: initial_gauges,
+            dialog_open_ticks: 0,
+            settled_seek: false,
             bgm_started: false,
             cues: Vec::new(),
         })
@@ -223,12 +244,20 @@ impl GpSession {
         self.step_index = 0;
         self.replay_cursor = 0;
         self.queued_press = [None; 2];
+        self.step_duration = OPENING_TICKS;
         self.contact_tick = 24;
         self.contact_sfx_fired = false;
+        self.displayed_hp = self.battle.state().health.navis;
+        self.displayed_gauges = self.battle.state().gauges.unwrap_or([0, 0]);
+        self.dialog_open_ticks = 0;
+        self.settled_seek = false;
         self.bgm_started = false;
         self.cues.clear();
 
         if target_step == 0 {
+            // Land mid-banner on Opening (`BATTLE START!` dead-center) for crisp stills.
+            self.phase_tick = 26;
+            self.settled_seek = true;
             return Ok(());
         }
         for _ in 0..target_step {
@@ -240,10 +269,25 @@ impl GpSession {
             self.cues.clear();
         }
         // Keep the sought event visually settled just after contact so stills & scrubs read clearly.
-        if self.phase == RunPhase::PlayingStep {
-            self.phase_tick = self.contact_tick.min(STEP_TICKS.saturating_sub(1));
-            self.contact_sfx_fired = true;
+        match self.phase {
+            RunPhase::PlayingStep => {
+                self.phase_tick = self.contact_tick.min(self.step_duration.saturating_sub(1));
+                self.contact_sfx_fired = true;
+                self.dialog_open_ticks = if self.uses_dialog_box() {
+                    DIALOG_SLIDE_TICKS
+                } else {
+                    0
+                };
+            }
+            RunPhase::Finished(stop) => {
+                self.phase_tick = outro_duration(stop);
+                self.dialog_open_ticks = DIALOG_SLIDE_TICKS;
+            }
+            RunPhase::Opening => {}
         }
+        self.settled_seek = true;
+        self.displayed_hp = self.battle.state().health.navis;
+        self.displayed_gauges = self.battle.state().gauges.unwrap_or([0, 0]);
         Ok(())
     }
 
@@ -271,6 +315,16 @@ impl GpSession {
         match self.phase {
             RunPhase::Finished(stop) => Some(stop),
             _ => None,
+        }
+    }
+
+    /// True once the battle has finished AND its end-of-battle banner/result outro
+    /// (`NETNAVI LOGOUT` -> `WIN`/`LOSE`, or `TIME UP` -> `HIT DAMAGE JUDGE` -> `WIN`/`LOSE`)
+    /// has finished playing.
+    pub fn outro_done(&self) -> bool {
+        match self.phase {
+            RunPhase::Finished(stop) => self.phase_tick >= outro_duration(stop),
+            _ => false,
         }
     }
 
@@ -319,7 +373,7 @@ impl GpSession {
         match self.phase {
             RunPhase::Opening => {
                 self.phase_tick += 1;
-                if self.phase_tick >= OPENING_TICKS {
+                if self.phase_tick >= self.step_duration {
                     self.advance_next_step();
                 }
             }
@@ -334,7 +388,7 @@ impl GpSession {
                         }
                     }
                 }
-                if self.phase_tick >= STEP_TICKS {
+                if self.phase_tick >= self.step_duration {
                     self.advance_next_step();
                 }
             }
@@ -342,6 +396,68 @@ impl GpSession {
                 self.phase_tick = self.phase_tick.saturating_add(1);
             }
         }
+
+        // Track continuous dialogue box visibility for authentic slide-up when opening.
+        if self.uses_dialog_box() {
+            self.dialog_open_ticks = self.dialog_open_ticks.saturating_add(1);
+        } else {
+            self.dialog_open_ticks = 0;
+        }
+
+        // Smoothly roll displayed HP & Slot-In gauges toward current target state.
+        let target_state = self.shown_state();
+        for i in 0..2 {
+            let target = target_state.health.navis[i];
+            let cur = self.displayed_hp[i];
+            if cur > target {
+                let diff = cur - target;
+                let step = diff.div_ceil(8).clamp(2, 10).min(diff);
+                self.displayed_hp[i] = cur - step;
+            } else if cur < target {
+                let diff = target - cur;
+                let step = diff.div_ceil(8).clamp(2, 10).min(diff);
+                self.displayed_hp[i] = cur + step;
+            }
+        }
+        let target_gauges = target_state.gauges.unwrap_or([0, 0]);
+        for i in 0..2 {
+            let target = target_gauges[i].min(100);
+            let cur = self.displayed_gauges[i];
+            if cur != target {
+                let diff = cur.abs_diff(target);
+                let step = if diff > 12 {
+                    diff.div_ceil(8)
+                } else if self.tick.is_multiple_of(2) {
+                    1
+                } else {
+                    0
+                };
+                if cur < target {
+                    self.displayed_gauges[i] = (cur + step).min(target);
+                } else {
+                    self.displayed_gauges[i] = cur.saturating_sub(step).max(target);
+                }
+            }
+        }
+    }
+
+    fn uses_dialog_box(&self) -> bool {
+        match self.phase {
+            RunPhase::Opening => false,
+            RunPhase::PlayingStep => !matches!(
+                self.current_event.map(|e| e.action),
+                Some(Action::Selection)
+            ),
+            RunPhase::Finished(Stop::Decided(_)) => self.phase_tick >= 140,
+            RunPhase::Finished(_) => true,
+        }
+    }
+
+    fn shown_state(&self) -> saito_gp_battle::State {
+        let state = self.battle.state();
+        let before = self.current_event.map(|e| e.before).unwrap_or(state);
+        let pending = self.phase == RunPhase::PlayingStep && self.phase_tick < self.contact_tick;
+        if pending { before } else { state }
     }
 
     fn advance_next_step(&mut self) {
@@ -398,14 +514,17 @@ impl GpSession {
                 self.step_index = self.step_index.saturating_add(1);
                 self.phase = RunPhase::Finished(stop);
                 self.phase_tick = 0;
+                self.settled_seek = false;
                 self.cues.push(AudioCue::Bgm(BGM_VICTORY));
             }
         }
     }
 
     fn start_event(&mut self, ev: Event) {
+        self.step_duration = step_duration_for(ev.action);
         self.contact_tick = contact_frame(ev.action);
         self.contact_sfx_fired = false;
+        self.settled_seek = false;
         self.current_event = Some(ev);
         self.phase = RunPhase::PlayingStep;
         self.phase_tick = 0;
@@ -413,10 +532,8 @@ impl GpSession {
 
     /// Build the exact `RenderScene` snapshot for the current 60Hz frame.
     pub fn scene(&self, assets: &mut GpAssets) -> RenderScene {
-        let state = self.battle.state();
-        let before = self.current_event.map(|e| e.before).unwrap_or(state);
         let pending = self.phase == RunPhase::PlayingStep && self.phase_tick < self.contact_tick;
-        let shown = if pending { before } else { state };
+        let shown = self.shown_state();
 
         let action = self.current_event.map(|e| e.action);
         let ids = self.battle.decks().map(|d| d.slots()[0]);
@@ -429,17 +546,23 @@ impl GpSession {
                 .catalog
                 .get(ids[i])
                 .map_or(500, |c| c.hp);
-            let hp = shown.health.navis[i];
+            let target_hp = shown.health.navis[i];
+            let hp = self.displayed_hp[i];
             let delta = self
                 .current_event
                 .map_or(0i32, |e| i32::from(e.after.health.navis[i]) - i32::from(e.before.health.navis[i]));
 
             let active_step = self.phase == RunPhase::PlayingStep && !pending;
+            let rolling_down = hp > target_hp;
+            let rolling_up = hp < target_hp;
             let just_hit = active_step && delta < 0 && self.phase_tick < self.contact_tick + 26;
             let just_healed = active_step && delta > 0 && self.phase_tick < self.contact_tick + 26;
-            let hp_tone = if just_hit || (hp > 0 && u32::from(hp) * 4 <= u32::from(max_hp)) {
+            let hp_tone = if rolling_down
+                || just_hit
+                || (hp > 0 && u32::from(hp) * 4 <= u32::from(max_hp))
+            {
                 HpTone::Red
-            } else if just_healed {
+            } else if rolling_up || just_healed {
                 HpTone::Blue
             } else {
                 HpTone::White
@@ -481,8 +604,20 @@ impl GpSession {
                 active_step && delta < 0,
             );
 
+            let (visible, ko_flash) = match self.phase {
+                RunPhase::Finished(Stop::KnockedOut(loser)) if loser == side => {
+                    if self.settled_seek || self.phase_tick >= 16 {
+                        (false, false)
+                    } else {
+                        ((self.phase_tick / 2).is_multiple_of(2), true)
+                    }
+                }
+                _ => (true, false),
+            };
+
             let elapsed_hit = self.phase_tick.saturating_sub(self.contact_tick);
-            let hit_flash = just_hit && elapsed_hit < 12 && (elapsed_hit / 3).is_multiple_of(2);
+            let hit_flash =
+                ko_flash || (just_hit && elapsed_hit < 12 && (elapsed_hit / 3).is_multiple_of(2));
 
             let popup = if !pending && self.phase == RunPhase::PlayingStep {
                 let elapsed = self.phase_tick.saturating_sub(self.contact_tick);
@@ -515,6 +650,7 @@ impl GpSession {
                 active_pip,
                 pose_token,
                 offset_x,
+                visible,
                 hit_flash,
                 defense_chip: shown.active_defense[i],
                 paralyzed: shown.paralyzed[i],
@@ -530,6 +666,51 @@ impl GpSession {
         };
 
         let (portrait, message) = self.format_dialog(pending, &shown);
+        let banner = self.active_banner();
+
+        let dialog_slide_y = if matches!(portrait, Portrait::None) {
+            64
+        } else if self.settled_seek || self.dialog_open_ticks >= DIALOG_SLIDE_TICKS {
+            0
+        } else {
+            ((DIALOG_SLIDE_TICKS - self.dialog_open_ticks) as i32) * 8
+        };
+
+        let text_reveal = if self.settled_seek || matches!(portrait, Portrait::None) {
+            None
+        } else {
+            match self.phase {
+                RunPhase::Opening => None,
+                RunPhase::PlayingStep => {
+                    if self.phase_tick < CARD_SETTLE_TICKS {
+                        Some(0)
+                    } else {
+                        let elapsed = (self.phase_tick - CARD_SETTLE_TICKS) as usize;
+                        // Fast crisp GBA typewriter (~1 char/frame in English, 2 frames/char in CJK).
+                        let chars = match (self.lang, self.region) {
+                            (Lang::Native, Region::Us) => elapsed,
+                            _ => elapsed / 2 + 1,
+                        };
+                        Some(chars)
+                    }
+                }
+                RunPhase::Finished(Stop::KnockedOut(_)) => {
+                    if self.phase_tick < 12 {
+                        Some(0)
+                    } else {
+                        Some(((self.phase_tick - 12) as usize) / 2 + 1)
+                    }
+                }
+                RunPhase::Finished(_) => None,
+            }
+        };
+
+        let visible_chars = message
+            .chars()
+            .filter(|&c| !matches!(c, '\x01' | '\x02' | '\x03' | '\n'))
+            .count();
+        let text_done = text_reveal.is_none_or(|n| n >= visible_chars);
+
         let in_action = matches!(
             action,
             Some(
@@ -545,13 +726,97 @@ impl GpSession {
             stage: shown.stage,
             turn: shown.turn as u8,
             fighters,
-            gauges: shown.gauges.unwrap_or([0, 0]),
+            gauges: self.displayed_gauges,
             slot_in_flash,
             portrait,
             message,
-            show_prompt_arrow: matches!(self.phase, RunPhase::Opening | RunPhase::Finished(_)),
+            dialog_slide_y,
+            text_reveal,
+            show_prompt_arrow: matches!(self.phase, RunPhase::Finished(_))
+                && !matches!(portrait, Portrait::None)
+                && text_done,
+            banner,
             in_action,
         }
+    }
+
+    fn active_banner(&self) -> Option<BannerOverlay> {
+        match self.phase {
+            RunPhase::Opening => Some(BannerOverlay {
+                kind: BannerKind::BattleStart,
+                elapsed: self.phase_tick,
+                duration: self.step_duration,
+            }),
+            RunPhase::PlayingStep => match self.current_event.map(|e| (e.action, e.after.turn)) {
+                Some((Action::Selection, turn)) => Some(BannerOverlay {
+                    kind: if turn >= 10 {
+                        BannerKind::FinalTurn
+                    } else {
+                        BannerKind::TurnStart
+                    },
+                    elapsed: self.phase_tick,
+                    duration: self.step_duration,
+                }),
+                _ => None,
+            },
+            RunPhase::Finished(Stop::KnockedOut(loser)) => {
+                if (18..18 + BANNER_OUTRO_TICKS).contains(&self.phase_tick) {
+                    Some(BannerOverlay {
+                        kind: BannerKind::NetNaviLogout,
+                        elapsed: self.phase_tick - 18,
+                        duration: BANNER_OUTRO_TICKS,
+                    })
+                } else if (106..106 + BANNER_OUTRO_TICKS).contains(&self.phase_tick) {
+                    Some(BannerOverlay {
+                        kind: if loser == Side::Right {
+                            BannerKind::Win
+                        } else {
+                            BannerKind::Lose
+                        },
+                        elapsed: self.phase_tick - 106,
+                        duration: BANNER_OUTRO_TICKS,
+                    })
+                } else {
+                    None
+                }
+            }
+            RunPhase::Finished(Stop::Decided(d)) => {
+                if self.phase_tick < 70 {
+                    Some(BannerOverlay {
+                        kind: BannerKind::TimeUp,
+                        elapsed: self.phase_tick,
+                        duration: 70,
+                    })
+                } else if self.phase_tick < 146 {
+                    Some(BannerOverlay {
+                        kind: BannerKind::HitDamageJudge,
+                        elapsed: self.phase_tick - 70,
+                        duration: 76,
+                    })
+                } else if self.phase_tick < 222 {
+                    Some(BannerOverlay {
+                        kind: if d.winner == Side::Left {
+                            BannerKind::Win
+                        } else {
+                            BannerKind::Lose
+                        },
+                        elapsed: self.phase_tick - 146,
+                        duration: 76,
+                    })
+                } else {
+                    None
+                }
+            }
+            RunPhase::Finished(_) => None,
+        }
+    }
+
+    fn colored_name(&self, side: Side, id: u8) -> String {
+        let name = self.chip_name(id);
+        // Authentic GBA: Left (P1 / red panels) uses BG_PAL[13] red ink (`\x03`),
+        // Right (P2 / blue panels) uses BG_PAL[14] blue ink (`\x01`).
+        let tag = if side == Side::Left { '\x03' } else { '\x01' };
+        format!("{tag}{name}\x02")
     }
 
     fn chip_name(&self, id: u8) -> String {
@@ -602,30 +867,50 @@ impl GpSession {
     }
 
     fn format_dialog(&self, pending: bool, shown: &saito_gp_battle::State) -> (Portrait, String) {
+        let ids = self.battle.decks().map(|d| d.slots()[0]);
         match self.phase {
             RunPhase::Opening => {
-                let text = match (self.lang, self.region) {
-                    (Lang::ZhHans, _) => "战斗开始！\n按 R / L 键可随时 Slot-In！".into(),
-                    (Lang::Native, Region::Japan) => "バトルスタート！".into(),
-                    (Lang::Native, Region::Us) => "BATTLE START!".into(),
-                };
-                return (Portrait::MrProg, text);
+                // Clean unobstructed arena while `BATTLE START!` banner flies across.
+                return (Portrait::None, String::new());
             }
             RunPhase::Finished(stop) => {
-                let text = match stop {
+                match stop {
                     Stop::KnockedOut(loser) => {
-                        let winner = other_side(loser);
-                        let wname = self.chip_name(self.battle.decks()[winner as usize].slots()[0]);
-                        match (self.lang, self.region) {
-                            (Lang::ZhHans, _) => {
-                                format!("战斗结束！\n{} {wname} 获胜！", self.side_label(winner))
-                            }
-                            (Lang::Native, Region::Japan) => format!("{wname} の しょうり！"),
-                            (Lang::Native, Region::Us) => format!("{wname} WINS!"),
-                        }
+                        let loser_id = ids[loser as usize];
+                        let loser_max_hp = self.catalog.get(loser_id).map_or(500, |c| c.hp);
+                        let lname = self.colored_name(loser, loser_id);
+                        let fx = if !self.settled_seek && self.phase_tick < 16 {
+                            CardFx::RedFlash
+                        } else {
+                            CardFx::Static
+                        };
+                        let text = match (self.lang, self.region) {
+                            (Lang::ZhHans, _) => format!(
+                                "\x03致命一击！！\x02\n{lname} 登出对战场地！"
+                            ),
+                            (Lang::Native, Region::Japan) => format!(
+                                "\x03クリティカルダメージ！！\x02\n{lname}は\nフィールドからログアウト！"
+                            ),
+                            (Lang::Native, Region::Us) => format!(
+                                "\x03CRITICAL DAMAGE!!\x02\n{lname} LOGGED OUT!"
+                            ),
+                        };
+                        return (
+                            Portrait::Card {
+                                side: loser,
+                                chip_id: loser_id,
+                                hp: self.displayed_hp[loser as usize],
+                                max_hp: loser_max_hp,
+                                fx,
+                            },
+                            text,
+                        );
                     }
                     Stop::Decided(d) => {
-                        let wname = self.chip_name(self.battle.decks()[d.winner as usize].slots()[0]);
+                        if !self.settled_seek && self.phase_tick < 140 {
+                            return (Portrait::None, String::new());
+                        }
+                        let wname = self.colored_name(d.winner, ids[d.winner as usize]);
                         let why = match (self.lang, d.reason) {
                             (Lang::ZhHans, DecisionReason::Destroyed([l, r])) => {
                                 format!("击破芯片 {l}/{r}")
@@ -642,14 +927,14 @@ impl GpSession {
                             }
                             (Lang::Native, DecisionReason::Lottery) => "Lottery".into(),
                         };
-                        match (self.lang, self.region) {
+                        let text = match (self.lang, self.region) {
                             (Lang::ZhHans, _) => format!("第10回合判定：{wname} 获胜！\n({why})"),
                             _ => format!("DECISION: {wname} WINS!\n({why})"),
-                        }
+                        };
+                        return (Portrait::MrProg, text);
                     }
-                    _ => "战斗结束".into(),
-                };
-                return (Portrait::MrProg, text);
+                    _ => return (Portrait::MrProg, "战斗结束".into()),
+                }
             }
             RunPhase::PlayingStep => {}
         }
@@ -657,7 +942,6 @@ impl GpSession {
         let Some(ev) = self.current_event else {
             return (Portrait::MrProg, String::new());
         };
-        let ids = self.battle.decks().map(|d| d.slots()[0]);
         let dmg = |side: Side| {
             let foe = other_side(side) as usize;
             i32::from(ev.before.health.navis[foe]) - i32::from(ev.after.health.navis[foe])
@@ -666,7 +950,7 @@ impl GpSession {
         let slot_hp = |side: Side, slot: usize| -> u16 {
             let i = side as usize;
             if slot == 0 {
-                shown.health.navis[i]
+                self.displayed_hp[i]
             } else if slot == exegp_compat::R {
                 if side == Side::Left {
                     shown.player_socket_hp[0]
@@ -689,24 +973,87 @@ impl GpSession {
                     .map_or(0, |c| c.hp)
             }
         };
-        let card_portrait = |side: Side, slot: usize, chip_id: u8| -> Portrait {
+
+        let transition_fx = |red_hit: bool| -> CardFx {
+            if self.settled_seek {
+                return CardFx::Normal;
+            }
+            if red_hit
+                && !pending
+                && self.phase_tick < self.contact_tick.saturating_add(10)
+            {
+                CardFx::RedFlash
+            } else if self.phase_tick < CARD_SETTLE_TICKS {
+                // Brief dark-to-bright card reveal on swap.
+                let l = 70 + ((self.phase_tick * 185) / CARD_SETTLE_TICKS) as u8;
+                CardFx::Dim(l)
+            } else if self.phase_tick.saturating_add(6) >= self.step_duration {
+                // Authentic GBA fade-to-dark before next card swaps in.
+                let rem = self.step_duration.saturating_sub(self.phase_tick);
+                CardFx::Dim(55 + (rem * 32).min(200) as u8)
+            } else {
+                CardFx::Normal
+            }
+        };
+
+        let card_portrait = |side: Side, slot: usize, chip_id: u8, fx: CardFx| -> Portrait {
             let max_hp = self.catalog.get(chip_id).map_or(100, |c| c.hp);
             let hp = slot_hp(side, slot);
             Portrait::Card {
+                side,
                 chip_id,
                 hp,
                 max_hp,
+                fx,
+            }
+        };
+
+        // On successful Delete / Jealousy after contact, switch the card window to the
+        // DEFENDER's deleted chip with ROM CRT static (never overwrite the attacker's card).
+        let deleted_target_card = |attacker: Side, impact: Impact| -> Option<Portrait> {
+            if pending {
+                return None;
+            }
+            let foe = other_side(attacker);
+            let foe_slots = self.battle.decks()[foe as usize].slots();
+            match impact {
+                Impact::Deleted { slot: Some(s) } => {
+                    let chip_id = *foe_slots.get(s).filter(|&&id| id != 0)?;
+                    let max_hp = self.catalog.get(chip_id).map_or(100, |c| c.hp);
+                    Some(Portrait::Card {
+                        side: foe,
+                        chip_id,
+                        hp: 0,
+                        max_hp,
+                        fx: CardFx::Static,
+                    })
+                }
+                Impact::Jealousy { destroyed: 1.. } => {
+                    let chip_id = [exegp_compat::R, exegp_compat::L]
+                        .into_iter()
+                        .find_map(|s| foe_slots.get(s).copied().filter(|&id| id != 0))?;
+                    let max_hp = self.catalog.get(chip_id).map_or(100, |c| c.hp);
+                    Some(Portrait::Card {
+                        side: foe,
+                        chip_id,
+                        hp: 0,
+                        max_hp,
+                        fx: CardFx::Static,
+                    })
+                }
+                _ => None,
             }
         };
 
         match ev.action {
             Action::Program(a, impact) => {
-                let nname = self.chip_name(ids[a.side as usize]);
-                let cname = self.chip_name(a.chip);
+                let nname = self.colored_name(a.side, ids[a.side as usize]);
+                let cname = self.colored_name(a.side, a.chip);
+                let self_hit = matches!(impact, Impact::BadMed | Impact::Countered);
                 let line1 = match (self.lang, self.region) {
-                    (Lang::ZhHans, _) => format!("\x01{nname}\x02 使用了\n\x01{cname}\x02！"),
-                    (Lang::Native, Region::Japan) => format!("\x01{nname}\x02は\n\x01{cname}\x02をセットした！"),
-                    (Lang::Native, Region::Us) => format!("\x01{nname}\x02 used\n\x01{cname}\x02!"),
+                    (Lang::ZhHans, _) => format!("{nname} 使用了\n{cname}！"),
+                    (Lang::Native, Region::Japan) => format!("{nname}は\n{cname}をセットした！"),
+                    (Lang::Native, Region::Us) => format!("{nname} used\n{cname}!"),
                 };
                 let line2 = if pending {
                     String::new()
@@ -718,7 +1065,10 @@ impl GpSession {
                 } else {
                     format!("{line1}\n{line2}")
                 };
-                (card_portrait(a.side, a.slot, a.chip), msg)
+                let portrait = deleted_target_card(a.side, impact).unwrap_or_else(|| {
+                    card_portrait(a.side, a.slot, a.chip, transition_fx(self_hit))
+                });
+                (portrait, msg)
             }
             Action::SlotAttack {
                 side,
@@ -726,11 +1076,12 @@ impl GpSession {
                 chip,
                 impact,
             } => {
-                let nname = self.chip_name(ids[side as usize]);
-                let cname = self.chip_name(chip);
+                let nname = self.colored_name(side, ids[side as usize]);
+                let cname = self.colored_name(side, chip);
+                let self_hit = matches!(impact, Impact::BadMed | Impact::Countered);
                 let line1 = match self.lang {
-                    Lang::ZhHans => format!("\x01{nname}\x02 {slot:?}插入\n\x01{cname}\x02！"),
-                    Lang::Native => format!("\x01{nname}\x02 {slot:?} SLOT-IN\n\x01{cname}\x02!"),
+                    Lang::ZhHans => format!("{nname} {slot:?}插入\n{cname}！"),
+                    Lang::Native => format!("{nname} {slot:?} SLOT-IN\n{cname}!"),
                 };
                 let line2 = if pending {
                     String::new()
@@ -746,7 +1097,10 @@ impl GpSession {
                     Socket::R => exegp_compat::R,
                     Socket::L => exegp_compat::L,
                 };
-                (card_portrait(side, deck_slot, chip), msg)
+                let portrait = deleted_target_card(side, impact).unwrap_or_else(|| {
+                    card_portrait(side, deck_slot, chip, transition_fx(self_hit))
+                });
+                (portrait, msg)
             }
             Action::Defense {
                 side,
@@ -754,23 +1108,26 @@ impl GpSession {
                 chip,
                 impact,
             } => {
-                let cname = self.chip_name(chip);
+                let cname = self.colored_name(side, chip);
                 let line1 = match self.lang {
-                    Lang::ZhHans => format!("\x01{cname}\x02 触发！"),
-                    Lang::Native => format!("\x01{cname}\x02!"),
+                    Lang::ZhHans => format!("{cname} 触发！"),
+                    Lang::Native => format!("{cname}!"),
                 };
                 let line2 = if pending {
                     String::new()
                 } else {
                     self.impact_text(impact, dmg(side))
                 };
-                (card_portrait(side, slot, chip), format!("{line1}\n{line2}"))
+                (
+                    card_portrait(side, slot, chip, transition_fx(false)),
+                    format!("{line1}\n{line2}"),
+                )
             }
             Action::Navi { side, outcome } => {
-                let nname = self.chip_name(ids[side as usize]);
+                let nname = self.colored_name(side, ids[side as usize]);
                 let line1 = match self.lang {
-                    Lang::ZhHans => format!("\x01{nname}\x02 发动攻击！"),
-                    Lang::Native => format!("\x01{nname}\x02 ATTACK!"),
+                    Lang::ZhHans => format!("{nname} 发动攻击！"),
+                    Lang::Native => format!("{nname} ATTACK!"),
                 };
                 let line2 = if pending {
                     String::new()
@@ -793,7 +1150,11 @@ impl GpSession {
                 } else {
                     format!("{line1}\n{line2}")
                 };
-                (card_portrait(side, 0, ids[side as usize]), msg)
+                let countered = outcome == NaviOutcome::Countered;
+                (
+                    card_portrait(side, 0, ids[side as usize], transition_fx(countered)),
+                    msg,
+                )
             }
             Action::SlotIn {
                 side,
@@ -831,11 +1192,8 @@ impl GpSession {
                 (Portrait::MrProg, text)
             }
             Action::Selection => {
-                let text = match self.lang {
-                    Lang::ZhHans => format!("第 {} 回合！双方完成选槽！", ev.after.turn),
-                    Lang::Native => format!("TURN {} - DECK SELECTED!", ev.after.turn),
-                };
-                (Portrait::MrProg, text)
+                // Clean arena while `TURN START!` / `FINAL TURN` banner flies across.
+                (Portrait::None, String::new())
             }
             Action::Decision(_) => (Portrait::MrProg, "第 10 回合胜负判定！".into()),
         }
@@ -864,10 +1222,12 @@ impl GpSession {
             (Lang::ZhHans, Impact::Evasion { delta, .. }) => format!("闪避调整 {delta:+}！"),
             (Lang::ZhHans, Impact::Wind { blown: true }) => "吹散了对方防御！".into(),
             (Lang::ZhHans, Impact::Wind { blown: false }) => "调整了命中与闪避！".into(),
-            (Lang::ZhHans, Impact::Deleted { slot: Some(s) }) => format!("删除了对方 {s:02} 槽！"),
+            (Lang::ZhHans, Impact::Deleted { slot: Some(s) }) => {
+                format!("\x03删除了对方 {s:02} 槽！\x02")
+            }
             (Lang::ZhHans, Impact::Deleted { slot: None }) => "删除未命中！".into(),
             (Lang::ZhHans, Impact::Jealousy { destroyed }) => {
-                format!("删除对方 {destroyed} 枚插槽芯片！")
+                format!("\x03删除对方 {destroyed} 枚插槽芯片！\x02")
             }
             (Lang::ZhHans, Impact::MindControl) => "锁定对方下回合路径！".into(),
             (Lang::ZhHans, Impact::Multi(hits)) => format!("{hits} 连击，造成 {dmg} 点伤害！"),
@@ -947,6 +1307,22 @@ pub fn summarize_replay(
         final_turn: battle.state().turn,
         stop,
     })
+}
+
+fn outro_duration(stop: Stop) -> u32 {
+    match stop {
+        Stop::KnockedOut(_) => 106 + BANNER_OUTRO_TICKS + 2,
+        Stop::Decided(_) => 224,
+        _ => 60,
+    }
+}
+
+fn step_duration_for(action: Action) -> u32 {
+    match action {
+        Action::Selection => TURN_BANNER_TICKS,
+        Action::SlotIn { .. } | Action::Field | Action::Restore => QUICK_STEP_TICKS,
+        _ => STEP_TICKS,
+    }
 }
 
 fn contact_frame(action: Action) -> u32 {

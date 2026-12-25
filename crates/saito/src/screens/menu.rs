@@ -251,7 +251,7 @@ impl Menu {
 
         let need_new = match &self.gp_reel {
             None => true,
-            Some(r) => r.session.finished().is_some() && r.end_hold >= 120,
+            Some(r) => r.session.outro_done() && r.end_hold >= 60,
         };
         if need_new {
             if !still && self.gp_replays.is_none() {
@@ -333,11 +333,11 @@ impl Menu {
             let ticks = (reel.accum.floor() as u32).min(4);
             reel.accum -= f64::from(ticks);
             for _ in 0..ticks {
-                if reel.session.finished().is_some() {
+                if reel.session.outro_done() {
                     reel.end_hold = reel.end_hold.saturating_add(1);
                 } else {
                     // Demo reel triggers occasional R/L Slot-In presses on generated battles (replays play their own recorded script).
-                    if !reel.session.is_replay() {
+                    if !reel.session.is_replay() && reel.session.finished().is_none() {
                         let b = reel.session.battle();
                         if b.can_press(saito_gp_battle::Socket::R) {
                             let _ = reel.session.press(saito_gp_battle::Side::Left, saito_gp_battle::Socket::R);

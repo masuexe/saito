@@ -73,57 +73,111 @@ fn dump_samples(rom: &[u8], out_dir: &Path, bg_id: u8) {
     let mut font = PixelFont::new();
     let decks = demo_decks(&catalog, 200, 226); // MegaMan vs ColoredMan!
     let mut session =
-        GpSession::new(catalog, decks, 0xe2ea, 0, bg_id, false, Lang::Native).unwrap();
+        GpSession::new(catalog.clone(), decks, 0xe2ea, 0, bg_id, false, Lang::ZhHans).unwrap();
     let mut frame = Frame::new();
 
-    // 1. Opening frame (Native JP/EN "バトルスタート！" matching original GBA screenshot!)
-    let s0 = session.scene(&mut assets);
-    render_scene(&mut assets, &mut font, &s0, &mut frame);
-    write_png(
-        &out_dir.join("01_opening_native.png"),
-        &upscale_nearest(&frame.rgba, WIDTH, HEIGHT, 3),
-        (WIDTH * 3) as u32,
-        (HEIGHT * 3) as u32,
-    );
+    let save = |name: &str, f: &Frame| {
+        write_png(
+            &out_dir.join(name),
+            &upscale_nearest(&f.rgba, WIDTH, HEIGHT, 3),
+            (WIDTH * 3) as u32,
+            (HEIGHT * 3) as u32,
+        );
+    };
 
-    // 2. Opening frame in Simplified Chinese
-    session.set_lang(Lang::ZhHans);
-    let s0_zh = session.scene(&mut assets);
-    render_scene(&mut assets, &mut font, &s0_zh, &mut frame);
-    write_png(
-        &out_dir.join("02_opening_zh.png"),
-        &upscale_nearest(&frame.rgba, WIDTH, HEIGHT, 3),
-        (WIDTH * 3) as u32,
-        (HEIGHT * 3) as u32,
-    );
-
-    // 3. Advance into active chip attack & contact frame (damage + pips + gauge!)
-    for _ in 0..320 {
+    // 1. Opening `BATTLE START!` banner with trailing echoes sliding into center.
+    for _ in 0..12 {
         session.tick();
     }
-    let s_mid = session.scene(&mut assets);
-    render_scene(&mut assets, &mut font, &s_mid, &mut frame);
-    write_png(
-        &out_dir.join("03_mid_battle_zh.png"),
-        &upscale_nearest(&frame.rgba, WIDTH, HEIGHT, 3),
-        (WIDTH * 3) as u32,
-        (HEIGHT * 3) as u32,
-    );
+    let s_enter = session.scene(&mut assets);
+    render_scene(&mut assets, &mut font, &s_enter, &mut frame);
+    save("01_battle_start_slide.png", &frame);
 
-    // 4. Advance further until barrier/field/gauge > 25%
-    for _ in 0..540 {
+    // 2. Opening `BATTLE START!` centered hold (clean full-height BG2).
+    for _ in 0..20 {
         session.tick();
     }
-    let s_late = session.scene(&mut assets);
-    render_scene(&mut assets, &mut font, &s_late, &mut frame);
-    write_png(
-        &out_dir.join("04_late_battle_zh.png"),
-        &upscale_nearest(&frame.rgba, WIDTH, HEIGHT, 3),
-        (WIDTH * 3) as u32,
-        (HEIGHT * 3) as u32,
-    );
+    let s_hold = session.scene(&mut assets);
+    render_scene(&mut assets, &mut font, &s_hold, &mut frame);
+    save("02_battle_start_hold.png", &frame);
 
-    println!("Wrote 4 rendered 3x PNG frames to {}", out_dir.display());
+    // 3..5. Capture first Left-side card, first Right-side card, and first TURN START! banner.
+    let mut got_left = false;
+    let mut got_right = false;
+    let mut got_turn = false;
+    for _ in 0..1800 {
+        session.tick();
+        let sc = session.scene(&mut assets);
+        if !got_left
+            && matches!(
+                sc.portrait,
+                saito_gp_render::Portrait::Card {
+                    side: Side::Left,
+                    fx: saito_gp_render::CardFx::Normal,
+                    ..
+                }
+            )
+            && sc.text_reveal.is_none_or(|n| n >= 16)
+        {
+            render_scene(&mut assets, &mut font, &sc, &mut frame);
+            save("03_left_card_red_ink.png", &frame);
+            got_left = true;
+        }
+        if !got_right
+            && matches!(
+                sc.portrait,
+                saito_gp_render::Portrait::Card {
+                    side: Side::Right,
+                    fx: saito_gp_render::CardFx::Normal,
+                    ..
+                }
+            )
+            && sc.text_reveal.is_none_or(|n| n >= 16)
+        {
+            render_scene(&mut assets, &mut font, &sc, &mut frame);
+            save("04_right_card_blue_ink.png", &frame);
+            got_right = true;
+        }
+        if !got_turn
+            && sc.banner.is_some_and(|b| {
+                b.kind == saito_gp_render::BannerKind::TurnStart && b.elapsed >= 24
+            })
+        {
+            render_scene(&mut assets, &mut font, &sc, &mut frame);
+            save("05_turn_start_banner.png", &frame);
+            got_turn = true;
+        }
+        if got_left && got_right && got_turn {
+            break;
+        }
+    }
+
+    // 6. KO sequence (`NETNAVI LOGOUT` banner + ROM CRT static card + red critical ink).
+    let ko_left = [(0, 200), (1, 32), (3, 32), (6, 32)]
+        .into_iter()
+        .fold(Deck::default(), |d, (s, id)| {
+            d.replacing(&catalog, s, id).unwrap_or(d)
+        });
+    let ko_right = [(0, 234), (1, 1), (3, 1), (6, 1)]
+        .into_iter()
+        .fold(Deck::default(), |d, (s, id)| {
+            d.replacing(&catalog, s, id).unwrap_or(d)
+        });
+    let mut ko_session =
+        GpSession::new(catalog, [ko_left, ko_right], 0xe2ea, 0, bg_id, false, Lang::ZhHans).unwrap();
+    for _ in 0..2500 {
+        ko_session.tick();
+        let sc = ko_session.scene(&mut assets);
+        if sc.banner.is_some_and(|b| {
+            b.kind == saito_gp_render::BannerKind::NetNaviLogout && b.elapsed >= 24
+        }) {
+            render_scene(&mut assets, &mut font, &sc, &mut frame);
+            save("06_ko_static_logout.png", &frame);
+            break;
+        }
+    }
+
+    println!("Wrote Phase 1 verification PNG frames to {}", out_dir.display());
 }
 
 slint::slint! {
