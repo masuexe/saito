@@ -123,6 +123,92 @@ pub struct DamagePopup {
     pub offset_y: i32,
 }
 
+/// Full-screen horizontal speedline BG2 takeover (`0x322B94` blue / `0x322BA8` orange).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum SpeedlineBg {
+    /// Vivid cobalt-cyan horizontal speedlines (Slot-In, Navi specials, high-power strikes).
+    Blue,
+    /// Blazing orange-gold horizontal speedlines (Meteors, heavy Fire strikes, KO impact).
+    Orange,
+}
+
+/// Persistent field-side summon or obstacle standing in front of the deploying Navi.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum SummonKind {
+    /// Ojizousan / Guardian stone statue (`angry = true` during electric counterattack).
+    Guardian { angry: bool },
+    /// Stone RockCube obstacle (`0x3F2854`).
+    RockCube,
+    /// Shimmering Prism crystal (`0x3F3DE4`).
+    Prism,
+    /// Countdown TimeBomb orb on the stage floor.
+    TimeBomb,
+    /// Hovering elemental summon / trap / balloon / Remobit orb (`0..=4` element).
+    ElementalOrb(u8),
+}
+
+/// Persistent visual state for a Navi's active defense / barrier / invis / summon chip.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum DefenseVisual {
+    /// Translucent circular sphere around the Navi (`is_bubble = true` for BubbleWrap).
+    Barrier { tint: Rgba, is_bubble: bool },
+    /// Semi-transparent flickering Navi ghosting (`Invis1..3`, `DropDown`, `PopUp`, `Shadow1..3`).
+    Invisible,
+    /// Desaturated stone-gray metallic body (`StoneBod`).
+    StoneBody,
+    /// Physical summon/obstacle placed on the arena floor in front of the Navi.
+    Summon(SummonKind),
+}
+
+/// Kind of active choreographed ROM stage VFX playing on the battle arena.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum StageVfxKind {
+    /// Ranged shot / cannon / buster / needle projectile + muzzle flare + elemental hit burst.
+    ShotBolt,
+    /// Crescent sword blade sweep (`0x3CB840` in 9 ROM palettes) + hit-splash.
+    SwordSlash { pal_idx: usize },
+    /// Spinning Yo-Yo / Boomerang sawblade (`0x3D78AC`) zooming across the arena.
+    YoYoBlade { pal_idx: usize },
+    /// Marching animated FireBreath flame pillars (`0x3EF550`) rolling across the floor.
+    FireBreath,
+    /// Electric attack: ChargeSpark rings (`0x3F166C`) or full-height jagged lightning (`0x42E748`).
+    ElecStrike { lightning: bool },
+    /// Rolling Aqua water orbs (`0x3E1924`) + cyan hit-splash.
+    AquaWave,
+    /// Swirling Wood green orbs + emerald hit-splash (`0x4301B0`).
+    WoodBurst,
+    /// Diagonal falling flaming Meteors (`0x3D6844`) + staggered fiery floor explosions.
+    Meteors,
+    /// Heavy magenta shockwave burst (`0x42EC7C`) + expanding smoke rings (`0x42D7B4`).
+    ShockImpact,
+    /// Closing 4-corner white-outlined target lock-on reticle (`0x43460C`).
+    LockOnReticle,
+    /// Rising emerald/gold heal or buff sparkles & burst (`0x4301B0` + `0x43460C`).
+    HealAura { is_heal: bool },
+    /// Expanding ROM quarter-circle barrier shockwave ring on guard/absorb/break.
+    GuardFlash,
+    /// Multi-ring KO explosion smoke & shockwave over defeated Navi.
+    KoExplosion,
+}
+
+/// One active choreographed stage VFX entry rendered on the battle arena.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct StageVfx {
+    pub kind: StageVfxKind,
+    pub attacker: Side,
+    pub target: Side,
+    /// Elapsed 60Hz frames since this effect started.
+    pub elapsed: u32,
+    /// Frame at which first impact lands on `target`.
+    pub contact: u32,
+    /// Number of staggered strikes (`1..=8`, spaced by `7` frames).
+    pub hits: u32,
+    /// Effective attack element (`0=Null, 1=Fire, 2=Aqua, 3=Wood, 4=Elec, 5=Fire/Wood`).
+    pub element: u8,
+    /// True when the strike actually connected/dealt damage (spawns hit-splash/smoke).
+    pub connected: bool,
+}
+
 /// Visual state for one fighter on the 240x160 arena.
 #[derive(Clone, Debug)]
 pub struct FighterView {
@@ -141,8 +227,10 @@ pub struct FighterView {
     pub visible: bool,
     /// White hit-flash overlay (true during brief impact blink).
     pub hit_flash: bool,
-    /// Active barrier/aura/defense visual tint (`Some(chip_id)`).
+    /// Active barrier/aura/defense chip ID shown inside the metallic `GUARD` badge (`Some(chip_id)`).
     pub defense_chip: Option<u8>,
+    /// Persistent stage visual for the active defense chip (Barrier/BubbleWrap, Invis, StoneBody, Summon).
+    pub defense_visual: Option<DefenseVisual>,
     /// Elapsed ticks (`0..36`) for the metallic `GUARD` badge fly-in animation (`None` = settled in corner).
     pub guard_fly_in: Option<u32>,
     /// Paralyzed electric flicker.
@@ -156,12 +244,16 @@ pub struct FighterView {
 pub struct RenderScene {
     pub tick: u64,
     pub bg_id: u8,
+    /// Optional authentic ROM horizontal speedline BG2 takeover (`Blue` or `Orange`).
+    pub speedlines: Option<SpeedlineBg>,
     pub stage: u8,
     pub turn: u8,
     /// Arena impact screen-shake offset in GBA pixels (applied to BG2, stage floor, and Navis; HUD stays steady).
     pub shake_x: i32,
     pub shake_y: i32,
     pub fighters: [FighterView; 2],
+    /// Active stage attack, reticle, guard-flash, heal, and KO explosion VFX.
+    pub vfx: Vec<StageVfx>,
     pub gauges: [u8; 2],
     /// Native row-19 `[R]/[L] スロットインエントリー!!` / `SLOT IN!` strip per side when queued or firing.
     pub slot_in_entry: [Option<Socket>; 2],
@@ -343,6 +435,186 @@ impl Frame {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
+    pub fn blit_rgba_styled(
+        &mut self,
+        src: &[u8],
+        src_w: usize,
+        src_h: usize,
+        dst_x: i32,
+        dst_y: i32,
+        hflip: bool,
+        tint_white: bool,
+        tint_electric: bool,
+        stone_body: bool,
+        alpha: u8,
+    ) {
+        if alpha == 0 {
+            return;
+        }
+        for y in 0..src_h {
+            let py = dst_y + y as i32;
+            if !(0..HEIGHT as i32).contains(&py) {
+                continue;
+            }
+            for x in 0..src_w {
+                let sx = if hflip { src_w - 1 - x } else { x };
+                let si = (y * src_w + sx) * 4;
+                let sa = src[si + 3];
+                if sa == 0 {
+                    continue;
+                }
+                let px = dst_x + x as i32;
+                if !(0..WIDTH as i32).contains(&px) {
+                    continue;
+                }
+                let eff_a = ((u16::from(sa) * u16::from(alpha)) / 255) as u8;
+                let color = if tint_white {
+                    [255, 255, 255, eff_a]
+                } else if tint_electric {
+                    [
+                        src[si].saturating_add(70),
+                        src[si + 1].saturating_add(65),
+                        src[si + 2] / 2,
+                        eff_a,
+                    ]
+                } else if stone_body {
+                    let lum = ((u16::from(src[si]) * 77
+                        + u16::from(src[si + 1]) * 150
+                        + u16::from(src[si + 2]) * 29)
+                        >> 8) as u8;
+                    [
+                        lum.saturating_add(10),
+                        lum.saturating_add(12),
+                        lum.saturating_add(18),
+                        eff_a,
+                    ]
+                } else {
+                    [src[si], src[si + 1], src[si + 2], eff_a]
+                };
+                self.put_pixel(px, py, color);
+            }
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn blit_subrect(
+        &mut self,
+        src: &[u8],
+        sheet_w: usize,
+        sx0: usize,
+        sy0: usize,
+        sw: usize,
+        sh: usize,
+        dst_x: i32,
+        dst_y: i32,
+        hflip: bool,
+        vflip: bool,
+        alpha: u8,
+    ) {
+        if alpha == 0 || sw == 0 || sh == 0 || sheet_w == 0 {
+            return;
+        }
+        let Some(row_bytes) = sheet_w.checked_mul(4) else {
+            return;
+        };
+        let sheet_h = src.len() / row_bytes;
+        let Some(sx1) = sx0.checked_add(sw) else {
+            return;
+        };
+        let Some(sy1) = sy0.checked_add(sh) else {
+            return;
+        };
+        if sx1 > sheet_w || sy1 > sheet_h {
+            return;
+        }
+        for y in 0..sh {
+            let py = dst_y + y as i32;
+            if !(0..152i32).contains(&py) {
+                continue;
+            }
+            let sy = sy0 + if vflip { sh - 1 - y } else { y };
+            let row_off = sy * sheet_w;
+            for x in 0..sw {
+                let px = dst_x + x as i32;
+                if !(0..WIDTH as i32).contains(&px) {
+                    continue;
+                }
+                let sx = sx0 + if hflip { sw - 1 - x } else { x };
+                let si = (row_off + sx) * 4;
+                let sa = src[si + 3];
+                if sa == 0 {
+                    continue;
+                }
+                let eff_a = if alpha == 255 {
+                    sa
+                } else {
+                    ((u16::from(sa) * u16::from(alpha)) / 255) as u8
+                };
+                self.put_pixel(px, py, [src[si], src[si + 1], src[si + 2], eff_a]);
+            }
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn blit_subrect_tinted(
+        &mut self,
+        src: &[u8],
+        sheet_w: usize,
+        sx0: usize,
+        sy0: usize,
+        sw: usize,
+        sh: usize,
+        dst_x: i32,
+        dst_y: i32,
+        hflip: bool,
+        vflip: bool,
+        tint: Rgba,
+        alpha: u8,
+    ) {
+        if alpha == 0 || sw == 0 || sh == 0 || sheet_w == 0 {
+            return;
+        }
+        let Some(row_bytes) = sheet_w.checked_mul(4) else {
+            return;
+        };
+        let sheet_h = src.len() / row_bytes;
+        let Some(sx1) = sx0.checked_add(sw) else {
+            return;
+        };
+        let Some(sy1) = sy0.checked_add(sh) else {
+            return;
+        };
+        if sx1 > sheet_w || sy1 > sheet_h {
+            return;
+        }
+        for y in 0..sh {
+            let py = dst_y + y as i32;
+            if !(0..152i32).contains(&py) {
+                continue;
+            }
+            let sy = sy0 + if vflip { sh - 1 - y } else { y };
+            let row_off = sy * sheet_w;
+            for x in 0..sw {
+                let px = dst_x + x as i32;
+                if !(0..WIDTH as i32).contains(&px) {
+                    continue;
+                }
+                let sx = sx0 + if hflip { sw - 1 - x } else { x };
+                let si = (row_off + sx) * 4;
+                let sa = src[si + 3];
+                if sa == 0 {
+                    continue;
+                }
+                let eff_a = ((u16::from(sa) * u16::from(alpha)) / 255) as u8;
+                let r = ((u16::from(src[si]) * 128 + u16::from(tint[0]) * 127) / 255) as u8;
+                let g = ((u16::from(src[si + 1]) * 128 + u16::from(tint[1]) * 127) / 255) as u8;
+                let b = ((u16::from(src[si + 2]) * 128 + u16::from(tint[2]) * 127) / 255) as u8;
+                self.put_pixel(px, py, [r, g, b, eff_a]);
+            }
+        }
+    }
+
     pub fn blit_card_fx(
         &mut self,
         src: &[u8],
@@ -428,14 +700,19 @@ pub fn render_scene(
     scene: &RenderScene,
     frame: &mut Frame,
 ) {
-    // 1. Layer 0: Full-height scrolling animated BG2 (`y = 0..152`, with subtle impact shake).
-    draw_background(assets, scene.bg_id, scene.tick, scene.shake_x, scene.shake_y, frame);
+    // 1. Layer 0: Full-height scrolling animated BG2 OR ROM horizontal speedlines (`y = 0..152`).
+    if let Some(speed) = scene.speedlines {
+        draw_speedlines(assets, speed, scene.tick, frame);
+    } else {
+        draw_background(assets, scene.bg_id, scene.tick, scene.shake_x, scene.shake_y, frame);
+    }
 
     // 2. Layer 1: Dynamic 240x32 battle stage floor (`y = 64..96`, fields 0..6, edge-extended on shake).
     let stage = usize::from(scene.stage.min(6));
     draw_stage_floor(&assets.floors[stage].rgba, scene.shake_x, scene.shake_y, frame);
 
-    // 3. Layer 2: Unclipped Left & Right Navis at authentic GBA anchors `(60, 80)` & `(180, 80)`.
+    // 3. Layer 2: Unclipped Left & Right Navis at authentic GBA anchors `(60, 80)` & `(180, 80)`,
+    //    plus persistent stage summons (Guardian, RockCube, Prism, TimeBomb) & Barriers/BubbleWrap.
     for side in [Side::Left, Side::Right] {
         let i = side as usize;
         let f = &scene.fighters[i];
@@ -443,7 +720,7 @@ pub fn render_scene(
         let anchor_y = 80 + scene.shake_y;
         let hflip = side == Side::Right;
 
-        // Draw Navi OBJ sprite unclipped directly onto the 240x160 arena.
+        // Draw Navi OBJ sprite unclipped directly onto the 240x160 arena (with Invis ghosting / StoneBody tint).
         if f.visible
             && let Some(sprite) = assets.navi(f.navi_id)
         {
@@ -456,7 +733,17 @@ pub fn render_scene(
             };
             let dst_y = anchor_y + pose.origin_y;
             let elec_tint = f.paralyzed && (scene.tick / 6).is_multiple_of(2);
-            frame.blit_rgba(
+            let stone_body = matches!(f.defense_visual, Some(DefenseVisual::StoneBody));
+            let navi_alpha = if matches!(f.defense_visual, Some(DefenseVisual::Invisible)) {
+                if (scene.tick / 3).is_multiple_of(2) {
+                    108
+                } else {
+                    152
+                }
+            } else {
+                255
+            };
+            frame.blit_rgba_styled(
                 &pose.rgba,
                 pose.width,
                 pose.height,
@@ -465,15 +752,40 @@ pub fn render_scene(
                 hflip,
                 f.hit_flash,
                 elec_tint,
+                stone_body,
+                navi_alpha,
             );
         }
 
-        // Draw authentic GBA metallic `GUARD` badge + 16x16 chip icon, with fly-in from above Navi.
+        // Draw persistent Barrier / BubbleWrap / Aura sphere (only while Navi is visible)
+        // OR field-side Summon/Obstacle.
+        if let Some(vis) = f.defense_visual {
+            match vis {
+                DefenseVisual::Barrier { tint, is_bubble } if f.visible => {
+                    draw_barrier_sphere(assets, anchor_x, anchor_y, tint, is_bubble, scene.tick, frame);
+                }
+                DefenseVisual::Summon(kind) => {
+                    draw_stage_summon(assets, side, kind, scene.shake_x, scene.shake_y, scene.tick, frame);
+                }
+                DefenseVisual::Barrier { .. } | DefenseVisual::Invisible | DefenseVisual::StoneBody => {}
+            }
+        }
+    }
+
+    // 3b. Layer 2.5: Choreographed stage attack VFX, reticles, guard shockwaves, heal auras, and KO explosions.
+    for fx in &scene.vfx {
+        draw_stage_vfx(assets, *fx, scene.shake_x, scene.shake_y, scene.tick, frame);
+    }
+
+    // 3c. GUARD badges & ROM `8x8` floating damage digits rendered cleanly above stage VFX.
+    for side in [Side::Left, Side::Right] {
+        let i = side as usize;
+        let f = &scene.fighters[i];
+        let anchor_x = if side == Side::Left { 60 } else { 180 } + f.offset_x + scene.shake_x;
+
         if let Some(chip_id) = f.defense_chip {
             draw_guard_badge(assets, frame, side, chip_id, f.guard_fly_in);
         }
-
-        // Authentic ROM `8x8` bouncy floating damage digits & status popups over struck Navi.
         for popup in &f.popups {
             draw_damage_popup(assets, font, anchor_x, *popup, frame);
         }
@@ -496,7 +808,7 @@ pub fn render_scene(
 
     // 7. Layer 6: Full-height Operator Slot-In Cut-In portrait & screen flash (`y = 0..152`).
     if let Some(cut_in) = scene.cut_in {
-        draw_cut_in(assets, cut_in, scene.tick, frame);
+        draw_cut_in(assets, cut_in, frame);
     }
 
     // 8. Layer 7: Bottom GBA Slot-In Gauge / Native Slot-In Entry Bar (`y = 152..160`).
@@ -613,6 +925,1055 @@ fn draw_damage_popup(
                 [16, 16, 24, 255],
                 word,
             );
+        }
+    }
+}
+
+fn draw_speedlines(assets: &GpAssets, kind: SpeedlineBg, tick: u64, frame: &mut Frame) {
+    let strip = match kind {
+        SpeedlineBg::Blue => &assets.vfx.speed_blue,
+        SpeedlineBg::Orange => &assets.vfx.speed_orange,
+    };
+    // Smooth HDMA-style horizontal band offsets replicate GBA's continuous horizontal speedlines.
+    const BAND_OFFSETS: [usize; 19] = [
+        0, 32, 96, 160, 128, 48, 192, 80, 16, 144, 208, 112, 64, 176, 224, 40, 120, 184, 88,
+    ];
+    let scroll_even = (tick.wrapping_mul(16) & 255) as usize;
+    let scroll_odd = (tick.wrapping_mul(20) & 255) as usize;
+    let sw = strip.width; // 256
+    for y in 0..152usize {
+        let band = y / 8;
+        let sy = y & 7;
+        let speed_boost = if (band & 1) == 0 {
+            scroll_even
+        } else {
+            scroll_odd
+        };
+        let ox = BAND_OFFSETS[band % BAND_OFFSETS.len()].wrapping_add(speed_boost) & 255;
+        let row_src = sy * sw;
+        let row_dst = y * WIDTH;
+        for x in 0..WIDTH {
+            let sx = (x + ox) & 255;
+            let si = (row_src + sx) * 4;
+            let di = (row_dst + x) * 4;
+            frame.rgba[di..di + 4].copy_from_slice(&strip.rgba[si..si + 4]);
+        }
+    }
+}
+
+fn draw_barrier_sphere(
+    assets: &GpAssets,
+    anchor_x: i32,
+    anchor_y: i32,
+    tint: Rgba,
+    is_bubble: bool,
+    tick: u64,
+    frame: &mut Frame,
+) {
+    let cx = anchor_x;
+    let cy = anchor_y - 22;
+    let pulse = if (tick / 12).is_multiple_of(2) { 0i32 } else { 1i32 };
+
+    if is_bubble {
+        // Authentic BubbleWrap translucent cyan-white sphere (`01:28_bubblewrap.png`):
+        // crisp 1px outer white/sky-blue rim, soft translucent cyan fill, top-right specular sheen.
+        let r = 24 + pulse;
+        let r2 = r * r;
+        let inner_r2 = (r - 1) * (r - 1);
+        for dy in -r..=r {
+            let py = cy + dy;
+            if !(16..152).contains(&py) {
+                continue;
+            }
+            for dx in -r..=r {
+                let d2 = dx * dx + dy * dy;
+                if d2 > r2 {
+                    continue;
+                }
+                let px = cx + dx;
+                if !(0..WIDTH as i32).contains(&px) {
+                    continue;
+                }
+                if d2 >= inner_r2 {
+                    frame.put_pixel(px, py, [232, 248, 255, 224]);
+                } else {
+                    // Top-right glossy crescent highlight inside bubble rim.
+                    let hi = dx >= 6 && dy <= -6 && d2 >= (r - 6) * (r - 6) && d2 <= (r - 2) * (r - 2);
+                    if hi {
+                        frame.put_pixel(px, py, [255, 255, 255, 196]);
+                    } else {
+                        frame.put_pixel(px, py, [120, 208, 255, 42]);
+                    }
+                }
+            }
+        }
+        return;
+    }
+
+    // Authentic ROM patterned Barrier / Aura sphere (`0x42B6B8` `32x32` at `(32, 0)`) tinted by element/tier,
+    // surrounded by a subtle translucent 4-quadrant ROM ring (`0x43460C`).
+    let ring = &assets.vfx.barrier_ring;
+    let alpha = if (tick / 8).is_multiple_of(2) { 108 } else { 132 };
+    frame.blit_subrect_tinted(
+        ring.variant(0),
+        ring.width,
+        32,
+        0,
+        32,
+        32,
+        cx - 16,
+        cy - 16,
+        false,
+        false,
+        tint,
+        alpha,
+    );
+    let ret = &assets.vfx.reticle_ui;
+    let q_off = 16 + pulse;
+    for (hf, vf, ox, oy) in [
+        (false, false, -q_off, -q_off),
+        (true, false, q_off - 16, -q_off),
+        (false, true, -q_off, q_off - 16),
+        (true, true, q_off - 16, q_off - 16),
+    ] {
+        frame.blit_subrect_tinted(
+            ret.variant(0),
+            ret.width,
+            48,
+            16,
+            16,
+            16,
+            cx + ox,
+            cy + oy,
+            hf,
+            vf,
+            tint,
+            176,
+        );
+    }
+}
+
+fn draw_stage_summon(
+    assets: &GpAssets,
+    side: Side,
+    kind: SummonKind,
+    shake_x: i32,
+    shake_y: i32,
+    tick: u64,
+    frame: &mut Frame,
+) {
+    let sx = if side == Side::Left { 98 } else { 142 } + shake_x;
+    let floor_y = 82 + shake_y;
+    let hflip = side == Side::Right;
+
+    match kind {
+        SummonKind::Guardian { angry } => {
+            if angry {
+                let g = &assets.vfx.guardian_angry;
+                let fy = if (tick / 3).is_multiple_of(2) { 0 } else { 32 };
+                frame.blit_subrect(
+                    g.variant(0),
+                    g.width,
+                    0,
+                    fy,
+                    32,
+                    32,
+                    sx - 16,
+                    floor_y - 30,
+                    hflip,
+                    false,
+                    255,
+                );
+            } else {
+                let g = &assets.vfx.rockcube_guardian;
+                frame.blit_subrect(
+                    g.variant(0),
+                    g.width,
+                    32,
+                    0,
+                    24,
+                    32,
+                    sx - 12,
+                    floor_y - 30,
+                    hflip,
+                    false,
+                    255,
+                );
+            }
+        }
+        SummonKind::RockCube => {
+            let g = &assets.vfx.rockcube_guardian;
+            frame.blit_subrect(
+                g.variant(0),
+                g.width,
+                0,
+                0,
+                32,
+                32,
+                sx - 16,
+                floor_y - 30,
+                false,
+                false,
+                255,
+            );
+        }
+        SummonKind::Prism => {
+            let p = &assets.vfx.prism;
+            const FRAMES: [(usize, usize); 4] = [(0, 0), (32, 0), (0, 32), (32, 32)];
+            let (fx, fy) = FRAMES[((tick / 6) as usize) % FRAMES.len()];
+            frame.blit_subrect(
+                p.variant(0),
+                p.width,
+                fx,
+                fy,
+                32,
+                32,
+                sx - 16,
+                floor_y - 30,
+                false,
+                false,
+                255,
+            );
+        }
+        SummonKind::TimeBomb => {
+            let ret = &assets.vfx.reticle_ui;
+            let bob = if (tick / 10).is_multiple_of(2) { 0 } else { -2 };
+            let orb_x = if (tick / 6).is_multiple_of(2) { 0 } else { 24 };
+            frame.blit_subrect(
+                ret.variant(0),
+                ret.width,
+                orb_x,
+                0,
+                8,
+                8,
+                sx - 4,
+                floor_y - 16 + bob,
+                false,
+                false,
+                255,
+            );
+            let ring_x = if (tick / 8).is_multiple_of(2) { 48 } else { 32 };
+            frame.blit_subrect_tinted(
+                ret.variant(0),
+                ret.width,
+                ring_x,
+                16,
+                16,
+                16,
+                sx - 8,
+                floor_y - 20 + bob,
+                false,
+                false,
+                [255, 96, 48, 255],
+                144,
+            );
+        }
+        SummonKind::ElementalOrb(elem) => {
+            let bob = match (tick / 8) % 4 {
+                1 => -2,
+                2 => -3,
+                3 => -2,
+                _ => 0,
+            };
+            match elem {
+                1 => {
+                    let f = &assets.vfx.fire_burst;
+                    let idx = ((tick / 5) as usize) & 3;
+                    frame.blit_subrect(
+                        f.variant(0),
+                        f.width,
+                        (idx & 1) * 32,
+                        (idx >> 1) * 32,
+                        32,
+                        32,
+                        sx - 16,
+                        floor_y - 28 + bob,
+                        hflip,
+                        false,
+                        220,
+                    );
+                }
+                2 => {
+                    let a = &assets.vfx.aqua_wave;
+                    frame.blit_subrect(
+                        a.variant(0),
+                        a.width,
+                        32,
+                        0,
+                        16,
+                        16,
+                        sx - 8,
+                        floor_y - 22 + bob,
+                        false,
+                        false,
+                        240,
+                    );
+                }
+                4 => {
+                    let c = &assets.vfx.chargespark;
+                    const ELEC_FRAMES: [(usize, usize); 4] = [(64, 0), (96, 0), (32, 32), (64, 32)];
+                    let (fx, fy) = ELEC_FRAMES[((tick / 4) as usize) & 3];
+                    frame.blit_subrect(
+                        c.variant(0),
+                        c.width,
+                        fx,
+                        fy,
+                        32,
+                        32,
+                        sx - 16,
+                        floor_y - 28 + bob,
+                        false,
+                        false,
+                        230,
+                    );
+                }
+                _ => {
+                    let sh = &assets.vfx.shockwave;
+                    frame.blit_subrect(
+                        sh.variant(0),
+                        sh.width,
+                        80,
+                        64,
+                        16,
+                        16,
+                        sx - 8,
+                        floor_y - 22 + bob,
+                        false,
+                        false,
+                        235,
+                    );
+                }
+            }
+        }
+    }
+}
+
+fn draw_elemental_hit_burst(
+    assets: &GpAssets,
+    cx: i32,
+    cy: i32,
+    dt: u32,
+    element: u8,
+    frame: &mut Frame,
+) {
+    if dt >= 16 {
+        return;
+    }
+    // 4 ROM palettes on `hit_splash` (0x4301B0): 0=Wood Green, 1=Elec Yellow, 2=Aqua Blue, 3=Fire Red.
+    let splash_pal = match element {
+        3 => 0,
+        4 => 1,
+        2 => 2,
+        _ => 3,
+    };
+    let sp = &assets.vfx.hit_splash;
+    let alpha = if dt < 10 { 255 } else { ((16 - dt) * 42).min(255) as u8 };
+    // Symmetrical mirrored half-burst from `(0..32, 32..64)` forms a crisp 48x32 impact star.
+    if dt < 12 {
+        let sy = if dt < 4 { 0 } else { 32 };
+        frame.blit_subrect(
+            sp.variant(splash_pal),
+            sp.width,
+            0,
+            sy,
+            24,
+            32,
+            cx - 24,
+            cy - 16,
+            false,
+            false,
+            alpha,
+        );
+        frame.blit_subrect(
+            sp.variant(splash_pal),
+            sp.width,
+            0,
+            sy,
+            24,
+            32,
+            cx,
+            cy - 16,
+            true,
+            false,
+            alpha,
+        );
+    }
+
+    // Expanding ROM smoke/explosion cloud ring (`0x42D7B4`, 4 frames at 32x32, 4 palettes).
+    let smoke_pal = match element {
+        2 => 2, // Cyan
+        1 | 5 => 3, // Pink/Hot
+        3 => 1, // Purple/Dark contrast
+        _ => 0, // Neutral gray
+    };
+    let sm = &assets.vfx.smoke_ring;
+    let s_idx = ((dt / 4) as usize).min(3);
+    frame.blit_subrect(
+        sm.variant(smoke_pal),
+        sm.width,
+        (s_idx & 1) * 32,
+        (s_idx >> 1) * 32,
+        32,
+        32,
+        cx - 16,
+        cy - 16,
+        false,
+        false,
+        alpha,
+    );
+}
+
+fn draw_stage_vfx(
+    assets: &GpAssets,
+    fx: StageVfx,
+    shake_x: i32,
+    shake_y: i32,
+    tick: u64,
+    frame: &mut Frame,
+) {
+    let atk_x = if fx.attacker == Side::Left { 60 } else { 180 } + shake_x;
+    let tgt_x = if fx.target == Side::Left { 60 } else { 180 } + shake_x;
+    let dir: i32 = if fx.attacker == Side::Left { 1 } else { -1 };
+    let hflip = fx.attacker == Side::Right;
+    let mid_y = 62 + shake_y;
+    let hits = fx.hits.max(1);
+    const MULTI_STRIDE: u32 = 7;
+
+    match fx.kind {
+        StageVfxKind::ShotBolt => {
+            let launch = fx.contact.saturating_sub(10);
+            // Muzzle flare at launch
+            if fx.elapsed >= launch && fx.elapsed < launch + 7 {
+                let sb = &assets.vfx.shot_beam;
+                frame.blit_subrect(
+                    sb.variant(0),
+                    sb.width,
+                    0,
+                    0,
+                    32,
+                    16,
+                    atk_x + dir * 16 - 16,
+                    mid_y - 8,
+                    hflip,
+                    false,
+                    240,
+                );
+            }
+            // Fast projectile flight from attacker to target (repeats per strike on Vulcan/Needles).
+            let ret = &assets.vfx.reticle_ui;
+            let orb_col = match fx.element {
+                1 | 5 => 0,
+                3 => 8,
+                2 => 16,
+                4 => 24,
+                _ => 16,
+            };
+            for k in 0..hits {
+                let arrive = fx.contact + k * MULTI_STRIDE;
+                let depart = arrive.saturating_sub(10);
+                if fx.elapsed >= depart && fx.elapsed <= arrive {
+                    let span = (arrive - depart).max(1) as i32;
+                    let p = (fx.elapsed - depart) as i32;
+                    let start_x = atk_x + dir * 18;
+                    let x = start_x + ((tgt_x - start_x) * p) / span;
+                    let y = mid_y + if hits > 1 { ((k as i32 % 3) - 1) * 5 } else { 0 };
+                    // Motion trail echoes + lead orb
+                    for (step, a) in [(2, 96u8), (1, 160u8), (0, 255u8)] {
+                        let tx = x - dir * step * 9;
+                        frame.blit_subrect(
+                            ret.variant(0),
+                            ret.width,
+                            orb_col,
+                            0,
+                            8,
+                            8,
+                            tx - 4,
+                            y - 4,
+                            false,
+                            false,
+                            a,
+                        );
+                    }
+                }
+                if fx.connected && fx.elapsed >= arrive {
+                    draw_elemental_hit_burst(
+                        assets,
+                        tgt_x,
+                        mid_y + ((k as i32 % 3) - 1) * 4,
+                        fx.elapsed - arrive,
+                        fx.element,
+                        frame,
+                    );
+                }
+            }
+        }
+        StageVfxKind::SwordSlash { pal_idx } => {
+            // Crisp 3-frame razor-sharp anime slash wave (`0x3C6E70`, 112x64) tinted by sword element.
+            let sw = &assets.vfx.sword_slash;
+            const FRAMES: [(usize, usize); 3] = [(0, 0), (0, 32), (32, 0)];
+            const TINTS: [Rgba; 9] = [
+                [176, 244, 255, 255], // 0: Cyan (Sword/WideSwrd/HeroSwrd)
+                [216, 128, 255, 255], // 1: Purple (Muramasa)
+                [255, 240, 96, 255],  // 2: Yellow (ElecSwrd)
+                [255, 136, 216, 255], // 3: Pink (StepSwrd / Sonic)
+                [96, 196, 255, 255],  // 4: Blue (AquaSwrd)
+                [255, 144, 56, 255],  // 5: Orange (FireSwrd)
+                [248, 252, 255, 255], // 6: White (VarSwrd)
+                [255, 248, 160, 255], // 7: Pale Yellow
+                [112, 244, 128, 255], // 8: Green (BambSwrd)
+            ];
+            let start = fx.contact.saturating_sub(4);
+            if fx.elapsed >= start && fx.elapsed < start + 15 {
+                let dt = fx.elapsed - start;
+                let (sx, sy) = FRAMES[((dt / 5) as usize).min(2)];
+                let alpha = if dt < 10 { 245 } else { ((15 - dt) * 48).min(245) as u8 };
+                let sweep_x = tgt_x - 16 - dir * 4 + (dt.min(6) as i32) * dir;
+                let sweep_y = mid_y - 18 + (dt.min(6) as i32);
+                if pal_idx == 0 {
+                    frame.blit_subrect(
+                        sw.variant(0),
+                        sw.width,
+                        sx,
+                        sy,
+                        32,
+                        32,
+                        sweep_x,
+                        sweep_y,
+                        hflip,
+                        false,
+                        alpha,
+                    );
+                } else {
+                    frame.blit_subrect_tinted(
+                        sw.variant(0),
+                        sw.width,
+                        sx,
+                        sy,
+                        32,
+                        32,
+                        sweep_x,
+                        sweep_y,
+                        hflip,
+                        false,
+                        TINTS[pal_idx.min(TINTS.len() - 1)],
+                        alpha,
+                    );
+                }
+            }
+            if fx.connected && fx.elapsed >= fx.contact {
+                for k in 0..hits {
+                    let arrive = fx.contact + k * MULTI_STRIDE;
+                    if fx.elapsed >= arrive {
+                        draw_elemental_hit_burst(
+                            assets,
+                            tgt_x,
+                            mid_y,
+                            fx.elapsed - arrive,
+                            fx.element,
+                            frame,
+                        );
+                    }
+                }
+            }
+        }
+        StageVfxKind::YoYoBlade { pal_idx } => {
+            let yy = &assets.vfx.yoyo;
+            const FRAMES: [(usize, usize); 3] = [(0, 0), (32, 0), (0, 32)];
+            let depart = fx.contact.saturating_sub(14);
+            let last_hit = fx.contact + (hits - 1) * MULTI_STRIDE;
+            let ret_end = last_hit + 14;
+            if fx.elapsed >= depart && fx.elapsed < ret_end {
+                let x = if fx.elapsed < fx.contact {
+                    let span = (fx.contact - depart).max(1) as i32;
+                    let p = (fx.elapsed - depart) as i32;
+                    atk_x + dir * 14 + ((tgt_x - (atk_x + dir * 14)) * p) / span
+                } else if fx.elapsed <= last_hit + 4 {
+                    tgt_x + if ((fx.elapsed / 2) & 1) == 0 { -3 } else { 3 }
+                } else {
+                    let span = (ret_end - (last_hit + 4)).max(1) as i32;
+                    let p = (fx.elapsed - (last_hit + 4)) as i32;
+                    tgt_x + ((atk_x - tgt_x) * p) / span
+                };
+                let (sx, sy) = FRAMES[((fx.elapsed / 2) as usize) % FRAMES.len()];
+                frame.blit_subrect(
+                    yy.variant(pal_idx),
+                    yy.width,
+                    sx,
+                    sy,
+                    32,
+                    32,
+                    x - 16,
+                    mid_y - 12,
+                    hflip,
+                    false,
+                    255,
+                );
+            }
+            if fx.connected {
+                for k in 0..hits {
+                    let arrive = fx.contact + k * MULTI_STRIDE;
+                    if fx.elapsed >= arrive {
+                        // Authentic green hit-splash seen on Yo-Yo 3 (`01:32`).
+                        draw_elemental_hit_burst(
+                            assets,
+                            tgt_x,
+                            mid_y - 2 + ((k as i32 % 3) - 1) * 4,
+                            fx.elapsed - arrive,
+                            3,
+                            frame,
+                        );
+                    }
+                }
+            }
+        }
+        StageVfxKind::FireBreath => {
+            let fb = &assets.vfx.fire_burst;
+            let start = fx.contact.saturating_sub(14);
+            // 3 staggered flame pillars marching across the arena floor (`01:36_firebreath.png`).
+            for wave in 0..3u32 {
+                let w_start = start + wave * 4;
+                if fx.elapsed >= w_start && fx.elapsed < w_start + 22 {
+                    let dt = fx.elapsed - w_start;
+                    let frac = (dt.min(14) as i32) * 100 / 14;
+                    let x = atk_x + dir * 20 + ((tgt_x - (atk_x + dir * 20)) * frac) / 100;
+                    let fidx = ((dt / 3 + wave) as usize) & 3;
+                    let alpha = if dt < 16 { 255 } else { ((22 - dt) * 42).min(255) as u8 };
+                    frame.blit_subrect(
+                        fb.variant(0),
+                        fb.width,
+                        (fidx & 1) * 32,
+                        (fidx >> 1) * 32,
+                        32,
+                        32,
+                        x - 16,
+                        mid_y - 12 + (wave as i32 - 1) * 3,
+                        hflip,
+                        false,
+                        alpha,
+                    );
+                }
+            }
+            if fx.connected {
+                for k in 0..hits {
+                    let arrive = fx.contact + k * MULTI_STRIDE;
+                    if fx.elapsed >= arrive {
+                        draw_elemental_hit_burst(assets, tgt_x, mid_y, fx.elapsed - arrive, 1, frame);
+                    }
+                }
+            }
+        }
+        StageVfxKind::ElecStrike { lightning } => {
+            if lightning {
+                // Full-height jagged yellow lightning crashing from top of arena onto target (`00:46_lightning.png`).
+                let lt = &assets.vfx.lightning;
+                let start = fx.contact.saturating_sub(4);
+                if fx.elapsed >= start && fx.elapsed < start + 22 {
+                    let dt = fx.elapsed - start;
+                    let bx = if (dt / 2).is_multiple_of(2) { 0 } else { 16 };
+                    let alpha = if dt < 16 { 255 } else { ((22 - dt) * 42).min(255) as u8 };
+                    frame.blit_subrect(
+                        lt.variant(0),
+                        lt.width,
+                        bx,
+                        0,
+                        16,
+                        64,
+                        tgt_x - 8,
+                        16 + shake_y,
+                        (dt / 3).is_multiple_of(2),
+                        false,
+                        alpha,
+                    );
+                    // Secondary thin gold fork
+                    frame.blit_subrect(
+                        lt.variant(0),
+                        lt.width,
+                        32,
+                        0,
+                        8,
+                        64,
+                        tgt_x + if (dt & 2) == 0 { 6 } else { -12 },
+                        18 + shake_y,
+                        false,
+                        false,
+                        (alpha as u16 * 3 / 4) as u8,
+                    );
+                }
+            } else {
+                // Crackling ChargeSpark electric rings travelling across arena (`00:18_chargespark.png`).
+                let cs = &assets.vfx.chargespark;
+                const ELEC_FRAMES: [(usize, usize); 4] = [(64, 0), (96, 0), (32, 32), (64, 32)];
+                let depart = fx.contact.saturating_sub(14);
+                if fx.elapsed >= depart && fx.elapsed < fx.contact + 14 {
+                    let dt = fx.elapsed - depart;
+                    let span = (fx.contact - depart).max(1) as i32;
+                    let p = (dt as i32).min(span);
+                    let x = atk_x + dir * 16 + ((tgt_x - (atk_x + dir * 16)) * p) / span;
+                    let (sx, sy) = ELEC_FRAMES[((dt / 2) as usize) & 3];
+                    let alpha = if fx.elapsed < fx.contact + 8 {
+                        255
+                    } else {
+                        ((fx.contact + 14 - fx.elapsed) * 42).min(255) as u8
+                    };
+                    frame.blit_subrect(
+                        cs.variant(0),
+                        cs.width,
+                        sx,
+                        sy,
+                        32,
+                        32,
+                        x - 16,
+                        mid_y - 16,
+                        hflip,
+                        false,
+                        alpha,
+                    );
+                }
+            }
+            if fx.connected {
+                for k in 0..hits {
+                    let arrive = fx.contact + k * MULTI_STRIDE;
+                    if fx.elapsed >= arrive {
+                        draw_elemental_hit_burst(assets, tgt_x, mid_y, fx.elapsed - arrive, 4, frame);
+                    }
+                }
+            }
+        }
+        StageVfxKind::AquaWave => {
+            let aq = &assets.vfx.aqua_wave;
+            let depart = fx.contact.saturating_sub(14);
+            for drop_i in 0..3u32 {
+                let ds = depart + drop_i * 3;
+                let arrive = fx.contact + drop_i * 3;
+                if fx.elapsed >= ds && fx.elapsed <= arrive + 4 {
+                    let span = (arrive - ds).max(1) as i32;
+                    let p = (fx.elapsed - ds).min(arrive - ds) as i32;
+                    let x = atk_x + dir * 14 + ((tgt_x - (atk_x + dir * 14)) * p) / span;
+                    let arc = -((p * (span - p) * 28) / (span * span).max(1));
+                    let sx = 32 + (drop_i as usize % 3) * 16;
+                    frame.blit_subrect(
+                        aq.variant(0),
+                        aq.width,
+                        sx,
+                        0,
+                        16,
+                        16,
+                        x - 8,
+                        mid_y - 8 + arc,
+                        false,
+                        false,
+                        255,
+                    );
+                }
+            }
+            if fx.connected {
+                for k in 0..hits {
+                    let arrive = fx.contact + k * MULTI_STRIDE;
+                    if fx.elapsed >= arrive {
+                        draw_elemental_hit_burst(assets, tgt_x, mid_y, fx.elapsed - arrive, 2, frame);
+                    }
+                }
+            }
+        }
+        StageVfxKind::WoodBurst => {
+            let ret = &assets.vfx.reticle_ui;
+            let depart = fx.contact.saturating_sub(14);
+            for orb_i in 0..4u32 {
+                let ds = depart + orb_i * 2;
+                if fx.elapsed >= ds && fx.elapsed <= fx.contact + 4 {
+                    let span = (fx.contact - ds).max(1) as i32;
+                    let p = (fx.elapsed - ds).min(fx.contact - ds) as i32;
+                    let x = atk_x + dir * 12 + ((tgt_x - (atk_x + dir * 12)) * p) / span;
+                    let wave_y = (((p * 3 + orb_i as i32 * 5) % 12) - 6) * 2;
+                    frame.blit_subrect(
+                        ret.variant(0),
+                        ret.width,
+                        8,
+                        0,
+                        8,
+                        8,
+                        x - 4,
+                        mid_y - 4 + wave_y,
+                        false,
+                        false,
+                        255,
+                    );
+                }
+            }
+            if fx.connected {
+                for k in 0..hits {
+                    let arrive = fx.contact + k * MULTI_STRIDE;
+                    if fx.elapsed >= arrive {
+                        draw_elemental_hit_burst(assets, tgt_x, mid_y, fx.elapsed - arrive, 3, frame);
+                    }
+                }
+            }
+        }
+        StageVfxKind::Meteors => {
+            // Multiple diagonal falling ROM flaming meteors (`0x3D6844`) + fiery explosions (`01:49_meteors.png`)!
+            let mt = &assets.vfx.meteors;
+            let fb = &assets.vfx.fire_burst;
+            let count = hits;
+            const LAND_DX: [i32; 6] = [0, -18, 16, -10, 12, -4];
+            const LAND_DY: [i32; 6] = [4, -4, 8, -8, 2, 6];
+            for k in 0..count {
+                let arrive = fx.contact + k * MULTI_STRIDE;
+                let depart = arrive.saturating_sub(14);
+                let land_x = tgt_x + LAND_DX[(k as usize) % LAND_DX.len()];
+                let land_y = mid_y + 10 + LAND_DY[(k as usize) % LAND_DY.len()];
+                if fx.elapsed >= depart && fx.elapsed < arrive {
+                    let span = (arrive - depart).max(1) as i32;
+                    let p = (fx.elapsed - depart) as i32;
+                    // Fall diagonally from high behind the attacker down onto the defender's floor.
+                    let start_x = land_x - dir * 72;
+                    let start_y = -20i32;
+                    let x = start_x + ((land_x - start_x) * p) / span;
+                    let y = start_y + ((land_y - start_y) * p) / span;
+                    let fidx = ((fx.elapsed / 2 + k) as usize) & 3;
+                    frame.blit_subrect(
+                        mt.variant(0),
+                        mt.width,
+                        (fidx & 1) * 32,
+                        (fidx >> 1) * 32,
+                        32,
+                        32,
+                        x - 16,
+                        y - 16,
+                        hflip,
+                        false,
+                        255,
+                    );
+                } else if fx.elapsed >= arrive && fx.elapsed < arrive + 16 {
+                    let dt = fx.elapsed - arrive;
+                    let fidx = ((dt / 3) as usize) & 3;
+                    let alpha = if dt < 10 { 255 } else { ((16 - dt) * 42).min(255) as u8 };
+                    frame.blit_subrect(
+                        fb.variant(0),
+                        fb.width,
+                        (fidx & 1) * 32,
+                        (fidx >> 1) * 32,
+                        32,
+                        32,
+                        land_x - 16,
+                        land_y - 20,
+                        false,
+                        false,
+                        alpha,
+                    );
+                    if fx.connected {
+                        draw_elemental_hit_burst(assets, land_x, land_y - 6, dt, 1, frame);
+                    }
+                }
+            }
+        }
+        StageVfxKind::ShockImpact => {
+            let sh = &assets.vfx.shockwave;
+            let depart = fx.contact.saturating_sub(14);
+            if fx.elapsed >= depart && fx.elapsed < fx.contact {
+                let span = (fx.contact - depart).max(1) as i32;
+                let p = (fx.elapsed - depart) as i32;
+                let x = atk_x + dir * 14 + ((tgt_x - (atk_x + dir * 14)) * p) / span;
+                let arc = -((p * (span - p) * 24) / (span * span).max(1));
+                frame.blit_subrect(
+                    sh.variant(0),
+                    sh.width,
+                    80,
+                    64,
+                    16,
+                    16,
+                    x - 8,
+                    mid_y - 8 + arc,
+                    false,
+                    false,
+                    255,
+                );
+            }
+            for k in 0..hits {
+                let arrive = fx.contact + k * MULTI_STRIDE;
+                if fx.elapsed >= arrive && fx.elapsed < arrive + 15 {
+                    let dt = fx.elapsed - arrive;
+                    let ring_y = ((dt / 5) as usize).min(2) * 32;
+                    let alpha = if dt < 10 { 255 } else { ((15 - dt) * 50).min(255) as u8 };
+                    frame.blit_subrect(
+                        sh.variant(0),
+                        sh.width,
+                        0,
+                        ring_y,
+                        64,
+                        32,
+                        tgt_x - 32,
+                        mid_y - 16,
+                        false,
+                        false,
+                        alpha,
+                    );
+                    if fx.connected {
+                        draw_elemental_hit_burst(assets, tgt_x, mid_y, dt, fx.element, frame);
+                    }
+                }
+            }
+        }
+        StageVfxKind::LockOnReticle => {
+            // Closing 4-corner white-outlined ROM reticle (`0x43460C` at `(56, 8)`) (`01:18_reticle.png`).
+            if fx.elapsed < 34 {
+                let ret = &assets.vfx.reticle_ui;
+                let radius = if fx.elapsed < 12 {
+                    28 - ((fx.elapsed as i32 * 12) / 12)
+                } else {
+                    16 + if (fx.elapsed / 4).is_multiple_of(2) { 0 } else { 1 }
+                };
+                let alpha = if fx.elapsed < 26 {
+                    255
+                } else {
+                    ((34 - fx.elapsed) * 31).min(255) as u8
+                };
+                let cy = mid_y - 2;
+                for (hf, vf, dx, dy) in [
+                    (false, false, -radius - 4, -radius - 4),
+                    (true, false, radius - 4, -radius - 4),
+                    (false, true, -radius - 4, radius - 4),
+                    (true, true, radius - 4, radius - 4),
+                ] {
+                    frame.blit_subrect(
+                        ret.variant(0),
+                        ret.width,
+                        56,
+                        8,
+                        8,
+                        8,
+                        tgt_x + dx,
+                        cy + dy,
+                        hf,
+                        vf,
+                        alpha,
+                    );
+                }
+            }
+        }
+        StageVfxKind::HealAura { is_heal } => {
+            if fx.elapsed < 28 {
+                let ret = &assets.vfx.reticle_ui;
+                let sp = &assets.vfx.hit_splash;
+                let pal = if is_heal { 0 } else { 1 };
+                let orb_x = if is_heal { 8 } else { 24 };
+                let alpha = if fx.elapsed < 20 {
+                    220
+                } else {
+                    ((28 - fx.elapsed) * 28).min(220) as u8
+                };
+                // Rising sparkle orbs around beneficiary
+                const SPARK_DX: [i32; 4] = [-16, 14, -8, 10];
+                for (idx, &dx) in SPARK_DX.iter().enumerate() {
+                    let lift = ((fx.elapsed as i32 * 2 + idx as i32 * 7) % 36) - 18;
+                    frame.blit_subrect(
+                        ret.variant(0),
+                        ret.width,
+                        orb_x,
+                        0,
+                        8,
+                        8,
+                        tgt_x + dx - 4,
+                        mid_y + 10 - lift,
+                        false,
+                        false,
+                        alpha,
+                    );
+                }
+                if fx.elapsed < 16 {
+                    frame.blit_subrect(
+                        sp.variant(pal),
+                        sp.width,
+                        16,
+                        64,
+                        16,
+                        16,
+                        tgt_x - 8,
+                        mid_y - 12 - (fx.elapsed as i32 / 2),
+                        false,
+                        false,
+                        alpha,
+                    );
+                }
+            }
+        }
+        StageVfxKind::GuardFlash => {
+            if fx.elapsed >= fx.contact && fx.elapsed < fx.contact + 16 {
+                let dt = fx.elapsed - fx.contact;
+                let ret = &assets.vfx.reticle_ui;
+                let qx = ((dt / 4) as usize).min(3) * 16;
+                let spread = 14 + (dt as i32);
+                let alpha = ((16 - dt) * 15).min(240) as u8;
+                let cy = mid_y - 2;
+                for (hf, vf, ox, oy) in [
+                    (false, false, -spread, -spread),
+                    (true, false, spread - 16, -spread),
+                    (false, true, -spread, spread - 16),
+                    (true, true, spread - 16, spread - 16),
+                ] {
+                    frame.blit_subrect_tinted(
+                        ret.variant(0),
+                        ret.width,
+                        qx,
+                        16,
+                        16,
+                        16,
+                        tgt_x + ox,
+                        cy + oy,
+                        hf,
+                        vf,
+                        [144, 232, 255, 255],
+                        alpha,
+                    );
+                }
+            }
+        }
+        StageVfxKind::KoExplosion => {
+            if fx.elapsed < 30 {
+                let sm = &assets.vfx.smoke_ring;
+                let sh = &assets.vfx.shockwave;
+                // Central shockwave + 3 staggered expanding smoke rings.
+                if fx.elapsed < 15 {
+                    let ry = ((fx.elapsed / 5) as usize).min(2) * 32;
+                    frame.blit_subrect(
+                        sh.variant(0),
+                        sh.width,
+                        0,
+                        ry,
+                        64,
+                        32,
+                        tgt_x - 32,
+                        mid_y - 16,
+                        false,
+                        false,
+                        240,
+                    );
+                }
+                const PUFFS: [(u32, i32, i32, usize); 3] = [
+                    (0, 0, -4, 3),
+                    (5, -14, -12, 0),
+                    (10, 14, 4, 2),
+                ];
+                for (start, dx, dy, pal) in PUFFS {
+                    if fx.elapsed >= start && fx.elapsed < start + 18 {
+                        let dt = fx.elapsed - start;
+                        let idx = ((dt / 4) as usize).min(3);
+                        let alpha = if dt < 12 { 255 } else { ((18 - dt) * 42).min(255) as u8 };
+                        frame.blit_subrect(
+                            sm.variant(pal),
+                            sm.width,
+                            (idx & 1) * 32,
+                            (idx >> 1) * 32,
+                            32,
+                            32,
+                            tgt_x + dx - 16,
+                            mid_y + dy - 16,
+                            ((tick / 4) & 1) != 0,
+                            false,
+                            alpha,
+                        );
+                    }
+                }
+            }
         }
     }
 }
@@ -1174,7 +2535,7 @@ fn draw_program_deck(
     }
 }
 
-fn draw_cut_in(assets: &GpAssets, cut_in: CutInOverlay, tick: u64, frame: &mut Frame) {
+fn draw_cut_in(assets: &GpAssets, cut_in: CutInOverlay, frame: &mut Frame) {
     let dur = cut_in.duration.max(24);
     if cut_in.elapsed >= dur {
         return;
@@ -1195,20 +2556,8 @@ fn draw_cut_in(assets: &GpAssets, cut_in: CutInOverlay, tick: u64, frame: &mut F
         target_x
     };
 
-    // Subtle horizontal speedline tint behind the cut-in strip (`y = 0..152`).
-    let stripe_tint: Rgba = if is_left {
-        [248, 128, 48, 72]
-    } else {
-        [56, 124, 248, 72]
-    };
-    let scroll = (tick as i32 * 9) % 24;
-    for y in 0..152i32 {
-        if ((y + scroll) / 3) % 3 == 0 {
-            frame.fill_rect(0, y, WIDTH as i32, 1, stripe_tint);
-        }
-    }
-
     // Crisp vertical white cut-in panel (`64x152`) with 1px dark outline behind the 64x160 operator portrait.
+    // Authentic ROM horizontal speedlines (`0x322B94`) already animate cleanly across BG2 behind this panel.
     frame.fill_rect(x - 1, 0, 1, 152, [24, 28, 40, 255]);
     frame.fill_rect(x, 0, 64, 152, [248, 250, 255, 255]);
     frame.fill_rect(x + 64, 0, 1, 152, [24, 28, 40, 255]);

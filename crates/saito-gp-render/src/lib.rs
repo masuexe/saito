@@ -9,12 +9,13 @@ pub mod session;
 pub mod text;
 
 pub use assets::{
-    BannerArt, BannerKind, CardStatic, DamageDigitsAssets, GpAssets, OperatorCutIn,
-    ProgramDeckAssets,
+    BannerArt, BannerKind, BattleVfxAssets, CardStatic, DamageDigitsAssets, GpAssets,
+    OperatorCutIn, ProgramDeckAssets, SpeedlineStrip, VfxSheet,
 };
 pub use render::{
-    BannerOverlay, CardFx, CutInOverlay, DamagePopup, DeckSelectionView, FighterView, Frame,
-    HEIGHT, HpTone, PipState, PopupKind, Portrait, RenderScene, WIDTH, render_scene,
+    BannerOverlay, CardFx, CutInOverlay, DamagePopup, DeckSelectionView, DefenseVisual,
+    FighterView, Frame, HEIGHT, HpTone, PipState, PopupKind, Portrait, RenderScene, SpeedlineBg,
+    StageVfx, StageVfxKind, SummonKind, WIDTH, render_scene,
 };
 pub use session::{
     AudioCue, BGM_FINAL_BATTLE, BGM_NAVI_BATTLE, BGM_RIVAL_BATTLE, BGM_VICTORY, GpSession, Lang,
@@ -38,6 +39,43 @@ mod tests {
     }
 
     #[test]
+    fn subrect_blitters_reject_overflowing_rects_without_panicking() {
+        let mut frame = Frame::new();
+        let src = [255u8; 4];
+        frame.blit_subrect(&src, 1, usize::MAX, 0, 1, 1, 0, 0, false, false, 255);
+        frame.blit_subrect(&src, 0, 0, 0, 1, 1, 0, 0, false, false, 255);
+        frame.blit_subrect(&src, usize::MAX, 0, 0, 1, 1, 0, 0, false, false, 255);
+        frame.blit_subrect_tinted(
+            &src,
+            1,
+            usize::MAX,
+            0,
+            1,
+            1,
+            0,
+            0,
+            false,
+            false,
+            [255, 255, 255, 255],
+            255,
+        );
+        frame.blit_subrect_tinted(
+            &src,
+            usize::MAX,
+            0,
+            0,
+            1,
+            1,
+            0,
+            0,
+            false,
+            false,
+            [255, 255, 255, 255],
+            255,
+        );
+    }
+
+    #[test]
     #[ignore = "local GP ROM"]
     fn decodes_all_hud_floors_backgrounds_and_navis_on_both_regions() {
         for var in ["SAITO_EXEGP_ROM", "SAITO_EXEGP_US_ROM"] {
@@ -57,6 +95,12 @@ mod tests {
             assert_eq!(assets.banner(BannerKind::NetNaviLogout).width, 144);
             assert_eq!(assets.card_static.tiles.len(), 16);
             assert_eq!(assets.damage_digits.digits.len(), 10);
+            assert_eq!(assets.vfx.speed_blue.width, 256);
+            assert_eq!(assets.vfx.speed_orange.width, 256);
+            assert_eq!(assets.vfx.smoke_ring.variants.len(), 4);
+            assert_eq!(assets.vfx.hit_splash.variants.len(), 4);
+            assert_eq!(assets.vfx.sword_slash.width, 112);
+            assert_eq!(assets.vfx.yoyo.variants.len(), 3);
             assert_eq!(assets.program_deck.tiles.len(), 48);
             assert_eq!(assets.cut_ins.len(), 7);
             for op in &assets.cut_ins {
@@ -463,5 +507,95 @@ mod tests {
             "expected staggered multi-hit ROM bitmap damage popups"
         );
         assert!(saw_shake, "expected arena impact screen shake");
+    }
+
+    #[test]
+    #[ignore = "local GP ROM"]
+    fn phase4_stage_vfx_barriers_summons_invis_reticle_and_speedlines() {
+        let rom = fs::read(env::var_os("SAITO_EXEGP_ROM").unwrap()).unwrap();
+        let catalog = Catalog::read(&rom).unwrap();
+        let mut assets = GpAssets::read(&rom).unwrap();
+        let mut font = PixelFont::new();
+
+        // Deck packed with signature Phase 4 chips:
+        // Left: FlameMan(231), BblWrap(146), Invis3(137), Meteor3(91), R=Yo-Yo3(77), L=Sword(23)
+        // Right: HubStyle(234), Guardian(131), RockCube(129), HeatShot(12), R=Prism(130)
+        let left = [
+            (0, 231),
+            (1, 146),
+            (3, 137),
+            (6, 91),
+            (exegp_compat::R, 77),
+            (exegp_compat::L, 23),
+        ]
+        .into_iter()
+        .fold(Deck::default(), |d, (s, id)| d.replacing(&catalog, s, id).unwrap());
+        let right = [
+            (0, 234),
+            (1, 131),
+            (3, 129),
+            (6, 12),
+            (exegp_compat::R, 130),
+        ]
+        .into_iter()
+        .fold(Deck::default(), |d, (s, id)| d.replacing(&catalog, s, id).unwrap());
+
+        let mut session =
+            GpSession::new(catalog, [left, right], 0xe2ea, 0, 0, false, Lang::ZhHans).unwrap();
+        let mut frame = Frame::new();
+
+        let mut saw_bubble = false;
+        let mut saw_invis = false;
+        let mut saw_summon = false;
+        let mut saw_reticle = false;
+        let mut saw_speedlines = false;
+        let mut saw_attack_vfx = false;
+        let mut pressed = false;
+
+        for _ in 0..4500 {
+            if !pressed && session.battle().can_press(Socket::R) {
+                pressed = session.press(Side::Left, Socket::R);
+            }
+            session.tick();
+            let sc = session.scene(&mut assets);
+            render_scene(&mut assets, &mut font, &sc, &mut frame);
+            for f in &sc.fighters {
+                match f.defense_visual {
+                    Some(DefenseVisual::Barrier { is_bubble: true, .. }) => saw_bubble = true,
+                    Some(DefenseVisual::Invisible) => saw_invis = true,
+                    Some(DefenseVisual::Summon(_)) => saw_summon = true,
+                    _ => {}
+                }
+            }
+            if sc.speedlines.is_some() {
+                saw_speedlines = true;
+            }
+            for fx in &sc.vfx {
+                if matches!(fx.kind, StageVfxKind::LockOnReticle) {
+                    saw_reticle = true;
+                }
+                if matches!(
+                    fx.kind,
+                    StageVfxKind::Meteors
+                        | StageVfxKind::YoYoBlade { .. }
+                        | StageVfxKind::FireBreath
+                        | StageVfxKind::ElecStrike { .. }
+                        | StageVfxKind::SwordSlash { .. }
+                        | StageVfxKind::ShotBolt
+                ) {
+                    saw_attack_vfx = true;
+                }
+            }
+            if session.outro_done() {
+                break;
+            }
+        }
+
+        assert!(saw_bubble, "expected BubbleWrap translucent sphere visual");
+        assert!(saw_invis, "expected Invis ghosting defense visual");
+        assert!(saw_summon, "expected Guardian/RockCube/Prism stage summon visual");
+        assert!(saw_reticle, "expected Lock-On reticle VFX");
+        assert!(saw_speedlines, "expected ROM horizontal speedline BG2 takeover");
+        assert!(saw_attack_vfx, "expected choreographed stage attack VFX");
     }
 }

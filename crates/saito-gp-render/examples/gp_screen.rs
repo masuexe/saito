@@ -154,8 +154,16 @@ fn dump_samples(rom: &[u8], out_dir: &Path, bg_id: u8) {
         .fold(Deck::default(), |d, (s, id)| {
             d.replacing(&catalog, s, id).unwrap_or(d)
         });
-    let mut mh_session =
-        GpSession::new(catalog, [mh_left, mh_right], 0xe2ea, 0, bg_id, false, Lang::ZhHans).unwrap();
+    let mut mh_session = GpSession::new(
+        catalog.clone(),
+        [mh_left, mh_right],
+        0xe2ea,
+        0,
+        bg_id,
+        false,
+        Lang::ZhHans,
+    )
+    .unwrap();
     for _ in 0..1500 {
         mh_session.tick();
         let sc = mh_session.scene(&mut assets);
@@ -166,7 +174,202 @@ fn dump_samples(rom: &[u8], out_dir: &Path, bg_id: u8) {
         }
     }
 
-    println!("Wrote Phase 3 verification PNG frames to {}", out_dir.display());
+    // 7..12. Phase 4 Stage VFX verification stills (FlameMan vs HubStyle matching reference video:
+    //        BubbleWrap, Invis+Reticle, Guardian+Lightning, Meteors+Orange Speedlines, Yo-Yo3, SwordSlash).
+    let p4_left = [
+        (0, 231), // FlameMan
+        (1, 146), // BblWrap
+        (3, 91),  // Meteor3
+        (6, 137), // Invis3
+        (exegp_compat::R, 77), // Yo-Yo3
+        (exegp_compat::L, 23), // Sword
+    ]
+    .into_iter()
+    .fold(Deck::default(), |d, (s, id)| {
+        d.replacing(&catalog, s, id).unwrap_or(d)
+    });
+    let p4_right = [
+        (0, 234), // HubStyle
+        (1, 131), // Guardian (Ojizousan)
+        (3, 129), // RockCube
+        (6, 23),  // Sword
+        (exegp_compat::R, 130), // Prism
+    ]
+    .into_iter()
+    .fold(Deck::default(), |d, (s, id)| {
+        d.replacing(&catalog, s, id).unwrap_or(d)
+    });
+    let mut p4_session = GpSession::new(
+        catalog.clone(),
+        [p4_left, p4_right],
+        0xe2ea,
+        0,
+        bg_id,
+        false,
+        Lang::ZhHans,
+    )
+    .unwrap();
+    let mut got_bubble = false;
+    let mut got_guardian = false;
+    let mut got_meteors = false;
+    let mut got_yoyo = false;
+    let mut got_reticle = false;
+    let mut got_sword = false;
+    let mut pressed_r = false;
+    for _ in 0..5000 {
+        if !pressed_r && p4_session.battle().can_press(Socket::R) {
+            pressed_r = p4_session.press(Side::Left, Socket::R);
+        }
+        p4_session.tick();
+        let sc = p4_session.scene(&mut assets);
+        if !got_bubble
+            && sc.fighters.iter().any(|f| {
+                matches!(
+                    f.defense_visual,
+                    Some(saito_gp_render::DefenseVisual::Barrier { is_bubble: true, .. })
+                )
+            })
+            && sc.fighters.iter().any(|f| {
+                matches!(
+                    f.defense_visual,
+                    Some(saito_gp_render::DefenseVisual::Summon(
+                        saito_gp_render::SummonKind::Guardian { .. }
+                    ))
+                )
+            })
+        {
+            render_scene(&mut assets, &mut font, &sc, &mut frame);
+            save("07_bubblewrap_and_guardian.png", &frame);
+            got_bubble = true;
+        }
+        if !got_guardian
+            && sc.vfx.iter().any(|v| {
+                matches!(v.kind, saito_gp_render::StageVfxKind::ElecStrike { lightning: true })
+                    && v.elapsed >= v.contact
+                    && v.elapsed <= v.contact + 8
+            })
+        {
+            render_scene(&mut assets, &mut font, &sc, &mut frame);
+            save("08_guardian_lightning.png", &frame);
+            got_guardian = true;
+        }
+        if !got_meteors
+            && sc.vfx.iter().any(|v| {
+                matches!(v.kind, saito_gp_render::StageVfxKind::Meteors)
+                    && v.elapsed >= v.contact.saturating_sub(4)
+                    && v.elapsed <= v.contact + 8
+            })
+        {
+            render_scene(&mut assets, &mut font, &sc, &mut frame);
+            save("09_meteors_orange_speed.png", &frame);
+            got_meteors = true;
+        }
+        if !got_yoyo
+            && sc.vfx.iter().any(|v| {
+                matches!(v.kind, saito_gp_render::StageVfxKind::YoYoBlade { .. })
+                    && v.elapsed >= v.contact.saturating_sub(6)
+                    && v.elapsed <= v.contact + 4
+            })
+        {
+            render_scene(&mut assets, &mut font, &sc, &mut frame);
+            save("10_yoyo_blue_speed.png", &frame);
+            got_yoyo = true;
+        }
+        if !got_reticle
+            && sc.vfx.iter().any(|v| {
+                matches!(v.kind, saito_gp_render::StageVfxKind::LockOnReticle)
+                    && (18..=24).contains(&v.elapsed)
+            })
+            && sc.fighters.iter().any(|f| {
+                matches!(f.defense_visual, Some(saito_gp_render::DefenseVisual::Invisible))
+            })
+        {
+            render_scene(&mut assets, &mut font, &sc, &mut frame);
+            save("11_invis_reticle.png", &frame);
+            got_reticle = true;
+        }
+        if !got_sword
+            && sc.vfx.iter().any(|v| {
+                matches!(v.kind, saito_gp_render::StageVfxKind::SwordSlash { .. })
+                    && v.elapsed >= v.contact
+                    && v.elapsed <= v.contact + 6
+            })
+        {
+            render_scene(&mut assets, &mut font, &sc, &mut frame);
+            save("12_sword_slash.png", &frame);
+            got_sword = true;
+        }
+        if got_bubble && got_guardian && got_meteors && got_yoyo && got_reticle && got_sword {
+            break;
+        }
+    }
+
+    // 8. Dedicated Guardian Lightning Counter + Yo-Yo3 showcase (FlameMan vs MegaMan!)
+    let gl_left = [
+        (0, 231), // FlameMan
+        (1, 77),  // Yo-Yo3
+        (3, 1),   // Cannon (hits Guardian -> triggers electrified angry Guardian lightning!)
+        (6, 1),
+        (exegp_compat::R, 77),
+    ]
+    .into_iter()
+    .fold(Deck::default(), |d, (s, id)| {
+        d.replacing(&catalog, s, id).unwrap_or(d)
+    });
+    let gl_right = [
+        (0, 200), // MegaMan (500 HP so Guardian survives to counter!)
+        (1, 131), // Guardian (Ojizousan)
+        (3, 131),
+        (6, 131),
+    ]
+    .into_iter()
+    .fold(Deck::default(), |d, (s, id)| {
+        d.replacing(&catalog, s, id).unwrap_or(d)
+    });
+    let mut gl_session = GpSession::new(
+        catalog,
+        [gl_left, gl_right],
+        0xe2ea,
+        0,
+        bg_id,
+        false,
+        Lang::ZhHans,
+    )
+    .unwrap();
+    for _ in 0..3000 {
+        gl_session.tick();
+        let sc = gl_session.scene(&mut assets);
+        if !got_guardian
+            && sc.vfx.iter().any(|v| {
+                matches!(v.kind, saito_gp_render::StageVfxKind::ElecStrike { lightning: true })
+                    && v.elapsed >= v.contact
+                    && v.elapsed <= v.contact + 8
+            })
+        {
+            render_scene(&mut assets, &mut font, &sc, &mut frame);
+            save("08_guardian_lightning.png", &frame);
+            got_guardian = true;
+        }
+        if !got_yoyo
+            && sc.vfx.iter().any(|v| {
+                matches!(v.kind, saito_gp_render::StageVfxKind::YoYoBlade { .. })
+                    && v.elapsed >= v.contact.saturating_sub(4)
+                    && v.elapsed <= v.contact + 4
+            })
+        {
+            render_scene(&mut assets, &mut font, &sc, &mut frame);
+            save("10_yoyo_blade.png", &frame);
+            got_yoyo = true;
+        }
+        if got_guardian && got_yoyo {
+            break;
+        }
+    }
+
+    println!(
+        "Wrote Phase 4 verification PNG frames to {} (bubble={got_bubble} guardian={got_guardian} meteors={got_meteors} yoyo={got_yoyo} reticle={got_reticle} sword={got_sword})",
+        out_dir.display()
+    );
 }
 
 slint::slint! {

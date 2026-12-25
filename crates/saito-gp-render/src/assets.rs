@@ -950,6 +950,194 @@ impl DamageDigitsAssets {
     }
 }
 
+/// One decoded ROM `0x21` 4bpp OBJ sprite sheet with 1 or more 16-color palettes.
+#[derive(Clone)]
+pub struct VfxSheet {
+    pub width: usize,
+    pub height: usize,
+    /// Decoded RGBA8 frames, one per palette variant in the descriptor (`p_len / 32`).
+    pub variants: Vec<Vec<u8>>,
+}
+
+impl VfxSheet {
+    pub fn read(rom: &[u8], desc: usize) -> Option<Self> {
+        let t_rel = u32_le(rom, desc)? as usize;
+        let t_len = u32_le(rom, desc + 4)? as usize;
+        let copy = u32_le(rom, desc + 8)? as usize;
+        let p_rel = u32_le(rom, desc + 12)? as usize;
+        let p_len = u32_le(rom, desc + 16)? as usize;
+        let chunk = copy & 0xffff;
+        if (copy >> 16) != 0x21
+            || chunk < 32
+            || !chunk.is_multiple_of(32)
+            || t_len == 0
+            || !t_len.is_multiple_of(chunk)
+            || p_len < 32
+            || !p_len.is_multiple_of(32)
+        {
+            return None;
+        }
+        let tiles = rom.get(desc.checked_add(t_rel)?..)?.get(..t_len)?;
+        let pal_base = desc.checked_add(12)?.checked_add(p_rel)?;
+        let npals = p_len / 32;
+        let tile_cols = chunk / 32;
+        let tile_rows = t_len / chunk;
+        let width = tile_cols * 8;
+        let height = tile_rows * 8;
+        let mut variants = Vec::with_capacity(npals);
+        for p_idx in 0..npals {
+            let pal = decode_palette(rom, pal_base + p_idx * 32)?;
+            let mut rgba = vec![0u8; width * height * 4];
+            for ty in 0..tile_rows {
+                for tx in 0..tile_cols {
+                    let t_off = ty * chunk + tx * 32;
+                    for y in 0..8 {
+                        for x in 0..8 {
+                            let b = tiles[t_off + y * 4 + x / 2];
+                            let ci = usize::from((b >> (4 * (x % 2))) & 15);
+                            if ci == 0 {
+                                continue;
+                            }
+                            let di = ((ty * 8 + y) * width + (tx * 8 + x)) * 4;
+                            rgba[di..di + 4].copy_from_slice(&pal[ci]);
+                        }
+                    }
+                }
+            }
+            variants.push(rgba);
+        }
+        Some(Self {
+            width,
+            height,
+            variants,
+        })
+    }
+
+    pub fn variant(&self, pal_idx: usize) -> &[u8] {
+        &self.variants[pal_idx.min(self.variants.len() - 1)]
+    }
+}
+
+/// Decoded `256x8` seamless horizontal speedline BG strip (`0x322B94` blue, `0x322BA8` orange).
+/// Identical ROM offsets in both `A89J` and `A89E`.
+#[derive(Clone)]
+pub struct SpeedlineStrip {
+    pub width: usize,
+    pub height: usize,
+    pub rgba: Vec<u8>,
+}
+
+impl SpeedlineStrip {
+    pub fn read(rom: &[u8], desc: usize) -> Option<Self> {
+        let t_rel = u32_le(rom, desc)? as usize;
+        let t_len = u32_le(rom, desc + 4)? as usize;
+        let copy = u32_le(rom, desc + 8)? as usize;
+        let p_rel = u32_le(rom, desc + 12)? as usize;
+        let p_len = u32_le(rom, desc + 16)? as usize;
+        if copy != 0x0020_0100 || t_len != 0x400 || p_len < 32 {
+            return None;
+        }
+        let tiles = rom.get(desc.checked_add(t_rel)?..)?.get(..t_len)?;
+        let pal_off = desc.checked_add(12)?.checked_add(p_rel)?;
+        let mut pal = decode_palette(rom, pal_off)?;
+        // BG2 backdrop color 0 is opaque.
+        pal[0] = decode_rgb555(u16_le(rom, pal_off)?, true);
+        let width = 256usize;
+        let height = 8usize;
+        let mut rgba = vec![0u8; width * height * 4];
+        for tile_idx in 0..32usize {
+            let t_off = tile_idx * 32;
+            for y in 0..8 {
+                for x in 0..8 {
+                    let b = tiles[t_off + y * 4 + x / 2];
+                    let ci = usize::from((b >> (4 * (x % 2))) & 15);
+                    let di = (y * width + tile_idx * 8 + x) * 4;
+                    rgba[di..di + 4].copy_from_slice(&pal[ci]);
+                }
+            }
+        }
+        Some(Self {
+            width,
+            height,
+            rgba,
+        })
+    }
+}
+
+/// Complete verified ROM Phase 4 combat VFX & speedline bundle (byte-identical across `A89J` & `A89E`).
+#[derive(Clone)]
+pub struct BattleVfxAssets {
+    /// Blue horizontal speedlines BG strip (`0x322B94`, `256x8`).
+    pub speed_blue: SpeedlineStrip,
+    /// Orange horizontal speedlines BG strip (`0x322BA8`, `256x8`).
+    pub speed_orange: SpeedlineStrip,
+    /// Target lock-on reticle corner, 4+4 colored orbs, and 4 quarter-circle rings (`64x32`).
+    pub reticle_ui: VfxSheet,
+    /// Translucent patterned Barrier/Aura sphere & rings (`80x112`).
+    pub barrier_ring: VfxSheet,
+    /// Expanding smoke/explosion cloud rings in 4 palettes: Gray, Purple, Cyan, Pink (`64x120`).
+    pub smoke_ring: VfxSheet,
+    /// Full-height jagged yellow lightning bolts (`40x64`).
+    pub lightning: VfxSheet,
+    /// Magenta shockwave rings & plasma orb (`96x112`).
+    pub shockwave: VfxSheet,
+    /// Elemental hit-splash & recovery bursts in 4 palettes: Green, Yellow, Blue, Red (`64x128`).
+    pub hit_splash: VfxSheet,
+    /// Crisp 3-frame razor-sharp anime sword slash waves (`112x64`, `0x3C6E70` JP / `0x3B64B8` US).
+    pub sword_slash: VfxSheet,
+    /// Flaming diagonal falling meteors, 4 `32x32` frames (`64x64`).
+    pub meteors: VfxSheet,
+    /// Spinning Yo-Yo sawblades in 3 palettes: Red, Green, Blue (`72x64`).
+    pub yoyo: VfxSheet,
+    /// Animated FireBreath / flame bursts, 4 `32x32` frames (`64x64`).
+    pub fire_burst: VfxSheet,
+    /// Crackling yellow ChargeSpark electric rings (`128x64`).
+    pub chargespark: VfxSheet,
+    /// RockCube (`0..32, 0..32`) and calm stone Guardian statue (`32..56, 0..32`) (`56x56`).
+    pub rockcube_guardian: VfxSheet,
+    /// Shimmering Prism crystal, 4 `32x32` frames (`104x64`).
+    pub prism: VfxSheet,
+    /// Electrified angry counter Guardian, 2 `32x32` frames (`88x64`).
+    pub guardian_angry: VfxSheet,
+    /// Aqua wave & glossy water droplets in 3 palettes (`80x56`).
+    pub aqua_wave: VfxSheet,
+    /// Shot / Buster muzzle blast (`32x16`).
+    pub shot_beam: VfxSheet,
+}
+
+impl BattleVfxAssets {
+    pub fn read(rom: &[u8], region: Region) -> Option<Self> {
+        let d_lo = match region {
+            Region::Japan => 0usize,
+            Region::Us => 0x109b8,
+        };
+        let d_hi = match region {
+            Region::Japan => 0usize,
+            Region::Us => 0x11678,
+        };
+        Some(Self {
+            speed_blue: SpeedlineStrip::read(rom, 0x322b94)?,
+            speed_orange: SpeedlineStrip::read(rom, 0x322ba8)?,
+            reticle_ui: VfxSheet::read(rom, 0x43460c - d_hi)?,
+            barrier_ring: VfxSheet::read(rom, 0x42b6b8 - d_hi)?,
+            smoke_ring: VfxSheet::read(rom, 0x42d7b4 - d_hi)?,
+            lightning: VfxSheet::read(rom, 0x42e748 - d_hi)?,
+            shockwave: VfxSheet::read(rom, 0x42ec7c - d_hi)?,
+            hit_splash: VfxSheet::read(rom, 0x4301b0 - d_hi)?,
+            sword_slash: VfxSheet::read(rom, 0x3c6e70 - d_lo)?,
+            meteors: VfxSheet::read(rom, 0x3d6844 - d_lo)?,
+            yoyo: VfxSheet::read(rom, 0x3d78ac - d_lo)?,
+            fire_burst: VfxSheet::read(rom, 0x3ef550 - d_lo)?,
+            chargespark: VfxSheet::read(rom, 0x3f166c - d_lo)?,
+            rockcube_guardian: VfxSheet::read(rom, 0x3f2854 - d_lo)?,
+            prism: VfxSheet::read(rom, 0x3f3de4 - d_lo)?,
+            guardian_angry: VfxSheet::read(rom, 0x3f4b18 - d_lo)?,
+            aqua_wave: VfxSheet::read(rom, 0x3e1924 - d_lo)?,
+            shot_beam: VfxSheet::read(rom, 0x3c7ccc - d_lo)?,
+        })
+    }
+}
+
 /// Full cached ROM graphics bundle for rendering 240x160 Battle Chip GP frames.
 pub struct GpAssets {
     rom: Vec<u8>,
@@ -962,6 +1150,7 @@ pub struct GpAssets {
     pub banners: [BannerArt; 11],
     pub card_static: CardStatic,
     pub damage_digits: DamageDigitsAssets,
+    pub vfx: BattleVfxAssets,
     pub floors: [StageFloor; 7],
     backgrounds: BTreeMap<u8, Option<BattleBg>>,
     navis: BTreeMap<usize, Option<NaviSprite>>,
@@ -980,6 +1169,7 @@ impl GpAssets {
         let banners = BannerArt::read_all(rom, region)?;
         let card_static = CardStatic::read(rom, region)?;
         let damage_digits = DamageDigitsAssets::read(rom, region)?;
+        let vfx = BattleVfxAssets::read(rom, region)?;
         let floors = [
             StageFloor::read(rom, region, 0)?,
             StageFloor::read(rom, region, 1)?,
@@ -1000,6 +1190,7 @@ impl GpAssets {
             banners,
             card_static,
             damage_digits,
+            vfx,
             floors,
             backgrounds: BTreeMap::new(),
             navis: BTreeMap::new(),

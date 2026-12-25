@@ -3,9 +3,11 @@
 
 use crate::assets::{BannerKind, GpAssets};
 use crate::render::{
-    BannerOverlay, CardFx, CutInOverlay, DamagePopup, DeckSelectionView, FighterView, HpTone,
-    PipState, PopupKind, Portrait, RenderScene,
+    BannerOverlay, CardFx, CutInOverlay, DamagePopup, DeckSelectionView, DefenseVisual,
+    FighterView, HpTone, PipState, PopupKind, Portrait, RenderScene, SpeedlineBg, StageVfx,
+    StageVfxKind, SummonKind,
 };
+use exegp_compat::battle::effects;
 use exegp_compat::{Catalog, Deck, Region};
 use saito_gp_battle::{
     Action, Battle, DecisionReason, Error, Event, Impact, NaviOutcome, Side, SlotOutcome, Socket,
@@ -901,6 +903,44 @@ impl GpSession {
                 }
             }
 
+            // Determine persistent stage defense visual (Barrier/BubbleWrap, Invis, StoneBody, Summon).
+            // During a counterattack (`Action::Defense` or `Countered`), keep Guardian visible & angry
+            // even after the counter consumes the defense slot on contact.
+            let is_counter_firing = self.phase == RunPhase::PlayingStep
+                && match action {
+                    Some(Action::Defense {
+                        side: dside,
+                        impact: Impact::Countered,
+                        ..
+                    }) => other_side(dside) == side,
+                    Some(Action::Defense { side: dside, .. }) => dside == side,
+                    Some(Action::Program(a, Impact::Countered)) => other_side(a.side) == side,
+                    Some(Action::SlotAttack {
+                        side: aside,
+                        impact: Impact::Countered,
+                        ..
+                    })
+                    | Some(Action::Navi {
+                        side: aside,
+                        outcome: NaviOutcome::Countered,
+                    }) => other_side(aside) == side,
+                    _ => false,
+                };
+            let visual_def_chip = if !visible {
+                None
+            } else {
+                shown.active_defense[i].or_else(|| {
+                    if is_counter_firing {
+                        self.current_event.and_then(|e| e.before.active_defense[i])
+                    } else {
+                        None
+                    }
+                })
+            };
+            let defense_visual = visual_def_chip.and_then(|cid| {
+                classify_defense_visual(&self.catalog, cid, is_counter_firing)
+            });
+
             FighterView {
                 navi_id: ids[i],
                 hp,
@@ -913,11 +953,15 @@ impl GpSession {
                 visible,
                 hit_flash,
                 defense_chip: shown.active_defense[i],
+                defense_visual,
                 guard_fly_in: self.guard_fly_ticks[i],
                 paralyzed: shown.paralyzed[i],
                 popups,
             }
         });
+
+        let speedlines = self.active_speedlines(ids);
+        let vfx = self.active_stage_vfx(ids);
 
         let slot_in_flash = match action {
             Some(Action::SlotIn { side, slot, .. }) if self.phase == RunPhase::PlayingStep => {
@@ -1022,11 +1066,13 @@ impl GpSession {
         RenderScene {
             tick: self.tick,
             bg_id: self.bg_id,
+            speedlines,
             stage: shown.stage,
             turn: shown.turn as u8,
             shake_x,
             shake_y,
             fighters,
+            vfx,
             gauges: self.displayed_gauges,
             slot_in_entry,
             slot_in_flash,
@@ -1132,6 +1178,363 @@ impl GpSession {
                 duration: SLOT_IN_CUTIN_TICKS,
             }),
             _ => None,
+        }
+    }
+
+    fn active_speedlines(&self, navi_ids: [u8; 2]) -> Option<SpeedlineBg> {
+        match self.phase {
+            RunPhase::Finished(Stop::KnockedOut(_)) if !self.settled_seek && self.phase_tick < 28 => {
+                Some(SpeedlineBg::Orange)
+            }
+            RunPhase::PlayingStep => {
+                let ev = self.current_event?;
+                match ev.action {
+                    Action::SlotIn {
+                        outcome: SlotOutcome::Insert,
+                        ..
+                    } if self.phase_tick < SLOT_IN_CUTIN_TICKS => Some(SpeedlineBg::Blue),
+                    Action::SlotAttack { chip, impact, .. } => {
+                        if matches!(
+                            impact,
+                            Impact::Paralyzed | Impact::FieldFailed | Impact::BuffFailed
+                        ) {
+                            return None;
+                        }
+                        let eff = self.catalog.get(chip).map_or(0, |c| c.effect_word);
+                        let elem = effects::effective_element(eff);
+                        if effects::is_meteor_effect(eff) || (elem == 1 && !matches!(impact, Impact::Miss)) {
+                            Some(SpeedlineBg::Orange)
+                        } else {
+                            Some(SpeedlineBg::Blue)
+                        }
+                    }
+                    Action::Program(a, impact) => {
+                        let chip = self.catalog.get(a.chip);
+                        let eff = chip.map_or(0, |c| c.effect_word);
+                        let ap = chip.map_or(0, |c| c.ap);
+                        let elem = effects::effective_element(eff);
+                        let is_support_or_setup = matches!(
+                            impact,
+                            Impact::Barrier
+                                | Impact::DefenseSet
+                                | Impact::Recover
+                                | Impact::Buff { .. }
+                                | Impact::Gauge { .. }
+                                | Impact::Field(_)
+                                | Impact::Evasion { .. }
+                                | Impact::Paralyzed
+                                | Impact::FieldFailed
+                                | Impact::BuffFailed
+                        );
+                        if effects::is_meteor_effect(eff) && !is_support_or_setup {
+                            Some(SpeedlineBg::Orange)
+                        } else if ap >= 100 && !is_support_or_setup {
+                            if elem == 1 {
+                                Some(SpeedlineBg::Orange)
+                            } else {
+                                Some(SpeedlineBg::Blue)
+                            }
+                        } else {
+                            None
+                        }
+                    }
+                    Action::Navi { side, outcome } if outcome != NaviOutcome::Paralyzed => {
+                        let eff = self
+                            .catalog
+                            .get(navi_ids[side as usize])
+                            .map_or(0, |c| c.effect_word);
+                        if effects::effective_element(eff) == 1 {
+                            Some(SpeedlineBg::Orange)
+                        } else {
+                            Some(SpeedlineBg::Blue)
+                        }
+                    }
+                    _ => None,
+                }
+            }
+            _ => None,
+        }
+    }
+
+    fn active_stage_vfx(&self, navi_ids: [u8; 2]) -> Vec<StageVfx> {
+        let mut out = Vec::new();
+        match self.phase {
+            RunPhase::Finished(Stop::KnockedOut(loser)) => {
+                if !self.settled_seek && self.phase_tick < 30 {
+                    out.push(StageVfx {
+                        kind: StageVfxKind::KoExplosion,
+                        attacker: other_side(loser),
+                        target: loser,
+                        elapsed: self.phase_tick,
+                        contact: 0,
+                        hits: 1,
+                        element: 0,
+                        connected: true,
+                    });
+                }
+                return out;
+            }
+            RunPhase::PlayingStep => {}
+            _ => return out,
+        }
+
+        let Some(ev) = self.current_event else {
+            return out;
+        };
+        let hits = event_hit_count(ev);
+        let dmg = event_max_damage(ev);
+
+        match ev.action {
+            Action::Program(a, impact) => {
+                self.push_attack_vfx(
+                    &mut out,
+                    a.side,
+                    a.chip,
+                    Some(impact),
+                    ev.before.active_defense[other_side(a.side) as usize],
+                    hits,
+                    dmg > 0,
+                );
+            }
+            Action::SlotAttack {
+                side, chip, impact, ..
+            } => {
+                self.push_attack_vfx(
+                    &mut out,
+                    side,
+                    chip,
+                    Some(impact),
+                    ev.before.active_defense[other_side(side) as usize],
+                    hits,
+                    dmg > 0,
+                );
+            }
+            Action::Defense {
+                side, chip, impact, ..
+            } => {
+                self.push_attack_vfx(
+                    &mut out,
+                    side,
+                    chip,
+                    Some(impact),
+                    ev.before.active_defense[other_side(side) as usize],
+                    hits,
+                    dmg > 0,
+                );
+            }
+            Action::Navi { side, outcome } => {
+                if outcome == NaviOutcome::Paralyzed {
+                    return out;
+                }
+                let navi_id = navi_ids[side as usize];
+                let foe = other_side(side);
+                if outcome == NaviOutcome::Countered {
+                    let def_chip = ev.before.active_defense[foe as usize];
+                    let kind = counter_vfx_kind(def_chip);
+                    out.push(StageVfx {
+                        kind,
+                        attacker: foe,
+                        target: side,
+                        elapsed: self.phase_tick,
+                        contact: self.contact_tick,
+                        hits: 1,
+                        element: if matches!(kind, StageVfxKind::ElecStrike { .. }) { 4 } else { 0 },
+                        connected: dmg > 0,
+                    });
+                } else {
+                    let eff = self.catalog.get(navi_id).map_or(0, |c| c.effect_word);
+                    let elem = effects::effective_element(eff);
+                    let kind = navi_vfx_kind(navi_id, elem);
+                    out.push(StageVfx {
+                        kind,
+                        attacker: side,
+                        target: foe,
+                        elapsed: self.phase_tick,
+                        contact: self.contact_tick,
+                        hits,
+                        element: elem,
+                        connected: outcome == NaviOutcome::Hit,
+                    });
+                    if outcome == NaviOutcome::Absorbed {
+                        out.push(StageVfx {
+                            kind: StageVfxKind::GuardFlash,
+                            attacker: side,
+                            target: foe,
+                            elapsed: self.phase_tick,
+                            contact: self.contact_tick,
+                            hits: 1,
+                            element: elem,
+                            connected: true,
+                        });
+                    }
+                }
+            }
+            _ => {}
+        }
+        out
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn push_attack_vfx(
+        &self,
+        out: &mut Vec<StageVfx>,
+        attacker: Side,
+        chip_id: u8,
+        impact: Option<Impact>,
+        foe_defense: Option<u8>,
+        hits: u32,
+        dealt_damage: bool,
+    ) {
+        if matches!(
+            impact,
+            Some(Impact::Paralyzed | Impact::FieldFailed | Impact::BuffFailed)
+        ) {
+            return;
+        }
+        let foe = other_side(attacker);
+        let eff = self.catalog.get(chip_id).map_or(0, |c| c.effect_word);
+        let elem = effects::effective_element(eff);
+
+        // Self-targeted or opponent-targeted support, buff, recovery, and defense setup visuals.
+        match impact {
+            Some(Impact::Recover) => {
+                out.push(StageVfx {
+                    kind: StageVfxKind::HealAura { is_heal: true },
+                    attacker,
+                    target: attacker,
+                    elapsed: self.phase_tick,
+                    contact: self.contact_tick,
+                    hits: 1,
+                    element: 3,
+                    connected: true,
+                });
+                return;
+            }
+            Some(Impact::BadMed) => {
+                // AntiRecovery / BadMed backfires damage onto the caster rather than healing.
+                out.push(StageVfx {
+                    kind: StageVfxKind::ShockImpact,
+                    attacker: foe,
+                    target: attacker,
+                    elapsed: self.phase_tick,
+                    contact: self.contact_tick,
+                    hits: 1,
+                    element: 3,
+                    connected: dealt_damage,
+                });
+                return;
+            }
+            Some(Impact::Gauge { side, .. } | Impact::Evasion { side, .. }) => {
+                out.push(StageVfx {
+                    kind: if side == attacker {
+                        StageVfxKind::HealAura { is_heal: false }
+                    } else {
+                        StageVfxKind::LockOnReticle
+                    },
+                    attacker,
+                    target: side,
+                    elapsed: self.phase_tick,
+                    contact: self.contact_tick,
+                    hits: 1,
+                    element: elem,
+                    connected: true,
+                });
+                return;
+            }
+            Some(Impact::Buff { .. } | Impact::Field(_)) => {
+                out.push(StageVfx {
+                    kind: StageVfxKind::HealAura { is_heal: false },
+                    attacker,
+                    target: attacker,
+                    elapsed: self.phase_tick,
+                    contact: self.contact_tick,
+                    hits: 1,
+                    element: elem,
+                    connected: true,
+                });
+                return;
+            }
+            Some(Impact::Barrier | Impact::DefenseSet) => {
+                // Invis/Shadow/DropDown/PopUp show the iconic target lock-on reticle on self (`01:18`),
+                // while Barriers/Auras pulse a crisp expanding guard flash.
+                let is_invis = matches!(eff, 0x0280 | 0x0281 | 0x03A4);
+                out.push(StageVfx {
+                    kind: if is_invis {
+                        StageVfxKind::LockOnReticle
+                    } else {
+                        StageVfxKind::GuardFlash
+                    },
+                    attacker,
+                    target: attacker,
+                    elapsed: self.phase_tick,
+                    contact: 6,
+                    hits: 1,
+                    element: elem,
+                    connected: true,
+                });
+                return;
+            }
+            Some(Impact::Deleted { .. } | Impact::Jealousy { .. } | Impact::MindControl) => {
+                out.push(StageVfx {
+                    kind: StageVfxKind::LockOnReticle,
+                    attacker,
+                    target: foe,
+                    elapsed: self.phase_tick,
+                    contact: self.contact_tick,
+                    hits: 1,
+                    element: 0,
+                    connected: true,
+                });
+                return;
+            }
+            Some(Impact::Countered) => {
+                let kind = counter_vfx_kind(foe_defense);
+                out.push(StageVfx {
+                    kind,
+                    attacker: foe,
+                    target: attacker,
+                    elapsed: self.phase_tick,
+                    contact: self.contact_tick,
+                    hits: 1,
+                    element: if matches!(kind, StageVfxKind::ElecStrike { .. }) { 4 } else { 0 },
+                    connected: dealt_damage,
+                });
+                return;
+            }
+            _ => {}
+        }
+
+        let kind = classify_chip_vfx(chip_id, eff, elem);
+        let connected = dealt_damage
+            || matches!(
+                impact,
+                Some(Impact::DefenseHit { .. } | Impact::Wind { blown: true })
+            );
+        out.push(StageVfx {
+            kind,
+            attacker,
+            target: foe,
+            elapsed: self.phase_tick,
+            contact: self.contact_tick,
+            hits,
+            element: elem,
+            connected,
+        });
+
+        if matches!(
+            impact,
+            Some(Impact::Absorbed | Impact::Blocked | Impact::DefenseHit { .. })
+        ) {
+            out.push(StageVfx {
+                kind: StageVfxKind::GuardFlash,
+                attacker,
+                target: foe,
+                elapsed: self.phase_tick,
+                contact: self.contact_tick,
+                hits: 1,
+                element: elem,
+                connected: true,
+            });
         }
     }
 
@@ -1806,6 +2209,139 @@ fn split_hit_damage(total: u16, hits: u32, idx: u32) -> u16 {
     let base = total / h;
     let rem = total % h;
     if idx + 1 == hits { base + rem } else { base }
+}
+
+fn classify_defense_visual(
+    catalog: &Catalog,
+    chip_id: u8,
+    counter_firing: bool,
+) -> Option<DefenseVisual> {
+    let eff = catalog.get(chip_id).map_or(0, |c| c.effect_word);
+    match chip_id {
+        // BubbleWrap (large translucent cyan sphere with glossy highlight)
+        146 => Some(DefenseVisual::Barrier {
+            tint: [120, 216, 255, 255],
+            is_bubble: true,
+        }),
+        // Invisible / DropDown / PopUp / Shadow ghosting
+        135..=139 | 141..=143 => Some(DefenseVisual::Invisible),
+        // StoneBody metallic gray
+        140 => Some(DefenseVisual::StoneBody),
+        // Guardian / Ojizousan statue (calm stone at rest, electrified dark angry when countering!)
+        131 => Some(DefenseVisual::Summon(SummonKind::Guardian {
+            angry: counter_firing,
+        })),
+        // RockCube stone block
+        129 => Some(DefenseVisual::Summon(SummonKind::RockCube)),
+        // Prism shimmering crystal
+        130 => Some(DefenseVisual::Summon(SummonKind::Prism)),
+        // TimeBomb1..3
+        95..=97 => Some(DefenseVisual::Summon(SummonKind::TimeBomb)),
+        // Barriers & Elemental/Life Auras
+        145 | 147..=154 => {
+            let tint = match chip_id {
+                147 | 150 => [96, 236, 128, 255],  // LeafShld / WoodAura
+                148 => [96, 192, 255, 255],        // AquaAura
+                149 => [255, 124, 64, 255],        // FireAura
+                151 => [255, 232, 80, 255],        // ElecAura
+                152..=154 => [255, 240, 168, 255], // LifeAura1..3
+                _ => [112, 216, 255, 255],         // Barrier
+            };
+            Some(DefenseVisual::Barrier {
+                tint,
+                is_bubble: false,
+            })
+        }
+        // Elemental balloons, Remobit, Sparker, Sensors, Anubis, BlkBomb, FireRatn
+        58 | 102..=109 | 134 | 174 | 176 => Some(DefenseVisual::Summon(
+            SummonKind::ElementalOrb(effects::effective_element(eff)),
+        )),
+        // Passive/trap defenses (Guard, AntiSwrd, AntiFire, UnderSht, AirShoes) only show GUARD badge
+        _ => None,
+    }
+}
+
+fn counter_vfx_kind(def_chip: Option<u8>) -> StageVfxKind {
+    match def_chip {
+        Some(131 | 157 | 104..=106 | 174) => StageVfxKind::ElecStrike { lightning: true },
+        Some(58 | 156 | 176) => StageVfxKind::FireBreath,
+        Some(158) => StageVfxKind::AquaWave,
+        Some(39 | 160 | 141..=143) => StageVfxKind::SwordSlash { pal_idx: 3 },
+        _ => StageVfxKind::ShockImpact,
+    }
+}
+
+fn classify_chip_vfx(chip_id: u8, eff: u16, elem: u8) -> StageVfxKind {
+    if effects::is_meteor_effect(eff) {
+        return StageVfxKind::Meteors;
+    }
+    if effects::is_sword_effect(eff) || matches!(chip_id, 23..=39 | 160 | 175 | 177..=179) {
+        let pal_idx = match elem {
+            1 | 5 => 5, // Orange FireSwrd / FireBlde
+            2 => 4,     // Blue AquaSwrd / AquaBlde
+            3 => 8,     // Green GaiaSwrd
+            4 => 2,     // Yellow ElecSwrd / ElecBlde
+            _ => match chip_id {
+                32 => 3, // Pink StepSwrd
+                37 => 1, // Purple Muramasa
+                _ => 0,  // Classic Cyan Sword / HeroSwrd
+            },
+        };
+        return StageVfxKind::SwordSlash { pal_idx };
+    }
+    match chip_id {
+        // Yo-Yo1..3 spinning sawblades (`0x3D78AC`: Red, Green, Blue palettes)
+        75..=77 => {
+            let pal_idx = usize::from(chip_id - 75) % 3;
+            StageVfxKind::YoYoBlade { pal_idx }
+        }
+        // Guardian / AntiElec / Remobit / Sparker / ZapRing / Satelit / MagBomb / ElecBall
+        63..=68 | 72..=74 | 104..=106 | 108 | 131 | 157 | 174 => StageVfxKind::ElecStrike {
+            lightning: matches!(chip_id, 104..=106 | 131 | 157 | 174),
+        },
+        // HeatShot..Sprd / FireRatn / Blower / Burner / HeatBall / LavaDrag / AntiFire / BgRedWav / BlkBomb
+        12..=15 | 58 | 61..=62 | 109 | 111 | 156 | 172 | 176 => StageVfxKind::FireBreath,
+        // Bubbler..Sprd / ColdPnch / Clouds / AquaBall / Geyser / AntiWatr / FreezBom
+        8..=11 | 47 | 98..=100 | 107 | 110 | 158 | 173 => StageVfxKind::AquaWave,
+        // TreeBom1..3 / Twister / Spice1..3 / OldWood
+        20..=22 | 60 | 69..=71 | 113 => StageVfxKind::WoodBurst,
+        // Bombs, Shockwaves, Quakes, Punches, Wrecker, Hammers, Tornado, Whirlpl/Blckhole, TimeBomb, Mine, Poltrgst
+        16..=19 | 40..=46 | 48..=50 | 59 | 81..=82 | 84..=86 | 89..=90 | 95..=97 | 101 | 181 => {
+            StageVfxKind::ShockImpact
+        }
+        _ => match elem {
+            1 | 5 => StageVfxKind::FireBreath,
+            2 => StageVfxKind::AquaWave,
+            3 => StageVfxKind::WoodBurst,
+            4 => StageVfxKind::ElecStrike { lightning: false },
+            _ => StageVfxKind::ShotBolt,
+        },
+    }
+}
+
+fn navi_vfx_kind(navi_id: u8, elem: u8) -> StageVfxKind {
+    match navi_id {
+        // ProtoMan, QuickMan, ShadowMan, BeastMan -> SwordSlash
+        203 | 215 | 219 | 229 => StageVfxKind::SwordSlash { pal_idx: 0 },
+        // ElecMan, ThunderMan, MagnetMan, FlashMan, ElecTeam -> Lightning; Ring, ToadMan, Navi-E -> ElecStrike
+        210 | 216 | 221 | 228 | 236 => StageVfxKind::ElecStrike { lightning: true },
+        205 | 224 | 247 => StageVfxKind::ElecStrike { lightning: false },
+        // TurboMan, FireMan, HeatMan, MagicMan, FlameMan, HeatGuts, Navi-F -> FireBreath
+        204 | 209 | 225 | 227 | 231 | 235 | 244 => StageVfxKind::FireBreath,
+        // IceMan, SharkMan, FreezeMan, AquaCust, Navi-A -> AquaWave
+        208 | 218 | 222 | 238 | 245 => StageVfxKind::AquaWave,
+        // WoodMan, SnakeMan, PlantMan, WoodShld, Navi-W -> WoodBurst
+        211 | 223 | 230 | 237 | 246 => StageVfxKind::WoodBurst,
+        // GutsMan, BassGS, Bass, KnightMan, MetalMan, KingMan -> ShockImpact
+        202 | 206 | 207 | 220 | 232 | 233 => StageVfxKind::ShockImpact,
+        _ => match elem {
+            1 | 5 => StageVfxKind::FireBreath,
+            2 => StageVfxKind::AquaWave,
+            3 => StageVfxKind::WoodBurst,
+            4 => StageVfxKind::ElecStrike { lightning: false },
+            _ => StageVfxKind::ShotBolt,
+        },
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
