@@ -1448,6 +1448,45 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "local GP ROM"]
+    fn non_megaman_sockets_preview_manual_simultaneous_entry_and_decision() {
+        let rom = fs::read(env::var_os("SAITO_EXEGP_ROM").unwrap()).unwrap();
+        let cat = Catalog::read(&rom).unwrap();
+        let ice = Deck::default()
+            .replacing(&cat, 0, 208)
+            .unwrap()
+            .replacing(&cat, exegp_compat::R, 16)
+            .unwrap()
+            .replacing(&cat, exegp_compat::L, 1)
+            .unwrap();
+        let session = Session::new(cat, Draft::untitled(), ice, &rom);
+        let mut setup = Setup::default();
+        let auto = setup.view(&session).unwrap();
+        assert!(auto.has_sockets && !auto.manual);
+        assert_eq!(auto.stop, "第 10 回合结束，判定我方获胜");
+        let last = auto.frames.row_data(auto.frames.row_count() - 1).unwrap();
+        assert_eq!((last.left.hp, last.right.hp), (10, 20));
+        assert_eq!(last.detail, "芯片被击破  我方 0 / 对手 1");
+        let press_step = (0..auto.frames.row_count())
+            .find(|&i| {
+                auto.frames.row_data(i).unwrap().gauge == "Slot-In    我方 70    /    对手 70"
+            })
+            .unwrap();
+        assert!(auto.frames.row_data(press_step).unwrap().can_l);
+        let manual = setup
+            .configure(&session, PreviewOp::PressL, &press_step.to_string())
+            .unwrap();
+        assert!(manual.manual);
+        assert_eq!(manual.stop, "KO  ·  对手 HP 归零");
+        let ko = manual
+            .frames
+            .row_data(manual.frames.row_count() - 1)
+            .unwrap();
+        assert_eq!((ko.left.hp, ko.right.hp), (70, 0));
+        assert_eq!(ko.word, "A928");
+    }
+
+    #[test]
     #[ignore = "local A89J"]
     fn manual_slot_rebuilds_the_suffix_and_can_be_cleared() {
         let rom = fs::read(env::var_os("SAITO_EXEGP_ROM").unwrap()).unwrap();

@@ -1,7 +1,7 @@
 # Battle Chip GP simulation
 
 `saito-gp-battle` simulates Japanese A89J program battles and the measured
-round 13–38 turn transitions. The host supplies an [immutable catalog and two physical decks](../exegp-compat/README.md).
+round 13–39 turn transitions. The host supplies an [immutable catalog and two physical decks](../exegp-compat/README.md).
 The library runs entirely in Rust and performs no file I/O. It has no window,
 emulator, SRAM or Saito profile dependency.
 
@@ -27,17 +27,14 @@ zero HP change. Unverified program attempts stop before drawing and return an er
 
 The editor and custom CLI use `Battle::preview`. On field 0, the eight
 verified Navis (200, 201, 203, 208–211 and 239) can fight in all 64
-ordered pairs, including mirrors. Leave both R/L sockets empty on both
-sides. Both grids may be [completely empty](https://github.com/masuexe/rockmanexe-reverse/blob/8722326/docs/exegp/notes/round36-empty-grids.md).
+ordered pairs, including mirrors. Both grids may be [completely empty](https://github.com/masuexe/rockmanexe-reverse/blob/8722326/docs/exegp/notes/round36-empty-grids.md),
+and either side may equip supported neutral single-hit attacks in R/L
+alongside ordinary neutral attacks, swords (36–38) and Barrier (145).
+MegaMan mirrors without swords or Barrier can also use elemental
+single-hit attacks (IDs 1–32, 40–45, 48, 55–57, 66–68, 85, 98–100) in
+ordinary slots and R/L sockets.
 At `E2EA` an empty MegaMan mirror reaches turn ten at 50 HP each.
 The left side fires first and wins by KO at step 37 (word `CF83`).
-
-Slots 1–9 also accept supported neutral single-hit attacks. MegaMan
-mirrors without swords or Barrier can use the full single-hit list
-(IDs 1–32, 40–45, 48, 55–57, 66–68, 85, 98–100). Either side can
-use these chips in R/L even when [both ordinary grids are empty](https://github.com/masuexe/rockmanexe-reverse/blob/09a379d/docs/exegp/notes/round37-sockets.md).
-In that case all occupied sockets must contain supported single-hit
-attacks. Other socket layouts and restrictions are described below.
 
 For a MegaMan mirror with only R = 16 and L = 1 on both sides, use
 `E2EA`. After step 22 both Navis have 200 HP and both gauges read 60.
@@ -508,6 +505,14 @@ chained second sockets right after player or opponent inserted attacks,
 follow-ups after a simultaneous pair finishes, opponent short entries,
 program grids and the turn-two shield probe.
 
+The [R39 openings](tests/fixtures/exegp-r39.json) generalize [neutral R/L
+Slot-In across all eight verified Navis](https://github.com/masuexe/rockmanexe-reverse/blob/6e96776/docs/exegp/notes/round39-all-navi-sockets.md)
+(65 battles, 2,580 records, 35 KOs and 30 turn-ten decisions). They cover
+all 7 non-MegaMan mirrors (automatic, simultaneous and post-selection
+presses), 26 cross-Navi pairings in both orientations, Barrier and sword
+(36–38) interactions with inserted attacks, and socket HP cleanup on
+`Action::Restore` after a separate Barrier expiry.
+
 For a full comparison on Linux, set `SAITO_EXEGP_ROM` to the original
 Japanese A89J image and `SAITO_EXEGP_TEST_SAVE` to the disposable R17 test
 save. The [R20 recorder](https://github.com/masuexe/rockmanexe-reverse/blob/0fe2553/scripts/exegp_round20_navis.py)
@@ -535,6 +540,7 @@ python3 tools/exegp_compare.py --cases crates/saito-gp-battle/tests/fixtures/exe
 python3 tools/exegp_compare.py --cases crates/saito-gp-battle/tests/fixtures/exegp-r36.json --out target/r36.json
 python3 tools/exegp_compare.py --cases crates/saito-gp-battle/tests/fixtures/exegp-r37.json --out target/r37.json
 python3 tools/exegp_compare.py --cases crates/saito-gp-battle/tests/fixtures/exegp-r38.json --out target/r38.json
+python3 tools/exegp_compare.py --cases crates/saito-gp-battle/tests/fixtures/exegp-r39.json --out target/r39.json
 ```
 
 Each opening lists a Navi and nine ordinary slots per side. Append R and L

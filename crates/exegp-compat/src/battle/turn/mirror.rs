@@ -88,26 +88,13 @@ pub(super) fn navi_target(card: &Chip) -> Option<Program> {
     }
 }
 
-// R18 and R19 use these exact socket records, even on a short entry.
-fn measured_sockets(catalog: &Catalog, slots: &[u8]) -> bool {
-    matches!(slots, [0 | 16, 0 | 1])
-        && slots.iter().all(|&id| {
-            id == 0
-                || catalog.get(id).is_some_and(|chip| {
-                    chip.program().is_some()
-                        && matches!((chip.id, chip.hp, chip.sp), (16, 120, 40) | (1, 60, 150))
-                })
-        })
-}
-
 impl Turn {
-    /// Ordinary matchups are symmetric. Socket probes are directional.
+    /// All eight verified Navis can face each other on field 0 with optional R/L sockets.
     pub fn neutral_preview(
         catalog: &Catalog,
         decks: [Deck; 2],
         seed: u16,
     ) -> Result<Option<Self>, Error> {
-        // All eight verified Navis can face each other, even with both grids empty.
         let ids = decks.map(|deck| deck.slots()[0]);
         if ids
             .iter()
@@ -121,17 +108,6 @@ impl Turn {
             .iter()
             .any(|deck| deck.slots()[1..R].iter().any(|id| matches!(id, 36..=38)));
         let unrestricted = ids == [200; 2] && !barrier && !sword;
-        let mixed = !barrier && !sword && left[0] == 200 && matches!(right[0], 210 | 239);
-        let opponent_slots = mixed && left[R..] == [0, 0] && measured_sockets(catalog, &right[R..]);
-        let player_slots = mixed
-            && left[R..] == [16, 1]
-            && right[R..] == [0, 0]
-            && measured_sockets(catalog, &left[R..]);
-        // R19 isolates Cannon against a single Barrier. Do not infer other
-        // layouts, targets or simultaneous entries from this experiment.
-        let shield_probe = *left == [200, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]
-            && *right == [200, 145, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
-            && measured_sockets(catalog, &left[R..]);
         let mut has_program = false;
         for deck in &decks {
             for &id in &deck.slots()[1..R] {
@@ -164,27 +140,27 @@ impl Turn {
                 }
             }
         }
-        // R37 covers empty MegaMan grids with single-hit sockets. With programs,
-        // preserve the existing stop at the first unsupported insertion.
-        if unrestricted && !has_program {
+        // Preserve the existing stop at the first unsupported insertion for
+        // MegaMan mirrors with ordinary programs. Everywhere else, require
+        // verified single-hit sockets up front.
+        if !(unrestricted && has_program) {
             for &id in left[R..].iter().chain(&right[R..]) {
                 if id != 0
-                    && !catalog
-                        .get(id)
-                        .is_some_and(|chip| chip.hp > 0 && chip.sp > 0 && supported_attack(chip))
+                    && !catalog.get(id).is_some_and(|chip| {
+                        chip.hp > 0
+                            && chip.sp > 0
+                            && supported_attack(chip)
+                            && (unrestricted || chip.element == 0)
+                    })
                 {
                     return Ok(None);
                 }
             }
         }
-        let manual = unrestricted || player_slots || shield_probe;
-        if !manual && !opponent_slots && decks.iter().any(|deck| deck.slots()[R..] != [0, 0]) {
-            return Ok(None);
-        }
         let mut turn = Self::for_stage(catalog, decks, seed, 0)?;
         turn.mirror = true;
         // Only custom decks may branch away from the captured KO routes.
-        turn.manual_slots = manual;
+        turn.manual_slots = true;
         Ok(Some(turn))
     }
 
@@ -249,14 +225,21 @@ impl Turn {
                 .is_some_and(|slots| slots[slot as usize].id != 0)
     }
 
-    // Each registered socket loses HP at the following turn's settlement.
+    // Each registered socket loses HP during the following turn's restore
+    // (RestoreTurnRecords, 0x0802D32C), after any separate field/barrier expiry.
     // A short entry locks it too, but only an actual attack spends SP.
-    pub(super) fn clear_registered_sockets(&mut self) -> Result<(), TurnError> {
+    pub fn clear_registered_sockets(&mut self) -> Result<(), TurnError> {
+        if self.settlement != Settlement::Field {
+            return Err(TurnError::Unexpected(self.status()));
+        }
         for side in [Side::Left, Side::Right] {
             for (i, registered) in self.registered_on[side as usize].into_iter().enumerate() {
-                if registered == Some(self.number() - 1) {
+                let slot = R + i;
+                if registered.is_some_and(|turn| turn < self.number())
+                    && self.chip_hp(side, slot).unwrap_or(0) > 0
+                {
                     self.battle
-                        .apply(0, Input::ObserveChip(side, R + i, 0))
+                        .apply(0, Input::ObserveChip(side, slot, 0))
                         .map_err(TurnError::Battle)?;
                 }
             }
@@ -368,6 +351,7 @@ impl Turn {
         }) else {
             return Err(TurnError::Unexpected(self.status()));
         };
+        self.clear_registered_sockets()?;
         // All eleven chip records count, including cleared R/L sockets and
         // chips outside the final selected path. Empty slots never count.
         let destroyed = [Side::Left, Side::Right].map(|side| {
