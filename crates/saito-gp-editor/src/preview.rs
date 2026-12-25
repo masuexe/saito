@@ -482,8 +482,19 @@ mod tests {
         assert_eq!((grid.size().width, grid.size().height), (256, 128));
         let mut setup = Setup::default();
         let empty = setup.view(&session).unwrap();
-        assert_eq!(empty.frames.row_count(), 1);
-        assert!(empty.stop.contains("没有可行动"));
+        assert_eq!(empty.frames.row_count(), 38);
+        assert_eq!(empty.stop, "KO  ·  对手 HP 归零");
+        let end = empty.frames.row_data(37).unwrap();
+        assert_eq!((end.turn, end.left.hp, end.right.hp), (10, 50, 0));
+        assert_eq!(end.word, "CF83");
+        let other_field = Setup {
+            stage: 1,
+            ..Setup::default()
+        }
+        .view(&session)
+        .unwrap();
+        assert_eq!(other_field.frames.row_count(), 1);
+        assert!(other_field.stop.contains("没有可行动"));
         let mirror = empty.frames.row_data(0).unwrap();
         assert_eq!(mirror.left.poses.row_data(0).unwrap().size().width, 96);
         assert_eq!(mirror.right.poses.row_data(0).unwrap().size().width, 96);

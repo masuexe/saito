@@ -27,6 +27,7 @@ fn catalog_with_cannon(right_hp: u16, cannon_ap: u16) -> Catalog {
     for (id, hp, sp, ap, effect, accuracy, defense) in [
         (200, 500, 30, 50, 0x10, 97, 89),
         (201, 400, 20, 50, 0x08, 79, 95),
+        (202, 500, 30, 50, 0x10, 97, 89), // Same stats as 200, unverified ID.
         (203, 550, 40, 60, 0x35, 88, 93),
         (239, right_hp, 50, 30, 0, 70, 75),
         (1, 60, 150, cannon_ap, 0, 85, 0),
@@ -809,13 +810,77 @@ fn custom_previews_select_the_same_l_as_the_ko_samples() {
 }
 
 #[test]
+fn empty_grids_play_to_completion_for_all_eight_navis_on_field_zero() {
+    let cat = catalog(500);
+    let ids = [200, 201, 203, 208, 209, 210, 211, 239];
+    for left in ids {
+        for right in ids {
+            let decks = [left, right].map(|id| Deck::default().replacing(&cat, 0, id).unwrap());
+            let mut battle = Battle::preview(&cat, decks, 0xe2ea, 0).unwrap();
+            let mut events = 0;
+            loop {
+                match battle.advance() {
+                    Ok(event) => {
+                        events += 1;
+                        assert!(events < 40);
+                        assert!(matches!(
+                            event.action,
+                            Action::Navi { .. }
+                                | Action::Restore
+                                | Action::Selection
+                                | Action::Decision(_)
+                        ));
+                    }
+                    Err(Stop::KnockedOut(_) | Stop::Decided(_)) => break,
+                    Err(err) => panic!("{left} vs {right}: {err:?}"),
+                }
+            }
+            assert_eq!(
+                Battle::preview(&cat, decks, 0xe2ea, 1)
+                    .unwrap()
+                    .state()
+                    .gauges,
+                None
+            );
+        }
+    }
+}
+
+#[test]
+fn empty_megaman_mirror_breaks_the_tie_again_before_the_turn_ten_ko() {
+    let cat = catalog(500);
+    // Same opener, opposite final initiative. The last hit preempts a decision.
+    for (seed, defeated, hp, word) in [
+        (0x0002, Side::Right, [50, 0], 0x5760),
+        (0x0007, Side::Left, [0, 50], 0xbb89),
+    ] {
+        let mut battle = Battle::preview(&cat, [Deck::default(); 2], seed, 0).unwrap();
+        let first = battle.advance().unwrap();
+        assert_eq!(first.after.health.navis, [500, 450]);
+        let last = advance_events(&mut battle, 36);
+        assert_eq!(last.before.health.navis, [50, 50]);
+        assert_eq!(last.after.turn, 10);
+        assert_eq!(last.after.health.navis, hp);
+        assert_eq!(last.after.word, Some(word));
+        assert_eq!(battle.advance(), Err(Stop::KnockedOut(defeated)));
+    }
+}
+
+#[test]
 fn mirror_preview_keeps_unsupported_decks_on_program_trials() {
     let cat = catalog(500);
     let plain = Deck::default();
     let cannon = plain.replacing(&cat, 1, 1).unwrap();
     let other = cannon.replacing(&cat, 0, 239).unwrap();
     for (left, right, field) in [
-        (plain, plain, 0),
+        (plain, plain, 1),
+        (
+            plain,
+            plain.replacing(&cat, exegp_compat::R, 16).unwrap(),
+            0,
+        ),
+        (plain.replacing(&cat, exegp_compat::L, 1).unwrap(), plain, 0),
+        (plain, plain.replacing(&cat, 0, 202).unwrap(), 0),
         (cannon, cannon, 1),
         (other, other.replacing(&cat, 0, 208).unwrap(), 1),
         (other, other.replacing(&cat, exegp_compat::L, 1).unwrap(), 0),
@@ -3188,6 +3253,11 @@ fn r35_blues_against_elemental_navis_reaches_ko_or_a_decision() {
 }
 
 #[test]
+fn r36_empty_grids_reach_ko_or_a_decision() {
+    check_special_openings(include_str!("fixtures/exegp-r36.json"), (127, 3892, 7));
+}
+
+#[test]
 fn r22_sword_and_blues_previews_cover_both_grids() {
     let cat = catalog(500);
     let cases: Vec<serde_json::Value> =
@@ -3333,7 +3403,10 @@ fn special_previews_reject_unmeasured_combinations() {
         let opponent = rock
             .replacing(&cat, 0, if id == 208 { 209 } else { 208 })
             .unwrap();
-        reject_pair(elemental, opponent);
+        reject_pair(
+            elemental,
+            opponent.replacing(&cat, exegp_compat::L, 1).unwrap(),
+        );
         for rival in [roll, blues, other] {
             reject_pair(
                 elemental,
