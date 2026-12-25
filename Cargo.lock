@@ -6143,6 +6143,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "saito-gp-render"
+version = "0.1.0"
+dependencies = [
+ "exegp-compat",
+ "m4a",
+ "png 0.17.16",
+ "saito-audio",
+ "saito-gp-battle",
+ "slint",
+ "swash",
+ "wuff",
+]
+
+[[package]]
 name = "saito-guard"
 version = "0.28.0"
 dependencies = [

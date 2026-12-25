@@ -1,0 +1,664 @@
+//! Authentic ROM graphics extraction for Battle Chip GP (`A89J` and `A89E`).
+//!
+//! Decodes all 6 GBA battle layers directly from cartridge bytes:
+//! - BG2: All 57 scrolling animated battle backgrounds (`BattleBgDescriptors`)
+//! - BG1: All 7 battle stage floor strips (`0..=6`, 240x32)
+//! - OBJ: All 40 Navi OBJ sprite sheets (serving all 49 Navis `200..=248`), unclipped
+//! - Top HUD: HP boxes (white/blue/red digits), `PROGRAM` pips, `TURN` plate (`0x30D800`)
+//! - Dialogue box: 9-slice cream frame, blinking prompt arrow, Mr. Prog 40x48 portrait,
+//!   and 64x56 chip/Navi card artwork
+//! - Bottom Slot-In gauge bar: sub-pixel red fill, `0%..100%` digits, green `>>>>` arrows,
+//!   and `R/L` Slot-In entry banner tiles.
+
+use exegp_compat::Region;
+use std::collections::BTreeMap;
+
+pub type Rgba = [u8; 4];
+pub type Palette16 = [Rgba; 16];
+
+/// GBA 4bpp 8x8 tile (32 bytes, low nibble = left pixel).
+pub type Tile4 = [u8; 32];
+
+fn u16_le(bytes: &[u8], off: usize) -> Option<u16> {
+    let chunk = bytes.get(off..off + 2)?;
+    Some(u16::from_le_bytes([chunk[0], chunk[1]]))
+}
+
+fn u32_le(bytes: &[u8], off: usize) -> Option<u32> {
+    let chunk = bytes.get(off..off + 4)?;
+    Some(u32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]))
+}
+
+fn rom_ptr(bytes: &[u8], off: usize) -> Option<usize> {
+    let addr = u32_le(bytes, off)? as usize;
+    let rel = addr.checked_sub(0x0800_0000)?;
+    (rel < bytes.len()).then_some(rel)
+}
+
+fn rel_ptr(bytes: &[u8], slot: usize) -> Option<usize> {
+    let delta = u32_le(bytes, slot)? as usize;
+    let target = slot.checked_add(delta)?;
+    (target < bytes.len()).then_some(target)
+}
+
+pub fn decode_rgb555(value: u16, opaque: bool) -> Rgba {
+    let ch = |v: u16| -> u8 {
+        let c = (v & 31) as u8;
+        (c << 3) | (c >> 2)
+    };
+    [
+        ch(value),
+        ch(value >> 5),
+        ch(value >> 10),
+        if opaque { 255 } else { 0 },
+    ]
+}
+
+pub fn decode_palette(bytes: &[u8], off: usize) -> Option<Palette16> {
+    let raw = bytes.get(off..off + 32)?;
+    let mut pal = [[0u8; 4]; 16];
+    for (i, slot) in pal.iter_mut().enumerate() {
+        let v = u16::from_le_bytes([raw[i * 2], raw[i * 2 + 1]]);
+        *slot = decode_rgb555(v, i != 0);
+    }
+    Some(pal)
+}
+
+fn read_tile(bytes: &[u8], off: usize) -> Option<Tile4> {
+    let slice = bytes.get(off..off + 32)?;
+    let mut tile = [0u8; 32];
+    tile.copy_from_slice(slice);
+    Some(tile)
+}
+
+fn read_tiles(bytes: &[u8], off: usize, count: usize) -> Option<Vec<Tile4>> {
+    let raw = bytes.get(off..off.checked_add(count.checked_mul(32)?)?)?;
+    let mut out = Vec::with_capacity(count);
+    for &chunk in raw.as_chunks::<32>().0 {
+        out.push(chunk);
+    }
+    Some(out)
+}
+
+/// Top battle HUD (`0x30D800` in both A89J and A89E, 96 tiles + `BG_PAL[7]`).
+#[derive(Clone)]
+pub struct TopHudAssets {
+    pub tiles: Vec<Tile4>,
+    pub palette: Palette16,
+}
+
+impl TopHudAssets {
+    pub fn read(rom: &[u8], region: Region) -> Option<Self> {
+        let pal_off = match region {
+            Region::Japan => 0x6b268,
+            Region::Us => 0x6b560,
+        };
+        Some(Self {
+            tiles: read_tiles(rom, 0x30d800, 96)?,
+            palette: decode_palette(rom, pal_off)?,
+        })
+    }
+}
+
+/// Bottom dialogue box 9-slice border (with authentic side tabs), 2x2 animated
+/// green prompt arrow, and Mr. Prog 40x48 portrait.
+#[derive(Clone)]
+pub struct DialogAssets {
+    pub tl: Tile4,
+    pub top: Tile4,
+    pub tr: Tile4,
+    pub left: Tile4,
+    pub right: Tile4,
+    /// Authentic GBA side-tab border tiles for rows 15, 16, 17 (`0x05E..0x063`).
+    pub left_tabs: [Tile4; 3],
+    pub right_tabs: [Tile4; 3],
+    pub bl: Tile4,
+    pub bot: Tile4,
+    pub br: Tile4,
+    /// 2x2 green downward prompt arrow frames A & B (`cols 28..29, rows 17..18`).
+    pub arrow_a: [Tile4; 4],
+    pub arrow_b: [Tile4; 4],
+    pub box_pal: Palette16,
+    /// Authentic 40x48 Mr. Prog portrait (28 tiles; bottom-right 2 cells reuse tile 4).
+    pub prog_tiles: Vec<Tile4>,
+    pub prog_pal: Palette16,
+}
+
+impl DialogAssets {
+    pub fn read(rom: &[u8], region: Region) -> Option<Self> {
+        let (box_pal_off, prog_tiles_off, prog_pal_off) = match region {
+            Region::Japan => (0x5c664, 0x3b8104, 0x7d558),
+            Region::Us => (0x5c95c, 0x3a7b24, 0x7e168),
+        };
+        Some(Self {
+            tl: read_tile(rom, 0x30c8c0)?,
+            top: read_tile(rom, 0x30c8e0)?,
+            tr: read_tile(rom, 0x30c900)?,
+            left: read_tile(rom, 0x30c2a0)?,
+            right: read_tile(rom, 0x30c2e0)?,
+            left_tabs: [
+                read_tile(rom, 0x30c300)?,
+                read_tile(rom, 0x30c340)?,
+                read_tile(rom, 0x30c380)?,
+            ],
+            right_tabs: [
+                read_tile(rom, 0x30c320)?,
+                read_tile(rom, 0x30c360)?,
+                read_tile(rom, 0x30c3a0)?,
+            ],
+            bl: read_tile(rom, 0x30ca40)?,
+            bot: read_tile(rom, 0x30c440)?,
+            br: read_tile(rom, 0x30ca80)?,
+            arrow_a: [
+                read_tile(rom, 0x30e720)?,
+                read_tile(rom, 0x30e740)?,
+                read_tile(rom, 0x30e760)?,
+                read_tile(rom, 0x30e780)?,
+            ],
+            arrow_b: [
+                read_tile(rom, 0x30e7a0)?,
+                read_tile(rom, 0x30e7c0)?,
+                read_tile(rom, 0x30e7e0)?,
+                read_tile(rom, 0x30e800)?,
+            ],
+            box_pal: decode_palette(rom, box_pal_off)?,
+            prog_tiles: read_tiles(rom, prog_tiles_off, 28)?,
+            prog_pal: decode_palette(rom, prog_pal_off)?,
+        })
+    }
+}
+
+/// Bottom Slot-In gauge bar (`row 19`, `y = 152..160`).
+#[derive(Clone)]
+pub struct GaugeAssets {
+    pub empty_bar: Tile4,
+    pub bar_right_cap: Tile4,
+    pub pct_sign: Tile4,
+    pub pct_bracket: Tile4,
+    pub outer_cap: Tile4,
+    pub arrows_a: [Tile4; 4],
+    pub arrows_b: [Tile4; 4],
+    /// Sub-pixel bar fill tiles for 1..=8 px filled.
+    pub fill: [Tile4; 8],
+    /// Orange-white gauge digits `0..=9` plus `]1` for `100%`.
+    pub digits: [Tile4; 10],
+    pub hundred_one: Tile4,
+    /// `BG_PAL[3]` (red bar + orange digits), `BG_PAL[4]` (yellow), `BG_PAL[5]` (green arrows/caps).
+    pub pal_red: Palette16,
+    pub pal_yellow: Palette16,
+    pub pal_green: Palette16,
+}
+
+impl GaugeAssets {
+    pub fn read(rom: &[u8], region: Region) -> Option<Self> {
+        let (bar_base, tail_base, pal_base) = match region {
+            Region::Japan => (0x31d0c0, 0x31d380, 0x81228),
+            Region::Us => (0x31cf40, 0x31d180, 0x81e38),
+        };
+        let mut arrows_a = [[0u8; 32]; 4];
+        let mut arrows_b = [[0u8; 32]; 4];
+        for i in 0..4 {
+            arrows_a[i] = read_tile(rom, tail_base + (2 + i) * 32)?;
+            arrows_b[i] = read_tile(rom, tail_base + (6 + i) * 32)?;
+        }
+        let mut fill = [[0u8; 32]; 8];
+        for (i, slot) in fill.iter_mut().enumerate() {
+            *slot = read_tile(rom, tail_base + (10 + i) * 32)?;
+        }
+        let mut digits = [[0u8; 32]; 10];
+        for (i, slot) in digits.iter_mut().enumerate() {
+            *slot = read_tile(rom, tail_base + (18 + i) * 32)?;
+        }
+        Some(Self {
+            empty_bar: read_tile(rom, bar_base)?,
+            bar_right_cap: read_tile(rom, bar_base + 32)?,
+            pct_sign: read_tile(rom, bar_base + 3 * 32)?,
+            pct_bracket: read_tile(rom, tail_base)?,
+            outer_cap: read_tile(rom, tail_base + 32)?,
+            arrows_a,
+            arrows_b,
+            fill,
+            digits,
+            hundred_one: read_tile(rom, tail_base + 28 * 32)?,
+            pal_red: decode_palette(rom, pal_base)?,
+            pal_yellow: decode_palette(rom, pal_base + 32)?,
+            pal_green: decode_palette(rom, pal_base + 64)?,
+        })
+    }
+}
+
+/// One decoded 240x32 battle stage floor strip (fields `0..=6`).
+#[derive(Clone)]
+pub struct StageFloor {
+    pub rgba: Vec<u8>,
+}
+
+impl StageFloor {
+    pub fn read(rom: &[u8], region: Region, stage: u8) -> Option<Self> {
+        if stage > 6 {
+            return None;
+        }
+        let (desc_tbl, map_tbl) = match region {
+            Region::Japan => (0x32bb80, 0x333b80),
+            Region::Us => (0x329430, 0x32afdc),
+        };
+        let idx = usize::from(stage);
+        let desc = desc_tbl + idx * 20;
+        let t_off = u32_le(rom, desc)? as usize;
+        let t_len = u32_le(rom, desc + 4)? as usize;
+        let p_off = u32_le(rom, desc + 12)? as usize;
+        let p_len = u32_le(rom, desc + 16)? as usize;
+        if t_len == 0 || !t_len.is_multiple_of(32) || p_len < 32 {
+            return None;
+        }
+        let tiles = rom.get(desc.checked_add(t_off)?..)?.get(..t_len)?;
+        let pal = decode_palette(rom, desc.checked_add(12)?.checked_add(p_off)?)?;
+        let map_base = rel_ptr(rom, map_tbl + idx * 4)?;
+        let cols = usize::from(u16_le(rom, map_base + 4)?);
+        let rows = usize::from(u16_le(rom, map_base + 6)?);
+        if cols != 30 || rows != 4 {
+            return None;
+        }
+        let entries = rom.get(map_base + 8..map_base + 8 + cols * rows * 2)?;
+        let width = 240usize;
+        let height = 32usize;
+        let mut rgba = vec![0u8; width * height * 4];
+        for (i, pair) in entries.as_chunks::<2>().0.iter().enumerate() {
+            let entry = u16::from_le_bytes([pair[0], pair[1]]);
+            let tile_idx = usize::from(entry & 0x3ff);
+            let hflip = (entry & 0x400) != 0;
+            let vflip = (entry & 0x800) != 0;
+            let Some(tile) = tiles.get(tile_idx * 32..tile_idx * 32 + 32) else {
+                continue;
+            };
+            let tx = (i % cols) * 8;
+            let ty = (i / cols) * 8;
+            for y in 0..8 {
+                let sy = if vflip { 7 - y } else { y };
+                for x in 0..8 {
+                    let sx = if hflip { 7 - x } else { x };
+                    let ci = usize::from((tile[sy * 4 + sx / 2] >> ((sx % 2) * 4)) & 15);
+                    if ci == 0 {
+                        continue;
+                    }
+                    let di = ((ty + y) * width + (tx + x)) * 4;
+                    rgba[di..di + 4].copy_from_slice(&pal[ci]);
+                }
+            }
+        }
+        Some(Self { rgba })
+    }
+}
+
+/// Decoded scrolling & animated ROM battle background (`BattleBgDescriptors` `0..57`).
+#[derive(Clone)]
+pub struct BattleBg {
+    pub id: u8,
+    pub width: usize,
+    pub height: usize,
+    pub frames: Vec<Vec<u8>>, // Each frame is width * height * 4 RGBA8
+    pub delay: u16,
+    /// Scroll step per frame in 1/16 pixel units (from ROM signed half-pixel velocity).
+    pub scroll_x: i32,
+    pub scroll_y: i32,
+}
+
+impl BattleBg {
+    pub fn read(rom: &[u8], region: Region, id: u8) -> Option<Self> {
+        if id >= 57 {
+            return None;
+        }
+        let (descriptors, sequences, maps, graphics) = match region {
+            Region::Japan => (0x1cc4dc, 0x1cc748, 0x7566ec, 0x75e318),
+            Region::Us => (0x1731e0, 0x17344c, 0x741784, 0x7493b0),
+        };
+        let row = descriptors + usize::from(id) * 8;
+        let index = usize::from(*rom.get(row)?) * 4;
+        let seq_idx = usize::from(*rom.get(row + 1)?);
+        let delay = 1 + u16::from(*rom.get(row + 2)?);
+        let scroll_x = -8 * i32::from(*rom.get(row + 6)? as i8);
+        let scroll_y = -8 * i32::from(*rom.get(row + 7)? as i8);
+        let seq_off = sequences + seq_idx * 8;
+        let order_off = rom_ptr(rom, seq_off)?;
+        let len = u32_le(rom, seq_off + 4)? as usize;
+        if !(1..=32).contains(&len) {
+            return None;
+        }
+        let order = rom.get(order_off..order_off + len)?;
+        let bank = rel_ptr(rom, graphics + index)?;
+        let pal_off = rel_ptr(rom, bank + 12)?;
+        let mut pal = decode_palette(rom, pal_off)?;
+        // Background color 0 is opaque solid backdrop color on BG2!
+        let c0 = u16_le(rom, pal_off)?;
+        pal[0] = decode_rgb555(c0, true);
+
+        let layout = rel_ptr(rom, maps + index)?;
+        let map_w = usize::from(u16_le(rom, layout + 4)?);
+        let map_h = usize::from(u16_le(rom, layout + 6)?);
+        if !(1..=32).contains(&map_w) || !(1..=32).contains(&map_h) {
+            return None;
+        }
+        let map_bytes = rom.get(layout + 8..layout + 8 + map_w * map_h * 2)?;
+        let width = map_w * 8;
+        let height = map_h * 8;
+
+        let mut frames = Vec::with_capacity(len);
+        for &frame_no in order {
+            let f_off = bank + 20 * usize::from(frame_no);
+            let tile_data = rel_ptr(rom, f_off)?;
+            let tile_bytes = u32_le(rom, f_off + 4)? as usize;
+            if !(32..=1024 * 32).contains(&tile_bytes) || !tile_bytes.is_multiple_of(32) {
+                return None;
+            }
+            let tiles = rom.get(tile_data..tile_data + tile_bytes)?;
+            let mut rgba = vec![0u8; width * height * 4];
+            for (i, pair) in map_bytes.as_chunks::<2>().0.iter().enumerate() {
+                let entry = u16::from_le_bytes(*pair);
+                let tile_idx = usize::from(entry & 0x3ff);
+                let hflip = (entry & 0x400) != 0;
+                let vflip = (entry & 0x800) != 0;
+                let tile = tiles.get(tile_idx * 32..tile_idx * 32 + 32)?;
+                let tx = (i % map_w) * 8;
+                let ty = (i / map_w) * 8;
+                for y in 0..8 {
+                    let sy = if vflip { 7 - y } else { y };
+                    for x in 0..8 {
+                        let sx = if hflip { 7 - x } else { x };
+                        let ci = usize::from((tile[sy * 4 + sx / 2] >> ((sx % 2) * 4)) & 15);
+                        let di = ((ty + y) * width + (tx + x)) * 4;
+                        rgba[di..di + 4].copy_from_slice(&pal[ci]);
+                    }
+                }
+            }
+            frames.push(rgba);
+        }
+        Some(Self {
+            id,
+            width,
+            height,
+            frames,
+            delay,
+            scroll_x,
+            scroll_y,
+        })
+    }
+}
+
+/// Unclipped OBJ pose image with origin offset relative to the Navi anchor `(60, 80)` / `(180, 80)`.
+#[derive(Clone)]
+pub struct NaviPose {
+    /// Leftmost X relative to Navi anchor (in unmirrored Left-side space).
+    pub origin_x: i32,
+    /// Topmost Y relative to Navi anchor.
+    pub origin_y: i32,
+    pub width: usize,
+    pub height: usize,
+    pub rgba: Vec<u8>,
+}
+
+/// Complete unclipped OBJ sprite set for any of the 40 Navi sprite slots (`200..=248`).
+#[derive(Clone)]
+pub struct NaviSprite {
+    pub poses: Vec<NaviPose>,
+    pub scripts: Vec<Vec<u8>>,
+}
+
+impl NaviSprite {
+    pub fn sprite_slot(id: u8) -> Option<usize> {
+        (200..=248).contains(&id).then(|| usize::from(id - 200).min(39))
+    }
+
+    pub fn read(rom: &[u8], region: Region, id: u8) -> Option<Self> {
+        const SIZES: [[(usize, usize); 4]; 3] = [
+            [(8, 8), (16, 16), (32, 32), (64, 64)],
+            [(16, 8), (32, 8), (32, 16), (64, 32)],
+            [(8, 16), (8, 32), (16, 32), (32, 64)],
+        ];
+        let slot = Self::sprite_slot(id)?;
+        let (scripts_tbl, tokens_tbl, records_tbl) = match region {
+            Region::Japan => (0x440644, 0x443644, 0x457644),
+            Region::Us => (0x42efcc, 0x431bfc, 0x444b70),
+        };
+        let scripts_base = rom_ptr(rom, scripts_tbl + slot * 4)?;
+        let tokens_base = rom_ptr(rom, tokens_tbl + slot * 4)?;
+        let records_base = rel_ptr(rom, records_tbl + slot * 4)?;
+        let first_parts = rom_ptr(rom, tokens_base)?;
+        let diff = first_parts.checked_sub(tokens_base)?;
+        if diff == 0 || !diff.is_multiple_of(8) {
+            return None;
+        }
+        let token_count = diff / 8;
+        if !(1..=64).contains(&token_count) {
+            return None;
+        }
+        let mut poses = Vec::with_capacity(token_count);
+        for t in 0..token_count {
+            let entry = tokens_base + t * 8;
+            let parts_off = rom_ptr(rom, entry)?;
+            let count = usize::from(*rom.get(entry + 4)?);
+            let rec_idx = usize::from(*rom.get(entry + 5)?);
+            if !(1..=32).contains(&count) {
+                return None;
+            }
+            let rec_off = records_base + rec_idx * 20;
+            let t_off = u32_le(rom, rec_off)? as usize;
+            let t_len = u32_le(rom, rec_off + 4)? as usize;
+            let copy = u32_le(rom, rec_off + 8)? as usize;
+            let chunk = copy & 0xffff;
+            if copy >> 16 != 0x21
+                || !(32..=1024).contains(&chunk)
+                || !chunk.is_multiple_of(32)
+                || !(32..=0x4000).contains(&t_len)
+                || !t_len.is_multiple_of(chunk)
+            {
+                return None;
+            }
+            let tiles = rom.get(rec_off.checked_add(t_off)?..)?.get(..t_len)?;
+            let pal_off = rel_ptr(rom, rec_off + 12)?;
+            let pal = decode_palette(rom, pal_off)?;
+            let parts_raw = rom.get(parts_off..parts_off + count * 12)?;
+
+            // Compute exact unclipped bounding box relative to Navi anchor (0, 0).
+            let mut min_x = i32::MAX;
+            let mut min_y = i32::MAX;
+            let mut max_x = i32::MIN;
+            let mut max_y = i32::MIN;
+            let mut decoded_parts = Vec::with_capacity(count);
+            for p in parts_raw.as_chunks::<12>().0 {
+                let dx = (i16::from_le_bytes([p[0], p[1]]) >> 8) as i32;
+                let dy = (i16::from_le_bytes([p[2], p[3]]) >> 8) as i32;
+                let shape = p[4] as usize;
+                let size = p[5] as usize;
+                let &(pw, ph) = SIZES.get(shape)?.get(size)?;
+                let tile = u16::from_le_bytes([p[6], p[7]]) as usize;
+                min_x = min_x.min(dx);
+                min_y = min_y.min(dy);
+                max_x = max_x.max(dx + pw as i32);
+                max_y = max_y.max(dy + ph as i32);
+                decoded_parts.push((dx, dy, pw, ph, tile));
+            }
+            let width = (max_x - min_x).max(1) as usize;
+            let height = (max_y - min_y).max(1) as usize;
+            let mut rgba = vec![0u8; width * height * 4];
+            // Lower OAM indices win on overlap -> paint in reverse order.
+            for &(dx, dy, pw, ph, base_tile) in decoded_parts.iter().rev() {
+                for y in 0..ph {
+                    for x in 0..pw {
+                        let tile = base_tile + (y / 8) * 32 + (x / 8);
+                        let col = (tile % 32) * 32;
+                        if col >= chunk {
+                            continue;
+                        }
+                        let off = (tile / 32) * chunk + col + (y % 8) * 4 + (x % 8) / 2;
+                        let Some(&pair) = tiles.get(off) else {
+                            continue;
+                        };
+                        let ci = usize::from((pair >> (4 * (x % 2))) & 15);
+                        if ci == 0 {
+                            continue;
+                        }
+                        let u = (dx - min_x) as usize + x;
+                        let v = (dy - min_y) as usize + y;
+                        let di = (v * width + u) * 4;
+                        rgba[di..di + 4].copy_from_slice(&pal[ci]);
+                    }
+                }
+            }
+            poses.push(NaviPose {
+                origin_x: min_x,
+                origin_y: min_y,
+                width,
+                height,
+                rgba,
+            });
+        }
+
+        let mut scripts = Vec::with_capacity(23);
+        for i in 0..23 {
+            let sc_off = rom_ptr(rom, scripts_base + i * 4)?;
+            let mut frames = Vec::new();
+            for pair in rom.get(sc_off..)?.as_chunks::<2>().0.iter().take(256) {
+                let (tok, cnt) = (pair[0], pair[1]);
+                if (tok, cnt) == (0, 0xff) || cnt == 0xfe {
+                    break;
+                }
+                if usize::from(tok) >= token_count || cnt == 0 || frames.len() + usize::from(cnt) > 1024 {
+                    frames.clear();
+                    break;
+                }
+                frames.extend(std::iter::repeat_n(tok, usize::from(cnt)));
+            }
+            if frames.is_empty() {
+                frames.push(0);
+            }
+            scripts.push(frames);
+        }
+        Some(Self { poses, scripts })
+    }
+}
+
+/// 64x56 RGB chip/Navi artwork decoded directly from ROM.
+#[derive(Clone)]
+pub struct CardArt {
+    pub width: usize,
+    pub height: usize,
+    pub rgba: Vec<u8>,
+}
+
+impl CardArt {
+    pub fn read(rom: &[u8], region: Region, id: u8) -> Option<Self> {
+        let artwork_ptr = match region {
+            Region::Japan => 0x2321c,
+            Region::Us => 0x7c88,
+        };
+        let stats = rom.get(region.chip_data_offset() + usize::from(id) * 16..)?;
+        let art_idx = usize::from(*stats.get(14)?);
+        let variant = usize::from(*stats.get(15)?) * 32;
+        let table_base = rom_ptr(rom, artwork_ptr)?;
+        let rec = table_base + art_idx * 20;
+        if u32_le(rom, rec + 4)? != 56 * 32 || (u32_le(rom, rec + 16)? as usize) < variant + 32 {
+            return None;
+        }
+        let tiles_off = rec.checked_add(u32_le(rom, rec)? as usize)?;
+        let tiles = rom.get(tiles_off..tiles_off + 1792)?;
+        let pal_base = rel_ptr(rom, rec + 12)?;
+        let pal_raw = rom.get(pal_base + variant..pal_base + variant + 32)?;
+        let mut pal = [[0u8; 4]; 16];
+        for (i, slot) in pal.iter_mut().enumerate() {
+            let v = u16::from_le_bytes([pal_raw[i * 2], pal_raw[i * 2 + 1]]);
+            *slot = decode_rgb555(v, true);
+        }
+        let width = 64;
+        let height = 56;
+        let mut rgba = vec![0u8; width * height * 4];
+        for y in 0..height {
+            for x in 0..width {
+                let tile = (y / 8) * 8 + x / 8;
+                let pair = tiles[tile * 32 + (y % 8) * 4 + (x % 8) / 2];
+                let ci = usize::from((pair >> ((x % 2) * 4)) & 15);
+                let di = (y * width + x) * 4;
+                rgba[di..di + 4].copy_from_slice(&pal[ci]);
+            }
+        }
+        Some(Self {
+            width,
+            height,
+            rgba,
+        })
+    }
+}
+
+/// Full cached ROM graphics bundle for rendering 240x160 Battle Chip GP frames.
+pub struct GpAssets {
+    rom: Vec<u8>,
+    pub region: Region,
+    pub top_hud: TopHudAssets,
+    pub dialog: DialogAssets,
+    pub gauge: GaugeAssets,
+    pub floors: [StageFloor; 7],
+    backgrounds: BTreeMap<u8, Option<BattleBg>>,
+    navis: BTreeMap<usize, Option<NaviSprite>>,
+    cards: BTreeMap<u8, Option<CardArt>>,
+}
+
+impl GpAssets {
+    pub fn read(rom: &[u8]) -> Option<Self> {
+        let region = Region::from_rom(rom).ok()?;
+        let top_hud = TopHudAssets::read(rom, region)?;
+        let dialog = DialogAssets::read(rom, region)?;
+        let gauge = GaugeAssets::read(rom, region)?;
+        let floors = [
+            StageFloor::read(rom, region, 0)?,
+            StageFloor::read(rom, region, 1)?,
+            StageFloor::read(rom, region, 2)?,
+            StageFloor::read(rom, region, 3)?,
+            StageFloor::read(rom, region, 4)?,
+            StageFloor::read(rom, region, 5)?,
+            StageFloor::read(rom, region, 6)?,
+        ];
+        Some(Self {
+            rom: rom.to_vec(),
+            region,
+            top_hud,
+            dialog,
+            gauge,
+            floors,
+            backgrounds: BTreeMap::new(),
+            navis: BTreeMap::new(),
+            cards: BTreeMap::new(),
+        })
+    }
+
+    /// Validated ROM bytes (for optional M4A sound bank extraction by desktop hosts).
+    pub fn rom(&self) -> &[u8] {
+        &self.rom
+    }
+
+    pub fn background(&mut self, id: u8) -> Option<&BattleBg> {
+        let rom = &self.rom;
+        let region = self.region;
+        self.backgrounds
+            .entry(id)
+            .or_insert_with(|| BattleBg::read(rom, region, id))
+            .as_ref()
+    }
+
+    pub fn navi(&mut self, id: u8) -> Option<&NaviSprite> {
+        let slot = NaviSprite::sprite_slot(id)?;
+        let rom = &self.rom;
+        let region = self.region;
+        self.navis
+            .entry(slot)
+            .or_insert_with(|| NaviSprite::read(rom, region, id))
+            .as_ref()
+    }
+
+    pub fn card_art(&mut self, id: u8) -> Option<&CardArt> {
+        let rom = &self.rom;
+        let region = self.region;
+        self.cards
+            .entry(id)
+            .or_insert_with(|| CardArt::read(rom, region, id))
+            .as_ref()
+    }
+}
