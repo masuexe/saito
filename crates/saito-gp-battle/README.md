@@ -1,7 +1,7 @@
 # Battle Chip GP simulation
 
 `saito-gp-battle` simulates Japanese A89J program battles and the measured
-round 13–34 turn transitions. The host supplies an [immutable catalog and two physical decks](../exegp-compat/README.md).
+round 13–35 turn transitions. The host supplies an [immutable catalog and two physical decks](../exegp-compat/README.md).
 The library runs entirely in Rust and performs no file I/O. It has no window,
 emulator, SRAM or Saito profile dependency.
 
@@ -37,7 +37,7 @@ R/L sockets and supported neutral ordinary attacks.
 
 - 200 against 208, 209, 210, 211 or 239 with at least one occupied ordinary slot
 - Any two different Navis among 208–211 with at least one occupied ordinary slot
-- 201 or 239 against 208, 209, 210 or 211, including two empty grids
+- 201, 203 or 239 against 208, 209, 210 or 211, including two empty grids
 - Mirrors of 208, 209, 210, 211 or 239, including two empty grids
 
 [Elemental Navi mirrors](https://github.com/masuexe/rockmanexe-reverse/blob/84cde79/docs/exegp/notes/round32-elemental-mirrors.md)
@@ -91,6 +91,15 @@ on a miss or a blocked hit. With empty grids at `E2EA`, WoodMan
 takes Roll from 400 to 320 HP. Roll replies for 50 and heals to 370.
 After ten turns Roll wins with 150 HP lost to WoodMan's 500.
 
+[ProtoMan against IceMan, FireMan, ElecMan or WoodMan](https://github.com/masuexe/rockmanexe-reverse/blob/65b7924/docs/exegp/notes/round35-blues-elemental.md)
+works in either order. All four act before ProtoMan, even FireMan
+at the same speed. Against IceMan, ProtoMan checks accuracy on draw
+four (hit through 92) and targets on draw five. Against the other
+three he skips accuracy and targets on draw four. A miss or a blocked
+hit skips targeting. An unblocked hit deals 60 damage to the Navi
+and selects one position on the original path. Selecting an empty
+or destroyed slot never redirects the hit.
+
 [Normal Navi against IceMan, FireMan, ElecMan or WoodMan](https://github.com/masuexe/rockmanexe-reverse/blob/654f004/docs/exegp/notes/round33-normal-elemental.md)
 also works in either order. The elemental Navi acts first, deals base
 damage and skips accuracy against defense 75. Normal Navi checks
@@ -123,7 +132,7 @@ base damage. In a 239 mirror the first action spends a tie draw before
 the accuracy roll.
 
 On field 0, Barrier (145) works in ordinary slots for any pairing of
-200, 201, 203 and 239, including mirrors. It also works for 200, 201 or 239
+200, 201, 203 and 239, including mirrors. It also works for all four
 against any of 208–211 in either order, and for all pairings among
 208–211 including mirrors. Leave R/L empty except for the Cannon setup below.
 Other programs must be supported single-hit attacks with no element. The
@@ -195,8 +204,8 @@ an extra draw in the observed endings.
 Chips 36–38 work on either grid for any pairing of MegaMan (200),
 Roll (201), ProtoMan (203) and Normal Navi (239), including mirrors.
 They also work for [MegaMan against IceMan, FireMan, ElecMan or WoodMan](https://github.com/masuexe/rockmanexe-reverse/blob/4b8eddb/docs/exegp/notes/round30-elemental-swords.md)
-(208–211) in either order. Roll and Normal Navi can face the same
-four with swords on either grid. Against MegaMan, Roll or Normal Navi,
+(208–211) in either order. Roll, ProtoMan and Normal Navi can
+face the same four with swords on either grid. In these mixed matches
 the elemental Navi acts first in the Navi phase and deals base damage
 on a hit.
 [Two different elemental Navis](https://github.com/masuexe/rockmanexe-reverse/blob/e7c037e/docs/exegp/notes/round31-elemental-matchups.md)
@@ -217,7 +226,7 @@ a miss leaves the shield active. A blocked hit consumes it. Both skip
 the random target draw. Chips 36 and 37 take two draws. Chip 38
 takes three except on the 180-damage branch against WoodMan, which
 takes two. A blocked ProtoMan attack takes four draws against 200,
-201 or 203 and three against 239.
+201, 203 or 208 and three against 209, 210, 211 or 239.
 
 Each unblocked hit damages the opposing Navi and one position on the original
 [three-slot path](https://github.com/masuexe/rockmanexe-reverse/blob/0fe2553/docs/exegp/notes/round21-swords.md).
@@ -467,6 +476,11 @@ and 207 decisions). They check both sides of the accuracy cutoffs,
 skipped draws, recovery after misses and blocked attacks, all four
 Variable Sword branches and turn-ten HP loss after healing.
 
+The [R35 openings](tests/fixtures/exegp-r35.json) cover ProtoMan
+against 208–211 in both orientations (272 battles, 9,935 records,
+228 KOs and 44 decisions). They check all three target positions
+with spent or absent chips, accuracy boundaries, shields and swords.
+
 For a full comparison on Linux, set `SAITO_EXEGP_ROM` to the original
 Japanese A89J image and `SAITO_EXEGP_TEST_SAVE` to the disposable R17 test
 save. The [R20 recorder](https://github.com/masuexe/rockmanexe-reverse/blob/0fe2553/scripts/exegp_round20_navis.py)
@@ -490,6 +504,7 @@ python3 tools/exegp_compare.py --cases crates/saito-gp-battle/tests/fixtures/exe
 python3 tools/exegp_compare.py --cases crates/saito-gp-battle/tests/fixtures/exegp-r32.json --out target/r32.json
 python3 tools/exegp_compare.py --cases crates/saito-gp-battle/tests/fixtures/exegp-r33.json --out target/r33.json
 python3 tools/exegp_compare.py --cases crates/saito-gp-battle/tests/fixtures/exegp-r34.json --out target/r34.json
+python3 tools/exegp_compare.py --cases crates/saito-gp-battle/tests/fixtures/exegp-r35.json --out target/r35.json
 ```
 
 The recorder uses fresh temporary copies of both inputs for each fight.
