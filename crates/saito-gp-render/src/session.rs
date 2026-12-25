@@ -361,7 +361,16 @@ impl GpSession {
             _ => None,
         };
 
-        let (portrait, message) = self.format_dialog(pending);
+        let (portrait, message) = self.format_dialog(pending, &shown);
+        let in_action = matches!(
+            action,
+            Some(
+                Action::Program(..)
+                    | Action::SlotAttack { .. }
+                    | Action::Defense { .. }
+                    | Action::Navi { .. }
+            )
+        ) && self.phase == RunPhase::PlayingStep;
         RenderScene {
             tick: self.tick,
             bg_id: self.bg_id,
@@ -373,6 +382,7 @@ impl GpSession {
             portrait,
             message,
             show_prompt_arrow: matches!(self.phase, RunPhase::Opening | RunPhase::Finished(_)),
+            in_action,
         }
     }
 
@@ -423,7 +433,7 @@ impl GpSession {
         }
     }
 
-    fn format_dialog(&self, pending: bool) -> (Portrait, String) {
+    fn format_dialog(&self, pending: bool, shown: &saito_gp_battle::State) -> (Portrait, String) {
         match self.phase {
             RunPhase::Opening => {
                 let text = match (self.lang, self.region) {
@@ -485,10 +495,51 @@ impl GpSession {
             i32::from(ev.before.health.navis[foe]) - i32::from(ev.after.health.navis[foe])
         };
 
+        let slot_hp = |side: Side, slot: usize| -> u16 {
+            let i = side as usize;
+            if slot == 0 {
+                shown.health.navis[i]
+            } else if slot == exegp_compat::R {
+                if side == Side::Left {
+                    shown.player_socket_hp[0]
+                } else {
+                    shown.opponent_socket_hp[0]
+                }
+            } else if slot == exegp_compat::L {
+                if side == Side::Left {
+                    shown.player_socket_hp[1]
+                } else {
+                    shown.opponent_socket_hp[1]
+                }
+            } else if let Some(pos) = shown.paths[i].iter().position(|&s| s == slot) {
+                shown.health.programs[i][pos]
+            } else {
+                self.battle.decks()[i]
+                    .slots()
+                    .get(slot)
+                    .and_then(|&id| self.catalog.get(id))
+                    .map_or(0, |c| c.hp)
+            }
+        };
+        let card_portrait = |side: Side, slot: usize, chip_id: u8| -> Portrait {
+            let max_hp = self.catalog.get(chip_id).map_or(100, |c| c.hp);
+            let hp = slot_hp(side, slot);
+            Portrait::Card {
+                chip_id,
+                hp,
+                max_hp,
+            }
+        };
+
         match ev.action {
             Action::Program(a, impact) => {
+                let nname = self.chip_name(ids[a.side as usize]);
                 let cname = self.chip_name(a.chip);
-                let line1 = format!("{}  {}！", self.side_label(a.side), cname);
+                let line1 = match (self.lang, self.region) {
+                    (Lang::ZhHans, _) => format!("\x01{nname}\x02 使用了\n\x01{cname}\x02！"),
+                    (Lang::Native, Region::Japan) => format!("\x01{nname}\x02は\n\x01{cname}\x02をセットした！"),
+                    (Lang::Native, Region::Us) => format!("\x01{nname}\x02 used\n\x01{cname}\x02!"),
+                };
                 let line2 = if pending {
                     String::new()
                 } else {
@@ -499,7 +550,7 @@ impl GpSession {
                 } else {
                     format!("{line1}\n{line2}")
                 };
-                (Portrait::Card(a.chip), msg)
+                (card_portrait(a.side, a.slot, a.chip), msg)
             }
             Action::SlotAttack {
                 side,
@@ -507,8 +558,12 @@ impl GpSession {
                 chip,
                 impact,
             } => {
+                let nname = self.chip_name(ids[side as usize]);
                 let cname = self.chip_name(chip);
-                let line1 = format!("{} {slot:?}插入  {cname}！", self.side_label(side));
+                let line1 = match self.lang {
+                    Lang::ZhHans => format!("\x01{nname}\x02 {slot:?}插入\n\x01{cname}\x02！"),
+                    Lang::Native => format!("\x01{nname}\x02 {slot:?} SLOT-IN\n\x01{cname}\x02!"),
+                };
                 let line2 = if pending {
                     String::new()
                 } else {
@@ -519,25 +574,35 @@ impl GpSession {
                 } else {
                     format!("{line1}\n{line2}")
                 };
-                (Portrait::Card(chip), msg)
+                let deck_slot = match slot {
+                    Socket::R => exegp_compat::R,
+                    Socket::L => exegp_compat::L,
+                };
+                (card_portrait(side, deck_slot, chip), msg)
             }
             Action::Defense {
-                side, chip, impact, ..
+                side,
+                slot,
+                chip,
+                impact,
             } => {
                 let cname = self.chip_name(chip);
-                let line1 = format!("{}  {cname} 触发！", self.side_label(side));
+                let line1 = match self.lang {
+                    Lang::ZhHans => format!("\x01{cname}\x02 触发！"),
+                    Lang::Native => format!("\x01{cname}\x02!"),
+                };
                 let line2 = if pending {
                     String::new()
                 } else {
                     self.impact_text(impact, dmg(side))
                 };
-                (Portrait::Card(chip), format!("{line1}\n{line2}"))
+                (card_portrait(side, slot, chip), format!("{line1}\n{line2}"))
             }
             Action::Navi { side, outcome } => {
                 let nname = self.chip_name(ids[side as usize]);
                 let line1 = match self.lang {
-                    Lang::ZhHans => format!("{} {nname} 攻击！", self.side_label(side)),
-                    Lang::Native => format!("{nname} ATTACK!"),
+                    Lang::ZhHans => format!("\x01{nname}\x02 发动攻击！"),
+                    Lang::Native => format!("\x01{nname}\x02 ATTACK!"),
                 };
                 let line2 = if pending {
                     String::new()
@@ -560,7 +625,7 @@ impl GpSession {
                 } else {
                     format!("{line1}\n{line2}")
                 };
-                (Portrait::Card(ids[side as usize]), msg)
+                (card_portrait(side, 0, ids[side as usize]), msg)
             }
             Action::SlotIn {
                 side,
