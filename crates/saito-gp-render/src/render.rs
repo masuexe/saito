@@ -2,7 +2,7 @@
 
 use crate::assets::{BannerKind, GpAssets, Palette16, Rgba, Tile4};
 use crate::text::PixelFont;
-use saito_gp_battle::Side;
+use saito_gp_battle::{Side, Socket};
 
 pub const WIDTH: usize = 240;
 pub const HEIGHT: usize = 160;
@@ -70,6 +70,36 @@ pub struct BannerOverlay {
     pub duration: u32,
 }
 
+/// Dual `PROGRAM DECK` route-selection mini-boards sliding in from left & right edges
+/// (`y = 72..152`, matching original GBA turn-start selection).
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct DeckSelectionView {
+    /// Horizontal slide-in/out offset in pixels (`0` = fully open, `120` = offscreen).
+    pub slide_x: i32,
+    /// All 12 chip IDs per side (`0` = Navi, `1..=9` = grid, `10` = R, `11` = L).
+    pub slots: [[u8; 12]; 2],
+    /// Spent/destroyed flags per side.
+    pub spent: [[bool; 12]; 2],
+    /// The 3 chosen route slots per side (`path[0..3]`).
+    pub paths: [[usize; 3]; 2],
+    /// How many route steps are currently lit (`0..=3`, stepping `1 -> 2 -> 3`).
+    pub lit_steps: usize,
+    /// Currently pulsing step index (`0..3`) for bright highlight.
+    pub active_step: Option<usize>,
+}
+
+/// Full-height `64x160` anime Operator Slot-In Cut-In overlay.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct CutInOverlay {
+    pub side: Side,
+    /// Index into `GpAssets::cut_ins` (`0..7`).
+    pub operator_idx: usize,
+    /// Elapsed 60Hz frames since the Cut-In began.
+    pub elapsed: u32,
+    /// Total 60Hz frames for the Cut-In sequence.
+    pub duration: u32,
+}
+
 /// Visual state for one fighter on the 240x160 arena.
 #[derive(Clone, Debug)]
 pub struct FighterView {
@@ -90,6 +120,8 @@ pub struct FighterView {
     pub hit_flash: bool,
     /// Active barrier/aura/defense visual tint (`Some(chip_id)`).
     pub defense_chip: Option<u8>,
+    /// Elapsed ticks (`0..36`) for the metallic `GUARD` badge fly-in animation (`None` = settled in corner).
+    pub guard_fly_in: Option<u32>,
     /// Paralyzed electric flicker.
     pub paralyzed: bool,
     /// Optional floating popup text (`-50`, `+50`, `MISS`, `GUARD`).
@@ -105,8 +137,14 @@ pub struct RenderScene {
     pub turn: u8,
     pub fighters: [FighterView; 2],
     pub gauges: [u8; 2],
+    /// Native row-19 `[R]/[L] スロットインエントリー!!` / `SLOT IN!` strip per side when queued or firing.
+    pub slot_in_entry: [Option<Socket>; 2],
     /// Optional flashing banner on row 19 when a side triggers Slot-In (`Some((side, is_r))`).
     pub slot_in_flash: Option<(Side, bool)>,
+    /// Optional dual `PROGRAM DECK` route-selection mini-boards (`y = 72..152`).
+    pub deck_selection: Option<DeckSelectionView>,
+    /// Optional full-height Operator Slot-In Cut-In portrait & flash overlay.
+    pub cut_in: Option<CutInOverlay>,
     pub portrait: Portrait,
     pub message: String,
     /// Vertical slide offset (`0` = fully open at `y = 88`, `64` = hidden below row 19).
@@ -404,10 +442,9 @@ pub fn render_scene(
             );
         }
 
-        // Draw authentic GBA metallic `GUARD` badge + 16x16 chip icon under the HP box
-        // whenever this fighter has an active defense/barrier/trap/counter chip.
+        // Draw authentic GBA metallic `GUARD` badge + 16x16 chip icon, with fly-in from above Navi.
         if let Some(chip_id) = f.defense_chip {
-            draw_guard_badge(assets, frame, side, chip_id);
+            draw_guard_badge(assets, frame, side, chip_id, f.guard_fly_in);
         }
 
         // Floating damage/heal/status popup above the fighter.
@@ -433,11 +470,59 @@ pub fn render_scene(
         draw_banner(assets, banner, frame);
     }
 
-    // 6. Layer 5: Bottom GBA Dialogue Box (`y = 88..152`, optional slide) + Mirrored Card / Portrait.
-    draw_dialog_box(assets, font, scene, frame);
+    // 6. Layer 5: Dual `PROGRAM DECK` route-selection boards (`y = 72..152`) OR Bottom Dialogue Box (`y = 88..152`).
+    if let Some(deck) = &scene.deck_selection {
+        draw_program_deck(assets, deck, scene.tick, frame);
+    } else {
+        draw_dialog_box(assets, font, scene, frame);
+    }
 
-    // 7. Layer 6: Bottom GBA Slot-In Gauge Bar (`y = 152..160`, cleanly masks dialog slide-out).
+    // 7. Layer 6: Full-height Operator Slot-In Cut-In portrait & screen flash (`y = 0..152`).
+    if let Some(cut_in) = scene.cut_in {
+        draw_cut_in(assets, cut_in, scene.tick, frame);
+    }
+
+    // 8. Layer 7: Bottom GBA Slot-In Gauge / Native Slot-In Entry Bar (`y = 152..160`).
     draw_gauge_bar(assets, scene, frame);
+}
+
+/// Crisp 6x6 GBA yellow pulsing indicator orb shown beside `[R]/[L]` on row 19.
+fn draw_slot_orb(frame: &mut Frame, dst_x: i32, dst_y: i32, bright: bool) {
+    const MASK: [&str; 6] = [
+        ".RRRR.",
+        "RHYYYR",
+        "RYYYYR",
+        "RYYYYR",
+        "RYYYOR",
+        ".RRRR.",
+    ];
+    let (hi, mid, rim, shade) = if bright {
+        (
+            [255, 255, 224, 255],
+            [255, 240, 64, 255],
+            [216, 128, 16, 255],
+            [248, 184, 32, 255],
+        )
+    } else {
+        (
+            [255, 232, 128, 255],
+            [240, 176, 32, 255],
+            [168, 72, 16, 255],
+            [208, 112, 24, 255],
+        )
+    };
+    for (ry, row) in MASK.iter().enumerate() {
+        for (rx, ch) in row.bytes().enumerate() {
+            let col = match ch {
+                b'H' => hi,
+                b'Y' => mid,
+                b'O' => shade,
+                b'R' => rim,
+                _ => continue,
+            };
+            frame.put_pixel(dst_x + 1 + rx as i32, dst_y + 1 + ry as i32, col);
+        }
+    }
 }
 
 fn draw_background(assets: &mut GpAssets, bg_id: u8, tick: u64, frame: &mut Frame) {
@@ -512,60 +597,528 @@ fn draw_banner(assets: &GpAssets, banner: BannerOverlay, frame: &mut Frame) {
     frame.blit_rgba_alpha(&art.rgba, art.width, art.height, main_x, y, 255);
 }
 
-fn draw_guard_badge(assets: &mut GpAssets, frame: &mut Frame, side: Side, chip_id: u8) {
+fn draw_guard_badge(
+    assets: &mut GpAssets,
+    frame: &mut Frame,
+    side: Side,
+    chip_id: u8,
+    fly_in: Option<u32>,
+) {
     let pal = assets.dialog.box_pal;
     let top = assets.dialog.guard_top;
     let bot = assets.dialog.guard_bot;
     let label = assets.dialog.guard_label;
 
+    let (rest_x, start_x) = if side == Side::Left {
+        (0i32, 52i32)
+    } else {
+        (208i32, 156i32)
+    };
+    let (base_x, base_y) = match fly_in {
+        Some(t) if t < 8 => (start_x, 19 - (8 - t) as i32),
+        Some(t) if t < 20 => (start_x, 19),
+        Some(t) if t < 36 => {
+            let u = (36 - t) as i32;
+            let x = rest_x + ((start_x - rest_x) * u * u * u) / (16 * 16 * 16);
+            (x, 19)
+        }
+        _ => (rest_x, 19),
+    };
+
     if side == Side::Left {
-        // Authentic GBA OAM positions: top 32x16 at (0, 19), bottom 24x8 at (0, 35),
-        // "GUARD" 24x8 at (0, 41), 16x16 chip icon at (3, 22).
+        // Authentic GBA OAM positions relative to `(base_x, base_y)`:
+        // top 32x16 at (+0, +0), bottom 24x8 at (+0, +16), "GUARD" 24x8 at (+0, +22),
+        // 16x16 chip icon at (+3, +3).
         for row in 0..2usize {
             for col in 0..4usize {
                 frame.draw_tile(
                     &top[row * 4 + col],
                     &pal,
-                    col as i32 * 8,
-                    19 + row as i32 * 8,
+                    base_x + col as i32 * 8,
+                    base_y + row as i32 * 8,
                     false,
                     false,
                 );
             }
         }
         for (col, tile) in bot.iter().enumerate() {
-            frame.draw_tile(tile, &pal, col as i32 * 8, 35, false, false);
+            frame.draw_tile(tile, &pal, base_x + col as i32 * 8, base_y + 16, false, false);
         }
         for (col, tile) in label.iter().enumerate() {
-            frame.draw_tile(tile, &pal, col as i32 * 8, 41, false, false);
+            frame.draw_tile(tile, &pal, base_x + col as i32 * 8, base_y + 22, false, false);
         }
         if let Some(icon) = assets.chip_icon(chip_id) {
-            frame.blit_rgba(&icon.rgba, 16, 16, 3, 22, false, false, false);
+            frame.blit_rgba(&icon.rgba, 16, 16, base_x + 3, base_y + 3, false, false, false);
         }
     } else {
-        // Right side mirrors the metallic frame onto the right edge (`x = 208..240`),
-        // keeping `GUARD` text and the 16x16 icon unflipped for legibility!
+        // Right side mirrors the metallic frame while keeping `GUARD` text and 16x16 icon unflipped.
         for row in 0..2usize {
             for col in 0..4usize {
                 frame.draw_tile(
                     &top[row * 4 + (3 - col)],
                     &pal,
-                    208 + col as i32 * 8,
-                    19 + row as i32 * 8,
+                    base_x + col as i32 * 8,
+                    base_y + row as i32 * 8,
                     true,
                     false,
                 );
             }
         }
         for (col, tile) in bot.iter().rev().enumerate() {
-            frame.draw_tile(tile, &pal, 216 + col as i32 * 8, 35, true, false);
+            frame.draw_tile(
+                tile,
+                &pal,
+                base_x + 8 + col as i32 * 8,
+                base_y + 16,
+                true,
+                false,
+            );
         }
         for (col, tile) in label.iter().enumerate() {
-            frame.draw_tile(tile, &pal, 217 + col as i32 * 8, 41, false, false);
+            frame.draw_tile(
+                tile,
+                &pal,
+                base_x + 9 + col as i32 * 8,
+                base_y + 22,
+                false,
+                false,
+            );
         }
         if let Some(icon) = assets.chip_icon(chip_id) {
-            frame.blit_rgba(&icon.rgba, 16, 16, 221, 22, false, false, false);
+            frame.blit_rgba(&icon.rgba, 16, 16, base_x + 13, base_y + 3, false, false, false);
         }
+    }
+}
+
+/// Verified 14x10 ROM tile layout for the Left `PROGRAM DECK` mini-board (`cols 1..=14`, `rows 9..=18`, `y = 72..152`).
+/// Each entry encodes `(tile_id, hflip, vflip)`; `0` marks an interior `16x16` chip icon slot.
+const DECK_LEFT_MAP: [[(u16, bool, bool); 14]; 10] = [
+    // Row 0 (`y = 72`): Top metallic orange bar + `PROGRAM DECK` 8-tile header (`0x140..=0x147`)
+    [
+        (0x13D, false, false),
+        (0x13E, false, false),
+        (0x13F, false, false),
+        (0x13F, false, false),
+        (0x140, false, false),
+        (0x141, false, false),
+        (0x142, false, false),
+        (0x143, false, false),
+        (0x144, false, false),
+        (0x145, false, false),
+        (0x146, false, false),
+        (0x147, false, false),
+        (0x13F, false, false),
+        (0x148, false, false),
+    ],
+    // Row 1 (`y = 80`): `R` badge + top half of R socket (cols 2..3) & slot 6 (cols 11..12)
+    [
+        (0x149, false, false),
+        (0x14A, false, false),
+        (0, false, false),
+        (0, false, false),
+        (0x14C, false, false),
+        (0x14D, false, false),
+        (0x14E, false, false),
+        (0x14F, false, false),
+        (0x150, false, false),
+        (0x150, false, false),
+        (0x151, false, false),
+        (0, false, false),
+        (0, false, false),
+        (0x152, false, false),
+    ],
+    // Row 2 (`y = 88`): bottom half of R & slot 6, top half of slot 3 (cols 8..9)
+    [
+        (0x153, false, false),
+        (0x154, false, false),
+        (0, false, false),
+        (0, false, false),
+        (0x155, false, false),
+        (0x156, false, false),
+        (0x157, false, false),
+        (0x158, false, false),
+        (0, false, false),
+        (0, false, false),
+        (0x16C, false, false),
+        (0, false, false),
+        (0, false, false),
+        (0x152, false, false),
+    ],
+    // Row 3 (`y = 96`): top half of slot 1 (cols 5..6), bottom half of slot 3, top half of slot 7
+    [
+        (0x153, false, false),
+        (0x15A, false, false),
+        (0x15B, false, false),
+        (0x15B, false, false),
+        (0x15C, false, false),
+        (0, false, false),
+        (0, false, false),
+        (0x16C, false, false),
+        (0, false, false),
+        (0, false, false),
+        (0x16C, false, true),
+        (0, false, false),
+        (0, false, false),
+        (0x152, false, false),
+    ],
+    // Row 4 (`y = 104`): top half of Navi slot 0 (cols 2..3), bottom slot 1, top slot 4, bottom slot 7
+    [
+        (0x15D, false, false),
+        (0x15E, false, false),
+        (0, false, false),
+        (0, false, false),
+        (0x16C, false, false),
+        (0, false, false),
+        (0, false, false),
+        (0x16C, false, true),
+        (0, false, false),
+        (0, false, false),
+        (0x16C, false, false),
+        (0, false, false),
+        (0, false, false),
+        (0x160, false, false),
+    ],
+    // Row 5 (`y = 112`): bottom Navi slot 0, top slot 2, bottom slot 4, top slot 8
+    [
+        (0x15D, false, true),
+        (0x15E, false, true),
+        (0, false, false),
+        (0, false, false),
+        (0x16C, false, true),
+        (0, false, false),
+        (0, false, false),
+        (0x16C, false, false),
+        (0, false, false),
+        (0, false, false),
+        (0x16C, false, true),
+        (0, false, false),
+        (0, false, false),
+        (0x160, false, true),
+    ],
+    // Row 6 (`y = 120`): bottom slot 2, top slot 5, bottom slot 8
+    [
+        (0x153, false, true),
+        (0x15A, false, true),
+        (0x15B, false, false),
+        (0x15B, false, false),
+        (0x15C, false, false),
+        (0, false, false),
+        (0, false, false),
+        (0x16C, false, true),
+        (0, false, false),
+        (0, false, false),
+        (0x16C, false, false),
+        (0, false, false),
+        (0, false, false),
+        (0x152, false, true),
+    ],
+    // Row 7 (`y = 128`): top half of L socket, bottom slot 5, top slot 9
+    [
+        (0x153, false, true),
+        (0x154, false, true),
+        (0, false, false),
+        (0, false, false),
+        (0x161, false, false),
+        (0x162, false, false),
+        (0x157, false, true),
+        (0x158, false, true),
+        (0, false, false),
+        (0, false, false),
+        (0x16C, false, true),
+        (0, false, false),
+        (0, false, false),
+        (0x152, false, true),
+    ],
+    // Row 8 (`y = 136`): `L` badge + bottom half of L socket & slot 9
+    [
+        (0x149, false, true),
+        (0x163, false, false),
+        (0, false, false),
+        (0, false, false),
+        (0x14C, false, true),
+        (0x14D, false, true),
+        (0x14E, false, true),
+        (0x14F, false, true),
+        (0x150, false, true),
+        (0x150, false, true),
+        (0x151, false, true),
+        (0, false, false),
+        (0, false, false),
+        (0x152, false, true),
+    ],
+    // Row 9 (`y = 144`): Bottom metallic orange border
+    [
+        (0x13D, false, true),
+        (0x13E, false, true),
+        (0x13F, false, true),
+        (0x13F, false, true),
+        (0x164, false, false),
+        (0x165, false, false),
+        (0x165, false, false),
+        (0x165, false, false),
+        (0x165, false, false),
+        (0x165, false, false),
+        (0x164, true, false),
+        (0x13F, false, true),
+        (0x13F, false, true),
+        (0x148, false, true),
+    ],
+];
+
+/// Local `(x, y)` of each of the 12 `16x16` chip icons inside the Left `120x80` Program Deck panel
+/// (relative to `(panel_x = 0, panel_y = 72)`).
+const DECK_LEFT_SLOTS: [(i32, i32); 12] = [
+    (24, 32),  // 0: Navi
+    (48, 24),  // 1
+    (48, 40),  // 2
+    (72, 16),  // 3
+    (72, 32),  // 4
+    (72, 48),  // 5
+    (96, 8),   // 6
+    (96, 24),  // 7
+    (96, 40),  // 8
+    (96, 56),  // 9
+    (24, 8),   // 10: R socket
+    (24, 56),  // 11: L socket
+];
+
+fn draw_program_deck(
+    assets: &mut GpAssets,
+    deck: &DeckSelectionView,
+    tick: u64,
+    frame: &mut Frame,
+) {
+    let slide = deck.slide_x.clamp(0, 120);
+    if slide >= 120 {
+        return;
+    }
+    let pal = assets.program_deck.pal_orange;
+    let slot_bg = pal[1];
+    let top_y = 72i32;
+
+    for side in [Side::Left, Side::Right] {
+        let i = side as usize;
+        let is_right = side == Side::Right;
+        let clip_min = if is_right { 120 } else { 0 };
+        let clip_max = if is_right { 240 } else { 120 };
+        let offset_x = if is_right { slide } else { -slide };
+
+        // 1. Paint solid dark metallic interior backing for the 112x72 board body so empty slots look crisp.
+        let bx0 = (if is_right { 120 } else { 8 }) + offset_x;
+        let fill_x0 = bx0.max(clip_min);
+        let fill_x1 = (bx0 + 112).min(clip_max);
+        if fill_x1 > fill_x0 {
+            frame.fill_rect(fill_x0, top_y + 4, fill_x1 - fill_x0, 72, slot_bg);
+        }
+
+        // 2. Draw all 14x10 authentic ROM frame/circuit tiles (mirrored for Right, keeping text & R/L readable).
+        let tiles = assets.program_deck.tiles.clone();
+        for (r, row) in DECK_LEFT_MAP.iter().enumerate() {
+            let py = top_y + r as i32 * 8;
+            for c in 0..14usize {
+                let (tile_id, hflip, vflip) = if is_right && r == 0 && (2..10).contains(&c) {
+                    // Keep `PROGRAM DECK` 8-tile header (`0x140..=0x147`) unflipped left-to-right on Right panel.
+                    (0x140 + (c - 2) as u16, false, false)
+                } else if is_right {
+                    let src_c = 13 - c;
+                    let (tid, hf, vf) = row[src_c];
+                    // Keep `R` (0x14A) and `L` (0x163) badges unflipped for legibility.
+                    let keep_upright = tid == 0x14A || tid == 0x163;
+                    (tid, if keep_upright { false } else { !hf }, vf)
+                } else {
+                    row[c]
+                };
+                if tile_id == 0 {
+                    continue;
+                }
+                let Some(tile) = tile_id.checked_sub(0x13D).and_then(|idx| tiles.get(idx as usize))
+                else {
+                    continue;
+                };
+                let dst_x = (if is_right { 120 + c as i32 * 8 } else { 8 + c as i32 * 8 }) + offset_x;
+                for y in 0..8 {
+                    let sy = if vflip { 7 - y } else { y };
+                    let fy = py + y as i32;
+                    if !(0..152i32).contains(&fy) {
+                        continue;
+                    }
+                    for x in 0..8 {
+                        let sx = if hflip { 7 - x } else { x };
+                        let ci = usize::from((tile[sy * 4 + sx / 2] >> ((sx % 2) * 4)) & 15);
+                        if ci == 0 {
+                            continue;
+                        }
+                        let fx = dst_x + x as i32;
+                        if fx < clip_min || fx >= clip_max {
+                            continue;
+                        }
+                        frame.put_pixel(fx, fy, pal[ci]);
+                    }
+                }
+            }
+        }
+
+        // 3. Draw all 12 `16x16` chip/Navi icons + golden route selection glow!
+        let path = deck.paths[i];
+        let slot_screen_pos = |slot: usize| -> (i32, i32) {
+            let (lx, ly) = DECK_LEFT_SLOTS[slot];
+            let sx = if is_right { 240 - lx - 16 } else { lx } + offset_x;
+            (sx, top_y + ly)
+        };
+
+        for slot in 0..12usize {
+            let (sx, sy) = slot_screen_pos(slot);
+            let chip_id = deck.slots[i][slot];
+            let is_spent = deck.spent[i][slot];
+            let route_pos = path.iter().position(|&s| s == slot);
+            let is_selected = route_pos.is_some_and(|p| p < deck.lit_steps);
+            let is_active = route_pos.is_some() && route_pos == deck.active_step;
+
+            // Draw recessed dark socket interior.
+            let x0 = sx.max(clip_min);
+            let x1 = (sx + 16).min(clip_max);
+            if x1 > x0 {
+                frame.fill_rect(x0, sy, x1 - x0, 16, [28, 34, 44, 255]);
+            }
+
+            if chip_id != 0
+                && let Some(icon) = assets.chip_icon(chip_id)
+            {
+                let pulse_bright = is_active && (tick / 3).is_multiple_of(2);
+                for y in 0..16 {
+                    let fy = sy + y as i32;
+                    if !(0..152i32).contains(&fy) {
+                        continue;
+                    }
+                    for x in 0..16 {
+                        let fx = sx + x as i32;
+                        if fx < clip_min || fx >= clip_max {
+                            continue;
+                        }
+                        let si = (y * 16 + x) * 4;
+                        let a = icon.rgba[si + 3];
+                        if a == 0 {
+                            continue;
+                        }
+                        let col = if pulse_bright {
+                            [
+                                icon.rgba[si].saturating_add(140),
+                                icon.rgba[si + 1].saturating_add(130),
+                                icon.rgba[si + 2].saturating_add(55),
+                                a,
+                            ]
+                        } else if is_selected {
+                            [
+                                icon.rgba[si].saturating_add(48),
+                                icon.rgba[si + 1].saturating_add(44),
+                                icon.rgba[si + 2].saturating_add(16),
+                                a,
+                            ]
+                        } else if is_spent {
+                            [
+                                icon.rgba[si] / 3,
+                                icon.rgba[si + 1] / 3,
+                                icon.rgba[si + 2] / 3,
+                                a,
+                            ]
+                        } else {
+                            [icon.rgba[si], icon.rgba[si + 1], icon.rgba[si + 2], a]
+                        };
+                        frame.put_pixel(fx, fy, col);
+                    }
+                }
+            }
+
+            // Crisp golden highlight border around selected route slots (matching GBA `sheet_deck.png`).
+            if is_selected {
+                let border = if is_active && (tick / 3).is_multiple_of(2) {
+                    [255, 255, 224, 255]
+                } else {
+                    [255, 232, 64, 255]
+                };
+                for d in 0..16i32 {
+                    for (px, py) in [
+                        (sx + d, sy),
+                        (sx + d, sy + 15),
+                        (sx, sy + d),
+                        (sx + 15, sy + d),
+                    ] {
+                        if px >= clip_min && px < clip_max && (0..152).contains(&py) {
+                            frame.put_pixel(px, py, border);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn draw_cut_in(assets: &GpAssets, cut_in: CutInOverlay, tick: u64, frame: &mut Frame) {
+    let dur = cut_in.duration.max(24);
+    if cut_in.elapsed >= dur {
+        return;
+    }
+    let art = assets.operator_cut_in(cut_in.operator_idx);
+    let is_left = cut_in.side == Side::Left;
+    // Verified GBA OAM coordinates: Left x=56, Right x=120.
+    let target_x = if is_left { 56i32 } else { 120i32 };
+    let off_x = if is_left { -64i32 } else { 244i32 };
+
+    let x = if cut_in.elapsed < 10 {
+        let u = (10 - cut_in.elapsed) as i32;
+        target_x + ((off_x - target_x) * u * u * u) / (10 * 10 * 10)
+    } else if cut_in.elapsed >= dur - 8 {
+        let u = (cut_in.elapsed - (dur - 8)).min(8) as i32;
+        target_x + ((off_x - target_x) * u * u) / (8 * 8)
+    } else {
+        target_x
+    };
+
+    // Subtle horizontal speedline tint behind the cut-in strip (`y = 0..152`).
+    let stripe_tint: Rgba = if is_left {
+        [248, 128, 48, 72]
+    } else {
+        [56, 124, 248, 72]
+    };
+    let scroll = (tick as i32 * 9) % 24;
+    for y in 0..152i32 {
+        if ((y + scroll) / 3) % 3 == 0 {
+            frame.fill_rect(0, y, WIDTH as i32, 1, stripe_tint);
+        }
+    }
+
+    // Crisp vertical white cut-in panel (`64x152`) with 1px dark outline behind the 64x160 operator portrait.
+    frame.fill_rect(x - 1, 0, 1, 152, [24, 28, 40, 255]);
+    frame.fill_rect(x, 0, 64, 152, [248, 250, 255, 255]);
+    frame.fill_rect(x + 64, 0, 1, 152, [24, 28, 40, 255]);
+
+    // Blit full-height `64x160` ROM operator artwork clipped cleanly above row 19 (`y < 152`).
+    for py in 0..152usize {
+        for px in 0..art.width {
+            let si = (py * art.width + px) * 4;
+            let a = art.rgba[si + 3];
+            if a == 0 {
+                continue;
+            }
+            let fx = x + px as i32;
+            if (0..WIDTH as i32).contains(&fx) {
+                frame.put_pixel(fx, py as i32, [art.rgba[si], art.rgba[si + 1], art.rgba[si + 2], a]);
+            }
+        }
+    }
+
+    // Brief GBA white entrance/exit flash (`sheet_cutin_chaud.png` row 4 col 3 & row 5 col 4).
+    let flash_alpha = if cut_in.elapsed < 8 {
+        ((8 - cut_in.elapsed) * 26).min(208) as u8
+    } else if cut_in.elapsed >= dur - 8 {
+        let rem = dur - cut_in.elapsed;
+        let peak = if rem > 4 { 8 - rem } else { rem };
+        (peak * 42).min(176) as u8
+    } else {
+        0
+    };
+    if flash_alpha > 0 {
+        frame.fill_rect(0, 0, WIDTH as i32, 152, [255, 255, 255, flash_alpha]);
     }
 }
 
@@ -885,32 +1438,54 @@ fn draw_gauge_bar(assets: &GpAssets, scene: &RenderScene, frame: &mut Frame) {
     frame.draw_tile(&g.outer_cap, arrow_pal, 0, y, false, false);
     frame.draw_tile(&g.outer_cap, arrow_pal, 29 * 8, y, true, false);
 
-    // Left bar (`cols 1..9`, 8 tiles = 64 px; 100% fills 64px cleanly).
-    let left_px = (usize::from(scene.gauges[0].min(100)) * 64) / 100;
-    for col in 0..8usize {
-        let filled = left_px.saturating_sub(col * 8).min(8);
-        let tile = if filled == 0 {
-            &g.empty_bar
+    // Left half (`cols 1..13`): native `[R]/[L] スロットインエントリー!!` / `SLOT IN!` strip or gauge bar.
+    if let Some(sock) = scene.slot_in_entry[0] {
+        let badge = if sock == Socket::R {
+            &g.badge_r
         } else {
-            &g.fill[filled - 1]
+            &g.badge_l
         };
-        frame.draw_tile(tile, left_bar_pal, (1 + col as i32) * 8, y, false, false);
-    }
-    frame.draw_tile(&g.bar_right_cap, &g.pal_red, 9 * 8, y, false, false);
-
-    // Left percentage (`cols 10..13`: tens/hundred, ones, `%`).
-    let lg = scene.gauges[0].min(100);
-    if lg >= 100 {
-        frame.draw_tile(&g.hundred_one, &g.pal_red, 9 * 8, y, false, false);
-        frame.draw_tile(&g.digits[0], &g.pal_red, 10 * 8, y, false, false);
-        frame.draw_tile(&g.digits[0], &g.pal_red, 11 * 8, y, false, false);
-    } else {
-        if lg >= 10 {
-            frame.draw_tile(&g.digits[usize::from(lg / 10)], &g.pal_red, 10 * 8, y, false, false);
+        let start_col = if g.entry_text.len() <= 6 { 2 } else { 1 };
+        draw_slot_orb(frame, start_col * 8, y, (scene.tick / 6).is_multiple_of(2));
+        frame.draw_tile(badge, &g.pal_red, (start_col + 1) * 8, y, false, false);
+        for (idx, tile) in g.entry_text.iter().enumerate() {
+            frame.draw_tile(
+                tile,
+                &g.pal_red,
+                (start_col + 2 + idx as i32) * 8,
+                y,
+                false,
+                false,
+            );
         }
-        frame.draw_tile(&g.digits[usize::from(lg % 10)], &g.pal_red, 11 * 8, y, false, false);
+    } else {
+        // Left bar (`cols 1..9`, 8 tiles = 64 px; 100% fills 64px cleanly).
+        let left_px = (usize::from(scene.gauges[0].min(100)) * 64) / 100;
+        for col in 0..8usize {
+            let filled = left_px.saturating_sub(col * 8).min(8);
+            let tile = if filled == 0 {
+                &g.empty_bar
+            } else {
+                &g.fill[filled - 1]
+            };
+            frame.draw_tile(tile, left_bar_pal, (1 + col as i32) * 8, y, false, false);
+        }
+        frame.draw_tile(&g.bar_right_cap, &g.pal_red, 9 * 8, y, false, false);
+
+        // Left percentage (`cols 10..13`: tens/hundred, ones, `%`).
+        let lg = scene.gauges[0].min(100);
+        if lg >= 100 {
+            frame.draw_tile(&g.hundred_one, &g.pal_red, 9 * 8, y, false, false);
+            frame.draw_tile(&g.digits[0], &g.pal_red, 10 * 8, y, false, false);
+            frame.draw_tile(&g.digits[0], &g.pal_red, 11 * 8, y, false, false);
+        } else {
+            if lg >= 10 {
+                frame.draw_tile(&g.digits[usize::from(lg / 10)], &g.pal_red, 10 * 8, y, false, false);
+            }
+            frame.draw_tile(&g.digits[usize::from(lg % 10)], &g.pal_red, 11 * 8, y, false, false);
+        }
+        frame.draw_tile(&g.pct_sign, &g.pal_red, 12 * 8, y, false, false);
     }
-    frame.draw_tile(&g.pct_sign, &g.pal_red, 12 * 8, y, false, false);
 
     // Center animated `>>>>` arrows (`cols 13..17`: red during actions, green when ready).
     let arrows = if (scene.tick / 30).is_multiple_of(2) {
@@ -922,37 +1497,59 @@ fn draw_gauge_bar(assets: &GpAssets, scene: &RenderScene, frame: &mut Frame) {
         frame.draw_tile(tile, arrow_pal, (13 + i as i32) * 8, y, false, false);
     }
 
-    // Right percentage (`cols 17..21`: [hundred], tens, ones, `%[`).
-    let rg = scene.gauges[1].min(100);
-    if rg >= 100 {
-        frame.draw_tile(&g.digits[1], &g.pal_red, 17 * 8, y, false, false);
-        frame.draw_tile(&g.digits[0], &g.pal_red, 18 * 8, y, false, false);
-        frame.draw_tile(&g.digits[0], &g.pal_red, 19 * 8, y, false, false);
-    } else {
-        if rg >= 10 {
-            frame.draw_tile(&g.digits[usize::from(rg / 10)], &g.pal_red, 18 * 8, y, false, false);
-        }
-        frame.draw_tile(&g.digits[usize::from(rg % 10)], &g.pal_red, 19 * 8, y, false, false);
-    }
-    frame.draw_tile(&g.pct_bracket, &g.pal_red, 20 * 8, y, false, false);
-
-    // Right bar (`cols 21..29`, filling right-to-left using HFLIP!).
-    let right_px = (usize::from(rg) * 64) / 100;
-    for col in 0..8usize {
-        let from_right = 7 - col;
-        let filled = right_px.saturating_sub(from_right * 8).min(8);
-        let tile = if filled == 0 {
-            &g.empty_bar
+    // Right half (`cols 17..29`): native `[R]/[L] スロットインエントリー!!` / `SLOT IN!` strip or gauge bar.
+    if let Some(sock) = scene.slot_in_entry[1] {
+        let badge = if sock == Socket::R {
+            &g.badge_r
         } else {
-            &g.fill[filled - 1]
+            &g.badge_l
         };
-        frame.draw_tile(
-            tile,
-            right_bar_pal,
-            (21 + col as i32) * 8,
-            y,
-            true,
-            false,
-        );
+        let start_col = if g.entry_text.len() <= 6 { 19 } else { 18 };
+        draw_slot_orb(frame, start_col * 8, y, (scene.tick / 6).is_multiple_of(2));
+        frame.draw_tile(badge, &g.pal_red, (start_col + 1) * 8, y, false, false);
+        for (idx, tile) in g.entry_text.iter().enumerate() {
+            frame.draw_tile(
+                tile,
+                &g.pal_red,
+                (start_col + 2 + idx as i32) * 8,
+                y,
+                false,
+                false,
+            );
+        }
+    } else {
+        // Right percentage (`cols 17..21`: [hundred], tens, ones, `%[`).
+        let rg = scene.gauges[1].min(100);
+        if rg >= 100 {
+            frame.draw_tile(&g.digits[1], &g.pal_red, 17 * 8, y, false, false);
+            frame.draw_tile(&g.digits[0], &g.pal_red, 18 * 8, y, false, false);
+            frame.draw_tile(&g.digits[0], &g.pal_red, 19 * 8, y, false, false);
+        } else {
+            if rg >= 10 {
+                frame.draw_tile(&g.digits[usize::from(rg / 10)], &g.pal_red, 18 * 8, y, false, false);
+            }
+            frame.draw_tile(&g.digits[usize::from(rg % 10)], &g.pal_red, 19 * 8, y, false, false);
+        }
+        frame.draw_tile(&g.pct_bracket, &g.pal_red, 20 * 8, y, false, false);
+
+        // Right bar (`cols 21..29`, filling right-to-left using HFLIP!).
+        let right_px = (usize::from(rg) * 64) / 100;
+        for col in 0..8usize {
+            let from_right = 7 - col;
+            let filled = right_px.saturating_sub(from_right * 8).min(8);
+            let tile = if filled == 0 {
+                &g.empty_bar
+            } else {
+                &g.fill[filled - 1]
+            };
+            frame.draw_tile(
+                tile,
+                right_bar_pal,
+                (21 + col as i32) * 8,
+                y,
+                true,
+                false,
+            );
+        }
     }
 }

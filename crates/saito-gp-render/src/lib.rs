@@ -8,10 +8,10 @@ pub mod render;
 pub mod session;
 pub mod text;
 
-pub use assets::{BannerArt, BannerKind, CardStatic, GpAssets};
+pub use assets::{BannerArt, BannerKind, CardStatic, GpAssets, OperatorCutIn, ProgramDeckAssets};
 pub use render::{
-    BannerOverlay, CardFx, FighterView, Frame, HEIGHT, HpTone, PipState, Portrait, RenderScene,
-    WIDTH, render_scene,
+    BannerOverlay, CardFx, CutInOverlay, DeckSelectionView, FighterView, Frame, HEIGHT, HpTone,
+    PipState, Portrait, RenderScene, WIDTH, render_scene,
 };
 pub use session::{
     AudioCue, BGM_FINAL_BATTLE, BGM_NAVI_BATTLE, BGM_RIVAL_BATTLE, BGM_VICTORY, GpSession, Lang,
@@ -52,6 +52,13 @@ mod tests {
             assert_eq!(assets.banner(BannerKind::TurnStart).width, 120);
             assert_eq!(assets.banner(BannerKind::NetNaviLogout).width, 144);
             assert_eq!(assets.card_static.tiles.len(), 16);
+            assert_eq!(assets.program_deck.tiles.len(), 48);
+            assert_eq!(assets.cut_ins.len(), 7);
+            for op in &assets.cut_ins {
+                assert_eq!((op.width, op.height), (64, 160));
+            }
+            assert!(assets.gauge.entry_text.len() >= 6);
+            assert!(assets.gauge.chip_ok_text.len() >= 6);
             assert_eq!(assets.floors.len(), 7);
             for bg_id in 0..57u8 {
                 let bg = assets.background(bg_id);
@@ -320,5 +327,68 @@ mod tests {
             None,
             "resuming a sought step must keep its settled full text until the next event"
         );
+    }
+
+    #[test]
+    #[ignore = "local GP ROM"]
+    fn phase2_program_deck_slot_in_cutin_entry_bar_and_guard_fly_in() {
+        let rom = fs::read(env::var_os("SAITO_EXEGP_ROM").unwrap()).unwrap();
+        let catalog = Catalog::read(&rom).unwrap();
+        let mut assets = GpAssets::read(&rom).unwrap();
+        let mut font = PixelFont::new();
+
+        // Barrier (145) triggers GUARD badge fly-in; R=Cannon(4) & L=9 trigger Slot-In Entry + Cut-In!
+        let left = [
+            (0, 200),
+            (1, 145),
+            (3, 4),
+            (6, 23),
+            (exegp_compat::R, 4),
+            (exegp_compat::L, 9),
+        ]
+        .into_iter()
+        .fold(Deck::default(), |d, (s, id)| d.replacing(&catalog, s, id).unwrap());
+        let right = [(0, 203), (1, 145), (3, 1), (6, 19), (exegp_compat::R, 16)]
+            .into_iter()
+            .fold(Deck::default(), |d, (s, id)| d.replacing(&catalog, s, id).unwrap());
+
+        let mut session =
+            GpSession::new(catalog, [left, right], 0xe2ea, 0, 0, false, Lang::ZhHans).unwrap();
+        let mut frame = Frame::new();
+
+        let mut saw_deck_selection = false;
+        let mut saw_guard_fly_in = false;
+        let mut saw_slot_entry_bar = false;
+        let mut saw_cut_in = false;
+        let mut pressed = false;
+
+        for _ in 0..4500 {
+            if !pressed && session.battle().can_press(Socket::R) {
+                pressed = session.press(Side::Left, Socket::R);
+            }
+            session.tick();
+            let sc = session.scene(&mut assets);
+            render_scene(&mut assets, &mut font, &sc, &mut frame);
+            if sc.deck_selection.as_ref().is_some_and(|d| d.lit_steps >= 2) {
+                saw_deck_selection = true;
+            }
+            if sc.fighters.iter().any(|f| f.guard_fly_in.is_some()) {
+                saw_guard_fly_in = true;
+            }
+            if sc.slot_in_entry[0].is_some() || sc.slot_in_entry[1].is_some() {
+                saw_slot_entry_bar = true;
+            }
+            if sc.cut_in.is_some() {
+                saw_cut_in = true;
+            }
+            if saw_deck_selection && saw_guard_fly_in && saw_slot_entry_bar && saw_cut_in {
+                break;
+            }
+        }
+
+        assert!(saw_deck_selection, "expected dual PROGRAM DECK route selection");
+        assert!(saw_guard_fly_in, "expected GUARD badge fly-in animation");
+        assert!(saw_slot_entry_bar, "expected row 19 native Slot-In Entry strip");
+        assert!(saw_cut_in, "expected full-height Operator Slot-In Cut-In");
     }
 }

@@ -2,7 +2,10 @@
 //! and producing `RenderScene` snapshots + M4A audio cues.
 
 use crate::assets::{BannerKind, GpAssets};
-use crate::render::{BannerOverlay, CardFx, FighterView, HpTone, PipState, Portrait, RenderScene};
+use crate::render::{
+    BannerOverlay, CardFx, CutInOverlay, DeckSelectionView, FighterView, HpTone, PipState,
+    Portrait, RenderScene,
+};
 use exegp_compat::{Catalog, Deck, Region};
 use saito_gp_battle::{
     Action, Battle, DecisionReason, Error, Event, Impact, NaviOutcome, Side, SlotOutcome, Socket,
@@ -37,13 +40,19 @@ pub enum AudioCue {
     Stop,
 }
 
-const OPENING_TICKS: u32 = 74;
+const OPENING_BANNER_TICKS: u32 = 66;
+const DECK_SELECT_TICKS: u32 = 82;
+const OPENING_TICKS: u32 = OPENING_BANNER_TICKS + DECK_SELECT_TICKS;
 const STEP_TICKS: u32 = 90;
-const TURN_BANNER_TICKS: u32 = 74;
+const TURN_BANNER_TICKS: u32 = 66;
+const SELECTION_STEP_TICKS: u32 = DECK_SELECT_TICKS + TURN_BANNER_TICKS;
+const SLOT_IN_CUTIN_TICKS: u32 = 56;
+const SLOT_IN_STEP_TICKS: u32 = 76;
 const QUICK_STEP_TICKS: u32 = 64;
 const DIALOG_SLIDE_TICKS: u32 = 8;
 const CARD_SETTLE_TICKS: u32 = 6;
 const BANNER_OUTRO_TICKS: u32 = 76;
+const GUARD_FLY_TICKS: u32 = 36;
 
 fn other_side(side: Side) -> Side {
     if side == Side::Left {
@@ -105,6 +114,8 @@ pub struct GpSession {
     replay_cursor: usize,
     /// Queued real-time manual Slot-In press requests per side (`Left`, `Right`).
     queued_press: [Option<Socket>; 2],
+    /// Confirmed Slot-In entries whose `SlotAttack` has not yet completed (keeps row 19 lit across paired Slot-Ins).
+    pending_slot_attack: [Option<Socket>; 2],
     step_duration: u32,
     contact_tick: u32,
     contact_sfx_fired: bool,
@@ -114,6 +125,10 @@ pub struct GpSession {
     displayed_gauges: [u8; 2],
     /// Consecutive frames the bottom dialogue box has been open (drives slide-up on open).
     dialog_open_ticks: u32,
+    /// Active `GUARD` badge fly-in animation clock per side (`Some(0..GUARD_FLY_TICKS)`).
+    guard_fly_ticks: [Option<u32>; 2],
+    /// Last observed `active_defense` per side (to detect fresh defense deployment transitions).
+    last_defense: [Option<u8>; 2],
     /// True right after `seek_to_step` so stills & scrubs render settled without mid-slide/typewriter.
     settled_seek: bool,
     bgm_started: bool,
@@ -168,6 +183,7 @@ impl GpSession {
         };
         let initial_hp = battle.state().health.navis;
         let initial_gauges = battle.state().gauges.unwrap_or([0, 0]);
+        let initial_defense = battle.state().active_defense;
         Ok(Self {
             catalog,
             region,
@@ -187,12 +203,15 @@ impl GpSession {
             replay_script,
             replay_cursor: 0,
             queued_press: [None; 2],
+            pending_slot_attack: [None; 2],
             step_duration: OPENING_TICKS,
             contact_tick: 24,
             contact_sfx_fired: false,
             displayed_hp: initial_hp,
             displayed_gauges: initial_gauges,
             dialog_open_ticks: 0,
+            guard_fly_ticks: [None; 2],
+            last_defense: initial_defense,
             settled_seek: false,
             bgm_started: false,
             cues: Vec::new(),
@@ -244,12 +263,15 @@ impl GpSession {
         self.step_index = 0;
         self.replay_cursor = 0;
         self.queued_press = [None; 2];
+        self.pending_slot_attack = [None; 2];
         self.step_duration = OPENING_TICKS;
         self.contact_tick = 24;
         self.contact_sfx_fired = false;
         self.displayed_hp = self.battle.state().health.navis;
         self.displayed_gauges = self.battle.state().gauges.unwrap_or([0, 0]);
         self.dialog_open_ticks = 0;
+        self.guard_fly_ticks = [None; 2];
+        self.last_defense = self.battle.state().active_defense;
         self.settled_seek = false;
         self.bgm_started = false;
         self.cues.clear();
@@ -271,7 +293,14 @@ impl GpSession {
         // Keep the sought event visually settled just after contact so stills & scrubs read clearly.
         match self.phase {
             RunPhase::PlayingStep => {
-                self.phase_tick = self.contact_tick.min(self.step_duration.saturating_sub(1));
+                self.phase_tick = match self.current_event.map(|e| e.action) {
+                    Some(Action::Selection) => 48,
+                    Some(Action::SlotIn {
+                        outcome: SlotOutcome::Insert,
+                        ..
+                    }) => 24,
+                    _ => self.contact_tick.min(self.step_duration.saturating_sub(1)),
+                };
                 self.contact_sfx_fired = true;
                 self.dialog_open_ticks = if self.uses_dialog_box() {
                     DIALOG_SLIDE_TICKS
@@ -288,6 +317,9 @@ impl GpSession {
         self.settled_seek = true;
         self.displayed_hp = self.battle.state().health.navis;
         self.displayed_gauges = self.battle.state().gauges.unwrap_or([0, 0]);
+        self.guard_fly_ticks = [None; 2];
+        self.last_defense = self.battle.state().active_defense;
+        self.pending_slot_attack = [None; 2];
         Ok(())
     }
 
@@ -386,9 +418,18 @@ impl GpSession {
                         if let Some(sfx) = action_sfx(ev.action, ko) {
                             self.cues.push(AudioCue::Sfx(sfx));
                         }
+                        // Trigger GUARD fly-in even when re-deploying a duplicate copy of the active defense chip.
+                        if let Some(deploy_side) = defense_deploy_side(ev.action) {
+                            self.guard_fly_ticks[deploy_side as usize] = Some(0);
+                        }
                     }
                 }
                 if self.phase_tick >= self.step_duration {
+                    if let Some(Action::SlotAttack { side, .. }) =
+                        self.current_event.map(|e| e.action)
+                    {
+                        self.pending_slot_attack[side as usize] = None;
+                    }
                     self.advance_next_step();
                 }
             }
@@ -404,8 +445,24 @@ impl GpSession {
             self.dialog_open_ticks = 0;
         }
 
-        // Smoothly roll displayed HP & Slot-In gauges toward current target state.
+        // Smoothly roll displayed HP & Slot-In gauges toward current target state,
+        // and track `GUARD` badge fly-in when a fresh defense chip deploys.
         let target_state = self.shown_state();
+        for i in 0..2 {
+            let cur_def = target_state.active_defense[i];
+            if cur_def.is_some() && cur_def != self.last_defense[i] {
+                self.guard_fly_ticks[i] = Some(0);
+            } else if cur_def.is_none() {
+                self.guard_fly_ticks[i] = None;
+            } else if let Some(t) = self.guard_fly_ticks[i] {
+                if t + 1 >= GUARD_FLY_TICKS {
+                    self.guard_fly_ticks[i] = None;
+                } else {
+                    self.guard_fly_ticks[i] = Some(t + 1);
+                }
+            }
+            self.last_defense[i] = cur_def;
+        }
         for i in 0..2 {
             let target = target_state.health.navis[i];
             let cur = self.displayed_hp[i];
@@ -444,10 +501,14 @@ impl GpSession {
     fn uses_dialog_box(&self) -> bool {
         match self.phase {
             RunPhase::Opening => false,
-            RunPhase::PlayingStep => !matches!(
-                self.current_event.map(|e| e.action),
-                Some(Action::Selection)
-            ),
+            RunPhase::PlayingStep => match self.current_event.map(|e| e.action) {
+                Some(Action::Selection) => false,
+                Some(Action::SlotIn {
+                    outcome: SlotOutcome::Insert,
+                    ..
+                }) => self.phase_tick >= SLOT_IN_CUTIN_TICKS,
+                _ => true,
+            },
             RunPhase::Finished(Stop::Decided(_)) => self.phase_tick >= 140,
             RunPhase::Finished(_) => true,
         }
@@ -514,6 +575,8 @@ impl GpSession {
                 self.step_index = self.step_index.saturating_add(1);
                 self.phase = RunPhase::Finished(stop);
                 self.phase_tick = 0;
+                self.queued_press = [None; 2];
+                self.pending_slot_attack = [None; 2];
                 self.settled_seek = false;
                 self.cues.push(AudioCue::Bgm(BGM_VICTORY));
             }
@@ -525,6 +588,19 @@ impl GpSession {
         self.contact_tick = contact_frame(ev.action);
         self.contact_sfx_fired = false;
         self.settled_seek = false;
+        match ev.action {
+            Action::SlotIn {
+                side,
+                slot,
+                outcome: SlotOutcome::Insert,
+            } => {
+                self.pending_slot_attack[side as usize] = Some(slot);
+            }
+            Action::Selection => {
+                self.pending_slot_attack = [None; 2];
+            }
+            _ => {}
+        }
         self.current_event = Some(ev);
         self.phase = RunPhase::PlayingStep;
         self.phase_tick = 0;
@@ -653,6 +729,7 @@ impl GpSession {
                 visible,
                 hit_flash,
                 defense_chip: shown.active_defense[i],
+                guard_fly_in: self.guard_fly_ticks[i],
                 paralyzed: shown.paralyzed[i],
                 popup,
             }
@@ -665,6 +742,26 @@ impl GpSession {
             _ => None,
         };
 
+        let mut slot_in_entry = [
+            self.queued_press[0].or(self.pending_slot_attack[0]),
+            self.queued_press[1].or(self.pending_slot_attack[1]),
+        ];
+        if self.phase == RunPhase::PlayingStep {
+            match action {
+                Some(Action::SlotIn {
+                    side,
+                    slot,
+                    outcome: SlotOutcome::Insert,
+                })
+                | Some(Action::SlotAttack { side, slot, .. }) => {
+                    slot_in_entry[side as usize] = Some(slot);
+                }
+                _ => {}
+            }
+        }
+
+        let deck_selection = self.active_deck_selection(&shown);
+        let cut_in = self.active_cut_in(ids);
         let (portrait, message) = self.format_dialog(pending, &shown);
         let banner = self.active_banner();
 
@@ -727,7 +824,10 @@ impl GpSession {
             turn: shown.turn as u8,
             fighters,
             gauges: self.displayed_gauges,
+            slot_in_entry,
             slot_in_flash,
+            deck_selection,
+            cut_in,
             portrait,
             message,
             dialog_slide_y,
@@ -740,23 +840,117 @@ impl GpSession {
         }
     }
 
+    fn active_deck_selection(
+        &self,
+        shown: &saito_gp_battle::State,
+    ) -> Option<DeckSelectionView> {
+        let local_t = match self.phase {
+            RunPhase::Opening if self.phase_tick >= OPENING_BANNER_TICKS => {
+                self.phase_tick - OPENING_BANNER_TICKS
+            }
+            RunPhase::PlayingStep
+                if matches!(self.current_event.map(|e| e.action), Some(Action::Selection))
+                    && self.phase_tick < DECK_SELECT_TICKS =>
+            {
+                self.phase_tick
+            }
+            _ => return None,
+        };
+        if local_t >= DECK_SELECT_TICKS {
+            return None;
+        }
+        // Horizontal slide-in (0..10), 3-step route highlight (10..72), slide-out (72..82).
+        let slide_x = if local_t < 10 {
+            let u = (10 - local_t) as i32;
+            (120 * u * u) / (10 * 10)
+        } else if local_t >= DECK_SELECT_TICKS - 10 {
+            let u = (local_t - (DECK_SELECT_TICKS - 10)).min(10) as i32;
+            (120 * u * u) / (10 * 10)
+        } else {
+            0
+        };
+        let (lit_steps, active_step) = if local_t < 14 {
+            (0, None)
+        } else if local_t < 28 {
+            (1, Some(0))
+        } else if local_t < 42 {
+            (2, Some(1))
+        } else if local_t < 58 {
+            (3, Some(2))
+        } else {
+            (3, None)
+        };
+        let decks = self.battle.decks();
+        let slots = [*decks[0].slots(), *decks[1].slots()];
+        let mut spent = shown.spent;
+        // Reflect zero-HP sockets (e.g. destroyed by Jealousy without spending SP) and broken path slots.
+        for side_idx in 0..2 {
+            let sock_hp = if side_idx == 0 {
+                shown.player_socket_hp
+            } else {
+                shown.opponent_socket_hp
+            };
+            if slots[side_idx][exegp_compat::R] != 0 && sock_hp[0] == 0 {
+                spent[side_idx][exegp_compat::R] = true;
+            }
+            if slots[side_idx][exegp_compat::L] != 0 && sock_hp[1] == 0 {
+                spent[side_idx][exegp_compat::L] = true;
+            }
+            for (j, &slot) in shown.paths[side_idx].iter().enumerate() {
+                if slots[side_idx][slot] != 0 && shown.health.programs[side_idx][j] == 0 {
+                    spent[side_idx][slot] = true;
+                }
+            }
+        }
+        Some(DeckSelectionView {
+            slide_x,
+            slots,
+            spent,
+            paths: shown.paths,
+            lit_steps,
+            active_step,
+        })
+    }
+
+    fn active_cut_in(&self, navi_ids: [u8; 2]) -> Option<CutInOverlay> {
+        if self.phase != RunPhase::PlayingStep {
+            return None;
+        }
+        match self.current_event.map(|e| e.action) {
+            Some(Action::SlotIn {
+                side,
+                outcome: SlotOutcome::Insert,
+                ..
+            }) if self.phase_tick < SLOT_IN_CUTIN_TICKS => Some(CutInOverlay {
+                side,
+                operator_idx: operator_for_navi(navi_ids[side as usize], side),
+                elapsed: self.phase_tick,
+                duration: SLOT_IN_CUTIN_TICKS,
+            }),
+            _ => None,
+        }
+    }
+
     fn active_banner(&self) -> Option<BannerOverlay> {
         match self.phase {
-            RunPhase::Opening => Some(BannerOverlay {
+            RunPhase::Opening if self.phase_tick < OPENING_BANNER_TICKS => Some(BannerOverlay {
                 kind: BannerKind::BattleStart,
                 elapsed: self.phase_tick,
-                duration: self.step_duration,
+                duration: OPENING_BANNER_TICKS,
             }),
+            RunPhase::Opening => None,
             RunPhase::PlayingStep => match self.current_event.map(|e| (e.action, e.after.turn)) {
-                Some((Action::Selection, turn)) => Some(BannerOverlay {
-                    kind: if turn >= 10 {
-                        BannerKind::FinalTurn
-                    } else {
-                        BannerKind::TurnStart
-                    },
-                    elapsed: self.phase_tick,
-                    duration: self.step_duration,
-                }),
+                Some((Action::Selection, turn)) if self.phase_tick >= DECK_SELECT_TICKS => {
+                    Some(BannerOverlay {
+                        kind: if turn >= 10 {
+                            BannerKind::FinalTurn
+                        } else {
+                            BannerKind::TurnStart
+                        },
+                        elapsed: self.phase_tick - DECK_SELECT_TICKS,
+                        duration: TURN_BANNER_TICKS,
+                    })
+                }
                 _ => None,
             },
             RunPhase::Finished(Stop::KnockedOut(loser)) => {
@@ -1161,6 +1355,10 @@ impl GpSession {
                 slot,
                 outcome,
             } => {
+                // Keep bottom dialogue box hidden during the full-height Operator Cut-In (`sheet_cutin_chaud.png`).
+                if outcome == SlotOutcome::Insert && self.phase_tick < SLOT_IN_CUTIN_TICKS {
+                    return (Portrait::None, String::new());
+                }
                 let text = match (self.lang, outcome) {
                     (Lang::ZhHans, SlotOutcome::Insert) => {
                         format!("{} {slot:?}槽 Slot-In 成功！", self.side_label(side))
@@ -1317,9 +1515,43 @@ fn outro_duration(stop: Stop) -> u32 {
     }
 }
 
+fn defense_deploy_side(action: Action) -> Option<Side> {
+    match action {
+        Action::Program(a, Impact::Barrier | Impact::DefenseSet) => Some(a.side),
+        Action::SlotAttack {
+            side,
+            impact: Impact::Barrier | Impact::DefenseSet,
+            ..
+        }
+        | Action::Defense {
+            side,
+            impact: Impact::Barrier | Impact::DefenseSet,
+            ..
+        } => Some(side),
+        _ => None,
+    }
+}
+
+fn operator_for_navi(navi_id: u8, side: Side) -> usize {
+    match navi_id {
+        200 => 0,       // Lan (MegaMan)
+        201 => 1,       // Mayl (Roll)
+        202 => 2,       // Dex (GutsMan)
+        203 => 3,       // Chaud (ProtoMan)
+        204 => 4,       // Kai (TurboMan)
+        205 => 5,       // Mary (Ring)
+        206 | 207 => 6, // Bass
+        _ => if side == Side::Left { 0 } else { 3 },
+    }
+}
+
 fn step_duration_for(action: Action) -> u32 {
     match action {
-        Action::Selection => TURN_BANNER_TICKS,
+        Action::Selection => SELECTION_STEP_TICKS,
+        Action::SlotIn {
+            outcome: SlotOutcome::Insert,
+            ..
+        } => SLOT_IN_STEP_TICKS,
         Action::SlotIn { .. } | Action::Field | Action::Restore => QUICK_STEP_TICKS,
         _ => STEP_TICKS,
     }
