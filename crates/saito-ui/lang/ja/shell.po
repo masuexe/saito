@@ -528,6 +528,12 @@ msgstr "別の名前を入力してください。"
 msgid "Inputs"
 msgstr "入力"
 
+msgid "Update ready"
+msgstr "更新の準備完了"
+
+msgid "Canary available"
+msgstr "Canary が利用可能"
+
 msgid "Canary {} ready"
 msgstr "Canary {} の準備完了"
 

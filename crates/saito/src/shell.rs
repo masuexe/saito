@@ -1230,6 +1230,7 @@ impl Shell {
         let ui = self.ui();
         let shell = ui.global::<saito_ui::Shell>();
         shell.set_update_prompt_title("".into());
+        shell.set_update_prompt_version("".into());
         shell.set_update_prompt_summary("".into());
         shell.set_update_prompt_action("".into());
         self.updates.apply_prompted();
@@ -1239,6 +1240,7 @@ impl Shell {
         let ui = self.ui();
         let shell = ui.global::<saito_ui::Shell>();
         shell.set_update_prompt_title("".into());
+        shell.set_update_prompt_version("".into());
         shell.set_update_prompt_summary("".into());
         shell.set_update_prompt_action("".into());
         self.updates.dismiss_prompt();
@@ -3596,6 +3598,7 @@ impl App {
                 shell.set_update_line("".into());
                 if !shell.get_update_prompt_title().is_empty() {
                     shell.set_update_prompt_title("".into());
+                    shell.set_update_prompt_version("".into());
                     shell.set_update_prompt_summary("".into());
                     shell.set_update_prompt_action("".into());
                 }
@@ -3642,18 +3645,20 @@ impl App {
             }
             Status::Available { version, summary } => {
                 shell.set_update_line("".into());
-                let title = words.invoke_available_title(version.into());
-                if shell.get_update_prompt_title() != title {
+                let title = words.get_available_label();
+                if shell.get_update_prompt_title() != title || shell.get_update_prompt_version() != version.as_str() {
                     shell.set_update_prompt_title(title);
+                    shell.set_update_prompt_version(version.into());
                     shell.set_update_prompt_summary(summary.into());
                     shell.set_update_prompt_action(words.get_update_now());
                 }
             }
             Status::ReadyToRestart { version, summary } => {
                 shell.set_update_line("".into());
-                let title = words.invoke_ready_title(version.into());
-                if shell.get_update_prompt_title() != title {
+                let title = words.get_ready_label();
+                if shell.get_update_prompt_title() != title || shell.get_update_prompt_version() != version.as_str() {
                     shell.set_update_prompt_title(title);
+                    shell.set_update_prompt_version(version.into());
                     shell.set_update_prompt_summary(summary.into());
                     shell.set_update_prompt_action(words.get_restart_now());
                 }
@@ -3664,6 +3669,7 @@ impl App {
                 }
                 if !shell.get_update_prompt_title().is_empty() {
                     shell.set_update_prompt_title("".into());
+                    shell.set_update_prompt_version("".into());
                     shell.set_update_prompt_summary("".into());
                     shell.set_update_prompt_action("".into());
                 }
@@ -3677,6 +3683,7 @@ impl App {
                 }
                 if !shell.get_update_prompt_title().is_empty() {
                     shell.set_update_prompt_title("".into());
+                    shell.set_update_prompt_version("".into());
                     shell.set_update_prompt_summary("".into());
                     shell.set_update_prompt_action("".into());
                 }
