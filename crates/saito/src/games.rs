@@ -199,8 +199,8 @@ pub fn category_of(game: &str) -> GameCategory {
 }
 
 /// Display order shared by the practice pickers and the music library.
-/// Full target series order: EXE1, EXE2, EXE3, EXE4, EXE4.5, EXE5, EXE6, OSS, GP, N1B, EXETM
-/// (followed by future titles: PoN, LoN, WS, SF1, SF2, SF3).
+/// Full target series order: EXE1, EXE2, EXE3, EXE4, EXE4.5, EXE5, EXE6, OSS, GP, N1B, EXETM, WS
+/// (followed by future titles: PoN, LoN, SF1, SF2, SF3).
 pub(crate) fn media_order(game: &str) -> usize {
     const GAMES: &[&str] = &[
         exe1_compat::ROOT,
@@ -214,6 +214,7 @@ pub(crate) fn media_order(game: &str) -> usize {
         EXEGP.game,
         EXEN1B.game,
         EXETM.game,
+        EXEWS.game,
     ];
     GAMES.iter().position(|&id| id == game).unwrap_or(GAMES.len())
 }
@@ -245,28 +246,43 @@ pub(crate) fn sort_for_preload(ids: &mut [String], recent: &[String]) {
     });
 }
 
-/// Optional WonderSwan Color N1 Battle ROM descriptor (audio-only).
+/// Optional WonderSwan Color ROM descriptor (audio-only: EXEN1B or EXEWS).
 #[derive(Clone, Copy)]
 pub(crate) struct ExtraWsc {
     pub game: &'static str,
     pub env: &'static str,
     pub label: &'static str,
+    pub rom_size: usize,
+    pub expected_err: &'static str,
+    pub extract: fn(&[u8]) -> Result<saito_audio::wsc::SoundBank, saito_audio::wsc::rom::ExtractError>,
 }
 
 pub(crate) const EXEN1B: ExtraWsc = ExtraWsc {
     game: saito_extract::EXEN1B_GAME,
     env: "SAITO_EXEN1B_ROM",
     label: "EXEN1B (.wsc)",
+    rom_size: saito_audio::wsc::rom::N1_ROM_SIZE,
+    expected_err: "expected an original Rockman EXE N1 Battle (.wsc) image",
+    extract: saito_extract::extract_wsc_bgm_bank,
+};
+
+pub(crate) const EXEWS: ExtraWsc = ExtraWsc {
+    game: saito_extract::EXEWS_GAME,
+    env: "SAITO_EXEWS_ROM",
+    label: "EXEWS (.wsc)",
+    rom_size: saito_audio::wsc::rom::WS_ROM_SIZE,
+    expected_err: "expected an original Rockman EXE WS (.wsc) image",
+    extract: saito_extract::extract_exews_bgm_bank,
 };
 
 impl ExtraWsc {
     pub(crate) fn read_and_extract(self, path: &Path) -> Result<saito_audio::wsc::SoundBank, String> {
         let len = saito_files::metadata(path).map_err(|e| e.to_string())?.len();
-        if len != saito_audio::wsc::rom::N1_ROM_SIZE as u64 {
-            return Err("expected an original Rockman EXE N1 Battle (.wsc) image".into());
+        if len != self.rom_size as u64 {
+            return Err(self.expected_err.into());
         }
         let bytes = saito_files::read(path).map_err(|e| e.to_string())?;
-        saito_extract::extract_wsc_bgm_bank(&bytes).map_err(|e| e.to_string())
+        (self.extract)(&bytes).map_err(|e| e.to_string())
     }
 
     fn configured(self, saved: Option<&Path>) -> Option<PathBuf> {
@@ -649,6 +665,7 @@ pub struct Games {
     chosen: Vec<PathBuf>,
     extra_gba: BTreeMap<&'static str, PathBuf>,
     exen1b: Option<PathBuf>,
+    exews: Option<PathBuf>,
     exetm: Option<PathBuf>,
     /// The games whose newer content arrived while they were loaded or loading: each is played from it once
     /// [`Games::apply_arrived`] says (at the main menu).
@@ -661,10 +678,10 @@ pub struct Games {
     /// by its content directory, the last few asked for ([`Games::want_other`]).
     others: Vec<Entry>,
     /// Optional audio-only sound banks extracted for non-playable titles
-    /// (GBA `exe1`/`exe2`/`exe45`/`exegp`, WSC `exen1b`, or GameCube `exetm`), used by the Music Library (`S-135`).
+    /// (GBA `exe1`/`exe2`/`exe45`/`exegp`, WSC `exen1b`/`exews`, or GameCube `exetm`), used by the Music Library (`S-135`).
     extra_sound: HashMap<String, saito_audio::AudioBank>,
-    /// The `(RomSource, exen1b, exetm)` tuple for which optional extra sound loading was already kicked off.
-    extra_sound_source: Option<(Option<RomSource>, Option<PathBuf>, Option<PathBuf>)>,
+    /// The `(RomSource, exen1b, exews, exetm)` tuple for which optional extra sound loading was already kicked off.
+    extra_sound_source: Option<(Option<RomSource>, Option<PathBuf>, Option<PathBuf>, Option<PathBuf>)>,
     extra_sound_pending: usize,
     /// In-flight off-thread Luau runtime preparations, keyed by game id to the target `Arc<Content>` pointer.
     runtime_loading: HashMap<String, usize>,
@@ -692,6 +709,7 @@ impl Games {
         chosen: &[PathBuf],
         images: &BTreeMap<String, PathBuf>,
         exen1b: Option<&Path>,
+        exews: Option<&Path>,
         exetm: Option<&Path>,
         own_data: bool,
     ) -> Games {
@@ -701,6 +719,7 @@ impl Games {
         let mut games = Games { chosen: chosen.to_vec(), ..Games::read_of(Vec::new()) };
         games.configure_extra_gba(images);
         games.configure_exen1b(exen1b);
+        games.configure_exews(exews);
         games.configure_exetm(exetm);
         let ids = match crate::contents::games() {
             Ok(ids) => ids,
@@ -947,6 +966,58 @@ impl Games {
             && let Ok(bank) = EXEN1B.read_and_extract(&path)
         {
             self.set_extra_sound(vec![(EXEN1B.game.to_owned(), Arc::new(bank).into())]);
+        }
+    }
+
+    fn configure_exews(&mut self, saved: Option<&Path>) {
+        #[cfg(target_arch = "wasm32")]
+        if let Some(path) = saved
+            && path.parent() == Some(copies().as_path())
+            && !saito_files::is_file(path)
+        {
+            let path = path.to_owned();
+            if let Err(why) = saito_threads::spawn("restoring EXEWS WSC", move || {
+                if saito_files::fetch(std::slice::from_ref(&path)).is_err() || EXEWS.read_and_extract(&path).is_err() {
+                    return;
+                }
+                let _ = slint::invoke_from_event_loop(move || crate::with_app(|app| {
+                    if app.shell.settings.exews_rom.as_deref() == Some(path.as_path()) {
+                        app.shell.games.exews = Some(path);
+                        app.shell.games.load_extra_sound();
+                    }
+                }));
+            }) {
+                crate::errors::log("restoring EXEWS WSC", &why);
+            }
+            return;
+        }
+        self.exews = EXEWS.configured(saved);
+    }
+
+    pub(crate) fn exews_file(&self) -> Option<&Path> {
+        self.exews.as_deref()
+    }
+
+    pub(crate) fn choose_exews(&mut self, path: &Path) -> Result<PathBuf, String> {
+        let bank = EXEWS.read_and_extract(path)?;
+        let saved = if saito_dialogs::FOLDERS_READ_AGAIN {
+            path.to_owned()
+        } else {
+            EXEWS.keep(path, &copies())?
+        };
+        self.exews = Some(saved.clone());
+        self.set_extra_sound(vec![(EXEWS.game.to_owned(), Arc::new(bank).into())]);
+        Ok(saved)
+    }
+
+    pub(crate) fn clear_exews(&mut self) {
+        self.exews = EXEWS.configured(None);
+        self.extra_sound.remove(EXEWS.game);
+        self.music_revision += 1;
+        if let Some(path) = self.exews.clone()
+            && let Ok(bank) = EXEWS.read_and_extract(&path)
+        {
+            self.set_extra_sound(vec![(EXEWS.game.to_owned(), Arc::new(bank).into())]);
         }
     }
 
@@ -1372,17 +1443,19 @@ impl Games {
     fn load_extra_sound(&mut self) {
         let source = self.media_source();
         let exen1b = self.exen1b.clone();
+        let exews = self.exews.clone();
         let exetm = self.exetm.clone();
-        if source.is_none() && exen1b.is_none() && exetm.is_none() {
+        if source.is_none() && exen1b.is_none() && exews.is_none() && exetm.is_none() {
             return;
         }
-        let key = (source.clone(), exen1b.clone(), exetm.clone());
+        let key = (source.clone(), exen1b.clone(), exews.clone(), exetm.clone());
         if self.extra_sound_source.as_ref() == Some(&key) {
             return;
         }
         self.extra_sound_source = Some(key);
         let selected = self.extra_gba.clone();
         let selected_exen1b = exen1b.clone();
+        let selected_exews = exews.clone();
         let selected_exetm = exetm.clone();
         self.extra_sound_pending += 1;
         let started = saito_threads::spawn("loading extra bgm", move || {
@@ -1398,6 +1471,11 @@ impl Games {
                 && let Ok(bank) = EXEN1B.read_and_extract(path)
             {
                 banks.push((EXEN1B.game.to_string(), Arc::new(bank).into()));
+            }
+            if let Some(path) = &exews
+                && let Ok(bank) = EXEWS.read_and_extract(path)
+            {
+                banks.push((EXEWS.game.to_string(), Arc::new(bank).into()));
             }
             if let Some(path) = &exetm
                 && let Ok(bank) = EXETM.open_bank(path)
@@ -1416,9 +1494,10 @@ impl Games {
                         let gba_ok = [EXE45, EXEGP].iter().all(|title| {
                             game != title.game || selected.get(title.code) == app.shell.games.extra_gba.get(title.code)
                         });
-                        let wsc_ok = game != EXEN1B.game || selected_exen1b == app.shell.games.exen1b;
+                        let n1_ok = game != EXEN1B.game || selected_exen1b == app.shell.games.exen1b;
+                        let ws_ok = game != EXEWS.game || selected_exews == app.shell.games.exews;
                         let gcn_ok = game != EXETM.game || selected_exetm == app.shell.games.exetm;
-                        gba_ok && wsc_ok && gcn_ok
+                        gba_ok && n1_ok && ws_ok && gcn_ok
                     });
                     app.shell.games.set_extra_sound(banks);
                     crate::screens::settings::show_extra_gba(&app.shell);
@@ -1739,6 +1818,7 @@ impl Games {
             chosen: Vec::new(),
             extra_gba: BTreeMap::new(),
             exen1b: None,
+            exews: None,
             exetm: None,
             arrived: Vec::new(),
             downloads: Default::default(),
@@ -3006,6 +3086,29 @@ mod tests {
         assert_ne!(kept, stale, "must not reuse a non-identical existing file");
         let kept_again = EXEN1B.keep(&real_path, copy_dir.path()).unwrap();
         assert_eq!(kept_again, kept, "must reuse an identical stowed copy");
+    }
+
+    #[test]
+    fn choose_and_clear_exews_validates_and_loads_audio_bank() {
+        let mut games = Games::read_of(Vec::new());
+        let bad_dir = tempfile::tempdir().unwrap();
+        let bad_path = bad_dir.path().join("bad.wsc");
+        std::fs::write(&bad_path, b"not an exews rom").unwrap();
+        assert!(games.choose_exews(&bad_path).is_err());
+        assert!(games.extra_sound(EXEWS.game).is_none());
+
+        let Some(real_path) = std::env::var_os(EXEWS.env).map(PathBuf::from) else { return };
+        let saved = games.choose_exews(&real_path).expect("valid Rockman EXE WS ROM");
+        assert_eq!(saved, real_path);
+        assert_eq!(games.exews_file(), Some(real_path.as_path()));
+        let bank = games.extra_sound(EXEWS.game).expect("loaded EXEWS bank");
+        for track in saito_extract::EXEWS_BGM_TRACKS {
+            assert!(bank.has_song(track.song_id), "missing {}", track.key);
+            assert_eq!(bank.is_looping(track.song_id), Some(track.looping), "looping {}", track.key);
+        }
+        let catalog = crate::music::catalog(&games);
+        assert!(catalog.iter().any(|e| e.game == EXEWS.game && e.song == "boss-battle" && e.is_battle_theme));
+        assert!(catalog.iter().any(|e| e.game == EXEWS.game && e.song == "title-screen" && !e.looping));
     }
 
     #[test]

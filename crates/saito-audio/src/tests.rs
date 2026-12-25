@@ -665,7 +665,7 @@ fn wsc_theme_mixes_with_m4a_effects_and_handles_pinch_and_rollback() {
     let mut pitch_table = [0u16; 96];
     pitch_table[45] = 0x0729;
     let track_data = vec![0xF6, 0, 0xF7, 0, 0xF5, 0, 0xFD, 12, 45, 16, 0xF0, 0xFB, 0xFF];
-    let wsc_bank = Arc::new(wsc::SoundBank {
+    let wsc_bank = Arc::new(wsc::SoundBank::N1Battle(wsc::bank::N1BattleBank {
         pitch_table,
         drum_map: [0; 48],
         waveforms: vec![[0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0, 0, 0, 0, 0, 0, 0, 0]],
@@ -680,7 +680,7 @@ fn wsc_theme_mixes_with_m4a_effects_and_handles_pinch_and_rollback() {
             None,
             Some(wsc::bank::Song { tracks: vec![(5, 0)], looping: true }),
         ],
-    });
+    }));
 
     let theme = Theme::wsc(wsc_bank, 2);
     let (banks, songs) = with_theme(vec![bank()], &Songs::numbers(0x200), &[VIRUS_BATTLE], &theme);
@@ -707,6 +707,57 @@ fn wsc_theme_mixes_with_m4a_effects_and_handles_pinch_and_rollback() {
     a.tick(&mut out);
     a.tick(&mut out);
     assert_eq!((a.playing_music_of(BankId(0)), a.playing_music_of(BankId(1))), (None, Some(2)));
+}
+
+#[test]
+fn exews_theme_mixes_with_m4a_effects_and_handles_pinch_and_rollback() {
+    let mut pitch_table = [0u16; 143];
+    pitch_table[0x39] = 0x076F;
+    let mut vol_scale_table = [0u8; 256];
+    for e in 0..16u8 {
+        for v in 0..16u8 {
+            let s = ((u16::from(e) * u16::from(v) + 7) / 15).min(15) as u8;
+            vol_scale_table[usize::from((e << 4) | v)] = s << 4;
+        }
+    }
+    let song_blob = vec![0x08, 0x00, 0x0C, 0x00, 0xFD, 0xF0, 0x39, 16, 0xB0, 0xF0];
+    let wsc_bank = Arc::new(wsc::SoundBank::ExeWs(wsc::bank::ExeWsBank {
+        pitch_table,
+        waveforms: vec![[0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0, 0, 0, 0, 0, 0, 0, 0]],
+        volume_envelopes: [0xF0; 160],
+        vol_scale_table,
+        vibrato_table: [0; 256],
+        sweep_table: [0; 15],
+        song_blob,
+        songs: vec![
+            None,
+            Some(wsc::bank::WsSong { tracks: vec![wsc::bank::WsTrack { slot: 4, hw_ch: 0, offset: 0 }], looping: true }),
+        ],
+    }));
+
+    let theme = Theme::wsc(wsc_bank, 1);
+    let (banks, songs) = with_theme(vec![bank()], &Songs::numbers(0x200), &[VIRUS_BATTLE], &theme);
+    let mut a = BattleAudio::with_banks(banks, songs);
+    let mut out = Vec::new();
+    a.handle_actions([
+        CueAction::Play(SoundCue::Music(VIRUS_BATTLE)),
+        CueAction::Play(SoundCue::Effect(SoundId(0x94))),
+    ]);
+    for _ in 0..10 {
+        a.tick(&mut out);
+    }
+    assert_eq!((a.playing_music_of(BankId(0)), a.playing_music_of(BankId(1))), (None, Some(1)));
+    assert!(a.effects_driver().player(PlayerId(16)).unwrap().is_playing(), "M4A SFX plays alongside EXEWS BGM");
+    let peak = out.iter().flat_map(|s| *s).map(f32::abs).fold(0.0_f32, f32::max);
+    assert!(peak > 0.05 && peak <= 1.0, "audible mixed EXEWS audio, peak={peak}");
+
+    let mut snap = a.clone();
+    let (mut sa, mut sb) = (Vec::new(), Vec::new());
+    a.handle_actions([CueAction::Play(SoundCue::Pinch(true))]);
+    snap.handle_actions([CueAction::Play(SoundCue::Pinch(true))]);
+    a.tick(&mut sa);
+    snap.tick(&mut sb);
+    assert_eq!(sa, sb, "cloned EXEWS BattleAudio must render identically");
 }
 
 #[test]

@@ -831,6 +831,9 @@ pub struct Settings {
     /// Optional WonderSwan Color Rockman EXE N1 Battle (`.wsc`) image for music playback.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub exen1b_rom: Option<std::path::PathBuf>,
+    /// Optional WonderSwan Color Rockman EXE WS (`.wsc`) image for music playback.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exews_rom: Option<std::path::PathBuf>,
     /// Optional GameCube Rockman EXE Transmission (`.rvz`/`.iso`/`.gcm`/`.zip`/`.gcnbgm`) image for music playback.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub exetm_rom: Option<std::path::PathBuf>,
@@ -999,6 +1002,7 @@ impl Default for Settings {
             oss_rom: None,
             extra_gba_roms: BTreeMap::new(),
             exen1b_rom: None,
+            exews_rom: None,
             exetm_rom: None,
             exetm_rom_managed: false,
             saves_folder: None,
