@@ -1634,18 +1634,32 @@ fn sp_max_damage(content: &Content, chip: ChipHandle) -> Option<u16> {
 
 /// What attack power a list or detail strip shows for `chip`.
 ///
+/// Mirrors the in-game chip card display (`ChipFlags::HAS_DAMAGE |
+/// ChipFlags::DAMAGE_SHOWN_VARIABLE`, matching `saito-render`'s custom/tactics
+/// screens and the ROM menu drawers such as EXE4 `0x08106AF6` and EXE5
+/// `0x0812304C`):
+/// - Chips without `HAS_DAMAGE` or `DAMAGE_SHOWN_VARIABLE` → [`ChipAttack::None`],
+///   even when the raw ROM chip table carries a non-zero `damage` value
+///   (e.g. EXE4/4.5 `FstGauge`, `SloGauge`, `NrthWind`, `Recov*`, `Geddon*`,
+///   `Blinder`, `HolyPanl`, `PnlRetrn`, `AreaGrab`, `Atk+10`, `RockCube`,
+///   EXE5 `Django*`, EXE6 `ComingRd`/`GoingRd`/`DblHero`, etc.).
+/// - `DAMAGE_SHOWN_VARIABLE` → [`ChipAttack::Variable`] (`???`).
 /// - Static positive `record.damage` → [`ChipAttack::Fixed`].
 /// - Setup-resolved [`DamageFormula::Given`](saito_battle::content::DamageFormula::Given)
-///   (SP navis, EXE4 RedSun/BlueMoon, EXE2 Darkness PA) → [`ChipAttack::Fixed`]
+///   (SP navis, EXE4/4.5 RedSun/BlueMoon, EXE2 Darkness PA) → [`ChipAttack::Fixed`]
 ///   from `given` (or the chip's `sp` max table when `given` is unavailable).
-/// - Turn-count scaling ([`Counted::TurnsBefore`](saito_battle::content::Counted::TurnsBefore),
-///   EXE5 DjangoSP) → [`ChipAttack::Fixed`] with the maximum value in `by_count`.
 /// - Any other battle-time formula (EXE4/5 DS navis, EXE5 RollSP, Muramasa,
 ///   CustSwrd, NumbrBl, CusVolt, EXE3 OldWood, etc.) → [`ChipAttack::Variable`].
 /// - Otherwise → [`ChipAttack::None`].
 pub fn chip_attack(content: &Content, given: Option<&saito_battle::given::Given>, chip: ChipHandle) -> ChipAttack {
-    use saito_battle::content::{Counted, DamageFormula};
+    use saito_battle::content::DamageFormula;
     let record = content.chip(chip);
+    if record.flags.has(ChipFlags::DAMAGE_SHOWN_VARIABLE) {
+        return ChipAttack::Variable;
+    }
+    if !record.flags.has(ChipFlags::HAS_DAMAGE) {
+        return ChipAttack::None;
+    }
     if record.damage > 0 {
         return ChipAttack::Fixed(record.damage);
     }
@@ -1655,9 +1669,6 @@ pub fn chip_attack(content: &Content, given: Option<&saito_battle::given::Given>
             Some(d) => ChipAttack::Fixed(d),
             None => ChipAttack::Variable,
         },
-        Some(DamageFormula::Count { of: Counted::TurnsBefore, by_count, .. }) => {
-            by_count.iter().copied().max().filter(|&d| d > 0).map_or(ChipAttack::Variable, ChipAttack::Fixed)
-        }
         Some(_) => ChipAttack::Variable,
     }
 }
@@ -4528,7 +4539,8 @@ mod tests {
             assert_eq!(chip_attack(&content, given, chip("invisibl")).display(), None);
         }
 
-        // EXE5: deletion-time SP navis + DjangoSP show max damage; RollSP, DS navis, and dynamic chips show `???`.
+        // EXE5: deletion-time SP navis show max damage; RollSP, DS navis, and dynamic chips show `???`;
+        // Django/DjangoSP/DjangoDS omit `HAS_DAMAGE`/`DAMAGE_SHOWN_VARIABLE` (BRBE 0x0812304C) and show none.
         {
             let content = exe5_content();
             let builds = Builds::of(&content, "exe5").unwrap();
@@ -4537,12 +4549,15 @@ mod tests {
             let given = checked.given();
             let chip = |key: &str| ids::chip(&content, "exe5", key).unwrap();
 
-            for (key, expected) in [("protomn-sp", 250), ("colonel-sp", 300), ("knigtmn-sp", 320), ("django-sp", 250)] {
+            for (key, expected) in [("protomn-sp", 250), ("colonel-sp", 300), ("knigtmn-sp", 320)] {
                 assert_eq!(chip_attack(&content, given, chip(key)), ChipAttack::Fixed(expected), "exe5 {key} with given");
                 assert_eq!(chip_attack(&content, None, chip(key)), ChipAttack::Fixed(expected), "exe5 {key} fallback");
             }
-            for key in ["roll-sp", "roll-ds", "protomn-ds", "colonel-ds", "django-ds", "muramasa", "custswrd", "cusvolt1", "numbrbl"] {
+            for key in ["roll-sp", "roll-ds", "protomn-ds", "colonel-ds", "muramasa", "custswrd", "cusvolt1", "numbrbl"] {
                 assert_eq!(chip_attack(&content, given, chip(key)), ChipAttack::Variable, "exe5 {key}");
+            }
+            for key in ["django", "django-sp", "django-ds"] {
+                assert_eq!(chip_attack(&content, given, chip(key)), ChipAttack::None, "exe5 {key}");
             }
         }
 
@@ -4819,6 +4834,78 @@ mod tests {
                 let has_blanks = o.bugs.iter().find(|b| matches!(b, Bug::Named { key, .. } if key == "buster_blanks")).cloned();
                 assert_eq!(has_blanks, expected_bug, "exe5 {cards}");
                 assert_eq!(o.buster_charged, expected_charged, "exe5 {cards}");
+            }
+        }
+    }
+
+    /// Chips whose ROM record omits both `HAS_DAMAGE` and `DAMAGE_SHOWN_VARIABLE`
+    /// must display no attack power (`ChipAttack::None`), even when their raw ROM
+    /// `damage` field is non-zero (e.g. EXE4/4.5 `FstGauge`, `SloGauge`, `NrthWind`,
+    /// `Recov*`, `Geddon*`, `Blinder`, `HolyPanl`, `PnlRetrn` carrying placeholder 40).
+    #[test]
+    fn chip_attack_hides_non_damaging_chips_with_nonzero_rom_damage() {
+        // EXE4.5: FstGauge/SloGauge/NrthWind and other non-damaging chips hide raw ROM damage,
+        // while real damaging / SP / variable chips keep their expected attack display.
+        {
+            let content = crate::testing::exe45_content();
+            let side = Side::fresh(&content, "exe45").unwrap();
+            let checked = Checked::of(&content, "exe45", &side);
+            let given = checked.given();
+            let chip = |key: &str| ids::chip(&content, "exe45", key).unwrap();
+
+            for key in [
+                "fstgauge", "slogauge", "nrthwind", "blinder", "holypanl", "snctuary",
+                "geddon1", "geddon2", "geddon3", "pnlretrn", "recov10", "recov300",
+                "popup", "hole", "fullcust", "bugfix", "antinavi", "antirecv",
+                "areagrab", "panlgrab", "atk-10", "navi-20", "rockcube", "vdoll",
+                "marking", "cannonmode", "ballmode", "swordmode",
+            ] {
+                assert_eq!(chip_attack(&content, given, chip(key)), ChipAttack::None, "exe45 {key}");
+            }
+            assert_eq!(chip_attack(&content, given, chip("cannon")), ChipAttack::Fixed(40));
+            assert_eq!(chip_attack(&content, given, chip("redsun")), ChipAttack::Fixed(300));
+            assert_eq!(chip_attack(&content, given, chip("bluemoon")), ChipAttack::Fixed(400));
+            assert_eq!(chip_attack(&content, given, chip("protom-sp")), ChipAttack::Fixed(240));
+            for key in ["protom-ds", "muramasa", "custswrd", "numbrbl1"] {
+                assert_eq!(chip_attack(&content, given, chip(key)), ChipAttack::Variable, "exe45 {key}");
+            }
+        }
+
+        // EXE4: same placeholder-40 support chips must not display attack power.
+        {
+            let content = exe4_content();
+            let chip = |key: &str| ids::chip(&content, "exe4", key).unwrap();
+            for key in ["fstgauge", "slogauge", "nrthwind", "blinder", "holypanl", "geddon3", "pnlretrn", "recov10", "areagrab", "atk-10", "rockcube"] {
+                assert_eq!(chip_attack(&content, None, chip(key)), ChipAttack::None, "exe4 {key}");
+            }
+            assert_eq!(chip_attack(&content, None, chip("cannon")), ChipAttack::Fixed(40));
+        }
+
+        // EXE6: ComingRd/GoingRd (raw damage 40), modifiers, grabs, obstacles, and flagless PAs hide attack.
+        {
+            let content = exe6_content();
+            let chip = |key: &str| ids::chip(&content, "exe6", key).unwrap();
+            for key in ["comingrd", "goingrd", "areagrab", "atk-10", "navi-20", "rockcube", "anubis", "dblhero", "crosover"] {
+                assert_eq!(chip_attack(&content, None, chip(key)), ChipAttack::None, "exe6 {key}");
+            }
+            assert_eq!(chip_attack(&content, None, chip("cannon")), ChipAttack::Fixed(40));
+        }
+
+        // EXE2 & EXE3: support/modifier chips with non-zero internal damage hide attack.
+        {
+            let exe2 = crate::testing::exe2_content();
+            for key in ["repair", "snctuary", "areagrab", "atk-10", "rockcube", "wind", "fan"] {
+                let id = ids::chip(&exe2, "exe2", key).unwrap();
+                assert_eq!(chip_attack(&exe2, None, id), ChipAttack::None, "exe2 {key}");
+            }
+            let exe3 = crate::testing::exe3_content();
+            for key in ["areagrab", "atk-10", "navi-20", "rockcube", "guard"] {
+                let id = ids::chip(&exe3, "exe3", key).unwrap();
+                assert_eq!(chip_attack(&exe3, None, id), ChipAttack::None, "exe3 {key}");
+            }
+            for key in ["mettaur", "bunny", "swordy"] {
+                let id = ids::chip(&exe3, "exe3", key).unwrap();
+                assert_eq!(chip_attack(&exe3, None, id), ChipAttack::Variable, "exe3 {key}");
             }
         }
     }
