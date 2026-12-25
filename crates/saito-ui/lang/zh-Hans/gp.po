@@ -53,3 +53,12 @@ msgstr "对话语言"
 
 msgid "Back to Decks"
 msgstr "返回卡组"
+
+msgid "Deck"
+msgstr "卡组槽位"
+
+msgid "Rotate"
+msgstr "旋转"
+
+msgid "Tap Change to pick a chip for this slot."
+msgstr "点击「更改」为此槽位选择芯片。"

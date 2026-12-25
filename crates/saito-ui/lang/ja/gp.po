@@ -53,3 +53,12 @@ msgstr "テキスト言語"
 
 msgid "Back to Decks"
 msgstr "デッキ一覧へ"
+
+msgid "Deck"
+msgstr "デッキ"
+
+msgid "Rotate"
+msgstr "回転"
+
+msgid "Tap Change to pick a chip for this slot."
+msgstr "「変更」をタップしてこのスロットのチップを選択してください。"

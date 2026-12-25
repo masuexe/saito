@@ -616,7 +616,7 @@ impl ExtraGba {
 
     // A sandboxed picker's temporary path won't be readable at next launch.
     // Reuse only an identical private copy. Clearing a selection never deletes a file.
-    fn keep(self, path: &Path, dir: &Path) -> Result<PathBuf, String> {
+    pub(crate) fn keep(self, path: &Path, dir: &Path) -> Result<PathBuf, String> {
         let bytes = self.read_checked(path)?;
         saito_files::create_dir_all(dir).map_err(|e| e.to_string())?;
         let stowed = saito_files::stowed(dir);

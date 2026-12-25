@@ -126,6 +126,7 @@ impl Shell {
 
     pub fn gp_chosen(&mut self, paths: &[PathBuf]) {
         if !at_entry(self) {
+            discard_picked(paths);
             return;
         }
         let target = self.gp.pending_prompt_target.take().unwrap_or(ScreenId::Gp);
@@ -133,6 +134,7 @@ impl Shell {
             [] => {}
             [path] => self.gp_load(path.clone(), true, Some(target)),
             _ => {
+                discard_picked(paths);
                 self.gp.pending_prompt_target = Some(target);
                 prompt(self, true);
             }
@@ -141,6 +143,9 @@ impl Shell {
 
     fn gp_load(&mut self, path: PathBuf, picked: bool, enter: Option<ScreenId>) {
         if self.gp.loading {
+            if picked {
+                discard_picked(std::slice::from_ref(&path));
+            }
             if let Some(target) = enter {
                 self.gp.enter_after_load = Some(target);
                 self.ui().global::<saito_ui::Shell>().set_gp_opening(true);
@@ -154,8 +159,13 @@ impl Shell {
         if enter.is_some() {
             self.ui().global::<saito_ui::Shell>().set_gp_opening(true);
         }
+        let copies_dir = (picked && !saito_dialogs::FOLDERS_READ_AGAIN).then(crate::games::copies);
+        let cleanup_path = picked.then(|| path.clone());
         let started = saito_threads::spawn("GP runtime loader", move || {
-            let loaded = load(&path, picked);
+            let loaded = load_into(&path, picked, copies_dir.as_deref());
+            if picked {
+                discard_picked(std::slice::from_ref(&path));
+            }
             let _ = slint::invoke_from_event_loop(move || {
                 crate::with_app(move |app| {
                     if app.shell.gp.generation != generation {
@@ -195,6 +205,9 @@ impl Shell {
             });
         });
         if let Err(why) = started {
+            if let Some(p) = cleanup_path {
+                discard_picked(&[p]);
+            }
             self.gp.loading = false;
             self.gp.enter_after_load = None;
             self.ui().global::<saito_ui::Shell>().set_gp_opening(false);
@@ -206,9 +219,24 @@ impl Shell {
     }
 }
 
+fn discard_picked(paths: &[PathBuf]) {
+    if !saito_dialogs::FOLDERS_READ_AGAIN && !paths.is_empty() {
+        let root = saito_files::folders::temporary().unwrap_or_else(|| "/".into()).join("picked");
+        crate::shell::discard_extra_gba_picks(&root, paths);
+    }
+}
+
+#[cfg(test)]
 fn load(path: &std::path::Path, picked: bool) -> Result<(GpRuntime, Option<saito_audio::m4a::SoundBank>), String> {
+    load_into(path, picked, None)
+}
+
+fn load_into(
+    path: &std::path::Path,
+    picked: bool,
+    stow_dir: Option<&std::path::Path>,
+) -> Result<(GpRuntime, Option<saito_audio::m4a::SoundBank>), String> {
     let rom = EXEGP.read_checked(path)?;
-    let runtime = GpRuntime::from_rom(path.to_owned(), rom)?;
     // Already configured images have their own music load in Games.
     let bank = if picked {
         let input = saito_extract::RomSource::Files(vec![path.to_owned()]);
@@ -216,6 +244,11 @@ fn load(path: &std::path::Path, picked: bool) -> Result<(GpRuntime, Option<saito
     } else {
         None
     };
+    let stored_path = match stow_dir {
+        Some(dir) if picked => EXEGP.keep(path, dir)?,
+        _ => path.to_owned(),
+    };
+    let runtime = GpRuntime::from_rom(stored_path, rom)?;
     Ok((runtime, bank))
 }
 
@@ -226,6 +259,7 @@ mod tests {
     #[test]
     fn header_alone_cannot_replace_the_configured_image() {
         let dir = tempfile::tempdir().unwrap();
+        let stow = tempfile::tempdir().unwrap();
         let path = dir.path().join("incomplete.gba");
         let mut data = vec![0; 8 * 1024 * 1024];
         for code in [b"A89J", b"A89E"] {
@@ -233,6 +267,8 @@ mod tests {
             std::fs::write(&path, &data).unwrap();
             assert!(load(&path, true).is_err());
             assert!(load(&path, false).is_err());
+            assert!(load_into(&path, true, Some(stow.path())).is_err());
+            assert!(std::fs::read_dir(stow.path()).unwrap().next().is_none());
         }
     }
 
@@ -242,5 +278,10 @@ mod tests {
         let path = PathBuf::from(std::env::var_os(EXEGP.env).unwrap());
         assert!(load(&path, true).unwrap().1.is_some());
         assert!(load(&path, false).unwrap().1.is_none());
+        let stow = tempfile::tempdir().unwrap();
+        let (rt, bank) = load_into(&path, true, Some(stow.path())).unwrap();
+        assert!(bank.is_some());
+        assert_eq!(rt.path.parent(), Some(stow.path()));
+        assert!(rt.path.is_file());
     }
 }

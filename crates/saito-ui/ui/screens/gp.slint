@@ -4,7 +4,7 @@
 import { Theme, I18n } from "../theme.slint";
 import { Nav, NavKind, Focusable } from "../nav.slint";
 import { Shell, Page, PadButton, Hint, Picture } from "../shell.slint";
-import { Cut, Heading, Label, Note, Value, Mono, Pill, Button, ButtonKind, Field, Stepper, MenuItem, OptionRow, RowBack, RowTouch, ListView, PanelBack, Rule } from "../widgets.slint";
+import { Cut, Heading, Label, Note, Value, Mono, Pill, Button, ButtonKind, Field, Stepper, MenuItem, OptionRow, RowBack, RowTouch, ListView, PanelBack, Rule, ScrollPage, Tab, TabBar } from "../widgets.slint";
 import { MenuOverlay } from "battle.slint";
 import { Arrive } from "../motion.slint";
 
@@ -47,6 +47,12 @@ export struct GpCatalogRow {
 
 export global GpView {
     in property <GpPart> part;
+
+    // Mobile portrait sub-tabs (0 = Decks / Deck tree, 1 = Battle setup / Chip library)
+    in property <int> hub-tab;
+    in property <int> editor-tab;
+    in property <string> active-slot-summary;
+    in property <bool> active-slot-filled;
 
     // ---- Hub ----
     in property <[GpDeckRow]> decks;
@@ -110,6 +116,10 @@ component SlotCard inherits Rectangle {
     in property <int> nav-index;
     in property <bool> interactive: true;
 
+    property <bool> tight: root.height < 42px || root.width < 92px;
+    property <length> pad: root.tight ? 4px : 6px;
+    property <length> icon-sz: root.tight ? 14px : 18px;
+
     border-radius: 5px;
     border-width: root.item.selected ? 2px : 1.5px;
     border-color: root.item.selected ? Theme.cursor
@@ -133,26 +143,26 @@ component SlotCard inherits Rectangle {
 
     // Top tag + MB badge
     Text {
-        x: 6px;
-        y: 3px;
-        width: parent.width - 42px;
-        height: 14px;
+        x: root.pad;
+        y: root.tight ? 2px : 3px;
+        width: max(0px, parent.width - (root.tight ? 34px : 42px));
+        height: root.tight ? 12px : 14px;
         text: root.item.tag;
         font-family: Theme.mono;
-        font-size: 10px;
+        font-size: root.tight ? 9px : 10px;
         font-weight: 700;
         color: (root.item.is-navi || root.item.is-socket) ? Theme.secondary-text : Theme.muted;
         vertical-alignment: center;
     }
 
     if root.item.mb-text != "": Text {
-        x: parent.width - 42px;
-        y: 3px;
-        width: 36px;
-        height: 14px;
+        x: parent.width - (root.tight ? 34px : 42px);
+        y: root.tight ? 2px : 3px;
+        width: root.tight ? 30px : 36px;
+        height: root.tight ? 12px : 14px;
         text: root.item.mb-text;
         font-family: Theme.mono;
-        font-size: 10px;
+        font-size: root.tight ? 8.5px : 10px;
         font-weight: 700;
         color: Theme.muted;
         horizontal-alignment: right;
@@ -161,22 +171,22 @@ component SlotCard inherits Rectangle {
 
     // Icon + chip name
     if root.item.filled: Image {
-        x: 6px;
-        y: parent.height - 24px;
-        width: 18px;
-        height: 18px;
+        x: root.pad;
+        y: parent.height - root.icon-sz - (root.tight ? 3px : 6px);
+        width: root.icon-sz;
+        height: root.icon-sz;
         source: root.item.icon;
         image-rendering: pixelated;
     }
 
     Text {
-        x: root.item.filled ? 28px : 6px;
-        y: parent.height - 25px;
-        width: max(0px, parent.width - self.x - 6px);
-        height: 20px;
+        x: root.item.filled ? root.pad + root.icon-sz + 4px : root.pad;
+        y: parent.height - (root.tight ? 18px : 25px);
+        width: max(0px, parent.width - self.x - root.pad);
+        height: root.tight ? 16px : 20px;
         text: root.item.filled ? root.item.chip-name : "—";
         font-family: Theme.body;
-        font-size: 11px;
+        font-size: root.tight ? 10px : 11px;
         font-weight: root.item.filled ? 600 : 400;
         color: root.item.filled ? Theme.text : Theme.dim;
         vertical-alignment: center;
@@ -187,11 +197,11 @@ component SlotCard inherits Rectangle {
 component DeckTree inherits Rectangle {
     in property <[GpSlotItem]> slots;
     in property <bool> interactive: true;
-    // Columns & spacing adapt cleanly to available width/height.
-    property <length> col-gap: max(12px, min(26px, (root.width - 4 * 124px) / 3));
-    property <length> card-w: max(84px, (root.width - 3 * root.col-gap) / 4);
-    property <length> row-step: max(36px, (root.height - 8px) / 8);
-    property <length> card-h: min(50px, root.row-step * 1.75);
+    // Columns & spacing adapt cleanly from compact phones to wide desktop panes.
+    property <length> col-gap: max(6px, min(26px, (root.width - 4 * (Theme.handheld ? 72px : 124px)) / 3));
+    property <length> card-w: max(56px, (root.width - 3 * root.col-gap) / 4);
+    property <length> row-step: max(22px, (root.height - 6px) / 8);
+    property <length> card-h: min(50px, max(32px, root.row-step * 1.78));
 
     // Fork lines connecting Navi/slots across the 4 Program Deck columns.
     for col in 3: Rectangle {
@@ -208,7 +218,7 @@ component DeckTree inherits Rectangle {
             viewbox-height: 80;
             commands: "M0 40H9L19 0H28 M9 40L19 80H28";
             stroke: Theme.secondary.with-alpha(0.7);
-            stroke-width: 2px;
+            stroke-width: root.col-gap < 10px ? 1.5px : 2px;
         }
     }
 
@@ -235,6 +245,447 @@ component DeckTree inherits Rectangle {
     }
 }
 
+component DeckListPane inherits Rectangle {
+    in property <bool> show-primary-actions: false;
+
+    property <bool> show-note: root.show-primary-actions && GpView.status-note != "";
+    property <length> half-w: max(72px, (root.width - 8px) / 2);
+    property <length> top-h: Theme.phone ? 40px : 36px;
+    property <length> note-h: root.show-note ? 24px : 0px;
+    property <length> footer-h: root.show-primary-actions ? 92px + root.note-h : (Theme.handheld ? 44px : 42px);
+
+    HorizontalLayout {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: root.top-h;
+        spacing: 8px;
+
+        Button {
+            width: root.half-w;
+            text: I18n.upper(@tr("+ New Deck"));
+            nav: "gp.new";
+            kind: ButtonKind.main;
+            compact: !Theme.phone;
+            tight: Theme.handheld;
+        }
+
+        Button {
+            width: root.half-w;
+            text: I18n.upper(@tr("Import .sav"));
+            nav: "gp.import";
+            kind: ButtonKind.normal;
+            compact: !Theme.phone;
+            tight: Theme.handheld;
+        }
+    }
+
+    PanelBack {
+        x: 0;
+        y: root.top-h + 8px;
+        width: parent.width;
+        height: max(100px, parent.height - self.y - root.footer-h - 6px);
+
+        ListView {
+            x: 8px;
+            y: 8px;
+            width: parent.width - 16px;
+            height: parent.height - 16px;
+            nav: "gp.deck";
+            count: GpView.decks.length;
+            chosen: GpView.chosen-deck;
+            row-height: 52px;
+
+            for row[i] in GpView.decks: Rectangle {
+                y: parent.row-y(i);
+                width: parent.row-width;
+                height: 52px;
+
+                RowBack {
+                    width: parent.width;
+                    height: parent.height;
+                    chosen: i == GpView.chosen-deck;
+                    hover: row-hit.has-hover;
+                }
+
+                Image {
+                    x: 10px;
+                    y: (parent.height - 24px) / 2;
+                    width: 24px;
+                    height: 24px;
+                    source: row.navi-icon;
+                    image-rendering: pixelated;
+                }
+
+                Text {
+                    x: 42px;
+                    y: 6px;
+                    width: max(0px, parent.width - 104px);
+                    height: 20px;
+                    text: row.name;
+                    font-family: Theme.body;
+                    font-size: 14px;
+                    font-weight: 700;
+                    color: Theme.text;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+
+                Text {
+                    x: 42px;
+                    y: 27px;
+                    width: max(0px, parent.width - 104px);
+                    height: 18px;
+                    text: row.navi-name;
+                    font-family: Theme.body;
+                    font-size: 11px;
+                    color: Theme.muted;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+
+                Mono {
+                    x: parent.width - 62px;
+                    y: 0;
+                    width: 54px;
+                    height: parent.height;
+                    text: row.mb-text;
+                    font-size: 11px;
+                    color: Theme.muted;
+                    horizontal-alignment: right;
+                    vertical-alignment: center;
+                }
+
+                row-hit := RowTouch {
+                    nav: "gp.deck";
+                    nav-index: i;
+                }
+            }
+        }
+    }
+
+    if root.show-note: Note {
+        x: 2px;
+        y: parent.height - root.footer-h;
+        width: parent.width - 4px;
+        height: 20px;
+        text: GpView.status-note;
+        color: GpView.status-error ? Theme.bad : Theme.muted;
+        overflow: elide;
+        vertical-alignment: center;
+    }
+
+    if root.show-primary-actions: HorizontalLayout {
+        x: 0;
+        y: parent.height - 88px;
+        width: parent.width;
+        height: 40px;
+        spacing: 8px;
+
+        Button {
+            width: root.half-w;
+            text: I18n.upper(@tr("Edit Deck"));
+            nav: "gp.edit";
+            kind: ButtonKind.normal;
+            tight: true;
+            enabled: GpView.decks.length > 0;
+        }
+
+        Button {
+            width: root.half-w;
+            text: I18n.upper(@tr("Start Battle"));
+            nav: "gp.battle";
+            kind: ButtonKind.main;
+            tight: true;
+            enabled: GpView.decks.length > 0;
+        }
+    }
+
+    HorizontalLayout {
+        x: 0;
+        y: parent.height - (Theme.phone ? 40px : 36px);
+        width: parent.width;
+        height: Theme.phone ? 40px : 36px;
+        spacing: 8px;
+
+        Button {
+            width: root.half-w;
+            text: I18n.upper(@tr("Duplicate"));
+            nav: "gp.dup";
+            kind: ButtonKind.normal;
+            compact: !Theme.phone;
+            tight: Theme.handheld;
+            enabled: GpView.decks.length > 0;
+        }
+
+        Button {
+            width: root.half-w;
+            text: I18n.upper(@tr("Delete"));
+            nav: "gp.del";
+            kind: ButtonKind.normal;
+            danger: true;
+            compact: !Theme.phone;
+            tight: Theme.handheld;
+            enabled: GpView.decks.length > 1;
+        }
+    }
+}
+
+component CatalogPane inherits Rectangle {
+    in property <bool> show-slot-header: false;
+
+    property <bool> show-status: root.show-slot-header && GpView.status-note != "";
+    property <length> status-h: root.show-status ? 22px : 0px;
+    property <length> top-off: (root.show-slot-header ? 44px : 0px) + root.status-h;
+    property <length> insp-h: Theme.sideways ? 94px : 118px;
+    property <length> row-h: Theme.handheld ? 44px : 40px;
+    property <length> fit-w: Theme.handheld ? 82px : 92px;
+    property <length> filter-step-w: max(96px, (root.width - root.fit-w - 12px) / 2);
+
+    if root.show-slot-header: PanelBack {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: 40px;
+
+        Text {
+            x: 10px;
+            y: 0;
+            width: max(0px, parent.width - 102px);
+            height: parent.height;
+            text: GpView.active-slot-summary;
+            font-family: Theme.body;
+            font-size: 13px;
+            font-weight: 700;
+            color: Theme.text;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+
+        Button {
+            x: parent.width - 88px;
+            y: 0px;
+            width: 84px;
+            text: I18n.upper(@tr("Clear Slot"));
+            nav: "gp.clear";
+            kind: ButtonKind.normal;
+            compact: true;
+            tight: true;
+            enabled: GpView.can-clear-slot;
+        }
+    }
+
+    if root.show-status: Mono {
+        x: 2px;
+        y: 42px;
+        width: parent.width - 4px;
+        height: 18px;
+        text: GpView.status-note;
+        color: GpView.status-error ? Theme.bad : Theme.muted;
+        font-size: 11px;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+
+    Field {
+        x: 0;
+        y: root.top-off;
+        width: parent.width;
+        nav: "gp.search";
+        text: GpView.search;
+        placeholder: @tr("Search chip or Navi…");
+    }
+
+    HorizontalLayout {
+        x: 0;
+        y: root.top-off + 46px;
+        width: parent.width;
+        height: Theme.phone ? 40px : 36px;
+        spacing: 6px;
+
+        Stepper {
+            width: root.filter-step-w;
+            value-width: max(48px, self.width - 64px);
+            nav: "gp.elem";
+            value: GpView.elem-label;
+        }
+
+        Stepper {
+            width: root.filter-step-w;
+            value-width: max(48px, self.width - 64px);
+            nav: "gp.sort";
+            value: GpView.sort-label;
+        }
+
+        Button {
+            width: root.fit-w;
+            text: GpView.fit-only ? I18n.upper(@tr("Fits ✓")) : I18n.upper(@tr("All MB"));
+            nav: "gp.fit";
+            kind: GpView.fit-only ? ButtonKind.main : ButtonKind.normal;
+            compact: true;
+            tight: true;
+        }
+    }
+
+    // Catalog list
+    PanelBack {
+        x: 0;
+        y: root.top-off + (Theme.phone ? 94px : 90px);
+        width: parent.width;
+        height: max(100px, parent.height - self.y - root.insp-h - 8px);
+
+        ListView {
+            x: 8px;
+            y: 8px;
+            width: parent.width - 16px;
+            height: parent.height - 16px;
+            nav: "gp.catalog";
+            count: GpView.catalog.length;
+            row-height: root.row-h;
+
+            for item[i] in GpView.catalog: Rectangle {
+                y: parent.row-y(i);
+                width: parent.row-width;
+                height: root.row-h;
+                opacity: item.fits ? 1.0 : 0.45;
+
+                RowBack {
+                    width: parent.width;
+                    height: parent.height;
+                    chosen: item.equipped;
+                    hover: cat-hit.has-hover;
+                }
+
+                Image {
+                    x: 8px;
+                    y: (parent.height - 20px) / 2;
+                    width: 20px;
+                    height: 20px;
+                    source: item.icon;
+                    image-rendering: pixelated;
+                }
+
+                Text {
+                    x: 34px;
+                    y: 4px;
+                    width: max(0px, parent.width - (Theme.handheld ? 124px : 144px));
+                    height: 18px;
+                    text: item.name;
+                    font-family: Theme.body;
+                    font-size: 13px;
+                    font-weight: 600;
+                    color: Theme.text;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+
+                Text {
+                    x: 34px;
+                    y: parent.height - 19px;
+                    width: max(0px, parent.width - (Theme.handheld ? 124px : 144px));
+                    height: 16px;
+                    text: item.stats-short;
+                    font-family: Theme.mono;
+                    font-size: 10px;
+                    color: Theme.muted;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+
+                Mono {
+                    x: parent.width - (Theme.handheld ? 88px : 104px);
+                    y: 0;
+                    width: Theme.handheld ? 36px : 44px;
+                    height: parent.height;
+                    text: item.element;
+                    font-size: 11px;
+                    color: Theme.muted;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+
+                Mono {
+                    x: parent.width - 52px;
+                    y: 0;
+                    width: 44px;
+                    height: parent.height;
+                    text: item.mb-text;
+                    font-size: 11px;
+                    color: item.fits ? Theme.text : Theme.bad;
+                    horizontal-alignment: right;
+                    vertical-alignment: center;
+                }
+
+                cat-hit := RowTouch {
+                    nav: "gp.catalog";
+                    nav-index: i;
+                    describes: true;
+                }
+            }
+        }
+    }
+
+    // Bottom Card Inspector (64x56 GBA card art + stats + effect)
+    PanelBack {
+        x: 0;
+        y: parent.height - root.insp-h;
+        width: parent.width;
+        height: root.insp-h;
+
+        Rectangle {
+            x: 10px;
+            y: (parent.height - self.height) / 2;
+            width: 72px;
+            height: 64px;
+            background: Theme.inset;
+            border-width: 1px;
+            border-color: Theme.line;
+            Image {
+                x: 4px;
+                y: 4px;
+                width: 64px;
+                height: 56px;
+                source: GpView.inspect-art;
+                image-rendering: pixelated;
+            }
+        }
+
+        Text {
+            x: 92px;
+            y: 8px;
+            width: max(0px, parent.width - 102px);
+            height: 20px;
+            text: GpView.inspect-name + (GpView.inspect-original != "" ? "  (" + GpView.inspect-original + ")" : "");
+            font-family: Theme.body;
+            font-size: 13px;
+            font-weight: 700;
+            color: Theme.text;
+            overflow: elide;
+        }
+
+        Mono {
+            x: 92px;
+            y: 29px;
+            width: max(0px, parent.width - 102px);
+            height: 16px;
+            text: GpView.inspect-stats;
+            font-size: 11px;
+            color: Theme.secondary-text;
+            overflow: elide;
+        }
+
+        Note {
+            x: 92px;
+            y: 47px;
+            width: max(0px, parent.width - 102px);
+            height: max(20px, parent.height - 54px);
+            text: GpView.inspect-effect;
+            wrap: word-wrap;
+            overflow: elide;
+        }
+    }
+}
+
 export component GpScreen inherits Rectangle {
     width: 100%;
     height: 100%;
@@ -251,231 +702,108 @@ export component GpScreen inherits Rectangle {
             { key: Shell.key-b, pad: Shell.pad-b, text: @tr("Back") },
         ];
 
-        property <length> left-w: min(320px, max(240px, self.body-width * 0.28));
-        property <length> gap: 20px;
+        // ---- Desktop & Landscape Phone: Two-column Hub ----
+        property <length> left-w: Theme.sideways ? min(230px, max(176px, self.body-width * 0.30)) : min(320px, max(240px, self.body-width * 0.28));
+        property <length> gap: Theme.sideways ? 10px : 20px;
         property <length> right-x: self.left-w + self.gap;
-        property <length> right-w: max(320px, self.body-width - self.right-x);
+        property <length> right-w: max(220px, self.body-width - self.right-x);
 
-        // Left pane: Saved GP Decks list + deck management buttons
-        Arrive {
+        if !Theme.phone: Arrive {
             order: 0;
-            Rectangle {
+            DeckListPane {
                 x: 0;
                 y: 0;
                 width: left-w;
                 height: hub-page.body-height;
-
-                HorizontalLayout {
-                    x: 0;
-                    y: 0;
-                    width: parent.width;
-                    height: 36px;
-                    spacing: 8px;
-
-                    Button {
-                        horizontal-stretch: 1;
-                        text: I18n.upper(@tr("+ New Deck"));
-                        nav: "gp.new";
-                        kind: ButtonKind.main;
-                        compact: true;
-                    }
-
-                    Button {
-                        text: I18n.upper(@tr("Import .sav"));
-                        nav: "gp.import";
-                        kind: ButtonKind.normal;
-                        compact: true;
-                    }
-                }
-
-                PanelBack {
-                    x: 0;
-                    y: 44px;
-                    width: parent.width;
-                    height: max(120px, parent.height - 92px);
-
-                    ListView {
-                        x: 8px;
-                        y: 8px;
-                        width: parent.width - 16px;
-                        height: parent.height - 16px;
-                        nav: "gp.deck";
-                        count: GpView.decks.length;
-                        chosen: GpView.chosen-deck;
-                        row-height: 52px;
-
-                        for row[i] in GpView.decks: Rectangle {
-                            y: parent.row-y(i);
-                            width: parent.row-width;
-                            height: 52px;
-
-                            RowBack {
-                                width: parent.width;
-                                height: parent.height;
-                                chosen: i == GpView.chosen-deck;
-                                hover: row-hit.has-hover;
-                            }
-
-                            Image {
-                                x: 10px;
-                                y: (parent.height - 24px) / 2;
-                                width: 24px;
-                                height: 24px;
-                                source: row.navi-icon;
-                                image-rendering: pixelated;
-                            }
-
-                            Text {
-                                x: 42px;
-                                y: 6px;
-                                width: max(0px, parent.width - 104px);
-                                height: 20px;
-                                text: row.name;
-                                font-family: Theme.body;
-                                font-size: 14px;
-                                font-weight: 700;
-                                color: Theme.text;
-                                vertical-alignment: center;
-                                overflow: elide;
-                            }
-
-                            Text {
-                                x: 42px;
-                                y: 27px;
-                                width: max(0px, parent.width - 104px);
-                                height: 18px;
-                                text: row.navi-name;
-                                font-family: Theme.body;
-                                font-size: 11px;
-                                color: Theme.muted;
-                                vertical-alignment: center;
-                                overflow: elide;
-                            }
-
-                            Mono {
-                                x: parent.width - 62px;
-                                y: 0;
-                                width: 54px;
-                                height: parent.height;
-                                text: row.mb-text;
-                                font-size: 11px;
-                                color: Theme.muted;
-                                horizontal-alignment: right;
-                                vertical-alignment: center;
-                            }
-
-                            row-hit := RowTouch {
-                                nav: "gp.deck";
-                                nav-index: i;
-                            }
-                        }
-                    }
-                }
-
-                HorizontalLayout {
-                    x: 0;
-                    y: parent.height - 38px;
-                    width: parent.width;
-                    height: 36px;
-                    spacing: 8px;
-
-                    Button {
-                        horizontal-stretch: 1;
-                        text: I18n.upper(@tr("Duplicate"));
-                        nav: "gp.dup";
-                        kind: ButtonKind.normal;
-                        compact: true;
-                        enabled: GpView.decks.length > 0;
-                    }
-
-                    Button {
-                        horizontal-stretch: 1;
-                        text: I18n.upper(@tr("Delete"));
-                        nav: "gp.del";
-                        kind: ButtonKind.normal;
-                        danger: true;
-                        compact: true;
-                        enabled: GpView.decks.length > 1;
-                    }
-                }
+                show-primary-actions: false;
             }
         }
 
-        // Right pane: Deck overview + Program Deck preview + Battle setup + Play / Edit buttons
-        Arrive {
+        if !Theme.phone: Arrive {
             order: 1;
             from-x: 16px;
-            Rectangle {
+            hub-right := ScrollPage {
                 x: right-x;
                 y: 0;
                 width: right-w;
                 height: hub-page.body-height;
+                nav: "gp.hub.";
+                content-height: max(self.height, Theme.sideways ? 430px : self.height);
+
+                property <length> content-h: max(self.height, Theme.sideways ? 430px : self.height);
+                property <length> head-h: Theme.sideways ? 76px : 92px;
+                property <length> setup-h: Theme.sideways ? 168px : 182px;
 
                 // Top Deck Summary Header
                 PanelBack {
                     x: 0;
                     y: 0;
-                    width: parent.width;
-                    height: 92px;
+                    width: hub-right.view-width;
+                    height: head-h;
 
                     Rectangle {
-                        x: 12px;
-                        y: 12px;
-                        width: 78px;
-                        height: 68px;
+                        x: 10px;
+                        y: (parent.height - self.height) / 2;
+                        width: Theme.sideways ? 64px : 78px;
+                        height: Theme.sideways ? 56px : 68px;
                         background: Theme.inset;
                         border-width: 1px;
                         border-color: Theme.line;
                         Image {
-                            x: 7px;
-                            y: 6px;
-                            width: 64px;
-                            height: 56px;
+                            x: (parent.width - self.width) / 2;
+                            y: (parent.height - self.height) / 2;
+                            width: Theme.sideways ? 56px : 64px;
+                            height: Theme.sideways ? 49px : 56px;
                             source: GpView.deck-navi-art;
                             image-rendering: pixelated;
                         }
                     }
 
+                    property <length> text-x: Theme.sideways ? 84px : 102px;
+                    property <length> edit-w: Theme.sideways ? 116px : 210px;
+
                     Heading {
-                        x: 102px;
-                        y: 12px;
-                        width: max(120px, parent.width - 330px);
-                        height: 30px;
+                        x: text-x;
+                        y: Theme.sideways ? 8px : 12px;
+                        width: max(80px, parent.width - text-x - edit-w - 16px);
+                        height: Theme.sideways ? 24px : 30px;
                         text: GpView.deck-name;
-                        font-size: 22px;
+                        font-size: Theme.sideways ? 18px : 22px;
                         overflow: elide;
                     }
 
                     Note {
-                        x: 102px;
-                        y: 44px;
-                        width: max(120px, parent.width - 330px);
-                        height: 20px;
+                        x: text-x;
+                        y: Theme.sideways ? 34px : 44px;
+                        width: max(80px, parent.width - text-x - edit-w - 16px);
+                        height: 18px;
                         text: GpView.deck-navi-name + "  ·  " + GpView.deck-mb-summary;
                         overflow: elide;
                     }
 
                     Note {
-                        x: 102px;
-                        y: 64px;
-                        width: max(120px, parent.width - 330px);
+                        x: text-x;
+                        y: Theme.sideways ? 52px : 64px;
+                        width: max(80px, parent.width - text-x - edit-w - 16px);
                         height: 18px;
                         text: GpView.deck-slot-summary;
                         overflow: elide;
                     }
 
                     HorizontalLayout {
-                        x: parent.width - 224px;
-                        y: 26px;
-                        width: 210px;
-                        height: 40px;
+                        x: parent.width - edit-w - 10px;
+                        y: (parent.height - self.height) / 2;
+                        width: edit-w;
+                        height: Theme.sideways ? 36px : 40px;
                         spacing: 8px;
 
                         Button {
-                            horizontal-stretch: 1;
+                            width: edit-w;
                             text: I18n.upper(@tr("Edit Deck"));
-                            nav: "gp.edit";
+                            nav: "gp.hub.edit";
                             kind: ButtonKind.normal;
+                            compact: Theme.sideways;
+                            tight: Theme.sideways;
                             enabled: GpView.decks.length > 0;
                         }
                     }
@@ -484,15 +812,15 @@ export component GpScreen inherits Rectangle {
                 // Middle: Visual 12-socket Program Deck preview (read-only overview in Hub)
                 PanelBack {
                     x: 0;
-                    y: 102px;
-                    width: parent.width;
-                    height: max(160px, parent.height - 294px);
+                    y: head-h + 8px;
+                    width: hub-right.view-width;
+                    height: max(168px, content-h - head-h - setup-h - 16px);
 
                     DeckTree {
-                        x: 12px;
-                        y: 10px;
-                        width: parent.width - 24px;
-                        height: parent.height - 20px;
+                        x: Theme.sideways ? 8px : 12px;
+                        y: 8px;
+                        width: parent.width - (Theme.sideways ? 16px : 24px);
+                        height: parent.height - 16px;
                         slots: GpView.slots;
                         interactive: false;
                     }
@@ -501,92 +829,95 @@ export component GpScreen inherits Rectangle {
                 // Bottom: Battle Setup controls + Start Battle button
                 PanelBack {
                     x: 0;
-                    y: parent.height - 182px;
-                    width: parent.width;
-                    height: 182px;
+                    y: content-h - setup-h;
+                    width: hub-right.view-width;
+                    height: setup-h;
 
-                    property <length> half: (parent.width - 36px) / 2;
+                    property <length> half: (parent.width - 28px) / 2;
+                    property <length> lbl-w: Theme.sideways ? 56px : 84px;
+                    property <length> lbl2-w: Theme.sideways ? 52px : 72px;
+                    property <length> step-y2: Theme.sideways ? 52px : 58px;
 
                     // Row 1: Opponent & Mode
                     Label {
-                        x: 14px;
-                        y: 12px;
-                        width: 84px;
+                        x: 12px;
+                        y: 10px;
+                        width: lbl-w;
                         height: 36px;
                         text: I18n.upper(@tr("Opponent"));
                         vertical-alignment: center;
                     }
                     Stepper {
-                        x: 100px;
-                        y: 12px;
-                        width: max(140px, half - 92px);
-                        value-width: max(80px, self.width - 64px);
-                        nav: "gp.opp";
+                        x: 14px + lbl-w;
+                        y: 10px;
+                        width: max(110px, half - lbl-w - 6px);
+                        value-width: max(56px, self.width - 64px);
+                        nav: "gp.hub.opp";
                         value: GpView.opponent-label;
                     }
 
                     Label {
-                        x: half + 22px;
-                        y: 12px;
-                        width: 72px;
+                        x: half + 16px;
+                        y: 10px;
+                        width: lbl2-w;
                         height: 36px;
                         text: I18n.upper(@tr("Mode"));
                         vertical-alignment: center;
                     }
                     Stepper {
-                        x: half + 96px;
-                        y: 12px;
-                        width: max(140px, half - 82px);
-                        value-width: max(80px, self.width - 64px);
-                        nav: "gp.mode";
+                        x: half + 18px + lbl2-w;
+                        y: 10px;
+                        width: max(110px, parent.width - self.x - 12px);
+                        value-width: max(56px, self.width - 64px);
+                        nav: "gp.hub.mode";
                         value: GpView.mode-label;
                     }
 
                     // Row 2: Stage Field & Background
                     Label {
-                        x: 14px;
-                        y: 58px;
-                        width: 84px;
+                        x: 12px;
+                        y: step-y2;
+                        width: lbl-w;
                         height: 36px;
                         text: I18n.upper(@tr("Field"));
                         vertical-alignment: center;
                     }
                     Stepper {
-                        x: 100px;
-                        y: 58px;
-                        width: max(140px, half - 92px);
-                        value-width: max(80px, self.width - 64px);
-                        nav: "gp.field";
+                        x: 14px + lbl-w;
+                        y: step-y2;
+                        width: max(110px, half - lbl-w - 6px);
+                        value-width: max(56px, self.width - 64px);
+                        nav: "gp.hub.field";
                         value: GpView.field-label;
                     }
 
                     Label {
-                        x: half + 22px;
-                        y: 58px;
-                        width: 72px;
+                        x: half + 16px;
+                        y: step-y2;
+                        width: lbl2-w;
                         height: 36px;
                         text: I18n.upper(@tr("Arena"));
                         vertical-alignment: center;
                     }
                     Stepper {
-                        x: half + 96px;
-                        y: 58px;
-                        width: max(140px, half - 82px);
-                        value-width: max(80px, self.width - 64px);
-                        nav: "gp.bg";
+                        x: half + 18px + lbl2-w;
+                        y: step-y2;
+                        width: max(110px, parent.width - self.x - 12px);
+                        value-width: max(56px, self.width - 64px);
+                        nav: "gp.hub.bg";
                         value: GpView.bg-label;
                     }
 
                     Rule {
-                        x: 14px;
-                        y: 106px;
-                        width: parent.width - 28px;
+                        x: 12px;
+                        y: Theme.sideways ? 96px : 106px;
+                        width: parent.width - 24px;
                     }
 
                     Note {
-                        x: 14px;
-                        y: 122px;
-                        width: max(120px, parent.width - 260px);
+                        x: 12px;
+                        y: Theme.sideways ? 108px : 122px;
+                        width: max(80px, parent.width - (Theme.sideways ? 186px : 254px));
                         height: 44px;
                         text: GpView.status-note;
                         color: GpView.status-error ? Theme.bad : Theme.muted;
@@ -595,15 +926,229 @@ export component GpScreen inherits Rectangle {
                     }
 
                     Button {
-                        x: parent.width - 234px;
-                        y: 118px;
-                        width: 220px;
+                        x: parent.width - self.width - 12px;
+                        y: Theme.sideways ? 110px : 118px;
+                        width: Theme.sideways ? 164px : 220px;
                         text: I18n.upper(@tr("Start Battle"));
-                        nav: "gp.battle";
+                        nav: "gp.hub.battle";
                         kind: ButtonKind.main;
-                        big: true;
+                        big: !Theme.sideways;
+                        tight: Theme.sideways;
                         enabled: GpView.decks.length > 0;
                     }
+                }
+            }
+        }
+
+        // ---- Portrait Phone: Single-column tabbed Hub ----
+        if Theme.phone: TabBar {
+            x: 0;
+            y: 0;
+            width: hub-page.body-width;
+            nav: "gp.tab.hub";
+            chosen: GpView.hub-tab;
+            tabs: [
+                { text: I18n.upper(@tr("Decks")), enabled: true, flagged: false },
+                { text: I18n.upper(@tr("Battle")), enabled: true, flagged: false },
+            ];
+        }
+
+        if Theme.phone && GpView.hub-tab == 0: DeckListPane {
+            x: 0;
+            y: 48px;
+            width: hub-page.body-width;
+            height: max(160px, hub-page.body-height - 48px);
+            show-primary-actions: true;
+        }
+
+        if Theme.phone && GpView.hub-tab == 1: hub-portrait := ScrollPage {
+            x: 0;
+            y: 48px;
+            width: hub-page.body-width;
+            height: max(160px, hub-page.body-height - 48px);
+            nav: "gp.hub.";
+            content-height: 616px;
+
+            // Active Deck Summary + Quick Edit
+            PanelBack {
+                x: 0;
+                y: 0;
+                width: hub-portrait.view-width;
+                height: 88px;
+
+                Rectangle {
+                    x: 10px;
+                    y: 12px;
+                    width: 72px;
+                    height: 64px;
+                    background: Theme.inset;
+                    border-width: 1px;
+                    border-color: Theme.line;
+                    Image {
+                        x: 4px;
+                        y: 4px;
+                        width: 64px;
+                        height: 56px;
+                        source: GpView.deck-navi-art;
+                        image-rendering: pixelated;
+                    }
+                }
+
+                Heading {
+                    x: 92px;
+                    y: 10px;
+                    width: max(80px, parent.width - 196px);
+                    height: 24px;
+                    text: GpView.deck-name;
+                    font-size: 18px;
+                    overflow: elide;
+                }
+
+                Note {
+                    x: 92px;
+                    y: 36px;
+                    width: max(80px, parent.width - 196px);
+                    height: 18px;
+                    text: GpView.deck-navi-name + " · " + GpView.deck-mb-summary;
+                    overflow: elide;
+                }
+
+                Note {
+                    x: 92px;
+                    y: 56px;
+                    width: max(80px, parent.width - 102px);
+                    height: 18px;
+                    text: GpView.deck-slot-summary;
+                    overflow: elide;
+                }
+
+                Button {
+                    x: parent.width - 96px;
+                    y: 14px;
+                    width: 86px;
+                    text: I18n.upper(@tr("Edit Deck"));
+                    nav: "gp.hub.edit";
+                    kind: ButtonKind.normal;
+                    compact: true;
+                    tight: true;
+                    enabled: GpView.decks.length > 0;
+                }
+            }
+
+            // Compact 12-socket Program Deck preview
+            PanelBack {
+                x: 0;
+                y: 96px;
+                width: hub-portrait.view-width;
+                height: 224px;
+
+                DeckTree {
+                    x: 8px;
+                    y: 8px;
+                    width: parent.width - 16px;
+                    height: parent.height - 16px;
+                    slots: GpView.slots;
+                    interactive: false;
+                }
+            }
+
+            // Single-column touch-friendly Battle Setup
+            PanelBack {
+                x: 0;
+                y: 328px;
+                width: hub-portrait.view-width;
+                height: 280px;
+
+                property <length> step-x: 92px;
+                property <length> step-w: max(140px, parent.width - 104px);
+
+                Label {
+                    x: 12px;
+                    y: 12px;
+                    width: 76px;
+                    height: 40px;
+                    text: I18n.upper(@tr("Opponent"));
+                    vertical-alignment: center;
+                }
+                Stepper {
+                    x: step-x;
+                    y: 12px;
+                    width: step-w;
+                    value-width: max(80px, self.width - 68px);
+                    nav: "gp.hub.opp";
+                    value: GpView.opponent-label;
+                }
+
+                Label {
+                    x: 12px;
+                    y: 60px;
+                    width: 76px;
+                    height: 40px;
+                    text: I18n.upper(@tr("Mode"));
+                    vertical-alignment: center;
+                }
+                Stepper {
+                    x: step-x;
+                    y: 60px;
+                    width: step-w;
+                    value-width: max(80px, self.width - 68px);
+                    nav: "gp.hub.mode";
+                    value: GpView.mode-label;
+                }
+
+                Label {
+                    x: 12px;
+                    y: 108px;
+                    width: 76px;
+                    height: 40px;
+                    text: I18n.upper(@tr("Field"));
+                    vertical-alignment: center;
+                }
+                Stepper {
+                    x: step-x;
+                    y: 108px;
+                    width: step-w;
+                    value-width: max(80px, self.width - 68px);
+                    nav: "gp.hub.field";
+                    value: GpView.field-label;
+                }
+
+                Label {
+                    x: 12px;
+                    y: 156px;
+                    width: 76px;
+                    height: 40px;
+                    text: I18n.upper(@tr("Arena"));
+                    vertical-alignment: center;
+                }
+                Stepper {
+                    x: step-x;
+                    y: 156px;
+                    width: step-w;
+                    value-width: max(80px, self.width - 68px);
+                    nav: "gp.hub.bg";
+                    value: GpView.bg-label;
+                }
+
+                if GpView.status-note != "": Note {
+                    x: 12px;
+                    y: 200px;
+                    width: parent.width - 24px;
+                    height: 20px;
+                    text: GpView.status-note;
+                    color: GpView.status-error ? Theme.bad : Theme.muted;
+                    overflow: elide;
+                }
+
+                Button {
+                    x: 12px;
+                    y: 222px;
+                    width: parent.width - 24px;
+                    text: I18n.upper(@tr("Start Battle"));
+                    nav: "gp.hub.battle";
+                    kind: ButtonKind.main;
+                    big: true;
+                    enabled: GpView.decks.length > 0;
                 }
             }
         }
@@ -622,13 +1167,13 @@ export component GpScreen inherits Rectangle {
             { key: Shell.key-b, pad: Shell.pad-b, text: @tr("Back") },
         ];
 
-        property <length> left-w: max(420px, self.body-width * 0.54);
-        property <length> gap: 16px;
+        // ---- Desktop & Landscape Phone: Two-column Editor ----
+        property <length> left-w: Theme.sideways ? max(260px, self.body-width * 0.50) : max(420px, self.body-width * 0.54);
+        property <length> gap: Theme.sideways ? 10px : 16px;
         property <length> right-x: self.left-w + self.gap;
-        property <length> right-w: max(300px, self.body-width - self.right-x);
+        property <length> right-w: max(200px, self.body-width - self.right-x);
 
-        // Left: Toolbar + Interactive 12-socket Program Deck tree
-        Rectangle {
+        if !Theme.phone: Rectangle {
             x: 0;
             y: 0;
             width: left-w;
@@ -639,13 +1184,14 @@ export component GpScreen inherits Rectangle {
                 y: 0;
                 width: parent.width;
                 height: 36px;
-                spacing: 8px;
+                spacing: Theme.sideways ? 5px : 8px;
 
                 Button {
                     text: I18n.upper(@tr("Undo"));
                     nav: "gp.undo";
                     kind: ButtonKind.normal;
                     compact: true;
+                    tight: Theme.sideways;
                     enabled: GpView.can-undo;
                 }
 
@@ -654,6 +1200,7 @@ export component GpScreen inherits Rectangle {
                     nav: "gp.redo";
                     kind: ButtonKind.normal;
                     compact: true;
+                    tight: Theme.sideways;
                     enabled: GpView.can-redo;
                 }
 
@@ -662,6 +1209,7 @@ export component GpScreen inherits Rectangle {
                     nav: "gp.clear";
                     kind: ButtonKind.normal;
                     compact: true;
+                    tight: Theme.sideways;
                     enabled: GpView.can-clear-slot;
                 }
 
@@ -670,10 +1218,12 @@ export component GpScreen inherits Rectangle {
                     Mono {
                         width: 100%;
                         height: 100%;
-                        text: GpView.editor-mb-text;
-                        color: GpView.editor-mb-over ? Theme.bad : Theme.text;
+                        text: GpView.status-error ? GpView.status-note : GpView.editor-mb-text;
+                        color: (GpView.status-error || GpView.editor-mb-over) ? Theme.bad : Theme.text;
+                        font-size: Theme.sideways ? 10px : 12px;
                         horizontal-alignment: right;
                         vertical-alignment: center;
+                        overflow: elide;
                     }
                 }
 
@@ -682,6 +1232,7 @@ export component GpScreen inherits Rectangle {
                     nav: "gp.battle";
                     kind: ButtonKind.main;
                     compact: true;
+                    tight: Theme.sideways;
                 }
             }
 
@@ -689,193 +1240,160 @@ export component GpScreen inherits Rectangle {
                 x: 0;
                 y: 44px;
                 width: parent.width;
-                height: max(200px, parent.height - 44px);
+                height: max(160px, parent.height - 44px);
 
                 DeckTree {
-                    x: 12px;
-                    y: 12px;
-                    width: parent.width - 24px;
-                    height: parent.height - 24px;
+                    x: Theme.sideways ? 8px : 12px;
+                    y: Theme.sideways ? 8px : 12px;
+                    width: parent.width - (Theme.sideways ? 16px : 24px);
+                    height: parent.height - (Theme.sideways ? 16px : 24px);
                     slots: GpView.slots;
                     interactive: true;
                 }
             }
         }
 
-        // Right: Chip/Navi Search + Filters + Catalog List + Card Inspector
-        Rectangle {
+        if !Theme.phone: CatalogPane {
             x: right-x;
             y: 0;
             width: right-w;
             height: editor-page.body-height;
+            show-slot-header: false;
+        }
 
-            Field {
-                x: 0;
-                y: 0;
-                width: parent.width;
-                nav: "gp.search";
-                text: GpView.search;
-                placeholder: @tr("Search chip or Navi…");
-            }
+        // ---- Portrait Phone: Single-column tabbed Editor ----
+        if Theme.phone: TabBar {
+            x: 0;
+            y: 0;
+            width: editor-page.body-width;
+            nav: "gp.tab.edit";
+            chosen: GpView.editor-tab;
+            tabs: [
+                { text: I18n.upper(@tr("Deck")), enabled: true, flagged: GpView.editor-mb-over },
+                { text: I18n.upper(@tr("Chips")), enabled: true, flagged: false },
+            ];
+        }
+
+        if Theme.phone && GpView.editor-tab == 0: Rectangle {
+            x: 0;
+            y: 48px;
+            width: editor-page.body-width;
+            height: max(200px, editor-page.body-height - 48px);
+
+            property <length> tb-w: max(56px, (self.width - 18px) / 4);
 
             HorizontalLayout {
                 x: 0;
-                y: 46px;
+                y: 0;
                 width: parent.width;
-                height: 36px;
+                height: 40px;
                 spacing: 6px;
 
-                Stepper {
-                    horizontal-stretch: 1;
-                    value-width: 72px;
-                    nav: "gp.elem";
-                    value: GpView.elem-label;
-                }
-
-                Stepper {
-                    horizontal-stretch: 1;
-                    value-width: 72px;
-                    nav: "gp.sort";
-                    value: GpView.sort-label;
+                Button {
+                    width: tb-w;
+                    text: I18n.upper(@tr("Undo"));
+                    nav: "gp.undo";
+                    kind: ButtonKind.normal;
+                    tight: true;
+                    enabled: GpView.can-undo;
                 }
 
                 Button {
-                    text: GpView.fit-only ? I18n.upper(@tr("Fits ✓")) : I18n.upper(@tr("All MB"));
-                    nav: "gp.fit";
-                    kind: GpView.fit-only ? ButtonKind.main : ButtonKind.normal;
-                    compact: true;
+                    width: tb-w;
+                    text: I18n.upper(@tr("Redo"));
+                    nav: "gp.redo";
+                    kind: ButtonKind.normal;
+                    tight: true;
+                    enabled: GpView.can-redo;
+                }
+
+                Button {
+                    width: tb-w;
+                    text: I18n.upper(@tr("Clear Slot"));
+                    nav: "gp.clear";
+                    kind: ButtonKind.normal;
+                    tight: true;
+                    enabled: GpView.can-clear-slot;
+                }
+
+                Button {
+                    width: tb-w;
+                    text: I18n.upper(@tr("Battle"));
+                    nav: "gp.battle";
+                    kind: ButtonKind.main;
+                    tight: true;
                 }
             }
 
-            // Catalog list
+            Mono {
+                x: 2px;
+                y: 44px;
+                width: parent.width - 4px;
+                height: 18px;
+                text: GpView.status-error ? GpView.status-note : GpView.editor-mb-text;
+                color: (GpView.status-error || GpView.editor-mb-over) ? Theme.bad : Theme.muted;
+                font-size: 11px;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+
             PanelBack {
                 x: 0;
-                y: 90px;
+                y: 66px;
                 width: parent.width;
-                height: max(120px, parent.height - 216px);
+                height: max(180px, parent.height - 168px);
 
-                ListView {
+                DeckTree {
                     x: 8px;
                     y: 8px;
                     width: parent.width - 16px;
                     height: parent.height - 16px;
-                    nav: "gp.catalog";
-                    count: GpView.catalog.length;
-                    row-height: 40px;
-
-                    for item[i] in GpView.catalog: Rectangle {
-                        y: parent.row-y(i);
-                        width: parent.row-width;
-                        height: 40px;
-                        opacity: item.fits ? 1.0 : 0.45;
-
-                        RowBack {
-                            width: parent.width;
-                            height: parent.height;
-                            chosen: item.equipped;
-                            hover: cat-hit.has-hover;
-                        }
-
-                        Image {
-                            x: 8px;
-                            y: 10px;
-                            width: 20px;
-                            height: 20px;
-                            source: item.icon;
-                            image-rendering: pixelated;
-                        }
-
-                        Text {
-                            x: 34px;
-                            y: 3px;
-                            width: max(0px, parent.width - 144px);
-                            height: 18px;
-                            text: item.name;
-                            font-family: Theme.body;
-                            font-size: 13px;
-                            font-weight: 600;
-                            color: Theme.text;
-                            vertical-alignment: center;
-                            overflow: elide;
-                        }
-
-                        Text {
-                            x: 34px;
-                            y: 21px;
-                            width: max(0px, parent.width - 144px);
-                            height: 16px;
-                            text: item.stats-short;
-                            font-family: Theme.mono;
-                            font-size: 10px;
-                            color: Theme.muted;
-                            vertical-alignment: center;
-                            overflow: elide;
-                        }
-
-                        Mono {
-                            x: parent.width - 104px;
-                            y: 0;
-                            width: 44px;
-                            height: parent.height;
-                            text: item.element;
-                            font-size: 11px;
-                            color: Theme.muted;
-                            horizontal-alignment: center;
-                            vertical-alignment: center;
-                        }
-
-                        Mono {
-                            x: parent.width - 56px;
-                            y: 0;
-                            width: 48px;
-                            height: parent.height;
-                            text: item.mb-text;
-                            font-size: 11px;
-                            color: item.fits ? Theme.text : Theme.bad;
-                            horizontal-alignment: right;
-                            vertical-alignment: center;
-                        }
-
-                        cat-hit := RowTouch {
-                            nav: "gp.catalog";
-                            nav-index: i;
-                            describes: true;
-                        }
-                    }
+                    slots: GpView.slots;
+                    interactive: true;
                 }
             }
 
-            // Bottom Card Inspector (64x56 GBA card art + stats + effect)
+            // Selected slot card + quick jump to Chip Library
             PanelBack {
                 x: 0;
-                y: parent.height - 118px;
+                y: parent.height - 94px;
                 width: parent.width;
-                height: 118px;
+                height: 94px;
 
                 Rectangle {
-                    x: 10px;
-                    y: 12px;
-                    width: 72px;
-                    height: 64px;
+                    x: 8px;
+                    y: 15px;
+                    width: 68px;
+                    height: 60px;
                     background: Theme.inset;
                     border-width: 1px;
                     border-color: Theme.line;
-                    Image {
-                        x: 4px;
-                        y: 4px;
+                    if GpView.active-slot-filled: Image {
+                        x: 2px;
+                        y: 2px;
                         width: 64px;
                         height: 56px;
                         source: GpView.inspect-art;
                         image-rendering: pixelated;
                     }
+                    if !GpView.active-slot-filled: Text {
+                        width: 100%;
+                        height: 100%;
+                        text: "—";
+                        color: Theme.dim;
+                        font-family: Theme.mono;
+                        font-size: 18px;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
                 }
 
                 Text {
-                    x: 92px;
+                    x: 84px;
                     y: 10px;
-                    width: max(0px, parent.width - 102px);
+                    width: max(60px, parent.width - 188px);
                     height: 20px;
-                    text: GpView.inspect-name + (GpView.inspect-original != "" ? "  (" + GpView.inspect-original + ")" : "");
+                    text: GpView.active-slot-summary;
                     font-family: Theme.body;
                     font-size: 13px;
                     font-weight: 700;
@@ -883,27 +1401,45 @@ export component GpScreen inherits Rectangle {
                     overflow: elide;
                 }
 
-                Mono {
-                    x: 92px;
-                    y: 31px;
-                    width: max(0px, parent.width - 102px);
+                if GpView.active-slot-filled: Mono {
+                    x: 84px;
+                    y: 32px;
+                    width: max(60px, parent.width - 188px);
                     height: 16px;
                     text: GpView.inspect-stats;
-                    font-size: 11px;
+                    font-size: 10px;
                     color: Theme.secondary-text;
                     overflow: elide;
                 }
 
                 Note {
-                    x: 92px;
-                    y: 50px;
-                    width: max(0px, parent.width - 102px);
-                    height: 58px;
-                    text: GpView.inspect-effect;
+                    x: 84px;
+                    y: GpView.active-slot-filled ? 50px : 34px;
+                    width: max(60px, parent.width - 188px);
+                    height: GpView.active-slot-filled ? 36px : 48px;
+                    text: GpView.active-slot-filled ? GpView.inspect-effect : @tr("Tap Change to pick a chip for this slot.");
                     wrap: word-wrap;
                     overflow: elide;
                 }
+
+                Button {
+                    x: parent.width - 96px;
+                    y: 27px;
+                    width: 88px;
+                    text: I18n.upper(@tr("Change"));
+                    nav: "gp.edit.pick";
+                    kind: ButtonKind.main;
+                    tight: true;
+                }
             }
+        }
+
+        if Theme.phone && GpView.editor-tab == 1: CatalogPane {
+            x: 0;
+            y: 48px;
+            width: editor-page.body-width;
+            height: max(200px, editor-page.body-height - 48px);
+            show-slot-header: true;
         }
     }
 
@@ -913,62 +1449,74 @@ export component GpScreen inherits Rectangle {
         height: 100%;
         background: #08090e;
 
-        // Main GBA 240x160 Picture room (centered above the slim bottom control strip)
+        property <length> bar-h: Theme.phone ? (GpView.pvp ? 158px : 110px) : (Theme.handheld ? 44px : 38px);
+
+        // Main GBA 240x160 Picture room (centered above the bottom Slot-In control bar/deck)
         Picture {
             x: 0;
             y: 0;
             width: parent.width;
-            height: max(160px, parent.height - 38px);
+            height: max(160px, parent.height - bar-h);
             ground: #08090e;
         }
 
-        // Slim live Slot-In & battle controls bar along the bottom edge
-        Rectangle {
+        // ---- Desktop & Landscape Phone: Single-row bottom control strip ----
+        if !Theme.phone: Rectangle {
             x: 0;
-            y: parent.height - 38px;
+            y: parent.height - bar-h;
             width: parent.width;
-            height: 38px;
+            height: bar-h;
             background: Theme.panel;
             border-width: 1px;
             border-color: Theme.line;
 
+            property <length> slot-cap: Theme.sideways ? (GpView.pvp ? 82px : 132px) : 220px;
+
             HorizontalLayout {
-                x: 12px;
-                y: 4px;
-                width: parent.width - 24px;
-                height: 30px;
-                spacing: 8px;
+                x: 10px;
+                y: (parent.height - self.height) / 2;
+                width: parent.width - 20px;
+                height: Theme.handheld ? 34px : 30px;
+                spacing: Theme.handheld ? 6px : 8px;
 
                 // P1 Slot-In clickable & key-bound status buttons
                 Button {
-                    text: "[R] " + GpView.p1-r-label;
+                    width: min(self.natural-width, slot-cap);
+                    text: (Theme.phone-app ? "R " : "[R] ") + GpView.p1-r-label;
                     nav: "gp.act.p1r";
                     kind: GpView.p1-r-ready ? ButtonKind.main : ButtonKind.normal;
                     compact: true;
+                    tight: Theme.sideways;
                     enabled: GpView.p1-r-ready && !GpView.battle-menu && !GpView.result-shown;
                 }
 
                 Button {
-                    text: "[L] " + GpView.p1-l-label;
+                    width: min(self.natural-width, slot-cap);
+                    text: (Theme.phone-app ? "L " : "[L] ") + GpView.p1-l-label;
                     nav: "gp.act.p1l";
                     kind: GpView.p1-l-ready ? ButtonKind.main : ButtonKind.normal;
                     compact: true;
+                    tight: Theme.sideways;
                     enabled: GpView.p1-l-ready && !GpView.battle-menu && !GpView.result-shown;
                 }
 
                 if GpView.pvp: Button {
-                    text: "P2 [U] " + GpView.p2-r-label;
+                    width: min(self.natural-width, slot-cap);
+                    text: (Theme.phone-app ? "P2 R " : "P2 [U] ") + GpView.p2-r-label;
                     nav: "gp.act.p2r";
                     kind: GpView.p2-r-ready ? ButtonKind.main : ButtonKind.normal;
                     compact: true;
+                    tight: Theme.sideways;
                     enabled: GpView.p2-r-ready && !GpView.battle-menu && !GpView.result-shown;
                 }
 
                 if GpView.pvp: Button {
-                    text: "P2 [I] " + GpView.p2-l-label;
+                    width: min(self.natural-width, slot-cap);
+                    text: (Theme.phone-app ? "P2 L " : "P2 [I] ") + GpView.p2-l-label;
                     nav: "gp.act.p2l";
                     kind: GpView.p2-l-ready ? ButtonKind.main : ButtonKind.normal;
                     compact: true;
+                    tight: Theme.sideways;
                     enabled: GpView.p2-l-ready && !GpView.battle-menu && !GpView.result-shown;
                 }
 
@@ -981,6 +1529,7 @@ export component GpScreen inherits Rectangle {
                     nav: "gp.act.speed";
                     kind: GpView.speed-fast ? ButtonKind.main : ButtonKind.normal;
                     compact: true;
+                    tight: Theme.sideways;
                     enabled: !GpView.battle-menu && !GpView.result-shown;
                 }
 
@@ -989,21 +1538,146 @@ export component GpScreen inherits Rectangle {
                     nav: "gp.act.pause";
                     kind: ButtonKind.normal;
                     compact: true;
+                    tight: Theme.sideways;
+                    enabled: !GpView.battle-menu && !GpView.result-shown;
+                }
+
+                if Shell.can-rotate: Button {
+                    text: I18n.upper(@tr("Rotate"));
+                    nav: "gp.act.rotate";
+                    kind: ButtonKind.normal;
+                    compact: true;
+                    tight: Theme.sideways;
                     enabled: !GpView.battle-menu && !GpView.result-shown;
                 }
 
                 Button {
-                    text: I18n.upper(@tr("Menu")) + " [Esc]";
+                    text: Theme.phone-app ? I18n.upper(@tr("Menu")) : I18n.upper(@tr("Menu")) + " [Esc]";
                     nav: "gp.act.menu";
                     kind: ButtonKind.normal;
                     compact: true;
+                    tight: Theme.sideways;
                     enabled: !GpView.battle-menu && !GpView.result-shown;
                 }
             }
         }
 
-        // In-Battle Pause Overlay (Esc / Start)
-        if GpView.battle-menu && !GpView.result-shown: MenuOverlay {
+        // ---- Portrait Phone: Touch-friendly stacked Slot-In & utility deck ----
+        if Theme.phone: Rectangle {
+            x: 0;
+            y: parent.height - bar-h;
+            width: parent.width;
+            height: bar-h;
+            background: Theme.panel;
+            border-width: 1px;
+            border-color: Theme.line;
+
+            property <length> row-w: max(200px, parent.width - 24px);
+            property <length> half-w: (row-w - 8px) / 2;
+            property <int> util-n: Shell.can-rotate ? 4 : 3;
+            property <length> util-w: (row-w - (util-n - 1) * 6px) / util-n;
+
+            VerticalLayout {
+                x: 12px;
+                y: 8px;
+                width: row-w;
+                height: parent.height - 16px;
+                spacing: 8px;
+
+                // Row 1: Big P1 R & L Slot-In buttons
+                HorizontalLayout {
+                    height: 44px;
+                    spacing: 8px;
+
+                    Button {
+                        width: half-w;
+                        text: "R · " + GpView.p1-r-label;
+                        nav: "gp.act.p1r";
+                        kind: GpView.p1-r-ready ? ButtonKind.main : ButtonKind.normal;
+                        tight: true;
+                        enabled: GpView.p1-r-ready && !GpView.battle-menu && !GpView.result-shown;
+                    }
+
+                    Button {
+                        width: half-w;
+                        text: "L · " + GpView.p1-l-label;
+                        nav: "gp.act.p1l";
+                        kind: GpView.p1-l-ready ? ButtonKind.main : ButtonKind.normal;
+                        tight: true;
+                        enabled: GpView.p1-l-ready && !GpView.battle-menu && !GpView.result-shown;
+                    }
+                }
+
+                // Optional Row 2: Big P2 R & L Slot-In buttons for local PvP
+                if GpView.pvp: HorizontalLayout {
+                    height: 40px;
+                    spacing: 8px;
+
+                    Button {
+                        width: half-w;
+                        text: "P2 R · " + GpView.p2-r-label;
+                        nav: "gp.act.p2r";
+                        kind: GpView.p2-r-ready ? ButtonKind.main : ButtonKind.normal;
+                        tight: true;
+                        enabled: GpView.p2-r-ready && !GpView.battle-menu && !GpView.result-shown;
+                    }
+
+                    Button {
+                        width: half-w;
+                        text: "P2 L · " + GpView.p2-l-label;
+                        nav: "gp.act.p2l";
+                        kind: GpView.p2-l-ready ? ButtonKind.main : ButtonKind.normal;
+                        tight: true;
+                        enabled: GpView.p2-l-ready && !GpView.battle-menu && !GpView.result-shown;
+                    }
+                }
+
+                // Utility Row: Speed, Pause, Rotate (Android), Menu
+                HorizontalLayout {
+                    height: 40px;
+                    spacing: 6px;
+
+                    Button {
+                        width: util-w;
+                        text: GpView.speed-fast ? "2×" : "1×";
+                        nav: "gp.act.speed";
+                        kind: GpView.speed-fast ? ButtonKind.main : ButtonKind.normal;
+                        tight: true;
+                        enabled: !GpView.battle-menu && !GpView.result-shown;
+                    }
+
+                    Button {
+                        width: util-w;
+                        text: GpView.paused ? I18n.upper(@tr("Resume")) : I18n.upper(@tr("Pause"));
+                        nav: "gp.act.pause";
+                        kind: ButtonKind.normal;
+                        tight: true;
+                        enabled: !GpView.battle-menu && !GpView.result-shown;
+                    }
+
+                    if Shell.can-rotate: Button {
+                        width: util-w;
+                        text: I18n.upper(@tr("Rotate"));
+                        nav: "gp.act.rotate";
+                        kind: ButtonKind.normal;
+                        tight: true;
+                        enabled: !GpView.battle-menu && !GpView.result-shown;
+                    }
+
+                    Button {
+                        width: util-w;
+                        text: I18n.upper(@tr("Menu"));
+                        nav: "gp.act.menu";
+                        kind: ButtonKind.normal;
+                        tight: true;
+                        enabled: !GpView.battle-menu && !GpView.result-shown;
+                    }
+                }
+            }
+        }
+
+        // In-Battle Pause Overlay (Esc / Start) — scrollable so all items remain reachable in mobile landscape
+        if GpView.battle-menu && !GpView.result-shown: pause-overlay := MenuOverlay {
             title: I18n.upper(@tr("Battle Menu"));
             note: GpView.battle-bg-label;
             side: true;
@@ -1013,58 +1687,65 @@ export component GpScreen inherits Rectangle {
                 { key: Shell.key-b, pad: Shell.pad-b, text: @tr("Resume") },
             ];
 
-            VerticalLayout {
-                width: 100%;
-                spacing: 8px;
+            menu-scroll := ScrollPage {
+                width: pause-overlay.inner-width;
+                height: pause-overlay.inner-height;
+                nav: "gp.menu.";
+                content-height: menu-list.preferred-height;
 
-                MenuItem {
-                    text: I18n.upper(@tr("Resume"));
-                    nav: "gp.menu.resume";
-                }
+                menu-list := VerticalLayout {
+                    width: menu-scroll.view-width;
+                    spacing: Theme.sideways ? 6px : 8px;
 
-                MenuItem {
-                    text: I18n.upper(@tr("Rematch"));
-                    nav: "gp.menu.rematch";
-                }
-
-                OptionRow {
-                    label: I18n.upper(@tr("Speed"));
-                    Stepper {
-                        width: 148px;
-                        value-width: 84px;
-                        nav: "gp.menu.speed";
-                        value: GpView.speed-fast ? "2×" : "1×";
+                    MenuItem {
+                        text: I18n.upper(@tr("Resume"));
+                        nav: "gp.menu.resume";
                     }
-                }
 
-                OptionRow {
-                    label: I18n.upper(@tr("Dialogue"));
-                    Stepper {
-                        width: 148px;
-                        value-width: 84px;
-                        nav: "gp.menu.lang";
-                        value: GpView.lang-label;
+                    MenuItem {
+                        text: I18n.upper(@tr("Rematch"));
+                        nav: "gp.menu.rematch";
                     }
-                }
 
-                OptionRow {
-                    label: I18n.upper(@tr("Arena"));
-                    Stepper {
-                        width: 148px;
-                        value-width: 84px;
-                        nav: "gp.menu.bg";
-                        value: GpView.battle-bg-label;
+                    OptionRow {
+                        label: I18n.upper(@tr("Speed"));
+                        Stepper {
+                            width: 148px;
+                            value-width: 84px;
+                            nav: "gp.menu.speed";
+                            value: GpView.speed-fast ? "2×" : "1×";
+                        }
                     }
-                }
 
-                MenuItem {
-                    text: I18n.upper(@tr("Edit Deck"));
-                    nav: "gp.menu.edit";
-                }
+                    OptionRow {
+                        label: I18n.upper(@tr("Dialogue"));
+                        Stepper {
+                            width: 148px;
+                            value-width: 84px;
+                            nav: "gp.menu.lang";
+                            value: GpView.lang-label;
+                        }
+                    }
 
-                MenuItem {
-                    text: I18n.upper(@tr("Back to Decks"));
-                    nav: "gp.menu.hub";
+                    OptionRow {
+                        label: I18n.upper(@tr("Arena"));
+                        Stepper {
+                            width: 148px;
+                            value-width: 84px;
+                            nav: "gp.menu.bg";
+                            value: GpView.battle-bg-label;
+                        }
+                    }
+
+                    MenuItem {
+                        text: I18n.upper(@tr("Edit Deck"));
+                        nav: "gp.menu.edit";
+                    }
+
+                    MenuItem {
+                        text: I18n.upper(@tr("Back to Decks"));
+                        nav: "gp.menu.hub";
+                    }
                 }
             }
         }
