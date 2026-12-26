@@ -405,7 +405,9 @@ mod tests {
             GpSession::new(catalog, [left, right], 0xe2ea, 0, 0, false, Lang::ZhHans).unwrap();
         let mut frame = Frame::new();
 
+        let mut saw_battle_start = false;
         let mut saw_deck_selection = false;
+        let mut saw_turn1_start_after_deck = false;
         let mut saw_guard_fly_in = false;
         let mut saw_slot_entry_bar = false;
         let mut saw_cut_in = false;
@@ -418,8 +420,18 @@ mod tests {
             session.tick();
             let sc = session.scene(&mut assets);
             render_scene(&mut assets, &mut font, &sc, &mut frame);
-            if sc.deck_selection.as_ref().is_some_and(|d| d.lit_steps >= 2) {
+            if sc.banner.map(|b| b.kind) == Some(BannerKind::BattleStart) {
+                saw_battle_start = true;
+            }
+            if saw_battle_start && sc.deck_selection.as_ref().is_some_and(|d| d.lit_steps >= 2) {
                 saw_deck_selection = true;
+            }
+            if saw_deck_selection
+                && sc.turn == 1
+                && sc.deck_selection.is_none()
+                && sc.banner.map(|b| b.kind) == Some(BannerKind::TurnStart)
+            {
+                saw_turn1_start_after_deck = true;
             }
             if sc.fighters.iter().any(|f| f.guard_fly_in.is_some()) {
                 saw_guard_fly_in = true;
@@ -430,12 +442,20 @@ mod tests {
             if sc.cut_in.is_some() {
                 saw_cut_in = true;
             }
-            if saw_deck_selection && saw_guard_fly_in && saw_slot_entry_bar && saw_cut_in {
+            if saw_turn1_start_after_deck
+                && saw_guard_fly_in
+                && saw_slot_entry_bar
+                && saw_cut_in
+            {
                 break;
             }
         }
 
         assert!(saw_deck_selection, "expected dual PROGRAM DECK route selection");
+        assert!(
+            saw_turn1_start_after_deck,
+            "expected Turn 1 TURN START! banner immediately after PROGRAM DECK closes"
+        );
         assert!(saw_guard_fly_in, "expected GUARD badge fly-in animation");
         assert!(saw_slot_entry_bar, "expected row 19 native Slot-In Entry strip");
         assert!(saw_cut_in, "expected full-height Operator Slot-In Cut-In");
