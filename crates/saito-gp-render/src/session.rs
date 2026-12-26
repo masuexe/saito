@@ -2512,7 +2512,7 @@ impl GpSession {
                 let nname = self.colored_name(attacker, navi_ids[i]);
                 let cname = self.chip_name(chip_id);
                 let msg = match (self.lang, self.region) {
-                    (Lang::ZhHans, _) => format!("{nname} 的 {cname}\n攻击了程序卡组！"),
+                    (Lang::ZhHans, _) => format!("{nname}的{cname}\n攻击了程序卡组！"),
                     (Lang::Native, Region::Japan) => {
                         format!("{nname}の\n{cname}が\nプログラムデッキを攻撃！")
                     }
