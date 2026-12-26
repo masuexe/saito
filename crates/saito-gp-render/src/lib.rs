@@ -19,9 +19,11 @@ pub use render::{
 };
 pub use session::{
     AudioCue, BGM_FINAL_BATTLE, BGM_NAVI_BATTLE, BGM_RIVAL_BATTLE, BGM_VICTORY, GpSession, Lang,
-    ReplayInput, ReplaySummary, SFX_BARRIER, SFX_DAMAGE, SFX_DECK_CONFIRM, SFX_DECK_TICK, SFX_ELEC,
-    SFX_FLAME, SFX_GUARD, SFX_HEAL_BUFF, SFX_HEAVY_HIT, SFX_HIT, SFX_IMPACT, SFX_KO, SFX_RECOVER,
-    SFX_SHOT, SFX_SLOT_CUTIN, SFX_SLOT_IN, SFX_SWORD, SFX_THROW, summarize_replay,
+    ReplayInput, ReplaySummary, SFX_AQUA, SFX_BARRIER, SFX_BUSTER, SFX_BUSTER_CHARGE, SFX_CANNON,
+    SFX_DAMAGE, SFX_DASH, SFX_DECK_CONFIRM, SFX_DECK_TICK, SFX_ELEC, SFX_FLAME, SFX_GUARD,
+    SFX_HEAL_BUFF, SFX_HEAVY_HIT, SFX_HIT, SFX_IMPACT, SFX_IMPACT_ALT, SFX_IMPACT_ELEM, SFX_KO,
+    SFX_RECOVER, SFX_SHOT, SFX_SLOT_CUTIN, SFX_SLOT_IN, SFX_SWORD, SFX_THROW, SFX_THROW_ALT,
+    SFX_WARP, SFX_WIND, summarize_replay,
 };
 pub use text::PixelFont;
 
@@ -492,9 +494,16 @@ mod tests {
             for cue in session.take_cues() {
                 match cue {
                     AudioCue::Sfx(SFX_DECK_TICK | SFX_DECK_CONFIRM) => saw_deck_sfx = true,
-                    AudioCue::Sfx(SFX_SHOT | SFX_SWORD | SFX_FLAME | SFX_THROW) => {
-                        saw_launch_sfx = true
-                    }
+                    AudioCue::Sfx(
+                        SFX_CANNON
+                        | SFX_SHOT
+                        | SFX_SWORD
+                        | SFX_FLAME
+                        | SFX_THROW
+                        | SFX_THROW_ALT
+                        | SFX_WARP
+                        | SFX_BUSTER,
+                    ) => saw_launch_sfx = true,
                     AudioCue::Sfx(SFX_IMPACT | SFX_HEAVY_HIT | SFX_KO) => saw_impact_sfx = true,
                     _ => {}
                 }
@@ -911,5 +920,92 @@ mod tests {
             verified_next_turn_off_path_x,
             "expected at least one chip deleted on an earlier turn to stay X off-path on a later turn's PROGRAM DECK"
         );
+    }
+
+    #[test]
+    #[ignore = "local GP ROM"]
+    fn rom_anim_table_drives_sword_warp_and_verified_sfx_across_regions() {
+        let jp_rom = fs::read(env::var_os("SAITO_EXEGP_ROM").unwrap()).unwrap();
+        let jp_cat = Catalog::read(&jp_rom).unwrap();
+        if let Some(us_path) = env::var_os("SAITO_EXEGP_US_ROM") {
+            let us_rom = fs::read(us_path).unwrap();
+            let us_cat = Catalog::read(&us_rom).unwrap();
+            for jp_chip in jp_cat.entries() {
+                let us_chip = us_cat.get(jp_chip.id).unwrap();
+                assert_eq!(
+                    jp_chip.anim, us_chip.anim,
+                    "JP/US ROM animation table mismatch on chip {}",
+                    jp_chip.id
+                );
+            }
+        }
+        // Spot-check verified ROM action classes (`0x081CCD04`):
+        // Cannon (1) -> Action 1, ShotGun (4) -> Action 2, JungleBomb (20) -> Action 4,
+        // Sword (23) -> Action 5, Barrier (145) -> Action 6, GutsPnch (46) -> Action 7,
+        // DashAtk (48) -> Action 11, Vulcan (51) -> Action 12, FlameCrash (62) -> Action 14.
+        assert_eq!(jp_cat.get(1).unwrap().anim[0], 1);
+        assert_eq!(jp_cat.get(4).unwrap().anim[0], 2);
+        assert_eq!(jp_cat.get(20).unwrap().anim[0], 4);
+        assert_eq!(jp_cat.get(23).unwrap().anim[0], 5);
+        assert_eq!(jp_cat.get(145).unwrap().anim[0], 6);
+        assert_eq!(jp_cat.get(46).unwrap().anim[0], 7);
+        assert_eq!(jp_cat.get(48).unwrap().anim[0], 11);
+        assert_eq!(jp_cat.get(51).unwrap().anim[0], 12);
+        assert_eq!(jp_cat.get(62).unwrap().anim[0], 14);
+
+        let mut assets = GpAssets::read(&jp_rom).unwrap();
+        // Left: MegaMan (200) with Sword (23), Cannon (1), ShotGun (4) -> tests Action 5 warp (+54px) + SFX 152/135/128/164/155!
+        let left = [(0, 200), (1, 23), (3, 1), (6, 4)]
+            .into_iter()
+            .fold(Deck::default(), |d, (s, id)| d.replacing(&jp_cat, s, id).unwrap());
+        let right = [(0, 202), (1, 23), (3, 1), (6, 4)]
+            .into_iter()
+            .fold(Deck::default(), |d, (s, id)| d.replacing(&jp_cat, s, id).unwrap());
+        let mut session =
+            GpSession::new(jp_cat, [left, right], 0xe2ea, 0, 0, true, Lang::ZhHans).unwrap();
+
+        let mut saw_sword_warp_54 = false;
+        let mut saw_warp_sfx = false;
+        let mut saw_sword_sfx = false;
+        let mut saw_cannon_sfx = false;
+        let mut saw_shot_sfx = false;
+        let mut saw_impact_155 = false;
+
+        for _ in 0..4500 {
+            session.tick();
+            for cue in session.take_cues() {
+                match cue {
+                    AudioCue::Sfx(SFX_WARP) => saw_warp_sfx = true,
+                    AudioCue::Sfx(SFX_SWORD) => saw_sword_sfx = true,
+                    AudioCue::Sfx(SFX_CANNON) => saw_cannon_sfx = true,
+                    AudioCue::Sfx(SFX_SHOT) => saw_shot_sfx = true,
+                    AudioCue::Sfx(SFX_IMPACT) => saw_impact_155 = true,
+                    _ => {}
+                }
+            }
+            let sc = session.scene(&mut assets);
+            if sc.fighters[0].offset_x == 54 || sc.fighters[1].offset_x == -54 {
+                saw_sword_warp_54 = true;
+            }
+            if saw_sword_warp_54
+                && saw_warp_sfx
+                && saw_sword_sfx
+                && saw_cannon_sfx
+                && saw_shot_sfx
+                && saw_impact_155
+            {
+                break;
+            }
+            if session.finished().is_some() {
+                break;
+            }
+        }
+
+        assert!(saw_sword_warp_54, "expected Sword/GutsMan warp to +/-54px");
+        assert!(saw_warp_sfx, "expected ROM SFX_WARP (152)");
+        assert!(saw_sword_sfx, "expected ROM SFX_SWORD (135)");
+        assert!(saw_cannon_sfx, "expected ROM SFX_CANNON (128)");
+        assert!(saw_shot_sfx, "expected ROM SFX_SHOT (164)");
+        assert!(saw_impact_155, "expected ROM SFX_IMPACT (155)");
     }
 }

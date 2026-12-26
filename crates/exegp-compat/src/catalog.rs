@@ -17,6 +17,9 @@ pub struct Chip {
     pub accuracy: u8,
     /// Defending byte for Navi records.
     pub defense: u8,
+    /// Verified ROM battle animation dispatch record (`A89J` `0x081CCD04` / `A89E` `0x08173A08`):
+    /// `[atk_action (0..=14), atk_sub, def_action, def_sub]`.
+    pub anim: [u8; 4],
 }
 
 /// The host checks the complete image digest before opening a cartridge.
@@ -51,6 +54,13 @@ impl Region {
             Self::Us => 0x22740c,
         }
     }
+
+    pub fn chip_anim_offset(self) -> usize {
+        match self {
+            Self::Japan => 0x1ccd04,
+            Self::Us => 0x173a08,
+        }
+    }
 }
 
 /// Immutable cartridge data shared by the editor and battle snapshots.
@@ -81,6 +91,13 @@ impl Catalog {
             if element > 4 {
                 return Err(Error::Rom);
             }
+            let anim_off = region.chip_anim_offset() + usize::from(id) * 4;
+            let anim = [
+                rom[anim_off],
+                rom[anim_off + 1],
+                rom[anim_off + 2],
+                rom[anim_off + 3],
+            ];
             chips.push(Chip {
                 id,
                 name,
@@ -92,6 +109,7 @@ impl Catalog {
                 element,
                 accuracy: rom[offset + 12],
                 defense: rom[offset + 13],
+                anim,
             });
         }
         Ok(Self {
