@@ -252,8 +252,6 @@ pub struct GpSession {
     guard_fly_ticks: [Option<u32>; 2],
     /// Last observed `active_defense` per side (to detect fresh defense deployment transitions).
     last_defense: [Option<u8>; 2],
-    /// Global tick when each side's current active defense deployed (starts non-looping `obj[5]` idle scripts at frame 0).
-    defense_deploy_tick: [u64; 2],
     /// True right after `seek_to_step` so stills & scrubs render settled without mid-slide/typewriter.
     settled_seek: bool,
     bgm_started: bool,
@@ -348,7 +346,6 @@ impl GpSession {
             dialog_open_ticks: 0,
             guard_fly_ticks: [None; 2],
             last_defense: initial_defense,
-            defense_deploy_tick: [0; 2],
             settled_seek: false,
             bgm_started: false,
             cues: Vec::new(),
@@ -430,7 +427,6 @@ impl GpSession {
         self.dialog_open_ticks = 0;
         self.guard_fly_ticks = [None; 2];
         self.last_defense = self.battle.state().active_defense;
-        self.defense_deploy_tick = [0; 2];
         self.settled_seek = false;
         self.bgm_started = false;
         self.cues.clear();
@@ -497,7 +493,6 @@ impl GpSession {
         self.displayed_gauges = self.battle.state().gauges.unwrap_or([0, 0]);
         self.guard_fly_ticks = [None; 2];
         self.last_defense = self.battle.state().active_defense;
-        self.defense_deploy_tick = [0; 2];
         self.pending_slot_attack = [None; 2];
         Ok(())
     }
@@ -731,7 +726,6 @@ impl GpSession {
             let cur_def = target_state.active_defense[i];
             if cur_def.is_some() && cur_def != self.last_defense[i] {
                 self.guard_fly_ticks[i] = Some(0);
-                self.defense_deploy_tick[i] = self.tick;
             } else if cur_def.is_none() {
                 self.guard_fly_ticks[i] = None;
             } else if let Some(t) = self.guard_fly_ticks[i] {
@@ -1394,9 +1388,12 @@ impl GpSession {
             }
 
             let in_report = self.active_report_beat().is_some();
-            // Determine persistent stage defense visual (Barrier/BubbleWrap, Invis, StoneBody, Summon).
-            // During a counterattack (`Action::Defense` or `Countered`), keep Guardian visible & angry
-            // even after the counter consumes the defense slot on contact (until report beats begin).
+            // Authentic GBA ROM rule (`def_action == 2/4/6/7`, `obj[5]` `0x08015AA5` / `0x08017AB0`):
+            // Active defenses (LifeAura, Barriers, Auras, BubbleWrap, RockCube, Prism, Guardian,
+            // TimeBomb, Invis, StoneBody, etc.) NEVER stay materialized on the stage while idle.
+            // Between attacks, only the corner `GUARD` badge (`defense_chip`) indicates the armed
+            // defense; the stage sprite materializes strictly when an incoming attack targets this
+            // side or when the defense itself triggers (`Action::Defense` / counterattack).
             let is_counter_firing = self.phase == RunPhase::PlayingStep
                 && !in_report
                 && match action {
@@ -1418,22 +1415,37 @@ impl GpSession {
                     }) => other_side(aside) == side,
                     _ => false,
                 };
-            let just_broke = self.phase == RunPhase::PlayingStep
+            let defense_reacting = self.phase == RunPhase::PlayingStep
+                && !in_report
+                && match action {
+                    Some(Action::Program(a, imp)) => {
+                        other_side(a.side) == side && is_offensive_impact(imp)
+                    }
+                    Some(Action::SlotAttack {
+                        side: aside,
+                        impact,
+                        ..
+                    }) => other_side(aside) == side && is_offensive_impact(impact),
+                    Some(Action::Navi {
+                        side: aside,
+                        outcome,
+                    }) => other_side(aside) == side && outcome != NaviOutcome::Paralyzed,
+                    Some(Action::Defense {
+                        side: dside,
+                        impact,
+                        ..
+                    }) => dside == side || (other_side(dside) == side && is_offensive_impact(impact)),
+                    _ => false,
+                };
+            let just_broke = defense_reacting
                 && self.phase_tick >= self.contact_tick
-                && self.active_report_beat().is_none()
                 && self.current_event.is_some_and(|e| {
                     e.before.active_defense[i].is_some() && e.after.active_defense[i].is_none()
                 });
-            let visual_def_chip = if !ko_visible {
+            let visual_def_chip = if !ko_visible || !defense_reacting {
                 None
             } else {
-                shown.active_defense[i].or_else(|| {
-                    if is_counter_firing || just_broke {
-                        self.current_event.and_then(|e| e.before.active_defense[i])
-                    } else {
-                        None
-                    }
-                })
+                self.current_event.and_then(|e| e.before.active_defense[i])
             };
             let defense_visual = visual_def_chip.and_then(|cid| {
                 classify_defense_visual(&self.catalog, cid, is_counter_firing)
@@ -1444,51 +1456,28 @@ impl GpSession {
                     return None;
                 }
                 let def_sub = anim[3];
-                let hit_on_side = self.phase == RunPhase::PlayingStep
-                    && self.phase_tick >= self.contact_tick
-                    && (matches!(
-                        action,
-                        Some(Action::Program(a, imp))
-                            if other_side(a.side) == side
-                                && matches!(
-                                    imp,
-                                    Impact::Absorbed
-                                        | Impact::Blocked
-                                        | Impact::DefenseHit { .. }
-                                        | Impact::Wind { blown: true }
-                                )
-                    ) || matches!(
-                        action,
-                        Some(Action::SlotAttack { side: aside, impact, .. })
-                            if other_side(aside) == side
-                                && matches!(
-                                    impact,
-                                    Impact::Absorbed
-                                        | Impact::Blocked
-                                        | Impact::DefenseHit { .. }
-                                        | Impact::Wind { blown: true }
-                                )
-                    ) || matches!(
-                        action,
-                        Some(Action::Navi {
-                            side: aside,
-                            outcome: NaviOutcome::Absorbed
-                        }) if other_side(aside) == side
-                    ));
-                let (state, elapsed) = if just_broke {
+                // Authentic ROM `obj[5]` 3-stage lifecycle (`0x0801791C..0x08017A80`):
+                // Stage 0 (`Idle` = `script_0` appear): `0..contact_tick`
+                // Stage 1 (`Hit` = `script_1` block/absorb hold): `contact_tick..contact_tick+22` (unless broken)
+                // Stage 2 (`Break` = `script_2` dismiss/vanish): on break or after hold completes.
+                const OBJ5_HOLD_TICKS: u32 = 22;
+                let (state, elapsed) = if self.phase_tick < self.contact_tick {
+                    (RomDefenseState::Idle, self.phase_tick)
+                } else if just_broke {
                     (
                         RomDefenseState::Break,
                         self.phase_tick.saturating_sub(self.contact_tick),
                     )
-                } else if is_counter_firing || hit_on_side {
+                } else if self.phase_tick < self.contact_tick + OBJ5_HOLD_TICKS {
                     (
                         RomDefenseState::Hit,
                         self.phase_tick.saturating_sub(self.contact_tick),
                     )
                 } else {
                     (
-                        RomDefenseState::Idle,
-                        self.tick.saturating_sub(self.defense_deploy_tick[i]) as u32,
+                        RomDefenseState::Break,
+                        self.phase_tick
+                            .saturating_sub(self.contact_tick + OBJ5_HOLD_TICKS),
                     )
                 };
                 Some(RomDefenseSlot {
@@ -4160,6 +4149,21 @@ fn is_miss_on(action: Option<Action>, defender: Side) -> bool {
         }) => other_side(side) == defender,
         _ => false,
     }
+}
+
+fn is_offensive_impact(imp: Impact) -> bool {
+    matches!(
+        imp,
+        Impact::Hit { .. }
+            | Impact::Multi { .. }
+            | Impact::All { .. }
+            | Impact::Miss
+            | Impact::Absorbed
+            | Impact::Blocked
+            | Impact::DefenseHit { .. }
+            | Impact::Countered
+            | Impact::Wind { .. }
+    )
 }
 
 fn is_guard_on(action: Option<Action>, defender: Side) -> bool {

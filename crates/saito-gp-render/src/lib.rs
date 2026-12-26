@@ -1295,4 +1295,60 @@ mod tests {
             "resuming after seek_to_step must not replay stale SFX 129"
         );
     }
+
+    #[test]
+    #[ignore = "local GP ROM"]
+    fn life_aura_and_defenses_only_materialize_on_incoming_attack() {
+        let rom = fs::read(env::var_os("SAITO_EXEGP_ROM").unwrap()).unwrap();
+        let catalog = Catalog::read(&rom).unwrap();
+        let mut assets = GpAssets::read(&rom).unwrap();
+
+        // Left deploys LifeAura (154) first, then acts with Cannon (1); Right attacks with Cannon (1).
+        let left = [(0, 200), (1, 154), (3, 1), (6, 1)]
+            .into_iter()
+            .fold(Deck::default(), |d, (s, id)| d.replacing(&catalog, s, id).unwrap());
+        let right = [(0, 200), (1, 1), (3, 1), (6, 1)]
+            .into_iter()
+            .fold(Deck::default(), |d, (s, id)| d.replacing(&catalog, s, id).unwrap());
+
+        let mut session =
+            GpSession::new(catalog, [left, right], 0xe2ea, 0, 0, true, Lang::ZhHans)
+                .unwrap()
+                .with_rom_vfx(assets.rom_vfx.clone());
+
+        let mut saw_badge_without_stage_aura = false;
+        let mut saw_appear = false;
+        let mut saw_absorb_hold = false;
+        let mut saw_dismiss = false;
+
+        for _ in 0..3500 {
+            session.tick();
+            let sc = session.scene(&mut assets);
+            let f = &sc.fighters[0];
+            if f.defense_chip == Some(154) && f.rom_defense.is_none() && f.defense_visual.is_none() {
+                saw_badge_without_stage_aura = true;
+            }
+            if let Some(rd) = f.rom_defense {
+                match rd.state {
+                    RomDefenseState::Idle => saw_appear = true,
+                    RomDefenseState::Hit => saw_absorb_hold = true,
+                    RomDefenseState::Break => saw_dismiss = true,
+                }
+            }
+            if saw_badge_without_stage_aura && saw_appear && saw_absorb_hold && saw_dismiss {
+                break;
+            }
+            if session.finished().is_some() {
+                break;
+            }
+        }
+
+        assert!(
+            saw_badge_without_stage_aura,
+            "LifeAura (154) must stay hidden on stage when idle/deploying while corner GUARD badge is shown"
+        );
+        assert!(saw_appear, "expected LifeAura obj[5] stage 0 (appear) on incoming attack");
+        assert!(saw_absorb_hold, "expected LifeAura obj[5] stage 1 (absorb hold) on contact");
+        assert!(saw_dismiss, "expected LifeAura obj[5] stage 2 (dismiss) after absorbing");
+    }
 }
