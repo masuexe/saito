@@ -57,9 +57,9 @@ pub enum AudioCue {
 
 const OPENING_BANNER_TICKS: u32 = 66;
 const DECK_SELECT_TICKS: u32 = 82;
-const OPENING_TICKS: u32 = OPENING_BANNER_TICKS + DECK_SELECT_TICKS;
-const STEP_TICKS: u32 = 90;
 const TURN_BANNER_TICKS: u32 = 66;
+const OPENING_TICKS: u32 = OPENING_BANNER_TICKS + DECK_SELECT_TICKS + TURN_BANNER_TICKS;
+const STEP_TICKS: u32 = 90;
 const SELECTION_STEP_TICKS: u32 = DECK_SELECT_TICKS + TURN_BANNER_TICKS;
 const SLOT_IN_CUTIN_TICKS: u32 = 56;
 const SLOT_IN_STEP_TICKS: u32 = 76;
@@ -546,7 +546,9 @@ impl GpSession {
         match self.phase {
             RunPhase::Opening => {
                 self.phase_tick += 1;
-                if self.phase_tick >= OPENING_BANNER_TICKS {
+                if self.phase_tick >= OPENING_BANNER_TICKS
+                    && self.phase_tick < OPENING_BANNER_TICKS + DECK_SELECT_TICKS
+                {
                     let local_t = self.phase_tick - OPENING_BANNER_TICKS;
                     emit_deck_select_sfx(local_t, &mut self.cues);
                 }
@@ -1938,6 +1940,13 @@ impl GpSession {
                 elapsed: self.phase_tick,
                 duration: OPENING_BANNER_TICKS,
             }),
+            RunPhase::Opening if self.phase_tick >= OPENING_BANNER_TICKS + DECK_SELECT_TICKS => {
+                Some(BannerOverlay {
+                    kind: BannerKind::TurnStart,
+                    elapsed: self.phase_tick - (OPENING_BANNER_TICKS + DECK_SELECT_TICKS),
+                    duration: TURN_BANNER_TICKS,
+                })
+            }
             RunPhase::Opening => None,
             RunPhase::PlayingStep => match self.current_event.map(|e| (e.action, e.after.turn)) {
                 Some((Action::Selection, turn)) if self.phase_tick >= DECK_SELECT_TICKS => {
