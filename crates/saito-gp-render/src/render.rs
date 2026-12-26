@@ -707,7 +707,7 @@ pub fn render_scene(
         draw_background(assets, scene.bg_id, scene.tick, scene.shake_x, scene.shake_y, frame);
     }
 
-    // 2. Layer 1: Dynamic 240x32 battle stage floor (`y = 64..96`, fields 0..6, edge-extended on shake).
+    // 2. Layer 1: Dynamic 240x32 battle stage floor (`y = 68..100`, fields 0..6, edge-extended on shake).
     let stage = usize::from(scene.stage.min(6));
     draw_stage_floor(&assets.floors[stage].rgba, scene.shake_x, scene.shake_y, frame);
 
@@ -727,7 +727,8 @@ pub fn render_scene(
             let tok = usize::from(f.pose_token).min(sprite.poses.len().saturating_sub(1));
             let pose = &sprite.poses[tok];
             let dst_x = if hflip {
-                anchor_x - pose.origin_x - pose.width as i32
+                // GBA OAM HFLIP pivots around `anchor_x` (`sx = anchor_x - dx`).
+                anchor_x + 1 - pose.origin_x - pose.width as i32
             } else {
                 anchor_x + pose.origin_x
             };
@@ -1980,7 +1981,9 @@ fn draw_stage_vfx(
 
 fn draw_stage_floor(src: &[u8], shake_x: i32, shake_y: i32, frame: &mut Frame) {
     for y in 0..32usize {
-        let py = 64 + y as i32 + shake_y;
+        // Authentic GBA BG1 vertical placement (`y = 68..100`, cyan interior `y = 71..88`,
+        // flush with bottom dialog box at `y = 88`).
+        let py = 68 + y as i32 + shake_y;
         if !(0..HEIGHT as i32).contains(&py) {
             continue;
         }
