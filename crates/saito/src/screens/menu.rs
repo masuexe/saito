@@ -283,7 +283,7 @@ impl Menu {
                         lang,
                         inputs,
                     ) {
-                        return Some(sess);
+                        return Some(sess.with_rom_vfx(rt.assets.rom_vfx.clone()));
                     }
                 }
                 let seed = if still {
@@ -294,7 +294,9 @@ impl Menu {
                 let bg = DEMO_BGS[round % DEMO_BGS.len()];
                 let stage = if still { 0 } else { (round % 7) as u8 };
                 let decks = crate::gp_runtime::demo_match_decks(&rt.catalog, round);
-                saito_gp_render::GpSession::new(rt.catalog.clone(), decks, seed, stage, bg, false, lang).ok()
+                saito_gp_render::GpSession::new(rt.catalog.clone(), decks, seed, stage, bg, false, lang)
+                    .ok()
+                    .map(|sess| sess.with_rom_vfx(rt.assets.rom_vfx.clone()))
             });
             if let Some(mut session) = created {
                 if still {

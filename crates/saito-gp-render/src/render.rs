@@ -1,6 +1,6 @@
 //! Pixel-exact 240x160 GBA Battle Chip GP framebuffer composer.
 
-use crate::assets::{BannerKind, GpAssets, Palette16, Rgba, Tile4};
+use crate::assets::{BannerKind, GpAssets, Palette16, Rgba, RomPose, Tile4};
 use crate::text::PixelFont;
 use saito_gp_battle::{Side, Socket};
 
@@ -209,6 +209,59 @@ pub struct StageVfx {
     pub connected: bool,
 }
 
+/// Animation state for an authentic ROM `obj[5]` (`def_action == 2`) active defense sprite.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum RomDefenseState {
+    Idle,
+    Hit,
+    Break,
+}
+
+/// Active defense sprite descriptor backed by ROM `obj[5]` (`0x082A0A68`) + `cat 3` meta-sprites.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct RomDefenseSlot {
+    /// Raw `def_sub` (`0..=31`) from `gChipBattleAnimTable` (`chip.anim[3]`).
+    pub def_sub: u8,
+    pub state: RomDefenseState,
+    /// Elapsed 60Hz ticks in the current animation state.
+    pub elapsed: u32,
+}
+
+/// Authentic ROM battle VFX playback entry evaluated directly from `GpAssets::rom_vfx` & `cat 2..=5`.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum RomVfxEffect {
+    /// Execute one of the 139 ROM `gBattleImpactScripts` timelines (`obj[3]` -> `obj[14]`/`obj[15]`).
+    Impact {
+        impact_id: u8,
+        attacker: Side,
+        def_navi: u8,
+        /// Base origin `(x_fp, y_fp)` in attacker's signed 8.8 canonical arena frame.
+        base_x_fp: i16,
+        base_y_fp: i16,
+        /// Elapsed 60Hz frames since this impact script started.
+        elapsed: u32,
+        /// ROM `sync bit 0` (attack missed / evaded).
+        missed: bool,
+        /// ROM `sync bit 1` (attack blocked/absorbed by defender's active defense).
+        guarded: bool,
+    },
+    /// One ROM `cat 2..=5` meta-sprite played at canonical signed 8.8 arena coordinates `(x_fp, y_fp)`.
+    Sprite {
+        cat: u8,
+        sub: u8,
+        pal: u8,
+        script: u8,
+        side: Side,
+        x_fp: i16,
+        y_fp: i16,
+        elapsed: u32,
+        behind_navi: bool,
+        /// When `true` (e.g. flight-controlled projectiles whose script is a single non-looping frame),
+        /// hold the last frame for the entire flight instead of vanishing after `script_duration`.
+        hold_last: bool,
+    },
+}
+
 /// Visual state for one fighter on the 240x160 arena.
 #[derive(Clone, Debug)]
 pub struct FighterView {
@@ -231,6 +284,8 @@ pub struct FighterView {
     pub defense_chip: Option<u8>,
     /// Persistent stage visual for the active defense chip (Barrier/BubbleWrap, Invis, StoneBody, Summon).
     pub defense_visual: Option<DefenseVisual>,
+    /// Authentic ROM `obj[5]` (`cat 3`) active defense visual (`def_action == 2`), superseding procedural fallback.
+    pub rom_defense: Option<RomDefenseSlot>,
     /// Elapsed ticks (`0..36`) for the metallic `GUARD` badge fly-in animation (`None` = settled in corner).
     pub guard_fly_in: Option<u32>,
     /// Paralyzed electric flicker.
@@ -254,6 +309,8 @@ pub struct RenderScene {
     pub fighters: [FighterView; 2],
     /// Active stage attack, reticle, guard-flash, heal, and KO explosion VFX.
     pub vfx: Vec<StageVfx>,
+    /// Authentic ROM `gBattleImpactScripts` & `cat 2..=5` VFX playbacks rendered with ROM z-ordering.
+    pub rom_vfx: Vec<RomVfxEffect>,
     pub gauges: [u8; 2],
     /// Native row-19 `[R]/[L] スロットインエントリー!!` / `SLOT IN!` strip per side when queued or firing.
     pub slot_in_entry: [Option<Socket>; 2],
@@ -398,6 +455,51 @@ impl Frame {
                     [src[si], src[si + 1], src[si + 2], a]
                 };
                 self.put_pixel(px, py, color);
+            }
+        }
+    }
+
+    /// Blit one decoded ROM 4bpp meta-sprite pose (`cat 2..=5`) anchored at `(anchor_x, anchor_y)`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn blit_rom_pose(
+        &mut self,
+        pose: &RomPose,
+        pal_idx: u8,
+        anchor_x: i32,
+        anchor_y: i32,
+        hflip: bool,
+        alpha: u8,
+    ) {
+        if alpha == 0 || pose.palettes.is_empty() {
+            return;
+        }
+        let pal = &pose.palettes[usize::from(pal_idx).min(pose.palettes.len() - 1)];
+        let dst_x = if hflip {
+            anchor_x + 1 - pose.origin_x - pose.width as i32
+        } else {
+            anchor_x + pose.origin_x
+        };
+        let dst_y = anchor_y + pose.origin_y;
+        for y in 0..pose.height {
+            let py = dst_y + y as i32;
+            if !(0..HEIGHT as i32).contains(&py) {
+                continue;
+            }
+            let row = y * pose.width;
+            for x in 0..pose.width {
+                let sx = if hflip { pose.width - 1 - x } else { x };
+                let ci = usize::from(pose.pixels[row + sx]);
+                if ci == 0 {
+                    continue;
+                }
+                let mut col = pal[ci];
+                if col[3] == 0 {
+                    continue;
+                }
+                if alpha < 255 {
+                    col[3] = ((u16::from(col[3]) * u16::from(alpha)) / 255) as u8;
+                }
+                self.put_pixel(dst_x + x as i32, py, col);
             }
         }
     }
@@ -711,8 +813,11 @@ pub fn render_scene(
     let stage = usize::from(scene.stage.min(6));
     draw_stage_floor(&assets.floors[stage].rgba, scene.shake_x, scene.shake_y, frame);
 
+    // 2b. Behind-Navi ROM VFX layer (`z_prio > 0`).
+    draw_rom_vfx_layer(assets, &scene.rom_vfx, true, scene.shake_x, scene.shake_y, frame);
+
     // 3. Layer 2: Unclipped Left & Right Navis at authentic GBA anchors `(60, 80)` & `(180, 80)`,
-    //    plus persistent stage summons (Guardian, RockCube, Prism, TimeBomb) & Barriers/BubbleWrap.
+    //    plus persistent ROM `obj[5]` active defenses (`cat 3`) or fallback stage summons/barriers.
     for side in [Side::Left, Side::Right] {
         let i = side as usize;
         let f = &scene.fighters[i];
@@ -758,9 +863,20 @@ pub fn render_scene(
             );
         }
 
-        // Draw persistent Barrier / BubbleWrap / Aura sphere (only while Navi is visible)
-        // OR field-side Summon/Obstacle.
-        if let Some(vis) = f.defense_visual {
+        // Draw authentic ROM `obj[5]` (`cat 3`) active defense sprite when available;
+        // fall back to legacy sheet overlays only for non-`def_action == 2` visuals.
+        if let Some(slot) = f.rom_defense {
+            draw_rom_defense(
+                assets,
+                side,
+                f.navi_id,
+                f.visible,
+                slot,
+                scene.shake_x,
+                scene.shake_y,
+                frame,
+            );
+        } else if let Some(vis) = f.defense_visual {
             match vis {
                 DefenseVisual::Barrier { tint, is_bubble } if f.visible => {
                     draw_barrier_sphere(assets, anchor_x, anchor_y, tint, is_bubble, scene.tick, frame);
@@ -773,7 +889,8 @@ pub fn render_scene(
         }
     }
 
-    // 3b. Layer 2.5: Choreographed stage attack VFX, reticles, guard shockwaves, heal auras, and KO explosions.
+    // 3b. Layer 2.5: Front-of-Navi authentic ROM VFX (`z_prio <= 0`) + remaining choreographed stage VFX.
+    draw_rom_vfx_layer(assets, &scene.rom_vfx, false, scene.shake_x, scene.shake_y, frame);
     for fx in &scene.vfx {
         draw_stage_vfx(assets, *fx, scene.shake_x, scene.shake_y, scene.tick, frame);
     }
@@ -3148,5 +3265,246 @@ fn draw_gauge_bar(assets: &GpAssets, scene: &RenderScene, frame: &mut Frame) {
                 false,
             );
         }
+    }
+}
+
+#[inline]
+fn arena_fp_to_screen(side: Side, x_fp: i16, y_fp: i16, shake_x: i32, shake_y: i32) -> (i32, i32) {
+    let x_px = i32::from(x_fp >> 8);
+    let y_px = i32::from(y_fp >> 8);
+    let sx = if side == Side::Left {
+        120 + x_px
+    } else {
+        120 - x_px
+    } + shake_x;
+    let sy = 80 + y_px + shake_y;
+    (sx, sy)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_rom_defense(
+    assets: &mut GpAssets,
+    side: Side,
+    navi_id: u8,
+    navi_visible: bool,
+    slot: RomDefenseSlot,
+    shake_x: i32,
+    shake_y: i32,
+    frame: &mut Frame,
+) {
+    let Some(&rec) = assets.rom_vfx.resolve_defense_visual(slot.def_sub, navi_id) else {
+        return;
+    };
+    let is_abs = (rec.flags & 1) != 0;
+    if !navi_visible && !is_abs && rec.dx_fp == 0 {
+        return;
+    }
+    let (x_fp, y_fp) = if is_abs {
+        (rec.dx_fp, rec.dy_fp)
+    } else {
+        let (ax, ay) = assets.rom_vfx.navi_vfx_anchor(navi_id);
+        (
+            (-55i16 << 8).wrapping_add(ax).wrapping_add(rec.dx_fp),
+            ay.wrapping_add(rec.dy_fp),
+        )
+    };
+    let (script_id, pal_idx) = match slot.state {
+        RomDefenseState::Idle => (rec.script_idle, rec.pal_idle),
+        RomDefenseState::Hit => (rec.script_hit, rec.pal_hit),
+        RomDefenseState::Break => (rec.script_break, rec.pal_break),
+    };
+    let (sx, sy) = arena_fp_to_screen(side, x_fp, y_fp, shake_x, shake_y);
+    let hflip = side == Side::Right;
+    // Translucent GBA OBJ alpha blend (`mode = 1`) for enveloping Barriers/Auras/BubbleWrap.
+    let alpha = if matches!(rec.cat3_sub, 0 | 1 | 15 | 17) {
+        176
+    } else {
+        255
+    };
+    let Some(sprite) = assets.vfx_sprite(3, rec.cat3_sub) else {
+        return;
+    };
+    let tok = match slot.state {
+        RomDefenseState::Break => sprite.sample_script(script_id, slot.elapsed),
+        RomDefenseState::Idle | RomDefenseState::Hit => {
+            sprite.sample_script_hold(script_id, slot.elapsed)
+        }
+    };
+    if let Some(tok) = tok
+        && let Some(pose) = sprite.poses.get(usize::from(tok))
+    {
+        frame.blit_rom_pose(pose, pal_idx, sx, sy, hflip, alpha);
+    }
+}
+
+fn draw_rom_vfx_layer(
+    assets: &mut GpAssets,
+    effects: &[RomVfxEffect],
+    behind_navi: bool,
+    shake_x: i32,
+    shake_y: i32,
+    frame: &mut Frame,
+) {
+    for &fx in effects {
+        match fx {
+            RomVfxEffect::Sprite {
+                cat,
+                sub,
+                pal,
+                script,
+                side,
+                x_fp,
+                y_fp,
+                elapsed,
+                behind_navi: bn,
+                hold_last,
+            } => {
+                if bn != behind_navi {
+                    continue;
+                }
+                let (sx, sy) = arena_fp_to_screen(side, x_fp, y_fp, shake_x, shake_y);
+                let hflip = side == Side::Right;
+                if let Some(sprite) = assets.vfx_sprite(cat, sub) {
+                    let tok = if hold_last {
+                        sprite.sample_script_hold(script, elapsed)
+                    } else {
+                        sprite.sample_script(script, elapsed)
+                    };
+                    if let Some(tok) = tok
+                        && let Some(pose) = sprite.poses.get(usize::from(tok))
+                    {
+                        frame.blit_rom_pose(pose, pal, sx, sy, hflip, 255);
+                    }
+                }
+            }
+            RomVfxEffect::Impact {
+                impact_id,
+                attacker,
+                def_navi,
+                base_x_fp,
+                base_y_fp,
+                elapsed,
+                missed,
+                guarded,
+            } => {
+                let Some(steps) = assets
+                    .rom_vfx
+                    .impact_scripts
+                    .get(usize::from(impact_id))
+                    .cloned()
+                else {
+                    continue;
+                };
+                let def_anchor_x = assets.rom_vfx.navi_vfx_anchor(def_navi).0;
+                let mut start_t = 0u32;
+                for step in steps {
+                    let mut run = true;
+                    if (step.flags & 0x10) != 0 && missed {
+                        run = false;
+                    }
+                    if (step.flags & 0x20) != 0 && guarded {
+                        run = false;
+                    }
+                    if ((step.flags >> 4) & 7) == 4 && !guarded {
+                        run = false;
+                    }
+                    if run && elapsed >= start_t && (step.z_prio > 0) == behind_navi {
+                        let mode = (step.flags >> 2) & 3;
+                        let (x_fp, y_fp) = match mode {
+                            0 => (step.x_fp, step.y_fp),
+                            1 => (
+                                base_x_fp.wrapping_add(step.x_fp),
+                                base_y_fp.wrapping_add(step.y_fp),
+                            ),
+                            2 => (step.x_fp.wrapping_sub(def_anchor_x), step.y_fp),
+                            _ => (
+                                base_x_fp
+                                    .wrapping_add(step.x_fp)
+                                    .wrapping_sub(def_anchor_x),
+                                base_y_fp.wrapping_add(step.y_fp),
+                            ),
+                        };
+                        let (sx, sy) = arena_fp_to_screen(attacker, x_fp, y_fp, shake_x, shake_y);
+                        let local_tick = elapsed - start_t;
+                        match step.kind {
+                            0 => {
+                                if let Some(&(cat4_sub, script_id, pal)) =
+                                    assets.rom_vfx.obj14_table.get(usize::from(step.effect_id))
+                                    && let Some(sprite) = assets.vfx_sprite(4, cat4_sub)
+                                    && let Some(tok) = sprite.sample_script(script_id, local_tick)
+                                    && let Some(pose) = sprite.poses.get(usize::from(tok))
+                                {
+                                    frame.blit_rom_pose(
+                                        pose,
+                                        pal,
+                                        sx,
+                                        sy,
+                                        attacker == Side::Right,
+                                        255,
+                                    );
+                                }
+                            }
+                            1 => {
+                                draw_rom_obj15(
+                                    assets,
+                                    step.effect_id,
+                                    local_tick,
+                                    attacker,
+                                    sx,
+                                    sy,
+                                    frame,
+                                );
+                            }
+                            _ => {}
+                        }
+                    }
+                    start_t = start_t.saturating_add(u32::from(step.delay));
+                }
+            }
+        }
+    }
+}
+
+fn draw_rom_obj15(
+    assets: &mut GpAssets,
+    obj15_id: u8,
+    local_tick: u32,
+    attacker: Side,
+    sx: i32,
+    sy: i32,
+    frame: &mut Frame,
+) {
+    let Some(steps) = assets
+        .rom_vfx
+        .obj15_table
+        .get(usize::from(obj15_id))
+        .cloned()
+    else {
+        return;
+    };
+    let mut rem = local_tick;
+    for step in steps {
+        let anim_dur = assets
+            .vfx_sprite(2, step.cat2_sub)
+            .map_or(1, |sp| sp.script_duration(step.script_id).max(1));
+        let wait_anim = (step.flags & 2) != 0;
+        let step_dur = if wait_anim {
+            anim_dur.saturating_add(u32::from(step.hold_frames))
+        } else {
+            u32::from(step.hold_frames).max(1)
+        };
+        if rem < step_dur {
+            let pal = step.flags >> 4;
+            // Bit 2 (`0x04`) toggles HFLIP on the Right side so asymmetric sprites do not mirror.
+            let hflip = (attacker == Side::Right) && (step.flags & 4) == 0;
+            if let Some(sprite) = assets.vfx_sprite(2, step.cat2_sub)
+                && let Some(tok) = sprite.sample_script_hold(step.script_id, rem)
+                && let Some(pose) = sprite.poses.get(usize::from(tok))
+            {
+                frame.blit_rom_pose(pose, pal, sx, sy, hflip, 255);
+            }
+            return;
+        }
+        rem -= step_dur;
     }
 }

@@ -653,29 +653,33 @@ impl NaviSprite {
                 let size = p[5] as usize;
                 let &(pw, ph) = SIZES.get(shape)?.get(size)?;
                 let tile = u16::from_le_bytes([p[6], p[7]]) as usize;
+                let part_hflip = p[8] != 0;
+                let part_vflip = p[9] != 0;
                 min_x = min_x.min(dx);
                 min_y = min_y.min(dy);
                 max_x = max_x.max(dx + pw as i32);
                 max_y = max_y.max(dy + ph as i32);
-                decoded_parts.push((dx, dy, pw, ph, tile));
+                decoded_parts.push((dx, dy, pw, ph, tile, part_hflip, part_vflip));
             }
             let width = (max_x - min_x).max(1) as usize;
             let height = (max_y - min_y).max(1) as usize;
             let mut rgba = vec![0u8; width * height * 4];
             // Lower OAM indices win on overlap -> paint in reverse order.
-            for &(dx, dy, pw, ph, base_tile) in decoded_parts.iter().rev() {
+            for &(dx, dy, pw, ph, base_tile, part_hflip, part_vflip) in decoded_parts.iter().rev() {
                 for y in 0..ph {
+                    let sy = if part_vflip { ph - 1 - y } else { y };
                     for x in 0..pw {
-                        let tile = base_tile + (y / 8) * 32 + (x / 8);
+                        let sx = if part_hflip { pw - 1 - x } else { x };
+                        let tile = base_tile + (sy / 8) * 32 + (sx / 8);
                         let col = (tile % 32) * 32;
                         if col >= chunk {
                             continue;
                         }
-                        let off = (tile / 32) * chunk + col + (y % 8) * 4 + (x % 8) / 2;
+                        let off = (tile / 32) * chunk + col + (sy % 8) * 4 + (sx % 8) / 2;
                         let Some(&pair) = tiles.get(off) else {
                             continue;
                         };
-                        let ci = usize::from((pair >> (4 * (x % 2))) & 15);
+                        let ci = usize::from((pair >> (4 * (sx % 2))) & 15);
                         if ci == 0 {
                             continue;
                         }
@@ -1168,6 +1172,540 @@ impl BattleVfxAssets {
     }
 }
 
+/// One unclipped decoded ROM OAM meta-sprite pose (`cat 2..=5`) with multi-palette support.
+#[derive(Clone)]
+pub struct RomPose {
+    pub origin_x: i32,
+    pub origin_y: i32,
+    pub width: usize,
+    pub height: usize,
+    /// 4bpp color index per pixel (`0` = transparent, `1..=15` = palette index).
+    pub pixels: Vec<u8>,
+    /// All 16-color palettes stored in this token's `0x21` record (`1..=9` variants).
+    pub palettes: Vec<Palette16>,
+}
+
+/// Unified ROM OBJ meta-sprite bank entry (`cat 2`: 92 attack VFX, `cat 3`: 20 defense/barrier VFX,
+/// `cat 4`: 19 impact/explosion VFX, `cat 5`: 5 battle UI VFX).
+#[derive(Clone)]
+pub struct RomSprite {
+    pub poses: Vec<RomPose>,
+    /// Per-script expanded 60Hz frame token sequences.
+    pub scripts: Vec<Vec<u8>>,
+    /// True when the ROM script ends with `0xFE` (continuous loop) rather than `0xFF` (one-shot).
+    pub script_loops: Vec<bool>,
+}
+
+impl RomSprite {
+    pub fn category_count(cat: u8) -> usize {
+        match cat {
+            2 => 92,
+            3 => 20,
+            4 => 19,
+            5 => 5,
+            _ => 0,
+        }
+    }
+
+    /// Sample token at `tick` frames into `script_id`.
+    /// Returns `None` once a non-looping (`0xFF`) script has finished.
+    pub fn sample_script(&self, script_id: u8, tick: u32) -> Option<u8> {
+        let s = usize::from(script_id);
+        let frames = self.scripts.get(s)?;
+        if frames.is_empty() {
+            return None;
+        }
+        let loops = self.script_loops.get(s).copied().unwrap_or(false);
+        let t = tick as usize;
+        if loops {
+            Some(frames[t % frames.len()])
+        } else if t < frames.len() {
+            Some(frames[t])
+        } else {
+            None
+        }
+    }
+
+    /// Sample token at `tick`, clamping to the final frame if a non-looping script completes.
+    pub fn sample_script_hold(&self, script_id: u8, tick: u32) -> Option<u8> {
+        let s = usize::from(script_id);
+        let frames = self.scripts.get(s)?;
+        if frames.is_empty() {
+            return None;
+        }
+        let loops = self.script_loops.get(s).copied().unwrap_or(false);
+        let t = tick as usize;
+        if loops {
+            Some(frames[t % frames.len()])
+        } else {
+            Some(frames[t.min(frames.len() - 1)])
+        }
+    }
+
+    pub fn script_duration(&self, script_id: u8) -> u32 {
+        self.scripts
+            .get(usize::from(script_id))
+            .map(|f| f.len() as u32)
+            .unwrap_or(0)
+    }
+
+    pub fn read(rom: &[u8], region: Region, cat: u8, sub: u8) -> Option<Self> {
+        const SIZES: [[(usize, usize); 4]; 3] = [
+            [(8, 8), (16, 16), (32, 32), (64, 64)],
+            [(16, 8), (32, 8), (32, 16), (64, 32)],
+            [(8, 16), (8, 32), (16, 32), (32, 64)],
+        ];
+        let count = Self::category_count(cat);
+        let slot = usize::from(sub);
+        if slot >= count {
+            return None;
+        }
+        let (scripts_cats, tokens_cats, records_cats) = match region {
+            Region::Japan => (0x1cc844usize, 0x1cc950usize, 0x1cca5cusize),
+            Region::Us => (0x173548usize, 0x173654usize, 0x173760usize),
+        };
+        let scripts_tbl = rom_ptr(rom, scripts_cats + usize::from(cat) * 4)?;
+        let tokens_tbl = rom_ptr(rom, tokens_cats + usize::from(cat) * 4)?;
+        let records_tbl = rom_ptr(rom, records_cats + usize::from(cat) * 4)?;
+
+        let scripts_base = rom_ptr(rom, scripts_tbl + slot * 4)?;
+        let tokens_base = rom_ptr(rom, tokens_tbl + slot * 4)?;
+        let records_base = rel_ptr(rom, records_tbl + slot * 4)?;
+
+        let first_parts = rom_ptr(rom, tokens_base)?;
+        let diff = first_parts.checked_sub(tokens_base)?;
+        if diff == 0 || !diff.is_multiple_of(8) {
+            return None;
+        }
+        let token_count = diff / 8;
+        if !(1..=128).contains(&token_count) {
+            return None;
+        }
+
+        let first_script = rom_ptr(rom, scripts_base)?;
+        let sdiff = first_script.checked_sub(scripts_base)?;
+        if sdiff == 0 || !sdiff.is_multiple_of(4) {
+            return None;
+        }
+        let script_count = (sdiff / 4).min(64);
+
+        let mut poses = Vec::with_capacity(token_count);
+        for t in 0..token_count {
+            let entry = tokens_base + t * 8;
+            let parts_off = rom_ptr(rom, entry)?;
+            let part_count = usize::from(*rom.get(entry + 4)?);
+            let rec_idx = usize::from(*rom.get(entry + 5)?);
+            if !(1..=32).contains(&part_count) {
+                return None;
+            }
+            let rec_off = records_base + rec_idx * 20;
+            let t_off = u32_le(rom, rec_off)? as usize;
+            let t_len = u32_le(rom, rec_off + 4)? as usize;
+            let copy = u32_le(rom, rec_off + 8)? as usize;
+            let chunk = copy & 0xffff;
+            let p_len = u32_le(rom, rec_off + 16)? as usize;
+            if copy >> 16 != 0x21 {
+                return None;
+            }
+            // Some VFX animations encode blank/blink frames with `t_len == 0, chunk == 0`.
+            if t_len == 0 && chunk == 0 {
+                poses.push(RomPose {
+                    origin_x: 0,
+                    origin_y: 0,
+                    width: 1,
+                    height: 1,
+                    pixels: vec![0],
+                    palettes: Vec::new(),
+                });
+                continue;
+            }
+            if !(32..=1024).contains(&chunk)
+                || !chunk.is_multiple_of(32)
+                || !(32..=0x4000).contains(&t_len)
+                || !t_len.is_multiple_of(chunk)
+                || p_len < 32
+                || !p_len.is_multiple_of(32)
+            {
+                return None;
+            }
+            let tiles = rom.get(rec_off.checked_add(t_off)?..)?.get(..t_len)?;
+            let pal_base = rel_ptr(rom, rec_off + 12)?;
+            let npals = (p_len / 32).min(16);
+            let mut palettes = Vec::with_capacity(npals);
+            for pi in 0..npals {
+                palettes.push(decode_palette(rom, pal_base + pi * 32)?);
+            }
+            let parts_raw = rom.get(parts_off..parts_off + part_count * 12)?;
+
+            let mut min_x = i32::MAX;
+            let mut min_y = i32::MAX;
+            let mut max_x = i32::MIN;
+            let mut max_y = i32::MIN;
+            let mut decoded_parts = Vec::with_capacity(part_count);
+            for p in parts_raw.as_chunks::<12>().0 {
+                let dx = (i16::from_le_bytes([p[0], p[1]]) >> 8) as i32;
+                let dy = (i16::from_le_bytes([p[2], p[3]]) >> 8) as i32;
+                let shape = p[4] as usize;
+                let size = p[5] as usize;
+                let &(pw, ph) = SIZES.get(shape)?.get(size)?;
+                let tile = u16::from_le_bytes([p[6], p[7]]) as usize;
+                let part_hflip = p[8] != 0;
+                let part_vflip = p[9] != 0;
+                min_x = min_x.min(dx);
+                min_y = min_y.min(dy);
+                max_x = max_x.max(dx + pw as i32);
+                max_y = max_y.max(dy + ph as i32);
+                decoded_parts.push((dx, dy, pw, ph, tile, part_hflip, part_vflip));
+            }
+            let width = (max_x - min_x).max(1) as usize;
+            let height = (max_y - min_y).max(1) as usize;
+            let mut pixels = vec![0u8; width * height];
+            for &(dx, dy, pw, ph, base_tile, part_hflip, part_vflip) in decoded_parts.iter().rev() {
+                for y in 0..ph {
+                    let sy = if part_vflip { ph - 1 - y } else { y };
+                    for x in 0..pw {
+                        let sx = if part_hflip { pw - 1 - x } else { x };
+                        let tile = base_tile + (sy / 8) * 32 + (sx / 8);
+                        let col = (tile % 32) * 32;
+                        if col >= chunk {
+                            continue;
+                        }
+                        let off = (tile / 32) * chunk + col + (sy % 8) * 4 + (sx % 8) / 2;
+                        let Some(&pair) = tiles.get(off) else {
+                            continue;
+                        };
+                        let ci = (pair >> (4 * (sx % 2))) & 15;
+                        if ci == 0 {
+                            continue;
+                        }
+                        let u = (dx - min_x) as usize + x;
+                        let v = (dy - min_y) as usize + y;
+                        pixels[v * width + u] = ci;
+                    }
+                }
+            }
+            poses.push(RomPose {
+                origin_x: min_x,
+                origin_y: min_y,
+                width,
+                height,
+                pixels,
+                palettes,
+            });
+        }
+
+        let mut scripts = Vec::with_capacity(script_count);
+        let mut script_loops = Vec::with_capacity(script_count);
+        for i in 0..script_count {
+            let sc_off = rom_ptr(rom, scripts_base + i * 4)?;
+            let mut frames = Vec::new();
+            let mut loops = false;
+            for pair in rom.get(sc_off..)?.as_chunks::<2>().0.iter().take(256) {
+                let (tok, cnt) = (pair[0], pair[1]);
+                if cnt == 0xfe {
+                    loops = true;
+                    break;
+                }
+                if (tok, cnt) == (0, 0xff) || cnt == 0xff {
+                    break;
+                }
+                if usize::from(tok) >= token_count || cnt == 0 || frames.len() + usize::from(cnt) > 1024 {
+                    frames.clear();
+                    break;
+                }
+                frames.extend(std::iter::repeat_n(tok, usize::from(cnt)));
+            }
+            if frames.is_empty() {
+                frames.push(0);
+                loops = false;
+            }
+            scripts.push(frames);
+            script_loops.push(loops);
+        }
+
+        Some(Self {
+            poses,
+            scripts,
+            script_loops,
+        })
+    }
+}
+
+/// One 12-byte step inside `gBattleImpactScripts` (`A89J 0x082A0808` / `A89E 0x08226148`).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct RomImpactStep {
+    pub flags: u8,
+    pub signal: u8,
+    /// `0` = `obj[14]` (`cat 4` one-shot), `1` = `obj[15]` (`cat 2` multi-step).
+    pub kind: u8,
+    pub effect_id: u8,
+    /// Negative renders in front of Navis; positive renders behind Navis.
+    pub z_prio: i8,
+    /// Delay in 60Hz frames before advancing to the next step.
+    pub delay: u8,
+    /// Signed 8.8 pixels.
+    pub x_fp: i16,
+    /// Signed 8.8 pixels.
+    pub y_fp: i16,
+    /// M4A SFX ID (`0` = none).
+    pub sfx: u16,
+}
+
+/// One 4-byte step inside an `obj[15]` (`cat 2`) VFX sequence (`A89J 0x082A1344` / `A89E 0x08226C84`).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct RomObj15Step {
+    /// Bits `4..=7`: palette index; bit 2: flip-invert on right side; bit 1: wait script end; bit 0: terminal step.
+    pub flags: u8,
+    pub cat2_sub: u8,
+    pub script_id: u8,
+    pub hold_frames: u8,
+}
+
+/// One 16-byte active defense visual record (`obj[5]` at `A89J 0x082A0A68` / `A89E 0x082263A8`).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct RomDefenseVisual {
+    pub pal_idle: u8,
+    pub cat3_sub: u8,
+    pub script_idle: u8,
+    pub script_hit: u8,
+    pub script_break: u8,
+    pub sfx_init: u8,
+    pub pal_hit: u8,
+    pub pal_break: u8,
+    pub dx_fp: i16,
+    pub dy_fp: i16,
+    /// Bit 0 (`0x0001`): positioned on/toward opponent side (`x_rel` inverted/offset) rather than defender home.
+    pub flags: u16,
+}
+
+/// Data-driven ROM battle VFX tables (100% byte-identical between `A89J` and `A89E`).
+#[derive(Clone)]
+pub struct RomVfxTables {
+    /// All 139 `gBattleImpactScripts` timelines.
+    pub impact_scripts: Vec<Vec<RomImpactStep>>,
+    /// All 20 `obj[14]` (`cat 4`) one-shot impact sprite entries `(cat4_sub, script_id, pal)`.
+    pub obj14_table: [(u8, u8, u8); 20],
+    /// All 65 `obj[15]` (`cat 2`) multi-step VFX sprite sequences.
+    pub obj15_table: Vec<Vec<RomObj15Step>>,
+    /// All 32 `obj[5]` (`cat 3`) active defense/barrier/aura/obstacle visuals (`def_action == 2`).
+    pub obj5_defenses: Vec<RomDefenseVisual>,
+    /// `def_sub (0..=31)` -> `obj5_defenses` index (`0x29E574` JP / `0x223EB4` US).
+    pub def_sub_map: [u8; 32],
+    /// Navi-size-indexed shield override (`0x29E594` JP / `0x223ED4` US) when `def_sub_map[sub] == 23`.
+    pub shield_size_map: [u8; 4],
+    /// Per-Navi shield size class `0..=2` (`49` Navis `200..=248`, `0x29E720` JP / `0x224060` US).
+    pub navi_shield_size: [u8; 49],
+    /// `gObj7ToImpact[obj7_id]` -> `impact_scripts` index (`50` entries).
+    pub obj7_to_impact: [u8; 50],
+    /// Action 2 (`obj[4]` ShotGun/Bubbler/HeatShot) `sub 0..=11` -> `impact_scripts` index.
+    pub obj4_impact: [u8; 12],
+    /// Action 3/4 (`obj[9]` arcing bombs) `sub 0..=15` -> `(cat2_sub, script_id)`.
+    pub obj9_sprites: [(u8, u8); 16],
+    /// Action 3/4 (`obj[9]` arcing bombs) `sub 0..=15` -> `impact_scripts` index.
+    pub obj9_impact: [u8; 16],
+    /// Action 3 `sub 16..=18` -> `obj7_id`.
+    pub act3_obj7: [u8; 3],
+    /// Action 5 (Swords) `sub 0..=14` -> `obj7_id`.
+    pub act5_obj7: [u8; 15],
+    /// Action 6 (Support) `sub 0..=22` -> `obj7_id`.
+    pub act6_obj7: [u8; 23],
+    /// Action 7 (Heavy melee) `sub 0..=6` -> `obj7_id`.
+    pub act7_obj7: [u8; 7],
+    /// Per-Navi VFX spawn anchor `(dx_fp, dy_fp)` in signed 8.8 px (`49` Navis `200..=248`).
+    pub navi_vfx_anchors: [(i16, i16); 49],
+    /// Per-Navi head/muzzle anchor `(dx_fp, dy_fp)` in signed 8.8 px (`49` Navis `200..=248`).
+    pub navi_head_anchors: [(i16, i16); 49],
+}
+
+impl RomVfxTables {
+    pub fn read(rom: &[u8], region: Region) -> Option<Self> {
+        let d = match region {
+            Region::Japan => 0usize,
+            Region::Us => 0x7a6c0,
+        };
+        let (act5_off, act7_off) = match region {
+            Region::Japan => (0x146068usize, 0x146077usize),
+            Region::Us => (0x0e9be4usize, 0x0e9bf3usize),
+        };
+
+        // 139 gBattleImpactScripts
+        let imp_tbl = 0x2a0808 - d;
+        let mut impact_scripts = Vec::with_capacity(139);
+        for i in 0..139 {
+            let base = rom_ptr(rom, imp_tbl + i * 4)?;
+            let mut steps = Vec::new();
+            for k in 0..32 {
+                let s = rom.get(base + k * 12..base + (k + 1) * 12)?;
+                let step = RomImpactStep {
+                    flags: s[0],
+                    signal: s[1],
+                    kind: s[2],
+                    effect_id: s[3],
+                    z_prio: s[4] as i8,
+                    delay: s[5],
+                    x_fp: i16::from_le_bytes([s[6], s[7]]),
+                    y_fp: i16::from_le_bytes([s[8], s[9]]),
+                    sfx: u16::from_le_bytes([s[10], s[11]]),
+                };
+                let terminal = (step.flags & 3) != 0;
+                steps.push(step);
+                if terminal {
+                    break;
+                }
+            }
+            impact_scripts.push(steps);
+        }
+
+        // 20 obj[14] entries (cat 4)
+        let o14_base = 0x2a11ac - d;
+        let mut obj14_table = [(0u8, 0u8, 0u8); 20];
+        for (i, slot) in obj14_table.iter_mut().enumerate() {
+            let b = rom.get(o14_base + i * 3..o14_base + i * 3 + 3)?;
+            *slot = (b[0], b[1], b[2]);
+        }
+
+        // 65 obj[15] multi-step sequences (cat 2)
+        let o15_tbl = 0x2a1344 - d;
+        let mut obj15_table = Vec::with_capacity(65);
+        for i in 0..65 {
+            let base = rom_ptr(rom, o15_tbl + i * 4)?;
+            let mut steps = Vec::new();
+            for k in 0..16 {
+                let b = rom.get(base + k * 4..base + (k + 1) * 4)?;
+                let step = RomObj15Step {
+                    flags: b[0],
+                    cat2_sub: b[1],
+                    script_id: b[2],
+                    hold_frames: b[3],
+                };
+                let terminal = (step.flags & 1) != 0;
+                steps.push(step);
+                if terminal {
+                    break;
+                }
+            }
+            obj15_table.push(steps);
+        }
+
+        // 32 obj[5] active defense visuals (cat 3)
+        let o5_base = 0x2a0a68 - d;
+        let mut obj5_defenses = Vec::with_capacity(32);
+        for i in 0..32 {
+            let b = rom.get(o5_base + i * 16..o5_base + (i + 1) * 16)?;
+            obj5_defenses.push(RomDefenseVisual {
+                pal_idle: b[0],
+                cat3_sub: b[1],
+                script_idle: b[2],
+                script_hit: b[3],
+                script_break: b[4],
+                sfx_init: b[5],
+                pal_hit: b[6],
+                pal_break: b[7],
+                dx_fp: i16::from_le_bytes([b[8], b[9]]),
+                dy_fp: i16::from_le_bytes([b[10], b[11]]),
+                flags: u16::from_le_bytes([b[12], b[13]]),
+            });
+        }
+
+        let mut def_sub_map = [0u8; 32];
+        def_sub_map.copy_from_slice(rom.get(0x29e574 - d..0x29e574 - d + 32)?);
+        let mut shield_size_map = [0u8; 4];
+        shield_size_map.copy_from_slice(rom.get(0x29e594 - d..0x29e594 - d + 4)?);
+        let mut navi_shield_size = [0u8; 49];
+        navi_shield_size.copy_from_slice(rom.get(0x29e720 - d..0x29e720 - d + 49)?);
+
+        let mut obj7_to_impact = [0u8; 50];
+        obj7_to_impact.copy_from_slice(rom.get(0x2a0d98 - d..0x2a0d98 - d + 50)?);
+        let mut obj4_impact = [0u8; 12];
+        obj4_impact.copy_from_slice(rom.get(0x2a0a48 - d..0x2a0a48 - d + 12)?);
+        let mut obj9_sprites = [(0u8, 0u8); 16];
+        let o9s = rom.get(0x2a0ef8 - d..0x2a0ef8 - d + 32)?;
+        for (i, slot) in obj9_sprites.iter_mut().enumerate() {
+            *slot = (o9s[i * 2], o9s[i * 2 + 1]);
+        }
+        let mut obj9_impact = [0u8; 16];
+        obj9_impact.copy_from_slice(rom.get(0x2a0f18 - d..0x2a0f18 - d + 16)?);
+        let mut act3_obj7 = [0u8; 3];
+        act3_obj7.copy_from_slice(rom.get(0x29e404 - d..0x29e404 - d + 3)?);
+        let mut act5_obj7 = [0u8; 15];
+        act5_obj7.copy_from_slice(rom.get(act5_off..act5_off + 15)?);
+        let mut act6_obj7 = [0u8; 23];
+        act6_obj7.copy_from_slice(rom.get(0x29e413 - d..0x29e413 - d + 23)?);
+        let mut act7_obj7 = [0u8; 7];
+        act7_obj7.copy_from_slice(rom.get(act7_off..act7_off + 7)?);
+
+        let mut navi_vfx_anchors = [(0i16, 0i16); 49];
+        let vfx_a_base = 0x29e598 - d;
+        for (i, slot) in navi_vfx_anchors.iter_mut().enumerate() {
+            let b = rom.get(vfx_a_base + i * 4..vfx_a_base + i * 4 + 4)?;
+            *slot = (
+                i16::from_le_bytes([b[0], b[1]]),
+                i16::from_le_bytes([b[2], b[3]]),
+            );
+        }
+
+        let mut navi_head_anchors = [(0i16, 0i16); 49];
+        let head_a_base = 0x29e65c - d;
+        for (i, slot) in navi_head_anchors.iter_mut().enumerate() {
+            let b = rom.get(head_a_base + i * 4..head_a_base + i * 4 + 4)?;
+            *slot = (
+                i16::from_le_bytes([b[0], b[1]]),
+                i16::from_le_bytes([b[2], b[3]]),
+            );
+        }
+
+        Some(Self {
+            impact_scripts,
+            obj14_table,
+            obj15_table,
+            obj5_defenses,
+            def_sub_map,
+            shield_size_map,
+            navi_shield_size,
+            obj7_to_impact,
+            obj4_impact,
+            obj9_sprites,
+            obj9_impact,
+            act3_obj7,
+            act5_obj7,
+            act6_obj7,
+            act7_obj7,
+            navi_vfx_anchors,
+            navi_head_anchors,
+        })
+    }
+
+    pub fn navi_vfx_anchor(&self, navi_id: u8) -> (i16, i16) {
+        if (200..=248).contains(&navi_id) {
+            self.navi_vfx_anchors[usize::from(navi_id - 200)]
+        } else {
+            (0, 0)
+        }
+    }
+
+    /// Resolve `obj7_id` -> `impact_scripts` index via `gObj7ToImpact`.
+    pub fn obj7_impact_id(&self, obj7_id: u8) -> Option<u8> {
+        self.obj7_to_impact.get(usize::from(obj7_id)).copied()
+    }
+
+    /// Resolve `def_action == 2` active defense (`def_sub 0..=31`, `navi_id 200..=248`) to its ROM `obj[5]` visual record.
+    pub fn resolve_defense_visual(&self, def_sub: u8, navi_id: u8) -> Option<&RomDefenseVisual> {
+        let mapped = *self.def_sub_map.get(usize::from(def_sub))?;
+        let idx = if mapped == 23 {
+            let n_idx = if (200..=248).contains(&navi_id) {
+                usize::from(navi_id - 200)
+            } else {
+                0
+            };
+            let size = usize::from(self.navi_shield_size[n_idx]).min(3);
+            self.shield_size_map[size]
+        } else {
+            mapped
+        };
+        self.obj5_defenses.get(usize::from(idx))
+    }
+}
+
 /// Full cached ROM graphics bundle for rendering 240x160 Battle Chip GP frames.
 pub struct GpAssets {
     rom: Vec<u8>,
@@ -1181,9 +1719,11 @@ pub struct GpAssets {
     pub card_static: CardStatic,
     pub damage_digits: DamageDigitsAssets,
     pub vfx: BattleVfxAssets,
+    pub rom_vfx: RomVfxTables,
     pub floors: [StageFloor; 7],
     backgrounds: BTreeMap<u8, Option<BattleBg>>,
     navis: BTreeMap<usize, Option<NaviSprite>>,
+    vfx_sprites: BTreeMap<(u8, u8), Option<RomSprite>>,
     cards: BTreeMap<u8, Option<CardArt>>,
     icons: BTreeMap<u8, Option<ChipIcon>>,
 }
@@ -1200,6 +1740,7 @@ impl GpAssets {
         let card_static = CardStatic::read(rom, region)?;
         let damage_digits = DamageDigitsAssets::read(rom, region)?;
         let vfx = BattleVfxAssets::read(rom, region)?;
+        let rom_vfx = RomVfxTables::read(rom, region)?;
         let floors = [
             StageFloor::read(rom, region, 0)?,
             StageFloor::read(rom, region, 1)?,
@@ -1221,9 +1762,11 @@ impl GpAssets {
             card_static,
             damage_digits,
             vfx,
+            rom_vfx,
             floors,
             backgrounds: BTreeMap::new(),
             navis: BTreeMap::new(),
+            vfx_sprites: BTreeMap::new(),
             cards: BTreeMap::new(),
             icons: BTreeMap::new(),
         })
@@ -1258,6 +1801,16 @@ impl GpAssets {
         self.navis
             .entry(slot)
             .or_insert_with(|| NaviSprite::read(rom, region, id))
+            .as_ref()
+    }
+
+    /// Decode and cache any battle VFX meta-sprite from `cat 2..=5`.
+    pub fn vfx_sprite(&mut self, cat: u8, sub: u8) -> Option<&RomSprite> {
+        let rom = &self.rom;
+        let region = self.region;
+        self.vfx_sprites
+            .entry((cat, sub))
+            .or_insert_with(|| RomSprite::read(rom, region, cat, sub))
             .as_ref()
     }
 
