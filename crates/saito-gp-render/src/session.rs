@@ -207,6 +207,12 @@ pub struct GpSession {
     queued_press: [Option<Socket>; 2],
     /// Confirmed Slot-In entries whose `SlotAttack` has not yet completed (keeps row 19 lit across paired Slot-Ins).
     pending_slot_attack: [Option<Socket>; 2],
+    /// Authentic GBA Slot-In speedline BG2 takeover (`A89J` `0x0801CC88` / `0x0801CD3C`):
+    /// `Left` Slot-In -> `Blue` (`0x3D`), `Right` Slot-In -> `Orange` (`0x3E`); persists for the
+    /// remainder of the turn and resets to normal stage BG on `Restore`/`Selection` (`0x0803420E`).
+    slot_in_speedlines: Option<SpeedlineBg>,
+    /// Previous turn speedline state before the current `SlotIn` Cut-In flash peaks (`phase_tick < 6`).
+    prev_speedlines: Option<SpeedlineBg>,
     step_duration: u32,
     contact_tick: u32,
     /// Frame at which post-hit card-by-card damage/drain/delete report beats begin.
@@ -305,6 +311,8 @@ impl GpSession {
             replay_cursor: 0,
             queued_press: [None; 2],
             pending_slot_attack: [None; 2],
+            slot_in_speedlines: None,
+            prev_speedlines: None,
             step_duration: OPENING_TICKS,
             contact_tick: 24,
             report_start_tick: OPENING_TICKS,
@@ -371,6 +379,8 @@ impl GpSession {
         self.replay_cursor = 0;
         self.queued_press = [None; 2];
         self.pending_slot_attack = [None; 2];
+        self.slot_in_speedlines = None;
+        self.prev_speedlines = None;
         self.step_duration = OPENING_TICKS;
         self.contact_tick = 24;
         self.report_start_tick = OPENING_TICKS;
@@ -834,6 +844,7 @@ impl GpSession {
         self.contact_sfx_fired = false;
         self.emitted_hits = 0;
         self.settled_seek = false;
+        self.prev_speedlines = self.slot_in_speedlines;
         match ev.action {
             Action::SlotIn {
                 side,
@@ -841,9 +852,17 @@ impl GpSession {
                 outcome: SlotOutcome::Insert,
             } => {
                 self.pending_slot_attack[side as usize] = Some(slot);
+                // Verified ROM rule (`A89J` `0x0801CC88` / `0x0801CD3C`):
+                // Left (P1) Slot-In -> 0x3D Blue speedlines; Right (P2) Slot-In -> 0x3E Orange speedlines.
+                self.slot_in_speedlines = Some(if side == Side::Left {
+                    SpeedlineBg::Blue
+                } else {
+                    SpeedlineBg::Orange
+                });
             }
-            Action::Selection => {
+            Action::Selection | Action::Restore => {
                 self.pending_slot_attack = [None; 2];
+                self.slot_in_speedlines = None;
             }
             _ => {}
         }
@@ -1369,7 +1388,7 @@ impl GpSession {
             }
         });
 
-        let speedlines = self.active_speedlines(ids);
+        let speedlines = self.active_speedlines();
         let vfx = self.active_stage_vfx(ids);
 
         let slot_in_flash = match action {
@@ -1610,82 +1629,21 @@ impl GpSession {
         }
     }
 
-    fn active_speedlines(&self, navi_ids: [u8; 2]) -> Option<SpeedlineBg> {
-        if self.active_report_beat().is_some() {
-            return None;
+    fn active_speedlines(&self) -> Option<SpeedlineBg> {
+        if self.phase == RunPhase::PlayingStep
+            && !self.settled_seek
+            && self.phase_tick < 6
+            && matches!(
+                self.current_event.map(|e| e.action),
+                Some(Action::SlotIn {
+                    outcome: SlotOutcome::Insert,
+                    ..
+                })
+            )
+        {
+            return self.prev_speedlines;
         }
-        match self.phase {
-            RunPhase::Finished(Stop::KnockedOut(_)) if !self.settled_seek && self.phase_tick < 28 => {
-                Some(SpeedlineBg::Orange)
-            }
-            RunPhase::PlayingStep => {
-                let ev = self.current_event?;
-                match ev.action {
-                    Action::SlotIn {
-                        outcome: SlotOutcome::Insert,
-                        ..
-                    } if self.phase_tick < SLOT_IN_CUTIN_TICKS => Some(SpeedlineBg::Blue),
-                    Action::SlotAttack { chip, impact, .. } => {
-                        if matches!(
-                            impact,
-                            Impact::Paralyzed | Impact::FieldFailed | Impact::BuffFailed
-                        ) {
-                            return None;
-                        }
-                        let eff = self.catalog.get(chip).map_or(0, |c| c.effect_word);
-                        let elem = effects::effective_element(eff);
-                        if effects::is_meteor_effect(eff) || (elem == 1 && !matches!(impact, Impact::Miss)) {
-                            Some(SpeedlineBg::Orange)
-                        } else {
-                            Some(SpeedlineBg::Blue)
-                        }
-                    }
-                    Action::Program(a, impact) => {
-                        let chip = self.catalog.get(a.chip);
-                        let eff = chip.map_or(0, |c| c.effect_word);
-                        let ap = chip.map_or(0, |c| c.ap);
-                        let elem = effects::effective_element(eff);
-                        let is_support_or_setup = matches!(
-                            impact,
-                            Impact::Barrier
-                                | Impact::DefenseSet
-                                | Impact::Recover
-                                | Impact::Buff { .. }
-                                | Impact::Gauge { .. }
-                                | Impact::Field(_)
-                                | Impact::Evasion { .. }
-                                | Impact::Paralyzed
-                                | Impact::FieldFailed
-                                | Impact::BuffFailed
-                        );
-                        if effects::is_meteor_effect(eff) && !is_support_or_setup {
-                            Some(SpeedlineBg::Orange)
-                        } else if ap >= 100 && !is_support_or_setup {
-                            if elem == 1 {
-                                Some(SpeedlineBg::Orange)
-                            } else {
-                                Some(SpeedlineBg::Blue)
-                            }
-                        } else {
-                            None
-                        }
-                    }
-                    Action::Navi { side, outcome } if outcome != NaviOutcome::Paralyzed => {
-                        let eff = self
-                            .catalog
-                            .get(navi_ids[side as usize])
-                            .map_or(0, |c| c.effect_word);
-                        if effects::effective_element(eff) == 1 {
-                            Some(SpeedlineBg::Orange)
-                        } else {
-                            Some(SpeedlineBg::Blue)
-                        }
-                    }
-                    _ => None,
-                }
-            }
-            _ => None,
-        }
+        self.slot_in_speedlines
     }
 
     fn active_stage_vfx(&self, navi_ids: [u8; 2]) -> Vec<StageVfx> {

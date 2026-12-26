@@ -700,4 +700,104 @@ mod tests {
             "expected prompt advance after seek_to_step resume, took {ticks_to_advance} ticks"
         );
     }
+
+    #[test]
+    #[ignore = "local GP ROM"]
+    fn speedlines_only_activate_on_slot_in_and_match_side_color() {
+        let rom = fs::read(env::var_os("SAITO_EXEGP_ROM").unwrap()).unwrap();
+        let catalog = Catalog::read(&rom).unwrap();
+        let mut assets = GpAssets::read(&rom).unwrap();
+
+        // PvP battle with Meteors(91) & high-AP HeroSwrd(179), NO Slot-In presses:
+        // BG2 must NEVER switch to speedlines during normal Program or Navi attacks.
+        let left = [(0, 231), (1, 91), (3, 179), (6, 91), (exegp_compat::R, 4)]
+            .into_iter()
+            .fold(Deck::default(), |d, (s, id)| d.replacing(&catalog, s, id).unwrap());
+        let right = [(0, 200), (1, 91), (3, 179), (6, 1), (exegp_compat::R, 4)]
+            .into_iter()
+            .fold(Deck::default(), |d, (s, id)| d.replacing(&catalog, s, id).unwrap());
+
+        let mut no_slot = GpSession::new(
+            catalog.clone(),
+            [left, right],
+            0xe2ea,
+            0,
+            0,
+            true,
+            Lang::ZhHans,
+        )
+        .unwrap();
+        for _ in 0..2000 {
+            no_slot.tick();
+            let sc = no_slot.scene(&mut assets);
+            assert_eq!(
+                sc.speedlines, None,
+                "normal Program/Navi attacks without Slot-In must not activate speedlines"
+            );
+            if no_slot.finished().is_some() {
+                break;
+            }
+        }
+
+        // Now trigger Left Slot-In (Blue) and Right Slot-In (Orange) in PvP and verify colors & turn reset.
+        // Give both sides FstGauge (161, +50% gauge) and R+L sockets so Slot-In reliably inserts!
+        let s_left = [
+            (0, 231),
+            (1, 161),
+            (3, 161),
+            (6, 1),
+            (exegp_compat::R, 4),
+            (exegp_compat::L, 4),
+        ]
+        .into_iter()
+        .fold(Deck::default(), |d, (s, id)| d.replacing(&catalog, s, id).unwrap());
+        let s_right = [
+            (0, 200),
+            (1, 161),
+            (3, 161),
+            (6, 1),
+            (exegp_compat::R, 4),
+            (exegp_compat::L, 4),
+        ]
+        .into_iter()
+        .fold(Deck::default(), |d, (s, id)| d.replacing(&catalog, s, id).unwrap());
+        let mut with_slot =
+            GpSession::new(catalog, [s_left, s_right], 0xe2ea, 0, 0, true, Lang::ZhHans).unwrap();
+        let mut saw_blue = false;
+        let mut saw_orange = false;
+        let mut saw_reset_after = false;
+        for _ in 0..8000 {
+            let gauges = with_slot.battle().state().gauges.unwrap_or([0, 0]);
+            if !saw_blue && gauges[0] >= 50 {
+                let _ = with_slot.press(Side::Left, Socket::R)
+                    || with_slot.press(Side::Left, Socket::L);
+            } else if saw_blue && !saw_orange && gauges[1] >= 50 {
+                let _ = with_slot.press(Side::Right, Socket::R)
+                    || with_slot.press(Side::Right, Socket::L);
+            }
+            with_slot.tick();
+            let sc = with_slot.scene(&mut assets);
+            if sc.speedlines == Some(SpeedlineBg::Blue) {
+                saw_blue = true;
+            }
+            if sc.speedlines == Some(SpeedlineBg::Orange) {
+                saw_orange = true;
+            }
+            if saw_orange && sc.speedlines.is_none() {
+                saw_reset_after = true;
+                break;
+            }
+            if with_slot.finished().is_some() {
+                break;
+            }
+        }
+        assert!(saw_blue, "expected Left Slot-In to activate Blue speedlines");
+        assert!(saw_orange, "expected Right Slot-In to activate Orange speedlines");
+        if with_slot.finished().is_none() {
+            assert!(
+                saw_reset_after,
+                "expected speedlines to reset to normal BG at turn end/next turn"
+            );
+        }
+    }
 }
