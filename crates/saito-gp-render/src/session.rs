@@ -71,6 +71,80 @@ const GUARD_FLY_TICKS: u32 = 36;
 const MULTI_HIT_STRIDE: u32 = 7;
 const SHAKE_TICKS: u32 = 10;
 
+// Authentic GBA post-hit card-by-card damage & 24-tick Chip HP bar drain timings (`00:20..00:25`, `00:48..00:53`).
+const NAVI_DMG_BEAT_TICKS: u32 = 48;
+const NAVI_DRAIN_START: u32 = 4;
+const NAVI_DRAIN_END: u32 = 16;
+const DECK_SPLASH_BEAT_TICKS: u32 = 38;
+const CHIP_DMG_BEAT_TICKS: u32 = 72;
+const CHIP_DRAIN_START: u32 = 6;
+const CHIP_DRAIN_END: u32 = 28;
+const CHIP_DEL_BEAT_TICKS: u32 = 46;
+const GUARD_BROKEN_BEAT_TICKS: u32 = 64;
+const GUARD_STATIC_TICK: u32 = 26;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum ReportBeat {
+    /// Defender Navi card flashes red while its 24-tick HP bar drains `before_hp -> after_hp`.
+    NaviDamage {
+        side: Side,
+        navi_id: u8,
+        before_hp: u16,
+        after_hp: u16,
+    },
+    /// Attacker's chip announces splash onto the Program Deck before per-chip cards begin.
+    DeckSplashIntro {
+        attacker: Side,
+        slot: usize,
+        chip_id: u8,
+    },
+    /// One damaged chip: card swaps in, alternates crimson red flash while the 24-tick green
+    /// Chip HP bar drains `before_hp -> after_hp`, then displays the exact chip damage readout.
+    ChipDamage {
+        side: Side,
+        slot: usize,
+        chip_id: u8,
+        before_hp: u16,
+        after_hp: u16,
+    },
+    /// Chip HP hit 0 (or instant delete): CRT TV static card + Program Deck deletion readout.
+    ChipDeleted {
+        side: Side,
+        slot: usize,
+        chip_id: u8,
+    },
+    /// Active defense chip in the Guard Box shattered / was removed (`Guardian`, `Barrier`, etc.).
+    GuardBroken {
+        side: Side,
+        chip_id: u8,
+    },
+}
+
+impl ReportBeat {
+    fn duration(self) -> u32 {
+        match self {
+            Self::NaviDamage { .. } => NAVI_DMG_BEAT_TICKS,
+            Self::DeckSplashIntro { .. } => DECK_SPLASH_BEAT_TICKS,
+            Self::ChipDamage { .. } => CHIP_DMG_BEAT_TICKS,
+            Self::ChipDeleted { .. } => CHIP_DEL_BEAT_TICKS,
+            Self::GuardBroken { .. } => GUARD_BROKEN_BEAT_TICKS,
+        }
+    }
+}
+
+fn interpolate_hp(before: u16, after: u16, local: u32, start: u32, end: u32) -> u16 {
+    if local <= start || before <= after {
+        return before;
+    }
+    if local >= end {
+        return after;
+    }
+    let span = end - start;
+    let p = local - start;
+    let drop = (u32::from(before - after) * p) / span;
+    before.saturating_sub(drop as u16).max(after)
+}
+
 fn other_side(side: Side) -> Side {
     if side == Side::Left {
         Side::Right
@@ -135,6 +209,10 @@ pub struct GpSession {
     pending_slot_attack: [Option<Socket>; 2],
     step_duration: u32,
     contact_tick: u32,
+    /// Frame at which post-hit card-by-card damage/drain/delete report beats begin.
+    report_start_tick: u32,
+    /// Ordered post-hit card beats (Navi damage -> deck splash -> per-chip HP drain -> delete -> guard break).
+    report_beats: Vec<ReportBeat>,
     launch_sfx_fired: bool,
     contact_sfx_fired: bool,
     /// Number of staggered strikes already emitted for the current event (`0..=hit_count`).
@@ -229,6 +307,8 @@ impl GpSession {
             pending_slot_attack: [None; 2],
             step_duration: OPENING_TICKS,
             contact_tick: 24,
+            report_start_tick: OPENING_TICKS,
+            report_beats: Vec::new(),
             launch_sfx_fired: false,
             contact_sfx_fired: false,
             emitted_hits: 0,
@@ -293,6 +373,8 @@ impl GpSession {
         self.pending_slot_attack = [None; 2];
         self.step_duration = OPENING_TICKS;
         self.contact_tick = 24;
+        self.report_start_tick = OPENING_TICKS;
+        self.report_beats.clear();
         self.launch_sfx_fired = false;
         self.contact_sfx_fired = false;
         self.emitted_hits = 0;
@@ -340,6 +422,12 @@ impl GpSession {
                 self.launch_sfx_fired = true;
                 self.contact_sfx_fired = true;
                 self.emitted_hits = self.current_event.map_or(1, event_hit_count);
+                // Drop deferred report beats on settled seek so resuming playback never stalls
+                // across invisible suppressed beats before advancing to the next event.
+                if !self.report_beats.is_empty() {
+                    self.report_beats.clear();
+                    self.step_duration = self.report_start_tick.min(self.step_duration);
+                }
                 self.shake_remaining = 0;
                 self.shake_amp = 0;
                 self.dialog_open_ticks = if self.uses_dialog_box() {
@@ -521,6 +609,25 @@ impl GpSession {
                             self.cues.push(AudioCue::Sfx(sfx));
                         }
                     }
+
+                    // SFX cues for post-hit per-chip HP-drain, delete static, and Guard Box shatter beats.
+                    if let Some((beat, local)) = self.active_report_beat() {
+                        match beat {
+                            ReportBeat::NaviDamage { .. } if local == NAVI_DRAIN_START => {
+                                self.cues.push(AudioCue::Sfx(SFX_DAMAGE));
+                            }
+                            ReportBeat::ChipDamage { .. } if local == CHIP_DRAIN_START => {
+                                self.cues.push(AudioCue::Sfx(SFX_DAMAGE));
+                            }
+                            ReportBeat::ChipDeleted { .. } if local == 0 => {
+                                self.cues.push(AudioCue::Sfx(SFX_HEAVY_HIT));
+                            }
+                            ReportBeat::GuardBroken { .. } if local == GUARD_STATIC_TICK => {
+                                self.cues.push(AudioCue::Sfx(SFX_HEAVY_HIT));
+                            }
+                            _ => {}
+                        }
+                    }
                 }
                 if self.phase_tick >= self.step_duration {
                     if let Some(Action::SlotAttack { side, .. }) =
@@ -699,6 +806,8 @@ impl GpSession {
                 self.step_index = self.step_index.saturating_add(1);
                 self.phase = RunPhase::Finished(stop);
                 self.phase_tick = 0;
+                self.report_beats.clear();
+                self.report_start_tick = 0;
                 self.queued_press = [None; 2];
                 self.pending_slot_attack = [None; 2];
                 self.settled_seek = false;
@@ -710,8 +819,17 @@ impl GpSession {
     fn start_event(&mut self, ev: Event) {
         let hits = event_hit_count(ev);
         let extra_multi = hits.saturating_sub(1) * MULTI_HIT_STRIDE;
-        self.step_duration = step_duration_for(ev.action) + extra_multi;
         self.contact_tick = contact_frame(ev.action);
+        self.report_beats = self.build_report_beats(ev);
+        if self.report_beats.is_empty() {
+            self.step_duration = step_duration_for(ev.action) + extra_multi;
+            self.report_start_tick = self.step_duration;
+        } else {
+            let attack_end = self.contact_tick + extra_multi + 30;
+            let report_total: u32 = self.report_beats.iter().map(|b| b.duration()).sum();
+            self.report_start_tick = attack_end;
+            self.step_duration = attack_end + report_total;
+        }
         self.launch_sfx_fired = false;
         self.contact_sfx_fired = false;
         self.emitted_hits = 0;
@@ -732,6 +850,283 @@ impl GpSession {
         self.current_event = Some(ev);
         self.phase = RunPhase::PlayingStep;
         self.phase_tick = 0;
+    }
+
+    /// Return the currently playing post-hit report beat and its elapsed local frame (`0..dur`).
+    fn active_report_beat(&self) -> Option<(ReportBeat, u32)> {
+        if self.phase != RunPhase::PlayingStep
+            || self.settled_seek
+            || self.report_beats.is_empty()
+            || self.phase_tick < self.report_start_tick
+        {
+            return None;
+        }
+        let mut rem = self.phase_tick - self.report_start_tick;
+        for &beat in &self.report_beats {
+            let dur = beat.duration();
+            if rem < dur {
+                return Some((beat, rem));
+            }
+            rem -= dur;
+        }
+        None
+    }
+
+    /// True if `(side, slot)` still has an unfinished `ChipDamage` (or standalone `ChipDeleted`)
+    /// beat ahead so its top HUD `PROGRAM` pip stays at `before` HP until its drain finishes.
+    fn chip_report_pending(&self, side: Side, slot: usize) -> bool {
+        if self.phase != RunPhase::PlayingStep || self.settled_seek || self.report_beats.is_empty() {
+            return false;
+        }
+        let mut cursor = self.report_start_tick;
+        for &beat in &self.report_beats {
+            let dur = beat.duration();
+            match beat {
+                ReportBeat::ChipDamage {
+                    side: bs,
+                    slot: bslot,
+                    ..
+                } if bs == side && bslot == slot => {
+                    // Once the ChipDamage 24-tick HP bar finishes draining at `CHIP_DRAIN_END`,
+                    // immediately reflect `after_hp` on the top HUD pip (do not wait for ChipDeleted).
+                    return self.phase_tick < cursor + CHIP_DRAIN_END;
+                }
+                ReportBeat::ChipDeleted {
+                    side: bs,
+                    slot: bslot,
+                    ..
+                } if bs == side && bslot == slot => {
+                    return self.phase_tick < cursor;
+                }
+                _ => {}
+            }
+            cursor += dur;
+        }
+        false
+    }
+
+    /// True if `side` has an active `GuardBroken` beat whose CRT static transition (`GUARD_STATIC_TICK`)
+    /// has not yet fired, keeping the corner `GUARD` badge visible until the shatter message plays.
+    fn guard_break_pending(&self, side: Side) -> bool {
+        if self.phase != RunPhase::PlayingStep || self.settled_seek || self.report_beats.is_empty() {
+            return false;
+        }
+        let mut cursor = self.report_start_tick;
+        for &beat in &self.report_beats {
+            let dur = beat.duration();
+            if let ReportBeat::GuardBroken { side: bs, .. } = beat
+                && bs == side
+                && self.phase_tick < cursor + GUARD_STATIC_TICK
+            {
+                return true;
+            }
+            cursor += dur;
+        }
+        false
+    }
+
+    fn build_report_beats(&self, ev: Event) -> Vec<ReportBeat> {
+        let mut beats = Vec::new();
+        // Only combat actions generate post-hit Navi/Chip/Guard report beats.
+        let (actor_side, actor_slot, actor_chip, impact, is_countered, is_instant_delete) =
+            match ev.action {
+                Action::Program(a, imp) => (
+                    a.side,
+                    a.slot,
+                    a.chip,
+                    Some(imp),
+                    imp == Impact::Countered,
+                    matches!(
+                        imp,
+                        Impact::Deleted { slot: Some(_) } | Impact::Jealousy { destroyed: 1.. }
+                    ),
+                ),
+                Action::SlotAttack {
+                    side,
+                    slot,
+                    chip,
+                    impact: imp,
+                } => (
+                    side,
+                    match slot {
+                        Socket::R => exegp_compat::R,
+                        Socket::L => exegp_compat::L,
+                    },
+                    chip,
+                    Some(imp),
+                    imp == Impact::Countered,
+                    matches!(
+                        imp,
+                        Impact::Deleted { slot: Some(_) } | Impact::Jealousy { destroyed: 1.. }
+                    ),
+                ),
+                Action::Defense {
+                    side,
+                    slot,
+                    chip,
+                    impact: imp,
+                } => (
+                    side,
+                    slot,
+                    chip,
+                    Some(imp),
+                    imp == Impact::Countered,
+                    false,
+                ),
+                Action::Navi { side, outcome } => (
+                    side,
+                    0,
+                    self.battle.decks()[side as usize].slots()[0],
+                    None,
+                    outcome == NaviOutcome::Countered,
+                    false,
+                ),
+                _ => return beats,
+            };
+
+        // On KO, GBA jumps straight into CRITICAL DAMAGE / NETNAVI LOGOUT (no chip splash beats).
+        if ev.after.health.navis.contains(&0) {
+            return beats;
+        }
+
+        let decks = self.battle.decks().map(|d| *d.slots());
+        let order = [other_side(actor_side), actor_side];
+
+        // 1. Collect per-side Guard Box removals & identify self-consumed defenses (e.g. Guardian counter,
+        //    Barrier absorb, Wind blow-away) ONLY on the defending/countering side so attacker-side
+        //    duplicate chips destroyed by counter splash are never suppressed.
+        let mut guard_broken: Vec<(Side, u8)> = Vec::new();
+        let mut self_consumed_def: [Option<u8>; 2] = [None; 2];
+        let defender_side = other_side(actor_side);
+        for side in order {
+            let i = side as usize;
+            if let Some(def_chip) = ev.before.active_defense[i]
+                && ev.after.active_defense[i].is_none()
+            {
+                let consumed_by_job = (side == defender_side
+                    && (is_countered
+                        || matches!(
+                            impact,
+                            Some(Impact::Absorbed | Impact::Wind { blown: true })
+                        )
+                        || matches!(ev.action, Action::Navi { outcome: NaviOutcome::Absorbed, .. })))
+                    || matches!(ev.action, Action::Defense { side: ds, impact: imp, .. } if ds == side && imp != Impact::Countered);
+                if consumed_by_job {
+                    self_consumed_def[i] = Some(def_chip);
+                }
+                guard_broken.push((side, def_chip));
+            }
+        }
+
+        // 2. Collect every damaged chip across path slots (0..3) and R/L sockets on both sides.
+        let mut chip_damages: Vec<(Side, usize, u8, u16, u16)> = Vec::new();
+        for side in order {
+            let i = side as usize;
+            let mut seen_slots = [false; 12];
+            for j in 0..3 {
+                let slot = ev.before.paths[i][j];
+                if slot >= 12 || seen_slots[slot] {
+                    continue;
+                }
+                seen_slots[slot] = true;
+                let before_hp = ev.before.health.programs[i][j];
+                let after_hp = ev.after.health.programs[i][j];
+                let chip_id = decks[i][slot];
+                if chip_id != 0 && before_hp > after_hp {
+                    if self_consumed_def[i] == Some(chip_id) && after_hp == 0 {
+                        // Suppress only the single self-consumed defense slot (preserve any duplicate copy).
+                        self_consumed_def[i] = None;
+                        continue;
+                    }
+                    chip_damages.push((side, slot, chip_id, before_hp, after_hp));
+                }
+            }
+            let (before_sock, after_sock) = if side == Side::Left {
+                (ev.before.player_socket_hp, ev.after.player_socket_hp)
+            } else {
+                (ev.before.opponent_socket_hp, ev.after.opponent_socket_hp)
+            };
+            for (k, slot) in [exegp_compat::R, exegp_compat::L].into_iter().enumerate() {
+                if seen_slots[slot] {
+                    continue;
+                }
+                let before_hp = before_sock[k];
+                let after_hp = after_sock[k];
+                let chip_id = decks[i][slot];
+                if chip_id != 0 && before_hp > after_hp {
+                    if self_consumed_def[i] == Some(chip_id) && after_hp == 0 {
+                        self_consumed_def[i] = None;
+                        continue;
+                    }
+                    chip_damages.push((side, slot, chip_id, before_hp, after_hp));
+                }
+            }
+        }
+
+        // 3. Emit defender Navi damage card beat whenever a Navi took damage (authentic GBA flip to victim card).
+        for side in order {
+            let i = side as usize;
+            let before_hp = ev.before.health.navis[i];
+            let after_hp = ev.after.health.navis[i];
+            if before_hp > after_hp {
+                beats.push(ReportBeat::NaviDamage {
+                    side,
+                    navi_id: decks[i][0],
+                    before_hp,
+                    after_hp,
+                });
+            }
+        }
+
+        // 4. Emit Program Deck splash intro when a normal chip attack hits opponent's deck chips.
+        let has_splash_hp_dmg = !is_instant_delete && !chip_damages.is_empty();
+        if has_splash_hp_dmg
+            && !is_countered
+            && matches!(
+                ev.action,
+                Action::Program(..) | Action::SlotAttack { .. }
+            )
+            && !matches!(impact, Some(Impact::DefenseHit { .. }))
+        {
+            beats.push(ReportBeat::DeckSplashIntro {
+                attacker: actor_side,
+                slot: actor_slot,
+                chip_id: actor_chip,
+            });
+        }
+
+        // 5. Emit per-chip HP-drain + damage readout, followed by CRT static delete if HP reached 0.
+        for (side, slot, chip_id, before_hp, after_hp) in chip_damages {
+            if is_instant_delete && after_hp == 0 {
+                beats.push(ReportBeat::ChipDeleted {
+                    side,
+                    slot,
+                    chip_id,
+                });
+            } else {
+                beats.push(ReportBeat::ChipDamage {
+                    side,
+                    slot,
+                    chip_id,
+                    before_hp,
+                    after_hp,
+                });
+                if after_hp == 0 {
+                    beats.push(ReportBeat::ChipDeleted {
+                        side,
+                        slot,
+                        chip_id,
+                    });
+                }
+            }
+        }
+
+        // 6. Emit Guard Box shattered/removed beats (`Guardian` counter break, `Barrier` break, etc.).
+        for (side, chip_id) in guard_broken {
+            beats.push(ReportBeat::GuardBroken { side, chip_id });
+        }
+
+        beats
     }
 
     /// Build the exact `RenderScene` snapshot for the current 60Hz frame.
@@ -775,11 +1170,16 @@ impl GpSession {
             let pips = std::array::from_fn(|j| {
                 let slot = path[j];
                 let chip_id = deck[slot];
-                if chip_id == 0 || shown.spent[i][slot] || shown.health.programs[i][j] == 0 {
+                let cur = if self.chip_report_pending(side, slot) {
+                    self.current_event
+                        .map_or(shown.health.programs[i][j], |e| e.before.health.programs[i][j])
+                } else {
+                    shown.health.programs[i][j]
+                };
+                if chip_id == 0 || shown.spent[i][slot] || cur == 0 {
                     PipState::Spent
                 } else {
                     let chip_max = self.catalog.get(chip_id).map_or(100, |c| c.hp);
-                    let cur = shown.health.programs[i][j];
                     if u32::from(cur) * 4 <= u32::from(chip_max) {
                         PipState::Critical
                     } else if cur < chip_max {
@@ -903,10 +1303,12 @@ impl GpSession {
                 }
             }
 
+            let in_report = self.active_report_beat().is_some();
             // Determine persistent stage defense visual (Barrier/BubbleWrap, Invis, StoneBody, Summon).
             // During a counterattack (`Action::Defense` or `Countered`), keep Guardian visible & angry
-            // even after the counter consumes the defense slot on contact.
+            // even after the counter consumes the defense slot on contact (until report beats begin).
             let is_counter_firing = self.phase == RunPhase::PlayingStep
+                && !in_report
                 && match action {
                     Some(Action::Defense {
                         side: dside,
@@ -940,6 +1342,13 @@ impl GpSession {
             let defense_visual = visual_def_chip.and_then(|cid| {
                 classify_defense_visual(&self.catalog, cid, is_counter_firing)
             });
+            let defense_chip = shown.active_defense[i].or_else(|| {
+                if self.guard_break_pending(side) {
+                    self.current_event.and_then(|e| e.before.active_defense[i])
+                } else {
+                    None
+                }
+            });
 
             FighterView {
                 navi_id: ids[i],
@@ -952,7 +1361,7 @@ impl GpSession {
                 offset_x,
                 visible,
                 hit_flash,
-                defense_chip: shown.active_defense[i],
+                defense_chip,
                 defense_visual,
                 guard_fly_in: self.guard_fly_ticks[i],
                 paralyzed: shown.paralyzed[i],
@@ -1003,6 +1412,26 @@ impl GpSession {
 
         let text_reveal = if self.settled_seek || matches!(portrait, Portrait::None) {
             None
+        } else if let Some((beat, local)) = self.active_report_beat() {
+            let text_start = match beat {
+                ReportBeat::NaviDamage { .. } => NAVI_DRAIN_END,
+                ReportBeat::DeckSplashIntro { .. } => 4,
+                ReportBeat::ChipDamage { .. } => CHIP_DRAIN_END,
+                ReportBeat::ChipDeleted { .. } => 4,
+                ReportBeat::GuardBroken { .. } => {
+                    if local < GUARD_STATIC_TICK {
+                        2
+                    } else {
+                        GUARD_STATIC_TICK + 2
+                    }
+                }
+            };
+            if local < text_start {
+                Some(0)
+            } else {
+                // Snappy 1 char/frame GBA report readout so multi-chip messages complete cleanly with hold time.
+                Some((local - text_start) as usize + 1)
+            }
         } else {
             match self.phase {
                 RunPhase::Opening => None,
@@ -1182,6 +1611,9 @@ impl GpSession {
     }
 
     fn active_speedlines(&self, navi_ids: [u8; 2]) -> Option<SpeedlineBg> {
+        if self.active_report_beat().is_some() {
+            return None;
+        }
         match self.phase {
             RunPhase::Finished(Stop::KnockedOut(_)) if !self.settled_seek && self.phase_tick < 28 => {
                 Some(SpeedlineBg::Orange)
@@ -1258,6 +1690,9 @@ impl GpSession {
 
     fn active_stage_vfx(&self, navi_ids: [u8; 2]) -> Vec<StageVfx> {
         let mut out = Vec::new();
+        if self.active_report_beat().is_some() {
+            return out;
+        }
         match self.phase {
             RunPhase::Finished(Stop::KnockedOut(loser)) => {
                 if !self.settled_seek && self.phase_tick < 30 {
@@ -1743,6 +2178,9 @@ impl GpSession {
         let Some(ev) = self.current_event else {
             return (Portrait::MrProg, String::new());
         };
+        if let Some((beat, local)) = self.active_report_beat() {
+            return self.format_report_beat(beat, local, ids, shown);
+        }
         let dmg = |side: Side| {
             let foe = other_side(side) as usize;
             i32::from(ev.before.health.navis[foe]) - i32::from(ev.after.health.navis[foe])
@@ -1810,9 +2248,16 @@ impl GpSession {
         };
 
         // On successful Delete / Jealousy after contact, switch the card window to the
-        // DEFENDER's deleted chip with ROM CRT static (never overwrite the attacker's card).
+        // DEFENDER's deleted chip with ROM CRT static ONLY when deferred `ChipDeleted`
+        // report beats will not already display the deletion static cleanly right after.
+        let has_deferred_delete_beat = !self.settled_seek
+            && self
+                .report_beats
+                .iter()
+                .any(|b| matches!(b, ReportBeat::ChipDeleted { .. }));
+        let has_deferred_report = !self.settled_seek && !self.report_beats.is_empty();
         let deleted_target_card = |attacker: Side, impact: Impact| -> Option<Portrait> {
-            if pending {
+            if pending || has_deferred_delete_beat {
                 return None;
             }
             let foe = other_side(attacker);
@@ -1830,9 +2275,24 @@ impl GpSession {
                     })
                 }
                 Impact::Jealousy { destroyed: 1.. } => {
+                    let (before_sock, after_sock) = if foe == Side::Left {
+                        (ev.before.player_socket_hp, ev.after.player_socket_hp)
+                    } else {
+                        (ev.before.opponent_socket_hp, ev.after.opponent_socket_hp)
+                    };
                     let chip_id = [exegp_compat::R, exegp_compat::L]
                         .into_iter()
-                        .find_map(|s| foe_slots.get(s).copied().filter(|&id| id != 0))?;
+                        .enumerate()
+                        .find_map(|(k, s)| {
+                            (before_sock[k] > 0 && after_sock[k] == 0)
+                                .then(|| foe_slots.get(s).copied().filter(|&id| id != 0))
+                                .flatten()
+                        })
+                        .or_else(|| {
+                            [exegp_compat::R, exegp_compat::L]
+                                .into_iter()
+                                .find_map(|s| foe_slots.get(s).copied().filter(|&id| id != 0))
+                        })?;
                     let max_hp = self.catalog.get(chip_id).map_or(100, |c| c.hp);
                     Some(Portrait::Card {
                         side: foe,
@@ -1856,7 +2316,9 @@ impl GpSession {
                     (Lang::Native, Region::Japan) => format!("{nname}は\n{cname}をセットした！"),
                     (Lang::Native, Region::Us) => format!("{nname} used\n{cname}!"),
                 };
-                let line2 = if pending {
+                // When post-hit report beats will present Navi/Chip damage & Guard breaks cleanly,
+                // keep the attack window focused on the concise launch line (matching GBA).
+                let line2 = if pending || has_deferred_report {
                     String::new()
                 } else {
                     self.impact_text(impact, dmg(a.side))
@@ -1884,7 +2346,7 @@ impl GpSession {
                     Lang::ZhHans => format!("{nname} {slot:?}插入\n{cname}！"),
                     Lang::Native => format!("{nname} {slot:?} SLOT-IN\n{cname}!"),
                 };
-                let line2 = if pending {
+                let line2 = if pending || has_deferred_report {
                     String::new()
                 } else {
                     self.impact_text(impact, dmg(side))
@@ -1914,14 +2376,19 @@ impl GpSession {
                     Lang::ZhHans => format!("{cname} 触发！"),
                     Lang::Native => format!("{cname}!"),
                 };
-                let line2 = if pending {
+                let line2 = if pending || has_deferred_report {
                     String::new()
                 } else {
                     self.impact_text(impact, dmg(side))
                 };
+                let msg = if line2.is_empty() {
+                    line1
+                } else {
+                    format!("{line1}\n{line2}")
+                };
                 (
                     card_portrait(side, slot, chip, transition_fx(false)),
-                    format!("{line1}\n{line2}"),
+                    msg,
                 )
             }
             Action::Navi { side, outcome } => {
@@ -1930,7 +2397,7 @@ impl GpSession {
                     Lang::ZhHans => format!("{nname} 发动攻击！"),
                     Lang::Native => format!("{nname} ATTACK!"),
                 };
-                let line2 = if pending {
+                let line2 = if pending || has_deferred_report {
                     String::new()
                 } else {
                     match (self.lang, outcome) {
@@ -2001,6 +2468,225 @@ impl GpSession {
                 (Portrait::None, String::new())
             }
             Action::Decision(_) => (Portrait::MrProg, "第 10 回合胜负判定！".into()),
+        }
+    }
+
+    fn format_report_beat(
+        &self,
+        beat: ReportBeat,
+        local: u32,
+        navi_ids: [u8; 2],
+        shown: &saito_gp_battle::State,
+    ) -> (Portrait, String) {
+        match beat {
+            ReportBeat::NaviDamage {
+                side,
+                navi_id,
+                before_hp,
+                after_hp,
+            } => {
+                let max_hp = self.catalog.get(navi_id).map_or(500, |c| c.hp);
+                let hp = interpolate_hp(before_hp, after_hp, local, NAVI_DRAIN_START, NAVI_DRAIN_END);
+                let fx = if local < NAVI_DRAIN_START {
+                    CardFx::Dim(80 + (local * 44).min(175) as u8)
+                } else if local < NAVI_DRAIN_END {
+                    if ((local - NAVI_DRAIN_START) / 4).is_multiple_of(2) {
+                        CardFx::RedFlash
+                    } else {
+                        CardFx::Normal
+                    }
+                } else {
+                    CardFx::Normal
+                };
+                let dmg = before_hp.saturating_sub(after_hp);
+                let msg = if local < NAVI_DRAIN_END {
+                    String::new()
+                } else {
+                    let nname = self.colored_name(side, navi_id);
+                    match (self.lang, self.region) {
+                        (Lang::ZhHans, _) => format!("{nname} 受到了\n{dmg} 点伤害！！"),
+                        (Lang::Native, Region::Japan) => format!("{nname}は\n{dmg}のダメージ！！"),
+                        (Lang::Native, Region::Us) => format!("{nname} took\n{dmg} damage!!"),
+                    }
+                };
+                (
+                    Portrait::Card {
+                        side,
+                        chip_id: navi_id,
+                        hp,
+                        max_hp,
+                        fx,
+                    },
+                    msg,
+                )
+            }
+            ReportBeat::DeckSplashIntro {
+                attacker,
+                slot,
+                chip_id,
+            } => {
+                let i = attacker as usize;
+                let max_hp = self.catalog.get(chip_id).map_or(100, |c| c.hp);
+                let hp = if slot == 0 {
+                    self.displayed_hp[i]
+                } else if slot == exegp_compat::R {
+                    if attacker == Side::Left {
+                        shown.player_socket_hp[0]
+                    } else {
+                        shown.opponent_socket_hp[0]
+                    }
+                } else if slot == exegp_compat::L {
+                    if attacker == Side::Left {
+                        shown.player_socket_hp[1]
+                    } else {
+                        shown.opponent_socket_hp[1]
+                    }
+                } else if let Some(pos) = shown.paths[i].iter().position(|&s| s == slot) {
+                    shown.health.programs[i][pos]
+                } else {
+                    max_hp
+                };
+                let fx = if local < 4 {
+                    CardFx::Dim(90 + (local * 40).min(165) as u8)
+                } else {
+                    CardFx::Normal
+                };
+                let nname = self.colored_name(attacker, navi_ids[i]);
+                let cname = self.chip_name(chip_id);
+                let msg = match (self.lang, self.region) {
+                    (Lang::ZhHans, _) => format!("{nname} 的 {cname}\n攻击了程序卡组！"),
+                    (Lang::Native, Region::Japan) => {
+                        format!("{nname}の\n{cname}が\nプログラムデッキを攻撃！")
+                    }
+                    (Lang::Native, Region::Us) => format!("{nname}'s {cname}\nhits Program Deck!"),
+                };
+                (
+                    Portrait::Card {
+                        side: attacker,
+                        chip_id,
+                        hp,
+                        max_hp,
+                        fx,
+                    },
+                    msg,
+                )
+            }
+            ReportBeat::ChipDamage {
+                side,
+                chip_id,
+                before_hp,
+                after_hp,
+                ..
+            } => {
+                let max_hp = self.catalog.get(chip_id).map_or(100, |c| c.hp);
+                // Authentic GBA "掉血动画": card pulses crimson RedFlash 3 times while the 24-tick
+                // green Chip HP bar smoothly drains from before_hp down to after_hp (box stays blank!).
+                let hp = interpolate_hp(before_hp, after_hp, local, CHIP_DRAIN_START, CHIP_DRAIN_END - 2);
+                let fx = if local < CHIP_DRAIN_START {
+                    CardFx::Dim(72 + (local * 30).min(183) as u8)
+                } else if local < CHIP_DRAIN_END {
+                    if ((local - CHIP_DRAIN_START) / 4).is_multiple_of(2) {
+                        CardFx::RedFlash
+                    } else {
+                        CardFx::Normal
+                    }
+                } else {
+                    CardFx::Normal
+                };
+                let dmg = before_hp.saturating_sub(after_hp);
+                let msg = if local < CHIP_DRAIN_END {
+                    String::new()
+                } else {
+                    let owner = self.colored_name(side, navi_ids[side as usize]);
+                    let cname = self.chip_name(chip_id);
+                    match (self.lang, self.region) {
+                        (Lang::ZhHans, _) => {
+                            format!("{owner}的\n{cname}芯片\n受到了 {dmg} 点伤害！")
+                        }
+                        (Lang::Native, Region::Japan) => {
+                            format!("{owner}の\n{cname}チップは\n{dmg}のダメージ！")
+                        }
+                        (Lang::Native, Region::Us) => {
+                            format!("{owner}'s {cname}\ntook {dmg} damage!")
+                        }
+                    }
+                };
+                (
+                    Portrait::Card {
+                        side,
+                        chip_id,
+                        hp,
+                        max_hp,
+                        fx,
+                    },
+                    msg,
+                )
+            }
+            ReportBeat::ChipDeleted { side, chip_id, .. } => {
+                let max_hp = self.catalog.get(chip_id).map_or(100, |c| c.hp);
+                let cname = self.chip_name(chip_id);
+                let msg = match (self.lang, self.region) {
+                    (Lang::ZhHans, _) => format!("{cname}芯片\n从程序卡组中被删除！"),
+                    (Lang::Native, Region::Japan) => {
+                        format!("{cname}チップは\nプログラムデッキから デリート！")
+                    }
+                    (Lang::Native, Region::Us) => {
+                        format!("{cname} chip\ndeleted from\nProgram Deck!")
+                    }
+                };
+                (
+                    Portrait::Card {
+                        side,
+                        chip_id,
+                        hp: 0,
+                        max_hp,
+                        fx: CardFx::Static,
+                    },
+                    msg,
+                )
+            }
+            ReportBeat::GuardBroken { side, chip_id } => {
+                let max_hp = self.catalog.get(chip_id).map_or(100, |c| c.hp);
+                let owner = self.colored_name(side, navi_ids[side as usize]);
+                let cname = self.colored_name(side, chip_id);
+                if local < GUARD_STATIC_TICK {
+                    let msg = match (self.lang, self.region) {
+                        (Lang::ZhHans, _) => format!("{cname} 碎裂了！"),
+                        (Lang::Native, Region::Japan) => format!("{cname}はくだけちった！"),
+                        (Lang::Native, Region::Us) => format!("{cname} shattered!"),
+                    };
+                    (
+                        Portrait::Card {
+                            side,
+                            chip_id,
+                            hp: 0,
+                            max_hp,
+                            fx: CardFx::Normal,
+                        },
+                        msg,
+                    )
+                } else {
+                    let msg = match (self.lang, self.region) {
+                        (Lang::ZhHans, _) => format!("{owner}的防御槽\n战斗芯片已卸除！"),
+                        (Lang::Native, Region::Japan) => {
+                            format!("{owner}のガードボックス\nからバトルチップが はずれた！")
+                        }
+                        (Lang::Native, Region::Us) => {
+                            format!("{owner}'s Guard Box\nchip was removed!")
+                        }
+                    };
+                    (
+                        Portrait::Card {
+                            side,
+                            chip_id,
+                            hp: 0,
+                            max_hp,
+                            fx: CardFx::Static,
+                        },
+                        msg,
+                    )
+                }
+            }
         }
     }
 
