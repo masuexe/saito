@@ -598,4 +598,106 @@ mod tests {
         assert!(saw_speedlines, "expected ROM horizontal speedline BG2 takeover");
         assert!(saw_attack_vfx, "expected choreographed stage attack VFX");
     }
+
+    #[test]
+    #[ignore = "local GP ROM"]
+    fn per_chip_damage_drain_delete_and_guard_break_sequence() {
+        let rom = fs::read(env::var_os("SAITO_EXEGP_ROM").unwrap()).unwrap();
+        let catalog = Catalog::read(&rom).unwrap();
+        let mut assets = GpAssets::read(&rom).unwrap();
+        let mut font = PixelFont::new();
+
+        // Left: FlameMan(231) with low-HP chips (Invis3=137 hp=40, FstGauge=161 hp=120, Cannon=1 hp=60)
+        // Right: MegaMan(200) with Guardian(131) -> counters Cannon for 150 dmg + splash_all onto Left's deck!
+        let left = [(0, 231), (1, 137), (3, 1), (6, 161)]
+            .into_iter()
+            .fold(Deck::default(), |d, (s, id)| d.replacing(&catalog, s, id).unwrap());
+        let right = [(0, 200), (1, 131), (3, 131), (6, 131)]
+            .into_iter()
+            .fold(Deck::default(), |d, (s, id)| d.replacing(&catalog, s, id).unwrap());
+
+        let mut session =
+            GpSession::new(catalog, [left, right], 0xe2ea, 0, 0, false, Lang::ZhHans).unwrap();
+        let mut frame = Frame::new();
+
+        let mut saw_navi_dmg_card = false;
+        let mut saw_chip_drain_redflash = false;
+        let mut saw_chip_intermediate_hp = false;
+        let mut saw_chip_dmg_text = false;
+        let mut saw_chip_deleted_static = false;
+        let mut saw_guard_broken = false;
+        let mut saw_drain_sfx = false;
+
+        for _ in 0..4000 {
+            session.tick();
+            for cue in session.take_cues() {
+                if cue == AudioCue::Sfx(SFX_DAMAGE) {
+                    saw_drain_sfx = true;
+                }
+            }
+            let sc = session.scene(&mut assets);
+            render_scene(&mut assets, &mut font, &sc, &mut frame);
+            if let Portrait::Card {
+                side,
+                chip_id,
+                hp,
+                max_hp,
+                fx,
+            } = sc.portrait
+            {
+                if side == Side::Left && chip_id == 231 && sc.message.contains("受到了") {
+                    saw_navi_dmg_card = true;
+                }
+                if side == Side::Left && matches!(chip_id, 1 | 137 | 161) {
+                    if fx == CardFx::RedFlash && sc.message.is_empty() {
+                        saw_chip_drain_redflash = true;
+                    }
+                    if sc.message.is_empty() && hp > 0 && hp < max_hp {
+                        saw_chip_intermediate_hp = true;
+                    }
+                    if fx == CardFx::Normal && sc.message.contains("芯片") && sc.message.contains("伤害") {
+                        saw_chip_dmg_text = true;
+                    }
+                    if fx == CardFx::Static && hp == 0 && sc.message.contains("程序卡组中被删除") {
+                        saw_chip_deleted_static = true;
+                    }
+                }
+                if side == Side::Right && chip_id == 131 && fx == CardFx::Static && sc.message.contains("防御槽") {
+                    saw_guard_broken = true;
+                }
+            }
+            if saw_navi_dmg_card
+                && saw_chip_drain_redflash
+                && saw_chip_intermediate_hp
+                && saw_chip_dmg_text
+                && saw_chip_deleted_static
+                && saw_guard_broken
+                && saw_drain_sfx
+            {
+                break;
+            }
+        }
+
+        assert!(saw_navi_dmg_card, "expected defender Navi damage card readout");
+        assert!(saw_chip_drain_redflash, "expected crimson RedFlash during chip HP-drain animation");
+        assert!(saw_chip_intermediate_hp, "expected smoothly interpolating intermediate chip HP bar ticks");
+        assert!(saw_chip_dmg_text, "expected per-chip damage amount readout");
+        assert!(saw_chip_deleted_static, "expected CRT static deletion card when chip HP reaches 0");
+        assert!(saw_guard_broken, "expected Guard Box shatter/removal static beat for Guardian");
+        assert!(saw_drain_sfx, "expected SFX_DAMAGE cue during chip HP drain");
+
+        // Regression (Astra P1): resuming after seek_to_step on a multi-chip damage event
+        // must advance promptly within ~35 frames (never stall for hundreds of invisible report frames).
+        let target_step = session.step_index();
+        session.seek_to_step(target_step).unwrap();
+        let mut ticks_to_advance = 0u32;
+        while session.step_index() == target_step && ticks_to_advance < 120 {
+            session.tick();
+            ticks_to_advance += 1;
+        }
+        assert!(
+            ticks_to_advance <= 40,
+            "expected prompt advance after seek_to_step resume, took {ticks_to_advance} ticks"
+        );
+    }
 }

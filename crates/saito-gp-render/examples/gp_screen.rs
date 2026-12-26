@@ -336,7 +336,11 @@ fn dump_samples(rom: &[u8], out_dir: &Path, bg_id: u8) {
         Lang::ZhHans,
     )
     .unwrap();
-    for _ in 0..3000 {
+    let mut got_chip_drain = false;
+    let mut got_chip_dmg_text = false;
+    let mut got_chip_del_static = false;
+    let mut got_guard_broken = false;
+    for _ in 0..4000 {
         gl_session.tick();
         let sc = gl_session.scene(&mut assets);
         if !got_guardian
@@ -361,13 +365,73 @@ fn dump_samples(rom: &[u8], out_dir: &Path, bg_id: u8) {
             save("10_yoyo_blade.png", &frame);
             got_yoyo = true;
         }
-        if got_guardian && got_yoyo {
+        if let saito_gp_render::Portrait::Card {
+            side,
+            chip_id,
+            hp,
+            max_hp,
+            fx,
+        } = sc.portrait
+        {
+            if !got_chip_drain
+                && side == Side::Left
+                && chip_id != 231
+                && fx == saito_gp_render::CardFx::RedFlash
+                && sc.message.is_empty()
+                && hp > 0
+                && hp < max_hp
+            {
+                render_scene(&mut assets, &mut font, &sc, &mut frame);
+                save("13_chip_drain_redflash.png", &frame);
+                got_chip_drain = true;
+            }
+            if !got_chip_dmg_text
+                && side == Side::Left
+                && chip_id != 231
+                && fx == saito_gp_render::CardFx::Normal
+                && sc.message.contains("芯片")
+                && sc.message.contains("伤害")
+                && sc.text_reveal.is_none_or(|n| n >= 18)
+            {
+                render_scene(&mut assets, &mut font, &sc, &mut frame);
+                save("14_chip_damage_text.png", &frame);
+                got_chip_dmg_text = true;
+            }
+            if !got_chip_del_static
+                && side == Side::Left
+                && fx == saito_gp_render::CardFx::Static
+                && sc.message.contains("程序卡组中被删除")
+                && sc.text_reveal.is_none_or(|n| n >= 16)
+            {
+                render_scene(&mut assets, &mut font, &sc, &mut frame);
+                save("15_chip_deleted_static.png", &frame);
+                got_chip_del_static = true;
+            }
+            if !got_guard_broken
+                && side == Side::Right
+                && chip_id == 131
+                && fx == saito_gp_render::CardFx::Static
+                && sc.message.contains("防御槽")
+                && sc.text_reveal.is_none_or(|n| n >= 20)
+            {
+                render_scene(&mut assets, &mut font, &sc, &mut frame);
+                save("16_guard_broken_static.png", &frame);
+                got_guard_broken = true;
+            }
+        }
+        if got_guardian
+            && got_yoyo
+            && got_chip_drain
+            && got_chip_dmg_text
+            && got_chip_del_static
+            && got_guard_broken
+        {
             break;
         }
     }
 
     println!(
-        "Wrote Phase 4 verification PNG frames to {} (bubble={got_bubble} guardian={got_guardian} meteors={got_meteors} yoyo={got_yoyo} reticle={got_reticle} sword={got_sword})",
+        "Wrote Phase 4 + chip-damage PNG frames to {} (bubble={got_bubble} guardian={got_guardian} meteors={got_meteors} yoyo={got_yoyo} reticle={got_reticle} sword={got_sword} drain={got_chip_drain} dmg_txt={got_chip_dmg_text} del={got_chip_del_static} guard_brk={got_guard_broken})",
         out_dir.display()
     );
 }
