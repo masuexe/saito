@@ -820,4 +820,96 @@ mod tests {
             );
         }
     }
+
+    #[test]
+    #[ignore = "local GP ROM"]
+    fn deleted_chips_never_resurrect_on_next_turn_program_deck() {
+        let rom = fs::read(env::var_os("SAITO_EXEGP_ROM").unwrap()).unwrap();
+        let catalog = Catalog::read(&rom).unwrap();
+        let mut assets = GpAssets::read(&rom).unwrap();
+
+        // Populate all 9 tree slots with low-HP chips (Cannon id=1, 30 HP) on P2 vs high-AP
+        // deck-splash attacks (Yo-Yo3 id=56 / Meteors id=60) on P1, with a high-HP Navi on P2
+        // (FlameMan id=231, 600 HP) so the battle spans multiple turns after chips are deleted.
+        let left = [
+            (0, 200),
+            (1, 56),
+            (2, 56),
+            (3, 56),
+            (4, 56),
+            (5, 56),
+            (6, 56),
+            (7, 56),
+            (8, 56),
+            (9, 56),
+        ]
+        .into_iter()
+        .fold(Deck::default(), |d, (s, id)| d.replacing(&catalog, s, id).unwrap());
+        let right = [
+            (0, 231),
+            (1, 1),
+            (2, 1),
+            (3, 1),
+            (4, 1),
+            (5, 1),
+            (6, 1),
+            (7, 1),
+            (8, 1),
+            (9, 1),
+        ]
+        .into_iter()
+        .fold(Deck::default(), |d, (s, id)| d.replacing(&catalog, s, id).unwrap());
+
+        let mut session =
+            GpSession::new(catalog, [left, right], 0xe2ea, 0, 0, true, Lang::ZhHans).unwrap();
+
+        let mut ever_deleted = [[false; 12]; 2];
+        let mut verified_next_turn_off_path_x = false;
+
+        for _ in 0..16000 {
+            session.tick();
+            let st = session.battle().state();
+            for side in 0..2 {
+                for slot in 1..12usize {
+                    if st.destroyed[side][slot] {
+                        ever_deleted[side][slot] = true;
+                    } else {
+                        assert!(
+                            !ever_deleted[side][slot],
+                            "deleted chip at side={side} slot={slot} resurrected in battle state"
+                        );
+                    }
+                }
+            }
+            let sc = session.scene(&mut assets);
+            if let Some(deck) = &sc.deck_selection
+                && sc.turn >= 2
+                && deck.lit_steps >= 1
+            {
+                for side in 0..2 {
+                    for slot in 1..12usize {
+                        if ever_deleted[side][slot] && deck.slots[side][slot] != 0 {
+                            assert!(
+                                deck.spent[side][slot],
+                                "deleted chip at side={side} slot={slot} resurrected on Turn {} PROGRAM DECK (path={:?})",
+                                sc.turn,
+                                deck.paths[side]
+                            );
+                            if !deck.paths[side].contains(&slot) {
+                                verified_next_turn_off_path_x = true;
+                            }
+                        }
+                    }
+                }
+            }
+            if verified_next_turn_off_path_x || session.finished().is_some() {
+                break;
+            }
+        }
+
+        assert!(
+            verified_next_turn_off_path_x,
+            "expected at least one chip deleted on an earlier turn to stay X off-path on a later turn's PROGRAM DECK"
+        );
+    }
 }

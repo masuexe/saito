@@ -1583,21 +1583,11 @@ impl GpSession {
         let decks = self.battle.decks();
         let slots = [*decks[0].slots(), *decks[1].slots()];
         let mut spent = shown.spent;
-        // Reflect zero-HP sockets (e.g. destroyed by Jealousy without spending SP) and broken path slots.
+        // Mark every permanently deleted chip slot (`HP == 0`) as destroyed (`X`), including
+        // off-path chips deleted in earlier turns after `Action::Restore` clears SP `spent`.
         for side_idx in 0..2 {
-            let sock_hp = if side_idx == 0 {
-                shown.player_socket_hp
-            } else {
-                shown.opponent_socket_hp
-            };
-            if slots[side_idx][exegp_compat::R] != 0 && sock_hp[0] == 0 {
-                spent[side_idx][exegp_compat::R] = true;
-            }
-            if slots[side_idx][exegp_compat::L] != 0 && sock_hp[1] == 0 {
-                spent[side_idx][exegp_compat::L] = true;
-            }
-            for (j, &slot) in shown.paths[side_idx].iter().enumerate() {
-                if slots[side_idx][slot] != 0 && shown.health.programs[side_idx][j] == 0 {
+            for slot in 1..12usize {
+                if shown.destroyed[side_idx][slot] {
                     spent[side_idx][slot] = true;
                 }
             }

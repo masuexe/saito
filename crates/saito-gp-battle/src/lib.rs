@@ -44,6 +44,8 @@ pub struct State {
     pub player_socket_hp: [u16; 2],
     /// Opponent R and L HP, including registered sockets awaiting removal.
     pub opponent_socket_hp: [u16; 2],
+    /// Populated chip slots (`1..=11`) whose HP has dropped to 0 (permanently deleted).
+    pub destroyed: [[bool; 12]; 2],
     pub turn: u32,
     pub paths: [[usize; 3]; 2],
     /// Physical slots whose SP has been consumed, including the Navi (0).
@@ -127,6 +129,12 @@ impl Battle {
         let programs = [Side::Left, Side::Right].map(|side| {
             self.paths()[side as usize].map(|slot| self.turn.chip_hp(side, slot).unwrap())
         });
+        let destroyed = [Side::Left, Side::Right].map(|side| {
+            let slots = self.decks[side as usize].slots();
+            std::array::from_fn(|slot| {
+                slot != 0 && slots[slot] != 0 && self.turn.chip_hp(side, slot).unwrap_or(0) == 0
+            })
+        });
         State {
             turn: self.turn.number(),
             gauges: self.gauges,
@@ -137,6 +145,7 @@ impl Battle {
                 .map(|slot| self.turn.chip_hp(Side::Left, slot as usize).unwrap()),
             opponent_socket_hp: [Socket::R, Socket::L]
                 .map(|slot| self.turn.chip_hp(Side::Right, slot as usize).unwrap()),
+            destroyed,
             paths: self.paths(),
             spent: self.spent,
             health: Health {
