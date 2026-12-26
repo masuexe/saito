@@ -709,6 +709,8 @@ pub struct Settings {
     pub screen_orientation: ScreenOrientation,
     /// Pure keyboard mode on the custom screen: disables mouse/touch chip selection.
     pub keyboard_only_custom: bool,
+    /// Show the on-screen B+Back button in supported games. Physical bindings stay active.
+    pub show_back_special: bool,
     /// Use the back-special shortcut as native Y for Star MegaMan.
     pub oss_shield_shortcut: bool,
     /// When to show the live battle input display & command-input history (`S-236`).
@@ -956,6 +958,7 @@ impl Default for Settings {
             hide_landscape_status_bar: false,
             screen_orientation: ScreenOrientation::default(),
             keyboard_only_custom: false,
+            show_back_special: true,
             oss_shield_shortcut: false,
             input_display: InputDisplayPref::Off,
             reduce_motion: None,
@@ -1552,6 +1555,7 @@ mod tests {
             full_screen: true,
             hide_landscape_status_bar: true,
             keyboard_only_custom: true,
+            show_back_special: false,
             oss_shield_shortcut: true,
             input_display: InputDisplayPref::Gamepad,
             input_delay: 2,
@@ -1575,6 +1579,7 @@ mod tests {
         assert!(other.landscape_touch_pad, "default landscape touch pad on");
         assert!(!other.hide_landscape_status_bar, "default landscape status bar visible");
         assert!(!other.keyboard_only_custom, "default mouse custom selection enabled");
+        assert!(other.show_back_special, "older settings keep the B+Back button visible");
         assert_eq!(other.input_display, InputDisplayPref::Off, "default battle input display off");
         assert!(!other.hide_aura_number, "default LifeAura number visible");
         assert!(!other.sync_dark_buster_arm, "default EXE5 dark buster arm sync off");

@@ -413,6 +413,12 @@ msgstr "十字キー"
 msgid "Reset"
 msgstr "リセット"
 
+msgid "Show B+← button"
+msgstr "B+← ボタンを表示"
+
+msgid "Hide the battle button without changing keyboard or gamepad shortcuts."
+msgstr "オフにしても、キーボードとゲームパッドのショートカットは使えます。"
+
 msgid "EXEOSS shield shortcut"
 msgstr "EXEOSS シールド操作"
 

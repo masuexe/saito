@@ -123,7 +123,7 @@ fn group_of(id: &str) -> Option<i32> {
         "set.ui-theme" | "set.ui-theme-import" | "set.ui-color" | "set.animated-backdrop" | "set.animated-backdrop-in-battle" | "set.motion" | "set.picture" | "set.fullscreen" | "set.orientation" | "set.status-bar" | "set.performance-mode" | "set.reduce-flashes" | "set.text" | "set.hud" | "set.smooth" | "set.fill" | "set.hd-chip-art" => 2,
         "set.opponent-hp-position" | "set.opponent-name-display" | "set.tournament-intro-color" | "set.exe3-hud-style" | "set.hide-aura-number" | "set.sync-dark-buster-arm" | "set.classic-deletion-firework" | "set.same-opponent-colors" | "set.left-align-chip-names" => 3,
         "set.music" | "set.music-mute" | "set.effects" | "set.effects-mute" | "set.music-library" | "set.favorite-bgm" | "set.menu-bgm" | "set.exe4-cut-in-sfx" | "set.exe45-navi-bgm" | "set.exe5ds-music" | "set.exe5ds-voices" | "set.oss-voices" | "set.mic-shout" | "set.mic-sensitivity" | "set.mic-test" | "set.quick-shout-tier" => 4,
-        "set.key" | "set.button" | "set.reset" | "set.keyboard-only" | "set.oss-shield-shortcut" | "set.input-display" | "set.modern-mode" | "set.modern-preset" | "set.landscape-pad" | "set.touch-layout" => 5,
+        "set.key" | "set.button" | "set.reset" | "set.keyboard-only" | "set.show-back-special" | "set.oss-shield-shortcut" | "set.input-display" | "set.modern-mode" | "set.modern-preset" | "set.landscape-pad" | "set.touch-layout" => 5,
         "set.delay" | "set.server" | "set.auto-upload" => 6,
         "set.collection" | "set.exe45-rom" | "set.exe45-rom-clear" | "set.exegp-rom" | "set.exegp-rom-clear" | "set.exen1b-rom" | "set.exen1b-rom-clear" | "set.exetm-rom" | "set.exetm-rom-clear" | "set.exews-rom" | "set.exews-rom-clear" | "set.oss-rom" | "set.oss-rom-clear" | "set.hd-chip-art-import" | "set.exe5ds-rom" | "set.exe5ds-rom-clear" | "set.nearby" | "set.nearby.send" | "set.folder" | "set.folder-move" | "set.install-folder" | "set.install-move" | "set.abd-format" | "set.abd-export" => 7,
         "set.about" => 8,
@@ -1154,6 +1154,7 @@ pub fn show_values(shell: &Shell, binding: &Binding) {
     ui_shell.set_folder_merge_codes(s.folder_merge_codes);
     view.set_can_update(saito_updater::supported());
     view.set_keyboard_only_custom(s.keyboard_only_custom);
+    view.set_show_back_special(s.show_back_special);
     view.set_oss_shield_shortcut(s.oss_shield_shortcut);
     view.set_input_display(s.input_display.as_index() as i32);
     view.set_modern_enabled(s.modern_enabled);
@@ -1783,6 +1784,12 @@ impl Settings {
         if !shell.settings.effects_muted {
             shell.sound.play(Cue::Pick);
         }
+        self.show(shell);
+    }
+
+    fn set_show_back_special(&mut self, shell: &mut Shell, show: bool) {
+        shell.settings.show_back_special = show;
+        shell.save_settings();
         self.show(shell);
     }
 
@@ -2721,6 +2728,7 @@ impl Screen for Settings {
             }
             "set.key" | "set.button" => self.binding.ask(shell, index, id == "set.button"),
             "set.reset" => self.ask_reset_controls(shell),
+            "set.show-back-special" => self.set_show_back_special(shell, !shell.settings.show_back_special),
             "set.oss-shield-shortcut" => {
                 shell.settings.oss_shield_shortcut = !shell.settings.oss_shield_shortcut;
                 shell.save_settings();
@@ -2907,6 +2915,7 @@ impl Screen for Settings {
                 shell.save_settings();
                 self.show(shell);
             }
+            "set.show-back-special" => self.set_show_back_special(shell, by > 0),
             "set.oss-shield-shortcut" => {
                 shell.settings.oss_shield_shortcut = by > 0;
                 shell.save_settings();
@@ -3053,6 +3062,7 @@ impl Screen for Settings {
             "set.mic-shout" => self.set_mic_shout_enabled(shell, choice == 1),
             "set.mic-sensitivity" => self.set_mic_sensitivity_pct(shell, choice),
             "set.quick-shout-tier" => self.set_quick_shout_tier(shell, (choice + 1).clamp(1, 3) as u8),
+            "set.show-back-special" => self.set_show_back_special(shell, choice == 1),
             "set.oss-shield-shortcut" => {
                 shell.settings.oss_shield_shortcut = choice == 1;
                 shell.save_settings();
@@ -4045,6 +4055,7 @@ mod tests {
         assert_eq!(group_of("set.ui-color"), Some(2));
         assert_eq!(group_of("set.tournament-intro-color"), Some(3));
         assert_eq!(group_of("set.music"), Some(4));
+        assert_eq!(group_of("set.show-back-special"), Some(5));
         assert_eq!(group_of("set.modern-mode"), Some(5));
         assert_eq!(group_of("set.delay"), Some(6));
         assert_eq!(group_of("set.collection"), Some(7));
