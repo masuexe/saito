@@ -1060,4 +1060,50 @@ mod tests {
             "FlameMan (231) must animate between script 0 tokens 0 and 17 while idle, got {fm_tokens:?}"
         );
     }
+
+    #[test]
+    #[ignore = "local GP ROM"]
+    fn hurt_navi_returns_to_idle_after_script3_completes() {
+        let rom = fs::read(env::var_os("SAITO_EXEGP_ROM").unwrap()).unwrap();
+        let catalog = Catalog::read(&rom).unwrap();
+        let mut assets = GpAssets::read(&rom).unwrap();
+
+        // FireMan (209): script 0 idle tokens are 0..=5; script 3 hurt ends on token 10 (39t).
+        // Hit FireMan with Cannon (1) + Yo-Yo3 (56) so a long multi-beat damage report follows contact.
+        let left = [(0, 209), (1, 1), (3, 1), (6, 1)]
+            .into_iter()
+            .fold(Deck::default(), |d, (s, id)| d.replacing(&catalog, s, id).unwrap());
+        let right = [(0, 200), (1, 56), (3, 56), (6, 56)]
+            .into_iter()
+            .fold(Deck::default(), |d, (s, id)| d.replacing(&catalog, s, id).unwrap());
+        let mut session =
+            GpSession::new(catalog, [left, right], 0xe2ea, 0, 0, true, Lang::ZhHans).unwrap();
+
+        let mut saw_hurt_pose = false;
+        let mut saw_return_to_idle_same_step = false;
+        let mut hurt_step = None;
+
+        for _ in 0..5000 {
+            session.tick();
+            let sc = session.scene(&mut assets);
+            let tok = sc.fighters[0].pose_token;
+            let step = session.step_index();
+            if tok == 23 || tok == 24 || tok == 25 {
+                saw_hurt_pose = true;
+                hurt_step = Some(step);
+            } else if saw_hurt_pose && hurt_step == Some(step) && tok <= 5 {
+                saw_return_to_idle_same_step = true;
+                break;
+            }
+            if session.finished().is_some() {
+                break;
+            }
+        }
+
+        assert!(saw_hurt_pose, "expected FireMan to enter script 3 hurt recoil on hit");
+        assert!(
+            saw_return_to_idle_same_step,
+            "expected FireMan to return to script 0 idle (0..=5) during the same step once script 3 finishes"
+        );
+    }
 }

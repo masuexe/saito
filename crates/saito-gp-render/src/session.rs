@@ -3477,25 +3477,32 @@ fn compute_pose(
         );
     }
 
-    // Hurt recoil on defender after contact (re-triggers on every strike of a multi-hit burst!).
+    // Hurt recoil on defender after contact (re-triggers on every strike of a multi-hit burst!),
+    // returning cleanly to idle (`script 0`, or `script 7` if paralyzed) once `script 3` finishes.
     if took_damage && phase_tick >= contact_tick {
         let elapsed = phase_tick - contact_tick;
         let strike_idx = (elapsed / MULTI_HIT_STRIDE).min(hit_count.saturating_sub(1));
         let dt = elapsed - strike_idx * MULTI_HIT_STRIDE;
-        let tok = sample_script(3, dt);
-        let dir = if side == Side::Left { -1 } else { 1 };
-        let shake = if dt < 10 {
-            dir * (if (dt / 2).is_multiple_of(2) { 4 } else { 1 })
-        } else {
-            0
-        };
-        return (tok, shake, false);
+        let hurt_dur = script_len(3, 16);
+        if dt < hurt_dur {
+            let tok = sample_script(3, dt);
+            let dir = if side == Side::Left { -1 } else { 1 };
+            let shake = if dt < 10 {
+                dir * (if (dt / 2).is_multiple_of(2) { 4 } else { 1 })
+            } else {
+                0
+            };
+            return (tok, shake, false);
+        }
     }
 
-    // Defender brace/guard pose when blocking an incoming strike.
+    // Defender brace/guard pose when blocking an incoming strike, returning to idle once `script 4` finishes.
     if is_guard_on(action, side) && phase_tick >= contact_tick.saturating_sub(2) {
         let dt = phase_tick.saturating_sub(contact_tick.saturating_sub(2));
-        return (sample_script(4, dt), 0, false);
+        let guard_dur = script_len(4, 16);
+        if dt < guard_dur {
+            return (sample_script(4, dt), 0, false);
+        }
     }
 
     // Actor attack choreography driven directly by ROM `0x081CCD04` (`15` actions) & `0x0829E42C` (`49` Navis).
