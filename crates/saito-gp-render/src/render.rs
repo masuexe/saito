@@ -2364,6 +2364,140 @@ const DECK_LEFT_SLOTS: [(i32, i32); 12] = [
     (24, 56),  // 11: L socket
 ];
 
+/// Map a valid Program Deck route segment `(from_slot, to_slot)` on the Left panel to its
+/// exact `0x16C` connector tile `(col, row, going_down)` in `DECK_LEFT_MAP`.
+fn deck_wire_tile(from_slot: usize, to_slot: usize) -> Option<(usize, usize, bool)> {
+    match (from_slot, to_slot) {
+        (0, 1) => Some((4, 4, false)),
+        (0, 2) => Some((4, 5, true)),
+        (1, 3) => Some((7, 3, false)),
+        (1, 4) => Some((7, 4, true)),
+        (2, 4) => Some((7, 5, false)),
+        (2, 5) => Some((7, 6, true)),
+        (3, 6) => Some((10, 2, false)),
+        (3, 7) => Some((10, 3, true)),
+        (4, 7) => Some((10, 4, false)),
+        (4, 8) => Some((10, 5, true)),
+        (5, 8) => Some((10, 6, false)),
+        (5, 9) => Some((10, 7, true)),
+        _ => None,
+    }
+}
+
+/// Draw the animated GBA cyan-blue & golden-yellow energy pulse along the exact 2px-wide
+/// `0x16C` circuit wire connecting `from_slot -> to_slot` (mirrored for `is_right`).
+#[allow(clippy::too_many_arguments)]
+fn draw_deck_route_wire(
+    frame: &mut Frame,
+    from_slot: usize,
+    to_slot: usize,
+    is_right: bool,
+    offset_x: i32,
+    top_y: i32,
+    clip_min: i32,
+    clip_max: i32,
+    tick: u64,
+) {
+    let Some((col, row, going_down)) = deck_wire_tile(from_slot, to_slot) else {
+        return;
+    };
+    const WIRE_GRAD: [Rgba; 8] = [
+        [32, 128, 248, 255],  // cobalt blue
+        [88, 196, 255, 255],  // bright cyan
+        [224, 252, 255, 255], // white-cyan core
+        [255, 248, 136, 255], // luminous gold
+        [255, 200, 32, 255],  // golden yellow
+        [255, 248, 176, 255], // pale gold
+        [104, 212, 255, 255], // sky cyan
+        [48, 148, 248, 255],  // deep blue
+    ];
+    let phase = ((tick / 2) as usize) & 7;
+    let tile_x = if is_right {
+        120 + (13 - col) as i32 * 8
+    } else {
+        8 + col as i32 * 8
+    } + offset_x;
+    let tile_y = top_y + row as i32 * 8;
+
+    // Helper: paint one local `(lx, ly)` pixel of the `0x16C` wire (`lx = 0..8` from source toward target;
+    // `ly` is relative to `tile_y`, with `-1` / `8` covering the 1px entry edge shared with the partner tile).
+    let mut plot = |lx: i32, ly: i32, dist: usize| {
+        let fx = tile_x + if is_right { 7 - lx } else { lx };
+        let fy = tile_y + ly;
+        if fx >= clip_min && fx < clip_max && (0..152).contains(&fy) {
+            let col = WIRE_GRAD[(dist + 8 - phase) & 7];
+            frame.put_pixel(fx, fy, col);
+        }
+    };
+
+    if !going_down {
+        // `vflip = false` tile `0x16C`:
+        // entry horizontal stub at `x=0..=4, y=7..=8`, vertical stem `x=3..=4, y=3..=7`, exit `x=3..=7, y=3..=4`.
+        for lx in 0..=4 {
+            plot(lx, 7, lx as usize);
+            plot(lx, 8, lx as usize);
+        }
+        for ly in 3..=6 {
+            let d = 3 + (7 - ly) as usize;
+            plot(3, ly, d);
+            plot(4, ly, d);
+        }
+        for lx in 5..=7 {
+            let d = 7 + (lx - 4) as usize;
+            plot(lx, 3, d);
+            plot(lx, 4, d);
+        }
+    } else {
+        // `vflip = true` tile `0x16C`:
+        // entry horizontal stub at `x=0..=4, y=-1..=0`, vertical stem `x=3..=4, y=0..=4`, exit `x=3..=7, y=3..=4`.
+        for lx in 0..=4 {
+            plot(lx, -1, lx as usize);
+            plot(lx, 0, lx as usize);
+        }
+        for ly in 1..=4 {
+            let d = 3 + ly as usize;
+            plot(3, ly, d);
+            plot(4, ly, d);
+        }
+        for lx in 5..=7 {
+            let d = 7 + (lx - 4) as usize;
+            plot(lx, 3, d);
+            plot(lx, 4, d);
+        }
+    }
+}
+
+/// Draw the authentic GBA dark-olive `X` cross inside an empty or destroyed Program Deck socket.
+fn draw_deck_x_slot(frame: &mut Frame, sx: i32, sy: i32, clip_min: i32, clip_max: i32) {
+    let bg: Rgba = [116, 114, 48, 255];
+    let border: Rgba = [24, 24, 20, 255];
+    let cross: Rgba = [20, 20, 16, 255];
+    for y in 0..16i32 {
+        let fy = sy + y;
+        if !(0..152).contains(&fy) {
+            continue;
+        }
+        for x in 0..16i32 {
+            let fx = sx + x;
+            if fx < clip_min || fx >= clip_max {
+                continue;
+            }
+            let col = if x == 0 || x == 15 || y == 0 || y == 15 {
+                border
+            } else if (x - y).abs() <= 1 || (x + y - 15).abs() <= 1 {
+                if (2..=13).contains(&x) && (2..=13).contains(&y) {
+                    cross
+                } else {
+                    bg
+                }
+            } else {
+                bg
+            };
+            frame.put_pixel(fx, fy, col);
+        }
+    }
+}
+
 fn draw_program_deck(
     assets: &mut GpAssets,
     deck: &DeckSelectionView,
@@ -2440,33 +2574,48 @@ fn draw_program_deck(
             }
         }
 
-        // 3. Draw all 12 `16x16` chip/Navi icons + golden route selection glow!
+        // 2b. Illuminate active route circuit wires (`0 -> path[0] -> path[1] -> path[2]`) with
+        //     flowing cyan-blue & golden-yellow GBA energy streaks (zero blinking!).
         let path = deck.paths[i];
+        let route_chain = [0usize, path[0], path[1], path[2]];
+        for step in 0..deck.lit_steps.min(3) {
+            draw_deck_route_wire(
+                frame,
+                route_chain[step],
+                route_chain[step + 1],
+                is_right,
+                offset_x,
+                top_y,
+                clip_min,
+                clip_max,
+                tick,
+            );
+        }
+
+        // 3. Draw all 12 `16x16` chip/Navi icons with authentic GBA lighting:
+        //    - Empty/destroyed sockets show the bold black `X` cross.
+        //    - Unselected populated sockets stay muted dark-olive.
+        //    - Selected route sockets (Navi `0` once open + `path[0..lit_steps]`) light up steadily without flashing.
         let slot_screen_pos = |slot: usize| -> (i32, i32) {
             let (lx, ly) = DECK_LEFT_SLOTS[slot];
             let sx = if is_right { 240 - lx - 16 } else { lx } + offset_x;
             (sx, top_y + ly)
         };
+        let navi_lit = deck.lit_steps > 0 || deck.active_step.is_some();
 
         for slot in 0..12usize {
             let (sx, sy) = slot_screen_pos(slot);
             let chip_id = deck.slots[i][slot];
             let is_spent = deck.spent[i][slot];
             let route_pos = path.iter().position(|&s| s == slot);
-            let is_selected = route_pos.is_some_and(|p| p < deck.lit_steps);
-            let is_active = route_pos.is_some() && route_pos == deck.active_step;
+            let is_selected = (slot == 0 && navi_lit) || route_pos.is_some_and(|p| p < deck.lit_steps);
 
-            // Draw recessed dark socket interior.
-            let x0 = sx.max(clip_min);
-            let x1 = (sx + 16).min(clip_max);
-            if x1 > x0 {
-                frame.fill_rect(x0, sy, x1 - x0, 16, [28, 34, 44, 255]);
+            if chip_id == 0 || (slot != 0 && is_spent) {
+                draw_deck_x_slot(frame, sx, sy, clip_min, clip_max);
+                continue;
             }
 
-            if chip_id != 0
-                && let Some(icon) = assets.chip_icon(chip_id)
-            {
-                let pulse_bright = is_active && (tick / 3).is_multiple_of(2);
+            if let Some(icon) = assets.chip_icon(chip_id) {
                 for y in 0..16 {
                     let fy = sy + y as i32;
                     if !(0..152i32).contains(&fy) {
@@ -2482,52 +2631,27 @@ fn draw_program_deck(
                         if a == 0 {
                             continue;
                         }
-                        let col = if pulse_bright {
+                        let col = if is_selected {
+                            // Steady bright illuminated pastel glow (no flashing, no yellow border).
                             [
-                                icon.rgba[si].saturating_add(140),
-                                icon.rgba[si + 1].saturating_add(130),
-                                icon.rgba[si + 2].saturating_add(55),
-                                a,
-                            ]
-                        } else if is_selected {
-                            [
-                                icon.rgba[si].saturating_add(48),
+                                icon.rgba[si].saturating_add(44),
                                 icon.rgba[si + 1].saturating_add(44),
-                                icon.rgba[si + 2].saturating_add(16),
+                                icon.rgba[si + 2].saturating_add(36),
                                 a,
                             ]
-                        } else if is_spent {
-                            [
-                                icon.rgba[si] / 3,
-                                icon.rgba[si + 1] / 3,
-                                icon.rgba[si + 2] / 3,
-                                a,
-                            ]
-                        } else {
+                        } else if slot == 0 {
+                            // Navi socket before illumination stays crisp neutral.
                             [icon.rgba[si], icon.rgba[si + 1], icon.rgba[si + 2], a]
+                        } else {
+                            // Unselected chip sockets stay muted dark-olive so the lit route stands out cleanly.
+                            [
+                                ((u16::from(icon.rgba[si]) * 144) >> 8) as u8,
+                                ((u16::from(icon.rgba[si + 1]) * 144) >> 8) as u8,
+                                ((u16::from(icon.rgba[si + 2]) * 108) >> 8) as u8,
+                                a,
+                            ]
                         };
                         frame.put_pixel(fx, fy, col);
-                    }
-                }
-            }
-
-            // Crisp golden highlight border around selected route slots (matching GBA `sheet_deck.png`).
-            if is_selected {
-                let border = if is_active && (tick / 3).is_multiple_of(2) {
-                    [255, 255, 224, 255]
-                } else {
-                    [255, 232, 64, 255]
-                };
-                for d in 0..16i32 {
-                    for (px, py) in [
-                        (sx + d, sy),
-                        (sx + d, sy + 15),
-                        (sx, sy + d),
-                        (sx + 15, sy + d),
-                    ] {
-                        if px >= clip_min && px < clip_max && (0..152).contains(&py) {
-                            frame.put_pixel(px, py, border);
-                        }
                     }
                 }
             }
