@@ -368,6 +368,7 @@ impl GpReplays {
         ) else {
             return;
         };
+        sess.set_rom_vfx(rt.assets.rom_vfx.clone());
         // Seek to an action-filled mid-battle step (around 35% through) for the preview thumbnail.
         let target = ((sum.total_steps as usize * 35) / 100).max(1).min(sum.total_steps as usize) as u32;
         let _ = sess.seek_to_step(target);
@@ -408,6 +409,7 @@ impl GpReplays {
             shell.sound.play(Cue::Refused);
             return;
         };
+        session.set_rom_vfx(rt.assets.rom_vfx.clone());
         let mut audio = rt
             .sound_bank
             .as_ref()

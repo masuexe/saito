@@ -601,6 +601,7 @@ mod inner {
                 shell.sound.play(Cue::Refused);
                 return;
             };
+            session.set_rom_vfx(rt.assets.rom_vfx.clone());
             let mut audio = rt
                 .sound_bank
                 .as_ref()

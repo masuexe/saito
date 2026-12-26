@@ -10,20 +10,22 @@ pub mod text;
 
 pub use assets::{
     BannerArt, BannerKind, BattleVfxAssets, CardStatic, DamageDigitsAssets, GpAssets,
-    OperatorCutIn, ProgramDeckAssets, SpeedlineStrip, VfxSheet,
+    OperatorCutIn, ProgramDeckAssets, RomDefenseVisual, RomImpactStep, RomObj15Step, RomPose,
+    RomSprite, RomVfxTables, SpeedlineStrip, VfxSheet,
 };
 pub use render::{
     BannerOverlay, CardFx, CutInOverlay, DamagePopup, DeckSelectionView, DefenseVisual,
-    FighterView, Frame, HEIGHT, HpTone, PipState, PopupKind, Portrait, RenderScene, SpeedlineBg,
-    StageVfx, StageVfxKind, SummonKind, WIDTH, render_scene,
+    FighterView, Frame, HEIGHT, HpTone, PipState, PopupKind, Portrait, RenderScene,
+    RomDefenseSlot, RomDefenseState, RomVfxEffect, SpeedlineBg, StageVfx, StageVfxKind,
+    SummonKind, WIDTH, render_scene,
 };
 pub use session::{
     AudioCue, BGM_FINAL_BATTLE, BGM_NAVI_BATTLE, BGM_RIVAL_BATTLE, BGM_VICTORY, GpSession, Lang,
     ReplayInput, ReplaySummary, SFX_AQUA, SFX_BARRIER, SFX_BUSTER, SFX_BUSTER_CHARGE, SFX_CANNON,
     SFX_DAMAGE, SFX_DASH, SFX_DECK_CONFIRM, SFX_DECK_TICK, SFX_ELEC, SFX_FLAME, SFX_GUARD,
     SFX_HEAL_BUFF, SFX_HEAVY_HIT, SFX_HIT, SFX_IMPACT, SFX_IMPACT_ALT, SFX_IMPACT_ELEM, SFX_KO,
-    SFX_RECOVER, SFX_SHOT, SFX_SLOT_CUTIN, SFX_SLOT_IN, SFX_SWORD, SFX_THROW, SFX_THROW_ALT,
-    SFX_WARP, SFX_WIND, summarize_replay,
+    SFX_RECOVER, SFX_SHOT, SFX_SLOT_CUTIN, SFX_SLOT_IN, SFX_SWORD, SFX_SWORD_SLASH, SFX_THROW,
+    SFX_THROW_ALT, SFX_WARP, SFX_WIND, summarize_replay,
 };
 pub use text::PixelFont;
 
@@ -615,6 +617,14 @@ mod tests {
                     saw_attack_vfx = true;
                 }
             }
+            for fx in &sc.rom_vfx {
+                if matches!(fx, RomVfxEffect::Impact { impact_id: 58, .. }) {
+                    saw_reticle = true;
+                }
+                if matches!(fx, RomVfxEffect::Impact { .. } | RomVfxEffect::Sprite { .. }) {
+                    saw_attack_vfx = true;
+                }
+            }
             if session.outro_done() {
                 break;
             }
@@ -976,7 +986,7 @@ mod tests {
             for cue in session.take_cues() {
                 match cue {
                     AudioCue::Sfx(SFX_WARP) => saw_warp_sfx = true,
-                    AudioCue::Sfx(SFX_SWORD) => saw_sword_sfx = true,
+                    AudioCue::Sfx(SFX_SWORD_SLASH) => saw_sword_sfx = true,
                     AudioCue::Sfx(SFX_CANNON) => saw_cannon_sfx = true,
                     AudioCue::Sfx(SFX_SHOT) => saw_shot_sfx = true,
                     AudioCue::Sfx(SFX_IMPACT) => saw_impact_155 = true,
@@ -1003,7 +1013,7 @@ mod tests {
 
         assert!(saw_sword_warp_54, "expected Sword/GutsMan warp to +/-54px");
         assert!(saw_warp_sfx, "expected ROM SFX_WARP (152)");
-        assert!(saw_sword_sfx, "expected ROM SFX_SWORD (135)");
+        assert!(saw_sword_sfx, "expected ROM SFX_SWORD_SLASH (129)");
         assert!(saw_cannon_sfx, "expected ROM SFX_CANNON (128)");
         assert!(saw_shot_sfx, "expected ROM SFX_SHOT (164)");
         assert!(saw_impact_155, "expected ROM SFX_IMPACT (155)");
@@ -1104,6 +1114,185 @@ mod tests {
         assert!(
             saw_return_to_idle_same_step,
             "expected FireMan to return to script 0 idle (0..=5) during the same step once script 3 finishes"
+        );
+    }
+
+    #[test]
+    #[ignore = "local GP ROM"]
+    fn rom_vfx_bank_and_impact_engine_decode_and_render() {
+        let jp_rom = fs::read(env::var_os("SAITO_EXEGP_ROM").unwrap()).unwrap();
+        let mut jp_assets = GpAssets::read(&jp_rom).unwrap();
+
+        // Decode EVERY single ROM VFX meta-sprite across cat 2 (92), cat 3 (20), cat 4 (19), cat 5 (5).
+        for (cat, count) in [(2u8, 92u8), (3, 20), (4, 19), (5, 5)] {
+            for sub in 0..count {
+                let sp = jp_assets
+                    .vfx_sprite(cat, sub)
+                    .unwrap_or_else(|| panic!("JP cat {cat} sub {sub} failed to decode"));
+                assert!(!sp.poses.is_empty(), "JP cat {cat} sub {sub} has no poses");
+                assert!(!sp.scripts.is_empty(), "JP cat {cat} sub {sub} has no scripts");
+            }
+        }
+        assert_eq!(jp_assets.rom_vfx.impact_scripts.len(), 139);
+        assert_eq!(jp_assets.rom_vfx.obj15_table.len(), 65);
+        assert_eq!(jp_assets.rom_vfx.obj5_defenses.len(), 32);
+
+        // Verify byte-for-byte parity with US ROM when present (`SAITO_EXEGP_US_ROM`, with `SAITO_BNBCC_ROM` alias).
+        if let Some(us_path) = env::var_os("SAITO_EXEGP_US_ROM")
+            .or_else(|| env::var_os("SAITO_BNBCC_ROM"))
+        {
+            let us_rom = fs::read(us_path).unwrap();
+            let mut us_assets = GpAssets::read(&us_rom).unwrap();
+            assert_eq!(jp_assets.rom_vfx.impact_scripts, us_assets.rom_vfx.impact_scripts);
+            assert_eq!(jp_assets.rom_vfx.obj14_table, us_assets.rom_vfx.obj14_table);
+            assert_eq!(jp_assets.rom_vfx.obj15_table, us_assets.rom_vfx.obj15_table);
+            assert_eq!(jp_assets.rom_vfx.obj5_defenses, us_assets.rom_vfx.obj5_defenses);
+            assert_eq!(jp_assets.rom_vfx.def_sub_map, us_assets.rom_vfx.def_sub_map);
+            assert_eq!(jp_assets.rom_vfx.obj7_to_impact, us_assets.rom_vfx.obj7_to_impact);
+            for (cat, count) in [(2u8, 92u8), (3, 20), (4, 19), (5, 5)] {
+                for sub in 0..count {
+                    assert!(
+                        us_assets.vfx_sprite(cat, sub).is_some(),
+                        "US cat {cat} sub {sub} failed to decode"
+                    );
+                }
+            }
+        }
+
+        // Live battle covering Action 1 (Cannon), Action 2 (ShotGun), Action 3 (MiniBomb),
+        // Action 5 (Sword), Action 6 (Recover + Barrier + RockCube), and `def_action == 2` ROM defenses!
+        let catalog = Catalog::read(&jp_rom).unwrap();
+        let left = [
+            (0, 200),
+            (1, 23),  // Sword (Action 5 -> impact 30, SFX 129)
+            (2, 16),  // MiniBomb (Action 3 -> obj9 arc + impact 15)
+            (3, 1),   // Cannon (Action 1 -> cat 2 sub 0 + impact 1)
+            (4, 117), // Recover10 (Action 6 -> impact 57, SFX 126)
+            (5, 4),   // ShotGun (Action 2 -> cat 2 sub 5 + impact 2)
+            (6, 152), // Barrier (Action 6 -> impact 58, def_action == 2)
+            (7, 129), // RockCube (def_action == 2)
+        ]
+        .into_iter()
+        .fold(Deck::default(), |d, (s, id)| d.replacing(&catalog, s, id).unwrap());
+        let right = [
+            (0, 209),
+            (1, 152), // Barrier
+            (2, 114), // BubbleWrap (def_action == 2)
+            (3, 23),  // Sword
+            (4, 16),  // MiniBomb
+            (5, 4),   // ShotGun
+            (6, 62),  // FlameCrash (Action 14 -> impact 136)
+        ]
+        .into_iter()
+        .fold(Deck::default(), |d, (s, id)| d.replacing(&catalog, s, id).unwrap());
+
+        let mut session =
+            GpSession::new(catalog, [left, right], 0xe2ea, 0, 0, true, Lang::ZhHans)
+                .unwrap()
+                .with_rom_vfx(jp_assets.rom_vfx.clone());
+        let mut font = PixelFont::new();
+        let mut frame = Frame::new();
+
+        let mut saw_rom_impact = false;
+        let mut saw_rom_sprite = false;
+        let mut saw_rom_defense = false;
+        let mut saw_sword_129 = false;
+        let mut saw_deploy_120 = false;
+
+        for _ in 0..6000 {
+            session.tick();
+            for cue in session.take_cues() {
+                match cue {
+                    AudioCue::Sfx(129) => saw_sword_129 = true,
+                    AudioCue::Sfx(120) => saw_deploy_120 = true,
+                    _ => {}
+                }
+            }
+            let sc = session.scene(&mut jp_assets);
+            if sc.fighters.iter().any(|f| f.rom_defense.is_some()) {
+                saw_rom_defense = true;
+            }
+            for fx in &sc.rom_vfx {
+                match fx {
+                    RomVfxEffect::Impact { .. } => saw_rom_impact = true,
+                    RomVfxEffect::Sprite { .. } => saw_rom_sprite = true,
+                }
+            }
+            if !sc.rom_vfx.is_empty() || sc.fighters.iter().any(|f| f.rom_defense.is_some()) {
+                render_scene(&mut jp_assets, &mut font, &sc, &mut frame);
+            }
+            if saw_rom_impact && saw_rom_sprite && saw_rom_defense && saw_sword_129 && saw_deploy_120 {
+                break;
+            }
+            if session.finished().is_some() {
+                break;
+            }
+        }
+
+        assert!(saw_rom_impact, "expected RomVfxEffect::Impact playback");
+        assert!(saw_rom_sprite, "expected RomVfxEffect::Sprite (Cannon/ShotGun/Bomb)");
+        assert!(saw_rom_defense, "expected FighterView::rom_defense (obj[5] cat 3)");
+        assert!(saw_sword_129, "expected ROM Sword slash SFX 129");
+        assert!(saw_deploy_120, "expected ROM Barrier/Defense deploy SFX 120");
+
+        // Regression checks for Astra review findings:
+        // 1) Sword (23) emits SFX 129 exactly ONCE per Sword step (no duplicate at contact-6 & contact-3),
+        //    and seeking to that Sword step + ticking never replays stale SFX 129.
+        let sword_left = [(0, 200), (1, 23), (3, 23), (6, 23)]
+            .into_iter()
+            .fold(Deck::default(), |d, (s, id)| d.replacing(&Catalog::read(&jp_rom).unwrap(), s, id).unwrap());
+        let sword_right = [(0, 200), (1, 145), (3, 1), (6, 1)]
+            .into_iter()
+            .fold(Deck::default(), |d, (s, id)| d.replacing(&Catalog::read(&jp_rom).unwrap(), s, id).unwrap());
+        let cat2 = Catalog::read(&jp_rom).unwrap();
+        let mut s_sess = GpSession::new(cat2.clone(), [sword_left, sword_right], 0xe2ea, 0, 0, true, Lang::ZhHans)
+            .unwrap()
+            .with_rom_vfx(jp_assets.rom_vfx.clone());
+        let mut sword_step: Option<u32> = None;
+        let mut sfx129_on_step = 0u32;
+        let mut saw_defense_break_state = false;
+        let mut saw_defense_idle_starts_near_zero = false;
+        for _ in 0..4000 {
+            s_sess.tick();
+            let cur_step = s_sess.step_index();
+            let sc = s_sess.scene(&mut jp_assets);
+            for f in &sc.fighters {
+                if let Some(rd) = f.rom_defense {
+                    if rd.state == RomDefenseState::Break {
+                        saw_defense_break_state = true;
+                    }
+                    if rd.state == RomDefenseState::Idle && rd.elapsed <= 2 {
+                        saw_defense_idle_starts_near_zero = true;
+                    }
+                }
+            }
+            let is_sword_step = sc.rom_vfx.iter().any(|fx| matches!(fx, RomVfxEffect::Impact { impact_id: 30, .. }));
+            if is_sword_step && sword_step.is_none() {
+                sword_step = Some(cur_step);
+            }
+            for cue in s_sess.take_cues() {
+                if cue == AudioCue::Sfx(129) && sword_step == Some(cur_step) {
+                    sfx129_on_step += 1;
+                }
+            }
+            if sword_step.is_some_and(|st| cur_step > st) && saw_defense_break_state && saw_defense_idle_starts_near_zero {
+                break;
+            }
+            if s_sess.finished().is_some() {
+                break;
+            }
+        }
+        assert_eq!(sfx129_on_step, 1, "Sword step must emit SFX 129 exactly once, got {sfx129_on_step}");
+        assert!(saw_defense_break_state, "expected consumed defense to transition to RomDefenseState::Break");
+        assert!(saw_defense_idle_starts_near_zero, "expected freshly deployed defense idle elapsed to start near 0");
+
+        let target_sword_step = sword_step.expect("expected a Sword step");
+        s_sess.seek_to_step(target_sword_step).unwrap();
+        let _ = s_sess.take_cues();
+        s_sess.tick();
+        assert!(
+            !s_sess.take_cues().contains(&AudioCue::Sfx(129)),
+            "resuming after seek_to_step must not replay stale SFX 129"
         );
     }
 }

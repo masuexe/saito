@@ -1,11 +1,11 @@
 //! 60Hz real-time playable Battle Chip GP session driving `saito-gp-battle::Battle`
 //! and producing `RenderScene` snapshots + M4A audio cues.
 
-use crate::assets::{BannerKind, GpAssets};
+use crate::assets::{BannerKind, GpAssets, RomVfxTables};
 use crate::render::{
     BannerOverlay, CardFx, CutInOverlay, DamagePopup, DeckSelectionView, DefenseVisual,
-    FighterView, HpTone, PipState, PopupKind, Portrait, RenderScene, SpeedlineBg, StageVfx,
-    StageVfxKind, SummonKind,
+    FighterView, HpTone, PipState, PopupKind, Portrait, RenderScene, RomDefenseSlot,
+    RomDefenseState, RomVfxEffect, SpeedlineBg, StageVfx, StageVfxKind, SummonKind,
 };
 use exegp_compat::battle::effects;
 use exegp_compat::{Catalog, Deck, Region};
@@ -29,6 +29,7 @@ pub const SFX_HIT: u16 = 118;
 pub const SFX_BUSTER: u16 = 122;
 pub const SFX_IMPACT_ALT: u16 = 123;
 pub const SFX_CANNON: u16 = 128;
+pub const SFX_SWORD_SLASH: u16 = 129;
 pub const SFX_IMPACT_ELEM: u16 = 130;
 pub const SFX_ELEC: u16 = 131;
 pub const SFX_THROW: u16 = 131;
@@ -232,6 +233,10 @@ pub struct GpSession {
     warp_sfx_fired: bool,
     launch_sfx_fired: bool,
     contact_sfx_fired: bool,
+    /// Optional ROM battle VFX tables (`GpAssets::rom_vfx`) enabling exact per-step impact SFX & Navi anchors.
+    rom_vfx: Option<RomVfxTables>,
+    /// Next step index inside the current event's `RomVfxEffect::Impact` whose M4A SFX has not yet been emitted.
+    rom_impact_sfx_cursor: usize,
     /// Number of staggered strikes already emitted for the current event (`0..=hit_count`).
     emitted_hits: u32,
     /// Active impact screen-shake countdown (`0` = steady) and peak pixel amplitude (`2` or `3`).
@@ -247,6 +252,8 @@ pub struct GpSession {
     guard_fly_ticks: [Option<u32>; 2],
     /// Last observed `active_defense` per side (to detect fresh defense deployment transitions).
     last_defense: [Option<u8>; 2],
+    /// Global tick when each side's current active defense deployed (starts non-looping `obj[5]` idle scripts at frame 0).
+    defense_deploy_tick: [u64; 2],
     /// True right after `seek_to_step` so stills & scrubs render settled without mid-slide/typewriter.
     settled_seek: bool,
     bgm_started: bool,
@@ -331,6 +338,8 @@ impl GpSession {
             warp_sfx_fired: false,
             launch_sfx_fired: false,
             contact_sfx_fired: false,
+            rom_vfx: None,
+            rom_impact_sfx_cursor: 0,
             emitted_hits: 0,
             shake_remaining: 0,
             shake_amp: 0,
@@ -339,6 +348,7 @@ impl GpSession {
             dialog_open_ticks: 0,
             guard_fly_ticks: [None; 2],
             last_defense: initial_defense,
+            defense_deploy_tick: [0; 2],
             settled_seek: false,
             bgm_started: false,
             cues: Vec::new(),
@@ -351,6 +361,17 @@ impl GpSession {
 
     pub fn decks(&self) -> [Deck; 2] {
         self.decks
+    }
+
+    /// Attach authentic ROM battle VFX tables (`GpAssets::rom_vfx.clone()`) so `tick()`
+    /// emits exact per-step `gBattleImpactScripts` M4A SFX and per-Navi VFX spawn anchors.
+    pub fn with_rom_vfx(mut self, tables: RomVfxTables) -> Self {
+        self.rom_vfx = Some(tables);
+        self
+    }
+
+    pub fn set_rom_vfx(&mut self, tables: RomVfxTables) {
+        self.rom_vfx = Some(tables);
     }
 
     pub fn seed(&self) -> u16 {
@@ -400,6 +421,7 @@ impl GpSession {
         self.warp_sfx_fired = false;
         self.launch_sfx_fired = false;
         self.contact_sfx_fired = false;
+        self.rom_impact_sfx_cursor = 0;
         self.emitted_hits = 0;
         self.shake_remaining = 0;
         self.shake_amp = 0;
@@ -408,6 +430,7 @@ impl GpSession {
         self.dialog_open_ticks = 0;
         self.guard_fly_ticks = [None; 2];
         self.last_defense = self.battle.state().active_defense;
+        self.defense_deploy_tick = [0; 2];
         self.settled_seek = false;
         self.bgm_started = false;
         self.cues.clear();
@@ -446,6 +469,9 @@ impl GpSession {
                 self.launch_sfx_fired = true;
                 self.contact_sfx_fired = true;
                 self.emitted_hits = self.current_event.map_or(1, event_hit_count);
+                // Advance ROM impact SFX cursor past steps already elapsed at the sought tick
+                // so resuming playback never replays stale SFX while preserving genuinely future cues.
+                self.advance_rom_impact_sfx_cursor_silently();
                 // Drop deferred report beats on settled seek so resuming playback never stalls
                 // across invisible suppressed beats before advancing to the next event.
                 if !self.report_beats.is_empty() {
@@ -471,6 +497,7 @@ impl GpSession {
         self.displayed_gauges = self.battle.state().gauges.unwrap_or([0, 0]);
         self.guard_fly_ticks = [None; 2];
         self.last_defense = self.battle.state().active_defense;
+        self.defense_deploy_tick = [0; 2];
         self.pending_slot_attack = [None; 2];
         Ok(())
     }
@@ -601,12 +628,19 @@ impl GpSession {
                         }
                     }
 
+                    // Per-step authentic M4A SFX from `gBattleImpactScripts` when `rom_vfx` tables are attached.
+                    let navis = self.battle.decks().map(|d| d.slots()[0]);
+                    let rom_impact_drives_sfx = self.emit_rom_impact_sfx(ev, navis);
+                    let rom_owns_launch = self.rom_impact_owns_launch_sfx(ev, navis);
+
                     // Launch SFX slightly before contact during windup/release.
                     let launch_tick = self.contact_tick.saturating_sub(6);
                     if !self.launch_sfx_fired && self.phase_tick >= launch_tick {
                         self.launch_sfx_fired = true;
-                        let navis = self.battle.decks().map(|d| d.slots()[0]);
-                        if let Some(sfx) = launch_sfx(&self.catalog, ev.action, navis) {
+                        if !rom_impact_drives_sfx
+                            && !rom_owns_launch
+                            && let Some(sfx) = launch_sfx(&self.catalog, ev.action, navis)
+                        {
                             self.cues.push(AudioCue::Sfx(sfx));
                         }
                     }
@@ -630,17 +664,20 @@ impl GpSession {
                         }
                         if total_dmg > 0 {
                             let per_hit = split_hit_damage(total_dmg, hits, self.emitted_hits - 1);
-                            let sfx = if ko && is_last {
-                                SFX_KO
-                            } else if per_hit >= 100 || (hits > 1 && is_last) {
-                                SFX_HEAVY_HIT
-                            } else {
-                                SFX_IMPACT
-                            };
-                            self.cues.push(AudioCue::Sfx(sfx));
+                            if ko && is_last {
+                                self.cues.push(AudioCue::Sfx(SFX_KO));
+                            } else if !rom_impact_drives_sfx {
+                                let sfx = if per_hit >= 100 || (hits > 1 && is_last) {
+                                    SFX_HEAVY_HIT
+                                } else {
+                                    SFX_IMPACT
+                                };
+                                self.cues.push(AudioCue::Sfx(sfx));
+                            }
                             self.shake_remaining = SHAKE_TICKS;
                             self.shake_amp = if ko || per_hit >= 100 { 3 } else { 2 };
                         } else if self.emitted_hits == 1
+                            && !rom_impact_drives_sfx
                             && let Some(sfx) = action_sfx(ev.action, ko)
                         {
                             self.cues.push(AudioCue::Sfx(sfx));
@@ -694,6 +731,7 @@ impl GpSession {
             let cur_def = target_state.active_defense[i];
             if cur_def.is_some() && cur_def != self.last_defense[i] {
                 self.guard_fly_ticks[i] = Some(0);
+                self.defense_deploy_tick[i] = self.tick;
             } else if cur_def.is_none() {
                 self.guard_fly_ticks[i] = None;
             } else if let Some(t) = self.guard_fly_ticks[i] {
@@ -859,11 +897,12 @@ impl GpSession {
         let navis = self.battle.decks().map(|d| d.slots()[0]);
         self.contact_tick = contact_frame(&self.catalog, ev.action, navis);
         self.report_beats = self.build_report_beats(ev);
+        let rom_impact_end = self.rom_impact_end_tick(ev, navis);
         if self.report_beats.is_empty() {
-            self.step_duration = step_duration_for(ev.action) + extra_multi;
+            self.step_duration = (step_duration_for(ev.action) + extra_multi).max(rom_impact_end);
             self.report_start_tick = self.step_duration;
         } else {
-            let attack_end = self.contact_tick + extra_multi + 30;
+            let attack_end = (self.contact_tick + extra_multi + 30).max(rom_impact_end);
             let report_total: u32 = self.report_beats.iter().map(|b| b.duration()).sum();
             self.report_start_tick = attack_end;
             self.step_duration = attack_end + report_total;
@@ -871,6 +910,7 @@ impl GpSession {
         self.warp_sfx_fired = false;
         self.launch_sfx_fired = false;
         self.contact_sfx_fired = false;
+        self.rom_impact_sfx_cursor = 0;
         self.emitted_hits = 0;
         self.settled_seek = false;
         self.prev_speedlines = self.slot_in_speedlines;
@@ -1378,11 +1418,17 @@ impl GpSession {
                     }) => other_side(aside) == side,
                     _ => false,
                 };
+            let just_broke = self.phase == RunPhase::PlayingStep
+                && self.phase_tick >= self.contact_tick
+                && self.active_report_beat().is_none()
+                && self.current_event.is_some_and(|e| {
+                    e.before.active_defense[i].is_some() && e.after.active_defense[i].is_none()
+                });
             let visual_def_chip = if !ko_visible {
                 None
             } else {
                 shown.active_defense[i].or_else(|| {
-                    if is_counter_firing {
+                    if is_counter_firing || just_broke {
                         self.current_event.and_then(|e| e.before.active_defense[i])
                     } else {
                         None
@@ -1391,6 +1437,65 @@ impl GpSession {
             };
             let defense_visual = visual_def_chip.and_then(|cid| {
                 classify_defense_visual(&self.catalog, cid, is_counter_firing)
+            });
+            let rom_defense = visual_def_chip.and_then(|cid| {
+                let anim = self.catalog.get(cid)?.anim;
+                if anim[2] != 2 {
+                    return None;
+                }
+                let def_sub = anim[3];
+                let hit_on_side = self.phase == RunPhase::PlayingStep
+                    && self.phase_tick >= self.contact_tick
+                    && (matches!(
+                        action,
+                        Some(Action::Program(a, imp))
+                            if other_side(a.side) == side
+                                && matches!(
+                                    imp,
+                                    Impact::Absorbed
+                                        | Impact::Blocked
+                                        | Impact::DefenseHit { .. }
+                                        | Impact::Wind { blown: true }
+                                )
+                    ) || matches!(
+                        action,
+                        Some(Action::SlotAttack { side: aside, impact, .. })
+                            if other_side(aside) == side
+                                && matches!(
+                                    impact,
+                                    Impact::Absorbed
+                                        | Impact::Blocked
+                                        | Impact::DefenseHit { .. }
+                                        | Impact::Wind { blown: true }
+                                )
+                    ) || matches!(
+                        action,
+                        Some(Action::Navi {
+                            side: aside,
+                            outcome: NaviOutcome::Absorbed
+                        }) if other_side(aside) == side
+                    ));
+                let (state, elapsed) = if just_broke {
+                    (
+                        RomDefenseState::Break,
+                        self.phase_tick.saturating_sub(self.contact_tick),
+                    )
+                } else if is_counter_firing || hit_on_side {
+                    (
+                        RomDefenseState::Hit,
+                        self.phase_tick.saturating_sub(self.contact_tick),
+                    )
+                } else {
+                    (
+                        RomDefenseState::Idle,
+                        self.tick.saturating_sub(self.defense_deploy_tick[i]) as u32,
+                    )
+                };
+                Some(RomDefenseSlot {
+                    def_sub,
+                    state,
+                    elapsed,
+                })
             });
             let defense_chip = shown.active_defense[i].or_else(|| {
                 if self.guard_break_pending(side) {
@@ -1413,6 +1518,7 @@ impl GpSession {
                 hit_flash,
                 defense_chip,
                 defense_visual,
+                rom_defense,
                 guard_fly_in: self.guard_fly_ticks[i],
                 paralyzed: shown.paralyzed[i],
                 popups,
@@ -1420,7 +1526,12 @@ impl GpSession {
         });
 
         let speedlines = self.active_speedlines();
-        let vfx = self.active_stage_vfx(ids);
+        let (rom_vfx, suppress_legacy_vfx) = self.active_rom_vfx(ids, Some(&assets.rom_vfx));
+        let vfx = if suppress_legacy_vfx {
+            Vec::new()
+        } else {
+            self.active_stage_vfx(ids)
+        };
 
         let slot_in_flash = match action {
             Some(Action::SlotIn { side, slot, .. }) if self.phase == RunPhase::PlayingStep => {
@@ -1552,6 +1663,7 @@ impl GpSession {
             shake_y,
             fighters,
             vfx,
+            rom_vfx,
             gauges: self.displayed_gauges,
             slot_in_entry,
             slot_in_flash,
@@ -1665,6 +1777,655 @@ impl GpSession {
             return self.prev_speedlines;
         }
         self.slot_in_speedlines
+    }
+
+    fn active_rom_vfx(
+        &self,
+        navi_ids: [u8; 2],
+        tables_override: Option<&RomVfxTables>,
+    ) -> (Vec<RomVfxEffect>, bool) {
+        let tables = tables_override.or(self.rom_vfx.as_ref());
+        let mut out = Vec::new();
+        if self.active_report_beat().is_some() || self.phase != RunPhase::PlayingStep {
+            return (out, false);
+        }
+        let Some(ev) = self.current_event else {
+            return (out, false);
+        };
+        let Some((attacker, chip_id, impact, foe_def)) = (match ev.action {
+            Action::Program(a, imp) => Some((
+                a.side,
+                a.chip,
+                Some(imp),
+                ev.before.active_defense[other_side(a.side) as usize],
+            )),
+            Action::SlotAttack {
+                side, chip, impact, ..
+            } => Some((
+                side,
+                chip,
+                Some(impact),
+                ev.before.active_defense[other_side(side) as usize],
+            )),
+            Action::Defense {
+                side, chip, impact, ..
+            } => Some((
+                side,
+                chip,
+                Some(impact),
+                ev.before.active_defense[other_side(side) as usize],
+            )),
+            Action::Navi {
+                side,
+                outcome: NaviOutcome::Countered,
+            } => {
+                let foe = other_side(side);
+                ev.before.active_defense[foe as usize].map(|cid| (foe, cid, None, None))
+            }
+            _ => None,
+        }) else {
+            return (out, false);
+        };
+
+        if matches!(
+            impact,
+            Some(Impact::Paralyzed | Impact::FieldFailed | Impact::BuffFailed | Impact::BadMed)
+        ) {
+            return (out, false);
+        }
+
+        // Counterattacks play the counter chip's own ROM attack script from the defender's side.
+        let is_counter = matches!(impact, Some(Impact::Countered))
+            || matches!(
+                ev.action,
+                Action::Navi {
+                    outcome: NaviOutcome::Countered,
+                    ..
+                }
+            );
+        let (eff_attacker, eff_chip, eff_impact) = if matches!(impact, Some(Impact::Countered)) {
+            let Some(cid) = foe_def else {
+                return (out, false);
+            };
+            (other_side(attacker), cid, None)
+        } else {
+            (attacker, chip_id, impact)
+        };
+
+        let def_side = other_side(eff_attacker);
+        let atk_navi = navi_ids[eff_attacker as usize];
+        let def_navi = navi_ids[def_side as usize];
+        let (atk_ax, atk_ay) = tables.map_or((0, 0), |t| t.navi_vfx_anchor(atk_navi));
+
+        let missed = matches!(eff_impact, Some(Impact::Miss))
+            || (is_counter && event_max_damage(ev) == 0);
+        let guarded = matches!(
+            eff_impact,
+            Some(Impact::Absorbed | Impact::Blocked | Impact::DefenseHit { .. })
+        );
+
+        // Deploying a barrier/trap/summon (`Impact::DefenseSet | Impact::Barrier`) always plays the
+        // ROM deployment sparkle (`Act6 sub=7` -> `impact 58`) so counters like Guardian/AntiFire/Slasher
+        // never fire their counterattack storm during setup.
+        if matches!(eff_impact, Some(Impact::DefenseSet | Impact::Barrier)) {
+            let start_t = 4u32;
+            if self.phase_tick >= start_t {
+                out.push(RomVfxEffect::Impact {
+                    impact_id: 58,
+                    attacker: eff_attacker,
+                    def_navi,
+                    base_x_fp: (-60i16 << 8).wrapping_add(atk_ax),
+                    base_y_fp: atk_ay,
+                    elapsed: self.phase_tick - start_t,
+                    missed: false,
+                    guarded: false,
+                });
+            }
+            return (out, true);
+        }
+
+        let (atk_act, atk_sub) = rom_chip_anim(&self.catalog, eff_chip);
+        match atk_act {
+            // Action 1 (`Cannon`, `HiCannon`, `M-Cannon`, `116`, `155`): `cat 2 sub 0 pal=atk_sub` + `impact 1`.
+            1 => {
+                let launch_t = self.contact_tick.saturating_sub(6);
+                if self.phase_tick >= launch_t {
+                    out.push(RomVfxEffect::Sprite {
+                        cat: 2,
+                        sub: 0,
+                        pal: atk_sub,
+                        script: 0,
+                        side: eff_attacker,
+                        x_fp: (-60i16 << 8).wrapping_add(atk_ax),
+                        y_fp: atk_ay,
+                        elapsed: self.phase_tick - launch_t,
+                        behind_navi: false,
+                        hold_last: false,
+                    });
+                }
+                if self.phase_tick >= self.contact_tick {
+                    out.push(RomVfxEffect::Impact {
+                        impact_id: 1,
+                        attacker: eff_attacker,
+                        def_navi,
+                        base_x_fp: 60 << 8,
+                        base_y_fp: -22 << 8,
+                        elapsed: self.phase_tick - self.contact_tick,
+                        missed,
+                        guarded,
+                    });
+                }
+                (out, true)
+            }
+            // Action 2 (`ShotGun..HeatShot` 4..=15, NormalNavi): `obj[4]` muzzle (`cat 2 sub 5`) + `impact 2..=13`.
+            2 => {
+                let launch_t = self.contact_tick.saturating_sub(2);
+                if self.phase_tick >= launch_t {
+                    out.push(RomVfxEffect::Sprite {
+                        cat: 2,
+                        sub: 5,
+                        pal: 0,
+                        script: 0,
+                        side: eff_attacker,
+                        x_fp: (-60i16 << 8).wrapping_add(atk_ax),
+                        y_fp: atk_ay,
+                        elapsed: self.phase_tick - launch_t,
+                        behind_navi: false,
+                        hold_last: false,
+                    });
+                }
+                let imp_id = rom_obj4_impact(tables, atk_sub);
+                if self.phase_tick >= self.contact_tick {
+                    out.push(RomVfxEffect::Impact {
+                        impact_id: imp_id,
+                        attacker: eff_attacker,
+                        def_navi,
+                        base_x_fp: 60 << 8,
+                        base_y_fp: -22 << 8,
+                        elapsed: self.phase_tick - self.contact_tick,
+                        missed,
+                        guarded,
+                    });
+                }
+                (out, true)
+            }
+            // Action 3 (`sub 0..=15` Bombs via `obj[9]`; `sub 16..=18` via `act3_obj7`) & Action 4 (`JungleBomb`).
+            3 if atk_sub <= 15 => {
+                self.push_rom_obj9_bomb(
+                    &mut out,
+                    tables,
+                    eff_attacker,
+                    def_navi,
+                    atk_sub,
+                    (-60i16 << 8).wrapping_add(atk_ax),
+                    atk_ay,
+                    missed,
+                    guarded,
+                );
+                (out, true)
+            }
+            4 => {
+                self.push_rom_obj9_bomb(
+                    &mut out,
+                    tables,
+                    eff_attacker,
+                    def_navi,
+                    atk_sub,
+                    -100i16 << 8,
+                    atk_ay,
+                    missed,
+                    guarded,
+                );
+                (out, true)
+            }
+            3 if (16..=18).contains(&atk_sub) => {
+                let imp_id = rom_act3_impact(tables, atk_sub - 16);
+                let start_t = self.contact_tick.saturating_sub(4);
+                if self.phase_tick >= start_t {
+                    out.push(RomVfxEffect::Impact {
+                        impact_id: imp_id,
+                        attacker: eff_attacker,
+                        def_navi,
+                        base_x_fp: 60 << 8,
+                        base_y_fp: -25 << 8,
+                        elapsed: self.phase_tick - start_t,
+                        missed,
+                        guarded,
+                    });
+                }
+                (out, true)
+            }
+            // Action 5 (All 21 Sword chips): `act5_obj7` -> `impact 30..=40, 115..=118`.
+            5 => {
+                let imp_id = rom_act5_impact(tables, atk_sub);
+                let start_t = self.contact_tick.saturating_sub(3);
+                if self.phase_tick >= start_t {
+                    out.push(RomVfxEffect::Impact {
+                        impact_id: imp_id,
+                        attacker: eff_attacker,
+                        def_navi,
+                        base_x_fp: atk_ax.wrapping_add(0x2200),
+                        base_y_fp: atk_ay.wrapping_sub(0x0f00),
+                        elapsed: self.phase_tick - start_t,
+                        missed,
+                        guarded,
+                    });
+                }
+                (out, true)
+            }
+            // Action 6 (All 67 Support / Wave / Recover / Candle / Stage / Counter chips): `act6_obj7`.
+            6 => {
+                let imp_id = rom_act6_impact(tables, atk_sub);
+                // Align wave/counter impact steps so the strike hits right on `contact_tick`.
+                let lead = match atk_sub {
+                    0 | 19 => 20,
+                    1 | 3..=5 => 14,
+                    2 => 8,
+                    9 => 45,
+                    13..=18 => 25,
+                    21 => 20,
+                    _ => 4,
+                };
+                let start_t = self.contact_tick.saturating_sub(lead);
+                if self.phase_tick >= start_t {
+                    out.push(RomVfxEffect::Impact {
+                        impact_id: imp_id,
+                        attacker: eff_attacker,
+                        def_navi,
+                        base_x_fp: (-60i16 << 8).wrapping_add(atk_ax),
+                        base_y_fp: atk_ay,
+                        elapsed: self.phase_tick - start_t,
+                        missed,
+                        guarded,
+                    });
+                }
+                (out, true)
+            }
+            // Action 7 (All 7 Heavy melee chips): `act7_obj7`.
+            7 => {
+                let imp_id = rom_act7_impact(tables, atk_sub);
+                let start_t = self.contact_tick.saturating_sub(3);
+                if self.phase_tick >= start_t {
+                    out.push(RomVfxEffect::Impact {
+                        impact_id: imp_id,
+                        attacker: eff_attacker,
+                        def_navi,
+                        base_x_fp: atk_ax.wrapping_sub(0x0100),
+                        base_y_fp: atk_ay.wrapping_sub(0x0200),
+                        elapsed: self.phase_tick - start_t,
+                        missed,
+                        guarded,
+                    });
+                }
+                (out, true)
+            }
+            // Action 14 (`FlameCrash`): `obj7 = 48` -> `impact 136`.
+            14 => {
+                let imp_id = tables.and_then(|t| t.obj7_impact_id(48)).unwrap_or(136);
+                let start_t = self.contact_tick.saturating_sub(3);
+                if self.phase_tick >= start_t {
+                    out.push(RomVfxEffect::Impact {
+                        impact_id: imp_id,
+                        attacker: eff_attacker,
+                        def_navi,
+                        base_x_fp: atk_ax.wrapping_add(0x2200),
+                        base_y_fp: atk_ay.wrapping_sub(0x0f00),
+                        elapsed: self.phase_tick - start_t,
+                        missed,
+                        guarded,
+                    });
+                }
+                (out, true)
+            }
+            _ => (out, false),
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn push_rom_obj9_bomb(
+        &self,
+        out: &mut Vec<RomVfxEffect>,
+        tables: Option<&RomVfxTables>,
+        attacker: Side,
+        def_navi: u8,
+        sub: u8,
+        start_x_fp: i16,
+        start_y_fp: i16,
+        missed: bool,
+        guarded: bool,
+    ) {
+        // Release after the throw windup (`script 15`) and arc smoothly to the exact
+        // `(+60.0, -15.0)` impact origin right on `contact_tick` with zero teleport gap.
+        const FLIGHT_TICKS: u32 = 18;
+        let launch_t = self.contact_tick.saturating_sub(FLIGHT_TICKS);
+        if self.phase_tick >= launch_t && self.phase_tick < self.contact_tick {
+            let t = (self.phase_tick - launch_t) as i32;
+            let flight = FLIGHT_TICKS as i32;
+            let (cat2_sub, script) = rom_obj9_sprite(tables, sub);
+            let end_x_fp: i32 = 60 << 8;
+            let end_y_fp: i32 = -15 << 8;
+            let sx = i32::from(start_x_fp);
+            let sy = i32::from(start_y_fp);
+            let x_fp = (sx + ((end_x_fp - sx) * t) / flight)
+                .clamp(i32::from(i16::MIN), i32::from(i16::MAX)) as i16;
+            // Smooth parabolic arc peaking ~36px above the chord at midpoint and landing at `end_y_fp`.
+            let linear_y = sy + ((end_y_fp - sy) * t) / flight;
+            let arc_lift = (36 << 8) * 4 * t * (flight - t) / (flight * flight);
+            let y_fp = (linear_y - arc_lift)
+                .clamp(i32::from(i16::MIN), i32::from(i16::MAX)) as i16;
+            out.push(RomVfxEffect::Sprite {
+                cat: 2,
+                sub: cat2_sub,
+                pal: 0,
+                script,
+                side: attacker,
+                x_fp,
+                y_fp,
+                elapsed: t as u32,
+                behind_navi: false,
+                hold_last: true,
+            });
+        } else if self.phase_tick >= self.contact_tick {
+            let imp_id = if guarded {
+                14
+            } else {
+                rom_obj9_impact(tables, sub)
+            };
+            out.push(RomVfxEffect::Impact {
+                impact_id: imp_id,
+                attacker,
+                def_navi,
+                base_x_fp: 60 << 8,
+                base_y_fp: -15 << 8,
+                elapsed: self.phase_tick - self.contact_tick,
+                missed,
+                guarded,
+            });
+        }
+    }
+
+    /// Resolve the planned `(impact_id, start_tick, missed, guarded)` for `ev` if a ROM impact
+    /// script runs during this event (independent of current `phase_tick`).
+    fn planned_rom_impact(&self, ev: Event) -> Option<(u8, u32, bool, bool, bool)> {
+        let (_attacker, chip_id, impact, foe_def) = match ev.action {
+            Action::Program(a, imp) => (
+                a.side,
+                a.chip,
+                Some(imp),
+                ev.before.active_defense[other_side(a.side) as usize],
+            ),
+            Action::SlotAttack {
+                side, chip, impact, ..
+            } => (
+                side,
+                chip,
+                Some(impact),
+                ev.before.active_defense[other_side(side) as usize],
+            ),
+            Action::Defense {
+                side, chip, impact, ..
+            } => (
+                side,
+                chip,
+                Some(impact),
+                ev.before.active_defense[other_side(side) as usize],
+            ),
+            Action::Navi {
+                side,
+                outcome: NaviOutcome::Countered,
+            } => {
+                let foe = other_side(side);
+                (foe, ev.before.active_defense[foe as usize]?, None, None)
+            }
+            _ => return None,
+        };
+        if matches!(
+            impact,
+            Some(Impact::Paralyzed | Impact::FieldFailed | Impact::BuffFailed | Impact::BadMed)
+        ) {
+            return None;
+        }
+        let is_counter = matches!(impact, Some(Impact::Countered))
+            || matches!(
+                ev.action,
+                Action::Navi {
+                    outcome: NaviOutcome::Countered,
+                    ..
+                }
+            );
+        let (eff_chip, eff_impact) = if matches!(impact, Some(Impact::Countered)) {
+            (foe_def?, None)
+        } else {
+            (chip_id, impact)
+        };
+        let missed = matches!(eff_impact, Some(Impact::Miss))
+            || (is_counter && event_max_damage(ev) == 0);
+        let guarded = matches!(
+            eff_impact,
+            Some(Impact::Absorbed | Impact::Blocked | Impact::DefenseHit { .. })
+        );
+        if matches!(eff_impact, Some(Impact::DefenseSet | Impact::Barrier)) {
+            return Some((58, 4, false, false, true));
+        }
+        let tables = self.rom_vfx.as_ref();
+        let (atk_act, atk_sub) = rom_chip_anim(&self.catalog, eff_chip);
+        match atk_act {
+            1 => Some((1, self.contact_tick, missed, guarded, false)),
+            2 => Some((rom_obj4_impact(tables, atk_sub), self.contact_tick, missed, guarded, false)),
+            3 if atk_sub <= 15 => Some((
+                if guarded { 14 } else { rom_obj9_impact(tables, atk_sub) },
+                self.contact_tick,
+                missed,
+                guarded,
+                false,
+            )),
+            4 => Some((
+                if guarded { 14 } else { rom_obj9_impact(tables, atk_sub) },
+                self.contact_tick,
+                missed,
+                guarded,
+                false,
+            )),
+            3 if (16..=18).contains(&atk_sub) => Some((
+                rom_act3_impact(tables, atk_sub - 16),
+                self.contact_tick.saturating_sub(4),
+                missed,
+                guarded,
+                true,
+            )),
+            5 => Some((
+                rom_act5_impact(tables, atk_sub),
+                self.contact_tick.saturating_sub(3),
+                missed,
+                guarded,
+                true,
+            )),
+            6 => {
+                let lead = match atk_sub {
+                    0 | 19 => 20,
+                    1 | 3..=5 => 14,
+                    2 => 8,
+                    9 => 45,
+                    13..=18 => 25,
+                    21 => 20,
+                    _ => 4,
+                };
+                Some((
+                    rom_act6_impact(tables, atk_sub),
+                    self.contact_tick.saturating_sub(lead),
+                    missed,
+                    guarded,
+                    true,
+                ))
+            }
+            7 => Some((
+                rom_act7_impact(tables, atk_sub),
+                self.contact_tick.saturating_sub(3),
+                missed,
+                guarded,
+                true,
+            )),
+            14 => Some((
+                tables.and_then(|t| t.obj7_impact_id(48)).unwrap_or(136),
+                self.contact_tick.saturating_sub(3),
+                missed,
+                guarded,
+                true,
+            )),
+            _ => None,
+        }
+    }
+
+    /// End tick (`start_t + script_span + 10`) needed so longer ROM impact scripts finish before damage reports.
+    fn rom_impact_end_tick(&self, ev: Event, _navis: [u8; 2]) -> u32 {
+        let Some(tables) = self.rom_vfx.as_ref() else {
+            return 0;
+        };
+        let Some((impact_id, start_t, missed, guarded, _)) = self.planned_rom_impact(ev) else {
+            return 0;
+        };
+        let Some(steps) = tables.impact_scripts.get(usize::from(impact_id)) else {
+            return 0;
+        };
+        let mut t = 0u32;
+        let mut last_active = 0u32;
+        for step in steps {
+            let mut run = true;
+            if (step.flags & 0x10) != 0 && missed {
+                run = false;
+            }
+            if (step.flags & 0x20) != 0 && guarded {
+                run = false;
+            }
+            if ((step.flags >> 4) & 7) == 4 && !guarded {
+                run = false;
+            }
+            if run {
+                last_active = t;
+            }
+            t = t.saturating_add(u32::from(step.delay));
+        }
+        start_t.saturating_add(last_active).saturating_add(14)
+    }
+
+    /// True when the planned ROM impact script owns the launch cue (e.g. Action 5 Sword SFX 129,
+    /// Action 6/7/14) so fallback `launch_sfx` must not emit a duplicate pre-impact cue.
+    fn rom_impact_owns_launch_sfx(&self, ev: Event, _navis: [u8; 2]) -> bool {
+        let Some(tables) = self.rom_vfx.as_ref() else {
+            return false;
+        };
+        let Some((impact_id, _, missed, guarded, owns_launch)) = self.planned_rom_impact(ev) else {
+            return false;
+        };
+        if !owns_launch {
+            return false;
+        }
+        let Some(steps) = tables.impact_scripts.get(usize::from(impact_id)) else {
+            return false;
+        };
+        steps.iter().any(|step| {
+            let mut run = true;
+            if (step.flags & 0x10) != 0 && missed {
+                run = false;
+            }
+            if (step.flags & 0x20) != 0 && guarded {
+                run = false;
+            }
+            if ((step.flags >> 4) & 7) == 4 && !guarded {
+                run = false;
+            }
+            run && step.sfx != 0
+        })
+    }
+
+    fn advance_rom_impact_sfx_cursor_silently(&mut self) {
+        let Some(ev) = self.current_event else {
+            return;
+        };
+        let Some(tables) = self.rom_vfx.as_ref() else {
+            return;
+        };
+        let Some((impact_id, start_t, _, _, _)) = self.planned_rom_impact(ev) else {
+            return;
+        };
+        let Some(steps) = tables.impact_scripts.get(usize::from(impact_id)) else {
+            return;
+        };
+        if self.phase_tick < start_t {
+            return;
+        }
+        let elapsed = self.phase_tick - start_t;
+        let mut t = 0u32;
+        for (idx, step) in steps.iter().enumerate() {
+            if elapsed >= t {
+                self.rom_impact_sfx_cursor = idx + 1;
+            }
+            t = t.saturating_add(u32::from(step.delay));
+        }
+    }
+
+    /// Emit authentic per-step M4A SFX from `gBattleImpactScripts` when `rom_vfx` is attached.
+    /// Returns `true` if the active `RomVfxEffect::Impact` owns SFX cues for this event.
+    fn emit_rom_impact_sfx(&mut self, ev: Event, navis: [u8; 2]) -> bool {
+        if self.rom_vfx.is_none()
+            || self.phase_tick >= self.report_start_tick
+            || self.phase_tick >= self.step_duration
+            || self.active_report_beat().is_some()
+        {
+            return false;
+        }
+        let _ = ev;
+        let (effects, suppressed) = self.active_rom_vfx(navis, None);
+        if !suppressed {
+            return false;
+        }
+        let Some((impact_id, elapsed, missed, guarded)) = effects.into_iter().find_map(|fx| {
+            if let RomVfxEffect::Impact {
+                impact_id,
+                elapsed,
+                missed,
+                guarded,
+                ..
+            } = fx
+            {
+                Some((impact_id, elapsed, missed, guarded))
+            } else {
+                None
+            }
+        }) else {
+            return false;
+        };
+        let Some(tables) = self.rom_vfx.as_ref() else {
+            return false;
+        };
+        let Some(steps) = tables.impact_scripts.get(usize::from(impact_id)) else {
+            return false;
+        };
+        let mut start_t = 0u32;
+        let mut any_sfx = false;
+        for (idx, step) in steps.iter().enumerate() {
+            let mut run = true;
+            if (step.flags & 0x10) != 0 && missed {
+                run = false;
+            }
+            if (step.flags & 0x20) != 0 && guarded {
+                run = false;
+            }
+            if ((step.flags >> 4) & 7) == 4 && !guarded {
+                run = false;
+            }
+            if run && step.sfx != 0 {
+                any_sfx = true;
+            }
+            if idx >= self.rom_impact_sfx_cursor && elapsed >= start_t {
+                self.rom_impact_sfx_cursor = idx + 1;
+                if run && step.sfx != 0 {
+                    self.cues.push(AudioCue::Sfx(step.sfx));
+                }
+            }
+            start_t = start_t.saturating_add(u32::from(step.delay));
+        }
+        any_sfx
     }
 
     fn active_stage_vfx(&self, navi_ids: [u8; 2]) -> Vec<StageVfx> {
@@ -3271,8 +4032,8 @@ fn launch_sfx(catalog: &Catalog, action: Action, navis: [u8; 2]) -> Option<u16> 
         }),
         // Action 4 (`JungleBomb` 20..22): `0x0801234C` -> SFX `131`.
         4 => Some(SFX_THROW),
-        // Action 5 (All Swords): `0x0801AE6E` -> SFX `135`.
-        5 => Some(SFX_SWORD),
+        // Action 5 (All Swords): `gBattleImpactScripts[30..=40, 115..=118]` Step 0 -> SFX `129`.
+        5 => Some(SFX_SWORD_SLASH),
         // Action 6 (Support / Barrier / Recover / Field / Obstacles): resolved at contact in `action_sfx`.
         6 => None,
         // Action 7 (Heavy melee punches): `0x0801A944` -> SFX `159`.
@@ -3707,4 +4468,107 @@ fn compute_pose(
     }
 
     (idle_tok, 0, false)
+}
+
+// Verified byte-identical `A89J` / `A89E` fallback lookups when `GpSession::with_rom_vfx` was not called.
+const FALLBACK_OBJ7_TO_IMPACT: [u8; 50] = [
+    30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52,
+    53, 54, 55, 56, 57, 58, 59, 61, 98, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112, 114,
+    115, 116, 117, 118, 123, 136, 137,
+];
+const FALLBACK_OBJ4_IMPACT: [u8; 12] = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13];
+const FALLBACK_OBJ9_SPRITES: [(u8, u8); 16] = [
+    (3, 1),
+    (3, 1),
+    (3, 1),
+    (3, 1),
+    (6, 0),
+    (6, 0),
+    (6, 0),
+    (7, 0),
+    (7, 0),
+    (3, 1),
+    (3, 1),
+    (3, 1),
+    (3, 1),
+    (3, 1),
+    (3, 1),
+    (3, 1),
+];
+const FALLBACK_OBJ9_IMPACT: [u8; 16] = [
+    15, 16, 17, 18, 27, 28, 29, 19, 20, 21, 22, 23, 24, 25, 26, 113,
+];
+const FALLBACK_ACT3_OBJ7: [u8; 3] = [11, 12, 13];
+const FALLBACK_ACT5_OBJ7: [u8; 15] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 43, 44, 45, 46];
+const FALLBACK_ACT6_OBJ7: [u8; 23] = [
+    14, 15, 16, 22, 23, 24, 27, 28, 29, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 47, 49,
+];
+const FALLBACK_ACT7_OBJ7: [u8; 7] = [17, 18, 19, 20, 21, 25, 26];
+
+fn rom_obj4_impact(tables: Option<&RomVfxTables>, sub: u8) -> u8 {
+    let idx = usize::from(sub);
+    tables
+        .and_then(|t| t.obj4_impact.get(idx).copied())
+        .or_else(|| FALLBACK_OBJ4_IMPACT.get(idx).copied())
+        .unwrap_or(2)
+}
+
+fn rom_obj9_sprite(tables: Option<&RomVfxTables>, sub: u8) -> (u8, u8) {
+    let idx = usize::from(sub);
+    tables
+        .and_then(|t| t.obj9_sprites.get(idx).copied())
+        .or_else(|| FALLBACK_OBJ9_SPRITES.get(idx).copied())
+        .unwrap_or((3, 1))
+}
+
+fn rom_obj9_impact(tables: Option<&RomVfxTables>, sub: u8) -> u8 {
+    let idx = usize::from(sub);
+    tables
+        .and_then(|t| t.obj9_impact.get(idx).copied())
+        .or_else(|| FALLBACK_OBJ9_IMPACT.get(idx).copied())
+        .unwrap_or(15)
+}
+
+fn rom_obj7_to_impact(tables: Option<&RomVfxTables>, obj7: u8) -> u8 {
+    let idx = usize::from(obj7);
+    tables
+        .and_then(|t| t.obj7_to_impact.get(idx).copied())
+        .or_else(|| FALLBACK_OBJ7_TO_IMPACT.get(idx).copied())
+        .unwrap_or(30)
+}
+
+fn rom_act3_impact(tables: Option<&RomVfxTables>, idx: u8) -> u8 {
+    let i = usize::from(idx);
+    let o7 = tables
+        .and_then(|t| t.act3_obj7.get(i).copied())
+        .or_else(|| FALLBACK_ACT3_OBJ7.get(i).copied())
+        .unwrap_or(11);
+    rom_obj7_to_impact(tables, o7)
+}
+
+fn rom_act5_impact(tables: Option<&RomVfxTables>, sub: u8) -> u8 {
+    let i = usize::from(sub);
+    let o7 = tables
+        .and_then(|t| t.act5_obj7.get(i).copied())
+        .or_else(|| FALLBACK_ACT5_OBJ7.get(i).copied())
+        .unwrap_or(0);
+    rom_obj7_to_impact(tables, o7)
+}
+
+fn rom_act6_impact(tables: Option<&RomVfxTables>, sub: u8) -> u8 {
+    let i = usize::from(sub);
+    let o7 = tables
+        .and_then(|t| t.act6_obj7.get(i).copied())
+        .or_else(|| FALLBACK_ACT6_OBJ7.get(i).copied())
+        .unwrap_or(28);
+    rom_obj7_to_impact(tables, o7)
+}
+
+fn rom_act7_impact(tables: Option<&RomVfxTables>, sub: u8) -> u8 {
+    let i = usize::from(sub);
+    let o7 = tables
+        .and_then(|t| t.act7_obj7.get(i).copied())
+        .or_else(|| FALLBACK_ACT7_OBJ7.get(i).copied())
+        .unwrap_or(17);
+    rom_obj7_to_impact(tables, o7)
 }
