@@ -26,16 +26,26 @@ pub const SFX_SLOT_IN: u16 = 114;
 pub const SFX_DECK_TICK: u16 = 114;
 pub const SFX_RECOVER: u16 = 115;
 pub const SFX_HIT: u16 = 118;
-pub const SFX_SHOT: u16 = 127;
+pub const SFX_BUSTER: u16 = 122;
+pub const SFX_IMPACT_ALT: u16 = 123;
+pub const SFX_CANNON: u16 = 128;
+pub const SFX_IMPACT_ELEM: u16 = 130;
 pub const SFX_ELEC: u16 = 131;
+pub const SFX_THROW: u16 = 131;
 pub const SFX_BARRIER: u16 = 132;
 pub const SFX_SWORD: u16 = 135;
-pub const SFX_THROW: u16 = 148;
+pub const SFX_WIND: u16 = 138;
+pub const SFX_AQUA: u16 = 141;
+pub const SFX_THROW_ALT: u16 = 146;
 pub const SFX_FLAME: u16 = 149;
-pub const SFX_IMPACT: u16 = 152;
+pub const SFX_DASH: u16 = 150;
+pub const SFX_WARP: u16 = 152;
+pub const SFX_IMPACT: u16 = 155;
 pub const SFX_HEAVY_HIT: u16 = 159;
 pub const SFX_HEAL_BUFF: u16 = 160;
 pub const SFX_DECK_CONFIRM: u16 = 163;
+pub const SFX_SHOT: u16 = 164;
+pub const SFX_BUSTER_CHARGE: u16 = 166;
 pub const SFX_KO: u16 = 169;
 
 /// Dialogue text language inside the 240x160 GBA message box.
@@ -219,6 +229,7 @@ pub struct GpSession {
     report_start_tick: u32,
     /// Ordered post-hit card beats (Navi damage -> deck splash -> per-chip HP drain -> delete -> guard break).
     report_beats: Vec<ReportBeat>,
+    warp_sfx_fired: bool,
     launch_sfx_fired: bool,
     contact_sfx_fired: bool,
     /// Number of staggered strikes already emitted for the current event (`0..=hit_count`).
@@ -317,6 +328,7 @@ impl GpSession {
             contact_tick: 24,
             report_start_tick: OPENING_TICKS,
             report_beats: Vec::new(),
+            warp_sfx_fired: false,
             launch_sfx_fired: false,
             contact_sfx_fired: false,
             emitted_hits: 0,
@@ -385,6 +397,7 @@ impl GpSession {
         self.contact_tick = 24;
         self.report_start_tick = OPENING_TICKS;
         self.report_beats.clear();
+        self.warp_sfx_fired = false;
         self.launch_sfx_fired = false;
         self.contact_sfx_fired = false;
         self.emitted_hits = 0;
@@ -429,6 +442,7 @@ impl GpSession {
                         last_strike.min(self.step_duration.saturating_sub(1))
                     }
                 };
+                self.warp_sfx_fired = true;
                 self.launch_sfx_fired = true;
                 self.contact_sfx_fired = true;
                 self.emitted_hits = self.current_event.map_or(1, event_hit_count);
@@ -577,11 +591,22 @@ impl GpSession {
                         _ => {}
                     }
 
+                    // Warp/charge-start SFX at action onset (`SFX_WARP = 152` on Swords/Melee/Warping Navis,
+                    // `SFX_BUSTER_CHARGE = 166` on MegaMan/HubStyle).
+                    if !self.warp_sfx_fired && self.phase_tick >= 1 {
+                        self.warp_sfx_fired = true;
+                        let navis = self.battle.decks().map(|d| d.slots()[0]);
+                        if let Some(sfx) = onset_sfx(&self.catalog, ev.action, navis) {
+                            self.cues.push(AudioCue::Sfx(sfx));
+                        }
+                    }
+
                     // Launch SFX slightly before contact during windup/release.
                     let launch_tick = self.contact_tick.saturating_sub(6);
                     if !self.launch_sfx_fired && self.phase_tick >= launch_tick {
                         self.launch_sfx_fired = true;
-                        if let Some(sfx) = launch_sfx(ev.action) {
+                        let navis = self.battle.decks().map(|d| d.slots()[0]);
+                        if let Some(sfx) = launch_sfx(&self.catalog, ev.action, navis) {
                             self.cues.push(AudioCue::Sfx(sfx));
                         }
                     }
@@ -831,7 +856,8 @@ impl GpSession {
     fn start_event(&mut self, ev: Event) {
         let hits = event_hit_count(ev);
         let extra_multi = hits.saturating_sub(1) * MULTI_HIT_STRIDE;
-        self.contact_tick = contact_frame(ev.action);
+        let navis = self.battle.decks().map(|d| d.slots()[0]);
+        self.contact_tick = contact_frame(&self.catalog, ev.action, navis);
         self.report_beats = self.build_report_beats(ev);
         if self.report_beats.is_empty() {
             self.step_duration = step_duration_for(ev.action) + extra_multi;
@@ -842,6 +868,7 @@ impl GpSession {
             self.report_start_tick = attack_end;
             self.step_duration = attack_end + report_total;
         }
+        self.warp_sfx_fired = false;
         self.launch_sfx_fired = false;
         self.contact_sfx_fired = false;
         self.emitted_hits = 0;
@@ -1218,7 +1245,8 @@ impl GpSession {
                 _ => None,
             };
 
-            let (pose_token, offset_x) = compute_pose(
+            let (pose_token, offset_x, pose_hidden) = compute_pose(
+                &self.catalog,
                 assets,
                 ids[i],
                 side,
@@ -1232,7 +1260,7 @@ impl GpSession {
                 self.current_event.map_or(1, event_hit_count),
             );
 
-            let (visible, ko_flash) = match self.phase {
+            let (ko_visible, ko_flash) = match self.phase {
                 RunPhase::Finished(Stop::KnockedOut(loser)) if loser == side => {
                     if self.settled_seek || self.phase_tick >= 16 {
                         (false, false)
@@ -1242,6 +1270,7 @@ impl GpSession {
                 }
                 _ => (true, false),
             };
+            let visible = ko_visible && !pose_hidden;
 
             let hits = self.current_event.map_or(1, event_hit_count);
             let strike_hit_flash = if active_step && delta < 0 {
@@ -1349,7 +1378,7 @@ impl GpSession {
                     }) => other_side(aside) == side,
                     _ => false,
                 };
-            let visual_def_chip = if !visible {
+            let visual_def_chip = if !ko_visible {
                 None
             } else {
                 shown.active_defense[i].or_else(|| {
@@ -2987,82 +3016,329 @@ fn navi_vfx_kind(navi_id: u8, elem: u8) -> StageVfxKind {
     }
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum ActionMotion {
-    Shot,
-    Sword,
-    Throw,
-    Heavy,
-    NaviSpecial,
-    Defense,
-    Support,
+/// Resolve a chip's verified ROM `(atk_action, atk_sub)` pair from `A89J 0x081CCD04` / `A89E 0x08173A08`.
+/// Note: `VarSwrd` (`chip_id == 38`) stores `(0, 0)` in ROM because it picks its attack dynamically,
+/// so it falls back to Sword `Action 5` when attacking.
+fn rom_chip_anim(catalog: &Catalog, chip_id: u8) -> (u8, u8) {
+    let (act, sub) = catalog
+        .get(chip_id)
+        .map_or((0, 0), |c| (c.anim[0], c.anim[1]));
+    if act == 0 && chip_id == 38 {
+        (5, 0)
+    } else {
+        (act, sub)
+    }
 }
 
-fn classify_motion(chip_id: u8, impact: Option<Impact>, is_navi: bool) -> ActionMotion {
-    if let Some(imp) = impact {
-        match imp {
-            Impact::Barrier | Impact::DefenseSet => return ActionMotion::Defense,
-            Impact::Recover
-            | Impact::Buff { .. }
-            | Impact::Gauge { .. }
-            | Impact::Field(_)
-            | Impact::Wind { .. }
-            | Impact::Evasion { .. }
-            | Impact::MindControl => return ActionMotion::Support,
-            _ => {}
+/// Verified per-Navi attack choreography from `A89J 0x0829E42C` (`49` Navi handlers `200..=248`).
+#[derive(Clone, Copy)]
+struct NaviAttackPlan {
+    /// Forward horizontal warp distance in facing-direction pixels (`0` = stands on home panel).
+    warp_forward_px: i32,
+    /// Optional `script 1` (appear) right after warping in (Roll `201`, MetalMan `232`).
+    appear_before_attack: bool,
+    /// Whether the Navi vanishes & returns home at the end (includes KingMan `233`).
+    warp_back: bool,
+    /// Main attack script sequence (up to 3 scripts; the hold script waits for contact).
+    scripts: [Option<usize>; 3],
+    /// Index into `scripts` (`0..3`) that holds across `contact_tick`.
+    hold_idx: usize,
+    /// Onset SFX played at tick 1 (e.g. `152` warp, `166` MegaMan charge).
+    onset_sfx: Option<u16>,
+    /// Launch SFX played right before contact (e.g. `122` buster, `135` slash, `149` flame, `164` shot).
+    launch_sfx: Option<u16>,
+}
+
+fn navi_attack_plan(navi_id: u8) -> NaviAttackPlan {
+    let default = NaviAttackPlan {
+        warp_forward_px: 0,
+        appear_before_attack: false,
+        warp_back: false,
+        scripts: [Some(8), Some(9), Some(10)],
+        hold_idx: 1,
+        onset_sfx: None,
+        launch_sfx: Some(SFX_SHOT),
+    };
+    match navi_id {
+        // MegaMan / HubStyle (`0x080127EC`): charge `166` -> buster `122`.
+        200 | 248 => NaviAttackPlan {
+            onset_sfx: Some(SFX_BUSTER_CHARGE),
+            launch_sfx: Some(SFX_BUSTER),
+            ..default
+        },
+        // Roll (`0x08012930`): warp `+64px` (`+4.0`) with `152`, `1 -> 9 -> 10 -> 2 -> 1`.
+        201 => NaviAttackPlan {
+            warp_forward_px: 64,
+            appear_before_attack: true,
+            warp_back: true,
+            scripts: [Some(9), Some(10), None],
+            hold_idx: 0,
+            onset_sfx: Some(SFX_WARP),
+            launch_sfx: None,
+        },
+        // GutsMan (`0x08012AD8`): warp `+54px` (`-6.0`) with `152`, `9 -> 10 -> 2 -> 1`, punch `123`.
+        202 => NaviAttackPlan {
+            warp_forward_px: 54,
+            appear_before_attack: false,
+            warp_back: true,
+            scripts: [Some(9), Some(10), None],
+            hold_idx: 0,
+            onset_sfx: Some(SFX_WARP),
+            launch_sfx: Some(SFX_IMPACT_ALT),
+        },
+        // TurboMan (`0x08012CFC`): SFX `144`.
+        204 => NaviAttackPlan {
+            launch_sfx: Some(144),
+            ..default
+        },
+        // Ring (`0x08012DD4`): SFX `152`.
+        205 => NaviAttackPlan {
+            onset_sfx: Some(SFX_WARP),
+            launch_sfx: Some(SFX_SHOT),
+            ..default
+        },
+        // BassGS (`0x08012EE8`): warp `+40px` (`-20.0`), `8 -> 9 -> 10 -> 2 -> 1`.
+        206 => NaviAttackPlan {
+            warp_forward_px: 40,
+            appear_before_attack: false,
+            warp_back: true,
+            scripts: [Some(8), Some(9), Some(10)],
+            hold_idx: 1,
+            onset_sfx: None,
+            launch_sfx: Some(SFX_HEAVY_HIT),
+        },
+        // FreezeMan (`0x08013118`): `15 -> 16`.
+        208 => NaviAttackPlan {
+            scripts: [Some(15), Some(16), None],
+            hold_idx: 1,
+            launch_sfx: Some(SFX_AQUA),
+            ..default
+        },
+        // Spark/Elec (`0x080134B8`): SFX `163`.
+        212 => NaviAttackPlan {
+            launch_sfx: Some(SFX_DECK_CONFIRM),
+            ..default
+        },
+        // Bomb/Drill (`0x080136B4`): SFX `165`.
+        214 => NaviAttackPlan {
+            launch_sfx: Some(165),
+            ..default
+        },
+        // Throw Navi (`0x08013A5C`): SFX `148`.
+        218 => NaviAttackPlan {
+            launch_sfx: Some(148),
+            ..default
+        },
+        // KnightMan (`0x08013CD4`): warp `+54px` (`-6.0`) with `152`, `8 -> 9 -> 10 -> 2 -> 1`.
+        220 => NaviAttackPlan {
+            warp_forward_px: 54,
+            appear_before_attack: false,
+            warp_back: true,
+            scripts: [Some(8), Some(9), Some(10)],
+            hold_idx: 1,
+            onset_sfx: Some(SFX_WARP),
+            launch_sfx: Some(SFX_HEAVY_HIT),
+        },
+        // SnakeMan (`0x08013FF8`): `8 -> 9`.
+        223 => NaviAttackPlan {
+            scripts: [Some(8), Some(9), None],
+            hold_idx: 1,
+            ..default
+        },
+        // Fire Navis (`0x08014470`, `0x080145AC`, FlameMan `231`): SFX `149`.
+        228 | 229 | 231 => NaviAttackPlan {
+            launch_sfx: Some(SFX_FLAME),
+            ..default
+        },
+        // PlantMan (`0x080146F4`) & ElecBrother (`0x08014E4C`): `11 -> 9 -> 10`.
+        230 | 236 | 247 => NaviAttackPlan {
+            scripts: [Some(11), Some(9), Some(10)],
+            hold_idx: 1,
+            ..default
+        },
+        // MetalMan (`0x08014904`): warp `+54px` (`-6.0`) with `152`, `1 -> 8 -> 9 -> 10` + `135`.
+        232 => NaviAttackPlan {
+            warp_forward_px: 54,
+            appear_before_attack: true,
+            warp_back: true,
+            scripts: [Some(8), Some(9), Some(10)],
+            hold_idx: 1,
+            onset_sfx: Some(SFX_WARP),
+            launch_sfx: Some(SFX_SWORD),
+        },
+        // KingMan (`0x08014AA0`): warp SFX `152` -> `162` -> slash `135`, `8 -> 9 -> 10 -> 2 -> 1`.
+        233 => NaviAttackPlan {
+            warp_forward_px: 0,
+            appear_before_attack: false,
+            warp_back: true,
+            scripts: [Some(8), Some(9), Some(10)],
+            hold_idx: 1,
+            onset_sfx: Some(SFX_WARP),
+            launch_sfx: Some(SFX_SWORD),
+        },
+        // WoodShield (`0x08014F4C`): `11 -> 12`.
+        237 | 246 => NaviAttackPlan {
+            scripts: [Some(11), Some(12), None],
+            hold_idx: 1,
+            ..default
+        },
+        // AquaCustom (`0x08015028`) & NormalNavis (`239..=243`, ROM anim `[2, 0, 0, 0]`): `11 -> 12 -> 13`, SFX `164`.
+        238..=243 | 245 => NaviAttackPlan {
+            scripts: [Some(11), Some(12), Some(13)],
+            hold_idx: 1,
+            launch_sfx: Some(SFX_SHOT),
+            ..default
+        },
+        _ => default,
+    }
+}
+
+fn onset_sfx(catalog: &Catalog, action: Action, navis: [u8; 2]) -> Option<u16> {
+    match action {
+        Action::Program(a, imp)
+            if !matches!(
+                imp,
+                Impact::Paralyzed
+                    | Impact::FieldFailed
+                    | Impact::BuffFailed
+                    | Impact::DefenseSet
+                    | Impact::Barrier
+            ) =>
+        {
+            match rom_chip_anim(catalog, a.chip).0 {
+                // Actions 4 (JungleBomb), 5 (Swords), 7 (Heavy Melee) play ROM warp SFX `152`.
+                4 | 5 | 7 => Some(SFX_WARP),
+                _ => None,
+            }
         }
-    }
-    if is_navi {
-        return ActionMotion::NaviSpecial;
-    }
-    match chip_id {
-        // Swords, blades, knuckles & melee punches (`scripts[18] -> [19]`).
-        23..=38 | 75..=77 | 175 | 177..=179 => ActionMotion::Sword,
-        // Bombs, boomerangs, yo-yo, obstacles & summons (`scripts[15] -> [16]`).
-        16..=22 | 56..=74 | 95..=97 | 107..=109 => ActionMotion::Throw,
-        // Heavy meteors, quakes, breakers, area & multi-column blasts (`scripts[21] -> [22]`).
-        49..=55 | 78..=94 | 101..=106 | 171..=174 | 176 => ActionMotion::Heavy,
-        // Default ranged busters, cannons, vulcans, needles & waves (`scripts[11] -> [12] -> [13]`).
-        _ => ActionMotion::Shot,
+        Action::SlotAttack { chip, impact, .. }
+            if !matches!(
+                impact,
+                Impact::Paralyzed
+                    | Impact::FieldFailed
+                    | Impact::BuffFailed
+                    | Impact::DefenseSet
+                    | Impact::Barrier
+            ) =>
+        {
+            match rom_chip_anim(catalog, chip).0 {
+                4 | 5 | 7 => Some(SFX_WARP),
+                _ => None,
+            }
+        }
+        Action::Navi { side, outcome } if outcome != NaviOutcome::Paralyzed => {
+            navi_attack_plan(navis[side as usize]).onset_sfx
+        }
+        _ => None,
     }
 }
 
-fn launch_sfx(action: Action) -> Option<u16> {
-    let (chip_id, impact, is_navi) = match action {
-        Action::Program(a, imp) => (a.chip, Some(imp), false),
-        Action::SlotAttack { chip, impact, .. } => (chip, Some(impact), false),
-        Action::Navi { outcome, .. } if outcome != NaviOutcome::Paralyzed => (0, None, true),
+fn launch_sfx(catalog: &Catalog, action: Action, navis: [u8; 2]) -> Option<u16> {
+    let (chip_id, impact, navi_id) = match action {
+        Action::Program(a, imp) => (a.chip, Some(imp), None),
+        Action::SlotAttack { chip, impact, .. } => (chip, Some(impact), None),
+        Action::Navi { side, outcome } if outcome != NaviOutcome::Paralyzed => {
+            (0, None, Some(navis[side as usize]))
+        }
         _ => return None,
     };
-    if matches!(impact, Some(Impact::Paralyzed | Impact::FieldFailed | Impact::BuffFailed)) {
+    if matches!(
+        impact,
+        Some(
+            Impact::Paralyzed
+                | Impact::FieldFailed
+                | Impact::BuffFailed
+                | Impact::DefenseSet
+                | Impact::Barrier
+        )
+    ) {
         return None;
     }
-    match classify_motion(chip_id, impact, is_navi) {
-        ActionMotion::Sword => Some(SFX_SWORD),
-        ActionMotion::Throw => Some(SFX_THROW),
-        ActionMotion::Heavy => Some(SFX_FLAME),
-        ActionMotion::Shot => Some(SFX_SHOT),
-        ActionMotion::NaviSpecial => Some(SFX_SHOT),
-        ActionMotion::Defense | ActionMotion::Support => None,
+    if let Some(nid) = navi_id {
+        return navi_attack_plan(nid).launch_sfx;
+    }
+    let (atk_act, atk_sub) = rom_chip_anim(catalog, chip_id);
+    match atk_act {
+        // Action 1 (`Cannon` 1..3): `obj6[22]` (`0x080199FE`) -> SFX `128`.
+        1 => Some(SFX_CANNON),
+        // Action 2 (`ShotGun/Spreader/Bubbler/HeatShot` 4..15): `0x080120C8` -> SFX `164`.
+        2 => Some(SFX_SHOT),
+        // Action 3 (Bombs/Throw/Elec/Raton): `0x080121EC` plays `146` for sub `16..=18` (chips 33..=35), else `131`.
+        3 => Some(if matches!(atk_sub, 16..=18) {
+            SFX_THROW_ALT
+        } else {
+            SFX_THROW
+        }),
+        // Action 4 (`JungleBomb` 20..22): `0x0801234C` -> SFX `131`.
+        4 => Some(SFX_THROW),
+        // Action 5 (All Swords): `0x0801AE6E` -> SFX `135`.
+        5 => Some(SFX_SWORD),
+        // Action 6 (Support / Barrier / Recover / Field / Obstacles): resolved at contact in `action_sfx`.
+        6 => None,
+        // Action 7 (Heavy melee punches): `0x0801A944` -> SFX `159`.
+        7 => Some(SFX_HEAVY_HIT),
+        // Action 9 (`0x0829E4F0` -> `obj6`): Aqua subs `3..=5, 12..=13` (`141`), Barrier sub `14` (`132`), else `159`.
+        9 => match atk_sub {
+            3..=5 | 12..=13 => Some(SFX_AQUA),
+            14 => Some(SFX_BARRIER),
+            _ => Some(SFX_HEAVY_HIT),
+        },
+        // Action 10 (`0x0829E512` -> `obj6`): Yo-Yo/Substitute `0..=2, 6` (`163`), else `159`.
+        10 => Some(if matches!(atk_sub, 0..=2 | 6) {
+            SFX_DECK_CONFIRM
+        } else {
+            SFX_HEAVY_HIT
+        }),
+        // Action 11 (`DashAtk` 48): `obj6[9]` (`0x08018712`) -> SFX `150`.
+        11 => Some(SFX_DASH),
+        // Action 12 (`0x0829E522` -> `obj10`): Vulcan/Tornado `0..=3, 7..=9` (`159`), subs `4..=6` (`146`).
+        12 => Some(if matches!(atk_sub, 4..=6) {
+            SFX_THROW_ALT
+        } else {
+            SFX_HEAVY_HIT
+        }),
+        // Action 13 (`0x0829E536` -> `obj10`): Wind/Fan `13..=14` (`138`), sub `7` (`132`), else `159`.
+        13 => match atk_sub {
+            13..=14 => Some(SFX_WIND),
+            7 => Some(SFX_BARRIER),
+            _ => Some(SFX_HEAVY_HIT),
+        },
+        // Action 14 (`FlameCrash` 62): SFX `149`.
+        14 => Some(SFX_FLAME),
+        _ => None,
     }
 }
 
-fn contact_frame(action: Action) -> u32 {
+fn contact_frame(catalog: &Catalog, action: Action, navis: [u8; 2]) -> u32 {
     match action {
-        Action::Program(a, imp) => match classify_motion(a.chip, Some(imp), false) {
-            ActionMotion::Shot => 18,
-            ActionMotion::Sword => 22,
-            ActionMotion::Throw => 28,
-            ActionMotion::Heavy => 34,
-            ActionMotion::Defense | ActionMotion::Support => 18,
-            ActionMotion::NaviSpecial => 30,
+        Action::Program(_, Impact::DefenseSet | Impact::Barrier)
+        | Action::SlotAttack {
+            impact: Impact::DefenseSet | Impact::Barrier,
+            ..
+        } => 18,
+        Action::Program(a, _) => match rom_chip_anim(catalog, a.chip).0 {
+            1 | 2 | 10 | 12 => 18,
+            3 | 9 | 13 => 24,
+            4 | 5 | 14 => 24,
+            7 => 30,
+            11 => 22,
+            6 => 18,
+            _ => 18,
         },
-        Action::Navi { .. } => 30,
-        Action::SlotAttack { chip, impact, .. } => {
-            match classify_motion(chip, Some(impact), false) {
-                ActionMotion::Heavy => 28,
-                ActionMotion::Throw => 24,
-                _ => 18,
+        Action::SlotAttack { chip, .. } => match rom_chip_anim(catalog, chip).0 {
+            4 | 5 | 14 => 24,
+            7 => 28,
+            3 | 9 | 13 => 22,
+            _ => 18,
+        },
+        Action::Navi { side, .. } => {
+            let nid = navis[side as usize];
+            if (239..=243).contains(&nid) {
+                18
+            } else if navi_attack_plan(nid).warp_forward_px != 0 {
+                26
+            } else {
+                24
             }
         }
         Action::Defense { .. } => 20,
@@ -3104,7 +3380,7 @@ fn action_sfx(action: Action, ko: bool) -> Option<u16> {
             NaviOutcome::Countered => Some(SFX_HEAVY_HIT),
             NaviOutcome::Miss | NaviOutcome::Paralyzed => None,
         },
-        Action::Field => Some(SFX_ELEC),
+        Action::Field => Some(SFX_IMPACT_ELEM),
         _ => None,
     }
 }
@@ -3143,8 +3419,19 @@ fn is_guard_on(action: Option<Action>, defender: Side) -> bool {
     }
 }
 
+#[derive(Clone, Copy)]
+struct PoseSeg {
+    /// ROM Navi script index (`0..=22`), or `None` when vanished off-screen (`Action 11` DashAtk).
+    script: Option<usize>,
+    /// Forward horizontal displacement in facing-direction pixels (`+54` = right in front of foe).
+    forward_px: i32,
+    /// Duration of this segment in 60Hz ticks.
+    ticks: u32,
+}
+
 #[allow(clippy::too_many_arguments)]
 fn compute_pose(
+    catalog: &Catalog,
     assets: &mut GpAssets,
     navi_id: u8,
     side: Side,
@@ -3156,9 +3443,9 @@ fn compute_pose(
     paralyzed: bool,
     took_damage: bool,
     hit_count: u32,
-) -> (u8, i32) {
+) -> (u8, i32, bool) {
     let Some(sprite) = assets.navi(navi_id) else {
-        return (0, 0);
+        return (0, 0, false);
     };
     let sample_script = |script_idx: usize, t: u32| -> u8 {
         let frames = &sprite.scripts[script_idx.min(sprite.scripts.len() - 1)];
@@ -3168,9 +3455,24 @@ fn compute_pose(
         let frames = &sprite.scripts[script_idx.min(sprite.scripts.len() - 1)];
         frames[(t as usize) % frames.len().max(1)]
     };
+    let script_len = |script_idx: usize, min_t: u32| -> u32 {
+        let len = sprite
+            .scripts
+            .get(script_idx)
+            .map_or(min_t, |f| f.len() as u32);
+        len.max(min_t)
+    };
 
     if phase != RunPhase::PlayingStep {
-        return (if paralyzed { sample_loop(7, global_tick) } else { 0 }, 0);
+        return (
+            if paralyzed {
+                sample_loop(7, global_tick)
+            } else {
+                0
+            },
+            0,
+            false,
+        );
     }
 
     // Hurt recoil on defender after contact (re-triggers on every strike of a multi-hit burst!).
@@ -3185,16 +3487,16 @@ fn compute_pose(
         } else {
             0
         };
-        return (tok, shake);
+        return (tok, shake, false);
     }
 
     // Defender brace/guard pose when blocking an incoming strike.
     if is_guard_on(action, side) && phase_tick >= contact_tick.saturating_sub(2) {
         let dt = phase_tick.saturating_sub(contact_tick.saturating_sub(2));
-        return (sample_script(4, dt), 0);
+        return (sample_script(4, dt), 0, false);
     }
 
-    // Actor attack / defense / support choreography across all 23 ROM Navi scripts!
+    // Actor attack choreography driven directly by ROM `0x081CCD04` (`15` actions) & `0x0829E42C` (`49` Navis).
     let (actor_side, chip_id, impact, is_navi) = match action {
         Some(Action::Program(a, imp)) => (Some(a.side), a.chip, Some(imp), false),
         Some(Action::SlotAttack {
@@ -3210,89 +3512,190 @@ fn compute_pose(
     };
 
     if actor_side != Some(side) {
-        return (if paralyzed { sample_loop(7, global_tick) } else { 0 }, 0);
+        return (
+            if paralyzed {
+                sample_loop(7, global_tick)
+            } else {
+                0
+            },
+            0,
+            false,
+        );
     }
     if matches!(impact, Some(Impact::Paralyzed)) {
-        return (sample_loop(7, global_tick), 0);
+        return (sample_loop(7, global_tick), 0, false);
+    }
+    // Installing a trap/counter/barrier (`Slasher 39`, `Shadow 141..=143`, `AntiSword 160`, etc.)
+    // stays idle at home (`Action 6`) until the counter actually triggers.
+    if matches!(impact, Some(Impact::DefenseSet | Impact::Barrier)) {
+        return (0, 0, false);
     }
 
-    let motion = classify_motion(chip_id, impact, is_navi);
-    let (script, local_t, lunge) = match motion {
-        ActionMotion::Defense => {
-            // Script 4 is the safe guard/brace pose across all 40 Navi sheets (never vanishes).
-            if phase_tick < 28 {
-                (4, phase_tick, 0)
-            } else {
-                (0, 0, 0)
-            }
-        }
-        ActionMotion::Support => {
-            // Script 5 is the recover/buff pose.
-            if phase_tick < 30 {
-                (5, phase_tick, 0)
-            } else {
-                (0, 0, 0)
-            }
-        }
-        ActionMotion::Sword => {
-            let dir = if side == Side::Left { 1 } else { -1 };
-            if phase_tick < 14 {
-                (18, phase_tick, dir * ((phase_tick as i32 * 14) / 14))
-            } else if phase_tick < 36 {
-                (19, phase_tick - 14, dir * 14)
-            } else if phase_tick < 44 {
-                let rem = (44 - phase_tick) as i32;
-                (0, 0, dir * ((rem * 14) / 8))
-            } else {
-                (0, 0, 0)
-            }
-        }
-        ActionMotion::Throw => {
-            if phase_tick < 18 {
-                (15, phase_tick, 0)
-            } else if phase_tick < 42 {
-                (16, phase_tick - 18, 0)
-            } else {
-                (0, 0, 0)
-            }
-        }
-        ActionMotion::Heavy => {
-            if phase_tick < 26 {
-                (21, phase_tick, 0)
-            } else if phase_tick < 52 {
-                (22, phase_tick - 26, 0)
-            } else {
-                (0, 0, 0)
-            }
-        }
-        ActionMotion::NaviSpecial => {
-            if phase_tick < 20 {
-                (8, phase_tick, 0)
-            } else if phase_tick < 36 {
-                (9, phase_tick - 20, 0)
-            } else if phase_tick < 54 {
-                (10, phase_tick - 36, 0)
-            } else {
-                (0, 0, 0)
-            }
-        }
-        ActionMotion::Shot => {
-            if phase_tick < 10 {
-                (11, phase_tick, 0)
-            } else if phase_tick < 28 {
-                (12, phase_tick - 10, 0)
-            } else if phase_tick < 42 {
-                (13, phase_tick - 28, 0)
-            } else {
-                (0, 0, 0)
-            }
-        }
+    let dir = if side == Side::Left { 1 } else { -1 };
+    let hold_until = contact_tick + 10;
+    // Cap windup segments so the strike frame always begins on or before `contact_tick`
+    // and return-warp segments finish cleanly before `step_duration`.
+    let cap_windup = |raw: u32, prefix: u32| -> u32 {
+        raw.min(contact_tick.saturating_sub(prefix).max(4))
     };
+    let mut seq: Vec<PoseSeg> = Vec::with_capacity(8);
 
-    let tok = if script == 0 {
-        0
+    if is_navi {
+        let plan = navi_attack_plan(navi_id);
+        let mut t = 0u32;
+        if plan.warp_forward_px != 0 {
+            let d2 = script_len(2, 4).min(8);
+            seq.push(PoseSeg {
+                script: Some(2),
+                forward_px: 0,
+                ticks: d2,
+            });
+            t += d2;
+            if plan.appear_before_attack {
+                let d1 = script_len(1, 4).min(8);
+                seq.push(PoseSeg {
+                    script: Some(1),
+                    forward_px: plan.warp_forward_px,
+                    ticks: d1,
+                });
+                t += d1;
+            }
+        }
+        for (idx, sc) in plan.scripts.into_iter().enumerate() {
+            let Some(s) = sc else {
+                continue;
+            };
+            let base_d = script_len(s, 6);
+            let d = if idx < plan.hold_idx {
+                cap_windup(base_d, t)
+            } else if idx == plan.hold_idx {
+                base_d.max(hold_until.saturating_sub(t)).min(24)
+            } else {
+                base_d.min(12)
+            };
+            seq.push(PoseSeg {
+                script: Some(s),
+                forward_px: plan.warp_forward_px,
+                ticks: d,
+            });
+            t += d;
+        }
+        if plan.warp_back {
+            let d2 = script_len(2, 4).min(8);
+            seq.push(PoseSeg {
+                script: Some(2),
+                forward_px: plan.warp_forward_px,
+                ticks: d2,
+            });
+            let d1 = script_len(1, 4).min(8);
+            seq.push(PoseSeg {
+                script: Some(1),
+                forward_px: 0,
+                ticks: d1,
+            });
+        }
     } else {
-        sample_script(script, local_t)
-    };
-    (tok, lunge)
+        let (atk_act, _) = rom_chip_anim(catalog, chip_id);
+        match atk_act {
+            // Actions 1 (Cannon), 2 (Shot/Gun), 10 (Yo-Yo/Substitute): `11 -> 12 (hold) -> 13 -> 0`.
+            1 | 2 | 10 => {
+                let d11 = cap_windup(script_len(11, 6), 0);
+                let d12 = script_len(12, 6).max(hold_until.saturating_sub(d11)).min(24);
+                let d13 = script_len(13, 6).min(12);
+                seq.push(PoseSeg { script: Some(11), forward_px: 0, ticks: d11 });
+                seq.push(PoseSeg { script: Some(12), forward_px: 0, ticks: d12 });
+                seq.push(PoseSeg { script: Some(13), forward_px: 0, ticks: d13 });
+            }
+            // Action 3 (Bombs/Throw/Elec/Raton): `15 -> 16 (hold) -> 0`.
+            3 => {
+                let d15 = cap_windup(script_len(15, 10), 0);
+                let d16 = script_len(16, 8).max(hold_until.saturating_sub(d15)).min(24);
+                seq.push(PoseSeg { script: Some(15), forward_px: 0, ticks: d15 });
+                seq.push(PoseSeg { script: Some(16), forward_px: 0, ticks: d16 });
+            }
+            // Action 4 (`JungleBomb` 20..22): vanish -> warp rear panel `-40px` -> `15 -> 16` -> vanish -> home `1`.
+            4 => {
+                let d2 = script_len(2, 4).min(8);
+                let d15 = cap_windup(script_len(15, 10), d2);
+                let d16 = script_len(16, 8).max(hold_until.saturating_sub(d2 + d15)).min(20);
+                let d1 = script_len(1, 4).min(8);
+                seq.push(PoseSeg { script: Some(2), forward_px: 0, ticks: d2 });
+                seq.push(PoseSeg { script: Some(15), forward_px: -40, ticks: d15 });
+                seq.push(PoseSeg { script: Some(16), forward_px: -40, ticks: d16 });
+                seq.push(PoseSeg { script: Some(2), forward_px: -40, ticks: d2 });
+                seq.push(PoseSeg { script: Some(1), forward_px: 0, ticks: d1 });
+            }
+            // Action 5 (All Swords): vanish -> warp `+54px` -> appear `1` -> `18 -> 19 (hold)` -> vanish -> home `1`.
+            5 => {
+                let d2 = script_len(2, 4).min(8);
+                let d1 = script_len(1, 4).min(8);
+                let d18 = cap_windup(script_len(18, 8), d2 + d1);
+                let d19 = script_len(19, 10).max(hold_until.saturating_sub(d2 + d1 + d18)).min(20);
+                seq.push(PoseSeg { script: Some(2), forward_px: 0, ticks: d2 });
+                seq.push(PoseSeg { script: Some(1), forward_px: 54, ticks: d1 });
+                seq.push(PoseSeg { script: Some(18), forward_px: 54, ticks: d18 });
+                seq.push(PoseSeg { script: Some(19), forward_px: 54, ticks: d19 });
+                seq.push(PoseSeg { script: Some(2), forward_px: 54, ticks: d2 });
+                seq.push(PoseSeg { script: Some(1), forward_px: 0, ticks: d1 });
+            }
+            // Action 7 (Heavy melee punches): vanish -> warp `+54px` -> appear `1` -> `21 -> 22 (hold)` -> vanish -> home `1`.
+            7 => {
+                let d2 = script_len(2, 4).min(8);
+                let d1 = script_len(1, 4).min(8);
+                let d21 = cap_windup(script_len(21, 10), d2 + d1);
+                let d22 = script_len(22, 8).max(hold_until.saturating_sub(d2 + d1 + d21)).min(20);
+                seq.push(PoseSeg { script: Some(2), forward_px: 0, ticks: d2 });
+                seq.push(PoseSeg { script: Some(1), forward_px: 54, ticks: d1 });
+                seq.push(PoseSeg { script: Some(21), forward_px: 54, ticks: d21 });
+                seq.push(PoseSeg { script: Some(22), forward_px: 54, ticks: d22 });
+                seq.push(PoseSeg { script: Some(2), forward_px: 54, ticks: d2 });
+                seq.push(PoseSeg { script: Some(1), forward_px: 0, ticks: d1 });
+            }
+            // Action 11 (`DashAtk` 48): vanish -> hidden during dash sweep -> appear `1`.
+            11 => {
+                let d2 = script_len(2, 4).min(8);
+                let d_hide = hold_until.saturating_sub(d2).max(16);
+                let d1 = script_len(1, 4).min(8);
+                seq.push(PoseSeg { script: Some(2), forward_px: 0, ticks: d2 });
+                seq.push(PoseSeg { script: None, forward_px: 0, ticks: d_hide });
+                seq.push(PoseSeg { script: Some(1), forward_px: 0, ticks: d1 });
+            }
+            // Action 12 (Vulcan/Tornado `51..54, 59..61, 63..65`): `11 -> 12 (hold) -> 0`.
+            12 => {
+                let d11 = cap_windup(script_len(11, 6), 0);
+                let d12 = script_len(12, 8).max(hold_until.saturating_sub(d11)).min(24);
+                seq.push(PoseSeg { script: Some(11), forward_px: 0, ticks: d11 });
+                seq.push(PoseSeg { script: Some(12), forward_px: 0, ticks: d12 });
+            }
+            // Action 14 (`FlameCrash` 62): vanish -> warp `+80px` -> appear `1` -> `15 -> 16 (hold)` -> vanish -> home `1`.
+            14 => {
+                let d2 = script_len(2, 4).min(8);
+                let d1 = script_len(1, 4).min(8);
+                let d15 = cap_windup(script_len(15, 8), d2 + d1);
+                let d16 = script_len(16, 8).max(hold_until.saturating_sub(d2 + d1 + d15)).min(20);
+                seq.push(PoseSeg { script: Some(2), forward_px: 0, ticks: d2 });
+                seq.push(PoseSeg { script: Some(1), forward_px: 80, ticks: d1 });
+                seq.push(PoseSeg { script: Some(15), forward_px: 80, ticks: d15 });
+                seq.push(PoseSeg { script: Some(16), forward_px: 80, ticks: d16 });
+                seq.push(PoseSeg { script: Some(2), forward_px: 80, ticks: d2 });
+                seq.push(PoseSeg { script: Some(1), forward_px: 0, ticks: d1 });
+            }
+            // Actions 0, 6 (Support/Barrier/Recover/Field), 9, 13: stand in idle (`script 0`) while VFX plays.
+            _ => {}
+        }
+    }
+
+    let mut elapsed = phase_tick;
+    for seg in seq {
+        if elapsed < seg.ticks {
+            let off_x = dir * seg.forward_px;
+            return match seg.script {
+                Some(sc) => (sample_script(sc, elapsed), off_x, false),
+                None => (0, off_x, true),
+            };
+        }
+        elapsed -= seg.ticks;
+    }
+
+    (0, 0, false)
 }
