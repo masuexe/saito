@@ -1008,4 +1008,56 @@ mod tests {
         assert!(saw_shot_sfx, "expected ROM SFX_SHOT (164)");
         assert!(saw_impact_155, "expected ROM SFX_IMPACT (155)");
     }
+
+    #[test]
+    #[ignore = "local GP ROM"]
+    fn navi_idle_follows_rom_script0_loop_and_hold_tokens() {
+        let rom = fs::read(env::var_os("SAITO_EXEGP_ROM").unwrap()).unwrap();
+        let catalog = Catalog::read(&rom).unwrap();
+        let mut assets = GpAssets::read(&rom).unwrap();
+
+        // Animated 0xFE idle loops: FlameMan (231: 0/17 every 3t) and HeatMan (225: 15..=19 every 2t).
+        let fm = assets.navi(231).unwrap();
+        assert!(fm.script_loops[0]);
+        assert_eq!((0..6u64).map(|t| fm.idle_token(t)).collect::<Vec<_>>(), vec![0, 0, 0, 17, 17, 17]);
+        let hm = assets.navi(225).unwrap();
+        assert!(hm.script_loops[0]);
+        assert_eq!(hm.idle_token(0), 15);
+        assert_eq!(hm.idle_token(8), 19);
+
+        // Hold-last 0xFF idle Navis: Style-Change HeatGuts (235) holds token 1; SharkMan (218) holds token 2.
+        let hg = assets.navi(235).unwrap();
+        assert!(!hg.script_loops[0]);
+        assert_eq!(hg.idle_token(0), 1);
+        assert_eq!(hg.idle_token(100), 1);
+        let sm = assets.navi(218).unwrap();
+        assert!(!sm.script_loops[0]);
+        assert_eq!(sm.idle_token(0), 2);
+        assert_eq!(sm.idle_token(100), 2);
+
+        // Verify live GpSession Opening phase cycles FlameMan's idle pose tokens over consecutive ticks.
+        let left = [(0, 231), (1, 1), (3, 1), (6, 1)]
+            .into_iter()
+            .fold(Deck::default(), |d, (s, id)| d.replacing(&catalog, s, id).unwrap());
+        let right = [(0, 235), (1, 1), (3, 1), (6, 1)]
+            .into_iter()
+            .fold(Deck::default(), |d, (s, id)| d.replacing(&catalog, s, id).unwrap());
+        let mut session =
+            GpSession::new(catalog, [left, right], 0xe2ea, 0, 0, false, Lang::ZhHans).unwrap();
+
+        let mut fm_tokens = Vec::new();
+        for _ in 0..8 {
+            let sc = session.scene(&mut assets);
+            fm_tokens.push(sc.fighters[0].pose_token);
+            assert_eq!(
+                sc.fighters[1].pose_token, 1,
+                "HeatGuts (235) must hold ROM script 0 token 1 while idle"
+            );
+            session.tick();
+        }
+        assert!(
+            fm_tokens.contains(&0) && fm_tokens.contains(&17),
+            "FlameMan (231) must animate between script 0 tokens 0 and 17 while idle, got {fm_tokens:?}"
+        );
+    }
 }

@@ -3463,12 +3463,14 @@ fn compute_pose(
         len.max(min_t)
     };
 
+    let idle_tok = sprite.idle_token(global_tick);
+
     if phase != RunPhase::PlayingStep {
         return (
             if paralyzed {
                 sample_loop(7, global_tick)
             } else {
-                0
+                idle_tok
             },
             0,
             false,
@@ -3516,7 +3518,7 @@ fn compute_pose(
             if paralyzed {
                 sample_loop(7, global_tick)
             } else {
-                0
+                idle_tok
             },
             0,
             false,
@@ -3528,7 +3530,7 @@ fn compute_pose(
     // Installing a trap/counter/barrier (`Slasher 39`, `Shadow 141..=143`, `AntiSword 160`, etc.)
     // stays idle at home (`Action 6`) until the counter actually triggers.
     if matches!(impact, Some(Impact::DefenseSet | Impact::Barrier)) {
-        return (0, 0, false);
+        return (idle_tok, 0, false);
     }
 
     let dir = if side == Side::Left { 1 } else { -1 };
@@ -3697,5 +3699,5 @@ fn compute_pose(
         elapsed -= seg.ticks;
     }
 
-    (0, 0, false)
+    (idle_tok, 0, false)
 }

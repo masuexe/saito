@@ -565,9 +565,27 @@ pub struct NaviPose {
 pub struct NaviSprite {
     pub poses: Vec<NaviPose>,
     pub scripts: Vec<Vec<u8>>,
+    /// Whether each of the 23 ROM scripts loops (`0xFE` terminator) rather than holding its final frame (`0xFF`).
+    pub script_loops: Vec<bool>,
 }
 
 impl NaviSprite {
+    /// Sample this Navi's authentic ROM `script 0` idle pose token at `tick`:
+    /// - Animated Navis (`0xFE` loop, e.g. FlameMan, Roll, Bass, HeatMan, NumberMan) cycle continuously.
+    /// - Static/hold Navis (`0xFF`, e.g. MegaMan, SharkMan `tok 2`, Style-Change Navis `235..=238` `tok 1`) hold their final `script 0` token.
+    pub fn idle_token(&self, tick: u64) -> u8 {
+        let Some(frames) = self.scripts.first() else {
+            return 0;
+        };
+        if frames.is_empty() {
+            return 0;
+        }
+        if self.script_loops.first().copied().unwrap_or(false) {
+            frames[(tick as usize) % frames.len()]
+        } else {
+            *frames.last().unwrap_or(&0)
+        }
+    }
     pub fn sprite_slot(id: u8) -> Option<usize> {
         (200..=248).contains(&id).then(|| usize::from(id - 200).min(39))
     }
@@ -678,12 +696,18 @@ impl NaviSprite {
         }
 
         let mut scripts = Vec::with_capacity(23);
+        let mut script_loops = Vec::with_capacity(23);
         for i in 0..23 {
             let sc_off = rom_ptr(rom, scripts_base + i * 4)?;
             let mut frames = Vec::new();
+            let mut loops = false;
             for pair in rom.get(sc_off..)?.as_chunks::<2>().0.iter().take(256) {
                 let (tok, cnt) = (pair[0], pair[1]);
-                if (tok, cnt) == (0, 0xff) || cnt == 0xfe {
+                if cnt == 0xfe {
+                    loops = true;
+                    break;
+                }
+                if (tok, cnt) == (0, 0xff) || cnt == 0xff {
                     break;
                 }
                 if usize::from(tok) >= token_count || cnt == 0 || frames.len() + usize::from(cnt) > 1024 {
@@ -694,10 +718,16 @@ impl NaviSprite {
             }
             if frames.is_empty() {
                 frames.push(0);
+                loops = false;
             }
             scripts.push(frames);
+            script_loops.push(loops);
         }
-        Some(Self { poses, scripts })
+        Some(Self {
+            poses,
+            scripts,
+            script_loops,
+        })
     }
 }
 
