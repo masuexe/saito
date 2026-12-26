@@ -936,6 +936,17 @@ impl TouchPad {
 
     /// The UI laid a button out at `rect`.
     pub fn place(&mut self, button: u8, rect: Rect) {
+        // Hidden HUD buttons report an empty rectangle. Remove it before hit testing
+        // expands the target by DOWN_REACH, or the top-left corner still fires it.
+        if rect.w <= 0.0 || rect.h <= 0.0 {
+            self.keys.retain(|&(b, _)| b != button);
+            for finger in &mut self.fingers {
+                if finger.button == Some(button) {
+                    finger.button = None;
+                }
+            }
+            return;
+        }
         match self.keys.iter_mut().find(|(b, _)| *b == button) {
             Some(key) => key.1 = rect,
             None => self.keys.push((button, rect)),
@@ -1178,6 +1189,19 @@ mod tests {
         pad.place(2, at(91.0, 740.0, 96.0, 44.0));
         pad.place(3, at(203.0, 740.0, 96.0, 44.0));
         pad
+    }
+
+    #[test]
+    fn hiding_back_special_releases_it_and_removes_its_touch_target() {
+        let mut pad = pad();
+        let bit = BACK_SPECIAL.trailing_zeros() as u8;
+        pad.place(bit, Rect { x: 16.0, y: 370.0, w: 80.0, h: 36.0 });
+        assert!(pad.down(1, 50.0, 380.0));
+        assert_eq!(pad.held(), BACK_SPECIAL);
+        pad.place(bit, Rect::default());
+        assert_eq!(pad.held(), 0);
+        assert!(!pad.down(2, 50.0, 380.0));
+        assert!(!pad.down(3, 1.0, 1.0));
     }
 
     /// While the custom screen is open on a phone held sideways, the keys over its window give way: a finger there

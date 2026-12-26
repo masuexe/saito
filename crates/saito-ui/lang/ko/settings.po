@@ -412,6 +412,12 @@ msgstr "방향키"
 msgid "Reset"
 msgstr "초기화"
 
+msgid "Show B+← button"
+msgstr "B+← 버튼 표시"
+
+msgid "Hide the battle button without changing keyboard or gamepad shortcuts."
+msgstr "꺼도 키보드와 게임패드 단축키는 계속 사용할 수 있습니다."
+
 msgid "EXEOSS shield shortcut"
 msgstr "EXEOSS 실드 단축키"
 

@@ -412,6 +412,12 @@ msgstr "方向键"
 msgid "Reset"
 msgstr "重置"
 
+msgid "Show B+← button"
+msgstr "显示 B+← 按钮"
+
+msgid "Hide the battle button without changing keyboard or gamepad shortcuts."
+msgstr "关闭后隐藏对战画面中的按钮，键盘和手柄快捷键仍可用。"
+
 msgid "EXEOSS shield shortcut"
 msgstr "EXEOSS 举盾快捷键"
 

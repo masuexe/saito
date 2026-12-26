@@ -317,6 +317,11 @@ impl Loading {
     }
 }
 
+// OSS uses the same on-screen control for its separately enabled native Y shield.
+fn back_special_visible(game: &str, show: bool, shield: bool) -> bool {
+    shield || (show && saito_match::capabilities::for_game(game).back_special)
+}
+
 fn shield_shortcut(battle: &saito_battle::battle::Battle, viewer: u8, enabled: bool) -> bool {
     enabled && battle.round.mode != saito_battle::battle::mode::CUSTOM
         && battle.game_rules().extra_buttons() && !battle.form(viewer as usize & 1).base
@@ -933,13 +938,18 @@ impl Shell {
         if shell.get_modern_active() != modern_active {
             shell.set_modern_active(modern_active);
         }
+        // A tick can enter or leave OSS's custom screen. Match the HUD to the new frame.
+        let shield = shield_shortcut(b.stage.player.battle(), b.viewer, self.settings.oss_shield_shortcut);
         if shell.get_back_special_shield() != shield {
             shell.set_back_special_shield(shield);
         }
-        if shell.get_back_special_available() != assist_visible {
-            shell.set_back_special_available(assist_visible);
+        let back_available = assist_visible && back_special_visible(&b.game, self.settings.show_back_special, shield);
+        if shell.get_back_special_available() != back_available {
+            shell.set_back_special_available(back_available);
         }
-        if assist_visible {
+        if !back_available {
+            b.touch_back_special = false;
+        } else {
             let charges = b.stage.player.back_special_charges() as i32;
             if shell.get_back_special_charges() != charges {
                 shell.set_back_special_charges(charges);
@@ -1265,6 +1275,19 @@ mod tests {
     use saito_frontend::game::Enhancements;
     use saito_frontend::player::Player;
     use saito_frontend::testing::{graphics, short_set};
+
+    #[test]
+    fn back_special_button_respects_game_controls_and_visibility_setting() {
+        for game in ["exe2", "exe3", "exe4", "exe5", "exe6"] {
+            assert!(back_special_visible(game, true, false), "{game}");
+            assert!(!back_special_visible(game, false, false), "{game}");
+        }
+        for game in ["exe1", "exe45", "oss", "unknown"] {
+            assert!(!back_special_visible(game, true, false), "{game}");
+        }
+        assert!(back_special_visible("oss", true, true));
+        assert!(back_special_visible("oss", false, true));
+    }
 
     #[test]
     fn oss_shield_shortcut_only_applies_to_the_star_player_in_battle() {
