@@ -476,7 +476,16 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.tag.outputs.tag }}
-        run: gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest
+        # Publish the notes and release together so watchers see the full body on their first poll.
+        run: |
+          notes="docs/releases/$TAG.md"
+          args=()
+          if [[ -s "$notes" ]]; then
+            args+=(--notes-file "$notes")
+          else
+            echo "::warning::No release notes found at $notes. The QQ announcement will only list downloads."
+          fi
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest "${args[@]}"
       # Mirror desktop Velopack feeds/packages and Android APK + lightweight android.json to Cloudflare R2
       # for direct domestic access without a proxy. Skipped gracefully when R2 secrets are not configured.
       - name: Sync update mirror to Cloudflare R2

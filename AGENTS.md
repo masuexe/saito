@@ -9,6 +9,12 @@ In S-336, Windows Setup replaced the whole install folder, including players' on
 - Reproduce the previous layout with disposable fixtures. Test success, failure and repeated upgrades. Check both file contents and the location the app will read. Never use a real player's profile for tests.
 - Require the Windows reinstall checks in Release and Canary before distributing Setup. Verify every shipping architecture using that channel's actual installer. If an in-flight build predates the check, hold publication, test the original artifacts by ID, and match their SHA-256 hashes against the public downloads. A rebuild needs a new test. Report the evidence and any unverified paths.
 
+## Stable release notes
+
+- With each Stable version bump, commit `docs/releases/v<version>.md` for that exact tag. Compare the previous Stable tag to the release commit and summarize changes players will see. Omit Canary-only changes and internal work.
+- Write the same highlights in Simplified Chinese, Japanese and Korean under three headings, in order, `## 简体中文`, `## 日本語`, `## 한국어`. Use natural game terminology for each language. Keep version numbers, game names and control inputs consistent.
+- Start the Chinese section with up to five single-line `- ` bullets of at most 80 characters each, in plain text. The plaza QQ bot includes these bullets in the existing installer announcement. GitHub shows all three sections. After publishing, verify the release body and the single group announcement. Do not send a second copy.
+
 ## Issue & Feature Board (Tencent Docs SmartSheet)
 
 The project uses a Tencent Docs SmartSheet to collect and track feature requests and bug reports from QQ community users. Agents can read and update the board directly via the `tencent-smartsheet` MCP server.
