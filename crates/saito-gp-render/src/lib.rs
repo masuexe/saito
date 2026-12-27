@@ -1709,5 +1709,175 @@ mod tests {
         );
         assert!(bass_stage2 >= 4, "BassGS Gospel head stage 2 (scr 2 pal 0) must play dismiss, got {bass_stage2}t");
         assert!(saw_bass_sfx160, "BassGS obj6[31] must emit ROM SFX 160");
+
+        // Multi-stage Navi audit regressions:
+        // - NumberMan (213 -> obj6[20] sub 55): scr 0 -> scr 7 bounce -> scr 1..=6 face -> scr 8 flash -> impact 89
+        // - KnightMan (220 -> obj6[21] sub 61): scr 0 swing -> scr 1 retract
+        // - SnakeMan (223 -> obj6[23] sub 62): scr 0 sprout -> scr 1 lunge
+        // - ShadowMan (219 -> obj6[30] sub 82): scr 0 drop -> scr 1 stick -> scr 2 blink
+        // - WoodShield (237 -> obj10[2] sub 40): scr 0 appear -> scr 1 loop -> scr 2 dismiss
+        // - PlantMan (230 -> obj10[11] sub 85): scr 0 appear -> scr 1 cast -> scr 2 dismiss
+        // - Ring (205 -> RingDual): both impact 62 and impact 63
+        // - BeastMan (229 -> BeastClaw sub 87): distinct scripts 0, 1, 2
+        let cat_m = Catalog::read(&rom).unwrap();
+        for (navi_id, sub, required_scripts, required_impacts) in [
+            (213u8, 55u8, &[0u8, 7, 8][..], &[89u8][..]),
+            (220, 61, &[0, 1][..], &[93][..]),
+            (223, 62, &[0, 1][..], &[93][..]),
+            (219, 82, &[0, 1, 2][..], &[92][..]),
+            (237, 40, &[0, 1, 2][..], &[72][..]),
+            (230, 85, &[0, 1, 2][..], &[128][..]),
+            (205, 28, &[0][..], &[62, 63][..]),
+            (229, 87, &[0, 1, 2][..], &[131][..]),
+        ] {
+            let d_l = [(0, navi_id), (1, 1), (3, 1), (6, 1)]
+                .into_iter()
+                .fold(Deck::default(), |d, (s, id)| d.replacing(&cat_m, s, id).unwrap());
+            let d_r = [(0, 231), (1, 1), (3, 1), (6, 1)]
+                .into_iter()
+                .fold(Deck::default(), |d, (s, id)| d.replacing(&cat_m, s, id).unwrap());
+            let mut s = GpSession::new(cat_m.clone(), [d_l, d_r], 0x2468, 0, 0, true, Lang::ZhHans)
+                .unwrap()
+                .with_rom_vfx(assets.rom_vfx.clone());
+            let mut seen_scr = std::collections::BTreeSet::new();
+            let mut seen_imp = std::collections::BTreeSet::new();
+            let mut saw_number_face = navi_id != 213;
+            for _ in 0..4500 {
+                s.tick();
+                let sc = s.scene(&mut assets);
+                for fx in &sc.rom_vfx {
+                    match *fx {
+                        RomVfxEffect::Sprite {
+                            cat: 2,
+                            sub: sp,
+                            script,
+                            ..
+                        } if sp == sub => {
+                            seen_scr.insert(script);
+                            if navi_id == 213 && (1..=6).contains(&script) {
+                                saw_number_face = true;
+                            }
+                        }
+                        RomVfxEffect::Impact { impact_id, .. } => {
+                            seen_imp.insert(impact_id);
+                        }
+                        _ => {}
+                    }
+                }
+                if !sc.rom_vfx.is_empty() {
+                    render_scene(&mut assets, &mut font, &sc, &mut frame);
+                }
+                let all_scr = required_scripts.iter().all(|x| seen_scr.contains(x));
+                let all_imp = required_impacts.iter().all(|x| seen_imp.contains(x));
+                if all_scr && all_imp && saw_number_face {
+                    break;
+                }
+                if s.finished().is_some() {
+                    break;
+                }
+            }
+            for &req in required_scripts {
+                assert!(
+                    seen_scr.contains(&req),
+                    "Navi {navi_id} (cat 2 sub {sub}) missing stage script {req}, saw {seen_scr:?}"
+                );
+            }
+            for &req in required_impacts {
+                assert!(
+                    seen_imp.contains(&req),
+                    "Navi {navi_id} missing impact {req}, saw {seen_imp:?}"
+                );
+            }
+            assert!(saw_number_face, "NumberMan (213) die must display a rolled face script 1..=6");
+        }
+
+        // Astra review regressions:
+        // 1) PlantMan (230) caster (scr 0) appears BEFORE projectile (scr 3) launches.
+        let pm_l = [(0, 230), (1, 1), (3, 1), (6, 1)]
+            .into_iter()
+            .fold(Deck::default(), |d, (s, id)| d.replacing(&cat_m, s, id).unwrap());
+        let pm_r = [(0, 231), (1, 1), (3, 1), (6, 1)]
+            .into_iter()
+            .fold(Deck::default(), |d, (s, id)| d.replacing(&cat_m, s, id).unwrap());
+        let mut pms = GpSession::new(cat_m.clone(), [pm_l, pm_r], 0x2468, 0, 0, true, Lang::ZhHans)
+            .unwrap()
+            .with_rom_vfx(assets.rom_vfx.clone());
+        let mut first_caster0: Option<u32> = None;
+        let mut first_proj3: Option<u32> = None;
+        for t in 0..4500u32 {
+            pms.tick();
+            let sc = pms.scene(&mut assets);
+            for fx in &sc.rom_vfx {
+                if let RomVfxEffect::Sprite {
+                    cat: 2,
+                    sub: 85,
+                    script,
+                    ..
+                } = *fx
+                {
+                    if script == 0 && first_caster0.is_none() {
+                        first_caster0 = Some(t);
+                    }
+                    if script == 3 && first_proj3.is_none() {
+                        first_proj3 = Some(t);
+                    }
+                }
+            }
+            if first_caster0.is_some() && first_proj3.is_some() {
+                break;
+            }
+        }
+        assert!(
+            first_caster0.unwrap() < first_proj3.unwrap(),
+            "PlantMan caster scr 0 ({first_caster0:?}) must appear before projectile scr 3 ({first_proj3:?})"
+        );
+
+        // 2) NumberMan (213) works even WITHOUT calling `with_rom_vfx`, and emits SFX 132 during the die bounce (not after impact 89 starts).
+        let nm_l = [(0, 213), (1, 1), (3, 1), (6, 1)]
+            .into_iter()
+            .fold(Deck::default(), |d, (s, id)| d.replacing(&cat_m, s, id).unwrap());
+        let nm_r = [(0, 231), (1, 1), (3, 1), (6, 1)]
+            .into_iter()
+            .fold(Deck::default(), |d, (s, id)| d.replacing(&cat_m, s, id).unwrap());
+        let mut nms = GpSession::new(cat_m, [nm_l, nm_r], 0x2468, 0, 0, true, Lang::ZhHans).unwrap();
+        let mut saw_nm_sfx132_before_imp89 = false;
+        let mut saw_nm_imp89 = false;
+        let mut nm_scripts = std::collections::BTreeSet::new();
+        for _ in 0..4500 {
+            nms.tick();
+            let sc = nms.scene(&mut assets);
+            for fx in &sc.rom_vfx {
+                match *fx {
+                    RomVfxEffect::Sprite {
+                        cat: 2,
+                        sub: 55,
+                        script,
+                        ..
+                    } => {
+                        nm_scripts.insert(script);
+                    }
+                    RomVfxEffect::Impact { impact_id: 89, .. } => {
+                        saw_nm_imp89 = true;
+                    }
+                    _ => {}
+                }
+            }
+            for cue in nms.take_cues() {
+                if cue == AudioCue::Sfx(132) && !saw_nm_imp89 {
+                    saw_nm_sfx132_before_imp89 = true;
+                }
+            }
+            if saw_nm_imp89 {
+                break;
+            }
+        }
+        assert!(
+            nm_scripts.contains(&0) && nm_scripts.contains(&7) && nm_scripts.contains(&8),
+            "NumberMan without with_rom_vfx must still run all die stages (0/7/face/8), got {nm_scripts:?}"
+        );
+        assert!(
+            saw_nm_sfx132_before_imp89,
+            "NumberMan die-drop SFX 132 must fire during the bounce before impact 89 begins"
+        );
     }
 }

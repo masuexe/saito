@@ -628,8 +628,9 @@ impl GpSession {
                     let rom_impact_drives_sfx = self.emit_rom_impact_sfx(ev, navis);
                     let rom_owns_launch = self.rom_impact_owns_launch_sfx(ev, navis);
 
-                    // Launch SFX slightly before contact during windup/release.
-                    let launch_tick = self.contact_tick.saturating_sub(6);
+                    // Launch SFX slightly before contact during windup/release (or exact drop tick for NumberMan die).
+                    let launch_tick =
+                        launch_sfx_tick(ev.action, navis, self.contact_tick);
                     if !self.launch_sfx_fired && self.phase_tick >= launch_tick {
                         self.launch_sfx_fired = true;
                         if !rom_owns_launch
@@ -1289,6 +1290,7 @@ impl GpSession {
                 self.phase,
                 self.phase_tick,
                 self.contact_tick,
+                self.report_start_tick,
                 self.tick,
                 shown.paralyzed[i],
                 active_step && delta < 0,
@@ -2135,8 +2137,8 @@ impl GpSession {
             12 => {
                 let (o10_id, param) = rom_act12_obj10(tables, atk_sub);
                 self.push_rom_obj10(
-                    &mut out, eff_attacker, def_navi, o10_id, param, atk_ax, atk_ay, missed,
-                    guarded, ev_hits, ev_dmg,
+                    &mut out, tables, eff_attacker, def_navi, o10_id, param, atk_ax, atk_ay,
+                    missed, guarded, ev_hits, ev_dmg,
                 );
                 (out, true)
             }
@@ -2144,8 +2146,8 @@ impl GpSession {
             13 => {
                 let (o10_id, param) = rom_act13_obj10(tables, atk_sub);
                 self.push_rom_obj10(
-                    &mut out, eff_attacker, def_navi, o10_id, param, atk_ax, atk_ay, missed,
-                    guarded, ev_hits, ev_dmg,
+                    &mut out, tables, eff_attacker, def_navi, o10_id, param, atk_ax, atk_ay,
+                    missed, guarded, ev_hits, ev_dmg,
                 );
                 (out, true)
             }
@@ -2265,11 +2267,12 @@ impl GpSession {
         } else {
             spec.start_y_fp
         };
-        let imp_start = if matches!(spec.motion, Obj6Motion::Stationary(_)) {
-            let lead = rom_impact_lead_ticks(tables, spec.impact_id, guarded);
-            self.contact_tick.saturating_sub(lead)
-        } else {
-            self.contact_tick
+        let imp_start = match spec.motion {
+            Obj6Motion::Stationary(_) | Obj6Motion::NumberDie => {
+                let lead = rom_impact_lead_ticks(tables, spec.impact_id, guarded);
+                self.contact_tick.saturating_sub(lead)
+            }
+            _ => self.contact_tick,
         };
         let n = count.max(1);
         match spec.motion {
@@ -2321,6 +2324,37 @@ impl GpSession {
                             hold_last: false,
                         });
                     }
+                } else if let Some((dis_script, dis_pal, dis_dur)) = stages.dismiss {
+                    // Two-stage stationary (e.g. KnightMan `obj6[21]`: scr 0 swing out -> scr 1 retract).
+                    if self.phase_tick >= intro_start && self.phase_tick < imp_start {
+                        out.push(RomVfxEffect::Sprite {
+                            cat: 2,
+                            sub: spec.cat2_sub,
+                            pal,
+                            script: spec.script,
+                            side: attacker,
+                            x_fp: sx,
+                            y_fp: sy,
+                            elapsed: self.phase_tick - intro_start,
+                            behind_navi: spec.behind_navi,
+                            hold_last: true,
+                        });
+                    } else if self.phase_tick >= imp_start
+                        && self.phase_tick < imp_start.saturating_add(dis_dur)
+                    {
+                        out.push(RomVfxEffect::Sprite {
+                            cat: 2,
+                            sub: spec.cat2_sub,
+                            pal: dis_pal,
+                            script: dis_script,
+                            side: attacker,
+                            x_fp: sx,
+                            y_fp: sy,
+                            elapsed: self.phase_tick - imp_start,
+                            behind_navi: spec.behind_navi,
+                            hold_last: false,
+                        });
+                    }
                 } else if stages.hold_intro {
                     if self.phase_tick >= intro_start && self.phase_tick < imp_start {
                         out.push(RomVfxEffect::Sprite {
@@ -2348,6 +2382,92 @@ impl GpSession {
                         elapsed: self.phase_tick - intro_start,
                         behind_navi: spec.behind_navi,
                         hold_last: false,
+                    });
+                }
+            }
+            Obj6Motion::NumberDie => {
+                // NumberMan `obj6[20]` (`0x080196B4`, `cat 2 sub 55`):
+                // scr 0 (30t appear/spin) -> scr 7 (16t bounce drop to y=-5) ->
+                // scr 1..=6 (20t die face) -> scr 8 (15t flash loop) -> impact 89 (81t total).
+                const TOTAL_PRE: u32 = 81;
+                let die_start = imp_start.saturating_sub(TOTAL_PRE);
+                if self.phase_tick >= die_start && self.phase_tick < imp_start {
+                    let dt = self.phase_tick - die_start;
+                    let x_fp = 20 << 8;
+                    let (script, y_fp, elapsed) = if dt < 30 {
+                        (0u8, -70 << 8, dt)
+                    } else if dt < 46 {
+                        let b = (dt - 30) as i32;
+                        let y_px = if b < 8 {
+                            -70 + (65 * b * b) / 64
+                        } else {
+                            let h = b - 8;
+                            -5 - (14 * h * (8 - h)) / 16
+                        };
+                        (7u8, (y_px << 8) as i16, dt - 30)
+                    } else if dt < 66 {
+                        let face =
+                            ((u64::from(self.seed) ^ u64::from(self.step_index)) % 6) as u8 + 1;
+                        (face, -5 << 8, dt - 46)
+                    } else {
+                        (8u8, -5 << 8, dt - 66)
+                    };
+                    out.push(RomVfxEffect::Sprite {
+                        cat: 2,
+                        sub: spec.cat2_sub,
+                        pal,
+                        script,
+                        side: attacker,
+                        x_fp,
+                        y_fp,
+                        elapsed,
+                        behind_navi: spec.behind_navi,
+                        hold_last: true,
+                    });
+                }
+            }
+            Obj6Motion::SproutThenFly {
+                sprout_ticks,
+                fly_script,
+                flight,
+            } => {
+                // SnakeMan `obj6[23]` (`0x08019AC8`, `cat 2 sub 62`):
+                // scr 0 stationary sprout (19t) -> scr 1 accelerating lunge to x=+60 (14t).
+                let fly_start = self.contact_tick.saturating_sub(flight);
+                let sprout_start = fly_start.saturating_sub(sprout_ticks);
+                if self.phase_tick >= sprout_start && self.phase_tick < fly_start {
+                    out.push(RomVfxEffect::Sprite {
+                        cat: 2,
+                        sub: spec.cat2_sub,
+                        pal,
+                        script: spec.script,
+                        side: attacker,
+                        x_fp: sx,
+                        y_fp: sy,
+                        elapsed: self.phase_tick - sprout_start,
+                        behind_navi: spec.behind_navi,
+                        hold_last: true,
+                    });
+                } else if self.phase_tick >= fly_start && self.phase_tick < self.contact_tick {
+                    let t = (self.phase_tick - fly_start) as i32;
+                    let f = flight.max(1) as i32;
+                    let end_x_fp: i32 = 60 << 8;
+                    // Blend linear + quadratic acceleration matching ROM `vx=4, ax=10/256`.
+                    let x_fp = (i32::from(sx)
+                        + (((end_x_fp - i32::from(sx)) * (t * (f + t))) / (2 * f * f)))
+                        .clamp(i32::from(i16::MIN), i32::from(i16::MAX))
+                        as i16;
+                    out.push(RomVfxEffect::Sprite {
+                        cat: 2,
+                        sub: spec.cat2_sub,
+                        pal,
+                        script: fly_script,
+                        side: attacker,
+                        x_fp,
+                        y_fp: sy,
+                        elapsed: t as u32,
+                        behind_navi: spec.behind_navi,
+                        hold_last: true,
                     });
                 }
             }
@@ -2444,16 +2564,17 @@ impl GpSession {
                 flight,
                 end_x_fp,
                 end_y_fp,
+                stick_stages,
             } => {
                 let f = flight.max(1) as i32;
                 for k in 0..u32::from(n) {
                     let arrive = self.contact_tick + k * 6;
                     let launch_t = arrive.saturating_sub(flight);
+                    let spread = if n > 1 { ((k as i32) - 1) * (10 << 8) } else { 0 };
+                    let x0 = i32::from(sx) + spread;
+                    let x1 = i32::from(end_x_fp) + spread;
                     if self.phase_tick >= launch_t && self.phase_tick < arrive {
                         let t = (self.phase_tick - launch_t) as i32;
-                        let spread = if n > 1 { ((k as i32) - 1) * (10 << 8) } else { 0 };
-                        let x0 = i32::from(sx) + spread;
-                        let x1 = i32::from(end_x_fp) + spread;
                         let x_fp = (x0 + ((x1 - x0) * t) / f)
                             .clamp(i32::from(i16::MIN), i32::from(i16::MAX)) as i16;
                         let y_fp = (i32::from(sy) + ((i32::from(end_y_fp) - i32::from(sy)) * t) / f)
@@ -2470,6 +2591,40 @@ impl GpSession {
                             behind_navi: spec.behind_navi,
                             hold_last: true,
                         });
+                    } else if let Some((land_scr, land_dur, blink_scr, blink_dur)) = stick_stages
+                        && self.phase_tick >= arrive
+                    {
+                        // ROM `obj6[28]`/`obj6[30]` (`0x0801A234`/`0x0801A4DC`):
+                        // stick into ground (`scr 1` for 7t), then blink out (`scr 2` for 30t, visible when `(dt & 4) == 0`).
+                        let dt = self.phase_tick - arrive;
+                        let landed_x = x1.clamp(i32::from(i16::MIN), i32::from(i16::MAX)) as i16;
+                        if dt < land_dur {
+                            out.push(RomVfxEffect::Sprite {
+                                cat: 2,
+                                sub: spec.cat2_sub,
+                                pal,
+                                script: land_scr,
+                                side: attacker,
+                                x_fp: landed_x,
+                                y_fp: end_y_fp,
+                                elapsed: dt,
+                                behind_navi: spec.behind_navi,
+                                hold_last: true,
+                            });
+                        } else if dt < land_dur + blink_dur && ((dt - land_dur) & 4) == 0 {
+                            out.push(RomVfxEffect::Sprite {
+                                cat: 2,
+                                sub: spec.cat2_sub,
+                                pal,
+                                script: blink_scr,
+                                side: attacker,
+                                x_fp: landed_x,
+                                y_fp: end_y_fp,
+                                elapsed: dt - land_dur,
+                                behind_navi: spec.behind_navi,
+                                hold_last: true,
+                            });
+                        }
                     }
                 }
             }
@@ -2492,6 +2647,7 @@ impl GpSession {
     fn push_rom_obj10(
         &self,
         out: &mut Vec<RomVfxEffect>,
+        tables: Option<&RomVfxTables>,
         attacker: Side,
         def_navi: u8,
         o10_id: u8,
@@ -2520,26 +2676,92 @@ impl GpSession {
         } else {
             spec.proj_stagger()
         };
-        let cast_t = self.contact_tick.saturating_sub(14);
-        let cast_end = self
-            .contact_tick
-            .saturating_add(volley.saturating_sub(1) * eff_stagger)
-            .saturating_add(14);
-        if self.phase_tick >= cast_t && self.phase_tick < cast_end {
-            out.push(RomVfxEffect::Sprite {
-                cat: 2,
-                sub: spec.caster_sub,
-                pal: spec.caster_pal,
-                script: spec.caster_script,
-                side: attacker,
-                x_fp: cx,
-                y_fp: cy,
-                elapsed: self.phase_tick - cast_t,
-                behind_navi: false,
-                // Keep 1-frame non-looping casters (sub 37, sub 76, sub 78 Wind/Fan) visible
-                // across the entire volley until `cast_end`.
-                hold_last: true,
-            });
+        if let Some(stages) = spec.caster_stages {
+            // Multi-stage obj[10] casters (WoodShield/Tornado `obj10[2]`, PlantMan `obj10[11]`):
+            // Anchor the active transition to projectile launch when projectiles exist so the
+            // caster appears before its first projectile spawns, then dismiss after impact ends.
+            let proj_flight = match spec.proj {
+                Some(
+                    RomObj8Proj::Horizontal { flight, .. }
+                    | RomObj8Proj::DiagonalRain { flight, .. }
+                    | RomObj8Proj::SkyDrop { flight, .. },
+                ) => flight,
+                _ => 0,
+            };
+            let active_start = self.contact_tick.saturating_sub(proj_flight);
+            let intro_start = active_start.saturating_sub(stages.intro_ticks);
+            let imp_dur = rom_impact_total_delay(tables, spec.impact_id).max(16);
+            if let Some((act_script, act_pal, extra_hold)) = stages.active {
+                let act_end = self
+                    .contact_tick
+                    .saturating_add(imp_dur)
+                    .saturating_add(extra_hold);
+                if self.phase_tick >= intro_start && self.phase_tick < active_start {
+                    out.push(RomVfxEffect::Sprite {
+                        cat: 2,
+                        sub: spec.caster_sub,
+                        pal: spec.caster_pal,
+                        script: spec.caster_script,
+                        side: attacker,
+                        x_fp: cx,
+                        y_fp: cy,
+                        elapsed: self.phase_tick - intro_start,
+                        behind_navi: false,
+                        hold_last: true,
+                    });
+                } else if self.phase_tick >= active_start && self.phase_tick < act_end {
+                    out.push(RomVfxEffect::Sprite {
+                        cat: 2,
+                        sub: spec.caster_sub,
+                        pal: act_pal,
+                        script: act_script,
+                        side: attacker,
+                        x_fp: cx,
+                        y_fp: cy,
+                        elapsed: self.phase_tick - active_start,
+                        behind_navi: false,
+                        hold_last: true,
+                    });
+                } else if let Some((dis_script, dis_pal, dis_dur)) = stages.dismiss
+                    && self.phase_tick >= act_end
+                    && self.phase_tick < act_end.saturating_add(dis_dur)
+                {
+                    out.push(RomVfxEffect::Sprite {
+                        cat: 2,
+                        sub: spec.caster_sub,
+                        pal: dis_pal,
+                        script: dis_script,
+                        side: attacker,
+                        x_fp: cx,
+                        y_fp: cy,
+                        elapsed: self.phase_tick - act_end,
+                        behind_navi: false,
+                        hold_last: false,
+                    });
+                }
+            }
+        } else {
+            let cast_t = self.contact_tick.saturating_sub(14);
+            let cast_end = self
+                .contact_tick
+                .saturating_add(volley.saturating_sub(1) * eff_stagger)
+                .saturating_add(14);
+            if self.phase_tick >= cast_t && self.phase_tick < cast_end {
+                out.push(RomVfxEffect::Sprite {
+                    cat: 2,
+                    sub: spec.caster_sub,
+                    pal: spec.caster_pal,
+                    script: spec.caster_script,
+                    side: attacker,
+                    x_fp: cx,
+                    y_fp: cy,
+                    elapsed: self.phase_tick - cast_t,
+                    behind_navi: false,
+                    // Keep 1-frame non-looping casters (sub 37, sub 76, sub 78 Wind/Fan) visible
+                    // across the entire volley until `cast_end`.
+                    hold_last: true,
+                });
+            }
         }
         if let Some(proj) = spec.proj {
             match proj {
@@ -2800,7 +3022,12 @@ impl GpSession {
                 pre_obj15,
             } => {
                 if let Some(o15) = pre_obj15 {
-                    let pre_t = self.contact_tick.saturating_sub(16);
+                    let pre_t = if o15 == 36 {
+                        // NumberMan `obj15[36]` (35t) plays as the die appears at tick 0.
+                        0
+                    } else {
+                        self.contact_tick.saturating_sub(16)
+                    };
                     if self.phase_tick >= pre_t {
                         out.push(RomVfxEffect::Obj15 {
                             obj15_id: o15,
@@ -2817,9 +3044,52 @@ impl GpSession {
                     guarded,
                 );
             }
+            NaviRomVfx::RingDual => {
+                // Ring (`205`, `0x08012DD4`): boomerang 1 (`obj6[2]` -> `impact 62`) + boomerang 2 (`obj6[3]` -> `impact 63`).
+                const FLIGHT: u32 = 14;
+                let f = FLIGHT as i32;
+                let sx = -55i32 << 8;
+                let end_x_fp = 60i32 << 8;
+                for (k, imp_id) in [(0u32, 62u8), (1u32, 63u8)] {
+                    let arrive = self.contact_tick + k * MULTI_HIT_STRIDE;
+                    let launch_t = arrive.saturating_sub(FLIGHT);
+                    let ret_end = arrive + FLIGHT;
+                    if self.phase_tick >= launch_t && self.phase_tick < ret_end {
+                        let raw = (self.phase_tick - launch_t) as i32;
+                        let prog = if raw <= f { raw } else { (2 * f - raw).max(0) };
+                        let x_fp = (sx + ((end_x_fp - sx) * prog) / f)
+                            .clamp(i32::from(i16::MIN), i32::from(i16::MAX)) as i16;
+                        let y_fp = if k == 0 { -30 << 8 } else { -14 << 8 };
+                        out.push(RomVfxEffect::Sprite {
+                            cat: 2,
+                            sub: 28,
+                            pal: 0,
+                            script: 0,
+                            side: attacker,
+                            x_fp,
+                            y_fp,
+                            elapsed: raw as u32,
+                            behind_navi: false,
+                            hold_last: true,
+                        });
+                    }
+                    if self.phase_tick >= arrive {
+                        out.push(RomVfxEffect::Impact {
+                            impact_id: imp_id,
+                            attacker,
+                            def_navi,
+                            base_x_fp: 60 << 8,
+                            base_y_fp: -18 << 8,
+                            elapsed: self.phase_tick - arrive,
+                            missed,
+                            guarded,
+                        });
+                    }
+                }
+            }
             NaviRomVfx::Obj10 { id, param } => {
                 self.push_rom_obj10(
-                    out, attacker, def_navi, id, param, atk_ax, atk_ay, missed, guarded,
+                    out, tables, attacker, def_navi, id, param, atk_ax, atk_ay, missed, guarded,
                     event_hits, event_dmg,
                 );
             }
@@ -2853,7 +3123,8 @@ impl GpSession {
                     });
                 }
             }
-            NaviRomVfx::DrillMan => {
+            NaviRomVfx::BeastClaw => {
+                // BeastMan (`229`, `0x0801B324` `obj8[9]`): 3 claws using ROM `0x08146084` scripts `[0, 1, 2]` + `impact 131`.
                 const FLIGHT: u32 = 16;
                 for k in 0..3u32 {
                     let arrive = self.contact_tick + k * MULTI_HIT_STRIDE;
@@ -2868,7 +3139,7 @@ impl GpSession {
                             cat: 2,
                             sub: 87,
                             pal: 0,
-                            script: 0,
+                            script: k as u8,
                             side: attacker,
                             x_fp,
                             y_fp,
@@ -2895,22 +3166,33 @@ impl GpSession {
     }
 
     /// Minimum `contact_tick` required so long ROM impact scripts (e.g. WoodMan `impact 85` at tick 35,
-    /// ElecMan `94` at 33, BubbleMan `87` at 31) start at tick >= 0 and hit right on `contact_tick`.
+    /// ElecMan `94` at 33, FreezeMan `87` at 31, NumberMan `obj6[20]` die at 91, SnakeMan `obj6[23]` at 33)
+    /// start at tick >= 0 and hit right on `contact_tick`, even when `with_rom_vfx` was not called.
     fn rom_impact_min_contact_tick(&self, ev: Event, navis: [u8; 2]) -> u32 {
-        let Some(tables) = self.rom_vfx.as_ref() else {
-            return 0;
-        };
+        let tables = self.rom_vfx.as_ref();
         let navi_plan_lead = |nid: u8, guarded: bool| -> u32 {
             match navi_rom_vfx_plan(nid) {
                 NaviRomVfx::DirectImpact { impact_id, .. } => {
-                    rom_impact_lead_ticks(Some(tables), impact_id, guarded)
+                    rom_impact_lead_ticks(tables, impact_id, guarded)
                 }
                 NaviRomVfx::Obj6 { id, param, .. } => {
                     let spec = rom_obj6_spec(id, param);
-                    if matches!(spec.motion, Obj6Motion::Stationary(_)) {
-                        rom_impact_lead_ticks(Some(tables), spec.impact_id, guarded)
-                    } else {
-                        0
+                    match spec.motion {
+                        Obj6Motion::Stationary(_) => {
+                            rom_impact_lead_ticks(tables, spec.impact_id, guarded)
+                        }
+                        Obj6Motion::NumberDie => {
+                            let imp_lead = tables.map_or(10, |_| {
+                                rom_impact_lead_ticks(tables, spec.impact_id, guarded)
+                            });
+                            81u32.saturating_add(imp_lead)
+                        }
+                        Obj6Motion::SproutThenFly {
+                            sprout_ticks,
+                            flight,
+                            ..
+                        } => sprout_ticks.saturating_add(flight),
+                        _ => 0,
                     }
                 }
                 _ => 0,
@@ -2966,10 +3248,10 @@ impl GpSession {
         match atk_act {
             8 if (200..=248).contains(&eff_chip) => navi_plan_lead(eff_chip, guarded),
             9 => {
-                let (o6_id, param) = rom_act9_obj6(Some(tables), atk_sub);
+                let (o6_id, param) = rom_act9_obj6(tables, atk_sub);
                 let spec = rom_obj6_spec(o6_id, param);
                 if matches!(spec.motion, Obj6Motion::Stationary(_)) {
-                    rom_impact_lead_ticks(Some(tables), spec.impact_id, guarded)
+                    rom_impact_lead_ticks(tables, spec.impact_id, guarded)
                 } else {
                     0
                 }
@@ -2992,10 +3274,11 @@ impl GpSession {
             repeat_count: 1,
             repeat_stride: MULTI_HIT_STRIDE,
             extra_tail_ticks: 0,
+            min_span_ticks: 0,
         };
-        let plan_obj6 = |o6_id: u8, param: u8, missed: bool, guarded: bool| {
+        let plan_obj6 = |o6_id: u8, param: u8, count: u8, missed: bool, guarded: bool| {
             let spec = rom_obj6_spec(o6_id, param);
-            let (start_t, extra_tail) = match spec.motion {
+            let (start_t, extra_tail, min_span) = match spec.motion {
                 Obj6Motion::Stationary(stages) => {
                     let tail = stages
                         .active
@@ -3005,12 +3288,28 @@ impl GpSession {
                         self.contact_tick
                             .saturating_sub(rom_impact_lead_ticks(tables, spec.impact_id, guarded)),
                         tail,
+                        0,
                     )
                 }
-                _ => (self.contact_tick, 0),
+                Obj6Motion::NumberDie => (
+                    self.contact_tick
+                        .saturating_sub(rom_impact_lead_ticks(tables, spec.impact_id, guarded)),
+                    0,
+                    0,
+                ),
+                Obj6Motion::DiagonalDrop {
+                    stick_stages: Some((_, land_dur, _, blink_dur)),
+                    ..
+                } => {
+                    // Kunai landing & blink stages run concurrently with the impact script.
+                    let stagger_span = u32::from(count.saturating_sub(1)) * 6;
+                    (self.contact_tick, 0, stagger_span + land_dur + blink_dur)
+                }
+                _ => (self.contact_tick, 0, 0),
             };
             PlannedRomImpact {
                 extra_tail_ticks: extra_tail,
+                min_span_ticks: min_span,
                 ..single(spec.impact_id, start_t, missed, guarded, false)
             }
         };
@@ -3021,6 +3320,11 @@ impl GpSession {
             } else {
                 1
             };
+            let extra_tail = spec.caster_stages.map_or(0, |st| {
+                st.active
+                    .map_or(0, |(_, _, extra)| extra)
+                    .saturating_add(st.dismiss.map_or(0, |(_, _, d)| d))
+            });
             PlannedRomImpact {
                 impact_id: spec.impact_id,
                 start_tick: self.contact_tick,
@@ -3029,7 +3333,8 @@ impl GpSession {
                 owns_launch: false,
                 repeat_count: reps,
                 repeat_stride: MULTI_HIT_STRIDE,
-                extra_tail_ticks: 0,
+                extra_tail_ticks: extra_tail,
+                min_span_ticks: 0,
             }
         };
         let plan_navi = |nid: u8, missed: bool, guarded: bool| match navi_rom_vfx_plan(nid) {
@@ -3047,12 +3352,25 @@ impl GpSession {
                     owns_launch,
                 )
             }
-            NaviRomVfx::Obj6 { id, param, .. } => plan_obj6(id, param, missed, guarded),
+            NaviRomVfx::Obj6 {
+                id, param, count, ..
+            } => plan_obj6(id, param, count, missed, guarded),
+            NaviRomVfx::RingDual => PlannedRomImpact {
+                impact_id: 62,
+                start_tick: self.contact_tick,
+                missed,
+                guarded,
+                owns_launch: false,
+                repeat_count: 2,
+                repeat_stride: MULTI_HIT_STRIDE,
+                extra_tail_ticks: 0,
+                min_span_ticks: 14,
+            },
             NaviRomVfx::Obj10 { id, param } => plan_obj10(id, param, missed, guarded),
             NaviRomVfx::Obj4 { sub } => {
                 single(rom_obj4_impact(tables, sub), self.contact_tick, missed, guarded, false)
             }
-            NaviRomVfx::DrillMan => PlannedRomImpact {
+            NaviRomVfx::BeastClaw => PlannedRomImpact {
                 impact_id: 131,
                 start_tick: self.contact_tick,
                 missed,
@@ -3061,6 +3379,7 @@ impl GpSession {
                 repeat_count: 3,
                 repeat_stride: MULTI_HIT_STRIDE,
                 extra_tail_ticks: 0,
+                min_span_ticks: 0,
             },
         };
 
@@ -3184,7 +3503,7 @@ impl GpSession {
             )),
             3 if (19..=24).contains(&atk_sub) => {
                 let (o6_id, param) = rom_act3_obj6(tables, atk_sub - 19);
-                Some(plan_obj6(o6_id, param, missed, guarded))
+                Some(plan_obj6(o6_id, param, 1, missed, guarded))
             }
             5 => Some(single(
                 rom_act5_impact(tables, atk_sub),
@@ -3221,15 +3540,15 @@ impl GpSession {
             8 if (200..=248).contains(&eff_chip) => Some(plan_navi(eff_chip, missed, guarded)),
             9 => {
                 let (o6_id, param) = rom_act9_obj6(tables, atk_sub);
-                Some(plan_obj6(o6_id, param, missed, guarded))
+                Some(plan_obj6(o6_id, param, 1, missed, guarded))
             }
             10 => {
                 let (o6_id, param) = rom_act10_obj6(tables, atk_sub);
-                Some(plan_obj6(o6_id, param, missed, guarded))
+                Some(plan_obj6(o6_id, param, 1, missed, guarded))
             }
             11 => {
                 let (o6_id, param) = rom_act11_obj6(tables);
-                Some(plan_obj6(o6_id, param, missed, guarded))
+                Some(plan_obj6(o6_id, param, 1, missed, guarded))
             }
             12 => {
                 let (o10_id, param) = rom_act12_obj10(tables, atk_sub);
@@ -3271,11 +3590,12 @@ impl GpSession {
             }
             t = step_end;
         }
-        let span = if plan.extra_tail_ticks > 0 {
+        let base_span = if plan.extra_tail_ticks > 0 {
             t.saturating_add(plan.extra_tail_ticks)
         } else {
             last_active_end
         };
+        let span = base_span.max(plan.min_span_ticks);
         let last_rep_start = plan
             .start_tick
             .saturating_add(plan.repeat_count.saturating_sub(1) * plan.repeat_stride);
@@ -4730,8 +5050,6 @@ struct NaviAttackPlan {
     scripts: [Option<usize>; 3],
     /// Index into `scripts` (`0..3`) that holds across `contact_tick`.
     hold_idx: usize,
-    /// Extra hold ticks beyond `contact_tick + 10` for long sustained attacks (e.g. BassGS Gospel breath).
-    hold_extra_ticks: u32,
     /// Onset SFX played at tick 1 (e.g. `152` warp, `166` MegaMan charge).
     onset_sfx: Option<u16>,
     /// Launch SFX played right before contact (e.g. `122` buster, `135` slash, `149` flame, `164` shot).
@@ -4745,7 +5063,6 @@ fn navi_attack_plan(navi_id: u8) -> NaviAttackPlan {
         warp_back: false,
         scripts: [Some(8), Some(9), Some(10)],
         hold_idx: 1,
-        hold_extra_ticks: 0,
         onset_sfx: None,
         launch_sfx: Some(SFX_SHOT),
     };
@@ -4765,7 +5082,6 @@ fn navi_attack_plan(navi_id: u8) -> NaviAttackPlan {
             hold_idx: 0,
             onset_sfx: Some(SFX_WARP),
             launch_sfx: None,
-            ..default
         },
         // GutsMan (`0x08012AD8`): warp `+54px` (`-6.0`) with `152`, `9 -> 10 -> 2 -> 1`, punch `123`.
         202 => NaviAttackPlan {
@@ -4776,7 +5092,6 @@ fn navi_attack_plan(navi_id: u8) -> NaviAttackPlan {
             hold_idx: 0,
             onset_sfx: Some(SFX_WARP),
             launch_sfx: Some(SFX_IMPACT_ALT),
-            ..default
         },
         // TurboMan (`0x08012CFC`): SFX `144`.
         204 => NaviAttackPlan {
@@ -4789,35 +5104,39 @@ fn navi_attack_plan(navi_id: u8) -> NaviAttackPlan {
             launch_sfx: Some(SFX_SHOT),
             ..default
         },
-        // BassGS (`0x08012EE8`): warp `+40px` (`-20.0`) -> appear `1` -> `8 -> 9 (hold across 50t Gospel breath) -> 10 -> 2 -> 1`, SFX `160`.
+        // BassGS (`0x08012EE8`): warp `+40px` (`-20.0`) -> appear `1` -> `8 -> 9 (hold across Gospel breath) -> 10 -> 2 -> 1`, SFX `160`.
         206 => NaviAttackPlan {
             warp_forward_px: 40,
             appear_before_attack: true,
             warp_back: true,
             scripts: [Some(8), Some(9), Some(10)],
             hold_idx: 1,
-            hold_extra_ticks: 36,
             onset_sfx: None,
             launch_sfx: Some(160),
         },
-        // FreezeMan (`0x08013118`): `15 -> 16`.
+        // IceMan (`0x08013118`): `15 -> 16`.
         208 => NaviAttackPlan {
             scripts: [Some(15), Some(16), None],
             hold_idx: 1,
             launch_sfx: Some(SFX_AQUA),
             ..default
         },
-        // Spark/Elec (`0x080134B8`): SFX `163`.
+        // SkullMan (`0x080134B8`): SFX `163`.
         212 => NaviAttackPlan {
             launch_sfx: Some(SFX_DECK_CONFIRM),
             ..default
         },
-        // Bomb/Drill (`0x080136B4`): SFX `165`.
+        // NumberMan (`0x08013594`, `obj6[20]` `0x0801971C`): die drop SFX `132`.
+        213 => NaviAttackPlan {
+            launch_sfx: Some(SFX_BARRIER),
+            ..default
+        },
+        // AirMan (`0x080136B4`): SFX `165`.
         214 => NaviAttackPlan {
             launch_sfx: Some(165),
             ..default
         },
-        // Throw Navi (`0x08013A5C`): SFX `148`.
+        // SharkMan (`0x08013A5C`): SFX `148`.
         218 => NaviAttackPlan {
             launch_sfx: Some(148),
             ..default
@@ -4831,7 +5150,6 @@ fn navi_attack_plan(navi_id: u8) -> NaviAttackPlan {
             hold_idx: 1,
             onset_sfx: Some(SFX_WARP),
             launch_sfx: Some(SFX_HEAVY_HIT),
-            ..default
         },
         // SnakeMan (`0x08013FF8`): `8 -> 9`.
         223 => NaviAttackPlan {
@@ -4859,7 +5177,6 @@ fn navi_attack_plan(navi_id: u8) -> NaviAttackPlan {
             hold_idx: 1,
             onset_sfx: Some(SFX_WARP),
             launch_sfx: Some(SFX_SWORD),
-            ..default
         },
         // KingMan (`0x08014AA0`): warp SFX `152` -> `162` -> slash `135`, `8 -> 9 -> 10 -> 2 -> 1`.
         233 => NaviAttackPlan {
@@ -4870,7 +5187,6 @@ fn navi_attack_plan(navi_id: u8) -> NaviAttackPlan {
             hold_idx: 1,
             onset_sfx: Some(SFX_WARP),
             launch_sfx: Some(SFX_SWORD),
-            ..default
         },
         // WoodShield (`0x08014F4C`): `11 -> 12`.
         237 | 246 => NaviAttackPlan {
@@ -5004,6 +5320,24 @@ fn launch_sfx(catalog: &Catalog, action: Action, navis: [u8; 2]) -> Option<u16> 
         // Action 14 (`FlameCrash` 62): SFX `149`.
         14 => Some(SFX_FLAME),
         _ => None,
+    }
+}
+
+fn launch_sfx_tick(action: Action, navis: [u8; 2], contact_tick: u32) -> u32 {
+    let is_numberman = match action {
+        Action::Navi { side, outcome } if outcome != NaviOutcome::Paralyzed => {
+            navis[side as usize] == 213
+        }
+        Action::Program(a, _) => a.chip == 213,
+        Action::SlotAttack { chip, .. } => chip == 213,
+        _ => false,
+    };
+    if is_numberman {
+        // NumberMan `obj6[20]` (`0x0801971C`) plays SFX `132` as the die starts its drop/bounce
+        // at `die_start + 30` (= `imp_start - 51` = `contact_tick - 61`, tick 30).
+        contact_tick.saturating_sub(61)
+    } else {
+        contact_tick.saturating_sub(6)
     }
 }
 
@@ -5152,6 +5486,7 @@ fn compute_pose(
     phase: RunPhase,
     phase_tick: u32,
     contact_tick: u32,
+    attack_end_tick: u32,
     global_tick: u64,
     paralyzed: bool,
     took_damage: bool,
@@ -5283,6 +5618,22 @@ fn compute_pose(
                 t += d1;
             }
         }
+        // Hold the Navi's active pose (`hold_idx`) across the full VFX duration so warping and
+        // sustained-attack Navis (Roll, BassGS, Bass, ElecMan, WoodMan, NumberMan, AirMan,
+        // KnightMan, FreezeMan, ColorMan, MagicMan, PlantMan, FlameMan, KingMan, HeatGuts,
+        // WoodShield) finish their ROM attack before returning to idle or warping home.
+        let post_hold_ticks: u32 = plan.scripts[plan.hold_idx + 1..]
+            .iter()
+            .flatten()
+            .map(|&s| script_len(s, 6).min(12))
+            .sum();
+        let warp_back_ticks = if plan.warp_back {
+            script_len(2, 4).min(8) + script_len(1, 4).min(8)
+        } else {
+            0
+        };
+        let tail_reserve = post_hold_ticks + warp_back_ticks + 6;
+        let navi_hold_until = hold_until.max(attack_end_tick.saturating_sub(tail_reserve));
         for (idx, sc) in plan.scripts.into_iter().enumerate() {
             let Some(s) = sc else {
                 continue;
@@ -5291,10 +5642,7 @@ fn compute_pose(
             let d = if idx < plan.hold_idx {
                 cap_windup(base_d, t)
             } else if idx == plan.hold_idx {
-                let target_hold = hold_until.saturating_add(plan.hold_extra_ticks);
-                base_d
-                    .max(target_hold.saturating_sub(t))
-                    .min(24u32.saturating_add(plan.hold_extra_ticks))
+                base_d.max(navi_hold_until.saturating_sub(t)).min(140)
             } else {
                 base_d.min(12)
             };
@@ -5647,6 +5995,14 @@ const SIMPLE_STATIONARY: StationaryStages = StationaryStages {
 #[derive(Clone, Copy)]
 enum Obj6Motion {
     Stationary(StationaryStages),
+    /// NumberMan `obj6[20]` (`0x080196B4`): spin -> bounce -> face `1..=6` -> flash -> `impact 89`.
+    NumberDie,
+    /// SnakeMan `obj6[23]` (`0x08019AC8`): stationary sprout `scr 0` -> accelerating lunge `scr 1`.
+    SproutThenFly {
+        sprout_ticks: u32,
+        fly_script: u8,
+        flight: u32,
+    },
     FlyHorizontal {
         flight: u32,
     },
@@ -5661,6 +6017,8 @@ enum Obj6Motion {
         flight: u32,
         end_x_fp: i16,
         end_y_fp: i16,
+        /// Optional post-landing stages `(land_script, land_ticks, blink_script, blink_ticks)`.
+        stick_stages: Option<(u8, u32, u8, u32)>,
     },
 }
 
@@ -5674,6 +6032,7 @@ struct PlannedRomImpact {
     repeat_count: u32,
     repeat_stride: u32,
     extra_tail_ticks: u32,
+    min_span_ticks: u32,
 }
 
 fn rom_impact_step_runs(flags: u8, missed: bool, guarded: bool) -> bool {
@@ -5819,36 +6178,37 @@ fn rom_obj6_spec(o6_id: u8, param: u8) -> RomObj6Spec {
         },
         // 15: IceMan (`cat 2 sub 3`) -> impact 84.
         15 => base(3, -50, -8, Obj6Motion::Parabolic { flight: 18, arc_px: 30 }, 84),
-        // 16: NumberMan (`cat 2 sub 49`) -> impact 2.
+        // 16: SkullMan (`cat 2 sub 49`) -> impact 2.
         16 => base(49, -60, -25, Obj6Motion::FlyHorizontal { flight: 18 }, 2),
-        // 17: ShadowMan shuriken (`cat 2 sub 50`) -> impact 63.
+        // 17: QuickMan boomerang (`cat 2 sub 50`) -> impact 63.
         17 => base(50, -60, -35, Obj6Motion::Boomerang { flight: 14 }, 63),
-        // 18: MagnetMan (`cat 2 sub 51`) -> impact 82.
+        // 18: ThunderMan (`cat 2 sub 51`) -> impact 82.
         18 => RomObj6Spec {
             relative_to_atk: true,
             ..base(51, -60, -20, Obj6Motion::FlyHorizontal { flight: 18 }, 82)
         },
-        // 19: ThunderMan (`cat 2 sub 54`) -> impact 82.
+        // 19: MagnetMan (`cat 2 sub 54`) -> impact 82.
         19 => RomObj6Spec {
             relative_to_atk: true,
             ..base(54, -60, -20, Obj6Motion::FlyHorizontal { flight: 18 }, 82)
         },
-        // 20: QuickMan (`cat 2 sub 55`) -> impact 89.
-        20 => base(
-            55,
-            20,
-            -70,
-            Obj6Motion::DiagonalDrop {
-                flight: 14,
-                end_x_fp: 60 << 8,
-                end_y_fp: -12 << 8,
-            },
-            89,
-        ),
-        // 21: KnightMan (`cat 2 sub 61`) -> impact 93.
+        // 20: NumberMan die (`cat 2 sub 55`, `0x080196B4`): scr 0 -> bounce scr 7 -> face 1..6 -> flash scr 8 -> impact 89.
+        20 => base(55, 20, -70, Obj6Motion::NumberDie, 89),
+        // 21: KnightMan morningstar (`cat 2 sub 61`, `0x0801985C`): scr 0 (13t swing) -> impact 93 -> scr 1 (18t retract).
         21 => RomObj6Spec {
             relative_to_atk: true,
-            ..base(61, -60, 0, Obj6Motion::Stationary(SIMPLE_STATIONARY), 93)
+            ..base(
+                61,
+                -60,
+                0,
+                Obj6Motion::Stationary(StationaryStages {
+                    intro_ticks: 13,
+                    hold_intro: false,
+                    active: None,
+                    dismiss: Some((1, 0, 18)),
+                }),
+                93,
+            )
         },
         // 22: Cannon (`cat 2 sub 0`, pal=param) -> impact 1.
         22 => RomObj6Spec {
@@ -5856,8 +6216,18 @@ fn rom_obj6_spec(o6_id: u8, param: u8) -> RomObj6Spec {
             relative_to_atk: true,
             ..base(0, -60, 0, Obj6Motion::Stationary(SIMPLE_STATIONARY), 1)
         },
-        // 23: PlantMan (`cat 2 sub 62`) -> impact 93.
-        23 => base(62, -20, 0, Obj6Motion::FlyHorizontal { flight: 16 }, 93),
+        // 23: SnakeMan (`cat 2 sub 62`, `0x08019AC8`): scr 0 sprout (19t) -> scr 1 lunge (14t) -> impact 93.
+        23 => base(
+            62,
+            -20,
+            0,
+            Obj6Motion::SproutThenFly {
+                sprout_ticks: 19,
+                fly_script: 1,
+                flight: 14,
+            },
+            93,
+        ),
         // 24: HeatGuts (`cat 2 sub 58`, `0x08019C2C`): scr 0 (10t) -> scr 1 loop during `impact 95` -> scr 0 (10t).
         24 => RomObj6Spec {
             relative_to_atk: true,
@@ -5908,7 +6278,7 @@ fn rom_obj6_spec(o6_id: u8, param: u8) -> RomObj6Spec {
             }),
             119,
         ),
-        // 28: Act 10 diagonal drop (`cat 2 sub 82`) -> impact 93.
+        // 28: Act 10 kunai (`cat 2 sub 82`, `0x0801A234`): drop -> scr 1 stick (7t) -> scr 2 blink (30t) -> impact 93.
         28 => base(
             82,
             -20,
@@ -5917,10 +6287,11 @@ fn rom_obj6_spec(o6_id: u8, param: u8) -> RomObj6Spec {
                 flight: 14,
                 end_x_fp: 55 << 8,
                 end_y_fp: -5 << 8,
+                stick_stages: Some((1, 7, 2, 30)),
             },
             93,
         ),
-        // 29: GateMan (`cat 2 sub 81`, `0x0801A3A0`): portal open scr 0 (3t) -> hold scr 1 during `impact 124` + 15t -> close scr 2 (3t).
+        // 29: ColorMan tower (`cat 2 sub 81`, `0x0801A3A0`): open scr 0 (3t) -> hold scr 1 during `impact 124` + 15t -> close scr 2 (3t).
         29 => base(
             81,
             60,
@@ -5933,7 +6304,7 @@ fn rom_obj6_spec(o6_id: u8, param: u8) -> RomObj6Spec {
             }),
             124,
         ),
-        // 30: SkullMan (`cat 2 sub 82`, count 3) -> impact 92.
+        // 30: ShadowMan 3x kunai (`cat 2 sub 82`, `0x0801A4DC`): drop -> scr 1 stick (7t) -> scr 2 blink (30t) -> impact 92.
         30 => base(
             82,
             -20,
@@ -5942,6 +6313,7 @@ fn rom_obj6_spec(o6_id: u8, param: u8) -> RomObj6Spec {
                 flight: 14,
                 end_x_fp: 55 << 8,
                 end_y_fp: -5 << 8,
+                stick_stages: Some((1, 7, 2, 30)),
             },
             92,
         ),
@@ -6008,6 +6380,8 @@ struct RomObj10Spec {
     repeat_impact_per_proj: bool,
     /// True when a single-hit battle event (e.g. Meteors 1-hit draw) should match volley=1.
     match_single_hit_volley: bool,
+    /// Optional multi-stage caster transitions (appear -> active loop/hold -> dismiss).
+    caster_stages: Option<StationaryStages>,
 }
 
 impl RomObj10Spec {
@@ -6081,6 +6455,7 @@ fn rom_obj10_spec(o10_id: u8, param: u8) -> RomObj10Spec {
             impact_id: 67,
             repeat_impact_per_proj: true,
             match_single_hit_volley: true,
+            caster_stages: None,
         },
         // 1: ElecTeam (`cat 2 sub 37` caster + `obj8[1]` horizontal `sub 38`) -> impact 68.
         1 => RomObj10Spec {
@@ -6102,8 +6477,9 @@ fn rom_obj10_spec(o10_id: u8, param: u8) -> RomObj10Spec {
             impact_id: 68,
             repeat_impact_per_proj: false,
             match_single_hit_volley: false,
+            caster_stages: None,
         },
-        // 2: Tornado / WoodShield (`cat 2 sub 40` caster, no obj8 proj) -> multi-hit impact [71, 72, 73][param].
+        // 2: Tornado / WoodShield (`cat 2 sub 40`, `0x0801BCC0`): scr 0 (11t) -> scr 1 loop across 56t impact -> scr 2 (5t).
         2 => RomObj10Spec {
             caster_sub: 40,
             caster_pal: 0,
@@ -6116,6 +6492,12 @@ fn rom_obj10_spec(o10_id: u8, param: u8) -> RomObj10Spec {
             impact_id: [71, 72, 73][usize::from(param.min(2))],
             repeat_impact_per_proj: false,
             match_single_hit_volley: false,
+            caster_stages: Some(StationaryStages {
+                intro_ticks: 11,
+                hold_intro: false,
+                active: Some((1, 0, 0)),
+                dismiss: Some((2, 0, 5)),
+            }),
         },
         // 3: Meteors (`cat 2 sub 42` caster + `obj8[2]` diagonal rain `sub 43`) -> repeated impact [74, 75].
         3 => RomObj10Spec {
@@ -6136,6 +6518,7 @@ fn rom_obj10_spec(o10_id: u8, param: u8) -> RomObj10Spec {
             impact_id: [74, 75][usize::from(param.min(1))],
             repeat_impact_per_proj: true,
             match_single_hit_volley: true,
+            caster_stages: None,
         },
         // 4: Act 13 overhead (`cat 2 sub 44` caster + `obj8[3]` strike `sub 45`) -> multi-hit impact [76, 77, 78].
         4 => RomObj10Spec {
@@ -6153,6 +6536,7 @@ fn rom_obj10_spec(o10_id: u8, param: u8) -> RomObj10Spec {
             impact_id: [76, 77, 78][usize::from(param.min(2))],
             repeat_impact_per_proj: false,
             match_single_hit_volley: false,
+            caster_stages: None,
         },
         // 5: Act 13 sky drop (`cat 2 sub 66` scr 1 + `obj8[4]` sky drop `sub 66` scr 2) -> repeated impact [100, 101].
         5 => RomObj10Spec {
@@ -6173,6 +6557,7 @@ fn rom_obj10_spec(o10_id: u8, param: u8) -> RomObj10Spec {
             impact_id: [100, 101][usize::from(param.min(1))],
             repeat_impact_per_proj: true,
             match_single_hit_volley: false,
+            caster_stages: None,
         },
         // 6: Act 13 meteor variant (`cat 2 sub 42` + `obj8[2]` `sub 43`) -> repeated impact 75.
         6 => RomObj10Spec {
@@ -6193,6 +6578,7 @@ fn rom_obj10_spec(o10_id: u8, param: u8) -> RomObj10Spec {
             impact_id: 75,
             repeat_impact_per_proj: true,
             match_single_hit_volley: false,
+            caster_stages: None,
         },
         // 7: Act 13 (`cat 2 sub 42` + `obj8[5]` horizontal `sub 70` scr 2) -> repeated impact 120.
         7 => RomObj10Spec {
@@ -6214,6 +6600,7 @@ fn rom_obj10_spec(o10_id: u8, param: u8) -> RomObj10Spec {
             impact_id: 120,
             repeat_impact_per_proj: true,
             match_single_hit_volley: false,
+            caster_stages: None,
         },
         // 8: Act 13 (`cat 2 sub 76` scr 2 pal=param + `obj8[6]` horizontal `sub 76` scr 4 pal=param) -> multi-hit impact 121.
         8 => RomObj10Spec {
@@ -6235,6 +6622,7 @@ fn rom_obj10_spec(o10_id: u8, param: u8) -> RomObj10Spec {
             impact_id: 121,
             repeat_impact_per_proj: false,
             match_single_hit_volley: false,
+            caster_stages: None,
         },
         // 9: Wind (`cat 2 sub 78` pal 0 + `obj8[7]` horizontal `sub 79`) -> multi-hit impact 122.
         9 => RomObj10Spec {
@@ -6256,6 +6644,7 @@ fn rom_obj10_spec(o10_id: u8, param: u8) -> RomObj10Spec {
             impact_id: 122,
             repeat_impact_per_proj: false,
             match_single_hit_volley: false,
+            caster_stages: None,
         },
         // 10: Fan (`cat 2 sub 78` pal 1 + `obj8[7]` horizontal `sub 79`) -> multi-hit impact 122.
         10 => RomObj10Spec {
@@ -6277,8 +6666,9 @@ fn rom_obj10_spec(o10_id: u8, param: u8) -> RomObj10Spec {
             impact_id: 122,
             repeat_impact_per_proj: false,
             match_single_hit_volley: false,
+            caster_stages: None,
         },
-        // 11: BowlMan (`cat 2 sub 85` + `obj8[8]` horizontal `sub 85` scr 3) -> multi-hit impact 128.
+        // 11: PlantMan (`cat 2 sub 85`, `0x0801C8F4`): scr 0 (9t) -> scr 1 + `obj8[8]` + 51t `impact 128` + 15t -> scr 2 (9t).
         11 => RomObj10Spec {
             caster_sub: 85,
             caster_pal: 0,
@@ -6298,6 +6688,12 @@ fn rom_obj10_spec(o10_id: u8, param: u8) -> RomObj10Spec {
             impact_id: 128,
             repeat_impact_per_proj: false,
             match_single_hit_volley: false,
+            caster_stages: Some(StationaryStages {
+                intro_ticks: 9,
+                hold_intro: false,
+                active: Some((1, 0, 15)),
+                dismiss: Some((2, 0, 9)),
+            }),
         },
         _ => rom_obj10_spec(0, 0),
     }
@@ -6319,6 +6715,7 @@ enum NaviRomVfx {
         count: u8,
         pre_obj15: Option<u8>,
     },
+    RingDual,
     Obj10 {
         id: u8,
         param: u8,
@@ -6326,7 +6723,7 @@ enum NaviRomVfx {
     Obj4 {
         sub: u8,
     },
-    DrillMan,
+    BeastClaw,
 }
 
 /// Verified ROM `gNaviAttackHandlers` (`0x0829E42C`, all `49` Navis `200..=248`).
@@ -6357,7 +6754,7 @@ fn navi_rom_vfx_plan(navi_id: u8) -> NaviRomVfx {
         }
     }
     match navi_id {
-        // 200 MegaMan / 248 HubStyle: charge `obj15[63]` + buster `impact 135`.
+        // 200 MegaMan / 248 NormNavX: charge `obj15[63]` + buster `impact 135`.
         200 | 248 => direct(135, 55, -22, Some(63), false, false),
         // 201 Roll: `impact 61` + heal heart (`cat 2 sub 91`).
         201 => direct(61, 60, -22, None, true, false),
@@ -6367,9 +6764,9 @@ fn navi_rom_vfx_plan(navi_id: u8) -> NaviRomVfx {
         203 => obj6(1, 0, 1, None),
         // 204 TurboMan: wheel `obj6[0]`.
         204 => obj6(0, 0, 1, None),
-        // 205 Ring: dual boomerang `obj6[2]`.
-        205 => obj6(2, 0, 2, None),
-        // 206 BassGS: `obj6[31]`.
+        // 205 Ring: dual boomerang `obj6[2]` (`impact 62`) + `obj6[3]` (`impact 63`).
+        205 => NaviRomVfx::RingDual,
+        // 206 BassGS: Gospel head `obj6[31]`.
         206 => obj6(31, 0, 1, None),
         // 207 Bass: `impact 133` (step 1 fires shot SFX `164` at `t=0`).
         207 => direct(133, 60, 0, None, false, true),
@@ -6381,43 +6778,43 @@ fn navi_rom_vfx_plan(navi_id: u8) -> NaviRomVfx {
         210 => direct(94, 100, 0, None, false, true),
         // 211 WoodMan: `impact 85`.
         211 => direct(85, -20, 0, None, false, true),
-        // 212 NumberMan: `obj6[16]`.
+        // 212 SkullMan: `obj6[16]`.
         212 => obj6(16, 0, 1, None),
-        // 213 QuickMan: `obj15[36]` + `obj6[20]`.
+        // 213 NumberMan: `obj15[36]` + die `obj6[20]`.
         213 => obj6(20, 0, 1, Some(36)),
-        // 214 CutMan: `impact 71`.
+        // 214 AirMan: `impact 71`.
         214 => direct(71, 60, -20, None, false, false),
-        // 215 ShadowMan: `obj6[17]`.
+        // 215 QuickMan: `obj6[17]`.
         215 => obj6(17, 0, 1, None),
-        // 216 MagnetMan: `obj6[18]`.
+        // 216 ThunderMan: `obj6[18]`.
         216 => obj6(18, 0, 1, None),
-        // 217 FreezeMan: `obj15[33]` + `impact 86`.
+        // 217 GateMan: `obj15[33]` + `impact 86`.
         217 => direct(86, -20, 0, Some(33), false, true),
         // 218 SharkMan: `impact 126`.
         218 => direct(126, 60, 0, None, false, false),
-        // 219 SkullMan: 3x `obj6[30]`.
+        // 219 ShadowMan: 3x kunai `obj6[30]`.
         219 => obj6(30, 0, 3, None),
         // 220 KnightMan: `obj6[21]`.
         220 => obj6(21, 0, 1, None),
-        // 221 ThunderMan: `obj6[19]`.
+        // 221 MagnetMan: `obj6[19]`.
         221 => obj6(19, 0, 1, None),
-        // 222 BubbleMan: `impact 87`.
+        // 222 FreezeMan: `impact 87`.
         222 => direct(87, -20, 0, None, false, true),
-        // 223 PlantMan: `obj6[23]`.
+        // 223 SnakeMan: `obj6[23]`.
         223 => obj6(23, 0, 1, None),
         // 224 ToadMan: `impact 88`.
         224 => direct(88, -20, 0, None, false, true),
         // 225 HeatMan: `impact 90`.
         225 => direct(90, -20, 0, None, false, true),
-        // 226 GateMan: `obj6[29]`.
+        // 226 ColorMan: `obj6[29]`.
         226 => obj6(29, 0, 1, None),
-        // 227 FlashMan: `impact 129`.
+        // 227 MagicMan: `impact 129`.
         227 => direct(129, -20, 0, None, false, true),
-        // 228 BeastMan: `impact 130`.
+        // 228 FlashMan: `impact 130`.
         228 => direct(130, -20, 0, None, false, false),
-        // 229 DrillMan: 3x `cat 2 sub 87` + `impact 131`.
-        229 => NaviRomVfx::DrillMan,
-        // 230 BowlMan: `obj10[11]`.
+        // 229 BeastMan: 3x `cat 2 sub 87` (`scripts [0, 1, 2]`) + `impact 131`.
+        229 => NaviRomVfx::BeastClaw,
+        // 230 PlantMan: `obj10[11]`.
         230 => NaviRomVfx::Obj10 { id: 11, param: 0 },
         // 231 FlameMan: `impact 125`.
         231 => direct(125, -20, 0, None, false, true),
@@ -6425,17 +6822,17 @@ fn navi_rom_vfx_plan(navi_id: u8) -> NaviRomVfx {
         232 => direct(132, 60, 0, None, false, false),
         // 233 KingMan: `impact 127`.
         233 => direct(127, 60, 0, None, false, false),
-        // 234 DarkMan: `impact 97`.
+        // 234 HubStyle: `impact 97`.
         234 => direct(97, -40, -18, None, false, true),
-        // 235/244 HeatGuts: `obj6[24]`.
+        // 235 HeatGuts / 244 Navi-F: `obj6[24]`.
         235 | 244 => obj6(24, 0, 1, None),
-        // 236/247 ElecTeam: `obj10[1]`.
+        // 236 ElecTeam / 247 Navi-E: `obj10[1]`.
         236 | 247 => NaviRomVfx::Obj10 { id: 1, param: 0 },
-        // 237/246 WoodShield: `obj10[2]` (param 1).
+        // 237 WoodShield / 246 Navi-W: `obj10[2]` (param 1).
         237 | 246 => NaviRomVfx::Obj10 { id: 2, param: 1 },
-        // 238/245 AquaCustom: `obj4[4]`.
+        // 238 AquaCustom / 245 Navi-A: `obj4[4]`.
         238 | 245 => NaviRomVfx::Obj4 { sub: 4 },
-        // 239..=243 NormalNavis: ROM anim `[2, 0, 0, 0]` -> Action 2 (`obj4[0]` muzzle + `impact 2`, SFX `164`).
+        // 239..=243 NormNav1..5: ROM anim `[2, 0, 0, 0]` -> Action 2 (`obj4[0]` muzzle + `impact 2`, SFX `164`).
         239..=243 => NaviRomVfx::Obj4 { sub: 0 },
         _ => direct(135, 55, -22, None, false, false),
     }
