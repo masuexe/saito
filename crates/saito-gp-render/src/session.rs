@@ -209,7 +209,7 @@ pub struct GpSession {
     tick: u64,
     phase: RunPhase,
     phase_tick: u32,
-    /// Card dialogue starts before the combat animation when a LifeAura responds.
+    /// Card dialogue runs ahead of the combat animation, including its sound cues.
     card_tick: u32,
     announcement_ticks: u32,
     current_event: Option<Event>,
@@ -521,7 +521,22 @@ impl GpSession {
     }
 
     pub fn set_lang(&mut self, lang: Lang) {
+        if self.lang == lang {
+            return;
+        }
         self.lang = lang;
+        if self.phase == RunPhase::PlayingStep
+            && self.phase_tick < self.contact_tick
+            && let Some(ev) = self.current_event
+            && is_action_card(ev.action)
+        {
+            // Re-time a line still being typed, but never restart an action in progress.
+            let started = !self.announcing();
+            self.announcement_ticks = self.launch_line_ticks(&ev);
+            if started {
+                self.card_tick = self.announcement_ticks + self.phase_tick;
+            }
+        }
     }
 
     pub fn pvp(&self) -> bool {
@@ -603,7 +618,7 @@ impl GpSession {
                     self.advance_next_step();
                 }
             }
-            RunPhase::PlayingStep if self.card_tick < self.announcement_ticks => {
+            RunPhase::PlayingStep if self.announcing() => {
                 self.card_tick += 1;
             }
             RunPhase::PlayingStep => {
@@ -953,14 +968,22 @@ impl GpSession {
         self.phase = RunPhase::PlayingStep;
         self.phase_tick = 0;
         self.card_tick = 0;
-        // Start both actors and their effects together after the launch line. Keep the
-        // combat clock at zero so audio, long projectiles and replay seeks stay aligned.
-        self.announcement_ticks = if aura {
-            let (_, line) = self.format_dialog(true, &ev.before);
-            CARD_SETTLE_TICKS + visible_chars(&line) as u32 * self.ticks_per_char()
+        // A89J scene 12 (dialogue) precedes scene 6 (0x0800E270), which dispatches
+        // both actors together. Auto-advance after the localized launch line.
+        self.announcement_ticks = if is_action_card(ev.action) {
+            self.launch_line_ticks(&ev)
         } else {
             0
         };
+    }
+
+    fn announcing(&self) -> bool {
+        self.card_tick < self.announcement_ticks
+    }
+
+    fn launch_line_ticks(&self, ev: &Event) -> u32 {
+        let (_, line) = self.format_dialog(true, &ev.before);
+        CARD_SETTLE_TICKS + visible_chars(&line) as u32 * self.ticks_per_char()
     }
 
     fn ticks_per_char(&self) -> u32 {
@@ -1258,7 +1281,7 @@ impl GpSession {
         let pending = self.phase == RunPhase::PlayingStep && self.phase_tick < self.contact_tick;
         let shown = self.shown_state();
 
-        let announcing = self.phase == RunPhase::PlayingStep && self.card_tick < self.announcement_ticks;
+        let announcing = self.announcing();
         let action = self.current_event.map(|e| e.action);
         let ids = self.battle.decks().map(|d| d.slots()[0]);
 
@@ -1625,15 +1648,7 @@ impl GpSession {
 
         let text_done = text_reveal.is_none_or(|n| n >= visible_chars(&message));
 
-        let in_action = matches!(
-            action,
-            Some(
-                Action::Program(..)
-                    | Action::SlotAttack { .. }
-                    | Action::Defense { .. }
-                    | Action::Navi { .. }
-            )
-        ) && self.phase == RunPhase::PlayingStep;
+        let in_action = self.phase == RunPhase::PlayingStep && action.is_some_and(is_action_card);
         let (shake_x, shake_y) = if self.shake_remaining > 0 && !self.settled_seek {
             let mag = ((self.shake_remaining as i32 * self.shake_amp) + SHAKE_TICKS as i32 - 1)
                 / SHAKE_TICKS as i32;
@@ -5460,6 +5475,13 @@ fn is_miss_on(action: Option<Action>, defender: Side) -> bool {
     }
 }
 
+fn is_action_card(action: Action) -> bool {
+    matches!(
+        action,
+        Action::Program(..) | Action::SlotAttack { .. } | Action::Defense { .. } | Action::Navi { .. }
+    )
+}
+
 fn visible_chars(message: &str) -> usize {
     message
         .chars()
@@ -5475,11 +5497,7 @@ fn reacting_defense(ev: &Event, side: Side) -> Option<u8> {
         Action::Defense { side: owner, .. } if owner == side => return Some(chip),
         Action::Defense { side, impact, .. } => (side, impact),
         Action::Navi { side: actor, outcome } => {
-            let reacts = if matches!(chip, 152..=154) {
-                matches!(outcome, NaviOutcome::Hit | NaviOutcome::Absorbed)
-            } else {
-                outcome != NaviOutcome::Paralyzed
-            };
+            let reacts = !matches!(outcome, NaviOutcome::Miss | NaviOutcome::Paralyzed);
             return (actor != side && reacts).then_some(chip);
         }
         _ => return None,
@@ -5487,31 +5505,22 @@ fn reacting_defense(ev: &Event, side: Side) -> Option<u8> {
     if attacker == side {
         return None;
     }
-    if matches!(chip, 152..=154) {
-        // A dodge or a shot stopped by a hole never reaches the Guard Box.
-        if matches!(impact, Impact::Miss | Impact::Blocked) {
-            return None;
-        }
-        if impact == Impact::NaviOnly {
-            return ev.after.active_defense[side as usize].is_none().then_some(chip);
-        }
+    if impact == Impact::NaviOnly {
+        return ev.after.active_defense[side as usize].is_none().then_some(chip);
     }
-    is_offensive_impact(impact).then_some(chip)
-}
-
-fn is_offensive_impact(imp: Impact) -> bool {
+    // Accuracy and hole checks run before defense resolution. Neither a dodge
+    // nor a shot blocked by the field dispatches the armed Guard Box sprite.
     matches!(
-        imp,
+        impact,
         Impact::Hit { .. }
             | Impact::Multi { .. }
             | Impact::All { .. }
-            | Impact::Miss
             | Impact::Absorbed
-            | Impact::Blocked
             | Impact::DefenseHit { .. }
             | Impact::Countered
             | Impact::Wind { .. }
     )
+    .then_some(chip)
 }
 
 fn is_guard_on(action: Option<Action>, defender: Side) -> bool {
@@ -6945,4 +6954,89 @@ fn rom_impact_lead_ticks(tables: Option<&RomVfxTables>, impact_id: u8, guarded: 
         t = t.saturating_add(u32::from(step.delay));
     }
     fallback_kind0.unwrap_or(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use saito_gp_battle::Attempt;
+    use std::{env, fs};
+
+    #[test]
+    #[ignore = "local GP ROM"]
+    fn launch_cards_hold_both_actors_and_audio_until_the_last_character() {
+        let jp = env::var_os("SAITO_EXEGP_ROM").unwrap();
+        for path in std::iter::once(jp).chain(env::var_os("SAITO_EXEGP_US_ROM")) {
+            let rom = fs::read(path).unwrap();
+            let catalog = Catalog::read(&rom).unwrap();
+            let mut assets = GpAssets::read(&rom).unwrap();
+            let deck = [(0, 200), (1, 23), (3, 145), (6, 95), (exegp_compat::R, 3)]
+                .into_iter()
+                .fold(Deck::default(), |d, (s, id)| d.replacing(&catalog, s, id).unwrap());
+            let mut session = GpSession::new(catalog, [deck; 2], 0xe2ea, 0, 0, true, Lang::Native)
+                .unwrap()
+                .with_rom_vfx(assets.rom_vfx.clone());
+            let side = Side::Left;
+            let sword = Attempt { side, slot: 1, chip: 23, pair: 1, tied: false };
+            let mut before = session.battle().state();
+            before.active_defense[1] = Some(145);
+            let event = |action| Event { action, before, after: before, draws: 0 };
+
+            for action in [
+                Action::Program(sword, Impact::Absorbed),
+                Action::SlotAttack { side, slot: Socket::R, chip: 3, impact: Impact::Absorbed },
+                Action::Navi { side, outcome: NaviOutcome::Absorbed },
+                Action::Defense { side, slot: 6, chip: 95, impact: Impact::Absorbed },
+            ] {
+                session.set_lang(Lang::Native);
+                session.start_event(event(action));
+                let mut spawned = false;
+                for t in 0..80 {
+                    if t == 9 && matches!(action, Action::SlotAttack { .. }) {
+                        session.set_lang(Lang::ZhHans);
+                    }
+                    let sc = session.scene(&mut assets);
+                    if let Some(defense) = sc.fighters[1].rom_defense {
+                        assert_eq!(defense.elapsed, 0);
+                        assert!(sc.text_reveal.unwrap() >= visible_chars(&sc.message), "{action:?}");
+                        spawned = true;
+                        break;
+                    }
+                    assert!(sc.rom_vfx.is_empty() && sc.vfx.is_empty());
+                    assert!(session.take_cues().iter().all(|cue| !matches!(cue, AudioCue::Sfx(_))));
+                    for f in sc.fighters {
+                        assert_eq!(f.pose_token, assets.navi(f.navi_id).unwrap().idle_token(sc.tick));
+                        assert!(f.visible && f.offset_x == 0 && f.defense_visual.is_none());
+                    }
+                    session.tick();
+                }
+                assert!(spawned, "{action:?}");
+            }
+
+            for action in [
+                Action::Program(sword, Impact::Blocked),
+                Action::SlotAttack { side, slot: Socket::R, chip: 3, impact: Impact::Miss },
+                Action::Navi { side, outcome: NaviOutcome::Miss },
+            ] {
+                assert_eq!(reacting_defense(&event(action), Side::Right), None);
+            }
+
+            // A sword without a Guard Box target must wait for the same cue.
+            let mut unguarded = event(Action::Program(sword, Impact::NaviOnly));
+            unguarded.before.active_defense[1] = None;
+            unguarded.after = unguarded.before;
+            session.start_event(unguarded);
+            let mut warps = 0;
+            for _ in 0..70 {
+                session.tick();
+                if session.take_cues().contains(&AudioCue::Sfx(SFX_WARP)) {
+                    let sc = session.scene(&mut assets);
+                    assert!(sc.text_reveal.unwrap() >= visible_chars(&sc.message));
+                    warps += 1;
+                    session.set_lang(Lang::ZhHans);
+                }
+            }
+            assert_eq!(warps, 1);
+        }
+    }
 }

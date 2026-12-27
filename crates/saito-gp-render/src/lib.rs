@@ -589,7 +589,8 @@ mod tests {
         let mut saw_attack_vfx = false;
         let mut pressed = false;
 
-        for _ in 0..4500 {
+        // Slot-In occurs on step 38. Launch lines take different amounts of time.
+        for _ in 0..6000 {
             if !pressed && session.battle().can_press(Socket::R) {
                 pressed = session.press(Side::Left, Socket::R);
             }
@@ -604,9 +605,7 @@ mod tests {
                     _ => {}
                 }
             }
-            if sc.speedlines.is_some() {
-                saw_speedlines = true;
-            }
+            saw_speedlines |= sc.speedlines.is_some();
             for fx in &sc.vfx {
                 if matches!(fx.kind, StageVfxKind::LockOnReticle) {
                     saw_reticle = true;
@@ -631,7 +630,9 @@ mod tests {
                     saw_attack_vfx = true;
                 }
             }
-            if session.outro_done() {
+            if session.outro_done()
+                || (saw_speedlines && saw_attack_vfx && saw_reticle && saw_bubble && saw_invis && saw_summon)
+            {
                 break;
             }
         }
