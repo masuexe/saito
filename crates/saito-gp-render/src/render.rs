@@ -3324,8 +3324,8 @@ fn draw_rom_defense(
     };
     let (sx, sy) = arena_fp_to_screen(side, x_fp, y_fp, shake_x, shake_y);
     let hflip = side == Side::Right;
-    // Translucent GBA OBJ alpha blend (`mode = 1`) for enveloping Barriers/Auras/BubbleWrap.
-    let alpha = if matches!(rec.cat3_sub, 0 | 1 | 15 | 17) {
+    // A89J Aura (cat 3, sub 1) uses normal OBJ mode, including over the Navi.
+    let alpha = if matches!(rec.cat3_sub, 0 | 15 | 17) {
         176
     } else {
         255

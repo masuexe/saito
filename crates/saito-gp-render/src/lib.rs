@@ -122,8 +122,14 @@ mod tests {
                 assert!(icon.is_some(), "{var}: failed to decode ChipIcon {chip_id}");
             }
             for navi_id in 200..=248u8 {
-                let navi = assets.navi(navi_id);
-                assert!(navi.is_some(), "{var}: failed to decode Navi {navi_id}");
+                let navi = assets.navi(navi_id)
+                    .unwrap_or_else(|| panic!("{var}: failed to decode Navi {navi_id}"));
+                let slot = assets::NaviSprite::sprite_slot(navi_id).unwrap();
+                assert_eq!(
+                    navi.scripts[11].len(),
+                    usize::from(session::CANNON_WINDUP[slot]),
+                    "{var}: Cannon windup for Navi {navi_id}"
+                );
                 let icon = assets.chip_icon(navi_id);
                 assert!(icon.is_some(), "{var}: failed to decode Navi ChipIcon {navi_id}");
             }
@@ -1358,6 +1364,101 @@ mod tests {
         assert!(saw_appear, "expected LifeAura obj[5] stage 0 (appear) on incoming attack");
         assert!(saw_absorb_hold, "expected LifeAura obj[5] stage 1 (absorb hold) on contact");
         assert!(saw_dismiss, "expected LifeAura obj[5] stage 2 (dismiss) after absorbing");
+    }
+
+    #[test]
+    #[ignore = "local GP ROM"]
+    fn knightman_life_aura_follows_the_card_and_cannon_on_both_sides() {
+        let rom = fs::read(env::var_os("SAITO_EXEGP_ROM").unwrap()).unwrap();
+        let catalog = Catalog::read(&rom).unwrap();
+        let mut assets = GpAssets::read(&rom).unwrap();
+        let deck = [(0, 220), (1, 154), (3, 3), (6, 3)]
+            .into_iter()
+            .fold(Deck::default(), |d, (slot, id)| d.replacing(&catalog, slot, id).unwrap());
+        let battle = |seed| {
+            GpSession::new(catalog.clone(), [deck, deck], seed, 0, 0, true, Lang::ZhHans)
+                .unwrap()
+                .with_rom_vfx(assets.rom_vfx.clone())
+        };
+        let mut session = battle(0xe2ea);
+        let mut miss = battle(0x2b3c);
+        let mut frame = Frame::new();
+        let mut font = PixelFont::new();
+        // A89J mirror match: both Guard Boxes already contain LifeAura3.
+        for (step, target, x) in [(3, 0, 79), (4, 1, 161)] {
+            session.seek_to_step(step - 1).unwrap();
+            for _ in 0..120 {
+                session.tick();
+                if session.step_index() == step {
+                    break;
+                }
+            }
+            assert_eq!(session.step_index(), step);
+            let mut spawn = None;
+            let mut cannon_sfx = Vec::new();
+            let mut contact = None;
+            let mut dismiss = None;
+            for _ in 0..120 {
+                let sc = session.scene(&mut assets);
+                let defender = &sc.fighters[target];
+                if session.take_cues().contains(&AudioCue::Sfx(SFX_CANNON)) {
+                    cannon_sfx.push(sc.tick);
+                }
+                assert_eq!(defender.defense_chip, Some(154));
+                assert!(sc.fighters[1 - target].rom_defense.is_none());
+                if let Some(rd) = defender.rom_defense {
+                    if rd.state == RomDefenseState::Idle && rd.elapsed == 0 {
+                        assert!(sc.text_reveal.unwrap() >= "骑士人 使用了MEGA加农炮！".chars().count());
+                        spawn = Some(sc.tick);
+                        render_scene(&mut assets, &mut font, &sc, &mut frame);
+                        // Bright core spans exactly 48 pixels on this scanline.
+                        let row = &frame.rgba[58 * WIDTH * 4..59 * WIDTH * 4];
+                        let core: Vec<_> = row.as_chunks::<4>().0.iter().enumerate()
+                            .filter_map(|(i, px)| (*px == [247, 148, 255, 255]).then_some(i))
+                            .collect();
+                        let start = x - 24 + target;
+                        assert_eq!(core, (start..start + 48).collect::<Vec<_>>());
+                    }
+                    if rd.state == RomDefenseState::Break {
+                        dismiss = Some(sc.tick);
+                        break;
+                    }
+                } else {
+                    assert!(defender.defense_visual.is_none());
+                    assert!(sc.rom_vfx.is_empty() && sc.vfx.is_empty());
+                }
+                if sc.rom_vfx.iter().any(|fx| matches!(fx, RomVfxEffect::Impact {
+                    impact_id: 1, guarded: true, elapsed: 0, ..
+                })) {
+                    contact = Some(sc.tick);
+                }
+                session.tick();
+            }
+            let spawn = spawn.unwrap();
+            assert_eq!(cannon_sfx, [spawn + 32]);
+            assert_eq!(contact, Some(spawn + 34));
+            assert_eq!(dismiss, Some(spawn + 48));
+            session.seek_to_step(step).unwrap();
+            let sc = session.scene(&mut assets);
+            assert_eq!(sc.fighters[target].rom_defense.unwrap().state, RomDefenseState::Hit);
+        }
+
+        // A miss still leaves the chip in the box and must never spawn the sphere.
+        miss.seek_to_step(3).unwrap();
+        let mut saw_miss = false;
+        for _ in 0..200 {
+            miss.tick();
+            if miss.step_index() == 4 {
+                let sc = miss.scene(&mut assets);
+                let defender = &sc.fighters[1];
+                assert_eq!(defender.defense_chip, Some(154));
+                assert!(defender.rom_defense.is_none() && defender.defense_visual.is_none());
+                saw_miss |= sc.rom_vfx.iter().any(|fx| matches!(fx, RomVfxEffect::Impact {
+                    impact_id: 1, missed: true, ..
+                }));
+            }
+        }
+        assert!(saw_miss);
     }
 
     #[test]

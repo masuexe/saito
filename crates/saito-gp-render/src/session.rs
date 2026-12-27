@@ -79,6 +79,9 @@ const DIALOG_SLIDE_TICKS: u32 = 8;
 const CARD_SETTLE_TICKS: u32 = 6;
 const BANNER_OUTRO_TICKS: u32 = 76;
 const GUARD_FLY_TICKS: u32 = 36;
+const AURA_LOOP_TICKS: u32 = 9;
+const AURA_DISMISS_TICKS: u32 = 19;
+const CANNON_IMPACT_TICKS: u32 = 14;
 const MULTI_HIT_STRIDE: u32 = 7;
 const SHAKE_TICKS: u32 = 10;
 
@@ -206,6 +209,9 @@ pub struct GpSession {
     tick: u64,
     phase: RunPhase,
     phase_tick: u32,
+    /// Card dialogue starts before the combat animation when a LifeAura responds.
+    card_tick: u32,
+    announcement_ticks: u32,
     current_event: Option<Event>,
     /// Count of logical `advance_next_step` events executed so far.
     step_index: u32,
@@ -320,6 +326,8 @@ impl GpSession {
             tick: 0,
             phase: RunPhase::Opening,
             phase_tick: 0,
+            card_tick: 0,
+            announcement_ticks: 0,
             current_event: None,
             step_index: 0,
             recorded_inputs: Vec::new(),
@@ -404,6 +412,8 @@ impl GpSession {
         self.tick = 0;
         self.phase = RunPhase::Opening;
         self.phase_tick = 0;
+        self.card_tick = 0;
+        self.announcement_ticks = 0;
         self.current_event = None;
         self.step_index = 0;
         self.replay_cursor = 0;
@@ -461,6 +471,7 @@ impl GpSession {
                         last_strike.min(self.step_duration.saturating_sub(1))
                     }
                 };
+                self.card_tick = self.announcement_ticks + self.phase_tick;
                 self.warp_sfx_fired = true;
                 self.launch_sfx_fired = true;
                 self.contact_sfx_fired = true;
@@ -592,7 +603,11 @@ impl GpSession {
                     self.advance_next_step();
                 }
             }
+            RunPhase::PlayingStep if self.card_tick < self.announcement_ticks => {
+                self.card_tick += 1;
+            }
             RunPhase::PlayingStep => {
+                self.card_tick += 1;
                 self.phase_tick += 1;
                 if let Some(ev) = self.current_event {
                     // Authentic ROM SFX during PROGRAM DECK route selection & Slot-In Cut-In.
@@ -626,16 +641,13 @@ impl GpSession {
                     // Per-step authentic M4A SFX from `gBattleImpactScripts` when `rom_vfx` tables are attached.
                     let navis = self.battle.decks().map(|d| d.slots()[0]);
                     let rom_impact_drives_sfx = self.emit_rom_impact_sfx(ev, navis);
-                    let rom_owns_launch = self.rom_impact_owns_launch_sfx(ev, navis);
 
-                    // Launch SFX slightly before contact during windup/release (or exact drop tick for NumberMan die).
-                    let launch_tick =
-                        launch_sfx_tick(ev.action, navis, self.contact_tick);
-                    if !self.launch_sfx_fired && self.phase_tick >= launch_tick {
+                    if !self.launch_sfx_fired
+                        && let Some(sfx) = launch_sfx(&self.catalog, ev.action, navis)
+                        && self.phase_tick >= launch_sfx_tick(sfx, ev.action, navis, self.contact_tick)
+                    {
                         self.launch_sfx_fired = true;
-                        if !rom_owns_launch
-                            && let Some(sfx) = launch_sfx(&self.catalog, ev.action, navis)
-                        {
+                        if !self.rom_impact_owns_launch_sfx(ev, navis) {
                             self.cues.push(AudioCue::Sfx(sfx));
                         }
                     }
@@ -891,9 +903,15 @@ impl GpSession {
         let navis = self.battle.decks().map(|d| d.slots()[0]);
         let base_contact = contact_frame(&self.catalog, ev.action, navis);
         let min_contact = self.rom_impact_min_contact_tick(ev, navis);
+        let aura = [Side::Left, Side::Right]
+            .into_iter()
+            .any(|side| matches!(reacting_defense(&ev, side), Some(152..=154)));
         self.contact_tick = base_contact.max(min_contact);
         self.report_beats = self.build_report_beats(ev);
-        let rom_impact_end = self.rom_impact_end_tick(ev, navis);
+        let mut rom_impact_end = self.rom_impact_end_tick(ev, navis);
+        if aura {
+            rom_impact_end = rom_impact_end.max(self.aura_dismiss_tick() + AURA_DISMISS_TICKS);
+        }
         if self.report_beats.is_empty() {
             self.step_duration = (step_duration_for(ev.action) + extra_multi).max(rom_impact_end);
             self.report_start_tick = self.step_duration;
@@ -934,6 +952,28 @@ impl GpSession {
         self.current_event = Some(ev);
         self.phase = RunPhase::PlayingStep;
         self.phase_tick = 0;
+        self.card_tick = 0;
+        // Start both actors and their effects together after the launch line. Keep the
+        // combat clock at zero so audio, long projectiles and replay seeks stay aligned.
+        self.announcement_ticks = if aura {
+            let (_, line) = self.format_dialog(true, &ev.before);
+            CARD_SETTLE_TICKS + visible_chars(&line) as u32 * self.ticks_per_char()
+        } else {
+            0
+        };
+    }
+
+    fn ticks_per_char(&self) -> u32 {
+        match (self.lang, self.region) {
+            (Lang::Native, Region::Us) => 1,
+            _ => 2,
+        }
+    }
+
+    fn aura_dismiss_tick(&self) -> u32 {
+        // A89J 0x0801791C: script 0 restarts once, waits 25 ticks, then polls
+        // sync > 6. Approximate that signal with the observed Cannon impact span.
+        (AURA_LOOP_TICKS + 25 + 1).max(self.contact_tick + CANNON_IMPACT_TICKS)
     }
 
     /// Return the currently playing post-hit report beat and its elapsed local frame (`0..dur`).
@@ -1218,6 +1258,7 @@ impl GpSession {
         let pending = self.phase == RunPhase::PlayingStep && self.phase_tick < self.contact_tick;
         let shown = self.shown_state();
 
+        let announcing = self.phase == RunPhase::PlayingStep && self.card_tick < self.announcement_ticks;
         let action = self.current_event.map(|e| e.action);
         let ids = self.battle.decks().map(|d| d.slots()[0]);
 
@@ -1281,12 +1322,15 @@ impl GpSession {
                 _ => None,
             };
 
+            let reaction = self.current_event.as_ref().and_then(|ev| reacting_defense(ev, side));
+            let life_aura = matches!(reaction, Some(152..=154));
+            // LifeAura itself shows the block. The defender stays idle behind it.
             let (pose_token, offset_x, pose_hidden) = compute_pose(
                 &self.catalog,
                 assets,
                 ids[i],
                 side,
-                action,
+                if announcing || life_aura { None } else { action },
                 self.phase,
                 self.phase_tick,
                 self.contact_tick,
@@ -1377,7 +1421,7 @@ impl GpSession {
                             offset_y: 0,
                         });
                     }
-                } else if is_guard_on(action, side) {
+                } else if !life_aura && is_guard_on(action, side) {
                     let elapsed = self.phase_tick.saturating_sub(self.contact_tick);
                     if elapsed < 42 {
                         popups.push(DamagePopup {
@@ -1418,37 +1462,12 @@ impl GpSession {
                     }) => other_side(aside) == side,
                     _ => false,
                 };
-            let defense_reacting = self.phase == RunPhase::PlayingStep
-                && !in_report
-                && match action {
-                    Some(Action::Program(a, imp)) => {
-                        other_side(a.side) == side && is_offensive_impact(imp)
-                    }
-                    Some(Action::SlotAttack {
-                        side: aside,
-                        impact,
-                        ..
-                    }) => other_side(aside) == side && is_offensive_impact(impact),
-                    Some(Action::Navi {
-                        side: aside,
-                        outcome,
-                    }) => other_side(aside) == side && outcome != NaviOutcome::Paralyzed,
-                    Some(Action::Defense {
-                        side: dside,
-                        impact,
-                        ..
-                    }) => dside == side || (other_side(dside) == side && is_offensive_impact(impact)),
-                    _ => false,
-                };
-            let just_broke = defense_reacting
-                && self.phase_tick >= self.contact_tick
-                && self.current_event.is_some_and(|e| {
-                    e.before.active_defense[i].is_some() && e.after.active_defense[i].is_none()
-                });
-            let visual_def_chip = if !ko_visible || !defense_reacting {
-                None
+            let visual_def_chip = if ko_visible && self.phase == RunPhase::PlayingStep
+                && !in_report && !announcing
+            {
+                reaction
             } else {
-                self.current_event.and_then(|e| e.before.active_defense[i])
+                None
             };
             let defense_visual = visual_def_chip.and_then(|cid| {
                 classify_defense_visual(&self.catalog, cid, is_counter_firing)
@@ -1459,29 +1478,18 @@ impl GpSession {
                     return None;
                 }
                 let def_sub = anim[3];
-                // Authentic ROM `obj[5]` 3-stage lifecycle (`0x0801791C..0x08017A80`):
-                // Stage 0 (`Idle` = `script_0` appear): `0..contact_tick`
-                // Stage 1 (`Hit` = `script_1` block/absorb hold): `contact_tick..contact_tick+22` (unless broken)
-                // Stage 2 (`Break` = `script_2` dismiss/vanish): on break or after hold completes.
-                const OBJ5_HOLD_TICKS: u32 = 22;
-                let (state, elapsed) = if self.phase_tick < self.contact_tick {
-                    (RomDefenseState::Idle, self.phase_tick)
-                } else if just_broke {
-                    (
-                        RomDefenseState::Break,
-                        self.phase_tick.saturating_sub(self.contact_tick),
-                    )
-                } else if self.phase_tick < self.contact_tick + OBJ5_HOLD_TICKS {
-                    (
-                        RomDefenseState::Hit,
-                        self.phase_tick.saturating_sub(self.contact_tick),
-                    )
+                let (hold, dismiss) = if life_aura {
+                    (AURA_LOOP_TICKS, self.aura_dismiss_tick())
                 } else {
-                    (
-                        RomDefenseState::Break,
-                        self.phase_tick
-                            .saturating_sub(self.contact_tick + OBJ5_HOLD_TICKS),
-                    )
+                    let broken = self.current_event.is_some_and(|e| e.after.active_defense[i].is_none());
+                    (self.contact_tick, self.contact_tick + if broken { 0 } else { 22 })
+                };
+                let (state, elapsed) = if self.phase_tick < hold {
+                    (RomDefenseState::Idle, self.phase_tick)
+                } else if self.phase_tick < dismiss {
+                    (RomDefenseState::Hit, self.phase_tick - hold)
+                } else {
+                    (RomDefenseState::Break, self.phase_tick - dismiss)
                 };
                 Some(RomDefenseSlot {
                     def_sub,
@@ -1518,7 +1526,11 @@ impl GpSession {
         });
 
         let speedlines = self.active_speedlines();
-        let (rom_vfx, suppress_legacy_vfx) = self.active_rom_vfx(ids, Some(&assets.rom_vfx));
+        let (rom_vfx, suppress_legacy_vfx) = if announcing {
+            (Vec::new(), true)
+        } else {
+            self.active_rom_vfx(ids, Some(&assets.rom_vfx))
+        };
         let vfx = if suppress_legacy_vfx {
             Vec::new()
         } else {
@@ -1589,16 +1601,15 @@ impl GpSession {
             match self.phase {
                 RunPhase::Opening => None,
                 RunPhase::PlayingStep => {
-                    if self.phase_tick < CARD_SETTLE_TICKS {
+                    if self.card_tick < CARD_SETTLE_TICKS {
                         Some(0)
                     } else {
-                        let elapsed = (self.phase_tick - CARD_SETTLE_TICKS) as usize;
-                        // Fast crisp GBA typewriter (~1 char/frame in English, 2 frames/char in CJK).
-                        let chars = match (self.lang, self.region) {
-                            (Lang::Native, Region::Us) => elapsed,
-                            _ => elapsed / 2 + 1,
+                        let elapsed = self.card_tick - CARD_SETTLE_TICKS;
+                        let chars = match self.ticks_per_char() {
+                            1 => elapsed,
+                            rate => elapsed / rate + 1,
                         };
-                        Some(chars)
+                        Some(chars as usize)
                     }
                 }
                 RunPhase::Finished(Stop::KnockedOut(_)) => {
@@ -1612,11 +1623,7 @@ impl GpSession {
             }
         };
 
-        let visible_chars = message
-            .chars()
-            .filter(|&c| !matches!(c, '\x01' | '\x02' | '\x03' | '\n'))
-            .count();
-        let text_done = text_reveal.is_none_or(|n| n >= visible_chars);
+        let text_done = text_reveal.is_none_or(|n| n >= visible_chars(&message));
 
         let in_action = matches!(
             action,
@@ -1918,7 +1925,7 @@ impl GpSession {
             }
             // Action 1 (`Cannon`, `HiCannon`, `M-Cannon`, `116`, `155`): `cat 2 sub 0 pal=atk_sub` + `impact 1`.
             1 => {
-                let launch_t = self.contact_tick.saturating_sub(6);
+                let launch_t = self.contact_tick.saturating_sub(CANNON_LEAD);
                 if self.phase_tick >= launch_t {
                     out.push(RomVfxEffect::Sprite {
                         cat: 2,
@@ -4215,9 +4222,9 @@ impl GpSession {
                 && self.phase_tick < self.contact_tick.saturating_add(10)
             {
                 CardFx::RedFlash
-            } else if self.phase_tick < CARD_SETTLE_TICKS {
+            } else if self.card_tick < CARD_SETTLE_TICKS {
                 // Brief dark-to-bright card reveal on swap.
-                let l = 70 + ((self.phase_tick * 185) / CARD_SETTLE_TICKS) as u8;
+                let l = 70 + ((self.card_tick * 185) / CARD_SETTLE_TICKS) as u8;
                 CardFx::Dim(l)
             } else if self.phase_tick.saturating_add(6) >= self.step_duration {
                 // Authentic GBA fade-to-dark before next card swaps in.
@@ -5323,7 +5330,11 @@ fn launch_sfx(catalog: &Catalog, action: Action, navis: [u8; 2]) -> Option<u16> 
     }
 }
 
-fn launch_sfx_tick(action: Action, navis: [u8; 2], contact_tick: u32) -> u32 {
+fn launch_sfx_tick(sfx: u16, action: Action, navis: [u8; 2], contact_tick: u32) -> u32 {
+    // obj6[22] emits SFX 128 on tick 14, with the first muzzle flash.
+    if sfx == SFX_CANNON {
+        return contact_tick.saturating_sub(2);
+    }
     let is_numberman = match action {
         Action::Navi { side, outcome } if outcome != NaviOutcome::Paralyzed => {
             navis[side as usize] == 213
@@ -5341,7 +5352,21 @@ fn launch_sfx_tick(action: Action, navis: [u8; 2], contact_tick: u32) -> u32 {
     }
 }
 
+// A89J script 11 lengths by Navi sprite slot (0x08440644). Needed before
+// scene() loads the sprites, including in headless playback and seek_to_step.
+pub(crate) const CANNON_WINDUP: [u8; 40] = [
+    1, 6, 1, 1, 3, 10, 24, 15, 7, 6, 2, 15, 19, 14, 9, 1, 5, 8, 5, 2,
+    18, 29, 4, 32, 8, 3, 20, 6, 19, 2, 2, 14, 14, 11, 1, 1, 1, 1, 1, 1,
+];
+
+// From obj6[22] spawn to the first visible impact (A89J 0x080199CC).
+const CANNON_LEAD: u32 = 16;
+
 fn contact_frame(catalog: &Catalog, action: Action, navis: [u8; 2]) -> u32 {
+    let cannon_contact = |side: Side| {
+        let slot = crate::assets::NaviSprite::sprite_slot(navis[side as usize]).unwrap_or(0);
+        u32::from(CANNON_WINDUP[slot]) + CANNON_LEAD
+    };
     match action {
         Action::Program(_, Impact::DefenseSet | Impact::Barrier)
         | Action::SlotAttack {
@@ -5349,7 +5374,8 @@ fn contact_frame(catalog: &Catalog, action: Action, navis: [u8; 2]) -> u32 {
             ..
         } => 18,
         Action::Program(a, _) => match rom_chip_anim(catalog, a.chip).0 {
-            1 | 2 | 10 | 12 => 18,
+            1 => cannon_contact(a.side),
+            2 | 10 | 12 => 18,
             3 | 9 | 13 => 24,
             4 | 5 | 14 => 24,
             7 => 30,
@@ -5357,7 +5383,8 @@ fn contact_frame(catalog: &Catalog, action: Action, navis: [u8; 2]) -> u32 {
             6 => 18,
             _ => 18,
         },
-        Action::SlotAttack { chip, .. } => match rom_chip_anim(catalog, chip).0 {
+        Action::SlotAttack { side, chip, .. } => match rom_chip_anim(catalog, chip).0 {
+            1 => cannon_contact(side),
             4 | 5 | 14 => 24,
             7 => 28,
             3 | 9 | 13 => 22,
@@ -5431,6 +5458,45 @@ fn is_miss_on(action: Option<Action>, defender: Side) -> bool {
         }) => other_side(side) == defender,
         _ => false,
     }
+}
+
+fn visible_chars(message: &str) -> usize {
+    message
+        .chars()
+        .filter(|c| !matches!(c, '\x01' | '\x02' | '\x03' | '\n'))
+        .count()
+}
+
+fn reacting_defense(ev: &Event, side: Side) -> Option<u8> {
+    let chip = ev.before.active_defense[side as usize]?;
+    let (attacker, impact) = match ev.action {
+        Action::Program(a, impact) => (a.side, impact),
+        Action::SlotAttack { side, impact, .. } => (side, impact),
+        Action::Defense { side: owner, .. } if owner == side => return Some(chip),
+        Action::Defense { side, impact, .. } => (side, impact),
+        Action::Navi { side: actor, outcome } => {
+            let reacts = if matches!(chip, 152..=154) {
+                matches!(outcome, NaviOutcome::Hit | NaviOutcome::Absorbed)
+            } else {
+                outcome != NaviOutcome::Paralyzed
+            };
+            return (actor != side && reacts).then_some(chip);
+        }
+        _ => return None,
+    };
+    if attacker == side {
+        return None;
+    }
+    if matches!(chip, 152..=154) {
+        // A dodge or a shot stopped by a hole never reaches the Guard Box.
+        if matches!(impact, Impact::Miss | Impact::Blocked) {
+            return None;
+        }
+        if impact == Impact::NaviOnly {
+            return ev.after.active_defense[side as usize].is_none().then_some(chip);
+        }
+    }
+    is_offensive_impact(impact).then_some(chip)
 }
 
 fn is_offensive_impact(imp: Impact) -> bool {
@@ -5670,8 +5736,18 @@ fn compute_pose(
     } else {
         let (atk_act, _) = rom_chip_anim(catalog, chip_id);
         match atk_act {
-            // Actions 1 (Cannon), 2 (Shot/Gun), 10 (Yo-Yo/Substitute): `11 -> 12 (hold) -> 13 -> 0`.
-            1 | 2 | 10 => {
+            // A89J 0x08011F40 spawns the cannon at the end of 11, then holds
+            // the last pose of 13 until the impact completes (sync > 6).
+            1 => {
+                let windup = script_len(11, 1);
+                let release = script_len(12, 1);
+                let recovery = (contact_tick + CANNON_IMPACT_TICKS).saturating_sub(windup + release);
+                seq.push(PoseSeg { script: Some(11), forward_px: 0, ticks: windup });
+                seq.push(PoseSeg { script: Some(12), forward_px: 0, ticks: release });
+                seq.push(PoseSeg { script: Some(13), forward_px: 0, ticks: recovery });
+            }
+            // Actions 2 (Shot/Gun), 10 (Yo-Yo/Substitute): `11 -> 12 (hold) -> 13 -> 0`.
+            2 | 10 => {
                 let d11 = cap_windup(script_len(11, 6), 0);
                 let d12 = script_len(12, 6).max(hold_until.saturating_sub(d11)).min(24);
                 let d13 = script_len(13, 6).min(12);
