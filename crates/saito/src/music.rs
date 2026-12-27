@@ -219,15 +219,25 @@ pub fn exe45_navi_bgm_key(navi_key: &str) -> Option<String> {
     track.looping.then(|| track_key(exe45_compat::ROOT, track.key))
 }
 
-/// Canonical track key of `game`'s built-in default escalating battle BGM for `tier`
-/// (`0` = Normal / Virus, `1` = Single Match Point / Boss, `2` = Double Match Point / Final Boss).
+/// Default themes when one player, then both players, reach match point.
+pub(crate) fn escalating_match_point_themes(game: &str) -> (&'static str, &'static str) {
+    // EXE4.5 tournaments switch to the boss theme for the final.
+    if game == exe45_compat::ROOT {
+        ("tournament-battle", "boss-battle")
+    } else {
+        ("boss-battle", "final-battle")
+    }
+}
+
+/// Canonical track key for the normal, single match point or double match point tier.
 pub fn default_escalating_bgm_key(game: &str, tier: usize) -> String {
+    let (match_point, final_round) = escalating_match_point_themes(game);
     let song = match tier {
         0 if matches!(game, exe1_compat::ROOT | oss_compat::ROOT) => "operation",
         1 if matches!(game, exe1_compat::ROOT | oss_compat::ROOT) => "net-battle",
         0 => "virus-battle",
-        1 => "boss-battle",
-        _ => "final-battle",
+        1 => match_point,
+        _ => final_round,
     };
     track_key(game, song)
 }

@@ -688,12 +688,13 @@ fn escalating_song_names(
         return [a.to_string(), b.to_string(), c.to_string()];
     }
     let game = ready.content().game();
+    let (match_point, final_round) = music::escalating_match_point_themes(game);
     let mp_pool = default_escalating_match_point_pool(game);
     let mp_default = if mp_pool.len() > 1 {
         let mut picks = Picks::new(seed ^ 0x4553_4D50);
         mp_pool[picks.below(mp_pool.len())]
     } else {
-        mp_pool[0]
+        match_point
     };
     let pick = |tier: usize, gba_song: &str| {
         if let Some(custom) = overrides.and_then(|o| o.get(tier)) {
@@ -705,7 +706,7 @@ fn escalating_song_names(
             gba_song.to_string()
         }
     };
-    [pick(0, "virus-battle"), pick(1, mp_default), pick(2, "final-battle")]
+    [pick(0, "virus-battle"), pick(1, mp_default), pick(2, final_round)]
 }
 
 fn resolve_escalating_song(games: &Games, ready: &Ready, song: &str, fallback_song: &str) -> Option<SoundParts> {
@@ -736,9 +737,10 @@ fn build_escalating_presentation(
     let normal_bgs = escalating_backgrounds(&content, EscalationTier::Normal);
     let single_mp_bgs = escalating_backgrounds(&content, EscalationTier::SingleMatchPoint);
     let double_mp_bgs = escalating_backgrounds(&content, EscalationTier::DoubleMatchPoint);
+    let (match_point, final_round) = music::escalating_match_point_themes(content.game());
     let normal_bgm = resolve_escalating_song(games, ready, &songs[0], "virus-battle").or_else(|| own_sound.clone());
-    let single_mp_bgm = resolve_escalating_song(games, ready, &songs[1], "boss-battle").or_else(|| own_sound.clone());
-    let double_mp_bgm = resolve_escalating_song(games, ready, &songs[2], "final-battle").or_else(|| own_sound.clone());
+    let single_mp_bgm = resolve_escalating_song(games, ready, &songs[1], match_point).or_else(|| own_sound.clone());
+    let double_mp_bgm = resolve_escalating_song(games, ready, &songs[2], final_round).or_else(|| own_sound.clone());
 
     let pick_from = |round: u8, list: &[BackgroundId]| -> Option<BackgroundId> {
         if list.is_empty() {
@@ -1410,6 +1412,34 @@ mod tests {
         let r0 = (rpres.resolver)(RoundContext { round: 0, wins: 0, losses: 0, max_rounds: 3, first_to: 2, default_background: default_bg });
         assert!(r0.background.is_some());
         assert!(r0.sound.is_some());
+    }
+
+    #[test]
+    fn exe45_escalating_music_matches_settings_and_the_tournament_final() {
+        let games = Games::read_of(vec![("exe45", loaded_game(saito_match::testing::exe45_content()))]);
+        let ready = games.read("exe45").unwrap();
+        let content = ready.content();
+        let default_background = content.stage_background().unwrap();
+        let cfg = StageConfig { mode: StageMode::Escalating, ..Default::default() };
+        let (live, recorded) = cfg.resolve_presentation(&games, &ready, 42, 2);
+        let expected = ["virus-battle", "tournament-battle", "boss-battle"];
+        assert_eq!(decode_v2_escalating(&recorded), Some(expected));
+        let mut live = live.unwrap();
+        for (tier, song) in expected.into_iter().enumerate() {
+            assert_eq!(music::default_escalating_bgm_key("exe45", tier), format!("exe45/{song}"));
+            let look = (live.resolver)(RoundContext {
+                round: tier as u8, wins: u8::from(tier >= 1), losses: u8::from(tier == 2), max_rounds: 3, first_to: 2, default_background,
+            });
+            assert_eq!(resolved_song(&look.sound, content), Some((0, song_num(&games, "exe45", song))));
+        }
+
+        // Older recordings pinned a valid boss theme for match point and a nonexistent final.
+        let old = ["virus-battle".into(), "boss-battle".into(), "final-battle".into()];
+        let mut replay = build_escalating_presentation(&games, &ready, 42, 2, &old);
+        for losses in [0, 1] {
+            let look = (replay.resolver)(RoundContext { round: 1 + losses, wins: 1, losses, max_rounds: 3, first_to: 2, default_background });
+            assert_eq!(resolved_song(&look.sound, content), Some((0, song_num(&games, "exe45", "boss-battle"))));
+        }
     }
 
     #[test]
