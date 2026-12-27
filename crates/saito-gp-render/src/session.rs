@@ -920,7 +920,7 @@ impl GpSession {
         let min_contact = self.rom_impact_min_contact_tick(ev, navis);
         let aura = [Side::Left, Side::Right]
             .into_iter()
-            .any(|side| matches!(reacting_defense(&ev, side), Some(152..=154)));
+            .any(|side| matches!(reacting_defense(&ev, side, &self.decks[side as usize]), Some(152..=154)));
         self.contact_tick = base_contact.max(min_contact);
         self.report_beats = self.build_report_beats(ev);
         let mut rom_impact_end = self.rom_impact_end_tick(ev, navis);
@@ -1345,7 +1345,7 @@ impl GpSession {
                 _ => None,
             };
 
-            let reaction = self.current_event.as_ref().and_then(|ev| reacting_defense(ev, side));
+            let reaction = self.current_event.as_ref().and_then(|ev| reacting_defense(ev, side, &self.decks[i]));
             let life_aura = matches!(reaction, Some(152..=154));
             // LifeAura itself shows the block. The defender stays idle behind it.
             let (pose_token, offset_x, pose_hidden) = compute_pose(
@@ -5489,15 +5489,37 @@ fn visible_chars(message: &str) -> usize {
         .count()
 }
 
-fn reacting_defense(ev: &Event, side: Side) -> Option<u8> {
-    let chip = ev.before.active_defense[side as usize]?;
+fn reacting_defense(ev: &Event, side: Side, deck: &Deck) -> Option<u8> {
+    let i = side as usize;
+    let chip = ev.before.active_defense[i]?;
+    // Pierce and Delete can damage a surviving defense. Check the armed chip
+    // specifically, since an unrelated program may also take splash damage.
+    let damaged = || {
+        let (before, after) = if side == Side::Left {
+            (ev.before.player_socket_hp, ev.after.player_socket_hp)
+        } else {
+            (ev.before.opponent_socket_hp, ev.after.opponent_socket_hp)
+        };
+        ev.after.active_defense[i] != Some(chip)
+            || ev.before.paths[i].iter().enumerate().any(|(j, &slot)| {
+                deck.slots()[slot] == chip
+                    && ev.before.health.programs[i][j] > ev.after.health.programs[i][j]
+            })
+            || [exegp_compat::R, exegp_compat::L].into_iter().enumerate()
+                .any(|(j, slot)| deck.slots()[slot] == chip && before[j] > after[j])
+    };
     let (attacker, impact) = match ev.action {
         Action::Program(a, impact) => (a.side, impact),
         Action::SlotAttack { side, impact, .. } => (side, impact),
         Action::Defense { side: owner, .. } if owner == side => return Some(chip),
         Action::Defense { side, impact, .. } => (side, impact),
         Action::Navi { side: actor, outcome } => {
-            let reacts = !matches!(outcome, NaviOutcome::Miss | NaviOutcome::Paralyzed);
+            let reacts = match outcome {
+                NaviOutcome::Miss | NaviOutcome::Paralyzed => false,
+                NaviOutcome::Absorbed | NaviOutcome::Countered => true,
+                // The battle summary also folds hole-blocked Navi actions into Hit.
+                NaviOutcome::Hit => damaged(),
+            };
             return (actor != side && reacts).then_some(chip);
         }
         _ => return None,
@@ -5505,8 +5527,8 @@ fn reacting_defense(ev: &Event, side: Side) -> Option<u8> {
     if attacker == side {
         return None;
     }
-    if impact == Impact::NaviOnly {
-        return ev.after.active_defense[side as usize].is_none().then_some(chip);
+    if matches!(impact, Impact::NaviOnly | Impact::Deleted { .. }) {
+        return damaged().then_some(chip);
     }
     // Accuracy and hole checks run before defense resolution. Neither a dodge
     // nor a shot blocked by the field dispatches the armed Guard Box sprite.
@@ -6964,6 +6986,45 @@ mod tests {
 
     #[test]
     #[ignore = "local GP ROM"]
+    fn guard_reactions_follow_pierce_delete_and_hole_resolution() {
+        let rom = fs::read(env::var_os("SAITO_EXEGP_ROM").unwrap()).unwrap();
+        let catalog = Catalog::read(&rom).unwrap();
+        let mut assets = GpAssets::read(&rom).unwrap();
+        let deck = |ids: [u8; 4]| {
+            [0, 1, 3, 6].into_iter().zip(ids)
+                .fold(Deck::default(), |d, (s, id)| d.replacing(&catalog, s, id).unwrap())
+        };
+        let battle = |left, right, stage| {
+            GpSession::new(catalog.clone(), [deck(left), deck(right)], 0xe2ea, stage, 0, true, Lang::ZhHans)
+                .unwrap()
+                .with_rom_vfx(assets.rom_vfx.clone())
+        };
+        let mut cube = battle([200, 145, 40, 89], [239, 129, 0, 0], 0);
+        let mut blocked = battle([220, 0, 0, 0], [239, 154, 0, 0], 5);
+        let mut floating = battle([220, 125, 0, 0], [239, 154, 0, 0], 5);
+
+        // ShockWave pierces RockCube. Whirlpool hits the same surviving cube.
+        for (step, hp) in [(3, 200), (4, 190)] {
+            cube.seek_to_step(step).unwrap();
+            assert_eq!(cube.battle().state().health.programs[1][0], hp);
+            let sc = cube.scene(&mut assets);
+            assert_eq!(sc.fighters[1].defense_chip, Some(129));
+            assert!(sc.fighters[1].rom_defense.is_some());
+        }
+
+        // The same KnightMan attack can reach LifeAura on Hole only with AirShoes.
+        for (session, step, reacts) in [(&mut blocked, 3, false), (&mut floating, 4, true)] {
+            session.seek_to_step(step).unwrap();
+            assert!(matches!(session.current_event.unwrap().action, Action::Navi { side: Side::Left, .. }));
+            let sc = session.scene(&mut assets);
+            assert_eq!(sc.fighters[1].defense_chip, Some(154));
+            assert_eq!(sc.fighters[1].rom_defense.is_some(), reacts);
+            assert_eq!(sc.fighters[1].defense_visual.is_some(), reacts);
+        }
+    }
+
+    #[test]
+    #[ignore = "local GP ROM"]
     fn launch_cards_hold_both_actors_and_audio_until_the_last_character() {
         let jp = env::var_os("SAITO_EXEGP_ROM").unwrap();
         for path in std::iter::once(jp).chain(env::var_os("SAITO_EXEGP_US_ROM")) {
@@ -7018,7 +7079,7 @@ mod tests {
                 Action::SlotAttack { side, slot: Socket::R, chip: 3, impact: Impact::Miss },
                 Action::Navi { side, outcome: NaviOutcome::Miss },
             ] {
-                assert_eq!(reacting_defense(&event(action), Side::Right), None);
+                assert_eq!(reacting_defense(&event(action), Side::Right, &deck), None);
             }
 
             // A sword without a Guard Box target must wait for the same cue.
