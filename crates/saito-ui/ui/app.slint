@@ -213,7 +213,7 @@ export component AppWindow inherits Window {
         if SettingsView.ui-color-dialog: UiColorDialog {
             Rectangle { }  // (Copied in: docs/app.md §14.)
         }
-        // Non-blocking Canary update bar shown outside battles when a newer build is detected in the background.
+        // Non-blocking update bar shown outside battles when a newer build is detected in the background.
         if !root.covered && !Shell.dialog && Shell.update-prompt-title != "": Rectangle {
             width: Theme.phone ? parent.width - 20px : min(parent.width - 32px, 360px);
             height: 52px;

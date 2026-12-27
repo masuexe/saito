@@ -651,7 +651,7 @@ export global UpdateWords {
     }
     out property <string> failed: @tr("The update couldn't be downloaded. It's tried again next start.");
     out property <string> ready-label: @tr("Update ready");
-    out property <string> available-label: @tr("Canary available");
+    out property <string> available-label: Shell.canary ? @tr("Canary available") : @tr("Update available");
     public pure function ready-title(version: string) -> string {
         return @tr("Canary {} ready", version);
     }

@@ -328,7 +328,7 @@ pub struct Shell {
     pub updates: saito_updater::Updater,
     /// True while a user-initiated check from Settings is running so Checking does not cover Settings with the full loading screen.
     pub manual_update: bool,
-    /// Timestamp of the last Canary background update check (polled every 5 minutes outside battles).
+    /// Timestamp of the last background update check (polled every 5 minutes outside battles).
     last_bg_update_check: Instant,
     awake: Option<crate::lifecycle::Awake>,
     /// This frame is being drawn (the window's rendering runs it). When the window isn't drawn (minimized,
@@ -3610,7 +3610,7 @@ impl App {
     /// checked for, downloaded and installed (saito-updater): the bar the download's, and the line the update's. An
     /// update that failed is said in the footer; the app goes on as it is.
     fn follow_games(&mut self) {
-        if crate::canary::IS_CANARY
+        if saito_updater::supported()
             && self.shell.settings.check_updates
             && !self.shell.still
             && self.shell.last_bg_update_check.elapsed() >= Duration::from_secs(300)

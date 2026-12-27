@@ -531,6 +531,9 @@ msgstr "入力"
 msgid "Update ready"
 msgstr "更新の準備完了"
 
+msgid "Update available"
+msgstr "新しいバージョンがあります"
+
 msgid "Canary available"
 msgstr "Canary が利用可能"
 
