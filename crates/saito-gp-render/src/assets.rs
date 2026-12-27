@@ -1505,12 +1505,24 @@ pub struct RomVfxTables {
     pub obj9_impact: [u8; 16],
     /// Action 3 `sub 16..=18` -> `obj7_id`.
     pub act3_obj7: [u8; 3],
+    /// Action 3 `sub 19..=24` -> `(obj6_id, param)` (`0x29E407` JP / `0x223D47` US).
+    pub act3_obj6: [(u8, u8); 6],
     /// Action 5 (Swords) `sub 0..=14` -> `obj7_id`.
     pub act5_obj7: [u8; 15],
     /// Action 6 (Support) `sub 0..=22` -> `obj7_id`.
     pub act6_obj7: [u8; 23],
     /// Action 7 (Heavy melee) `sub 0..=6` -> `obj7_id`.
     pub act7_obj7: [u8; 7],
+    /// Action 9 (`17` chips) `sub 0..=16` -> `(obj6_id, param)` (`0x29E4F0` JP / `0x223E30` US).
+    pub act9_obj6: [(u8, u8); 17],
+    /// Action 10 (`7` chips, Yo-Yo/Substitute) `sub 0..=6` -> `(obj6_id, param)` (`0x29E512` JP / `0x223E52` US).
+    pub act10_obj6: [(u8, u8); 7],
+    /// Action 11 (`DashAtk`) `sub 0` -> `(obj6_id, param)` (`0x29E520` JP / `0x223E60` US).
+    pub act11_obj6: (u8, u8),
+    /// Action 12 (`10` chips) `sub 0..=9` -> `(obj10_id, param)` (`0x29E522` JP / `0x223E62` US).
+    pub act12_obj10: [(u8, u8); 10],
+    /// Action 13 (`15` chips) `sub 0..=14` -> `(obj10_id, param)` (`0x29E536` JP / `0x223E76` US).
+    pub act13_obj10: [(u8, u8); 15],
     /// Per-Navi VFX spawn anchor `(dx_fp, dy_fp)` in signed 8.8 px (`49` Navis `200..=248`).
     pub navi_vfx_anchors: [(i16, i16); 49],
     /// Per-Navi head/muzzle anchor `(dx_fp, dy_fp)` in signed 8.8 px (`49` Navis `200..=248`).
@@ -1627,12 +1639,22 @@ impl RomVfxTables {
         obj9_impact.copy_from_slice(rom.get(0x2a0f18 - d..0x2a0f18 - d + 16)?);
         let mut act3_obj7 = [0u8; 3];
         act3_obj7.copy_from_slice(rom.get(0x29e404 - d..0x29e404 - d + 3)?);
+        let read_pairs = |off: usize, n: usize| -> Option<Vec<(u8, u8)>> {
+            let b = rom.get(off..off + n * 2)?;
+            Some((0..n).map(|i| (b[i * 2], b[i * 2 + 1])).collect())
+        };
+        let act3_obj6: [(u8, u8); 6] = read_pairs(0x29e407 - d, 6)?.try_into().ok()?;
         let mut act5_obj7 = [0u8; 15];
         act5_obj7.copy_from_slice(rom.get(act5_off..act5_off + 15)?);
         let mut act6_obj7 = [0u8; 23];
         act6_obj7.copy_from_slice(rom.get(0x29e413 - d..0x29e413 - d + 23)?);
         let mut act7_obj7 = [0u8; 7];
         act7_obj7.copy_from_slice(rom.get(act7_off..act7_off + 7)?);
+        let act9_obj6: [(u8, u8); 17] = read_pairs(0x29e4f0 - d, 17)?.try_into().ok()?;
+        let act10_obj6: [(u8, u8); 7] = read_pairs(0x29e512 - d, 7)?.try_into().ok()?;
+        let act11_obj6 = read_pairs(0x29e520 - d, 1)?[0];
+        let act12_obj10: [(u8, u8); 10] = read_pairs(0x29e522 - d, 10)?.try_into().ok()?;
+        let act13_obj10: [(u8, u8); 15] = read_pairs(0x29e536 - d, 15)?.try_into().ok()?;
 
         let mut navi_vfx_anchors = [(0i16, 0i16); 49];
         let vfx_a_base = 0x29e598 - d;
@@ -1667,9 +1689,15 @@ impl RomVfxTables {
             obj9_sprites,
             obj9_impact,
             act3_obj7,
+            act3_obj6,
             act5_obj7,
             act6_obj7,
             act7_obj7,
+            act9_obj6,
+            act10_obj6,
+            act11_obj6,
+            act12_obj10,
+            act13_obj10,
             navi_vfx_anchors,
             navi_head_anchors,
         })

@@ -1149,6 +1149,12 @@ mod tests {
             assert_eq!(jp_assets.rom_vfx.obj5_defenses, us_assets.rom_vfx.obj5_defenses);
             assert_eq!(jp_assets.rom_vfx.def_sub_map, us_assets.rom_vfx.def_sub_map);
             assert_eq!(jp_assets.rom_vfx.obj7_to_impact, us_assets.rom_vfx.obj7_to_impact);
+            assert_eq!(jp_assets.rom_vfx.act3_obj6, us_assets.rom_vfx.act3_obj6);
+            assert_eq!(jp_assets.rom_vfx.act9_obj6, us_assets.rom_vfx.act9_obj6);
+            assert_eq!(jp_assets.rom_vfx.act10_obj6, us_assets.rom_vfx.act10_obj6);
+            assert_eq!(jp_assets.rom_vfx.act11_obj6, us_assets.rom_vfx.act11_obj6);
+            assert_eq!(jp_assets.rom_vfx.act12_obj10, us_assets.rom_vfx.act12_obj10);
+            assert_eq!(jp_assets.rom_vfx.act13_obj10, us_assets.rom_vfx.act13_obj10);
             for (cat, count) in [(2u8, 92u8), (3, 20), (4, 19), (5, 5)] {
                 for sub in 0..count {
                     assert!(
@@ -1215,7 +1221,9 @@ mod tests {
             for fx in &sc.rom_vfx {
                 match fx {
                     RomVfxEffect::Impact { .. } => saw_rom_impact = true,
-                    RomVfxEffect::Sprite { .. } => saw_rom_sprite = true,
+                    RomVfxEffect::Sprite { .. } | RomVfxEffect::Obj15 { .. } => {
+                        saw_rom_sprite = true
+                    }
                 }
             }
             if !sc.rom_vfx.is_empty() || sc.fighters.iter().any(|f| f.rom_defense.is_some()) {
@@ -1350,5 +1358,302 @@ mod tests {
         assert!(saw_appear, "expected LifeAura obj[5] stage 0 (appear) on incoming attack");
         assert!(saw_absorb_hold, "expected LifeAura obj[5] stage 1 (absorb hold) on contact");
         assert!(saw_dismiss, "expected LifeAura obj[5] stage 2 (dismiss) after absorbing");
+    }
+
+    #[test]
+    #[ignore = "local GP ROM"]
+    fn stage2_obj6_obj10_and_navi_rom_vfx_render_and_sfx() {
+        let rom = fs::read(env::var_os("SAITO_EXEGP_ROM").unwrap()).unwrap();
+        let catalog = Catalog::read(&rom).unwrap();
+        let mut assets = GpAssets::read(&rom).unwrap();
+        let mut font = PixelFont::new();
+        let mut frame = Frame::new();
+
+        // 1) Action 0 (VarSwrd 38), Action 3 sub 19..24 (55, 43), Action 9 (66),
+        //    Action 10 (Yo-Yo3 77), Action 11 (DashAtk 48), Action 12 (Vulcan 51), Action 13 (Meteors 91).
+        let left = [
+            (0, 200), // MegaMan -> Obj15[63] + impact 135
+            (1, 77),  // Yo-Yo3 -> Act 10 -> obj6[5] (cat 2 sub 29) + impact 92
+            (2, 48),  // DashAtk -> Act 11 -> obj6[9] (cat 2 sub 34) + impact 65
+            (3, 91),  // Meteors -> Act 13 -> obj10[3] (cat 2 sub 42/43) + impact 74
+            (4, 51),  // Vulcan -> Act 12 -> obj10[0] (cat 2 sub 36) + impact 67
+            (5, 66),  // Wave -> Act 9 -> obj6[4] (cat 2 sub 31) + impact 64
+            (6, 38),  // VarSwrd -> Act 0 -> impact 30
+            (7, 55),  // Act 3 sub 19 -> obj6[7] (cat 2 sub 32) + impact 64
+        ]
+        .into_iter()
+        .fold(Deck::default(), |d, (s, id)| d.replacing(&catalog, s, id).unwrap());
+        let right = [
+            (0, 209), // FireMan -> DirectImpact 91 (owns_launch)
+            (1, 77),
+            (2, 48),
+            (3, 91),
+            (4, 51),
+            (5, 66),
+            (6, 38),
+            (7, 43), // Act 3 sub 22 -> obj6[8] (cat 2 sub 33) + impact 64
+        ]
+        .into_iter()
+        .fold(Deck::default(), |d, (s, id)| d.replacing(&catalog, s, id).unwrap());
+
+        let mut session =
+            GpSession::new(catalog.clone(), [left, right], 0xe2ea, 0, 0, true, Lang::ZhHans)
+                .unwrap()
+                .with_rom_vfx(assets.rom_vfx.clone());
+
+        let mut seen_impacts = std::collections::BTreeSet::new();
+        let mut seen_subs = std::collections::BTreeSet::new();
+        let mut max_megaman_obj15_elapsed = 0u32;
+
+        for _ in 0..8000 {
+            session.tick();
+            let sc = session.scene(&mut assets);
+            for fx in &sc.rom_vfx {
+                match *fx {
+                    RomVfxEffect::Impact { impact_id, .. } => {
+                        seen_impacts.insert(impact_id);
+                    }
+                    RomVfxEffect::Sprite { cat: 2, sub, .. } => {
+                        seen_subs.insert(sub);
+                    }
+                    RomVfxEffect::Obj15 {
+                        obj15_id: 63,
+                        elapsed,
+                        ..
+                    } => {
+                        max_megaman_obj15_elapsed = max_megaman_obj15_elapsed.max(elapsed);
+                    }
+                    _ => {}
+                }
+            }
+            if !sc.rom_vfx.is_empty() {
+                render_scene(&mut assets, &mut font, &sc, &mut frame);
+            }
+            if session.finished().is_some() {
+                break;
+            }
+        }
+
+        // MegaMan charge obj15[63] (25t step 0 + 15t step 1 = 40t) must reach step 1 (elapsed >= 25).
+        assert!(
+            max_megaman_obj15_elapsed >= 25,
+            "expected MegaMan obj15[63] to reach step 1 (elapsed >= 25), got {max_megaman_obj15_elapsed}"
+        );
+        assert!(seen_impacts.contains(&135), "expected MegaMan impact 135, got {seen_impacts:?}");
+        assert!(
+            seen_impacts.contains(&92) || seen_impacts.contains(&65) || seen_impacts.contains(&74),
+            "expected Stage 2 chip impacts (92/65/74), got {seen_impacts:?}"
+        );
+        assert!(
+            seen_subs.contains(&29) || seen_subs.contains(&34) || seen_subs.contains(&42),
+            "expected Stage 2 cat 2 sprites (29/34/42), got {seen_subs:?}"
+        );
+
+        // 2) Verify all 5 NaviRomVfx variants + Astra review regression assertions:
+        //    - ProtoMan (203 -> Obj6[1] impact 2)
+        //    - BowlMan (230 -> Obj10[11] impact 128)
+        //    - DrillMan (229 -> DrillMan sub 87 + 3x repeated impact 131)
+        //    - AquaCustom (238 -> Obj4[4] impact 6)
+        //    - FireMan (209 -> DirectImpact 91)
+        //    - NormalNavi (239 -> Action 2 Obj4[0] muzzle sub 5 + impact 2 + SFX 164)
+        //    - HeatGuts (235 -> obj6[24] impact 95 with arena-centered origin (0, 0))
+        //    - WoodMan (211 -> impact 85 synchronized so contact waits until tick 35)
+        //    - CutMan (214 -> impact 71 + independent launch SFX 165 preserved)
+        for (navi_id, expected_imp, expected_sub) in [
+            (203u8, 2u8, Some(12u8)),
+            (230, 128, Some(85)),
+            (229, 131, Some(87)),
+            (238, 6, Some(5)),
+            (209, 91, None),
+            (239, 2, Some(5)),
+            (235, 95, Some(58)),
+            (211, 85, None),
+            (214, 71, None),
+        ] {
+            let d_l = [(0, navi_id), (1, 1), (3, 1), (6, 1)]
+                .into_iter()
+                .fold(Deck::default(), |d, (s, id)| d.replacing(&catalog, s, id).unwrap());
+            let d_r = [(0, 202), (1, 1), (3, 1), (6, 1)]
+                .into_iter()
+                .fold(Deck::default(), |d, (s, id)| d.replacing(&catalog, s, id).unwrap());
+            let mut s = GpSession::new(catalog.clone(), [d_l, d_r], 0x1234, 0, 0, true, Lang::ZhHans)
+                .unwrap()
+                .with_rom_vfx(assets.rom_vfx.clone());
+            let mut saw_imp = false;
+            let mut saw_sub = expected_sub.is_none();
+            let mut saw_heatguts_zero_origin = navi_id != 235;
+            let mut saw_cutman_165 = navi_id != 214;
+            let mut saw_normal_164 = navi_id != 239;
+            let mut saw_woodman_sync_35 = navi_id != 211;
+            let mut saw_drillman_multi_131 = navi_id != 229;
+            for _ in 0..4500 {
+                s.tick();
+                for cue in s.take_cues() {
+                    if navi_id == 214 && cue == AudioCue::Sfx(165) {
+                        saw_cutman_165 = true;
+                    }
+                    if navi_id == 239 && cue == AudioCue::Sfx(164) {
+                        saw_normal_164 = true;
+                    }
+                }
+                let sc = s.scene(&mut assets);
+                let mut drill_131_count = 0usize;
+                for fx in &sc.rom_vfx {
+                    match *fx {
+                        RomVfxEffect::Impact {
+                            impact_id,
+                            base_x_fp,
+                            base_y_fp,
+                            elapsed,
+                            ..
+                        } if impact_id == expected_imp => {
+                            saw_imp = true;
+                            if navi_id == 235 && base_x_fp == 0 && base_y_fp == 0 {
+                                saw_heatguts_zero_origin = true;
+                            }
+                            if navi_id == 211 && elapsed == 35 && !sc.fighters[1].popups.is_empty() {
+                                saw_woodman_sync_35 = true;
+                            }
+                            if navi_id == 211 && elapsed < 35 {
+                                assert!(
+                                    sc.fighters[1].popups.is_empty(),
+                                    "WoodMan damage popup must not appear before impact 85 hit at tick 35 (got elapsed={elapsed})"
+                                );
+                            }
+                            if navi_id == 229 {
+                                drill_131_count += 1;
+                            }
+                        }
+                        RomVfxEffect::Sprite { cat: 2, sub, .. }
+                            if Some(sub) == expected_sub =>
+                        {
+                            saw_sub = true;
+                        }
+                        _ => {}
+                    }
+                }
+                if drill_131_count >= 2 {
+                    saw_drillman_multi_131 = true;
+                }
+                if !sc.rom_vfx.is_empty() {
+                    render_scene(&mut assets, &mut font, &sc, &mut frame);
+                }
+                if saw_imp
+                    && saw_sub
+                    && saw_heatguts_zero_origin
+                    && saw_cutman_165
+                    && saw_normal_164
+                    && saw_woodman_sync_35
+                    && saw_drillman_multi_131
+                {
+                    break;
+                }
+                if s.finished().is_some() {
+                    break;
+                }
+            }
+            assert!(saw_imp, "Navi {navi_id}: expected impact {expected_imp}");
+            assert!(saw_sub, "Navi {navi_id}: expected cat 2 sub {expected_sub:?}");
+            assert!(saw_heatguts_zero_origin, "HeatGuts impact 95 must use arena-centered origin (0, 0)");
+            assert!(saw_cutman_165, "CutMan (214) must still emit independent launch SFX 165");
+            assert!(saw_normal_164, "NormalNavi (239) must dispatch Action 2 with SFX 164");
+            assert!(saw_woodman_sync_35, "WoodMan (211) damage must sync to impact 85 tick 35");
+            assert!(saw_drillman_multi_131, "DrillMan (229) must emit repeated impact 131 per drill");
+        }
+
+        // 3) Vulcan1 (51, 2 hits) & Vulcan3 (53, 4 hits): per-hit repeated impact 67 + SFX 123 aligned to MULTI_HIT_STRIDE (7t),
+        //    and Wind (132): 1-frame caster cat 2 sub 78 stays held visibly for >10 ticks.
+        for (chip_id, expected_hits) in [(51u8, 2usize), (53u8, 4usize)] {
+            let d_l = [(0, 200), (1, chip_id), (3, chip_id), (6, chip_id)]
+                .into_iter()
+                .fold(Deck::default(), |d, (s, id)| d.replacing(&catalog, s, id).unwrap());
+            let d_r = [(0, 231), (1, 1), (3, 1), (6, 1)]
+                .into_iter()
+                .fold(Deck::default(), |d, (s, id)| d.replacing(&catalog, s, id).unwrap());
+            let mut s = GpSession::new(catalog.clone(), [d_l, d_r], 0x5678, 0, 0, true, Lang::ZhHans)
+                .unwrap()
+                .with_rom_vfx(assets.rom_vfx.clone());
+            let mut vulcan_step: Option<u32> = None;
+            let mut sfx123_ticks = Vec::new();
+            let mut max_imp67 = 0usize;
+            for tick in 0..4500u32 {
+                s.tick();
+                let cur_step = s.step_index();
+                let sc = s.scene(&mut assets);
+                let imp67 = sc
+                    .rom_vfx
+                    .iter()
+                    .filter(|fx| matches!(fx, RomVfxEffect::Impact { impact_id: 67, .. }))
+                    .count();
+                if imp67 > 0 && vulcan_step.is_none() {
+                    vulcan_step = Some(cur_step);
+                }
+                if vulcan_step == Some(cur_step) {
+                    max_imp67 = max_imp67.max(imp67);
+                    for cue in s.take_cues() {
+                        if cue == AudioCue::Sfx(123) {
+                            sfx123_ticks.push(tick);
+                        }
+                    }
+                } else {
+                    let _ = s.take_cues();
+                }
+                if vulcan_step.is_some_and(|st| cur_step > st) {
+                    break;
+                }
+                if s.finished().is_some() {
+                    break;
+                }
+            }
+            assert_eq!(
+                max_imp67, expected_hits,
+                "Vulcan chip {chip_id} must emit {expected_hits} impact 67 instances, got {max_imp67}"
+            );
+            assert_eq!(
+                sfx123_ticks.len(),
+                expected_hits,
+                "Vulcan chip {chip_id} must emit {expected_hits} SFX 123 hit cues, got {sfx123_ticks:?}"
+            );
+            for w in sfx123_ticks.windows(2) {
+                assert_eq!(w[1] - w[0], 7, "Vulcan hit cues must align to 7-tick MULTI_HIT_STRIDE: {sfx123_ticks:?}");
+            }
+        }
+
+        // Wind (132): single-frame caster cat 2 sub 78 stays visible with hold_last=true for >10 ticks.
+        let w_l = [(0, 200), (1, 132), (3, 132), (6, 132)]
+            .into_iter()
+            .fold(Deck::default(), |d, (s, id)| d.replacing(&catalog, s, id).unwrap());
+        let w_r = [(0, 231), (1, 1), (3, 1), (6, 1)]
+            .into_iter()
+            .fold(Deck::default(), |d, (s, id)| d.replacing(&catalog, s, id).unwrap());
+        let mut ws = GpSession::new(catalog, [w_l, w_r], 0x9999, 0, 0, true, Lang::ZhHans)
+            .unwrap()
+            .with_rom_vfx(assets.rom_vfx.clone());
+        let mut caster78_ticks = 0u32;
+        for _ in 0..4500 {
+            ws.tick();
+            let sc = ws.scene(&mut assets);
+            if sc.rom_vfx.iter().any(|fx| {
+                matches!(
+                    fx,
+                    RomVfxEffect::Sprite {
+                        cat: 2,
+                        sub: 78,
+                        hold_last: true,
+                        ..
+                    }
+                )
+            }) {
+                caster78_ticks += 1;
+                render_scene(&mut assets, &mut font, &sc, &mut frame);
+            }
+            if caster78_ticks >= 15 || ws.finished().is_some() {
+                break;
+            }
+        }
+        assert!(
+            caster78_ticks >= 15,
+            "Wind (132) single-frame caster cat 2 sub 78 must stay visible with hold_last=true, got {caster78_ticks} ticks"
+        );
     }
 }

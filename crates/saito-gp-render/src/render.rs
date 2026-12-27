@@ -260,6 +260,15 @@ pub enum RomVfxEffect {
         /// hold the last frame for the entire flight instead of vanishing after `script_duration`.
         hold_last: bool,
     },
+    /// One ROM `obj[15]` (`cat 2`) multi-step sequence played at canonical signed 8.8 arena coordinates `(x_fp, y_fp)`.
+    Obj15 {
+        obj15_id: u8,
+        side: Side,
+        x_fp: i16,
+        y_fp: i16,
+        elapsed: u32,
+        behind_navi: bool,
+    },
 }
 
 /// Visual state for one fighter on the 240x160 arena.
@@ -3376,6 +3385,20 @@ fn draw_rom_vfx_layer(
                         frame.blit_rom_pose(pose, pal, sx, sy, hflip, 255);
                     }
                 }
+            }
+            RomVfxEffect::Obj15 {
+                obj15_id,
+                side,
+                x_fp,
+                y_fp,
+                elapsed,
+                behind_navi: bn,
+            } => {
+                if bn != behind_navi {
+                    continue;
+                }
+                let (sx, sy) = arena_fp_to_screen(side, x_fp, y_fp, shake_x, shake_y);
+                draw_rom_obj15(assets, obj15_id, elapsed, side, sx, sy, frame);
             }
             RomVfxEffect::Impact {
                 impact_id,
