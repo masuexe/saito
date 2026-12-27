@@ -557,6 +557,9 @@ msgstr "입력"
 msgid "Update ready"
 msgstr "업데이트 준비 완료"
 
+msgid "Update available"
+msgstr "새 버전이 있습니다"
+
 msgid "Canary available"
 msgstr "Canary 사용 가능"
 
