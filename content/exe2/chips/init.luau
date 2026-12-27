@@ -14,7 +14,7 @@ return merge {
     require("@self/punch"),
     require("@self/ranged"),
     require("@self/spreader"),
-    require("@self/support"),
+    require("@self/support").chips,
     require("@self/sword"),
     require("@self/wave"),
     require("@self/zeroed"),

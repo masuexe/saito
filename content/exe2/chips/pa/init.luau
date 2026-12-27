@@ -20,7 +20,7 @@ local navis = require("./navis")
 local punches = require("./punch")
 local ranged = require("./ranged")
 local spreaders = require("./spreader")
-local supports = require("./support")
+local supports = require("./support").chips
 local waves = require("./wave")
 
 local PA_CODES = S.PA_CODES

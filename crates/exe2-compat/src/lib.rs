@@ -279,7 +279,7 @@ pub struct RuleNumbers {
     pub statuses: BTreeMap<String, u8>,
 }
 
-/// One of EXE2's 8 NetBattle stages (`stages.toml`, `0x0802B78C` US / `0x0802B608` JP).
+/// One of EXE2's 8 NetBattle backgrounds, independent of the 64 arena records (`stages.toml`, `0x0802B78C` US / `0x0802B608` JP).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct StageEntry {
@@ -525,12 +525,12 @@ impl Compat {
             .ok_or_else(|| format!("panels.toml has no type {n}"))
     }
 
-    /// NetBattle stage key by its stage table index (`0..=7`).
+    /// NetBattle background key by its draw table index (`0..=7`).
     pub fn stage_by_index(&self, index: u8) -> Option<(&str, &StageEntry)> {
         self.stages.iter().find(|(_, e)| e.index == index).map(|(k, e)| (k.as_str(), e))
     }
 
-    /// NetBattle stage key by its background id (`[0, 1, 2, 3, 5, 8, 21, 24]`).
+    /// NetBattle background key by its background id (`[0, 1, 2, 3, 5, 8, 21, 24]`).
     pub fn stage_by_background(&self, background: u8) -> Option<(&str, &StageEntry)> {
         self.stages.iter().find(|(_, e)| e.background == background).map(|(k, e)| (k.as_str(), e))
     }
@@ -637,7 +637,9 @@ mod tests {
 
         assert_eq!(c.stages.len(), 8);
         for (i, &bg) in [0u8, 1, 2, 3, 5, 8, 21, 24].iter().enumerate() {
-            assert_eq!(c.stage_by_index(i as u8).unwrap().1.background, bg);
+            let (_, entry) = c.stage_by_index(i as u8).unwrap();
+            assert_eq!(entry.background, bg);
+            assert_eq!(c.assets.backgrounds.get(&entry.name), Some(&bg));
         }
 
         assert_eq!(c.style_name(5), Some("hub"));

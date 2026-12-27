@@ -45,7 +45,9 @@ impl Exe2Harness {
     }
 
     pub(crate) fn fight(&self) -> Battle {
-        let m = saito_match::pick::live(&self.content, "exe2", 0xBEEF, None).expect("build EXE2 live match");
+        // Chip snapshots assume a clear firing lane and ordinary, breakable panels.
+        let stage = saito_match::link_stage(&self.content, "exe2", "comp").unwrap();
+        let m = saito_match::pick::live(&self.content, "exe2", 0xBEEF, Some(stage)).expect("build EXE2 live match");
         let mut b = Battle::new(m.round(&self.content, 0xBEEF), self.content.clone());
         let mut last: [Option<ScreenChoice>; 2] = [None; 2];
         for _ in 0..3000 {

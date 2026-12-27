@@ -126,6 +126,133 @@ fn start_fight_with_picks(content: &Arc<Content>, s0: &Side, s1: &Side, p0_choic
 }
 
 #[test]
+fn exe2_netbattle_arenas_and_opening_obstacles() {
+    use saito_battle::content::Place;
+    use saito_battle::object::{ObjectRef, Pool};
+    use std::collections::HashSet;
+
+    let c = exe2();
+    let pool = &c.rules().link_pick;
+    assert_eq!((pool.stages.len(), pool.first_round_stages, pool.match_stages.len()), (64, 64, 64));
+    assert_eq!(c.link_battle_backgrounds().len(), 8);
+    // AE2E 08009C44 / AE2J 08009B04. Indices 56..63 repeat the empty field.
+    let mut layouts = HashSet::new();
+    let mut arenas = HashSet::new();
+    let side = Builds::of(&c, "exe2").unwrap().new_build(&c, "").unwrap();
+    let mut m = Match { sides: [side.clone(), side], ..Match::empty(&c, "exe2").unwrap() };
+    let mut with_objects = 0;
+    for (i, &stage) in pool.stages.iter().enumerate() {
+        let def = c.stage(stage);
+        assert!(pool.match_stages.contains(&stage));
+        assert_eq!(def.actors[0].side as usize, i % 2);
+        let mut actors = def.actors.clone();
+        actors[..2].sort_by_key(|a| a.side);
+        let (x, y, other_y) = match i {
+            6..=9 | 22..=25 | 36..=39 | 44..=47 => (1, 2, 2),
+            26..=27 => (3, 1, 3),
+            40..=41 => (1, 1, 1),
+            _ => (2, 2, 2),
+        };
+        assert_eq!((actors[0].x, actors[0].y, actors[1].x, actors[1].y), (x, y, 7 - x, other_y));
+        layouts.insert(def.layout);
+        arenas.insert((def.layout, actors));
+        let block = match i {
+            0..=7 => Some(("support/rockcube", 200, 2, 200)),
+            8..=11 | 30..=31 => Some(("support/boulder", 500, 0, 100)),
+            12..=15 => Some(("support/summon-statue", 10, 0, 200)),
+            16..=23 => Some(("support/icecube", 200, 4, 200)),
+            36..=39 => Some(("support/metalcube", 500, 3, 200)),
+            _ => None,
+        };
+        assert_eq!(def.actors.len(), if block.is_some() { 4 } else { 2 });
+        m.rounds[0].stage = Some(stage);
+        let mut b = Battle::new(m.round(&c, 1), c.clone());
+        // Inspect spawns before terrain starts moving the players.
+        for _ in 0..300 {
+            b.tick(&[PlayerTick::default(), PlayerTick::default()], TickEvents::default());
+            if b.custom.sides[0].screen.as_ref().is_some_and(|screen| screen.phase.chooses()) {
+                break;
+            }
+        }
+        for y in 1..=3 {
+            for x in 1..=6 {
+                assert_eq!(b.field.panel(x, y).unwrap().kind, def.layout.rows[y as usize - 1][x as usize - 1], "entry {i}");
+            }
+        }
+        for a in &def.actors[..2] {
+            assert_eq!(a.place, Place::Navi);
+            let pos = b.objects.get(b.player(a.side).unwrap()).panel;
+            assert_eq!((pos.x, pos.y), (a.x, a.y), "entry {i}");
+        }
+        // Obstacles must already be drawn while the opening Custom Screen pauses battle.
+        for slot in 0..(def.actors.len() - 2) as u8 {
+            let o = b.objects.get(ObjectRef { pool: Pool::Attack, slot });
+            assert_eq!(o.anim_loaded, o.anim, "entry {i}, slot {slot} has no opening sprite");
+        }
+        for _ in 0..500 {
+            let input = [0, 1].map(|s| {
+                let choice = b.custom.sides[s].screen.as_ref().filter(|scr| scr.phase.chooses()).map(|_| ScreenChoice::Ok);
+                PlayerTick { choice, ..Default::default() }
+            });
+            b.tick(&input, TickEvents::default());
+            if matches!(i, 12..=15) && b.round.battle_time > 0 {
+                for slot in 0..b.objects.capacity(Pool::Effect) {
+                    let r = ObjectRef { pool: Pool::Effect, slot };
+                    if b.objects.get(r).flags & 2 != 0 && let Some(id) = b.objects.sprite(r).id {
+                        assert_ne!(c.assets.sprites[id.0 as usize], "navi-warp-beam", "a preplaced Guardian must not warp in");
+                    }
+                }
+            }
+            if !b.paused && b.round.battle_time >= 16 {
+                break;
+            }
+        }
+        assert!(b.round.battle_time >= 16, "entry {i} did not start");
+        if matches!(i, 42 | 43) {
+            // Both Navis are pulled down from their starting row by the magnets.
+            for side in 0..2 {
+                assert_eq!(b.objects.get(b.player(side).unwrap()).panel.y, 3);
+            }
+        }
+        if let Some((kind, hp, anim, damage)) = block {
+            with_objects += 1;
+            for (slot, a) in def.actors[2..].iter().enumerate() {
+                let r = ObjectRef { pool: Pool::Attack, slot: slot as u8 };
+                let o = b.objects.get(r);
+                assert!(o.collision.is_some() && o.flags & 2 != 0, "entry {i}, slot {slot}");
+                assert_eq!(b.local_kind_key(r), kind, "entry {i}");
+                assert_eq!((o.panel.x, o.panel.y, o.alliance), (a.x, a.y, u8::from(a.x > 3)), "entry {i}");
+                assert_eq!((o.hp, o.anim, o.damage), (hp, anim, damage), "entry {i}");
+                assert_ne!(b.field.flags(a.x, a.y) & 0x0080_0000, 0, "entry {i} must block movement");
+            }
+        }
+    }
+    assert_eq!((layouts.len(), arenas.len(), with_objects), (17, 29, 30));
+    let empty = c.stage(ids::stage(&c, "exe2", "comp").unwrap());
+    assert!(pool.stages[56..].iter().all(|&h| c.stage(h).layout == empty.layout && c.stage(h).actors.len() == 2));
+}
+
+#[test]
+fn exe2_netbattle_keeps_recorded_stage_handles_out_of_random_draws() {
+    let c = exe2();
+    let stages = ["airplane-comp", "bomb-comp", "castle-comp", "comp", "gas-comp", "mother-comp", "netopia-square", "yumland-area"];
+    let mut m = saito_match::pick::live(&c, "exe2", 1, None).unwrap();
+    m.rounds.truncate(1);
+    for (index, key) in stages.iter().enumerate() {
+        let h = ids::stage(&c, "exe2", key).unwrap();
+        assert_eq!(h.index(), index, "{key}");
+        assert_eq!(c.rules().link_pick.stages.contains(&h), *key == "comp");
+        assert_eq!(c.rules().link_pick.match_stages.contains(&h), *key == "comp");
+        m.rounds[0].stage = Some(h);
+        let bytes = saito_match::binary::match_bytes(&c, &m).unwrap();
+        let saved = saito_match::binary::read_match(&c, &bytes).unwrap();
+        assert_eq!(saved.rounds[0].stage, Some(h));
+        let problems = saito_match::check_match(&c, &saved);
+        assert!(problems.is_empty(), "{key}: {problems:?}");
+    }
+}
+
+#[test]
 fn exe2_rulesets_official_legacy_collection_and_unrestricted() {
     let content = exe2();
     let builds = Builds::of(&content, "exe2").unwrap();

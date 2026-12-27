@@ -270,11 +270,24 @@ pub struct LinkPick {
     /// battle's), in handle order. (The section states stages, which
     /// `sections::link` resolves.)
     pub match_stages: Vec<saito_content_api::StageHandle>,
+    /// Older layouts still accepted in saved matches and replays, hidden from new picks.
+    pub(super) legacy_stages: RuleExtension<Vec<saito_content_api::StageHandle>>,
     /// Optional weight-class stage pools (EXE3's 3 NetBattle pools at
     /// `0x08021594`: 0 = Lightweight, 1 = Middleweight, 2 = Heavyweight),
     /// each pre-expanded by entry weight so uniform indexing reproduces the
     /// ROM's weighted draw. Empty for games without weight-class pools.
     pub pools: Vec<Vec<saito_content_api::StageHandle>>,
+}
+
+impl LinkPick {
+    pub(super) fn set_legacy_stages(&mut self, stages: Vec<saito_content_api::StageHandle>) {
+        self.legacy_stages = RuleExtension(stages);
+    }
+
+    /// A saved match can refer to retired layouts as well as today's stage list.
+    pub fn accepts_stage(&self, stage: saito_content_api::StageHandle) -> bool {
+        self.match_stages.contains(&stage) || self.legacy_stages.0.contains(&stage)
+    }
 }
 
 /// The battles whose win shows the winner's navi's banner

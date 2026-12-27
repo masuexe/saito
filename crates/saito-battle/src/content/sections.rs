@@ -638,6 +638,7 @@ impl Stated {
                 stages: Vec::new(),
                 first_round_stages: link_pick.first_round_stages,
                 match_stages: Vec::new(),
+                legacy_stages: Default::default(),
                 pools: Vec::new(),
             },
             sine: self.sine.unwrap_or_default(),
@@ -945,7 +946,7 @@ fn section(stated: &mut Stated, name: &str, spec: &Data, at: &str, r: &SpecReade
                     }
                 }
                 let mut data = spec.clone();
-                super::reader::strip(&mut data, &["stages", "match_stages", "pools"]);
+                super::reader::strip(&mut data, &["stages", "match_stages", "legacy_stages", "pools"]);
                 stated.link_pick = Some(r.read(&data, &at).map_err(e)?);
             }
             "effects" => stated.effects = Some(r.read(spec, &at).map_err(e)?),
@@ -1018,6 +1019,11 @@ pub fn link(content: &mut Content) -> Result<(), ContentError> {
         if let Some(rules) = content.rules.as_mut() {
             rules.link_pick.match_stages = named;
         }
+    }
+    if let Some(legacy) = stages_of(content, "legacy_stages")?
+        && let Some(rules) = content.rules.as_mut()
+    {
+        rules.link_pick.set_legacy_stages(legacy);
     }
     match stages_of(content, "stages")? {
         None => {}

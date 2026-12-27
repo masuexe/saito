@@ -6,7 +6,7 @@
 //!   [`crate::MAX_FIRST_TO`] round wins takes (`2 × wins − 1`,
 //!   [`crate::rounds_for`]), each stage stated one a match of the game may
 //!   name (its rules'
-//!   `link_pick.match_stages`, `crate::link_battle_stages`), each
+//!   `link_pick.match_stages` or `link_pick.legacy_stages`), each
 //!   background stated one its game has, and a stage left unstated only
 //!   where the rules pick one (`link_pick.stages`).
 //! - **A side**: its navi stated and the match's game's; its facts its game's
@@ -34,7 +34,7 @@ fn check_round(content: &Content, game: &str, r: &RoundSettings, at: &str, out: 
             out.push(format!("{at}: a stage {game} hasn't"));
             return;
         }
-        Some(stage) if !crate::link_battle_stages(content, game).contains(&stage) => {
+        Some(stage) if !content.rules().link_pick.accepts_stage(stage) => {
             out.push(format!("{at}: {} is no link battle stage", ids::local(&content.defs.stage(stage).key)));
         }
         Some(_) => {}

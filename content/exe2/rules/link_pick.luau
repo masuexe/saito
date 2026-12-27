@@ -1,28 +1,23 @@
 --!strict
--- EXE2's 8 NetBattle random stage pool (`AE2E` `0x0802B78C` / `AE2J` `0x0802B608`, uniform weights 32 each = 256).
-
+-- SioBuildInitPkt (AE2E 08006750 / AE2J 08006740) draws one of 64
+-- encounters uniformly, independently of the eight backgrounds.
 local stages = require("../stages")
-
-local unique: { StageDef } = {
-    stages["comp"],
-    stages["gas-comp"],
-    stages["bomb-comp"],
-    stages["mother-comp"],
-    stages["castle-comp"],
-    stages["airplane-comp"],
-    stages["yumland-area"],
-    stages["netopia-square"],
-}
-
-local weighted: { StageDef } = {}
-for _, stage in unique do
-    for _ = 1, 32 do
-        table.insert(weighted, stage)
-    end
+local encounters: { StageDef } = {}
+for i = 1, 64 do
+    encounters[i] = if i == 57 then stages.comp else stages["zone-" .. i]
 end
 
 return {
-    stages = weighted,
-    first_round_stages = #weighted,
-    match_stages = unique,
+    stages = encounters,
+    first_round_stages = #encounters,
+    match_stages = encounters,
+    legacy_stages = {
+        stages["gas-comp"],
+        stages["bomb-comp"],
+        stages["mother-comp"],
+        stages["castle-comp"],
+        stages["airplane-comp"],
+        stages["yumland-area"],
+        stages["netopia-square"],
+    },
 }

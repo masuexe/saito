@@ -1,5 +1,5 @@
 --!strict
--- EXE2's battle field and 33 battle backgrounds (including the 8 NetBattle stages: [0, 1, 2, 3, 5, 8, 21, 24]).
+-- EXE2's battle field and 33 battle backgrounds (including the 8 NetBattle backgrounds: [0, 1, 2, 3, 5, 8, 21, 24]).
 -- Verified across both AE2E (US) and AE2J (JP) ROMs (docs/exe2/extract-map.md §2.3 & §2.4).
 --
 -- Key EXE2 specifics:
@@ -9,7 +9,7 @@
 --   2. Field runs 6 cycling panel palette animations (period = 14 ticks, `initial_timer = 14`) into BG slots
 --      2, 6, 3, 7, 4, and 8 relative to `FIELD_PALETTE_BUFFER = 0x02009090`.
 --   3. Backgrounds live in the Area 0xF0 table `[[BG_AREA_F0]]` (`0x0801FA74` US / `0x0801F900` JP, 33 x 12-byte
---      records). Background #0 (`comp`) has a `46x36` map in ROM and is cropped to its top-left `32x32` GBA BG1
+--      records). Background #0 (`den-area`) has a `46x36` map in ROM and is cropped to its top-left `32x32` GBA BG1
 --      screenblock (matching `crates/saito-extract/src/extra_bg.rs`) so hardware scrolling wraps cleanly.
 --   4. Each BG (0..=32) has a Thumb handler in `BgAnimJumpTable` (`[0x080053EC]` US / `[0x080053E8]` JP) calling
 --      `0x08001A70` (`word_units = true` in `gfx.anim`) and `0x08001890` (`BgScrollCallbacks` at `0x0800191C`).
@@ -254,7 +254,7 @@ local function decode_background(
     if map_w == w and map_h == h then
         map = gba.map(raw_map, 0, w * h)
     else
-        -- Crop oversized maps (BG #0 `comp` is 46x36) to their top-left 32x32 GBA BG1 screenblock.
+        -- Crop oversized maps (BG #0 `den-area` is 46x36) to their top-left 32x32 GBA BG1 screenblock.
         local hex_parts: { string } = {}
         for y = 0, map_h - 1 do
             for x = 0, map_w - 1 do

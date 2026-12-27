@@ -24,6 +24,8 @@ local sparks = require("../lib/sparks")
 local statuses = require("../rules/status")
 local panel_masks = require("@exelib/panels")
 
+local BOULDER_SPRITE = asset.sprite("gater-3") -- 10-15, also thrown by Gater
+local ICE_BREAK_SOUND = asset.sound("ice-shatter")
 local CUBE_SPRITE = asset.sprite("cube")
 local CANDLE_SPRITE = asset.sprite("candle")
 local GUARDIAN_SPRITE = asset.sprite("guardian")
@@ -476,7 +478,27 @@ end
 -- =============================================================================
 -- 4. RockCube (144): 200-HP neutral cube with 200-dmg push slide!
 -- =============================================================================
-type CubeState = { slide_dir: number, step_ticks: number, target_x: number, spawn_ticks: number } & PoltrgstState
+type CubeState = { stand_anim: number, slide_dir: number, step_ticks: number, target_x: number, spawn_ticks: number } & PoltrgstState
+
+-- NetBattle objects use the panel's side and the same two-slot registry as
+-- chip obstacles. They must initialize before the opening Custom Screen.
+local function place_obstacle(kind: Kind, spec: PlaceSpec, damage: number): Object?
+    local x, y = spec.panel_x, spec.panel_y
+    local panel = field.panel(x, y)
+    if not panel then
+        return nil
+    end
+    local o = battle.spawn(kind)
+    if o then
+        o.panel_x, o.panel_y = x, y
+        o.alliance = panel.alliance
+        o:set_damage_word(damage)
+        o.run_while_paused = true
+        o.run_while_dimmed = true
+        obstacle.register(o, o.alliance, 0)
+    end
+    return o
+end
 
 local function can_cube_slide_to(nx: number, ny: number): boolean
     return field.valid(nx, ny) and field.check(nx, ny, panel_masks.SOLID, OBSTACLE_BLOCK)
@@ -504,7 +526,7 @@ local function cube_destroy(me: Object)
     local z16 = int.i32(p.z + 0x10_0000)
     spawn_fx_maybe_dimmed(Vec3.new(p.x, p.y, z16), PUFF_FX)
     if me.hp == 0 then
-        battle.play_sound(STONE_BREAK_SOUND)
+        battle.play_sound(if s.stand_anim == 4 then ICE_BREAK_SOUND else STONE_BREAK_SOUND)
         local dx0 = ((battle.rng_positive() % 17) - 8) * 0x01_0000
         local dy0 = ((battle.rng_positive() % 9) - 4) * 0x01_0000
         local dx1 = ((battle.rng_positive() % 17) - 8) * 0x01_0000
@@ -598,7 +620,7 @@ local function tick_cube(me: Object)
     if s.spawn_ticks > 0 then
         s.spawn_ticks -= 1
         if s.spawn_ticks == 0 then
-            me.anim, me.anim_loaded = 2, 0xFF
+            me.anim, me.anim_loaded = s.stand_anim, 0xFF
         end
     end
     if s.slide_dir ~= 0 then
@@ -634,11 +656,12 @@ local function tick_cube(me: Object)
         return
     end
     local prev_hp = me.hp
-    obstacle.take_hits(me)
+    local boulder = s.stand_anim == 0
+    obstacle.take_hits(me, if boulder then "ignored" else "forgets_damage")
     local raw_hits = if me.has_collision then me.collision.hit_flags else 0
     local push_bits = bit32.band(raw_hits, 0x0C00)
     local pushed_only = (push_bits == 0x0400 or push_bits == 0x0800) and not bit32.btest(raw_hits, CRUSHING_BITS)
-    if pushed_only and prev_hp > 0 then
+    if not boulder and pushed_only and prev_hp > 0 then
         me.hp = prev_hp
         me.sprite.white = false
         local dir = if push_bits == 0x0400 then 1 else -1
@@ -660,14 +683,19 @@ local function tick_cube(me: Object)
     end
     me:hit_spark()
     obstacle.tick_lifetime(me)
-    local a = obstacle.react(me, "destroys")
+    local a = obstacle.react(me, if boulder then "spares_bodies" else "destroys")
     if a then
         local fn = CUBE_ACTIONS[a]
         if fn then
             fn(me)
         end
     end
-    if battle.dimmed() then
+    if me.run_while_paused then
+        me:update_sprite_while_paused()
+        if s.spawn_ticks == 0 then
+            me.run_while_paused = false
+        end
+    elseif battle.dimmed() then
         me:update_sprite_while_dimmed()
     else
         me:update_sprite()
@@ -677,53 +705,74 @@ local function tick_cube(me: Object)
     end
 end
 
-local ROCKCUBE_KIND = new.kind {
-    id = "support/rockcube",
-    pool = "attack",
-    state = poltrgst.mixin({ slide_dir = "i8", step_ticks = "u8", target_x = "u8", spawn_ticks = "u8" }),
-    update = function(me: Object)
-        local l = me.lifecycle
-        if l == "init" then
-            if battle.over() or not field.valid(me.panel_x, me.panel_y) then
-                obstacle.unregister(me)
-                me:free()
-                return
+-- AE2E Atk0B (10-15) is a stationary boulder. Atk12 variants 1..3
+-- share the RockCube slide, with idle animation and HP from 080A7650.
+local function make_block(id: string, anim: number, hp: number, damage: number): Kind
+    local kind: Kind
+    kind = new.kind {
+        id = id,
+        pool = "attack",
+        state = poltrgst.mixin({ stand_anim = "u8", slide_dir = "i8", step_ticks = "u8", target_x = "u8", spawn_ticks = "u8" }),
+        place = function(spec: PlaceSpec): Object?
+            return place_obstacle(kind, spec, damage)
+        end,
+        update = function(me: Object)
+            local l = me.lifecycle
+            if l == "init" then
+                if battle.over() or not field.valid(me.panel_x, me.panel_y) then
+                    obstacle.unregister(me)
+                    me:free()
+                    return
+                end
+                me.visible = true
+                me.run_while_dimmed = true
+                local sprite = me.sprite
+                local state = me.state :: CubeState
+                state.stand_anim = anim
+                if anim == 0 then
+                    sprite:load(BOULDER_SPRITE)
+                    sprite.shadow = "with_sprite"
+                else
+                    sprite:load(CUBE_SPRITE)
+                    sprite.shadow = "ground"
+                    state.spawn_ticks = 14
+                    battle.play_sound(FADE_SOUND)
+                end
+                me.anim, me.anim_loaded = 0, 0xFF
+                me:set_coordinates_from_panel()
+                me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
+                me.future_panel_x, me.future_panel_y = me.panel_x, me.panel_y
+                me.element = 0
+                me.hp, me.max_hp = hp, hp
+                me:set_damage_word(damage)
+                me.timer = 6000
+                if not me:create_collision() then
+                    obstacle.unregister(me)
+                    me:free()
+                    return
+                end
+                me:setup_collision(collision.neutral_object, collision.everything, 3)
+                me.collision.self_damage = 0
+                me.collision:set_hit_effect(sparks.breaking)
+                me.collision:set_region(nil)
+                me.collision:present()
+                me.lifecycle = "update"
+                tick_cube(me)
+            elseif l == "update" then
+                tick_cube(me)
+            else
+                poltrgst.cleanup(me.state)
+                me:destroy()
             end
-            me.visible = true
-            me.run_while_dimmed = true
-            local sprite = me.sprite
-            sprite:load(CUBE_SPRITE)
-            sprite.shadow = "ground"
-            me.anim, me.anim_loaded = 0, 0xFF
-            ;(me.state :: CubeState).spawn_ticks = 14
-            me:set_coordinates_from_panel()
-            me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
-            me.future_panel_x, me.future_panel_y = me.panel_x, me.panel_y
-            me.element = 0
-            me.hp, me.max_hp = 200, 200
-            me:set_damage_word(200)
-            me.timer = 6000
-            if not me:create_collision() then
-                obstacle.unregister(me)
-                me:free()
-                return
-            end
-            me:setup_collision(collision.neutral_object, collision.everything, 3)
-            me.collision.self_damage = 0
-            me.collision:set_hit_effect(sparks.breaking)
-            me.collision:set_region(nil)
-            me.collision:present()
-            battle.play_sound(FADE_SOUND)
-            me.lifecycle = "update"
-            tick_cube(me)
-        elseif l == "update" then
-            tick_cube(me)
-        else
-            poltrgst.cleanup(me.state)
-            me:destroy()
-        end
-    end,
-}
+        end,
+    }
+    return kind
+end
+
+local ROCKCUBE_KIND = make_block("support/rockcube", 2, 200, 200)
+local METALCUBE_KIND = make_block("support/metalcube", 3, 500, 200)
+local ICECUBE_KIND = make_block("support/icecube", 4, 200, 200)
+local BOULDER_KIND = make_block("support/boulder", 0, 500, 100)
 
 -- =============================================================================
 -- 5. Wind (147) & Fan (148):
@@ -1183,7 +1232,8 @@ local function summon_poltrgst_impact(me: Object)
     me:set_lifecycle("destroy")
 end
 
-local SUMMON_OBJ_KIND = new.kind {
+local SUMMON_OBJ_KIND: Kind
+SUMMON_OBJ_KIND = new.kind {
     id = "support/summon-statue",
     pool = "attack",
     state = poltrgst.mixin({
@@ -1199,6 +1249,13 @@ local SUMMON_OBJ_KIND = new.kind {
         punish_atk = "u8",
         punish_timer = "u8",
     }),
+    place = function(spec: PlaceSpec): Object?
+        local o = place_obstacle(SUMMON_OBJ_KIND, spec, 200)
+        if o then
+            (o.state :: SummonObjState).kind_id = 2
+        end
+        return o
+    end,
     update = function(me: Object)
         local l = me.lifecycle
         if l == "init" then
@@ -1256,7 +1313,8 @@ local SUMMON_OBJ_KIND = new.kind {
             s.punish_stage = 0
             s.punish_atk = 0
             s.punish_timer = 0
-            if s.kind_id == 2 then
+            -- Only a chip summons the Guardian. Stage Guardians are already present at the opening.
+            if s.kind_id == 2 and not me.run_while_paused then
                 local fx = battle.effect(Vec3.new(me.pos.x, me.pos.y, 0x10_0000), GUARDIAN_IN_FX)
                 if fx then
                     fx.run_while_dimmed = true
@@ -1280,7 +1338,12 @@ local SUMMON_OBJ_KIND = new.kind {
                 me.collision:present()
             end
             me:set_lifecycle("update")
-            me:update_sprite()
+            if me.run_while_paused then
+                me:update_sprite_while_paused()
+                me.run_while_paused = false
+            else
+                me:update_sprite()
+            end
         elseif l == "update" then
             local s = me.state :: SummonObjState
             me.sprite.white = false
@@ -2216,7 +2279,7 @@ local poltrgst: Chip = {
     dimming = util_hook(9),
 }
 
-return merge {
+local chips = merge {
     require("@self/masks_and_utility"),
     {
         recov10 = recov10,
@@ -2259,4 +2322,13 @@ return merge {
         jealosy = jealosy,
         poltrgst = poltrgst,
     },
+}
+
+return {
+    chips = chips,
+    rock = ROCKCUBE_KIND,
+    metal = METALCUBE_KIND,
+    ice = ICECUBE_KIND,
+    boulder = BOULDER_KIND,
+    guardian = SUMMON_OBJ_KIND,
 }
