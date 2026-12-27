@@ -1655,5 +1655,59 @@ mod tests {
             caster78_ticks >= 15,
             "Wind (132) single-frame caster cat 2 sub 78 must stay visible with hold_last=true, got {caster78_ticks} ticks"
         );
+
+        // BassGS (206 -> obj6[31] Gospel head cat 2 sub 88 + impact 134):
+        // Must play all 3 ROM stages: scr 0 pal 0 (7t appear) -> scr 1 pal 1 (50t fire-breath loop) -> scr 2 pal 0 (5t dismiss),
+        // plus SFX 160 from `0x0801A632`, staying visible for >= 55 ticks instead of disappearing after 7 ticks.
+        let bg_l = [(0, 206), (1, 1), (3, 1), (6, 1)]
+            .into_iter()
+            .fold(Deck::default(), |d, (s, id)| d.replacing(&Catalog::read(&rom).unwrap(), s, id).unwrap());
+        let bg_r = [(0, 231), (1, 1), (3, 1), (6, 1)]
+            .into_iter()
+            .fold(Deck::default(), |d, (s, id)| d.replacing(&Catalog::read(&rom).unwrap(), s, id).unwrap());
+        let mut bgs = GpSession::new(Catalog::read(&rom).unwrap(), [bg_l, bg_r], 0x4242, 0, 0, true, Lang::ZhHans)
+            .unwrap()
+            .with_rom_vfx(assets.rom_vfx.clone());
+        let mut bass_stage0 = 0u32;
+        let mut bass_stage1_pal1 = 0u32;
+        let mut bass_stage2 = 0u32;
+        let mut saw_bass_sfx160 = false;
+        for _ in 0..4500 {
+            bgs.tick();
+            for cue in bgs.take_cues() {
+                if cue == AudioCue::Sfx(160) {
+                    saw_bass_sfx160 = true;
+                }
+            }
+            let sc = bgs.scene(&mut assets);
+            for fx in &sc.rom_vfx {
+                if let RomVfxEffect::Sprite {
+                    cat: 2,
+                    sub: 88,
+                    pal,
+                    script,
+                    ..
+                } = *fx
+                {
+                    match (script, pal) {
+                        (0, 0) => bass_stage0 += 1,
+                        (1, 1) => bass_stage1_pal1 += 1,
+                        (2, 0) => bass_stage2 += 1,
+                        _ => {}
+                    }
+                    render_scene(&mut assets, &mut font, &sc, &mut frame);
+                }
+            }
+            if bass_stage2 >= 4 || bgs.finished().is_some() {
+                break;
+            }
+        }
+        assert!(bass_stage0 >= 5, "BassGS Gospel head stage 0 (scr 0 pal 0) must appear, got {bass_stage0}t");
+        assert!(
+            bass_stage1_pal1 >= 45,
+            "BassGS Gospel head stage 1 (scr 1 pal 1) must sustain across 50t impact 134, got {bass_stage1_pal1}t"
+        );
+        assert!(bass_stage2 >= 4, "BassGS Gospel head stage 2 (scr 2 pal 0) must play dismiss, got {bass_stage2}t");
+        assert!(saw_bass_sfx160, "BassGS obj6[31] must emit ROM SFX 160");
     }
 }
