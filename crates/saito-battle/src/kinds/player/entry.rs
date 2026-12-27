@@ -32,6 +32,11 @@ pub(super) fn entry(b: &mut Battle, r: ObjectRef) {
 /// as the other side's is here. Its overlays, later in the update order,
 /// copy each console's look.
 fn intro_for_other_console(b: &mut Battle) {
+    // Tournament entry skips the remote fade in wait_for_fade. Mirroring
+    // visibility here would copy an opening Invis blink to the other navi.
+    if b.tournament_intro_enabled() {
+        return;
+    }
     let local = b.round.local_side & 1;
     let (Some(own), Some(other)) = (b.player(local), b.player(local ^ 1)) else { return };
     if super::navi_action(b, other) != super::NaviAction::Entry || ai(b, other).not_counted != 0 {

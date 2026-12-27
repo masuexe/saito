@@ -628,17 +628,49 @@ mod tests {
         }
     }
 
+    fn exe5_intro_content() -> Arc<crate::content::Content> {
+        let mut c = testing::build();
+        c.define().unwrap();
+        c.rules_mut().reactions = crate::content::Reactions::FlashTimerFirst;
+        c.rules_mut().status_timers_while_paused = false;
+        c.rules_mut().flash_hides_on_clear = true;
+        Arc::new(c)
+    }
+
+    #[test]
+    fn tournament_intro_keeps_opening_invis_on_its_owner_for_both_viewers() {
+        let content = exe5_intro_content();
+        for local in [0u8, 1] {
+            let mut setup = testing::round_setup(testing::LINK_BATTLE, testing::stats(300));
+            testing::on(&mut setup, &content);
+            setup.settings.effects |= effects::TOURNAMENT_INTRO;
+            setup.local_side = local;
+            setup.navi_stats[local as usize].bugs.battle_start = 3; // Blind
+            setup.navi_stats[(local ^ 1) as usize].bugs.battle_start = 1; // Invis
+            let mut b = Battle::new(setup, Arc::clone(&content));
+            let mut saw_blink = false;
+            for _ in 0..200 {
+                b.tick(&[PlayerTick::default(); 2], Default::default());
+                if !b.tournament_intro.is_some_and(|t| t.phase == TournamentPhase::Flash) {
+                    continue;
+                }
+                let blind = b.player(local).unwrap();
+                let invis = b.player(local ^ 1).unwrap();
+                // The renderer masks the Invis owner's blink until combat.
+                // A blink copied onto the other navi would escape that mask.
+                saw_blink |= !b.visible_to(invis, local);
+                assert!(b.visible_to(blind, 0) && b.visible_to(blind, 1));
+                assert_eq!(b.visible_to(invis, 0), b.visible_to(invis, 1));
+            }
+            assert!(saw_blink);
+        }
+    }
+
     #[test]
     fn tournament_intro_preserves_exact_exe5_opening_invis_duration_and_sound() {
         use crate::collision::{f1, timer};
-        use crate::content::Reactions;
 
-        let mut c = testing::build();
-        c.define().unwrap();
-        c.rules_mut().reactions = Reactions::FlashTimerFirst;
-        c.rules_mut().status_timers_while_paused = false;
-        c.rules_mut().flash_hides_on_clear = true;
-        let content = Arc::new(c);
+        let content = exe5_intro_content();
         let invis_sound = content.defs.roles().sound(SoundRole::Invisible);
 
         for (bug_variant, expected_start) in [(1u8, 300u16), (5u8, 600u16)] {
