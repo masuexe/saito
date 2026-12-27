@@ -1339,7 +1339,9 @@ fn tactics_target_selection_lists_obstacles_and_falls_back_when_destroyed() {
     use saito_battle::battle::fight;
     use saito_battle::tactics::TacticsPhase;
 
-    let mut b = start_battle(STARTER_FOLDER_TOML, 7);
+    // RockCube needs a solid, empty panel immediately in front of side 1.
+    let desc = STARTER_FOLDER_TOML.replace("[[round]]", "[[round]]\nstage = \"netbattle-1\"");
+    let mut b = start_battle(&desc, 7);
     advance_to_fight(&mut b);
 
     // Use RockCube chip on side 1 so a live obstacle exists in `field.objects.slots`.

@@ -264,6 +264,8 @@ pub struct LinkPick {
     /// (a practice's 0x44: the first 68). The rounds after pick among all of
     /// `stages` (both games pass the count 0x60 for them).
     pub first_round_stages: usize,
+    /// Optional first-round count when the whole match is a single battle.
+    pub(super) single_battle_stages: RuleExtension<Option<std::num::NonZeroUsize>>,
     /// The stages a match may name: the game's link battle stages, whether
     /// a random pick reaches them or not (EXE6's and EXE5's: each a
     /// settings record with the link effect that isn't the random
@@ -280,6 +282,13 @@ pub struct LinkPick {
 }
 
 impl LinkPick {
+    pub fn first_round_count(&self, rounds: usize) -> usize {
+        if rounds == 1 && let Some(single) = self.single_battle_stages.0 {
+            return single.get();
+        }
+        self.first_round_stages
+    }
+
     pub(super) fn set_legacy_stages(&mut self, stages: Vec<saito_content_api::StageHandle>) {
         self.legacy_stages = RuleExtension(stages);
     }

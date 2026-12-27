@@ -84,6 +84,7 @@ fn picks_live(content: &Content) -> bool {
 /// battle stage that isn't there is never picked (EXE5's records 76 to 87;
 /// a match may still name one). The first round's is one of the first
 /// `link_pick.first_round_stages` (EXE5's first 68: a practice's count).
+/// A one-round match can override that count with `link_pick.single_battle_stages`.
 /// The background is one of the game's link battle backgrounds (where it
 /// states none, the one its stages are drawn on). Refused: a stage left to
 /// rules that pick none, a background named that the game hasn't, a round
@@ -167,9 +168,7 @@ pub fn places_with_weight(
             };
             (!pool.is_empty()).then(|| pool[picks.below(pool.len())])
         } else {
-            // (The first round among the first `first_round_stages`, the rounds
-            // after among them all: the counts the original passes.)
-            let base_count = if i == 0 { pick.first_round_stages } else { pick.stages.len() };
+            let base_count = if i == 0 { pick.first_round_count(rounds.len()) } else { pick.stages.len() };
             let count = stage_limit.map_or(base_count, |cap| base_count.min(cap).min(pick.stages.len()));
             (!pick.stages.is_empty()).then(|| pick.stages[picks.below(count)])
         };
@@ -499,6 +498,40 @@ mod tests {
             }
         }
         assert!(past > 0, "a later round picks past the first round's");
+    }
+
+    #[test]
+    fn exe45_single_and_longer_sets_use_their_original_draw_counts() {
+        let c = crate::testing::exe45_content();
+        let mut m = Match::empty(&c, "exe45").unwrap();
+        let stages: Vec<_> = (1..=96)
+            .map(|n| {
+                let record = if (77..=88).contains(&n) { n - 76 } else { n };
+                crate::link_stage(&c, "exe45", &format!("netbattle-{record}")).unwrap()
+            })
+            .collect();
+        assert_eq!(c.rules().link_pick.stages, stages);
+        assert_eq!(crate::link_battle_stages(&c, "exe45").len(), 84);
+        let backgrounds = c.link_battle_backgrounds();
+        for wins in 1..=crate::MAX_FIRST_TO {
+            m.rounds.resize(crate::rounds_for(wins), RoundSettings::default());
+            let count = if wins == 1 { 68 } else { 96 };
+            let mut seen = std::collections::BTreeSet::new();
+            for seed in 0..1024 {
+                let mut rng = Picks::new(seed);
+                let places = m.places(&c, seed).unwrap();
+                seen.insert(places[0].stage);
+                for place in places {
+                    assert_eq!(place.stage, stages[rng.below(count)], "first to {wins}, seed {seed}");
+                    assert_eq!(place.background, backgrounds[rng.below(backgrounds.len())]);
+                }
+            }
+            assert_eq!(seen.len(), if wins == 1 { 68 } else { 84 });
+        }
+        // An explicitly chosen practice or replay stage still wins over a BO1 draw.
+        m.rounds.truncate(1);
+        m.rounds[0].stage = Some(stages[95]);
+        assert_eq!(m.places(&c, 42).unwrap()[0].stage, stages[95]);
     }
 
     /// A round's part a match states is that, and moves no other part's

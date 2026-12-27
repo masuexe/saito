@@ -3,7 +3,8 @@
 -- count at 0x0803C8E0: 0x44 for single, 0x60 for triple; when the roll is in 0x4C..0x57 (flag stages netbattle-77..88),
 -- it subtracts 0x4C to remap them onto 0x00..0x0B (netbattle-1..12), doubling those 12 stages' odds and excluding flag
 -- stages from the pool; then the background by `rand() % 24` from 0x0803C8E8). A set's first battle picks its rounds'
--- places at once (0x0800837C, four of them); a random match is a triple battle's: every round among the 96 slots.
+-- places at once (0x0800837C, four of them). Single battles draw from the first 68 slots.
+-- Every round of a longer set uses the triple battle's 96 slots, including the opening round.
 -- `match_stages` lists the 84 reachable stages (excluding the unreachable flag stages netbattle-77..88).
 
 local stages = require("../stages")
@@ -109,6 +110,7 @@ return {
         stages["netbattle-96"],
     },
     first_round_stages = 96,
+    single_battle_stages = 68,
     match_stages = {
         stages["netbattle-1"],
         stages["netbattle-2"],

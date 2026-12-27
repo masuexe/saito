@@ -433,6 +433,8 @@ const FRESH_STATS: [&str; 4] = ["reg_up", "custom_level", "mood", "mode9_a"];
 #[serde(deny_unknown_fields)]
 struct LinkPickSection {
     first_round_stages: usize,
+    #[serde(default)]
+    single_battle_stages: super::rules::RuleExtension<Option<std::num::NonZeroUsize>>,
 }
 
 /// The names the elements section uses for the weakness table's rows.
@@ -557,7 +559,10 @@ impl Stated {
             }),
             chip_use: Some(r.chip_use),
             flow: Some(r.flow),
-            link_pick: Some(LinkPickSection { first_round_stages: r.link_pick.first_round_stages }),
+            link_pick: Some(LinkPickSection {
+                first_round_stages: r.link_pick.first_round_stages,
+                single_battle_stages: r.link_pick.single_battle_stages,
+            }),
             effects: Some(r.effects.clone()),
             fresh_stats: Some(r.fresh_stats),
         }
@@ -637,6 +642,7 @@ impl Stated {
             link_pick: super::rules::LinkPick {
                 stages: Vec::new(),
                 first_round_stages: link_pick.first_round_stages,
+                single_battle_stages: link_pick.single_battle_stages,
                 match_stages: Vec::new(),
                 legacy_stages: Default::default(),
                 pools: Vec::new(),
@@ -1035,6 +1041,13 @@ pub fn link(content: &mut Content) -> Result<(), ContentError> {
                 if first > stages.len() || (first == 0) != stages.is_empty() {
                     return Err(ContentError::new(format!(
                         "{path}.luau: rules: link_pick.first_round_stages is {first}: how many of its {} stages, from the first, a set's first round picks among",
+                        stages.len()
+                    )));
+                }
+                let single = rules.link_pick.first_round_count(1);
+                if single > stages.len() {
+                    return Err(ContentError::new(format!(
+                        "{path}.luau: rules: link_pick.single_battle_stages is {single}, but there are only {} stage entries",
                         stages.len()
                     )));
                 }
