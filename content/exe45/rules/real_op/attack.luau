@@ -16,9 +16,11 @@ local GAUGE_MAX = 0x4000
 -- Saito EXE4.5 per-side battle effect bits (`setup::effects::REAL_OP_AUTO_CHARGE_P1` / `_P2`).
 local REAL_OP_AUTO_CHARGE_P1 = 0x0000_0040
 local REAL_OP_AUTO_CHARGE_P2 = 0x0000_0020
--- Post-attack Idle/Move cooldown before Auto Charge re-arms the next charge
--- (30 ticks ≈ 0.50 s at 59.7275 Hz), keeping manual re-pressing faster.
-local AUTO_CHARGE_REARM_TICKS = 30
+local function auto_charge_enabled(side: number): boolean
+    local flag = if side == 0 then REAL_OP_AUTO_CHARGE_P1 else REAL_OP_AUTO_CHARGE_P2
+    return bit32.btest(battle.effects(), flag)
+end
+
 -- Non-attack / dimming commands that must always drop stance after firing even
 -- when Auto Charge is enabled.
 local AUTO_CHARGE_EXCLUDED: { [string]: boolean } = {
@@ -38,8 +40,10 @@ local MAX_PLACE_RETRIES = 5
 local ATTACK_BURST_TABLE: { number } = { 1, 2, 3, 0, 2, 3, 0, 1, 3, 0, 1, 2 }
 
 -- BR4J `AIData + 0x44` Controller-3 request bits (shared with `real_op/init.luau`).
+local REQ_LR_ACTIVATE = 0x03
+local REQ_LR_CANCEL = 0x0C
 local REQ_SNAP_AIM = 0x20 -- 0x00008000 (initial CannonAim snap on R/L activation)
-local REQ_LR_ALL = 0x2F   -- 0x0003E000 (all L/R activate, cancel, and snap bits)
+local REQ_LR_ALL = bit32.bor(REQ_LR_ACTIVATE, REQ_LR_CANCEL, REQ_SNAP_AIM)
 
 export type State = {
     pa_mode: boolean,
@@ -115,29 +119,29 @@ function attack.tick_charge(side: number, s: State)
     local action = attack.binding(side, s.stance)
     local current = navi:navi_action()
     local active = current == "idle" or current == "move" or current == jump.wood or current == jump.knight
-    -- Tick down the post-attack Auto Charge re-arm gap only after returning from the attack
-    -- (never during attack frames, chips, modes, marking, or Blind/Confused).
-    if s.auto_charge_cooldown > 0 then
-        local auto_charge_bit = if side == 0 then REAL_OP_AUTO_CHARGE_P1 else REAL_OP_AUTO_CHARGE_P2
-        if s.auto_charge_held and not bit32.btest(battle.effects(), auto_charge_bit) then
-            s.stance = 0
-            s.auto_charge_held = false
-            s.auto_charge_cooldown = 0
-            s.pending_req = bit32.band(s.pending_req, bit32.bnot(REQ_LR_ALL))
-            attack.clear_charge(navi)
-            return
-        end
-        if active
-            and op.mode == nil
-            and op.mark_ticks == 0
-            and action ~= nil
-            and navi:next_chip() == nil
-            and not navi:status("blind")
-            and not navi:status("confused")
-            and not navi:status("dead")
-        then
-            s.auto_charge_cooldown -= 1
-        end
+    if s.auto_charge_held and not auto_charge_enabled(side) then
+        s.stance = 0
+        s.charge_armed = false
+        s.auto_charge_held = false
+        s.auto_charge_cooldown = 0
+        -- Leave manual switches and their aim snap to the action's normal exit rules.
+        local clear = if bit32.btest(s.pending_req, REQ_LR_ACTIVATE) then REQ_LR_CANCEL else REQ_LR_ALL
+        s.pending_req = bit32.band(s.pending_req, bit32.bnot(clear))
+        attack.clear_charge(navi)
+        return
+    end
+    -- Count only eligible Idle/Move ticks after an exit that discarded L/R.
+    if s.auto_charge_cooldown > 0
+        and active
+        and op.mode == nil
+        and op.mark_ticks == 0
+        and action ~= nil
+        and navi:next_chip() == nil
+        and not navi:status("blind")
+        and not navi:status("confused")
+        and not navi:status("dead")
+    then
+        s.auto_charge_cooldown -= 1
     end
     local ticks, delay = 0, 0
     if active and op.mode == chips.finalgun then
@@ -206,25 +210,13 @@ local function fire(side: number, navi: Object, s: State, action: string, commit
     attack.clear_charge(navi)
     s.charge_armed = false
     -- 080283D4: command return r0 clears both buttons via 080284BC.
-    -- Only the busters and Guts Machine Gun return zero. Under Saito's optional
-    -- EXE4.5 Auto Charge rule, attack charge commands also keep stance active
-    -- for the enabled side(s), waiting `AUTO_CHARGE_REARM_TICKS` after the attack
-    -- ends before re-arming `charge_armed` on Idle.
-    local auto_charge_bit = if side == 0 then REAL_OP_AUTO_CHARGE_P1 else REAL_OP_AUTO_CHARGE_P2
+    -- Only busters and Guts Machine Gun keep stance natively. Auto Charge
+    -- re-arms on the first Idle unless real_op.attack_ended adds a delay.
     local native_keep = spec.move == "buster" or spec.move == "machine"
-    local auto_keep = not native_keep
-        and bit32.btest(battle.effects(), auto_charge_bit)
-        and not AUTO_CHARGE_EXCLUDED[spec.move]
-    if native_keep then
-        s.auto_charge_held = false
-        s.auto_charge_cooldown = 0
-    elseif auto_keep then
-        s.auto_charge_held = true
-        s.auto_charge_cooldown = AUTO_CHARGE_REARM_TICKS
-    else
+    s.auto_charge_held = not native_keep and auto_charge_enabled(side) and not AUTO_CHARGE_EXCLUDED[spec.move]
+    s.auto_charge_cooldown = 0
+    if not native_keep and not s.auto_charge_held then
         s.stance = 0
-        s.auto_charge_held = false
-        s.auto_charge_cooldown = 0
         s.pending_req = bit32.band(s.pending_req, bit32.bnot(REQ_LR_ALL))
     end
 end

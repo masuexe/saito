@@ -38,6 +38,7 @@ local SHUFFLE_INTERVAL = 10
 local PA_TICKS = 180
 local PA_MAX_SLOTS = 5
 local HAND_MAX = 5
+local AUTO_CHARGE_REARM_TICKS = 30 -- ~0.5 s when the action discards L/R input.
 -- BR4J `0x08024A8A`: default formation distance (`op-state +0x0E = 3`).
 local DEFAULT_DISTANCE = 3
 
@@ -480,6 +481,10 @@ function real_op.attack_ended(side: number, navi: Object)
     local s = state()
     s.pending_req = bit32.band(s.pending_req, bit32.bnot(REQ_LR_ACTIVATE))
     s.charge_armed = false
+    -- D5EC exits preserve buffered L/R and skip this hook entirely.
+    if s.auto_charge_held then
+        s.auto_charge_cooldown = AUTO_CHARGE_REARM_TICKS
+    end
 end
 
 local function freeze_side(side: number, s: State)

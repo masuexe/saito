@@ -5137,133 +5137,108 @@ fn auto_charge_respects_idle_charge_arm_and_d5bc_input_limits() {
         assert_eq!(b.real_op_hud[0].unwrap().stance, 0, "R during Cannon must not start Auto Charge");
     }
 
-    // 2. After firing a charge attack under Auto Charge, charge_counter must remain 0 throughout
-    //    the attack AND for the full 30-tick (~0.50s) post-attack re-arm cooldown, starting at
-    //    1 on tick T+K+31 (so skilled manual re-pressing remains faster than Auto Charge).
-    {
-        let mut b = stationary_target("roll");
+    let after_attack = |navi: &str, key| {
+        let mut b = stationary_target(navi);
         b.setup.settings.effects |= REAL_OP_AUTO_CHARGE_P1;
         let p0 = b.player(0).unwrap();
-        step(&mut b, keys::R, 0);
-        // Wait for Roll Arrow to start.
-        let mut started = false;
-        for _ in 0..80 {
-            step(&mut b, 0, 0);
+        let a0 = b.player_actor(0).unwrap();
+        step(&mut b, key, 0);
+        for _ in 0..200 {
             if is_attack(&b, p0) {
-                started = true;
+                break;
+            }
+            step(&mut b, 0, 0);
+        }
+        assert!(is_attack(&b, p0), "{navi} must fire");
+        for _ in 0..160 {
+            assert_eq!(b.actors.get(a0).charge_counter, 0, "{navi} must not charge mid-attack");
+            step(&mut b, 0, 0);
+            if !is_attack(&b, p0) {
                 break;
             }
         }
-        assert!(started);
-        // Wait until Roll Arrow finishes (returns to Idle at end of tick T+K).
+        assert!(!is_attack(&b, p0), "{navi} attack must finish");
+        b
+    };
+
+    // 2. D5EC preserves L/R, so the first Idle tick arms charge just like a buffered
+    //    manual press. D5BC discards L/R and retains the 30-tick Auto Charge gap.
+    for (navi, key, idle_ticks) in [
+        ("roll", keys::R, 1),
+        ("megaman", keys::R, 1),
+        ("bass", keys::L, 1),
+        ("protoman", keys::R, 30),
+        ("iceman", keys::R, 30),
+    ] {
+        let mut b = after_attack(navi, key);
+        let a0 = b.player_actor(0).unwrap();
+        for tick in 1..=idle_ticks {
+            step(&mut b, 0, 0);
+            assert_eq!(b.actors.get(a0).charge_counter, 0, "{navi} charged early on tick {tick}");
+            assert_eq!(b.actors.get(a0).charge_level, 0, "{navi} glowed early on tick {tick}");
+        }
+        step(&mut b, 0, 0);
+        assert_eq!(b.actors.get(a0).charge_counter, 1, "{navi} must start charging on tick {}", idle_ticks + 1);
+    }
+
+    // 2b. Confirming a chip during cooldown or the next charge stops either continuation.
+    for (navi, wait, charge) in [("iceman", 5, 0), ("iceman", 35, 5), ("roll", 5, 4)] {
+        let mut b = after_attack(navi, keys::R);
+        for _ in 0..wait {
+            step(&mut b, 0, 0);
+        }
+        assert_eq!(b.actors.get(b.player_actor(0).unwrap()).charge_counter, charge, "{navi} at tick {wait}");
+        assert_eq!(b.real_op_hud[0].unwrap().stance, 1);
+        b.sides[0].gauge = 0x4000;
+        step(&mut b, keys::A, 0);
+        assert_eq!(b.real_op_hud[0].unwrap().stance, 0, "{navi} chip confirm must stop Auto Charge at tick {wait}");
         for _ in 0..80 {
-            assert_eq!(b.actors.get(b.player_actor(0).unwrap()).charge_counter, 0, "no charging during attack frames");
+            step(&mut b, 0, 0);
+        }
+        assert_eq!(b.real_op_hud[0].unwrap().stance, 0, "{navi} must stay stopped after chip use");
+    }
+
+    // 2c. A manual switch takes priority over either continuation.
+    {
+        let mut b = after_attack("bass", keys::L);
+        step(&mut b, keys::R, 0);
+        assert_eq!(b.real_op_hud[0].unwrap().stance, 1, "manual R switch activates immediately");
+        step(&mut b, 0, 0);
+        assert_eq!(b.actors.get(b.player_actor(0).unwrap()).charge_counter, 1);
+
+        let mut b = after_attack("iceman", keys::R);
+        b.sides[0].gauge = 0x4000;
+        step(&mut b, keys::L, 0);
+        assert!(is_attack(&b, b.player(0).unwrap()), "manual guard must start during the cooldown");
+        assert_eq!(b.real_op_hud[0].unwrap().stance, 0);
+    }
+
+    // 2d. Disabling Auto Charge live must also stop continuations without a cooldown.
+    for navi in ["roll", "iceman"] {
+        let mut b = after_attack(navi, keys::R);
+        b.setup.settings.effects &= !REAL_OP_AUTO_CHARGE_P1;
+        step(&mut b, 0, 0);
+        assert_eq!(b.real_op_hud[0].unwrap().stance, 0, "{navi} must stop when disabled");
+    }
+
+    // Turning off Auto Charge mid-attack must leave a manual switch to the normal exit rules.
+    for (navi, expected) in [("roll", 2), ("iceman", 0)] {
+        let mut b = stationary_target(navi);
+        b.setup.settings.effects |= REAL_OP_AUTO_CHARGE_P1;
+        let p0 = b.player(0).unwrap();
+        run_until_operator_action(&mut b, keys::R, 200);
+        step(&mut b, keys::L, 0);
+        b.setup.settings.effects &= !REAL_OP_AUTO_CHARGE_P1;
+        for _ in 0..80 {
             step(&mut b, 0, 0);
             if !is_attack(&b, p0) {
                 break;
             }
         }
         assert!(!is_attack(&b, p0));
-        // Ticks T+K+1 .. T+K+30: 30-tick Auto Charge re-arm gap (no charge progress, no charge glow).
-        for tick in 1..=30 {
-            step(&mut b, 0, 0);
-            let a0 = b.actors.get(b.player_actor(0).unwrap());
-            assert_eq!(a0.charge_counter, 0, "tick T+K+{tick} must stay at 0 during 30-tick Auto Charge gap");
-            assert_eq!(a0.charge_level, 0, "tick T+K+{tick} must not show charge glow during Auto Charge gap");
-        }
-        // Tick T+K+31: charge resumes at 1 after the 30-tick gap.
         step(&mut b, 0, 0);
-        assert_eq!(b.actors.get(b.player_actor(0).unwrap()).charge_counter, 1, "T+K+31 ticks charge to 1");
-    }
-
-    // 2b. Confirming a Battle Chip during an Auto Charge continuation (both during the 30-tick
-    //     cooldown and while auto-charging shot 2) immediately stops Auto Charge and drops stance
-    //     to 0, requiring a manual L/R press after the chip finishes.
-    for wait_past_cooldown in [false, true] {
-        let mut b = stationary_target("roll");
-        b.setup.settings.effects |= REAL_OP_AUTO_CHARGE_P1;
-        let p0 = b.player(0).unwrap();
-        step(&mut b, keys::R, 0);
-        let mut started = false;
-        for _ in 0..80 {
-            step(&mut b, 0, 0);
-            if is_attack(&b, p0) {
-                started = true;
-                break;
-            }
-        }
-        assert!(started);
-        for _ in 0..80 {
-            step(&mut b, 0, 0);
-            if !is_attack(&b, p0) {
-                break;
-            }
-        }
-        if wait_past_cooldown {
-            for _ in 0..35 {
-                step(&mut b, 0, 0);
-            }
-            assert!(
-                b.actors.get(b.player_actor(0).unwrap()).charge_counter > 0,
-                "shot 2 should be actively auto-charging before chip confirm"
-            );
-        } else {
-            step(&mut b, 0, 0);
-            assert_eq!(
-                b.actors.get(b.player_actor(0).unwrap()).charge_counter,
-                0,
-                "should still be inside 30-tick Auto Charge cooldown"
-            );
-        }
-        assert_eq!(b.real_op_hud[0].unwrap().stance, 1);
-        b.sides[0].gauge = 0x4000;
-        step(&mut b, keys::A, 0);
-        assert_eq!(
-            b.real_op_hud[0].unwrap().stance,
-            0,
-            "confirming a chip during Auto Charge (wait_past_cooldown={wait_past_cooldown}) must stop Auto Charge immediately"
-        );
-        for _ in 0..80 {
-            step(&mut b, 0, 0);
-        }
-        assert_eq!(
-            b.real_op_hud[0].unwrap().stance,
-            0,
-            "Auto Charge must remain stopped after the chip finishes until manually re-pressed"
-        );
-    }
-
-    // 2c. Manually switching from R to L during the 30-tick Auto Charge cooldown starts a fresh
-    //     manual L charge immediately with 0 cooldown.
-    {
-        let mut b = stationary_target("bass");
-        b.setup.settings.effects |= REAL_OP_AUTO_CHARGE_P1;
-        let p0 = b.player(0).unwrap();
-        step(&mut b, keys::L, 0);
-        let mut started = false;
-        for _ in 0..160 {
-            step(&mut b, 0, 0);
-            if is_attack(&b, p0) {
-                started = true;
-                break;
-            }
-        }
-        assert!(started, "Bass rapid must start");
-        for _ in 0..100 {
-            step(&mut b, 0, 0);
-            if !is_attack(&b, p0) {
-                break;
-            }
-        }
-        // Inside the 30-tick cooldown after Bass rapid: manually switch to R.
-        step(&mut b, keys::R, 0);
-        assert_eq!(b.real_op_hud[0].unwrap().stance, 1, "manual R switch activates immediately");
-        step(&mut b, 0, 0);
-        assert_eq!(
-            b.actors.get(b.player_actor(0).unwrap()).charge_counter,
-            1,
-            "fresh manual R press during L's Auto Charge cooldown must charge immediately with 0 cooldown"
-        );
+        assert_eq!(b.real_op_hud[0].unwrap().stance, expected, "{navi} buffered L after disabling");
+        assert!(!is_attack(&b, p0), "{navi} must not fire a discarded guard");
     }
 
     // 3. Pressing R during ProtoMan Sword (D5BC) while Auto Charge is ON sets REQ_CANCEL_R
