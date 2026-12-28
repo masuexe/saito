@@ -8,6 +8,9 @@ use super::spectate::{DELAY_PRESETS, HostPublisher, WatchSession, WatchUpdate};
 use crate::errors::UserError;
 use crate::nav::Key;
 use crate::screens::Screen;
+#[cfg(gp_editor)]
+use crate::screens::{RoomAction, ScreenId};
+use crate::games::EXEGP;
 use crate::shell::Shell;
 use crate::sound::Cue;
 use saito_signaling::spectate::{RoomMeta, RoomStage, RoomSummary, Visibility};
@@ -26,11 +29,11 @@ impl Play {
         }
     }
 
-    pub(super) fn remembered_spectate_visibility(shell: &Shell) -> Visibility {
+    pub(crate) fn remembered_spectate_visibility(shell: &Shell) -> Visibility {
         Self::parse_spectate_visibility(shell.settings.remembered.get(REMEMBERED_SPECTATE_VISIBILITY).map(String::as_str))
     }
 
-    pub(super) fn remembered_spectate_delay(shell: &Shell) -> u16 {
+    pub(crate) fn remembered_spectate_delay(shell: &Shell) -> u16 {
         shell
             .settings
             .remembered
@@ -40,7 +43,7 @@ impl Play {
             .unwrap_or(0)
     }
 
-    pub(super) fn visibility_int(v: Visibility) -> i32 {
+    pub(crate) fn visibility_int(v: Visibility) -> i32 {
         match v {
             Visibility::Off => 0,
             Visibility::CodeOnly => 1,
@@ -71,12 +74,15 @@ impl Play {
 
     pub(super) fn cycle_host_spectate_visibility(&mut self, shell: &mut Shell) {
         let Some(host) = &mut self.host_spectate else { return };
-        let next = match host.visibility() {
+        host.set_visibility(Self::next_visibility(shell, host.visibility()));
+    }
+
+    pub(crate) fn next_visibility(shell: &mut Shell, current: Visibility) -> Visibility {
+        let next = match current {
             Visibility::CodeOnly => Visibility::Public,
             Visibility::Public => Visibility::Off,
             Visibility::Off => Visibility::CodeOnly,
         };
-        host.set_visibility(next);
         let key = match next {
             Visibility::Off => "off",
             Visibility::CodeOnly => "code-only",
@@ -85,17 +91,21 @@ impl Play {
         shell.settings.remembered.insert(REMEMBERED_SPECTATE_VISIBILITY.into(), key.into());
         shell.save_settings();
         shell.ui().global::<PlayView>().set_spectate_visibility(Self::visibility_int(next));
+        next
     }
 
     pub(super) fn cycle_host_spectate_delay(&mut self, shell: &mut Shell) {
         let Some(host) = &mut self.host_spectate else { return };
-        let cur = host.delay_secs();
+        host.set_delay_secs(Self::next_delay(shell, host.delay_secs()));
+    }
+
+    pub(crate) fn next_delay(shell: &mut Shell, cur: u16) -> u16 {
         let pos = DELAY_PRESETS.iter().position(|&d| d == cur).unwrap_or(0);
         let next = DELAY_PRESETS[(pos + 1) % DELAY_PRESETS.len()];
-        host.set_delay_secs(next);
         shell.settings.remembered.insert(REMEMBERED_SPECTATE_DELAY.into(), next.to_string());
         shell.save_settings();
         shell.ui().global::<PlayView>().set_spectate_delay(next as i32);
+        next
     }
 
     pub(super) fn poll_host_spectate(&mut self, shell: &mut Shell, now: Instant) {
@@ -166,6 +176,8 @@ impl Play {
         if !self.spectate_dir.is_open() {
             return;
         }
+        #[cfg(gp_editor)]
+        { self.pending_gp = None; }
         // Cancel an in-flight code join started from the room list when dismissing the browser.
         self.pending_room_join = None;
         if self.pending_connect.as_ref().is_some_and(|(w, _, _)| matches!(w, Way::Code(_))) {
@@ -185,7 +197,38 @@ impl Play {
         view.set_room_quiet(false);
     }
 
+    #[cfg(gp_editor)]
+    fn request_gp(&mut self, shell: &mut Shell, code: String, action: RoomAction) {
+        if self.pending_connect.is_some() || self.session.is_some() { return; }
+        self.pending_room_join = None;
+        self.room_error.clear();
+        self.pending_gp = Some((code, action));
+        shell.gp_ensure_runtime();
+        if shell.gp_loading() {
+            self.show_room_browser(shell);
+        } else {
+            self.finish_gp_load(shell);
+        }
+    }
+
+    #[cfg(gp_editor)]
+    pub(super) fn finish_gp_load(&mut self, shell: &mut Shell) {
+        let Some((code, action)) = self.pending_gp.take() else { return };
+        if !self.spectate_dir.is_open() || shell.screen() != ScreenId::Play { return; }
+        if shell.gp_runtime_mut().is_none() {
+            self.room_error = UserError::OtherGame { game: Shell::game_name(EXEGP.game) }.line(&shell.ui());
+            shell.sound.play(Cue::Refused);
+            self.show_room_browser(shell);
+            return;
+        }
+        self.close_room_browser(shell);
+        shell.switch_room(EXEGP.game.into(), code, action);
+    }
+
     pub(super) fn join_from_rooms(&mut self, shell: &mut Shell, raw_code: &str, known_game: Option<&str>) {
+        // A newer selection supersedes a GP ROM load still in flight.
+        #[cfg(gp_editor)]
+        { self.pending_gp = None; }
         let code = code_typed(raw_code);
         self.code = code.clone();
         if code.is_empty() {
@@ -204,8 +247,12 @@ impl Play {
             return;
         }
         let target_game = resolve_room_game(known_game, &code, self.spectate_dir.rooms()).map(str::to_string);
+        #[cfg(gp_editor)]
+        if target_game.as_deref() == Some(EXEGP.game) {
+            return self.request_gp(shell, code, RoomAction::Join);
+        }
         if let Some(game) = target_game.as_deref()
-            && shell.game() != Some(game)
+            && (shell.game() != Some(game) || shell.ready().is_none())
         {
             if !shell.games.playable().iter().any(|g| g == game) {
                 self.room_error = UserError::OtherGame { game: Shell::game_name(game) }.line(&shell.ui());
@@ -252,6 +299,8 @@ impl Play {
             && self.session.as_ref().is_some_and(|s| matches!(s.way, Way::Code(_))))
             || self.pending_room_join.is_some()
             || self.pending_connect.as_ref().is_some_and(|(w, _, _)| matches!(w, Way::Code(_)));
+        #[cfg(gp_editor)]
+        let meeting = meeting || self.pending_gp.is_some();
         view.set_room_loading(self.spectate_dir.loading());
         view.set_room_filter_current(self.room_filter_current);
         view.set_room_code(code_shown(&self.code).into());
@@ -264,36 +313,13 @@ impl Play {
         });
         view.set_room_quiet(self.room_error.is_empty() && meeting);
         let current = shell.game();
-        let entries: Vec<RoomEntry> = visible_rooms(self.spectate_dir.rooms(), current, self.room_filter_current)
-            .into_iter()
-            .map(|r| {
-                let p1 = if r.meta.names[0].is_empty() { "P1" } else { r.meta.names[0].as_str() };
-                let p2 = if r.meta.names[1].is_empty() { "?" } else { r.meta.names[1].as_str() };
-                let joinable = room_is_joinable(r);
-                let stage = match r.meta.stage {
-                    RoomStage::Lobby if joinable => 0,
-                    RoomStage::Lobby => 1,
-                    RoomStage::Loading => 2,
-                    RoomStage::Playing => 3,
-                };
-                RoomEntry {
-                    code: code_shown(&r.code).into(),
-                    game: Shell::game_name(&r.meta.game).into(),
-                    same_game: current.is_some_and(|g| g == r.meta.game),
-                    host: p1.into(),
-                    players: format!("{p1} vs {p2}").into(),
-                    rules: r.meta.rules.as_str().into(),
-                    stage,
-                    joinable,
-                    spectators: r.spectators as i32,
-                    delay: r.meta.delay_secs as i32,
-                }
-            })
-            .collect();
-        view.set_room_entries(ModelRc::new(VecModel::from(entries)));
+        view.set_room_entries(room_entries(self.spectate_dir.rooms(), current, self.room_filter_current));
     }
 
     pub(super) fn start_watching(&mut self, shell: &mut Shell, raw_code: &str, known_game: Option<&str>) {
+        // A newer selection supersedes a GP ROM load still in flight.
+        #[cfg(gp_editor)]
+        { self.pending_gp = None; }
         let code = code_typed(raw_code);
         self.code = code.clone();
         if code.is_empty() {
@@ -301,6 +327,10 @@ impl Play {
             shell.sound.play(Cue::Refused);
             self.show_room_browser(shell);
             return;
+        }
+        #[cfg(gp_editor)]
+        if resolve_room_game(known_game, &code, self.spectate_dir.rooms()) == Some(EXEGP.game) {
+            return self.request_gp(shell, code, RoomAction::Watch);
         }
         let Some(server) = Play::net(shell).server else {
             self.room_error = UserError::ServerUnreachable.line(&shell.ui());
@@ -365,9 +395,8 @@ impl Play {
             }
             WatchUpdate::Failed(err) => {
                 let user_err = UserError::of_signaling("watching a room", &err);
-                self.stop_watching(shell, None);
                 self.problem = Some(user_err);
-                self.show(shell);
+                self.stop_watching(shell, None);
             }
         }
     }
@@ -476,6 +505,20 @@ impl Play {
         self.stage = Stage::Idle;
         shell.stay_awake = false;
         shell.set_spectating(false);
+        let ui = shell.ui();
+        let view = ui.global::<PlayView>();
+        view.set_watch_in_battle(false);
+        view.set_watch_live_state(0);
+        view.set_watch_spectators(0);
+        view.set_watch_held_top(0);
+        view.set_watch_held_bottom(0);
+        #[cfg(gp_editor)]
+        if self.watch_return_game.as_deref() == Some(EXEGP.game) && shell.gp_runtime_mut().is_some() {
+            self.watch_return_game = None;
+            let notice = notice.or_else(|| self.problem.take().map(|err| err.line(&ui)));
+            shell.return_from_watch(EXEGP.game.into(), notice);
+            return;
+        }
         if let Some(msg) = notice {
             self.notice = msg;
         }
@@ -485,15 +528,38 @@ impl Play {
         {
             shell.select_game(&prev);
         }
-        let ui = shell.ui();
-        let view = ui.global::<PlayView>();
-        view.set_watch_in_battle(false);
-        view.set_watch_live_state(0);
-        view.set_watch_spectators(0);
-        view.set_watch_held_top(0);
-        view.set_watch_held_bottom(0);
         self.show(shell);
     }
+}
+
+pub(crate) fn room_entries(rooms: &[RoomSummary], current: Option<&str>, only_current: bool) -> ModelRc<RoomEntry> {
+    let entries: Vec<RoomEntry> = visible_rooms(rooms, current, only_current)
+        .into_iter()
+        .map(|r| {
+            let p1 = if r.meta.names[0].is_empty() { "P1" } else { r.meta.names[0].as_str() };
+            let p2 = if r.meta.names[1].is_empty() { "?" } else { r.meta.names[1].as_str() };
+            let joinable = room_is_joinable(r);
+            let stage = match r.meta.stage {
+                RoomStage::Lobby if joinable => 0,
+                RoomStage::Lobby => 1,
+                RoomStage::Loading => 2,
+                RoomStage::Playing => 3,
+            };
+            RoomEntry {
+                code: code_shown(&r.code).into(),
+                game: Shell::game_name(&r.meta.game).into(),
+                same_game: current.is_some_and(|g| g == r.meta.game),
+                host: p1.into(),
+                players: format!("{p1} vs {p2}").into(),
+                rules: r.meta.rules.as_str().into(),
+                stage,
+                joinable,
+                spectators: r.spectators as i32,
+                delay: r.meta.delay_secs as i32,
+            }
+        })
+        .collect();
+    ModelRc::new(VecModel::from(entries))
 }
 
 /// Whether a public room is currently waiting for a second player to join.
@@ -508,6 +574,7 @@ pub(crate) fn visible_rooms<'a>(rooms: &'a [RoomSummary], current_game: Option<&
     let mut out: Vec<&RoomSummary> = rooms
         .iter()
         .filter(|r| saito_frontend::lobby::is_canary_version(&r.meta.engine) == crate::canary::IS_CANARY)
+        .filter(|r| cfg!(gp_editor) || r.meta.game != EXEGP.game)
         .filter(|r| !only_current_game || current_game.is_none_or(|g| r.meta.game == g))
         .collect();
     out.sort_by(|a, b| {
@@ -533,7 +600,7 @@ pub(crate) fn visible_rooms<'a>(rooms: &'a [RoomSummary], current_game: Option<&
 
 /// Resolve the target game ID for a room join from an explicit room entry or by matching `code`
 /// against the cached public room directory (`S-320`).
-pub(super) fn resolve_room_game<'a>(known_game: Option<&'a str>, code: &str, rooms: &'a [RoomSummary]) -> Option<&'a str> {
+pub(crate) fn resolve_room_game<'a>(known_game: Option<&'a str>, code: &str, rooms: &'a [RoomSummary]) -> Option<&'a str> {
     known_game
         .filter(|g| !g.is_empty())
         .or_else(|| rooms.iter().find(|r| r.code == code).map(|r| r.meta.game.as_str()).filter(|g| !g.is_empty()))

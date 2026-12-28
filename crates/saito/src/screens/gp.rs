@@ -21,7 +21,11 @@ impl Screen for Gp {
 mod inner {
     use super::*;
     use crate::gp_net::{NetError, Room, Setup};
-    use crate::screens::play::{code_shown, code_typed, session::Net};
+    use crate::gp_net::spectate::{Broadcast, Watch, GAME};
+    use crate::screens::RoomAction;
+    use crate::screens::play::{Play, code_shown, code_typed, session::Net, spectate::DirectoryClient, watch::{room_entries, visible_rooms, room_is_joinable, resolve_room_game}};
+    use saito_signaling::spectate::RoomStage;
+    use saito_ui::PlayView;
     use crate::gp_runtime::{
         DECK_NAME_MAX, GpBattleAudio, GpRuntime, PRESET_OPPONENTS, SavedDeck,
         blit_frame_to_surface, clean_deck_name, create_new_deck_in, decks_dir, delete_deck,
@@ -141,7 +145,10 @@ mod inner {
         battle_round_seq: u32,
         room: Option<Room>,
         room_code: String,
-        joining: bool,
+        directory: DirectoryClient,
+        room_filter_current: bool,
+        watch_return_game: Option<String>,
+        watch: Option<Watch>,
     }
 
     impl Gp {
@@ -313,7 +320,8 @@ mod inner {
             let ui = shell.ui();
             let view = ui.global::<GpView>();
             view.set_part(self.part);
-            view.set_online(self.room.is_some());
+            view.set_online(self.room.is_some() || self.watch.is_some());
+            view.set_watching(self.watch.is_some());
             let fuzzy = shell.settings.search_fuzzy_multilang;
             view.set_search_open(self.search_open);
             view.set_deck_search(self.deck_search.as_str().into());
@@ -609,45 +617,143 @@ mod inner {
             self.sync_inspector(shell, inspect);
         }
 
-        fn open_room(&mut self, shell: &mut Shell) -> Result<(), NetError> {
+        fn open_browser(&mut self, shell: &mut Shell) -> Result<(), NetError> {
+            let server = Net::resolve(&shell.settings.signaling_server).server.ok_or(NetError::Unavailable)?;
+            self.directory.open(&server);
+            shell.nav.open("rooms.", Key::new("rooms.code", 0));
+            self.sync_browser(shell);
+            Ok(())
+        }
+
+        fn sync_browser(&self, shell: &Shell) {
+            let ui = shell.ui();
+            let view = ui.global::<PlayView>();
+            view.set_room_browser(true);
+            view.set_room_filter_current(self.room_filter_current);
+            view.set_room_loading(self.directory.loading());
+            view.set_room_code(code_shown(&self.room_code).into());
+            view.set_room_quiet(self.room.is_some());
+            view.set_room_error(if self.room.is_some() { view.get_connecting() } else { self.status_note.as_str().into() });
+            view.set_room_entries(room_entries(self.directory.rooms(), Some(GAME), self.room_filter_current));
+        }
+
+        fn close_browser(&mut self, shell: &mut Shell) {
+            if self.directory.is_open() {
+                self.directory.close();
+                shell.nav.close("rooms.");
+                shell.ui().global::<PlayView>().set_room_browser(false);
+                self.status_note.clear();
+                self.status_error = false;
+            }
+        }
+
+        fn enter_room(&mut self, shell: &mut Shell, id: &str, index: i32) -> Result<(), NetError> {
+            if self.room.is_some() { return Ok(()); }
+            if id.starts_with("rooms.list.") {
+                let Some(entry) = visible_rooms(self.directory.rooms(), Some(GAME), self.room_filter_current).get(index as usize).copied() else {
+                    return Ok(());
+                };
+                if id == "rooms.list.join" && !room_is_joinable(entry) { return Ok(()); }
+                self.room_code = entry.code.clone();
+            }
+            let code = saito_signaling::normalize_code(&self.room_code).ok_or(NetError::InvalidCode)?;
+            let action = if matches!(id, "rooms.watch-code" | "rooms.list.watch") { RoomAction::Watch } else { RoomAction::Join };
+            if let Some(game) = resolve_room_game(None, &code, self.directory.rooms()).filter(|&g| g != GAME) {
+                if !shell.games.playable().iter().any(|g| g == game) {
+                    self.status_note = crate::errors::UserError::OtherGame { game: Shell::game_name(game) }.line(&shell.ui());
+                    shell.sound.play(Cue::Refused);
+                    self.sync_browser(shell);
+                    return Ok(());
+                }
+                shell.switch_room(game.to_owned(), code, action);
+                return Ok(());
+            }
+            self.connect_gp(shell, action)
+        }
+
+        fn connect_gp(&mut self, shell: &mut Shell, action: RoomAction) -> Result<(), NetError> {
+            if action == RoomAction::Watch {
+                let server = Net::resolve(&shell.settings.signaling_server).server.ok_or(NetError::Unavailable)?;
+                self.watch = Some(Watch::connect(&server, &self.room_code)?);
+                shell.stay_awake = true;
+                self.close_browser(shell);
+                self.part = GpPart::Room;
+                shell.set_spectating(true);
+                self.sync_room(shell);
+                shell.nav.focus("gp.watch.leave", 0);
+                Ok(())
+            } else {
+                self.open_room(shell, true)
+            }
+        }
+
+        fn open_room(&mut self, shell: &mut Shell, guest: bool) -> Result<(), NetError> {
             let deck = self.active_deck().ok_or(NetError::Unavailable)?.deck;
             let net = Net::resolve(&shell.settings.signaling_server);
             let server = net.server.ok_or(NetError::Unavailable)?;
-            let link = if self.joining {
-                let code = saito_signaling::normalize_code(&self.room_code).ok_or(NetError::InvalidCode)?;
-                saito_rtc::Link::join_room(&server, &code, net.config)?
+            let link = if guest {
+                saito_rtc::Link::join_room(&server, &self.room_code, net.config)?
             } else {
                 saito_rtc::Link::create_room(&server, net.config)
             };
             let catalog = shell.gp_runtime_mut().ok_or(NetError::Unavailable)?.catalog.clone();
-            self.room = Some(Room::new(link, catalog, deck, self.joining)?);
-            self.sync_room(shell);
-            shell.nav.focus("gp.room.cancel", 0);
+            self.room = Some(Room::new(link, catalog, deck, guest)?);
+            shell.stay_awake = true;
+            if guest {
+                self.sync_browser(shell);
+            } else {
+                self.part = GpPart::Room;
+                self.sync_room(shell);
+                shell.nav.focus("wait.copy", 0);
+            }
             Ok(())
         }
 
         fn sync_room(&self, shell: &Shell) {
-            let zh = Self::is_zh(shell);
             let ui = shell.ui();
             let view = ui.global::<GpView>();
+            let play = ui.global::<PlayView>();
             view.set_part(GpPart::Room);
-            view.set_online(self.room.is_some());
-            view.set_joining(self.joining);
-            view.set_status_error(false);
-            let (code, message) = match &self.room {
-                None => (self.room_code.clone(), if zh { "输入房间码，以当前构筑加入对战（P2）" } else { "Enter the room code to play as P2 with this deck" }),
-                Some(room) => {
-                    let code = room.code().map(code_shown).unwrap_or_default();
-                    let msg = if room.connected() {
-                        if zh { "正在核对构筑…" } else { "Checking decks…" }
-                    } else if self.joining || code.is_empty() {
-                        if zh { "正在连接…" } else { "Connecting…" }
-                    } else if zh { "Ctrl+C 复制房间码 · 对手加入后自动开战（P1）" } else { "Ctrl+C to copy · Battle starts on join (P1)" };
-                    (code, msg)
+            view.set_watching(self.watch.is_some());
+            if let Some(watch) = &self.watch {
+                view.set_room_code(code_shown(&self.room_code).into());
+                play.set_watch_delay(watch.room.as_ref().map_or(0, |r| r.meta.delay_secs as i32));
+                play.set_spectators(watch.room.as_ref().map_or(0, |r| r.spectators as i32));
+                view.set_net_status(match &watch.room {
+                    None => play.get_connecting(),
+                    Some(r) if r.meta.stage == RoomStage::Lobby => play.get_watch_stage_lobby(),
+                    Some(_) => play.get_watch_stage_loading(),
+                });
+            } else if let Some(room) = &self.room {
+                play.set_invite_direct(false);
+                play.set_invite(room.code().map_or_else(|| "···-···".into(), |c| code_shown(c).into()));
+                play.set_spectators(room.broadcast.as_ref().map_or(0, |h| h.count as i32));
+                play.set_spectate_visibility(Play::visibility_int(Play::remembered_spectate_visibility(shell)));
+                play.set_spectate_delay(Play::remembered_spectate_delay(shell) as i32);
+            }
+        }
+
+        fn poll_watch(&mut self, shell: &mut Shell, now: Instant) {
+            let Some(watch) = &mut self.watch else { return };
+            let Some(rt) = shell.gp_runtime_mut() else { return };
+            match watch.poll(&rt.catalog, now) {
+                Err(why) => self.network_error(shell, why),
+                Ok(Some(setup)) => {
+                    self.begin_battle(shell, setup, 0, true, ["P1".into(), "P2".into()]);
+                    let ui = shell.ui();
+                    ui.global::<GpView>().set_net_status(ui.global::<PlayView>().get_watch_stage_playing());
+                    shell.nav.focus("gp.watch.leave", 0);
                 }
-            };
-            view.set_room_code(code.into());
-            view.set_net_status(message.into());
+                Ok(None) if self.part == GpPart::Room => self.sync_room(shell),
+                Ok(None) => {
+                    if let Some(r) = &watch.room {
+                        let ui = shell.ui();
+                        let play = ui.global::<PlayView>();
+                        play.set_spectators(r.spectators as i32);
+                        play.set_watch_delay(r.meta.delay_secs as i32);
+                    }
+                }
+            }
         }
 
         fn network_error(&mut self, shell: &mut Shell, why: NetError) {
@@ -655,6 +761,9 @@ mod inner {
             let ui = shell.ui();
             let label = |zh: &str, en: &str| if Self::is_zh(shell) { zh.to_owned() } else { en.to_owned() };
             self.status_note = match why {
+                NetError::Signal(err) => UserError::of_signaling("watching GP", &err).line(&ui),
+                NetError::WatchClosed(true) => ui.global::<PlayView>().get_watch_disabled().into(),
+                NetError::WatchClosed(false) => ui.global::<PlayView>().get_watch_room_closed().into(),
                 NetError::Rtc(err) => UserError::of_link("EXEGP room", &err).line(&ui),
                 NetError::Timeout => UserError::ConnectionLost.line(&ui),
                 NetError::Left => UserError::OpponentLeft.line(&ui),
@@ -665,15 +774,31 @@ mod inner {
                 NetError::Invalid | NetError::Unavailable => label("无法建立或继续 EXEGP 联机对战", "Cannot start or continue this EXEGP match"),
             };
             self.status_error = true;
-            self.leave_battle(shell, GpPart::Hub);
+            if self.directory.is_open() {
+                self.disconnect(shell);
+                self.sync_browser(shell);
+            } else {
+                self.leave_battle(shell, GpPart::Hub);
+            }
             shell.sound.play(Cue::Refused);
         }
 
         fn poll_room(&mut self, shell: &mut Shell, now: Instant) {
             let Some(room) = self.room.as_mut() else { return };
+            if !room.guest() && room.broadcast.is_none()
+                && let Some(code) = room.code()
+                && let Some(server) = Net::resolve(&shell.settings.signaling_server).server
+                && let Some(region) = shell.gp_runtime_mut().map(|rt| rt.catalog.region().code())
+            {
+                room.broadcast = Some(Broadcast::new(&server, code, &shell.settings.name, region,
+                    Play::remembered_spectate_visibility(shell), Play::remembered_spectate_delay(shell)));
+            }
             match room.poll(now) {
                 Err(why) => self.network_error(shell, why),
-                Ok(Some(setup)) => self.begin_battle(shell, setup, 0, true, ["P1".into(), "P2".into()]),
+                Ok(Some(setup)) => {
+                    self.close_browser(shell);
+                    self.begin_battle(shell, setup, 0, true, ["P1".into(), "P2".into()]);
+                }
                 Ok(None) if self.part == GpPart::Room => self.sync_room(shell),
                 Ok(None) => {
                     let ui = shell.ui();
@@ -722,7 +847,7 @@ mod inner {
                 pvp,
                 lang,
             ) else {
-                if self.room.is_some() {
+                if self.room.is_some() || self.watch.is_some() {
                     self.network_error(shell, NetError::BadDeck);
                 } else {
                     shell.sound.play(Cue::Refused);
@@ -779,13 +904,27 @@ mod inner {
             self.sync_battle_ui(shell);
         }
 
+        fn disconnect(&mut self, shell: &mut Shell) {
+            if self.watch.take().is_some() { shell.set_spectating(false); }
+            self.room = None;
+            shell.stay_awake = false;
+        }
+
         fn leave_battle(&mut self, shell: &mut Shell, dest: GpPart) {
             shell.nav.close("gp.menu.");
             shell.nav.close("gp.res.");
-            self.room = None;
+            self.close_browser(shell);
+            self.disconnect(shell);
             self.battle = None;
             self.part = dest;
             shell.set_gp_in_battle(false);
+            if let Some(previous) = self.watch_return_game.take()
+                && shell.games.playable().contains(&previous)
+            {
+                let notice = self.status_error.then(|| std::mem::take(&mut self.status_note));
+                shell.return_from_watch(previous, notice);
+                return;
+            }
             shell.lock_game(true);
             if dest == GpPart::Editor {
                 self.editor_tab = 0;
@@ -812,9 +951,10 @@ mod inner {
             view.set_paused(b.paused);
             view.set_auto_confirm(b.session.auto_confirm());
             view.set_battle_menu(b.menu);
-            view.set_result_shown(b.result_shown);
-            view.set_online(self.room.is_some());
-            view.set_pvp(b.pvp && self.room.is_none());
+            view.set_result_shown(b.result_shown && self.watch.is_none());
+            view.set_online(self.room.is_some() || self.watch.is_some());
+            view.set_watching(self.watch.is_some());
+            view.set_pvp(b.pvp && self.room.is_none() && self.watch.is_none());
             let guest = self.room.as_ref().is_some_and(Room::guest);
             let seat = usize::from(guest);
             view.set_speed_fast(b.speed_fast);
@@ -892,7 +1032,7 @@ mod inner {
                         (DecisionReason::HpLost([l, r]), false) => format!("HP Lost {l}/{r}"),
                         (DecisionReason::Lottery, false) => "Lottery".into(),
                     };
-                    let who = if self.room.is_some() {
+                    let who = if self.room.is_some() || self.watch.is_some() {
                         format!("P{} · {wname}", d.winner as usize + 1)
                     } else { wname };
                     (
@@ -906,7 +1046,11 @@ mod inner {
             let view = ui.global::<GpView>();
             view.set_result_title(title.into());
             view.set_result_sub(sub.into());
-            view.set_result_shown(true);
+            if self.watch.is_some() {
+                view.set_net_status(view.get_result_title());
+            } else {
+                view.set_result_shown(true);
+            }
         }
 
         fn press_slot(&mut self, shell: &mut Shell, side: Side, socket: Socket) -> bool {
@@ -917,6 +1061,7 @@ mod inner {
             if side == Side::Right && !b.pvp {
                 return false;
             }
+            if self.watch.is_some() { return false; }
             let pressed = if let Some(room) = &mut self.room {
                 let local = if room.guest() { Side::Right } else { Side::Left };
                 side == Side::Left && b.session.battle().socket_available(local, socket) && room.press(socket)
@@ -953,11 +1098,21 @@ mod inner {
     }
 
     impl Screen for Gp {
+        fn enter_listed_room(&mut self, shell: &mut Shell, code: String, action: RoomAction, from: String) {
+            self.room_code = code;
+            if let Err(why) = self.open_browser(shell).and_then(|()| self.connect_gp(shell, action)) {
+                self.network_error(shell, why);
+            } else if action == RoomAction::Watch {
+                self.watch_return_game = Some(from);
+            }
+        }
+
         fn main(&self) -> &'static str {
+            if self.watch.is_some() { return "gp.watch.leave"; }
+            if self.directory.is_open() { return "rooms.code"; }
             match self.part {
                 GpPart::Hub => "gp.hub.host",
-                GpPart::Room if self.room.is_some() => "gp.room.cancel",
-                GpPart::Room => "gp.room.code",
+                GpPart::Room => "wait.copy",
                 GpPart::Setup => "gp.setup.mode",
                 GpPart::Editor => "gp.slot",
                 GpPart::Battle => "gp.act.menu",
@@ -1001,9 +1156,11 @@ mod inner {
         }
 
         fn hide(&mut self, shell: &mut Shell) {
+            self.watch_return_game = None;
             shell.nav.close("gp.menu.");
             shell.nav.close("gp.res.");
-            self.room = None;
+            self.close_browser(shell);
+            self.disconnect(shell);
             self.battle = None;
             self.part = GpPart::Hub;
             self.search_open = false;
@@ -1020,6 +1177,29 @@ mod inner {
         }
 
         fn activate(&mut self, shell: &mut Shell, id: &str, index: i32) {
+            if self.watch.is_some() {
+                if id == "gp.watch.leave" { self.back(shell); }
+                return;
+            }
+            if self.directory.is_open() {
+                match id {
+                    "rooms.close" => { self.back(shell); }
+                    "rooms.filter" | "rooms.refresh" => {
+                        if id == "rooms.filter" {
+                            self.room_filter_current = !self.room_filter_current;
+                        } else {
+                            self.directory.refresh();
+                        }
+                        self.sync_browser(shell);
+                        shell.nav.page_to_top(&shell.ui(), "rooms.list.");
+                    }
+                    "rooms.join-code" | "rooms.watch-code" | "rooms.list.join" | "rooms.list.watch" => {
+                        if let Err(why) = self.enter_room(shell, id, index) { self.network_error(shell, why); }
+                    }
+                    _ => {}
+                }
+                return;
+            }
             let zh = Self::is_zh(shell);
             match id {
                 // ---- Hub ----
@@ -1132,22 +1312,32 @@ mod inner {
                     self.sync_editor(shell);
                     shell.nav.focus("gp.slot", 0);
                 }
-                "gp.hub.host" | "gp.hub.join" if self.active_deck().is_some() => {
+                "gp.hub.host" | "gp.hub.join" if self.part == GpPart::Hub => {
                     self.status_note.clear();
                     self.status_error = false;
-                    self.part = GpPart::Room;
-                    self.joining = id == "gp.hub.join";
                     self.room_code.clear();
-                    if self.joining {
-                        self.sync_room(shell);
-                        shell.nav.focus_editing(&shell.ui(), "gp.room.code", 0);
-                    } else if let Err(why) = self.open_room(shell) {
-                        self.network_error(shell, why);
+                    let result = if id == "gp.hub.join" { self.open_browser(shell) } else { self.open_room(shell, false) };
+                    if let Err(why) = result { self.network_error(shell, why); }
+                }
+                "wait.copy" => {
+                    if let Some(code) = self.room.as_ref().and_then(Room::code) {
+                        shell.copy(&code_shown(code));
+                        let ui = shell.ui();
+                        let view = ui.global::<PlayView>();
+                        view.set_copied_seq(view.get_copied_seq().wrapping_add(1));
+                        shell.sound.play(Cue::Pick);
                     }
                 }
-                "gp.room.join" if self.part == GpPart::Room && self.room.is_none() => {
-                    if let Err(why) = self.open_room(shell) {
-                        self.network_error(shell, why);
+                "lobby.spectate" | "lobby.spectate-delay" if self.part == GpPart::Room => {
+                    let mut visibility = Play::remembered_spectate_visibility(shell);
+                    let mut delay = Play::remembered_spectate_delay(shell);
+                    if id == "lobby.spectate" {
+                        visibility = Play::next_visibility(shell, visibility);
+                    } else {
+                        delay = Play::next_delay(shell, delay);
+                    }
+                    if let Some(host) = self.room.as_mut().and_then(|r| r.broadcast.as_mut()) {
+                        host.configure(visibility, delay);
                     }
                 }
                 "gp.room.cancel" => { self.back(shell); }
@@ -1449,9 +1639,10 @@ mod inner {
 
         fn edit(&mut self, shell: &mut Shell, id: &str, _index: i32, text: &str, done: bool) {
             match id {
-                "gp.room.code" if self.room.is_none() => {
+                "rooms.code" if self.directory.is_open() && self.room.is_none() => {
                     self.room_code = code_typed(text);
-                    self.sync_room(shell);
+                    self.status_note.clear();
+                    self.sync_browser(shell);
                 }
                 "gp.hub.search" => {
                     self.deck_search = crate::builds::search::clean_search_query(text);
@@ -1499,8 +1690,8 @@ mod inner {
         }
 
         fn submitted(&mut self, shell: &mut Shell, id: &str, _index: i32) {
-            if id == "gp.room.code" {
-                self.activate(shell, "gp.room.join", 0);
+            if id == "rooms.code" {
+                self.activate(shell, "rooms.join-code", 0);
             } else if id == "gp.hub.search" && !self.visible_decks.is_empty() {
                 shell.nav.focus("gp.deck", self.visible_chosen().unwrap_or(0) as i32);
             }
@@ -1546,11 +1737,9 @@ mod inner {
         }
 
         fn shortcut(&mut self, shell: &mut Shell, key: &KeyPress) -> bool {
-            if self.part == GpPart::Room && !self.joining && key.code == KeyCode::KeyC && !key.repeat
-                && let Some(code) = self.room.as_ref().and_then(Room::code)
-            {
-                shell.copy(&code_shown(code));
-                shell.sound.play(Cue::Pick);
+            if self.directory.is_open() || self.watch.is_some() { return false; }
+            if self.part == GpPart::Room && key.code == KeyCode::KeyC && !key.repeat {
+                self.activate(shell, "wait.copy", 0);
                 return true;
             }
             if self.part == GpPart::Hub && key.code == KeyCode::KeyF && !key.repeat && !shell.scale.phone && !self.decks.is_empty() {
@@ -1574,6 +1763,7 @@ mod inner {
         }
 
         fn action(&mut self, shell: &mut Shell, action: Action) -> bool {
+            if self.directory.is_open() || self.watch.is_some() { return false; }
             if self.part == GpPart::Hub && action == Action::Delete
                 && shell.nav.focused().is_some_and(|k| k.id == "gp.deck" || k.id == "gp.pick")
             {
@@ -1593,6 +1783,7 @@ mod inner {
         }
 
         fn route(&mut self, shell: &mut Shell, action: Action) -> bool {
+            if self.directory.is_open() || self.watch.is_some() { return false; }
             if self.part != GpPart::Hub || shell.scale.phone {
                 return false;
             }
@@ -1614,6 +1805,7 @@ mod inner {
         }
 
         fn key(&mut self, shell: &mut Shell, key: &KeyPress) -> bool {
+            if self.directory.is_open() || self.watch.is_some() { return false; }
             if self.part == GpPart::Hub && !shell.scale.phone && !self.decks.is_empty() && !key.repeat
                 && !shell.nav.editing() && key.text.as_deref() == Some("/")
             {
@@ -1677,6 +1869,7 @@ mod inner {
         }
 
         fn button(&mut self, shell: &mut Shell, button: saito_gamepad::Button) -> bool {
+            if self.directory.is_open() || self.watch.is_some() { return false; }
             if self.part != GpPart::Battle {
                 return false;
             }
@@ -1710,6 +1903,11 @@ mod inner {
         }
 
         fn back(&mut self, shell: &mut Shell) -> bool {
+            if self.directory.is_open() || self.watch.is_some() {
+                self.leave_battle(shell, GpPart::Hub);
+                shell.nav.focus("gp.hub.join", 0);
+                return true;
+            }
             match self.part {
                 GpPart::Hub if self.search_open => {
                     self.close_search(shell);
@@ -1717,10 +1915,10 @@ mod inner {
                 }
                 GpPart::Hub => false,
                 GpPart::Room => {
-                    self.room = None;
+                    self.disconnect(shell);
                     self.part = GpPart::Hub;
                     self.sync_hub(shell);
-                    shell.nav.focus(if self.joining { "gp.hub.join" } else { "gp.hub.host" }, 0);
+                    shell.nav.focus("gp.hub.host", 0);
                     true
                 }
                 GpPart::Setup => {
@@ -1846,8 +2044,10 @@ mod inner {
         }
 
         fn frame(&mut self, shell: &mut Shell, now: Instant, shown: bool) {
+            if self.directory.poll(now) { self.sync_browser(shell); }
+            self.poll_watch(shell, now);
             self.poll_room(shell, now);
-            if (!shown && self.room.is_none()) || self.part != GpPart::Battle {
+            if (!shown && self.room.is_none() && self.watch.is_none()) || self.part != GpPart::Battle {
                 return;
             }
             let (music_lvl, sfx_lvl) = shell.sound.battle_levels();
@@ -1856,7 +2056,7 @@ mod inner {
                 a.set_levels(music_lvl, sfx_lvl);
             }
 
-            let online = self.room.is_some();
+            let online = self.room.is_some() || self.watch.is_some();
             let running = !b.paused && (!b.menu || online) && !b.result_shown;
             let auto_before = b.session.auto_confirm();
             let mut stepped = false;
@@ -1875,7 +2075,7 @@ mod inner {
                 b.accum -= f64::from(ticks);
 
                 for _ in 0..ticks {
-                    if let Some(room) = self.room.as_mut() {
+                    let cues = if let Some(room) = self.room.as_mut() {
                         match room.tick(&mut b.session, now) {
                             Err(why) => { self.network_error(shell, why); return; }
                             Ok(false) if !room.done() => break,
@@ -1883,11 +2083,15 @@ mod inner {
                         }
                         b.session.set_lang(b.lang);
                         b.session.set_bg_id(b.bg_id);
+                        b.session.take_cues()
+                    } else if let Some(watch) = &mut self.watch {
+                        let Some(cues) = watch.tick(&mut b.session, b.lang) else { break };
+                        cues
                     } else {
                         b.session.tick();
-                    }
+                        b.session.take_cues()
+                    };
                     b.sim_tick_count = b.sim_tick_count.wrapping_add(1);
-                    let cues = b.session.take_cues();
                     if let Some(a) = &mut b.audio {
                         a.push_cues(&cues);
                         // Mix audio strictly at 60Hz (every 2nd sim tick at 2x) regardless of monitor refresh rate.
@@ -1896,7 +2100,11 @@ mod inner {
                             audio_ticks += 1;
                         }
                     }
-                    if self.room.as_ref().is_none_or(Room::done)
+                    if self.watch.is_some() && b.session.outro_done() && !b.result_shown {
+                        b.result_shown = true;
+                        newly_finished = b.session.finished();
+                    }
+                    if self.watch.is_none() && self.room.as_ref().is_none_or(Room::done)
                         && let Some(stop) = b.session.finished() {
                         if !b.replay_saved {
                             b.replay_saved = true;
@@ -1963,6 +2171,7 @@ mod inner {
             }
             if let Some(stop) = newly_finished {
                 self.update_result_banner(shell, stop);
+                if self.watch.is_some() { return; }
                 shell.nav.close("gp.menu.");
                 shell.nav.open("gp.res.", Key::new("gp.res.rematch", 0));
             }

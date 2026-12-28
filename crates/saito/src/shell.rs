@@ -196,6 +196,10 @@ enum Swapped {
 /// What a screen asks of the app that is done once the screen has returned.
 enum Ask {
     Go(ScreenId),
+    #[cfg(gp_editor)]
+    Room { game: String, code: String, action: screens::RoomAction },
+    #[cfg(gp_editor)]
+    WatchReturn { game: String, notice: Option<String> },
     /// The screen shown sets its view again (the game, the language or the layout changed under it).
     Refresh,
     /// A screen is told what another has for it (`Shell::tell`).
@@ -387,6 +391,18 @@ impl Shell {
     /// Go to a screen.
     pub fn go(&mut self, to: ScreenId) {
         self.asks.push(Ask::Go(to));
+    }
+
+    /// A GP/Play transition needs both a game change and a screen change.
+    /// Deliver the selection only after the old screen has released its room.
+    #[cfg(gp_editor)]
+    pub fn switch_room(&mut self, game: String, code: String, action: screens::RoomAction) {
+        self.asks.push(Ask::Room { game, code, action });
+    }
+
+    #[cfg(gp_editor)]
+    pub fn return_from_watch(&mut self, game: String, notice: Option<String>) {
+        self.asks.push(Ask::WatchReturn { game, notice });
     }
 
     /// Have the screen shown set its view again.
@@ -2260,6 +2276,26 @@ impl App {
             for ask in std::mem::take(&mut self.shell.asks) {
                 match ask {
                     Ask::Go(to) => self.show_screen(to),
+                    #[cfg(gp_editor)]
+                    Ask::Room { game, code, action } => {
+                        let Some(from) = self.shell.game().map(str::to_owned) else { continue };
+                        let to = if game == EXEGP.game { ScreenId::Gp } else { ScreenId::Play };
+                        self.shell.select_game(&game);
+                        self.show_screen(to);
+                        self.call(to, |s, shell| s.enter_listed_room(shell, code, action, from));
+                    }
+                    #[cfg(gp_editor)]
+                    Ask::WatchReturn { game, notice } => {
+                        let title = Shell::game_name(self.shell.game().unwrap_or_default());
+                        self.shell.select_game(&game);
+                        self.show_screen(if game == EXEGP.game { ScreenId::Gp } else { ScreenId::Play });
+                        // The departing screen clears its status and navigation on hide.
+                        if let Some(message) = notice {
+                            let ok = self.shell.ui().global::<saito_ui::Errors>().invoke_ok();
+                            let dialog = Dialog { tag: "", title, message, buttons: vec![button(&ok, ButtonKind::Main)], focus: 0, cancel: 0 };
+                            self.shell.open_dialog(dialog, None, false);
+                        }
+                    }
                     Ask::Refresh => {
                         let shown = self.shell.screen;
                         self.call(shown, |s, shell| s.show(shell));

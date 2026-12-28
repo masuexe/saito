@@ -6,6 +6,7 @@ import { Nav, NavKind, Focusable } from "../nav.slint";
 import { Shell, Page, PadButton, Hint, Picture } from "../shell.slint";
 import { Cut, Heading, Label, Note, Value, Mono, Pill, Button, ButtonKind, Field, Stepper, MenuItem, OptionRow, RowBack, RowTouch, ListView, PanelBack, Rule, ArrowDown, ScrollPage, Tab, TabBar } from "../widgets.slint";
 import { BuildPage, BuildListHeader, BuildActions, PlayPrimary } from "play-common.slint";
+import { PlayView, RoomBrowser, WaitCard } from "play.slint";
 import { MenuOverlay } from "battle.slint";
 import { Arrive } from "../motion.slint";
 
@@ -51,7 +52,7 @@ export struct GpCatalogRow {
 export global GpView {
     in property <GpPart> part;
     in property <bool> online;
-    in property <bool> joining;
+    in property <bool> watching;
     in property <string> room-code;
     in property <string> net-status;
 
@@ -725,7 +726,8 @@ export component GpScreen inherits Rectangle {
                 width: self.available;
                 tight: Theme.handheld;
                 nav: "gp.hub.host";
-                text: I18n.upper(@tr("Create room"));
+                glyph: Theme.handheld ? "" : "M12 2V22M2 12H22";
+                text: I18n.upper(@tr("Host"));
                 enabled: !hub.none;
             }
             join := PlayPrimary {
@@ -736,8 +738,8 @@ export component GpScreen inherits Rectangle {
                 tight: Theme.handheld;
                 active: false;
                 nav: "gp.hub.join";
-                text: I18n.upper(@tr("Join room"));
-                enabled: !hub.none;
+                glyph: Theme.handheld ? "" : "M2 5H5M8 5H22M2 12H5M8 12H22M2 19H5M8 19H22";
+                text: I18n.upper(@tr("Room list"));
             }
             local := PlayPrimary {
                 x: join.x + join.width + 8px;
@@ -793,50 +795,103 @@ export component GpScreen inherits Rectangle {
         }
     }
 
+    if GpView.part == GpPart.hub && PlayView.room-browser: RoomBrowser {}
+
     if GpView.part == GpPart.room: room := Page {
-        title: I18n.upper(GpView.joining ? @tr("Join room") : @tr("Create room"));
+        title: I18n.upper(GpView.watching ? @tr("Spectate") : @tr("Lobby"));
         back: I18n.upper(@tr("Play"));
+        status: PlayView.spectators > 0 ? @tr("{} watching", PlayView.spectators) : "";
         hints: [
             { key: Shell.key-a, pad: Shell.pad-a, text: @tr("Choose") },
             { key: Shell.key-b, pad: Shell.pad-b, text: @tr("Back") },
         ];
-        PanelBack {
+
+        if !GpView.watching: waiting := ScrollPage {
+            width: room.body-width;
+            height: room.body-height;
+            nav: "gp.wait.";
+            property <length> card-h: Theme.phone ? 132px : Theme.sideways ? 100px : 264px;
+            property <length> card-w: Theme.phone ? self.view-width : min(400px, (self.view-width - 24px) / 2);
+            property <length> group-w: Theme.phone ? self.card-w : self.card-w * 2 + 24px;
+            property <length> top: max(0px, (self.height - self.group-h) / 2);
+            property <length> group-h: self.card-h + (Theme.phone ? self.card-h + 10px : 0px) + (Theme.sideways ? 104px : 136px);
+            content-height: max(self.height, self.group-h);
+
+            Rectangle {
+                x: (parent.view-width - self.width) / 2;
+                y: parent.top;
+                width: parent.group-w;
+                height: parent.group-h;
+                PanelBack {
+                    x: 0;
+                    y: 0;
+                    side: 1;
+                    width: waiting.card-w;
+                    height: waiting.card-h;
+                    if !Theme.sideways: Label {
+                        x: 16px; y: Theme.phone ? 12px : 24px; width: parent.width - 32px;
+                        text: "P1  ·  " + Shell.player;
+                    }
+                    DeckSummary {
+                        y: (parent.height - self.height) / 2;
+                        height: 72px;
+                        width: parent.width;
+                    }
+                    if !Theme.sideways: Note {
+                        x: 16px; y: parent.height - (Theme.phone ? 28px : 58px);
+                        width: parent.width - 32px;
+                        text: @tr("Standard field · 1×");
+                    }
+                }
+                WaitCard {
+                    x: Theme.phone ? 0px : parent.width - self.width;
+                    y: Theme.phone ? self.height + 10px : 0px;
+                    width: waiting.card-w;
+                    height: waiting.card-h;
+                    hint: @tr("Battle starts when your opponent joins.");
+                }
+                HorizontalLayout {
+                    x: 0; width: parent.width;
+                    y: parent.height - (Theme.sideways ? 96px : 116px);
+                    height: 34px;
+                    spacing: 8px;
+                    alignment: center;
+                    Button {
+                        nav: "lobby.spectate";
+                        text: PlayView.spectate-visibility == 0 ? @tr("Room: Private") : PlayView.spectate-visibility == 2 ? @tr("Room: Public") : @tr("Room: Code");
+                        kind: ButtonKind.ghost;
+                        compact: true;
+                    }
+                    Button {
+                        nav: "lobby.spectate-delay";
+                        text: PlayView.spectate-delay == 0 ? @tr("Delay: Off") : @tr("Delay: {}s", PlayView.spectate-delay);
+                        enabled: PlayView.spectate-visibility != 0;
+                        kind: ButtonKind.ghost;
+                        compact: true;
+                    }
+                }
+                Button {
+                    x: (parent.width - self.width) / 2;
+                    y: parent.height - 52px;
+                    nav: "gp.room.cancel";
+                    text: I18n.upper(@tr("Cancel invite"));
+                    kind: ButtonKind.ghost;
+                }
+            }
+        }
+        if GpView.watching: PanelBack {
             x: (room.body-width - self.width) / 2;
             y: max(0px, (room.body-height - self.height) / 2);
-            width: min(room.body-width, 480px);
-            height: Theme.sideways ? 192px : 288px;
-            if !Theme.sideways: DeckSummary { y: 0; height: 80px; }
-            if !Theme.sideways: Rule { x: 16px; y: 80px; width: parent.width - 32px; }
+            width: min(room.body-width, 460px);
+            height: min(room.body-height, 212px);
             VerticalLayout {
-                x: 20px; y: Theme.sideways ? 12px : 100px;
-                width: parent.width - 40px;
-                spacing: 10px;
-                if !GpView.online: Field {
-                    nav: "gp.room.code";
-                    placeholder: @tr("Room code");
-                    text: GpView.room-code;
-                }
-                if GpView.online: Heading {
-                    height: 42px;
-                    horizontal-alignment: center;
-                    text: GpView.room-code == "" ? "EXEGP" : @tr("Room code") + "   " + GpView.room-code;
-                }
-                Note {
-                    height: 48px;
-                    horizontal-alignment: center;
-                    wrap: word-wrap;
-                    text: GpView.net-status;
-                    color: GpView.status-error ? Theme.bad : Theme.muted;
-                }
-                if !GpView.online: Button {
-                    text: I18n.upper(@tr("Join room"));
-                    nav: "gp.room.join";
-                    kind: ButtonKind.main;
-                    enabled: GpView.room-code != "";
-                }
-                if GpView.online: Button {
-                    text: I18n.upper(@tr("Cancel"));
-                    nav: "gp.room.cancel";
+                padding: 16px; spacing: 8px;
+                alignment: center;
+                Heading { text: "EXEGP  ·  " + GpView.room-code; horizontal-alignment: center; }
+                Note { text: GpView.net-status; horizontal-alignment: center; }
+                HorizontalLayout {
+                    alignment: center;
+                    Button { nav: "gp.watch.leave"; text: I18n.upper(@tr("Leave")); }
                 }
             }
         }
@@ -1202,7 +1257,7 @@ export component GpScreen inherits Rectangle {
         height: 100%;
         background: #08090e;
 
-        property <length> bar-h: Theme.phone ? (GpView.pvp ? 158px : 110px) : (Theme.handheld ? 44px : 38px);
+        property <length> bar-h: GpView.watching ? 46px : Theme.phone ? (GpView.pvp ? 158px : 110px) : (Theme.handheld ? 44px : 38px);
 
         // Main GBA 240x160 Picture room (centered above the bottom Slot-In control bar/deck)
         Picture {
@@ -1214,7 +1269,7 @@ export component GpScreen inherits Rectangle {
 
             // Use the scaled game image, excluding any letterboxing. In manual
             // mode a tap on the picture confirms the text or selected route.
-            if !GpView.battle-menu && !GpView.result-shown: Rectangle {
+            if !GpView.watching && !GpView.battle-menu && !GpView.result-shown: Rectangle {
                 x: Shell.picture-x;
                 y: Shell.picture-y;
                 width: Shell.picture-width;
@@ -1236,8 +1291,28 @@ export component GpScreen inherits Rectangle {
             }
         }
 
+        if GpView.watching: Rectangle {
+            y: parent.height - bar-h;
+            height: bar-h;
+            background: Theme.panel;
+            Note {
+                x: 12px; width: leave.x - 20px; height: parent.height;
+                text: @tr("Spectate") + "  ·  " + GpView.net-status
+                    + (Theme.phone ? "" : "  ·  " + GpView.room-code + "  ·  " + @tr("{} watching", PlayView.spectators))
+                    + (PlayView.watch-delay > 0 ? "  ·  " + @tr("Delay: {}s", PlayView.watch-delay) : "");
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            leave := Button {
+                x: parent.width - self.width - 10px;
+                y: 6px; height: 34px;
+                compact: true;
+                nav: "gp.watch.leave";
+                text: I18n.upper(@tr("Leave"));
+            }
+        }
         // ---- Desktop & Landscape Phone: Single-row bottom control strip ----
-        if !Theme.phone: Rectangle {
+        if !GpView.watching && !Theme.phone: Rectangle {
             x: 0;
             y: parent.height - bar-h;
             width: parent.width;
@@ -1344,7 +1419,7 @@ export component GpScreen inherits Rectangle {
         }
 
         // ---- Portrait Phone: Touch-friendly stacked Slot-In & utility deck ----
-        if Theme.phone: Rectangle {
+        if !GpView.watching && Theme.phone: Rectangle {
             x: 0;
             y: parent.height - bar-h;
             width: parent.width;

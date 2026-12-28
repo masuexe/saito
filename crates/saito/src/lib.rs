@@ -352,6 +352,12 @@ pub fn run() -> Result<(), slint::PlatformError> {
     ui.run()?;
     #[cfg(target_os = "android")]
     activity::run(&ui)?;
+    // APP lives in thread-local storage. Close GP rooms and their relay
+    // while the event loop's thread-local dependencies are still available.
+    #[cfg(gp_editor)]
+    if app.borrow().shell.screen() == screens::ScreenId::Gp {
+        app.borrow_mut().with_screen(screens::ScreenId::Gp, |gp, shell| gp.hide(shell));
+    }
     // (The screenshot pass found something cut or moved, or was ended before its walk was done.)
     #[cfg(feature = "tour")]
     tour::ended(quit::asked());

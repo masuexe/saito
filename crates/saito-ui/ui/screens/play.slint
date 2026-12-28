@@ -943,7 +943,8 @@ component LobbyCard inherits Rectangle {
 // fixed-width type and grouped in threes, or this machine's address), COPY CODE (COPY ADDRESS), which flashes as
 // it copies, and that they are waited for. (On a phone, in a card's 126: the words beside COPY, the line under
 // them left out.)
-component WaitCard inherits Rectangle {
+export component WaitCard inherits Rectangle {
+    in property <string> hint: @tr("The lobby opens when they join.");
     property <length> pad: Theme.handheld ? 16px : 24px;
     // (On a phone held sideways, in a card's 94: COPY at the top right, the words under the code.)
     property <bool> short: Theme.sideways;
@@ -1024,7 +1025,7 @@ component WaitCard inherits Rectangle {
         width: parent.width - 2 * root.pad;
         height: 20px;
         visible: !Theme.handheld;
-        text: PlayView.invite-direct ? @tr("Send this address to your opponent.") : @tr("The lobby opens when they join.");
+        text: PlayView.invite-direct ? @tr("Send this address to your opponent.") : root.hint;
     }
 }
 
@@ -3534,13 +3535,9 @@ component NameDialog inherits DialogFrame {
 // What opens over Play: a build's name, a direct connection's dialog, the code's boxes, and the lobby's list of
 // builds to change to. It covers the whole window, over the screen and under the shell's own dialogs; empty, it
 // takes no clicks.
-export component PlayOverlay inherits Rectangle {
-    if PlayView.dialog != BuildDialog.none: NameDialog {
-        Rectangle { }  // (Copied in: docs/app.md §14.)
-    }
-
+export component RoomBrowser inherits Rectangle {
     // Unified room list browser (enter a code to join/watch, or browse/join/watch public rooms).
-    if PlayView.room-browser: rooms := DialogFrame {
+    rooms := DialogFrame {
         property <length> row-height: Theme.phone ? 94px : 60px;
         property <length> row-pitch: self.row-height + 6px;
         property <length> list-y: Theme.sideways ? 118px : Theme.phone ? 210px : 138px;
@@ -3759,7 +3756,14 @@ export component PlayOverlay inherits Rectangle {
             kind: ButtonKind.ghost;
         }
     }
+}
 
+export component PlayOverlay inherits Rectangle {
+    if PlayView.dialog != BuildDialog.none: NameDialog {
+        Rectangle { }  // (Copied in: docs/app.md §14.)
+    }
+
+    if PlayView.room-browser: RoomBrowser {}
 
     // A direct connection: host, with this machine's address to send; or join, by the host's address.
     if PlayView.direct: direct := DialogFrame {

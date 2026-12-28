@@ -24,9 +24,9 @@
 mod list;
 mod roster;
 pub(super) mod session;
-mod spectate;
+pub(super) mod spectate;
 pub(crate) mod stage;
-mod watch;
+pub(super) mod watch;
 // (The screenshot pass's second player is the `tour` feature's; without it Play hears nothing of it.)
 #[cfg(any(test, feature = "tour"))]
 #[cfg_attr(not(feature = "tour"), allow(dead_code, unused_imports))]
@@ -499,6 +499,8 @@ pub struct Play {
     pending_connect: Option<(Way, Option<(String, String)>, std::rc::Rc<std::cell::RefCell<Option<crate::moderation::NameCheckOutcome>>>)>,
     /// Deferred cross-game public room join `(target_game, room_code)` waiting for `target_game` to finish loading (`S-320`).
     pending_room_join: Option<(String, String)>,
+    #[cfg(gp_editor)]
+    pending_gp: Option<(String, crate::screens::RoomAction)>,
     /// In-flight moderation gate `(name, version, result_slot)` before creating a custom-named build.
     pending_create: Option<(String, usize, std::rc::Rc<std::cell::RefCell<Option<crate::moderation::NameCheckOutcome>>>)>,
 }
@@ -578,6 +580,8 @@ impl Default for Play {
             their_name_check: None,
             pending_connect: None,
             pending_room_join: None,
+            #[cfg(gp_editor)]
+            pending_gp: None,
             pending_create: None,
         }
     }
@@ -3423,6 +3427,22 @@ impl Play {
 }
 
 impl Screen for Play {
+    #[cfg(gp_editor)]
+    fn enter_listed_room(&mut self, shell: &mut Shell, code: String, action: crate::screens::RoomAction, from: String) {
+        let game = shell.game().map(str::to_owned);
+        self.open_room_browser(shell);
+        if !self.spectate_dir.is_open() { return; }
+        match action {
+            crate::screens::RoomAction::Join => self.join_from_rooms(shell, &code, game.as_deref()),
+            crate::screens::RoomAction::Watch => {
+                self.start_watching(shell, &code, game.as_deref());
+                if self.watching.is_some() {
+                    self.watch_return_game = Some(from);
+                }
+            }
+        }
+    }
+
     fn can_swipe_game(&self) -> bool {
         matches!(self.stage, Stage::Idle)
             && self.pending_connect.is_none()
@@ -4127,6 +4147,8 @@ impl Screen for Play {
         let view = ui.global::<PlayView>();
         match id {
             "rooms.code" => {
+                #[cfg(gp_editor)]
+                { self.pending_gp = None; }
                 self.code = code_typed(text);
                 self.room_error.clear();
                 view.set_room_code(code_shown(&self.code).into());
@@ -4563,6 +4585,10 @@ impl Screen for Play {
     /// The loop's first half: what the link brought, to the lobby.
     fn frame(&mut self, shell: &mut Shell, now: Instant, _shown: bool) {
         tour::frame(shell, now);
+        #[cfg(gp_editor)]
+        if self.pending_gp.is_some() && !shell.gp_loading() {
+            self.finish_gp_load(shell);
+        }
         if let Some((game, _)) = self.pending_room_join.as_ref() {
             let game = game.clone();
             if !self.spectate_dir.is_open() || shell.game() != Some(game.as_str()) {
@@ -5041,6 +5067,7 @@ mod tests {
     #[test]
     fn visible_rooms_filters_and_prioritizes() {
         let rooms = vec![
+            summary("GP0001", "exegp", "Host", "", RoomStage::Lobby, 1),
             summary("FULL01", "exe6", "Lan", "Chaud", RoomStage::Lobby, 2),
             summary("PLAY01", "exe5", "Mega", "Proto", RoomStage::Playing, 1),
             summary("PLAY02", "exe6", "A", "B", RoomStage::Playing, 5),
@@ -5050,10 +5077,22 @@ mod tests {
         ];
 
         let all_codes: Vec<&str> = visible_rooms(&rooms, Some("exe6"), false).into_iter().map(|r| r.code.as_str()).collect();
-        assert_eq!(all_codes, ["WAIT06", "WAIT05", "PLAY02", "PLAY01", "LOAD01", "FULL01"]);
+        if cfg!(gp_editor) {
+            assert_eq!(all_codes, ["WAIT06", "WAIT05", "GP0001", "PLAY02", "PLAY01", "LOAD01", "FULL01"]);
+        } else {
+            assert_eq!(all_codes, ["WAIT06", "WAIT05", "PLAY02", "PLAY01", "LOAD01", "FULL01"]);
+        }
 
         let exe6_codes: Vec<&str> = visible_rooms(&rooms, Some("exe6"), true).into_iter().map(|r| r.code.as_str()).collect();
         assert_eq!(exe6_codes, ["WAIT06", "PLAY02", "LOAD01", "FULL01"]);
+
+        let gp = visible_rooms(&rooms, Some("exegp"), true);
+        assert_eq!(gp.len(), usize::from(cfg!(gp_editor)));
+        if cfg!(gp_editor) {
+            let all = visible_rooms(&rooms, Some("exegp"), false);
+            assert_eq!(all[0].code, "GP0001");
+            assert_eq!(all.len(), rooms.len());
+        }
     }
 
     #[test]

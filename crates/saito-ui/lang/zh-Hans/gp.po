@@ -69,8 +69,8 @@ msgstr "旋转"
 msgid "Tap Change to pick a chip for this slot."
 msgstr "点击「更改」为此槽位选择芯片。"
 
-msgid "Create room"
-msgstr "开房间"
+msgid "Standard field · 1×"
+msgstr "普通场地 · 1×"
 
-msgid "Join room"
-msgstr "加入房间"
+msgid "Battle starts when your opponent joins."
+msgstr "对手加入后自动开战。"

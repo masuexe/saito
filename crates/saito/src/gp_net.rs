@@ -2,11 +2,13 @@
 //! Only the two 12-slot decks travel, never save data. The host is always P1,
 //! even on P2's screen: simultaneous Slot-Ins resolve in cartridge order.
 
+pub(crate) mod spectate;
+
 use exegp_compat::{Catalog, Deck};
 use saito_gp_battle::{Side, Socket, Stop};
 use saito_gp_render::{GpSession, Lang};
 use saito_netplay::{
-    getgud::{Session, SessionParams, World},
+    getgud::{Confirmed, Session, SessionParams, World},
     link::{Delivery, InputLink},
     protocol::HORIZON,
 };
@@ -27,6 +29,8 @@ const SLOT: u32 = 3;
 #[derive(Debug, PartialEq, Eq)]
 pub enum NetError {
     Rtc(saito_rtc::Error),
+    Signal(saito_signaling::Error),
+    WatchClosed(bool),
     Incompatible,
     Invalid,
     Timeout,
@@ -46,6 +50,7 @@ impl From<saito_rtc::Error> for NetError {
 /// All actions are edges. Repeating the last known input would register a
 /// second press, advance another page, or immediately undo a toggle.
 struct GpWorld {
+    broadcast: Option<Vec<u8>>,
     game: GpSession,
     guest: bool,
 }
@@ -69,37 +74,46 @@ impl World for GpWorld {
     }
 
     fn step(&mut self, local: &u32, remote: &[u32]) -> Result<(), Infallible> {
-        let g = &mut self.game;
-        // Cues belong to one presented tick, never accumulate on a rewind.
-        g.take_cues();
-        if g.outro_done() {
-            return Ok(());
-        }
         let mut pair = [*local, remote[0]];
         if self.guest {
             pair.swap(0, 1);
         }
-        let shared = pair[0] | pair[1];
-        if shared & AUTO != 0 {
-            g.set_auto_confirm(!g.auto_confirm());
-        }
-        if shared & CONFIRM != 0 {
-            g.confirm();
-        }
-        for (side, input) in [Side::Left, Side::Right].into_iter().zip(pair) {
-            match input & SLOT {
-                1 => {
-                    g.press(side, Socket::R);
-                }
-                2 => {
-                    g.press(side, Socket::L);
-                }
-                _ => {}
-            }
-        }
-        g.tick();
+        step_game(&mut self.game, pair);
         Ok(())
     }
+
+    fn settled(&mut self, row: &Confirmed<'_, Self>) {
+        // Only P1 broadcasts. No predictions, even during rollback.
+        if let Some(bytes) = &mut self.broadcast {
+            bytes.push((row.local | (row.remotes[0] << 4)) as u8);
+        }
+    }
+}
+
+fn step_game(g: &mut GpSession, pair: [u32; 2]) {
+    g.take_cues();
+    if g.outro_done() {
+        return;
+    }
+    let shared = pair[0] | pair[1];
+    if shared & AUTO != 0 {
+        g.set_auto_confirm(!g.auto_confirm());
+    }
+    if shared & CONFIRM != 0 {
+        g.confirm();
+    }
+    for (side, input) in [Side::Left, Side::Right].into_iter().zip(pair) {
+        match input & SLOT {
+            1 => {
+                g.press(side, Socket::R);
+            }
+            2 => {
+                g.press(side, Socket::L);
+            }
+            _ => {}
+        }
+    }
+    g.tick();
 }
 
 type Hash = [u8; 32];
@@ -257,7 +271,11 @@ impl Match {
                 initial_state: game.clone(),
                 initial_remotes: vec![0],
                 present_delay: 0,
-                world: GpWorld { game, guest },
+                world: GpWorld {
+                    game,
+                    guest,
+                    broadcast: None,
+                },
             }),
             stream: InputLink::new(HORIZON),
             drift: 0,
@@ -374,6 +392,7 @@ impl Match {
 }
 
 pub struct Room {
+    pub broadcast: Option<spectate::Broadcast>,
     link: Link,
     catalog: Catalog,
     handshake: Handshake,
@@ -390,6 +409,7 @@ impl Room {
     pub fn new(link: Link, catalog: Catalog, deck: Deck, guest: bool) -> Result<Self, NetError> {
         let deck = standard(&catalog, deck.slots())?;
         Ok(Self {
+            broadcast: None,
             link,
             catalog,
             handshake: Handshake::new(deck, guest)?,
@@ -414,7 +434,13 @@ impl Room {
     }
 
     pub fn start(&mut self, game: GpSession) {
-        self.game = Some(Match::new(game, self.guest()));
+        let mut m = Match::new(game, self.guest());
+        if let Some(host) = &mut self.broadcast
+            && host.start(&self.catalog, m.sim.settled_state())
+        {
+            m.sim.world_mut().broadcast = Some(Vec::with_capacity(12));
+        }
+        self.game = Some(m);
     }
 
     pub fn press(&mut self, socket: Socket) -> bool {
@@ -469,6 +495,12 @@ impl Room {
             return Ok(false);
         }
         let advanced = game.tick(display)?;
+        if let Some(host) = &mut self.broadcast {
+            let done = game.done();
+            if let Some(pending) = &mut game.sim.world_mut().broadcast {
+                host.flush(pending, done);
+            }
+        }
         if advanced {
             self.send_game(now)?;
         }
@@ -553,6 +585,9 @@ impl Room {
     }
 
     pub fn poll(&mut self, now: Instant) -> Result<Option<Setup>, NetError> {
+        if let Some(host) = &mut self.broadcast {
+            host.poll(now);
+        }
         self.link.poll()?;
         if self.opened.is_none() && !self.connected() {
             return Ok(None);
@@ -563,6 +598,13 @@ impl Room {
         while let Some(bytes) = self.link.recv()? {
             let packet = bytes.to_vec();
             self.receive(&packet, self.millis)?;
+        }
+        if let Some(game) = &mut self.game
+            && game.done()
+            && let Some(host) = &mut self.broadcast
+            && let Some(bytes) = &mut game.sim.world_mut().broadcast
+        {
+            host.flush(bytes, true);
         }
         if self.rematch_status() == (true, true) {
             self.next_round()?;
@@ -617,7 +659,7 @@ mod tests {
     use super::*;
     use saito_netplay::network::{Network, NetworkConfig};
 
-    fn catalog() -> Catalog {
+    pub(super) fn catalog() -> Catalog {
         let path = std::env::var_os("SAITO_EXEGP_ROM").unwrap();
         Catalog::read(&std::fs::read(path).unwrap()).unwrap()
     }
@@ -688,9 +730,12 @@ mod tests {
             Match::new(initial.clone(), false),
             Match::new(initial.clone(), true),
         ];
+        peers[0].sim.world_mut().broadcast = Some(Vec::new());
+        let mut spectator = initial.clone();
         let mut screens = [initial.clone(), initial.clone()];
         let mut reference = GpWorld {
             game: initial,
+            broadcast: None,
             guest: false,
         };
         // Same-frame R on both seats. Enter manual text mode, confirm and
@@ -755,6 +800,15 @@ mod tests {
         assert!(stalls.iter().all(|&n| n > 0));
         let a = peers[0].sim.settled_state();
         let b = peers[1].sim.settled_state();
+        let frames = peers[0].sim.world().broadcast.as_ref().unwrap();
+        assert_eq!(frames.len(), peers[0].sim.settled_tick() as usize);
+        for (t, &packed) in frames.iter().enumerate() {
+            let pair = [u32::from(packed & 15), u32::from(packed >> 4)];
+            assert_eq!(pair, [input(t as u32, 0), input(t as u32, 1)]);
+            step_game(&mut spectator, pair);
+        }
+        assert_eq!(spectator.battle().state(), a.battle().state());
+        assert_eq!(spectator.recorded_inputs(), a.recorded_inputs());
         assert_eq!(a.recorded_inputs(), b.recorded_inputs());
         assert_eq!(a.recorded_inputs(), reference.game.recorded_inputs());
         for side in [Side::Left, Side::Right] {

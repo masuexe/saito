@@ -87,6 +87,10 @@ impl Shell {
         self.gp.runtime.as_mut()
     }
 
+    pub fn gp_loading(&self) -> bool {
+        self.gp.loading
+    }
+
     /// Kick off an asynchronous silent load of `GpRuntime` for the main menu live demo reel
     /// whenever an EXEGP ROM is configured.
     pub fn gp_ensure_runtime(&mut self) {

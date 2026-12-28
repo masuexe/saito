@@ -69,8 +69,8 @@ msgstr "회전"
 msgid "Tap Change to pick a chip for this slot."
 msgstr "「변경」을 눌러 이 슬롯의 칩을 선택하세요."
 
-msgid "Create room"
-msgstr "방 만들기"
+msgid "Standard field · 1×"
+msgstr "일반 필드 · 1×"
 
-msgid "Join room"
-msgstr "방 참가"
+msgid "Battle starts when your opponent joins."
+msgstr "상대가 참가하면 자동으로 대전이 시작됩니다."
