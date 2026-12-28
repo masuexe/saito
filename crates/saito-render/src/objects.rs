@@ -950,9 +950,21 @@ pub(crate) fn combatant_parked_offscreen(b: &Battle, r: ObjectRef) -> bool {
     no_hit_region && !world_on_original_screen(o.pos)
 }
 
+/// Whether a static one-shot `EngineKind::Effect` sits at an off-field
+/// sentinel position outside the original 240x160 screen (such as DeltaRay's
+/// missed target mark at `field.center(0, 0) = (-140, -20, 0)` in
+/// EXE4/4.5/5/6). On-row edge effects (e.g. sword slashes on col 0/7 where
+/// `wy` stays in `0..=64`) and on-field effects (`|wx| <= 120`) remain visible.
+fn effect_parked_offscreen(pos: saito_battle::object::Vec3) -> bool {
+    let wx = (pos.x >> 16) as i16 as i32;
+    let wy = (pos.y >> 16) as i16 as i32;
+    wx.abs() >= 180 || (wx.abs() > 120 && !(0..=64).contains(&wy))
+}
+
 /// Whether object `r` is hidden off the original 240x160 screen on a filled
-/// window (either a parked-offscreen combatant itself, or an overlay/attachment/
-/// visual riding on that combatant at its off-screen parking spot).
+/// window (either a parked-offscreen combatant itself, a static one-shot effect
+/// spawned at an off-field sentinel such as `panel (0, 0)`, or an overlay/
+/// attachment/visual riding on a parked combatant).
 fn is_parked_offscreen(
     b: &Battle,
     r: ObjectRef,
@@ -961,6 +973,9 @@ fn is_parked_offscreen(
     pos: saito_battle::object::Vec3,
 ) -> bool {
     if combatant_parked_offscreen(b, r) {
+        return true;
+    }
+    if is(b, o, EngineKind::Effect) && effect_parked_offscreen(pos) {
         return true;
     }
     let Some(owner) = s.look.attach.map(|(owner, _)| owner).or(o.related[0]) else {

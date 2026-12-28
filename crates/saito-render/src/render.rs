@@ -3540,6 +3540,79 @@ mod tests {
     }
 
     #[test]
+    fn fill_screen_hides_off_field_sentinel_effects_while_keeping_edge_slashes() {
+        use saito_assets::{Bundle, SpriteFrame, SpriteSheet, Tiles};
+        use saito_battle::object::Vec3;
+
+        let content = testing::content();
+        let mut s = testing::round_setup(testing::LINK_BATTLE, testing::megaman_on(&content));
+        testing::on(&mut s, &content);
+        let mut b = Battle::new(s, Arc::clone(&content));
+        b.spawn_actors();
+        for side in 0..2 {
+            if let Some(p) = b.player(side) {
+                b.objects.get_mut(p).set_visible(false);
+            }
+        }
+        let numbers = testing::asset_numbers(&content);
+        let sprite_id = saito_battle::content::SpriteId(0);
+        let num = numbers.sprite(sprite_id.0).unwrap();
+
+        let sheet = SpriteSheet {
+            category: num.category,
+            index: num.index,
+            tilesets: vec![Tiles { pixels: vec![1; 4 * Tiles::TILE] }],
+            palette_sets: vec![vec![[0x7FFF; 16]]],
+            part_lists: vec![vec![saito_assets::SpritePart { x: -16, y: -16, width: 32, height: 32, ..Default::default() }]],
+            animations: vec![vec![SpriteFrame::default()]],
+        };
+        let assets = Arc::new(Bundle { sprites: vec![sheet], ..Bundle::default() });
+        let graphics = crate::graphics::Graphics::of(&assets).with_numbers(&numbers);
+
+        let spawn_effect = |b: &mut Battle, pos: Vec3| {
+            let r = saito_battle::kinds::spawn_engine(b, saito_battle::kinds::EngineKind::Effect, pos, [0; 4]).unwrap();
+            let o = b.objects.get_mut(r);
+            o.flags &= !saito_battle::object::flags::NO_SPRITE_UPDATE;
+            o.set_visible(true);
+            let sp = b.objects.sprite_mut(r);
+            sp.load(sprite_id);
+            sp.look.shadow = saito_battle::object::sprite::Shadow::WithSprite;
+            r
+        };
+
+        // DeltaRay missed target mark: `field.center(0, 0)` -> `(-140, -20, 0)` (projected `(-20, 60)` / mirrored `(260, 60)`).
+        let _missed_mark = spawn_effect(&mut b, Vec3::px(-140, -20, 0));
+        // Far off-screen sentinel effect.
+        let _far_effect = spawn_effect(&mut b, Vec3::px(200, 28, 0));
+        // Legitimate on-row off-edge sword slash at panel (7, 1) -> `(140, 4, 16)` (projected `(260, 68)`).
+        let _edge_slash = spawn_effect(&mut b, Vec3::px(140, 4, 16));
+        // Legitimate on-field jittered effect above row 1 -> `(-100, -12, 60)` (projected `(20, 8)`, top at `-8`).
+        let _high_jitter = spawn_effect(&mut b, Vec3::px(-100, -12, 60));
+
+        let collect = |size: compose::Size, mirror: bool| {
+            let mut list = objects::SpriteList::default();
+            let mut problems = Problems::default();
+            objects::queue_objects(&b, &graphics, &View { mirror, ..View::default() }, &[0, 1], size, &mut list, &mut problems, false, Enhancements::ALL, None);
+            list.into_parts()
+        };
+
+        // Wide Fill Screen (normal & mirrored): off-field (0,0) mark and far effect stay hidden; edge slash stays shown.
+        let wide = collect(compose::Size::new(347, 160), false);
+        assert!(!wide.iter().any(|p| p.x == -20 - 16 && p.y == 60 - 16), "panel (0,0) effect must be hidden in normal Fill Screen");
+        assert!(!wide.iter().any(|p| p.x == 320 - 16), "far off-screen effect must be hidden in Fill Screen");
+        assert!(wide.iter().any(|p| p.x == 260 - 16 && p.y == 68 - 16), "on-row edge slash stays visible in normal Fill Screen");
+
+        let wide_m = collect(compose::Size::new(347, 160), true);
+        assert!(!wide_m.iter().any(|p| p.x == 260 - 16 && p.y == 60 - 16), "panel (0,0) effect must be hidden in mirrored Fill Screen");
+        assert!(wide_m.iter().any(|p| p.x == -20 - 16 && p.y == 68 - 16), "on-row edge slash stays visible in mirrored Fill Screen");
+
+        // Tall Fill Screen: jittered effect on a valid column with `wy < 0` stays visible while (0,0) stays hidden.
+        let tall = collect(compose::Size::new(240, 320), false);
+        assert!(tall.iter().any(|p| p.x == 20 - 16 && p.y == 8 - 16), "on-column jittered effect stays visible on tall Fill Screen");
+        assert!(!tall.iter().any(|p| p.x == -20 - 16 && p.y == 60 - 16), "panel (0,0) effect stays hidden on tall Fill Screen");
+    }
+
+    #[test]
     fn fill_screen_closes_exe4_bass_dark_overload_blast_mirror_cap() {
         use saito_assets::{SpriteFrame, SpriteSheet, Tiles};
         use saito_battle::object::Vec3;
