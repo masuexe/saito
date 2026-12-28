@@ -1000,6 +1000,37 @@ fn oss_dimming_attacks_damage_obstacles_except_sharkman_magicman_and_bloodsuk() 
 }
 
 #[test]
+fn oss_colorman_towers_cross_holes_on_both_lanes() {
+    let c = oss();
+    for (chip, damage) in [("colorman", 120), ("colorman2", 140), ("colorman3", 160)] {
+        for (dir, row) in [(keys::UP, 1u8), (keys::DOWN, 3u8)] {
+            let mut b = setup(&c, [deck(&c), deck(&c)]);
+            confirm_picks(&mut b, 0, &[]);
+            let victim = b.player(0).unwrap();
+            let broken = b.content.rules().panels.roles.broken;
+            for _ in 0..20 {
+                fight_tick_on_side(&mut b, 0, dir);
+            }
+            for y in 1..=3 {
+                b.set_panel_type(6, y, broken);
+            }
+            for x in 3..=5 {
+                b.set_panel_type(x, row, broken);
+            }
+            give(&mut b, 1, chip);
+            for t in 0..600 {
+                fight_tick_on_side(&mut b, 1, if t == 0 { keys::A } else { 0 });
+            }
+            assert_eq!(
+                b.objects.get(victim).hp,
+                1000 - damage,
+                "OSS {chip} tower on row {row} must cross holes"
+            );
+        }
+    }
+}
+
+#[test]
 fn oss_earth_steel_and_rockcube_shatter_with_distinct_debris_palettes() {
     let capture_debris_palette = |b: &mut Battle, max_ticks: usize| -> Option<u8> {
         for _ in 0..max_ticks {

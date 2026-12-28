@@ -256,17 +256,26 @@ fn protoman_slashes_all_three_rows_and_warps_back_from_the_adjacent_column() {
 }
 
 #[test]
-fn colorman_leaves_the_center_open_and_holes_stop_one_tower_at_a_time() {
+fn colorman_leaves_the_center_open_and_towers_cross_holes() {
     for side in 0..2 {
         for (i, damage) in [90, 110, 130].into_iter().enumerate() {
             let mut b = deal(&version("colorman", i + 1), side);
             let victim = b.player(1 - side as u8).unwrap();
+            let broken = b.content.rules().panels.roles.broken;
             let mut gap = b.clone();
-            gap.set_panel_type([3, 4][side], 1, gap.content.rules().panels.roles.broken);
-            let mut blocked = gap.clone();
-            advance(&mut blocked, 1 - side, keys::UP, 14);
-            summon(&mut blocked, side, "colorman", 560);
-            assert_eq!(blocked.objects.get(victim).hp, 1000);
+            // Break ColorMan's own edge column and intervening panels on both tower lanes.
+            let edge = [1, 6][side];
+            for y in 1..=3 {
+                gap.set_panel_type(edge, y, broken);
+            }
+            for x in [[3, 4][side], [4, 3][side]] {
+                gap.set_panel_type(x, 1, broken);
+                gap.set_panel_type(x, 3, broken);
+            }
+            let mut top = gap.clone();
+            advance(&mut top, 1 - side, keys::UP, 14);
+            summon(&mut top, side, "colorman", 560);
+            assert_eq!(top.objects.get(victim).hp, 1000 - damage);
             advance(&mut gap, 1 - side, keys::DOWN, 14);
             summon(&mut gap, side, "colorman", 560);
             assert_eq!(gap.objects.get(victim).hp, 1000 - damage);

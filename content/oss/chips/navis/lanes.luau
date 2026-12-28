@@ -108,10 +108,11 @@ local pillar = new.kind {
 
 -- ColorBall sends a null target pointer to Atk10, so the two
 -- elemental towers advance straight ahead in their respective rows.
+-- Atk10 bit 7 (0x84/0x85) checks only field bounds (1<=x<=6, 1<=y<=3),
+-- bypassing the standard-tower solid check so both towers cross holes.
 local ball = new.kind {
     id = "navis/color-ball",
     pool = "effect",
-    state = { blocked = "bool" },
     update = function(me: Object)
         local fire = me.panel_y == 1
         if me.lifecycle == "init" then
@@ -132,12 +133,10 @@ local ball = new.kind {
         end
         local t = me.timer - (if fire then 31 else 151)
         local interval = if fire then 11 else 28
-        if not me.state.blocked and t >= 0 and t % interval == 0 then
+        if t >= 0 and t % interval == 0 then
             local x = me.panel_x + me.facing * (1 + t // interval)
-            if field.valid(x, me.panel_y) and field.solid(x, me.panel_y) then
+            if field.valid(x, me.panel_y) then
                 scene.spawn(pillar, me, x, me.panel_y)
-            else
-                me.state.blocked = true
             end
         end
         me.sprite:step()
