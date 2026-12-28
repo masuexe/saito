@@ -51,6 +51,9 @@ msgstr "再来一局"
 msgid "Speed"
 msgstr "倍速"
 
+msgid "Auto-confirm"
+msgstr "自动确认"
+
 msgid "Dialogue"
 msgstr "对话语言"
 

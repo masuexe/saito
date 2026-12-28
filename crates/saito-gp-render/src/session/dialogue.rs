@@ -2,17 +2,107 @@
 use super::*;
 use saito_gp_battle::Decision;
 
-/// State 14 uses the same window before the deck and after every turn banner.
-/// The two durations follow the A89J recording with A pressed every 31 ticks.
+/// A89J/A89E state 12 and 14. The automatic prompt lasts ten frames
+/// starting on the frame after the last line. A is independent of B.
+pub(super) const AUTO_PROMPT_TICKS: u8 = 10;
+const GLYPH_TICKS: u8 = 5;
+
+#[derive(Clone, Copy, Default)]
+pub(super) struct Readout {
+    // Count script cells, including line breaks but excluding color codes.
+    elapsed: u32,
+    cells: usize,
+    visible: usize,
+    delay: u8,
+    filled: bool,
+    prompt_ticks: u8,
+    skip: bool,
+}
+
+impl Readout {
+    fn advance(&mut self, message: &str, auto: bool, jp: bool) {
+        self.elapsed = self.elapsed.saturating_add(1);
+        if self.filled {
+            self.prompt_ticks = self.prompt_ticks.saturating_add(1);
+            return;
+        }
+        if self.skip {
+            self.filled = true;
+            return;
+        }
+        if !auto && self.delay > 0 {
+            self.delay -= 1;
+            return;
+        }
+
+        // Count the same cells as draw_native_text, but pass the renderer a
+        // limit in visible Unicode characters for both native and local text.
+        let mut chars = message
+            .chars()
+            .filter(|c| !matches!(c, '\x01'..='\x03'))
+            .peekable();
+        let mut visible = 0;
+        let mut cells = 0;
+        while let Some(c) = chars.next() {
+            cells += 1;
+            if c != '\n' {
+                visible += 1;
+                if jp && c == 'V' && matches!(chars.peek(), Some('2'..='5')) {
+                    chars.next();
+                    visible += 1;
+                }
+            }
+            if cells <= self.cells {
+                continue;
+            }
+            if !auto || c == '\n' {
+                self.cells = cells;
+                self.visible = visible;
+                self.delay = if auto { 0 } else { GLYPH_TICKS - 1 };
+                return;
+            }
+        }
+        self.filled = true;
+    }
+}
+
+/// The page clock can reach its last prompt frame before a long line
+/// finishes. Only the dialogue clock keeps advancing at that point.
+#[derive(Clone, Copy)]
+pub(super) struct Page {
+    pub(super) tick: u32,
+    first: u32,
+    end: u32,
+}
+
+impl Page {
+    pub(super) fn card(tick: u32, first: u32) -> Self {
+        Self {
+            tick,
+            first,
+            end: first + CARD_TAIL - CARD_CLOSE_TICKS,
+        }
+    }
+
+    pub(super) fn next_card_frame(mut self) -> Option<Self> {
+        self.tick += 1;
+        (self.tick < self.end + CARD_CLOSE_TICKS).then_some(self)
+    }
+
+    fn active(&self) -> bool {
+        (self.first..self.end).contains(&self.tick)
+    }
+}
+
 #[derive(Clone, Copy)]
 pub(super) struct ProgPage {
     elapsed: u32,
-    duration: u32,
+    greeting: bool,
 }
 
 impl ProgPage {
     pub(super) fn slide_y(self) -> i32 {
-        let left = self.duration - self.elapsed;
+        let left = CALLOUT_TICKS - self.elapsed;
         if self.elapsed < 8 {
             (8 - self.elapsed) as i32 * 8
         } else if left <= 9 {
@@ -20,24 +110,6 @@ impl ProgPage {
         } else {
             0
         }
-    }
-
-    pub(super) fn reveal(self) -> Option<usize> {
-        if self.elapsed < 11 || self.duration - self.elapsed <= 9 {
-            Some(0)
-        } else if self.duration - self.elapsed > 45 {
-            Some(1 + (self.elapsed - 11) as usize / 5)
-        } else {
-            None
-        }
-    }
-
-    pub(super) fn speaking(self) -> bool {
-        self.elapsed >= 12 && self.duration - self.elapsed > 45 && (self.elapsed - 12) % 10 < 5
-    }
-
-    pub(super) fn prompt(self) -> bool {
-        (14..=44).contains(&(self.duration - self.elapsed))
     }
 }
 
@@ -50,26 +122,210 @@ pub(super) fn acting_navi(action: Action) -> Option<Side> {
 }
 
 impl GpSession {
-    pub(super) fn prog_page(&self) -> Option<ProgPage> {
-        let (elapsed, duration) =
-            if self.phase == RunPhase::Opening && self.phase_tick < FIRST_SELECTION {
-                (
-                    self.phase_tick.checked_sub(OPENING_BANNER_TICKS)?,
-                    START_CALLOUT_TICKS,
-                )
-            } else {
-                (
-                    self.selection_tick()?.checked_sub(TURN_PAGE_START)?,
-                    TURN_CALLOUT_TICKS,
-                )
+    /// Each new battle starts in automatic mode. B changes presentation only.
+    pub fn auto_confirm(&self) -> bool {
+        self.auto_confirm
+    }
+
+    pub fn set_auto_confirm(&mut self, enabled: bool) {
+        self.auto_confirm = enabled;
+    }
+
+    fn page(&self) -> Option<Page> {
+        let page = |tick, first, end| Some(Page { tick, first, end });
+        if let Some(prog) = self.prog_page() {
+            return page(prog.elapsed, 11, CALLOUT_TICKS - 13);
+        }
+        if let Some(actor) = self.actor_page {
+            return Some(actor);
+        }
+        if self.announcing() {
+            return Some(Page::card(
+                self.card_tick,
+                self.announcement_ticks - CARD_TAIL,
+            ));
+        }
+        if let Some((beat, local)) = self.active_report_beat() {
+            let end = match beat {
+                ReportBeat::GuardBroken { .. } if local < GUARD_STATIC_TICK => GUARD_STATIC_TICK,
+                ReportBeat::Reply(_) | ReportBeat::NaviDamage { .. } => {
+                    beat.duration() - CARD_CLOSE_TICKS
+                }
+                _ => beat.duration(),
             };
-        (2..duration - 3)
+            return page(local, beat.text_start(local), end);
+        }
+        let t = self.phase_tick;
+        match self.phase {
+            RunPhase::PlayingStep => match self.current_event?.action {
+                Action::SlotIn { outcome, .. } => {
+                    let start = if outcome == SlotOutcome::Insert {
+                        SLOT_IN_CUTIN_TICKS
+                    } else {
+                        0
+                    };
+                    page(t, start + DIALOG_SLIDE_TICKS, self.step_duration)
+                }
+                Action::Field if !self.report_beats.is_empty() => {
+                    page(t, self.contact_tick, self.report_start_tick)
+                }
+                _ => None,
+            },
+            RunPhase::Finished(Stop::Decided(d)) if t < result_tick(d.reason) => {
+                page(t.checked_sub(70)? % JUDGE_PAGE_TICKS, 11, JUDGE_PAGE_TICKS)
+            }
+            RunPhase::Finished(stop) => {
+                let first = match stop {
+                    Stop::Decided(d) => result_tick(d.reason) + 14,
+                    Stop::KnockedOut(_) => 12,
+                    _ => DIALOG_SLIDE_TICKS,
+                };
+                page(t, first, outro_duration(stop))
+            }
+            _ => None,
+        }
+    }
+
+    fn route_prompt(&self) -> bool {
+        self.selection_tick() == Some(DECK_CLOSE_TICK - 1)
+    }
+
+    // Let the final banner play through even if the player taps A repeatedly.
+    fn final_banner_playing(&self) -> bool {
+        matches!(self.phase, RunPhase::Finished(stop)
+            if self.phase_tick + 1 < outro_duration(stop)
+            && !matches!(stop, Stop::Decided(d) if self.phase_tick < result_tick(d.reason)))
+    }
+
+    pub fn waiting_for_confirm(&self) -> bool {
+        !self.auto_confirm && !self.dismiss_page && (self.route_prompt() || self.prompt_visible())
+    }
+
+    pub(super) fn hold_page(&self) -> bool {
+        if self.dismiss_page {
+            return false;
+        }
+        if self.route_prompt() {
+            return !self.auto_confirm;
+        }
+        self.page().is_some_and(|page| {
+            page.tick + 1 == page.end
+                && (!self.auto_confirm || self.readout.prompt_ticks < AUTO_PROMPT_TICKS)
+        })
+    }
+
+    /// A during printing reveals the rest on the next tick. Only another
+    /// press at the prompt can dismiss the page. Never queue input across pages.
+    pub fn confirm(&mut self) {
+        if self.auto_confirm || self.dismiss_page {
+            return;
+        }
+        if self.route_prompt() {
+            self.dismiss_page = true;
+            return;
+        }
+        let Some(page) = self.page().filter(Page::active) else {
+            return;
+        };
+        if self.readout.prompt_ticks == 0 {
+            self.readout.skip = true;
+            return;
+        }
+        if self.final_banner_playing() {
+            return;
+        }
+        let remaining = page.end - 1 - page.tick;
+        if let Some(actor) = &mut self.actor_page {
+            actor.tick += remaining;
+        } else if self.announcing() {
+            self.card_tick += remaining;
+        } else {
+            self.phase_tick += remaining;
+            self.card_tick += remaining;
+        }
+        self.dismiss_page = true;
+    }
+
+    pub(super) fn current_dialog(&self) -> (Portrait, String) {
+        let shown = self.shown_state();
+        if let Some(prog) = self.prog_page() {
+            (Portrait::MrProg, self.prog_line(prog, shown.turn))
+        } else if self.actor_page.is_some() {
+            self.actor_line()
+        } else {
+            let pending =
+                self.phase == RunPhase::PlayingStep && self.phase_tick < self.contact_tick;
+            self.format_dialog(pending, &shown)
+        }
+    }
+
+    pub(super) fn update_readout(&mut self) {
+        if !self.page().is_some_and(|p| p.active()) {
+            self.readout = Readout::default();
+            return;
+        }
+        let line = if self.readout.filled {
+            String::new()
+        } else {
+            let (portrait, message) = self.current_dialog();
+            self.last_card = match portrait {
+                Portrait::Card { side, chip_id, .. } => Some((side, chip_id)),
+                _ => None,
+            };
+            message
+        };
+        self.readout.advance(
+            &line,
+            self.auto_confirm,
+            self.lang == Lang::Native && self.region == Region::Japan,
+        );
+    }
+
+    pub(super) fn text_reveal(&self, message: &str) -> Option<usize> {
+        if let Some(prog) = self.prog_page()
+            && CALLOUT_TICKS - prog.elapsed <= 9
+        {
+            return Some(0);
+        }
+        if let Some(page) = self.page() {
+            if page.tick < page.first {
+                return Some(0);
+            }
+            if page.active() && !self.readout.filled {
+                return Some(self.readout.visible);
+            }
+        }
+        if self.settled_seek || message.is_empty() {
+            None
+        } else {
+            Some(visible_chars(message))
+        }
+    }
+
+    pub(super) fn prog_speaking(&self) -> bool {
+        self.readout.elapsed >= 2 && !self.readout.filled && (self.readout.elapsed - 2) % 10 < 5
+    }
+
+    pub(super) fn prompt_visible(&self) -> bool {
+        self.readout.prompt_ticks > 0
+            && !self.final_banner_playing()
+            && (!self.auto_confirm || self.readout.prompt_ticks <= AUTO_PROMPT_TICKS)
+    }
+
+    pub(super) fn prog_page(&self) -> Option<ProgPage> {
+        let greeting = self.phase == RunPhase::Opening && self.phase_tick < FIRST_SELECTION;
+        let elapsed = if greeting {
+            self.phase_tick.checked_sub(OPENING_BANNER_TICKS)?
+        } else {
+            self.selection_tick()?.checked_sub(TURN_PAGE_START)?
+        };
+        (2..CALLOUT_TICKS - 3)
             .contains(&elapsed)
-            .then_some(ProgPage { elapsed, duration })
+            .then_some(ProgPage { elapsed, greeting })
     }
 
     pub(super) fn prog_line(&self, page: ProgPage, turn: u32) -> String {
-        if page.duration == START_CALLOUT_TICKS {
+        if page.greeting {
             return match (self.lang, self.region) {
                 (Lang::ZhHans, _) => "战斗开始！",
                 (Lang::Native, Region::Japan) => "バトルスタート!",
@@ -391,6 +647,7 @@ impl GpSession {
                 beats.push(ReportBeat::NaviDamage {
                     side,
                     navi_id: slots[0],
+                    max_hp: self.catalog.get(slots[0]).map_or(500, |c| c.hp),
                     before_hp,
                     after_hp,
                 });
@@ -453,7 +710,342 @@ impl GpSession {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{Frame, PixelFont, render_scene};
     use std::{env, fs};
+
+    fn battle(rom: &[u8], chip: u8, stage: u8) -> GpSession {
+        let catalog = Catalog::read(rom).unwrap();
+        let decks = [200, 239].map(|navi| {
+            (0..=9).fold(Deck::default(), |deck, slot| {
+                deck.replacing(&catalog, slot, if slot == 0 { navi } else { chip })
+                    .unwrap()
+            })
+        });
+        GpSession::new(catalog, decks, 0x3f52, stage, 0, true, Lang::Native).unwrap()
+    }
+
+    fn next_prompt(s: &mut GpSession) {
+        for _ in 0..500 {
+            s.tick();
+            if s.waiting_for_confirm() {
+                return;
+            }
+        }
+        panic!("no prompt at step {}", s.step_index());
+    }
+
+    #[test]
+    fn damage_page_waits_for_the_last_hp_segment() {
+        for (after_hp, start) in [(470, 27), (440, 30), (420, 33), (380, 39), (0, 93)] {
+            let beat = ReportBeat::NaviDamage {
+                side: Side::Left,
+                navi_id: 200,
+                max_hp: 500,
+                before_hp: 500,
+                after_hp,
+            };
+            assert_eq!(beat.text_start(0), start);
+        }
+    }
+
+    #[test]
+    fn printer_counts_space_break_and_packed_japanese_version_but_not_color() {
+        let mut text = Readout::default();
+        let line = "\x03A V3\x02\nB";
+        for t in 0..=26 {
+            text.advance(line, false, true);
+            let shown = if text.filled {
+                visible_chars(line)
+            } else {
+                text.visible
+            };
+            assert_eq!(shown, [1, 2, 4, 4, 5, 5][t / 5]);
+            assert_eq!(text.prompt_ticks > 0, t == 26);
+        }
+    }
+
+    #[test]
+    #[ignore = "local GP ROM"]
+    fn iceman_pages_follow_rom_frames_and_input() {
+        for path in std::iter::once(env::var_os("SAITO_EXEGP_ROM").unwrap())
+            .chain(env::var_os("SAITO_EXEGP_US_ROM"))
+        {
+            let rom = fs::read(path).unwrap();
+            let mut assets = GpAssets::read(&rom).unwrap();
+            let catalog = Catalog::read(&rom).unwrap();
+            let deck = [0, 1, 3, 4].into_iter().fold(Deck::default(), |d, slot| {
+                d.replacing(
+                    &catalog,
+                    slot,
+                    match slot {
+                        0 => 208,
+                        1 => 154,
+                        _ => 19,
+                    },
+                )
+                .unwrap()
+            });
+            let actor = |lang| {
+                let mut s =
+                    GpSession::new(catalog.clone(), [deck; 2], 0x3f52, 0, 0, true, lang).unwrap();
+                s.advance_next_step();
+                assert!(s.actor_page.is_some());
+                s
+            };
+            for lang in [Lang::Native, Lang::ZhHans] {
+                let mut s = actor(lang);
+                // First actor, chip use, placement, other side, same-side
+                // placement followed by another action on the same card.
+                let mut pages = Vec::new();
+                for _ in 0..900 {
+                    if let Some(p) = s.page() {
+                        let sc = s.scene(&mut assets);
+                        if p.tick == 0 {
+                            pages.push((p.first, sc.message.clone(), 0));
+                        }
+                        let (start, message, age) = pages.last_mut().unwrap();
+                        assert_eq!(sc.message, *message);
+                        let lines = (*age + 1_u32).saturating_sub(*start) as usize;
+                        let expected: usize = message.lines().take(lines).map(visible_chars).sum();
+                        assert_eq!(sc.text_reveal, Some(expected), "{message:?} at +{age}");
+                        let prompt = *start + message.lines().count() as u32;
+                        assert_eq!(sc.show_prompt_arrow, (prompt..prompt + 10).contains(age));
+                        *age += 1;
+                        if pages.len() == 8 {
+                            break;
+                        }
+                    }
+                    s.tick();
+                }
+                assert_eq!(
+                    pages.iter().map(|p| p.0).collect::<Vec<_>>(),
+                    [11, 14, 14, 21, 14, 14, 5, 14]
+                );
+            }
+
+            let us = catalog.region() == Region::Us;
+            for press in [None, Some(16), Some(24)] {
+                let mut s = actor(Lang::Native);
+                s.set_auto_confirm(false);
+                let prompt = press.map_or(if us { 92 } else { 72 }, |t| t + 2);
+                for t in 0..=prompt + 10 {
+                    let sc = s.scene(&mut assets);
+                    let total = visible_chars(&sc.message);
+                    let mut n = (t as usize + 5).saturating_sub(11) / 5;
+                    if us && n > 8 {
+                        n -= 1;
+                    }
+                    if press.is_some_and(|a| t > a) {
+                        n = total;
+                    }
+                    assert_eq!(sc.text_reveal, Some(n.min(total)), "{press:?} at +{t}");
+                    assert_eq!(sc.show_prompt_arrow, t >= prompt);
+                    assert_eq!(s.waiting_for_confirm(), t >= prompt);
+                    if press == Some(t) {
+                        s.confirm();
+                    }
+                    s.tick();
+                }
+                s.confirm();
+                for _ in 0..40 {
+                    if s.actor_page.is_none() && s.card_tick == 24 {
+                        break;
+                    }
+                    s.tick();
+                }
+                assert_eq!(s.scene(&mut assets).text_reveal, Some(3));
+                s.confirm();
+                s.tick();
+                let sc = s.scene(&mut assets);
+                assert!(sc.message.contains('\n'));
+                assert_eq!(sc.text_reveal, Some(visible_chars(&sc.message)));
+                assert!(!sc.in_action && !sc.show_prompt_arrow);
+            }
+
+            let mut s = actor(Lang::Native);
+            s.set_auto_confirm(false);
+            for _ in 0..18 {
+                s.tick();
+            }
+            assert_eq!(s.scene(&mut assets).text_reveal, Some(2));
+            s.set_auto_confirm(true);
+            s.tick();
+            let sc = s.scene(&mut assets);
+            assert_eq!(
+                sc.text_reveal,
+                Some(visible_chars(sc.message.lines().next().unwrap()))
+            );
+            if us {
+                s.tick();
+            }
+            s.tick();
+            s.set_auto_confirm(false);
+            for _ in 0..100 {
+                s.tick();
+            }
+            assert!(s.waiting_for_confirm());
+            assert_eq!(
+                s.scene(&mut assets).text_reveal,
+                Some(visible_chars(&sc.message))
+            );
+        }
+    }
+
+    #[test]
+    #[ignore = "local GP ROM"]
+    fn auto_confirm_follows_the_switch_even_during_an_attack() {
+        let rom = fs::read(env::var_os("SAITO_EXEGP_ROM").unwrap()).unwrap();
+        let mut assets = GpAssets::read(&rom).unwrap();
+        let mut font = PixelFont::new();
+        let mut frame = Frame::new();
+        let mut arrows = |s: &GpSession, red: bool| {
+            let scene = s.scene(&mut assets);
+            render_scene(&mut assets, &mut font, &scene, &mut frame);
+            let mut colored = 0;
+            for y in 153..159 {
+                for x in 110..130 {
+                    let i = 4 * (y * 240 + x);
+                    let (r, g) = (frame.rgba[i], frame.rgba[i + 1]);
+                    if r.abs_diff(g) > 40 {
+                        assert_eq!(r > g, red);
+                        colored += 1;
+                    }
+                }
+            }
+            assert!(colored > 10);
+            scene.in_action
+        };
+        let mut s = battle(&rom, 1, 0);
+        assert!(s.auto_confirm());
+        assert!(!arrows(&s, true));
+        for _ in 0..800 {
+            s.tick();
+            if s.step_index() == 1 && !s.announcing() {
+                break;
+            }
+        }
+        assert!(arrows(&s, true));
+        s.set_auto_confirm(false);
+        assert!(arrows(&s, false));
+        s.confirm(); // Cannot pre-confirm the damage report during the attack.
+        next_prompt(&mut s);
+        assert!(matches!(
+            s.active_report_beat(),
+            Some((ReportBeat::NaviDamage { .. }, _))
+        ));
+        let before = s.battle().state();
+        s.take_cues();
+        for _ in 0..180 {
+            s.tick();
+        }
+        assert_eq!(before, s.battle().state());
+        assert!(s.take_cues().is_empty());
+        arrows(&s, false);
+        s.set_auto_confirm(true);
+        arrows(&s, true);
+        for _ in 0..7 {
+            s.tick();
+            assert_eq!(s.step_index(), 1);
+            assert!(!s.scene(&mut assets).show_prompt_arrow);
+        }
+        s.tick();
+        assert_eq!(s.step_index(), 2);
+        assert!(s.recorded_inputs().is_empty());
+    }
+
+    #[test]
+    #[ignore = "local GP ROM"]
+    fn manual_confirm_completes_text_then_accepts_one_page_or_route() {
+        for path in std::iter::once(env::var_os("SAITO_EXEGP_ROM").unwrap())
+            .chain(env::var_os("SAITO_EXEGP_US_ROM"))
+        {
+            let rom = fs::read(path).unwrap();
+            let mut assets = GpAssets::read(&rom).unwrap();
+            let mut s = battle(&rom, 1, 0);
+            s.set_auto_confirm(false);
+            for _ in 0..OPENING_BANNER_TICKS + 11 {
+                s.tick();
+            }
+            assert_eq!(s.scene(&mut assets).text_reveal, Some(1));
+            s.confirm();
+            s.tick();
+            assert_eq!(
+                s.scene(&mut assets).text_reveal,
+                Some(visible_chars(&s.scene(&mut assets).message))
+            );
+            assert!(!s.waiting_for_confirm());
+            s.tick();
+            assert!(s.waiting_for_confirm());
+            assert!(s.scene(&mut assets).show_prompt_arrow);
+            s.confirm();
+            next_prompt(&mut s);
+            let deck = s.scene(&mut assets).deck_selection.unwrap();
+            assert_eq!((deck.lit_steps, deck.slide_x), (3, 0));
+            s.confirm();
+            for id in [0, 200, 1, 239] {
+                next_prompt(&mut s);
+                let sc = s.scene(&mut assets);
+                assert!(sc.show_prompt_arrow);
+                match sc.portrait {
+                    Portrait::MrProg => assert_eq!(id, 0),
+                    Portrait::Card { chip_id, .. } => assert_eq!(chip_id, id),
+                    _ => panic!("unexpected page"),
+                }
+                if id == 1 {
+                    s.set_lang(Lang::ZhHans);
+                    assert!(s.waiting_for_confirm());
+                }
+                s.confirm();
+            }
+            assert_eq!(s.step_index(), 1);
+            s.seek_to_step(0).unwrap();
+            assert!(!s.auto_confirm());
+            next_prompt(&mut s);
+            assert_eq!(s.scene(&mut assets).message, "战斗开始！");
+        }
+    }
+
+    #[test]
+    #[ignore = "local GP ROM"]
+    fn manual_battles_end_with_the_same_result_and_audio_as_auto() {
+        let rom = fs::read(env::var_os("SAITO_EXEGP_ROM").unwrap()).unwrap();
+        let mut assets = GpAssets::read(&rom).unwrap();
+        for (chip, stage) in [(1, 0), (145, 0), (23, 6)] {
+            let mut auto = battle(&rom, chip, stage);
+            let mut manual = battle(&rom, chip, stage);
+            manual.set_auto_confirm(false);
+            let mut routes = 0;
+            let mut run = |s: &mut GpSession| {
+                let mut cues = Vec::new();
+                for _ in 0..120_000 {
+                    if s.waiting_for_confirm() {
+                        let sc = s.scene(&mut assets);
+                        if sc.deck_selection.is_some() {
+                            routes += 1;
+                        } else {
+                            assert!(sc.show_prompt_arrow && !sc.message.is_empty());
+                        }
+                        s.tick();
+                        assert!(s.waiting_for_confirm());
+                        s.confirm();
+                    }
+                    s.tick();
+                    let step = s.step_index();
+                    cues.extend(s.take_cues().into_iter().map(|cue| (step, cue)));
+                    if s.outro_done() {
+                        return cues;
+                    }
+                }
+                panic!("stalled at step {}", s.step_index());
+            };
+            assert_eq!(run(&mut auto), run(&mut manual));
+            assert_eq!(auto.step_index(), manual.step_index());
+            assert_eq!(auto.finished(), manual.finished());
+            assert_eq!(auto.battle().state(), manual.battle().state());
+            assert_eq!(manual.battle().state().turn, routes);
+            assert!(manual.recorded_inputs().is_empty());
+        }
+    }
 
     #[test]
     #[ignore = "local GP ROM"]

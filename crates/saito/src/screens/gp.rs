@@ -713,6 +713,7 @@ mod inner {
             let view = ui.global::<GpView>();
             view.set_part(GpPart::Battle);
             view.set_paused(b.paused);
+            view.set_auto_confirm(b.session.auto_confirm());
             view.set_battle_menu(b.menu);
             view.set_result_shown(b.result_shown);
             view.set_pvp(b.pvp);
@@ -1172,6 +1173,14 @@ mod inner {
                 "gp.act.p2l" => {
                     self.press_slot(shell, Side::Right, Socket::L);
                 }
+                "gp.act.auto" => self.step(shell, "gp.menu.auto", 0, 1),
+                "gp.act.confirm" => {
+                    if let Some(b) = &mut self.battle
+                        && !b.paused && !b.menu && !b.result_shown
+                    {
+                        b.session.confirm();
+                    }
+                }
                 "gp.act.speed" => {
                     if let Some(b) = &mut self.battle {
                         b.speed_fast = !b.speed_fast;
@@ -1262,6 +1271,13 @@ mod inner {
                 "gp.sort" => {
                     self.sort_mode = (self.sort_mode as i32 + by).rem_euclid(4) as usize;
                     self.sync_editor(shell);
+                }
+                "gp.menu.auto" => {
+                    if let Some(b) = &mut self.battle && !b.result_shown {
+                        b.session.set_auto_confirm(!b.session.auto_confirm());
+                        b.surface.stale = true;
+                    }
+                    self.sync_battle_ui(shell);
                 }
                 "gp.menu.speed" => {
                     if let Some(b) = &mut self.battle {
@@ -1465,6 +1481,12 @@ mod inner {
             let start_bound = shell.bindings.keys[button_index(keys::START)];
             let code = key.code;
 
+            if let Some(bit @ (keys::A | keys::B)) = shell.bindings.of_key(code) {
+                if !key.repeat {
+                    self.activate(shell, if bit == keys::B { "gp.act.auto" } else { "gp.act.confirm" }, 0);
+                }
+                return true;
+            }
             if code == KeyCode::KeyR || r_bound == KeyBind::Key(code) {
                 self.press_slot(shell, Side::Left, Socket::R);
                 return true;
@@ -1509,6 +1531,14 @@ mod inner {
                 return false;
             }
             match button {
+                _ if button == shell.bindings.pad_button(keys::B) => {
+                    self.activate(shell, "gp.act.auto", 0);
+                    true
+                }
+                _ if button == shell.bindings.pad_button(keys::A) => {
+                    self.activate(shell, "gp.act.confirm", 0);
+                    true
+                }
                 saito_gamepad::Button::RightShoulder => {
                     self.press_slot(shell, Side::Left, Socket::R);
                     true

@@ -3,7 +3,7 @@
 
 use crate::assets::{BannerKind, GpAssets, RomVfxTables};
 use crate::render::{
-    BannerOverlay, CardFx, CutInOverlay, DamagePopup, DeckSelectionView, DefenseVisual,
+    card_hp_ticks, BannerOverlay, CardFx, CutInOverlay, DamagePopup, DeckSelectionView, DefenseVisual,
     FighterView, HpTone, PipState, PopupKind, Portrait, RenderScene, RomDefenseSlot,
     RomDefenseState, RomVfxEffect, SpeedlineBg, StageVfx, StageVfxKind, SummonKind,
 };
@@ -70,21 +70,28 @@ pub enum AudioCue {
 
 const OPENING_BANNER_TICKS: u32 = 66;
 const DECK_SELECT_TICKS: u32 = 82;
+const DECK_CONFIRM_TICK: u32 = 58;
+const DECK_CLOSE_TICK: u32 = DECK_SELECT_TICKS - 10;
 // The deck closes into state 0 for one frame before state 5 starts.
 const TURN_BANNER_START: u32 = DECK_SELECT_TICKS + 1;
 const TURN_BANNER_TICKS: u32 = 66;
 const TURN_PAGE_START: u32 = TURN_BANNER_START + TURN_BANNER_TICKS;
-// A89J battle scene 14, with A advancing the text and then dismissing the page.
-// Keep this inside selection so the replay's logical step indices stay unchanged.
-const START_CALLOUT_TICKS: u32 = 79;
-const FIRST_SELECTION: u32 = OPENING_BANNER_TICKS + START_CALLOUT_TICKS;
-const TURN_CALLOUT_TICKS: u32 = 65;
+// One-line automatic pages, including the transition back to the dispatcher.
+// The page clock pauses on the final prompt frame for extra lines or manual input.
+const CALLOUT_TICKS: u32 = 35;
+const FIRST_SELECTION: u32 = OPENING_BANNER_TICKS + CALLOUT_TICKS;
 const FIRST_TURN_PAGE: u32 = FIRST_SELECTION + TURN_PAGE_START;
 // A89J's first turn page starts at phase 28 on the 32-frame prompt clock.
 pub(crate) const PROMPT_OFFSET: u64 = (28 + 32 - FIRST_TURN_PAGE % 32) as u64;
-const ACTOR_TICKS: u32 = 50;
-const LAUNCH_HOLD: u32 = 12;
-const SELECTION_STEP_TICKS: u32 = TURN_PAGE_START + TURN_CALLOUT_TICKS;
+// State 12 first text frame, followed by a ten-frame prompt and seven
+// transition frames. Further lines extend the prompt deadline in hold_page.
+const SAME_CARD: u32 = 5;
+const OPEN_CARD: u32 = 11;
+const SWAP_CARD: u32 = 14;
+const SWAP_SIDE: u32 = 21;
+const CARD_CLOSE_TICKS: u32 = 7;
+const CARD_TAIL: u32 = 1 + dialogue::AUTO_PROMPT_TICKS as u32 + CARD_CLOSE_TICKS;
+const SELECTION_STEP_TICKS: u32 = TURN_PAGE_START + CALLOUT_TICKS;
 const OPENING_TICKS: u32 = FIRST_SELECTION + SELECTION_STEP_TICKS;
 const STEP_TICKS: u32 = 90;
 const SLOT_IN_CUTIN_TICKS: u32 = 56;
@@ -101,9 +108,10 @@ const MULTI_HIT_STRIDE: u32 = 7;
 const SHAKE_TICKS: u32 = 10;
 
 // Authentic GBA post-hit card-by-card damage & 24-tick Chip HP bar drain timings (`00:20..00:25`, `00:48..00:53`).
-const NAVI_DMG_BEAT_TICKS: u32 = 62;
-const NAVI_DRAIN_START: u32 = 4;
-const NAVI_DRAIN_END: u32 = 16;
+// After the card changes sides, one HP segment disappears every three
+// frames. The first line replaces the next segment update (A89J/A89E).
+const NAVI_DRAIN_START: u32 = SWAP_SIDE;
+const HP_SEGMENT_TICKS: u32 = 3;
 const DECK_SPLASH_BEAT_TICKS: u32 = 56;
 const CHIP_DMG_BEAT_TICKS: u32 = 82;
 const CHIP_DRAIN_START: u32 = 6;
@@ -119,6 +127,7 @@ enum ReportBeat {
     NaviDamage {
         side: Side,
         navi_id: u8,
+        max_hp: u16,
         before_hp: u16,
         after_hp: u16,
     },
@@ -152,10 +161,31 @@ enum ReportBeat {
 }
 
 impl ReportBeat {
+    fn text_start(self, local: u32) -> u32 {
+        match self {
+            ReportBeat::NaviDamage { before_hp, after_hp, max_hp, .. } => {
+                let lost = card_hp_ticks(before_hp, max_hp) - card_hp_ticks(after_hp, max_hp);
+                NAVI_DRAIN_START + lost * HP_SEGMENT_TICKS
+            }
+            ReportBeat::Reply(dialogue::Reply::NoDamage(..)) => SAME_CARD,
+            ReportBeat::Reply(dialogue::Reply::Guarded(..) | dialogue::Reply::Evaded(..)) => SWAP_SIDE,
+            ReportBeat::Reply(_) => SWAP_CARD,
+            ReportBeat::DeckSplashIntro { .. } => 4,
+            ReportBeat::ChipDamage { .. } => CHIP_DRAIN_END,
+            ReportBeat::ChipDeleted { .. } => 4,
+            ReportBeat::GuardBroken { .. } => {
+                if local < GUARD_STATIC_TICK {
+                    2
+                } else {
+                    GUARD_STATIC_TICK + 2
+                }
+            }
+        }
+    }
+
     fn duration(self) -> u32 {
         match self {
-            Self::Reply(_) => 54,
-            Self::NaviDamage { .. } => NAVI_DMG_BEAT_TICKS,
+            Self::Reply(_) | Self::NaviDamage { .. } => self.text_start(0) + CARD_TAIL,
             Self::DeckSplashIntro { .. } => DECK_SPLASH_BEAT_TICKS,
             Self::ChipDamage { .. } => CHIP_DMG_BEAT_TICKS,
             Self::ChipDeleted { .. } => CHIP_DEL_BEAT_TICKS,
@@ -227,8 +257,12 @@ pub struct GpSession {
     tick: u64,
     phase: RunPhase,
     phase_tick: u32,
+    auto_confirm: bool,
+    dismiss_page: bool,
+    readout: dialogue::Readout,
     /// Card dialogue runs ahead of the combat animation, including its sound cues.
-    actor_ticks_left: u32,
+    actor_page: Option<dialogue::Page>,
+    last_card: Option<(Side, u8)>,
     card_tick: u32,
     announcement_ticks: u32,
     current_event: Option<Event>,
@@ -345,7 +379,11 @@ impl GpSession {
             tick: 0,
             phase: RunPhase::Opening,
             phase_tick: 0,
-            actor_ticks_left: 0,
+            auto_confirm: true,
+            dismiss_page: false,
+            readout: dialogue::Readout::default(),
+            actor_page: None,
+            last_card: None,
             card_tick: 0,
             announcement_ticks: 0,
             current_event: None,
@@ -432,7 +470,10 @@ impl GpSession {
         self.tick = 0;
         self.phase = RunPhase::Opening;
         self.phase_tick = 0;
-        self.actor_ticks_left = 0;
+        self.dismiss_page = false;
+        self.readout = dialogue::Readout::default();
+        self.actor_page = None;
+        self.last_card = None;
         self.card_tick = 0;
         self.announcement_ticks = 0;
         self.current_event = None;
@@ -492,7 +533,7 @@ impl GpSession {
                         last_strike.min(self.step_duration.saturating_sub(1))
                     }
                 };
-                self.actor_ticks_left = 0;
+                self.actor_page = None;
                 self.card_tick = self.announcement_ticks + self.phase_tick;
                 self.warp_sfx_fired = true;
                 self.launch_sfx_fired = true;
@@ -543,22 +584,7 @@ impl GpSession {
     }
 
     pub fn set_lang(&mut self, lang: Lang) {
-        if self.lang == lang {
-            return;
-        }
         self.lang = lang;
-        if self.phase == RunPhase::PlayingStep
-            && self.phase_tick < self.contact_tick
-            && let Some(ev) = self.current_event
-            && is_action_card(ev.action)
-        {
-            // Re-time a line still being typed, but never restart an action in progress.
-            let started = !self.announcing();
-            self.announcement_ticks = self.launch_line_ticks(&ev);
-            if started {
-                self.card_tick = self.announcement_ticks + self.phase_tick;
-            }
-        }
     }
 
     pub fn pvp(&self) -> bool {
@@ -628,6 +654,9 @@ impl GpSession {
             self.shake_remaining -= 1;
         }
         match self.phase {
+            // Keep the HUD, idle sprites and audio clock running while the
+            // current page waits, without repeating the page's sound cues.
+            _ if self.hold_page() => {}
             RunPhase::Opening => {
                 self.phase_tick += 1;
                 if (FIRST_SELECTION..FIRST_SELECTION + DECK_SELECT_TICKS).contains(&self.phase_tick)
@@ -639,8 +668,8 @@ impl GpSession {
                     self.advance_next_step();
                 }
             }
-            RunPhase::PlayingStep if self.actor_ticks_left > 0 => {
-                self.actor_ticks_left -= 1;
+            RunPhase::PlayingStep if self.actor_page.is_some() => {
+                self.actor_page = self.actor_page.and_then(dialogue::Page::next_card_frame);
             }
             RunPhase::PlayingStep if self.announcing() => {
                 self.card_tick += 1;
@@ -762,6 +791,8 @@ impl GpSession {
                 self.phase_tick = self.phase_tick.saturating_add(1);
             }
         }
+        self.dismiss_page = false;
+        self.update_readout();
 
         // Track continuous dialogue box visibility for authentic slide-up when opening.
         if self.uses_dialog_box() {
@@ -928,7 +959,7 @@ impl GpSession {
             Err(stop) => {
                 self.step_index = self.step_index.saturating_add(1);
                 self.phase = RunPhase::Finished(stop);
-                self.actor_ticks_left = 0;
+                self.actor_page = None;
                 self.announcement_ticks = 0;
                 self.phase_tick = 0;
                 self.report_beats.clear();
@@ -1002,34 +1033,26 @@ impl GpSession {
         self.phase_tick = 0;
         self.card_tick = 0;
         // A slot-6 defense activates on its own, without a new Navi turn.
-        self.actor_ticks_left = if dialogue::acting_navi(ev.action).is_some() {
-            ACTOR_TICKS
-        } else {
-            0
-        };
+        self.actor_page = dialogue::acting_navi(ev.action).map(|side| {
+            let first = match self.last_card {
+                None => OPEN_CARD,
+                Some((previous, _)) if previous != side => SWAP_SIDE,
+                Some((_, id)) if id == self.decks[side as usize].slots()[0] => SAME_CARD,
+                _ => SWAP_CARD,
+            };
+            dialogue::Page::card(0, first)
+        });
         // A89J scene 12 (dialogue) precedes scene 6 (0x0800E270), which dispatches
-        // both actors together. Auto-advance after the localized launch line.
-        self.announcement_ticks = if is_action_card(ev.action) {
-            self.launch_line_ticks(&ev)
-        } else {
-            0
+        // both actors together. The Navi's own attack keeps its card in place.
+        self.announcement_ticks = match ev.action {
+            Action::Navi { .. } => SAME_CARD + CARD_TAIL,
+            action if is_action_card(action) => SWAP_CARD + CARD_TAIL,
+            _ => 0,
         };
     }
 
     fn announcing(&self) -> bool {
-        self.actor_ticks_left > 0 || self.card_tick < self.announcement_ticks
-    }
-
-    fn launch_line_ticks(&self, ev: &Event) -> u32 {
-        let (_, line) = self.format_dialog(true, &ev.before);
-        CARD_SETTLE_TICKS + visible_chars(&line) as u32 * self.ticks_per_char() + LAUNCH_HOLD
-    }
-
-    fn ticks_per_char(&self) -> u32 {
-        match (self.lang, self.region) {
-            (Lang::Native, Region::Us) => 1,
-            _ => 2,
-        }
+        self.actor_page.is_some() || self.card_tick < self.announcement_ticks
     }
 
     fn aura_dismiss_tick(&self) -> u32 {
@@ -1277,6 +1300,7 @@ impl GpSession {
                 beats.push(ReportBeat::NaviDamage {
                     side,
                     navi_id: decks[i][0],
+                    max_hp: self.catalog.get(decks[i][0]).map_or(500, |c| c.hp),
                     before_hp,
                     after_hp,
                 });
@@ -1650,14 +1674,8 @@ impl GpSession {
         let deck_selection = self.active_deck_selection(&shown);
         let cut_in = self.active_cut_in(ids);
         let prog_page = self.prog_page();
-        let actor_tick = (self.actor_ticks_left != 0).then(|| ACTOR_TICKS - self.actor_ticks_left);
-        let (portrait, message) = if let Some(page) = prog_page {
-            (Portrait::MrProg, self.prog_line(page, shown.turn))
-        } else if actor_tick.is_some() {
-            self.actor_line()
-        } else {
-            self.format_dialog(pending, &shown)
-        };
+        let actor_tick = self.actor_page.map(|p| p.tick);
+        let (portrait, message) = self.current_dialog();
         let banner = self.active_banner();
 
         let dialog_slide_y = if let Some(page) = prog_page {
@@ -1677,85 +1695,7 @@ impl GpSession {
             ((DIALOG_SLIDE_TICKS - self.dialog_open_ticks) as i32) * 8
         };
 
-        let text_reveal = if let Some(page) = prog_page {
-            page.reveal()
-        } else if let Some(t) = actor_tick {
-            // The first state 12 prints at +11, +16 and accelerates at +17.
-            Some(match t {
-                0..=10 => 0,
-                11..=15 => 1,
-                16 => 2,
-                _ => visible_chars(&message),
-            })
-        } else if self.settled_seek || matches!(portrait, Portrait::None) {
-            None
-        } else if let Some((beat, local)) = self.active_report_beat() {
-            let text_start = match beat {
-                ReportBeat::NaviDamage { .. } => NAVI_DRAIN_END,
-                ReportBeat::Reply(_) | ReportBeat::DeckSplashIntro { .. } => 4,
-                ReportBeat::ChipDamage { .. } => CHIP_DRAIN_END,
-                ReportBeat::ChipDeleted { .. } => 4,
-                ReportBeat::GuardBroken { .. } => {
-                    if local < GUARD_STATIC_TICK {
-                        2
-                    } else {
-                        GUARD_STATIC_TICK + 2
-                    }
-                }
-            };
-            if local < text_start {
-                Some(0)
-            } else {
-                // Snappy 1 char/frame GBA report readout so multi-chip messages complete cleanly with hold time.
-                Some((local - text_start) as usize + 1)
-            }
-        } else {
-            match self.phase {
-                RunPhase::Opening => None,
-                RunPhase::PlayingStep => {
-                    let card_tick = if matches!(
-                        action,
-                        Some(Action::SlotIn {
-                            outcome: SlotOutcome::Insert,
-                            ..
-                        })
-                    ) {
-                        self.card_tick.saturating_sub(SLOT_IN_CUTIN_TICKS)
-                    } else {
-                        self.card_tick
-                    };
-                    if card_tick < CARD_SETTLE_TICKS {
-                        Some(0)
-                    } else {
-                        let elapsed = card_tick - CARD_SETTLE_TICKS;
-                        let chars = match self.ticks_per_char() {
-                            1 => elapsed,
-                            rate => elapsed / rate + 1,
-                        };
-                        Some(chars as usize)
-                    }
-                }
-                RunPhase::Finished(Stop::KnockedOut(_)) => {
-                    if self.phase_tick < 12 {
-                        Some(0)
-                    } else {
-                        Some(((self.phase_tick - 12) as usize) / 2 + 1)
-                    }
-                }
-                RunPhase::Finished(Stop::Decided(d)) => {
-                    let elapsed = if self.phase_tick >= result_tick(d.reason) {
-                        self.phase_tick - result_tick(d.reason)
-                    } else {
-                        self.phase_tick.saturating_sub(70) % JUDGE_PAGE_TICKS
-                    };
-                    Some(elapsed.saturating_sub(CARD_SETTLE_TICKS) as usize)
-                }
-                RunPhase::Finished(_) => None,
-            }
-        };
-
-        let text_done =
-            !message.is_empty() && text_reveal.is_none_or(|n| n >= visible_chars(&message));
+        let text_reveal = self.text_reveal(&message);
 
         let in_action = self.phase == RunPhase::PlayingStep
             && !announcing
@@ -1795,32 +1735,14 @@ impl GpSession {
             deck_selection,
             cut_in,
             native_text: self.lang == Lang::Native,
-            prog_speaking: prog_page.map_or_else(
-                || {
-                    portrait == Portrait::MrProg
-                        && !text_done
-                        && dialog_slide_y == 0
-                        && (self.phase_tick / 5).is_multiple_of(2)
-                },
-                |page| page.speaking(),
-            ),
+            prog_speaking: portrait == Portrait::MrProg && self.prog_speaking(),
             portrait,
+            show_prompt_arrow: self.prompt_visible() && !message.is_empty(),
             message,
             dialog_slide_y,
             text_reveal,
-            show_prompt_arrow: if let Some(page) = prog_page {
-                page.prompt()
-            } else if let Some(t) = actor_tick {
-                (18..49).contains(&t)
-            } else {
-                text_done
-                    && dialog_slide_y == 0
-                    && (matches!(self.phase, RunPhase::Finished(_))
-                        || announcing
-                        || self.active_report_beat().is_some()
-                        || matches!(action, Some(Action::SlotIn { .. } | Action::Field)))
-            },
             banner,
+            auto_confirm: self.auto_confirm,
             in_action,
         }
     }
@@ -1853,8 +1775,8 @@ impl GpSession {
         let slide_x = if local_t < 10 {
             let u = (10 - local_t) as i32;
             (120 * u * u) / (10 * 10)
-        } else if local_t >= DECK_SELECT_TICKS - 10 {
-            let u = (local_t - (DECK_SELECT_TICKS - 10)).min(10) as i32;
+        } else if local_t >= DECK_CLOSE_TICK {
+            let u = (local_t - DECK_CLOSE_TICK).min(10) as i32;
             (120 * u * u) / (10 * 10)
         } else {
             0
@@ -1865,7 +1787,7 @@ impl GpSession {
             (1, Some(0))
         } else if local_t < 42 {
             (2, Some(1))
-        } else if local_t < 58 {
+        } else if local_t < DECK_CONFIRM_TICK {
             (3, Some(2))
         } else {
             (3, None)
@@ -4596,14 +4518,23 @@ impl GpSession {
             ReportBeat::NaviDamage {
                 side,
                 navi_id,
+                max_hp,
                 before_hp,
                 after_hp,
             } => {
-                let max_hp = self.catalog.get(navi_id).map_or(500, |c| c.hp);
-                let hp = interpolate_hp(before_hp, after_hp, local, NAVI_DRAIN_START, NAVI_DRAIN_END);
+                let text_start = beat.text_start(local);
+                let hp = if local < NAVI_DRAIN_START {
+                    before_hp
+                } else if local >= text_start {
+                    after_hp
+                } else {
+                    let lost = 1 + (local - NAVI_DRAIN_START) / HP_SEGMENT_TICKS;
+                    let lit = card_hp_ticks(before_hp, max_hp) - lost;
+                    (lit * u32::from(max_hp)).div_ceil(24) as u16
+                };
                 let fx = if local < NAVI_DRAIN_START {
                     CardFx::Dim(80 + (local * 44).min(175) as u8)
-                } else if local < NAVI_DRAIN_END {
+                } else if local < text_start {
                     if ((local - NAVI_DRAIN_START) / 4).is_multiple_of(2) {
                         CardFx::RedFlash
                     } else {
@@ -4613,7 +4544,7 @@ impl GpSession {
                     CardFx::Normal
                 };
                 let dmg = before_hp.saturating_sub(after_hp);
-                let msg = if local < NAVI_DRAIN_END {
+                let msg = if local < text_start {
                     String::new()
                 } else {
                     let nname = self.colored_name(side, navi_id);
@@ -4994,7 +4925,7 @@ fn step_duration_for(action: Action) -> u32 {
 fn emit_deck_select_sfx(local_t: u32, cues: &mut Vec<AudioCue>) {
     if matches!(local_t, 14 | 28 | 42) {
         cues.push(AudioCue::Sfx(SFX_DECK_TICK));
-    } else if local_t == 58 {
+    } else if local_t == DECK_CONFIRM_TICK {
         cues.push(AudioCue::Sfx(SFX_DECK_CONFIRM));
     }
 }
@@ -7182,7 +7113,7 @@ mod tests {
                 session.set_lang(Lang::Native);
                 session.start_event(event(action));
                 let mut spawned = false;
-                for t in 0..ACTOR_TICKS + 80 {
+                for t in 0..SWAP_SIDE + CARD_TAIL + 80 {
                     if t == 9 && matches!(action, Action::SlotAttack { .. }) {
                         session.set_lang(Lang::ZhHans);
                     }
@@ -7218,7 +7149,7 @@ mod tests {
             unguarded.after = unguarded.before;
             session.start_event(unguarded);
             let mut warps = 0;
-            for _ in 0..ACTOR_TICKS + 70 {
+            for _ in 0..SWAP_SIDE + CARD_TAIL + 70 {
                 session.tick();
                 if session.take_cues().contains(&AudioCue::Sfx(SFX_WARP)) {
                     let sc = session.scene(&mut assets);

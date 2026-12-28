@@ -337,7 +337,7 @@ mod tests {
         let mut saw_logout_banner = false;
         let mut saw_win_banner = false;
         let mut saw_static_card = false;
-        let mut saw_typewriter = false;
+        let mut saw_first_line = false;
 
         for _ in 0..4000 {
             session.tick();
@@ -353,8 +353,10 @@ mod tests {
                     saw_static_card = true;
                 }
             }
-            if sc.text_reveal.is_some_and(|n| n > 0 && n < 5) {
-                saw_typewriter = true;
+            if let Some((first, _)) = sc.message.split_once('\n')
+                && sc.text_reveal == Some(first.chars().filter(|c| !c.is_control()).count())
+            {
+                saw_first_line = true;
             }
             let target_hp = session.battle().state().health.navis;
             if sc.fighters[0].hp != target_hp[0] || sc.fighters[1].hp != target_hp[1] {
@@ -374,7 +376,7 @@ mod tests {
         assert!(saw_left_card, "expected Left-side mirrored card");
         assert!(saw_right_card, "expected Right-side mirrored card");
         assert!(saw_rolling_hp, "expected smooth rolling HP transition");
-        assert!(saw_typewriter, "expected progressive typewriter reveal");
+        assert!(saw_first_line, "expected a complete first line before the next one");
         assert!(saw_static_card, "expected ROM CRT static card on KO");
         assert!(saw_logout_banner, "expected NETNAVI LOGOUT banner on KO");
         assert!(saw_win_banner, "expected WIN banner before outro_done()");
@@ -442,12 +444,12 @@ mod tests {
                 let Some(elapsed) = page_start.map(|t| sc.tick.saturating_sub(t)) else {
                     continue;
                 };
-                if !(2..62).contains(&elapsed) {
+                if !(2..32).contains(&elapsed) {
                     continue;
                 }
                 assert!(sc.banner.is_none() && sc.deck_selection.is_none() && !sc.in_action);
                 assert_eq!(sc.portrait, Portrait::MrProg);
-                assert_eq!(sc.show_prompt_arrow, (21..52).contains(&elapsed));
+                assert_eq!(sc.show_prompt_arrow, (12..22).contains(&elapsed));
                 match elapsed {
                     2 => {
                         let kind = if sc.turn == 10 {
@@ -459,14 +461,11 @@ mod tests {
                         assert_eq!(sc.dialog_slide_y, 48);
                         turns.push(sc.turn);
                     }
-                    11 => assert_eq!(sc.text_reveal, Some(1)),
-                    13 if sc.turn == 1 => {
-                        render_scene(&mut assets, &mut font, &sc, &mut frame);
-                        let rows = frame.rgba.as_chunks::<4>().0.as_chunks::<WIDTH>().0;
-                        assert_eq!(rows[128][22], assets.dialog.prog_pal[4]); // open mouth
-                    }
-                    38 => {
-                        assert_eq!((sc.dialog_slide_y, sc.text_reveal), (0, None));
+                    10 => assert_eq!(sc.text_reveal, Some(0)),
+                    11 => assert_eq!(sc.text_reveal, Some(sc.message.chars().count())),
+                    16 => {
+                        assert_eq!(sc.dialog_slide_y, 0);
+                        assert_eq!(sc.text_reveal, Some(sc.message.chars().count()));
                         if sc.turn == 1 {
                             assert_eq!(session.step_index(), 0);
                             assert_eq!(sc.message, first);
@@ -475,7 +474,7 @@ mod tests {
                             let rows = frame.rgba.as_chunks::<4>().0.as_chunks::<WIDTH>().0;
                             assert_eq!(rows[103][67], assets.dialog.box_pal[3]); // first glyph
                             assert_eq!(rows[128][22], assets.dialog.prog_pal[3]); // closed mouth
-                            assert_eq!(rows[140][225], assets.dialog.box_pal[14]); // raised arrow
+                            assert_eq!(rows[141][225], assets.dialog.box_pal[14]); // middle arrow
                             let pixels = rows[96..112].iter().flat_map(|row| &row[64..224]);
                             assert_eq!(
                                 pixels.filter(|p| **p == assets.dialog.box_pal[3]).count(),
@@ -491,7 +490,7 @@ mod tests {
                             break;
                         }
                     }
-                    56 => assert_eq!((sc.dialog_slide_y, sc.text_reveal), (16, Some(0))),
+                    26 => assert_eq!((sc.dialog_slide_y, sc.text_reveal), (16, Some(0))),
                     _ => {}
                 }
             }

@@ -51,6 +51,9 @@ msgstr "再戦"
 msgid "Speed"
 msgstr "速度"
 
+msgid "Auto-confirm"
+msgstr "自動決定"
+
 msgid "Dialogue"
 msgstr "テキスト言語"
 

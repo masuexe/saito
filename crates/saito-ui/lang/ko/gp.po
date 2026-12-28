@@ -51,6 +51,9 @@ msgstr "재대전"
 msgid "Speed"
 msgstr "속도"
 
+msgid "Auto-confirm"
+msgstr "자동 확인"
+
 msgid "Dialogue"
 msgstr "대화 언어"
 

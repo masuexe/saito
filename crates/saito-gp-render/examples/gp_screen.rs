@@ -1,10 +1,10 @@
 //! Standalone 240x160 GBA Battle Chip GP live screen demo & screenshot dumper.
 //!
-//! Run interactively:
-//!   SAITO_EXEGP_ROM=/path/to/exegp.gba cargo run --locked -p saito-gp-render --example gp-screen
+//! Run interactively (X toggles auto-confirm, Z advances a manual page):
+//!   SAITO_EXEGP_ROM=/path/to/exegp.gba cargo run --locked -p saito-gp-render --example gp_screen
 //!
 //! Dump sample comparison PNGs headlessly (no window / no audio):
-//!   SAITO_EXEGP_ROM=/path/to/exegp.gba cargo run --locked -p saito-gp-render --example gp-screen -- --dump /tmp/gp-frames
+//!   SAITO_EXEGP_ROM=/path/to/exegp.gba cargo run --locked -p saito-gp-render --example gp_screen -- --dump /tmp/gp-frames
 
 use exegp_compat::{Catalog, Deck};
 use saito_gp_battle::{Side, Socket};
@@ -460,12 +460,13 @@ slint::slint! {
         background: #000000;
         in property <image> screen;
         callback key-press(string);
+        forward-focus: fs;
 
         fs := FocusScope {
             width: 100%;
             height: 100%;
             key-pressed(ev) => {
-                root.key-press(ev.text);
+                if !ev.repeat { root.key-press(ev.text); }
                 accept
             }
             Image {
@@ -576,6 +577,11 @@ fn main() {
     ui.on_key_press(move |key| {
         let mut s = st_key.borrow_mut();
         match key.as_str() {
+            "x" | "X" => {
+                let auto = !s.session.auto_confirm();
+                s.session.set_auto_confirm(auto);
+            }
+            "z" | "Z" if !s.paused => s.session.confirm(),
             "r" | "R" => {
                 s.session.press(Side::Left, Socket::R);
             }
@@ -675,6 +681,6 @@ fn main() {
         },
     );
 
-    println!("Controls: R/L = Slot-In | Space = Pause | B = Next BG | F = Next Field | N = Next Opponent Navi | T = Zh/Native | M = Toggle Audio");
+    println!("Controls: X = Auto-confirm | Z = Confirm | R/L = Slot-In | Space = Pause | B = Next BG | F = Next Field | N = Next Opponent Navi | T = Zh/Native | M = Toggle Audio");
     ui.run().expect("run Slint window");
 }

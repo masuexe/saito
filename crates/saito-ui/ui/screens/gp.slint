@@ -95,6 +95,7 @@ export global GpView {
 
     // ---- Live 240x160 Battle ----
     in property <bool> paused;
+    in property <bool> auto-confirm;
     in property <bool> battle-menu;
     in property <bool> result-shown;
     in property <string> result-title;
@@ -1133,6 +1134,29 @@ export component GpScreen inherits Rectangle {
             width: parent.width;
             height: max(160px, parent.height - bar-h);
             ground: #08090e;
+
+            // Use the scaled game image, excluding any letterboxing. In manual
+            // mode a tap on the picture confirms the text or selected route.
+            if !GpView.battle-menu && !GpView.result-shown: Rectangle {
+                x: Shell.picture-x;
+                y: Shell.picture-y;
+                width: Shell.picture-width;
+                height: Shell.picture-height;
+                if !GpView.auto-confirm && !GpView.paused: TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { Nav.activate("gp.act.confirm", 0); }
+                }
+                // The four arrows occupy x=104..135, y=152..159. Give fingers
+                // a larger target around them, anchored to the lower edge.
+                TouchArea {
+                    width: max(44px, parent.width * 32 / 240);
+                    height: max(Theme.handheld ? 36px : 20px, parent.height * 8 / 160);
+                    x: (parent.width - self.width) / 2;
+                    y: parent.height - self.height;
+                    mouse-cursor: pointer;
+                    clicked => { Nav.activate("gp.act.auto", 0); }
+                }
+            }
         }
 
         // ---- Desktop & Landscape Phone: Single-row bottom control strip ----
@@ -1386,6 +1410,13 @@ export component GpScreen inherits Rectangle {
                         nav: "gp.menu.speed";
                         label: I18n.upper(@tr("Speed"));
                         value: GpView.speed-fast ? "2×" : "1×";
+                        value-width: Theme.phone ? 104px : 170px;
+                    }
+
+                    OptionRow {
+                        nav: "gp.menu.auto";
+                        label: I18n.upper(@tr("Auto-confirm"));
+                        value: GpView.auto-confirm ? @tr("On") : @tr("Off");
                         value-width: Theme.phone ? 104px : 170px;
                     }
 

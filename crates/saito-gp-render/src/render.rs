@@ -342,7 +342,9 @@ pub struct RenderScene {
     pub show_prompt_arrow: bool,
     /// Optional official GBA ribbon banner (`BATTLE START!`, `TURN START!`, `NETNAVI LOGOUT`, etc.).
     pub banner: Option<BannerOverlay>,
-    /// Whether an action is currently playing (turns center `>>>>` arrows red like GBA).
+    /// Red center arrows for automatic confirmation, green for manual.
+    pub auto_confirm: bool,
+    /// Whether an action is currently playing.
     pub in_action: bool,
 }
 
@@ -3001,6 +3003,14 @@ fn draw_native_text(
     }
 }
 
+/// Number of lit segments in the 24-tick bar below a battle card.
+pub(crate) fn card_hp_ticks(hp: u16, max_hp: u16) -> u32 {
+    if hp == 0 || max_hp == 0 {
+        return 0;
+    }
+    (u32::from(hp) * 24 / u32::from(max_hp)).clamp(1, 24)
+}
+
 fn draw_dialog_box(
     assets: &mut GpAssets,
     font: &mut PixelFont,
@@ -3176,12 +3186,7 @@ fn draw_dialog_box(
             let bar = &assets.dialog.chip_hp_bar;
             let bpal = &assets.dialog.box_pal;
             frame.draw_tile(&bar[0], bpal, card_x, 144 + dy, false, false);
-            let ticks: usize = if max_hp == 0 || hp == 0 {
-                0
-            } else {
-                let scaled = u32::from(hp) * 24 / u32::from(max_hp);
-                (scaled as usize).clamp(1, 24)
-            };
+            let ticks = card_hp_ticks(hp, max_hp) as usize;
             for col in 0..6usize {
                 let seg = ticks.saturating_sub(col * 4).min(4);
                 frame.draw_tile(
@@ -3220,7 +3225,7 @@ fn draw_gauge_bar(assets: &GpAssets, scene: &RenderScene, frame: &mut Frame) {
     } else {
         &g.pal_red
     };
-    let arrow_pal = if scene.in_action {
+    let arrow_pal = if scene.auto_confirm {
         &g.pal_red
     } else {
         &g.pal_green
@@ -3278,7 +3283,7 @@ fn draw_gauge_bar(assets: &GpAssets, scene: &RenderScene, frame: &mut Frame) {
         frame.draw_tile(&g.pct_sign, &g.pal_red, 12 * 8, y, false, false);
     }
 
-    // Center animated `>>>>` arrows (`cols 13..17`: red during actions, green when ready).
+    // Center animated `>>>>` arrows (cols 13..17).
     let arrows = if (scene.tick / 30).is_multiple_of(2) {
         &g.arrows_a
     } else {

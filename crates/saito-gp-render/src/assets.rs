@@ -7,7 +7,7 @@
 //! - Top HUD: HP boxes (white/blue/red digits), `PROGRAM` pips, `TURN` plate (`0x30D800`)
 //! - Dialogue box: 9-slice cream frame, blinking prompt arrow, Mr. Prog 40x48 portrait,
 //!   and 64x56 chip/Navi card artwork
-//! - Bottom Slot-In gauge bar: sub-pixel red fill, `0%..100%` digits, green `>>>>` arrows,
+//! - Bottom Slot-In gauge bar: sub-pixel red fill, `0%..100%` digits, red/green `>>>>` arrows,
 //!   and `R/L` Slot-In entry banner tiles.
 
 use exegp_compat::Region;
