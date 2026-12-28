@@ -7049,6 +7049,36 @@ mod tests {
     }
 
     #[test]
+    fn cannon_family_uses_modifier_two_and_flinches_players() {
+        use saito_battle::collision::{f1, timer};
+        use saito_battle::input::keys;
+
+        let h = Exe3Harness::new();
+        for (chip, damage) in [("cannon", 40), ("hicannon", 60), ("m-cannon", 80)] {
+            let (mut b, mut layers) = h.fight();
+            h.load_hand(&mut b, 0, &[chip]);
+            let target = b.player(1).unwrap();
+            let hp = b.objects.get(target).hp;
+            let mut modifier = None;
+            let mut flinched = false;
+            for t in 0..40 {
+                Exe3Harness::step(&mut b, &mut layers, if t == 2 { keys::A } else { 0 }, 0);
+                if let Some(shot) = h.first_kind(&b, "projectile") {
+                    if let Some(cid) = b.objects.get(shot).collision {
+                        modifier = Some(b.collision.get(cid).hit_mod_base);
+                    }
+                }
+                let cid = b.objects.get(target).collision.unwrap();
+                flinched |= b.collision.get(cid).f1 & f1::FLINCHING != 0;
+            }
+            // A6BE: indices 2 and 3 look identical in PvP. Check the shot itself too.
+            assert_eq!(modifier, Some(2), "{chip}");
+            assert_eq!(b.objects.get(target).hp, hp - damage, "{chip}");
+            assert!(flinched && h.status_timer(&b, 1, timer::FLASH) > 0, "{chip}");
+        }
+    }
+
+    #[test]
     fn standard_attack_and_obstacle_rom_regressions() {
         use saito_battle::collision::timer;
         use saito_battle::content::ChipCode;

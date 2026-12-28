@@ -1,8 +1,8 @@
 --!strict
--- EXE3's reactions and Gen-1 max-index hit modifier table (A6BE 0x080AF3B0: indices 0..=5).
+-- EXE3's player reactions (A6BE 0x080AF3B6: indices 0..=5).
 
 return {
-    -- Gen-1 (EXE1-3): hit modifiers merge by max() and decode via lookup table (0x080AF3B0: [0, 1, 0/2, 3, 5, 7]).
+    -- Hit modifiers merge by max() before the target looks up the reaction.
     hit_modifier = {
         mode = "max_index_table",
         read_pushes = false,
@@ -11,9 +11,9 @@ return {
             { flinch = false, flash = false },
             -- 1: flinch without mercy flash (multi-hit / light flinch)
             { flinch = true, flash = false },
-            -- 2: mercy flash without flinch (A6BE 0x080AF3B6: Lv2 = flinch + mercy flash in PvP)
+            -- 2: Cannon flinches and flashes players. The enemy table (0x080AF3B0) gives neither.
             { flinch = true, flash = true },
-            -- 3: flinch + mercy flash (Cannon, Sword, Bombs)
+            -- 3: flinch + mercy flash (Sword, Bombs)
             { flinch = true, flash = true },
             -- 4: flinch ignoring SuperArmor (heavy stagger)
             { flinch = true, flash = false, ignores_super_armor = true },

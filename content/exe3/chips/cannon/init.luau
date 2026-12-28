@@ -12,10 +12,11 @@ local CANNON_ARM = attachment.look { sprite = cannon_sprite, palette = 0 }
 local HICANNON_ARM = attachment.look { sprite = cannon_sprite, palette = 1 }
 local M_CANNON_ARM = attachment.look { sprite = cannon_sprite, palette = 2 }
 
+-- A6BE Atk01 row 0 (0x080D5CE4 + 2): index 2 flinches and flashes players only.
 local SHOT = projectile.variant {
     id = "cannon/shot",
     collision = { is = collision.attack, hits = collision.hits_navis },
-    hit_mod = 3,
+    hit_mod = 2,
     element = "null",
     spark = sparks.impact,
 }
