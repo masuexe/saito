@@ -93,25 +93,41 @@ fn dump_samples(rom: &[u8], out_dir: &Path, bg_id: u8) {
     render_scene(&mut assets, &mut font, &s_hold, &mut frame);
     save("01_battle_start_hold.png", &frame);
 
-    // 2. Turn 1 `PROGRAM DECK` dual route selection animation (all 3 path slots lit).
-    for _ in 0..90 {
-        session.tick();
-    }
-    let s_deck = session.scene(&mut assets);
-    render_scene(&mut assets, &mut font, &s_deck, &mut frame);
-    save("02_program_deck_select.png", &frame);
-
-    // 3..6. Capture Guard badge fly-in, native Row 19 Slot-In Entry + Operator Cut-In, and Turn Start!
+    // Follow the opening events so a longer greeting cannot shift the deck shot.
+    let mut got_greeting = false;
+    let mut got_deck = false;
     let mut got_guard = false;
     let mut got_cutin = false;
     let mut got_turn = false;
+    let mut got_callout = false;
     let mut pressed = false;
-    for _ in 0..3000 {
-        if !pressed && session.battle().can_press(Socket::R) {
+    for _ in 0..6000 {
+        if got_deck && !pressed && session.battle().can_press(Socket::R) {
             pressed = session.press(Side::Left, Socket::R);
         }
         session.tick();
         let sc = session.scene(&mut assets);
+        if sc.portrait == saito_gp_render::Portrait::MrProg && sc.show_prompt_arrow {
+            if !got_deck && !got_greeting {
+                render_scene(&mut assets, &mut font, &sc, &mut frame);
+                save("01b_battle_greeting.png", &frame);
+                got_greeting = true;
+            } else if got_turn && !got_callout {
+                render_scene(&mut assets, &mut font, &sc, &mut frame);
+                save("05b_turn_callout.png", &frame);
+                got_callout = true;
+            }
+        }
+        if !got_deck
+            && sc
+                .deck_selection
+                .as_ref()
+                .is_some_and(|d| d.slide_x == 0 && d.lit_steps == 3)
+        {
+            render_scene(&mut assets, &mut font, &sc, &mut frame);
+            save("02_program_deck_select.png", &frame);
+            got_deck = true;
+        }
         if !got_guard
             && sc
                 .fighters
@@ -138,7 +154,7 @@ fn dump_samples(rom: &[u8], out_dir: &Path, bg_id: u8) {
             save("05_turn_start_banner.png", &frame);
             got_turn = true;
         }
-        if got_guard && got_cutin && got_turn {
+        if got_guard && got_cutin && got_callout {
             break;
         }
     }
