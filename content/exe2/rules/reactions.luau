@@ -10,9 +10,9 @@ return {
             { flinch = false, flash = false },
             -- 1: flinch without mercy flash (Twister / Tornado multi-hit, AE2E `0x0808438E[1] = 0x01`)
             { flinch = true, flash = false },
-            -- 2: flinch + mercy flash (Cannon, AE2E `0x0808438E[2] = 0x03`)
+            -- 2: Cannon / Ratton flinch and flash players only (AE2E `0x08084388[2] = 0x00`, `0x0808438E[2] = 0x03`)
             { flinch = true, flash = true },
-            -- 3: standard flinch + mercy flash (Cannon, Sword, Bombs, Charge Shots)
+            -- 3: standard flinch + mercy flash (Sword, CannBall, Heat Charge Shot)
             { flinch = true, flash = true },
             -- 4: heavy stagger / knockback without mercy flash (SuperArmor resists in EXE2, `0x08085C20`)
             { flinch = true, flash = false, knockback = true },

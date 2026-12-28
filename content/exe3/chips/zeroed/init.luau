@@ -9,10 +9,11 @@ local sparks = require("../lib/sparks")
 local cannon_sprite = asset.sprite("cannon")
 
 local ARM = attachment.look { sprite = cannon_sprite, palette = 0 }
+-- A6BE Atk01 row 0 (0x080D5CE4 + 2): index 2 flinches and flashes players only.
 local SHOT = projectile.variant {
     id = "zeroed/shot",
     collision = { is = collision.attack, hits = collision.hits_navis },
-    hit_mod = 3,
+    hit_mod = 2,
     element = "null",
     spark = sparks.impact,
 }

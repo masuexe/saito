@@ -41,7 +41,8 @@ local MUMMY_RATTON_KIND = new.kind {
                 me:free()
                 return
             end
-            me:setup_collision(collision.attack_object, collision.hits_navis, 3)
+            -- AE2E 0x080B3270 -> SpawnAtk55_Ratton -> 0x080AFF20: hit_mod = 2.
+            me:setup_collision(collision.attack_object, collision.hits_navis, 2)
             me.collision:set_hit_effect(sparks.blast)
             me.collision:set_region(regions.single)
             me.collision:present()

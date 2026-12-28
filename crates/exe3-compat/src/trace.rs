@@ -7054,7 +7054,7 @@ mod tests {
         use saito_battle::input::keys;
 
         let h = Exe3Harness::new();
-        for (chip, damage) in [("cannon", 40), ("hicannon", 60), ("m-cannon", 80)] {
+        for (chip, damage) in [("cannon", 40), ("hicannon", 60), ("m-cannon", 80), ("zeroed", 40)] {
             let (mut b, mut layers) = h.fight();
             h.load_hand(&mut b, 0, &[chip]);
             let target = b.player(1).unwrap();
@@ -7075,6 +7075,110 @@ mod tests {
             assert_eq!(modifier, Some(2), "{chip}");
             assert_eq!(b.objects.get(target).hp, hp - damage, "{chip}");
             assert!(flinched && h.status_timer(&b, 1, timer::FLASH) > 0, "{chip}");
+        }
+    }
+
+    #[test]
+    fn reflect_antidmg_back_special_and_aqua_charge_use_rom_hit_modifiers() {
+        use saito_battle::collision::{f1, timer};
+        use saito_battle::input::keys;
+
+        let h = Exe3Harness::new();
+
+        // 1. Reflect B+Left counter shot uses Atk01 row 0 (A6BE 0x080B140A..16: hit_mod = 2, z = 0x18_0000).
+        {
+            let (mut b, mut layers) = h.fight();
+            let w = h.content.defs.weapon_by_key("megaman/reflect");
+            assert!(w.is_some(), "missing megaman/reflect weapon");
+            b.stats[0].weapons.back_special = w;
+            let p0 = b.player(0).unwrap();
+            let ai0 = b.objects.get(p0).actor.unwrap();
+            b.actors.get_mut(ai0).back_special = w;
+            let p1 = b.player(1).unwrap();
+            let mut reflected_mod = None;
+            let mut reflected_z = None;
+            let mut p1_flinched = false;
+            for t in 0..40 {
+                let p0_in = if t == 2 { keys::B | keys::LEFT } else { 0 };
+                let p1_in = if t == 4 { keys::B } else { 0 };
+                Exe3Harness::step(&mut b, &mut layers, p0_in, p1_in);
+                for r in b.objects.in_order() {
+                    let o = b.objects.get(r);
+                    if o.alliance == 0 && h.content.defs.kind(o.kind).key.ends_with("projectile") {
+                        if let Some(cid) = o.collision {
+                            reflected_mod = Some(b.collision.get(cid).hit_mod_base);
+                            reflected_z = Some(o.pos.z);
+                        }
+                    }
+                }
+                let c1 = b.objects.get(p1).collision.unwrap();
+                p1_flinched |= b.collision.get(c1).f1 & f1::FLINCHING != 0;
+            }
+            assert_eq!(reflected_mod, Some(2), "Reflect shot must use Atk01 row 0 hit_mod = 2");
+            assert_eq!(reflected_z, Some(0x18_0000), "Reflect shot must spawn at z = 0x18_0000");
+            assert_eq!(b.objects.get(p1).hp, 900, "Reflect shot must deal 100 damage");
+            assert!(p1_flinched && h.status_timer(&b, 1, timer::FLASH) > 0, "Reflect must flinch and flash player");
+        }
+
+        // 2. Shadow Style / AntiDmg NCP B+Left shuriken uses Atk[0x13] (A6BE 0x080D7D60: hit_mod = 1, no flash).
+        {
+            let (mut b, mut layers) = h.fight();
+            let w = h.content.defs.weapon_by_key("megaman/anti-dmg");
+            assert!(w.is_some(), "missing megaman/anti-dmg weapon");
+            b.stats[0].weapons.back_special = w;
+            let p0 = b.player(0).unwrap();
+            let ai0 = b.objects.get(p0).actor.unwrap();
+            b.actors.get_mut(ai0).back_special = w;
+            let p1 = b.player(1).unwrap();
+            let mut shuriken_mod = None;
+            let mut p1_flinched = false;
+            let mut p1_flashed = false;
+            for t in 0..70 {
+                let p0_in = if t == 2 { keys::B | keys::LEFT } else { 0 };
+                let p1_in = if t == 4 { keys::B } else { 0 };
+                Exe3Harness::step(&mut b, &mut layers, p0_in, p1_in);
+                if let Some(sh) = h.first_kind(&b, "shuriken") {
+                    if let Some(cid) = b.objects.get(sh).collision {
+                        shuriken_mod = Some(b.collision.get(cid).hit_mod_base);
+                    }
+                }
+                let c1 = b.objects.get(p1).collision.unwrap();
+                p1_flinched |= b.collision.get(c1).f1 & f1::FLINCHING != 0;
+                p1_flashed |= h.status_timer(&b, 1, timer::FLASH) > 0;
+            }
+            assert_eq!(shuriken_mod, Some(1), "AntiDmg B+Left shuriken must use hit_mod = 1");
+            assert_eq!(b.objects.get(p1).hp, 900, "AntiDmg B+Left shuriken must deal 100 damage");
+            assert!(p1_flinched, "AntiDmg B+Left shuriken must flinch player");
+            assert!(!p1_flashed, "AntiDmg B+Left shuriken must NOT trigger mercy flash");
+        }
+
+        // 3. Aqua Style Charged Shot (Bubbler) uses Atk02 (A6BE 0x080D5FE2: hit_mod = 0, no flinch / no flash).
+        {
+            let (mut b, mut layers) = h.fight();
+            let w = h.content.defs.weapon_by_key("megaman/charged-shot/aqua");
+            assert!(w.is_some(), "missing megaman/charged-shot/aqua weapon");
+            b.stats[0].charge = 4; // Lv5 -> 91t full charge
+            b.stats[0].weapons.charge_shot = w;
+            let p0 = b.player(0).unwrap();
+            let ai0 = b.objects.get(p0).actor.unwrap();
+            b.actors.get_mut(ai0).charge_shot = w;
+            let p1 = b.player(1).unwrap();
+            Exe3Harness::step(&mut b, &mut layers, 0, 0);
+            Exe3Harness::step(&mut b, &mut layers, 0, 0);
+            for _ in 0..95 {
+                Exe3Harness::step(&mut b, &mut layers, keys::B, 0);
+            }
+            let mut p1_flinched = false;
+            let mut p1_flashed = false;
+            for _ in 0..40 {
+                Exe3Harness::step(&mut b, &mut layers, 0, 0);
+                let c1 = b.objects.get(p1).collision.unwrap();
+                p1_flinched |= b.collision.get(c1).f1 & f1::FLINCHING != 0;
+                p1_flashed |= h.status_timer(&b, 1, timer::FLASH) > 0;
+            }
+            assert_eq!(b.objects.get(p1).hp, 960, "Aqua Style Wlv1 Bubbler must deal 40 damage");
+            assert!(!p1_flinched, "Aqua Style Bubbler must NOT flinch player");
+            assert!(!p1_flashed, "Aqua Style Bubbler must NOT trigger mercy flash");
         }
     }
 

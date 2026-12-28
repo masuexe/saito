@@ -99,9 +99,10 @@ local NULL_SHOT = shot.variant {
     spark = sparks.charged,
 }
 
+-- AE2E 0x080866C0 -> Atk02_SpreaderShot (0x080A5CF2): hit_mod = 0 (no flinch / no mercy flash).
 local BUBBLER_BULLET = bullet.variant {
     region = regions.long,
-    hit_mod = 3,
+    hit_mod = 0,
     effect = AQUA_SPLASH_FX,
     sound = BUBBLER_SPLASH_SOUND,
 }

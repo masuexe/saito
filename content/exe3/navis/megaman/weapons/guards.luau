@@ -36,16 +36,16 @@ local BLOCK = guard.action {
     counter = nil,
 }
 
+-- A6BE 0x080B140A..0x080B1416: Reflect spawns Atk01 row 0 (0x080D5CE4: spark 0x07, hit_mod 2) at z = 0x18_0000.
 local REFLECTED = projectile.variant {
     id = "megaman/reflect/shot",
     collision = { is = collision.attack, hits = collision.hits_navis },
-    hit_mod = 3,
+    hit_mod = 2,
     element = "null",
-    spark = sparks.charged,
+    spark = sparks.impact,
 }
 
--- Subtract 16px (`0x10_0000`) to compensate for EXE3 `pink-flash` (14-04)'s baked -16px OAM offset.
-local REFLECTED_Z = 0x04_0000
+local REFLECTED_Z = 0x18_0000
 local REFLECT = guard.action {
     id = "megaman/reflect/action",
     ticks = TICKS,
@@ -72,7 +72,8 @@ function guards.trigger_anti_dmg_counter(me: Object, damage: number)
     battle.play_sound(INVIS_SOUND)
     local tx, ty = shuriken.target_enemy(me)
     if tx and ty then
-        shuriken.spawn(me, tx, ty, 0, 3, damage)
+        -- A6BE 0x080B522C -> PlayerAction[19] -> Atk[0x13] (0x080D7D60): hit_mod = 1 (flinch without mercy flash).
+        shuriken.spawn(me, tx, ty, 0, 1, damage)
     end
 end
 

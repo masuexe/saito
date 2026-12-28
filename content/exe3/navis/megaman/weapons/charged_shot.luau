@@ -88,11 +88,11 @@ local NULL_BREAK_SHOT = shot.variant {
     spark = sparks.charged,
 }
 
--- Aqua Bubbler bullet (A6BE 0x080D5FEA): hits target panel + 1 panel behind (`regions.long`),
--- spawns `0c-16` bubble splash at z=0 with sound 0xAE.
+-- Aqua Bubbler bullet (A6BE 0x080B1580..96 -> Atk02 0x080D5FE2): hits target panel + 1 panel behind (`regions.long`),
+-- hit_mod = 0 (no flinch / no mercy flash), spawns `0c-16` bubble splash at z=0 with sound 0xAE.
 local BUBBLER_BULLET = bullet.variant {
     region = regions.long,
-    hit_mod = 3,
+    hit_mod = 0,
     effect = AQUA_FX,
     sound = BUBBLER_SPLASH_SOUND,
 }

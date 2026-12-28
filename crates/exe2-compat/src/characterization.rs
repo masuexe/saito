@@ -378,3 +378,89 @@ fn exe2_pa_and_navis_part2_hotspots_characterization() {
         assert!(Exe2Harness::hp(&b, 1) < 1000, "{navi} must damage opponent");
     }
 }
+
+#[test]
+fn exe2_aqua_charge_zeroed_and_pharaoh_ratton_hit_modifiers() {
+    use saito_battle::collision::{f1, timer};
+
+    let h = Exe2Harness::new();
+
+    // 1. Zeroed chip shares Atk01 row 0 with Cannon (AE2E 0x080A5B90: hit_mod = 2).
+    {
+        let mut b = h.fight();
+        h.load_hand(&mut b, 0, &["zeroed"]);
+        let p1 = b.player(1).unwrap();
+        let mut modifier = None;
+        let mut flinched = false;
+        let mut flashed = false;
+        for t in 0..40 {
+            Exe2Harness::step(&mut b, if t == 2 { keys::A } else { 0 }, 0);
+            for r in b.objects.in_order() {
+                let o = b.objects.get(r);
+                if h.content.defs.kind(o.kind).key.ends_with("projectile") {
+                    if let Some(cid) = o.collision {
+                        modifier = Some(b.collision.get(cid).hit_mod_base);
+                    }
+                }
+            }
+            let c1 = b.objects.get(p1).collision.unwrap();
+            flinched |= b.collision.get(c1).f1 & f1::FLINCHING != 0;
+            flashed |= b.collision.get(c1).status_timers[timer::FLASH] > 0;
+        }
+        assert_eq!(modifier, Some(2), "zeroed shot must use Atk01 row 0 hit_mod = 2");
+        assert_eq!(Exe2Harness::hp(&b, 1), 960, "zeroed shot must deal 40 damage");
+        assert!(flinched && flashed, "zeroed shot must flinch and flash player");
+    }
+
+    // 2. Aqua Style Charged Shot (Bubbler) uses Atk02 (AE2E 0x080A5CF2: hit_mod = 0, no flinch / no flash).
+    {
+        let mut b = h.fight();
+        let w = h.content.defs.weapon_by_key("megaman/charged-shot/aqua");
+        assert!(w.is_some(), "missing megaman/charged-shot/aqua weapon");
+        b.stats[0].charge = 4; // Lv5 -> fastest charge
+        b.stats[0].weapons.charge_shot = w;
+        let p0 = b.player(0).unwrap();
+        let ai0 = b.objects.get(p0).actor.unwrap();
+        b.actors.get_mut(ai0).charge_shot = w;
+        let p1 = b.player(1).unwrap();
+        Exe2Harness::step(&mut b, 0, 0);
+        Exe2Harness::step(&mut b, 0, 0);
+        for _ in 0..140 {
+            Exe2Harness::step(&mut b, keys::B, 0);
+        }
+        let mut flinched = false;
+        let mut flashed = false;
+        for _ in 0..40 {
+            Exe2Harness::step(&mut b, 0, 0);
+            let c1 = b.objects.get(p1).collision.unwrap();
+            flinched |= b.collision.get(c1).f1 & f1::FLINCHING != 0;
+            flashed |= b.collision.get(c1).status_timers[timer::FLASH] > 0;
+        }
+        assert_eq!(Exe2Harness::hp(&b, 1), 950, "Aqua Style V3 Bubbler must deal 50 damage");
+        assert!(!flinched, "Aqua Style Bubbler must NOT flinch player");
+        assert!(!flashed, "Aqua Style Bubbler must NOT trigger mercy flash");
+    }
+
+    // 3. PharoMan coffin Mummy Ratton spawns Atk55_Ratton (AE2E 0x080B3270 -> 0x080AFF20: hit_mod = 2).
+    {
+        let mut ratton_mod = None;
+        'seeds: for seed in 0..64u32 {
+            let mut b = h.fight();
+            b.rng.state = seed.wrapping_mul(0x9E37_79B9).wrapping_add(1);
+            h.load_hand(&mut b, 0, &["pharoman"]);
+            for t in 0..320 {
+                Exe2Harness::step(&mut b, if t == 2 { keys::A } else { 0 }, 0);
+                for r in b.objects.in_order() {
+                    let o = b.objects.get(r);
+                    if h.content.defs.kind(o.kind).key.ends_with("navis/pharaoh-ratton") {
+                        if let Some(cid) = o.collision {
+                            ratton_mod = Some(b.collision.get(cid).hit_mod_base);
+                            break 'seeds;
+                        }
+                    }
+                }
+            }
+        }
+        assert_eq!(ratton_mod, Some(2), "PharoMan Mummy Ratton must use Atk55_Ratton hit_mod = 2");
+    }
+}
