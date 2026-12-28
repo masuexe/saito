@@ -16,7 +16,7 @@ use std::convert::Infallible;
 use web_time::{Duration, Instant};
 
 // Bump for any change to simulation, input semantics, or the wire layout.
-const MAGIC: &[u8; 4] = b"GP\0\x01";
+const MAGIC: &[u8; 4] = b"GP\0\x02";
 const SETUP: u8 = 0;
 const PLAY: u8 = 1;
 const LEAVE: u8 = 2;
@@ -181,12 +181,16 @@ impl Handshake {
             return Err(NetError::Invalid);
         }
         let mut decks = [self.deck, standard(catalog, &reveal[..12])?];
-        let mut commits = [self.mine, remote];
+        // The seed must stay unknown until both players have committed.
+        let mut reveals = [self.reveal.as_slice(), reveal];
         if self.guest {
             decks.reverse();
-            commits.reverse();
+            reveals.reverse();
         }
-        let digest = Sha256::digest(commits.as_flattened());
+        let digest = Sha256::new()
+            .chain_update(reveals[0])
+            .chain_update(reveals[1])
+            .finalize();
         let seed = u16::from_le_bytes([digest[0], digest[1]]).max(1);
         self.setup = Some(Setup { decks, seed });
         Ok(())
@@ -521,6 +525,10 @@ impl Room {
         if &header[..4] != MAGIC || &header[4..8] != self.catalog.region().code().as_bytes() {
             return Err(NetError::Incompatible);
         }
+        // Leaving ends the room even if only one peer has advanced to a rematch.
+        if header[12] == LEAVE {
+            return Err(NetError::Left);
+        }
         let round = u32::from_le_bytes(header[8..12].try_into().unwrap());
         if round < self.round {
             return Ok(());
@@ -539,7 +547,6 @@ impl Room {
                     game.read(payload, millis)?;
                 }
             }
-            LEAVE => return Err(NetError::Left),
             _ => return Err(NetError::Invalid),
         }
         Ok(())
@@ -648,8 +655,25 @@ mod tests {
         b.read(&cat, &first).unwrap();
         assert_eq!(a.setup, b.setup);
         assert_eq!(a.setup.unwrap().decks, decks);
-        assert_ne!(a.setup.unwrap().seed, 0);
+        let digest = Sha256::digest([a.reveal, b.reveal].as_flattened());
+        assert_eq!(
+            a.setup.unwrap().seed,
+            u16::from_le_bytes([digest[0], digest[1]]).max(1)
+        );
         assert_eq!(standard(&cat, &[255; 12]), Err(NetError::BadDeck));
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    #[ignore = "needs SAITO_EXEGP_ROM"]
+    fn leave_ends_room_even_during_rematch_handoff() {
+        let link = Link::host(0, Default::default()).unwrap();
+        let mut room = Room::new(link, catalog(), Deck::default(), false).unwrap();
+        let stale = room.header(PLAY);
+        let leave = room.header(LEAVE);
+        room.next_round().unwrap();
+        assert_eq!(room.receive(&stale, 0), Ok(()));
+        assert_eq!(room.receive(&leave, 0), Err(NetError::Left));
     }
 
     #[test]
