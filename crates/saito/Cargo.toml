@@ -74,6 +74,7 @@ saito-replay = { path = "../saito-replay" }
 saito-sim-abi = { path = "../saito-sim-abi" }
 saito-sim-host = { path = "../saito-sim-host" }
 # Netplay's link: WebRTC through a room of the signaling server.
+saito-netplay = { path = "../saito-netplay" }
 saito-rtc = { path = "../saito-rtc" }
 # The signaling server's room codes, as Play shows and takes them.
 saito-signaling = { path = "../saito-signaling" }

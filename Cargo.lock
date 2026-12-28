@@ -5914,6 +5914,7 @@ dependencies = [
  "saito-guard",
  "saito-match",
  "saito-nearby",
+ "saito-netplay",
  "saito-render",
  "saito-replay",
  "saito-rtc",

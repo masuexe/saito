@@ -20,6 +20,8 @@ impl Screen for Gp {
 #[cfg(gp_editor)]
 mod inner {
     use super::*;
+    use crate::gp_net::{NetError, Room, Setup};
+    use crate::screens::play::{code_shown, code_typed, session::Net};
     use crate::gp_runtime::{
         DECK_NAME_MAX, GpBattleAudio, GpRuntime, PRESET_OPPONENTS, SavedDeck,
         blit_frame_to_surface, clean_deck_name, create_new_deck_in, decks_dir, delete_deck,
@@ -137,6 +139,9 @@ mod inner {
         // Live battle state
         battle: Option<LiveBattle>,
         battle_round_seq: u32,
+        room: Option<Room>,
+        room_code: String,
+        joining: bool,
     }
 
     impl Gp {
@@ -308,6 +313,7 @@ mod inner {
             let ui = shell.ui();
             let view = ui.global::<GpView>();
             view.set_part(self.part);
+            view.set_online(self.room.is_some());
             let fuzzy = shell.settings.search_fuzzy_multilang;
             view.set_search_open(self.search_open);
             view.set_deck_search(self.deck_search.as_str().into());
@@ -603,40 +609,130 @@ mod inner {
             self.sync_inspector(shell, inspect);
         }
 
+        fn open_room(&mut self, shell: &mut Shell) -> Result<(), NetError> {
+            let deck = self.active_deck().ok_or(NetError::Unavailable)?.deck;
+            let net = Net::resolve(&shell.settings.signaling_server);
+            let server = net.server.ok_or(NetError::Unavailable)?;
+            let link = if self.joining {
+                let code = saito_signaling::normalize_code(&self.room_code).ok_or(NetError::InvalidCode)?;
+                saito_rtc::Link::join_room(&server, &code, net.config)?
+            } else {
+                saito_rtc::Link::create_room(&server, net.config)
+            };
+            let catalog = shell.gp_runtime_mut().ok_or(NetError::Unavailable)?.catalog.clone();
+            self.room = Some(Room::new(link, catalog, deck, self.joining)?);
+            self.sync_room(shell);
+            shell.nav.focus("gp.room.cancel", 0);
+            Ok(())
+        }
+
+        fn sync_room(&self, shell: &Shell) {
+            let zh = Self::is_zh(shell);
+            let ui = shell.ui();
+            let view = ui.global::<GpView>();
+            view.set_part(GpPart::Room);
+            view.set_online(self.room.is_some());
+            view.set_joining(self.joining);
+            view.set_status_error(false);
+            let (code, message) = match &self.room {
+                None => (self.room_code.clone(), if zh { "输入房间码，以当前构筑加入对战（P2）" } else { "Enter the room code to play as P2 with this deck" }),
+                Some(room) => {
+                    let code = room.code().map(code_shown).unwrap_or_default();
+                    let msg = if room.connected() {
+                        if zh { "正在核对构筑…" } else { "Checking decks…" }
+                    } else if self.joining || code.is_empty() {
+                        if zh { "正在连接…" } else { "Connecting…" }
+                    } else if zh { "Ctrl+C 复制房间码 · 对手加入后自动开战（P1）" } else { "Ctrl+C to copy · Battle starts on join (P1)" };
+                    (code, msg)
+                }
+            };
+            view.set_room_code(code.into());
+            view.set_net_status(message.into());
+        }
+
+        fn network_error(&mut self, shell: &mut Shell, why: NetError) {
+            use crate::errors::UserError;
+            let ui = shell.ui();
+            let label = |zh: &str, en: &str| if Self::is_zh(shell) { zh.to_owned() } else { en.to_owned() };
+            self.status_note = match why {
+                NetError::Rtc(err) => UserError::of_link("EXEGP room", &err).line(&ui),
+                NetError::Timeout => UserError::ConnectionLost.line(&ui),
+                NetError::Left => UserError::OpponentLeft.line(&ui),
+                NetError::InvalidCode => label("请输入有效的六位房间码", "Enter a valid six-character room code"),
+                NetError::BadDeck => label("构筑超出联机标准容量（额外 160 MB，R/L 各 80 MB）", "Deck exceeds standard GP limits (+160 MB, 80 MB per R/L slot)"),
+                NetError::Incompatible => label("双方需使用相同版本的 EXEGP 和同地区镜像", "Incompatible EXEGP version or ROM region"),
+                NetError::Desync => label("双方战斗结果不一致，已中止结算", "Battle results do not match"),
+                NetError::Invalid | NetError::Unavailable => label("无法建立或继续 EXEGP 联机对战", "Cannot start or continue this EXEGP match"),
+            };
+            self.status_error = true;
+            self.leave_battle(shell, GpPart::Hub);
+            shell.sound.play(Cue::Refused);
+        }
+
+        fn poll_room(&mut self, shell: &mut Shell, now: Instant) {
+            let Some(room) = self.room.as_mut() else { return };
+            match room.poll(now) {
+                Err(why) => self.network_error(shell, why),
+                Ok(Some(setup)) => self.begin_battle(shell, setup, 0, true, ["P1".into(), "P2".into()]),
+                Ok(None) if self.part == GpPart::Room => self.sync_room(shell),
+                Ok(None) => {
+                    let ui = shell.ui();
+                    let view = ui.global::<GpView>();
+                    view.set_net_status(room.info().into());
+                    if self.battle.as_ref().is_some_and(|b| b.result_shown) {
+                        let zh = Self::is_zh(shell);
+                        let msg = match room.rematch_status() {
+                            (true, _) => if zh { "等待对手同意再来一局…" } else { "Waiting for opponent…" },
+                            (_, true) => if zh { "对手想再来一局" } else { "Opponent wants a rematch" },
+                            _ => return,
+                        };
+                        view.set_result_sub(msg.into());
+                    }
+                }
+            }
+        }
+
         fn start_battle(&mut self, shell: &mut Shell, pvp: bool) {
             let Some(saved) = self.decks.get(self.chosen).cloned() else {
                 shell.sound.play(Cue::Refused);
                 return;
             };
-            let lang = GpRuntime::render_lang(shell.i18n.code);
             let round = self.battle_round_seq;
-            self.battle_round_seq = self.battle_round_seq.wrapping_add(1);
+            self.battle_round_seq = round.wrapping_add(1);
             let seed = (crate::screens::menu::clock_seed() as u16)
                 ^ (round as u16).wrapping_mul(0x9e37);
-            let stage = self.stage;
-            let bg_id = self.bg_id;
+            let Some(rt) = shell.gp_runtime_mut() else { return };
+            let right = self.opponent_deck(&rt.catalog, saved.deck);
+            let names = [saved.name, self.opponent_label(Self::is_zh(shell))];
+            self.begin_battle(shell, Setup { decks: [saved.deck, right], seed }, self.stage, pvp, names);
+        }
 
-            let left_name = saved.name.clone();
-            let right_name = self.opponent_label(Self::is_zh(shell));
+        fn begin_battle(&mut self, shell: &mut Shell, setup: Setup, stage: u8, pvp: bool, names: [String; 2]) {
+            let Setup { decks, seed } = setup;
+            let lang = GpRuntime::render_lang(shell.i18n.code);
+            let bg_id = self.bg_id;
             let audio_levels = shell.sound.battle_levels();
-            let Some(rt) = shell.gp_runtime_mut() else {
-                return;
-            };
-            let left = saved.deck;
-            let right = self.opponent_deck(&rt.catalog, left);
+            let Some(rt) = shell.gp_runtime_mut() else { return };
             let Ok(mut session) = GpSession::new(
                 rt.catalog.clone(),
-                [left, right],
+                decks,
                 seed,
                 stage,
                 bg_id,
                 pvp,
                 lang,
             ) else {
-                shell.sound.play(Cue::Refused);
+                if self.room.is_some() {
+                    self.network_error(shell, NetError::BadDeck);
+                } else {
+                    shell.sound.play(Cue::Refused);
+                }
                 return;
             };
             session.set_rom_vfx(rt.assets.rom_vfx.clone());
+            if let Some(room) = &mut self.room {
+                room.start(session.clone());
+            }
             let mut audio = rt
                 .sound_bank
                 .as_ref()
@@ -671,8 +767,8 @@ mod inner {
                 bg_id,
                 lang,
                 catalog,
-                decks: [left, right],
-                names: [left_name, right_name],
+                decks,
+                names,
                 replay_saved: false,
                 last_ready: [false; 4],
             });
@@ -686,6 +782,7 @@ mod inner {
         fn leave_battle(&mut self, shell: &mut Shell, dest: GpPart) {
             shell.nav.close("gp.menu.");
             shell.nav.close("gp.res.");
+            self.room = None;
             self.battle = None;
             self.part = dest;
             shell.set_gp_in_battle(false);
@@ -716,7 +813,10 @@ mod inner {
             view.set_auto_confirm(b.session.auto_confirm());
             view.set_battle_menu(b.menu);
             view.set_result_shown(b.result_shown);
-            view.set_pvp(b.pvp);
+            view.set_online(self.room.is_some());
+            view.set_pvp(b.pvp && self.room.is_none());
+            let guest = self.room.as_ref().is_some_and(Room::guest);
+            let seat = usize::from(guest);
             view.set_speed_fast(b.speed_fast);
             view.set_lang_label(match b.lang {
                 Lang::ZhHans => "简体中文",
@@ -737,8 +837,8 @@ mod inner {
                         .map_or_else(|| format!("#{id}"), |c| Self::chip_label(c, zh))
                 }
             };
-            view.set_p1_r_label(chip_name(0, R).into());
-            view.set_p1_l_label(chip_name(0, L).into());
+            view.set_p1_r_label(chip_name(seat, R).into());
+            view.set_p1_l_label(chip_name(seat, L).into());
             view.set_p2_r_label(chip_name(1, R).into());
             view.set_p2_l_label(chip_name(1, L).into());
 
@@ -749,8 +849,8 @@ mod inner {
                 b.pvp && bat.can_press_side(Side::Right, Socket::R),
                 b.pvp && bat.can_press_side(Side::Right, Socket::L),
             ];
-            view.set_p1_r_ready(ready[0]);
-            view.set_p1_l_ready(ready[1]);
+            view.set_p1_r_ready(ready[seat * 2]);
+            view.set_p1_l_ready(ready[seat * 2 + 1]);
             view.set_p2_r_ready(ready[2]);
             view.set_p2_l_ready(ready[3]);
         }
@@ -792,8 +892,11 @@ mod inner {
                         (DecisionReason::HpLost([l, r]), false) => format!("HP Lost {l}/{r}"),
                         (DecisionReason::Lottery, false) => "Lottery".into(),
                     };
+                    let who = if self.room.is_some() {
+                        format!("P{} · {wname}", d.winner as usize + 1)
+                    } else { wname };
                     (
-                        if zh { format!("判定胜出 · {wname}") } else { format!("DECISION · {wname}") },
+                        if zh { format!("判定胜出 · {who}") } else { format!("DECISION · {who}") },
                         why,
                     )
                 }
@@ -814,7 +917,13 @@ mod inner {
             if side == Side::Right && !b.pvp {
                 return false;
             }
-            if b.session.press(side, socket) {
+            let pressed = if let Some(room) = &mut self.room {
+                let local = if room.guest() { Side::Right } else { Side::Left };
+                side == Side::Left && b.session.battle().socket_available(local, socket) && room.press(socket)
+            } else {
+                b.session.press(side, socket)
+            };
+            if pressed {
                 shell.sound.play(Cue::Pick);
                 self.sync_battle_ui(shell);
                 true
@@ -846,7 +955,9 @@ mod inner {
     impl Screen for Gp {
         fn main(&self) -> &'static str {
             match self.part {
-                GpPart::Hub => "gp.hub.local",
+                GpPart::Hub => "gp.hub.host",
+                GpPart::Room if self.room.is_some() => "gp.room.cancel",
+                GpPart::Room => "gp.room.code",
                 GpPart::Setup => "gp.setup.mode",
                 GpPart::Editor => "gp.slot",
                 GpPart::Battle => "gp.act.menu",
@@ -864,6 +975,7 @@ mod inner {
             let keep = self.active_deck().map(|d| d.name.clone());
             self.reload_decks(&catalog, keep.as_deref());
             match self.part {
+                GpPart::Room => self.sync_room(shell),
                 GpPart::Hub | GpPart::Setup => {
                     shell.set_gp_in_battle(false);
                     shell.lock_game(true);
@@ -891,6 +1003,7 @@ mod inner {
         fn hide(&mut self, shell: &mut Shell) {
             shell.nav.close("gp.menu.");
             shell.nav.close("gp.res.");
+            self.room = None;
             self.battle = None;
             self.part = GpPart::Hub;
             self.search_open = false;
@@ -923,7 +1036,7 @@ mod inner {
                 "gp.deck" => {
                     if let Some(&idx) = self.visible_decks.get(index as usize) {
                         self.select_deck(shell, idx);
-                        shell.nav.focus("gp.hub.local", 0);
+                        shell.nav.focus("gp.hub.host", 0);
                     }
                 }
                 "gp.hub.new" => {
@@ -1019,6 +1132,25 @@ mod inner {
                     self.sync_editor(shell);
                     shell.nav.focus("gp.slot", 0);
                 }
+                "gp.hub.host" | "gp.hub.join" if self.active_deck().is_some() => {
+                    self.status_note.clear();
+                    self.status_error = false;
+                    self.part = GpPart::Room;
+                    self.joining = id == "gp.hub.join";
+                    self.room_code.clear();
+                    if self.joining {
+                        self.sync_room(shell);
+                        shell.nav.focus_editing(&shell.ui(), "gp.room.code", 0);
+                    } else if let Err(why) = self.open_room(shell) {
+                        self.network_error(shell, why);
+                    }
+                }
+                "gp.room.join" if self.part == GpPart::Room && self.room.is_none() => {
+                    if let Err(why) = self.open_room(shell) {
+                        self.network_error(shell, why);
+                    }
+                }
+                "gp.room.cancel" => { self.back(shell); }
                 "gp.hub.practice" => self.start_battle(shell, false),
                 "gp.hub.local" if self.active_deck().is_some() => {
                     self.part = GpPart::Setup;
@@ -1178,16 +1310,16 @@ mod inner {
                     if let Some(b) = &mut self.battle
                         && !b.paused && !b.menu && !b.result_shown
                     {
-                        b.session.confirm();
+                        if let Some(room) = &mut self.room { room.confirm(); } else { b.session.confirm(); }
                     }
                 }
-                "gp.act.speed" => {
+                "gp.act.speed" if self.room.is_none() => {
                     if let Some(b) = &mut self.battle {
                         b.speed_fast = !b.speed_fast;
                     }
                     self.sync_battle_ui(shell);
                 }
-                "gp.act.pause" => {
+                "gp.act.pause" if self.room.is_none() => {
                     if let Some(b) = &mut self.battle {
                         b.paused = !b.paused;
                         b.last = Some(Instant::now());
@@ -1225,7 +1357,9 @@ mod inner {
                     self.sync_battle_ui(shell);
                 }
                 "gp.menu.rematch" | "gp.res.rematch" => {
-                    if let Some(battle) = &self.battle {
+                    if let Some(room) = &mut self.room {
+                        room.rematch();
+                    } else if let Some(battle) = &self.battle {
                         self.start_battle(shell, battle.pvp);
                     }
                 }
@@ -1274,12 +1408,16 @@ mod inner {
                 }
                 "gp.menu.auto" => {
                     if let Some(b) = &mut self.battle && !b.result_shown {
-                        b.session.set_auto_confirm(!b.session.auto_confirm());
+                        if let Some(room) = &mut self.room {
+                            room.toggle_auto();
+                        } else {
+                            b.session.set_auto_confirm(!b.session.auto_confirm());
+                        }
                         b.surface.stale = true;
                     }
                     self.sync_battle_ui(shell);
                 }
-                "gp.menu.speed" => {
+                "gp.menu.speed" if self.room.is_none() => {
                     if let Some(b) = &mut self.battle {
                         b.speed_fast = !b.speed_fast;
                     }
@@ -1311,6 +1449,10 @@ mod inner {
 
         fn edit(&mut self, shell: &mut Shell, id: &str, _index: i32, text: &str, done: bool) {
             match id {
+                "gp.room.code" if self.room.is_none() => {
+                    self.room_code = code_typed(text);
+                    self.sync_room(shell);
+                }
                 "gp.hub.search" => {
                     self.deck_search = crate::builds::search::clean_search_query(text);
                     self.sync_hub(shell);
@@ -1357,7 +1499,9 @@ mod inner {
         }
 
         fn submitted(&mut self, shell: &mut Shell, id: &str, _index: i32) {
-            if id == "gp.hub.search" && !self.visible_decks.is_empty() {
+            if id == "gp.room.code" {
+                self.activate(shell, "gp.room.join", 0);
+            } else if id == "gp.hub.search" && !self.visible_decks.is_empty() {
                 shell.nav.focus("gp.deck", self.visible_chosen().unwrap_or(0) as i32);
             }
         }
@@ -1402,6 +1546,13 @@ mod inner {
         }
 
         fn shortcut(&mut self, shell: &mut Shell, key: &KeyPress) -> bool {
+            if self.part == GpPart::Room && !self.joining && key.code == KeyCode::KeyC && !key.repeat
+                && let Some(code) = self.room.as_ref().and_then(Room::code)
+            {
+                shell.copy(&code_shown(code));
+                shell.sound.play(Cue::Pick);
+                return true;
+            }
             if self.part == GpPart::Hub && key.code == KeyCode::KeyF && !key.repeat && !shell.scale.phone && !self.decks.is_empty() {
                 self.activate(shell, "gp.hub.search.open", 0);
                 return true;
@@ -1454,7 +1605,7 @@ mod inner {
                     shell.nav.tab_in(&ui, action == Action::PreviousFocus, &[
                         "gp.hub.new", "gp.hub.search.open", "gp.hub.search", "gp.hub.search.close",
                         "gp.deck", "gp.import", "gp.hub.edit", "gp.hub.practice", "gp.hub.duplicate",
-                        "gp.hub.delete", "gp.hub.local",
+                        "gp.hub.delete", "gp.hub.host", "gp.hub.join", "gp.hub.local",
                     ]);
                     true
                 }
@@ -1487,6 +1638,9 @@ mod inner {
                 }
                 return true;
             }
+            if self.room.is_some() && key.repeat {
+                return true;
+            }
             if code == KeyCode::KeyR || r_bound == KeyBind::Key(code) {
                 self.press_slot(shell, Side::Left, Socket::R);
                 return true;
@@ -1495,11 +1649,11 @@ mod inner {
                 self.press_slot(shell, Side::Left, Socket::L);
                 return true;
             }
-            if b.pvp && code == KeyCode::KeyU {
+            if self.room.is_none() && b.pvp && code == KeyCode::KeyU {
                 self.press_slot(shell, Side::Right, Socket::R);
                 return true;
             }
-            if b.pvp && code == KeyCode::KeyI {
+            if self.room.is_none() && b.pvp && code == KeyCode::KeyI {
                 self.press_slot(shell, Side::Right, Socket::L);
                 return true;
             }
@@ -1562,6 +1716,13 @@ mod inner {
                     true
                 }
                 GpPart::Hub => false,
+                GpPart::Room => {
+                    self.room = None;
+                    self.part = GpPart::Hub;
+                    self.sync_hub(shell);
+                    shell.nav.focus(if self.joining { "gp.hub.join" } else { "gp.hub.host" }, 0);
+                    true
+                }
                 GpPart::Setup => {
                     self.part = GpPart::Hub;
                     self.sync_hub(shell);
@@ -1685,7 +1846,8 @@ mod inner {
         }
 
         fn frame(&mut self, shell: &mut Shell, now: Instant, shown: bool) {
-            if !shown || self.part != GpPart::Battle {
+            self.poll_room(shell, now);
+            if (!shown && self.room.is_none()) || self.part != GpPart::Battle {
                 return;
             }
             let (music_lvl, sfx_lvl) = shell.sound.battle_levels();
@@ -1694,7 +1856,9 @@ mod inner {
                 a.set_levels(music_lvl, sfx_lvl);
             }
 
-            let running = !b.paused && !b.menu && !b.result_shown;
+            let online = self.room.is_some();
+            let running = !b.paused && (!b.menu || online) && !b.result_shown;
+            let auto_before = b.session.auto_confirm();
             let mut stepped = false;
             let mut audio_ticks = 0u32;
             let mut newly_finished: Option<Stop> = None;
@@ -1711,7 +1875,17 @@ mod inner {
                 b.accum -= f64::from(ticks);
 
                 for _ in 0..ticks {
-                    b.session.tick();
+                    if let Some(room) = self.room.as_mut() {
+                        match room.tick(&mut b.session, now) {
+                            Err(why) => { self.network_error(shell, why); return; }
+                            Ok(false) if !room.done() => break,
+                            Ok(_) => {}
+                        }
+                        b.session.set_lang(b.lang);
+                        b.session.set_bg_id(b.bg_id);
+                    } else {
+                        b.session.tick();
+                    }
                     b.sim_tick_count = b.sim_tick_count.wrapping_add(1);
                     let cues = b.session.take_cues();
                     if let Some(a) = &mut b.audio {
@@ -1722,7 +1896,8 @@ mod inner {
                             audio_ticks += 1;
                         }
                     }
-                    if let Some(stop) = b.session.finished() {
+                    if self.room.as_ref().is_none_or(Room::done)
+                        && let Some(stop) = b.session.finished() {
                         if !b.replay_saved {
                             b.replay_saved = true;
                             let replay = crate::gp_replay::GpReplayFile::new(
@@ -1742,6 +1917,7 @@ mod inner {
                         if b.session.outro_done() {
                             b.end_hold = b.end_hold.saturating_add(1);
                             if b.end_hold >= 15 && !b.result_shown {
+                                b.menu = false;
                                 b.result_shown = true;
                                 newly_finished = Some(stop);
                             }
@@ -1782,7 +1958,7 @@ mod inner {
                 blit_frame_to_surface(frame, out, w, h);
             });
 
-            if ready_changed {
+            if ready_changed || auto_before != b.session.auto_confirm() {
                 self.sync_battle_ui(shell);
             }
             if let Some(stop) = newly_finished {

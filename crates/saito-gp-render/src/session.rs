@@ -244,6 +244,7 @@ pub struct ReplaySummary {
 }
 
 /// Real-time 60Hz playable & deterministic Battle Chip GP battle runner.
+#[derive(Clone)]
 pub struct GpSession {
     catalog: Catalog,
     region: Region,
@@ -293,7 +294,7 @@ pub struct GpSession {
     launch_sfx_fired: bool,
     contact_sfx_fired: bool,
     /// Optional ROM battle VFX tables (`GpAssets::rom_vfx`) enabling exact per-step impact SFX & Navi anchors.
-    rom_vfx: Option<RomVfxTables>,
+    rom_vfx: Option<std::sync::Arc<RomVfxTables>>,
     /// Next step index inside the current event's `RomVfxEffect::Impact` whose M4A SFX has not yet been emitted.
     rom_impact_sfx_cursor: usize,
     /// Number of staggered strikes already emitted for the current event (`0..=hit_count`).
@@ -429,12 +430,12 @@ impl GpSession {
     /// Attach authentic ROM battle VFX tables (`GpAssets::rom_vfx.clone()`) so `tick()`
     /// emits exact per-step `gBattleImpactScripts` M4A SFX and per-Navi VFX spawn anchors.
     pub fn with_rom_vfx(mut self, tables: RomVfxTables) -> Self {
-        self.rom_vfx = Some(tables);
+        self.rom_vfx = Some(std::sync::Arc::new(tables));
         self
     }
 
     pub fn set_rom_vfx(&mut self, tables: RomVfxTables) {
-        self.rom_vfx = Some(tables);
+        self.rom_vfx = Some(std::sync::Arc::new(tables));
     }
 
     pub fn seed(&self) -> u16 {
@@ -1855,7 +1856,7 @@ impl GpSession {
         navi_ids: [u8; 2],
         tables_override: Option<&RomVfxTables>,
     ) -> (Vec<RomVfxEffect>, bool) {
-        let tables = tables_override.or(self.rom_vfx.as_ref());
+        let tables = tables_override.or(self.rom_vfx.as_deref());
         let mut out = Vec::new();
         if self.active_report_beat().is_some() || self.phase != RunPhase::PlayingStep {
             return (out, false);
@@ -3248,7 +3249,7 @@ impl GpSession {
     /// ElecMan `94` at 33, FreezeMan `87` at 31, NumberMan `obj6[20]` die at 91, SnakeMan `obj6[23]` at 33)
     /// start at tick >= 0 and hit right on `contact_tick`, even when `with_rom_vfx` was not called.
     fn rom_impact_min_contact_tick(&self, ev: Event, navis: [u8; 2]) -> u32 {
-        let tables = self.rom_vfx.as_ref();
+        let tables = self.rom_vfx.as_deref();
         let navi_plan_lead = |nid: u8, guarded: bool| -> u32 {
             match navi_rom_vfx_plan(nid) {
                 NaviRomVfx::DirectImpact { impact_id, .. } => {
@@ -3341,7 +3342,7 @@ impl GpSession {
 
     /// Resolve the planned ROM impact timeline for `ev` (independent of current `phase_tick`).
     fn planned_rom_impact(&self, ev: Event, navis: [u8; 2]) -> Option<PlannedRomImpact> {
-        let tables = self.rom_vfx.as_ref();
+        let tables = self.rom_vfx.as_deref();
         let ev_hits = event_hit_count(ev);
         let ev_dmg = event_max_damage(ev);
         let single = |impact_id, start_tick, missed, guarded, owns_launch| PlannedRomImpact {
@@ -3651,7 +3652,7 @@ impl GpSession {
     /// End tick (`last_rep_start + script_span + 14`) needed so longer / repeated ROM impact scripts
     /// finish cleanly before damage reports.
     fn rom_impact_end_tick(&self, ev: Event, navis: [u8; 2]) -> u32 {
-        let Some(tables) = self.rom_vfx.as_ref() else {
+        let Some(tables) = self.rom_vfx.as_deref() else {
             return 0;
         };
         let Some(plan) = self.planned_rom_impact(ev, navis) else {
@@ -3684,7 +3685,7 @@ impl GpSession {
     /// True when the planned ROM impact script owns the launch cue (e.g. Action 5 Sword SFX 129,
     /// Action 6/7/14, or elemental Navi impact scripts) so fallback `launch_sfx` does not duplicate it.
     fn rom_impact_owns_launch_sfx(&self, ev: Event, navis: [u8; 2]) -> bool {
-        let Some(tables) = self.rom_vfx.as_ref() else {
+        let Some(tables) = self.rom_vfx.as_deref() else {
             return false;
         };
         let Some(plan) = self.planned_rom_impact(ev, navis) else {
@@ -3720,7 +3721,7 @@ impl GpSession {
         let Some(plan) = self.planned_rom_impact(ev, navis) else {
             return false;
         };
-        let Some(tables) = self.rom_vfx.as_ref() else {
+        let Some(tables) = self.rom_vfx.as_deref() else {
             return false;
         };
         let Some(steps) = tables.impact_scripts.get(usize::from(plan.impact_id)) else {
@@ -4125,6 +4126,8 @@ impl GpSession {
 
     fn side_label(&self, side: Side) -> &'static str {
         match (self.lang, self.region, side) {
+            (Lang::ZhHans, _, Side::Left) if self.pvp => "P1",
+            (Lang::ZhHans, _, Side::Right) if self.pvp => "P2",
             (Lang::ZhHans, _, Side::Left) => "我方",
             (Lang::ZhHans, _, Side::Right) => "对手",
             (Lang::Native, Region::Japan, Side::Left) => "Ｐ１",

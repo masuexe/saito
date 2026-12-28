@@ -11,6 +11,7 @@ import { Arrive } from "../motion.slint";
 
 export enum GpPart {
     hub,
+    room,
     setup,
     editor,
     battle,
@@ -49,6 +50,10 @@ export struct GpCatalogRow {
 
 export global GpView {
     in property <GpPart> part;
+    in property <bool> online;
+    in property <bool> joining;
+    in property <string> room-code;
+    in property <string> net-status;
 
     // Portrait editor tabs (deck tree and chip library).
     in property <int> editor-tab;
@@ -713,12 +718,35 @@ export component GpScreen inherits Rectangle {
 
         Arrive {
             order: 2;
-            local := PlayPrimary {
+            host := PlayPrimary {
                 x: hub.right-x;
                 y: hub.host-y;
-                available: hub.right-w;
+                available: min(164px, (hub.right-w - 16px) / 3);
+                width: self.available;
+                tight: Theme.handheld;
+                nav: "gp.hub.host";
+                text: I18n.upper(@tr("Create room"));
+                enabled: !hub.none;
+            }
+            join := PlayPrimary {
+                x: host.x + host.width + 8px;
+                y: host.y;
+                available: host.width;
+                width: self.available;
+                tight: Theme.handheld;
+                active: false;
+                nav: "gp.hub.join";
+                text: I18n.upper(@tr("Join room"));
+                enabled: !hub.none;
+            }
+            local := PlayPrimary {
+                x: join.x + join.width + 8px;
+                y: host.y;
+                available: host.width;
+                width: self.available;
+                tight: Theme.handheld;
+                active: false;
                 nav: "gp.hub.local";
-                glyph: "M6 3L21 12L6 21Z";
                 text: I18n.upper(@tr("Local battle"));
                 enabled: !hub.none;
             }
@@ -760,6 +788,55 @@ export component GpScreen inherits Rectangle {
                         slots: GpView.slots;
                         interactive: false;
                     }
+                }
+            }
+        }
+    }
+
+    if GpView.part == GpPart.room: room := Page {
+        title: I18n.upper(GpView.joining ? @tr("Join room") : @tr("Create room"));
+        back: I18n.upper(@tr("Play"));
+        hints: [
+            { key: Shell.key-a, pad: Shell.pad-a, text: @tr("Choose") },
+            { key: Shell.key-b, pad: Shell.pad-b, text: @tr("Back") },
+        ];
+        PanelBack {
+            x: (room.body-width - self.width) / 2;
+            y: max(0px, (room.body-height - self.height) / 2);
+            width: min(room.body-width, 480px);
+            height: Theme.sideways ? 192px : 288px;
+            if !Theme.sideways: DeckSummary { y: 0; height: 80px; }
+            if !Theme.sideways: Rule { x: 16px; y: 80px; width: parent.width - 32px; }
+            VerticalLayout {
+                x: 20px; y: Theme.sideways ? 12px : 100px;
+                width: parent.width - 40px;
+                spacing: 10px;
+                if !GpView.online: Field {
+                    nav: "gp.room.code";
+                    placeholder: @tr("Room code");
+                    text: GpView.room-code;
+                }
+                if GpView.online: Heading {
+                    height: 42px;
+                    horizontal-alignment: center;
+                    text: GpView.room-code == "" ? "EXEGP" : @tr("Room code") + "   " + GpView.room-code;
+                }
+                Note {
+                    height: 48px;
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                    text: GpView.net-status;
+                    color: GpView.status-error ? Theme.bad : Theme.muted;
+                }
+                if !GpView.online: Button {
+                    text: I18n.upper(@tr("Join room"));
+                    nav: "gp.room.join";
+                    kind: ButtonKind.main;
+                    enabled: GpView.room-code != "";
+                }
+                if GpView.online: Button {
+                    text: I18n.upper(@tr("Cancel"));
+                    nav: "gp.room.cancel";
                 }
             }
         }
@@ -1178,6 +1255,11 @@ export component GpScreen inherits Rectangle {
                 height: Theme.handheld ? 34px : 30px;
                 spacing: Theme.handheld ? 6px : 8px;
 
+                if GpView.online: Note {
+                    text: GpView.net-status;
+                    color: Theme.muted;
+                    vertical-alignment: center;
+                }
                 // P1 Slot-In clickable & key-bound status buttons
                 Button {
                     width: min(self.natural-width, slot-cap);
@@ -1223,7 +1305,7 @@ export component GpScreen inherits Rectangle {
                     horizontal-stretch: 1;
                 }
 
-                Button {
+                if !GpView.online: Button {
                     text: GpView.speed-fast ? "2×" : "1×";
                     nav: "gp.act.speed";
                     kind: GpView.speed-fast ? ButtonKind.main : ButtonKind.normal;
@@ -1232,7 +1314,7 @@ export component GpScreen inherits Rectangle {
                     enabled: !GpView.battle-menu && !GpView.result-shown;
                 }
 
-                Button {
+                if !GpView.online: Button {
                     text: GpView.paused ? I18n.upper(@tr("Resume")) : I18n.upper(@tr("Pause"));
                     nav: "gp.act.pause";
                     kind: ButtonKind.normal;
@@ -1336,7 +1418,12 @@ export component GpScreen inherits Rectangle {
                     height: 40px;
                     spacing: 6px;
 
-                    Button {
+                    if GpView.online: Note {
+                        width: 2 * util-w + 6px;
+                        text: GpView.net-status;
+                        vertical-alignment: center;
+                    }
+                    if !GpView.online: Button {
                         width: util-w;
                         text: GpView.speed-fast ? "2×" : "1×";
                         nav: "gp.act.speed";
@@ -1345,7 +1432,7 @@ export component GpScreen inherits Rectangle {
                         enabled: !GpView.battle-menu && !GpView.result-shown;
                     }
 
-                    Button {
+                    if !GpView.online: Button {
                         width: util-w;
                         text: GpView.paused ? I18n.upper(@tr("Resume")) : I18n.upper(@tr("Pause"));
                         nav: "gp.act.pause";
@@ -1401,12 +1488,12 @@ export component GpScreen inherits Rectangle {
                         nav: "gp.menu.resume";
                     }
 
-                    MenuItem {
+                    if !GpView.online: MenuItem {
                         text: I18n.upper(@tr("Rematch"));
                         nav: "gp.menu.rematch";
                     }
 
-                    OptionRow {
+                    if !GpView.online: OptionRow {
                         nav: "gp.menu.speed";
                         label: I18n.upper(@tr("Speed"));
                         value: GpView.speed-fast ? "2×" : "1×";
@@ -1434,7 +1521,7 @@ export component GpScreen inherits Rectangle {
                         value-width: Theme.phone ? 104px : 170px;
                     }
 
-                    MenuItem {
+                    if !GpView.online: MenuItem {
                         text: I18n.upper(@tr("Edit Deck"));
                         nav: "gp.menu.edit";
                     }

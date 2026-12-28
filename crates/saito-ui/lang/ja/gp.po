@@ -68,3 +68,9 @@ msgstr "回転"
 
 msgid "Tap Change to pick a chip for this slot."
 msgstr "「変更」をタップしてこのスロットのチップを選択してください。"
+
+msgid "Create room"
+msgstr "部屋を作る"
+
+msgid "Join room"
+msgstr "部屋に入る"

@@ -23,7 +23,7 @@
 
 mod list;
 mod roster;
-mod session;
+pub(super) mod session;
 mod spectate;
 pub(crate) mod stage;
 mod watch;
@@ -610,12 +610,12 @@ fn direct_address(text: &str) -> Result<String, UserError> {
 
 /// A code as it is kept for its room, and for the pad's six boxes: its letters in capitals and its digits, at
 /// most a code's six; whatever else was typed (spaces, hyphens) left out.
-fn code_typed(text: &str) -> String {
+pub(super) fn code_typed(text: &str) -> String {
     text.chars().filter(|c| c.is_ascii_alphanumeric()).map(|c| c.to_ascii_uppercase()).take(CODE_LENGTH).collect()
 }
 
 /// A code as it is shown: in threes.
-fn code_shown(code: &str) -> String {
+pub(super) fn code_shown(code: &str) -> String {
     match code.char_indices().nth(3) {
         Some((at, _)) => format!("{}-{}", &code[..at], &code[at..]),
         None => code.to_string(),

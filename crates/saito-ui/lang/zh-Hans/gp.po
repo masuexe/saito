@@ -68,3 +68,9 @@ msgstr "旋转"
 
 msgid "Tap Change to pick a chip for this slot."
 msgstr "点击「更改」为此槽位选择芯片。"
+
+msgid "Create room"
+msgstr "开房间"
+
+msgid "Join room"
+msgstr "加入房间"
