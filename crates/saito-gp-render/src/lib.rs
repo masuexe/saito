@@ -36,6 +36,9 @@ mod tests {
     use saito_gp_battle::{Side, Socket};
     use std::{env, fs};
 
+    // Full battles include the greeting, actor and result pages, even in replay.
+    const BATTLE_TIMEOUT: u32 = 60 * 10 * 60;
+
     #[test]
     fn rejects_invalid_or_truncated_rom() {
         assert!(GpAssets::read(&[]).is_none());
@@ -90,7 +93,7 @@ mod tests {
             let mut assets = GpAssets::read(&rom)
                 .unwrap_or_else(|| panic!("{var}: failed to decode GpAssets"));
             assert_eq!(assets.top_hud.tiles.len(), 96);
-            assert_eq!(assets.dialog.prog_tiles.len(), 28);
+            assert_eq!(assets.dialog.prog_tiles.len(), 40);
             assert_eq!(assets.dialog.chip_hp_bar.len(), 7);
             assert_eq!(assets.banners.len(), 11);
             assert_eq!(assets.banner(BannerKind::BattleStart).width, 136);
@@ -163,7 +166,7 @@ mod tests {
 
         // Queue a real-time R Slot-In press and run until the battle finishes cleanly.
         let mut pressed = false;
-        for _ in 0..4000 {
+        for _ in 0..BATTLE_TIMEOUT {
             session.tick();
             if !pressed && session.battle().can_press(Socket::R) {
                 assert!(session.press(Side::Left, Socket::R));
@@ -235,7 +238,7 @@ mod tests {
                 .unwrap();
         let mut pressed_r = false;
         let mut pressed_l = false;
-        for _ in 0..5000 {
+        for _ in 0..BATTLE_TIMEOUT {
             if !pressed_r && live.battle().can_press(Socket::R) {
                 pressed_r = live.press(Side::Left, Socket::R);
             } else if pressed_r && !pressed_l && live.battle().can_press(Socket::L) {
@@ -271,7 +274,7 @@ mod tests {
         .unwrap();
         // Live presses are ignored in replay mode.
         assert!(!playback.press(Side::Left, Socket::R));
-        for _ in 0..5000 {
+        for _ in 0..BATTLE_TIMEOUT {
             playback.tick();
             if playback.finished().is_some() {
                 break;
@@ -285,7 +288,7 @@ mod tests {
         let mid = summary.total_steps / 2;
         playback.seek_to_step(mid).unwrap();
         assert_eq!(playback.step_index(), mid);
-        for _ in 0..5000 {
+        for _ in 0..BATTLE_TIMEOUT {
             playback.tick();
             if playback.finished().is_some() {
                 break;
@@ -390,6 +393,126 @@ mod tests {
 
     #[test]
     #[ignore = "local GP ROM"]
+    fn mr_prog_announces_each_turn_between_the_banner_and_first_action() {
+        for (var, first, last, ink_pixels) in [
+            (
+                "SAITO_EXEGP_ROM",
+                "1ターン!! ファイト!",
+                "10ターン!! ファイト!",
+                151,
+            ),
+            (
+                "SAITO_EXEGP_US_ROM",
+                "Turn 1!! Fight!",
+                "Turn 10!! Fight!",
+                203,
+            ),
+        ] {
+            let Some(path) = env::var_os(var) else {
+                continue;
+            };
+            let rom = fs::read(path).unwrap();
+            let mut assets = GpAssets::read(&rom).unwrap();
+            let catalog = Catalog::read(&rom).unwrap();
+            // Mirrored Barriers keep both players alive through FINAL TURN.
+            let decks = [200, 239].map(|navi| {
+                (0..=9).fold(Deck::default(), |d, slot| {
+                    d.replacing(&catalog, slot, if slot == 0 { navi } else { 145 })
+                        .unwrap()
+                })
+            });
+            let mut session =
+                GpSession::replay(catalog, decks, 0x3f52, 0, 0, true, Lang::Native, vec![])
+                    .unwrap();
+            let mut font = PixelFont::new();
+            let mut frame = Frame::new();
+            let mut turns = Vec::new();
+            let mut banner = None;
+            let mut page_start = None;
+            let mut final_step = None;
+            for _ in 0..BATTLE_TIMEOUT {
+                session.tick();
+                let sc = session.scene(&mut assets);
+                if let Some(b) = sc.banner
+                    && matches!(b.kind, BannerKind::TurnStart | BannerKind::FinalTurn)
+                {
+                    banner = Some(b.kind);
+                    page_start = Some(sc.tick + 1);
+                }
+                let Some(elapsed) = page_start.map(|t| sc.tick.saturating_sub(t)) else {
+                    continue;
+                };
+                if !(2..62).contains(&elapsed) {
+                    continue;
+                }
+                assert!(sc.banner.is_none() && sc.deck_selection.is_none() && !sc.in_action);
+                assert_eq!(sc.portrait, Portrait::MrProg);
+                assert_eq!(sc.show_prompt_arrow, (21..52).contains(&elapsed));
+                match elapsed {
+                    2 => {
+                        let kind = if sc.turn == 10 {
+                            BannerKind::FinalTurn
+                        } else {
+                            BannerKind::TurnStart
+                        };
+                        assert_eq!(banner.take(), Some(kind));
+                        assert_eq!(sc.dialog_slide_y, 48);
+                        turns.push(sc.turn);
+                    }
+                    11 => assert_eq!(sc.text_reveal, Some(1)),
+                    13 if sc.turn == 1 => {
+                        render_scene(&mut assets, &mut font, &sc, &mut frame);
+                        let rows = frame.rgba.as_chunks::<4>().0.as_chunks::<WIDTH>().0;
+                        assert_eq!(rows[128][22], assets.dialog.prog_pal[4]); // open mouth
+                    }
+                    38 => {
+                        assert_eq!((sc.dialog_slide_y, sc.text_reveal), (0, None));
+                        if sc.turn == 1 {
+                            assert_eq!(session.step_index(), 0);
+                            assert_eq!(sc.message, first);
+                            render_scene(&mut assets, &mut font, &sc, &mut frame);
+                            // Native ink in the first 8x16 row at x=64, from A89J/A89E captures.
+                            let rows = frame.rgba.as_chunks::<4>().0.as_chunks::<WIDTH>().0;
+                            assert_eq!(rows[103][67], assets.dialog.box_pal[3]); // first glyph
+                            assert_eq!(rows[128][22], assets.dialog.prog_pal[3]); // closed mouth
+                            assert_eq!(rows[140][225], assets.dialog.box_pal[14]); // raised arrow
+                            let pixels = rows[96..112].iter().flat_map(|row| &row[64..224]);
+                            assert_eq!(
+                                pixels.filter(|p| **p == assets.dialog.box_pal[3]).count(),
+                                ink_pixels
+                            );
+                        } else if sc.turn == 10 {
+                            assert_eq!(sc.message, last);
+                            assert!(
+                                last.chars()
+                                    .all(|c| assets.region.battle_glyph(c).is_some())
+                            );
+                            final_step = Some(session.step_index());
+                            break;
+                        }
+                    }
+                    56 => assert_eq!((sc.dialog_slide_y, sc.text_reveal), (16, Some(0))),
+                    _ => {}
+                }
+            }
+            assert_eq!(turns, (1..=10).collect::<Vec<_>>());
+            let final_step = final_step.expect("finished printing the last turn");
+            session.seek_to_step(final_step).unwrap();
+            session.set_lang(Lang::ZhHans);
+            let page = (0..200)
+                .find_map(|_| {
+                    session.tick();
+                    let sc = session.scene(&mut assets);
+                    (sc.portrait == Portrait::MrProg && sc.show_prompt_arrow).then_some(sc)
+                })
+                .expect("resumed final turn after seeking");
+            assert_eq!(session.step_index(), final_step);
+            assert_eq!(page.message, "第10回合，开始！");
+        }
+    }
+
+    #[test]
+    #[ignore = "local GP ROM"]
     fn phase2_program_deck_slot_in_cutin_entry_bar_and_guard_fly_in() {
         let rom = fs::read(env::var_os("SAITO_EXEGP_ROM").unwrap()).unwrap();
         let catalog = Catalog::read(&rom).unwrap();
@@ -423,7 +546,7 @@ mod tests {
         let mut saw_cut_in = false;
         let mut pressed = false;
 
-        for _ in 0..4500 {
+        for _ in 0..10000 {
             if !pressed && session.battle().can_press(Socket::R) {
                 pressed = session.press(Side::Left, Socket::R);
             }
@@ -589,8 +712,8 @@ mod tests {
         let mut saw_attack_vfx = false;
         let mut pressed = false;
 
-        // Slot-In occurs on step 38. Launch lines take different amounts of time.
-        for _ in 0..6000 {
+        // Slot-In occurs on step 38, after the actor and result pages.
+        for _ in 0..14000 {
             if !pressed && session.battle().can_press(Socket::R) {
                 pressed = session.press(Side::Left, Socket::R);
             }
@@ -1399,7 +1522,7 @@ mod tests {
             let mut cannon_sfx = Vec::new();
             let mut contact = None;
             let mut dismiss = None;
-            for _ in 0..120 {
+            for _ in 0..220 {
                 let sc = session.scene(&mut assets);
                 let defender = &sc.fighters[target];
                 if session.take_cues().contains(&AudioCue::Sfx(SFX_CANNON)) {
@@ -1409,7 +1532,9 @@ mod tests {
                 assert!(sc.fighters[1 - target].rom_defense.is_none());
                 if let Some(rd) = defender.rom_defense {
                     if rd.state == RomDefenseState::Idle && rd.elapsed == 0 {
-                        assert!(sc.text_reveal.unwrap() >= "骑士人 使用了MEGA加农炮！".chars().count());
+                        assert!(
+                            sc.text_reveal.unwrap() >= "骑士人 发射了MEGA加农炮！".chars().count()
+                        );
                         spawn = Some(sc.tick);
                         render_scene(&mut assets, &mut font, &sc, &mut frame);
                         // Bright core spans exactly 48 pixels on this scanline.
@@ -1447,7 +1572,7 @@ mod tests {
         // A miss still leaves the chip in the box and must never spawn the sphere.
         miss.seek_to_step(3).unwrap();
         let mut saw_miss = false;
-        for _ in 0..200 {
+        for _ in 0..350 {
             miss.tick();
             if miss.step_index() == 4 {
                 let sc = miss.scene(&mut assets);

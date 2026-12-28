@@ -110,7 +110,7 @@ impl PixelFont {
         max_chars: Option<usize>,
         text: &str,
     ) {
-        let line_h = 15;
+        let line_h = 16;
         let baseline_offset = 11;
         let mut pen_x = x0;
         let mut pen_y = y0;

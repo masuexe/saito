@@ -48,6 +48,8 @@ pub enum Portrait {
     None,
     /// Full 30-column dialogue box with Mr. Prog 40x48 portrait on the left (`x = 8..48`).
     MrProg,
+    /// State 13 uses the full window and leaves the portrait area blank.
+    Narration,
     /// Authentic GBA mirrored layout:
     /// - `Side::Left`: `64x56` card + 24-tick HP bar on the left (`x = 0..64`), 22-column box on the right (`x = 64..240`).
     /// - `Side::Right`: 22-column box on the left (`x = 0..176`), `64x56` card + 24-tick HP bar on the right (`x = 176..240`).
@@ -329,6 +331,8 @@ pub struct RenderScene {
     pub deck_selection: Option<DeckSelectionView>,
     /// Optional full-height Operator Slot-In Cut-In portrait & flash overlay.
     pub cut_in: Option<CutInOverlay>,
+    pub native_text: bool,
+    pub prog_speaking: bool,
     pub portrait: Portrait,
     pub message: String,
     /// Vertical slide offset (`0` = fully open at `y = 88`, `64` = hidden below row 19).
@@ -2941,6 +2945,62 @@ fn draw_top_hud(assets: &GpAssets, scene: &RenderScene, frame: &mut Frame) {
     frame.draw_tile(&t[7], pal, tx + 40, 8, false, false);
 }
 
+// The ROM uses a 16-pixel line grid. Keep localized text on the same baseline
+// grid and fall back to the bundled font for lines outside the native repertoire.
+fn draw_native_text(
+    assets: &GpAssets,
+    scene: &RenderScene,
+    frame: &mut Frame,
+    start: i32,
+    top: i32,
+    width: i32,
+) {
+    let d = &assets.dialog;
+    let mut palette = d.box_pal;
+    let (mut x, mut y) = (start, top);
+    let mut remaining = scene.text_reveal.unwrap_or(usize::MAX);
+    let mut chars = scene.message.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '\x01' => [palette[2], palette[3]] = [d.name_shadow, d.name_ink],
+            '\x02' => palette = d.box_pal,
+            '\x03' => [palette[2], palette[3]] = [d.red_shadow, d.red_ink],
+            '\n' => {
+                y += 16;
+                x = start;
+            }
+            _ => {
+                if x + 8 > start + width {
+                    x = start;
+                    y += 16;
+                }
+                if remaining == 0 || y + 16 > 144 {
+                    break;
+                }
+                // The Japanese name table stores a single cell for V2 through V5.
+                let version = match (assets.region, c, chars.peek()) {
+                    (exegp_compat::Region::Japan, 'V', Some('2')) => Some(0x37),
+                    (exegp_compat::Region::Japan, 'V', Some('3')) => Some(0x38),
+                    (exegp_compat::Region::Japan, 'V', Some('4')) => Some(0x10c),
+                    (exegp_compat::Region::Japan, 'V', Some('5')) => Some(0x10d),
+                    _ => None,
+                };
+                if version.is_some() {
+                    chars.next();
+                    remaining = remaining.saturating_sub(1);
+                }
+                let code = version.or_else(|| assets.region.battle_glyph(c));
+                if let Some(tiles) = code.and_then(|code| assets.dialogue_glyph(code)) {
+                    frame.draw_tile(&tiles[0], &palette, x, y, false, false);
+                    frame.draw_tile(&tiles[1], &palette, x, y + 8, false, false);
+                }
+                remaining = remaining.saturating_sub(1);
+                x += 8;
+            }
+        }
+    }
+}
+
 fn draw_dialog_box(
     assets: &mut GpAssets,
     font: &mut PixelFont,
@@ -2959,7 +3019,7 @@ fn draw_dialog_box(
 
     let (box_x, box_cols): (i32, i32) = match scene.portrait {
         Portrait::None => return,
-        Portrait::MrProg => (0, 30),
+        Portrait::MrProg | Portrait::Narration => (0, 30),
         Portrait::Card {
             side: Side::Left, ..
         } => (64, 22),
@@ -2972,31 +3032,40 @@ fn draw_dialog_box(
 
     let d = &assets.dialog;
     let pal = &d.box_pal;
-    // Top border (`row 11`, `y = 88 + dy`)
-    frame.draw_tile(&d.tl, pal, box_x, 88 + dy, false, false);
+    let left = if matches!(scene.portrait, Portrait::MrProg | Portrait::Narration) {
+        [
+            &d.tl,
+            &d.left,
+            &d.left,
+            &d.left,
+            &d.left_tabs[0],
+            &d.left_tabs[1],
+            &d.left_tabs[2],
+        ]
+    } else {
+        [0, 1, 2, 3, 4, 1, 5].map(|i| &d.card_left[i])
+    };
+    for (row, tile) in left.into_iter().enumerate() {
+        frame.draw_tile(tile, pal, box_x, 88 + row as i32 * 8 + dy, false, false);
+    }
     for col in 1..(box_cols - 1) {
         frame.draw_tile(&d.top, pal, box_x + col * 8, 88 + dy, false, false);
     }
-    frame.draw_tile(&d.tr, pal, box_x + (box_cols - 1) * 8, 88 + dy, false, false);
-    // Side borders (`rows 12..14` plain, `rows 15..17` authentic side tabs).
-    for row in 12..15 {
-        frame.draw_tile(&d.left, pal, box_x, row * 8 + dy, false, false);
+    let right = [
+        &d.tr,
+        &d.right,
+        &d.right,
+        &d.right,
+        &d.right_tabs[0],
+        &d.right_tabs[1],
+        &d.right_tabs[2],
+    ];
+    for (row, tile) in right.into_iter().enumerate() {
         frame.draw_tile(
-            &d.right,
+            tile,
             pal,
-            box_x + (box_cols - 1) * 8,
-            row * 8 + dy,
-            false,
-            false,
-        );
-    }
-    for (idx, row) in (15..18).enumerate() {
-        frame.draw_tile(&d.left_tabs[idx], pal, box_x, row * 8 + dy, false, false);
-        frame.draw_tile(
-            &d.right_tabs[idx],
-            pal,
-            box_x + (box_cols - 1) * 8,
-            row * 8 + dy,
+            box_x + box_px - 8,
+            88 + row as i32 * 8 + dy,
             false,
             false,
         );
@@ -3007,10 +3076,11 @@ fn draw_dialog_box(
         frame.draw_tile(&d.bot, pal, box_x + col * 8, 144 + dy, false, false);
     }
     if scene.show_prompt_arrow {
-        let arrow = if (scene.tick / 16).is_multiple_of(2) {
-            &d.arrow_a
-        } else {
-            &d.arrow_b
+        // A89J samples a running counter at 0x02003670 across page changes.
+        let arrow = match ((scene.tick + crate::session::PROMPT_OFFSET) / 8) % 4 {
+            0 => &d.arrow_high,
+            2 => &d.arrow_b,
+            _ => &d.arrow_a,
         };
         let ax = box_x + (box_cols - 2) * 8;
         frame.draw_tile(&arrow[0], pal, ax, 17 * 8 + dy, false, false);
@@ -3025,8 +3095,35 @@ fn draw_dialog_box(
     let text_y = 96 + dy;
     let text_h = (144 - text_y.min(144)).min(48);
 
+    let (text_x, text_w) = match scene.portrait {
+        Portrait::MrProg | Portrait::Narration => (64, 168),
+        _ => (box_x + 8, 160),
+    };
+    if scene.native_text
+        && scene.message.chars().all(|c| {
+            matches!(c, '\x01' | '\x02' | '\x03' | '\n') || assets.region.battle_glyph(c).is_some()
+        })
+    {
+        draw_native_text(assets, scene, frame, text_x, text_y, text_w);
+    } else if text_h >= 12 {
+        font.draw_wrapped_rich(
+            &mut frame.rgba,
+            WIDTH,
+            HEIGHT,
+            text_x,
+            text_y,
+            text_w,
+            text_h,
+            ink,
+            blue_ink,
+            red_ink,
+            scene.text_reveal,
+            &scene.message,
+        );
+    }
+
     match scene.portrait {
-        Portrait::None => {}
+        Portrait::None | Portrait::Narration => {}
         Portrait::MrProg => {
             // Left 40x48 Mr. Prog portrait (`x = 8..48, y = 96..144 + dy`).
             let prog = &assets.dialog.prog_tiles;
@@ -3034,24 +3131,12 @@ fn draw_dialog_box(
             for idx in 0..30 {
                 let cx = 8 + (idx % 5) as i32 * 8;
                 let cy = 96 + (idx / 5) as i32 * 8 + dy;
-                let tile_idx = if idx >= 28 { 4 } else { idx };
+                let tile_idx = match idx {
+                    21..=23 if scene.prog_speaking => idx + 16,
+                    28.. => 4,
+                    _ => idx,
+                };
                 frame.draw_tile(&prog[tile_idx], ppal, cx, cy, false, false);
-            }
-            if text_h >= 12 {
-                font.draw_wrapped_rich(
-                    &mut frame.rgba,
-                    WIDTH,
-                    HEIGHT,
-                    60,
-                    text_y,
-                    172,
-                    text_h,
-                    ink,
-                    blue_ink,
-                    red_ink,
-                    scene.text_reveal,
-                    &scene.message,
-                );
             }
         }
         Portrait::Card {
@@ -3061,23 +3146,6 @@ fn draw_dialog_box(
             max_hp,
             fx,
         } => {
-            // Dialogue text inside the 22-column box (`x = box_x+8..box_x+168`).
-            if text_h >= 12 {
-                font.draw_wrapped_rich(
-                    &mut frame.rgba,
-                    WIDTH,
-                    HEIGHT,
-                    box_x + 8,
-                    text_y,
-                    160,
-                    text_h,
-                    ink,
-                    blue_ink,
-                    red_ink,
-                    scene.text_reveal,
-                    &scene.message,
-                );
-            }
             // Full 1:1 unscaled 64x56 card artwork (`x = 0..64` for Left, `x = 176..240` for Right).
             let card_x = if side == Side::Left { 0 } else { 176 };
             frame.fill_rect(card_x, 88 + dy, 64, 56, [24, 26, 38, 255]);
@@ -3111,7 +3179,7 @@ fn draw_dialog_box(
             let ticks: usize = if max_hp == 0 || hp == 0 {
                 0
             } else {
-                let scaled = (u32::from(hp) * 24).div_ceil(u32::from(max_hp));
+                let scaled = u32::from(hp) * 24 / u32::from(max_hp);
                 (scaled as usize).clamp(1, 24)
             };
             for col in 0..6usize {

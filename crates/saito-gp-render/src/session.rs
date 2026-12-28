@@ -14,6 +14,8 @@ use saito_gp_battle::{
     Stop,
 };
 
+mod dialogue;
+
 pub const BGM_NAVI_BATTLE: u16 = 12;
 pub const BGM_RIVAL_BATTLE: u16 = 13;
 pub const BGM_FINAL_BATTLE: u16 = 14;
@@ -68,12 +70,25 @@ pub enum AudioCue {
 
 const OPENING_BANNER_TICKS: u32 = 66;
 const DECK_SELECT_TICKS: u32 = 82;
+// The deck closes into state 0 for one frame before state 5 starts.
+const TURN_BANNER_START: u32 = DECK_SELECT_TICKS + 1;
 const TURN_BANNER_TICKS: u32 = 66;
-const OPENING_TICKS: u32 = OPENING_BANNER_TICKS + DECK_SELECT_TICKS + TURN_BANNER_TICKS;
+const TURN_PAGE_START: u32 = TURN_BANNER_START + TURN_BANNER_TICKS;
+// A89J battle scene 14, with A advancing the text and then dismissing the page.
+// Keep this inside selection so the replay's logical step indices stay unchanged.
+const START_CALLOUT_TICKS: u32 = 79;
+const FIRST_SELECTION: u32 = OPENING_BANNER_TICKS + START_CALLOUT_TICKS;
+const TURN_CALLOUT_TICKS: u32 = 65;
+const FIRST_TURN_PAGE: u32 = FIRST_SELECTION + TURN_PAGE_START;
+// A89J's first turn page starts at phase 28 on the 32-frame prompt clock.
+pub(crate) const PROMPT_OFFSET: u64 = (28 + 32 - FIRST_TURN_PAGE % 32) as u64;
+const ACTOR_TICKS: u32 = 50;
+const LAUNCH_HOLD: u32 = 12;
+const SELECTION_STEP_TICKS: u32 = TURN_PAGE_START + TURN_CALLOUT_TICKS;
+const OPENING_TICKS: u32 = FIRST_SELECTION + SELECTION_STEP_TICKS;
 const STEP_TICKS: u32 = 90;
-const SELECTION_STEP_TICKS: u32 = DECK_SELECT_TICKS + TURN_BANNER_TICKS;
 const SLOT_IN_CUTIN_TICKS: u32 = 56;
-const SLOT_IN_STEP_TICKS: u32 = 76;
+const SLOT_IN_STEP_TICKS: u32 = SLOT_IN_CUTIN_TICKS + 55;
 const QUICK_STEP_TICKS: u32 = 64;
 const DIALOG_SLIDE_TICKS: u32 = 8;
 const CARD_SETTLE_TICKS: u32 = 6;
@@ -86,19 +101,20 @@ const MULTI_HIT_STRIDE: u32 = 7;
 const SHAKE_TICKS: u32 = 10;
 
 // Authentic GBA post-hit card-by-card damage & 24-tick Chip HP bar drain timings (`00:20..00:25`, `00:48..00:53`).
-const NAVI_DMG_BEAT_TICKS: u32 = 48;
+const NAVI_DMG_BEAT_TICKS: u32 = 62;
 const NAVI_DRAIN_START: u32 = 4;
 const NAVI_DRAIN_END: u32 = 16;
-const DECK_SPLASH_BEAT_TICKS: u32 = 38;
-const CHIP_DMG_BEAT_TICKS: u32 = 72;
+const DECK_SPLASH_BEAT_TICKS: u32 = 56;
+const CHIP_DMG_BEAT_TICKS: u32 = 82;
 const CHIP_DRAIN_START: u32 = 6;
 const CHIP_DRAIN_END: u32 = 28;
-const CHIP_DEL_BEAT_TICKS: u32 = 46;
-const GUARD_BROKEN_BEAT_TICKS: u32 = 64;
-const GUARD_STATIC_TICK: u32 = 26;
+const CHIP_DEL_BEAT_TICKS: u32 = 54;
+const GUARD_BROKEN_BEAT_TICKS: u32 = 82;
+const GUARD_STATIC_TICK: u32 = 35;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum ReportBeat {
+    Reply(dialogue::Reply),
     /// Defender Navi card flashes red while its 24-tick HP bar drains `before_hp -> after_hp`.
     NaviDamage {
         side: Side,
@@ -137,6 +153,7 @@ enum ReportBeat {
 impl ReportBeat {
     fn duration(self) -> u32 {
         match self {
+            Self::Reply(_) => 54,
             Self::NaviDamage { .. } => NAVI_DMG_BEAT_TICKS,
             Self::DeckSplashIntro { .. } => DECK_SPLASH_BEAT_TICKS,
             Self::ChipDamage { .. } => CHIP_DMG_BEAT_TICKS,
@@ -210,6 +227,7 @@ pub struct GpSession {
     phase: RunPhase,
     phase_tick: u32,
     /// Card dialogue runs ahead of the combat animation, including its sound cues.
+    actor_ticks_left: u32,
     card_tick: u32,
     announcement_ticks: u32,
     current_event: Option<Event>,
@@ -326,6 +344,7 @@ impl GpSession {
             tick: 0,
             phase: RunPhase::Opening,
             phase_tick: 0,
+            actor_ticks_left: 0,
             card_tick: 0,
             announcement_ticks: 0,
             current_event: None,
@@ -412,6 +431,7 @@ impl GpSession {
         self.tick = 0;
         self.phase = RunPhase::Opening;
         self.phase_tick = 0;
+        self.actor_ticks_left = 0;
         self.card_tick = 0;
         self.announcement_ticks = 0;
         self.current_event = None;
@@ -471,6 +491,7 @@ impl GpSession {
                         last_strike.min(self.step_duration.saturating_sub(1))
                     }
                 };
+                self.actor_ticks_left = 0;
                 self.card_tick = self.announcement_ticks + self.phase_tick;
                 self.warp_sfx_fired = true;
                 self.launch_sfx_fired = true;
@@ -551,7 +572,7 @@ impl GpSession {
     }
 
     /// True once the battle has finished AND its end-of-battle banner/result outro
-    /// (`NETNAVI LOGOUT` -> `WIN`/`LOSE`, or `TIME UP` -> `HIT DAMAGE JUDGE` -> `WIN`/`LOSE`)
+    /// (`NETNAVI LOGOUT` -> `WIN`/`LOSE`, or `TIME UP` -> `judgment pages` -> `WIN`/`LOSE`)
     /// has finished playing.
     pub fn outro_done(&self) -> bool {
         match self.phase {
@@ -608,15 +629,17 @@ impl GpSession {
         match self.phase {
             RunPhase::Opening => {
                 self.phase_tick += 1;
-                if self.phase_tick >= OPENING_BANNER_TICKS
-                    && self.phase_tick < OPENING_BANNER_TICKS + DECK_SELECT_TICKS
+                if (FIRST_SELECTION..FIRST_SELECTION + DECK_SELECT_TICKS).contains(&self.phase_tick)
                 {
-                    let local_t = self.phase_tick - OPENING_BANNER_TICKS;
+                    let local_t = self.phase_tick - FIRST_SELECTION;
                     emit_deck_select_sfx(local_t, &mut self.cues);
                 }
                 if self.phase_tick >= self.step_duration {
                     self.advance_next_step();
                 }
+            }
+            RunPhase::PlayingStep if self.actor_ticks_left > 0 => {
+                self.actor_ticks_left -= 1;
             }
             RunPhase::PlayingStep if self.announcing() => {
                 self.card_tick += 1;
@@ -803,14 +826,17 @@ impl GpSession {
         match self.phase {
             RunPhase::Opening => false,
             RunPhase::PlayingStep => match self.current_event.map(|e| e.action) {
-                Some(Action::Selection) => false,
+                Some(Action::Selection | Action::Restore | Action::Decision(_)) => false,
+                Some(Action::Field) => self
+                    .current_event
+                    .is_some_and(|ev| ev.before.health != ev.after.health),
                 Some(Action::SlotIn {
                     outcome: SlotOutcome::Insert,
                     ..
                 }) => self.phase_tick >= SLOT_IN_CUTIN_TICKS,
                 _ => true,
             },
-            RunPhase::Finished(Stop::Decided(_)) => self.phase_tick >= 140,
+            RunPhase::Finished(Stop::Decided(_)) => self.phase_tick >= 70,
             RunPhase::Finished(_) => true,
         }
     }
@@ -901,6 +927,8 @@ impl GpSession {
             Err(stop) => {
                 self.step_index = self.step_index.saturating_add(1);
                 self.phase = RunPhase::Finished(stop);
+                self.actor_ticks_left = 0;
+                self.announcement_ticks = 0;
                 self.phase_tick = 0;
                 self.report_beats.clear();
                 self.report_start_tick = 0;
@@ -927,7 +955,11 @@ impl GpSession {
         if aura {
             rom_impact_end = rom_impact_end.max(self.aura_dismiss_tick() + AURA_DISMISS_TICKS);
         }
-        if self.report_beats.is_empty() {
+        if ev.action == Action::Field && self.report_beats.is_empty() {
+            // Silent end-of-turn expiration still consumes its logical replay step.
+            self.step_duration = 3;
+            self.report_start_tick = 3;
+        } else if self.report_beats.is_empty() {
             self.step_duration = (step_duration_for(ev.action) + extra_multi).max(rom_impact_end);
             self.report_start_tick = self.step_duration;
         } else {
@@ -968,6 +1000,12 @@ impl GpSession {
         self.phase = RunPhase::PlayingStep;
         self.phase_tick = 0;
         self.card_tick = 0;
+        // A slot-6 defense activates on its own, without a new Navi turn.
+        self.actor_ticks_left = if dialogue::acting_navi(ev.action).is_some() {
+            ACTOR_TICKS
+        } else {
+            0
+        };
         // A89J scene 12 (dialogue) precedes scene 6 (0x0800E270), which dispatches
         // both actors together. Auto-advance after the localized launch line.
         self.announcement_ticks = if is_action_card(ev.action) {
@@ -978,12 +1016,12 @@ impl GpSession {
     }
 
     fn announcing(&self) -> bool {
-        self.card_tick < self.announcement_ticks
+        self.actor_ticks_left > 0 || self.card_tick < self.announcement_ticks
     }
 
     fn launch_line_ticks(&self, ev: &Event) -> u32 {
         let (_, line) = self.format_dialog(true, &ev.before);
-        CARD_SETTLE_TICKS + visible_chars(&line) as u32 * self.ticks_per_char()
+        CARD_SETTLE_TICKS + visible_chars(&line) as u32 * self.ticks_per_char() + LAUNCH_HOLD
     }
 
     fn ticks_per_char(&self) -> u32 {
@@ -1073,8 +1111,9 @@ impl GpSession {
     }
 
     fn build_report_beats(&self, ev: Event) -> Vec<ReportBeat> {
-        let mut beats = Vec::new();
-        // Only combat actions generate post-hit Navi/Chip/Guard report beats.
+        if ev.action == Action::Field {
+            return self.field_reports(ev);
+        }
         let (actor_side, actor_slot, actor_chip, impact, is_countered, is_instant_delete) =
             match ev.action {
                 Action::Program(a, imp) => (
@@ -1128,14 +1167,16 @@ impl GpSession {
                     outcome == NaviOutcome::Countered,
                     false,
                 ),
-                _ => return beats,
+                _ => return Vec::new(),
             };
 
-        // On KO, GBA jumps straight into CRITICAL DAMAGE / NETNAVI LOGOUT (no chip splash beats).
-        if ev.after.health.navis.contains(&0) {
-            return beats;
-        }
-
+        // The victim still has a damage page before CRITICAL DAMAGE.
+        let knockout = ev.after.health.navis.contains(&0);
+        let mut beats = if knockout {
+            Vec::new()
+        } else {
+            self.replies(ev, actor_side, actor_chip, impact)
+        };
         let decks = self.battle.decks().map(|d| *d.slots());
         let order = [other_side(actor_side), actor_side];
 
@@ -1225,14 +1266,14 @@ impl GpSession {
             }
         }
 
-        // 4. Emit Program Deck splash intro when a normal chip attack hits opponent's deck chips.
-        let has_splash_hp_dmg = !is_instant_delete && !chip_damages.is_empty();
-        if has_splash_hp_dmg
+        if knockout {
+            return beats;
+        }
+
+        // 4. A Navi signature move can also hit chips on the Program Deck.
+        if !is_instant_delete
+            && !chip_damages.is_empty()
             && !is_countered
-            && matches!(
-                ev.action,
-                Action::Program(..) | Action::SlotAttack { .. }
-            )
             && !matches!(impact, Some(Impact::DefenseHit { .. }))
         {
             beats.push(ReportBeat::DeckSplashIntro {
@@ -1587,10 +1628,27 @@ impl GpSession {
 
         let deck_selection = self.active_deck_selection(&shown);
         let cut_in = self.active_cut_in(ids);
-        let (portrait, message) = self.format_dialog(pending, &shown);
+        let prog_page = self.prog_page();
+        let actor_tick = (self.actor_ticks_left != 0).then(|| ACTOR_TICKS - self.actor_ticks_left);
+        let (portrait, message) = if let Some(page) = prog_page {
+            (Portrait::MrProg, self.prog_line(page, shown.turn))
+        } else if actor_tick.is_some() {
+            self.actor_line()
+        } else {
+            self.format_dialog(pending, &shown)
+        };
         let banner = self.active_banner();
 
-        let dialog_slide_y = if matches!(portrait, Portrait::None) {
+        let dialog_slide_y = if let Some(page) = prog_page {
+            page.slide_y()
+        } else if let Some(t) = actor_tick.filter(|_| self.dialog_open_ticks <= DIALOG_SLIDE_TICKS)
+        {
+            if t < 2 {
+                64
+            } else {
+                DIALOG_SLIDE_TICKS.saturating_sub(t) as i32 * 8
+            }
+        } else if matches!(portrait, Portrait::None) {
             64
         } else if self.settled_seek || self.dialog_open_ticks >= DIALOG_SLIDE_TICKS {
             0
@@ -1598,12 +1656,22 @@ impl GpSession {
             ((DIALOG_SLIDE_TICKS - self.dialog_open_ticks) as i32) * 8
         };
 
-        let text_reveal = if self.settled_seek || matches!(portrait, Portrait::None) {
+        let text_reveal = if let Some(page) = prog_page {
+            page.reveal()
+        } else if let Some(t) = actor_tick {
+            // The first state 12 prints at +11, +16 and accelerates at +17.
+            Some(match t {
+                0..=10 => 0,
+                11..=15 => 1,
+                16 => 2,
+                _ => visible_chars(&message),
+            })
+        } else if self.settled_seek || matches!(portrait, Portrait::None) {
             None
         } else if let Some((beat, local)) = self.active_report_beat() {
             let text_start = match beat {
                 ReportBeat::NaviDamage { .. } => NAVI_DRAIN_END,
-                ReportBeat::DeckSplashIntro { .. } => 4,
+                ReportBeat::Reply(_) | ReportBeat::DeckSplashIntro { .. } => 4,
                 ReportBeat::ChipDamage { .. } => CHIP_DRAIN_END,
                 ReportBeat::ChipDeleted { .. } => 4,
                 ReportBeat::GuardBroken { .. } => {
@@ -1624,10 +1692,21 @@ impl GpSession {
             match self.phase {
                 RunPhase::Opening => None,
                 RunPhase::PlayingStep => {
-                    if self.card_tick < CARD_SETTLE_TICKS {
+                    let card_tick = if matches!(
+                        action,
+                        Some(Action::SlotIn {
+                            outcome: SlotOutcome::Insert,
+                            ..
+                        })
+                    ) {
+                        self.card_tick.saturating_sub(SLOT_IN_CUTIN_TICKS)
+                    } else {
+                        self.card_tick
+                    };
+                    if card_tick < CARD_SETTLE_TICKS {
                         Some(0)
                     } else {
-                        let elapsed = self.card_tick - CARD_SETTLE_TICKS;
+                        let elapsed = card_tick - CARD_SETTLE_TICKS;
                         let chars = match self.ticks_per_char() {
                             1 => elapsed,
                             rate => elapsed / rate + 1,
@@ -1642,13 +1721,24 @@ impl GpSession {
                         Some(((self.phase_tick - 12) as usize) / 2 + 1)
                     }
                 }
+                RunPhase::Finished(Stop::Decided(d)) => {
+                    let elapsed = if self.phase_tick >= result_tick(d.reason) {
+                        self.phase_tick - result_tick(d.reason)
+                    } else {
+                        self.phase_tick.saturating_sub(70) % JUDGE_PAGE_TICKS
+                    };
+                    Some(elapsed.saturating_sub(CARD_SETTLE_TICKS) as usize)
+                }
                 RunPhase::Finished(_) => None,
             }
         };
 
-        let text_done = text_reveal.is_none_or(|n| n >= visible_chars(&message));
+        let text_done =
+            !message.is_empty() && text_reveal.is_none_or(|n| n >= visible_chars(&message));
 
-        let in_action = self.phase == RunPhase::PlayingStep && action.is_some_and(is_action_card);
+        let in_action = self.phase == RunPhase::PlayingStep
+            && !announcing
+            && action.is_some_and(is_action_card);
         let (shake_x, shake_y) = if self.shake_remaining > 0 && !self.settled_seek {
             let mag = ((self.shake_remaining as i32 * self.shake_amp) + SHAKE_TICKS as i32 - 1)
                 / SHAKE_TICKS as i32;
@@ -1683,15 +1773,50 @@ impl GpSession {
             slot_in_flash,
             deck_selection,
             cut_in,
+            native_text: self.lang == Lang::Native,
+            prog_speaking: prog_page.map_or_else(
+                || {
+                    portrait == Portrait::MrProg
+                        && !text_done
+                        && dialog_slide_y == 0
+                        && (self.phase_tick / 5).is_multiple_of(2)
+                },
+                |page| page.speaking(),
+            ),
             portrait,
             message,
             dialog_slide_y,
             text_reveal,
-            show_prompt_arrow: matches!(self.phase, RunPhase::Finished(_))
-                && !matches!(portrait, Portrait::None)
-                && text_done,
+            show_prompt_arrow: if let Some(page) = prog_page {
+                page.prompt()
+            } else if let Some(t) = actor_tick {
+                (18..49).contains(&t)
+            } else {
+                text_done
+                    && dialog_slide_y == 0
+                    && (matches!(self.phase, RunPhase::Finished(_))
+                        || announcing
+                        || self.active_report_beat().is_some()
+                        || matches!(action, Some(Action::SlotIn { .. } | Action::Field)))
+            },
             banner,
             in_action,
+        }
+    }
+
+    // The opening banner and greeting precede the shared selection timeline.
+    fn selection_tick(&self) -> Option<u32> {
+        match self.phase {
+            RunPhase::Opening => self.phase_tick.checked_sub(FIRST_SELECTION),
+            RunPhase::PlayingStep
+                if matches!(
+                    self.current_event.map(|e| e.action),
+                    Some(Action::Selection)
+                ) =>
+            {
+                Some(self.phase_tick)
+            }
+            _ => None,
         }
     }
 
@@ -1699,18 +1824,7 @@ impl GpSession {
         &self,
         shown: &saito_gp_battle::State,
     ) -> Option<DeckSelectionView> {
-        let local_t = match self.phase {
-            RunPhase::Opening if self.phase_tick >= OPENING_BANNER_TICKS => {
-                self.phase_tick - OPENING_BANNER_TICKS
-            }
-            RunPhase::PlayingStep
-                if matches!(self.current_event.map(|e| e.action), Some(Action::Selection))
-                    && self.phase_tick < DECK_SELECT_TICKS =>
-            {
-                self.phase_tick
-            }
-            _ => return None,
-        };
+        let local_t = self.selection_tick()?;
         if local_t >= DECK_SELECT_TICKS {
             return None;
         }
@@ -3988,28 +4102,18 @@ impl GpSession {
                 elapsed: self.phase_tick,
                 duration: OPENING_BANNER_TICKS,
             }),
-            RunPhase::Opening if self.phase_tick >= OPENING_BANNER_TICKS + DECK_SELECT_TICKS => {
-                Some(BannerOverlay {
-                    kind: BannerKind::TurnStart,
-                    elapsed: self.phase_tick - (OPENING_BANNER_TICKS + DECK_SELECT_TICKS),
+            RunPhase::Opening | RunPhase::PlayingStep => {
+                let elapsed = self.selection_tick()?.checked_sub(TURN_BANNER_START)?;
+                (elapsed < TURN_BANNER_TICKS).then_some(BannerOverlay {
+                    kind: if self.battle.state().turn >= 10 {
+                        BannerKind::FinalTurn
+                    } else {
+                        BannerKind::TurnStart
+                    },
+                    elapsed,
                     duration: TURN_BANNER_TICKS,
                 })
             }
-            RunPhase::Opening => None,
-            RunPhase::PlayingStep => match self.current_event.map(|e| (e.action, e.after.turn)) {
-                Some((Action::Selection, turn)) if self.phase_tick >= DECK_SELECT_TICKS => {
-                    Some(BannerOverlay {
-                        kind: if turn >= 10 {
-                            BannerKind::FinalTurn
-                        } else {
-                            BannerKind::TurnStart
-                        },
-                        elapsed: self.phase_tick - DECK_SELECT_TICKS,
-                        duration: TURN_BANNER_TICKS,
-                    })
-                }
-                _ => None,
-            },
             RunPhase::Finished(Stop::KnockedOut(loser)) => {
                 if (18..18 + BANNER_OUTRO_TICKS).contains(&self.phase_tick) {
                     Some(BannerOverlay {
@@ -4038,21 +4142,17 @@ impl GpSession {
                         elapsed: self.phase_tick,
                         duration: 70,
                     })
-                } else if self.phase_tick < 146 {
-                    Some(BannerOverlay {
-                        kind: BannerKind::HitDamageJudge,
-                        elapsed: self.phase_tick - 70,
-                        duration: 76,
-                    })
-                } else if self.phase_tick < 222 {
+                } else if (result_tick(d.reason)..result_tick(d.reason) + BANNER_OUTRO_TICKS)
+                    .contains(&self.phase_tick)
+                {
                     Some(BannerOverlay {
                         kind: if d.winner == Side::Left {
                             BannerKind::Win
                         } else {
                             BannerKind::Lose
                         },
-                        elapsed: self.phase_tick - 146,
-                        duration: 76,
+                        elapsed: self.phase_tick - result_tick(d.reason),
+                        duration: BANNER_OUTRO_TICKS,
                     })
                 } else {
                     None
@@ -4124,69 +4224,51 @@ impl GpSession {
                 // Clean unobstructed arena while `BATTLE START!` banner flies across.
                 return (Portrait::None, String::new());
             }
-            RunPhase::Finished(stop) => {
-                match stop {
-                    Stop::KnockedOut(loser) => {
-                        let loser_id = ids[loser as usize];
-                        let loser_max_hp = self.catalog.get(loser_id).map_or(500, |c| c.hp);
-                        let lname = self.colored_name(loser, loser_id);
-                        let fx = if !self.settled_seek && self.phase_tick < 16 {
-                            CardFx::RedFlash
-                        } else {
-                            CardFx::Static
-                        };
-                        let text = match (self.lang, self.region) {
-                            (Lang::ZhHans, _) => format!(
-                                "\x03致命一击！！\x02\n{lname} 登出对战场地！"
-                            ),
-                            (Lang::Native, Region::Japan) => format!(
-                                "\x03クリティカルダメージ！！\x02\n{lname}は\nフィールドからログアウト！"
-                            ),
-                            (Lang::Native, Region::Us) => format!(
-                                "\x03CRITICAL DAMAGE!!\x02\n{lname} LOGGED OUT!"
-                            ),
-                        };
-                        return (
-                            Portrait::Card {
-                                side: loser,
-                                chip_id: loser_id,
-                                hp: self.displayed_hp[loser as usize],
-                                max_hp: loser_max_hp,
-                                fx,
-                            },
-                            text,
-                        );
-                    }
-                    Stop::Decided(d) => {
-                        if !self.settled_seek && self.phase_tick < 140 {
-                            return (Portrait::None, String::new());
+            RunPhase::Finished(stop) => match stop {
+                Stop::KnockedOut(loser) => {
+                    let loser_id = ids[loser as usize];
+                    let loser_max_hp = self.catalog.get(loser_id).map_or(500, |c| c.hp);
+                    let lname = self.colored_name(loser, loser_id);
+                    let fx = if !self.settled_seek && self.phase_tick < 16 {
+                        CardFx::RedFlash
+                    } else {
+                        CardFx::Static
+                    };
+                    let text = match (self.lang, self.region) {
+                        (Lang::ZhHans, _) => {
+                            format!("\x03致命一击！！\x02\n{lname} 登出对战场地！")
                         }
-                        let wname = self.colored_name(d.winner, ids[d.winner as usize]);
-                        let why = match (self.lang, d.reason) {
-                            (Lang::ZhHans, DecisionReason::Destroyed([l, r])) => {
-                                format!("击破芯片 {l}/{r}")
-                            }
-                            (Lang::ZhHans, DecisionReason::HpLost([l, r])) => {
-                                format!("损失HP {l}/{r}")
-                            }
-                            (Lang::ZhHans, DecisionReason::Lottery) => "抽签决胜".into(),
-                            (Lang::Native, DecisionReason::Destroyed([l, r])) => {
-                                format!("Broken {l}/{r}")
-                            }
-                            (Lang::Native, DecisionReason::HpLost([l, r])) => {
-                                format!("HP Lost {l}/{r}")
-                            }
-                            (Lang::Native, DecisionReason::Lottery) => "Lottery".into(),
-                        };
-                        let text = match (self.lang, self.region) {
-                            (Lang::ZhHans, _) => format!("第10回合判定：{wname} 获胜！\n({why})"),
-                            _ => format!("DECISION: {wname} WINS!\n({why})"),
-                        };
-                        return (Portrait::MrProg, text);
-                    }
-                    _ => return (Portrait::MrProg, "战斗结束".into()),
+                        (Lang::Native, Region::Japan) => format!(
+                            "クリティカルダメージ!!\n{lname}は\nバトルフィールドからログアウト!"
+                        ),
+                        (Lang::Native, Region::Us) => {
+                            format!("Critical damage!\n{lname} has\nlogged out!")
+                        }
+                    };
+                    return (
+                        Portrait::Card {
+                            side: loser,
+                            chip_id: loser_id,
+                            hp: self.displayed_hp[loser as usize],
+                            max_hp: loser_max_hp,
+                            fx,
+                        },
+                        text,
+                    );
                 }
-            }
+                Stop::Decided(d) => {
+                    if self.phase_tick < 70 {
+                        return (Portrait::None, String::new());
+                    }
+                    let page = if self.phase_tick >= result_tick(d.reason) {
+                        4
+                    } else {
+                        (self.phase_tick - 70) / JUDGE_PAGE_TICKS
+                    };
+                    return self.decision_line(d, page);
+                }
+                _ => return (Portrait::MrProg, "战斗结束".into()),
+            },
             RunPhase::PlayingStep => {}
         }
 
@@ -4323,17 +4405,11 @@ impl GpSession {
 
         match ev.action {
             Action::Program(a, impact) => {
-                let nname = self.colored_name(a.side, ids[a.side as usize]);
-                let cname = self.colored_name(a.side, a.chip);
                 let self_hit = matches!(impact, Impact::BadMed | Impact::Countered);
-                let line1 = match (self.lang, self.region) {
-                    (Lang::ZhHans, _) => format!("{nname} 使用了\n{cname}！"),
-                    (Lang::Native, Region::Japan) => format!("{nname}は\n{cname}をセットした！"),
-                    (Lang::Native, Region::Us) => format!("{nname} used\n{cname}!"),
-                };
+                let line1 = self.program_line(a.side, a.chip, impact);
                 // When post-hit report beats will present Navi/Chip damage & Guard breaks cleanly,
                 // keep the attack window focused on the concise launch line (matching GBA).
-                let line2 = if pending || has_deferred_report {
+                let line2 = if pending || has_deferred_report || impact == Impact::Paralyzed {
                     String::new()
                 } else {
                     self.impact_text(impact, dmg(a.side))
@@ -4354,14 +4430,9 @@ impl GpSession {
                 chip,
                 impact,
             } => {
-                let nname = self.colored_name(side, ids[side as usize]);
-                let cname = self.colored_name(side, chip);
                 let self_hit = matches!(impact, Impact::BadMed | Impact::Countered);
-                let line1 = match self.lang {
-                    Lang::ZhHans => format!("{nname} {slot:?}插入\n{cname}！"),
-                    Lang::Native => format!("{nname} {slot:?} SLOT-IN\n{cname}!"),
-                };
-                let line2 = if pending || has_deferred_report {
+                let line1 = self.program_line(side, chip, impact);
+                let line2 = if pending || has_deferred_report || impact == Impact::Paralyzed {
                     String::new()
                 } else {
                     self.impact_text(impact, dmg(side))
@@ -4407,12 +4478,18 @@ impl GpSession {
                 )
             }
             Action::Navi { side, outcome } => {
-                let nname = self.colored_name(side, ids[side as usize]);
-                let line1 = match self.lang {
-                    Lang::ZhHans => format!("{nname} 发动攻击！"),
-                    Lang::Native => format!("{nname} ATTACK!"),
+                let nname = self.navi_name(side);
+                let attack = self.move_name(side);
+                let line1 = if outcome == NaviOutcome::Paralyzed {
+                    self.stunned_line(side)
+                } else {
+                    match (self.lang, self.region) {
+                        (Lang::ZhHans, _) => format!("{nname}的\n{attack}！"),
+                        (Lang::Native, Region::Japan) => format!("{nname}の\n{attack}!"),
+                        (Lang::Native, Region::Us) => format!("It's {nname}'s\n{attack}!"),
+                    }
                 };
-                let line2 = if pending || has_deferred_report {
+                let line2 = if pending || has_deferred_report || outcome == NaviOutcome::Paralyzed {
                     String::new()
                 } else {
                     match (self.lang, outcome) {
@@ -4448,41 +4525,41 @@ impl GpSession {
                 if outcome == SlotOutcome::Insert && self.phase_tick < SLOT_IN_CUTIN_TICKS {
                     return (Portrait::None, String::new());
                 }
-                let text = match (self.lang, outcome) {
-                    (Lang::ZhHans, SlotOutcome::Insert) => {
-                        format!("{} {slot:?}槽 Slot-In 成功！", self.side_label(side))
-                    }
-                    (Lang::ZhHans, SlotOutcome::Short) => {
-                        format!("{} {slot:?}槽 Slot-In 未触发！", self.side_label(side))
-                    }
-                    (Lang::ZhHans, SlotOutcome::Unavailable) => {
-                        format!("{} {slot:?}槽 已无法插入！", self.side_label(side))
-                    }
-                    (Lang::Native, SlotOutcome::Insert) => format!("{slot:?} SLOT-IN ENTRY!"),
-                    (Lang::Native, _) => format!("{slot:?} SLOT-IN FAILED!"),
+                if outcome == SlotOutcome::Insert {
+                    let index = if slot == Socket::R {
+                        exegp_compat::R
+                    } else {
+                        exegp_compat::L
+                    };
+                    let chip = self.decks[side as usize].slots()[index];
+                    let c = self.colored_name(side, chip);
+                    let n = self.navi_name(side);
+                    let text = match (self.lang, self.region) {
+                        (Lang::ZhHans, _) => format!("{c}芯片\n插入了{n}的\n程序卡组！"),
+                        (Lang::Native, Region::Japan) => {
+                            format!("{n}のデッキに\n{c}チップが\n組みこまれた!")
+                        }
+                        (Lang::Native, Region::Us) => {
+                            format!("{c} chip\ninserted into\n{n}'s deck!")
+                        }
+                    };
+                    return (card_portrait(side, index, chip, CardFx::Normal), text);
+                }
+                let text = match (self.lang, self.region) {
+                    (Lang::ZhHans, _) => format!("{} {slot:?}槽插入失败！", self.side_label(side)),
+                    (Lang::Native, Region::Japan) => "スロットインしっぱい".into(),
+                    (Lang::Native, Region::Us) => "Slot in failure!".into(),
                 };
                 (Portrait::MrProg, text)
             }
-            Action::Field => {
-                let sname = self.stage_name(ev.before.stage);
-                let text = match self.lang {
-                    Lang::ZhHans => format!("{sname} 回合末结算！"),
-                    Lang::Native => format!("{sname} FIELD EFFECT!"),
-                };
-                (Portrait::MrProg, text)
+            Action::Field if ev.before.health != ev.after.health => {
+                self.field_line(ev.before.stage)
             }
-            Action::Restore => {
-                let text = match self.lang {
-                    Lang::ZhHans => "回合结束，双方恢复芯片 SP！".into(),
-                    Lang::Native => "TURN END - SP RESTORED!".into(),
-                };
-                (Portrait::MrProg, text)
-            }
-            Action::Selection => {
-                // Clean arena while `TURN START!` / `FINAL TURN` banner flies across.
+            Action::Field => (Portrait::None, String::new()),
+            // No extra SP or verdict page before the next deck or TIME UP.
+            Action::Restore | Action::Selection | Action::Decision(_) => {
                 (Portrait::None, String::new())
             }
-            Action::Decision(_) => (Portrait::MrProg, "第 10 回合胜负判定！".into()),
         }
     }
 
@@ -4494,6 +4571,7 @@ impl GpSession {
         shown: &saito_gp_battle::State,
     ) -> (Portrait, String) {
         match beat {
+            ReportBeat::Reply(reply) => self.reply_line(reply),
             ReportBeat::NaviDamage {
                 side,
                 navi_id,
@@ -4521,7 +4599,7 @@ impl GpSession {
                     match (self.lang, self.region) {
                         (Lang::ZhHans, _) => format!("{nname} 受到了\n{dmg} 点伤害！！"),
                         (Lang::Native, Region::Japan) => format!("{nname}は\n{dmg}のダメージ！！"),
-                        (Lang::Native, Region::Us) => format!("{nname} took\n{dmg} damage!!"),
+                        (Lang::Native, Region::Us) => format!("{nname} received\n{dmg} damage!"),
                     }
                 };
                 (
@@ -4567,13 +4645,17 @@ impl GpSession {
                     CardFx::Normal
                 };
                 let nname = self.colored_name(attacker, navi_ids[i]);
-                let cname = self.chip_name(chip_id);
+                let cname = if slot == 0 {
+                    self.move_name(attacker)
+                } else {
+                    self.colored_name(attacker, chip_id)
+                };
                 let msg = match (self.lang, self.region) {
                     (Lang::ZhHans, _) => format!("{nname}的{cname}\n攻击了程序卡组！"),
                     (Lang::Native, Region::Japan) => {
                         format!("{nname}の\n{cname}が\nプログラムデッキを攻撃！")
                     }
-                    (Lang::Native, Region::Us) => format!("{nname}'s {cname}\nhits Program Deck!"),
+                    (Lang::Native, Region::Us) => format!("{nname}'s\n{cname}\nattacked deck!"),
                 };
                 (
                     Portrait::Card {
@@ -4613,7 +4695,7 @@ impl GpSession {
                     String::new()
                 } else {
                     let owner = self.colored_name(side, navi_ids[side as usize]);
-                    let cname = self.chip_name(chip_id);
+                    let cname = self.colored_name(side, chip_id);
                     match (self.lang, self.region) {
                         (Lang::ZhHans, _) => {
                             format!("{owner}的\n{cname}芯片\n受到了 {dmg} 点伤害！")
@@ -4622,7 +4704,7 @@ impl GpSession {
                             format!("{owner}の\n{cname}チップは\n{dmg}のダメージ！")
                         }
                         (Lang::Native, Region::Us) => {
-                            format!("{owner}'s {cname}\ntook {dmg} damage!")
+                            format!("{owner}'s\n{cname} chip got\n{dmg} damage!")
                         }
                     }
                 };
@@ -4639,14 +4721,14 @@ impl GpSession {
             }
             ReportBeat::ChipDeleted { side, chip_id, .. } => {
                 let max_hp = self.catalog.get(chip_id).map_or(100, |c| c.hp);
-                let cname = self.chip_name(chip_id);
+                let cname = self.colored_name(side, chip_id);
                 let msg = match (self.lang, self.region) {
                     (Lang::ZhHans, _) => format!("{cname}芯片\n从程序卡组中被删除！"),
                     (Lang::Native, Region::Japan) => {
                         format!("{cname}チップは\nプログラムデッキから デリート！")
                     }
                     (Lang::Native, Region::Us) => {
-                        format!("{cname} chip\ndeleted from\nProgram Deck!")
+                        format!("{cname} chip\ndeleted from\nbattle deck!")
                     }
                 };
                 (
@@ -4665,7 +4747,28 @@ impl GpSession {
                 let owner = self.colored_name(side, navi_ids[side as usize]);
                 let cname = self.colored_name(side, chip_id);
                 if local < GUARD_STATIC_TICK {
+                    let expired = matches!(
+                        self.current_event.map(|e| e.action),
+                        Some(
+                            Action::Program(_, Impact::Absorbed)
+                                | Action::SlotAttack {
+                                    impact: Impact::Absorbed,
+                                    ..
+                                }
+                                | Action::Navi {
+                                    outcome: NaviOutcome::Absorbed,
+                                    ..
+                                }
+                        )
+                    );
                     let msg = match (self.lang, self.region) {
+                        (Lang::ZhHans, _) if expired => format!("{cname}的效果结束了！"),
+                        (Lang::Native, Region::Japan) if expired => {
+                            format!("{cname}の\nコウカが きれた")
+                        }
+                        (Lang::Native, Region::Us) if expired => {
+                            format!("{cname}'s\neffect ended!")
+                        }
                         (Lang::ZhHans, _) => format!("{cname} 碎裂了！"),
                         (Lang::Native, Region::Japan) => format!("{cname}はくだけちった！"),
                         (Lang::Native, Region::Us) => format!("{cname} shattered!"),
@@ -4687,7 +4790,7 @@ impl GpSession {
                             format!("{owner}のガードボックス\nからバトルチップが はずれた！")
                         }
                         (Lang::Native, Region::Us) => {
-                            format!("{owner}'s Guard Box\nchip was removed!")
+                            format!("Chip taken from\n{owner}'s box!")
                         }
                     };
                     (
@@ -4815,10 +4918,21 @@ pub fn summarize_replay(
     })
 }
 
+const JUDGE_PAGE_TICKS: u32 = 62;
+
+fn result_tick(reason: DecisionReason) -> u32 {
+    let pages = match reason {
+        DecisionReason::Destroyed(_) => 2,
+        DecisionReason::HpLost(_) => 3,
+        DecisionReason::Lottery => 4,
+    };
+    70 + pages * JUDGE_PAGE_TICKS
+}
+
 fn outro_duration(stop: Stop) -> u32 {
     match stop {
         Stop::KnockedOut(_) => 106 + BANNER_OUTRO_TICKS + 2,
-        Stop::Decided(_) => 224,
+        Stop::Decided(d) => result_tick(d.reason) + BANNER_OUTRO_TICKS + 2,
         _ => 60,
     }
 }
@@ -4860,7 +4974,8 @@ fn step_duration_for(action: Action) -> u32 {
             outcome: SlotOutcome::Insert,
             ..
         } => SLOT_IN_STEP_TICKS,
-        Action::SlotIn { .. } | Action::Field | Action::Restore => QUICK_STEP_TICKS,
+        Action::SlotIn { .. } | Action::Field => QUICK_STEP_TICKS,
+        Action::Restore | Action::Decision(_) => 3,
         _ => STEP_TICKS,
     }
 }
@@ -5416,6 +5531,7 @@ fn contact_frame(catalog: &Catalog, action: Action, navis: [u8; 2]) -> u32 {
             }
         }
         Action::Defense { .. } => 20,
+        Action::Field => 32,
         _ => 10,
     }
 }
@@ -7052,7 +7168,7 @@ mod tests {
                 session.set_lang(Lang::Native);
                 session.start_event(event(action));
                 let mut spawned = false;
-                for t in 0..80 {
+                for t in 0..ACTOR_TICKS + 80 {
                     if t == 9 && matches!(action, Action::SlotAttack { .. }) {
                         session.set_lang(Lang::ZhHans);
                     }
@@ -7088,7 +7204,7 @@ mod tests {
             unguarded.after = unguarded.before;
             session.start_event(unguarded);
             let mut warps = 0;
-            for _ in 0..70 {
+            for _ in 0..ACTOR_TICKS + 70 {
                 session.tick();
                 if session.take_cues().contains(&AudioCue::Sfx(SFX_WARP)) {
                     let sc = session.scene(&mut assets);

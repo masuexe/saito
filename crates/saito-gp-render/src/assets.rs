@@ -105,6 +105,8 @@ impl TopHudAssets {
 /// Mr. Prog 40x48 portrait.
 #[derive(Clone)]
 pub struct DialogAssets {
+    /// The narrow card window uses a different left edge from Mr. Prog's box.
+    pub card_left: [Tile4; 6],
     pub tl: Tile4,
     pub top: Tile4,
     pub tr: Tile4,
@@ -116,7 +118,8 @@ pub struct DialogAssets {
     pub bl: Tile4,
     pub bot: Tile4,
     pub br: Tile4,
-    /// 2x2 green downward prompt arrow frames A & B (`cols 28..29, rows 17..18`).
+    /// 2x2 green downward prompt arrow frames (high, middle, low).
+    pub arrow_high: [Tile4; 4],
     pub arrow_a: [Tile4; 4],
     pub arrow_b: [Tile4; 4],
     /// Authentic 7-tile Chip HP bar under 64x56 card (`0x30E420`: `[`, 0..4 green ticks, `]`).
@@ -128,9 +131,11 @@ pub struct DialogAssets {
     pub box_pal: Palette16,
     /// `BG_PAL[13]` color 3 (`0x14B6` = `#B52929` red highlight ink for P1 names & critical text).
     pub red_ink: Rgba,
+    pub red_shadow: Rgba,
     /// `BG_PAL[14]` color 3 (`0x58A5` = `#2929B5` blue highlight ink for P2 names).
     pub name_ink: Rgba,
-    /// Authentic 40x48 Mr. Prog portrait (28 tiles; bottom-right 2 cells reuse tile 4).
+    pub name_shadow: Rgba,
+    /// 40x48 Mr. Prog portrait (28 base tiles plus expression patches).
     pub prog_tiles: Vec<Tile4>,
     pub prog_pal: Palette16,
 }
@@ -177,6 +182,7 @@ impl DialogAssets {
         let red_pal = decode_palette(rom, red_pal_off)?;
         let name_pal = decode_palette(rom, name_pal_off)?;
         Some(Self {
+            card_left: read_tiles(rom, 0x30caa0, 6)?.try_into().ok()?,
             tl: read_tile(rom, 0x30c8c0)?,
             top: read_tile(rom, 0x30c8e0)?,
             tr: read_tile(rom, 0x30c900)?,
@@ -195,6 +201,12 @@ impl DialogAssets {
             bl: read_tile(rom, 0x30ca40)?,
             bot: read_tile(rom, 0x30c440)?,
             br: read_tile(rom, 0x30ca80)?,
+            arrow_high: [
+                read_tile(rom, 0x30e6a0)?,
+                read_tile(rom, 0x30e6c0)?,
+                read_tile(rom, 0x30e6e0)?,
+                read_tile(rom, 0x30e700)?,
+            ],
             arrow_a: [
                 read_tile(rom, 0x30e720)?,
                 read_tile(rom, 0x30e740)?,
@@ -213,8 +225,10 @@ impl DialogAssets {
             guard_label,
             box_pal: decode_palette(rom, box_pal_off)?,
             red_ink: red_pal[3],
+            red_shadow: red_pal[2],
             name_ink: name_pal[3],
-            prog_tiles: read_tiles(rom, prog_tiles_off, 28)?,
+            name_shadow: name_pal[2],
+            prog_tiles: read_tiles(rom, prog_tiles_off, 40)?,
             prog_pal: decode_palette(rom, prog_pal_off)?,
         })
     }
@@ -1757,6 +1771,18 @@ pub struct GpAssets {
 }
 
 impl GpAssets {
+    /// Each native 8x16 glyph is stored as two stacked 4bpp tiles.
+    pub(crate) fn dialogue_glyph(&self, code: u16) -> Option<[Tile4; 2]> {
+        let (indices, font) = match self.region {
+            Region::Japan => (0x5c264, 0x5c704),
+            Region::Us => (0x5c55c, 0x5c9fc),
+        };
+        // Kana and ASCII mostly map to themselves. Kanji use a compact atlas.
+        let index = u16_le(&self.rom, indices + usize::from(code) * 2)?;
+        let off = font + usize::from(index) * 64;
+        Some([read_tile(&self.rom, off)?, read_tile(&self.rom, off + 32)?])
+    }
+
     pub fn read(rom: &[u8]) -> Option<Self> {
         let region = Region::from_rom(rom).ok()?;
         let top_hud = TopHudAssets::read(rom, region)?;
