@@ -286,14 +286,7 @@ impl GpSession {
         {
             add(Reply::Evaded(target, chip));
             add(Reply::NoDamage(target, navi));
-        } else if (impact == Some(Impact::Absorbed)
-            || matches!(
-                ev.action,
-                Action::Navi {
-                    outcome: NaviOutcome::Absorbed,
-                    ..
-                }
-            ))
+        } else if impact == Some(Impact::Absorbed)
             && let Some(id) = guard
         {
             add(Reply::Guarded(target, id));
@@ -461,6 +454,72 @@ impl GpSession {
 mod tests {
     use super::*;
     use std::{env, fs};
+
+    #[test]
+    #[ignore = "local GP ROM"]
+    fn navi_guard_reports_distinguish_damage_shatter_and_expiry() {
+        let rom = fs::read(env::var_os("SAITO_EXEGP_ROM").unwrap()).unwrap();
+        let catalog = Catalog::read(&rom).unwrap();
+        let reports = |navi, guard| {
+            let decks = [(navi, 0), (239, guard)].map(|(id, chip)| {
+                Deck::default()
+                    .replacing(&catalog, 0, id)
+                    .unwrap()
+                    .replacing(&catalog, 1, chip)
+                    .unwrap()
+            });
+            let mut session =
+                GpSession::new(catalog.clone(), decks, 0xe2ea, 0, 0, true, Lang::ZhHans).unwrap();
+            for _ in 0..3 {
+                session.advance_next_step();
+            }
+            assert!(matches!(
+                session.current_event.unwrap().action,
+                Action::Navi {
+                    side: Side::Left,
+                    outcome: NaviOutcome::Absorbed,
+                }
+            ));
+            session.report_beats
+        };
+        assert!(matches!(
+            reports(201, 129).as_slice(),
+            [ReportBeat::ChipDamage {
+                chip_id: 129,
+                before_hp: 250,
+                after_hp: 200,
+                ..
+            }]
+        ));
+        assert!(matches!(
+            reports(217, 131).as_slice(),
+            [
+                ReportBeat::ChipDamage {
+                    chip_id: 131,
+                    after_hp: 0,
+                    ..
+                },
+                ReportBeat::ChipDeleted { chip_id: 131, .. },
+                ReportBeat::GuardBroken {
+                    chip_id: 131,
+                    expired: false,
+                    ..
+                },
+            ]
+        ));
+        assert!(matches!(
+            reports(200, 145).as_slice(),
+            [
+                ReportBeat::Reply(Reply::Guarded(Side::Right, 145)),
+                ReportBeat::Reply(Reply::NoDamage(Side::Right, 145)),
+                ReportBeat::GuardBroken {
+                    chip_id: 145,
+                    expired: true,
+                    ..
+                },
+            ]
+        ));
+    }
 
     #[test]
     #[ignore = "local GP ROM"]

@@ -147,6 +147,7 @@ enum ReportBeat {
     GuardBroken {
         side: Side,
         chip_id: u8,
+        expired: bool,
     },
 }
 
@@ -1159,14 +1160,31 @@ impl GpSession {
                     imp == Impact::Countered,
                     false,
                 ),
-                Action::Navi { side, outcome } => (
-                    side,
-                    0,
-                    self.battle.decks()[side as usize].slots()[0],
-                    None,
-                    outcome == NaviOutcome::Countered,
-                    false,
-                ),
+                Action::Navi { side, outcome } => {
+                    // The battle summary folds DefenseHit into Absorbed. A spent
+                    // Barrier disappears without losing HP, unlike a broken guard.
+                    let target = other_side(side);
+                    let i = target as usize;
+                    let impact = (outcome == NaviOutcome::Absorbed).then(|| {
+                        if let Some(chip) = ev.before.active_defense[i]
+                            && defense_lost_hp(&ev, target, &self.decks[i], chip)
+                        {
+                            Impact::DefenseHit {
+                                destroyed: ev.after.active_defense[i].is_none(),
+                            }
+                        } else {
+                            Impact::Absorbed
+                        }
+                    });
+                    (
+                        side,
+                        0,
+                        self.decks[side as usize].slots()[0],
+                        impact,
+                        outcome == NaviOutcome::Countered,
+                        false,
+                    )
+                }
                 _ => return Vec::new(),
             };
 
@@ -1196,8 +1214,7 @@ impl GpSession {
                         || matches!(
                             impact,
                             Some(Impact::Absorbed | Impact::Wind { blown: true })
-                        )
-                        || matches!(ev.action, Action::Navi { outcome: NaviOutcome::Absorbed, .. })))
+                        )))
                     || matches!(ev.action, Action::Defense { side: ds, impact: imp, .. } if ds == side && imp != Impact::Countered);
                 if consumed_by_job {
                     self_consumed_def[i] = Some(def_chip);
@@ -1311,7 +1328,11 @@ impl GpSession {
 
         // 6. Emit Guard Box shattered/removed beats (`Guardian` counter break, `Barrier` break, etc.).
         for (side, chip_id) in guard_broken {
-            beats.push(ReportBeat::GuardBroken { side, chip_id });
+            beats.push(ReportBeat::GuardBroken {
+                side,
+                chip_id,
+                expired: side == defender_side && impact == Some(Impact::Absorbed),
+            });
         }
 
         beats
@@ -4495,7 +4516,7 @@ impl GpSession {
                     match (self.lang, outcome) {
                         (Lang::ZhHans, NaviOutcome::Hit) => format!("造成 {} 点伤害！", dmg(side)),
                         (Lang::ZhHans, NaviOutcome::Miss) => "攻击落空了！".into(),
-                        (Lang::ZhHans, NaviOutcome::Absorbed) => "被防护罩挡下了！".into(),
+                        (Lang::ZhHans, NaviOutcome::Absorbed) => "被对方的防御挡下了！".into(),
                         (Lang::ZhHans, NaviOutcome::Paralyzed) => "麻痹无法行动！".into(),
                         (Lang::ZhHans, NaviOutcome::Countered) => "触发了对方反击！".into(),
                         (Lang::Native, NaviOutcome::Hit) => format!("{} DMG!", dmg(side)),
@@ -4742,25 +4763,15 @@ impl GpSession {
                     msg,
                 )
             }
-            ReportBeat::GuardBroken { side, chip_id } => {
+            ReportBeat::GuardBroken {
+                side,
+                chip_id,
+                expired,
+            } => {
                 let max_hp = self.catalog.get(chip_id).map_or(100, |c| c.hp);
                 let owner = self.colored_name(side, navi_ids[side as usize]);
                 let cname = self.colored_name(side, chip_id);
                 if local < GUARD_STATIC_TICK {
-                    let expired = matches!(
-                        self.current_event.map(|e| e.action),
-                        Some(
-                            Action::Program(_, Impact::Absorbed)
-                                | Action::SlotAttack {
-                                    impact: Impact::Absorbed,
-                                    ..
-                                }
-                                | Action::Navi {
-                                    outcome: NaviOutcome::Absorbed,
-                                    ..
-                                }
-                        )
-                    );
                     let msg = match (self.lang, self.region) {
                         (Lang::ZhHans, _) if expired => format!("{cname}的效果结束了！"),
                         (Lang::Native, Region::Japan) if expired => {
@@ -5605,25 +5616,28 @@ fn visible_chars(message: &str) -> usize {
         .count()
 }
 
+fn defense_lost_hp(ev: &Event, side: Side, deck: &Deck, chip: u8) -> bool {
+    let i = side as usize;
+    let (before, after) = if side == Side::Left {
+        (ev.before.player_socket_hp, ev.after.player_socket_hp)
+    } else {
+        (ev.before.opponent_socket_hp, ev.after.opponent_socket_hp)
+    };
+    ev.before.paths[i].iter().enumerate().any(|(j, &slot)| {
+        deck.slots()[slot] == chip && ev.before.health.programs[i][j] > ev.after.health.programs[i][j]
+    }) || [exegp_compat::R, exegp_compat::L]
+        .into_iter()
+        .enumerate()
+        .any(|(j, slot)| deck.slots()[slot] == chip && before[j] > after[j])
+}
+
 fn reacting_defense(ev: &Event, side: Side, deck: &Deck) -> Option<u8> {
     let i = side as usize;
     let chip = ev.before.active_defense[i]?;
     // Pierce and Delete can damage a surviving defense. Check the armed chip
     // specifically, since an unrelated program may also take splash damage.
-    let damaged = || {
-        let (before, after) = if side == Side::Left {
-            (ev.before.player_socket_hp, ev.after.player_socket_hp)
-        } else {
-            (ev.before.opponent_socket_hp, ev.after.opponent_socket_hp)
-        };
-        ev.after.active_defense[i] != Some(chip)
-            || ev.before.paths[i].iter().enumerate().any(|(j, &slot)| {
-                deck.slots()[slot] == chip
-                    && ev.before.health.programs[i][j] > ev.after.health.programs[i][j]
-            })
-            || [exegp_compat::R, exegp_compat::L].into_iter().enumerate()
-                .any(|(j, slot)| deck.slots()[slot] == chip && before[j] > after[j])
-    };
+    let damaged =
+        || ev.after.active_defense[i] != Some(chip) || defense_lost_hp(ev, side, deck, chip);
     let (attacker, impact) = match ev.action {
         Action::Program(a, impact) => (a.side, impact),
         Action::SlotAttack { side, impact, .. } => (side, impact),
