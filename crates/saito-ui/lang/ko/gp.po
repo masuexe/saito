@@ -1,11 +1,5 @@
 # In-window Battle Chip GP (EXEGP) screen
 
-msgid "Battle Chip GP"
-msgstr "배틀 칩 GP"
-
-msgid "+ New Deck"
-msgstr "+ 새 덱"
-
 msgid "Import .sav"
 msgstr "세이브 가져오기"
 
@@ -14,6 +8,15 @@ msgstr "덱 편집"
 
 msgid "Field"
 msgstr "필드"
+
+msgid "Local battle"
+msgstr "로컬 대전"
+
+msgid "vs CPU"
+msgstr "CPU 대전"
+
+msgid "Local 2P"
+msgstr "로컬 2인 대전"
 
 msgid "Start Battle"
 msgstr "배틀 시작"

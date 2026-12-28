@@ -19,6 +19,46 @@ use std::sync::Arc;
 /// Chinese pinyin and English names).
 pub const MAX_QUERY_LEN: usize = 48;
 
+/// Sanitize a build-search query string (strip control characters and cap length).
+pub(crate) fn clean_search_query(text: &str) -> String {
+    text.chars()
+        .filter(|c| !c.is_control())
+        .take(MAX_QUERY_LEN)
+        .collect()
+}
+
+/// Filter `(name, status, ruleset, subpath)` build rows by `raw` query.
+/// Preserves original list order within each match-quality tier.
+pub(crate) fn filter_build_rows<'a>(
+    rows: impl ExactSizeIterator<Item = (&'a str, &'a str, &'a str, &'a str)>,
+    raw: &str,
+    fuzzy_multilang: bool,
+) -> Vec<usize> {
+    let query = Query::with_options(
+        raw,
+        SearchOptions { match_description: false, fuzzy_multilang },
+    );
+    if query.is_empty() {
+        return (0..rows.len()).collect();
+    }
+    let mut ranked: Vec<(Tier, usize)> = rows
+        .enumerate()
+        .filter_map(|(idx, (name, status, ruleset, subpath))| {
+            let secondary = [status, ruleset, subpath];
+            let tier = query.match_item(name, &secondary, None, &[]).or_else(|| {
+                (!fuzzy_multilang
+                    && secondary
+                        .iter()
+                        .any(|&s| !s.is_empty() && query.match_item(s, &[], None, &[]).is_some()))
+                .then_some(Tier::OtherLanguage)
+            })?;
+            Some((tier, idx))
+        })
+        .collect();
+    ranked.sort_by_key(|&(tier, _)| tier);
+    ranked.into_iter().map(|(_, idx)| idx).collect()
+}
+
 /// User-configurable search matching options (`S-197`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SearchOptions {

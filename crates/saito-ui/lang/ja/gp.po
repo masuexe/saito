@@ -1,11 +1,5 @@
 # In-window Battle Chip GP (EXEGP) screen
 
-msgid "Battle Chip GP"
-msgstr "バトルチップGP"
-
-msgid "+ New Deck"
-msgstr "+ 新規デッキ"
-
 msgid "Import .sav"
 msgstr "セーブ読込"
 
@@ -14,6 +8,15 @@ msgstr "デッキ編集"
 
 msgid "Field"
 msgstr "フィールド"
+
+msgid "Local battle"
+msgstr "ローカル対戦"
+
+msgid "vs CPU"
+msgstr "CPU対戦"
+
+msgid "Local 2P"
+msgstr "ローカル2人対戦"
 
 msgid "Start Battle"
 msgstr "バトル開始"

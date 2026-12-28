@@ -9,6 +9,8 @@
 //! and, apart, DELETE (which asks once, Cancel focused). A build is renamed in the editor, its header's name a field (docs/design/app-ui.md §2.74).
 
 use super::{Play, remembered_build};
+pub(super) use crate::builds::search::clean_search_query;
+use crate::builds::search::filter_build_rows;
 use crate::builds::external::{self, Source};
 use crate::builds::store::{self, Build};
 use crate::builds::{self, Kit, import};
@@ -87,46 +89,6 @@ fn build_menu_actions(exists: bool, usable: bool, external: bool, supports_sav: 
 pub(super) struct Naming {
     name: String,
     version: usize,
-}
-
-/// Sanitize a build-search query string (strip control characters and cap length).
-pub(super) fn clean_search_query(text: &str) -> String {
-    text.chars()
-        .filter(|c| !c.is_control())
-        .take(crate::builds::search::MAX_QUERY_LEN)
-        .collect()
-}
-
-/// Filter `(name, status, ruleset, subpath)` build rows by `raw` query.
-/// Preserves original list order within each match-quality tier.
-fn filter_build_rows<'a>(
-    rows: impl ExactSizeIterator<Item = (&'a str, &'a str, &'a str, &'a str)>,
-    raw: &str,
-    fuzzy_multilang: bool,
-) -> Vec<usize> {
-    let query = crate::builds::search::Query::with_options(
-        raw,
-        crate::builds::search::SearchOptions { match_description: false, fuzzy_multilang },
-    );
-    if query.is_empty() {
-        return (0..rows.len()).collect();
-    }
-    let mut ranked: Vec<(crate::builds::search::Tier, usize)> = rows
-        .enumerate()
-        .filter_map(|(idx, (name, status, ruleset, subpath))| {
-            let secondary = [status, ruleset, subpath];
-            let tier = query.match_item(name, &secondary, None, &[]).or_else(|| {
-                (!fuzzy_multilang
-                    && secondary
-                        .iter()
-                        .any(|&s| !s.is_empty() && query.match_item(s, &[], None, &[]).is_some()))
-                .then_some(crate::builds::search::Tier::OtherLanguage)
-            })?;
-            Some((tier, idx))
-        })
-        .collect();
-    ranked.sort_by_key(|&(tier, _)| tier);
-    ranked.into_iter().map(|(_, idx)| idx).collect()
 }
 
 /// Filter `builds` by `raw` query across build name, status (navi), ruleset, and external subpath.

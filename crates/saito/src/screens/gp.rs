@@ -109,7 +109,9 @@ mod inner {
     #[derive(Default)]
     pub struct Gp {
         part: GpPart,
-        hub_tab: usize,
+        deck_search: String,
+        search_open: bool,
+        visible_decks: Vec<usize>,
         editor_tab: usize,
         decks: Vec<SavedDeck>,
         chosen: usize,
@@ -144,6 +146,12 @@ mod inner {
 
         fn active_deck(&self) -> Option<&SavedDeck> {
             self.decks.get(self.chosen)
+        }
+
+        fn reveal_deck(&mut self, catalog: &Catalog, name: &str) {
+            self.search_open = false;
+            self.deck_search.clear();
+            self.reload_decks(catalog, Some(name));
         }
 
         fn reload_decks(&mut self, catalog: &Catalog, keep_name: Option<&str>) {
@@ -266,17 +274,49 @@ mod inner {
                 .collect()
         }
 
+        fn filter_rows(&mut self, rows: &[GpDeckRow], fuzzy: bool) {
+            // Filter only the displayed rows. Opponents and file operations use the full collection.
+            self.visible_decks = crate::builds::search::filter_build_rows(
+                rows.iter().map(|row| (row.name.as_str(), row.navi_name.as_str(), "", "")),
+                &self.deck_search,
+                fuzzy,
+            );
+        }
+
+        fn visible_chosen(&self) -> Option<usize> {
+            self.visible_decks.iter().position(|&i| i == self.chosen)
+        }
+
+        fn select_deck(&mut self, shell: &mut Shell, index: usize) {
+            if index < self.decks.len() {
+                self.chosen = index;
+                self.status_note.clear();
+                self.status_error = false;
+                self.sync_hub(shell);
+            }
+        }
+
+        fn close_search(&mut self, shell: &mut Shell) {
+            self.search_open = false;
+            self.deck_search.clear();
+            self.sync_hub(shell);
+            shell.nav.focus("gp.deck", self.chosen as i32);
+        }
+
         fn sync_hub(&mut self, shell: &mut Shell) {
             let zh = Self::is_zh(shell);
             let ui = shell.ui();
             let view = ui.global::<GpView>();
-            view.set_part(GpPart::Hub);
-            view.set_hub_tab(self.hub_tab as i32);
+            view.set_part(self.part);
+            let fuzzy = shell.settings.search_fuzzy_multilang;
+            view.set_search_open(self.search_open);
+            view.set_deck_search(self.deck_search.as_str().into());
+            view.set_total_decks(self.decks.len() as i32);
 
             let Some(rt) = shell.gp_runtime_mut() else {
                 return;
             };
-            let deck_rows: Vec<GpDeckRow> = self
+            let rows: Vec<GpDeckRow> = self
                 .decks
                 .iter()
                 .map(|saved| {
@@ -296,8 +336,10 @@ mod inner {
                     }
                 })
                 .collect();
-            view.set_decks(ModelRc::new(VecModel::from(deck_rows)));
-            view.set_chosen_deck(self.chosen as i32);
+            self.filter_rows(&rows, fuzzy);
+            let visible: Vec<_> = self.visible_decks.iter().map(|&i| rows[i].clone()).collect();
+            view.set_decks(ModelRc::new(VecModel::from(visible)));
+            view.set_chosen_deck(self.visible_chosen().map_or(-1, |row| row as i32));
 
             if let Some(saved) = self.decks.get(self.chosen).cloned() {
                 let navi_id = saved.deck.slots()[0];
@@ -318,16 +360,7 @@ mod inner {
                     .map_or_else(|| "—".to_string(), |c| Self::chip_label(c, zh));
                 let slot_items = self.build_slot_items(rt, saved.deck, zh);
 
-                view.set_deck_name(
-                if self.name_draft.is_empty() {
-                    saved.name.clone()
-                } else {
-                    self.name_draft.clone()
-                }
-                .into(),
-            );
-            view.set_status_note(self.status_note.clone().into());
-            view.set_status_error(self.status_error);
+                view.set_deck_name(saved.name.into());
                 view.set_deck_navi_name(navi_name.into());
                 view.set_deck_navi_art(navi_art);
                 view.set_deck_mb_summary(format!("{used} / {max} MB").into());
@@ -342,19 +375,22 @@ mod inner {
                 view.set_slots(ModelRc::new(VecModel::from(Vec::new())));
             }
 
-            view.set_opponent_label(self.opponent_label(zh).into());
-            view.set_mode_label(if self.pvp {
-                if zh { "本地双人 PvP" } else { "Local 2P PvP" }
-            } else if zh {
-                "单人对战 CPU"
-            } else {
-                "vs CPU"
+            shell.nav.set_row("gp.deck", self.visible_chosen().unwrap_or(0) as i32);
+            if self.part == GpPart::Setup {
+                self.sync_setup(shell);
             }
-            .into());
-            view.set_field_label(Self::stage_label(self.stage, zh).into());
-            view.set_bg_label(format!("BG {:02}", self.bg_id).into());
             view.set_status_note(self.status_note.clone().into());
             view.set_status_error(self.status_error);
+        }
+
+        fn sync_setup(&self, shell: &Shell) {
+            let zh = Self::is_zh(shell);
+            let ui = shell.ui();
+            let view = ui.global::<GpView>();
+            view.set_pvp(self.pvp);
+            view.set_opponent_label(self.opponent_label(zh).into());
+            view.set_field_label(Self::stage_label(self.stage, zh).into());
+            view.set_bg_label(format!("BG {:02}", self.bg_id).into());
         }
 
         fn matches_query(chip: &Chip, query: &str) -> bool {
@@ -567,7 +603,7 @@ mod inner {
             self.sync_inspector(shell, inspect);
         }
 
-        fn start_battle(&mut self, shell: &mut Shell) {
+        fn start_battle(&mut self, shell: &mut Shell, pvp: bool) {
             let Some(saved) = self.decks.get(self.chosen).cloned() else {
                 shell.sound.play(Cue::Refused);
                 return;
@@ -577,7 +613,6 @@ mod inner {
             self.battle_round_seq = self.battle_round_seq.wrapping_add(1);
             let seed = (crate::screens::menu::clock_seed() as u16)
                 ^ (round as u16).wrapping_mul(0x9e37);
-            let pvp = self.pvp;
             let stage = self.stage;
             let bg_id = self.bg_id;
 
@@ -667,12 +702,7 @@ mod inner {
                 shell.nav.focus("gp.slot", 0);
             } else {
                 self.sync_hub(shell);
-                let target = if shell.scale.phone && self.hub_tab == 0 {
-                    "gp.battle"
-                } else {
-                    "gp.hub.battle"
-                };
-                shell.nav.focus(target, 0);
+                shell.nav.focus("gp.hub.local", 0);
             }
         }
 
@@ -692,7 +722,9 @@ mod inner {
                 Lang::Native => "ROM 原文",
             }
             .into());
-            view.set_battle_bg_label(format!("BG {:02}  ·  {}", b.bg_id, Self::stage_label(b.stage, zh)).into());
+            let bg = format!("BG {:02}", b.bg_id);
+            view.set_battle_bg_label(format!("{bg}  ·  {}", Self::stage_label(b.stage, zh)).into());
+            view.set_bg_label(bg.into());
 
             let chip_name = |side: usize, slot: usize| -> String {
                 let id = b.decks[side].slots()[slot];
@@ -813,7 +845,8 @@ mod inner {
     impl Screen for Gp {
         fn main(&self) -> &'static str {
             match self.part {
-                GpPart::Hub => "gp.hub.battle",
+                GpPart::Hub => "gp.hub.local",
+                GpPart::Setup => "gp.setup.mode",
                 GpPart::Editor => "gp.slot",
                 GpPart::Battle => "gp.act.menu",
             }
@@ -830,7 +863,7 @@ mod inner {
             let keep = self.active_deck().map(|d| d.name.clone());
             self.reload_decks(&catalog, keep.as_deref());
             match self.part {
-                GpPart::Hub => {
+                GpPart::Hub | GpPart::Setup => {
                     shell.set_gp_in_battle(false);
                     shell.lock_game(true);
                     self.sync_hub(shell);
@@ -859,7 +892,8 @@ mod inner {
             shell.nav.close("gp.res.");
             self.battle = None;
             self.part = GpPart::Hub;
-            self.hub_tab = 0;
+            self.search_open = false;
+            self.deck_search.clear();
             self.editor_tab = 0;
             self.undo.clear();
             self.undo_path = None;
@@ -875,20 +909,23 @@ mod inner {
             let zh = Self::is_zh(shell);
             match id {
                 // ---- Hub ----
-                "gp.tab.hub" => {
-                    self.hub_tab = (index.max(0) as usize).min(1);
-                    self.sync_hub(shell);
+                "gp.pick" => {
+                    let names = self.decks.iter().map(|deck| deck.name.clone()).collect();
+                    shell.pick("gp.pick", 0, names, self.chosen);
                 }
+                "gp.hub.search.open" => {
+                    self.search_open = true;
+                    self.sync_hub(shell);
+                    shell.nav.focus_editing(&shell.ui(), "gp.hub.search", 0);
+                }
+                "gp.hub.search.close" => self.close_search(shell),
                 "gp.deck" => {
-                    let idx = index.max(0) as usize;
-                    if idx < self.decks.len() {
-                        self.chosen = idx;
-                        self.status_note.clear();
-                        self.status_error = false;
-                        self.sync_hub(shell);
+                    if let Some(&idx) = self.visible_decks.get(index as usize) {
+                        self.select_deck(shell, idx);
+                        shell.nav.focus("gp.hub.local", 0);
                     }
                 }
-                "gp.new" => {
+                "gp.hub.new" => {
                     let Some(rt) = shell.gp_runtime_mut() else { return };
                     let catalog = rt.catalog.clone();
                     let dir = decks_dir();
@@ -896,7 +933,7 @@ mod inner {
                     let deck = starter_deck(&catalog);
                     match create_new_deck_in(&dir, &name, deck) {
                         Ok(saved) => {
-                            self.reload_decks(&catalog, Some(&saved.name));
+                            self.reveal_deck(&catalog, &saved.name);
                             self.active_slot = 0;
                             self.undo.clear();
                             self.undo_path = Some(saved.path);
@@ -921,14 +958,14 @@ mod inner {
                     let label = if zh { "GBA 存档 (.sav)" } else { "GBA Save (.sav)" };
                     shell.choose_files(label, &["sav", "srm"], IMPORT_SAV);
                 }
-                "gp.dup" => {
+                "gp.hub.duplicate" => {
                     let Some(cur) = self.active_deck().cloned() else { return };
                     let Some(rt) = shell.gp_runtime_mut() else { return };
                     let catalog = rt.catalog.clone();
                     let dir = decks_dir();
                     let name = unique_deck_name(&dir, &cur.name);
                     if let Ok(saved) = create_new_deck_in(&dir, &name, cur.deck) {
-                        self.reload_decks(&catalog, Some(&saved.name));
+                        self.reveal_deck(&catalog, &saved.name);
                         self.status_note = if zh {
                             format!("已复制卡组「{}」", saved.name)
                         } else {
@@ -938,7 +975,7 @@ mod inner {
                         self.sync_hub(shell);
                     }
                 }
-                "gp.del" => {
+                "gp.hub.delete" => {
                     if self.decks.len() <= 1 {
                         shell.sound.play(Cue::Refused);
                         return;
@@ -964,7 +1001,7 @@ mod inner {
                         cancel: 1,
                     });
                 }
-                "gp.edit" | "gp.hub.edit" => {
+                "gp.hub.edit" => {
                     let Some(cur) = self.active_deck().cloned() else {
                         return;
                     };
@@ -981,7 +1018,13 @@ mod inner {
                     self.sync_editor(shell);
                     shell.nav.focus("gp.slot", 0);
                 }
-                "gp.battle" | "gp.hub.battle" => self.start_battle(shell),
+                "gp.hub.practice" => self.start_battle(shell, false),
+                "gp.hub.local" if self.active_deck().is_some() => {
+                    self.part = GpPart::Setup;
+                    self.sync_hub(shell);
+                    shell.nav.focus("gp.setup.mode", 0);
+                }
+                "gp.setup.start" | "gp.battle" => self.start_battle(shell, self.pvp),
 
                 // ---- Editor ----
                 "gp.tab.edit" => {
@@ -1173,7 +1216,9 @@ mod inner {
                     self.sync_battle_ui(shell);
                 }
                 "gp.menu.rematch" | "gp.res.rematch" => {
-                    self.start_battle(shell);
+                    if let Some(battle) = &self.battle {
+                        self.start_battle(shell, battle.pvp);
+                    }
                 }
                 "gp.menu.edit" | "gp.res.edit" => {
                     self.leave_battle(shell, GpPart::Editor);
@@ -1185,24 +1230,30 @@ mod inner {
             }
         }
 
+        fn choose(&mut self, shell: &mut Shell, id: &str, _index: i32, choice: i32) {
+            if id == "gp.pick" {
+                self.select_deck(shell, choice as usize);
+            }
+        }
+
         fn step(&mut self, shell: &mut Shell, id: &str, _index: i32, by: i32) {
             match id {
-                "gp.opp" | "gp.hub.opp" => {
+                "gp.setup.opp" => {
                     let n = self.total_opponents().max(1) as i32;
                     self.opponent_idx = (self.opponent_idx as i32 + by).rem_euclid(n) as usize;
-                    self.sync_hub(shell);
+                    self.sync_setup(shell);
                 }
-                "gp.mode" | "gp.hub.mode" => {
+                "gp.setup.mode" => {
                     self.pvp = !self.pvp;
-                    self.sync_hub(shell);
+                    self.sync_setup(shell);
                 }
-                "gp.field" | "gp.hub.field" => {
+                "gp.setup.field" => {
                     self.stage = (i32::from(self.stage) + by).rem_euclid(7) as u8;
-                    self.sync_hub(shell);
+                    self.sync_setup(shell);
                 }
-                "gp.bg" | "gp.hub.bg" => {
+                "gp.setup.bg" => {
                     self.bg_id = (i32::from(self.bg_id) + by).rem_euclid(57) as u8;
-                    self.sync_hub(shell);
+                    self.sync_setup(shell);
                 }
                 "gp.elem" => {
                     self.elem_filter = (self.elem_filter as i32 + by).rem_euclid(6) as usize;
@@ -1244,6 +1295,10 @@ mod inner {
 
         fn edit(&mut self, shell: &mut Shell, id: &str, _index: i32, text: &str, done: bool) {
             match id {
+                "gp.hub.search" => {
+                    self.deck_search = crate::builds::search::clean_search_query(text);
+                    self.sync_hub(shell);
+                }
                 "gp.search" => {
                     self.search = text.chars().take(32).collect();
                     self.sync_editor(shell);
@@ -1269,7 +1324,7 @@ mod inner {
                             self.status_error = false;
                             if let Some(rt) = shell.gp_runtime_mut() {
                                 let catalog = rt.catalog.clone();
-                                self.reload_decks(&catalog, Some(&saved.name));
+                                self.reveal_deck(&catalog, &saved.name);
                             }
                         }
                         Err(e) => {
@@ -1285,13 +1340,19 @@ mod inner {
             }
         }
 
+        fn submitted(&mut self, shell: &mut Shell, id: &str, _index: i32) {
+            if id == "gp.hub.search" && !self.visible_decks.is_empty() {
+                shell.nav.focus("gp.deck", self.visible_chosen().unwrap_or(0) as i32);
+            }
+        }
+
         fn focused(&mut self, shell: &mut Shell, id: &str, index: i32) {
             match id {
                 "gp.deck" if self.part == GpPart::Hub => {
-                    let idx = index.max(0) as usize;
-                    if idx < self.decks.len() && idx != self.chosen {
-                        self.chosen = idx;
-                        self.sync_hub(shell);
+                    if let Some(&idx) = self.visible_decks.get(index as usize)
+                        && idx != self.chosen
+                    {
+                        self.select_deck(shell, idx);
                     }
                 }
                 "gp.catalog" if self.part == GpPart::Editor => {
@@ -1325,6 +1386,10 @@ mod inner {
         }
 
         fn shortcut(&mut self, shell: &mut Shell, key: &KeyPress) -> bool {
+            if self.part == GpPart::Hub && key.code == KeyCode::KeyF && !key.repeat && !shell.scale.phone && !self.decks.is_empty() {
+                self.activate(shell, "gp.hub.search.open", 0);
+                return true;
+            }
             if self.part != GpPart::Editor {
                 return false;
             }
@@ -1342,6 +1407,17 @@ mod inner {
         }
 
         fn action(&mut self, shell: &mut Shell, action: Action) -> bool {
+            if self.part == GpPart::Hub && action == Action::Delete
+                && shell.nav.focused().is_some_and(|k| k.id == "gp.deck" || k.id == "gp.pick")
+            {
+                self.activate(shell, "gp.hub.delete", 0);
+                return true;
+            }
+            if self.part == GpPart::Setup && matches!(action, Action::Previous | Action::Next) {
+                shell.nav.tab(&shell.ui(), action == Action::Previous);
+                shell.sound.play(Cue::Cursor);
+                return true;
+            }
             if self.part == GpPart::Editor && action == Action::Delete {
                 self.activate(shell, "gp.clear", 0);
                 return true;
@@ -1349,7 +1425,34 @@ mod inner {
             false
         }
 
+        fn route(&mut self, shell: &mut Shell, action: Action) -> bool {
+            if self.part != GpPart::Hub || shell.scale.phone {
+                return false;
+            }
+            let ui = shell.ui();
+            match action {
+                Action::Right if shell.nav.focused().is_some_and(|k| k.id == "gp.deck") => {
+                    shell.nav.focus_first(&ui, &["gp.hub.edit"])
+                }
+                Action::NextFocus | Action::PreviousFocus => {
+                    shell.nav.tab_in(&ui, action == Action::PreviousFocus, &[
+                        "gp.hub.new", "gp.hub.search.open", "gp.hub.search", "gp.hub.search.close",
+                        "gp.deck", "gp.import", "gp.hub.edit", "gp.hub.practice", "gp.hub.duplicate",
+                        "gp.hub.delete", "gp.hub.local",
+                    ]);
+                    true
+                }
+                _ => false,
+            }
+        }
+
         fn key(&mut self, shell: &mut Shell, key: &KeyPress) -> bool {
+            if self.part == GpPart::Hub && !shell.scale.phone && !self.decks.is_empty() && !key.repeat
+                && !shell.nav.editing() && key.text.as_deref() == Some("/")
+            {
+                self.activate(shell, "gp.hub.search.open", 0);
+                return true;
+            }
             if self.part != GpPart::Battle {
                 return false;
             }
@@ -1424,13 +1527,16 @@ mod inner {
 
         fn back(&mut self, shell: &mut Shell) -> bool {
             match self.part {
-                GpPart::Hub => {
-                    if shell.scale.phone && self.hub_tab != 0 {
-                        self.hub_tab = 0;
-                        self.sync_hub(shell);
-                        return true;
-                    }
-                    false
+                GpPart::Hub if self.search_open => {
+                    self.close_search(shell);
+                    true
+                }
+                GpPart::Hub => false,
+                GpPart::Setup => {
+                    self.part = GpPart::Hub;
+                    self.sync_hub(shell);
+                    shell.nav.focus("gp.hub.local", 0);
+                    true
                 }
                 GpPart::Editor => {
                     if shell.scale.phone && self.editor_tab != 0 {
@@ -1441,12 +1547,7 @@ mod inner {
                     self.part = GpPart::Hub;
                     shell.lock_game(true);
                     self.sync_hub(shell);
-                    let target = if shell.scale.phone && self.hub_tab == 0 {
-                        "gp.edit"
-                    } else {
-                        "gp.hub.edit"
-                    };
-                    shell.nav.focus(target, 0);
+                    shell.nav.focus("gp.hub.edit", 0);
                     true
                 }
                 GpPart::Battle => {
@@ -1536,8 +1637,8 @@ mod inner {
                     }
                 }
             }
-            if imported > 0 {
-                self.reload_decks(&catalog, first_name.as_deref());
+            if let Some(name) = first_name {
+                self.reveal_deck(&catalog, &name);
                 shell.sound.play(Cue::Pick);
                 self.status_note = if zh {
                     format!("已从存档导入 {imported} 套卡组")
@@ -1659,6 +1760,34 @@ mod inner {
                 shell.nav.close("gp.menu.");
                 shell.nav.open("gp.res.", Key::new("gp.res.rematch", 0));
             }
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn search_maps_ranked_rows_to_the_original_decks() {
+            let rows = [
+                GpDeckRow { name: "Alpha".into(), navi_name: "洛克人".into(), ..Default::default() },
+                GpDeckRow { name: "Beta".into(), navi_name: "布鲁斯".into(), ..Default::default() },
+                GpDeckRow { name: "洛克人练习".into(), navi_name: "洛克人".into(), ..Default::default() },
+            ];
+            let mut gp = Gp { deck_search: "洛克人".into(), ..Default::default() };
+            gp.filter_rows(&rows, true);
+            assert_eq!(gp.visible_decks, [2, 0]);
+            assert_eq!(gp.visible_chosen(), Some(1));
+            gp.chosen = 1;
+            assert_eq!(gp.visible_chosen(), None);
+            gp.deck_search = "lkr".into();
+            gp.filter_rows(&rows, false);
+            assert!(gp.visible_decks.is_empty());
+            gp.filter_rows(&rows, true);
+            assert_eq!(gp.visible_decks, [2, 0]);
+            gp.deck_search.clear();
+            gp.filter_rows(&rows, true);
+            assert_eq!(gp.visible_chosen(), Some(1));
         }
     }
 }

@@ -23,6 +23,7 @@ import { Arrive, Tween, Pulse, Flash, Count } from "../motion.slint";
 import { VersionTag, BuildEntry, BuildSheet, BuildRow, BuildOverview, PortraitPlate, RulesetNote, ChipRow } from "../build.slint";
 import { CsProbDialog, CsProbEntry } from "../cs_prob.slint";
 import { AbdGuideDialog } from "../abd_guide.slint";
+import { BuildPage, BuildListHeader, BuildActions, PlayPrimary } from "play-common.slint";
 import { InputDisplay } from "../inputs.slint";
 
 // The part of Play shown.
@@ -1995,7 +1996,7 @@ component LobbyBody inherits Rectangle {
 
 // ---- The screen ------------------------------------------------------------------------------------------
 
-export component PlayScreen inherits Page {
+export component PlayScreen inherits BuildPage {
     property <[Hint]> hints-builds: [
         { key: "↑↓←→", pad: PadButton.move, text: @tr("Move") },
         { key: Shell.key-a, pad: Shell.pad-a, text: @tr("Choose") },
@@ -2013,29 +2014,6 @@ export component PlayScreen inherits Page {
         { key: "Tab", pad: PadButton.shoulders, text: @tr("Next") },
         { key: Shell.key-b, pad: Shell.pad-b, text: @tr("Leave") },
     ];
-    // The builds' part, in three zones read in order (docs/design/app-ui.md §6, "Play"): the builds (+ NEW BUILD
-    // over the list, the left column); the chosen build (its overview, the right column, with PRACTICE, EDIT and ⋯
-    // in its header); and the ways to play it online, one row of controls under the overview (HOST, then JOIN's
-    // field and JOIN, and DIRECT CONNECT at its right edge; the reserved line under them). On a phone one column
-    // in the same order. On a phone held sideways (docs/design/app-ui.md §2.103) the list in a panel at the left; at
-    // the right the chosen build's card (`BuildCard`, the overview having no room), HOST 52 tall under it, the code
-    // and JOIN under that, and DIRECT CONNECT at the foot's right with the reserved line beside it.
-    property <length> list-width: Theme.sideways ? 290px : 400px;
-    property <length> side-x: root.list-width + (Theme.sideways ? 12px : 24px);
-    property <length> side-width: self.body-width - root.side-x;
-    // (Sideways: the card's height, and where HOST's row, the code's and the foot's are.)
-    property <length> card-height: 140px;
-    property <length> host-y: Theme.sideways ? root.card-height + 12px : root.row-y;
-    property <length> code-y: root.host-y + 52px + 12px;
-    property <length> foot-y: root.code-y + 40px + 8px;
-    // (The reserved line: sideways beside DIRECT CONNECT, in the middle of the foot's 40.)
-    property <length> line-y: Theme.sideways ? root.foot-y + 11px : root.message-y;
-    // The row (the controls' height) and the reserved line under it at the body's foot; the list and the
-    // overview grow down to 16 over the row (564 at the reference window: the wide sheet's 540 at least).
-    property <length> message-y: Theme.phone ? 356px : self.body-height - 18px;
-    property <length> row-y: Theme.phone ? 188px : root.message-y - 6px - 40px;
-    property <length> sheet-height: max(540px, root.row-y - 16px);
-    property <length> more-width: 40px;
     property <bool> deletable: PlayView.has-chosen && !PlayView.chosen-external;
     property <bool> none: PlayView.total-builds == 0;
     property <bool> usable: PlayView.has-chosen && !root.none && PlayView.readable;
@@ -2058,73 +2036,14 @@ export component PlayScreen inherits Page {
         // on a row opens its menu); on a phone the chosen one in a box, which opens them as a sheet.
         Arrive {
             order: 0;
-            property <length> top-x: Theme.phone ? 0px : 12px;
-            property <length> top-y: Theme.sideways ? 12px : Theme.phone ? 0px : 6px;
-            property <length> top-w: Theme.phone ? root.body-width : root.list-width - 24px;
-            property <bool> searching: !Theme.phone && !root.none && PlayView.search-open;
-
-            PanelBack {
+            BuildListHeader {
                 x: 0;
                 y: 0;
-                width: root.list-width;
+                width: Theme.phone ? root.body-width : root.list-width;
                 height: Theme.sideways ? root.body-height : root.sheet-height;
-                visible: !Theme.phone;
-                cut: Theme.sideways ? 12px : 0px;
-                quiet: !Theme.handheld;
-                accent: false;
-            }
-
-            Button {
-                x: parent.top-x;
-                y: parent.top-y;
-                width: Theme.phone ? root.body-width : parent.searching ? 40px : self.natural-width;
-                tight: parent.searching;
-                nav: "new";
-                text: Theme.phone ? I18n.upper(@tr("+ New / Import build")) : parent.searching ? "+" : I18n.upper(@tr("+ New build"));
-                kind: root.none ? ButtonKind.main : ButtonKind.normal;
-            }
-
-            // Plan C collapsible build list search (S-296): stays tucked away as a ghost button until activated or Ctrl+F / `/`.
-            // Keep `nav` constant so `Focusable::init` registers each control in `Nav`; `visible`/`enabled` gate focusability.
-            Button {
-                x: parent.top-x + parent.top-w - self.width;
-                y: parent.top-y;
-                height: 40px;
-                width: self.natural-width;
-                compact: Theme.sideways;
-                tight: Theme.sideways;
-                kind: Theme.handheld ? ButtonKind.ghost : ButtonKind.normal;
-                visible: !Theme.phone && !root.none && !parent.searching;
-                enabled: !Theme.phone && !root.none && !parent.searching;
-                nav: "search.open";
-                glyph: "M17 10A7 7 0 1 1 3 10A7 7 0 1 1 17 10M15 15L22 22";
-                text: I18n.upper(@tr("Search"));
-            }
-
-            search-close := Button {
-                x: parent.top-x + parent.top-w - self.width;
-                y: parent.top-y;
-                height: 40px;
-                width: 36px;
-                compact: true;
-                tight: true;
-                kind: ButtonKind.ghost;
-                visible: parent.searching;
-                enabled: parent.searching;
-                nav: "search.close";
-                text: "×";
-            }
-
-            Field {
-                x: parent.top-x + 48px;
-                y: parent.top-y;
-                width: max(80px, search-close.x - self.x - 6px);
-                height: 40px;
-                visible: parent.searching;
-                enabled: parent.searching;
-                nav: "search";
-                text: PlayView.search;
-                placeholder: @tr("Search builds");
+                none: root.none;
+                search-open: PlayView.search-open;
+                search: PlayView.search;
             }
 
             list := ListView {
@@ -2269,19 +2188,6 @@ export component PlayScreen inherits Page {
         // (via ⋯ on upright phone). With no build none are shown.
         Arrive {
             order: 1;
-            property <length> action-gap: Theme.phone ? 6px : 8px;
-            // Leave at least 144px for the title. Fall back to compact text buttons
-            // for long translations and external saves (Copy & Edit, Show File).
-            property <length> tool-space: root.side-width - 32px - 80px - 12px - 144px - 4 * self.action-gap;
-            property <length> tool-text: edit.text-width + practice-btn.text-width + duplicate-btn.text-width + export-btn.text-width + delete-btn.text-width;
-            property <bool> compact-tools: !Theme.handheld && self.tool-text + 5 * (24px + 20px) > self.tool-space;
-            // Share any remaining shortfall proportionally for unusually wide custom fonts.
-            pure function tool-width(natural: length, label: length) -> length {
-                return natural - label * (self.compact-tools ? clamp(1 - (self.tool-space - 5 * 12px) / max(1px, self.tool-text), 0, 1) : 0);
-            }
-
-            property <length> phone-more-w: 52px;
-            property <length> phone-action-w: (root.body-width - self.phone-more-w - 3 * self.action-gap) / 3;
             PanelBack {
                 x: root.side-x;
                 y: 0;
@@ -2299,7 +2205,7 @@ export component PlayScreen inherits Page {
                 height: Theme.handheld ? self.sheet-height : root.sheet-height;
                 visible: !Theme.handheld && root.usable && PlayView.sheet.name != "";
                 build: PlayView.sheet;
-                tools: edit.width + 8px + practice-btn.width + 8px + duplicate-btn.width + 8px + export-btn.width + 8px + delete-btn.width;
+                tools: actions.tools;
                 scroll <=> PlayView.sheet-y;
                 init => {
                     PlayView.sheet-span = self.span;
@@ -2322,87 +2228,22 @@ export component PlayScreen inherits Page {
                 build: PlayView.build;
                 sheet: PlayView.sheet;
                 usable: root.usable && PlayView.sheet.name != "";
-                tools: root.body-width - edit.x;
+                tools: actions.tools + 12px;
 
                 Rectangle { }  // (Copied in: docs/app.md §14.)
             }
 
-            edit := Button {
-                x: Theme.phone ? 0px : practice-btn.x - parent.action-gap - self.width;
-                y: Theme.phone ? 136px : Theme.sideways ? 12px : 24px;
-                width: Theme.phone ? parent.phone-action-w : parent.tool-width(self.natural-width, self.text-width);
-                compact: true;
-                tight: Theme.phone || parent.compact-tools;
-                visible: !root.none;
-                nav: "edit";
-                glyph: "M3 21L5 15L17 3L21 7L9 19ZM14 6L18 10";
-                text: PlayView.chosen-external ? PlayView.copy-edit-word : I18n.upper(@tr("Edit"));
-                enabled: root.usable;
-            }
-
-            practice-btn := Button {
-                x: Theme.phone ? parent.phone-action-w + parent.action-gap : duplicate-btn.x - parent.action-gap - self.width;
-                y: edit.y;
-                width: Theme.phone ? parent.phone-action-w : parent.tool-width(self.natural-width, self.text-width);
-                compact: true;
-                tight: Theme.phone || parent.compact-tools;
-                visible: !root.none;
-                nav: "practice";
-                glyph: "M6 3L21 12L6 21Z";
-                text: PlayView.practice-word;
-                enabled: root.usable;
-            }
-
-            duplicate-btn := Button {
-                x: Theme.phone ? 2 * (parent.phone-action-w + parent.action-gap) : export-btn.x - parent.action-gap - self.width;
-                y: edit.y;
-                width: Theme.phone ? parent.phone-action-w : parent.tool-width(self.natural-width, self.text-width);
-                compact: true;
-                tight: Theme.phone || parent.compact-tools;
-                visible: !root.none;
-                nav: "duplicate";
-                glyph: "M8 8H21V21H8ZM5 16H3V3H16V5";
-                text: PlayView.duplicate-word;
-                enabled: root.usable;
-            }
-
-            export-btn := Button {
-                x: delete-btn.x - parent.action-gap - self.width;
-                y: edit.y;
-                width: parent.tool-width(self.natural-width, self.text-width);
-                tight: parent.compact-tools;
-                compact: true;
-                visible: !Theme.phone && !root.none;
-                nav: "export";
-                glyph: "M12 15V2M6 8L12 2L18 8M3 13V21H21V13";
-                text: PlayView.export-word;
-                enabled: !Theme.phone && root.usable;
-            }
-
-            delete-btn := Button {
-                x: root.body-width - (Theme.sideways ? 12px : 16px) - self.width;
-                y: edit.y;
-                width: parent.tool-width(self.natural-width, self.text-width);
-                tight: parent.compact-tools;
-                compact: true;
-                danger: !PlayView.chosen-external;
-                visible: !Theme.phone && !root.none;
-                nav: "delete";
-                glyph: PlayView.chosen-external ? "M2 5H9L11 8H22V20H2ZM2 10H22" : "M3 5H21M9 5V2H15V5M6 5L7 21H17L18 5M10 9V17M14 9V17";
-                text: PlayView.chosen-external ? PlayView.locate-word : PlayView.delete-word;
-                enabled: !Theme.phone && !root.none && PlayView.has-chosen && (!PlayView.chosen-external || !Theme.web);
-            }
-
-            more-btn := Button {
-                x: root.body-width - parent.phone-more-w;
-                y: edit.y;
-                width: parent.phone-more-w;
-                compact: true;
-                tight: true;
-                visible: Theme.phone && !root.none;
-                nav: "more";
-                text: "⋯";
-                enabled: Theme.phone && !root.none && PlayView.has-chosen;
+            actions := BuildActions {
+                y: 0;
+                x: Theme.phone ? 0px : root.side-x;
+                width: Theme.phone ? root.body-width : root.side-width;
+                none: root.none;
+                usable: root.usable;
+                has-chosen: PlayView.has-chosen;
+                external: PlayView.chosen-external;
+                edit-text: PlayView.chosen-external ? PlayView.copy-edit-word : I18n.upper(@tr("Edit"));
+                delete-text: PlayView.chosen-external ? PlayView.locate-word : PlayView.delete-word;
+                export-text: PlayView.export-word;
             }
         }
 
@@ -2411,16 +2252,14 @@ export component PlayScreen inherits Page {
         // reserved message line underneath).
         Arrive {
             order: 2;
-            host := Button {
+            host := PlayPrimary {
                 x: Theme.phone ? 0px : root.side-x;
                 y: root.host-y;
-                width: Theme.phone ? root.body-width : Theme.sideways ? root.side-width : max(148px, self.natural-width);
+                available: Theme.phone ? root.body-width : root.side-width;
                 nav: "invite";
                 glyph: "M12 2V22M2 12H22";
                 text: I18n.upper(@tr("Host"));
-                kind: root.none ? ButtonKind.normal : ButtonKind.main;
-                secondary: !root.none;
-                big: Theme.handheld;
+                active: !root.none;
             }
 
             rooms-btn := Button {

@@ -1,0 +1,214 @@
+// Shared play layout. Screens supply their list rows, build overview and battle entry points.
+import { Theme, I18n } from "../theme.slint";
+import { Page } from "../shell.slint";
+import { Button, ButtonKind, Field, PanelBack } from "../widgets.slint";
+
+export component BuildPage inherits Page {
+    out property <length> list-width: Theme.sideways ? 290px : 400px;
+    out property <length> side-x: root.list-width + (Theme.sideways ? 12px : 24px);
+    out property <length> side-width: self.body-width - root.side-x;
+    // (Sideways: the card's height, and where HOST's row, the code's and the foot's are.)
+    out property <length> card-height: 140px;
+    out property <length> host-y: Theme.sideways ? root.card-height + 12px : root.row-y;
+    out property <length> code-y: root.host-y + 52px + 12px;
+    out property <length> foot-y: root.code-y + 40px + 8px;
+    // (The reserved line: sideways beside DIRECT CONNECT, in the middle of the foot's 40.)
+    out property <length> line-y: Theme.sideways ? root.foot-y + 11px : root.message-y;
+    // The row (the controls' height) and the reserved line under it at the body's foot; the list and the
+    // overview grow down to 16 over the row (564 at the reference window: the wide sheet's 540 at least).
+    out property <length> message-y: Theme.phone ? 356px : self.body-height - 18px;
+    out property <length> row-y: Theme.phone ? 188px : root.message-y - 6px - 40px;
+    out property <length> sheet-height: max(540px, root.row-y - 16px);
+}
+
+export component BuildListHeader inherits Rectangle {
+    in property <string> prefix;
+    in property <bool> none;
+    in property <bool> search-open;
+    in property <string> search;
+    property <length> top-x: Theme.phone ? 0px : 12px;
+    property <length> top-y: Theme.sideways ? 12px : Theme.phone ? 0px : 6px;
+    property <length> top-w: Theme.phone ? root.width : root.width - 24px;
+    property <bool> searching: !Theme.phone && !root.none && root.search-open;
+
+    PanelBack {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        visible: !Theme.phone;
+        cut: Theme.sideways ? 12px : 0px;
+        quiet: !Theme.handheld;
+        accent: false;
+    }
+
+    Button {
+        x: parent.top-x;
+        y: parent.top-y;
+        width: Theme.phone ? root.width : parent.searching ? 40px : self.natural-width;
+        tight: parent.searching;
+        nav: root.prefix + "new";
+        text: Theme.phone ? I18n.upper(@tr("+ New / Import build")) : parent.searching ? "+" : I18n.upper(@tr("+ New build"));
+        kind: root.none ? ButtonKind.main : ButtonKind.normal;
+    }
+
+    // Plan C collapsible build list search (S-296): stays tucked away as a ghost button until activated or Ctrl+F / `/`.
+    // Keep `nav` constant so `Focusable::init` registers each control in `Nav`; `visible`/`enabled` gate focusability.
+    Button {
+        x: parent.top-x + parent.top-w - self.width;
+        y: parent.top-y;
+        height: 40px;
+        width: self.natural-width;
+        compact: Theme.sideways;
+        tight: Theme.sideways;
+        kind: Theme.handheld ? ButtonKind.ghost : ButtonKind.normal;
+        visible: !Theme.phone && !root.none && !parent.searching;
+        enabled: !Theme.phone && !root.none && !parent.searching;
+        nav: root.prefix + "search.open";
+        glyph: "M17 10A7 7 0 1 1 3 10A7 7 0 1 1 17 10M15 15L22 22";
+        text: I18n.upper(@tr("Search"));
+    }
+
+    search-close := Button {
+        x: parent.top-x + parent.top-w - self.width;
+        y: parent.top-y;
+        height: 40px;
+        width: 36px;
+        compact: true;
+        tight: true;
+        kind: ButtonKind.ghost;
+        visible: parent.searching;
+        enabled: parent.searching;
+        nav: root.prefix + "search.close";
+        text: "×";
+    }
+
+    Field {
+        x: parent.top-x + 48px;
+        y: parent.top-y;
+        width: max(80px, search-close.x - self.x - 6px);
+        height: 40px;
+        visible: parent.searching;
+        enabled: parent.searching;
+        nav: root.prefix + "search";
+        text: root.search;
+        placeholder: @tr("Search builds");
+    }
+}
+
+export component BuildActions inherits Rectangle {
+    in property <string> prefix;
+    in property <bool> none;
+    in property <bool> usable;
+    in property <bool> has-chosen;
+    in property <bool> external;
+    in property <bool> can-delete: true;
+    in property <string> edit-text: I18n.upper(@tr("Edit"));
+    in property <string> delete-text: I18n.upper(@tr("Delete"));
+    in property <string> export-text;
+    property <bool> has-export: root.export-text != "";
+    property <bool> use-more: Theme.phone && root.has-export;
+    property <int> count: root.has-export ? 5 : 4;
+    out property <length> tools: delete-btn.x + delete-btn.width - edit.x;
+    height: Theme.phone ? 176px : Theme.sideways ? 44px : 56px;
+
+    property <length> action-gap: Theme.phone ? 6px : 8px;
+    // Leave at least 144px for the title. Fall back to compact text buttons
+    // for long translations and external saves (Copy & Edit, Show File).
+    property <length> tool-space: root.width - 32px - 80px - 12px - 144px - (self.count - 1) * self.action-gap;
+    property <length> tool-text: edit.text-width + practice-btn.text-width + duplicate-btn.text-width + (self.has-export ? export-btn.text-width : 0px) + delete-btn.text-width;
+    property <bool> compact-tools: !Theme.handheld && self.tool-text + self.count * (24px + 20px) > self.tool-space;
+    // Share any remaining shortfall proportionally for unusually wide custom fonts.
+    pure function tool-width(natural: length, label: length) -> length {
+        return natural - label * (self.compact-tools ? clamp(1 - (self.tool-space - self.count * 12px) / max(1px, self.tool-text), 0, 1) : 0);
+    }
+
+    property <length> phone-more-w: root.has-export ? 52px : (root.width - 3 * self.action-gap) / 4;
+    property <length> phone-action-w: (root.width - self.phone-more-w - 3 * self.action-gap) / 3;
+    edit := Button {
+        x: Theme.phone ? 0px : practice-btn.x - parent.action-gap - self.width;
+        y: Theme.phone ? 136px : Theme.sideways ? 12px : 24px;
+        width: Theme.phone ? parent.phone-action-w : parent.tool-width(self.natural-width, self.text-width);
+        compact: true;
+        tight: Theme.phone || parent.compact-tools;
+        visible: !root.none;
+        nav: root.prefix + "edit";
+        glyph: "M3 21L5 15L17 3L21 7L9 19ZM14 6L18 10";
+        text: root.edit-text;
+        enabled: root.usable;
+    }
+
+    practice-btn := Button {
+        x: Theme.phone ? parent.phone-action-w + parent.action-gap : duplicate-btn.x - parent.action-gap - self.width;
+        y: edit.y;
+        width: Theme.phone ? parent.phone-action-w : parent.tool-width(self.natural-width, self.text-width);
+        compact: true;
+        tight: Theme.phone || parent.compact-tools;
+        visible: !root.none;
+        nav: root.prefix + "practice";
+        glyph: "M6 3L21 12L6 21Z";
+        text: I18n.upper(@tr("Practice"));
+        enabled: root.usable;
+    }
+
+    duplicate-btn := Button {
+        x: Theme.phone ? 2 * (parent.phone-action-w + parent.action-gap) : (root.has-export ? export-btn.x : delete-btn.x) - parent.action-gap - self.width;
+        y: edit.y;
+        width: Theme.phone ? parent.phone-action-w : parent.tool-width(self.natural-width, self.text-width);
+        compact: true;
+        tight: Theme.phone || parent.compact-tools;
+        visible: !root.none;
+        nav: root.prefix + "duplicate";
+        glyph: "M8 8H21V21H8ZM5 16H3V3H16V5";
+        text: I18n.upper(@tr("Duplicate"));
+        enabled: root.usable;
+    }
+
+    export-btn := Button {
+        x: delete-btn.x - parent.action-gap - self.width;
+        y: edit.y;
+        width: parent.tool-width(self.natural-width, self.text-width);
+        tight: parent.compact-tools;
+        compact: true;
+        visible: root.has-export && !Theme.phone && !root.none;
+        nav: root.prefix + "export";
+        glyph: "M12 15V2M6 8L12 2L18 8M3 13V21H21V13";
+        text: root.export-text;
+        enabled: root.has-export && !Theme.phone && root.usable;
+    }
+
+    delete-btn := Button {
+        x: root.width - (Theme.phone ? 0px : Theme.sideways ? 12px : 16px) - self.width;
+        y: edit.y;
+        width: Theme.phone ? parent.phone-more-w : parent.tool-width(self.natural-width, self.text-width);
+        tight: Theme.phone || parent.compact-tools;
+        compact: true;
+        danger: !root.external;
+        visible: !root.use-more && !root.none;
+        nav: root.prefix + "delete";
+        glyph: root.external ? "M2 5H9L11 8H22V20H2ZM2 10H22" : "M3 5H21M9 5V2H15V5M6 5L7 21H17L18 5M10 9V17M14 9V17";
+        text: root.delete-text;
+        enabled: !root.use-more && root.can-delete && !root.none && root.has-chosen && (!root.external || !Theme.web);
+    }
+
+    more-btn := Button {
+        x: root.width - parent.phone-more-w;
+        y: edit.y;
+        width: parent.phone-more-w;
+        compact: true;
+        tight: true;
+        visible: root.use-more && !root.none;
+        nav: root.prefix + "more";
+        text: "⋯";
+        enabled: root.use-more && !root.none && root.has-chosen;
+    }
+}
+
+export component PlayPrimary inherits Button {
+    in property <length> available;
+    in property <bool> active: true;
+    width: Theme.handheld ? root.available : max(148px, self.natural-width);
+    kind: root.active ? ButtonKind.main : ButtonKind.normal;
+    secondary: root.active;
+    big: Theme.handheld;
+}
