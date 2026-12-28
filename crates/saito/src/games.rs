@@ -3031,7 +3031,7 @@ mod tests {
 
     #[test]
     fn media_order_follows_series_order() {
-        let order = ["exe1", "exe2", "exe3", "exe4", "exe45", "exe5", "exe6", "oss", "exegp", "exen1b", "exetm", "unknown"];
+        let order = ["exe1", "exe2", "exe3", "exe4", "exe45", "exe5", "exe6", "oss", "exegp", "exen1b", "exetm", "exews", "unknown"];
         for (index, id) in order.into_iter().enumerate() {
             assert_eq!(media_order(id), index, "{id}");
         }
