@@ -784,17 +784,36 @@ export component GpScreen inherits Rectangle {
                 height: setup.panel-h;
                 if !Theme.sideways: DeckSummary { y: 0; height: 80px; }
                 if !Theme.sideways: Rule { x: 12px; y: 80px; width: parent.width - 24px; }
-                for setting[i] in [
-                    { id: "gp.setup.mode", label: @tr("Mode"), value: GpView.pvp ? @tr("Local 2P") : @tr("vs CPU") },
-                    { id: "gp.setup.opp", label: @tr("Opponent"), value: GpView.opponent-label },
-                    { id: "gp.setup.field", label: @tr("Field"), value: GpView.field-label },
-                    { id: "gp.setup.bg", label: @tr("Background"), value: GpView.bg-label },
-                ]: OptionRow {
-                    y: setup.top + i * setup.row-h;
+                OptionRow {
+                    y: setup.top;
                     height: setup.row-h;
-                    nav: setting.id;
-                    label: setting.label;
-                    value: setting.value;
+                    nav: "gp.setup.mode";
+                    label: @tr("Mode");
+                    value: GpView.pvp ? @tr("Local 2P") : @tr("vs CPU");
+                    value-width: min(260px, setup.panel-w - 194px);
+                }
+                OptionRow {
+                    y: setup.top + setup.row-h;
+                    height: setup.row-h;
+                    nav: "gp.setup.opp";
+                    label: @tr("Opponent");
+                    value: GpView.opponent-label;
+                    value-width: min(260px, setup.panel-w - 194px);
+                }
+                OptionRow {
+                    y: setup.top + 2 * setup.row-h;
+                    height: setup.row-h;
+                    nav: "gp.setup.field";
+                    label: @tr("Field");
+                    value: GpView.field-label;
+                    value-width: min(260px, setup.panel-w - 194px);
+                }
+                OptionRow {
+                    y: setup.top + 3 * setup.row-h;
+                    height: setup.row-h;
+                    nav: "gp.setup.bg";
+                    label: @tr("Background");
+                    value: GpView.bg-label;
                     value-width: min(260px, setup.panel-w - 194px);
                 }
                 Button {
@@ -1363,14 +1382,24 @@ export component GpScreen inherits Rectangle {
                         nav: "gp.menu.rematch";
                     }
 
-                    for setting in [
-                        { id: "gp.menu.speed", label: @tr("Speed"), value: GpView.speed-fast ? "2×" : "1×" },
-                        { id: "gp.menu.lang", label: @tr("Dialogue"), value: GpView.lang-label },
-                        { id: "gp.menu.bg", label: @tr("Background"), value: GpView.bg-label },
-                    ]: OptionRow {
-                        nav: setting.id;
-                        label: I18n.upper(setting.label);
-                        value: setting.value;
+                    OptionRow {
+                        nav: "gp.menu.speed";
+                        label: I18n.upper(@tr("Speed"));
+                        value: GpView.speed-fast ? "2×" : "1×";
+                        value-width: Theme.phone ? 104px : 170px;
+                    }
+
+                    OptionRow {
+                        nav: "gp.menu.lang";
+                        label: I18n.upper(@tr("Dialogue"));
+                        value: GpView.lang-label;
+                        value-width: Theme.phone ? 104px : 170px;
+                    }
+
+                    OptionRow {
+                        nav: "gp.menu.bg";
+                        label: I18n.upper(@tr("Background"));
+                        value: GpView.bg-label;
                         value-width: Theme.phone ? 104px : 170px;
                     }
 

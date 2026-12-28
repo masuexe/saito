@@ -148,10 +148,10 @@ mod inner {
             self.decks.get(self.chosen)
         }
 
-        fn reveal_deck(&mut self, catalog: &Catalog, name: &str) {
+        fn reload_after_change(&mut self, catalog: &Catalog, name: Option<&str>) {
             self.search_open = false;
             self.deck_search.clear();
-            self.reload_decks(catalog, Some(name));
+            self.reload_decks(catalog, name);
         }
 
         fn reload_decks(&mut self, catalog: &Catalog, keep_name: Option<&str>) {
@@ -933,7 +933,7 @@ mod inner {
                     let deck = starter_deck(&catalog);
                     match create_new_deck_in(&dir, &name, deck) {
                         Ok(saved) => {
-                            self.reveal_deck(&catalog, &saved.name);
+                            self.reload_after_change(&catalog, Some(&saved.name));
                             self.active_slot = 0;
                             self.undo.clear();
                             self.undo_path = Some(saved.path);
@@ -965,7 +965,7 @@ mod inner {
                     let dir = decks_dir();
                     let name = unique_deck_name(&dir, &cur.name);
                     if let Ok(saved) = create_new_deck_in(&dir, &name, cur.deck) {
-                        self.reveal_deck(&catalog, &saved.name);
+                        self.reload_after_change(&catalog, Some(&saved.name));
                         self.status_note = if zh {
                             format!("已复制卡组「{}」", saved.name)
                         } else {
@@ -1324,7 +1324,7 @@ mod inner {
                             self.status_error = false;
                             if let Some(rt) = shell.gp_runtime_mut() {
                                 let catalog = rt.catalog.clone();
-                                self.reveal_deck(&catalog, &saved.name);
+                                self.reload_after_change(&catalog, Some(&saved.name));
                             }
                         }
                         Err(e) => {
@@ -1584,7 +1584,7 @@ mod inner {
                     let _ = delete_deck(&path);
                     if let Some(rt) = shell.gp_runtime_mut() {
                         let catalog = rt.catalog.clone();
-                        self.reload_decks(&catalog, None);
+                        self.reload_after_change(&catalog, None);
                     }
                     self.sync_hub(shell);
                 }
@@ -1638,7 +1638,7 @@ mod inner {
                 }
             }
             if let Some(name) = first_name {
-                self.reveal_deck(&catalog, &name);
+                self.reload_after_change(&catalog, Some(&name));
                 shell.sound.play(Cue::Pick);
                 self.status_note = if zh {
                     format!("已从存档导入 {imported} 套卡组")
