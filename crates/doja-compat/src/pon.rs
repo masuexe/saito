@@ -9,6 +9,8 @@ use crate::{
 mod battle;
 mod data;
 pub mod folder;
+#[cfg(test)]
+mod jar;
 pub mod programs;
 pub mod session;
 pub mod wire;

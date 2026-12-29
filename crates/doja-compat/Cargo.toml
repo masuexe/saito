@@ -11,3 +11,7 @@ encoding_rs = "0.8"
 sha2 = "0.10"
 flate2 = "1"
 gif = { version = "0.14", default-features = false, features = ["std"] }
+
+[dev-dependencies]
+getgud.workspace = true
+zip = { version = "2", default-features = false, features = ["deflate"] }
