@@ -4,6 +4,7 @@ use std::io::Read;
 
 pub mod animation;
 mod images;
+pub mod lon;
 pub mod pon;
 pub use images::{ImageBank, IndexedImage};
 

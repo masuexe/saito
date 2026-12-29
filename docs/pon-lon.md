@@ -32,6 +32,22 @@ SAITO_ENABLE_PON=1 cargo run --locked -p saito --bin saito
 
 [回滚](../crates/saito/src/pon_net.rs)使用 Saito 的 RTC、输入传输和 getgud。握手比对战斗规则指纹，双方先提交构筑及随机数的摘要，再交换内容生成洗牌种子。握手不包含本机文件、芯片名称、图像或音乐。预测只延续按住射击的状态。胜负须经双方确认，录像和观战只接收按 1P、2P 排列的已确认输入。回放需要兼容的本机规则。日版、英文版样本可互通。
 
+## LoN 日版芯片与战斗数据
+
+[LoN 读取模块](../crates/doja-compat/src/lon.rs)支持日版 1.00.01 的 ScratchPad。游戏内目前可试听 LoN 音乐。下面的命令可在本地检查战斗数据，只需 `.sp`，不读取玩家存档。
+
+```sh
+# 查看目录统计。末尾加内部编号可查看一条记录。
+cargo run --locked -p doja-compat --example lon-catalog -- "$SAITO_LON_SP"
+cargo run --locked -p doja-compat --example lon-catalog -- "$SAITO_LON_SP" 2
+```
+
+- 可入文件夹的芯片共 226 种，含 164 种 Standard、56 种 Mega、6 种 Giga，共 583 个编号与代码组合。内部编号 0、1 是普通炮和蓄力炮，2 对应图鉴 001 加农炮。读取的威力为基础值，尚未应用 SP 芯片的存档加成。
+- 41 条程序进阶配方对应 35 个结果。结果编号最高为 262，不能按单字节保存。前三个结果也有 Giga 标记，文件夹目录只收录代码表里可用的芯片。
+- 367 条攻击记录关联 325 组判定参数和 185 条轨迹。加农炮使用动作 7，延迟 4 次更新，动作时长 8 次更新。这里的延迟指发射时机，命中时间还要结合后续碰撞判定计算。
+
+已用本机日版 JAR 逐项核对数值字段。详见[日版战斗表与验证方法](https://github.com/masuexe/rockmanexe-reverse/blob/main/docs/mobile/notes/lon-battle-tables.md)。本阶段只读表，尚未接入 LoN 对战和构筑编辑器。
+
 ## 日版 JAR 重编译评估
 
 两作可以共用字节码翻译器和 DoJa 运行时。建议先用重编译结果核对战斗行为，保留现有的 `.sp` 导入方式。Saito 目前用 Rust 执行 PoN 战斗，运行时不加载 JAR。
@@ -132,6 +148,7 @@ Saito 的双人规则先移动双方，再按发射时的行和命中时的目�
 
 ```sh
 cargo test --locked -p doja-compat --all-targets
+cargo test --locked -p doja-compat --test lon -- --include-ignored
 cargo test --locked -p saito-audio --lib mfi
 cargo test --locked -p doja-compat --tests -- --ignored --skip pon::jar
 cargo test --locked -p saito-audio --lib mfi::tests::scratchpads -- --ignored
