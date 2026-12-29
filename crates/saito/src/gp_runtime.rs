@@ -116,11 +116,16 @@ fn prepare_sound_bank(rom: &[u8]) -> Option<(Arc<m4a::SoundBank>, usize)> {
         saito_gp_render::BGM_RIVAL_BATTLE,
         saito_gp_render::BGM_FINAL_BATTLE,
         saito_gp_render::BGM_VICTORY,
-        saito_gp_render::SFX_GUARD,
-        saito_gp_render::SFX_DAMAGE,
-        saito_gp_render::SFX_SLOT_IN,
-        saito_gp_render::SFX_RECOVER,
-        saito_gp_render::SFX_HIT,
+        saito_gp_render::SFX_SLOT_CUTIN,
+        saito_gp_render::SFX_DECK_TICK,
+        saito_gp_render::SFX_HP_TICK,
+        saito_gp_render::SFX_BARRIER,
+        saito_gp_render::SFX_IMPACT,
+        saito_gp_render::SFX_HEAVY_HIT,
+        saito_gp_render::SFX_HEAL_BUFF,
+        saito_gp_render::SFX_DECK_CONFIRM,
+        saito_gp_render::SFX_CARD_STATIC,
+        saito_gp_render::SFX_KO,
     ];
     let (mut bank, _) = m4a::rom::extract(rom).ok()?;
     if bank.players.len() != 7 || REQUIRED.iter().any(|&id| bank.song(m4a::SongId(id)).is_none()) {

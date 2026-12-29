@@ -22,10 +22,10 @@ pub use render::{
 pub use session::{
     AudioCue, BGM_FINAL_BATTLE, BGM_NAVI_BATTLE, BGM_RIVAL_BATTLE, BGM_VICTORY, GpSession, Lang,
     ReplayInput, ReplaySummary, SFX_AQUA, SFX_BARRIER, SFX_BUSTER, SFX_BUSTER_CHARGE, SFX_CANNON,
-    SFX_DAMAGE, SFX_DASH, SFX_DECK_CONFIRM, SFX_DECK_TICK, SFX_ELEC, SFX_FLAME, SFX_GUARD,
-    SFX_HEAL_BUFF, SFX_HEAVY_HIT, SFX_HIT, SFX_IMPACT, SFX_IMPACT_ALT, SFX_IMPACT_ELEM, SFX_KO,
-    SFX_RECOVER, SFX_SHOT, SFX_SLOT_CUTIN, SFX_SLOT_IN, SFX_SWORD, SFX_SWORD_SLASH, SFX_THROW,
-    SFX_THROW_ALT, SFX_WARP, SFX_WIND, summarize_replay,
+    SFX_CARD_STATIC, SFX_DAMAGE, SFX_DASH, SFX_DECK_CONFIRM, SFX_DECK_TICK, SFX_ELEC, SFX_FLAME,
+    SFX_GUARD, SFX_HEAL_BUFF, SFX_HEAVY_HIT, SFX_HIT, SFX_HP_TICK, SFX_IMPACT, SFX_IMPACT_ALT,
+    SFX_IMPACT_ELEM, SFX_KO, SFX_RECOVER, SFX_SHOT, SFX_SLOT_CUTIN, SFX_SLOT_IN, SFX_SWORD,
+    SFX_SWORD_SLASH, SFX_THROW, SFX_THROW_ALT, SFX_WARP, SFX_WIND, summarize_replay,
 };
 pub use text::PixelFont;
 
@@ -794,13 +794,19 @@ mod tests {
         let mut saw_chip_dmg_text = false;
         let mut saw_chip_deleted_static = false;
         let mut saw_guard_broken = false;
-        let mut saw_drain_sfx = false;
+        let mut hp_tick_frames = Vec::new();
+        let mut saw_card_static_sfx = false;
+        let mut saw_wrong_damage_107 = false;
 
-        for _ in 0..4000 {
+        for frame_idx in 0..4000u32 {
             session.tick();
             for cue in session.take_cues() {
-                if cue == AudioCue::Sfx(SFX_DAMAGE) {
-                    saw_drain_sfx = true;
+                if cue == AudioCue::Sfx(SFX_HP_TICK) {
+                    hp_tick_frames.push(frame_idx);
+                } else if cue == AudioCue::Sfx(SFX_CARD_STATIC) {
+                    saw_card_static_sfx = true;
+                } else if cue == AudioCue::Sfx(SFX_DAMAGE) {
+                    saw_wrong_damage_107 = true;
                 }
             }
             let sc = session.scene(&mut assets);
@@ -840,7 +846,8 @@ mod tests {
                 && saw_chip_dmg_text
                 && saw_chip_deleted_static
                 && saw_guard_broken
-                && saw_drain_sfx
+                && hp_tick_frames.len() >= 10
+                && saw_card_static_sfx
             {
                 break;
             }
@@ -852,7 +859,12 @@ mod tests {
         assert!(saw_chip_dmg_text, "expected per-chip damage amount readout");
         assert!(saw_chip_deleted_static, "expected CRT static deletion card when chip HP reaches 0");
         assert!(saw_guard_broken, "expected Guard Box shatter/removal static beat for Guardian");
-        assert!(saw_drain_sfx, "expected SFX_DAMAGE cue during chip HP drain");
+        assert!(
+            hp_tick_frames.len() >= 10 && hp_tick_frames.windows(2).any(|w| w[1] - w[0] == 3),
+            "expected repeating 3-frame SFX 118 cues during card HP drain, got {hp_tick_frames:?}"
+        );
+        assert!(saw_card_static_sfx, "expected ROM SFX 167 cue when card transitions to CRT static");
+        assert!(!saw_wrong_damage_107, "must not emit unused SFX 107 during card HP drain");
 
         // Regression (Astra P1): resuming after seek_to_step on a multi-chip damage event
         // must advance promptly within ~35 frames (never stall for hundreds of invisible report frames).

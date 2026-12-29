@@ -500,7 +500,13 @@ impl GpSession {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum Reply {
     Placed(Side, u8),
-    Recovered(Side, u16),
+    Recovered {
+        side: Side,
+        amount: u16,
+        before_hp: u16,
+        after_hp: u16,
+        max_hp: u16,
+    },
     Evaded(Side, u8),
     Guarded(Side, u8),
     NoDamage(Side, u8),
@@ -524,13 +530,22 @@ impl GpSession {
         {
             add(Reply::Placed(actor, chip));
         } else if impact == Some(Impact::Recover) {
-            let recovered = ev.after.health.navis[actor as usize]
-                .saturating_sub(ev.before.health.navis[actor as usize]);
+            let before_hp = ev.before.health.navis[actor as usize];
+            let after_hp = ev.after.health.navis[actor as usize];
+            let actor_navi = self.decks[actor as usize].slots()[0];
+            let max_hp = self.catalog.get(actor_navi).map_or(500, |c| c.hp);
+            let recovered = after_hp.saturating_sub(before_hp);
             let amount = self
                 .catalog
                 .get(chip)
                 .map_or(recovered, |c| c.ap.max(recovered));
-            add(Reply::Recovered(actor, amount));
+            add(Reply::Recovered {
+                side: actor,
+                amount,
+                before_hp,
+                after_hp,
+                max_hp,
+            });
         } else if impact == Some(Impact::Miss)
             || matches!(
                 ev.action,
@@ -551,11 +566,51 @@ impl GpSession {
         pages
     }
 
-    pub(super) fn reply_line(&self, reply: Reply) -> (Portrait, String) {
+    pub(super) fn reply_line(&self, reply: Reply, local: u32, text_start: u32) -> (Portrait, String) {
+        if let Reply::Recovered {
+            side,
+            amount,
+            before_hp,
+            after_hp,
+            max_hp,
+        } = reply
+        {
+            let navi_id = self.decks[side as usize].slots()[0];
+            let (hp, bar_max_hp) = if local < SWAP_CARD {
+                (before_hp, max_hp)
+            } else if local >= text_start {
+                (after_hp, max_hp)
+            } else {
+                let gained = 1 + (local - SWAP_CARD) / HP_SEGMENT_TICKS;
+                let lit = (card_hp_ticks(before_hp, max_hp) + gained).min(24);
+                (lit as u16, 24)
+            };
+            let msg = if local < text_start {
+                String::new()
+            } else {
+                let n = self.navi_name(side);
+                match (self.lang, self.region) {
+                    (Lang::ZhHans, _) => format!("{n}回复了\n{amount} 点 HP！"),
+                    (Lang::Native, Region::Japan) => format!("{n}は\nHPを{amount}かいふく!"),
+                    (Lang::Native, Region::Us) => format!("{n}\nrecovered\n{amount} HP!"),
+                }
+            };
+            return (
+                Portrait::Card {
+                    side,
+                    chip_id: navi_id,
+                    hp,
+                    max_hp: bar_max_hp,
+                    fx: CardFx::Normal,
+                },
+                msg,
+            );
+        }
         let (side, id) = match reply {
-            Reply::Placed(s, _) | Reply::Recovered(s, _) | Reply::Evaded(s, _) => {
+            Reply::Placed(s, _) | Reply::Evaded(s, _) => {
                 (s, self.decks[s as usize].slots()[0])
             }
+            Reply::Recovered { side, .. } => (side, self.decks[side as usize].slots()[0]),
             Reply::Guarded(s, id) | Reply::NoDamage(s, id) => (s, id),
         };
         let n = self.navi_name(side);
@@ -571,11 +626,7 @@ impl GpSession {
                     (Lang::Native, Region::Us) => format!("{c} chip\nplaced in\n{n}'s box!!"),
                 }
             }
-            Reply::Recovered(_, amount) => match lang {
-                (Lang::ZhHans, _) => format!("{n}回复了\n{amount} 点 HP！"),
-                (Lang::Native, Region::Japan) => format!("{n}は\nHPを{amount}かいふく!"),
-                (Lang::Native, Region::Us) => format!("{n}\nrecovered\n{amount} HP!"),
-            },
+            Reply::Recovered { .. } => unreachable!(),
             Reply::Evaded(_, chip) => {
                 let attacker = other_side(side);
                 let c = if chip >= 200 {
@@ -652,10 +703,13 @@ impl GpSession {
                     after_hp,
                 });
             } else if before_hp < after_hp {
-                beats.push(ReportBeat::Reply(Reply::Recovered(
+                beats.push(ReportBeat::Reply(Reply::Recovered {
                     side,
-                    after_hp - before_hp,
-                )));
+                    amount: after_hp - before_hp,
+                    before_hp,
+                    after_hp,
+                    max_hp: self.catalog.get(slots[0]).map_or(500, |c| c.hp),
+                }));
             }
             if ev.before.stage != 6 {
                 continue;
@@ -675,6 +729,7 @@ impl GpSession {
                     side,
                     slot,
                     chip_id,
+                    max_hp: self.catalog.get(chip_id).map_or(100, |c| c.hp),
                     before_hp,
                     after_hp,
                 });
@@ -745,6 +800,37 @@ mod tests {
                 after_hp,
             };
             assert_eq!(beat.text_start(0), start);
+        }
+        // Chip HP drain follows the exact same 3-frame/segment ROM cadence (`A89J 0x0800F74C`).
+        for (before_hp, after_hp, max_hp, lost) in [
+            (100, 40, 100, 15), // Sword 100 -> 40 HP (24 -> 9 ticks)
+            (100, 0, 100, 24),
+            (10, 0, 10, 24),    // max_hp < 24 edge case
+            (499, 490, 500, 0), // both 23/24 ticks -> no segment lost, no drain ticks
+        ] {
+            let beat = ReportBeat::ChipDamage {
+                side: Side::Left,
+                slot: 1,
+                chip_id: 23,
+                max_hp,
+                before_hp,
+                after_hp,
+            };
+            assert_eq!(beat.text_start(0), CHIP_DRAIN_START + lost * HP_SEGMENT_TICKS);
+        }
+        // Navi HP recovery refills 1 segment every 3 frames with SFX 118 (`A89J 0x0800F8F0`).
+        for (before_hp, after_hp, max_hp, gained) in [
+            (250, 350, 500, 4), // 12 -> 16 ticks
+            (500, 500, 500, 0), // already full -> no refill ticks
+        ] {
+            let beat = ReportBeat::Reply(Reply::Recovered {
+                side: Side::Left,
+                amount: 100,
+                before_hp,
+                after_hp,
+                max_hp,
+            });
+            assert_eq!(beat.text_start(0), SWAP_CARD + gained * HP_SEGMENT_TICKS);
         }
     }
 

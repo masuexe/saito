@@ -10,22 +10,29 @@ pub const BGM_RIVAL_BATTLE: u16 = 13;
 pub const BGM_FINAL_BATTLE: u16 = 14;
 pub const BGM_VICTORY: u16 = 15;
 
-pub const SFX_GUARD: u16 = 106;
-pub const SFX_DAMAGE: u16 = 107;
+/// Verified Battle Chip GP M4A battle SFX IDs (`A89J` / `A89E`).
+pub const SFX_SLOT_CUTIN: u16 = 108;
 pub const SFX_SLOT_IN: u16 = 114;
-pub const SFX_RECOVER: u16 = 115;
-pub const SFX_HIT: u16 = 118;
+pub const SFX_FIELD: u16 = 130;
+pub const SFX_GUARD: u16 = 132;
+pub const SFX_HIT: u16 = 155;
+pub const SFX_DAMAGE: u16 = 159;
+pub const SFX_RECOVER: u16 = 160;
+pub const SFX_KO: u16 = 169;
 
 const REQUIRED_SONGS: &[u16] = &[
     BGM_NAVI_BATTLE,
     BGM_RIVAL_BATTLE,
     BGM_FINAL_BATTLE,
     BGM_VICTORY,
-    SFX_GUARD,
-    SFX_DAMAGE,
+    SFX_SLOT_CUTIN,
     SFX_SLOT_IN,
-    SFX_RECOVER,
+    SFX_FIELD,
+    SFX_GUARD,
     SFX_HIT,
+    SFX_DAMAGE,
+    SFX_RECOVER,
+    SFX_KO,
 ];
 
 fn prepare_bank(mut bank: m4a::SoundBank) -> Option<Arc<m4a::SoundBank>> {
@@ -74,13 +81,13 @@ pub fn battle_bgm(opponent_navi: u8, custom_rival: bool) -> u16 {
 /// Map a resolved battle action to a GP M4A sound effect song ID (if any).
 pub fn action_sfx(action: Action, ko: bool) -> Option<u16> {
     if ko {
-        return Some(SFX_DAMAGE);
+        return Some(SFX_KO);
     }
     match action {
         Action::SlotIn {
             outcome: SlotOutcome::Insert,
             ..
-        } => Some(SFX_SLOT_IN),
+        } => Some(SFX_SLOT_CUTIN),
         Action::Program(_, impact)
         | Action::SlotAttack { impact, .. }
         | Action::Defense { impact, .. } => match impact {
@@ -88,7 +95,16 @@ pub fn action_sfx(action: Action, ko: bool) -> Option<u16> {
                 Some(SFX_GUARD)
             }
             Impact::Recover | Impact::Buff { .. } | Impact::Gauge { .. } => Some(SFX_RECOVER),
-            Impact::Miss | Impact::FieldFailed | Impact::BuffFailed | Impact::Paralyzed => None,
+            Impact::DefenseHit { destroyed: true }
+            | Impact::Deleted { slot: Some(_) }
+            | Impact::Jealousy { destroyed: 1.. }
+            | Impact::Countered => Some(SFX_DAMAGE),
+            Impact::Miss
+            | Impact::FieldFailed
+            | Impact::BuffFailed
+            | Impact::Paralyzed
+            | Impact::Deleted { slot: None }
+            | Impact::Jealousy { destroyed: 0 } => None,
             _ => Some(SFX_HIT),
         },
         Action::Navi { outcome, .. } => match outcome {
@@ -97,7 +113,7 @@ pub fn action_sfx(action: Action, ko: bool) -> Option<u16> {
             NaviOutcome::Countered => Some(SFX_DAMAGE),
             NaviOutcome::Miss | NaviOutcome::Paralyzed => None,
         },
-        Action::Field => Some(SFX_DAMAGE),
+        Action::Field => Some(SFX_FIELD),
         _ => None,
     }
 }
@@ -215,11 +231,11 @@ mod tests {
             let rom = std::fs::read(path).unwrap();
             let bank = extract_bank(&rom).expect("valid GP M4A sound bank");
             let count = bank.songs.len();
-            assert!(count > SFX_HIT as usize);
+            assert!(count > SFX_KO as usize);
             let mut audio = BattleAudio::new(bank, Songs::numbers(count));
             audio.handle(&[
                 SoundCue::Music(SoundId(BGM_NAVI_BATTLE)),
-                SoundCue::Effect(SoundId(SFX_SLOT_IN)),
+                SoundCue::Effect(SoundId(SFX_SLOT_CUTIN)),
             ]);
             let mut samples = Vec::new();
             for _ in 0..10 {
@@ -228,7 +244,7 @@ mod tests {
             assert!(!samples.is_empty());
             assert!(samples.iter().any(|&[l, r]| l.abs() > 1e-4 || r.abs() > 1e-4));
 
-            // P1-5: An incomplete song table (truncated to 101 entries, missing SFX_HIT = 118)
+            // P1-5: An incomplete song table (truncated to 101 entries, missing SFX_KO = 169)
             // must be rejected so playback can never panic in BattleAudio::route().
             let (mut truncated, _) = m4a::rom::extract(&rom).unwrap();
             truncated.songs.truncate(101);

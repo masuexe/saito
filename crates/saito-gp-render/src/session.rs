@@ -28,6 +28,9 @@ pub const SFX_SLOT_IN: u16 = 114;
 pub const SFX_DECK_TICK: u16 = 114;
 pub const SFX_RECOVER: u16 = 115;
 pub const SFX_HIT: u16 = 118;
+/// M4A SFX `118` (`A89J 0x0800F8E4`/`0x0800F8F0`, `A89E 0x0800FB32`/`0x0800FB3E`):
+/// 24-tick card HP bar drain/refill tick emitted once per segment every 3 frames.
+pub const SFX_HP_TICK: u16 = 118;
 pub const SFX_BUSTER: u16 = 122;
 pub const SFX_IMPACT_ALT: u16 = 123;
 pub const SFX_CANNON: u16 = 128;
@@ -49,6 +52,9 @@ pub const SFX_HEAL_BUFF: u16 = 160;
 pub const SFX_DECK_CONFIRM: u16 = 163;
 pub const SFX_SHOT: u16 = 164;
 pub const SFX_BUSTER_CHARGE: u16 = 166;
+/// M4A SFX `167` (`A89J 0x0800F96E`, `A89E 0x0800FBBC`):
+/// CRT TV static noise emitted when a 0-HP card switches to static (`card_id = 0xC7`).
+pub const SFX_CARD_STATIC: u16 = 167;
 pub const SFX_KO: u16 = 169;
 
 /// Dialogue text language inside the 240x160 GBA message box.
@@ -113,9 +119,8 @@ const SHAKE_TICKS: u32 = 10;
 const NAVI_DRAIN_START: u32 = SWAP_SIDE;
 const HP_SEGMENT_TICKS: u32 = 3;
 const DECK_SPLASH_BEAT_TICKS: u32 = 56;
-const CHIP_DMG_BEAT_TICKS: u32 = 82;
 const CHIP_DRAIN_START: u32 = 6;
-const CHIP_DRAIN_END: u32 = 28;
+const CHIP_DMG_TAIL: u32 = 54;
 const CHIP_DEL_BEAT_TICKS: u32 = 54;
 const GUARD_BROKEN_BEAT_TICKS: u32 = 82;
 const GUARD_STATIC_TICK: u32 = 35;
@@ -143,6 +148,7 @@ enum ReportBeat {
         side: Side,
         slot: usize,
         chip_id: u8,
+        max_hp: u16,
         before_hp: u16,
         after_hp: u16,
     },
@@ -164,14 +170,29 @@ impl ReportBeat {
     fn text_start(self, local: u32) -> u32 {
         match self {
             ReportBeat::NaviDamage { before_hp, after_hp, max_hp, .. } => {
-                let lost = card_hp_ticks(before_hp, max_hp) - card_hp_ticks(after_hp, max_hp);
+                let lost = card_hp_ticks(before_hp, max_hp)
+                    .saturating_sub(card_hp_ticks(after_hp, max_hp));
                 NAVI_DRAIN_START + lost * HP_SEGMENT_TICKS
             }
             ReportBeat::Reply(dialogue::Reply::NoDamage(..)) => SAME_CARD,
             ReportBeat::Reply(dialogue::Reply::Guarded(..) | dialogue::Reply::Evaded(..)) => SWAP_SIDE,
+            ReportBeat::Reply(dialogue::Reply::Recovered {
+                before_hp,
+                after_hp,
+                max_hp,
+                ..
+            }) => {
+                let gained = card_hp_ticks(after_hp, max_hp)
+                    .saturating_sub(card_hp_ticks(before_hp, max_hp));
+                SWAP_CARD + gained * HP_SEGMENT_TICKS
+            }
             ReportBeat::Reply(_) => SWAP_CARD,
             ReportBeat::DeckSplashIntro { .. } => 4,
-            ReportBeat::ChipDamage { .. } => CHIP_DRAIN_END,
+            ReportBeat::ChipDamage { before_hp, after_hp, max_hp, .. } => {
+                let lost = card_hp_ticks(before_hp, max_hp)
+                    .saturating_sub(card_hp_ticks(after_hp, max_hp));
+                CHIP_DRAIN_START + lost * HP_SEGMENT_TICKS
+            }
             ReportBeat::ChipDeleted { .. } => 4,
             ReportBeat::GuardBroken { .. } => {
                 if local < GUARD_STATIC_TICK {
@@ -187,24 +208,11 @@ impl ReportBeat {
         match self {
             Self::Reply(_) | Self::NaviDamage { .. } => self.text_start(0) + CARD_TAIL,
             Self::DeckSplashIntro { .. } => DECK_SPLASH_BEAT_TICKS,
-            Self::ChipDamage { .. } => CHIP_DMG_BEAT_TICKS,
+            Self::ChipDamage { .. } => self.text_start(0) + CHIP_DMG_TAIL,
             Self::ChipDeleted { .. } => CHIP_DEL_BEAT_TICKS,
             Self::GuardBroken { .. } => GUARD_BROKEN_BEAT_TICKS,
         }
     }
-}
-
-fn interpolate_hp(before: u16, after: u16, local: u32, start: u32, end: u32) -> u16 {
-    if local <= start || before <= after {
-        return before;
-    }
-    if local >= end {
-        return after;
-    }
-    let span = end - start;
-    let p = local - start;
-    let drop = (u32::from(before - after) * p) / span;
-    before.saturating_sub(drop as u16).max(after)
 }
 
 fn other_side(side: Side) -> Side {
@@ -760,20 +768,42 @@ impl GpSession {
                         }
                     }
 
-                    // SFX cues for post-hit per-chip HP-drain, delete static, and Guard Box shatter beats.
+                    // Authentic GBA M4A SFX for post-hit 24-tick HP drain (`118` every 3 frames,
+                    // A89J `0x0800F8E4`) and 0-HP CRT static card transition (`167`, `0x0800F96E`).
                     if let Some((beat, local)) = self.active_report_beat() {
                         match beat {
-                            ReportBeat::NaviDamage { .. } if local == NAVI_DRAIN_START => {
-                                self.cues.push(AudioCue::Sfx(SFX_DAMAGE));
+                            ReportBeat::NaviDamage { .. } => {
+                                let text_start = beat.text_start(local);
+                                if local >= NAVI_DRAIN_START
+                                    && local < text_start
+                                    && (local - NAVI_DRAIN_START).is_multiple_of(HP_SEGMENT_TICKS)
+                                {
+                                    self.cues.push(AudioCue::Sfx(SFX_HP_TICK));
+                                }
                             }
-                            ReportBeat::ChipDamage { .. } if local == CHIP_DRAIN_START => {
-                                self.cues.push(AudioCue::Sfx(SFX_DAMAGE));
+                            ReportBeat::ChipDamage { .. } => {
+                                let text_start = beat.text_start(local);
+                                if local >= CHIP_DRAIN_START
+                                    && local < text_start
+                                    && (local - CHIP_DRAIN_START).is_multiple_of(HP_SEGMENT_TICKS)
+                                {
+                                    self.cues.push(AudioCue::Sfx(SFX_HP_TICK));
+                                }
+                            }
+                            ReportBeat::Reply(dialogue::Reply::Recovered { .. }) => {
+                                let text_start = beat.text_start(local);
+                                if local >= SWAP_CARD
+                                    && local < text_start
+                                    && (local - SWAP_CARD).is_multiple_of(HP_SEGMENT_TICKS)
+                                {
+                                    self.cues.push(AudioCue::Sfx(SFX_HP_TICK));
+                                }
                             }
                             ReportBeat::ChipDeleted { .. } if local == 0 => {
-                                self.cues.push(AudioCue::Sfx(SFX_HEAVY_HIT));
+                                self.cues.push(AudioCue::Sfx(SFX_CARD_STATIC));
                             }
                             ReportBeat::GuardBroken { .. } if local == GUARD_STATIC_TICK => {
-                                self.cues.push(AudioCue::Sfx(SFX_HEAVY_HIT));
+                                self.cues.push(AudioCue::Sfx(SFX_CARD_STATIC));
                             }
                             _ => {}
                         }
@@ -788,8 +818,14 @@ impl GpSession {
                     self.advance_next_step();
                 }
             }
-            RunPhase::Finished(_) => {
+            RunPhase::Finished(stop) => {
                 self.phase_tick = self.phase_tick.saturating_add(1);
+                if matches!(stop, Stop::KnockedOut(_))
+                    && !self.settled_seek
+                    && self.phase_tick == 16
+                {
+                    self.cues.push(AudioCue::Sfx(SFX_CARD_STATIC));
+                }
             }
         }
         self.dismiss_page = false;
@@ -1097,9 +1133,9 @@ impl GpSession {
                     slot: bslot,
                     ..
                 } if bs == side && bslot == slot => {
-                    // Once the ChipDamage 24-tick HP bar finishes draining at `CHIP_DRAIN_END`,
+                    // Once the ChipDamage 24-tick HP bar finishes draining at `text_start(0)`,
                     // immediately reflect `after_hp` on the top HUD pip (do not wait for ChipDeleted).
-                    return self.phase_tick < cursor + CHIP_DRAIN_END;
+                    return self.phase_tick < cursor + beat.text_start(0);
                 }
                 ReportBeat::ChipDeleted {
                     side: bs,
@@ -1338,6 +1374,7 @@ impl GpSession {
                     side,
                     slot,
                     chip_id,
+                    max_hp: self.catalog.get(chip_id).map_or(100, |c| c.hp),
                     before_hp,
                     after_hp,
                 });
@@ -4517,7 +4554,7 @@ impl GpSession {
         shown: &saito_gp_battle::State,
     ) -> (Portrait, String) {
         match beat {
-            ReportBeat::Reply(reply) => self.reply_line(reply),
+            ReportBeat::Reply(reply) => self.reply_line(reply, local, beat.text_start(local)),
             ReportBeat::NaviDamage {
                 side,
                 navi_id,
@@ -4526,14 +4563,14 @@ impl GpSession {
                 after_hp,
             } => {
                 let text_start = beat.text_start(local);
-                let hp = if local < NAVI_DRAIN_START {
-                    before_hp
+                let (hp, bar_max_hp) = if local < NAVI_DRAIN_START {
+                    (before_hp, max_hp)
                 } else if local >= text_start {
-                    after_hp
+                    (after_hp, max_hp)
                 } else {
                     let lost = 1 + (local - NAVI_DRAIN_START) / HP_SEGMENT_TICKS;
-                    let lit = card_hp_ticks(before_hp, max_hp) - lost;
-                    (lit * u32::from(max_hp)).div_ceil(24) as u16
+                    let lit = card_hp_ticks(before_hp, max_hp).saturating_sub(lost);
+                    (lit as u16, 24)
                 };
                 let fx = if local < NAVI_DRAIN_START {
                     CardFx::Dim(80 + (local * 44).min(175) as u8)
@@ -4562,7 +4599,7 @@ impl GpSession {
                         side,
                         chip_id: navi_id,
                         hp,
-                        max_hp,
+                        max_hp: bar_max_hp,
                         fx,
                     },
                     msg,
@@ -4626,17 +4663,26 @@ impl GpSession {
             ReportBeat::ChipDamage {
                 side,
                 chip_id,
+                max_hp,
                 before_hp,
                 after_hp,
                 ..
             } => {
-                let max_hp = self.catalog.get(chip_id).map_or(100, |c| c.hp);
-                // Authentic GBA "掉血动画": card pulses crimson RedFlash 3 times while the 24-tick
-                // green Chip HP bar smoothly drains from before_hp down to after_hp (box stays blank!).
-                let hp = interpolate_hp(before_hp, after_hp, local, CHIP_DRAIN_START, CHIP_DRAIN_END - 2);
+                // Authentic GBA "掉血动画" (`A89J 0x0800F74C`): card flashes crimson while
+                // the 24-tick green Chip HP bar drops 1 segment every 3 frames (box stays blank).
+                let text_start = beat.text_start(local);
+                let (hp, bar_max_hp) = if local < CHIP_DRAIN_START {
+                    (before_hp, max_hp)
+                } else if local >= text_start {
+                    (after_hp, max_hp)
+                } else {
+                    let lost = 1 + (local - CHIP_DRAIN_START) / HP_SEGMENT_TICKS;
+                    let lit = card_hp_ticks(before_hp, max_hp).saturating_sub(lost);
+                    (lit as u16, 24)
+                };
                 let fx = if local < CHIP_DRAIN_START {
                     CardFx::Dim(72 + (local * 30).min(183) as u8)
-                } else if local < CHIP_DRAIN_END {
+                } else if local < text_start {
                     if ((local - CHIP_DRAIN_START) / 4).is_multiple_of(2) {
                         CardFx::RedFlash
                     } else {
@@ -4646,7 +4692,7 @@ impl GpSession {
                     CardFx::Normal
                 };
                 let dmg = before_hp.saturating_sub(after_hp);
-                let msg = if local < CHIP_DRAIN_END {
+                let msg = if local < text_start {
                     String::new()
                 } else {
                     let owner = self.colored_name(side, navi_ids[side as usize]);
@@ -4668,7 +4714,7 @@ impl GpSession {
                         side,
                         chip_id,
                         hp,
-                        max_hp,
+                        max_hp: bar_max_hp,
                         fx,
                     },
                     msg,
