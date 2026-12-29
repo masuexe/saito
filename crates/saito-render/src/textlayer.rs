@@ -388,6 +388,7 @@ impl<'f> TextSink<'f> {
             // (The Crosses' names: the HUD's, in the text font.)
             LetteringFont::Text => self.lettering && !text.is_empty() && self.font.is_some_and(|f| f.covers(text)),
             LetteringFont::Numbers => self.lettering && !text.is_empty() && crate::numbers::font().covers(text),
+            LetteringFont::Banner => self.lettering && !text.is_empty() && crate::vfont::banner_letters_font().covers(text),
         }
     }
 
@@ -414,6 +415,7 @@ impl<'f> TextSink<'f> {
             LetteringFont::Display => &|c| self.lettering_font().covers(c),
             LetteringFont::Numbers => &|c| crate::numbers::font().covers(c),
             LetteringFont::Text => &|c| self.font.is_some_and(|f| f.covers(c)),
+            LetteringFont::Banner => &|c| crate::vfont::banner_letters_font().covers(c),
         };
         let missing: String = text.chars().filter(|&c| !covers(&c.to_string())).collect();
         (!missing.is_empty()).then_some(missing)
@@ -615,5 +617,8 @@ mod tests {
         let hud = TextSink::new(Enhancements { hud: true, ..Enhancements::NONE }, Some(&font));
         assert!(!hud.takes("Cannon", Role::FittedCell) && !hud.lays_out_strings());
         assert!(hud.takes_lettering_in("PAUSE", LetteringFont::Display) && hud.takes_lettering_in("Cannon", LetteringFont::Text) && hud.draws_numbers() && hud.draws_shapes());
+        assert!(hud.takes_lettering_in("TURN START!", LetteringFont::Banner));
+        assert!(!hud.takes_lettering_in("程序强化", LetteringFont::Banner));
+        assert!(!hud.takes_lettering_in("Program Advance", LetteringFont::Banner));
     }
 }

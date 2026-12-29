@@ -97,6 +97,18 @@ pub fn lettering_font() -> &'static std::sync::Arc<VectorFont> {
     lettering_font_of(Cut::Japanese)
 }
 
+/// Saito Banner Letters: the battle banners' letters (`A` to `Z` and `!`,
+/// traced from the Battle Network ROM banner glyph table).
+pub const BANNER_LETTERS_FONT: &[u8] = include_bytes!("../fonts/saito-banner-letters/SaitoBannerLetters-Regular.otf");
+
+/// The battle banners' lettering font, parsed once.
+pub fn banner_letters_font() -> &'static std::sync::Arc<VectorFont> {
+    static FONT: std::sync::LazyLock<std::sync::Arc<VectorFont>> = std::sync::LazyLock::new(|| {
+        std::sync::Arc::new(VectorFont::from_bytes(BANNER_LETTERS_FONT, "Saito Banner Letters (bundled)").expect("the bundled banner letters font parses"))
+    });
+    &FONT
+}
+
 /// The narrowest width a font with a width axis condenses a name to
 /// before it narrows it (the axis's "condensed").
 const NARROWEST: f32 = 75.0;
@@ -213,15 +225,19 @@ pub enum LetteringFont {
     /// The numbers' font (`numbers::font`: Bungee), whose capitals the HUD's
     /// small labels are drawn in (the window's labels, CUSTOM).
     Numbers,
+    /// The battle banners' font (`banner_letters_font`: Saito Banner Letters),
+    /// traced from the game's own ROM banner letters (`A` to `Z`, `!`).
+    Banner,
 }
 
 /// Which of the text renderer's fonts draws a glyph: the text font, the
-/// lettering font or the numbers' font.
+/// lettering font, the numbers' font or the banner letters' font.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum FontId {
     Text,
     Lettering,
     Numbers,
+    Banner,
 }
 
 impl LetteringFont {
@@ -230,6 +246,7 @@ impl LetteringFont {
             LetteringFont::Display => FontId::Lettering,
             LetteringFont::Text => FontId::Text,
             LetteringFont::Numbers => FontId::Numbers,
+            LetteringFont::Banner => FontId::Banner,
         }
     }
 }
@@ -247,6 +264,12 @@ impl Lettering {
     /// Bold and narrowed, capitals `cap` rows high from row `top`.
     pub fn display(top: u8, cap: u8) -> Lettering {
         Lettering { top, cap, weight: Lettering::BOLD, spacing: 0, width: Lettering::NARROW, font: LetteringFont::Display }
+    }
+
+    /// ROM-traced battle banner letters at their own width (`Saito Banner Letters`
+    /// is already drawn at the game's tall, narrow 6x12 proportions).
+    pub fn banner(top: u8, cap: u8) -> Lettering {
+        Lettering { top, cap, weight: Lettering::BOLD, spacing: 0, width: 100, font: LetteringFont::Banner }
     }
 
     /// Bold at the font's own width: the small labels whose letters are as
@@ -648,10 +671,11 @@ impl Shorten {
 /// layouts and glyph fields it made.
 pub struct TextRenderer {
     font: std::sync::Arc<VectorFont>,
-    /// The game-style lettering's ([`Role::Lettering`]), and the numbers'
-    /// (the labels' lettering in it).
+    /// The game-style lettering's ([`Role::Lettering`]), the numbers'
+    /// (the labels' lettering in it) and the battle banners' letters.
     lettering: std::sync::Arc<VectorFont>,
     numbers: std::sync::Arc<VectorFont>,
+    banner: std::sync::Arc<VectorFont>,
     scaler: ScaleContext,
     shaper: ShapeContext,
     layouts: HashMap<(String, Role, i32, Option<u32>), Layout>,
@@ -705,6 +729,7 @@ impl TextRenderer {
             font: font.clone(),
             lettering: lettering_font_of(font.cut()).clone(),
             numbers: crate::numbers::font().clone(),
+            banner: banner_letters_font().clone(),
             scaler: ScaleContext::new(),
             shaper: ShapeContext::new(),
             layouts: HashMap::new(),
@@ -737,6 +762,7 @@ impl TextRenderer {
             FontId::Text => &self.font,
             FontId::Lettering => &self.lettering,
             FontId::Numbers => &self.numbers,
+            FontId::Banner => &self.banner,
         }
     }
 
@@ -808,6 +834,7 @@ impl TextRenderer {
                 FontId::Text => &self.font,
                 FontId::Lettering => &self.lettering,
                 FontId::Numbers => &self.numbers,
+                FontId::Banner => &self.banner,
             };
             let font = vf.font();
             let mut settings: Vec<Setting<f32>> = Vec::new();
@@ -894,6 +921,7 @@ impl TextRenderer {
             FontId::Text => &self.font,
             FontId::Lettering => &self.lettering,
             FontId::Numbers => &self.numbers,
+            FontId::Banner => &self.banner,
         };
         let weight = vf.weight.map(|a| st.weight.clamp(a.min, a.max));
         let key = (st.font, weight.map_or(0, |w| (w * 16.0).round() as i32));
@@ -929,6 +957,7 @@ impl TextRenderer {
             FontId::Text => &self.font,
             FontId::Lettering => &self.lettering,
             FontId::Numbers => &self.numbers,
+            FontId::Banner => &self.banner,
         };
         let font = vf.font();
         let cmap = font.charmap();
@@ -983,6 +1012,7 @@ impl TextRenderer {
             FontId::Text => &self.font,
             FontId::Lettering => &self.lettering,
             FontId::Numbers => &self.numbers,
+            FontId::Banner => &self.banner,
         };
         let font = vf.font();
         let cmap = font.charmap();
@@ -1090,6 +1120,7 @@ impl TextRenderer {
                 FontId::Text => &self.font,
                 FontId::Lettering => &self.lettering,
                 FontId::Numbers => &self.numbers,
+                FontId::Banner => &self.banner,
             };
             let font = vf.font();
             let mut settings: Vec<Setting<f32>> = Vec::new();
@@ -2521,5 +2552,21 @@ mod tests {
             assert!(l.width <= 72.0 + 1e-3, "{line}: width {} > 72", l.width);
         }
         assert_eq!(r.shared_hscale(&["击中时", "空气炮"], Role::Dialogue, 72), None);
+    }
+
+    #[test]
+    fn banner_letters_font_covers_rom_alphabet_and_matches_cell_metrics() {
+        let font = banner_letters_font();
+        assert!(font.covers("ABCDEFGHIJKLMNOPQRSTUVWXYZ !"));
+        assert!(!font.covers("Program Advance"), "lowercase must fall back to display font");
+        assert!(!font.covers("プログラムアドバンス"), "kana must fall back to display font");
+        assert!(!font.covers("程序强化"), "hanzi must fall back to display font");
+
+        let mut r = renderer();
+        let role = Role::Lettering(Lettering::banner(2, 12));
+        for (text, expected) in [("TURN", 32.0), ("START!", 46.0), ("BATTLE START!", 102.0), ("ENEMY DELETED", 104.0)] {
+            let w = r.fitted_width(text, role, 240);
+            assert!((w - expected).abs() < 0.01, "{text}: fitted width {w} != {expected}");
+        }
     }
 }

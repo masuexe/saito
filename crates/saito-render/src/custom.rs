@@ -4042,7 +4042,12 @@ pub(crate) fn draw<'a>(
         upright.push(crate::seat::Block::whole(Rect::new(layer_x(15, place.scroll), 4 * 8, 7 * 8, 16)));
         let palette = w.palettes[w.layout.turn_limit_palette as usize & 15];
         let found = a.letters.turn_limit.as_ref();
-        if let Some((words, look)) = crate::hud::lettered_word(b, text, "turn-limit", found.map(|f| &f.letters), &palette, Lettering::display, problems) {
+        let style = if text.strings.lettering(&b.content, "turn-limit").is_some_and(|w| text.takes_lettering_in(w, LetteringFont::Banner)) {
+            Lettering::banner
+        } else {
+            Lettering::display
+        };
+        if let Some((words, look)) = crate::hud::lettered_word(b, text, "turn-limit", found.map(|f| &f.letters), &palette, style, problems) {
             // (Its cells with the letters taken off: its own ground.)
             if let Some(f) = found {
                 w.tiles.put(w.layout.turn_limit, &f.blank);

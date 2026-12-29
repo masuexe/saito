@@ -566,6 +566,7 @@ pub fn drawn_in(what: &str, words: &str, font: crate::vfont::LetteringFont, cut:
         LetteringFont::Display => crate::vfont::lettering_font_of(cut),
         LetteringFont::Numbers => crate::numbers::font(),
         LetteringFont::Text => crate::vfont::bundled_font(cut),
+        LetteringFont::Banner => crate::vfont::banner_letters_font(),
     };
     let missing: String = words.chars().filter(|&c| !face.covers(&c.to_string())).collect();
     if !missing.is_empty() {

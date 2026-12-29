@@ -3104,10 +3104,10 @@ fn lettered_banner(
     let (face, shadow) = crate::lettering::face(letters, pal);
     // A run of the words, centered on the picture's letters in its columns
     // `span` (where it has letters there).
-    let words_in = |words: &str, span: Option<[i16; 2]>| -> Option<TextItem> {
+    let words_in = |words: &str, span: Option<[i16; 2]>, style: fn(u8, u8) -> Lettering| -> Option<TextItem> {
         let [from, to] = span?.map(i32::from);
         let rect = Rect::new(x + from, y, to - from, 16);
-        let item = TextItem::new(words, crate::lettering::role(letters, Lettering::display), rect, face, shadow);
+        let item = TextItem::new(words, crate::lettering::role(letters, style), rect, face, shadow);
         Some(TextItem { align: Align::Center, vscale, ink: Some(crate::lettering::ink(letters, pal)), ..item })
     };
     let mut items = Vec::new();
@@ -3123,6 +3123,11 @@ fn lettered_banner(
             if ![before, after, &digits].iter().all(|w| w.is_empty() || text.lettering_in(w, LetteringFont::Display, what, problems)) {
                 return None;
             }
+            let style = if [before, after].iter().all(|w| w.is_empty() || text.takes_lettering_in(w, LetteringFont::Banner)) {
+                Lettering::banner
+            } else {
+                Lettering::display
+            };
             let set = crate::lookups::letters(hud.letters.banner_digits.as_ref(), || "the banners' digits".into(), problems)?;
             let set = crate::numbers::NumberSet::of(set, pal).in_font(crate::numbers::Face::BannerDigits);
             // (Where the original's are, the gaps the original's: the number's
@@ -3134,12 +3139,12 @@ fn lettered_banner(
             let first_cell = if tens.is_some() { nx } else { nx + crate::numbers::CELL };
             let faces = crate::numbers::picture_span(&set, first_cell, digits.chars().count());
             if !before.is_empty() {
-                items.push(words_in(before, before_span)?);
+                items.push(words_in(before, before_span, style)?);
             }
             let (number, _) = crate::numbers::laid(text, &[(digits.clone(), &set)], ny as i32, crate::numbers::Anchor::Left(faces.0))?;
             items.extend(number.into_iter().map(|item| TextItem { vscale, ..item }));
             if !after.is_empty() {
-                items.push(words_in(after, after_span)?);
+                items.push(words_in(after, after_span, style)?);
             }
         }
         _ => {
@@ -3147,7 +3152,8 @@ fn lettered_banner(
             if !text.lettering_in(&words, LetteringFont::Display, what, problems) {
                 return None;
             }
-            items.extend(words_in(&words, Some(letters.span)));
+            let style = if text.takes_lettering_in(&words, LetteringFont::Banner) { Lettering::banner } else { Lettering::display };
+            items.extend(words_in(&words, Some(letters.span), style));
         }
     }
     // The bar under the words: the game's drawing of it (none: the picture
