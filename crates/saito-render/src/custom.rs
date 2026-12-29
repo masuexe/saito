@@ -3177,20 +3177,22 @@ fn fitted_name_bar_bounds(text: &TextSink, display: &str, name_col: i32, len: us
 }
 
 /// Draw the EXE5/EXE6 dark slanted backing bar sized cleanly around a vector `Role::Cell` name (`S-313`),
-/// returning the bounding box `(x, h)` covered by the bar (or `None` if this game has no `name_bar`).
-fn draw_fitted_name_bar(v: &View, text: &mut TextSink, palette: &Palette, display: &str, name_col: i32, len: usize) -> Option<(i32, i32)> {
+/// returning `true` when the bar was emitted (or `false` if this game has no `name_bar`).
+fn draw_fitted_name_bar(v: &View, text: &mut TextSink, palette: &Palette, display: &str, name_col: i32, len: usize) -> bool {
     if v.assets.name_bar.is_empty() {
-        return None;
+        return false;
     }
     let (bar_x, bar_w, bar_h, top_left_halfpx) = fitted_name_bar_bounds(text, display, name_col, len);
-    let drawing = fitted_name_bar_drawing(bar_w, bar_h, top_left_halfpx)?;
+    let Some(drawing) = fitted_name_bar_drawing(bar_w, bar_h, top_left_halfpx) else {
+        return false;
+    };
     let item = crate::shapes::item(
         crate::shapes::drawn(&drawing, |_, c| palette[c as usize & 15], (false, false), None),
         (bar_x, 0),
         (bar_w as i32, bar_h as i32),
     );
     text.push(Plane::Hud, item);
-    Some((bar_x, bar_h as i32))
+    true
 }
 
 fn draw_name_bar(v: &View, w: &Window, hud_layer: &mut Layer, text: &mut TextSink, palette: &Palette, len: usize) {
@@ -3230,10 +3232,15 @@ fn draw_name_bar(v: &View, w: &Window, hud_layer: &mut Layer, text: &mut TextSin
     }
 }
 
-/// Returns the names' box on the screen (their cells to its right edge).
-fn draw_names(v: &View, w: &Window, hud_layer: &mut Layer, names_layer: &mut Layer, text: &mut TextSink, problems: &mut Problems) -> Rect {
+/// Returns the names' upright block on the screen when pixel tiles or tile-based
+/// bar pieces are drawn (their cells to the right edge, leaving any slanted end
+/// cap outside so `Mirror` flips it). When the continuous fitted vector bar is
+/// drawn instead, returns `None` so `Mirror` flips the whole bar polygon while
+/// keeping the vector text upright at the mirrored corner (`S-410`).
+fn draw_names(v: &View, w: &Window, hud_layer: &mut Layer, names_layer: &mut Layer, text: &mut TextSink, problems: &mut Problems, mirrored: bool) -> Option<Rect> {
     let side = (v.side ^ 1) as usize;
     let palette = &w.palettes[13];
+    let align = if mirrored { Align::Left } else { Align::Right };
     if text.opponent_name_display() == crate::render::OpponentNameDisplay::PlayerId
         && let Some(raw_player_name) = text.player_name(side)
     {
@@ -3241,18 +3248,14 @@ fn draw_names(v: &View, w: &Window, hud_layer: &mut Layer, names_layer: &mut Lay
             let display = fit_player_name(text, raw_player_name, ENEMY_NAME_CELLS);
             let len = player_name_cells(text, &display);
             let name_col = 0x1E - len as i32;
-            let bar_box = if v.assets.shapes.name_bar.len() >= 2 || !v.assets.name_bar.is_empty() {
-                draw_fitted_name_bar(v, text, palette, &display, name_col, len)
-            } else {
-                None
-            };
-            if bar_box.is_none() {
+            let fitted = (v.assets.shapes.name_bar.len() >= 2 || !v.assets.name_bar.is_empty())
+                && draw_fitted_name_bar(v, text, palette, &display, name_col, len);
+            if !fitted {
                 draw_name_bar(v, w, hud_layer, text, palette, len);
             }
             let item = fonts::cell_item(v.hud, display, Role::Cell, Rect::new(8 * name_col, 0, 8 * len as i32, 16), palette[1], palette[2]);
-            text.push(Plane::Bg0, TextItem { align: Align::Right, ..item });
-            let (left, height) = bar_box.map_or((8 * name_col, 16), |(bx, bh)| (bx.min(8 * name_col), bh.max(16)));
-            return Rect::new(left, 0, crate::compose::WIDTH as i32 - left, height);
+            text.push(Plane::Bg0, TextItem { align, ..item });
+            return (!fitted).then(|| Rect::new(8 * name_col, 0, crate::compose::WIDTH as i32 - 8 * name_col, 16));
         }
         let (mut glyphs, missing) = fonts::cell_glyphs(v.hud, raw_player_name);
         if missing.is_empty() && !glyphs.is_empty() {
@@ -3261,20 +3264,19 @@ fn draw_names(v: &View, w: &Window, hud_layer: &mut Layer, names_layer: &mut Lay
             let name_col = 0x1E - len as i32;
             draw_name_bar(v, w, hud_layer, text, palette, len);
             fonts::draw_cell_text(names_layer, v.hud, &glyphs, len, palette, 8 * name_col, 0);
-            return Rect::new(8 * name_col, 0, crate::compose::WIDTH as i32 - 8 * name_col, 16);
+            return Some(Rect::new(8 * name_col, 0, crate::compose::WIDTH as i32 - 8 * name_col, 16));
         }
         if text.has_font_for(raw_player_name) {
             let display = fit_player_name(text, raw_player_name, ENEMY_NAME_CELLS);
             let len = player_name_cells(text, &display);
             let name_col = 0x1E - len as i32;
-            let bar_box = draw_fitted_name_bar(v, text, palette, &display, name_col, len);
-            if bar_box.is_none() {
+            let fitted = draw_fitted_name_bar(v, text, palette, &display, name_col, len);
+            if !fitted {
                 draw_name_bar(v, w, hud_layer, text, palette, len);
             }
             let item = fonts::cell_item(v.hud, display, Role::Cell, Rect::new(8 * name_col, 0, 8 * len as i32, 16), palette[1], palette[2]);
-            text.push(Plane::Bg0, TextItem { align: Align::Right, ..item });
-            let (left, height) = bar_box.map_or((8 * name_col, 16), |(bx, bh)| (bx.min(8 * name_col), bh.max(16)));
-            return Rect::new(left, 0, crate::compose::WIDTH as i32 - left, height);
+            text.push(Plane::Bg0, TextItem { align, ..item });
+            return (!fitted).then(|| Rect::new(8 * name_col, 0, crate::compose::WIDTH as i32 - 8 * name_col, 16));
         }
     }
 
@@ -3291,20 +3293,15 @@ fn draw_names(v: &View, w: &Window, hud_layer: &mut Layer, names_layer: &mut Lay
     let name = variant.unwrap_or_else(|| text.strings.navi_name(&v.b.content, other));
     let glyphs = crate::lookups::navi_name(v.hud, other, variant.is_some(), name, problems);
     // (On the text layer as wide as the name is, which still ends at column
-    // 30: right-aligned in its cells.)
+    // 30: right-aligned in its cells on the left seat, left-aligned once mirrored.)
     let len = if text.takes(name, Role::Cell) { fonts::box_cells(text, name, glyphs.len(), Role::Cell) } else { glyphs.len() };
     let name_col = 0x1E - len as i32;
-    let bar_box = if text.takes(name, Role::Cell) && text.draws_shapes() {
-        draw_fitted_name_bar(v, text, palette, name, name_col, len)
-    } else {
-        None
-    };
-    if bar_box.is_none() {
+    let fitted = text.takes(name, Role::Cell) && text.draws_shapes() && draw_fitted_name_bar(v, text, palette, name, name_col, len);
+    if !fitted {
         draw_name_bar(v, w, hud_layer, text, palette, len);
     }
-    fonts::layer_text(text, Plane::Bg0, names_layer, v.hud, name, &glyphs, ENEMY_NAME_CELLS, palette, (8 * name_col, 0), (Role::Cell, Align::Right));
-    let (left, height) = bar_box.map_or((8 * name_col, 16), |(bx, bh)| (bx.min(8 * name_col), bh.max(16)));
-    Rect::new(left, 0, crate::compose::WIDTH as i32 - left, height)
+    fonts::layer_text(text, Plane::Bg0, names_layer, v.hud, name, &glyphs, ENEMY_NAME_CELLS, palette, (8 * name_col, 0), (Role::Cell, align));
+    (!fitted).then(|| Rect::new(8 * name_col, 0, crate::compose::WIDTH as i32 - 8 * name_col, 16))
 }
 
 /// The cursor's corners (`sub_8028820`): where its slot's frame is
@@ -4069,7 +4066,9 @@ pub(crate) fn draw<'a>(
         && matches!(seat.shows, crate::seat::Shows::Screen | crate::seat::Shows::Half)
     {
         crate::hud::keep_to(seat, Anchor::TOP_RIGHT, (&mut *hud_layer, &mut *names_layer), list, text);
-        upright.push(crate::seat::Block::whole(draw_names(&v, &w, hud_layer, names_layer, text, problems)));
+        if let Some(block) = draw_names(&v, &w, hud_layer, names_layer, text, problems, mirrored) {
+            upright.push(crate::seat::Block::whole(block));
+        }
         crate::hud::keep_to(seat, Anchor::TOP_LEFT, (&mut *hud_layer, &mut *names_layer), list, text);
     }
     // The sprites, as their routines queue them (each in front of the

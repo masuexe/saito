@@ -2831,6 +2831,171 @@ mod tests {
         check_backing(&mut r, "gypjWWWWWW", 19);
     }
 
+    /// On the mirrored right seat of a dual-console view (`Consoles::Both`, when P2 alone is still
+    /// choosing on turn 1), the EXE5/EXE6 fitted opponent name bar must mirror horizontally to the
+    /// top-left corner (vertical edge at `x = 0`, right-hand `\` slant) with left-aligned text fully
+    /// backed by the mirrored bar (`S-410`).
+    #[test]
+    fn mirrored_opponent_name_bar_flips_slant_and_left_aligns_text() {
+        let mut c: saito_battle::content::Content = testing::build();
+        c.define().unwrap_or_else(|e| panic!("{e}"));
+        let content = Arc::new(c);
+        let mut setup = testing::round_setup(testing::LINK_BATTLE, testing::megaman_on(&content));
+        testing::on(&mut setup, &content);
+        let mut b = Battle::new(setup, content);
+        for _ in 0..120 {
+            b.tick(&[saito_battle::input::PlayerTick::default(); 2], Default::default());
+            if b.round.turn == 1
+                && b.custom.sides[0].screen.as_ref().is_some_and(|s| matches!(s.phase, saito_battle::custom::screen::Phase::Choosing { .. }))
+                && b.custom.sides[1].screen.as_ref().is_some_and(|s| matches!(s.phase, saito_battle::custom::screen::Phase::Choosing { .. }))
+            {
+                break;
+            }
+        }
+        // P1 sends its custom screen while P2 stays open, putting P2 on `At::Right, Shows::Screen`.
+        b.custom.sides[0].screen = None;
+        let seats = crate::seat::Seat::of(crate::seat::Consoles::Both, &b);
+        assert_eq!(seats[1].at, crate::seat::At::Right);
+        assert_eq!(seats[1].shows, crate::seat::Shows::Screen);
+
+        let mut raw_bundle = Bundle::default();
+        raw_bundle.custom.window_tiles = saito_assets::Tiles { pixels: vec![0; saito_assets::Tiles::TILE] };
+        raw_bundle.custom.name_bar = saito_assets::Tiles { pixels: vec![2; 4 * saito_assets::Tiles::TILE] };
+        raw_bundle.hud.hp_palettes[0][1] = 0x7FFF;
+        raw_bundle.hud.hp_palettes[0][2] = 0x14A5;
+        let bundle = Arc::new(raw_bundle);
+        let font = Arc::new(VectorFont::bundled());
+
+        let mut r = Renderer::new(bundle);
+        r.consoles = crate::seat::Consoles::Both;
+        r.set_enhancements(Enhancements::ALL, Some(font.clone()));
+
+        let check_mirrored = |r: &mut Renderer, expected_text: &str, expected_bar_h: i32, expect_slant: bool| {
+            let frame = r.render(&b, Layers::default());
+            let bar = frame
+                .text
+                .iter()
+                .find(|t| t.drawn.is_some() && t.rect.y == 0 && t.rect.x == 0)
+                .unwrap_or_else(|| panic!("{expected_text}: missing mirrored fitted name bar at x=0"));
+            let label = frame
+                .text
+                .iter()
+                .find(|t| t.is_string() && t.rect.y == 0 && t.rect.x == 0)
+                .unwrap_or_else(|| panic!("{expected_text}: missing mirrored opponent name text at x=0"));
+
+            assert_eq!(label.text, expected_text);
+            assert_eq!(label.align, crate::textlayer::Align::Left, "{expected_text}: mirrored opponent name must be left-aligned");
+            assert_eq!(label.anchor, crate::compose::Anchor::TOP_LEFT);
+            assert_eq!(bar.anchor, crate::compose::Anchor::TOP_LEFT);
+            assert_eq!(bar.rect.h, expected_bar_h);
+            assert!(bar.rect.w <= 72, "{expected_text}: mirrored bar {:?} overlaps shifted HP/emotion header", bar.rect);
+            let piece = &bar.drawn.as_ref().unwrap().pieces[0];
+            assert!(piece.flip.0, "{expected_text}: mirrored fitted name bar must be horizontally flipped");
+
+            // Rasterize bar and text independently at 4x to verify slant direction and full backing.
+            let scale = 4usize;
+            let (w, h) = (crate::compose::WIDTH * scale, crate::compose::HEIGHT * scale);
+            let mut tr = crate::vfont::TextRenderer::new(font.clone());
+            let mut bar_out = vec![0u32; w * h];
+            let bar_frame = crate::render::Frame {
+                pixels: vec![0; crate::compose::WIDTH * crate::compose::HEIGHT],
+                depth: vec![u32::MAX; crate::compose::WIDTH * crate::compose::HEIGHT],
+                text: vec![bar.clone()],
+                ..crate::render::Frame::default()
+            };
+            crate::present::present(&bar_frame, Some(&mut tr), &mut bar_out, w, h);
+
+            let bar_bg = bar_out[0];
+            let top_row = 3 * scale;
+            let bot_row = expected_bar_h as usize * scale - 1;
+            let row_span = |row: usize| -> (usize, usize) {
+                let first = (0..w).find(|&x| bar_out[row * w + x] != bar_bg).expect("bar row painted");
+                let last = (0..w).rev().find(|&x| bar_out[row * w + x] != bar_bg).expect("bar row painted");
+                (first, last)
+            };
+            let (top_l, top_r) = row_span(top_row);
+            let (bot_l, bot_r) = row_span(bot_row);
+            // Left edge at x=0 must be flush vertical from top to bottom (not slanted on the left).
+            assert_eq!(top_l, 0, "{expected_text}: top-left of mirrored bar must start at x=0");
+            assert_eq!(bot_l, 0, "{expected_text}: bottom-left of mirrored bar must start at x=0");
+            if expect_slant {
+                // Right edge slants down-right (`\`): bottom extends further right than top,
+                // reaching within 0.5 frame px of `bar.rect.w` (when `h = 19` has a half-pixel slant).
+                assert!(top_r + scale < bot_r, "{expected_text}: expected right-hand slant (top_r={top_r}, bot_r={bot_r})");
+                assert!(
+                    bot_r + scale >= bar.rect.w as usize * scale,
+                    "{expected_text}: bottom-right corner ({bot_r}) should reach near bar edge {}",
+                    bar.rect.w as usize * scale
+                );
+            }
+
+            let mut text_out = vec![0u32; w * h];
+            let text_frame = crate::render::Frame {
+                pixels: vec![0; crate::compose::WIDTH * crate::compose::HEIGHT],
+                depth: vec![u32::MAX; crate::compose::WIDTH * crate::compose::HEIGHT],
+                text: vec![label.clone()],
+                ..crate::render::Frame::default()
+            };
+            crate::present::present(&text_frame, Some(&mut tr), &mut text_out, w, h);
+
+            let text_bg = text_out[0];
+            let mut painted = 0usize;
+            let mut outside = 0usize;
+            for i in 0..w * h {
+                if text_out[i] != text_bg {
+                    painted += 1;
+                    if bar_out[i] == bar_bg {
+                        outside += 1;
+                    }
+                }
+            }
+            assert!(painted > 0, "{expected_text}: text should paint pixels");
+            assert_eq!(outside, 0, "{expected_text}: {outside}/{painted} ink pixels fell outside the mirrored name bar");
+        };
+
+        // 1) Original Navi name mode ("MegaMan" has descender 'g' -> height 19).
+        check_mirrored(&mut r, "MegaMan", 19, true);
+
+        // 2) PlayerId mode with katakana, ASCII, descenders, and full-width names.
+        r.set_enhancements(Enhancements { opponent_name_display: OpponentNameDisplay::PlayerId, ..Enhancements::ALL }, Some(font.clone()));
+        for (name, exact, bar_h, expect_slant) in [
+            ("ブルース", true, 16, true),
+            ("Diiive", true, 16, true),
+            ("OrigamiK", true, 19, true),
+            ("gypj", true, 19, true),
+            ("WWWWWWWWWW", false, 16, false),
+            ("gypjWWWWWW", false, 19, false),
+        ] {
+            r.set_player_names([name.into(), "P2Player".into()]);
+            let frame = r.render(&b, Layers::default());
+            let shown = frame.text.iter().find(|t| t.is_string() && t.rect.y == 0 && t.rect.x == 0).unwrap().text.clone();
+            if exact {
+                assert_eq!(shown, name);
+            }
+            check_mirrored(&mut r, &shown, bar_h, expect_slant);
+        }
+
+        // 3) Widescreen Fill mode keeps both the mirrored bar and label anchored to TOP_LEFT at x = 0.
+        r.set_player_names(["ブルース".into(), "P2Player".into()]);
+        r.size = crate::compose::Size::new(360, 160);
+        let wide_frame = r.render(&b, Layers::default());
+        let wide_bar = wide_frame
+            .text
+            .iter()
+            .find(|t| t.drawn.is_some() && t.rect.y == 0 && t.rect.x == 0)
+            .expect("widescreen mirrored fitted name bar at x=0");
+        let wide_label = wide_frame
+            .text
+            .iter()
+            .find(|t| t.is_string() && t.rect.y == 0 && t.rect.x == 0)
+            .expect("widescreen mirrored opponent name at x=0");
+        assert_eq!(wide_label.text, "ブルース");
+        assert_eq!(wide_bar.anchor, crate::compose::Anchor::TOP_LEFT);
+        assert_eq!(wide_label.anchor, crate::compose::Anchor::TOP_LEFT);
+        assert_eq!(wide_label.align, crate::textlayer::Align::Left);
+        assert!(wide_bar.drawn.as_ref().unwrap().pieces[0].flip.0);
+    }
+
     #[test]
     fn tournament_intro_renders_scanlines_grid_flash_and_widescreen() {
         use saito_battle::kinds::intro::{GRID_H_ROWS, GRID_V_COLS, TournamentIntro, TournamentPhase};
