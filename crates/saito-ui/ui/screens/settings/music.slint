@@ -89,7 +89,7 @@ component TrackRowView inherits Rectangle {
     in property <MusicTrackRow> track;
     in property <string> nav;
     in property <int> nav-index;
-    property <length> star-w: 40px;
+    property <length> star-w: root.track.looping ? 40px : 0px;
 
     RowBack {
         hover: touch.has-hover;

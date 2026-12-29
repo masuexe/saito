@@ -221,13 +221,19 @@ impl Driver {
             return;
         };
         let gain = 0.16 * self.level as f32 * self.volume as f32 / 65536.;
-        for _ in 0..count {
+        for i in 0..count {
             if self.time >= song.end as f64 {
-                self.time -= (song.end - song.start) as f64;
+                let Some(start) = song.loop_start else {
+                    self.song = None;
+                    self.voices.clear();
+                    out.resize(out.len() + count - i, [0.; 2]);
+                    return;
+                };
+                self.time -= (song.end - start) as f64;
                 self.controls = self.restart.clone();
                 self.cursor = song.restart;
                 for v in &mut self.voices {
-                    v.end = song.start;
+                    v.end = start;
                 }
             }
             let now = self.time as u32;
@@ -292,7 +298,7 @@ mod tests {
     fn restart_clears_song_controls_but_keeps_host_level() {
         let song = super::super::Song {
             events: vec![],
-            start: 0,
+            loop_start: Some(0),
             end: SAMPLE_RATE,
             restart: 0,
         };

@@ -251,6 +251,9 @@ pub fn parse_track_key(key: &str) -> Option<(&str, &str)> {
 /// Whether `(game, song)` is a known non-looping short jingle (preview-only; never eligible for
 /// battle rotation or menu BGM).
 pub fn is_known_non_looping(game: &str, song: &str) -> bool {
+    if game == "exepon" && song == "mld-05" {
+        return true;
+    }
     if game == oss_compat::ROOT {
         // Keep the removed machine sound ineligible in older settings.
         return matches!(song, "transmission" | "game-over" | "jingle-22");
@@ -288,7 +291,7 @@ fn resolve_extra_preview(games: &Games, game: &str, song: &str) -> Option<(saito
     let bank = games.extra_sound(game)?;
     if let saito_audio::AudioBank::Mfi(mfi) = bank {
         let id = song.strip_prefix("mld-")?.parse::<u16>().ok()?;
-        return mfi.has_song(id).then(|| (saito_audio::Theme { bank: bank.clone(), song: id }, true));
+        return Some((saito_audio::Theme { bank: bank.clone(), song: id }, mfi.is_looping(id)?));
     }
     let entry = saito_extract::gba_bgm_track(game, song)?;
     let native_looping = bank.is_looping(entry.song_id)?;
@@ -357,7 +360,7 @@ pub fn catalog(games: &Games) -> Vec<CatalogEntry> {
                 game: game.id().into(),
                 song,
                 is_ds: false,
-                looping: true,
+                looping: bank.is_looping(id) == Some(true),
                 is_battle_theme: false,
             });
         }
@@ -2006,13 +2009,15 @@ mod tests {
         assert!(games.load_doja(Pon, &lon).is_err());
         assert_eq!(revision, games.music_revision);
         let entries = catalog(&games);
-        assert_eq!(entries.len(), 20);
+        assert_eq!(entries.len(), 21);
         for entry in &entries {
-            assert!(matches!(resolve_preview(&games, &entry.key), Some((_, true))));
-            assert!(resolve_menu_bgm(&games, &entry.key).is_some());
+            let looping = entry.key != "exepon/mld-05";
+            assert_eq!(entry.looping, looping);
+            assert_eq!(resolve_preview(&games, &entry.key).unwrap().1, looping);
+            assert_eq!(is_eligible_loop_key(&entry.key), looping);
+            assert_eq!(resolve_menu_bgm(&games, &entry.key).is_some(), looping);
         }
-        assert!(resolve_preview(&games, "exepon/mld-05").is_none());
-        let keys = vec!["exelon/mld-05".into(), "exepon/mld-10".into()];
+        let keys = vec!["exepon/mld-05".into(), "exelon/mld-05".into(), "exepon/mld-10".into()];
         assert_eq!(available_favorites(&games, &keys).len(), 2);
         games.clear_doja(Pon);
         assert_eq!(available_favorites(&games, &keys), vec![("exelon".into(), "mld-05".into())]);

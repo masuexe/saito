@@ -12,7 +12,7 @@ use crate::shell::Shell;
 use crate::sound::Cue;
 use i_slint_backend_winit::winit::keyboard::KeyCode;
 use saito_ui::{MusicTrackRow, MusicView, SettingsView, Tab};
-use slint::{ComponentHandle, ModelRc, VecModel};
+use slint::{ComponentHandle, Model, ModelRc, VecModel};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -325,7 +325,6 @@ impl MusicLibrary {
         view.set_tabs(ModelRc::new(VecModel::from(tabs)));
         view.set_filter(self.filter_index());
         view.set_rows(ModelRc::new(VecModel::from(rows)));
-        view.set_chosen(if self.entries.is_empty() { -1 } else { self.chosen as i32 });
         view.set_total_count(all.len() as i32);
         view.set_favorite_count(fav_count as i32);
         view.set_pool_count(pool_count as i32);
@@ -356,16 +355,26 @@ impl MusicLibrary {
                 .into(),
         );
 
-        if let Some(sel) = self.entries.get(self.chosen) {
-            let sel_has_scene = !scene_tag_for(&sel.key).is_empty();
+        self.show_selection(shell);
+    }
+
+    // Pointer down moves focus before the click arrives. Replacing the list
+    // model here would discard the pressed row before pointer up.
+    fn show_selection(&self, shell: &Shell) {
+        let ui = shell.ui();
+        let view = ui.global::<MusicView>();
+        view.set_chosen(if self.entries.is_empty() { -1 } else { self.chosen as i32 });
+        if let Some(sel) = self.entries.get(self.chosen)
+            && let Some(row) = view.get_rows().row_data(self.chosen)
+        {
             view.set_has_selected(true);
-            view.set_selected_game(music::game_badge(&sel.game, sel.is_ds).into());
-            view.set_selected_title(music::track_title(&sel.game, &sel.song).into());
-            view.set_selected_looping(sel.looping);
-            view.set_selected_favorite(shell.settings.is_favorite_music(&sel.key));
-            view.set_selected_in_pool(shell.settings.is_in_favorite_pool(&sel.key));
-            view.set_selected_has_scene(sel_has_scene);
-            view.set_selected_playing(preview_key.as_deref() == Some(sel.key.as_str()));
+            view.set_selected_game(row.game);
+            view.set_selected_title(row.title);
+            view.set_selected_looping(row.looping);
+            view.set_selected_favorite(row.favorite);
+            view.set_selected_in_pool(row.in_pool);
+            view.set_selected_has_scene(!row.scene_tag.is_empty());
+            view.set_selected_playing(row.playing);
             let bound_label = if sel.looping {
                 shell
                     .settings
@@ -893,7 +902,7 @@ impl MusicLibrary {
             && at != self.chosen
         {
             self.chosen = at;
-            self.show(shell);
+            self.show_selection(shell);
         }
     }
 
@@ -962,11 +971,104 @@ impl MusicLibrary {
 mod tests {
     use super::*;
 
+    #[cfg(all(target_os = "linux", pon))]
+    #[test]
+    #[ignore = "requires a display, fresh SAITO_DATA and both DoJa ScratchPads"]
+    fn library_pointer_preview() {
+        use slint::platform::{PointerEventButton as Button, WindowEvent as W};
+        use std::{cell::RefCell, rc::Rc, time::{Duration, Instant}};
+
+        crate::select_backend(true).unwrap();
+        crate::lang::register_fonts();
+        let ui = saito_ui::AppWindow::new().unwrap();
+        let app = Rc::new(RefCell::new(crate::shell::App::new(&ui, true)));
+        crate::wire(&ui, &app);
+        app.borrow_mut().shell.select_game("exepon");
+        // Also exercise the shared list with any locally available GBA banks.
+        let mut games = vec!["exelon", "exepon"];
+        if let Some(source) = crate::games::Games::test_extra_gba_source() {
+            for game in ["exe45", "exegp", "exe1", "exe2"] {
+                if let Some(bank) = saito_extract::extract_extra_bgm_bank(&source, game) {
+                    app.borrow_mut().shell.games.insert_extra_sound(game, Arc::new(bank));
+                    games.push(game);
+                }
+            }
+        }
+        app.borrow_mut().go_now(ScreenId::Settings);
+        app.borrow_mut().with_screen(ScreenId::Settings, |screen, shell| screen.activate(shell, "set.music-library", 0));
+        let view = ui.global::<MusicView>();
+        let catalog = music::catalog(&app.borrow().shell.games);
+        let mut actions = Vec::new();
+        let mut expected = Vec::new();
+        for game in games {
+            let badge = music::game_badge(game, false);
+            let index = view.get_tabs().iter().position(|tab| tab.text.starts_with(&badge)).unwrap();
+            actions.push(("music.tab", index as i32));
+            let entries: Vec<_> = catalog.iter().filter(|e| e.game == game).collect();
+            let count = entries.len().min(11);
+            // Start off the selected row and keep the clicks inside the visible viewport.
+            for row in (1..count).chain([0]) {
+                actions.push(("music.list", row as i32));
+                expected.push((Some(entries[row].key.clone()), false));
+            }
+            actions.push(("music.list", 0));
+            expected.push((None, false));
+            let star = entries.iter().enumerate().skip(1).find(|(_, e)| e.looping).unwrap();
+            actions.push(("music.star", star.0 as i32));
+            expected.push((None, true));
+        }
+        ui.global::<saito_ui::Shell>().set_loading(false);
+        ui.window().set_size(slint::LogicalSize::new(1120., 820.));
+        ui.show().unwrap();
+        let mut actions = actions.into_iter();
+        let mut pressed = None;
+        let mut settling = 6; // Let the screen entrance animation finish.
+        let results = Rc::new(RefCell::new(Vec::new()));
+        let out = results.clone();
+        let timer = slint::Timer::default();
+        // Focus changes on a frame between press and release, as in the desktop app.
+        timer.start(slint::TimerMode::Repeated, Duration::from_millis(70), move || {
+            app.borrow_mut().frame(Instant::now());
+            if settling > 0 {
+                settling -= 1;
+                return;
+            }
+            if let Some(position) = pressed.take() {
+                ui.window().dispatch_event(W::PointerReleased { position, button: Button::Left });
+                let key = app.borrow().shell.sound.preview_key().map(str::to_owned);
+                let view = ui.global::<MusicView>();
+                out.borrow_mut().push((key, view.get_selected_favorite()));
+                return;
+            }
+            let Some((id, row)) = actions.next() else {
+                slint::quit_event_loop().unwrap();
+                return;
+            };
+            if id == "music.tab" {
+                app.borrow_mut().with_screen(ScreenId::Settings, |screen, shell| screen.activate(shell, id, row));
+                return;
+            }
+            let registry = app.borrow().shell.nav.registry();
+            let Some(rect) = registry.borrow().rect(&crate::nav::Key::new(id, row)) else {
+                slint::quit_event_loop().unwrap();
+                return;
+            };
+            // Preview-only rows also accept a click where the star would be.
+            let track = ui.global::<MusicView>().get_rows().row_data(row as usize).unwrap();
+            let x = rect.x + if track.looping { rect.w / 2. } else { rect.w - 10. };
+            let position = slint::LogicalPosition::new(x, rect.y + rect.h / 2.);
+            ui.window().dispatch_event(W::PointerMoved { position });
+            ui.window().dispatch_event(W::PointerPressed { position, button: Button::Left });
+            pressed = Some(position);
+        });
+        slint::run_event_loop().unwrap();
+        assert_eq!(*results.borrow(), expected);
+    }
+
     #[cfg(target_os = "linux")]
     #[test]
     #[ignore = "requires a display and both DoJa ScratchPad fixtures"]
     fn doja_settings_preview() {
-        use slint::Model;
         crate::select_backend(true).unwrap();
         crate::lang::register_fonts();
         let ui = saito_ui::AppWindow::new().unwrap();
@@ -989,11 +1091,20 @@ mod tests {
         for (name, key) in [("EXEPoN", "exepon/mld-00"), ("EXELoN", "exelon/mld-00")] {
             let index = view.get_tabs().iter().position(|tab| tab.text.starts_with(name)).unwrap();
             app.with_screen(ScreenId::Settings, |screen, shell| screen.activate(shell, "music.tab", index as i32));
-            assert_eq!(view.get_rows().row_count(), 10);
+            assert_eq!(view.get_rows().row_count(), if name == "EXEPoN" { 11 } else { 10 });
             app.with_screen(ScreenId::Settings, |screen, shell| screen.activate(shell, "music.list", 0));
             assert_eq!(app.shell.sound.preview_key(), Some(key));
             app.with_screen(ScreenId::Settings, |screen, shell| screen.activate(shell, "music.star", 0));
             assert!(app.shell.settings.is_favorite_music(key));
+            if name == "EXEPoN" {
+                app.with_screen(ScreenId::Settings, |screen, shell| screen.activate(shell, "music.list", 5));
+                assert_eq!(app.shell.sound.preview_key(), Some("exepon/mld-05"));
+                assert!(!view.get_selected_looping());
+                app.with_screen(ScreenId::Settings, |screen, shell| screen.activate(shell, "music.star", 5));
+                assert!(!app.shell.settings.is_favorite_music("exepon/mld-05"));
+                app.shell.sound.frame(std::time::Instant::now(), Some(600), &mut vec![]);
+                assert_eq!(app.shell.sound.preview_key(), None);
+            }
         }
     }
 

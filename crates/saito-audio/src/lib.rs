@@ -145,7 +145,7 @@ impl AudioBank {
             Self::Sdat(b) => b.streams.get(&song).map(sdat::Stream::is_looping).or_else(|| b.song(sdat::SongId(song)).map(sdat::Song::is_looping)),
             Self::Wsc(b) => b.is_looping(wsc::SongId(song)),
             Self::Gcn(b) => b.is_looping(gcn::SongId(song)),
-            Self::Mfi(b) => b.has_song(song).then_some(true),
+            Self::Mfi(b) => b.is_looping(song),
         }
     }
 

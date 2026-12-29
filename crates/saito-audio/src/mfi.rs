@@ -1,5 +1,5 @@
-//! Read-only DoJa ScratchPad music. Only the sequenced, looping BGM slots
-//! are exposed. The remaining MLDs include sampled effects and jingles.
+//! Read-only DoJa ScratchPad music. Expose sequenced BGM, including PoN's
+//! one-shot slot 05. The remaining MLDs include sampled effects and jingles.
 pub use doja_compat::Game;
 use doja_compat::ScratchPad;
 mod player;
@@ -16,6 +16,10 @@ impl SoundBank {
 
     pub fn has_song(&self, id: u16) -> bool {
         self.songs.get(id as usize).is_some_and(Option::is_some)
+    }
+
+    pub fn is_looping(&self, id: u16) -> Option<bool> {
+        Some(self.songs.get(id as usize)?.as_ref()?.loop_start.is_some())
     }
 
     pub fn read(game: Game, sp: &[u8]) -> Result<Self, &'static str> {
@@ -38,11 +42,12 @@ impl SoundBank {
                 return Err("invalid MLD");
             }
             let bgm = match game {
-                Game::Pon => id <= 10 && id != 5,
+                Game::Pon => id <= 10,
                 Game::Lon => id < 10,
             };
             songs.push(if bgm {
-                Some(parse(file).ok_or("unsupported MFi sequence")?)
+                let looping = !matches!((game, id), (Game::Pon, 5));
+                Some(parse(file, looping).ok_or("unsupported MFi sequence")?)
             } else {
                 None
             });
@@ -68,7 +73,7 @@ fn short(input: &mut &[u8]) -> Option<usize> {
 
 struct Song {
     events: Vec<(u32, Event)>,
-    start: u32,
+    loop_start: Option<u32>,
     end: u32,
     restart: usize,
 }
@@ -84,7 +89,7 @@ enum Event {
     },
 }
 
-fn parse(mut input: &[u8]) -> Option<Song> {
+fn parse(mut input: &[u8], looping: bool) -> Option<Song> {
     let len = short(&mut input)?;
     let header = take(&mut input, len)?;
     if header.get(2) != Some(&4) || !header.windows(8).any(|v| v == b"note\0\x02\0\x01") {
@@ -116,8 +121,10 @@ fn parse(mut input: &[u8]) -> Option<Song> {
                         tick = tick.checked_add((arg as u32) * 256)?;
                         continue;
                     }
-                    0xdd if arg == 0 => start = Some(tick),
-                    0xdd if arg == 1 => end = tick,
+                    0xdd if looping && arg == 0 => start = Some(tick),
+                    0xdd if looping && arg == 1 => end = tick,
+                    // One-shot sequences finish at the last track's end marker.
+                    0xdf if !looping && arg == 0 => end = end.max(tick),
                     _ => {}
                 }
                 Event::Control(track * 4 + (arg >> 6), cmd, arg)
@@ -144,7 +151,7 @@ fn parse(mut input: &[u8]) -> Option<Song> {
             raw.push((tick, event));
         }
     }
-    let start = start?;
+    let start = if looping { start? } else { 0 };
     if !input.is_empty() || end <= start {
         return None;
     }
@@ -196,7 +203,7 @@ fn parse(mut input: &[u8]) -> Option<Song> {
     }
     Some(Song {
         events,
-        start,
+        loop_start: looping.then_some(start),
         end,
         restart,
     })
@@ -208,12 +215,18 @@ mod tests {
     use crate::{AudioBank, BankId, BattleAudio, CueAction, Songs, SoundCue, SoundId};
     use std::sync::Arc;
 
-    fn tone() -> Vec<u8> {
+    fn tone(looping: bool) -> Vec<u8> {
         // A single test tone with a tempo change halfway through the gate.
         let mut data = b"\0\x0b\x01\x01\x04note\0\x02\0\x01".to_vec();
-        let track = [
-            0, 255, 0xc3, 120, 0, 255, 0xdd, 0, 0, 24, 48, 252, 24, 255, 0xc3, 60, 24, 255, 0xdd, 1,
-        ];
+        let mut track = vec![0, 255, 0xc3, 120];
+        if looping {
+            track.extend([0, 255, 0xdd, 0]);
+        }
+        track.extend([0, 24, 48, 252, 24, 255, 0xc3, 60]);
+        if looping {
+            track.extend([24, 255, 0xdd, 1]);
+        }
+        track.extend([if looping { 0 } else { 24 }, 255, 0xdf, 0]);
         for t in [track.as_slice(), &[], &[], &[]] {
             data.extend(b"trac");
             data.extend((t.len() as u32).to_be_bytes());
@@ -247,15 +260,18 @@ mod tests {
 
     #[test]
     fn directory_and_bounds() {
-        let data = tone();
+        let data = tone(true);
         let mut file = b"melo".to_vec();
         file.extend((data.len() as u32).to_be_bytes());
         file.extend(data);
         for game in [Game::Pon, Game::Lon] {
             let sp = fixture(game, &file);
             let bank = SoundBank::read(game, &sp).unwrap();
-            assert_eq!(bank.song_ids().count(), 10);
-            assert_eq!(bank.has_song(5), game == Game::Lon);
+            assert_eq!(
+                bank.song_ids().count(),
+                if game == Game::Pon { 11 } else { 10 }
+            );
+            assert_eq!(bank.is_looping(5), Some(game == Game::Lon));
             assert_eq!(bank.has_song(10), game == Game::Pon);
             assert!(SoundBank::read(game, &fixture(game, b"melo")).is_err());
             assert!(SoundBank::read(game, &sp[..sp.len() - 1]).is_err());
@@ -263,12 +279,33 @@ mod tests {
     }
 
     #[test]
+    fn one_shot_stops_and_pads_the_last_buffer() {
+        let data = tone(false);
+        assert!(parse(&data, true).is_none());
+        let song = parse(&data, false).unwrap();
+        let end = song.end as usize;
+        assert_eq!(end, 24576);
+        let mut driver = Driver::new(Arc::new(SoundBank {
+            songs: vec![Some(song)],
+        }));
+        driver.apply(crate::Request::Start(m4a::SongId(0)));
+        let mut out = vec![];
+        driver.render(Some(end - 1), &mut out);
+        assert_eq!(driver.song, Some(0));
+        assert!(out.iter().flatten().any(|x| x.abs() > 0.005));
+        driver.render(Some(129), &mut out);
+        assert_eq!(driver.song, None);
+        assert_eq!(out.len(), end + 128);
+        assert!(out[end..].iter().flatten().all(|&x| x == 0.));
+    }
+
+    #[test]
     fn timeline_and_mixer() {
-        let data = tone();
+        let data = tone(true);
         for len in 0..data.len() {
-            assert!(parse(&data[..len]).is_none());
+            assert!(parse(&data[..len], true).is_none());
         }
-        let song = parse(&data).unwrap();
+        let song = parse(&data, true).unwrap();
         assert_eq!(song.end, 24576);
         assert!(
             song.events
@@ -305,7 +342,10 @@ mod tests {
             padded.extend(data);
             for sp in [data, padded.as_slice()] {
                 let bank = SoundBank::read(game, sp).unwrap();
-                assert_eq!(bank.songs.iter().flatten().count(), 10);
+                assert_eq!(
+                    bank.song_ids().count(),
+                    if game == Game::Pon { 11 } else { 10 }
+                );
                 if sp.len() == data.len() {
                     let bank = Arc::new(bank);
                     for id in bank.song_ids() {
