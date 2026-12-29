@@ -513,6 +513,7 @@ fn name_with_favorites(music: &Music, own: &str, arranged: &str, fav: &str) -> S
         Music::Arranged => arranged.to_string(),
         Music::Background => own.to_string(),
         Music::Favorites => fav.to_string(),
+        Music::Theme { game, song } if matches!(game.as_str(), "exepon" | "exelon") => track_full_name(game, song),
         Music::Theme { game, song } => {
             if let Some(ds_label) = NAMES_LANG.with(|l| ds_theme_name(song, &l.borrow())) {
                 return ds_label.to_string();
@@ -1979,6 +1980,14 @@ mod tests {
                 seen_games.insert(picked.game);
             }
             assert!(seen_games.contains("exegp") && seen_games.contains("exen1b"), "expected both exegp and exen1b in {bg_name}, got {seen_games:?}");
+        }
+    }
+
+    #[test]
+    fn doja_practice_uses_music_library_names() {
+        for (game, label) in [("exepon", "EXEPoN"), ("exelon", "EXELoN")] {
+            let theme = Music::Theme { game: game.into(), song: "mld-00".into() };
+            assert_eq!(name(&theme, ""), format!("{label} BGM 00"));
         }
     }
 

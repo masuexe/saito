@@ -180,8 +180,11 @@ impl Driver {
 
     pub fn apply(&mut self, request: Request) {
         match request {
-            Request::Start(id) if self.bank.has_song(id.0) => {
-                self.song = Some(id.0);
+            Request::Start(id) => {
+                self.song = self.bank.has_song(id.0).then_some(id.0);
+                self.volume = 256;
+                self.speed = 1.;
+                self.pitch = 1.;
                 self.time = 0.;
                 self.cursor = 0;
                 self.voices.clear();
@@ -284,6 +287,41 @@ impl Driver {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn restart_clears_song_controls_but_keeps_host_level() {
+        let song = super::super::Song {
+            events: vec![],
+            start: 0,
+            end: SAMPLE_RATE,
+            restart: 0,
+        };
+        let mut d = Driver::new(Arc::new(SoundBank {
+            songs: vec![Some(song)],
+        }));
+        let start = Request::Start(m4a::SongId(0));
+        d.level = 128;
+        d.apply(start);
+        d.apply(Request::Tempo {
+            player: MUSIC_PLAYER,
+            tempo: 282,
+        });
+        d.apply(Request::Pitch {
+            player: MUSIC_PLAYER,
+            tracks: u16::MAX,
+            pitch: 256,
+        });
+        d.apply(Request::Volume {
+            player: MUSIC_PLAYER,
+            tracks: u16::MAX,
+            volume: 64,
+        });
+        d.apply(Request::StopAll);
+        d.apply(start);
+        assert_eq!((d.level, d.volume, d.pitch, d.speed), (128, 256, 1., 1.));
+        d.apply(Request::Start(m4a::SongId(1)));
+        assert_eq!(d.song, None);
+    }
 
     #[test]
     fn melodic_pitch_and_percussion_are_independent() {
