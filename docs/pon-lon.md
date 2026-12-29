@@ -1,12 +1,12 @@
 # EXEPoN 与 EXELoN 接入计划
 
-两作共同立项，按 PoN、LoN 的顺序进入 Canary。PoN 对战入口仅在原生 Canary 或编译时设置了 `SAITO_ENABLE_PON=1` 的开发版中可见。LoN 当前可试听。
+两作的首版对战入口仅在原生 Canary 或编译时设置了 `SAITO_ENABLE_PON=1` 的开发版中可见。两作共用这个开关。LoN 以日版 1.00.01 为验证基准。
 
 1. 用两作验证资源识别、ScratchPad 目录读取和 MFi 播放。首个验收目标是两作都能从玩家提供的文件中识别音频资源并在本地试听。
 2. 先打通 PoN 构筑、练习和双人对战，再验收回滚、录像与观战。
 3. 接入 LoN，单独验证存档、芯片、障碍物和 Trance。两作各自维护字段映射和战斗回归样例。
 
-## 在 Saito 玩 PoN
+## 在 Saito 玩 PoN 和 LoN
 
 桌面版可在启动前设置 `SAITO_PON_SP` 和 `SAITO_LON_SP`，分别指向两作的 `.sp` 文件。也可以只设置 `SAITO_JAR_ROMS`，目录里应有 `PoN/sp/PoN.sp` 或 `LoN/sp/LoN.sp`。最后会在 `SAITO_ROMS` 的各个目录里按相同结构查找。启动后可在「游戏资源」查看环境变量和加载状态。手动选择的文件优先，移除手动设置会重新读取环境变量。环境路径不写入玩家配置。
 
@@ -15,16 +15,16 @@
 SAITO_ENABLE_PON=1 cargo run --locked -p saito --bin saito
 ```
 
-1. 未配置环境变量时，打开「设置 → 游戏资源」，选择 EXEPoN 的 `.sp` 文件。在主菜单的外传分组选择 EXEPoN。练习和联机都使用本机文件，无需导入原作存档。
+1. 未配置环境变量时，打开「设置 → 游戏资源」，选择对应作品的 `.sp` 文件。在主菜单的外传分组选择 EXEPoN 或 EXELoN。练习和联机都使用本机文件，无需导入原作存档。
 2. 进入「游玩 → 编辑文件夹」。先选槽位，再选要替换的芯片和代码。用翻页按钮浏览，星号表示首抽的常驻芯片。可以调整 HP 和攻击等级。按「保存」写入 Saito 的设置，返回则放弃未保存的构筑更改。
-3. 选择「练习」与使用同一构筑的 CPU 对战。选牌沿用 GBA 键位。方向键移动光标，A 选中，B 撤销，Start 跳到 OK，再按 A 确认。可以组合相同编号或相同代码的芯片，星号代码可通配，一次最多五张。OK 确认，ADD 消耗所选芯片来增加下轮手牌上限，最多十张。未选择芯片也可以按 OK。
+3. 选择「练习」与使用同一构筑的 CPU 对战。选牌沿用 GBA 键位。方向键移动光标，A 选中，B 撤销，Start 跳到 OK，再按 A 确认。可以组合相同编号或相同代码的芯片，星号代码可通配，一次最多五张。PoN 的 ADD 消耗所选芯片来增加下轮手牌上限，最多十张。LoN 的 TRANCE 和 SHUFFLE 见下文。未选择芯片也可以按 OK。
 4. 对战采用 Saito 的方向键和按键绑定。A 使用芯片，按住 B 蓄力，松开射击。CUSTOM 满后任一方按 L 或 R，双方回到选牌阶段。更新间隔为 62 毫秒。左右方向使用固定场地坐标。
 5. 联机时一方创建房间，另一方输入房间码后选择「加入」。房主固定为 1P，客机为 2P。观众输入同一个码并选择「观战」。房间不登上公共列表，遵循 Saito 的关闭观战设置和观战延迟。观众可中途加入。
-6. 正常结算后，练习和联机的录像保存在现有录像目录，扩展名为 `.saitoponreplay`。选择 EXEPoN 的「录像」可暂停或前后跳转。未结束的对局不写入录像。单个文件最多记录 120,000 次更新，超限会提示保存失败。
+6. 正常结算后，练习和联机的录像保存在现有录像目录，扩展名分别为 `.saitoponreplay`、`.saitolonreplay`。选择对应作品的「录像」可暂停或前后跳转。未结束的对局不写入录像。单个文件最多记录 120,000 次更新，超限会提示保存失败。
 
-键盘默认用 Z、X 对应 A、B，用 A、S 对应 L、R，Enter 对应 Start。键盘和手柄改键沿用 Saito 的 GBA 设置。若将鼠标左键或右键绑定到战斗动作，需在战斗画面内按下，面板仍可正常点击。Esc 退出对局。LoN 接入战斗时复用这套映射。
+键盘默认用 Z、X 对应 A、B，用 A、S 对应 L、R，Enter 对应 Start。键盘和手柄改键沿用 Saito 的 GBA 设置。若将鼠标左键或右键绑定到战斗动作，需在战斗画面内按下，面板仍可正常点击。Esc 退出对局。
 
-### 兼容范围
+### PoN 兼容范围
 
 这是 Saito 的双人对战规则。当前使用普通形态、标准场地、30 张芯片、5 张 Mega 和 1 张 Giga 的基础限额。HP 上限为 1,000，攻击等级 1–5。首版编辑器开放常驻容量到 99 MB。默认文件夹由 Saito 配置。导入失败或新资源不兼容时不会改写已有构筑。重新选择可用资源即可再试。
 
@@ -34,7 +34,7 @@ SAITO_ENABLE_PON=1 cargo run --locked -p saito --bin saito
 
 ## LoN 日版芯片与战斗数据
 
-[LoN 读取模块](../crates/doja-compat/src/lon.rs)支持日版 1.00.01 的 ScratchPad。游戏内目前可试听 LoN 音乐。下面的命令可在本地检查战斗数据，只需 `.sp`，不读取玩家存档。
+[LoN 读取模块](../crates/doja-compat/src/lon.rs)支持日版 1.00.01 的 ScratchPad。下面的命令可在本地检查战斗数据，只需 `.sp`，不读取玩家存档。
 
 ```sh
 # 查看目录统计。末尾加内部编号可查看一条记录。
@@ -46,11 +46,24 @@ cargo run --locked -p doja-compat --example lon-catalog -- "$SAITO_LON_SP" 2
 - 41 条程序进阶配方对应 35 个结果。结果编号最高为 262，不能按单字节保存。前三个结果也有 Giga 标记，文件夹目录只收录代码表里可用的芯片。
 - 367 条攻击记录关联 325 组判定参数和 185 条轨迹。加农炮使用动作 7，延迟 4 次更新，动作时长 8 次更新。这里的延迟指发射时机，命中时间还要结合后续碰撞判定计算。
 
-已用本机日版 JAR 逐项核对数值字段。详见[日版战斗表与验证方法](https://github.com/masuexe/rockmanexe-reverse/blob/main/docs/mobile/notes/lon-battle-tables.md)。本阶段只读表，尚未接入 LoN 对战和构筑编辑器。
+已用本机日版 JAR 逐项核对数值字段。详见[日版战斗表与验证方法](https://github.com/masuexe/rockmanexe-reverse/blob/main/docs/mobile/notes/lon-battle-tables.md)。对战使用 Saito 的 Rust 规则，按本地数据计算行动时长、出招延迟和威力。两作各自保存构筑，分开列出录像。握手、观战和回放都会检查规则指纹，LoN 使用单独的标记，PoN 保留原来的指纹、录像头和结算格式。
+
+### LoN 选牌与变身
+
+1. 练习或联机均可使用六种形态，每种每局一次。普通形态下，尚未选牌且手里有可用的属性芯片时，按 GBA **R**（默认 S）或点 **TRANCE**。选择标有 ◆ 的芯片，按 B 可撤销。芯片上的名称表示可变成的形态。
+2. 第一张用来变身，占一个选牌位，不参与后续代码匹配或程序进阶。可再选择最多四张，然后按 Start 跳到 OK，用 A 确认。双方确定后才开始演出。变身持续三轮，变身和解除期间暂停战斗与 CUSTOM 计时。
+3. 变身后，状态栏显示形态和剩余轮数。按住 B 再松开发动该形态的蓄力攻击。Flame 下一轮可见六张手牌，仍最多选五张。Search 可用 **SHUFFLE** 重抽未选的芯片，三次额度在形态持续期间共用。
+4. 石块芯片在正前方放置一个 200 HP 的障碍物，每方同时最多两个。空洞、已有角色、预约移动目的格和已有障碍物的位置不能放置。石块会阻挡移动和直线射击，被打碎或到期后腾出格子。
+
+### LoN 兼容范围
+
+- 编辑器开放已有基础判定的 47 种芯片和 10 种进阶效果，涵盖加农炮、连射、部分属性射击、剑、回复和石块。可以查到的全部 226 种芯片中，其余芯片暂时不能编入对战文件夹。未实现的进阶可以撤销重选。
+- 首版以对战可玩和确定性回放为目标。部分追踪、范围攻击、蓄力技按简化射程结算。未覆盖全部异常状态、场地连锁、召唤、时停、技能和音效。变身使用本机调色板，演出保留合体、白闪和解除时序。详见[日版动作与选牌对照](https://github.com/masuexe/rockmanexe-reverse/blob/main/docs/mobile/notes/lon-player-updates.md)。
+- `lon::SavedFolder::read` 按原作 Save(0) 的编号与代码索引只读解析四个文件夹和前三个常驻槽位，测试使用合成数据。游戏不会自动导入原作存档，也不会改写 `.sp`。对战不依赖剧情进度、解锁标记或 SP 击破时间。
 
 ## 日版 JAR 重编译评估
 
-两作可以共用字节码翻译器和 DoJa 运行时。建议先用重编译结果核对战斗行为，保留现有的 `.sp` 导入方式。Saito 目前用 Rust 执行 PoN 战斗，运行时不加载 JAR。
+两作可以共用字节码翻译器和 DoJa 运行时。建议先用重编译结果核对战斗行为，保留现有的 `.sp` 导入方式。Saito 目前用 Rust 执行两作战斗，运行时不加载 JAR。
 
 在 Linux 上用 [rmexe-mobile-recomp 837a1a7](https://github.com/masuexe/rmexe-mobile-recomp/tree/837a1a75db895fb97f9fb050f65f5a08cea7876a) 的干净源码验证。分别把本机日版 `.jar` 和 `.sp` 的副本放在该项目 `assets/PoN_jp/{bin,sp}` 和 `assets/LoN_jp/{bin,sp}` 下，不提供 `.jam`。用 CMake 构建 `pon_jp_recomp`、`lon_jp_recomp`，分别运行 `--pvp-self-test`，存档和配置指向临时目录。两作均通过。PoN 覆盖 213 个技能编号、50 次多帧回滚，LoN 通过 A–Q 组自测。以上结果只覆盖独立重编译项目。
 
@@ -106,7 +119,7 @@ cargo run --locked -p doja-compat --example doja-images -- "$SAITO_LON_SP"
 
 [动画模块](../crates/doja-compat/src/animation.rs)从第 0 项读取帧表，按游戏分别读取动作数据。PoN 处理等待和区间重复，LoN 按顺序叠加最多四层，最短的一层结束时动作结束。`AnimationBank::pose` 使用从 0 开始的更新次数。空白帧仍占一次更新，非循环动作到期后由调用方选择下一个动作。
 
-`Surface` 可以在 240 × 240 的 RGBA 缓冲区上绘制 6 列 3 行的静态场地和指定动作。当前使用图片原始调色板，场地底色由调用方提供。暂时跳过 LoN 的 1 × 1 占位图。PoN 由 Saito 绘制 HUD，尚未接入形态替换和动态换色。像素测试使用自制图，实际战斗画面待实机对照。详见[帧表与坐标记录](https://github.com/masuexe/rockmanexe-reverse/blob/main/docs/mobile/notes/sprite-tables.md)。
+`Surface` 可以在 240 × 240 的 RGBA 缓冲区上绘制 6 列 3 行的静态场地和指定动作。LoN 可按形态替换角色调色板，其余使用图片原始调色板，场地底色由调用方提供。暂时跳过 LoN 的 1 × 1 占位图。PoN 由 Saito 绘制 HUD，尚未接入形态替换和动态换色。像素测试使用自制图，实际战斗画面待实机对照。详见[帧表与坐标记录](https://github.com/masuexe/rockmanexe-reverse/blob/main/docs/mobile/notes/sprite-tables.md)。
 
 ## PoN 单人动作检查
 
@@ -164,6 +177,9 @@ export SAITO_ENABLE_PON=1
 cargo test --locked -p saito --lib pon_net -- --include-ignored
 cargo test --locked -p saito --lib pon_recording -- --ignored
 cargo test --locked -p saito --lib pon_invite_watch -- --ignored
+cargo test --locked -p saito --lib lon_recording -- --ignored
+cargo test --locked -p saito --lib lon_invite_watch -- --ignored
+SAITO_DATA="$(mktemp -d)" cargo test --locked -p saito --lib lon_window_workflow -- --ignored
 SAITO_DATA="$(mktemp -d)" cargo test --locked -p saito --lib pon_window_workflow -- --ignored
 ```
 

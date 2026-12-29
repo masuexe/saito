@@ -1,6 +1,6 @@
-//! Live spectating for PoN online rooms over Saito's signaling spectator relay.
+//! Live spectating for DoJa online rooms over Saito's signaling spectator relay.
 //!
-//! The host publishes a PoN-specific set header (rules fingerprint, both seeds,
+//! The host publishes a DoJa set header (rules fingerprint, both seeds,
 //! and both validated builds — never names, ScratchPads, or saves) followed by
 //! two bytes per confirmed tick (`[host_control, guest_control]`, fixed slots 0
 //! and 1). Watchers validate every chunk, reject gaps or invalid controls, and
@@ -17,9 +17,6 @@ use saito_signaling::spectate::{
 };
 use std::collections::VecDeque;
 use web_time::{Duration, Instant};
-
-/// Game identifier registered with Saito's spectator directory and rooms.
-pub(crate) const GAME: &str = "exepon";
 
 /// Binary header size: 4-byte magic + 1-byte wire version + 32-byte rules
 /// fingerprint + two 8-byte seeds + two 64-byte builds.
@@ -102,14 +99,15 @@ impl Broadcast {
         name: &str,
         visibility: Visibility,
         delay: u16,
+        game: doja_compat::Game,
     ) -> Self {
         let peer = format!("host-{:016x}", saito_rtc::random_u64());
         let mut host = Self {
             socket: SpectateHost::connect(server, code, &peer),
             meta: RoomMeta {
-                game: GAME.into(),
+                game: game.id().into(),
                 engine: saito_frontend::replay::ENGINE.into(),
-                rules: doja_compat::Game::Pon.label().into(),
+                rules: game.label().into(),
                 names: [name.into(), String::new()],
                 ..Default::default()
             },
@@ -331,8 +329,8 @@ impl Watch {
         Ok(Some(setup))
     }
 
-    fn update(&mut self, room: RoomSummary) -> Result<(), NetError> {
-        if room.meta.game != GAME {
+    fn update(&mut self, room: RoomSummary, rules: &Rules) -> Result<(), NetError> {
+        if room.meta.game != rules.game().id() {
             return Err(NetError::Incompatible);
         }
         self.room = Some(room);
@@ -359,7 +357,7 @@ impl Watch {
             }
             match event {
                 WatcherEvent::Snapshot { room, set } => {
-                    self.update(room)?;
+                    self.update(room, rules)?;
                     if let Some(s) = set {
                         if s.checkpoint.is_some() {
                             return Err(NetError::Incompatible);
@@ -370,7 +368,7 @@ impl Watch {
                         }
                     }
                 }
-                WatcherEvent::RoomUpdate(room) => self.update(room)?,
+                WatcherEvent::RoomUpdate(room) => self.update(room, rules)?,
                 WatcherEvent::Spectators(count) => {
                     if let Some(r) = &mut self.room {
                         r.spectators = count;
@@ -457,7 +455,6 @@ mod tests {
 
     #[test]
     fn header_validates_signature_rules_and_builds() {
-        assert_eq!(GAME, doja_compat::Game::Pon.id());
         let rules = parent_tests::synthetic_rules("JP", 50, 0x11);
         let alt_names = parent_tests::synthetic_rules("EN", 50, 0x22);
         let diff_rules = parent_tests::synthetic_rules("JP", 80, 0x11);
@@ -556,9 +553,9 @@ mod tests {
             stream.append(4, 2, &pack(&[[Control::Wait; 2]])),
             Err(NetError::Invalid)
         );
-        // Invalid control byte (15 is undefined; 37 has invalid direction 5) rejected.
+        // Invalid control byte (31 is undefined; 37 has invalid direction 5) rejected.
         assert_eq!(
-            stream.append(4, 1, &base64_encode(&[15, 0])),
+            stream.append(4, 1, &base64_encode(&[31, 0])),
             Err(NetError::Invalid)
         );
         assert_eq!(

@@ -440,7 +440,7 @@ impl Shell {
     }
 
     pub fn pon_section(&self) -> bool {
-        cfg!(pon) && self.game() == Some("exepon")
+        cfg!(pon) && matches!(self.game(), Some("exepon" | "exelon"))
     }
 
     pub fn leave_removed_pon(&mut self) {
@@ -519,6 +519,7 @@ impl Shell {
         names.entry(saito_extract::EXETM_GAME.to_string()).or_insert_with(|| "EXETM".to_string());
         names.entry(saito_extract::EXEWS_GAME.to_string()).or_insert_with(|| "EXEWS".to_string());
         names.insert("exepon".into(), "EXEPoN".into());
+        names.insert("exelon".into(), "EXELoN".into());
         GAME_NAMES.with(|n| *n.borrow_mut() = names);
         crate::music::name_themes(ids.iter().copied(), lang);
         crate::backgrounds::name_backgrounds(ids.iter().copied(), lang);
@@ -560,12 +561,12 @@ impl Shell {
 
     /// Whether `id` is immediately usable without triggering disk extraction or runtime initialization.
     fn is_section_ready(&self, id: &str) -> bool {
-        (cfg!(gp_editor) && id == EXEGP.game) || (cfg!(pon) && id == "exepon") || self.games.ready(id).is_some()
+        (cfg!(gp_editor) && id == EXEGP.game) || (cfg!(pon) && matches!(id, "exepon" | "exelon")) || self.games.ready(id).is_some()
     }
 
     /// Whether `id` is actively downloading, extracting, or queued for background runtime prewarm.
     fn is_section_warming(&self, id: &str) -> bool {
-        if (cfg!(gp_editor) && id == EXEGP.game) || (cfg!(pon) && id == "exepon") {
+        if (cfg!(gp_editor) && id == EXEGP.game) || (cfg!(pon) && matches!(id, "exepon" | "exelon")) {
             return false;
         }
         if self.games.is_loading_runtime(id) {

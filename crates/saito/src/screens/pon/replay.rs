@@ -11,25 +11,30 @@ use std::{
     path::{Path, PathBuf},
 };
 
-const EXT: &str = "saitoponreplay";
-const MAGIC: &[u8] = b"SAITO-PON";
-const HEADER: usize = MAGIC.len() + 1 + 32 + 2 * (8 + BUILD_LEN);
+use doja_compat::Game;
+fn format_for(game: Game) -> (&'static str, &'static str, &'static [u8; 9]) {
+    match game {
+        Game::Pon => ("PoN", "saitoponreplay", b"SAITO-PON"),
+        Game::Lon => ("LoN", "saitolonreplay", b"SAITO-LON"),
+    }
+}
+
+const HEADER: usize = 9 + 1 + 32 + 2 * (8 + BUILD_LEN);
 const MAX_TICKS: usize = 120_000;
 const SUM: usize = 32;
 
-#[derive(Default)]
-pub(super) struct Tape(Vec<u8>);
+pub(super) struct Tape(Vec<u8>, Game);
 
 impl Tape {
     pub fn new(rules: &Rules, builds: &[Build; 2], seeds: [u64; 2]) -> Self {
-        let mut bytes = MAGIC.to_vec();
+        let mut bytes = format_for(rules.game()).2.to_vec();
         bytes.push(VERSION);
         bytes.extend(rules.fingerprint());
         for (build, seed) in builds.iter().zip(seeds) {
             bytes.extend(seed.to_le_bytes());
             bytes.extend(build.encode());
         }
-        Self(bytes)
+        Self(bytes, rules.game())
     }
 
     pub fn push(&mut self, pair: [Control; 2]) {
@@ -47,12 +52,13 @@ impl Tape {
     }
 
     pub fn save(self, dir: &Path) -> std::io::Result<()> {
+        let (label, ext, _) = format_for(self.1);
         let bytes = self.finish().ok_or(std::io::ErrorKind::InvalidData)?;
         fs::create_dir_all(dir)?;
         let time = chrono::Local::now()
             .format("%Y-%m-%d %H-%M-%S%.3f")
             .to_string();
-        let path = dir.join(format!("PoN {time}.{EXT}"));
+        let path = dir.join(format!("{label} {time}.{ext}"));
         let mut file = File::create_new(&path)?;
         let result = file.write_all(&bytes).and_then(|()| file.sync_all());
         if result.is_err() {
@@ -63,14 +69,17 @@ impl Tape {
     }
 }
 
-pub(super) fn list(dir: &Path) -> Vec<PathBuf> {
+pub(super) fn list(dir: &Path, game: Game) -> Vec<PathBuf> {
     let mut paths: Vec<_> = fs::read_dir(dir)
         .into_iter()
         .flatten()
         .flatten()
         .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
         .map(|e| e.path())
-        .filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case(EXT)))
+        .filter(|p| {
+            p.extension()
+                .is_some_and(|e| e.eq_ignore_ascii_case(format_for(game).1))
+        })
         .collect();
     paths.sort_unstable_by(|a, b| b.cmp(a));
     paths
@@ -104,7 +113,7 @@ impl Playback {
             return None;
         }
         let rest = data
-            .strip_prefix(MAGIC)?
+            .strip_prefix(format_for(rules.game()).2)?
             .strip_prefix(&[VERSION])?
             .strip_prefix(&rules.fingerprint()[..])?;
         let mut fields = rest[..2 * (8 + BUILD_LEN)]
@@ -176,7 +185,15 @@ mod tests {
     #[test]
     #[ignore = "requires SAITO_PON_SP"]
     fn pon_recording_roundtrip_and_seek() {
-        let bytes = fs::read(std::env::var_os("SAITO_PON_SP").unwrap()).unwrap();
+        recording("SAITO_PON_SP");
+    }
+    #[test]
+    #[ignore = "requires SAITO_LON_SP"]
+    fn lon_recording_roundtrip_and_seek() {
+        recording("SAITO_LON_SP");
+    }
+    fn recording(var: &str) {
+        let bytes = fs::read(std::env::var_os(var).unwrap()).unwrap();
         let sp = ScratchPad::open(&bytes).unwrap();
         let rules = Rules::read(&sp, &AnimationBank::read(&sp).unwrap()).unwrap();
         let a = Build {
@@ -207,7 +224,14 @@ mod tests {
         }
         let dir = tempfile::tempdir().unwrap();
         tape.save(dir.path()).unwrap();
-        let files = list(dir.path());
+        let files = list(dir.path(), rules.game());
+        assert_eq!(files.len(), 1);
+        let other = if rules.game() == Game::Pon {
+            Game::Lon
+        } else {
+            Game::Pon
+        };
+        assert!(list(dir.path(), other).is_empty());
         let mut replay = Playback::read(&rules, &files[0]).unwrap();
         replay.seek(600);
         assert_eq!(replay.game, live);

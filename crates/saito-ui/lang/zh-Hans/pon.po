@@ -1,8 +1,8 @@
 msgid "Buster"
 msgstr "射击"
 
-msgid "Check the EXEPoN .sp file in Game resources."
-msgstr "请在游戏资源中检查 EXEPoN 的 .sp 文件。"
+msgid "Check the DoJa .sp file in Game resources."
+msgstr "请在游戏资源中检查 DoJa 的 .sp 文件。"
 
 msgid "Could not save replay"
 msgstr "录像保存失败"
@@ -16,8 +16,8 @@ msgstr "编辑文件夹"
 msgid "Folder limit reached"
 msgstr "超出文件夹限制"
 
-msgid "Incompatible PoN battle data"
-msgstr "PoN 对战数据不兼容"
+msgid "Incompatible DoJa battle data"
+msgstr "DoJa 对战数据不兼容"
 
 msgid "Invalid or incompatible recording"
 msgstr "录像无效或版本不兼容"
@@ -54,3 +54,6 @@ msgstr "等待对方确认"
 
 msgid "Winner"
 msgstr "胜者"
+
+msgid "Choose an elemental chip to sacrifice"
+msgstr "选择一张属性芯片用于变身"

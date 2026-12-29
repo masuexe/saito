@@ -1,8 +1,8 @@
 msgid "Buster"
 msgstr "버스터"
 
-msgid "Check the EXEPoN .sp file in Game resources."
-msgstr "게임 리소스에서 EXEPoN .sp 파일을 확인하세요."
+msgid "Check the DoJa .sp file in Game resources."
+msgstr "게임 리소스에서 DoJa .sp 파일을 확인하세요."
 
 msgid "Could not save replay"
 msgstr "리플레이를 저장하지 못했습니다"
@@ -16,8 +16,8 @@ msgstr "폴더 편집"
 msgid "Folder limit reached"
 msgstr "폴더 제한을 초과했습니다"
 
-msgid "Incompatible PoN battle data"
-msgstr "PoN 대전 데이터가 호환되지 않습니다"
+msgid "Incompatible DoJa battle data"
+msgstr "DoJa 대전 데이터가 호환되지 않습니다"
 
 msgid "Invalid or incompatible recording"
 msgstr "유효하지 않거나 호환되지 않는 리플레이입니다"
@@ -54,3 +54,6 @@ msgstr "상대의 결정을 기다리는 중"
 
 msgid "Winner"
 msgstr "승자"
+
+msgid "Choose an elemental chip to sacrifice"
+msgstr "변신에 사용할 속성 칩을 선택하세요"

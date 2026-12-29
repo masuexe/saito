@@ -1947,7 +1947,7 @@ impl Settings {
             PendingRomClear::Doja(game) => {
                 shell.settings.doja_sp.remove(game.id());
                 shell.games.configure_doja(game, None);
-                if game == Doja::Pon && shell.games.extra_sound(game.id()).is_none() {
+                if shell.game() == Some(game.id()) && shell.games.extra_sound(game.id()).is_none() {
                     shell.leave_removed_pon();
                 }
                 shell.save_settings();

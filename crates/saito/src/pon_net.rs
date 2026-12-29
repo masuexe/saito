@@ -367,7 +367,12 @@ impl Match {
         }
         hash.update([settled.gauge()]);
         for chip in settled.duel().next_chips() {
-            hash.update([chip.unwrap_or(255)]);
+            if settled.game() == doja_compat::Game::Lon {
+                hash.update(chip.unwrap_or(u16::MAX).to_le_bytes());
+            } else {
+                // Preserve the existing PoN verdict byte for byte.
+                hash.update([chip.unwrap_or(255) as u8]);
+            }
         }
         hash.update(self.confirmed_hasher.clone().finalize());
         Ok(hash.finalize().into())
@@ -1354,9 +1359,9 @@ pub(crate) mod tests {
         assert_eq!(m.read(&[4], 0), Err(NetError::Invalid));
         assert_eq!(m.read(&[1, 0, 1, 2], 0), Err(NetError::Invalid));
 
-        // Invalid control word (15 is undefined) sent over rennet -> Invalid.
+        // Invalid control word (31 is undefined) sent over rennet -> Invalid.
         let mut raw_link: InputLink<u32> = InputLink::new(HORIZON);
-        raw_link.push(&15, 0);
+        raw_link.push(&31, 0);
         let mut pkt = vec![0u8];
         pkt.extend_from_slice(&raw_link.datagram(0));
         assert_eq!(m.read(&pkt, 0), Err(NetError::Invalid));
@@ -1725,12 +1730,36 @@ pub(crate) mod tests {
     #[test]
     #[ignore = "needs SAITO_PON_SP"]
     fn real_pon_sp_two_peer_rollback_and_replay() {
-        let path = std::env::var_os("SAITO_PON_SP").unwrap();
+        real_rollback("SAITO_PON_SP");
+    }
+
+    #[test]
+    #[ignore = "needs SAITO_LON_SP"]
+    fn real_lon_sp_two_peer_rollback_and_replay() {
+        real_rollback("SAITO_LON_SP");
+    }
+
+    fn real_rollback(var: &str) {
+        let path = std::env::var_os(var).unwrap();
         let data = std::fs::read(path).unwrap();
         let sp = ScratchPad::open(&data).unwrap();
         let bank = AnimationBank::read(&sp).unwrap();
         let rules = Arc::new(Rules::read(&sp, &bank).unwrap());
-        let folder = rules.catalog().starter().unwrap();
+        let lon = rules.game() == doja_compat::Game::Lon;
+        let mut folder = rules.catalog().starter().unwrap();
+        if lon {
+            let regular = folder.slots().iter().position(|c| c.id == 12);
+            folder = Folder::new(
+                rules.catalog(),
+                *folder.slots(),
+                regular,
+                Limits {
+                    memory: 99,
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        }
         let build = Build {
             folder,
             hp: 40,
@@ -1756,6 +1785,9 @@ pub(crate) mod tests {
                 if !peers[i].done() {
                     let f = peers[i].sim.local_frontier();
                     let ctrl = match (f, i) {
+                        (0, 0) if lon => Control::Trance,
+                        (1, 0) if lon => Control::Pick(0),
+                        (2, 0) if lon => Control::Confirm,
                         (0, 0) => Control::Pick(0),
                         (1, 0) | (2, 1) => Control::Confirm,
                         (t, 0) if t >= 6 && t % 4 == 0 => Control::Play(Command {
@@ -1781,6 +1813,9 @@ pub(crate) mod tests {
         let mut replay = rules.start(setup.builds, setup.seeds).unwrap();
         for pair in &rec[0] {
             replay.step(*pair);
+        }
+        if lon {
+            assert_eq!(replay.duel().forms()[0].element, 1);
         }
         assert_eq!(peers[0].display, replay);
         assert_eq!(peers[1].display, replay);

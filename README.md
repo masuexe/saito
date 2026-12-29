@@ -38,7 +38,7 @@
 
 EXE4.5 adds 39 tracks and 7 backgrounds. You can also select an original Japanese Battle Chip GP (`A89J`) or US Battle Chip Challenge (`A89E`) image for 16 tracks and 3 backgrounds. Its title track is preview-only. Native Canary builds also offer [GP deck editing, practice, local and online battles, replays and live spectating](docs/exegp-editor-integration.md).
 
-For [EXEPoN and EXELoN music](docs/pon-lon.md), select each game’s `.sp` ScratchPad in **Settings → Game assets**. Each adds ten looping tracks to the Music Library. Desktop builds remember the path. Temporary file pickers require reselecting the file after restart.
+For [EXEPoN and EXELoN music and battles](docs/pon-lon.md), select each game’s `.sp` ScratchPad in **Settings → Game assets**. Each adds ten looping tracks to the Music Library. Native Canary builds also support folder editing, practice, invite-only battles, replays and live spectating for both games. The first LoN battle rules cover a subset of the Japanese version’s chips and all six Trance forms. Desktop builds remember the path. Temporary file pickers require reselecting the file after restart.
 
 In **Practice**, choose a background and let the music follow it, or pick one of the three battle themes from each game. To use another looping track in Practice, star it in the **Music Library**. Each imported game has its own tab there.
 

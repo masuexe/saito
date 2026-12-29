@@ -18,17 +18,44 @@ use web_time::{Duration, Instant};
 #[test]
 #[ignore = "requires SAITO_PON_SP and local loopback networking"]
 fn pon_invite_watch_and_record() {
+    run("SAITO_PON_SP", "SAITO_PON_ALT_SP");
+}
+#[test]
+#[ignore = "requires SAITO_LON_SP and local loopback networking"]
+fn lon_invite_watch_and_record() {
+    run("SAITO_LON_SP", "SAITO_LON_SP");
+}
+fn run(first: &str, second: &str) {
     let load = |var| {
         let bytes = std::fs::read(
             std::env::var_os(var)
-                .or_else(|| std::env::var_os("SAITO_PON_SP"))
+                .or_else(|| std::env::var_os(first))
                 .unwrap(),
         )
         .unwrap();
         Resources::read(&bytes, &[]).unwrap().0
     };
-    let mut a = load("SAITO_PON_SP");
-    let mut b = load("SAITO_PON_ALT_SP");
+    let mut a = load(first);
+    let mut b = load(second);
+    let lon = first == "SAITO_LON_SP";
+    if lon {
+        use doja_compat::pon::folder::{Folder, Limits};
+        assert_eq!(a.rules.game(), doja_compat::Game::Lon);
+        for resources in [&mut a, &mut b] {
+            let slots = *resources.build.folder.slots();
+            let regular = slots.iter().position(|c| c.id == 15).unwrap();
+            resources.build.folder = Folder::new(
+                resources.rules.catalog(),
+                slots,
+                Some(regular),
+                Limits {
+                    memory: 99,
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        }
+    }
     a.build.hp = 6;
     b.build.hp = 6;
     let server = Server::start();
@@ -53,7 +80,14 @@ fn pon_invite_watch_and_record() {
         assert!(start.elapsed() < Duration::from_secs(10));
         std::thread::sleep(Duration::from_millis(5));
     };
-    host.broadcast = Some(Broadcast::new(&url, &code, "1P", Visibility::CodeOnly, 0));
+    host.broadcast = Some(Broadcast::new(
+        &url,
+        &code,
+        "1P",
+        Visibility::CodeOnly,
+        0,
+        a.rules.game(),
+    ));
     let guest = Room::new(
         Link::join_room(&url, &code, config).unwrap(),
         b.rules.clone(),
@@ -80,9 +114,11 @@ fn pon_invite_watch_and_record() {
             if now >= due && room.game().is_some() && !room.done() {
                 // One input pair every 62 ms. Both busters must delete on
                 // the same tick regardless of peer startup skew.
-                let key = match frames[i] {
-                    0 => Control::Confirm,
-                    3 | 18 => Control::Play(Command {
+                let key = match (lon, frames[i]) {
+                    (true, 0) => Control::Trance,
+                    (true, 1) => Control::Pick(0),
+                    (true, 2) | (false, 0) => Control::Confirm,
+                    (true, 60 | 75) | (false, 3 | 18) => Control::Play(Command {
                         buster_held: true,
                         ..Default::default()
                     }),
@@ -118,6 +154,9 @@ fn pon_invite_watch_and_record() {
     let settled = game.unwrap();
     assert_eq!(settled.phase(), Phase::Finished(Outcome::Right));
     assert_eq!(settled.duel().hp(), [0, 0]);
+    if lon {
+        assert_eq!(settled.duel().forms().map(|f| f.element), [2, 2]);
+    }
     assert_eq!(seen[0], seen[1]);
     for room in &peers {
         assert_eq!(room.settled_game(), Some(&settled));
@@ -129,7 +168,11 @@ fn pon_invite_watch_and_record() {
     }
     let dir = tempfile::tempdir().unwrap();
     tape.save(dir.path()).unwrap();
-    let mut replay = Playback::read(&b.rules, &super::replay::list(dir.path())[0]).unwrap();
+    let mut replay = Playback::read(
+        &b.rules,
+        &super::replay::list(dir.path(), b.rules.game())[0],
+    )
+    .unwrap();
     replay.seek(seen[0].len());
     assert_eq!(replay.game, settled);
 

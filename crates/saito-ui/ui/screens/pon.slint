@@ -16,6 +16,12 @@ export global PonView {
     in property <string> key-a;
     in property <string> key-b;
     in property <string> key-custom;
+    in property <bool> lon;
+    in property <int> shuffles;
+    in property <bool> can-trance;
+    in property <bool> trance;
+    in property <string> key-trance;
+    out property <string> sacrifice: @tr("Choose an elemental chip to sacrifice");
     in property <bool> can-add;
     in property <bool> can-confirm;
     in property <bool> can-undo;
@@ -37,7 +43,7 @@ export global PonView {
     in property <float> charge;
     in property <bool> paused;
     in property <bool> loaded;
-    out property <string> invalid: @tr("Check the EXEPoN .sp file in Game resources.");
+    out property <string> invalid: @tr("Check the DoJa .sp file in Game resources.");
     out property <string> illegal: @tr("Folder limit reached");
     out property <string> bad-replay: @tr("Invalid or incompatible recording");
     out property <string> empty: @tr("No recordings yet");
@@ -46,7 +52,7 @@ export global PonView {
     out property <string> ready: @tr("Waiting for the other player");
     out property <string> waiting: @tr("Connecting…");
     out property <string> disconnected: @tr("Room disconnected");
-    out property <string> bad-rules: @tr("Incompatible PoN battle data");
+    out property <string> bad-rules: @tr("Incompatible DoJa battle data");
     out property <string> unsupported: @tr("This advance is unavailable");
     out property <string> win: @tr("Winner");
     out property <string> training: @tr("Practice");
@@ -212,10 +218,19 @@ export component PonScreen inherits Page {
                     }
                 }
                 if root.custom: Rectangle {
-                    for name[i] in [PonView.key-b + "   " + @tr("Undo"), "ADD", PonView.key-a + "   OK"]: Button {
-                        x: i == 1 ? controls.half + 5px : 0px;
+                    if PonView.lon: Button {
+                        x: 0px; y: 6.5 * controls.step-h;
+                        width: controls.half; height: controls.h;
+                        nav: "pon.trance"; text: PonView.key-trance + "   TRANCE";
+                        kind: PonView.trance ? ButtonKind.main : ButtonKind.normal;
+                        enabled: PonView.can-trance;
+                    }
+                    for name[i] in [PonView.key-b + "   " + @tr("Undo"), PonView.lon ? "SHUFFLE  " + PonView.shuffles : "ADD", PonView.key-a + "   OK"]: Button {
+                        x: i == 1 || (i == 2 && PonView.lon) ? controls.half + 5px : 0px;
                         y: (i == 2 ? 6.5 : 5.5) * controls.step-h;
-                        width: i == 2 ? parent.width : controls.half; height: controls.h;
+                        visible: i != 1 || !PonView.lon || PonView.shuffles > 0;
+                        width: (i == 2 && !PonView.lon) || (i == 0 && PonView.lon && PonView.shuffles == 0) ? parent.width : controls.half;
+                        height: controls.h;
                         nav: ["pon.undo", "pon.add", "pon.confirm"][i];
                         text: name; kind: i == 2 ? ButtonKind.main : ButtonKind.normal;
                         enabled: [PonView.can-undo, PonView.can-add, PonView.can-confirm][i];

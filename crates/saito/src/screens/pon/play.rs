@@ -48,6 +48,9 @@ pub struct Pon {
     message: SharedString,
 }
 
+const FORM_NAMES: [&str; 7] = [
+    "", "Flame", "Aqua", "Thunder", "Tomahawk", "Blues", "Search",
+];
 fn model<T: Clone + 'static>(rows: Vec<T>) -> ModelRc<T> {
     ModelRc::from(Rc::new(VecModel::from(rows)))
 }
@@ -84,6 +87,7 @@ impl Pon {
         view.set_firing(false);
         view.set_tapped(false);
         let key = |bit| crate::input::bind_cap(shell.bindings.key(bit));
+        view.set_key_trance(key(keys::R).into());
         view.set_key_a(key(keys::A).into());
         view.set_key_b(key(keys::B).into());
         view.set_key_custom(format!("{} / {}", key(keys::L), key(keys::R)).into());
@@ -96,7 +100,11 @@ impl Pon {
             self.offset = self.slot / ROWS * ROWS;
         }
         if page == Page::Replays {
-            self.recordings = replay::list(&crate::paths::replays());
+            self.recordings = self
+                .assets
+                .as_ref()
+                .map(|a| replay::list(&crate::paths::replays(), a.rules.game()))
+                .unwrap_or_default();
         }
         self.sync(shell);
         let (id, index) = match page {
@@ -115,6 +123,8 @@ impl Pon {
     fn sync(&self, shell: &Shell) {
         let ui = shell.ui();
         let view = ui.global::<PonView>();
+        let lon = shell.game() == Some("exelon");
+        view.set_lon(lon);
         view.set_page(self.page);
         view.set_loaded(self.assets.is_some());
         view.set_note(self.message.clone());
@@ -151,7 +161,7 @@ impl Pon {
             Page::Replays | Page::Playback => view.get_replay_title(),
             Page::Custom => view.get_custom_title(),
             Page::Battle if self.practice.is_some() => view.get_training(),
-            _ => "EXEPoN".into(),
+            _ => if lon { "EXELoN" } else { "EXEPoN" }.into(),
         });
         let Some(a) = &self.assets else {
             view.set_note(view.get_invalid());
@@ -230,11 +240,20 @@ impl Pon {
         view.set_scene(a.scene(game, self.tick));
         if let Some(g) = game {
             let [left, right] = g.duel().hp();
-            view.set_left(format!("1P   {left}").into());
-            view.set_right(format!("{right}   2P").into());
+            let forms = g.duel().forms();
+            let status = |side: usize| {
+                let f = forms[side];
+                if f.element == 0 {
+                    return String::new();
+                }
+                format!("{} ×{}", FORM_NAMES[f.element as usize], f.turns)
+            };
+            view.set_left(format!("1P   {left}  {}", status(0)).into());
+            view.set_right(format!("{}  {right}   2P", status(1)).into());
             view.set_gauge(f32::from(g.gauge()) / f32::from(GAUGE_MAX));
             let p = self.player;
-            let (charges, full) = g.duel().charges();
+            let (charges, _) = g.duel().charges();
+            let full = forms[p].charge_ticks();
             view.set_charge(f32::from(charges[p]) / f32::from(full));
             if let Some(id) = g.duel().next_chips()[p] {
                 view.set_chip(a.name(id).into());
@@ -245,7 +264,20 @@ impl Pon {
                 let mut enabled = vec![];
                 for (i, c) in sel.hand.slots().iter().enumerate() {
                     let n = sel.order().iter().position(|&j| j == i);
-                    let text = c.map_or_else(|| "—".to_string(), |c| a.chip(c));
+                    let text = c.map_or_else(
+                        || "—".to_string(),
+                        |c| {
+                            if sel.trance() && (sel.order().is_empty() || n == Some(0)) {
+                                let element = a.rules.catalog().lookup(c).unwrap().element as usize;
+                                if let Some(name) =
+                                    FORM_NAMES.get(element).filter(|s| !s.is_empty())
+                                {
+                                    return format!("◆ {name}  {}", a.chip(c));
+                                }
+                            }
+                            a.chip(c)
+                        },
+                    );
                     rows.push(
                         n.map_or(text.clone(), |j| format!("{}. {text}", j + 1))
                             .into(),
@@ -256,11 +288,22 @@ impl Pon {
                 view.set_enabled(model(enabled));
                 let preview = sel.preview(g.programs());
                 let supported = preview.iter().all(|&id| a.rules.supports(id));
-                view.set_can_confirm(!sel.ready() && supported);
-                view.set_can_undo(!sel.ready() && !sel.order().is_empty());
-                view.set_can_add(view.get_can_undo() && sel.hand.slots().len() < 10);
+                view.set_can_trance(sel.can_trance());
+                view.set_trance(sel.trance());
+                view.set_can_confirm(
+                    !sel.ready() && supported && (!sel.trance() || !sel.order().is_empty()),
+                );
+                view.set_can_undo(!sel.ready() && (sel.trance() || !sel.order().is_empty()));
+                view.set_can_add(if lon {
+                    sel.can_shuffle()
+                } else {
+                    view.get_can_undo() && sel.hand.slots().len() < 10
+                });
+                view.set_shuffles(forms[p].shuffles.into());
                 if sel.ready() {
                     view.set_note(view.get_ready());
+                } else if sel.trance() && sel.order().is_empty() {
+                    view.set_note(view.get_sacrifice());
                 } else if !supported {
                     view.set_note(view.get_unsupported());
                 } else {
@@ -384,6 +427,11 @@ impl Pon {
                     self.edges |= bit;
                 }
             }
+            Page::Custom
+                if bit == keys::R && !repeat && shell.ui().global::<PonView>().get_can_trance() =>
+            {
+                self.activate(shell, "pon.trance", 0)
+            }
             Page::Custom => match doja_controls::custom(bit, repeat) {
                 Some(Custom::Move(dir)) => {
                     shell.nav.go(&shell.ui(), dir);
@@ -392,7 +440,7 @@ impl Pon {
                     if let Some(key) = shell.nav.requested_focus().cloned()
                         && matches!(
                             key.id.as_str(),
-                            "pon.row" | "pon.undo" | "pon.add" | "pon.confirm"
+                            "pon.trance" | "pon.row" | "pon.undo" | "pon.add" | "pon.confirm"
                         )
                     {
                         self.activate(shell, &key.id, key.index);
@@ -521,6 +569,7 @@ impl Pon {
                     "1P",
                     visibility,
                     Play::remembered_spectate_delay(shell),
+                    a.rules.game(),
                 ));
             }
             let before = room.code().map(str::to_owned);
@@ -605,9 +654,15 @@ impl Pon {
                         shell.nav.focus("pon.row", slot as i32);
                     } else if !sel.ready()
                         && shell.nav.requested_focus().is_some_and(|key| {
-                            (key.id == "pon.row" && !sel.can_pick(key.index as usize))
-                                || (matches!(key.id.as_str(), "pon.add" | "pon.undo")
+                            (key.id == "pon.trance" && !sel.can_trance())
+                                || (key.id == "pon.confirm"
+                                    && sel.trance()
                                     && sel.order().is_empty())
+                                || (key.id == "pon.row" && !sel.can_pick(key.index as usize))
+                                || (key.id == "pon.add"
+                                    && !shell.ui().global::<PonView>().get_can_add())
+                                || (key.id == "pon.undo"
+                                    && !shell.ui().global::<PonView>().get_can_undo())
                         })
                     {
                         let (id, index) = self.first_choice(shell);
@@ -670,11 +725,7 @@ impl Screen for Pon {
         }
         shell.lock_game(true);
         if self.assets.is_none() {
-            let loaded = shell
-                .games
-                .pon
-                .as_deref()
-                .and_then(|data| Resources::read(data, &shell.settings.pon_build));
+            let loaded = super::load(shell);
             if let Some((a, reset)) = loaded {
                 self.assets = Some(a);
                 self.enter(shell, self.page);
@@ -706,9 +757,10 @@ impl Screen for Pon {
         if self.page == Page::Folder
             && let Some(a) = &mut self.assets
         {
-            if let Some(saved) =
-                doja_compat::pon::session::Build::decode(&a.rules, &shell.settings.pon_build)
-            {
+            if let Some(saved) = doja_compat::pon::session::Build::decode(
+                &a.rules,
+                super::saved(shell, a.rules.game()),
+            ) {
                 a.build = saved;
             } else if let Ok(folder) = a.rules.catalog().starter() {
                 a.build = doja_compat::pon::session::Build {
@@ -769,7 +821,11 @@ impl Screen for Pon {
             (Page::Hub, "pon.folder") => return self.enter(shell, Page::Folder),
             (Page::Hub, "pon.replays") => return self.enter(shell, Page::Replays),
             (Page::Folder, "pon.save") => {
-                shell.settings.pon_build = a.build.encode().to_vec();
+                let saved = match a.rules.game() {
+                    doja_compat::Game::Pon => &mut shell.settings.pon_build,
+                    doja_compat::Game::Lon => &mut shell.settings.lon_build,
+                };
+                *saved = a.build.encode().to_vec();
                 shell.save_settings();
                 return self.enter(shell, Page::Hub);
             }
@@ -846,7 +902,9 @@ impl Screen for Pon {
                     "pon.row" if (0..10).contains(&index) => Control::Pick(index as u8),
                     "pon.undo" => Control::Undo,
                     "pon.confirm" => Control::Confirm,
+                    "pon.add" if a.rules.game() == doja_compat::Game::Lon => Control::Shuffle,
                     "pon.add" => Control::Add,
+                    "pon.trance" => Control::Trance,
                     _ => return,
                 };
                 self.pending.push_back(c);
@@ -1078,7 +1136,7 @@ fn pon_window_workflow() {
         .unwrap();
     let path = path.to_owned();
     assert!(app.shell.settings.doja_sp.is_empty());
-    assert!(app.shell.games.pon.is_some());
+    assert!(app.shell.games.doja.contains_key("exepon"));
     assert!(app.shell.games.sections(true).iter().any(|s| s == "exepon"));
     app.shell.select_game("exepon");
     app.with_screen(ScreenId::Menu, |m, s| m.activate(s, "play", 0));
@@ -1202,7 +1260,10 @@ fn pon_window_workflow() {
         now += FRAME;
     }
     assert_eq!(v.get_page(), Page::Result);
-    assert_eq!(replay::list(&crate::paths::replays()).len(), 1);
+    assert_eq!(
+        replay::list(&crate::paths::replays(), doja_compat::Game::Pon).len(),
+        1
+    );
     press(&mut app, "pon.back", 0);
     app.go_now(ScreenId::Menu);
     app.with_screen(ScreenId::Menu, |m, s| m.activate(s, "replays", 0));
@@ -1239,16 +1300,120 @@ fn pon_window_workflow() {
         screen.answered(shell, "rom.clear", 1);
     });
     assert!(app.shell.pon_section());
-    assert!(app.shell.games.pon.is_some());
+    assert!(app.shell.games.doja.contains_key("exepon"));
     assert!(app.shell.settings.doja_sp.is_empty());
     assert!(settings.get_pon_sp().contains(source));
     assert!(manual.exists());
     // Without a fallback the removed game must disappear from the menu.
     app.shell.games.clear_doja(doja_compat::Game::Pon);
     app.shell.leave_removed_pon();
-    assert!(!app.shell.pon_section());
-    assert!(!ui.global::<saito_ui::Shell>().get_pon_section());
+    assert_ne!(app.shell.game(), Some("exepon"));
+    assert_eq!(
+        ui.global::<saito_ui::Shell>().get_pon_section(),
+        app.shell.pon_section()
+    );
     assert_eq!(app.shell.settings.pon_build, saved);
     assert!(path.exists());
+    ui.hide().unwrap();
+}
+
+#[cfg(all(test, target_os = "linux"))]
+#[test]
+#[ignore = "requires display, SAITO_LON_SP and disposable SAITO_DATA"]
+fn lon_window_workflow() {
+    use doja_compat::Game;
+    use i_slint_backend_winit::winit::keyboard::KeyCode;
+    use slint::Model;
+    let dir = PathBuf::from(std::env::var_os("SAITO_DATA").unwrap());
+    assert!(dir.read_dir().unwrap().next().is_none());
+    crate::select_backend(true).unwrap();
+    crate::lang::register_fonts();
+    let ui = saito_ui::AppWindow::new().unwrap();
+    let mut app = crate::shell::App::new(&ui, true);
+    let shell = &mut app.shell;
+    assert_eq!(
+        shell.games.first_section(Some("exelon")).as_deref(),
+        Some("exelon")
+    );
+    assert!(shell.games.sections(true).iter().any(|s| s == "exelon"));
+    shell.select_game("exelon");
+    let (a, _) = super::load(shell).unwrap();
+    let regular = a
+        .build
+        .folder
+        .slots()
+        .iter()
+        .position(|c| c.id == 12)
+        .unwrap();
+    app.with_screen(ScreenId::Menu, |m, s| m.activate(s, "play", 0));
+    let v = ui.global::<PonView>();
+    ui.global::<saito_ui::Shell>().set_loading(false);
+    ui.window().set_size(slint::LogicalSize::new(1120., 720.));
+    ui.show().unwrap();
+    app.frame(Instant::now() + std::time::Duration::from_secs(1));
+    assert!(v.get_loaded() && v.get_lon());
+    assert_eq!(v.get_subtitle(), "EXELoN");
+    let press = |app: &mut crate::shell::App, id: &str, i: i32| {
+        app.with_screen(ScreenId::Pon, |screen, s| screen.activate(s, id, i))
+    };
+    press(&mut app, "pon.folder", 0);
+    for _ in 0..regular / ROWS {
+        press(&mut app, "pon.next", 0);
+    }
+    assert_eq!(regular % ROWS, 0);
+    press(&mut app, "pon.reg", 0);
+    press(&mut app, "pon.save", 0);
+    assert_eq!(app.shell.settings.lon_build[3] as usize, regular);
+    assert!(app.shell.settings.pon_build.is_empty());
+    assert_eq!(
+        super::load(&app.shell).unwrap().0.build.folder.regular(),
+        Some(regular)
+    );
+    press(&mut app, "pon.start", 0);
+    let mut now = Instant::now();
+    let mut advance = |app: &mut crate::shell::App| {
+        app.with_screen(ScreenId::Pon, |screen, s| screen.frame(s, now, true));
+        now += FRAME;
+    };
+    assert!(v.get_can_trance());
+    assert!(app.key_of(KeyCode::KeyS, true, None, false));
+    app.key_of(KeyCode::KeyS, false, None, false);
+    advance(&mut app);
+    assert!(v.get_trance() && !v.get_can_confirm());
+    assert!(v.get_rows().row_data(0).unwrap().contains("Flame"));
+    press(&mut app, "pon.row", 0);
+    advance(&mut app);
+    assert!(v.get_can_confirm() && !v.get_can_add());
+    press(&mut app, "pon.confirm", 0);
+    for _ in 0..60 {
+        advance(&mut app);
+    }
+    assert_eq!(v.get_page(), Page::Battle);
+    assert!(v.get_left().contains("Flame"));
+    for _ in 0..4000 {
+        if v.get_page() == Page::Result {
+            break;
+        }
+        advance(&mut app);
+    }
+    assert_eq!(v.get_page(), Page::Result);
+    assert!(replay::list(&crate::paths::replays(), Game::Pon).is_empty());
+    let files = replay::list(&crate::paths::replays(), Game::Lon);
+    assert_eq!(files.len(), 1);
+    let mut playback = Playback::read(&a.rules, &files[0]).unwrap();
+    playback.seek(50);
+    assert_eq!(playback.game.duel().forms()[0].element, 1);
+    playback.seek(0);
+    assert_eq!(playback.game.duel().forms()[0].element, 0);
+    app.go_now(ScreenId::Menu);
+    if let Some(pon) = app.shell.games.doja.get("exepon") {
+        let (other, _) = Resources::read(pon, &[]).unwrap();
+        assert_ne!(other.rules.fingerprint(), a.rules.fingerprint());
+        assert!(Playback::read(&other.rules, &files[0]).is_none());
+    }
+    app.shell.games.clear_doja(Game::Lon);
+    app.shell.leave_removed_pon();
+    assert_ne!(app.shell.game(), Some("exelon"));
+    assert_eq!(app.shell.settings.lon_build[3] as usize, regular);
     ui.hide().unwrap();
 }

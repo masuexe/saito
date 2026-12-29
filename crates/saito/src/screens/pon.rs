@@ -33,12 +33,28 @@ pub(super) fn preview(shell: &Shell) {
     view.set_left("".into());
     view.set_chip("".into());
     view.set_scene(
-        shell
-            .games
-            .pon
-            .as_deref()
-            .and_then(|data| resources::Resources::read(data, &shell.settings.pon_build))
+        load(shell)
             .map(|(assets, _)| assets.scene(None, 0))
             .unwrap_or_default(),
     );
+}
+
+#[cfg(pon)]
+fn saved(shell: &Shell, game: doja_compat::Game) -> &[u8] {
+    match game {
+        doja_compat::Game::Pon => &shell.settings.pon_build,
+        doja_compat::Game::Lon => &shell.settings.lon_build,
+    }
+}
+
+#[cfg(pon)]
+fn load(shell: &Shell) -> Option<(resources::Resources, bool)> {
+    let game = match shell.game()? {
+        "exepon" => doja_compat::Game::Pon,
+        "exelon" => doja_compat::Game::Lon,
+        _ => return None,
+    };
+    let data = shell.games.doja.get(game.id())?;
+    let result = resources::Resources::read(data, saved(shell, game))?;
+    (result.0.rules.game() == game).then_some(result)
 }
