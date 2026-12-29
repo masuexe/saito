@@ -1606,18 +1606,25 @@ pub(crate) fn cut_in(b: &mut Battle, r: ObjectRef) {
             if let Some(f) = saved_flip {
                 b.objects.get_mut(r).flip = f;
             }
-            if b.setup.settings.effects & crate::setup::effects::CONSUME_REFUSED_CUT_IN != 0 {
+            // Only consume chips that `rules_chip_cost` / `rules_chip_check`
+            // refused and substituted into an instant fizzle (e.g. EXE5's
+            // `invalid` 0x185). Dimming chips with their own non-cut-in
+            // actions (e.g. SearchMan's Satelity 0x07, NumberMan's NumTrap
+            // 0x08) are skipped by `BRBE 0x0801454C` / `A5TJ 0x02061822` and
+            // must remain intact in hand.
+            if b.setup.settings.effects & crate::setup::effects::CONSUME_REFUSED_CUT_IN != 0
+                && matches!(action, NaviAction::Engine(super::EngineAction::InstantChip))
+                && let Some(actions::instant::Effect::Runs(f)) = a.instant
+            {
                 let side = b.objects.get(r).alliance;
-                if let Some(actions::instant::Effect::Runs(f)) = a.instant {
-                    let o = b.objects.get(r);
-                    let spec = saito_content_api::InstantChipSpec {
-                        panel: o.panel,
-                        element: a.element,
-                        z: o.pos.z,
-                        damage: (a.damage as u32 | (a.hit_param as u32) << 16).wrapping_add(a.extra as u32 & 0xFF),
-                    };
-                    crate::behavior::call_hook(b, f, saito_content_api::HookCall::InstantChip { user: r, spec });
-                }
+                let o = b.objects.get(r);
+                let spec = saito_content_api::InstantChipSpec {
+                    panel: o.panel,
+                    element: a.element,
+                    z: o.pos.z,
+                    damage: (a.damage as u32 | (a.hit_param as u32) << 16).wrapping_add(a.extra as u32 & 0xFF),
+                };
+                crate::behavior::call_hook(b, f, saito_content_api::HookCall::InstantChip { user: r, spec });
                 b.hands[side as usize].advance();
                 if super::next_chip(b, r).is_none() {
                     ai_mut(b, r).requests &= !(request::CHIP | request::CHARGED_CHIP);

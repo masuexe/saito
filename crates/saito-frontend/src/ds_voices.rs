@@ -10,6 +10,7 @@
 //! touches simulation RNG, and produces zero digest or wire-protocol changes.
 
 use saito_audio::BattleAudio;
+use saito_battle::actor::status as ai_status;
 use saito_battle::battle::{battle_flags, fight, mode};
 use saito_battle::collision::f1;
 use saito_battle::content::{ChipClass, ChipFlags, StatRole};
@@ -464,7 +465,26 @@ impl DsVoiceObserver {
             .get(active_navi.0 as usize)
             .map(|d| keys::local(&d.key))
             .unwrap_or("");
-        let speaker_offset = navi_voice_offset(navi_key);
+        let cur_party_active = battle.party[s].active;
+        // EXE5DS ARM9 (`0x02098A60`, `0x02098ABC`, `0x02098AE0`, `0x02098B04`,
+        // `0x02002AF0`, `0x0221ED44`) all gate Navi battle voices on
+        // `NaviStats +0x58 == 0` (slot 0 / leader only). Non-leader party
+        // members never play Navi cries or deletion screams.
+        let leader_active = cur_party_active == 0;
+        let speaker_offset = if leader_active { navi_voice_offset(navi_key) } else { None };
+        let leader_navi = if leader_active || battle.party[s].count == 0 {
+            active_navi
+        } else {
+            battle.party[s].members[0].navi
+        };
+        let leader_navi_key = battle
+            .content
+            .defs
+            .navis
+            .get(leader_navi.0 as usize)
+            .map(|d| keys::local(&d.key))
+            .unwrap_or("");
+        let result_speaker_offset = navi_voice_offset(leader_navi_key);
         let player_ref = battle.player(side);
         let cur_hp = player_ref.map(|r| battle.objects.get(r).hp);
         // `actor.total_damage_taken` accumulates only direct hit damage (`final_damage`),
@@ -496,7 +516,6 @@ impl DsVoiceObserver {
                 })
             })
         });
-        let cur_party_active = battle.party[s].active;
         let cur_form = battle.stats[s].form;
         let cur_danger = battle.is_danger(side);
         let cur_used = battle.used_chips[s].map(|u| (u.chip, u.ticks));
@@ -535,9 +554,11 @@ impl DsVoiceObserver {
         //    Colonel `0x329..=0x32B`; other Team Navis / DarkSoul silent).
         if !self.started_round && battle.round.mode == mode::FIGHTING && battle.fight.state == fight::START_BANNER {
             self.started_round = true;
-            let h = voice_hash(ticks, side, 0x11);
-            if let Some(clip) = battle_start_voice(navi_key, h) {
-                emit(clip, CH_NAVI);
+            if leader_active {
+                let h = voice_hash(ticks, side, 0x11);
+                if let Some(clip) = battle_start_voice(navi_key, h) {
+                    emit(clip, CH_NAVI);
+                }
             }
         }
 
@@ -556,8 +577,19 @@ impl DsVoiceObserver {
         // 3. Party Navi Switch:
         //    - Custom-screen switch (`0x02007D64` / table `0x020CC204`): always `NC` (`0x214..=0x220`).
         //    - In-battle switch (`0x02098B90` / table `0x021309E4`): 50/50 `NC` or `PLS` (`0x221..=0x22D`).
+        //    - Knockout take-back (`0x0202C25C` / `0x0202C2D8`, paused `0x0202BFCC` / `0x0202C058`):
+        //      never calls `0x02098B90`, so no switch voice plays when a fallen partner returns to slot 0.
         if cur_party_active != self.prev_party_active {
-            if let Some((nc_id, pls_id)) = navi_switch_voices(navi_key) {
+            let is_switch_knockout = player_ref
+                .and_then(|r| battle.objects.get(r).actor)
+                .is_some_and(|a| battle.actors.get(a).status & ai_status::SWITCH_KNOCKOUT != 0);
+            let prev_member_dead = (self.prev_party_active as usize) < battle.party[s].count as usize
+                && battle.party[s].members[self.prev_party_active as usize].hp == 0;
+            let is_knockout_take_back =
+                cur_party_active == 0 && (self.prev_hp == Some(0) || prev_member_dead || is_switch_knockout);
+            if !is_knockout_take_back
+                && let Some((nc_id, pls_id)) = navi_switch_voices(navi_key)
+            {
                 let from_custom = battle.transform_seq.busy || battle.turn_transforms[s].navi_switch.is_some();
                 let clip = if from_custom {
                     nc_id
@@ -630,7 +662,8 @@ impl DsVoiceObserver {
         }
 
         // 6. Danger Microphone Shout triggered (`OV423` `T4 0x93`, `0x0221ED44` / `0x02223D10`):
-        if self.prev_danger
+        if leader_active
+            && self.prev_danger
             && !cur_danger
             && battle.mic_levels[s] >= 30
             && (battle.round.flags & battle_flags::DIMMED) != 0
@@ -700,7 +733,7 @@ impl DsVoiceObserver {
         };
         if !self.result_played
             && let Some(won) = side_won
-            && let Some(offset) = speaker_offset
+            && let Some(offset) = result_speaker_offset
         {
             self.result_played = true;
             if won {
@@ -1972,5 +2005,133 @@ mod tests {
                 assert_eq!(cries, 1, "{game}: ordinary Buster after Sword must not replay Sword cry");
             }
         }
+    }
+
+    #[test]
+    fn exe5_party_member_knockout_plays_no_deletion_or_switch_voice() {
+        use saito_battle::input::PlayerTick;
+        use saito_battle::ScreenChoice;
+
+        set_enabled(true);
+        let content = saito_match::testing::exe5_content();
+        let mut m = saito_match::pick::live(&content, "exe5", 11, None).expect("exe5 live match");
+        let colonel = saito_match::ids::navi(&content, "exe5", "colonel").expect("colonel navi");
+        let meddy = saito_match::ids::navi(&content, "exe5", "meddy").expect("meddy navi");
+        let protoman = saito_match::ids::navi(&content, "exe5", "protoman").expect("protoman navi");
+        m.sides[0].set_navi(&content, colonel).expect("set colonel leader");
+        let party_entries = [
+            saito_match::facts::Stated::Record(vec![
+                ("navi".into(), saito_match::facts::Stated::Def(saito_content_api::Registry::Navi, Some(meddy.0))),
+                ("programs".into(), saito_match::facts::Stated::List(vec![])),
+            ]),
+            saito_match::facts::Stated::Record(vec![
+                ("navi".into(), saito_match::facts::Stated::Def(saito_content_api::Registry::Navi, Some(protoman.0))),
+                ("programs".into(), saito_match::facts::Stated::List(vec![])),
+            ]),
+        ];
+        let facts: Vec<_> = party_entries.iter().map(saito_match::facts::fact_of).collect();
+        m.sides[0].facts.set(&content, "party", &facts).expect("set party");
+
+        let mut setup = m.round(&content, 0x5EED);
+        setup.local_side = 0;
+        let mut b = Battle::new(setup, content.clone());
+        let mut obs = DsVoiceObserver::new();
+        let mut fired: Vec<u16> = Vec::new();
+
+        // Advance past Turn 1 custom screen into fighting.
+        for t in 0..1200u32 {
+            let mut input = [PlayerTick::default(); 2];
+            for s in 0..2 {
+                if b.presented(s as u8).is_some_and(|p| p.screen.phase == saito_battle::custom::Phase::Choosing) && t % 2 == 0 {
+                    input[s] = PlayerTick::default().with_choice(Some(ScreenChoice::Ok));
+                }
+            }
+            b.tick(&input, Default::default());
+            obs.observe_with(&b, 0, |clip, _| fired.push(clip));
+            if b.round.mode == mode::FIGHTING && b.fight.state == fight::FIGHTING && !b.is_dimmed() {
+                break;
+            }
+        }
+        assert_eq!(b.party[0].count, 3, "expected 3-member party (Colonel + Meddy + ProtoMan)");
+        assert_eq!(b.party[0].active, 0);
+
+        let switch_to = |b: &mut Battle, obs: &mut DsVoiceObserver, member: u8| -> Vec<u16> {
+            let mut clips = Vec::new();
+            let ask = PlayerTick { switch_to: Some(member), ..Default::default() };
+            b.tick(&[ask, PlayerTick::default()], Default::default());
+            obs.observe_with(b, 0, |c, _| clips.push(c));
+            for _ in 0..80 {
+                b.tick(&[PlayerTick::default(); 2], Default::default());
+                obs.observe_with(b, 0, |c, _| clips.push(c));
+                if b.party[0].active == member && !b.is_dimmed() {
+                    break;
+                }
+            }
+            assert_eq!(b.party[0].active, member, "switch to member {member} never completed");
+            clips
+        };
+
+        // 1. Voluntary switch to Meddy (slot 1): Lan MUST call Meddy's switch voice (`0x21A` or `0x227`).
+        let meddy_sw = switch_to(&mut b, &mut obs, 1);
+        assert!(
+            meddy_sw.iter().any(|&c| c == 0x21A || c == 0x227),
+            "voluntary switch to Meddy must play Lan's Meddy switch voice, got {meddy_sw:#x?}"
+        );
+
+        // 2. Knock out Meddy (HP -> 0 -> party/knockout -> take_back to Colonel):
+        //    MUST NOT emit any deletion cry (`0x265`/`0x2C9`/`0x32D`) or Lan switch voice (`0x214..=0x22D`).
+        let mut ko_meddy = Vec::new();
+        let p0 = b.player(0).unwrap();
+        b.objects.get_mut(p0).hp = 0;
+        for _ in 0..80 {
+            b.tick(&[PlayerTick::default(); 2], Default::default());
+            obs.observe_with(&b, 0, |c, _| ko_meddy.push(c));
+            if b.party[0].active == 0 && !b.is_dimmed() {
+                break;
+            }
+        }
+        assert_eq!(b.party[0].active, 0, "Meddy knockout must return to leader Colonel");
+        assert!(
+            ko_meddy.is_empty(),
+            "S-409: Meddy knockout/take-back must play no voice (no deletion cry or switch voice), got {ko_meddy:#x?}"
+        );
+
+        // 3. Voluntary switch to ProtoMan (slot 2, a voiced Navi in a non-leader slot):
+        //    Lan calls ProtoMan's switch voice (`0x215` or `0x222`), then knocking out ProtoMan
+        //    MUST NOT emit ProtoMan's deletion cry (`0x2C9`), Colonel's deletion cry (`0x32D`),
+        //    or Lan's switch voice (`0x21B`/`0x228`).
+        let proto_sw = switch_to(&mut b, &mut obs, 2);
+        assert!(
+            proto_sw.iter().any(|&c| c == 0x215 || c == 0x222),
+            "voluntary switch to ProtoMan must play Lan's ProtoMan switch voice, got {proto_sw:#x?}"
+        );
+        let mut ko_proto = Vec::new();
+        let p0 = b.player(0).unwrap();
+        b.objects.get_mut(p0).hp = 0;
+        for _ in 0..80 {
+            b.tick(&[PlayerTick::default(); 2], Default::default());
+            obs.observe_with(&b, 0, |c, _| ko_proto.push(c));
+            if b.party[0].active == 0 && !b.is_dimmed() {
+                break;
+            }
+        }
+        assert_eq!(b.party[0].active, 0, "ProtoMan knockout must return to leader Colonel");
+        assert!(
+            ko_proto.is_empty(),
+            "S-409: non-leader ProtoMan knockout must play no deletion cry or switch voice, got {ko_proto:#x?}"
+        );
+
+        // 4. Leader Colonel (slot 0) truly deleted: Colonel's deletion cry (`0x32D`) MUST still play.
+        let mut ko_leader = Vec::new();
+        let p0 = b.player(0).unwrap();
+        b.objects.get_mut(p0).hp = 0;
+        for _ in 0..40 {
+            b.tick(&[PlayerTick::default(); 2], Default::default());
+            obs.observe_with(&b, 0, |c, _| ko_leader.push(c));
+        }
+        assert!(
+            ko_leader.contains(&0x32D),
+            "leader Colonel true deletion must still play Colonel's deletion cry 0x32D, got {ko_leader:#x?}"
+        );
     }
 }

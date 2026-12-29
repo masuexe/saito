@@ -861,6 +861,67 @@ mod tests {
         let (healed_lc, rem_lc) = run_cut_in(true);
         assert_eq!(healed_lc, 50, "Legacy Collection: heal_on_use triggers once");
         assert_eq!(rem_lc, rem_orig - 1, "Legacy Collection: refused DarkInvs is consumed from hand");
+
+        // ---- S-409: EXE5 Satelity / NumTrap non-cut-in dimming chips must NOT be consumed by dark_cut_in_fix ----
+        let searchman = crate::ids::navi(&exe5, "exe5", "searchman").unwrap();
+        let satelity = crate::ids::chip(&exe5, "exe5", "satelity").unwrap();
+        let areagrab = crate::ids::chip(&exe5, "exe5", "areagrab").unwrap();
+        let mut f_opp = [FolderChip::new(cannon, code_of(cannon)); 30];
+        f_opp[0] = FolderChip::new(areagrab, code_of(areagrab));
+        let mut m_sat = live5.clone();
+        m_sat.dark_cut_in_fix = true;
+        m_sat.sides[0].set_navi(&exe5, searchman).unwrap();
+        m_sat.sides[1].set_folder(&exe5, &SavedFolder { chips: f_opp, regular: Some(0), tags: None }.into()).unwrap();
+        let mut b = Battle::new(m_sat.round(&exe5, 0x5EED), exe5.clone());
+        let mut last = [None; 2];
+        for _ in 0..3000 {
+            if b.round.mode == mode::FIGHTING && b.fight.state == fight::FIGHTING {
+                break;
+            }
+            let input = [0, 1].map(|side| {
+                last[side] = saito_battle::scenario::custom_choice(&b, side, last[side]);
+                PlayerTick::buttons(0).with_choice(last[side])
+            });
+            b.tick(&input, Default::default());
+        }
+        // Put Satelity at the front of side 0's hand (as SearchMan's own_chip does).
+        b.hands[0].cursor = 0;
+        b.hands[0].ids[0] = Some(satelity);
+        b.hands[0].damage[0] = 80;
+        let before_rem = b.hands[0].remaining();
+        // Side 1 starts AreaGrab (dimming).
+        b.tick(&[PlayerTick::default(), PlayerTick::buttons(keys::A)], Default::default());
+        let mut pressed_during_dim = false;
+        for _ in 0..60 {
+            let p0_btn = if !pressed_during_dim && b.dimming[1].state == saito_battle::dimming::DimmingState::ShowingName {
+                pressed_during_dim = true;
+                keys::A
+            } else {
+                0
+            };
+            b.tick(&[PlayerTick::buttons(p0_btn), PlayerTick::default()], Default::default());
+        }
+        assert!(pressed_during_dim, "side 1 AreaGrab never entered ShowingName");
+        assert_eq!(b.hands[0].next_chip(), Some(satelity), "S-409: Satelity must remain at front of hand after cut-in attempt");
+        assert_eq!(b.hands[0].remaining(), before_rem, "S-409: Satelity must not be consumed without firing");
+        // Wait for AreaGrab to finish undimming, then press A and verify Satelity spawns its controller.
+        for _ in 0..120 {
+            if b.round.flags & saito_battle::battle::battle_flags::DIMMED == 0 {
+                break;
+            }
+            b.tick(&[PlayerTick::default(); 2], Default::default());
+        }
+        assert_eq!(b.round.flags & saito_battle::battle::battle_flags::DIMMED, 0, "AreaGrab should finish undimming");
+        let mut spawned_satelity = false;
+        for t in 0..40 {
+            let p0_btn = if t == 0 { keys::A } else { 0 };
+            b.tick(&[PlayerTick::buttons(p0_btn), PlayerTick::default()], Default::default());
+            if b.objects.in_order().any(|r| b.local_kind_key(r) == "searchman/satelity/controller") {
+                spawned_satelity = true;
+                break;
+            }
+        }
+        assert!(spawned_satelity, "S-409: Satelity must fire normally after opponent dimming ends");
     }
 
     #[test]
