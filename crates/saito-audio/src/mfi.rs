@@ -1,37 +1,9 @@
 //! Read-only DoJa ScratchPad music. Only the sequenced, looping BGM slots
 //! are exposed. The remaining MLDs include sampled effects and jingles.
-use std::io::Read;
+pub use doja_compat::Game;
+use doja_compat::ScratchPad;
 mod player;
 pub(crate) use player::Driver;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Game {
-    Pon,
-    Lon,
-}
-
-impl Game {
-    pub fn id(self) -> &'static str {
-        match self {
-            Self::Pon => "exepon",
-            Self::Lon => "exelon",
-        }
-    }
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Pon => "EXEPoN",
-            Self::Lon => "EXELoN",
-        }
-    }
-
-    fn layout(self) -> (usize, usize) {
-        match self {
-            Self::Pon => (511_900, 30),
-            Self::Lon => (512_000, 28),
-        }
-    }
-}
 
 pub struct SoundBank {
     songs: Vec<Option<Song>>,
@@ -47,13 +19,12 @@ impl SoundBank {
     }
 
     pub fn read(game: Game, sp: &[u8]) -> Result<Self, &'static str> {
-        let (size, count) = game.layout();
-        let header = sp
-            .len()
-            .checked_sub(size)
-            .filter(|&x| x == 0 || x == 64)
-            .ok_or("unexpected ScratchPad size")?;
-        let data = bundle(&sp[header + 420_624..]).ok_or("invalid ScratchPad audio archive")?;
+        let scratch = ScratchPad::open(sp)?;
+        if scratch.game() != game {
+            return Err("ScratchPad belongs to another game");
+        }
+        let count = game.audio_count();
+        let data = scratch.audio_bundle()?;
         let mut input = data.as_slice();
         if word(&mut input) != Some(count) {
             return Err("incorrect MLD count");
@@ -81,34 +52,6 @@ impl SoundBank {
         }
         Ok(Self { songs })
     }
-}
-
-// One deflated data.dat with a ZIP data descriptor. Bound both input and
-// expansion and check the descriptor before trusting the embedded directory.
-fn bundle(zip: &[u8]) -> Option<Vec<u8>> {
-    if zip.get(..4)? != b"PK\x03\x04"
-        || zip.get(6..10)? != [8, 0, 8, 0]
-        || zip.get(26..28)? != [8, 0]
-        || zip.get(30..38)? != b"data.dat"
-    {
-        return None;
-    }
-    let offset = 38 + u16::from_le_bytes(zip[28..30].try_into().ok()?) as usize;
-    let raw = zip.get(offset..)?;
-    let mut stream = flate2::bufread::DeflateDecoder::new(raw);
-    let mut data = Vec::new();
-    stream.by_ref().take(131_073).read_to_end(&mut data).ok()?;
-    let n = stream.total_in() as usize;
-    let desc = raw.get(n..n + 16)?;
-    if data.len() > 131_072
-        || &desc[..4] != b"PK\x07\x08"
-        || desc[4..8] != crc32fast::hash(&data).to_le_bytes()
-        || desc[8..12] != (n as u32).to_le_bytes()
-        || desc[12..] != (data.len() as u32).to_le_bytes()
-    {
-        return None;
-    }
-    Some(data)
 }
 
 fn take<'a>(input: &mut &'a [u8], n: usize) -> Option<&'a [u8]> {
@@ -281,7 +224,7 @@ mod tests {
 
     fn fixture(game: Game, body: &[u8]) -> Vec<u8> {
         use std::io::Write;
-        let (size, count) = game.layout();
+        let (size, count) = (game.payload_len(), game.audio_count());
         let mut data = (count as u32).to_be_bytes().to_vec();
         data.extend(((body.len() as u32).to_be_bytes()).repeat(count));
         data.extend(body.repeat(count));
@@ -357,7 +300,7 @@ mod tests {
     fn scratchpads() {
         for (game, var) in [(Game::Pon, "SAITO_PON_SP"), (Game::Lon, "SAITO_LON_SP")] {
             let bytes = std::fs::read(std::env::var_os(var).unwrap()).unwrap();
-            let data = &bytes[bytes.len() - game.layout().0..];
+            let data = &bytes[bytes.len() - game.payload_len()..];
             let mut padded = vec![0; 64];
             padded.extend(data);
             for sp in [data, padded.as_slice()] {

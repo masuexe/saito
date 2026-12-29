@@ -1655,6 +1655,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "doja-compat"
+version = "0.1.0"
+dependencies = [
+ "crc32fast",
+ "flate2",
+ "gif",
+]
+
+[[package]]
 name = "downcast-rs"
 version = "1.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5955,6 +5964,7 @@ version = "0.1.0"
 dependencies = [
  "cpal",
  "crc32fast",
+ "doja-compat",
  "flate2",
  "gcn",
  "m4a",

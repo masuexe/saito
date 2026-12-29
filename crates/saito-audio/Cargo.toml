@@ -6,8 +6,7 @@ license.workspace = true
 description = "Plays the battle engine's sound cues through the M4A sound driver"
 
 [dependencies]
-flate2 = "1"
-crc32fast = "1"
+doja-compat = { path = "../doja-compat" }
 m4a.workspace = true
 sdat.workspace = true
 wsc.workspace = true
@@ -25,6 +24,8 @@ default = ["playback"]
 playback = ["dep:cpal"]
 
 [dev-dependencies]
+flate2 = "1"
+crc32fast = "1"
 saito-battle = { workspace = true, features = ["test-content"] }
 # The examples extract a game's sound from its ROMs, by its recipe in the content.
 saito-content = { path = "../saito-content" }
