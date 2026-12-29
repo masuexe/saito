@@ -56,7 +56,12 @@ impl Library {
     fn unique(&self, base: &str) -> String {
         (1..)
             .map(|i| format!("{} {i:02}", base.chars().take(25).collect::<String>()))
-            .find(|candidate| self.data.folders.iter().all(|d| d.name != *candidate))
+            .find(|candidate| {
+                self.data
+                    .folders
+                    .iter()
+                    .all(|d| !d.name.eq_ignore_ascii_case(candidate))
+            })
             .unwrap()
     }
     pub fn save(&self, shell: &mut Shell, a: &Resources) {
@@ -258,4 +263,14 @@ impl Pon {
 }
 fn lib_index(pon: &Pon) -> i32 {
     pon.library.data.chosen as i32
+}
+
+#[test]
+fn generated_names_follow_the_same_case_rule_as_save() {
+    let mut library = Library::default();
+    library.data.folders.push(DojaFolder {
+        name: "alpha 01".into(),
+        build: vec![],
+    });
+    assert_eq!(library.unique("Alpha"), "Alpha 02");
 }

@@ -855,6 +855,10 @@ impl Screen for Pon {
                 if reset {
                     self.message = shell.ui().global::<PonView>().get_reset();
                 }
+            } else {
+                // The menu can request Replays before the battle data is loaded.
+                // Keep the resource error visible instead of mounting the shared list.
+                self.page = Page::Hub;
             }
         }
         self.sync(shell);
@@ -1431,6 +1435,7 @@ fn stalled_input_keeps_taps_and_resamples_holds() {
 #[test]
 #[ignore = "requires display, SAITO_PON_SP and disposable SAITO_DATA"]
 fn pon_window_workflow() {
+    use crate::shell::NavInput;
     use slint::Model;
     let dir = PathBuf::from(std::env::var_os("SAITO_DATA").unwrap());
     assert!(dir.read_dir().unwrap().next().is_none());
@@ -1438,6 +1443,17 @@ fn pon_window_workflow() {
     crate::lang::register_fonts();
     let ui = saito_ui::AppWindow::new().unwrap();
     let mut app = crate::shell::App::new(&ui, true);
+    let registry = app.shell.nav.registry();
+    ui.global::<saito_ui::Nav>()
+        .on_register(move |id, index, kind| {
+            crate::nav::Registry::register(&registry, &id, index, kind)
+        });
+    let render = || {
+        slint::Timer::single_shot(std::time::Duration::from_millis(80), || {
+            slint::quit_event_loop().unwrap()
+        });
+        slint::run_event_loop_until_quit().unwrap();
+    };
     let (path, source) = app
         .shell
         .games
@@ -1500,10 +1516,19 @@ fn pon_window_workflow() {
     press(&mut app, "pon.save", 0);
     assert_eq!(v.get_page(), Page::Folder);
     assert_eq!(v.get_note(), v.get_bad_name());
+    // Let Slint mount the name field before entering the chip catalog.
+    render();
+    app.input(NavInput::Activate("pon.name".into(), 0));
+    assert!(app.shell.nav.editing());
+    app.input(NavInput::EditDone("Draft".into()));
     press(&mut app, "pon.slot", 20);
-    edit(&mut app, "pon.filter", "no chip matches this");
+    render();
+    app.input(NavInput::Activate("pon.filter".into(), 0));
+    assert!(app.shell.nav.editing());
+    app.input(NavInput::Edited("no chip matches this".into()));
     assert_eq!(v.get_rows().row_count(), 0);
-    edit(&mut app, "pon.filter", "");
+    assert_eq!(v.get_draft(), "Draft");
+    app.input(NavInput::EditDone(String::new()));
     assert_eq!(v.get_rows().row_count(), 5);
     press(&mut app, "pon.back", 0);
     press(&mut app, "pon.back", 0);
@@ -1907,6 +1932,16 @@ fn lon_window_workflow() {
         .settings
         .doja_folders
         .insert("exelon".into(), original);
+    // The audio bank can be present even when the battle tables fail to load.
+    app.shell
+        .games
+        .doja
+        .insert("exelon".into(), Vec::new().into());
+    app.with_screen(ScreenId::Menu, |m, s| m.activate(s, "replays", 0));
+    assert!(!v.get_loaded());
+    assert_eq!(v.get_page(), Page::Hub);
+    assert_eq!(v.get_note(), v.get_invalid());
+    app.go_now(ScreenId::Menu);
     app.shell.games.clear_doja(Game::Lon);
     app.shell.leave_removed_pon();
     assert_ne!(app.shell.game(), Some("exelon"));

@@ -220,11 +220,14 @@ component ChipSelect inherits Page {
         width: root.pane;
         height: root.stack ? root.body-height - root.board - 8px : min(root.body-height, 500px);
         property <length> unit: min(50px, (self.height - alert.y - alert.height) / 8);
-        if root.list: Field {
+        // Navigation registers a field's ID when the field is created.
+        if root.mode == PonPage.folder: Field {
             x: 0; y: 0; width: parent.width; height: 36px;
-            nav: root.mode == PonPage.folder ? "pon.name" : "pon.filter";
-            text: root.mode == PonPage.folder ? PonView.draft : PonView.chip-query;
-            placeholder: root.mode == PonPage.folder ? @tr("Build name") : @tr("Search");
+            nav: "pon.name"; text: PonView.draft; placeholder: @tr("Build name");
+        }
+        if root.mode == PonPage.catalog: Field {
+            x: 0; y: 0; width: parent.width; height: 36px;
+            nav: "pon.filter"; text: PonView.chip-query; placeholder: @tr("Search");
         }
         alert := Readout {
             x: 0; y: root.list ? 36px : 0px;
