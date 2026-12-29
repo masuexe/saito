@@ -49,6 +49,7 @@ local elcpuls2: Chip = {
         id = "elcpuls2/action",
         pulse = pulse.variant { hit_mod = 0x51, status = nil, ticks = TICKS, palette = 2 },
         hold = SHORT_HOLD,
+        lc_hold = TICKS,
     },
 }
 

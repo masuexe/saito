@@ -2101,3 +2101,46 @@ fn modern_mode_syncs_and_never_leaks_presets_over_wire() {
     assert_eq!(agreed_modern[0].modern_players, [false, true]);
     assert_eq!(agreed_modern[1].modern_players, [false, true]);
 }
+
+#[test]
+fn exe6_elcpuls2_lc_syncs_over_wire_and_rejects_other_games() {
+    let exe6 = saito_match::testing::exe6_content();
+    let rules6 = Arc::new(Rulesets::of(&exe6, "exe6").unwrap());
+    let builds6 = saito_match::build::Builds::of(&exe6, "exe6").unwrap();
+    let side6 = builds6.new_build(&exe6, &builds6.groups[0].id).unwrap();
+
+    let base = Settings::new("exe6", TRIPLE_BATTLE, rules6.presets[0].clone());
+    assert!(!base.elcpuls2_lc, "EXE6 lobbies default to Original GBA ElcPuls2");
+    let base_bytes = base.to_bytes(&exe6);
+    let mut lc = base.clone();
+    lc.elcpuls2_lc = true;
+    let lc_bytes = lc.to_bytes(&exe6);
+    assert_eq!(lc_bytes.len(), base_bytes.len() + 1, "0x62 trailer");
+    assert_eq!(Settings::from_bytes(&exe6, &rules6, &lc_bytes).unwrap(), lc);
+    assert!(!Settings::from_bytes(&exe6, &rules6, &base_bytes).unwrap().elcpuls2_lc);
+
+    // Non-EXE6 rejects the 0x62 wire tag.
+    let exe5 = saito_match::testing::exe5_content();
+    let rules5 = Arc::new(Rulesets::of(&exe5, "exe5").unwrap());
+    let base5 = Settings::new("exe5", TRIPLE_BATTLE, rules5.presets[0].clone());
+    let mut bad5 = base5.to_bytes(&exe5);
+    bad5.push(0x62);
+    assert!(Settings::from_bytes(&exe5, &rules5, &bad5).is_err());
+
+    // Host toggles elcpuls2_lc in lobby; joiner sees it and agreed Match carries it.
+    let now = Instant::now();
+    let mut lobbies = [
+        Lobby::new(Role::Host, &exe6, rules6.clone(), base.clone(), side6.clone(), 1, Duration::from_secs(10)),
+        Lobby::new(Role::Join, &exe6, rules6, base, side6, 2, Duration::from_secs(10)),
+    ];
+    assert!(!lobbies[1].set_elcpuls2_lc(true), "joiner cannot toggle elcpuls2_lc");
+    assert!(lobbies[0].set_elcpuls2_lc(true));
+    run(&mut lobbies, now, 8, &mut |_, _| {});
+    assert!(lobbies[1].settings().elcpuls2_lc);
+    assert!(lobbies[0].set_ready(true) && lobbies[1].set_ready(true));
+    run(&mut lobbies, now, 20, &mut |_, _| {});
+    load(&mut lobbies, now);
+    let agreed = [0, 1].map(|i| started(&mut lobbies[i], now));
+    assert!(agreed[0].m.elcpuls2_lc);
+    assert!(agreed[1].m.elcpuls2_lc);
+}

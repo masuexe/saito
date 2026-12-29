@@ -291,3 +291,6 @@ msgstr "消費しない"
 
 msgid "Auto charge"
 msgstr "オートチャージ"
+
+msgid "ElcPuls2"
+msgstr "エレキパルス2"

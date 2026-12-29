@@ -765,3 +765,6 @@ msgstr "オートチャージ：{}"
 
 msgid "My Auto Charge: {}"
 msgstr "自分のオートチャージ：{}"
+
+msgid "ElcPuls2: {}"
+msgstr "エレキパルス2：{}"

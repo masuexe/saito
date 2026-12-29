@@ -56,6 +56,10 @@ pub mod effects {
     /// EXE2 Legacy Collection PvP rule: Prism splash damage causes mercy
     /// invincibility flashing (`hit_mod = 3`) instead of GBA non-flashing (`hit_mod = 0`).
     pub const PRISM_FLASH: u32 = 0x0000_0100;
+    /// EXE6 Legacy Collection rule: extends ElcPuls2's hold counter from 5 to 60
+    /// (`TICKS`), so the user exits the action on tick 67 instead of tick 12.
+    /// (Bit 9 `0x0200` is reserved for `saito_match::SINGLE_EFFECTS`.)
+    pub const ELCPULS2_LC: u32 = 0x0000_0010;
     /// EXE2 Balloon 999 rule: non-piercing SonicBoom waves linger when hitting
     /// AquaBall/ElecBall/HeatBall so Balloons can stack to 999 (does NOT apply to Prism).
     pub const BALLOON_999: u32 = 0x0000_1000;

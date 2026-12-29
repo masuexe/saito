@@ -115,6 +115,8 @@ pub struct Start {
     pub dummys: usize,
     /// The practice menu opens over the battle as it starts (the editor's PRACTICE, and back from the editor).
     pub menu: bool,
+    /// EXE6 Legacy Collection ElcPuls2 hold time (`false` = Original GBA 5 ticks, `true` = LC 60 ticks).
+    pub elcpuls2_lc: bool,
     /// EXE5 outdoor sunlight state (`true` = Outdoor/Sunny default, `false` = Indoor/Shade).
     pub sun_enabled: bool,
     /// EXE5DS Crisis Shout enabled (true only for 5DS rulesets; never enabled in pure GBA rulesets).
@@ -165,6 +167,7 @@ impl Start {
             builds: Vec::new(),
             dummys: 0,
             menu: false,
+            elcpuls2_lc: false,
             sun_enabled: true,
             ds_shout_enabled: false,
             ds_shout_max_only: false,
@@ -272,6 +275,8 @@ struct MenuChoices {
     abd_mode: Option<saito_match::AbdMode>,
     abd_chip_cap: Option<u8>,
     cs_prob_fix: saito_match::CsProbFix,
+    /// EXE6 Legacy Collection ElcPuls2 hold time (`false` = Original GBA, `true` = Legacy Collection).
+    elcpuls2_lc: bool,
     /// EXE5 indoor/shade mode (`false` = Outdoor/Sunny default, `true` = Indoor/Shade).
     indoor: bool,
     /// EXE5 battle rules override (`None` = inherit build's GBA/5DS ruleset, `Some(false)` = GBA, `Some(true)` = 5DS).
@@ -364,6 +369,7 @@ struct Session {
     abd_mode: saito_match::AbdMode,
     abd_chip_cap: Option<u8>,
     cs_prob_fix: saito_match::CsProbFix,
+    elcpuls2_lc: bool,
     sun_enabled: bool,
     ds_shout_enabled: bool,
     ds_shout_max_only: bool,
@@ -432,7 +438,7 @@ struct Session {
 /// does in [`values`], [`value`] and `Practice::change_option`. The dummy's Level is shown under its Action while
 /// that is Fights alone, and its build and EDIT in a session of Practice's own ([`shown_rows`]). A row of two
 /// columns ([`paired`]) is under the Columns row, its headings.
-pub(crate) const ROWS: [PracticeOption; 36] = [
+pub(crate) const ROWS: [PracticeOption; 37] = [
     PracticeOption::Dummy,
     // (Who the dummy is, then what it does: the user, "add Dummy's build to its DUMMY group".)
     PracticeOption::DummysBuild,
@@ -456,6 +462,7 @@ pub(crate) const ROWS: [PracticeOption; 36] = [
     PracticeOption::AbdMode,
     PracticeOption::AbdCap,
     PracticeOption::CsProbFix,
+    PracticeOption::Elcpuls2Lc,
     PracticeOption::Sunlight,
     PracticeOption::DsRules,
     PracticeOption::DsShoutMode,
@@ -528,7 +535,7 @@ fn values(option: PracticeOption, places: &Places, emotions: usize, abd_modes: u
         PracticeOption::Action => actions,
         PracticeOption::Level => LEVEL_COUNT,
         PracticeOption::Hp => 3,
-        PracticeOption::CustomGauge | PracticeOption::ChipDraw | PracticeOption::AllChips | PracticeOption::ChipAdvance | PracticeOption::Sunlight | PracticeOption::DsRules | PracticeOption::DsShoutMode | PracticeOption::SeaStepCry | PracticeOption::RealOpAutoCharge | PracticeOption::ModernMode | PracticeOption::InputDisplay => 2,
+        PracticeOption::CustomGauge | PracticeOption::ChipDraw | PracticeOption::AllChips | PracticeOption::ChipAdvance | PracticeOption::Elcpuls2Lc | PracticeOption::Sunlight | PracticeOption::DsRules | PracticeOption::DsShoutMode | PracticeOption::SeaStepCry | PracticeOption::RealOpAutoCharge | PracticeOption::ModernMode | PracticeOption::InputDisplay => 2,
         PracticeOption::ChipCategory => chip_categories.max(1),
         PracticeOption::TournamentIntro => 3,
         PracticeOption::RandomBattle => 4,
@@ -552,6 +559,7 @@ fn value(
     random_battle: Option<saito_match::RandomRank>,
     abd_mode: saito_match::AbdMode,
     abd_chip_cap: Option<u8>,
+    elcpuls2_lc: bool,
     sun_enabled: bool,
     ds_shout_enabled: bool,
     ds_shout_max_only: bool,
@@ -582,6 +590,7 @@ fn value(
         PracticeOption::RandomBattle => random_battle.map_or(0, |r| r.as_u8() as usize),
         PracticeOption::AbdMode => abd_mode.as_u8() as usize,
         PracticeOption::AbdCap => abd_chip_cap.map_or(0, usize::from),
+        PracticeOption::Elcpuls2Lc => elcpuls2_lc as usize,
         PracticeOption::Sunlight => (!sun_enabled) as usize,
         PracticeOption::DsRules => ds_shout_enabled as usize,
         PracticeOption::DsShoutMode => ds_shout_max_only as usize,
@@ -654,7 +663,7 @@ fn row(option: PracticeOption, session: &Session, thumbs: &thumbs::Thumbs, delay
         let text = session.catalog_deck.label_for(chips, at);
         return PracticeRow { option, value: at as i32, text: text.into(), ..Default::default() };
     }
-    let [value, dummys] = value(option, session.opponent, session.level, session.options, session.all_chips, session.chip_category, session.chip_advance, session.random_battle, session.abd_mode, session.abd_chip_cap, session.sun_enabled, session.ds_shout_enabled, session.ds_shout_max_only, session.ds_sea_step_cry, session.real_op_auto_charge, session.tournament_intro, session.inputs, session.place, session.arena_weight_filter, &session.emotions, actions_for(&session.game));
+    let [value, dummys] = value(option, session.opponent, session.level, session.options, session.all_chips, session.chip_category, session.chip_advance, session.random_battle, session.abd_mode, session.abd_chip_cap, session.elcpuls2_lc, session.sun_enabled, session.ds_shout_enabled, session.ds_shout_max_only, session.ds_sea_step_cry, session.real_op_auto_charge, session.tournament_intro, session.inputs, session.place, session.arena_weight_filter, &session.emotions, actions_for(&session.game));
     let part = match option {
         PracticeOption::Arena => Some(ARENA),
         PracticeOption::Background => Some(BACKGROUND),
@@ -683,7 +692,7 @@ fn row(option: PracticeOption, session: &Session, thumbs: &thumbs::Thumbs, delay
 /// (`beside`, the user: "practice menu in the matchmaking waiting screen should be the same as the usual
 /// practice menu") for EDIT alone, whose editor would leave the screen that holds the invite (Play leaves its link
 /// as it is hidden).
-fn shown_rows(in_fight: InFight, beside: bool, builds: bool, all_chips_supported: bool, all_chips_enabled: bool, all_chips_multi_category: bool, weight_class_supported: bool, random_supported: bool, abd_supported: bool, cs_prob_supported: bool, sun_supported: bool, ds_supported: bool, ds_shout_enabled: bool, ds_voices_available: bool, real_op_auto_charge_supported: bool, modern_supported: bool, modern_enabled: bool) -> Vec<PracticeOption> {
+fn shown_rows(in_fight: InFight, beside: bool, builds: bool, all_chips_supported: bool, all_chips_enabled: bool, all_chips_multi_category: bool, weight_class_supported: bool, random_supported: bool, abd_supported: bool, cs_prob_supported: bool, elcpuls2_lc_supported: bool, sun_supported: bool, ds_supported: bool, ds_shout_enabled: bool, ds_voices_available: bool, real_op_auto_charge_supported: bool, modern_supported: bool, modern_enabled: bool) -> Vec<PracticeOption> {
     ROWS.into_iter()
         .filter(|o| match o {
             PracticeOption::Level => in_fight == InFight::Ai,
@@ -696,6 +705,7 @@ fn shown_rows(in_fight: InFight, beside: bool, builds: bool, all_chips_supported
             PracticeOption::RandomBattle => random_supported,
             PracticeOption::AbdMode | PracticeOption::AbdCap => abd_supported,
             PracticeOption::CsProbFix => cs_prob_supported,
+            PracticeOption::Elcpuls2Lc => elcpuls2_lc_supported,
             PracticeOption::Sunlight => sun_supported,
             PracticeOption::DsRules => ds_supported,
             PracticeOption::DsShoutMode => ds_supported && ds_shout_enabled,
@@ -734,6 +744,7 @@ fn lay_out_rows(shell: &Shell, session: &mut Session) {
         saito_match::random_battle::supported(&session.game),
         saito_match::abd_mode::supported(&session.game),
         saito_match::cs_prob_fix::supported(&session.game),
+        caps.elcpuls2_lc_toggle,
         caps.ds_sun_toggle,
         caps.ds_shout_toggle,
         caps.ds_shout_toggle && session.ds_shout_enabled,
@@ -952,6 +963,7 @@ pub fn start(shell: &mut Shell, mut start: Start) -> Result<(), UserError> {
     };
     m.cs_prob_fix = cs_prob_fix;
     let caps = saito_match::capabilities::for_game(&start.game);
+    let elcpuls2_lc = caps.elcpuls2_lc_toggle && start.elcpuls2_lc;
     let sun_enabled = if caps.ds_sun_toggle { start.sun_enabled } else { true };
     let ds_shout_enabled = caps.ds_shout_toggle && start.ds_shout_enabled;
     let ds_shout_max_only = ds_shout_enabled && start.ds_shout_max_only;
@@ -959,6 +971,7 @@ pub fn start(shell: &mut Shell, mut start: Start) -> Result<(), UserError> {
     let ds_sea_step_cry = ds_voices_available && start.ds_sea_step_cry;
     let real_op_auto_charge = caps.real_op_auto_charge_toggle && start.real_op_auto_charge;
     let tournament_intro = start.tournament_intro;
+    m.elcpuls2_lc = elcpuls2_lc;
     m.sun_enabled = sun_enabled;
     m.ds_shout_enabled = ds_shout_enabled;
     m.ds_shout_max_only = ds_shout_max_only;
@@ -1047,6 +1060,7 @@ pub fn start(shell: &mut Shell, mut start: Start) -> Result<(), UserError> {
         abd_mode,
         abd_chip_cap,
         cs_prob_fix,
+        elcpuls2_lc,
         sun_enabled,
         ds_shout_enabled,
         ds_shout_max_only,
@@ -1091,6 +1105,7 @@ pub fn start(shell: &mut Shell, mut start: Start) -> Result<(), UserError> {
             saito_match::random_battle::supported(&start.game),
             saito_match::abd_mode::supported(&start.game),
             saito_match::cs_prob_fix::supported(&start.game),
+            caps.elcpuls2_lc_toggle,
             caps.ds_sun_toggle,
             caps.ds_shout_toggle,
             ds_shout_enabled,
@@ -1288,6 +1303,21 @@ pub fn set_real_op_auto_charge(shell: &mut Shell, on: bool) {
     shell.practice.session = Some(session);
 }
 
+/// Sync an active waiting-room practice session's EXE6 ElcPuls2 setting when the host
+/// toggles it while waiting.
+pub fn set_elcpuls2_lc(shell: &mut Shell, lc: bool) {
+    let Some(mut session) = shell.practice.session.take() else { return };
+    if session.from.is_some()
+        && saito_match::capabilities::for_game(&session.game).elcpuls2_lc_toggle
+        && session.elcpuls2_lc != lc
+    {
+        session.elcpuls2_lc = lc;
+        restart_set(shell, &mut session);
+        tell_rows(shell, &session, &[PracticeOption::Elcpuls2Lc]);
+    }
+    shell.practice.session = Some(session);
+}
+
 /// The place the practice session on is fought on (its lists' places, 0 Random).
 #[cfg_attr(not(feature = "tour"), allow(dead_code))] // (The screenshot pass asks.)
 pub(crate) fn session_place(shell: &Shell) -> Option<[usize; 2]> {
@@ -1347,6 +1377,7 @@ fn restart_set(shell: &mut Shell, session: &mut Session) {
     session.m.abd_mode = session.abd_mode;
     session.m.abd_chip_cap = session.abd_chip_cap;
     session.m.cs_prob_fix = session.cs_prob_fix;
+    session.m.elcpuls2_lc = session.elcpuls2_lc;
     session.m.sun_enabled = session.sun_enabled;
     session.m.ds_shout_enabled = session.ds_shout_enabled;
     session.m.ds_shout_max_only = session.ds_shout_enabled && session.ds_shout_max_only;
@@ -2068,6 +2099,7 @@ impl Practice {
             saito_battle::setup::PaLimit::Default
         };
         let ds_shout_enabled = caps.ds_shout_toggle && shell.practice.visit.menu.ds_rules.unwrap_or(allow_ds);
+        let elcpuls2_lc = caps.elcpuls2_lc_toggle && shell.practice.visit.menu.elcpuls2_lc;
         let sun_enabled = !shell.practice.visit.menu.indoor;
         let ds_shout_max_only = ds_shout_enabled && shell.practice.visit.menu.ds_shout_max_only;
         let ds_sea_step_cry = shell.practice.visit.menu.ds_sea_step_cry;
@@ -2082,6 +2114,7 @@ impl Practice {
             builds: picks,
             dummys,
             menu: true,
+            elcpuls2_lc,
             sun_enabled,
             ds_shout_enabled,
             ds_shout_max_only,
@@ -2376,7 +2409,7 @@ impl Practice {
                         let current = if option == PracticeOption::ModernMode {
                             session.modern_preset.is_some() as usize
                         } else {
-                            value(option, session.opponent, session.level, session.options, session.all_chips, session.chip_category, session.chip_advance, session.random_battle, session.abd_mode, session.abd_chip_cap, session.sun_enabled, session.ds_shout_enabled, session.ds_shout_max_only, session.ds_sea_step_cry, session.real_op_auto_charge, session.tournament_intro, session.inputs, session.place, session.arena_weight_filter, &session.emotions, actions_for(&session.game))[side]
+                            value(option, session.opponent, session.level, session.options, session.all_chips, session.chip_category, session.chip_advance, session.random_battle, session.abd_mode, session.abd_chip_cap, session.elcpuls2_lc, session.sun_enabled, session.ds_shout_enabled, session.ds_shout_max_only, session.ds_sea_step_cry, session.real_op_auto_charge, session.tournament_intro, session.inputs, session.place, session.arena_weight_filter, &session.emotions, actions_for(&session.game))[side]
                         };
                         (current as i32 + by).rem_euclid(count(option, &session) as i32) as usize
                     }
@@ -2523,6 +2556,14 @@ impl Practice {
                     session.abd_chip_cap = cap;
                     if keep {
                         shell.practice.visit.menu.abd_chip_cap = cap;
+                    }
+                    restart_set(shell, &mut session);
+                }
+                PracticeOption::Elcpuls2Lc => {
+                    let lc = next == 1;
+                    session.elcpuls2_lc = lc;
+                    if keep {
+                        shell.practice.visit.menu.elcpuls2_lc = lc;
                     }
                     restart_set(shell, &mut session);
                 }
@@ -2951,7 +2992,7 @@ mod tests {
         let (opponent, options, places, mut seen) = (Opponent::default(), Options::default(), Places::of(&content, "exe6"), 0);
         let emotions = emotions_of(&content, &Names { content: &content, strings: None });
         let value = |option, opponent, level, options, random_battle, abd_mode, abd_chip_cap, sun_enabled, ds_shout_enabled, ds_shout_max_only, ds_sea_step_cry, inputs, place| {
-            value(option, opponent, level, options, false, 0, CatalogAdvance::Sequential, random_battle, abd_mode, abd_chip_cap, sun_enabled, ds_shout_enabled, ds_shout_max_only, ds_sea_step_cry, false, saito_battle::setup::TournamentIntroMode::Off, inputs, place, 0, &emotions, &ACTIONS)
+            value(option, opponent, level, options, false, 0, CatalogAdvance::Sequential, random_battle, abd_mode, abd_chip_cap, false, sun_enabled, ds_shout_enabled, ds_shout_max_only, ds_sea_step_cry, false, saito_battle::setup::TournamentIntroMode::Off, inputs, place, 0, &emotions, &ACTIONS)
         };
         let values = |option, places: &Places| values(option, places, emotions.len(), 3, ACTIONS.len(), 6);
         for option in ROWS {
@@ -2963,11 +3004,11 @@ mod tests {
             }
             // (A session another screen starts has the battle's options at their normal values and the places
             // Random: the first.)
-            if matches!(option, PracticeOption::WeightClass | PracticeOption::Arena | PracticeOption::Background | PracticeOption::Hp | PracticeOption::Emotion | PracticeOption::CustomGauge | PracticeOption::ChipDraw | PracticeOption::AllChips | PracticeOption::ChipCategory | PracticeOption::ChipAdvance | PracticeOption::RandomBattle | PracticeOption::AbdMode | PracticeOption::AbdCap | PracticeOption::Sunlight | PracticeOption::DsRules | PracticeOption::DsShoutMode | PracticeOption::SeaStepCry | PracticeOption::RealOpAutoCharge | PracticeOption::TournamentIntro) {
+            if matches!(option, PracticeOption::WeightClass | PracticeOption::Arena | PracticeOption::Background | PracticeOption::Hp | PracticeOption::Emotion | PracticeOption::CustomGauge | PracticeOption::ChipDraw | PracticeOption::AllChips | PracticeOption::ChipCategory | PracticeOption::ChipAdvance | PracticeOption::RandomBattle | PracticeOption::AbdMode | PracticeOption::AbdCap | PracticeOption::Elcpuls2Lc | PracticeOption::Sunlight | PracticeOption::DsRules | PracticeOption::DsShoutMode | PracticeOption::SeaStepCry | PracticeOption::RealOpAutoCharge | PracticeOption::TournamentIntro) {
                 assert_eq!(value(option, opponent, NORMAL, options, None, saito_match::AbdMode::Original, None, true, false, false, false, false, [0; 2]), [0, 0], "{option:?}");
             }
         }
-        assert_eq!(seen, 30, "Dummy's build, Action, Level, Weight class, Arena, Background, Music, HP and Emotion each side's, Custom gauge, Chip draw, All chips, Chip category, Start chip, Chip queue, Random Battle, Dark Soul AI, ABD Chip Cap, Sunlight, Battle rules, Shout Volume, Sea step cry, Auto charge, Tournament Intro, Modern mode, Modern preset, Input display, Input delay");
+        assert_eq!(seen, 31, "Dummy's build, Action, Level, Weight class, Arena, Background, Music, HP and Emotion each side's, Custom gauge, Chip draw, All chips, Chip category, Start chip, Chip queue, Random Battle, Dark Soul AI, ABD Chip Cap, ElcPuls2, Sunlight, Battle rules, Shout Volume, Sea step cry, Auto charge, Tournament Intro, Modern mode, Modern preset, Input display, Input delay");
         assert_eq!(values(PracticeOption::AllChips, &places), 2);
         assert_eq!(values(PracticeOption::ChipCategory, &places), 6);
         assert_eq!(values(PracticeOption::ChipStart, &places), 1);
@@ -2997,11 +3038,13 @@ mod tests {
         assert_eq!(value(PracticeOption::DsRules, opponent, NORMAL, options, None, saito_match::AbdMode::Original, None, true, true, false, false, false, [0; 2]), [1, 0]);
         assert_eq!(value(PracticeOption::DsShoutMode, opponent, NORMAL, options, None, saito_match::AbdMode::Original, None, true, true, true, false, false, [0; 2]), [1, 0]);
         assert_eq!(value(PracticeOption::SeaStepCry, opponent, NORMAL, options, None, saito_match::AbdMode::Original, None, true, false, false, true, false, [0; 2]), [1, 0]);
+        assert_eq!(values(PracticeOption::Elcpuls2Lc, &places), 2);
+        assert_eq!(super::value(PracticeOption::Elcpuls2Lc, opponent, NORMAL, options, false, 0, CatalogAdvance::Sequential, None, saito_match::AbdMode::Original, None, true, true, false, false, false, false, saito_battle::setup::TournamentIntroMode::Off, false, [0; 2], 0, &emotions, &ACTIONS), [1, 0]);
         assert_eq!(values(PracticeOption::RealOpAutoCharge, &places), 2);
-        assert_eq!(super::value(PracticeOption::RealOpAutoCharge, opponent, NORMAL, options, false, 0, CatalogAdvance::Sequential, None, saito_match::AbdMode::Original, None, true, false, false, false, true, saito_battle::setup::TournamentIntroMode::Off, false, [0; 2], 0, &emotions, &ACTIONS), [1, 0]);
+        assert_eq!(super::value(PracticeOption::RealOpAutoCharge, opponent, NORMAL, options, false, 0, CatalogAdvance::Sequential, None, saito_match::AbdMode::Original, None, false, true, false, false, false, true, saito_battle::setup::TournamentIntroMode::Off, false, [0; 2], 0, &emotions, &ACTIONS), [1, 0]);
         assert_eq!(values(PracticeOption::TournamentIntro, &places), 3);
-        assert_eq!(super::value(PracticeOption::TournamentIntro, opponent, NORMAL, options, false, 0, CatalogAdvance::Sequential, None, saito_match::AbdMode::Original, None, true, false, false, false, false, saito_battle::setup::TournamentIntroMode::Auto, false, [0; 2], 0, &emotions, &ACTIONS), [1, 0]);
-        assert_eq!(super::value(PracticeOption::TournamentIntro, opponent, NORMAL, options, false, 0, CatalogAdvance::Sequential, None, saito_match::AbdMode::Original, None, true, false, false, false, false, saito_battle::setup::TournamentIntroMode::On, false, [0; 2], 0, &emotions, &ACTIONS), [2, 0]);
+        assert_eq!(super::value(PracticeOption::TournamentIntro, opponent, NORMAL, options, false, 0, CatalogAdvance::Sequential, None, saito_match::AbdMode::Original, None, false, true, false, false, false, false, saito_battle::setup::TournamentIntroMode::Auto, false, [0; 2], 0, &emotions, &ACTIONS), [1, 0]);
+        assert_eq!(super::value(PracticeOption::TournamentIntro, opponent, NORMAL, options, false, 0, CatalogAdvance::Sequential, None, saito_match::AbdMode::Original, None, false, true, false, false, false, false, saito_battle::setup::TournamentIntroMode::On, false, [0; 2], 0, &emotions, &ACTIONS), [2, 0]);
         assert_eq!(value(PracticeOption::InputDisplay, opponent, NORMAL, options, None, saito_match::AbdMode::Original, None, true, false, false, false, true, [0; 2]), [1, 0]);
         assert_eq!(value(PracticeOption::Background, opponent, NORMAL, options, None, saito_match::AbdMode::Original, None, true, false, false, false, false, [3, 2]), [2, 0]);
         // (The arenas and the backgrounds after Random.)
@@ -3049,44 +3092,46 @@ mod tests {
     fn the_dummys_action_brings_its_own_row() {
         // (How many rows it shows, and the one under the Action.)
         let under = |in_fight| {
-            let rows = shown_rows(in_fight, false, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true);
+            let rows = shown_rows(in_fight, false, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true);
             let at = rows.iter().position(|o| *o == PracticeOption::Action).unwrap();
             (rows.len(), rows.get(at + 1).copied())
         };
         let (none, one) = (ROWS.len() - 1, ROWS.len());
         assert_eq!(under(InFight::StandsStill), (none, Some(PracticeOption::Options)));
-        assert_eq!(shown_rows(InFight::StandsStill, false, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true)[..4], [PracticeOption::Dummy, PracticeOption::DummysBuild, PracticeOption::EditDummy, PracticeOption::Action]);
-        assert!(!shown_rows(InFight::StandsStill, false, true, true, false, true, false, false, false, false, false, false, false, false, false, false, false).contains(&PracticeOption::ChipStart), "All chips Off hides Start chip");
-        assert!(shown_rows(InFight::StandsStill, false, true, true, true, true, false, false, false, false, false, false, false, false, false, false, false).contains(&PracticeOption::ChipStart), "All chips On shows Start chip");
-        assert!(!shown_rows(InFight::StandsStill, false, true, true, false, true, false, false, false, false, false, false, false, false, false, false, false).contains(&PracticeOption::WeightClass), "non-EXE3 hides Weight class");
-        assert!(shown_rows(InFight::StandsStill, false, true, true, false, true, true, false, false, false, false, false, false, false, false, false, false).contains(&PracticeOption::WeightClass), "EXE3 shows Weight class");
-        assert!(!shown_rows(InFight::StandsStill, false, true, true, false, true, false, false, false, false, false, false, false, false, false, false, false).contains(&PracticeOption::RandomBattle), "non-EXE6 hides Random Battle");
-        assert!(shown_rows(InFight::StandsStill, false, true, true, false, true, false, true, false, true, false, false, false, false, false, false, false).contains(&PracticeOption::RandomBattle), "EXE6 shows Random Battle");
-        assert!(!shown_rows(InFight::StandsStill, false, true, true, false, true, false, true, false, true, false, false, false, false, false, false, false).contains(&PracticeOption::AbdMode), "EXE6 hides Dark Soul AI");
-        assert!(shown_rows(InFight::StandsStill, false, true, true, false, true, false, false, true, true, true, true, false, false, false, false, false).contains(&PracticeOption::AbdMode), "EXE4/EXE5 show Dark Soul AI");
-        assert!(!shown_rows(InFight::StandsStill, false, true, true, false, true, false, false, true, false, false, false, false, false, false, false, false).contains(&PracticeOption::CsProbFix), "EXE4 hides CS Prob Fix");
-        assert!(shown_rows(InFight::StandsStill, false, true, true, false, true, false, false, true, true, true, true, false, false, false, false, false).contains(&PracticeOption::CsProbFix), "EXE5/EXE6 show CS Prob Fix");
-        assert!(!shown_rows(InFight::StandsStill, false, true, true, false, true, false, true, false, true, false, false, false, false, false, false, false).contains(&PracticeOption::Sunlight), "non-EXE5 hides Sunlight");
-        assert!(shown_rows(InFight::StandsStill, false, true, true, false, true, false, false, true, true, true, true, false, false, false, false, false).contains(&PracticeOption::Sunlight), "EXE5 shows Sunlight");
-        assert!(!shown_rows(InFight::StandsStill, false, true, true, false, true, false, true, false, true, false, false, false, false, false, false, false).contains(&PracticeOption::DsRules), "non-EXE5 hides Battle rules");
-        assert!(shown_rows(InFight::StandsStill, false, true, true, false, true, false, false, true, true, true, true, false, false, false, false, false).contains(&PracticeOption::DsRules), "EXE5 shows Battle rules");
-        assert!(!shown_rows(InFight::StandsStill, false, true, true, false, true, false, false, true, true, true, true, false, false, false, false, false).contains(&PracticeOption::DsShoutMode), "pure GBA EXE5 hides Shout Volume");
-        assert!(shown_rows(InFight::StandsStill, false, true, true, false, true, false, false, true, true, true, true, true, false, false, false, false).contains(&PracticeOption::DsShoutMode), "EXE5DS shows Shout Volume");
-        assert!(!shown_rows(InFight::StandsStill, false, true, true, false, true, false, false, true, true, true, true, true, false, false, false, false).contains(&PracticeOption::SeaStepCry), "without DS voice bank hides Sea step cry");
-        assert!(shown_rows(InFight::StandsStill, false, true, true, false, true, false, false, true, true, true, true, false, true, false, false, false).contains(&PracticeOption::SeaStepCry), "EXE5 with DS voice bank shows Sea step cry");
-        assert!(!shown_rows(InFight::StandsStill, false, true, true, false, true, false, false, false, false, false, false, false, false, false, false, false).contains(&PracticeOption::RealOpAutoCharge), "non-EXE4.5 hides Auto charge");
-        assert!(shown_rows(InFight::StandsStill, false, true, true, false, true, false, false, false, false, false, false, false, false, true, false, false).contains(&PracticeOption::RealOpAutoCharge), "EXE4.5 shows Auto charge");
-        assert!(!shown_rows(InFight::StandsStill, false, true, true, false, true, false, false, false, false, false, false, false, false, false, false, true).contains(&PracticeOption::ModernMode), "EXE1 hides Modern mode");
-        assert!(shown_rows(InFight::StandsStill, false, true, true, false, true, false, false, false, false, false, false, false, false, false, true, false).contains(&PracticeOption::ModernMode));
-        assert!(!shown_rows(InFight::StandsStill, false, true, true, false, true, false, false, false, false, false, false, false, false, false, true, false).contains(&PracticeOption::ModernPreset), "Classic hides Modern preset");
-        assert!(shown_rows(InFight::StandsStill, false, true, true, false, true, false, false, false, false, false, false, false, false, false, true, true).contains(&PracticeOption::ModernPreset), "Modern shows preset row");
+        assert_eq!(shown_rows(InFight::StandsStill, false, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true)[..4], [PracticeOption::Dummy, PracticeOption::DummysBuild, PracticeOption::EditDummy, PracticeOption::Action]);
+        assert!(!shown_rows(InFight::StandsStill, false, true, true, false, true, false, false, false, false, false, false, false, false, false, false, false, false).contains(&PracticeOption::ChipStart), "All chips Off hides Start chip");
+        assert!(shown_rows(InFight::StandsStill, false, true, true, true, true, false, false, false, false, false, false, false, false, false, false, false, false).contains(&PracticeOption::ChipStart), "All chips On shows Start chip");
+        assert!(!shown_rows(InFight::StandsStill, false, true, true, false, true, false, false, false, false, false, false, false, false, false, false, false, false).contains(&PracticeOption::WeightClass), "non-EXE3 hides Weight class");
+        assert!(shown_rows(InFight::StandsStill, false, true, true, false, true, true, false, false, false, false, false, false, false, false, false, false, false).contains(&PracticeOption::WeightClass), "EXE3 shows Weight class");
+        assert!(!shown_rows(InFight::StandsStill, false, true, true, false, true, false, false, false, false, false, false, false, false, false, false, false, false).contains(&PracticeOption::RandomBattle), "non-EXE6 hides Random Battle");
+        assert!(shown_rows(InFight::StandsStill, false, true, true, false, true, false, true, false, true, true, false, false, false, false, false, false, false).contains(&PracticeOption::RandomBattle), "EXE6 shows Random Battle");
+        assert!(!shown_rows(InFight::StandsStill, false, true, true, false, true, false, false, true, true, false, true, true, false, false, false, false, false).contains(&PracticeOption::Elcpuls2Lc), "non-EXE6 hides ElcPuls2");
+        assert!(shown_rows(InFight::StandsStill, false, true, true, false, true, false, true, false, true, true, false, false, false, false, false, false, false).contains(&PracticeOption::Elcpuls2Lc), "EXE6 shows ElcPuls2");
+        assert!(!shown_rows(InFight::StandsStill, false, true, true, false, true, false, true, false, true, true, false, false, false, false, false, false, false).contains(&PracticeOption::AbdMode), "EXE6 hides Dark Soul AI");
+        assert!(shown_rows(InFight::StandsStill, false, true, true, false, true, false, false, true, true, false, true, true, false, false, false, false, false).contains(&PracticeOption::AbdMode), "EXE4/EXE5 show Dark Soul AI");
+        assert!(!shown_rows(InFight::StandsStill, false, true, true, false, true, false, false, true, false, false, false, false, false, false, false, false, false).contains(&PracticeOption::CsProbFix), "EXE4 hides CS Prob Fix");
+        assert!(shown_rows(InFight::StandsStill, false, true, true, false, true, false, false, true, true, false, true, true, false, false, false, false, false).contains(&PracticeOption::CsProbFix), "EXE5/EXE6 show CS Prob Fix");
+        assert!(!shown_rows(InFight::StandsStill, false, true, true, false, true, false, true, false, true, true, false, false, false, false, false, false, false).contains(&PracticeOption::Sunlight), "non-EXE5 hides Sunlight");
+        assert!(shown_rows(InFight::StandsStill, false, true, true, false, true, false, false, true, true, false, true, true, false, false, false, false, false).contains(&PracticeOption::Sunlight), "EXE5 shows Sunlight");
+        assert!(!shown_rows(InFight::StandsStill, false, true, true, false, true, false, true, false, true, true, false, false, false, false, false, false, false).contains(&PracticeOption::DsRules), "non-EXE5 hides Battle rules");
+        assert!(shown_rows(InFight::StandsStill, false, true, true, false, true, false, false, true, true, false, true, true, false, false, false, false, false).contains(&PracticeOption::DsRules), "EXE5 shows Battle rules");
+        assert!(!shown_rows(InFight::StandsStill, false, true, true, false, true, false, false, true, true, false, true, true, false, false, false, false, false).contains(&PracticeOption::DsShoutMode), "pure GBA EXE5 hides Shout Volume");
+        assert!(shown_rows(InFight::StandsStill, false, true, true, false, true, false, false, true, true, false, true, true, true, false, false, false, false).contains(&PracticeOption::DsShoutMode), "EXE5DS shows Shout Volume");
+        assert!(!shown_rows(InFight::StandsStill, false, true, true, false, true, false, false, true, true, false, true, true, true, false, false, false, false).contains(&PracticeOption::SeaStepCry), "without DS voice bank hides Sea step cry");
+        assert!(shown_rows(InFight::StandsStill, false, true, true, false, true, false, false, true, true, false, true, true, false, true, false, false, false).contains(&PracticeOption::SeaStepCry), "EXE5 with DS voice bank shows Sea step cry");
+        assert!(!shown_rows(InFight::StandsStill, false, true, true, false, true, false, false, false, false, false, false, false, false, false, false, false, false).contains(&PracticeOption::RealOpAutoCharge), "non-EXE4.5 hides Auto charge");
+        assert!(shown_rows(InFight::StandsStill, false, true, true, false, true, false, false, false, false, false, false, false, false, false, true, false, false).contains(&PracticeOption::RealOpAutoCharge), "EXE4.5 shows Auto charge");
+        assert!(!shown_rows(InFight::StandsStill, false, true, true, false, true, false, false, false, false, false, false, false, false, false, false, false, true).contains(&PracticeOption::ModernMode), "EXE1 hides Modern mode");
+        assert!(shown_rows(InFight::StandsStill, false, true, true, false, true, false, false, false, false, false, false, false, false, false, false, true, false).contains(&PracticeOption::ModernMode));
+        assert!(!shown_rows(InFight::StandsStill, false, true, true, false, true, false, false, false, false, false, false, false, false, false, false, true, false).contains(&PracticeOption::ModernPreset), "Classic hides Modern preset");
+        assert!(shown_rows(InFight::StandsStill, false, true, true, false, true, false, false, false, false, false, false, false, false, false, false, true, true).contains(&PracticeOption::ModernPreset), "Modern shows preset row");
         // Beside a waiting invite the usual menu, including Music, but for EDIT (which would leave the waiting room).
-        let beside = shown_rows(InFight::StandsStill, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true);
-        let usual: Vec<PracticeOption> = shown_rows(InFight::StandsStill, false, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true).into_iter().filter(|o| !matches!(o, PracticeOption::EditDummy)).collect();
+        let beside = shown_rows(InFight::StandsStill, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true);
+        let usual: Vec<PracticeOption> = shown_rows(InFight::StandsStill, false, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true).into_iter().filter(|o| !matches!(o, PracticeOption::EditDummy)).collect();
         assert_eq!(beside, usual, "beside a waiting invite");
         assert!(beside.contains(&PracticeOption::Music));
         assert!(beside.contains(&PracticeOption::DummysBuild));
-        assert_eq!(shown_rows(InFight::StandsStill, false, false, true, true, true, true, true, true, true, true, true, true, true, true, true, true).len(), none - 2, "no builds offered: no Dummy's build, no EDIT");
+        assert_eq!(shown_rows(InFight::StandsStill, false, false, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true).len(), none - 2, "no builds offered: no Dummy's build, no EDIT");
         assert_eq!(under(InFight::MovesAround), (none, Some(PracticeOption::Options)));
         assert_eq!(under(InFight::AttacksAtRandom), (none, Some(PracticeOption::Options)));
         assert_eq!(under(InFight::Ai), (one, Some(PracticeOption::Level)));
@@ -3289,7 +3334,7 @@ mod tests {
         visit.leave();
         assert!(visit.arrive(), "from elsewhere, a visit starts");
         assert_eq!(visit.build("exe6", 0), None, "Play's remembered build");
-        let menu = MenuChoices { action: Some(InFight::Ai), level: Some(2), hp_mode: [HpMode::Refills, HpMode::Normal], emotions: [None, Some("angry".into())], full_gauge: true, folder_order: true, all_chips: true, chip_category: 1, chip_start: 12, chip_advance: CatalogAdvance::Keep, random_battle: Some(saito_match::RandomRank::Rank2), abd_mode: Some(saito_match::AbdMode::LegacyCollection), abd_chip_cap: Some(5), cs_prob_fix: saito_match::CsProbFix::NONE, indoor: true, ds_rules: Some(true), ds_shout_max_only: true, ds_sea_step_cry: true, real_op_auto_charge: true, tournament_intro: saito_battle::setup::TournamentIntroMode::Auto, arena_weight_filter: 2, inputs: true };
+        let menu = MenuChoices { action: Some(InFight::Ai), level: Some(2), hp_mode: [HpMode::Refills, HpMode::Normal], emotions: [None, Some("angry".into())], full_gauge: true, folder_order: true, all_chips: true, chip_category: 1, chip_start: 12, chip_advance: CatalogAdvance::Keep, random_battle: Some(saito_match::RandomRank::Rank2), abd_mode: Some(saito_match::AbdMode::LegacyCollection), abd_chip_cap: Some(5), cs_prob_fix: saito_match::CsProbFix::NONE, elcpuls2_lc: true, indoor: true, ds_rules: Some(true), ds_shout_max_only: true, ds_sea_step_cry: true, real_op_auto_charge: true, tournament_intro: saito_battle::setup::TournamentIntroMode::Auto, arena_weight_filter: 2, inputs: true };
         visit.set_place("exe6", [3, 5]);
         visit.music = theme.clone();
         visit.menu = menu.clone();

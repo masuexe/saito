@@ -148,6 +148,7 @@ fn netplay_setup_sides_with_auto_charge(
         cs_prob_fix: settings.cs_prob_fix,
         all_guard_disabled: settings.all_guard_disabled,
         dark_cut_in_fix: settings.dark_cut_in_fix,
+        elcpuls2_lc: settings.elcpuls2_lc,
         cut_in_enabled: settings.cut_in_enabled,
         prism_flash: settings.prism_flash,
         balloon_999: settings.balloon_999,

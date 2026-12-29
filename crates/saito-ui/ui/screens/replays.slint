@@ -349,6 +349,9 @@ export global ReplaysView {
     pure public function dark-cut-in-word(fix: bool) -> string {
         return fix ? @tr("Dark Cut-In: LC") : @tr("Dark Cut-In: Original");
     }
+    pure public function elcpuls2-word(lc: bool) -> string {
+        return lc ? @tr("ElcPuls2: LC") : @tr("ElcPuls2: Original");
+    }
     pure public function cut-in-word(enabled: bool) -> string {
         return enabled ? @tr("Cut-In: On") : @tr("Cut-In: Off");
     }

@@ -376,6 +376,9 @@ fn room_settings(shell: &Shell, view: &ReplaysView, game: &str, ready: &Ready, i
     if caps.dark_cut_in_fix {
         parts.push(view.invoke_dark_cut_in_word(m.dark_cut_in_fix).into());
     }
+    if caps.elcpuls2_lc_toggle && m.elcpuls2_lc {
+        parts.push(view.invoke_elcpuls2_word(m.elcpuls2_lc).into());
+    }
     if caps.cut_in_toggle {
         parts.push(view.invoke_cut_in_word(m.cut_in_enabled).into());
     }

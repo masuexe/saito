@@ -29,6 +29,8 @@ local ANIM_RAISE = 0x0A
 -- The coil the navi holds (the original's attachment row 0x2B).
 local COIL = attachment.look { sprite = elec_coil_sprite, palette = 0, attach_point = 0x0E }
 local LOWER_TICKS = 6
+-- Matches `saito_battle::setup::effects::ELCPULS2_LC`.
+local ELCPULS2_LC_BIT = 0x0000_0010
 
 -- The coil's animation steps (out, firing, away). Without a coil (its pool
 -- was full) there is nothing to step.
@@ -64,7 +66,11 @@ function action.action(spec: ElecPulseSpec): Action
                 return
             end
             step_coil(me, 1)
-            me.attack_count = spec.hold
+            local hold = spec.hold
+            if spec.lc_hold and bit32.btest(battle.effects(), ELCPULS2_LC_BIT) then
+                hold = spec.lc_hold
+            end
+            me.attack_count = hold
             me.step_init = 4
             local damage = me.attack_damage + me.hit_param * 0x10000 + me.extra
             pulse.spawn(me, me.panel_x + me.facing, me.panel_y, me.attack_element, v, damage)

@@ -138,6 +138,7 @@ const REMEMBERED_SUN_ENABLED: &str = "play.sun-enabled";
 const REMEMBERED_DS_SHOUT_MAX_ONLY: &str = "play.ds-shout-max-only";
 const REMEMBERED_PRISM_FLASH: &str = "play.prism-flash";
 const REMEMBERED_BALLOON_999: &str = "play.balloon-999";
+const REMEMBERED_ELCPULS2_LC: &str = "play.elcpuls2-lc";
 const REMEMBERED_REAL_OP_AUTO_CHARGE: &str = "play.real-op-auto-charge";
 const REMEMBERED_DIMMING_COUNTER: &str = "play.dimming-counter";
 const REMEMBERED_STAGE_WEIGHT_CLASS: &str = "play.stage-weight-class";
@@ -332,6 +333,8 @@ struct Live {
     all_guard_disabled: bool,
     /// EXE5 Legacy Collection Light MegaMan dimming dark chip cut-in fix.
     dark_cut_in_fix: bool,
+    /// EXE6 Legacy Collection ElcPuls2 hold time rule (`false` = Original GBA, `true` = Legacy Collection).
+    elcpuls2_lc: bool,
     /// EXE1/EXE2 screen-dimming Cut-In rule (`false` = Original, `true` = Cut-In).
     cut_in_enabled: bool,
     /// EXE2 Prism splash mercy-flashing rule (`false` = Original GBA, `true` = Legacy Collection).
@@ -957,6 +960,7 @@ impl Play {
         let rows = if full { vec![view.get_stop_practice().to_string()] } else { Vec::new() };
         let mut start = practice::Start::beside(&game, practice::Build { name, side, stored }, ScreenId::Play, WAIT_ROWS, rows);
         let caps = saito_match::capabilities::for_game(&game);
+        start.elcpuls2_lc = caps.elcpuls2_lc_toggle && self.waiting.as_ref().is_some_and(|s| s.elcpuls2_lc);
         start.sun_enabled = self.waiting.as_ref().map_or(true, |s| s.sun_enabled);
         start.ds_shout_enabled = caps.ds_shout_toggle && self.waiting.as_ref().is_some_and(|s| s.ruleset.allow_ds);
         start.ds_shout_max_only = start.ds_shout_enabled && self.waiting.as_ref().is_some_and(|s| s.ds_shout_max_only);
@@ -1035,6 +1039,9 @@ impl Play {
         if caps.dark_cut_in_fix {
             settings.dark_cut_in_fix = true;
         }
+        if caps.elcpuls2_lc_toggle {
+            settings.elcpuls2_lc = remembered(REMEMBERED_ELCPULS2_LC).and_then(|r| r.parse().ok()).unwrap_or(false);
+        }
         if caps.cut_in_toggle {
             settings.cut_in_enabled = remembered(remembered_cut_in(game)).and_then(|r| r.parse().ok()).unwrap_or(false);
         }
@@ -1110,6 +1117,9 @@ impl Play {
         }
         if caps.balloon_999_toggle {
             remembered.insert(REMEMBERED_BALLOON_999.into(), settings.balloon_999.to_string());
+        }
+        if caps.elcpuls2_lc_toggle {
+            remembered.insert(REMEMBERED_ELCPULS2_LC.into(), settings.elcpuls2_lc.to_string());
         }
         if caps.real_op_auto_charge_toggle {
             remembered.insert(REMEMBERED_REAL_OP_AUTO_CHARGE.into(), settings.real_op_auto_charge.to_string());
@@ -1536,12 +1546,22 @@ impl Play {
                 s.all_guard_disabled = !s.all_guard_disabled;
             } else if caps.dark_cut_in_fix {
                 s.dark_cut_in_fix = !s.dark_cut_in_fix;
+            } else if caps.elcpuls2_lc_toggle {
+                s.elcpuls2_lc = !s.elcpuls2_lc;
             } else if caps.cut_in_toggle {
                 s.cut_in_enabled = !s.cut_in_enabled;
             } else if caps.dimming_counter_toggle {
                 s.dimming_counter = s.dimming_counter.next();
             }
         });
+        if let Some(lc) = self
+            .waiting
+            .as_ref()
+            .filter(|s| saito_match::capabilities::for_game(&s.game).elcpuls2_lc_toggle)
+            .map(|s| s.elcpuls2_lc)
+        {
+            practice::set_elcpuls2_lc(shell, lc);
+        }
     }
 
     fn toggle_prism_flash(&mut self, shell: &mut Shell) {
@@ -2318,6 +2338,7 @@ impl Play {
             cs_prob_fix: settings.cs_prob_fix,
             all_guard_disabled: settings.all_guard_disabled,
             dark_cut_in_fix: settings.dark_cut_in_fix,
+            elcpuls2_lc: settings.elcpuls2_lc,
             cut_in_enabled: settings.cut_in_enabled,
             prism_flash: settings.prism_flash,
             balloon_999: settings.balloon_999,
@@ -2452,6 +2473,8 @@ impl Play {
         view.set_all_guard_disabled(live.all_guard_disabled);
         view.set_dark_cut_in_supported(caps.dark_cut_in_fix);
         view.set_dark_cut_in_fix(live.dark_cut_in_fix);
+        view.set_elcpuls2_lc_supported(caps.elcpuls2_lc_toggle);
+        view.set_elcpuls2_lc(live.elcpuls2_lc);
         view.set_cut_in_supported(caps.cut_in_toggle);
         view.set_cut_in_enabled(live.cut_in_enabled);
         view.set_prism_flash_supported(caps.prism_flash_toggle);

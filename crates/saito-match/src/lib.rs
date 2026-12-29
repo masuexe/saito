@@ -266,6 +266,8 @@ pub struct Match {
     pub all_guard_disabled: bool,
     /// EXE5 Legacy Collection rule: consume a refused dimming dark chip cut-in after one trigger (`false` = Original GBA).
     pub dark_cut_in_fix: bool,
+    /// EXE6 Legacy Collection rule: extend ElcPuls2 hold time from 5 to 60 ticks (`false` = Original GBA).
+    pub elcpuls2_lc: bool,
     /// EXE1/EXE2 screen-dimming Cut-In rule (`false` = Original without Cut-In, `true` = Cut-In enabled).
     pub cut_in_enabled: bool,
     /// EXE2 Prism splash mercy-flashing rule (`false` = Original GBA no flash, `true` = Legacy Collection PvP flashing).
@@ -482,6 +484,7 @@ impl Match {
             cs_prob_fix: CsProbFix::NONE,
             all_guard_disabled: false,
             dark_cut_in_fix: false,
+            elcpuls2_lc: false,
             cut_in_enabled: false,
             prism_flash: false,
             balloon_999: false,
@@ -594,6 +597,9 @@ impl Match {
             effects |= saito_battle::setup::effects::CONSUME_REFUSED_CUT_IN;
         }
         let caps = capabilities::for_game(&self.game);
+        if caps.elcpuls2_lc_toggle && self.elcpuls2_lc {
+            effects |= saito_battle::setup::effects::ELCPULS2_LC;
+        }
         if caps.cut_in_toggle && !self.cut_in_enabled {
             effects |= saito_battle::setup::effects::NO_CUT_IN;
         }

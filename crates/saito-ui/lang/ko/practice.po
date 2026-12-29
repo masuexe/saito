@@ -288,3 +288,6 @@ msgstr "무한 재사용"
 
 msgid "Auto charge"
 msgstr "자동 차지"
+
+msgid "ElcPuls2"
+msgstr "일렉 펄스 2"

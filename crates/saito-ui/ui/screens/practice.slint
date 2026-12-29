@@ -70,6 +70,8 @@ export enum PracticeOption {
     abd-cap,
     // EXE5 / EXE6 per-effect ChargeShot Addition probability fix.
     cs-prob-fix,
+    // EXE6 ElcPuls2 hold time rule (Original GBA 5 ticks / Legacy Collection 60 ticks).
+    elcpuls2-lc,
     // EXE5 outdoor sunlight state (Outdoor / Indoor).
     sunlight,
     // EXE5 battle rules version (GBA / 5DS: Danger+Shout, Wood StatusGuard, Team Navi dark-chip block).
@@ -235,6 +237,9 @@ export global PracticeView {
         if option == PracticeOption.cs-prob-fix {
             return @tr("CS Prob Fix");
         }
+        if option == PracticeOption.elcpuls2-lc {
+            return @tr("ElcPuls2");
+        }
         if option == PracticeOption.sunlight {
             return @tr("Sunlight");
         }
@@ -323,6 +328,9 @@ export global PracticeView {
         }
         if option == PracticeOption.cs-prob-fix {
             return value == 1 ? @tr("All Fixed") : @tr("Original");
+        }
+        if option == PracticeOption.elcpuls2-lc {
+            return value == 1 ? @tr("Legacy Collection") : @tr("Original");
         }
         if option == PracticeOption.sunlight {
             return value == 0 ? @tr("Outdoor") : @tr("Indoor");

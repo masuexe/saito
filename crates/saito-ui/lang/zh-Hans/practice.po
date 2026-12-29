@@ -292,3 +292,6 @@ msgstr "无限复用"
 
 msgid "Auto charge"
 msgstr "自动连蓄"
+
+msgid "ElcPuls2"
+msgstr "电力脉冲2"

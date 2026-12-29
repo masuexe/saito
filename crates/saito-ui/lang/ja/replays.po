@@ -497,3 +497,9 @@ msgstr "オートチャージ：P1"
 
 msgid "Auto Charge: P2"
 msgstr "オートチャージ：P2"
+
+msgid "ElcPuls2: LC"
+msgstr "エレキパルス2：アドコレ"
+
+msgid "ElcPuls2: Original"
+msgstr "エレキパルス2：原作"

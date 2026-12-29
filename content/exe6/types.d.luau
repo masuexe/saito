@@ -240,12 +240,13 @@ export type ElecPulse = {
     bug_arg: number?,
 }
 
--- ElcPuls (chips/elcpuls, action 0x42): the pulse, and the ticks the navi
--- holds it out.
+-- ElcPuls (chips/elcpuls, action 0x42): the pulse, the ticks the navi holds
+-- it out in GBA, and optionally the ticks held under Legacy Collection rules.
 export type ElecPulseSpec = {
     id: string?,
     pulse: ElecPulse,
     hold: number,
+    lc_hold: number?,
 }
 
 -- An aura head (chips/aurahed/head): its palette and speed (16.16 a

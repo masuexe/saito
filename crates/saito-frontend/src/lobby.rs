@@ -487,6 +487,8 @@ pub struct Settings {
     pub all_guard_disabled: bool,
     /// EXE5 Legacy Collection rule: consume a refused dimming dark chip cut-in after one trigger.
     pub dark_cut_in_fix: bool,
+    /// EXE6 Legacy Collection rule: extend ElcPuls2 hold time from 5 to 60 ticks (`false` = Original GBA).
+    pub elcpuls2_lc: bool,
     /// EXE1/EXE2 screen-dimming Cut-In rule (`false` = Original without Cut-In, `true` = Cut-In enabled).
     pub cut_in_enabled: bool,
     /// EXE2 Prism splash mercy-flashing rule (`false` = Original GBA no flash, `true` = Legacy Collection PvP flashing).
@@ -531,6 +533,7 @@ impl Settings {
             cs_prob_fix: saito_match::CsProbFix::NONE,
             all_guard_disabled: false,
             dark_cut_in_fix: false,
+            elcpuls2_lc: false,
             cut_in_enabled: false,
             prism_flash: false,
             balloon_999: false,
@@ -572,6 +575,7 @@ impl Settings {
             cs_prob_fix: m.cs_prob_fix,
             all_guard_disabled: m.all_guard_disabled,
             dark_cut_in_fix: m.dark_cut_in_fix,
+            elcpuls2_lc: m.elcpuls2_lc,
             cut_in_enabled: m.cut_in_enabled,
             prism_flash: m.prism_flash,
             balloon_999: m.balloon_999,
@@ -1242,6 +1246,14 @@ impl Lobby {
             return false;
         }
         self.propose(Settings { dark_cut_in_fix, ..self.mine.clone() })
+    }
+
+    /// Change whether EXE6 ElcPuls2 uses Legacy Collection 60-tick hold time (`false` = Original GBA 5 ticks), the host alone.
+    pub fn set_elcpuls2_lc(&mut self, elcpuls2_lc: bool) -> bool {
+        if !saito_match::capabilities::for_game(&self.mine.game).elcpuls2_lc_toggle {
+            return false;
+        }
+        self.propose(Settings { elcpuls2_lc, ..self.mine.clone() })
     }
 
     /// Change whether EXE1/EXE2 screen-dimming Cut-In is enabled (`false` = Original, `true` = Cut-In), the host alone.

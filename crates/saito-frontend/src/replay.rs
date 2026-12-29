@@ -1054,6 +1054,7 @@ pub(crate) mod tests {
             cs_prob_fix: saito_match::CsProbFix::from_bits(0x0108),
             all_guard_disabled: false,
             dark_cut_in_fix: false,
+            elcpuls2_lc: false,
             cut_in_enabled: false,
             prism_flash: false,
             balloon_999: false,

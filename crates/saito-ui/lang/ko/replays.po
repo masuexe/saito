@@ -485,3 +485,9 @@ msgstr "자동 차지: P1"
 
 msgid "Auto Charge: P2"
 msgstr "자동 차지: P2"
+
+msgid "ElcPuls2: LC"
+msgstr "일렉 펄스 2: 어드컬"
+
+msgid "ElcPuls2: Original"
+msgstr "일렉 펄스 2: 원작"

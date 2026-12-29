@@ -44,6 +44,8 @@ pub struct GameCapabilities {
     pub all_guard_toggle: bool,
     /// Supports the Legacy Collection refused dimming dark-chip cut-in fix (EXE5).
     pub dark_cut_in_fix: bool,
+    /// Supports the EXE6 Legacy Collection ElcPuls2 hold time toggle (`false` = Original GBA 5 ticks, `true` = Legacy Collection 60 ticks).
+    pub elcpuls2_lc_toggle: bool,
     /// Supports the 2-way screen-dimming Cut-In toggle (`false` = Original no cut-in, `true` = Cut-In enabled, EXE1/EXE2).
     pub cut_in_toggle: bool,
     /// Untagged lobby settings and replays allow cut-ins for this game.
@@ -108,6 +110,7 @@ const EXE1: GameCapabilities = GameCapabilities {
     patch_card_mb_limit: false,
     all_guard_toggle: false,
     dark_cut_in_fix: false,
+    elcpuls2_lc_toggle: false,
     cut_in_toggle: true,
     legacy_cut_in: true,
     prism_flash_toggle: false,
@@ -154,6 +157,7 @@ const EXE2: GameCapabilities = GameCapabilities {
     patch_card_mb_limit: false,
     all_guard_toggle: false,
     dark_cut_in_fix: false,
+    elcpuls2_lc_toggle: false,
     cut_in_toggle: true,
     legacy_cut_in: false,
     prism_flash_toggle: true,
@@ -190,6 +194,7 @@ const EXE3: GameCapabilities = GameCapabilities {
     patch_card_mb_limit: false,
     all_guard_toggle: false,
     dark_cut_in_fix: false,
+    elcpuls2_lc_toggle: false,
     cut_in_toggle: false,
     legacy_cut_in: false,
     prism_flash_toggle: false,
@@ -226,6 +231,7 @@ const EXE4: GameCapabilities = GameCapabilities {
     patch_card_mb_limit: false,
     all_guard_toggle: true,
     dark_cut_in_fix: false,
+    elcpuls2_lc_toggle: false,
     cut_in_toggle: false,
     legacy_cut_in: false,
     prism_flash_toggle: false,
@@ -273,6 +279,7 @@ const EXE5: GameCapabilities = GameCapabilities {
     patch_card_mb_limit: true,
     all_guard_toggle: false,
     dark_cut_in_fix: true,
+    elcpuls2_lc_toggle: false,
     cut_in_toggle: false,
     legacy_cut_in: false,
     prism_flash_toggle: false,
@@ -309,6 +316,7 @@ const EXE6: GameCapabilities = GameCapabilities {
     patch_card_mb_limit: true,
     all_guard_toggle: false,
     dark_cut_in_fix: false,
+    elcpuls2_lc_toggle: true,
     cut_in_toggle: false,
     legacy_cut_in: false,
     prism_flash_toggle: false,
@@ -345,6 +353,7 @@ const UNKNOWN: GameCapabilities = GameCapabilities {
     patch_card_mb_limit: false,
     all_guard_toggle: false,
     dark_cut_in_fix: false,
+    elcpuls2_lc_toggle: false,
     cut_in_toggle: false,
     legacy_cut_in: false,
     prism_flash_toggle: false,
@@ -523,6 +532,7 @@ mod tests {
         assert!(e5.patch_card_mb_limit);
         assert!(!e5.all_guard_toggle);
         assert!(e5.dark_cut_in_fix);
+        assert!(!e5.elcpuls2_lc_toggle);
         assert!(!e5.cut_in_toggle);
         assert!(!e5.dimming_counter_toggle);
         assert!(e5.ruleset_sub_modes);
@@ -535,6 +545,7 @@ mod tests {
         assert!(e6.patch_card_mb_limit);
         assert!(!e6.all_guard_toggle);
         assert!(!e6.dark_cut_in_fix);
+        assert!(e6.elcpuls2_lc_toggle);
         assert!(!e6.cut_in_toggle);
         assert!(!e6.dimming_counter_toggle);
         assert!(!e6.ruleset_sub_modes);

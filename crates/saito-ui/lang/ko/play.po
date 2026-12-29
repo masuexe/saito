@@ -765,3 +765,6 @@ msgstr "자동 차지: {}"
 
 msgid "My Auto Charge: {}"
 msgstr "내 자동 차지: {}"
+
+msgid "ElcPuls2: {}"
+msgstr "일렉 펄스 2: {}"

@@ -206,6 +206,10 @@ pub fn match_bytes(content: &Content, m: &Match) -> Result<Vec<u8>, String> {
         out.push(1);
     }
     let caps = crate::capabilities::for_game(&m.game);
+    if m.elcpuls2_lc && caps.elcpuls2_lc_toggle {
+        out.push(b'E');
+        out.push(1);
+    }
     if caps.cut_in_toggle && m.cut_in_enabled != caps.legacy_cut_in {
         out.push(b'U');
         out.push(u8::from(m.cut_in_enabled));
@@ -294,6 +298,7 @@ pub fn read_match(content: &Content, bytes: &[u8]) -> Result<Match, String> {
     let mut cs_prob_fix = crate::CsProbFix::NONE;
     let mut all_guard_disabled = false;
     let mut dark_cut_in_fix = false;
+    let mut elcpuls2_lc = false;
     // Untagged EXE1 recordings predate the toggle and always allowed cut-ins.
     let mut cut_in_enabled = crate::capabilities::for_game(content.game()).legacy_cut_in;
     let mut prism_flash = false;
@@ -313,6 +318,7 @@ pub fn read_match(content: &Content, bytes: &[u8]) -> Result<Match, String> {
     let mut seen_cs_prob_fix = false;
     let mut seen_all_guard = false;
     let mut seen_dark_cut_in = false;
+    let mut seen_elcpuls2_lc = false;
     let mut seen_cut_in = false;
     let mut seen_prism_flash = false;
     let mut seen_balloon_999 = false;
@@ -375,6 +381,14 @@ pub fn read_match(content: &Content, bytes: &[u8]) -> Result<Match, String> {
                 }
                 dark_cut_in_fix = bytes[at + 1] != 0;
                 seen_dark_cut_in = true;
+                at += 2;
+            }
+            b'E' if !seen_elcpuls2_lc => {
+                if !crate::capabilities::for_game(content.game()).elcpuls2_lc_toggle {
+                    return Err(format!("elcpuls2 option is not supported for {}", content.game()));
+                }
+                elcpuls2_lc = bytes[at + 1] != 0;
+                seen_elcpuls2_lc = true;
                 at += 2;
             }
             b'U' if !seen_cut_in => {
@@ -473,7 +487,7 @@ pub fn read_match(content: &Content, bytes: &[u8]) -> Result<Match, String> {
         }
     }
     finished(bytes, at)?;
-    Ok(Match { game: content.game().to_string(), seed: Some(seed), rounds, sides, backgrounds: crate::BackgroundPick::Game, custom_screen_time, random_battle, abd_mode, abd_chip_cap, cs_prob_fix, all_guard_disabled, dark_cut_in_fix, cut_in_enabled, prism_flash, balloon_999, real_op_auto_charge, dimming_counter, stage_weight_class, foldrbak_once, pa_limit, sun_enabled, ds_shout_enabled, ds_shout_max_only, tournament_intro })
+    Ok(Match { game: content.game().to_string(), seed: Some(seed), rounds, sides, backgrounds: crate::BackgroundPick::Game, custom_screen_time, random_battle, abd_mode, abd_chip_cap, cs_prob_fix, all_guard_disabled, dark_cut_in_fix, elcpuls2_lc, cut_in_enabled, prism_flash, balloon_999, real_op_auto_charge, dimming_counter, stage_weight_class, foldrbak_once, pa_limit, sun_enabled, ds_shout_enabled, ds_shout_max_only, tournament_intro })
 }
 
 
@@ -1064,6 +1078,88 @@ mod tests {
         let mut bad = match_bytes(&exe6, &live6).unwrap();
         bad.extend_from_slice(&[b'L', 1]);
         assert!(read_match(&exe6, &bad).is_err(), "EXE6 must reject EXE4.5 auto charge tag");
+    }
+
+    #[test]
+    fn exe6_elcpuls2_lc_roundtrips_and_changes_only_elcpuls2_hold_timing() {
+        use saito_battle::battle::{fight, mode};
+        use saito_battle::custom::{FolderChip, SavedFolder};
+        use saito_battle::input::{keys, PlayerTick};
+        use saito_battle::setup::effects::ELCPULS2_LC;
+        use saito_battle::Battle;
+
+        let exe6 = crate::testing::exe6_content();
+        let live6 = crate::pick::live(&exe6, "exe6", 17, None).unwrap();
+        assert!(!live6.elcpuls2_lc, "EXE6 ElcPuls2 defaults to Original GBA");
+
+        let base = match_bytes(&exe6, &live6).unwrap();
+        assert_eq!(read_match(&exe6, &base).unwrap().round(&exe6, 17).settings.effects & ELCPULS2_LC, 0);
+
+        let mut lc_match = live6.clone();
+        lc_match.elcpuls2_lc = true;
+        let lc_bytes = match_bytes(&exe6, &lc_match).unwrap();
+        assert_eq!(lc_bytes.len(), base.len() + 2, "LC ElcPuls2 appends b'E' + 1 trailer");
+        let back = read_match(&exe6, &lc_bytes).unwrap();
+        assert!(back.elcpuls2_lc);
+        assert_ne!(back.round(&exe6, 17).settings.effects & ELCPULS2_LC, 0);
+
+        // Non-EXE6 games reject the `b'E'` trailer tag.
+        let exe5 = exe5_content();
+        let live5 = crate::pick::live(&exe5, "exe5", 5, None).unwrap();
+        let mut bad5 = match_bytes(&exe5, &live5).unwrap();
+        bad5.extend_from_slice(&[b'E', 1]);
+        assert!(read_match(&exe5, &bad5).is_err(), "EXE5 must reject EXE6 ElcPuls2 tag");
+
+        // Verify exact action exit tick (raise = tick 0, exit_attack returns anim to idle):
+        // ElcPuls1: 62 in both; ElcPuls2: 12 (GBA) vs 67 (LC); ElcPuls3: 62 in both.
+        let exit_tick = |chip_name: &str, elcpuls2_lc: bool| -> usize {
+            let chip = crate::ids::chip(&exe6, "exe6", chip_name).unwrap();
+            let code = exe6.defs.chip(chip).record.codes[0];
+            let f = [FolderChip::new(chip, code); 30];
+            let mut m = live6.clone();
+            m.elcpuls2_lc = elcpuls2_lc;
+            m.sides[0].set_folder(&exe6, &SavedFolder { chips: f, regular: Some(0), tags: None }.into()).unwrap();
+            let mut b = Battle::new(m.round(&exe6, 0x5EED), exe6.clone());
+            let mut last = [None; 2];
+            for _ in 0..3000 {
+                if b.round.mode == mode::FIGHTING && b.fight.state == fight::FIGHTING {
+                    break;
+                }
+                let input = [0, 1].map(|side| {
+                    last[side] = saito_battle::scenario::custom_choice(&b, side, last[side]);
+                    PlayerTick::buttons(0).with_choice(last[side])
+                });
+                b.tick(&input, Default::default());
+            }
+            let p0 = b.player(0).unwrap();
+            let idle = b.objects.get(p0).anim;
+            assert!(b.hands[0].remaining() >= 1, "{chip_name} must be selected into hand");
+            // Press A to trigger the chip; locate the raise tick (anim 0x0A) as tick 0.
+            b.tick(&[PlayerTick::buttons(keys::A), PlayerTick::default()], Default::default());
+            let mut entered = b.objects.get(p0).anim == 0x0A;
+            for _ in 0..10 {
+                if entered {
+                    break;
+                }
+                b.tick(&[PlayerTick::default(), PlayerTick::default()], Default::default());
+                entered = b.objects.get(p0).anim == 0x0A;
+            }
+            assert!(entered, "{chip_name} must enter raise anim 0x0A");
+            for tick in 1..=120 {
+                b.tick(&[PlayerTick::default(), PlayerTick::default()], Default::default());
+                if b.objects.get(p0).anim == idle {
+                    return tick;
+                }
+            }
+            panic!("{chip_name} (lc={elcpuls2_lc}) never exited attack");
+        };
+
+        assert_eq!(exit_tick("elcpuls1", false), 62);
+        assert_eq!(exit_tick("elcpuls1", true), 62);
+        assert_eq!(exit_tick("elcpuls2", false), 12);
+        assert_eq!(exit_tick("elcpuls2", true), 67);
+        assert_eq!(exit_tick("elcpuls3", false), 62);
+        assert_eq!(exit_tick("elcpuls3", true), 62);
     }
 
     /// Where fact `name` of a side starts in its compact form: the bytes of
