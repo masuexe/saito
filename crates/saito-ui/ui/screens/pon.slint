@@ -1,13 +1,42 @@
 // The local ScratchPad supplies only the field and actors. All surrounding
 // controls and the HUD use Saito's theme, focus and input bindings.
-import { Theme } from "../theme.slint";
-import { Page, Shell } from "../shell.slint";
-import { Button, ButtonKind, Field } from "../widgets.slint";
+import { Theme, I18n } from "../theme.slint";
+import { Nav, NavKind, Focusable } from "../nav.slint";
+import { Shell, Page, PadButton, Hint, Picture } from "../shell.slint";
+import { Cut, Heading, Label, Note, Value, Mono, Pill, Button, ButtonKind, Field, Stepper, MenuItem, OptionRow, RowBack, RowTouch, ListView, PanelBack, Rule, ArrowDown, ScrollPage, Tab, TabBar } from "../widgets.slint";
+import { BuildPage, BuildListHeader, BuildActions, PlayPrimary } from "play-common.slint";
+import { PlayView, RoomBrowser, WaitCard } from "play.slint";
+import { MenuOverlay } from "battle.slint";
+import { Arrive } from "../motion.slint";
 
-export enum PonPage { hub, folder, catalog, replays, room, custom, battle, result, playback }
+export enum PonPage { hub, folder, catalog, replays, room, custom, battle, result, playback, setup }
 
 export global PonView {
     in property <PonPage> page;
+    in property <[string]> build-names;
+    in property <[string]> build-info;
+    in property <int> chosen;
+    in property <int> total;
+    in property <bool> search-open;
+    in property <string> query;
+    in property <string> build-name;
+    in property <string> draft;
+    in property <string> chip-query;
+    in property <string> build-stats;
+    in property <[string]> deck;
+    in property <int> regular;
+    in property <int> slot;
+    in property <bool> battle-menu;
+    in property <bool> guest;
+    in property <bool> dummy;
+    in property <string> opponent;
+    in property <string> speed;
+    in property <string> music;
+    in property <bool> practice;
+    out property <string> bad-name: @tr("Choose a unique build name");
+    out property <string> delete-label: @tr("Delete");
+    out property <string> delete-prompt: @tr("Delete this build?");
+    out property <string> cancel: @tr("Cancel");
     in property <image> scene;
     in property <string> subtitle;
     in property <string> note;
@@ -111,85 +140,109 @@ export component PonStage inherits Rectangle {
             background: PonView.gauge >= 1 ? #ffcd41 : #61eaff;
         }
     }
+    if PonView.page == PonPage.battle && PonView.left != "": Note {
+        x: 12px; y: root.height - 36px; height: 32px; width: root.width - 24px;
+        text: PonView.stamp == "" ? PonView.note : PonView.stamp;
+        horizontal-alignment: right;
+    }
     if PonView.chip != "": Readout {
         x: 12px;
         y: root.height - self.height;
-        width: root.width - 24px;
+        width: root.width * 0.52;
         height: min(40px, root.height * 0.16);
         text: PonView.chip;
         color: white;
     }
 }
 
-export component PonScreen inherits Page {
+component DeckSummary inherits Rectangle {
+    in property <length> tools;
+    x: 0; width: 100%;
+    Readout {
+        x: 16px; width: max(0px, parent.width - root.tools - 40px);
+        y: 12px; height: 28px; text: PonView.build-name;
+    }
+    Note {
+        x: 16px; width: parent.width - 32px;
+        y: 44px; height: 20px; text: PonView.build-stats;
+    }
+}
+
+component FolderGrid inherits Rectangle {
+    in property <bool> interactive;
+    for chip[i] in PonView.deck: Rectangle {
+        x: floor(i / 15) * (root.width + 8px) / 2;
+        y: mod(i, 15) * root.height / 15;
+        width: (root.width - 8px) / 2;
+        height: root.height / 15 - 1px;
+        background: i == PonView.slot && root.interactive ? Theme.line : mod(i, 2) == 0 ? #7ddaff0d : transparent;
+        Text {
+            x: 6px; width: parent.width - 8px;
+            text: (i == PonView.regular ? "★ " : (i < 9 ? "0" : "") + (i + 1) + "  ") + chip;
+            font-family: Theme.body;
+            font-size: min(15px, max(11px, parent.height * 0.56));
+            color: i == PonView.regular ? #ffcc68 : Theme.text;
+            overflow: elide;
+            vertical-alignment: center;
+        }
+        if root.interactive: RowTouch { nav: "pon.slot"; nav-index: i; }
+    }
+}
+
+component ChipSelect inherits Page {
     private property <PonPage> mode: PonView.page;
     private property <bool> stack: self.body-width < 610px && self.body-height > self.body-width;
-    private property <bool> list: self.mode == PonPage.folder || self.mode == PonPage.catalog || self.mode == PonPage.replays;
+    private property <bool> list: self.mode == PonPage.folder || self.mode == PonPage.catalog;
     private property <bool> custom: self.mode == PonPage.custom;
     private property <length> pane: self.stack ? self.body-width : min(self.body-width * 0.43, 460px);
-    private property <length> board: self.stack ? min(self.body-height * 0.39, self.body-width * 0.72) : min(self.body-height - 48px, (self.body-width - self.pane - 20px) * 0.85);
+    private property <length> board: self.stack && self.list ? 38px : self.stack ? min(self.body-height * 0.39, self.body-width * 0.72) : min(self.body-height - 48px, (self.body-width - self.pane - 20px) * 0.85);
     title: PonView.subtitle;
     game: root.width >= 600px;
     status: PonView.stamp;
     back: @tr("Back");
-    stage := PonStage {
+    Rectangle {
         x: 0px;
         y: root.stack ? 0px : (root.body-height - self.height) / 2;
         width: root.stack ? root.body-width : root.body-width - root.pane - 20px;
-        height: root.board;
-    }
-    TouchArea {
-        x: stage.x; y: stage.y; width: stage.width; height: stage.height;
-        init => { PonView.over-stage = self.has-hover; }
-        changed has-hover => { PonView.over-stage = self.has-hover; }
+        height: root.custom || root.stack ? root.board : root.body-height;
+        if root.custom: PonStage { }
+        if root.list: PanelBack {
+            if !root.stack: FolderGrid {
+                x: 12px; y: 12px; width: parent.width - 24px; height: parent.height - 24px;
+                interactive: root.mode == PonPage.folder;
+            }
+            if root.stack: Readout { x: 12px; width: parent.width - 24px; text: PonView.build-stats; }
+        }
     }
     Rectangle {
         x: root.body-width - root.pane;
         y: root.stack ? root.board + 8px : (root.body-height - self.height) / 2;
         width: root.pane;
         height: root.stack ? root.body-height - root.board - 8px : min(root.body-height, 500px);
-        property <length> unit: min(50px, (self.height - alert.height) / 8);
+        property <length> unit: min(50px, (self.height - alert.y - alert.height) / 8);
+        if root.list: Field {
+            x: 0; y: 0; width: parent.width; height: 36px;
+            nav: root.mode == PonPage.folder ? "pon.name" : "pon.filter";
+            text: root.mode == PonPage.folder ? PonView.draft : PonView.chip-query;
+            placeholder: root.mode == PonPage.folder ? @tr("Build name") : @tr("Search");
+        }
         alert := Readout {
-            x: 0; y: 0;
+            x: 0; y: root.list ? 36px : 0px;
             width: parent.width;
-            height: min(parent.height * 0.16, 54px);
+            height: root.list ? 32px : min(parent.height * 0.16, 54px);
             color: Theme.secondary-text;
             text: PonView.note;
             wrap: word-wrap;
         }
         controls := Rectangle {
             x: 0;
-            y: alert.height;
+            y: alert.y + alert.height;
             height: parent.height - self.y;
             width: parent.width;
             property <length> step-h: parent.unit;
             property <length> half: (self.width - 5px) / 2;
             property <length> third: (self.width - 10px) / 3;
             property <length> h: self.step-h - 4px;
-            if root.mode == PonPage.hub && PonView.loaded: Rectangle {
-                for name[i] in [PonView.training, PonView.folder-title, @tr("Create room")]: Button {
-                    x: 0; y: i * controls.step-h;
-                    width: parent.width; height: controls.h;
-                    nav: ["pon.start", "pon.folder", "pon.host"][i];
-                    text: name;
-                    kind: i == 0 ? ButtonKind.main : ButtonKind.normal;
-                }
-                Field {
-                    x: 0; y: 3.4 * controls.step-h;
-                    width: parent.width; height: controls.h;
-                    nav: "pon.code"; text: PonView.code; placeholder: @tr("Room code"); code: true;
-                }
-                for name[i] in [@tr("Join"), PonView.watch-title]: Button {
-                    x: i * (controls.half + 5px); y: 4.4 * controls.step-h;
-                    width: controls.half; height: controls.h;
-                    nav: i == 0 ? "pon.join" : "pon.watch"; text: name; enabled: PonView.code != "";
-                }
-                Button {
-                    x: 0; y: 5.8 * controls.step-h;
-                    width: parent.width; height: controls.h;
-                    nav: "pon.replays"; text: PonView.replay-title;
-                }
-            }
             if root.list || root.custom: Rectangle {
                 for label[i] in PonView.rows: Button {
                     width: root.custom ? controls.half : parent.width;
@@ -237,61 +290,431 @@ export component PonScreen inherits Page {
                     }
                 }
             }
-            if root.mode == PonPage.battle: Rectangle {
-                for name[i] in ["↑", "←", "↓", "→"]: Button {
-                    x: (i == 0 ? 1 : i - 1) * (controls.third + 5px);
-                    y: (i == 0 ? 0.6 : 1.6) * controls.step-h;
-                    width: controls.third; height: controls.h;
-                    nav: ["pon.up", "pon.left", "pon.down", "pon.right"][i]; text: name;
+        }
+    }
+}
+
+component DeckListPane inherits Rectangle {
+    BuildListHeader {
+        prefix: "pon.";
+        none: PonView.total == 0;
+        search: PonView.query;
+        search-open: PonView.search-open;
+    }
+
+    list := ListView {
+        x: Theme.sideways ? 4px : 2px;
+        y: Theme.sideways ? 64px : 52px;
+        width: root.width - 2 * self.x;
+        height: root.height - self.y - (Theme.sideways ? 48px : 0px);
+        nav: "pon.build";
+        count: PonView.build-names.length;
+        chosen: PonView.chosen;
+        row-height: 52px;
+        visible: self.count > 0;
+
+        for row[i] in PonView.build-names: Rectangle {
+            y: parent.row-y(i);
+            width: parent.row-width;
+            height: 52px;
+
+            RowBack {
+                width: parent.width;
+                height: parent.height;
+                chosen: i == PonView.chosen;
+                hover: row-hit.has-hover;
+            }
+
+            Text {
+                x: 14px;
+                y: 6px;
+                width: max(0px, parent.width - 28px);
+                height: 20px;
+                text: row;
+                font-family: Theme.body;
+                font-size: 14px;
+                font-weight: 700;
+                color: Theme.text;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+
+            Text {
+                x: 14px;
+                y: 27px;
+                width: max(0px, parent.width - 28px);
+                height: 18px;
+                text: PonView.build-info[i];
+                font-family: Theme.body;
+                font-size: 11px;
+                color: Theme.muted;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+
+            row-hit := RowTouch { nav: "pon.build"; nav-index: i; }
+        }
+    }
+    if PonView.build-names.length == 0: Note { text: @tr("No results"); horizontal-alignment: center; }
+}
+
+export component PonScreen inherits Rectangle {
+    width: 100%;
+    height: 100%;
+
+    if !PonView.loaded: Page { title: PonView.subtitle; back: @tr("Back"); Note { text: PonView.invalid; } }
+    if PonView.page == PonPage.hub && PonView.loaded: hub := BuildPage {
+        title: I18n.upper(@tr("Play"));
+        back: I18n.upper(@tr("Menu"));
+        property <bool> none: PonView.total == 0;
+        property <length> right-x: Theme.phone ? 0px : self.side-x;
+        property <length> right-w: Theme.phone ? self.body-width : self.side-width;
+        status: PonView.query != "" ? "\{PonView.build-names.length} / \{PonView.total}" : @tr("{n} build" | "{n} builds" % PonView.total);
+        hints: [
+            { key: "↑↓←→", pad: PadButton.move, text: @tr("Move") },
+            { key: Shell.key-a, pad: Shell.pad-a, text: @tr("Choose") },
+            { key: PonView.total > 1 ? "Del" : "", pad: PonView.total > 1 ? Shell.pad-delete : PadButton.none, text: @tr("Delete") },
+            { key: Shell.key-b, pad: Shell.pad-b, text: @tr("Back") },
+        ];
+
+        Arrive {
+            order: 0;
+            if !Theme.phone: DeckListPane {
+                x: 0;
+                y: 0;
+                width: hub.list-width;
+                height: Theme.sideways ? hub.body-height : max(0px, hub.row-y - 14px);
+            }
+            if Theme.phone: Button {
+                x: 0;
+                y: 0;
+                width: (hub.body-width - 8px) / 2;
+                nav: "pon.new";
+                text: I18n.upper(@tr("+ New build"));
+                kind: hub.none ? ButtonKind.main : ButtonKind.normal;
+            }
+            Button {
+                x: Theme.phone ? (hub.body-width + 8px) / 2 : Theme.sideways ? 12px : 0px;
+                y: Theme.phone ? 0px : Theme.sideways ? hub.body-height - 40px : hub.row-y;
+                width: Theme.phone ? (hub.body-width - 8px) / 2 : hub.list-width - 2 * self.x;
+                nav: "pon.replays";
+                text: I18n.upper(PonView.replay-title);
+                glyph: "M6 3L20 12L6 21Z";
+            }
+        }
+
+        Arrive {
+            order: 1;
+            if !hub.none: PanelBack {
+                x: hub.right-x;
+                y: Theme.phone ? 52px : 0px;
+                width: hub.right-w;
+                height: Theme.phone ? 72px : Theme.sideways ? hub.card-height : max(0px, hub.row-y - 14px);
+                DeckSummary {
+                    y: Theme.sideways ? 52px : 0px;
+                    height: Theme.phone ? 72px : 80px;
+                    tools: Theme.phone ? 24px : Theme.sideways ? 0px : actions.tools;
                 }
-                Button {
-                    x: 0; y: 3 * controls.step-h; width: parent.width; height: controls.h;
-                    nav: "pon.chip"; text: PonView.key-a + "   " + @tr("Use chip"); kind: main;
-                    enabled: PonView.chip != "";
+                if Theme.phone: ArrowDown { x: parent.width - 24px; }
+                if Theme.phone: Focusable { nav: "pon.pick"; kind: NavKind.button; }
+                if !Theme.handheld: Rule { x: 16px; y: 80px; width: parent.width - 32px; }
+                if !Theme.handheld: FolderGrid {
+                    x: 20px;
+                    y: 104px;
+                    width: parent.width - 40px;
+                    height: parent.height - 122px;
+
+                    interactive: false;
                 }
-                Button {
-                    x: 0; y: 4 * controls.step-h; width: parent.width; height: controls.h;
-                    nav: "pon.fire"; text: PonView.key-b + "   " + @tr("Buster");
+            }
+            actions := BuildActions {
+                x: hub.right-x;
+                y: 0;
+                width: hub.right-w;
+                prefix: "pon.";
+                none: hub.none;
+                usable: !hub.none;
+                has-chosen: !hub.none;
+                can-delete: PonView.total > 1;
+            }
+        }
+
+        Arrive {
+            order: 2;
+            host := PlayPrimary {
+                x: hub.right-x;
+                y: hub.host-y;
+                available: min(164px, (hub.right-w - 16px) / 3);
+                width: self.available;
+                tight: Theme.handheld;
+                nav: "pon.host";
+                glyph: Theme.handheld ? "" : "M12 2V22M2 12H22";
+                text: I18n.upper(@tr("Host"));
+                enabled: !hub.none;
+            }
+            join := PlayPrimary {
+                x: host.x + host.width + 8px;
+                y: host.y;
+                available: host.width;
+                width: self.available;
+                tight: Theme.handheld;
+                active: false;
+                nav: "pon.browse";
+                glyph: Theme.handheld ? "" : "M2 5H5M8 5H22M2 12H5M8 12H22M2 19H5M8 19H22";
+                text: I18n.upper(@tr("Room list"));
+            }
+            local := PlayPrimary {
+                x: join.x + join.width + 8px;
+                y: host.y;
+                available: host.width;
+                width: self.available;
+                tight: Theme.handheld;
+                active: false;
+                nav: "pon.setup";
+                text: I18n.upper(@tr("Practice settings"));
+                enabled: !hub.none;
+            }
+            Note {
+                x: hub.right-x;
+                y: Theme.handheld ? local.y + local.height + 6px : hub.line-y;
+                width: hub.right-w;
+                height: Theme.handheld ? 36px : 18px;
+                text: PonView.note;
+                color: Theme.muted;
+                wrap: word-wrap;
+                overflow: elide;
+            }
+            if Theme.sideways && !hub.none: Note {
+                x: hub.right-x;
+                y: local.y + local.height + (PonView.note == "" ? 10px : 44px);
+                width: hub.right-w;
+                height: 24px;
+                text: PonView.build-stats;
+                overflow: elide;
+            }
+            if Theme.phone && !hub.none: preview := ScrollPage {
+                x: hub.right-x;
+                y: local.y + local.height + (PonView.note == "" ? 12px : 46px);
+                width: hub.right-w;
+                height: max(0px, hub.body-height - self.y);
+                nav: "pon.preview.";
+                content-height: max(self.height, 392px);
+                PanelBack {
+                    x: 0;
+                    y: 0;
+                    width: preview.view-width;
+                    height: preview.content-height;
+                    FolderGrid {
+                        x: 8px;
+                        y: 8px;
+                        width: parent.width - 16px;
+                        height: parent.height - 16px;
+
+                        interactive: false;
+                    }
                 }
-                Rectangle {
-                    x: 0; y: 4 * controls.step-h + controls.h - 4px;
-                    width: (parent.width - 10px) * PonView.charge; height: 4px;
-                    background: PonView.charge >= 1 ? #ffcd41 : #61eaff;
+            }
+        }
+    }
+
+    if PonView.page == PonPage.hub && PlayView.room-browser: RoomBrowser {}
+
+    if PonView.page == PonPage.room: room := Page {
+        title: I18n.upper(PonView.watching ? @tr("Spectate") : @tr("Lobby"));
+        back: I18n.upper(@tr("Play"));
+        status: PlayView.spectators > 0 ? @tr("{} watching", PlayView.spectators) : "";
+        hints: [
+            { key: Shell.key-a, pad: Shell.pad-a, text: @tr("Choose") },
+            { key: Shell.key-b, pad: Shell.pad-b, text: @tr("Back") },
+        ];
+
+        if !PonView.watching && !PonView.guest: waiting := ScrollPage {
+            width: room.body-width;
+            height: room.body-height;
+            nav: "pon.wait.";
+            property <length> card-h: Theme.phone ? 132px : Theme.sideways ? 100px : 264px;
+            property <length> card-w: Theme.phone ? self.view-width : min(400px, (self.view-width - 24px) / 2);
+            property <length> group-w: Theme.phone ? self.card-w : self.card-w * 2 + 24px;
+            property <length> top: max(0px, (self.height - self.group-h) / 2);
+            property <length> group-h: self.card-h + (Theme.phone ? self.card-h + 10px : 0px) + (Theme.sideways ? 104px : 136px);
+            content-height: max(self.height, self.group-h);
+
+            Rectangle {
+                x: (parent.view-width - self.width) / 2;
+                y: parent.top;
+                width: parent.group-w;
+                height: parent.group-h;
+                PanelBack {
+                    x: 0;
+                    y: 0;
+                    side: 1;
+                    width: waiting.card-w;
+                    height: waiting.card-h;
+                    if !Theme.sideways: Label {
+                        x: 16px; y: Theme.phone ? 12px : 24px; width: parent.width - 32px;
+                        text: Shell.player == "" ? "P1" : "P1  ·  " + Shell.player;
+                    }
+                    DeckSummary {
+                        y: (parent.height - self.height) / 2;
+                        height: 72px;
+                        width: parent.width;
+                    }
+                    if !Theme.sideways: Note {
+                        x: 16px; y: parent.height - (Theme.phone ? 28px : 58px);
+                        width: parent.width - 32px;
+                        text: @tr("Standard field · 1×");
+                    }
                 }
-                TouchArea {
-                    x: 0; y: 4 * controls.step-h; width: parent.width; height: controls.h;
-                    changed pressed => {
-                        PonView.firing = self.pressed;
-                        if self.pressed { PonView.tapped = true; }
+                WaitCard {
+                    x: Theme.phone ? 0px : parent.width - self.width;
+                    y: Theme.phone ? self.height + 10px : 0px;
+                    width: waiting.card-w;
+                    height: waiting.card-h;
+                    hint: @tr("Battle starts when your opponent joins.");
+                }
+                HorizontalLayout {
+                    x: 0; width: parent.width;
+                    y: parent.height - (Theme.sideways ? 96px : 116px);
+                    height: 34px;
+                    spacing: 8px;
+                    alignment: center;
+                    Button {
+                        nav: "lobby.spectate";
+                        text: PlayView.spectate-visibility == 0 ? @tr("Room: Private") : PlayView.spectate-visibility == 2 ? @tr("Room: Public") : @tr("Room: Code");
+                        kind: ButtonKind.ghost;
+                        compact: true;
+                    }
+                    Button {
+                        nav: "lobby.spectate-delay";
+                        text: PlayView.spectate-delay == 0 ? @tr("Delay: Off") : @tr("Delay: {}s", PlayView.spectate-delay);
+                        enabled: PlayView.spectate-visibility != 0;
+                        kind: ButtonKind.ghost;
+                        compact: true;
                     }
                 }
                 Button {
-                    x: 0; y: 5 * controls.step-h; width: parent.width; height: controls.h;
-                    nav: "pon.custom"; text: PonView.key-custom + "    CUSTOM"; enabled: PonView.gauge >= 1;
+                    x: (parent.width - self.width) / 2;
+                    y: parent.height - 52px;
+                    nav: "pon.back";
+                    text: I18n.upper(@tr("Cancel invite"));
+                    kind: ButtonKind.ghost;
                 }
             }
-            if root.mode == PonPage.playback && !PonView.watching: Rectangle {
+        }
+        if PonView.watching || PonView.guest: PanelBack {
+            x: (room.body-width - self.width) / 2;
+            y: max(0px, (room.body-height - self.height) / 2);
+            width: min(room.body-width, 460px);
+            height: min(room.body-height, 212px);
+            VerticalLayout {
+                padding: 16px; spacing: 8px;
+                alignment: center;
+                Heading { text: (PonView.lon ? "EXELoN  ·  " : "EXEPoN  ·  ") + PonView.code; horizontal-alignment: center; }
+                Note { text: PonView.note; horizontal-alignment: center; }
+                HorizontalLayout {
+                    alignment: center;
+                    Button { nav: "pon.back"; text: I18n.upper(@tr("Leave")); }
+                }
+            }
+        }
+    }
+
+    if PonView.page == PonPage.setup: setup := Page {
+        title: I18n.upper(@tr("Practice settings"));
+        back: I18n.upper(@tr("Play"));
+        ScrollPage {
+            nav: "pon.setup.";
+            width: setup.body-width;
+            height: setup.body-height;
+            content-height: max(self.height, 344px);
+            PanelBack {
+                x: (parent.view-width - self.width) / 2;
+                y: (parent.content-height - self.height) / 2;
+                width: min(528px, parent.view-width);
+                height: 344px;
+                VerticalLayout {
+                    padding: 16px; spacing: 8px;
+                    Readout { text: "P1    " + PonView.build-name; }
+                    Button { width: parent.width - 32px; nav: "pon.setup.opponent"; text: "P2    " + PonView.opponent; }
+                    Button { width: parent.width - 32px; nav: "pon.setup.mode"; text: PonView.dummy ? @tr("Training dummy") : "CPU"; }
+                    Button { width: parent.width - 32px; nav: "pon.setup.speed"; text: @tr("Speed") + "    " + PonView.speed; }
+                    Button { width: parent.width - 32px; nav: "pon.setup.music"; text: PonView.music; enabled: PonView.music != "—"; }
+                    Button { width: parent.width - 32px; nav: "pon.start"; text: PonView.training; kind: main; }
+                }
+            }
+        }
+    }
+    if PonView.page == PonPage.folder || PonView.page == PonPage.catalog || PonView.page == PonPage.custom: ChipSelect { }
+    if PonView.page == PonPage.battle || PonView.page == PonPage.result || PonView.page == PonPage.playback: Rectangle {
+        private property <bool> live: PonView.page == PonPage.battle;
+        private property <length> foot: self.live && Theme.phone ? 98px : 52px;
+        PonStage { x: 0; y: 0; width: parent.width; height: parent.height - parent.foot; }
+        TouchArea {
+            y: 0; height: parent.height - parent.foot;
+            init => { PonView.over-stage = self.has-hover; }
+            changed has-hover => { PonView.over-stage = self.has-hover; }
+        }
+        if PonView.page == PonPage.battle: Rectangle {
+            x: 0; y: parent.height - parent.foot; width: parent.width; height: parent.foot;
+            HorizontalLayout {
+                x: 0; width: Theme.phone ? parent.width : 316px; y: 4px; height: 42px; spacing: 4px;
+                for name[i] in ["←", "↑", "↓", "→"]: Button {
+                    nav: ["pon.left","pon.up","pon.down","pon.right"][i];
+                    width: Theme.phone ? (root.width - 16px) / 5 : 54px; text: name; tight: true;
+                }
+                Button { width: Theme.phone ? (root.width - 16px) / 5 : 84px; nav: "pon.menu"; text: @tr("Menu"); tight: true; }
+            }
+            HorizontalLayout {
+                x: Theme.phone ? 0px : 324px; width: parent.width - self.x;
+                y: Theme.phone ? 50px : 4px; height: 42px; spacing: 4px;
+                Button { width: (parent.width - 8px) / 3; nav: "pon.chip"; text: PonView.key-a + "  " + @tr("Use chip"); enabled: PonView.chip != ""; kind: main; tight: true; }
                 Button {
-                    x: 0; y: controls.step-h; width: parent.width; height: controls.h;
-                    nav: "pon.pause"; text: PonView.paused ? @tr("Play") : @tr("Pause"); kind: main;
+                    width: (parent.width - 8px) / 3; nav: "pon.fire"; text: PonView.key-b + "  " + @tr("Buster"); tight: true;
+                    Rectangle {
+                        x: 0; y: parent.height - 4px;
+                        width: parent.width * PonView.charge; height: 4px;
+                        background: PonView.charge >= 1 ? #ffcd41 : #61eaff;
+                    }
+                    TouchArea {
+                        changed pressed => {
+                            PonView.firing = self.pressed;
+                            if self.pressed { PonView.tapped = true; }
+                        }
+                    }
                 }
-                for label[i] in ["− 5 s", "+ 5 s"]: Button {
-                    x: i * (controls.half + 5px); y: 2 * controls.step-h;
-                    width: controls.half; height: controls.h;
-                    nav: i == 0 ? "pon.rewind" : "pon.skip"; text: label;
+                Button { width: (parent.width - 8px) / 3; nav: "pon.custom"; text: PonView.key-custom + "   CUSTOM"; enabled: PonView.gauge >= 1; tight: true; }
+            }
+        }
+        if PonView.page == PonPage.playback: HorizontalLayout {
+            alignment: center;
+            y: parent.height - 48px; height: 42px; spacing: 6px;
+            if !PonView.watching: Button { nav: "pon.rewind"; text: "− 5 s"; tight: true; }
+            if !PonView.watching: Button { nav: "pon.pause"; text: PonView.paused ? @tr("Play") : @tr("Pause"); kind: main; tight: true; }
+            if !PonView.watching: Button { nav: "pon.skip"; text: "+ 5 s"; tight: true; }
+            Note { text: PonView.stamp; horizontal-alignment: center; }
+            Button { nav: "pon.back"; text: @tr("Back"); tight: true; }
+        }
+        if PonView.page == PonPage.result: result := MenuOverlay {
+            title: PonView.note; note: PonView.stamp;
+            content-height: 124px;
+            VerticalLayout {
+                spacing: 8px;
+                if PonView.rematch: Button {
+                    width: result.inner-width; nav: "pon.rematch"; text: PonView.requested ? PonView.ready : @tr("Rematch");
+                    enabled: !PonView.requested; kind: main;
                 }
+                Button { width: result.inner-width; nav: "pon.back"; text: @tr("Back"); }
             }
-            if root.mode == PonPage.result && PonView.rematch: Button {
-                x: 0; y: controls.step-h * 2; height: controls.h;
-                nav: "pon.rematch"; text: PonView.requested ? PonView.ready : @tr("Rematch");
-                enabled: !PonView.requested;
-                kind: PonView.offered ? ButtonKind.main : ButtonKind.normal;
-                width: parent.width;
-            }
-            if root.mode == PonPage.room || root.mode == PonPage.result || root.mode == PonPage.playback: Button {
-                x: 0; y: controls.step-h * 4; height: controls.h;
-                nav: "pon.back"; text: @tr("Back"); width: parent.width;
-            }
+        }
+    }
+    if PonView.battle-menu: pause := MenuOverlay {
+        title: I18n.upper(@tr("Battle Menu")); side: true;
+        note: PonView.practice ? PonView.subtitle : PonView.subtitle + "    ·    LIVE";
+        VerticalLayout {
+            spacing: 8px; alignment: start;
+            Button { width: pause.inner-width; nav: "pon.menu.resume"; text: @tr("Resume"); kind: main; }
+            if PonView.practice: Button { width: pause.inner-width; nav: "pon.menu.restart"; text: @tr("Restart"); }
+            Button { width: pause.inner-width; nav: "pon.menu.leave"; text: @tr("Leave"); }
         }
     }
 }

@@ -132,7 +132,7 @@ export component AppWindow inherits Window {
                 Rectangle { }  // (Copied in: docs/app.md §14.)
             }
         }
-        if !root.covered && Shell.screen == Screen.replays: Rectangle {
+        if !root.covered && (Shell.screen == Screen.replays || (Shell.screen == Screen.pon && PonView.page == PonPage.replays)): Rectangle {
             ReplaysScreen {
                 Rectangle { }  // (Copied in: docs/app.md §14.)
             }
@@ -148,7 +148,7 @@ export component AppWindow inherits Window {
                 Rectangle { }  // (Copied in: docs/app.md §14.)
             }
         }
-        if !root.covered && Shell.screen == Screen.pon: PonScreen {
+        if !root.covered && Shell.screen == Screen.pon && PonView.page != PonPage.replays: PonScreen {
             Rectangle { }
         }
         if !root.covered && Shell.screen == Screen.gp: GpScreen {

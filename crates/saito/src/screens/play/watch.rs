@@ -8,8 +8,10 @@ use super::spectate::{DELAY_PRESETS, HostPublisher, WatchSession, WatchUpdate};
 use crate::errors::UserError;
 use crate::nav::Key;
 use crate::screens::Screen;
+#[cfg(any(gp_editor, pon))]
+use crate::screens::RoomAction;
 #[cfg(gp_editor)]
-use crate::screens::{RoomAction, ScreenId};
+use crate::screens::ScreenId;
 use crate::games::EXEGP;
 use crate::shell::Shell;
 use crate::sound::Cue;
@@ -225,6 +227,23 @@ impl Play {
         shell.switch_room(EXEGP.game.into(), code, action);
     }
 
+    #[cfg(pon)]
+    fn request_pon(&mut self, shell: &mut Shell, game: &str, code: String, action: RoomAction) {
+        if self.pending_connect.is_some() || self.session.is_some() { return; }
+        #[cfg(gp_editor)]
+        { self.pending_gp = None; }
+        self.pending_room_join = None;
+        if !shell.pon_available(game) {
+            self.room_error = UserError::OtherGame { game: Shell::game_name(game) }.line(&shell.ui());
+            shell.sound.play(Cue::Refused);
+            self.show_room_browser(shell);
+            return;
+        }
+        self.room_error.clear();
+        self.close_room_browser(shell);
+        shell.switch_room(game.into(), code, action);
+    }
+
     pub(super) fn join_from_rooms(&mut self, shell: &mut Shell, raw_code: &str, known_game: Option<&str>) {
         // A newer selection supersedes a GP ROM load still in flight.
         #[cfg(gp_editor)]
@@ -250,6 +269,12 @@ impl Play {
         #[cfg(gp_editor)]
         if target_game.as_deref() == Some(EXEGP.game) {
             return self.request_gp(shell, code, RoomAction::Join);
+        }
+        #[cfg(pon)]
+        if let Some(game) = target_game.as_deref()
+            && matches!(game, "exepon" | "exelon")
+        {
+            return self.request_pon(shell, game, code, RoomAction::Join);
         }
         if let Some(game) = target_game.as_deref()
             && (shell.game() != Some(game) || shell.ready().is_none())
@@ -328,9 +353,16 @@ impl Play {
             self.show_room_browser(shell);
             return;
         }
-        #[cfg(gp_editor)]
-        if resolve_room_game(known_game, &code, self.spectate_dir.rooms()) == Some(EXEGP.game) {
-            return self.request_gp(shell, code, RoomAction::Watch);
+        #[cfg(any(gp_editor, pon))]
+        if let Some(game) = resolve_room_game(known_game, &code, self.spectate_dir.rooms()).map(str::to_string) {
+            #[cfg(gp_editor)]
+            if game == EXEGP.game {
+                return self.request_gp(shell, code, RoomAction::Watch);
+            }
+            #[cfg(pon)]
+            if matches!(game.as_str(), "exepon" | "exelon") {
+                return self.request_pon(shell, &game, code, RoomAction::Watch);
+            }
         }
         let Some(server) = Play::net(shell).server else {
             self.room_error = UserError::ServerUnreachable.line(&shell.ui());
@@ -512,11 +544,13 @@ impl Play {
         view.set_watch_spectators(0);
         view.set_watch_held_top(0);
         view.set_watch_held_bottom(0);
-        #[cfg(gp_editor)]
-        if self.watch_return_game.as_deref() == Some(EXEGP.game) && shell.gp_runtime_mut().is_some() {
+        #[cfg(any(gp_editor, pon))]
+        if let Some(prev) = self.watch_return_game.clone()
+            && should_return_from_watch(shell, &prev)
+        {
             self.watch_return_game = None;
             let notice = notice.or_else(|| self.problem.take().map(|err| err.line(&ui)));
-            shell.return_from_watch(EXEGP.game.into(), notice);
+            shell.return_from_watch(prev, notice);
             return;
         }
         if let Some(msg) = notice {
@@ -575,6 +609,7 @@ pub(crate) fn visible_rooms<'a>(rooms: &'a [RoomSummary], current_game: Option<&
         .iter()
         .filter(|r| saito_frontend::lobby::is_canary_version(&r.meta.engine) == crate::canary::IS_CANARY)
         .filter(|r| cfg!(gp_editor) || r.meta.game != EXEGP.game)
+        .filter(|r| cfg!(pon) || !matches!(r.meta.game.as_str(), "exepon" | "exelon"))
         .filter(|r| !only_current_game || current_game.is_none_or(|g| r.meta.game == g))
         .collect();
     out.sort_by(|a, b| {
@@ -604,4 +639,13 @@ pub(crate) fn resolve_room_game<'a>(known_game: Option<&'a str>, code: &str, roo
     known_game
         .filter(|g| !g.is_empty())
         .or_else(|| rooms.iter().find(|r| r.code == code).map(|r| r.meta.game.as_str()).filter(|g| !g.is_empty()))
+}
+
+#[cfg(any(gp_editor, pon))]
+fn should_return_from_watch(shell: &mut Shell, prev: &str) -> bool {
+    #[cfg(gp_editor)]
+    if prev == EXEGP.game && shell.gp_runtime_mut().is_some() {
+        return true;
+    }
+    matches!(prev, "exepon" | "exelon") && shell.pon_available(prev)
 }

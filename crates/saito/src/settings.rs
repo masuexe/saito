@@ -641,6 +641,20 @@ pub fn resolve_orientation(pref: ScreenOrientation, in_battle: bool, override_la
     }
 }
 
+/// Named DoJa folders contain only Saito's encoded battle setup. The original
+/// single-build fields remain readable until the first explicit library change.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DojaFolder {
+    pub name: String,
+    pub build: Vec<u8>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct DojaLibrary {
+    pub chosen: usize,
+    pub folders: Vec<DojaFolder>,
+}
+
 /// What the file keeps.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -847,6 +861,8 @@ pub struct Settings {
     pub pon_build: Vec<u8>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub lon_build: Vec<u8>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub doja_folders: BTreeMap<String, DojaLibrary>,
     /// Optional GameCube Rockman EXE Transmission (`.rvz`/`.iso`/`.gcm`/`.zip`/`.gcnbgm`) image for music playback.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub exetm_rom: Option<std::path::PathBuf>,
@@ -1021,6 +1037,7 @@ impl Default for Settings {
             doja_sp: BTreeMap::new(),
             pon_build: Vec::new(),
             lon_build: Vec::new(),
+            doja_folders: BTreeMap::new(),
             exetm_rom: None,
             exetm_rom_managed: false,
             saves_folder: None,

@@ -1,3 +1,6 @@
+mod library;
+mod recordings;
+mod rooms;
 use super::{
     Screen, ScreenId, Shell,
     replay::{self, Playback, Tape},
@@ -7,6 +10,7 @@ use crate::pon_net::{
     NetError, Room, TICK as FRAME,
     spectate::{Broadcast, Watch},
 };
+use crate::screens::RoomAction;
 use crate::screens::play::{Play, session::Net};
 use crate::{
     doja_controls::{self, Custom},
@@ -18,6 +22,7 @@ use doja_compat::pon::{
     folder::{Folder, Limits},
     session::{Control, GAUGE_MAX, Phase, Session},
 };
+use i_slint_backend_winit::winit::keyboard::KeyCode;
 use saito_battle::input::keys;
 use saito_ui::{PonPage as Page, PonView};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
@@ -31,7 +36,15 @@ pub struct Pon {
     page: Page,
     slot: usize,
     offset: usize,
-    recordings: Vec<PathBuf>,
+    library: library::Library,
+    browser: rooms::Browser,
+    recordings: recordings::List,
+    opponent: Option<usize>,
+    dummy: bool,
+    speed: usize,
+    music: Vec<(String, String)>,
+    track: usize,
+    menu: bool,
     code: String,
     playback: Option<Playback>,
     practice: Option<Session>,
@@ -74,13 +87,15 @@ impl Pon {
     fn count(&self) -> usize {
         match self.page {
             Page::Folder => 30,
-            Page::Catalog => self.assets.as_ref().map_or(0, |a| a.catalog.len()),
-            Page::Replays => self.recordings.len(),
+            Page::Catalog => self.library.filtered.len(),
             _ => 0,
         }
     }
 
     fn enter(&mut self, shell: &mut Shell, page: Page) {
+        if self.menu {
+            self.toggle_menu(shell);
+        }
         self.page = page;
         let ui = shell.ui();
         let view = ui.global::<PonView>();
@@ -100,19 +115,28 @@ impl Pon {
             self.offset = self.slot / ROWS * ROWS;
         }
         if page == Page::Replays {
-            self.recordings = self
-                .assets
-                .as_ref()
-                .map(|a| replay::list(&crate::paths::replays(), a.rules.game()))
-                .unwrap_or_default();
+            self.load_recordings(shell);
         }
+        shell.set_watching_replay(self.playback.is_some());
         self.sync(shell);
         let (id, index) = match page {
             Page::Folder => ("pon.row", self.slot % ROWS),
-            Page::Catalog | Page::Replays if self.count() > 0 => ("pon.row", 0),
+            Page::Catalog if self.count() > 0 => ("pon.row", 0),
             Page::Custom => self.first_choice(shell),
             Page::Battle => ("pon.chip", 0),
-            Page::Hub => ("pon.start", 0),
+            Page::Hub if !shell.scale.phone => (
+                "pon.build",
+                self.library
+                    .visible()
+                    .iter()
+                    .position(|&i| i == self.library.data.chosen)
+                    .unwrap_or(0),
+            ),
+            Page::Hub => ("pon.pick", 0),
+            Page::Setup => ("pon.setup.opponent", 0),
+            Page::Replays if !self.recordings.rows.is_empty() => ("list", self.recordings.chosen),
+            Page::Room => ("pon.back", 0),
+            Page::Result => ("pon.back", 0),
             Page::Playback if self.playback.is_some() => ("pon.pause", 0),
             Page::Playback => ("pon.back", 0),
             _ => ("back", 0),
@@ -125,6 +149,8 @@ impl Pon {
         let view = ui.global::<PonView>();
         let lon = shell.game() == Some("exelon");
         view.set_lon(lon);
+        view.set_battle_menu(self.menu);
+        view.set_practice(self.practice.is_some());
         view.set_page(self.page);
         view.set_loaded(self.assets.is_some());
         view.set_note(self.message.clone());
@@ -147,13 +173,7 @@ impl Pon {
             view.set_offered(false);
         }
         if self.page == Page::Room {
-            view.set_note(
-                self.room
-                    .as_ref()
-                    .and_then(Room::code)
-                    .map(|c| format!("{}   {}", code_shown(c), view.get_ready()).into())
-                    .unwrap_or_else(|| view.get_waiting()),
-            );
+            self.sync_room(shell);
         }
         view.set_subtitle(match self.page {
             Page::Folder => view.get_folder_title(),
@@ -168,6 +188,29 @@ impl Pon {
             view.set_scene(Default::default());
             return;
         };
+        if matches!(
+            self.page,
+            Page::Hub | Page::Folder | Page::Catalog | Page::Room | Page::Setup
+        ) {
+            self.library.sync(a, &view);
+            view.set_slot(self.slot as i32);
+            view.set_dummy(self.dummy);
+            view.set_opponent(
+                self.opponent
+                    .and_then(|i| self.library.data.folders.get(i))
+                    .unwrap_or_else(|| self.library.current())
+                    .name
+                    .clone()
+                    .into(),
+            );
+            view.set_speed(["1×", "½×", "2×"][self.speed].into());
+            view.set_music(
+                self.music
+                    .get(self.track)
+                    .map_or("—", |m| m.1.as_str())
+                    .into(),
+            );
+        }
         let count = self.count();
         if count > 0 {
             let mut rows = Vec::new();
@@ -184,12 +227,8 @@ impl Pon {
                         };
                         format!("{:02}  {reg}  {}", i + 1, a.chip(a.build.folder.slots()[i]))
                     }
-                    Page::Catalog => a.chip(a.catalog[i]),
-                    _ => self.recordings[i]
-                        .file_stem()
-                        .unwrap_or_default()
-                        .to_string_lossy()
-                        .into_owned(),
+                    Page::Catalog => a.chip(self.library.filtered[i]),
+                    _ => unreachable!(),
                 };
                 rows.push(text.into());
             }
@@ -200,28 +239,16 @@ impl Pon {
             view.set_rows(ModelRc::default());
             view.set_enabled(ModelRc::default());
         }
-        if self.page == Page::Replays && count == 0 {
-            view.set_note(view.get_empty());
-        }
-        if self.page == Page::Hub || self.page == Page::Folder {
-            if self.page == Page::Folder {
-                view.set_left(format!("HP  {}", a.build.hp).into());
-            }
+        if self.page == Page::Folder {
+            view.set_left(format!("HP  {}", a.build.hp).into());
             view.set_right(format!("ATK  {}", a.build.attack_level).into());
             if self.message.is_empty() {
                 view.set_note(
-                    if self.page == Page::Hub {
-                        format!(
-                            "30 / 30     •     HP {}     •     ATK {}",
-                            a.build.hp, a.build.attack_level
-                        )
-                    } else {
-                        format!(
-                            "#{:02}   {}",
-                            self.slot + 1,
-                            a.chip(a.build.folder.slots()[self.slot])
-                        )
-                    }
+                    format!(
+                        "#{:02}   {}",
+                        self.slot + 1,
+                        a.chip(a.build.folder.slots()[self.slot])
+                    )
                     .into(),
                 );
             }
@@ -237,7 +264,9 @@ impl Pon {
             );
         }
         let game = self.game();
-        view.set_scene(a.scene(game, self.tick));
+        if game.is_some() {
+            view.set_scene(a.scene(game, self.tick));
+        }
         if let Some(g) = game {
             let [left, right] = g.duel().hp();
             let forms = g.duel().forms();
@@ -354,7 +383,15 @@ impl Pon {
         }
         if let Some(pb) = &self.playback {
             view.set_paused(pb.paused);
-            view.set_stamp(format!("{} / {}", pb.cursor, pb.rows.len()).into());
+            let clock = |n| crate::screens::replays::clock(FRAME * n, false);
+            view.set_stamp(
+                format!(
+                    "{} / {}",
+                    clock(pb.cursor as u32),
+                    clock(pb.rows.len() as u32)
+                )
+                .into(),
+            );
             if !matches!(pb.game.phase(), Phase::Finished(_)) {
                 view.set_note(if pb.game.phase() == Phase::Custom {
                     view.get_custom_title()
@@ -367,7 +404,18 @@ impl Pon {
 
     fn start(&mut self, shell: &mut Shell) {
         let Some(a) = &self.assets else { return };
-        let builds = [a.build.clone(), a.build.clone()];
+        let opp = self
+            .opponent
+            .and_then(|i| self.library.data.folders.get(i))
+            .and_then(|b| doja_compat::pon::session::Build::decode(&a.rules, &b.build));
+        if self.opponent.is_some() && opp.is_none() {
+            self.opponent = None;
+            self.enter(shell, Page::Hub);
+            self.message = shell.ui().global::<PonView>().get_reset();
+            self.sync(shell);
+            return;
+        }
+        let builds = [a.build.clone(), opp.unwrap_or_else(|| a.build.clone())];
         let seeds = [
             getrandom::u64().unwrap_or(721),
             getrandom::u64().unwrap_or(722),
@@ -376,6 +424,7 @@ impl Pon {
             return;
         };
         self.tape = Some(Tape::new(&a.rules, &builds, seeds));
+        shell.set_screen_bgm_override(self.music.get(self.track).map(|m| m.0.clone()));
         self.practice = Some(game);
         self.player = 0;
         self.due = None;
@@ -417,7 +466,38 @@ impl Pon {
         }
     }
 
+    fn toggle_menu(&mut self, shell: &mut Shell) {
+        self.menu = !self.menu;
+        self.edges = 0;
+        self.held = 0;
+        self.pending.clear();
+        let ui = shell.ui();
+        let v = ui.global::<PonView>();
+        v.set_battle_menu(self.menu);
+        v.set_tapped(false);
+        v.set_firing(false);
+        if self.practice.is_some() {
+            self.due = None;
+        }
+        if self.menu {
+            shell
+                .nav
+                .open("pon.menu.", crate::nav::Key::new("pon.menu.resume", 0));
+        } else {
+            shell.nav.close("pon.menu.");
+        }
+    }
+
     fn gba(&mut self, shell: &mut Shell, bit: u16, repeat: bool) -> bool {
+        if self.menu {
+            return false;
+        }
+        if self.page == Page::Battle && bit == keys::START {
+            if !repeat {
+                self.toggle_menu(shell);
+            }
+            return true;
+        }
         if bit == 0 {
             return false;
         }
@@ -495,6 +575,7 @@ impl Pon {
         let server = net.server.ok_or(NetError::Unavailable)?;
         if id == "pon.watch" {
             self.watch = Some(Watch::connect(&server, &self.code)?);
+            shell.set_spectating(true);
         } else {
             let guest = id == "pon.join";
             let link = if guest {
@@ -507,12 +588,17 @@ impl Pon {
             self.room = Some(room);
         }
         shell.stay_awake = true;
+        self.close_browser(shell);
         self.enter(shell, Page::Room);
         Ok(())
     }
 
     fn disconnected(&mut self, shell: &mut Shell, why: NetError) {
-        log::warn!("PoN room closed: {why:?}");
+        log::warn!("DoJa room closed: {why:?}");
+        let return_game = self.browser.return_game.take();
+        if self.menu {
+            self.toggle_menu(shell);
+        }
         if self.page != Page::Hub {
             self.back(shell);
         }
@@ -522,6 +608,9 @@ impl Pon {
             NetError::Incompatible | NetError::BadBuild => v.get_bad_rules(),
             _ => v.get_disconnected(),
         };
+        if let Some(game) = return_game {
+            shell.return_from_watch(game, Some(self.message.to_string()));
+        }
         self.sync(shell);
     }
 
@@ -556,17 +645,15 @@ impl Pon {
                 && let Some(code) = room.code()
                 && let Some(server) = Net::resolve(&shell.settings.signaling_server).server
             {
-                // Invite-only rooms never publish a name or a public listing.
-                use saito_signaling::spectate::Visibility;
-                let visibility = if Play::remembered_spectate_visibility(shell) == Visibility::Off {
-                    Visibility::Off
-                } else {
-                    Visibility::CodeOnly
-                };
+                let visibility = Play::remembered_spectate_visibility(shell);
                 room.broadcast = Some(Broadcast::new(
                     &server,
                     code,
-                    "1P",
+                    if shell.settings.name.trim().is_empty() {
+                        "1P"
+                    } else {
+                        &shell.settings.name
+                    },
                     visibility,
                     Play::remembered_spectate_delay(shell),
                     a.rules.game(),
@@ -625,7 +712,15 @@ impl Pon {
         self.edges = 0;
         self.pending.pop_front();
         if let Some(game) = self.practice.as_mut() {
-            let other = practice_input(game, self.tick);
+            let other = if self.dummy {
+                if game.phase() == Phase::Custom {
+                    Control::Confirm
+                } else {
+                    Control::Wait
+                }
+            } else {
+                practice_input(game, self.tick)
+            };
             let pair = [control, other];
             if let Some(t) = &mut self.tape {
                 t.push(pair);
@@ -709,15 +804,37 @@ fn practice_input(g: &Session, tick: usize) -> Control {
 
 impl Screen for Pon {
     fn main(&self) -> &'static str {
-        "pon.start"
+        "pon.build"
     }
-
-    fn answered(&mut self, _: &mut Shell, tag: &str, _: usize) {
-        if tag == "replays" {
-            self.page = Page::Replays;
+    fn enter_listed_room(
+        &mut self,
+        shell: &mut Shell,
+        code: String,
+        action: RoomAction,
+        from: String,
+    ) {
+        self.code = code;
+        let watch = action == RoomAction::Watch;
+        if let Err(e) = self.connect(shell, if watch { "pon.watch" } else { "pon.join" }) {
+            self.disconnected(shell, e);
+            if self.browser.directory.is_open() {
+                self.sync_browser(shell);
+            }
+            if watch && !from.is_empty() {
+                shell.return_from_watch(from, Some(self.message.to_string()));
+            }
+        } else if watch && !from.is_empty() {
+            self.browser.return_game = Some(from);
         }
     }
-
+    fn answered(&mut self, shell: &mut Shell, tag: &str, choice: usize) {
+        match tag {
+            "replays" => self.page = Page::Replays,
+            "pon.delete" => self.delete_folder(shell, choice),
+            "pon.delete-replay" => self.delete_recording(shell, choice),
+            _ => {}
+        }
+    }
     fn show(&mut self, shell: &mut Shell) {
         if !shell.pon_section() {
             shell.go(ScreenId::Menu);
@@ -727,6 +844,12 @@ impl Screen for Pon {
         if self.assets.is_none() {
             let loaded = super::load(shell);
             if let Some((a, reset)) = loaded {
+                self.library.load(shell, &a);
+                self.music = crate::music::catalog(&shell.games)
+                    .into_iter()
+                    .filter(|m| m.looping && m.game == a.rules.game().id())
+                    .map(|m| (m.key, crate::music::track_title(&m.game, &m.song)))
+                    .collect();
                 self.assets = Some(a);
                 self.enter(shell, self.page);
                 if reset {
@@ -738,6 +861,20 @@ impl Screen for Pon {
     }
 
     fn hide(&mut self, shell: &mut Shell) {
+        self.close_browser(shell);
+        self.close_sheet(shell);
+        if self.menu {
+            self.toggle_menu(shell);
+        }
+        if let Some(w) = &mut self.watch {
+            w.close();
+        }
+        if let Some(b) = self.room.as_mut().and_then(|r| r.broadcast.as_mut()) {
+            b.close();
+        }
+        shell.set_screen_bgm_override(None);
+        shell.set_watching_replay(false);
+        shell.set_spectating(false);
         shell.lock_game(false);
         shell.stay_awake = false;
         *self = Self::default();
@@ -746,7 +883,23 @@ impl Screen for Pon {
     }
 
     fn back(&mut self, shell: &mut Shell) -> bool {
+        if self.menu {
+            self.toggle_menu(shell);
+            return true;
+        }
+        if self.browser.directory.is_open() {
+            self.close_browser(shell);
+            return true;
+        }
+        if self.recordings.sheet {
+            self.close_sheet(shell);
+            return true;
+        }
         if self.page == Page::Hub {
+            if self.library.search_open {
+                self.activate(shell, "pon.search.close", 0);
+                return true;
+            }
             return false;
         }
         let page = match self.page {
@@ -754,22 +907,11 @@ impl Screen for Pon {
             Page::Playback if self.playback.is_some() => Page::Replays,
             _ => Page::Hub,
         };
-        if self.page == Page::Folder
-            && let Some(a) = &mut self.assets
-        {
-            if let Some(saved) = doja_compat::pon::session::Build::decode(
-                &a.rules,
-                super::saved(shell, a.rules.game()),
-            ) {
-                a.build = saved;
-            } else if let Ok(folder) = a.rules.catalog().starter() {
-                a.build = doja_compat::pon::session::Build {
-                    folder,
-                    hp: 500,
-                    attack_level: 3,
-                };
-            }
+        if self.page == Page::Folder {
+            self.restore_build(shell);
         }
+        shell.set_screen_bgm_override(None);
+        shell.set_spectating(false);
         if let Some(room) = &mut self.room
             && let Some(bc) = &mut room.broadcast
         {
@@ -786,10 +928,31 @@ impl Screen for Pon {
         self.player = 0;
         shell.stay_awake = false;
         self.enter(shell, page);
+        if let Some(game) = self.browser.return_game.take() {
+            shell.return_from_watch(game, None);
+        }
         true
     }
 
     fn activate(&mut self, shell: &mut Shell, id: &str, index: i32) {
+        if self.browser.directory.is_open() {
+            return self.browser_action(shell, id, index);
+        }
+        if self.menu {
+            match id {
+                "pon.menu.resume" => self.toggle_menu(shell),
+                "pon.menu.restart" if self.practice.is_some() => self.start(shell),
+                "pon.menu.leave" => {
+                    self.toggle_menu(shell);
+                    self.back(shell);
+                }
+                _ => {}
+            }
+            return;
+        }
+        if self.page == Page::Replays {
+            return self.replay_action(shell, id, index);
+        }
         if id == "pon.back" {
             self.back(shell);
             return;
@@ -802,13 +965,66 @@ impl Screen for Pon {
             return;
         };
         match (self.page, id) {
-            (Page::Hub, "pon.host" | "pon.join" | "pon.watch") => {
+            (Page::Hub, "pon.host") => {
+                self.code.clear();
                 if let Err(e) = self.connect(shell, id) {
                     self.disconnected(shell, e);
                 }
                 return;
             }
-            (Page::Hub, "pon.start") => return self.start(shell),
+            (Page::Hub, "pon.browse") => return self.open_browser(shell),
+            (Page::Room, _) => return self.lobby_action(shell, id),
+            (Page::Hub, "pon.practice") | (Page::Setup, "pon.start") => return self.start(shell),
+            (Page::Hub, "pon.setup") => return self.enter(shell, Page::Setup),
+            (Page::Setup, "pon.setup.mode") => self.dummy = !self.dummy,
+            (Page::Setup, "pon.setup.speed") => self.speed = (self.speed + 1) % 3,
+            (Page::Setup, "pon.setup.music") if !self.music.is_empty() => {
+                return shell.pick(
+                    id,
+                    0,
+                    self.music.iter().map(|m| m.1.clone()).collect(),
+                    self.track,
+                );
+            }
+            (Page::Setup, "pon.setup.opponent") | (Page::Hub, "pon.pick") => {
+                let l = &self.library.data;
+                return shell.pick(
+                    id,
+                    0,
+                    l.folders.iter().map(|f| f.name.clone()).collect(),
+                    if self.page == Page::Hub {
+                        l.chosen
+                    } else {
+                        self.opponent.unwrap_or(l.chosen)
+                    },
+                );
+            }
+            (Page::Hub, "pon.build") => {
+                if let Some(&i) = self.library.visible().get(index as usize) {
+                    self.select_build(shell, i);
+                }
+                return;
+            }
+            (Page::Hub, "pon.search.open" | "pon.search.close") => {
+                self.library.search_open = id == "pon.search.open";
+                self.library.query.clear();
+                shell.nav.focus(
+                    if self.library.search_open {
+                        "pon.search"
+                    } else {
+                        "pon.build"
+                    },
+                    if self.library.search_open {
+                        0
+                    } else {
+                        self.library.data.chosen as i32
+                    },
+                );
+            }
+            (Page::Hub, "pon.duplicate") => return self.duplicate(shell),
+            (Page::Hub, "pon.delete") => return self.confirm_delete(shell),
+            (Page::Hub, "pon.edit" | "pon.new") => return self.edit_folder(shell, id == "pon.new"),
+            (Page::Battle, "pon.menu") => return self.toggle_menu(shell),
             (Page::Result, "pon.rematch") => {
                 if let Some(r) = &mut self.room {
                     r.rematch();
@@ -818,16 +1034,11 @@ impl Screen for Pon {
                 }
                 return;
             }
-            (Page::Hub, "pon.folder") => return self.enter(shell, Page::Folder),
             (Page::Hub, "pon.replays") => return self.enter(shell, Page::Replays),
-            (Page::Folder, "pon.save") => {
-                let saved = match a.rules.game() {
-                    doja_compat::Game::Pon => &mut shell.settings.pon_build,
-                    doja_compat::Game::Lon => &mut shell.settings.lon_build,
-                };
-                *saved = a.build.encode().to_vec();
-                shell.save_settings();
-                return self.enter(shell, Page::Hub);
+            (Page::Folder, "pon.save") => return self.save_folder(shell),
+            (Page::Folder, "pon.slot") if (0..30).contains(&index) => {
+                self.offset = index as usize / ROWS * ROWS;
+                return self.activate(shell, "pon.row", index % ROWS as i32);
             }
             (Page::Folder, "pon.hp") => a.build.hp = (a.build.hp % 1000 + 100).min(1000),
             (Page::Folder, "pon.attack") => a.build.attack_level = a.build.attack_level % 5 + 1,
@@ -863,6 +1074,8 @@ impl Screen for Pon {
                 match self.page {
                     Page::Folder => {
                         self.slot = i;
+                        self.library.chips.clear();
+                        self.library.filter(a);
                         let old = a.build.folder.slots()[i];
                         let position = a.catalog.iter().position(|&c| c == old).unwrap_or(0);
                         self.enter(shell, Page::Catalog);
@@ -871,7 +1084,7 @@ impl Screen for Pon {
                     }
                     Page::Catalog => {
                         let mut slots = *a.build.folder.slots();
-                        slots[self.slot] = a.catalog[i];
+                        slots[self.slot] = self.library.filtered[i];
                         if let Ok(folder) = Folder::new(
                             a.rules.catalog(),
                             slots,
@@ -885,14 +1098,6 @@ impl Screen for Pon {
                             return self.enter(shell, Page::Folder);
                         }
                         self.message = view.get_illegal();
-                    }
-                    Page::Replays => {
-                        if let Some(pb) = Playback::read(&a.rules, &self.recordings[i]) {
-                            self.playback = Some(pb);
-                            self.due = None;
-                            return self.enter(shell, Page::Playback);
-                        }
-                        self.message = view.get_bad_replay();
                     }
                     _ => {}
                 }
@@ -943,6 +1148,16 @@ impl Screen for Pon {
     }
 
     fn focused(&mut self, shell: &mut Shell, id: &str, index: i32) {
+        if self.page == Page::Replays && id == "list" {
+            return self.select_recording(shell, index);
+        }
+        if self.page == Page::Hub
+            && id == "pon.build"
+            && !self.browser.directory.is_open()
+            && let Some(&i) = self.library.visible().get(index as usize)
+        {
+            return self.select_build(shell, i);
+        }
         if self.page == Page::Folder && id == "pon.row" && (0..ROWS as i32).contains(&index) {
             self.slot = self.offset + index as usize;
             self.sync(shell);
@@ -950,16 +1165,91 @@ impl Screen for Pon {
     }
 
     fn edit(&mut self, shell: &mut Shell, id: &str, _: i32, text: &str, _: bool) {
-        if id == "pon.code" {
-            self.code = code_typed(text);
-            shell
-                .ui()
-                .global::<PonView>()
-                .set_code(code_shown(&self.code).into());
+        let clean = || crate::builds::search::clean_search_query(text);
+        match id {
+            "rooms.code" if self.browser.directory.is_open() => {
+                self.code = code_typed(text);
+                #[cfg(gp_editor)]
+                {
+                    self.browser.pending = None;
+                }
+                self.message = Default::default();
+                return self.sync_browser(shell);
+            }
+            "pon.name" => {
+                self.library.draft = text.chars().filter(|c| !c.is_control()).take(32).collect()
+            }
+            "pon.filter" => {
+                self.library.chips = clean();
+                self.offset = 0;
+                if let Some(a) = &self.assets {
+                    self.library.filter(a);
+                }
+            }
+            "pon.search" => {
+                self.library.query = clean();
+                shell.nav.list_to_top(&shell.ui(), "pon.build");
+            }
+            "search" if self.page == Page::Replays => {
+                self.recordings.query = clean();
+                self.load_recordings(shell);
+                shell.nav.list_to_top(&shell.ui(), "list");
+                return;
+            }
+            _ => return,
         }
+        self.sync(shell);
     }
 
+    fn choose(&mut self, shell: &mut Shell, id: &str, _: i32, choice: i32) {
+        let i = choice as usize;
+        match id {
+            "pon.pick" => return self.select_build(shell, i),
+            "pon.setup.opponent" if i < self.library.data.folders.len() => self.opponent = Some(i),
+            "pon.setup.music" if i < self.music.len() => self.track = i,
+            _ => return,
+        }
+        self.sync(shell);
+    }
+    fn shortcut(&mut self, shell: &mut Shell, key: &KeyPress) -> bool {
+        if self.browser.directory.is_open() || key.repeat {
+            return false;
+        }
+        match (self.page, key.code) {
+            (Page::Hub, KeyCode::KeyF) if !shell.scale.phone => {
+                self.activate(shell, "pon.search.open", 0)
+            }
+            (Page::Room, KeyCode::KeyC) => self.activate(shell, "wait.copy", 0),
+            _ => return false,
+        }
+        true
+    }
+    fn action(&mut self, shell: &mut Shell, action: Action) -> bool {
+        if self.browser.directory.is_open() || action != Action::Delete {
+            return false;
+        }
+        match self.page {
+            Page::Hub
+                if shell
+                    .nav
+                    .focused()
+                    .is_some_and(|k| matches!(k.id.as_str(), "pon.build" | "pon.pick")) =>
+            {
+                self.confirm_delete(shell)
+            }
+            Page::Replays => self.replay_action(shell, "delete", 0),
+            _ => return false,
+        }
+        true
+    }
     fn claim(&mut self, shell: &mut Shell, action: Action) -> bool {
+        if self.menu {
+            return false;
+        }
+        if self.page == Page::Battle && action == Action::Back {
+            self.toggle_menu(shell);
+            return true;
+        }
         match self.page {
             Page::Battle => action != Action::Back,
             Page::Playback if self.playback.is_some() => {
@@ -999,7 +1289,8 @@ impl Screen for Pon {
                 .of_mouse(button)
                 .is_some_and(|bit| self.gba(shell, bit, false));
         }
-        if self.page != Page::Battle
+        if self.menu
+            || self.page != Page::Battle
             || (matches!(button, MouseButton::Left | MouseButton::Right)
                 && !shell.ui().global::<PonView>().get_over_stage())
             || shell.bindings.of_mouse(button).is_none()
@@ -1017,6 +1308,13 @@ impl Screen for Pon {
 
     fn frame(&mut self, shell: &mut Shell, now: Instant, shown: bool) {
         if !shown {
+            return;
+        }
+        if self.browser.directory.is_open() {
+            self.poll_browser(shell, now);
+            return;
+        }
+        if self.menu && self.practice.is_some() {
             return;
         }
         if self.page == Page::Result {
@@ -1053,6 +1351,9 @@ impl Screen for Pon {
             self.disconnected(shell, e);
             return;
         }
+        if self.page == Page::Room {
+            self.sync_room(shell);
+        }
         if !matches!(self.page, Page::Custom | Page::Battle | Page::Playback) {
             return;
         }
@@ -1069,6 +1370,10 @@ impl Screen for Pon {
         if self.page == Page::Battle {
             self.edges |= held & !self.held;
         }
+        if self.menu {
+            held = 0;
+            self.edges = 0;
+        }
         self.held = held;
         let mut due = self.due.unwrap_or(now);
         for _ in 0..4 {
@@ -1076,7 +1381,11 @@ impl Screen for Pon {
                 break;
             }
             self.step(shell, now);
-            due += FRAME;
+            due += match (self.practice.is_some(), self.speed) {
+                (true, 1) => FRAME * 2,
+                (true, 2) => FRAME / 2,
+                _ => FRAME,
+            };
         }
         self.due = Some(if due <= now { now + FRAME } else { due });
     }
@@ -1139,10 +1448,15 @@ fn pon_window_workflow() {
     assert!(app.shell.games.doja.contains_key("exepon"));
     assert!(app.shell.games.sections(true).iter().any(|s| s == "exepon"));
     app.shell.select_game("exepon");
+    let legacy = super::load(&app.shell).unwrap().0.build.encode().to_vec();
+    app.shell.settings.pon_build = legacy.clone();
     app.with_screen(ScreenId::Menu, |m, s| m.activate(s, "play", 0));
     let v = ui.global::<PonView>();
     assert!(v.get_loaded());
     assert_eq!(v.get_page(), Page::Hub);
+    assert_eq!(v.get_total(), 1);
+    assert!(app.shell.settings.doja_folders.is_empty());
+    assert_eq!(app.shell.settings.pon_build, legacy);
     let press = |app: &mut crate::shell::App, id: &str, i: i32| {
         app.with_screen(ScreenId::Pon, |screen, shell| screen.activate(shell, id, i))
     };
@@ -1154,7 +1468,7 @@ fn pon_window_workflow() {
         ui.global::<saito_ui::Shell>().get_screen(),
         saito_ui::Screen::Pon
     );
-    press(&mut app, "pon.folder", 0);
+    press(&mut app, "pon.edit", 0);
     assert_eq!(v.get_rows().row_count(), 5);
     press(&mut app, "pon.row", 0);
     assert_eq!(v.get_page(), Page::Catalog);
@@ -1163,6 +1477,73 @@ fn pon_window_workflow() {
     press(&mut app, "pon.attack", 0);
     press(&mut app, "pon.save", 0);
     assert_eq!(app.shell.settings.pon_build[2..4], [4, 0]);
+    let saved = app.shell.settings.pon_build.clone();
+    let edit = |app: &mut crate::shell::App, id: &str, text: &str| {
+        app.with_screen(ScreenId::Pon, |p, s| p.edit(s, id, 0, text, false))
+    };
+    press(&mut app, "pon.duplicate", 0);
+    assert_eq!(v.get_total(), 2);
+    press(&mut app, "pon.edit", 0);
+    edit(&mut app, "pon.name", "Alpha");
+    press(&mut app, "pon.hp", 0);
+    press(&mut app, "pon.save", 0);
+    assert_ne!(saved, app.shell.settings.pon_build);
+    press(&mut app, "pon.search.open", 0);
+    edit(&mut app, "pon.search", "ALP");
+    assert_eq!(v.get_build_names().row_count(), 1);
+    assert_eq!(v.get_chosen(), 0);
+    press(&mut app, "pon.search.close", 0);
+    press(&mut app, "pon.build", 0);
+    assert_eq!(saved, app.shell.settings.pon_build);
+    press(&mut app, "pon.new", 0);
+    edit(&mut app, "pon.name", "alpha");
+    press(&mut app, "pon.save", 0);
+    assert_eq!(v.get_page(), Page::Folder);
+    assert_eq!(v.get_note(), v.get_bad_name());
+    press(&mut app, "pon.slot", 20);
+    edit(&mut app, "pon.filter", "no chip matches this");
+    assert_eq!(v.get_rows().row_count(), 0);
+    edit(&mut app, "pon.filter", "");
+    assert_eq!(v.get_rows().row_count(), 5);
+    press(&mut app, "pon.back", 0);
+    press(&mut app, "pon.back", 0);
+    assert_eq!(saved, app.shell.settings.pon_build);
+    assert_eq!(app.shell.settings.doja_folders["exepon"].folders.len(), 2);
+    press(&mut app, "pon.setup", 0);
+    assert_eq!(v.get_page(), Page::Setup);
+    app.with_screen(ScreenId::Pon, |p, s| {
+        p.choose(s, "pon.setup.opponent", 0, 1)
+    });
+    assert_eq!(v.get_opponent(), "Alpha");
+    press(&mut app, "pon.setup.mode", 0);
+    assert!(v.get_dummy());
+    press(&mut app, "pon.setup.speed", 0);
+    assert_eq!(v.get_speed(), "½×");
+    press(&mut app, "pon.start", 0);
+    assert!(v.get_right().contains("600"));
+    press(&mut app, "pon.back", 0);
+    app.go_now(ScreenId::Menu);
+    app.go_now(ScreenId::Pon);
+    assert_eq!(v.get_total(), 2);
+    assert_eq!(v.get_chosen(), 0);
+    let loaded: crate::settings::Settings =
+        toml::from_str(&toml::to_string(&app.shell.settings).unwrap()).unwrap();
+    assert_eq!(loaded.doja_folders, app.shell.settings.doja_folders);
+    assert_eq!(loaded.pon_build, saved);
+    // Exercise both answers without writing anything outside this test profile.
+    press(&mut app, "pon.build", 1);
+    for choice in [1, 0] {
+        press(&mut app, "pon.delete", 0);
+        assert!(ui.global::<saito_ui::Shell>().get_dialog());
+        app.input(crate::shell::NavInput::Activate(
+            "dialog.button".into(),
+            choice,
+        ));
+        assert!(!ui.global::<saito_ui::Shell>().get_dialog());
+        assert_eq!(v.get_total(), choice as i32 + 1);
+    }
+    assert_eq!(saved, app.shell.settings.pon_build);
+    assert_eq!(app.shell.settings.doja_folders["exepon"].folders.len(), 1);
     use crate::input::button_index;
     use i_slint_backend_winit::winit::keyboard::KeyCode;
     app.shell
@@ -1174,7 +1555,7 @@ fn pon_window_workflow() {
     app.shell
         .bindings
         .bind_key(button_index(keys::START), KeyCode::KeyP);
-    press(&mut app, "pon.start", 0);
+    press(&mut app, "pon.practice", 0);
     assert_eq!(v.get_page(), Page::Custom);
     let tap = |app: &mut crate::shell::App, code| {
         assert!(app.key_of(code, true, None, false));
@@ -1218,6 +1599,13 @@ fn pon_window_workflow() {
         });
         if n == 3 {
             assert_eq!(v.get_page(), Page::Battle);
+            tap(&mut app, KeyCode::KeyP);
+            assert!(v.get_battle_menu());
+            let gauge = v.get_gauge();
+            advance(&mut app, &mut now);
+            assert_eq!(v.get_gauge(), gauge);
+            press(&mut app, "pon.menu.resume", 0);
+            assert!(!v.get_battle_menu());
             tap(&mut app, KeyCode::KeyJ);
         }
         if n == 23 {
@@ -1268,12 +1656,28 @@ fn pon_window_workflow() {
     app.go_now(ScreenId::Menu);
     app.with_screen(ScreenId::Menu, |m, s| m.activate(s, "replays", 0));
     assert_eq!(v.get_page(), Page::Replays);
-    press(&mut app, "pon.row", 0);
+    let rv = ui.global::<saito_ui::ReplaysView>();
+    assert_eq!(rv.get_rows().row_count(), 1);
+    assert!(rv.get_still() && rv.get_playable());
+    edit(&mut app, "search", "nothing matches");
+    assert_eq!(rv.get_rows().row_count(), 0);
+    edit(&mut app, "search", "");
+    press(&mut app, "list", 0);
     assert_eq!(v.get_page(), Page::Playback);
     press(&mut app, "pon.pause", 0);
     assert!(v.get_paused());
     press(&mut app, "pon.skip", 0);
-    assert!(v.get_stamp().starts_with("81 / "));
+    assert!(v.get_stamp().starts_with("0:05 / "));
+    press(&mut app, "pon.back", 0);
+    for choice in [0, 1] {
+        press(&mut app, "delete", 0);
+        assert!(ui.global::<saito_ui::Shell>().get_dialog());
+        app.input(crate::shell::NavInput::Activate(
+            "dialog.button".into(),
+            choice,
+        ));
+        assert_eq!(rv.get_rows().row_count(), 1 - choice as usize);
+    }
     // Releasing the active ScratchPad must not strand the menu on PoN
     // or discard a previously saved build.
     let mut spectator = Pon {
@@ -1356,7 +1760,80 @@ fn lon_window_workflow() {
     let press = |app: &mut crate::shell::App, id: &str, i: i32| {
         app.with_screen(ScreenId::Pon, |screen, s| screen.activate(s, id, i))
     };
-    press(&mut app, "pon.folder", 0);
+    // Exercise the real browser and the same-screen switch between DoJa games.
+    // No process-wide server override or public network is needed.
+    let server = saito_signaling::testing::Server::start();
+    app.shell.settings.signaling_server = server.url();
+    assert_eq!(
+        Net::resolve(&app.shell.settings.signaling_server)
+            .server
+            .as_deref(),
+        Some(server.url().as_str())
+    );
+    let play = ui.global::<saito_ui::PlayView>();
+    press(&mut app, "pon.browse", 0);
+    assert!(play.get_room_browser());
+    press(&mut app, "rooms.filter", 0);
+    assert!(play.get_room_filter_current());
+    press(&mut app, "rooms.close", 0);
+    assert!(!play.get_room_browser());
+    press(&mut app, "pon.host", 0);
+    assert_eq!(v.get_page(), Page::Room);
+    let was = play.get_spectate_visibility();
+    press(&mut app, "lobby.spectate", 0);
+    assert_ne!(was, play.get_spectate_visibility());
+    press(&mut app, "pon.back", 0);
+    if app.shell.games.doja.contains_key("exepon") {
+        let (other, _) = Resources::read(&app.shell.games.doja["exepon"], &[]).unwrap();
+        let mut host = Room::new(
+            saito_rtc::Link::create_room(
+                &server.url(),
+                saito_rtc::Config {
+                    loopback: true,
+                    ..Default::default()
+                },
+            ),
+            other.rules,
+            other.build,
+            false,
+        )
+        .unwrap();
+        press(&mut app, "pon.browse", 0);
+        press(&mut app, "rooms.filter", 0);
+        assert!(!play.get_room_filter_current());
+        let start = Instant::now();
+        loop {
+            let now = Instant::now();
+            host.poll(now).unwrap();
+            if host.broadcast.is_none()
+                && let Some(code) = host.code()
+            {
+                host.broadcast = Some(Broadcast::new(
+                    &server.url(),
+                    code,
+                    "Lan",
+                    saito_signaling::spectate::Visibility::Public,
+                    0,
+                    Game::Pon,
+                ));
+            }
+            app.with_screen(ScreenId::Pon, |p, s| p.frame(s, now, true));
+            if play.get_room_entries().row_count() == 1 {
+                break;
+            }
+            assert!(start.elapsed() < std::time::Duration::from_secs(10));
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        press(&mut app, "rooms.list.watch", 0);
+        assert!(!play.get_room_browser());
+        assert_eq!(app.shell.game(), Some("exepon"));
+        assert!(!v.get_lon() && v.get_watching());
+        press(&mut app, "pon.back", 0);
+        assert_eq!(app.shell.game(), Some("exelon"));
+        assert!(v.get_lon() && !v.get_watching());
+        assert_eq!(v.get_page(), Page::Hub);
+    }
+    press(&mut app, "pon.edit", 0);
     for _ in 0..regular / ROWS {
         press(&mut app, "pon.next", 0);
     }
@@ -1369,7 +1846,7 @@ fn lon_window_workflow() {
         super::load(&app.shell).unwrap().0.build.folder.regular(),
         Some(regular)
     );
-    press(&mut app, "pon.start", 0);
+    press(&mut app, "pon.practice", 0);
     let mut now = Instant::now();
     let mut advance = |app: &mut crate::shell::App| {
         app.with_screen(ScreenId::Pon, |screen, s| screen.frame(s, now, true));
@@ -1411,6 +1888,25 @@ fn lon_window_workflow() {
         assert_ne!(other.rules.fingerprint(), a.rules.fingerprint());
         assert!(Playback::read(&other.rules, &files[0]).is_none());
     }
+    // An unreadable legacy entry is kept intact when editing the fallback.
+    let original = app.shell.settings.doja_folders["exelon"].clone();
+    let lib = app.shell.settings.doja_folders.get_mut("exelon").unwrap();
+    lib.folders[0].build = vec![0xff, 0x01];
+    app.go_now(ScreenId::Pon);
+    assert_eq!(v.get_note(), v.get_reset());
+    press(&mut app, "pon.edit", 0);
+    press(&mut app, "pon.save", 0);
+    assert_eq!(v.get_total(), 2);
+    assert_eq!(
+        app.shell.settings.doja_folders["exelon"].folders[0].build,
+        [0xff, 0x01]
+    );
+    app.go_now(ScreenId::Menu);
+    app.shell.settings.lon_build = original.folders[0].build.clone();
+    app.shell
+        .settings
+        .doja_folders
+        .insert("exelon".into(), original);
     app.shell.games.clear_doja(Game::Lon);
     app.shell.leave_removed_pon();
     assert_ne!(app.shell.game(), Some("exelon"));

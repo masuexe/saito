@@ -105,7 +105,7 @@ pub fn all() -> Vec<Box<dyn Screen>> {
 }
 
 /// The action selected in the shared room list, before switching screens.
-#[cfg(gp_editor)]
+#[cfg(any(gp_editor, pon))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RoomAction {
     Join,
@@ -118,7 +118,7 @@ pub enum RoomAction {
 /// `id` and `index` are a control's name and index as its Slint gives them (`nav: "build"; nav-index: i`); a
 /// `ListView`'s row is the list's name and the row's index.
 pub trait Screen {
-    #[cfg(gp_editor)]
+    #[cfg(any(gp_editor, pon))]
     fn enter_listed_room(&mut self, _shell: &mut Shell, _code: String, _action: RoomAction, _from: String) {}
 
     fn can_swipe_game(&self) -> bool {

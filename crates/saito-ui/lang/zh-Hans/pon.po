@@ -7,9 +7,6 @@ msgstr "请在游戏资源中检查 DoJa 的 .sp 文件。"
 msgid "Could not save replay"
 msgstr "录像保存失败"
 
-msgid "Create room"
-msgstr "创建房间"
-
 msgid "Edit Folder"
 msgstr "编辑文件夹"
 
@@ -57,3 +54,18 @@ msgstr "胜者"
 
 msgid "Choose an elemental chip to sacrifice"
 msgstr "选择一张属性芯片用于变身"
+
+msgid "Choose a unique build name"
+msgstr "请输入未使用的构筑名称"
+
+msgid "Delete this build?"
+msgstr "删除这个构筑？"
+
+msgid "No results"
+msgstr "没有匹配项"
+
+msgid "Practice settings"
+msgstr "练习设置"
+
+msgid "Training dummy"
+msgstr "固定靶"

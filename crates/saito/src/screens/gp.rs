@@ -647,6 +647,14 @@ mod inner {
             }
         }
 
+        fn room_target_available(shell: &Shell, game: &str) -> bool {
+            if matches!(game, "exepon" | "exelon") {
+                shell.pon_available(game)
+            } else {
+                shell.games.playable().iter().any(|g| g == game)
+            }
+        }
+
         fn enter_room(&mut self, shell: &mut Shell, id: &str, index: i32) -> Result<(), NetError> {
             if self.room.is_some() { return Ok(()); }
             if id.starts_with("rooms.list.") {
@@ -659,13 +667,16 @@ mod inner {
             let code = saito_signaling::normalize_code(&self.room_code).ok_or(NetError::InvalidCode)?;
             let action = if matches!(id, "rooms.watch-code" | "rooms.list.watch") { RoomAction::Watch } else { RoomAction::Join };
             if let Some(game) = resolve_room_game(None, &code, self.directory.rooms()).filter(|&g| g != GAME) {
-                if !shell.games.playable().iter().any(|g| g == game) {
+                if !Self::room_target_available(shell, game) {
                     self.status_note = crate::errors::UserError::OtherGame { game: Shell::game_name(game) }.line(&shell.ui());
+                    self.status_error = true;
                     shell.sound.play(Cue::Refused);
                     self.sync_browser(shell);
                     return Ok(());
                 }
-                shell.switch_room(game.to_owned(), code, action);
+                let game = game.to_owned();
+                self.close_browser(shell);
+                shell.switch_room(game, code, action);
                 return Ok(());
             }
             self.connect_gp(shell, action)
@@ -919,7 +930,7 @@ mod inner {
             self.part = dest;
             shell.set_gp_in_battle(false);
             if let Some(previous) = self.watch_return_game.take()
-                && shell.games.playable().contains(&previous)
+                && Self::room_target_available(shell, &previous)
             {
                 let notice = self.status_error.then(|| std::mem::take(&mut self.status_note));
                 shell.return_from_watch(previous, notice);

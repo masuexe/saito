@@ -52,6 +52,8 @@ struct GpDemoReel {
 
 #[derive(Default)]
 pub struct Menu {
+    #[cfg(pon)]
+    doja_preview: Option<super::pon::Preview>,
     reel: Option<Reel>,
     preparing: Option<PreparingReel>,
     #[cfg(gp_editor)]
@@ -103,9 +105,11 @@ impl Screen for Menu {
         }
         self.shown_game = shell.game().map(str::to_string);
         #[cfg(pon)]
+        { self.doja_preview = None; }
+        #[cfg(pon)]
         if shell.pon_section() {
             shell.ui().global::<MenuView>().set_playing(false);
-            super::pon::preview(shell);
+            self.doja_preview = super::pon::Preview::open(shell);
             return;
         }
         #[cfg(gp_editor)]
@@ -131,6 +135,8 @@ impl Screen for Menu {
     }
 
     fn hide(&mut self, _shell: &mut Shell) {
+        #[cfg(pon)]
+        { self.doja_preview = None; }
         self.reel = None;
         self.preparing = None;
         #[cfg(gp_editor)]
@@ -170,6 +176,13 @@ impl Screen for Menu {
         // (A game's newer content that arrived while it was loaded is played from here on: `contents.rs`.)
         if !shell.still {
             shell.content_at_menu();
+        }
+        #[cfg(pon)]
+        if shell.pon_section() {
+            if let Some(preview) = &mut self.doja_preview {
+                preview.frame(shell, now);
+            }
+            return;
         }
         #[cfg(gp_editor)]
         if shell.gp_section() {

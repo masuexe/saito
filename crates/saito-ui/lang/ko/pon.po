@@ -7,9 +7,6 @@ msgstr "게임 리소스에서 DoJa .sp 파일을 확인하세요."
 msgid "Could not save replay"
 msgstr "리플레이를 저장하지 못했습니다"
 
-msgid "Create room"
-msgstr "방 만들기"
-
 msgid "Edit Folder"
 msgstr "폴더 편집"
 
@@ -57,3 +54,18 @@ msgstr "승자"
 
 msgid "Choose an elemental chip to sacrifice"
 msgstr "변신에 사용할 속성 칩을 선택하세요"
+
+msgid "Choose a unique build name"
+msgstr "다른 빌드 이름을 입력해 주세요"
+
+msgid "Delete this build?"
+msgstr "이 빌드를 삭제할까요?"
+
+msgid "No results"
+msgstr "검색 결과 없음"
+
+msgid "Practice settings"
+msgstr "연습 설정"
+
+msgid "Training dummy"
+msgstr "고정 표적"

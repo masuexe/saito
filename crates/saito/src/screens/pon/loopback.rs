@@ -83,11 +83,44 @@ fn run(first: &str, second: &str) {
     host.broadcast = Some(Broadcast::new(
         &url,
         &code,
-        "1P",
-        Visibility::CodeOnly,
+        "Lan",
+        Visibility::Public,
         0,
         a.rules.game(),
     ));
+    use crate::screens::play::{
+        spectate::DirectoryClient,
+        watch::{resolve_room_game, room_is_joinable, visible_rooms},
+    };
+    let mut directory = DirectoryClient::default();
+    directory.open(&url);
+    let game = a.rules.game().id();
+    loop {
+        let now = Instant::now();
+        host.poll(now).unwrap();
+        directory.poll(now);
+        if let Some(room) = visible_rooms(directory.rooms(), Some(game), true).first() {
+            assert_eq!(room.code, code);
+            assert_eq!(room.meta.names[0], "Lan");
+            assert!(room_is_joinable(room));
+            assert_eq!(
+                resolve_room_game(None, &code, directory.rooms()),
+                Some(game)
+            );
+            break;
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(10),
+            "missing public room {:?}",
+            directory.rooms()
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    directory.close();
+    host.broadcast
+        .as_mut()
+        .unwrap()
+        .configure(Visibility::CodeOnly, 0);
     let guest = Room::new(
         Link::join_room(&url, &code, config).unwrap(),
         b.rules.clone(),

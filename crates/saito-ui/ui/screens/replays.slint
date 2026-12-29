@@ -99,6 +99,8 @@ export global ReplaysView {
     in property <bool> notice-exact;
     // Its still is in the picture.
     in property <bool> still;
+    in property <image> doja-still;
+    out property <bool> local-only: Shell.gp-section || Shell.pon-section;
     // A phone: the selected replay's sheet is open.
     in property <bool> detail;
 
@@ -795,8 +797,8 @@ component DetailPanel inherits Rectangle {
     property <bool> beside: Theme.sideways;
     property <length> pad: root.beside ? 14px : 16px;
     property <length> inner: max(80px, root.width - 2 * root.pad);
-    property <length> still-width: root.beside ? floor(root.inner * 0.6 / 1px) * 1px : 480px;
-    property <length> still-height: root.beside ? root.still-width * 2 / 3 : 320px;
+    property <length> still-width: root.beside ? floor(root.inner * 0.6 / 1px) * 1px : Shell.pon-section ? root.inner : 480px;
+    property <length> still-height: root.beside ? root.still-width * 2 / 3 : Shell.pon-section ? clamp(root.buttons-y - 224px, 96px, 320px) : 320px;
     // (Sideways: full-width room settings & notice below the still + basic facts.)
     property <length> top-end: root.pad + max(root.still-height, 130px);
     property <bool> beside-has-settings: root.beside && ReplaysView.selected && ReplaysView.reason == "" && ReplaysView.settings != "";
@@ -846,12 +848,25 @@ component DetailPanel inherits Rectangle {
         content-height: root.beside ? max(self.height, root.beside-content-height) : self.height;
         interactive: root.beside && root.beside-content-height > self.height;
 
-        Picture {
+        if !Shell.pon-section: Picture {
             x: root.pad;
             y: root.pad;
             width: root.still-width;
             height: root.still-height;
             ground: Theme.inset;
+        }
+        if Shell.pon-section: Rectangle {
+            x: root.pad;
+            y: root.pad;
+            width: root.still-width;
+            height: root.still-height;
+            clip: true;
+            background: @linear-gradient(155deg, #132e49 0%, #195169 56%, #081930 100%);
+            Image {
+                source: ReplaysView.doja-still;
+                image-fit: cover;
+                image-rendering: pixelated;
+            }
         }
 
         // (No still of it, yet or at all: the box alone.)
@@ -926,9 +941,9 @@ component DetailPanel inherits Rectangle {
         // Desktop: scrollable facts region under the still so long room settings never collide with buttons.
         if !root.beside: Flickable {
             x: 16px;
-            y: 352px;
+            y: root.still-height + 32px;
             width: parent.width - 32px;
-            height: max(120px, root.buttons-y - 364px);
+            height: max(0px, root.buttons-y - root.still-height - 44px);
             visible: ReplaysView.selected;
             content-width: self.width;
             content-height: max(self.height, desktop-facts.natural-height);
@@ -948,38 +963,38 @@ component DetailPanel inherits Rectangle {
         watch := Button {
             x: root.pad;
             y: root.beside ? root.row-1 : root.buttons-y;
-            width: root.beside ? (Shell.gp-section ? root.inner : root.inner - 2px - watch-more.width) : self.natural-width;
+            width: root.beside ? (ReplaysView.local-only ? root.inner : root.inner - 2px - watch-more.width) : self.natural-width;
             height: root.beside ? 44px : 40px;
             visible: ReplaysView.tab == 0;
             nav: "watch";
             text: I18n.upper(@tr("Watch"));
             kind: ButtonKind.main;
-            square: !Shell.gp-section;
+            square: !ReplaysView.local-only;
             enabled: ReplaysView.tab == 0 && ReplaysView.playable;
         }
 
         watch-more := IconButton {
             x: watch.x + watch.width + 2px;
             y: watch.y;
-            visible: ReplaysView.tab == 0 && !Shell.gp-section;
+            visible: ReplaysView.tab == 0 && !ReplaysView.local-only;
             nav: "watch-more";
             icon: Signs.arrow;
             main: true;
-            enabled: ReplaysView.tab == 0 && ReplaysView.playable && !Shell.gp-section;
+            enabled: ReplaysView.tab == 0 && ReplaysView.playable && !ReplaysView.local-only;
         }
 
         export := Button {
             x: root.beside ? root.pad : watch-more.x + watch-more.width + 12px;
             y: root.beside ? root.row-2 : root.buttons-y;
             width: root.beside ? root.inner : self.natural-width;
-            visible: ReplaysView.tab == 0 && !Shell.gp-section;
+            visible: ReplaysView.tab == 0 && !ReplaysView.local-only;
             nav: "export";
             text: I18n.upper(@tr("verb" => "Export video"));
-            enabled: ReplaysView.tab == 0 && ReplaysView.playable && !Shell.gp-section;
+            enabled: ReplaysView.tab == 0 && ReplaysView.playable && !ReplaysView.local-only;
         }
 
         Button {
-            x: root.beside ? root.pad : export.x + export.width + 12px;
+            x: root.beside ? root.pad : ReplaysView.local-only ? parent.width - 16px - self.width : export.x + export.width + 12px;
             y: root.beside ? root.row-3 : root.buttons-y;
             width: root.beside ? root.half : self.natural-width;
             visible: ReplaysView.tab == 0;
@@ -1112,12 +1127,25 @@ component DetailSheet inherits Rectangle {
             content-height: max(self.height, root.content-h);
             interactive: root.content-h > self.height;
 
-            Picture {
+            if !Shell.pon-section: Picture {
                 x: 16px;
                 y: 16px;
                 width: root.inner;
                 height: root.still-height;
                 ground: Theme.inset;
+            }
+            if Shell.pon-section: Rectangle {
+                x: 16px;
+                y: 16px;
+                width: root.inner;
+                height: root.still-height;
+                clip: true;
+                background: Theme.inset;
+                Image {
+                    source: ReplaysView.doja-still;
+                    image-fit: cover;
+                    image-rendering: pixelated;
+                }
             }
 
             Rectangle {
@@ -1141,33 +1169,33 @@ component DetailSheet inherits Rectangle {
             Button {
                 x: 16px;
                 y: root.actions-y;
-                width: Shell.gp-section ? root.inner : root.inner - 42px;
+                width: ReplaysView.local-only ? root.inner : root.inner - 42px;
                 visible: root.local;
                 nav: "sheet.watch";
                 text: I18n.upper(@tr("Watch"));
                 kind: ButtonKind.main;
-                square: !Shell.gp-section;
+                square: !ReplaysView.local-only;
                 enabled: root.local && ReplaysView.playable;
             }
 
             IconButton {
                 x: 16px + root.inner - self.width;
                 y: root.actions-y;
-                visible: root.local && !Shell.gp-section;
+                visible: root.local && !ReplaysView.local-only;
                 nav: "sheet.watch-more";
                 icon: Signs.arrow;
                 main: true;
-                enabled: root.local && ReplaysView.playable && !Shell.gp-section;
+                enabled: root.local && ReplaysView.playable && !ReplaysView.local-only;
             }
 
             Button {
                 x: 16px;
                 y: root.actions-y + 48px;
                 width: root.inner;
-                visible: root.local && !Shell.gp-section;
+                visible: root.local && !ReplaysView.local-only;
                 nav: "sheet.export";
                 text: I18n.upper(@tr("verb" => "Export video"));
-                enabled: root.local && ReplaysView.playable && !Shell.gp-section;
+                enabled: root.local && ReplaysView.playable && !ReplaysView.local-only;
             }
 
             Button {
@@ -1275,7 +1303,12 @@ component ListPage inherits Page {
     title: I18n.upper(@tr("Replays"));
     back: I18n.upper(@tr("Menu"));
     status: root.recent ? ReplaysView.replay-count(ReplaysView.feed.length) : !ReplaysView.listed ? "" : root.queue ? ReplaysView.replay-count(ReplaysView.queue.length) : ReplaysView.replay-count(ReplaysView.count);
-    hints: root.local ? [
+    hints: Shell.pon-section ? [
+        { key: "↑↓", pad: PadButton.move, text: @tr("Move") },
+        { key: Shell.key-a, pad: Shell.pad-a, text: @tr("Watch") },
+        { key: "Del", pad: Shell.pad-delete, text: @tr("Delete") },
+        { key: Shell.key-b, pad: Shell.pad-b, text: @tr("Back") },
+    ] : root.local ? [
         { key: "↑↓", pad: PadButton.move, text: @tr("Move") },
         { key: Shell.key-a, pad: Shell.pad-a, text: @tr("Watch") },
         { key: "E", pad: PadButton.north, text: @tr("Export") },
@@ -1303,7 +1336,7 @@ component ListPage inherits Page {
             headed: Theme.sideways;
             nav: "tab";
             // (The Queue tab only while the queue holds something.)
-            tabs: Shell.gp-section ? [
+            tabs: ReplaysView.local-only ? [
                 { text: I18n.upper(@tr("Replays")), enabled: true, flagged: false },
             ] : ReplaysView.queue.length > 0 ? [
                 { text: I18n.upper(@tr("Replays")), enabled: true, flagged: false },
@@ -1324,7 +1357,7 @@ component ListPage inherits Page {
             enabled: root.local;
             nav: "search";
             text: ReplaysView.search;
-            placeholder: @tr("Search by opponent");
+            placeholder: Shell.pon-section ? @tr("Search") : @tr("Search by opponent");
         }
 
         // (Hidden, not under an `if`: a small part, docs/app.md §14.)
@@ -1464,6 +1497,7 @@ component ListPage inherits Page {
                 height: list.row-height;
                 hit-height: list.row-hit-height(self.at);
                 replay: ReplaysView.rows[self.at];
+                raw-title: ReplaysView.local-only;
                 nav: list.nav;
                 nav-index: self.at;
 

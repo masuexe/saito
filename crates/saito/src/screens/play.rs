@@ -3427,7 +3427,7 @@ impl Play {
 }
 
 impl Screen for Play {
-    #[cfg(gp_editor)]
+    #[cfg(any(gp_editor, pon))]
     fn enter_listed_room(&mut self, shell: &mut Shell, code: String, action: crate::screens::RoomAction, from: String) {
         let game = shell.game().map(str::to_owned);
         self.open_room_browser(shell);
@@ -5048,6 +5048,8 @@ mod tests {
     fn room_is_joinable_checks_stage_and_open_slot() {
         assert!(room_is_joinable(&summary("ABC234", "exe6", "Lan", "", RoomStage::Lobby, 0)));
         assert!(room_is_joinable(&summary("ABC234", "exe6", "Lan", "  ", RoomStage::Lobby, 0)));
+        assert!(room_is_joinable(&summary("PON234", "exepon", "Lan", "", RoomStage::Lobby, 0)));
+        assert!(!room_is_joinable(&summary("LON567", "exelon", "Mayl", "Chaud", RoomStage::Lobby, 0)));
         assert!(!room_is_joinable(&summary("ABC234", "exe6", "Lan", "Chaud", RoomStage::Lobby, 0)));
         assert!(!room_is_joinable(&summary("ABC234", "exe6", "Lan", "", RoomStage::Loading, 0)));
         assert!(!room_is_joinable(&summary("ABC234", "exe6", "Lan", "Chaud", RoomStage::Playing, 3)));
@@ -5068,6 +5070,8 @@ mod tests {
     fn visible_rooms_filters_and_prioritizes() {
         let rooms = vec![
             summary("GP0001", "exegp", "Host", "", RoomStage::Lobby, 1),
+            summary("PON001", "exepon", "Lan", "", RoomStage::Lobby, 2),
+            summary("LON001", "exelon", "Mayl", "", RoomStage::Playing, 0),
             summary("FULL01", "exe6", "Lan", "Chaud", RoomStage::Lobby, 2),
             summary("PLAY01", "exe5", "Mega", "Proto", RoomStage::Playing, 1),
             summary("PLAY02", "exe6", "A", "B", RoomStage::Playing, 5),
@@ -5077,11 +5081,19 @@ mod tests {
         ];
 
         let all_codes: Vec<&str> = visible_rooms(&rooms, Some("exe6"), false).into_iter().map(|r| r.code.as_str()).collect();
-        if cfg!(gp_editor) {
-            assert_eq!(all_codes, ["WAIT06", "WAIT05", "GP0001", "PLAY02", "PLAY01", "LOAD01", "FULL01"]);
-        } else {
-            assert_eq!(all_codes, ["WAIT06", "WAIT05", "PLAY02", "PLAY01", "LOAD01", "FULL01"]);
+        let mut expected = vec!["WAIT06", "WAIT05"];
+        if cfg!(pon) {
+            expected.push("PON001");
         }
+        if cfg!(gp_editor) {
+            expected.push("GP0001");
+        }
+        expected.extend(["PLAY02", "PLAY01"]);
+        if cfg!(pon) {
+            expected.push("LON001");
+        }
+        expected.extend(["LOAD01", "FULL01"]);
+        assert_eq!(all_codes, expected);
 
         let exe6_codes: Vec<&str> = visible_rooms(&rooms, Some("exe6"), true).into_iter().map(|r| r.code.as_str()).collect();
         assert_eq!(exe6_codes, ["WAIT06", "PLAY02", "LOAD01", "FULL01"]);
@@ -5091,7 +5103,21 @@ mod tests {
         if cfg!(gp_editor) {
             let all = visible_rooms(&rooms, Some("exegp"), false);
             assert_eq!(all[0].code, "GP0001");
-            assert_eq!(all.len(), rooms.len());
+            assert_eq!(all.len(), expected.len());
+        }
+
+        let pon = visible_rooms(&rooms, Some("exepon"), true);
+        assert_eq!(pon.len(), usize::from(cfg!(pon)));
+        if cfg!(pon) {
+            assert_eq!(pon[0].code, "PON001");
+            let all = visible_rooms(&rooms, Some("exepon"), false);
+            assert_eq!(all[0].code, "PON001");
+            assert_eq!(all.len(), expected.len());
+        }
+        let lon = visible_rooms(&rooms, Some("exelon"), true);
+        assert_eq!(lon.len(), usize::from(cfg!(pon)));
+        if cfg!(pon) {
+            assert_eq!(lon[0].code, "LON001");
         }
     }
 
@@ -5136,10 +5162,14 @@ mod tests {
         let rooms = vec![
             summary("R6P6K6", "exe3", "Diiive", "", RoomStage::Lobby, 0),
             summary("ABC123", "exe6", "Lan", "", RoomStage::Lobby, 0),
+            summary("PON234", "exepon", "Lan", "", RoomStage::Lobby, 0),
+            summary("LON567", "exelon", "Mayl", "", RoomStage::Playing, 0),
         ];
         assert_eq!(resolve_room_game(Some("exe3"), "R6P6K6", &rooms), Some("exe3"));
         assert_eq!(resolve_room_game(None, "R6P6K6", &rooms), Some("exe3"));
         assert_eq!(resolve_room_game(Some(""), "ABC123", &rooms), Some("exe6"));
+        assert_eq!(resolve_room_game(None, "PON234", &rooms), Some("exepon"));
+        assert_eq!(resolve_room_game(None, "LON567", &rooms), Some("exelon"));
         assert_eq!(resolve_room_game(None, "ZZZ999", &rooms), None);
     }
 }

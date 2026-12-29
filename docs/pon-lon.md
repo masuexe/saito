@@ -16,13 +16,15 @@ SAITO_ENABLE_PON=1 cargo run --locked -p saito --bin saito
 ```
 
 1. 未配置环境变量时，打开「设置 → 游戏资源」，选择对应作品的 `.sp` 文件。在主菜单的外传分组选择 EXEPoN 或 EXELoN。练习和联机都使用本机文件，无需导入原作存档。
-2. 进入「游玩 → 编辑文件夹」。先选槽位，再选要替换的芯片和代码。用翻页按钮浏览，星号表示首抽的常驻芯片。可以调整 HP 和攻击等级。按「保存」写入 Saito 的设置，返回则放弃未保存的构筑更改。
-3. 选择「练习」与使用同一构筑的 CPU 对战。选牌沿用 GBA 键位。方向键移动光标，A 选中，B 撤销，Start 跳到 OK，再按 A 确认。可以组合相同编号或相同代码的芯片，星号代码可通配，一次最多五张。PoN 的 ADD 消耗所选芯片来增加下轮手牌上限，最多十张。LoN 的 TRANCE 和 SHUFFLE 见下文。未选择芯片也可以按 OK。
-4. 对战采用 Saito 的方向键和按键绑定。A 使用芯片，按住 B 蓄力，松开射击。CUSTOM 满后任一方按 L 或 R，双方回到选牌阶段。更新间隔为 62 毫秒。左右方向使用固定场地坐标。
-5. 联机时一方创建房间，另一方输入房间码后选择「加入」。房主固定为 1P，客机为 2P。观众输入同一个码并选择「观战」。房间不登上公共列表，遵循 Saito 的关闭观战设置和观战延迟。观众可中途加入。
-6. 正常结算后，练习和联机的录像保存在现有录像目录，扩展名分别为 `.saitoponreplay`、`.saitolonreplay`。选择对应作品的「录像」可暂停或前后跳转。未结束的对局不写入录像。单个文件最多记录 120,000 次更新，超限会提示保存失败。
+2. 在「对战」页选择、新建、复制或删除构筑。两作分别保存构筑列表，原有的单份构筑会作为第一项显示。按 Ctrl+F 搜索名称。选择「编辑」后可以重命名、调整 HP 和攻击等级、指定常驻芯片，或选择槽位并搜索要换入的芯片。按「保存」写入 Saito 的设置，返回则放弃草稿。旧数据无法读取时会提示使用初始构筑，保存时会另建一项。
+3. 「练习」直接开始，初始对手是使用相同构筑的 CPU。「练习设置」可以选择对手构筑、CPU 或固定靶、半速／正常／倍速，以及本机该作可循环的 BGM。设置在离开对战页时重置。练习速度不影响联机与录像的时间轴。
+4. 选牌和对战沿用 GBA 键位。方向键移动光标，A 选中，B 撤销，Start 跳到 OK，再按 A 确认。可以组合相同编号或相同代码的芯片，星号代码可通配，一次最多五张。PoN 的 ADD 消耗所选芯片来增加下轮手牌上限，最多十张。LoN 的 TRANCE 和 SHUFFLE 见下文。未选择芯片也可以按 OK。
+5. 对战时按 A 使用芯片，按住 B 蓄力，松开射击。CUSTOM 满后任一方按 L 或 R，双方回到选牌阶段。正常更新间隔为 62 毫秒。左右方向使用固定场地坐标。战斗中按 Start 或 Esc 打开对战菜单。练习会暂停，可重新开始。联机继续推进，菜单打开期间不发送操作。
+6. 选择「创建房间」后可以复制房间码，切换公开、仅凭房间码、关闭观战，或设置观战延迟。沿用 Saito 记住的可见性，未设置时默认为公开。公开房间显示作品和房主昵称。房主为 1P，客机为 2P。
+7. 打开「房间列表」，可以筛选当前作品、加入空位或中途观战。选择其他作品的公开房间会检查本机资源并切换作品，退出跨作品观战时返回原作品。未公开的房间请先切到对应作品，再输入房间码。
+8. 正常结算后，练习和联机的录像保存在现有录像目录，扩展名分别为 `.saitoponreplay`、`.saitolonreplay`。在「录像」页可按文件名搜索、预览、播放或删除录像。回放可暂停或前后跳转。主菜单优先展示近期兼容录像。未结束的对局不写入录像。单个文件最多记录 120,000 次更新，超限会提示保存失败。
 
-键盘默认用 Z、X 对应 A、B，用 A、S 对应 L、R，Enter 对应 Start。键盘和手柄改键沿用 Saito 的 GBA 设置。若将鼠标左键或右键绑定到战斗动作，需在战斗画面内按下，面板仍可正常点击。Esc 退出对局。
+键盘默认用 Z、X 对应 A、B，用 A、S 对应 L、R，Enter 对应 Start。键盘和手柄改键沿用 Saito 的 GBA 设置。若将鼠标左键或右键绑定到战斗动作，需在战斗画面内按下，面板仍可正常点击。
 
 ### PoN 兼容范围
 
@@ -170,7 +172,7 @@ cargo test --locked -p saito --lib doja_music_library -- --ignored
 SAITO_DATA="$(mktemp -d)" cargo test --locked -p saito --lib doja_settings_preview -- --ignored
 ```
 
-原生开发版可额外设置 `SAITO_PON_ALT_SP` 指向另一语言的样本。下面的回环测试使用进程内信令服务、两个本地 RTC 端点和中途加入的观众，核对双倒结算及录像。窗口测试需在 Linux 图形会话中单独执行。
+原生开发版可额外设置 `SAITO_PON_ALT_SP` 指向另一语言的样本。回环测试使用进程内信令服务、两个本地 RTC 端点和中途加入的观众，核对公开房间发现、切换为仅凭房间码、双倒结算及录像。窗口测试需在 Linux 图形会话中单独执行。两份资源都可用时，LoN 窗口测试还会从列表进入 PoN 房间观战并返回。测试前取消外部信令服务器覆盖，让窗口连接本地测试服务。
 
 ```sh
 export SAITO_ENABLE_PON=1
@@ -179,7 +181,7 @@ cargo test --locked -p saito --lib pon_recording -- --ignored
 cargo test --locked -p saito --lib pon_invite_watch -- --ignored
 cargo test --locked -p saito --lib lon_recording -- --ignored
 cargo test --locked -p saito --lib lon_invite_watch -- --ignored
-SAITO_DATA="$(mktemp -d)" cargo test --locked -p saito --lib lon_window_workflow -- --ignored
+env -u SAITO_SIGNAL SAITO_DATA="$(mktemp -d)" cargo test --locked -p saito --lib lon_window_workflow -- --ignored
 SAITO_DATA="$(mktemp -d)" cargo test --locked -p saito --lib pon_window_workflow -- --ignored
 ```
 

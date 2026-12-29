@@ -251,21 +251,21 @@ enum MenuAction {
 }
 
 /// A length of time as minutes and seconds (`5:31`; with `padded`, `05:31`).
-fn clock(time: Duration, padded: bool) -> String {
+pub(super) fn clock(time: Duration, padded: bool) -> String {
     let seconds = time.as_secs();
     if padded { format!("{:02}:{:02}", seconds / 60, seconds % 60) } else { format!("{}:{:02}", seconds / 60, seconds % 60) }
 }
 
 /// When a replay was played, in the player's own time: the day (`Oct 11`), the day with its year, the time of
 /// day (`21:42`), and the day as a file's name says it (`2026-10-11`).
-struct Played {
-    day: String,
-    full: String,
-    time: String,
+pub(super) struct Played {
+    pub(super) day: String,
+    pub(super) full: String,
+    pub(super) time: String,
     file: String,
 }
 
-fn played(view: &ReplaysView, when: u64) -> Played {
+pub(super) fn played(view: &ReplaysView, when: u64) -> Played {
     use chrono::{Datelike, Timelike};
     let Some(at) = chrono::DateTime::from_timestamp(when as i64, 0).map(|t| t.with_timezone(&chrono::Local)) else {
         return Played { day: String::new(), full: String::new(), time: String::new(), file: String::new() };

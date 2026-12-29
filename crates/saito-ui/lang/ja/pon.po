@@ -7,9 +7,6 @@ msgstr "ゲーム素材で DoJa の .sp ファイルを確認してください�
 msgid "Could not save replay"
 msgstr "リプレイの保存に失敗しました"
 
-msgid "Create room"
-msgstr "ルーム作成"
-
 msgid "Edit Folder"
 msgstr "フォルダ編集"
 
@@ -57,3 +54,18 @@ msgstr "勝者"
 
 msgid "Choose an elemental chip to sacrifice"
 msgstr "変身に使う属性チップを選んでください"
+
+msgid "Choose a unique build name"
+msgstr "未使用の構築名を入力してください"
+
+msgid "Delete this build?"
+msgstr "この構築を削除しますか？"
+
+msgid "No results"
+msgstr "該当なし"
+
+msgid "Practice settings"
+msgstr "練習設定"
+
+msgid "Training dummy"
+msgstr "棒立ち"

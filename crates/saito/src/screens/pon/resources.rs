@@ -54,6 +54,14 @@ impl Resources {
         ))
     }
 
+    pub fn starter(&self) -> Build {
+        Build {
+            folder: self.rules.catalog().starter().expect("validated starter"),
+            hp: 500,
+            attack_level: 3,
+        }
+    }
+
     pub fn chip(&self, c: Chip) -> String {
         let info = self.rules.catalog().lookup(c).expect("validated folder");
         format!("{}  {}   {}", info.name, c.letter().unwrap(), info.power)

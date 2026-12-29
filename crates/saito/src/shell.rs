@@ -196,9 +196,9 @@ enum Swapped {
 /// What a screen asks of the app that is done once the screen has returned.
 enum Ask {
     Go(ScreenId),
-    #[cfg(gp_editor)]
+    #[cfg(any(gp_editor, pon))]
     Room { game: String, code: String, action: screens::RoomAction },
-    #[cfg(gp_editor)]
+    #[cfg(any(gp_editor, pon))]
     WatchReturn { game: String, notice: Option<String> },
     /// The screen shown sets its view again (the game, the language or the layout changed under it).
     Refresh,
@@ -393,14 +393,14 @@ impl Shell {
         self.asks.push(Ask::Go(to));
     }
 
-    /// A GP/Play transition needs both a game change and a screen change.
+    /// A cross-generation room transition needs both a game change and a screen change.
     /// Deliver the selection only after the old screen has released its room.
-    #[cfg(gp_editor)]
+    #[cfg(any(gp_editor, pon))]
     pub fn switch_room(&mut self, game: String, code: String, action: screens::RoomAction) {
         self.asks.push(Ask::Room { game, code, action });
     }
 
-    #[cfg(gp_editor)]
+    #[cfg(any(gp_editor, pon))]
     pub fn return_from_watch(&mut self, game: String, notice: Option<String>) {
         self.asks.push(Ask::WatchReturn { game, notice });
     }
@@ -441,6 +441,19 @@ impl Shell {
 
     pub fn pon_section(&self) -> bool {
         cfg!(pon) && matches!(self.game(), Some("exepon" | "exelon"))
+    }
+
+    #[cfg(any(gp_editor, pon))]
+    pub(crate) fn pon_available(&self, game: &str) -> bool {
+        #[cfg(pon)]
+        {
+            self.games.doja.contains_key(game)
+        }
+        #[cfg(not(pon))]
+        {
+            let _ = game;
+            false
+        }
     }
 
     pub fn leave_removed_pon(&mut self) {
@@ -2308,19 +2321,36 @@ impl App {
             for ask in std::mem::take(&mut self.shell.asks) {
                 match ask {
                     Ask::Go(to) => self.show_screen(to),
-                    #[cfg(gp_editor)]
+                    #[cfg(any(gp_editor, pon))]
                     Ask::Room { game, code, action } => {
                         let Some(from) = self.shell.game().map(str::to_owned) else { continue };
-                        let to = if game == EXEGP.game { ScreenId::Gp } else { ScreenId::Play };
-                        self.shell.select_game(&game);
-                        self.show_screen(to);
+                        if is_pon_game(&game) && !self.shell.pon_available(&game) {
+                            let title = Shell::game_name(&game);
+                            let message = UserError::OtherGame { game: title.clone() }.line(&self.shell.ui());
+                            let ok = self.shell.ui().global::<saito_ui::Errors>().invoke_ok();
+                            let dialog = Dialog { tag: "", title, message, buttons: vec![button(&ok, ButtonKind::Main)], focus: 0, cancel: 0 };
+                            self.shell.open_dialog(dialog, None, true);
+                            continue;
+                        }
+                        let to = room_screen(&game);
+                        let reenter = should_reenter_room_screen(to, Some(from.as_str()), &game);
+                        self.transition_screen(to, Some(&game), reenter);
                         self.call(to, |s, shell| s.enter_listed_room(shell, code, action, from));
                     }
-                    #[cfg(gp_editor)]
+                    #[cfg(any(gp_editor, pon))]
                     Ask::WatchReturn { game, notice } => {
                         let title = Shell::game_name(self.shell.game().unwrap_or_default());
-                        self.shell.select_game(&game);
-                        self.show_screen(if game == EXEGP.game { ScreenId::Gp } else { ScreenId::Play });
+                        if is_pon_game(&game) && !self.shell.pon_available(&game) {
+                            if let Some(message) = notice {
+                                let ok = self.shell.ui().global::<saito_ui::Errors>().invoke_ok();
+                                let dialog = Dialog { tag: "", title, message, buttons: vec![button(&ok, ButtonKind::Main)], focus: 0, cancel: 0 };
+                                self.shell.open_dialog(dialog, None, false);
+                            }
+                            continue;
+                        }
+                        let to = room_screen(&game);
+                        let reenter = should_reenter_room_screen(to, self.shell.game(), &game);
+                        self.transition_screen(to, Some(&game), reenter);
                         // The departing screen clears its status and navigation on hide.
                         if let Some(message) = notice {
                             let ok = self.shell.ui().global::<saito_ui::Errors>().invoke_ok();
@@ -2348,8 +2378,15 @@ impl App {
     }
 
     fn show_screen(&mut self, to: ScreenId) {
+        self.transition_screen(to, None, false);
+    }
+
+    fn transition_screen(&mut self, to: ScreenId, select_game: Option<&str>, reenter: bool) {
         let from = self.shell.screen;
-        if from == to {
+        if from == to && !reenter {
+            if let Some(game) = select_game {
+                self.shell.select_game(game);
+            }
             return;
         }
         // (A screen that was still leaving is gone at once.)
@@ -2364,6 +2401,9 @@ impl App {
         self.shell.showing.reset();
         #[cfg(gp_editor)]
         self.shell.gp_cancel_open();
+        if let Some(game) = select_game {
+            self.shell.select_game(game);
+        }
         self.shell.screen = to;
         self.shell.sync_menu_bgm();
         self.shell.lock_game(false);
@@ -2373,15 +2413,17 @@ impl App {
         let main = self.screen(to).map_or("back", |s| s.main());
         self.shell.nav.enter(to.name(), main);
         self.call(to, |s, shell| s.show(shell));
-        // On screen, the one before leaves first: its body slides and fades for the theme's `leave`, and
-        // then this one is shown. What the player presses meanwhile cuts that short (`App::act`).
-        let leave = ui.global::<Theme>().get_leave();
-        if leave > 0 {
-            ui.global::<saito_ui::Shell>().set_leaving(true);
-            self.shell.nav.hold(true);
-            self.shell.swap = Some(Swap { to: Swapped::Screen(to), at: Instant::now() + std::time::Duration::from_millis(leave as u64) });
-        } else {
-            ui.global::<saito_ui::Shell>().set_screen(to.view());
+        if from != to {
+            // On screen, the one before leaves first: its body slides and fades for the theme's `leave`, and
+            // then this one is shown. What the player presses meanwhile cuts that short (`App::act`).
+            let leave = ui.global::<Theme>().get_leave();
+            if leave > 0 {
+                ui.global::<saito_ui::Shell>().set_leaving(true);
+                self.shell.nav.hold(true);
+                self.shell.swap = Some(Swap { to: Swapped::Screen(to), at: Instant::now() + std::time::Duration::from_millis(leave as u64) });
+            } else {
+                ui.global::<saito_ui::Shell>().set_screen(to.view());
+            }
         }
     }
 
@@ -4198,9 +4240,45 @@ pub(crate) fn discard_extra_gba_picks(root: &std::path::Path, paths: &[std::path
     }
 }
 
+#[cfg(any(gp_editor, pon))]
+fn is_pon_game(game: &str) -> bool {
+    matches!(game, "exepon" | "exelon")
+}
+
+#[cfg(any(gp_editor, pon))]
+fn room_screen(game: &str) -> ScreenId {
+    if cfg!(gp_editor) && game == EXEGP.game {
+        ScreenId::Gp
+    } else if cfg!(pon) && is_pon_game(game) {
+        ScreenId::Pon
+    } else {
+        ScreenId::Play
+    }
+}
+
+#[cfg(any(gp_editor, pon))]
+fn should_reenter_room_screen(to: ScreenId, current_game: Option<&str>, target_game: &str) -> bool {
+    to == ScreenId::Pon && current_game != Some(target_game)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(any(gp_editor, pon))]
+    #[test]
+    fn room_routing_maps_gp_pon_and_play_and_reenters_between_doja_games() {
+        assert_eq!(room_screen("exe6"), ScreenId::Play);
+        assert_eq!(room_screen(EXEGP.game), if cfg!(gp_editor) { ScreenId::Gp } else { ScreenId::Play });
+        assert_eq!(room_screen("exepon"), if cfg!(pon) { ScreenId::Pon } else { ScreenId::Play });
+        assert_eq!(room_screen("exelon"), if cfg!(pon) { ScreenId::Pon } else { ScreenId::Play });
+        assert!(should_reenter_room_screen(ScreenId::Pon, Some("exepon"), "exelon"));
+        assert!(should_reenter_room_screen(ScreenId::Pon, Some("exelon"), "exepon"));
+        assert!(should_reenter_room_screen(ScreenId::Pon, Some("exe6"), "exepon"));
+        assert!(!should_reenter_room_screen(ScreenId::Pon, Some("exepon"), "exepon"));
+        assert!(!should_reenter_room_screen(ScreenId::Play, Some("exe6"), "exe5"));
+        assert!(!should_reenter_room_screen(ScreenId::Gp, Some("exepon"), EXEGP.game));
+    }
 
     #[test]
     fn landscape_action_positions_and_visibility_reach_the_ui() {
