@@ -1506,6 +1506,14 @@ impl Driver for StallingDriver {
         self.inner.follow(b);
     }
 
+    fn delays(&self) -> [u8; 2] {
+        self.inner.delays()
+    }
+
+    fn input_lead(&self, side: u8) -> u32 {
+        self.inner.input_lead(side)
+    }
+
     fn run_frame(&mut self, _input: PlayerTick, _shown: &mut Battle) -> Option<Result<Ran, Stop>> {
         let f = self.frames;
         self.frames += 1;
@@ -1740,4 +1748,567 @@ fn preset_table_covers_all_41_presets() {
     assert_eq!(presets_for_game("exe4").len(), 8);
     assert_eq!(presets_for_game("exe5").len(), 8);
     assert_eq!(presets_for_game("exe6").len(), 8);
+}
+
+fn build_exe3_deltaray_player(
+    content: &Arc<Content>,
+    side: u8,
+    chips: &[&str],
+    input_delay: u32,
+    modern_preset: Option<&'static Preset>,
+) -> Player {
+    let mut m = saito_match::pick::live(content, "exe3", 1, None).expect("live exe3 match");
+    m.rounds.truncate(1);
+    m.seed = Some(1);
+    let mut setup = m.round(content, 1);
+    setup.local_side = side;
+    setup.settings.background = BackgroundId(0);
+    for stats in &mut setup.navi_stats {
+        stats.hp = 2000;
+        stats.max_hp = 2000;
+    }
+    let (local_bf, local_sf) = fill_folder(content, chips);
+    let (other_bf, other_sf) = fill_folder(content, &["cannon"]);
+    let local = side as usize;
+    let other = 1 - local;
+    setup.players[local].folder = local_bf;
+    setup.players[other].folder = other_bf;
+    let mut folders = [other_sf, other_sf];
+    folders[local] = local_sf;
+    let set = Set::new(content.clone(), setup, folders);
+    let live = LivePlayer::against(
+        set,
+        Opponent { in_fight: InFight::StandsStill, on_custom_screen: OnCustomScreen::PicksNothing },
+        1,
+    )
+    .with_input_delay(input_delay);
+    let mut player = Player::with(dummy_renderer(), None, None, Box::new(live));
+    player.set_modern_preset(modern_preset);
+    player
+}
+
+fn fire_deltaray_and_measure(
+    player: &mut Player,
+    side: u8,
+    mut buttons_while_dimmed: impl FnMut(usize, &Battle) -> u16,
+) -> (u16, u8) {
+    let other = 1 - side;
+    let hp_before = player.battle().objects.get(player.battle().player(other).unwrap()).hp;
+    // Launch DeltaRay with a single A press, then release A until dimming starts.
+    assert!(player.tick(keys::A));
+    let mut saw_dim = false;
+    let mut dim_tick = 0usize;
+    let mut max_slashes = 0u8;
+    for _ in 0..450 {
+        let b = player.battle();
+        if let Some(dr) = b.exe3_deltaray_state(side) {
+            max_slashes = max_slashes.max(dr.slashes);
+        }
+        if b.is_dimmed() {
+            saw_dim = true;
+            let btn = buttons_while_dimmed(dim_tick, b);
+            dim_tick += 1;
+            assert!(player.tick(btn));
+        } else if saw_dim {
+            break;
+        } else {
+            assert!(player.tick(0));
+        }
+    }
+    assert!(saw_dim, "DeltaRay must enter dimming");
+    let hp_after = player.battle().objects.get(player.battle().player(other).unwrap()).hp;
+    (hp_before - hp_after, max_slashes)
+}
+
+#[test]
+fn exe3_modern_deltaray_mash_a_assist() {
+    let content = exe3_content();
+    let exe3_modern = preset_by_id("exe3/varswrd-longswrd").unwrap();
+    let exe3_gut = preset_by_id("exe3/gutimpct").unwrap();
+
+    // 1) Classic mode contrast: mashing A during DeltaRay disqualifies early -> only 1 slash (220 dmg).
+    {
+        let mut classic = build_exe3_deltaray_player(&content, 0, &["deltaray"], 0, None);
+        enter_fight(&mut classic, &[0]);
+        let (dmg, slashes) = fire_deltaray_and_measure(&mut classic, 0, |t, _| if t % 2 == 0 { keys::A } else { 0 });
+        assert_eq!((dmg, slashes), (220, 1), "Classic mode mashing A must still suffer original early-A disqualification");
+    }
+
+    // 2) Modern mode (delay 0, Side 0 & Side 1, any EXE3 preset): mashing A lands all 3 slashes (660 dmg).
+    for (side, preset) in [(0u8, exe3_modern), (1u8, exe3_gut)] {
+        let mut p = build_exe3_deltaray_player(&content, side, &["deltaray"], 0, Some(preset));
+        enter_fight(&mut p, &[0]);
+        let (dmg, slashes) = fire_deltaray_and_measure(&mut p, side, |t, _| if t % 3 == 0 { keys::A } else { 0 });
+        assert_eq!((dmg, slashes), (660, 3), "EXE3 Modern mash-A side {side} ({}) must land all 3 slashes", preset.id);
+    }
+
+    // 3) Modern mode: no A press during DeltaRay -> 1 slash only (220 dmg), never auto-chains.
+    {
+        let mut p = build_exe3_deltaray_player(&content, 0, &["deltaray"], 0, Some(exe3_modern));
+        enter_fight(&mut p, &[0]);
+        let (dmg, slashes) = fire_deltaray_and_measure(&mut p, 0, |_, _| 0);
+        assert_eq!((dmg, slashes), (220, 1), "Modern DeltaRay must not auto-chain without pressing A");
+    }
+
+    // 4) Modern mode: holding A continuously from pre-warp without tapping -> 1 slash only (mash, not hold).
+    {
+        let mut p = build_exe3_deltaray_player(&content, 0, &["deltaray"], 0, Some(exe3_modern));
+        enter_fight(&mut p, &[0]);
+        let (dmg, slashes) = fire_deltaray_and_measure(&mut p, 0, |_, _| keys::A);
+        assert_eq!((dmg, slashes), (220, 1), "Holding A without tapping must not auto-chain (EXE4-6 mash semantics)");
+    }
+
+    // 5) Modern mode: single early tap during slash 1 pre-window only -> exactly 2 slashes (440 dmg).
+    {
+        let mut p = build_exe3_deltaray_player(&content, 0, &["deltaray"], 0, Some(exe3_modern));
+        enter_fight(&mut p, &[0]);
+        let mut tapped_once = false;
+        let (dmg, slashes) = fire_deltaray_and_measure(&mut p, 0, |_, b| {
+            if !tapped_once && b.exe3_deltaray_state(0).is_some_and(|s| s.stage == 1) {
+                tapped_once = true;
+                keys::A
+            } else {
+                0
+            }
+        });
+        assert!(tapped_once);
+        assert_eq!((dmg, slashes), (440, 2), "A single early tap in slash 1 must chain exactly into slash 2 (440 dmg)");
+    }
+
+    // 6) Modern mode: two back-to-back DeltaRays in the same round both execute all 3 slashes.
+    {
+        let mut p = build_exe3_deltaray_player(&content, 0, &["deltaray"], 0, Some(exe3_modern));
+        enter_fight(&mut p, &[0, 1]);
+        let (d1, s1) = fire_deltaray_and_measure(&mut p, 0, |t, _| if t % 2 == 0 { keys::A } else { 0 });
+        assert_eq!((d1, s1), (660, 3), "first DeltaRay must land 3 slashes");
+        wait_until_idle(&mut p, 120);
+        // Wait out the opponent's 120-tick post-hit mercy invincibility before launching the second DeltaRay.
+        for _ in 0..130 {
+            assert!(p.tick(0));
+        }
+        let (d2, s2) = fire_deltaray_and_measure(&mut p, 0, |t, _| if t % 2 == 0 { keys::A } else { 0 });
+        assert_eq!(s2, 3, "second DeltaRay in same round must execute all 3 slashes (dealt {d2} dmg to remaining HP)");
+        assert!(d2 >= 340, "second DeltaRay must finish the remaining opponent HP, got {d2}");
+    }
+
+    // 7) High input delay (4 ticks default netplay, 10 ticks max): mashing A still lands all 3 slashes!
+    for delay in [4u32, 10u32] {
+        let mut p = build_exe3_deltaray_player(&content, 0, &["deltaray"], delay, Some(exe3_modern));
+        enter_fight(&mut p, &[0]);
+        let (dmg, slashes) = fire_deltaray_and_measure(&mut p, 0, |t, _| if t % 2 == 0 { keys::A } else { 0 });
+        assert_eq!((dmg, slashes), (660, 3), "EXE3 Modern DeltaRay mash-A must land 3 slashes at input_delay={delay}");
+    }
+
+    // 8) Netplay stall invariance (`!session.fresh`): mashing A across stalls still lands 3 slashes.
+    {
+        let mut m = saito_match::pick::live(&content, "exe3", 1, None).expect("live exe3 match");
+        m.rounds.truncate(1);
+        m.seed = Some(1);
+        let mut setup = m.round(&content, 1);
+        setup.settings.background = BackgroundId(0);
+        for stats in &mut setup.navi_stats {
+            stats.hp = 2000;
+            stats.max_hp = 2000;
+        }
+        let (local_bf, local_sf) = fill_folder(&content, &["deltaray"]);
+        let (other_bf, other_sf) = fill_folder(&content, &["cannon"]);
+        setup.players[0].folder = local_bf;
+        setup.players[1].folder = other_bf;
+        let live = LivePlayer::against(
+            Set::new(content.clone(), setup, [local_sf, other_sf]),
+            Opponent { in_fight: InFight::StandsStill, on_custom_screen: OnCustomScreen::PicksNothing },
+            1,
+        )
+        .with_input_delay(4);
+        let mut stalled = Player::with(dummy_renderer(), None, None, Box::new(StallingDriver { inner: Box::new(live), frames: 0 }));
+        stalled.set_modern_preset(Some(exe3_modern));
+        enter_fight(&mut stalled, &[0]);
+        let hp_before = stalled.battle().objects.get(stalled.battle().player(1).unwrap()).hp;
+        // Hold A until one fresh frame consumes the chip launch.
+        let t0 = stalled.ticks();
+        while stalled.ticks() == t0 {
+            assert!(stalled.tick(keys::A));
+        }
+        let mut saw_dim = false;
+        let mut max_slashes = 0u8;
+        for f in 0..900 {
+            let b = stalled.battle();
+            if let Some(dr) = b.exe3_deltaray_state(0) {
+                max_slashes = max_slashes.max(dr.slashes);
+            }
+            if b.is_dimmed() {
+                saw_dim = true;
+                assert!(stalled.tick(if f % 3 == 0 { keys::A } else { 0 }));
+            } else if saw_dim {
+                break;
+            } else {
+                assert!(stalled.tick(0));
+            }
+        }
+        let hp_after = stalled.battle().objects.get(stalled.battle().player(1).unwrap()).hp;
+        assert_eq!((hp_before - hp_after, max_slashes), (660, 3), "DeltaRay mash-A must land 3 slashes across netplay stalls");
+    }
+
+    // 9) STRP replay parity: legal EXE3 Blue match recording Modern DeltaRay replays with zero divergence.
+    {
+        let mut m = saito_match::pick::live(&content, "exe3", 9, None).expect("legal exe3 match");
+        m.rounds.truncate(1);
+        m.seed = Some(9);
+        // Build a legal 30-chip Blue folder: 1 DeltaRay Z + 29 *-coded Standard chips (at most 4 copies each)
+        // so we can pick 5 chips per custom turn and quickly reach DeltaRay past EXE3's `giga_holdback` (slot >= 10).
+        let star_standards: Vec<FolderChip> = (0..content.defs.chips.len())
+            .filter_map(|i| {
+                let h = ChipHandle(i as u16);
+                let c = content.chip(h);
+                if c.class == saito_battle::content::ChipClass::Standard
+                    && let Some(&star) = c.codes.iter().find(|code| code.letter() == '*')
+                {
+                    Some(FolderChip::new(h, star))
+                } else {
+                    None
+                }
+            })
+            .take(8)
+            .collect();
+        assert!(star_standards.len() >= 8);
+        let mut folder = m.sides[0].folder(&content);
+        let dr_fc = folder_chip(&content, "deltaray");
+        folder.chips[0] = Some(dr_fc);
+        for i in 1..30 {
+            folder.chips[i] = Some(star_standards[(i - 1) / 4]);
+        }
+        folder.regular = None;
+        m.sides[0].set_folder(&content, &folder).expect("set legal exe3 folder with deltaray");
+        m.sides[1]
+            .set_fact(&content, saito_battle::content::PlayerFact::BaseHp.name(), &[Fact::Value(Value::Int(660))])
+            .expect("set 660 HP opponent");
+        // Clear opponent NaviCust (avoid random Beat Support cancelling our Giga chip) and use a flat stage.
+        set_navicust(&content, &mut m.sides[1], &[], 0);
+        m.rounds[0].stage = saito_match::ids::stage(&content, "exe3", "light-1");
+        assert!(m.rounds[0].stage.is_some());
+        let problems = saito_match::check_match(&content, &m);
+        assert!(problems.is_empty(), "replay match must pass check_match: {problems:?}");
+
+        let sink = MemSink::default();
+        let mut info = Info::of(MatchKind::Offline, 0);
+        info.modern_players = [true, false];
+        let live = LivePlayer::against(
+            Set::of(&content, &m, 9),
+            Opponent { in_fight: InFight::StandsStill, on_custom_screen: OnCustomScreen::PicksNothing },
+            9,
+        )
+        .with_input_delay(4);
+        let mut rec = Player::with(dummy_renderer(), None, None, Box::new(live));
+        rec.record(Recorder::new(Box::new(sink.clone()), &content, &m, &info).expect("recorder"))
+            .expect("attach recorder");
+        rec.set_modern_preset(Some(exe3_modern));
+
+        let mut fired_deltaray = false;
+        for _turn in 0..8 {
+            for _ in 0..600 {
+                if is_choosing(rec.battle(), 0) {
+                    break;
+                }
+                assert!(rec.tick(0));
+            }
+            assert!(is_choosing(rec.battle(), 0), "expected custom screen choosing phase");
+            if let Some(slot) = find_custom_slot(rec.battle(), 0, "deltaray") {
+                enter_fight(&mut rec, &[slot]);
+                let (dmg, slashes) = fire_deltaray_and_measure(&mut rec, 0, |t, _| if t % 2 == 0 { keys::A } else { 0 });
+                assert_eq!((dmg, slashes), (660, 3), "recorded EXE3 Modern DeltaRay must land 3 slashes");
+                fired_deltaray = true;
+                break;
+            }
+            // All non-DeltaRay chips are `*` code: pick 5 to cycle through the deck fast.
+            enter_fight(&mut rec, &[0, 1, 2, 3, 4]);
+            for t in 0..900 {
+                if rec.battle().round.mode == mode::CUSTOM {
+                    break;
+                }
+                assert!(rec.tick(if t % 16 == 0 { keys::L } else { 0 }));
+            }
+        }
+        assert!(fired_deltaray, "replay test must draw and fire DeltaRay");
+
+        let mut finished = false;
+        for _ in 0..600 {
+            if !rec.tick(0) {
+                finished = true;
+                break;
+            }
+        }
+        assert!(finished, "660-HP opponent should be KO'd by 3-slash DeltaRay");
+        assert_eq!(rec.recording_failed(), None);
+        let replay = Replay::read(&sink.bytes()).expect("read STRP replay");
+        let outcome = play_out(&content, &replay).expect("play_out EXE3 replay");
+        assert_eq!(outcome.diverged, None, "EXE3 Modern DeltaRay STRP replay must reproduce with zero divergence");
+    }
+
+    // 10) Real NetPlayer two-peer match (default input_delay = 4 & input_delay = 8):
+    //     Verify `assist_input_delay` aligns accurately with NetPlayer's `present_delay`.
+    {
+        use saito_frontend::netplay::{Channel, NetOptions, NetPlayer};
+        use std::cell::RefCell;
+        use std::collections::VecDeque;
+        use std::rc::Rc;
+
+        struct MemChannel {
+            tx: Rc<RefCell<VecDeque<Vec<u8>>>>,
+            rx: Rc<RefCell<VecDeque<Vec<u8>>>>,
+            buf: Vec<u8>,
+        }
+        impl Channel for MemChannel {
+            fn send(&mut self, frame: &[u8]) -> Result<(), String> {
+                self.tx.borrow_mut().push_back(frame.to_vec());
+                Ok(())
+            }
+            fn recv(&mut self) -> Result<Option<&[u8]>, String> {
+                match self.rx.borrow_mut().pop_front() {
+                    Some(v) => {
+                        self.buf = v;
+                        Ok(Some(&self.buf))
+                    }
+                    None => Ok(None),
+                }
+            }
+        }
+
+        for delay in [0u32, 4u32, 8u32] {
+            let mut m = saito_match::pick::live(&content, "exe3", 1, None).expect("live exe3 match");
+            m.rounds.truncate(1);
+            m.seed = Some(1);
+            let mut setup = m.round(&content, 1);
+            setup.settings.background = BackgroundId(0);
+            for stats in &mut setup.navi_stats {
+                stats.hp = 2000;
+                stats.max_hp = 2000;
+            }
+            let (dr_bf, dr_sf) = fill_folder(&content, &["deltaray"]);
+            let (cn_bf, cn_sf) = fill_folder(&content, &["cannon"]);
+            setup.players[0].folder = dr_bf;
+            setup.players[1].folder = cn_bf;
+            let set0 = Set::new(content.clone(), setup.clone(), [dr_sf.clone(), cn_sf.clone()]);
+            let set1 = Set::new(content.clone(), setup, [dr_sf, cn_sf]);
+
+            let q01 = Rc::new(RefCell::new(VecDeque::new()));
+            let q10 = Rc::new(RefCell::new(VecDeque::new()));
+            let ch0 = MemChannel { tx: q01.clone(), rx: q10.clone(), buf: Vec::new() };
+            let ch1 = MemChannel { tx: q10, rx: q01, buf: Vec::new() };
+            let opts = NetOptions { input_delay: delay, ..NetOptions::default() };
+
+            let mut p0 = Player::with(dummy_renderer(), None, None, Box::new(NetPlayer::new(ch0, 0, set0, opts)));
+            let mut p1 = Player::with(dummy_renderer(), None, None, Box::new(NetPlayer::new(ch1, 1, set1, opts)));
+            p0.set_modern_preset(Some(exe3_modern));
+            p1.set_modern_preset(None);
+
+            // Both peers navigate custom screen (P0 picks slot 0 = DeltaRay + Ok; P1 presses Ok).
+            let mut p0_stage = 0u8;
+            let mut p1_ok = false;
+            for _ in 0..800 {
+                if is_choosing(p0.battle(), 0) {
+                    if p0_stage == 0 {
+                        p0.choose(ScreenChoice::Pick(0));
+                        p0_stage = 1;
+                    } else if p0_stage == 1 {
+                        p0.choose(ScreenChoice::Ok);
+                        p0_stage = 2;
+                    }
+                }
+                if !p1_ok && is_choosing(p1.battle(), 1) {
+                    p1.choose(ScreenChoice::Ok);
+                    p1_ok = true;
+                }
+                assert!(p0.tick(0));
+                assert!(p1.tick(0));
+                if p0.battle().player_in_fight_mode()
+                    && !p0.battle().is_dimmed()
+                    && p0.battle().player_can_use_chip(0)
+                    && p1.battle().player_in_fight_mode()
+                {
+                    break;
+                }
+            }
+            assert_eq!(p0.battle().player_next_chip_key(0), Some("deltaray"));
+
+            let hp_before = p0.battle().objects.get(p0.battle().player(1).unwrap()).hp;
+            let mut launched = false;
+            let mut saw_dim = false;
+            let mut dim_ticks = 0usize;
+            let mut max_slashes = 0u8;
+            for _ in 0..600 {
+                let b0 = p0.battle();
+                if let Some(dr) = b0.exe3_deltaray_state(0) {
+                    max_slashes = max_slashes.max(dr.slashes);
+                }
+                let btn0 = if !launched {
+                    launched = true;
+                    keys::A
+                } else if b0.is_dimmed() {
+                    saw_dim = true;
+                    dim_ticks += 1;
+                    if dim_ticks % 2 == 0 { keys::A } else { 0 }
+                } else if saw_dim {
+                    break;
+                } else {
+                    0
+                };
+                assert!(p0.tick(btn0));
+                assert!(p1.tick(0));
+            }
+            assert!(saw_dim, "NetPlayer(delay={delay}) DeltaRay must enter dimming");
+            // Let a few frames settle so P1 sees the post-dimming HP too.
+            for _ in 0..(delay as usize + 8) {
+                assert!(p0.tick(0));
+                assert!(p1.tick(0));
+            }
+            let hp_after_p0 = p0.battle().objects.get(p0.battle().player(1).unwrap()).hp;
+            let hp_after_p1 = p1.battle().objects.get(p1.battle().player(1).unwrap()).hp;
+            assert_eq!(
+                (hp_before - hp_after_p0, hp_before - hp_after_p1, max_slashes),
+                (660, 660, 3),
+                "NetPlayer(input_delay={delay}) EXE3 Modern DeltaRay mash-A must land all 3 slashes in sync"
+            );
+        }
+
+        // 11) Review regressions:
+        //  a) START+A during early pre-window must still mask early A (no disqualification).
+        {
+            let mut p = build_exe3_deltaray_player(&content, 0, &["deltaray"], 0, Some(exe3_modern));
+            enter_fight(&mut p, &[0]);
+            let (dmg, slashes) = fire_deltaray_and_measure(&mut p, 0, |t, _| {
+                if t % 2 == 0 { keys::A | keys::START } else { 0 }
+            });
+            assert_eq!((dmg, slashes), (660, 3), "START+A during DeltaRay pre-window must not bypass early-A masking");
+        }
+        //  b) Switching EXE3 Modern preset at start of slash 2 must still recognize slash 2 from controller state.
+        {
+            let mut p = build_exe3_deltaray_player(&content, 0, &["deltaray"], 0, Some(exe3_modern));
+            enter_fight(&mut p, &[0]);
+            let mut switched = false;
+            let other = 1u8;
+            let hp_before = p.battle().objects.get(p.battle().player(other).unwrap()).hp;
+            assert!(p.tick(keys::A));
+            let mut saw_dim = false;
+            let mut dim_tick = 0usize;
+            let mut max_slashes = 0u8;
+            for _ in 0..450 {
+                let b = p.battle();
+                if let Some(dr) = b.exe3_deltaray_state(0) {
+                    max_slashes = max_slashes.max(dr.slashes);
+                    if !switched && dr.slashes == 1 && dr.stage == 1 {
+                        switched = true;
+                        p.set_modern_preset(Some(exe3_gut));
+                    }
+                }
+                if p.battle().is_dimmed() {
+                    saw_dim = true;
+                    let btn = if dim_tick % 2 == 0 { keys::A } else { 0 };
+                    dim_tick += 1;
+                    assert!(p.tick(btn));
+                } else if saw_dim {
+                    break;
+                } else {
+                    assert!(p.tick(0));
+                }
+            }
+            assert!(switched);
+            let hp_after = p.battle().objects.get(p.battle().player(other).unwrap()).hp;
+            assert_eq!((hp_before - hp_after, max_slashes), (660, 3), "switching EXE3 Modern preset at slash 2 must still land 3 slashes");
+        }
+        //  c) Live NetPlayer input_delay bump (4 -> 5) mid-slash 1 must use actual `local_frontier - shown_tick`.
+        {
+            let mut m = saito_match::pick::live(&content, "exe3", 1, None).expect("live exe3 match");
+            m.rounds.truncate(1);
+            m.seed = Some(1);
+            let mut setup = m.round(&content, 1);
+            setup.settings.background = BackgroundId(0);
+            for stats in &mut setup.navi_stats {
+                stats.hp = 2000;
+                stats.max_hp = 2000;
+            }
+            let (dr_bf, dr_sf) = fill_folder(&content, &["deltaray"]);
+            let (cn_bf, cn_sf) = fill_folder(&content, &["cannon"]);
+            setup.players[0].folder = dr_bf;
+            setup.players[1].folder = cn_bf;
+            let set0 = Set::new(content.clone(), setup.clone(), [dr_sf.clone(), cn_sf.clone()]);
+            let set1 = Set::new(content.clone(), setup, [dr_sf, cn_sf]);
+            let q01 = Rc::new(RefCell::new(VecDeque::new()));
+            let q10 = Rc::new(RefCell::new(VecDeque::new()));
+            let ch0 = MemChannel { tx: q01.clone(), rx: q10.clone(), buf: Vec::new() };
+            let ch1 = MemChannel { tx: q10, rx: q01, buf: Vec::new() };
+            let opts = NetOptions { input_delay: 4, ..NetOptions::default() };
+            let mut p0 = Player::with(dummy_renderer(), None, None, Box::new(NetPlayer::new(ch0, 0, set0, opts)));
+            let mut p1 = Player::with(dummy_renderer(), None, None, Box::new(NetPlayer::new(ch1, 1, set1, opts)));
+            p0.set_modern_preset(Some(exe3_modern));
+            p1.set_modern_preset(None);
+
+            let mut p0_stage = 0u8;
+            let mut p1_ok = false;
+            for _ in 0..800 {
+                if is_choosing(p0.battle(), 0) {
+                    if p0_stage == 0 {
+                        p0.choose(ScreenChoice::Pick(0));
+                        p0_stage = 1;
+                    } else if p0_stage == 1 {
+                        p0.choose(ScreenChoice::Ok);
+                        p0_stage = 2;
+                    }
+                }
+                if !p1_ok && is_choosing(p1.battle(), 1) {
+                    p1.choose(ScreenChoice::Ok);
+                    p1_ok = true;
+                }
+                assert!(p0.tick(0));
+                assert!(p1.tick(0));
+                if p0.battle().player_in_fight_mode()
+                    && !p0.battle().is_dimmed()
+                    && p0.battle().player_can_use_chip(0)
+                    && p1.battle().player_in_fight_mode()
+                {
+                    break;
+                }
+            }
+            let hp_before = p0.battle().objects.get(p0.battle().player(1).unwrap()).hp;
+            let mut launched = false;
+            let mut saw_dim = false;
+            let mut dim_ticks = 0usize;
+            let mut bumped = false;
+            let mut max_slashes = 0u8;
+            for _ in 0..600 {
+                if let Some(dr) = p0.battle().exe3_deltaray_state(0) {
+                    max_slashes = max_slashes.max(dr.slashes);
+                    if !bumped && dr.slashes == 0 && dr.stage == 3 && dr.sub_tick == 5 {
+                        bumped = true;
+                        assert!(p0.set_input_delay(5));
+                    }
+                }
+                let btn0 = if !launched {
+                    launched = true;
+                    keys::A
+                } else if p0.battle().is_dimmed() {
+                    saw_dim = true;
+                    dim_ticks += 1;
+                    if dim_ticks % 2 == 0 { keys::A } else { 0 }
+                } else if saw_dim {
+                    break;
+                } else {
+                    0
+                };
+                assert!(p0.tick(btn0));
+                assert!(p1.tick(0));
+            }
+            assert!(bumped);
+            for _ in 0..16 {
+                assert!(p0.tick(0));
+                assert!(p1.tick(0));
+            }
+            let hp_after_p0 = p0.battle().objects.get(p0.battle().player(1).unwrap()).hp;
+            let hp_after_p1 = p1.battle().objects.get(p1.battle().player(1).unwrap()).hp;
+            assert_eq!(
+                (hp_before - hp_after_p0, hp_before - hp_after_p1, max_slashes),
+                (660, 660, 3),
+                "mid-slash NetPlayer delay bump (4 -> 5) must still land all 3 slashes in sync"
+            );
+        }
+    }
 }

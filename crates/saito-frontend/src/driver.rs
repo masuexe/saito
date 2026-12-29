@@ -85,6 +85,12 @@ pub trait Driver {
     fn delays(&self) -> [u8; 2] {
         [0, 0]
     }
+    /// Actual tick offset ahead of the currently presented battle at which the
+    /// next local input word will land (differs from `delays` / configured
+    /// `input_delay` during netplay delay transitions).
+    fn input_lead(&self, side: u8) -> u32 {
+        u32::from(self.delays()[side as usize & 1])
+    }
     /// Its layers as they were at a place it is put back to (a replay's
     /// viewer's kept states, with [`Driver::go_to`]); false, and nothing
     /// changes, from a driver that can't be.

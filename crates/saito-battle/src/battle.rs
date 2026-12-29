@@ -57,6 +57,20 @@ pub mod top {
     pub const END: u8 = 0x8;
 }
 
+/// Snapshot of an active EXE3 `giga/deltaray-controller` during its `EFFECT` attack
+/// stages (`0..=3`), read by Modern Mode's mash-A assist.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Exe3DeltaRayState {
+    /// Current controller stage (`0` = pre-warp aim wait, `1` = warp out, `2` = warp in, `3` = slash).
+    pub stage: u8,
+    /// Completed slashes so far (`0..=3`, incremented on stage 3 tick 12).
+    pub slashes: u8,
+    /// Current slash A-input latch (`0` = waiting, `1` = accepted, `2` = disqualified).
+    pub a_state: u8,
+    /// Ticks elapsed within `stage` (`stage 0`: 1..=29; `stage 1/2`: 0..=1; `stage 3`: 0..=21).
+    pub sub_tick: u8,
+}
+
 /// Battle-mode handler states (netbattle).
 pub mod mode {
     pub const INTRO: u8 = 0x00;
@@ -1355,6 +1369,45 @@ impl Battle {
         } else {
             keys::LEFT
         }
+    }
+
+    /// Snapshot of an active EXE3 `giga/deltaray-controller` owned by `side` during its
+    /// `EFFECT` (`action == 0x14`) attack stages (`0..=3`), used by Modern Mode's mash-A
+    /// assist. Returns `None` outside EXE3 or when no such controller is active.
+    pub fn exe3_deltaray_state(&self, side: u8) -> Option<Exe3DeltaRayState> {
+        if !self.is_dimmed() || self.content.game() != "exe3" {
+            return None;
+        }
+        let side = side & 1;
+        for r in self.objects.in_order() {
+            let o = self.objects.get(r);
+            if o.alliance != side
+                || o.state != crate::object::state::UPDATE
+                || o.action != 0x14
+                || o.phase_init == 0
+                || self.local_kind_key(r) != "giga/deltaray-controller"
+            {
+                continue;
+            }
+            let st = self.objects.state(r)?;
+            let schema = self.content.defs.schema(st.id());
+            let read_u8 = |name: &str| -> Option<u8> {
+                let idx = schema.index_of(name)?;
+                let v = st.get(schema, idx).load().int()?;
+                u8::try_from(v).ok()
+            };
+            let stage = read_u8("stage")?;
+            if stage > 3 {
+                return None;
+            }
+            return Some(Exe3DeltaRayState {
+                stage,
+                slashes: read_u8("slashes")?,
+                a_state: read_u8("a_state")?,
+                sub_tick: read_u8("sub_tick")?,
+            });
+        }
+        None
     }
 
     /// Report a sound call of the original (output only), heard on both

@@ -6,6 +6,7 @@
 //! 10-bit GBA button word, keeping `STRP` replays and netplay rollback deterministic.
 
 use saito_battle::Battle;
+use saito_battle::battle::Exe3DeltaRayState;
 use saito_battle::input::keys;
 
 /// Fixed per-step duration in ticks (5 ticks ≈ 83.7 ms at 59.7275 Hz).
@@ -14,6 +15,33 @@ pub const STEP_TICKS: u8 = 5;
 pub const BACK_SPECIAL_MAX_CHARGES: u8 = 2;
 /// Live fight ticks required to recharge one `B+←` shortcut charge (60 ticks ≈ 1.0 s).
 pub const BACK_SPECIAL_RECHARGE_TICKS: u16 = 60;
+
+/// EXE3 `DeltaRay` timing (`content/exe3/chips/giga/init.luau` / ROM `0x080D2608`):
+/// 30t pre-warp aim wait (`stage 0`), followed by up to three 26t slashes
+/// (`2t` warp out + `2t` warp in + `11t` pre-window where A disqualifies + `11t` acceptance window).
+const DELTARAY_PRE_WARP_TICKS: i32 = 30;
+const DELTARAY_SLASH_TICKS: i32 = 26;
+const DELTARAY_WINDOW_START: i32 = 16;
+
+/// Compute the 1-indexed global slash tick that the *next* `Battle::tick` (`input_delay == 0`)
+/// will execute for `state`, where slash 1 occupies `1..=26` and slash 2 occupies `27..=52`.
+fn exe3_deltaray_next_global_tick(state: Exe3DeltaRayState) -> Option<i32> {
+    if state.stage == 0 {
+        return Some(i32::from(state.sub_tick) - (DELTARAY_PRE_WARP_TICKS - 1));
+    }
+    let next_t = match state.stage {
+        1 => 1 + i32::from(state.sub_tick),
+        2 => 3 + i32::from(state.sub_tick),
+        3 => 5 + i32::from(state.sub_tick),
+        _ => return None,
+    };
+    let slash_idx = if next_t <= DELTARAY_WINDOW_START {
+        state.slashes
+    } else {
+        state.slashes.saturating_sub(1)
+    };
+    Some(i32::from(slash_idx) * DELTARAY_SLASH_TICKS + next_t)
+}
 
 /// How a preset's step directions mirror when played on Side 1 or turned around.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -250,7 +278,8 @@ impl ActiveSequence {
     }
 }
 
-/// Pure, tick-synchronized state machine for Modern Mode one-button commands and the standalone `B+←` shortcut.
+/// Pure, tick-synchronized state machine for Modern Mode one-button commands, EXE3 DeltaRay
+/// mash-A timing assist, and the standalone `B+←` shortcut.
 ///
 /// Hosts call [`AssistState::plan_tick`] before stepping the simulation and commit the returned next state
 /// only when a tick actually ran (`Session::fresh == true`), preventing netplay stalls from eating steps.
@@ -260,6 +289,10 @@ pub struct AssistState {
     active: Option<ActiveSequence>,
     prev_modern_down: bool,
     prev_back_down: bool,
+    prev_raw_a_down: bool,
+    prev_emitted_a: bool,
+    deltaray_pending_slash: Option<u8>,
+    deltaray_fired_slash: Option<u8>,
     back_charges: u8,
     back_recharge: u16,
     back_pulse: BackPulse,
@@ -278,6 +311,10 @@ impl AssistState {
             active: None,
             prev_modern_down: false,
             prev_back_down: false,
+            prev_raw_a_down: false,
+            prev_emitted_a: false,
+            deltaray_pending_slash: None,
+            deltaray_fired_slash: None,
             back_charges: BACK_SPECIAL_MAX_CHARGES,
             back_recharge: 0,
             back_pulse: BackPulse::None,
@@ -287,6 +324,8 @@ impl AssistState {
     pub fn set_modern_preset(&mut self, preset: Option<&'static Preset>) {
         self.modern_preset = preset;
         self.active = None;
+        self.deltaray_pending_slash = None;
+        self.deltaray_fired_slash = None;
     }
 
     pub fn modern_preset(&self) -> Option<&'static Preset> {
@@ -298,6 +337,10 @@ impl AssistState {
         self.active = None;
         self.prev_modern_down = false;
         self.prev_back_down = false;
+        self.prev_raw_a_down = false;
+        self.prev_emitted_a = false;
+        self.deltaray_pending_slash = None;
+        self.deltaray_fired_slash = None;
         self.back_charges = BACK_SPECIAL_MAX_CHARGES;
         self.back_recharge = 0;
         self.back_pulse = BackPulse::None;
@@ -316,19 +359,48 @@ impl AssistState {
     }
 
     /// Plan one deterministic tick of input without mutating `self`.
+    /// `input_delay` is how many ticks ahead of `battle` the returned button word will land
+    /// (`0` for unbuffered offline play, `present_delay` for netplay).
     /// Returns `(effective_gba_buttons, next_state)`.
-    pub fn plan_tick(&self, battle: &Battle, side: u8, raw_buttons: u16, modern_down: bool, back_down: bool) -> (u16, Self) {
+    pub fn plan_tick(
+        &self,
+        battle: &Battle,
+        side: u8,
+        raw_buttons: u16,
+        modern_down: bool,
+        back_down: bool,
+        input_delay: u32,
+    ) -> (u16, Self) {
         let mut next = self.clone();
         let raw = raw_buttons & 0x3FF;
         let modern_pressed = modern_down && !self.prev_modern_down;
         let back_pressed = back_down && !self.prev_back_down;
+        let raw_a_down = raw & keys::A != 0;
+        let raw_a_pressed = raw_a_down && !self.prev_raw_a_down;
         next.prev_modern_down = modern_down;
         next.prev_back_down = back_down;
+        next.prev_raw_a_down = raw_a_down;
+
+        let finish = |eff: u16, mut state: Self| -> (u16, Self) {
+            state.prev_emitted_a = eff & keys::A != 0;
+            (eff, state)
+        };
 
         let in_fight = battle.player_in_fight_mode();
         let dimmed = battle.is_dimmed();
         let over = battle.is_battle_over();
         let paused = battle.paused;
+
+        let exe3_modern = next.modern_preset.is_some_and(|p| p.game == "exe3");
+        let deltaray = if exe3_modern && in_fight && !over {
+            battle.exe3_deltaray_state(side)
+        } else {
+            None
+        };
+        if deltaray.is_none() {
+            next.deltaray_pending_slash = None;
+            next.deltaray_fired_slash = None;
+        }
 
         // 1. Recharge `B+←` strictly during live, unpaused, undimmed fighting ticks.
         if in_fight && !dimmed && !over && !paused && next.back_charges < BACK_SPECIAL_MAX_CHARGES {
@@ -347,11 +419,11 @@ impl AssistState {
         if let Some(mut seq) = next.active.take() {
             let active_action = battle.player_active_action_key(side);
             if !in_fight || dimmed || over || paused || (raw & keys::START != 0) {
-                return (raw, next);
+                return finish(raw, next);
             }
             // Repeat press breaks the sequence and releases A so the player cannot mash to buffer.
             if modern_pressed {
-                return (raw & !keys::A, next);
+                return finish(raw & !keys::A, next);
             }
             // Track entry into / exit from the command-wait action.
             if !seq.entered_action {
@@ -360,26 +432,26 @@ impl AssistState {
                 } else if seq.launch_pos > 0
                     && (!battle.player_can_use_chip(side) || battle.player_next_chip_key(side) != Some(seq.preset.chip_key))
                 {
-                    return (raw, next);
+                    return finish(raw, next);
                 }
             } else if active_action != Some(seq.preset.action_key) {
-                return (raw, next);
+                return finish(raw, next);
             }
 
             let word = seq.current_word();
             if seq.advance() {
                 next.active = Some(seq);
             }
-            return (word, next);
+            return finish(word, next);
         }
 
         // 3. Complete any pending 2-tick `B+←` pulse (release pre-held bits -> fire on this tick).
         if let BackPulse::ReleaseThenFire(back_dir) = next.back_pulse {
             next.back_pulse = BackPulse::None;
             if in_fight && !over && !paused && (raw & keys::START == 0) {
-                return (emit_back_special(raw, back_dir), next);
+                return finish(emit_back_special(raw, back_dir), next);
             }
-            return (raw, next);
+            return finish(raw, next);
         }
 
         // 4. Try starting a new Modern sequence on a rising edge (strictly gated, no buffering).
@@ -405,7 +477,7 @@ impl AssistState {
                 if seq.advance() {
                     next.active = Some(seq);
                 }
-                return (word, next);
+                return finish(word, next);
             }
         }
 
@@ -419,12 +491,54 @@ impl AssistState {
             let held_on_actor = battle.player_held_buttons(side);
             if held_on_actor & (keys::B | back_dir) != 0 {
                 next.back_pulse = BackPulse::ReleaseThenFire(back_dir);
-                return (raw & !(keys::B | keys::LEFT | keys::RIGHT), next);
+                return finish(raw & !(keys::B | keys::LEFT | keys::RIGHT | keys::A), next);
             }
-            return (emit_back_special(raw, back_dir), next);
+            return finish(emit_back_special(raw, back_dir), next);
         }
 
-        (raw, next)
+        // 6. EXE3 Modern Mode mash-A assist for DeltaRay:
+        //    Mask early A presses during the 15-tick pre-window (preventing ROM `0x080D2608`
+        //    early-A disqualification) and emit a legal A rising edge once the slash window opens.
+        if let Some(dr) = deltaray
+            && !paused
+            && let Some(next_global_t) = exe3_deltaray_next_global_tick(dr)
+        {
+            let land_t = next_global_t + i32::try_from(input_delay).unwrap_or(0);
+            if (1..=DELTARAY_SLASH_TICKS * 2).contains(&land_t) {
+                let slash = ((land_t - 1) / DELTARAY_SLASH_TICKS) as u8;
+                let phase_t = (land_t - 1) % DELTARAY_SLASH_TICKS + 1;
+                if slash == 0 && next.deltaray_fired_slash == Some(1) {
+                    next.deltaray_fired_slash = None;
+                    next.deltaray_pending_slash = None;
+                }
+                let slash_active = slash == 0
+                    || next_global_t > DELTARAY_SLASH_TICKS
+                    || dr.a_state == 1
+                    || next.deltaray_fired_slash == Some(0);
+                if slash_active {
+                    if raw_a_pressed && next.deltaray_fired_slash != Some(slash) {
+                        next.deltaray_pending_slash = Some(slash);
+                    }
+                    let eff = if phase_t < DELTARAY_WINDOW_START {
+                        raw & !keys::A
+                    } else if next.deltaray_pending_slash == Some(slash) && next.deltaray_fired_slash != Some(slash) {
+                        if self.prev_emitted_a {
+                            // Guarantee a clean 0 -> 1 rising edge on the next tick.
+                            raw & !keys::A
+                        } else {
+                            next.deltaray_pending_slash = None;
+                            next.deltaray_fired_slash = Some(slash);
+                            raw | keys::A
+                        }
+                    } else {
+                        raw & !keys::A
+                    };
+                    return finish(eff, next);
+                }
+            }
+        }
+
+        finish(raw, next)
     }
 }
 
@@ -435,6 +549,53 @@ const fn emit_back_special(raw: u16, back_dir: u16) -> u16 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn exe3_deltaray_global_tick_timeline_is_contiguous() {
+        assert_eq!(
+            exe3_deltaray_next_global_tick(Exe3DeltaRayState { stage: 0, slashes: 0, a_state: 0, sub_tick: 1 }),
+            Some(-28)
+        );
+        assert_eq!(
+            exe3_deltaray_next_global_tick(Exe3DeltaRayState { stage: 0, slashes: 0, a_state: 0, sub_tick: 29 }),
+            Some(0)
+        );
+        // Slash 1: 1..=26
+        assert_eq!(
+            exe3_deltaray_next_global_tick(Exe3DeltaRayState { stage: 1, slashes: 0, a_state: 0, sub_tick: 0 }),
+            Some(1)
+        );
+        assert_eq!(
+            exe3_deltaray_next_global_tick(Exe3DeltaRayState { stage: 3, slashes: 0, a_state: 0, sub_tick: 11 }),
+            Some(16)
+        );
+        assert_eq!(
+            exe3_deltaray_next_global_tick(Exe3DeltaRayState { stage: 3, slashes: 1, a_state: 1, sub_tick: 12 }),
+            Some(17)
+        );
+        assert_eq!(
+            exe3_deltaray_next_global_tick(Exe3DeltaRayState { stage: 3, slashes: 1, a_state: 1, sub_tick: 21 }),
+            Some(26)
+        );
+        // Slash 2: 27..=52
+        assert_eq!(
+            exe3_deltaray_next_global_tick(Exe3DeltaRayState { stage: 1, slashes: 1, a_state: 0, sub_tick: 0 }),
+            Some(27)
+        );
+        assert_eq!(
+            exe3_deltaray_next_global_tick(Exe3DeltaRayState { stage: 3, slashes: 1, a_state: 0, sub_tick: 11 }),
+            Some(42)
+        );
+        assert_eq!(
+            exe3_deltaray_next_global_tick(Exe3DeltaRayState { stage: 3, slashes: 2, a_state: 1, sub_tick: 21 }),
+            Some(52)
+        );
+        // Slash 3: 53..=78
+        assert_eq!(
+            exe3_deltaray_next_global_tick(Exe3DeltaRayState { stage: 1, slashes: 2, a_state: 0, sub_tick: 0 }),
+            Some(53)
+        );
+    }
 
     #[test]
     fn preset_table_count_and_uniqueness() {

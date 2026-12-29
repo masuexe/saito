@@ -903,6 +903,10 @@ impl<C: Channel> Driver for NetPlayer<C> {
         format!("netplay round {} tick {} (settled {})", self.peer.round() + 1, s.local_frontier(), s.settled_state().tick())
     }
 
+    fn input_lead(&self, _side: u8) -> u32 {
+        self.peer.session().local_frontier().saturating_sub(self.shown_tick)
+    }
+
     fn net_status(&self) -> Option<NetStatus> {
         let s = self.peer.stats();
         let l = self.peer.link_stats();

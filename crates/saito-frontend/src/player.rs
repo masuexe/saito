@@ -780,6 +780,10 @@ impl Player {
         Some(&b.tactics.as_ref()?.sides[b.setup.local_side as usize & 1])
     }
 
+    fn assist_input_delay(&self, side: u8) -> u32 {
+        self.session.driver.input_lead(side)
+    }
+
     fn pointer_delay(&self, side: u8) -> u32 {
         self.session.driver.net_status().map_or_else(
             || u32::from(self.session.driver.delays()[side as usize & 1]),
@@ -936,6 +940,7 @@ impl Player {
                 buttons & keys::GBA,
                 self.modern_down,
                 self.back_special_down,
+                self.assist_input_delay(local_side),
             );
             (eff, self.chip_buttons(eff), Some(next))
         } else {
