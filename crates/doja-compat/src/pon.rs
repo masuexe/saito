@@ -8,6 +8,10 @@ use crate::{
 
 mod battle;
 mod data;
+pub mod folder;
+pub mod programs;
+pub mod session;
+pub mod wire;
 pub use battle::{Command, Duel, Fighter, Impact, Outcome, Update};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -266,6 +270,9 @@ impl Player {
         };
         self.elapsed += 1;
         if motion == 0 {
+            if matches!(self.state, State::Firing(_)) {
+                self.state = State::Idle;
+            }
             self.elapsed %= self.timing.idle;
         }
         let destination = match self.state {

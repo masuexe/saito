@@ -39,6 +39,7 @@ saito-content = { path = "../saito-content" }
 saito-match = { path = "../saito-match" }
 saito-content-api = { path = "../saito-content-api" }
 # The audio device (`Output`: the `playback` feature, cpal).
+doja-compat = { path = "../doja-compat" }
 saito-audio = { path = "../saito-audio" }
 # The window's types (the features are saito-ui's).
 slint = { version = "1.18", default-features = false, features = ["std", "backend-winit", "compat-1-2", "unstable-fontique-011"] }

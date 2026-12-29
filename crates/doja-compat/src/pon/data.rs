@@ -49,25 +49,62 @@ impl Tables {
             charged: self.action(1, bank)?,
         })
     }
-    pub fn line(&self, id: u8, patterns: &[u8]) -> Option<Line> {
+    pub fn weapon(&self, id: u8, bank: &AnimationBank, patterns: &[u8]) -> Option<Weapon> {
         let (tip, row) = self.rows(id)?;
         let raw = patterns.as_chunks::<12>().0.get(usize::from(row[6]))?;
         // KouSet unpacks three big-endian words, low byte first per word.
         let p: [u8; 12] = std::array::from_fn(|i| raw[i ^ 3]);
-        let [1, 0, 0, 0, 0, start, 0 | 1, 0, 0, 0, 0, 0] = p else {
-            return None;
-        };
-        let reaction = (row[7] >> 3) & 3;
-        if reaction > 1 || row[7] & 7 != 0 || row[5] != 0 || tip[4] >> 4 != 0 {
+        let power = u16::from_be_bytes([tip[2], tip[3]]);
+        if power == 0 || row[5] != 0 {
             return None;
         }
-        Some(Line {
-            power: u16::from_be_bytes([tip[2], tip[3]]),
+        let recovery = matches!(id, 92..=99) && p[7] == 26 && row[3] == 0;
+        let action = if recovery {
+            Attack {
+                motion: 0,
+                delay: 0,
+                duration: 1,
+            }
+        } else {
+            self.action(id, bank)?
+        };
+        let (range, radius, window) = match (id, p) {
+            (0..=4 | 8..=17 | 181..=186, [1, 0, 0, 0, 0, _, 0 | 1, 0..=5, 0, 0, 0, 0]) => (5, 0, 1),
+            // Effects 11–15 have three steps. Contact remains enabled
+            // through the update that draws the terminator.
+            (39..=51 | 130, [1, n @ 1..=3, 0, 4, _, 1, 0, 0, 0, 0, 0, 0]) => (n, 0, 4),
+            (39..=51, [4, 3, 1, 4, _, 1, 0, 0, 0, 0, 0, 0]) => (1, 1, 4),
+            (187..=189, [4, 10, 3, 4, _, 1, 0, 0, 0, 0, 0, 0]) => (2, 1, 4),
+            _ if recovery => (0, 0, 1),
+            _ => return None,
+        };
+        let reaction = (row[7] >> 3) & 3;
+        // Move increments the counter before the second HitGo pass.
+        let flight = p[5].saturating_sub(1);
+        let last = usize::from(flight) + usize::from(window) - 1;
+        if reaction > 1
+            || row[7] & 7 != 0
+            || !action.permits_contact(last, bank.motions()[1].ticks())
+        {
+            return None;
+        }
+        let line = Line {
+            power,
             flinch: reaction == 1,
-            // Move increments the counter before the second HitGo pass.
-            flight: start.saturating_sub(1),
-        })
+            flight,
+            range,
+            radius,
+            window,
+            element: tip[4] >> 4,
+        };
+        Some(Weapon { action, line })
     }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Weapon {
+    pub action: Attack,
+    pub line: Line,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -75,4 +112,8 @@ pub(super) struct Line {
     pub power: u16,
     pub flinch: bool,
     pub flight: u8,
+    pub range: u8,
+    pub radius: u8,
+    pub window: u8,
+    pub element: u8,
 }

@@ -1659,8 +1659,10 @@ name = "doja-compat"
 version = "0.1.0"
 dependencies = [
  "crc32fast",
+ "encoding_rs",
  "flate2",
  "gif",
+ "sha2 0.10.9",
 ]
 
 [[package]]
@@ -5879,6 +5881,7 @@ dependencies = [
  "chrono",
  "console_error_panic_hook",
  "console_log",
+ "doja-compat",
  "exe1-compat",
  "exe2-compat",
  "exe3-compat",

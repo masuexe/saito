@@ -1,11 +1,11 @@
 //! Saito's symmetric PoN duel rules. Both players move before either side
 //! takes damage. A projectile keeps its launch row even after its owner moves.
 use super::{
-    Arena, Attack, Cell, Direction, Frame, Input, Player, Shot, State,
-    data::{Line, Tables},
+    Arena, Cell, Direction, Frame, Input, Player, Shot, State,
+    data::{Line, Tables, Weapon},
 };
 use crate::{ScratchPad, animation::AnimationBank, inflate};
-use std::collections::VecDeque;
+use std::{collections::VecDeque, sync::Arc};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Fighter {
@@ -59,17 +59,25 @@ impl Projectile {
     fn resolve(self, arena: &Arena, target: &Player, hp: u16) -> Option<Impact> {
         let [x, y] = self.from.coordinates();
         let [tx, ty] = target.cell.coordinates();
-        if target.invulnerable > 0 || ty != y || x == tx || (tx > x) != target.right {
+        if target.invulnerable > 0
+            || ty.abs_diff(y) > self.line.radius
+            || x.abs_diff(tx) > self.line.range
+            || x == tx
+            || (tx > x) != target.right
+        {
             return None;
         }
         // Holes and ownership do not stop these neutral line shots.
-        if (x.min(tx) + 1..x.max(tx)).any(|i| arena.occupied[y as usize][i as usize]) {
+        if self.line.range == 5
+            && (x.min(tx) + 1..x.max(tx)).any(|i| arena.occupied[y as usize][i as usize])
+        {
             return None;
         }
-        let damage = if arena.field.0[ty as usize][tx as usize].terrain() == Some(7) {
-            self.line.power.div_ceil(2)
-        } else {
-            self.line.power
+        let terrain = arena.field.0[ty as usize][tx as usize].terrain();
+        let damage = match (self.line.element, terrain) {
+            (_, Some(7)) => self.line.power.div_ceil(2),
+            (1, Some(4)) | (3, Some(5)) => self.line.power.saturating_mul(2),
+            _ => self.line.power,
         };
         Some(Impact {
             source: self.source,
@@ -84,6 +92,7 @@ impl Projectile {
 struct Side {
     player: Player,
     hp: u16,
+    max_hp: u16,
     level: u8,
     chips: VecDeque<u8>,
     pending: Option<Projectile>,
@@ -93,8 +102,7 @@ struct Side {
 pub struct Duel {
     pub arena: Arena,
     sides: [Side; 2],
-    lines: [Line; 5],
-    cannons: [Attack; 3],
+    weapons: Arc<[Option<Weapon>]>,
     outcome: Option<Outcome>,
 }
 
@@ -111,31 +119,16 @@ impl Duel {
             .and_then(|bytes| inflate(bytes, 227 * 12))
             .filter(|p| p.len() == 227 * 12)
             .ok_or("invalid PoN hit patterns")?;
-        let mut lines = [Line {
-            power: 0,
-            flight: 0,
-            flinch: false,
-        }; 5];
-        let mut cannons = [timing.normal; 3];
-        for (i, line) in lines.iter_mut().enumerate() {
-            *line = tables
-                .line(i as u8, &patterns)
-                .ok_or("unsupported PoN line attack")?;
-            let action = tables
-                .action(i as u8, bank)
-                .ok_or("invalid attack timing")?;
-            // The next action cannot spawn before the pending line resolves.
-            if !action.permits_contact(usize::from(line.flight), timing.hurt) || line.power == 0 {
-                return Err("invalid PoN shot duration or power");
-            }
-            if i >= 2 {
-                cannons[i - 2] = action;
-            }
+        let weapons: Arc<[_]> = (0..=208)
+            .map(|id| tables.weapon(id, bank, &patterns))
+            .collect();
+        if weapons[..5].iter().any(Option::is_none) {
+            return Err("invalid PoN base weapons");
         }
         for f in &fighters {
             if f.hp == 0
                 || !(1..=5).contains(&f.attack_level)
-                || f.chips.iter().any(|id| !(2..=4).contains(id))
+                || !Self::compatible(&weapons, &f.chips)
             {
                 return Err("invalid HP, attack level or unsupported PoN chip");
             }
@@ -143,6 +136,7 @@ impl Duel {
         let mut sides = fighters.map(|f| Side {
             player: Player::new(timing),
             hp: f.hp,
+            max_hp: f.hp,
             level: f.attack_level,
             chips: f.chips.into(),
             pending: None,
@@ -152,10 +146,69 @@ impl Duel {
         Ok(Self {
             arena: Arena::default(),
             sides,
-            lines,
-            cannons,
+            weapons,
             outcome: None,
         })
+    }
+
+    fn compatible(weapons: &[Option<Weapon>], ids: &[u8]) -> bool {
+        ids.iter()
+            .all(|&id| id >= 2 && weapons.get(usize::from(id)).is_some_and(Option::is_some))
+    }
+
+    pub fn supports(&self, id: u8) -> bool {
+        Self::compatible(&self.weapons, &[id])
+    }
+
+    /// Replace both queues together at a Custom Screen boundary.
+    pub fn load_chips(&mut self, queues: [Vec<u8>; 2]) -> Result<(), &'static str> {
+        if self.outcome.is_some()
+            || queues
+                .iter()
+                .any(|ids| ids.len() > 5 || !Self::compatible(&self.weapons, ids))
+        {
+            return Err("invalid PoN selection");
+        }
+        for (side, chips) in self.sides.iter_mut().zip(queues) {
+            if matches!(side.player.queued, Some((Shot::Chip(_), _))) {
+                side.player.queued = None;
+            }
+            side.chips = chips.into();
+        }
+        Ok(())
+    }
+
+    pub(super) fn configure(&mut self, builds: &[super::session::Build; 2]) {
+        for (side, build) in self.sides.iter_mut().zip(builds) {
+            side.hp = build.hp;
+            side.max_hp = build.hp;
+            side.level = build.attack_level;
+        }
+    }
+
+    pub(super) fn hash_rules(&self, hash: &mut sha2::Sha256) {
+        use sha2::Digest;
+        let timing = self.sides[0].player.timing;
+        hash.update((timing.idle as u32).to_le_bytes());
+        hash.update((timing.hurt as u32).to_le_bytes());
+        for w in self.weapons.iter() {
+            let Some(w) = w else {
+                hash.update([0]);
+                continue;
+            };
+            hash.update([1, w.action.motion as u8, w.action.delay as u8]);
+            hash.update((w.action.duration as u32).to_le_bytes());
+            let p = w.line;
+            hash.update(p.power.to_le_bytes());
+            hash.update([
+                p.flinch as u8,
+                p.flight,
+                p.range,
+                p.radius,
+                p.window,
+                p.element,
+            ]);
+        }
     }
 
     pub fn hp(&self) -> [u16; 2] {
@@ -179,7 +232,7 @@ impl Duel {
             let chip = if cmd.use_chip {
                 side.chips
                     .front()
-                    .map(|&id| (id, self.cannons[usize::from(id - 2)]))
+                    .map(|&id| (id, self.weapons[usize::from(id)].unwrap().action))
             } else {
                 None
             };
@@ -199,7 +252,11 @@ impl Duel {
                     Shot::Charged => 1,
                     Shot::Chip(id) => id,
                 };
-                let mut line = self.lines[usize::from(id)];
+                let mut line = self.weapons[usize::from(id)].unwrap().line;
+                if line.range == 0 {
+                    side.hp = side.hp.saturating_add(line.power).min(side.max_hp);
+                    continue;
+                }
                 if id < 2 {
                     line.power = line.power.saturating_mul(u16::from(side.level));
                 }
@@ -220,9 +277,15 @@ impl Duel {
                     continue;
                 }
                 let projectile = *shot;
-                self.sides[i].pending = None;
                 let other = &self.sides[1 - i];
                 impacts[1 - i] = projectile.resolve(&self.arena, &other.player, other.hp);
+                self.sides[i].pending = if projectile.line.window > 1 && impacts[1 - i].is_none() {
+                    let mut retry = projectile;
+                    retry.line.window -= 1;
+                    Some(retry)
+                } else {
+                    None
+                };
             }
         }
         let frames = std::array::from_fn(|i| {
@@ -254,7 +317,7 @@ impl Duel {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::pon::Timing;
+    use crate::pon::{Attack, Timing};
     use Direction::*;
 
     const WAIT: Command = Command {
@@ -290,35 +353,40 @@ mod tests {
             Side {
                 player,
                 hp: 100,
+                max_hp: 100,
                 level: 1,
                 chips: VecDeque::from([2, 3]),
                 pending: None,
             }
         });
-        let mut lines = [Line {
-            power: 40,
-            flight: 3,
-            flinch: true,
-        }; 5];
-        lines[0] = Line {
-            power: 1,
-            flight: 1,
-            flinch: false,
-        };
-        lines[1] = Line {
-            power: 10,
-            flight: 1,
-            flinch: false,
-        };
+        let weapons = (0..5)
+            .map(|i| {
+                Some(Weapon {
+                    action: if i < 2 {
+                        action
+                    } else {
+                        Attack {
+                            motion: 5,
+                            duration: 8,
+                            delay: 4,
+                        }
+                    },
+                    line: Line {
+                        power: [1, 10, 40, 80, 120][i],
+                        flight: if i < 2 { 1 } else { 3 },
+                        flinch: i >= 2,
+                        window: 1,
+                        element: 0,
+                        range: 5,
+                        radius: 0,
+                    },
+                })
+            })
+            .collect();
         Duel {
             arena: Arena::default(),
             sides,
-            lines,
-            cannons: [Attack {
-                motion: 5,
-                duration: 8,
-                delay: 4,
-            }; 3],
+            weapons,
             outcome: None,
         }
     }

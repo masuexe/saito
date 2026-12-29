@@ -161,3 +161,134 @@ fn imported_attacks_match_jvm() {
         }
     }
 }
+
+#[test]
+#[ignore = "requires SAITO_PON_SP"]
+fn imported_catalog_and_regular() {
+    use doja_compat::pon::folder::*;
+    let data = std::fs::read(std::env::var_os("SAITO_PON_SP").unwrap()).unwrap();
+    let sp = ScratchPad::open(&data).unwrap();
+    let catalog = Catalog::read(&sp).unwrap();
+    let programs = doja_compat::pon::programs::Programs::read(&sp).unwrap();
+    assert_eq!(
+        programs.resolve(&[1, 2, 3].map(|code| Chip { id: 2, code })),
+        [181]
+    );
+    assert_eq!(catalog.entries().len(), 179);
+    assert_eq!(
+        catalog
+            .entries()
+            .iter()
+            .map(|info| info.codes.len())
+            .sum::<usize>(),
+        507
+    );
+    assert_eq!(catalog.info(2).unwrap().power, 40);
+    let slots = std::array::from_fn(|i| {
+        let id = if i == 3 { 81 } else { i as u8 + 2 };
+        Chip {
+            id,
+            code: catalog.info(id).unwrap().codes[0],
+        }
+    });
+    let folder = Folder::new(&catalog, slots, Some(3), Limits::default()).unwrap();
+    assert_eq!(folder.hand(721).slots()[0], Some(slots[3]));
+}
+
+#[test]
+#[ignore = "requires SAITO_PON_SP"]
+fn custom_screen_through_battle_and_refill() {
+    use doja_compat::pon::{Command, folder::*, session::*};
+    let data = std::fs::read(std::env::var_os("SAITO_PON_SP").unwrap()).unwrap();
+    let sp = ScratchPad::open(&data).unwrap();
+    let bank = AnimationBank::read(&sp).unwrap();
+    let catalog = Catalog::read(&sp).unwrap();
+    let folder = catalog.starter().unwrap();
+    let build = Build {
+        folder,
+        hp: 500,
+        attack_level: 1,
+    };
+    let mut s = Session::read(&sp, &bank, [build.clone(), build], [721, 722]).unwrap();
+    assert_eq!(s.phase(), Phase::Custom);
+    s.step([Control::Pick(0), Control::Pick(1)]);
+    let left = s.selections()[0].preview(s.programs())[0];
+    s.step([Control::Confirm, Control::Wait]);
+    assert!(s.selections()[0].ready());
+    s.step([Control::Undo, Control::Add]);
+    assert_eq!(s.phase(), Phase::Battle);
+    assert_eq!(s.duel().next_chips(), [Some(left), None]);
+    let mut restored = s.clone();
+    for tick in 0..GAUGE_MAX {
+        let mut input = [Control::Wait; 2];
+        if tick == 0 {
+            input[0] = Control::Play(Command {
+                use_chip: true,
+                ..Command::default()
+            });
+        }
+        if tick == 127 {
+            input[1] = Control::Custom;
+        }
+        assert_eq!(s.step(input), restored.step(input));
+    }
+    assert_eq!(s, restored);
+    assert_eq!(s.duel().next_chips(), [None, None]);
+    assert_eq!(s.gauge(), 128);
+    s.step([Control::Custom, Control::Wait]);
+    assert_eq!(s.phase(), Phase::Custom);
+    assert_eq!(s.selections()[0].hand.remaining(), 24);
+    assert_eq!(s.selections()[1].hand.remaining(), 23);
+    assert_eq!(s.selections()[1].hand.slots().len(), 6);
+}
+
+#[test]
+#[ignore = "requires SAITO_PON_SP"]
+fn sword_reach_program_and_recovery() {
+    use doja_compat::pon::{Command, Duel, Fighter};
+    let data = std::fs::read(std::env::var_os("SAITO_PON_SP").unwrap()).unwrap();
+    let sp = ScratchPad::open(&data).unwrap();
+    let bank = AnimationBank::read(&sp).unwrap();
+    let wait = Command::default();
+    let chip = Command {
+        use_chip: true,
+        ..wait
+    };
+    let forward = [
+        Command {
+            direction: Some(Direction::Right),
+            ..wait
+        },
+        Command {
+            direction: Some(Direction::Left),
+            ..wait
+        },
+    ];
+    for (id, steps, damage) in [
+        (39, 0, 0),
+        (39, 2, 80),
+        (40, 2, 80),
+        (41, 1, 80),
+        (41, 0, 0),
+        (187, 1, 400),
+        (181, 0, 300),
+    ] {
+        let make = |chip| Fighter {
+            hp: 500,
+            attack_level: 1,
+            chips: vec![chip],
+        };
+        let mut duel = Duel::read(&sp, &bank, [make(id), make(94)]).unwrap();
+        if steps > 0 {
+            duel.step([forward[0], if steps == 2 { forward[1] } else { wait }]);
+            duel.step([wait; 2]);
+        }
+        duel.step([chip, wait]);
+        for _ in 0..24 {
+            duel.step([wait; 2]);
+        }
+        assert_eq!(duel.hp(), [500, 500 - damage], "chip {id}");
+        duel.step([wait, chip]);
+        assert_eq!(duel.hp()[1], (550 - damage).min(500));
+    }
+}

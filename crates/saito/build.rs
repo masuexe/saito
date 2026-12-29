@@ -85,6 +85,11 @@ fn main() {
     println!("cargo:rustc-check-cfg=cfg(gp_editor)");
     let native = std::env::var("CARGO_CFG_TARGET_ARCH").as_deref() != Ok("wasm32");
     let canary = matches!(std::env::var("SAITO_CANARY").as_deref(), Ok("1" | "true" | "TRUE" | "True"));
+    println!("cargo:rerun-if-env-changed=SAITO_ENABLE_PON");
+    println!("cargo:rustc-check-cfg=cfg(pon)");
+    if native && (canary || std::env::var("SAITO_ENABLE_PON").as_deref() == Ok("1")) {
+        println!("cargo:rustc-cfg=pon");
+    }
     let preview = std::env::var("SAITO_ENABLE_GP_EDITOR").as_deref() == Ok("1");
     if native && (canary || preview) {
         println!("cargo:rustc-cfg=gp_editor");

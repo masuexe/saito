@@ -28,6 +28,8 @@ mod games;
 mod gp;
 #[cfg(gp_editor)]
 mod gp_net;
+#[cfg(pon)]
+mod pon_net;
 mod gp_replay;
 mod gp_runtime;
 mod geo;
