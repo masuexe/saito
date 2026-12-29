@@ -1107,17 +1107,17 @@ pub(crate) fn show_extra_gba(shell: &Shell) {
     view.set_exews_rom(exews_status);
     view.set_exews_rom_clearable(exews_saved.is_some());
     for game in [Doja::Pon, Doja::Lon] {
-        let path = shell.settings.doja_sp.get(game.id());
+        let saved = shell.settings.doja_sp.get(game.id());
+        let fallback = shell.games.doja_default(game);
         let loaded = shell.games.extra_sound(game.id()).is_some();
-        let status = match path {
-            Some(path) => {
-                let state = if loaded { view.get_asset_loaded() } else { view.get_asset_failed() };
-                format!("{state} · {}", asset_name(path)).into()
-            }
-            None if loaded => view.get_asset_loaded(),
-            None => Default::default(),
+        let state = if loaded { view.get_asset_loaded() } else { view.get_asset_failed() };
+        let status = match (saved, fallback) {
+            (Some(path), _) => format!("{state} · {}", asset_name(path)).into(),
+            (None, Some((path, key))) => format!("{state} · {key} · {}", path.display()).into(),
+            (None, None) if loaded => state,
+            _ => Default::default(),
         };
-        let clearable = path.is_some() || loaded;
+        let clearable = saved.is_some() || (loaded && fallback.is_none());
         match game {
             Doja::Pon => {
                 view.set_pon_sp(status);
@@ -1875,7 +1875,8 @@ impl Settings {
             PendingRomClear::ExeN1B => shell.settings.exen1b_rom.is_some(),
             PendingRomClear::ExeTm => shell.settings.exetm_rom.is_some(),
             PendingRomClear::ExeWs => shell.settings.exews_rom.is_some(),
-            PendingRomClear::Doja(game) => shell.settings.doja_sp.contains_key(game.id()) || shell.games.extra_sound(game.id()).is_some(),
+            PendingRomClear::Doja(game) => shell.settings.doja_sp.contains_key(game.id())
+                || (shell.games.doja_default(game).is_none() && shell.games.extra_sound(game.id()).is_some()),
             PendingRomClear::Exe5Ds => shell.settings.exe5ds_rom.is_some(),
         };
         if !configured {
@@ -1937,8 +1938,8 @@ impl Settings {
             }
             PendingRomClear::Doja(game) => {
                 shell.settings.doja_sp.remove(game.id());
-                shell.games.clear_doja(game);
-                if game == Doja::Pon {
+                shell.games.configure_doja(game, None);
+                if game == Doja::Pon && shell.games.extra_sound(game.id()).is_none() {
                     shell.leave_removed_pon();
                 }
                 shell.save_settings();

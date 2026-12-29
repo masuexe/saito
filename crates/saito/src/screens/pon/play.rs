@@ -1071,11 +1071,14 @@ fn pon_window_workflow() {
     crate::lang::register_fonts();
     let ui = saito_ui::AppWindow::new().unwrap();
     let mut app = crate::shell::App::new(&ui, true);
-    let path = PathBuf::from(std::env::var_os("SAITO_PON_SP").unwrap());
-    app.shell
+    let (path, source) = app
+        .shell
         .games
-        .load_doja(doja_compat::Game::Pon, &path)
+        .doja_default(doja_compat::Game::Pon)
         .unwrap();
+    let path = path.to_owned();
+    assert!(app.shell.settings.doja_sp.is_empty());
+    assert!(app.shell.games.pon.is_some());
     assert!(app.shell.games.sections(true).iter().any(|s| s == "exepon"));
     app.shell.select_game("exepon");
     app.with_screen(ScreenId::Menu, |m, s| m.activate(s, "play", 0));
@@ -1221,11 +1224,28 @@ fn pon_window_workflow() {
     v.set_over_stage(true);
     app.go_now(ScreenId::Settings);
     assert!(!v.get_over_stage());
+    let settings = ui.global::<saito_ui::SettingsView>();
+    assert!(settings.get_pon_sp().contains(source));
+    assert!(settings.get_pon_sp().contains(path.to_str().unwrap()));
+    assert!(!settings.get_pon_sp_clearable());
+    let manual = dir.join("manual.sp");
+    std::fs::copy(&path, &manual).unwrap();
     app.with_screen(ScreenId::Settings, |screen, shell| {
+        screen.chosen(shell, "pon-sp", std::slice::from_ref(&manual));
+        assert!(settings.get_pon_sp().contains("manual.sp"));
+        assert!(settings.get_pon_sp_clearable());
         screen.activate(shell, "set.pon-sp-clear", 0);
         assert!(shell.close_dialog().is_some());
         screen.answered(shell, "rom.clear", 1);
     });
+    assert!(app.shell.pon_section());
+    assert!(app.shell.games.pon.is_some());
+    assert!(app.shell.settings.doja_sp.is_empty());
+    assert!(settings.get_pon_sp().contains(source));
+    assert!(manual.exists());
+    // Without a fallback the removed game must disappear from the menu.
+    app.shell.games.clear_doja(doja_compat::Game::Pon);
+    app.shell.leave_removed_pon();
     assert!(!app.shell.pon_section());
     assert!(!ui.global::<saito_ui::Shell>().get_pon_section());
     assert_eq!(app.shell.settings.pon_build, saved);

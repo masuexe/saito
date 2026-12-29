@@ -8,7 +8,14 @@
 
 ## 在 Saito 玩 PoN
 
-1. 打开「设置 → 游戏资源」，选择 EXEPoN 的 `.sp` 文件。返回主菜单，在外传分组选择 EXEPoN。练习和联机都使用本机文件，无需导入原作存档。
+桌面版可在启动前设置 `SAITO_PON_SP` 和 `SAITO_LON_SP`，分别指向两作的 `.sp` 文件。也可以只设置 `SAITO_JAR_ROMS`，目录里应有 `PoN/sp/PoN.sp` 或 `LoN/sp/LoN.sp`。最后会在 `SAITO_ROMS` 的各个目录里按相同结构查找。启动后可在「游戏资源」查看环境变量和加载状态。手动选择的文件优先，移除手动设置会重新读取环境变量。环境路径不写入玩家配置。
+
+```sh
+# 已配置上述任一种路径时，可直接进入游戏，无需打开文件选择器。
+SAITO_ENABLE_PON=1 cargo run --locked -p saito --bin saito
+```
+
+1. 未配置环境变量时，打开「设置 → 游戏资源」，选择 EXEPoN 的 `.sp` 文件。在主菜单的外传分组选择 EXEPoN。练习和联机都使用本机文件，无需导入原作存档。
 2. 进入「游玩 → 编辑文件夹」。先选槽位，再选要替换的芯片和代码。用翻页按钮浏览，星号表示首抽的常驻芯片。可以调整 HP 和攻击等级。按「保存」写入 Saito 的设置，返回则放弃未保存的构筑更改。
 3. 选择「练习」与使用同一构筑的 CPU 对战。选牌沿用 GBA 键位。方向键移动光标，A 选中，B 撤销，Start 跳到 OK，再按 A 确认。可以组合相同编号或相同代码的芯片，星号代码可通配，一次最多五张。OK 确认，ADD 消耗所选芯片来增加下轮手牌上限，最多十张。未选择芯片也可以按 OK。
 4. 对战采用 Saito 的方向键和按键绑定。A 使用芯片，按住 B 蓄力，松开射击。CUSTOM 满后任一方按 L 或 R，双方回到选牌阶段。更新间隔为 62 毫秒。左右方向使用固定场地坐标。
@@ -24,6 +31,28 @@
 [目录](../crates/doja-compat/src/pon/folder.rs)可读 179 种芯片、507 个编号与代码组合。[选牌](../crates/doja-compat/src/pon/session.rs)按原始表查找 34 条程序进阶配方。编辑器只列出已有命中或回复判定的 35 种芯片和 9 种进阶效果，包括加农炮系列、部分直线射击、剑和回复。遇到尚未支持的进阶时可撤销重选。特殊场地效果、召唤、时间停止、全芯片行为、剧情和原版存档导入均不在当前支持范围。详见[文件夹与判定记录](https://github.com/masuexe/rockmanexe-reverse/blob/main/docs/mobile/notes/pon-folders.md)。
 
 [回滚](../crates/saito/src/pon_net.rs)使用 Saito 的 RTC、输入传输和 getgud。握手比对战斗规则指纹，双方先提交构筑及随机数的摘要，再交换内容生成洗牌种子。握手不包含本机文件、芯片名称、图像或音乐。预测只延续按住射击的状态。胜负须经双方确认，录像和观战只接收按 1P、2P 排列的已确认输入。回放需要兼容的本机规则。日版、英文版样本可互通。
+
+## 日版 JAR 重编译评估
+
+两作可以共用字节码翻译器和 DoJa 运行时。建议先用重编译结果核对战斗行为，保留现有的 `.sp` 导入方式。Saito 目前用 Rust 执行 PoN 战斗，运行时不加载 JAR。
+
+在 Linux 上用 [rmexe-mobile-recomp 837a1a7](https://github.com/masuexe/rmexe-mobile-recomp/tree/837a1a75db895fb97f9fb050f65f5a08cea7876a) 的干净源码验证。分别把本机日版 `.jar` 和 `.sp` 的副本放在该项目 `assets/PoN_jp/{bin,sp}` 和 `assets/LoN_jp/{bin,sp}` 下，不提供 `.jam`。用 CMake 构建 `pon_jp_recomp`、`lon_jp_recomp`，分别运行 `--pvp-self-test`，存档和配置指向临时目录。两作均通过。PoN 覆盖 213 个技能编号、50 次多帧回滚，LoN 通过 A–Q 组自测。以上结果只覆盖独立重编译项目。
+
+### 接入边界
+
+- **战斗行为**。翻译器生成 C++，另由两作各自的对战代码调度双人输入和结算。两者都将同时倒下判为平局。Saito 保留 GBA 键位、固定槽位和同帧双倒判 2P 胜的约定。
+- **回滚与录像**。生成的静态字段、堆、随机数和对战状态需要随对局单独保存和恢复。先用同进程两局交错推进验证隔离，再用同一组输入核对逐帧状态、回滚重演和录像回放。若判定发生变化，需区分联机和录像的规则版本。
+- **分发**。当前工具在构建时读取玩家的 JAR，生成的源码和二进制只用于本地验证。正式接入前还需验证从本机 JAR 导入战斗逻辑的方案，避免要求玩家安装 C++ 编译器或把游戏程序打进 Saito。
+
+### Rust 受击判定原型
+
+[原型](../crates/doja-compat/src/pon/jar.rs)只编入测试。要复现，设置 `SAITO_PON_JAR` 和 `SAITO_PON_SP` 分别指向日版 1.00.00 的 JAR 和 ScratchPad，然后运行以下命令。无需安装 Java。
+
+```sh
+cargo test --locked -p doja-compat --lib pon::jar -- --include-ignored
+```
+
+测试核对 `app/Rock.class` 的摘要，把 `MoveSet`、`Hit`、`AniSet` 和 `Syoumetu` 转成内存中的指令，再由 Rust 执行。攻击参数和动作表取自本机 ScratchPad。12 组受击结果与独立 JVM 对照一致。另一项测试让 getgud 错误预测一次致死攻击，回退四步，逐次比较双方的完整快照。测试输入从命中时开始，尚未执行移动、碰撞和整场对战。需要额外对象的路径（例如护盾破裂）会报错并丢弃本次写入。
 
 ## 试听两作的音乐
 
@@ -99,12 +128,12 @@ Saito 的双人规则先移动双方，再按发射时的行和命中时的目�
 
 ## 验证
 
-在仓库根目录运行以下命令。后续样本测试需要将 `SAITO_PON_SP` 和 `SAITO_LON_SP` 分别指向本地的测试样本副本。它们只在测试时生效。
+在仓库根目录运行以下命令。后续样本测试需要将 `SAITO_PON_SP` 和 `SAITO_LON_SP` 分别指向本地的测试样本副本。桌面应用也会使用这两个变量。
 
 ```sh
 cargo test --locked -p doja-compat --all-targets
 cargo test --locked -p saito-audio --lib mfi
-cargo test --locked -p doja-compat --tests -- --ignored
+cargo test --locked -p doja-compat --tests -- --ignored --skip pon::jar
 cargo test --locked -p saito-audio --lib mfi::tests::scratchpads -- --ignored
 cargo test --locked -p saito --lib doja_music_library -- --ignored
 # Linux 图形会话中，使用临时数据目录验证导入、分页、试听和收藏

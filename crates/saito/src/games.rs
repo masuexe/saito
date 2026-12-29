@@ -652,6 +652,29 @@ impl ExtraGba {
     }
 }
 
+// Desktop development can run without a file picker. Only look for the
+// known ScratchPad locations, never walk a ROM directory or load saves.
+fn doja_env(game: doja_compat::Game, var: impl Fn(&str) -> Option<std::ffi::OsString>) -> Option<(PathBuf, &'static str)> {
+    let (key, relative) = match game {
+        doja_compat::Game::Pon => ("SAITO_PON_SP", "PoN/sp/PoN.sp"),
+        doja_compat::Game::Lon => ("SAITO_LON_SP", "LoN/sp/LoN.sp"),
+    };
+    if let Some(path) = var(key).filter(|p| !p.is_empty()) {
+        return Some((path.into(), key));
+    }
+    for root in ["SAITO_JAR_ROMS", "SAITO_ROMS"] {
+        if let Some(paths) = var(root) {
+            for dir in std::env::split_paths(&paths).filter(|p| !p.as_os_str().is_empty()) {
+                let path = dir.join(relative);
+                if path.is_file() {
+                    return Some((path, root));
+                }
+            }
+        }
+    }
+    None
+}
+
 /// The games there are, and how far each is loaded.
 pub struct Games {
     pub list: Vec<Entry>,
@@ -679,6 +702,8 @@ pub struct Games {
     /// Content of a game other than the one it plays (a replay's, made on another revision), loaded to play: each
     /// by its content directory, the last few asked for ([`Games::want_other`]).
     others: Vec<Entry>,
+    /// Environment defaults are never written to the player's settings.
+    doja_defaults: HashMap<&'static str, (PathBuf, &'static str)>,
     /// Local ScratchPad shared by the menu preview and PoN battles.
     #[cfg(pon)]
     pub(crate) pon: Option<Arc<[u8]>>,
@@ -1422,6 +1447,21 @@ impl Games {
         self.extra_sound.get(id)
     }
 
+    pub(crate) fn doja_default(&self, game: doja_compat::Game) -> Option<(&Path, &'static str)> {
+        self.doja_defaults.get(game.id()).map(|(path, key)| (path.as_path(), *key))
+    }
+
+    pub(crate) fn configure_doja(&mut self, game: doja_compat::Game, saved: Option<&Path>) {
+        self.clear_doja(game);
+        if saito_dialogs::FOLDERS_READ_AGAIN && let Some(source) = doja_env(game, |key| std::env::var_os(key)) {
+            self.doja_defaults.insert(game.id(), source);
+        }
+        let path = saved.map(Path::to_owned).or_else(|| self.doja_default(game).map(|(path, _)| path.to_owned()));
+        if let Some(path) = path && let Err(why) = self.load_doja(game, &path) {
+            crate::errors::log("reading DoJa ScratchPad", &why);
+        }
+    }
+
     pub(crate) fn load_doja(&mut self, game: saito_audio::mfi::Game, path: &Path) -> Result<(), String> {
         let meta = saito_files::metadata(path).map_err(|e| e.to_string())?;
         if !meta.is_file() || meta.len() > 512_064 {
@@ -1438,12 +1478,14 @@ impl Games {
     }
 
     pub(crate) fn clear_doja(&mut self, game: saito_audio::mfi::Game) {
+        self.doja_defaults.remove(game.id());
         #[cfg(pon)]
         if game == doja_compat::Game::Pon {
             self.pon = None;
         }
-        self.extra_sound.remove(game.id());
-        self.music_revision += 1;
+        if self.extra_sound.remove(game.id()).is_some() {
+            self.music_revision += 1;
+        }
     }
 
     /// Record audio-only sound banks extracted on a background thread.
@@ -1864,6 +1906,7 @@ impl Games {
             others: Vec::new(),
             #[cfg(pon)]
             pon: None,
+            doja_defaults: HashMap::new(),
             extra_sound: HashMap::new(),
             extra_sound_source: None,
             extra_sound_pending: 0,
@@ -2764,6 +2807,27 @@ pub fn one_line(d: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn doja_environment_prefers_explicit_files_then_the_jar_folder() {
+        use doja_compat::Game::{Pon, Lon};
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("PoN/sp/PoN.sp");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, []).unwrap();
+        let roots = std::env::join_paths([tmp.path().join("other"), tmp.path().to_owned()]).unwrap();
+        let env = |key: &str| (key == "SAITO_ROMS").then(|| roots.clone());
+        assert_eq!(doja_env(Pon, env), Some((path.clone(), "SAITO_ROMS")));
+        assert_eq!(doja_env(Lon, env), None);
+        let specific = |key: &str| match key {
+            "SAITO_JAR_ROMS" => Some(tmp.path().as_os_str().to_owned()),
+            "SAITO_PON_SP" => Some("".into()),
+            _ => env(key),
+        };
+        assert_eq!(doja_env(Pon, specific), Some((path, "SAITO_JAR_ROMS")));
+        let explicit = |key: &str| if key == "SAITO_PON_SP" { Some("manual.sp".into()) } else { specific(key) };
+        assert_eq!(doja_env(Pon, explicit), Some(("manual.sp".into(), "SAITO_PON_SP")));
+    }
 
     /// `one_line` joins ASCII word breaks with a space, runs CJK lines together by default,
     /// and preserves explicit trailing-space clause breaks without doubling spaces.

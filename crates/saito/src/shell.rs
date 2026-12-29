@@ -2093,11 +2093,7 @@ impl App {
         }
         let mut games = Games::find(&sources, &settings.extra_gba_roms, settings.exen1b_rom.as_deref(), settings.exews_rom.as_deref(), settings.exetm_rom.as_deref(), !still);
         for game in [saito_audio::mfi::Game::Pon, saito_audio::mfi::Game::Lon] {
-            if let Some(path) = settings.doja_sp.get(game.id())
-                && let Err(why) = games.load_doja(game, path)
-            {
-                crate::errors::log("reading DoJa music", &why);
-            }
+            games.configure_doja(game, settings.doja_sp.get(game.id()).map(|path| path.as_path()));
         }
         let custom_themes_allowed = if still { false } else { crate::geo::initial_allowed() };
         let initial_theme = if custom_themes_allowed { settings.ui_theme.as_str() } else { crate::themes::DEFAULT_THEME };

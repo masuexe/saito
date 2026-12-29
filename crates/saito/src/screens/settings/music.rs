@@ -972,6 +972,12 @@ mod tests {
         let ui = saito_ui::AppWindow::new().unwrap();
         let mut app = crate::shell::App::new(&ui, true);
         app.go_now(ScreenId::Settings);
+        let env = ui.global::<SettingsView>();
+        assert!(env.get_pon_sp().contains("SAITO_PON_SP"));
+        assert!(env.get_lon_sp().contains("SAITO_LON_SP"));
+        assert!(!env.get_pon_sp_clearable() && !env.get_lon_sp_clearable());
+        assert!(app.shell.games.extra_sound("exepon").is_some());
+        assert!(app.shell.games.extra_sound("exelon").is_some());
         for (purpose, var) in [("pon-sp", "SAITO_PON_SP"), ("lon-sp", "SAITO_LON_SP")] {
             let path = std::path::PathBuf::from(std::env::var_os(var).unwrap());
             app.with_screen(ScreenId::Settings, |screen, shell| screen.chosen(shell, purpose, &[path]));
