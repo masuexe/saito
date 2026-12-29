@@ -5,7 +5,7 @@ use crate::{Game, ScratchPad};
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Recipe {
     ingredients: Vec<Chip>,
-    result: u8,
+    result: u16,
 }
 
 impl Recipe {
@@ -32,6 +32,26 @@ impl Recipe {
 pub struct Programs(Vec<Recipe>);
 
 impl Programs {
+    pub(super) fn from_lon(catalog: &crate::lon::Catalog) -> Self {
+        Self(
+            catalog
+                .recipes()
+                .iter()
+                .map(|recipe| Recipe {
+                    ingredients: recipe
+                        .ingredients
+                        .iter()
+                        .map(|chip| Chip {
+                            id: chip.id,
+                            code: chip.code,
+                        })
+                        .collect(),
+                    result: recipe.result,
+                })
+                .collect(),
+        )
+    }
+
     pub fn read(sp: &ScratchPad<'_>) -> Result<Self, &'static str> {
         if sp.game() != Game::Pon {
             return Err("expected PoN");
@@ -59,15 +79,15 @@ impl Programs {
             }
             recipes.push(Recipe {
                 ingredients,
-                result,
+                result: result.into(),
             });
         }
         Ok(Self(recipes))
     }
 
     /// The game accepts the first match, scanning by position then recipe.
-    pub fn resolve(&self, picked: &[Chip]) -> Vec<u8> {
-        let mut ids: Vec<_> = picked.iter().map(|chip| chip.id).collect();
+    pub fn resolve(&self, picked: &[Chip]) -> Vec<u16> {
+        let mut ids: Vec<_> = picked.iter().map(|chip| u16::from(chip.id)).collect();
         for start in 0..picked.len() {
             if let Some(recipe) = self.0.iter().find(|r| r.matches(&picked[start..])) {
                 ids.splice(start..start + recipe.ingredients.len(), [recipe.result]);

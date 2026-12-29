@@ -81,6 +81,7 @@ impl IndexedImage {
 pub struct ImageBank {
     game: Game,
     groups: [Vec<IndexedImage>; 3],
+    pub(crate) forms: Option<[[[u8; 3]; 16]; 7]>,
 }
 
 impl ImageBank {
@@ -120,7 +121,28 @@ impl ImageBank {
         Ok(Self {
             game: sp.game(),
             groups,
+            forms: Self::form_palettes(sp),
         })
+    }
+
+    // LoN PalSet(0, zoku) replaces only sheet zero's RGB values.
+    // A missing optional palette must not disable the original GIFs.
+    fn form_palettes(sp: &ScratchPad<'_>) -> Option<[[[u8; 3]; 16]; 7]> {
+        if sp.game() != Game::Lon {
+            return None;
+        }
+        let bytes = inflate(sp.entry(4)?, 128 * 1024)?;
+        let (sizes, mut data) = bytes.split_at_checked(91 * 4)?;
+        let mut forms = [[[0; 3]; 16]; 7];
+        for (form, size) in forms.iter_mut().zip(sizes.as_chunks::<4>().0) {
+            if u32::from_be_bytes(*size) != 48 {
+                return None;
+            }
+            let (rgb, rest) = data.split_at_checked(48)?;
+            form.copy_from_slice(rgb.as_chunks::<3>().0);
+            data = rest;
+        }
+        Some(forms)
     }
 
     pub fn game(&self) -> Game {

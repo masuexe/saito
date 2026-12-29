@@ -120,7 +120,7 @@ impl AnimationBank {
     }
 }
 
-/// 240 × 240 straight RGBA. Only the original sheet palettes are used.
+/// 240 × 240 straight RGBA. Palette changes are local to a single draw.
 pub struct Surface<'a> {
     animations: &'a AnimationBank,
     images: &'a ImageBank,
@@ -160,7 +160,11 @@ impl<'a> Surface<'a> {
                     self.pixels[start..start + 40].fill(back);
                 }
                 for index in panel.cuts(row == 2) {
-                    self.paint(sheet, cuts[index].place(table, cell, [0, 0], 0, false));
+                    self.paint(
+                        sheet,
+                        cuts[index].place(table, cell, [0, 0], 0, false),
+                        None,
+                    );
                 }
             }
         }
@@ -168,17 +172,58 @@ impl<'a> Surface<'a> {
 
     /// Returns false only for an unknown or completed motion.
     pub fn draw_motion(&mut self, id: usize, tick: usize, cell: Cell, mirrored: bool) -> bool {
+        self.draw_pose(id, tick, cell, mirrored, 0, None)
+    }
+
+    pub fn draw_actor(
+        &mut self,
+        id: usize,
+        tick: usize,
+        cell: Cell,
+        mirrored: bool,
+        form: crate::pon::Trance,
+    ) {
+        let palette = self
+            .images
+            .forms
+            .as_ref()
+            .and_then(|forms| forms.get(usize::from(form.element)));
+        self.draw_pose(id, tick, cell, mirrored, 0, palette);
+        if (21..40).contains(&form.frame)
+            && let Some(&motion) = [0, 217, 196, 191, 202, 212, 207].get(usize::from(form.target))
+        {
+            let offset = i32::from(40 - form.frame) * 3;
+            for dx in [-offset, offset] {
+                self.draw_pose(motion, 0, cell, dx < 0, dx, None);
+            }
+        }
+    }
+
+    fn draw_pose(
+        &mut self,
+        id: usize,
+        tick: usize,
+        cell: Cell,
+        mirrored: bool,
+        dx: i32,
+        palette: Option<&[[u8; 3]; 16]>,
+    ) -> bool {
         let Some(pose) = self.animations.pose(id, tick, cell, mirrored) else {
             return false;
         };
         let sheets = self.images.group(1).unwrap();
-        for layer in pose {
-            self.paint(&sheets[layer.table], layer);
+        for mut layer in pose {
+            layer.position[0] += dx;
+            self.paint(
+                &sheets[layer.table],
+                layer,
+                palette.filter(|_| layer.table == 0),
+            );
         }
         true
     }
 
-    fn paint(&mut self, sheet: &IndexedImage, blit: Blit) {
+    fn paint(&mut self, sheet: &IndexedImage, blit: Blit, palette: Option<&[[u8; 3]; 16]>) {
         let (width, height) = sheet.dimensions();
         if (width, height) == (1, 1) {
             return;
@@ -199,7 +244,10 @@ impl<'a> Surface<'a> {
                     continue;
                 }
                 let index = sheet.indices()[row + usize::from(sx + i)];
-                let color = sheet.palette()[usize::from(index)];
+                let mut color = sheet.palette()[usize::from(index)];
+                if let Some(rgb) = palette.and_then(|p| p.get(usize::from(index))) {
+                    color[..3].copy_from_slice(rgb);
+                }
                 if color[3] != 0 {
                     self.pixels[dy as usize * SIDE + dx as usize] = color;
                 }

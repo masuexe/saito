@@ -1,4 +1,4 @@
-//! Stable PoN controller and folder encoding for matches and recordings.
+//! Stable DoJa controller and folder encoding for matches and recordings.
 //! No ScratchPad contents or localized names are included.
 use super::{
     Command, Direction,
@@ -19,6 +19,8 @@ impl Control {
             Self::Confirm => 12,
             Self::Add => 13,
             Self::Custom => 14,
+            Self::Trance => 15,
+            Self::Shuffle => 16,
             Self::Play(cmd) => {
                 let d = match cmd.direction {
                     None => 0,
@@ -39,6 +41,8 @@ impl Control {
             12 => Self::Confirm,
             13 => Self::Add,
             14 => Self::Custom,
+            15 => Self::Trance,
+            16 => Self::Shuffle,
             32..=63 => {
                 let direction = match value & 7 {
                     0 => None,

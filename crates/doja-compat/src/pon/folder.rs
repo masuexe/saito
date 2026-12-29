@@ -1,4 +1,4 @@
-//! PoN folder and Custom Screen. Persist IDs and codes, never imported names.
+//! DoJa folder and Custom Screen. Persist IDs and codes, never imported names.
 use crate::{Game, ScratchPad, inflate};
 use encoding_rs::SHIFT_JIS;
 
@@ -31,6 +31,7 @@ pub enum Class {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Info {
+    class: Class,
     pub id: u8,
     pub name: String,
     pub power: u16,
@@ -41,7 +42,11 @@ pub struct Info {
 
 impl Info {
     pub fn class(&self) -> Class {
-        match self.id {
+        self.class
+    }
+
+    fn pon_class(id: u8) -> Class {
+        match id {
             ..=124 => Class::Standard,
             125..=176 => Class::Mega,
             _ => Class::Giga,
@@ -50,9 +55,32 @@ impl Info {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Catalog(Vec<Info>);
+pub struct Catalog(Vec<Info>, Game);
 
 impl Catalog {
+    pub(super) fn from_lon(catalog: &crate::lon::Catalog) -> Self {
+        Self(
+            catalog
+                .entries()
+                .iter()
+                .map(|tip| Info {
+                    id: tip.id.try_into().expect("folder IDs fit in a byte"),
+                    class: match tip.folder_class().expect("validated folder chip") {
+                        crate::lon::Class::Standard => Class::Standard,
+                        crate::lon::Class::Mega => Class::Mega,
+                        crate::lon::Class::Giga => Class::Giga,
+                    },
+                    name: tip.name.clone().expect("validated chip name"),
+                    power: tip.power,
+                    element: tip.element,
+                    memory: tip.memory,
+                    codes: tip.codes.clone(),
+                })
+                .collect(),
+            Game::Lon,
+        )
+    }
+
     pub fn read(sp: &ScratchPad<'_>) -> Result<Self, &'static str> {
         if sp.game() != Game::Pon {
             return Err("expected a PoN ScratchPad");
@@ -76,6 +104,7 @@ impl Catalog {
                 .ok_or("invalid PoN chip name")?;
             let row = tips.as_chunks::<8>().0[usize::from(id)];
             chips.push(Info {
+                class: Info::pon_class(id),
                 id,
                 name: name.into_owned(),
                 power: u16::from_be_bytes([row[2], row[3]]),
@@ -104,16 +133,18 @@ impl Catalog {
         if chips.iter().any(|c| c.codes.is_empty()) {
             return Err("missing PoN chip codes");
         }
-        Ok(Self(chips))
+        Ok(Self(chips, Game::Pon))
     }
     /// A Saito practice folder, using compatible codes present in the
     /// selected import. It does not modify or require a saved folder.
     pub fn starter(&self) -> Result<Folder, FolderError> {
         let mut slots = [Chip { id: 0, code: 0 }; SLOTS];
-        for (i, id) in [2, 3, 4, 8, 9, 10, 11, 12, 15, 39, 40, 41, 42, 43, 94]
-            .into_iter()
-            .enumerate()
-        {
+        let ids = if self.1 == Game::Lon {
+            [2, 3, 5, 8, 11, 12, 15, 18, 21, 36, 45, 68, 70, 120, 139]
+        } else {
+            [2, 3, 4, 8, 9, 10, 11, 12, 15, 39, 40, 41, 42, 43, 94]
+        };
+        for (i, id) in ids.into_iter().enumerate() {
             let info = self.info(id).ok_or(FolderError::Unknown(2 * i))?;
             for copy in 0..2 {
                 let code = [5, 2, 3, 19, 100]
@@ -177,7 +208,7 @@ impl Folder {
         regular: Option<usize>,
         limits: Limits,
     ) -> Result<Self, FolderError> {
-        let mut copies = [0u8; LAST as usize + 1];
+        let mut copies = [0u8; 256];
         let (mut mega, mut giga) = (0, 0);
         for (i, &chip) in slots.iter().enumerate() {
             let info = catalog.lookup(chip).ok_or(FolderError::Unknown(i))?;
@@ -215,6 +246,7 @@ impl Folder {
         let mut hand = Hand {
             folder: self.clone(),
             used: 0,
+            origins: [0; 10],
             slots: [None; 10],
             size: 5,
             random: (seed ^ MULTIPLIER) & MASK,
@@ -234,6 +266,7 @@ const MASK: u64 = (1 << 48) - 1;
 pub struct Hand {
     folder: Folder,
     used: u32,
+    origins: [usize; 10],
     slots: [Option<Chip>; 10],
     size: usize,
     random: u64,
@@ -247,6 +280,7 @@ impl Hand {
         SLOTS - self.used.count_ones() as usize
     }
     fn draw(&mut self, slot: usize, index: usize) {
+        self.origins[slot] = index;
         self.used |= 1 << index;
         self.slots[slot] = Some(self.folder.slots[index]);
     }
@@ -294,7 +328,33 @@ impl Hand {
         (same_code || picked.windows(2).all(|pair| pair[0].id == pair[1].id)).then_some(picked)
     }
     pub(super) fn compact(&mut self) {
-        self.slots[..self.size].sort_by_key(Option::is_none);
+        let mut next = 0;
+        for i in 0..self.size {
+            if self.slots[i].is_some() {
+                self.slots.swap(next, i);
+                self.origins.swap(next, i);
+                next += 1;
+            }
+        }
+    }
+    fn return_slot(&mut self, i: usize) {
+        if self.slots[i].take().is_some() {
+            self.used &= !(1 << self.origins[i]);
+        }
+    }
+    pub(super) fn resize(&mut self, size: usize) {
+        for i in size..self.size {
+            self.return_slot(i);
+        }
+        self.size = size;
+    }
+    pub(super) fn shuffle(&mut self, selected: &[usize]) {
+        for i in 0..self.size {
+            if !selected.contains(&i) {
+                self.return_slot(i);
+            }
+        }
+        self.refill();
     }
 
     pub(super) fn add(&mut self, order: &[usize]) -> Option<()> {
@@ -309,10 +369,13 @@ impl Hand {
 
     pub fn confirm(&mut self, order: &[usize]) -> Option<Vec<Chip>> {
         let picked = self.selection(order)?;
+        self.remove(order);
+        Some(picked)
+    }
+    pub(super) fn remove(&mut self, order: &[usize]) {
         for &slot in order {
             self.slots[slot] = None;
         }
-        Some(picked)
     }
 }
 
@@ -324,6 +387,7 @@ mod tests {
         Catalog(
             (2..=LAST)
                 .map(|id| Info {
+                    class: Info::pon_class(id),
                     id,
                     name: id.to_string(),
                     power: 0,
@@ -332,6 +396,7 @@ mod tests {
                     codes: vec![1, 2, 3, 4, 100],
                 })
                 .collect(),
+            Game::Pon,
         )
     }
     fn slots() -> [Chip; SLOTS] {

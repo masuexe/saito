@@ -1,8 +1,9 @@
-//! Saito's symmetric PoN duel rules. Both players move before either side
+//! Saito's symmetric DoJa duel rules. Both players move before either side
 //! takes damage. A projectile keeps its launch row even after its owner moves.
 use super::{
-    Arena, Cell, Direction, Frame, Input, Player, Shot, State,
+    Arena, Cell, Cube, Direction, Frame, Input, Player, Shot, State, Trance,
     data::{Line, Tables, Weapon},
+    legend,
 };
 use crate::{ScratchPad, animation::AnimationBank, inflate};
 use std::{collections::VecDeque, sync::Arc};
@@ -12,7 +13,7 @@ pub struct Fighter {
     pub hp: u16,
     pub attack_level: u8,
     /// Selected chips in use order, identified by internal Tip IDs.
-    pub chips: Vec<u8>,
+    pub chips: Vec<u16>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -56,6 +57,56 @@ struct Projectile {
 }
 
 impl Projectile {
+    fn strike_cubes(self, cubes: &mut [Cube], arena: &Arena, owner: usize, target: &Player) {
+        let [x, y] = self.from.coordinates();
+        let [tx, ty] = target.cell.coordinates();
+        for cube in cubes {
+            let [cx, cy] = cube.cell.coordinates();
+            if cx == x
+                || (cx < x) != (owner == 1)
+                || cx.abs_diff(x) > self.line.range
+                || cy.abs_diff(y) > self.line.radius
+            {
+                continue;
+            }
+            if self.line.range == 5
+                && ((ty == y && tx.abs_diff(x) < cx.abs_diff(x))
+                    || (x.min(cx) + 1..x.max(cx)).any(|i| arena.occupied[y as usize][i as usize]))
+            {
+                continue;
+            }
+            let power = if arena.field.0[cy as usize][cx as usize].terrain() == Some(7) {
+                self.line.power.div_ceil(2)
+            } else {
+                self.line.power
+            };
+            cube.hp = if matches!(self.source, Shot::Chip(73 | 74)) {
+                0
+            } else {
+                cube.hp.saturating_sub(power)
+            };
+        }
+    }
+    fn back_wall(mut self, arena: &mut Arena, target: &Player, hp: u16) -> Option<Impact> {
+        let [x, y] = self.from.coordinates();
+        let [tx, ty] = target.cell.coordinates();
+        let wall = if target.right { 5 } else { 0 };
+        if ty == y || (x.min(wall)..=x.max(wall)).any(|i| arena.occupied[y as usize][i as usize]) {
+            return None;
+        }
+        for row in y.saturating_sub(1)..=(y + 1).min(2) {
+            let panel = &mut arena.field.0[row as usize][wall as usize];
+            if panel.terrain() == Some(1) {
+                *panel = super::Panel::new(panel.right(), 2).unwrap();
+            }
+        }
+        self.line.radius = 1;
+        if tx == wall {
+            self.resolve(arena, target, hp)
+        } else {
+            None
+        }
+    }
     fn resolve(self, arena: &Arena, target: &Player, hp: u16) -> Option<Impact> {
         let [x, y] = self.from.coordinates();
         let [tx, ty] = target.cell.coordinates();
@@ -94,8 +145,8 @@ struct Side {
     hp: u16,
     max_hp: u16,
     level: u8,
-    chips: VecDeque<u8>,
-    pending: Option<Projectile>,
+    chips: VecDeque<u16>,
+    pending: Vec<Projectile>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -103,6 +154,7 @@ pub struct Duel {
     pub arena: Arena,
     sides: [Side; 2],
     weapons: Arc<[Option<Weapon>]>,
+    cubes: Vec<Cube>,
     outcome: Option<Outcome>,
 }
 
@@ -112,6 +164,9 @@ impl Duel {
         bank: &AnimationBank,
         fighters: [Fighter; 2],
     ) -> Result<Self, &'static str> {
+        if sp.game() == crate::Game::Lon {
+            return Self::lon(&crate::lon::BattleData::read(sp)?, bank, fighters);
+        }
         let tables = Tables::read(sp).ok_or("invalid PoN attack tables")?;
         let timing = tables.timing(bank).ok_or("invalid PoN player timing")?;
         let patterns = sp
@@ -125,12 +180,36 @@ impl Duel {
         if weapons[..5].iter().any(Option::is_none) {
             return Err("invalid PoN base weapons");
         }
+        Self::new(timing, weapons, fighters, false)
+    }
+    pub(super) fn lon(
+        data: &crate::lon::BattleData,
+        bank: &AnimationBank,
+        fighters: [Fighter; 2],
+    ) -> Result<Self, &'static str> {
+        let timing = legend::timing(data, bank).ok_or("invalid LoN player timing")?;
+        let weapons: Arc<[_]> = (0..=268).map(|id| legend::weapon(data, bank, id)).collect();
+        if weapons[..5]
+            .iter()
+            .chain(&weapons[263..])
+            .any(Option::is_none)
+        {
+            return Err("invalid LoN base weapons");
+        }
+        Self::new(timing, weapons, fighters, true)
+    }
+    fn new(
+        timing: super::Timing,
+        weapons: Arc<[Option<Weapon>]>,
+        fighters: [Fighter; 2],
+        lon: bool,
+    ) -> Result<Self, &'static str> {
         for f in &fighters {
             if f.hp == 0
                 || !(1..=5).contains(&f.attack_level)
                 || !Self::compatible(&weapons, &f.chips)
             {
-                return Err("invalid HP, attack level or unsupported PoN chip");
+                return Err("invalid HP, attack level or unsupported chip");
             }
         }
         let mut sides = fighters.map(|f| Side {
@@ -139,35 +218,40 @@ impl Duel {
             max_hp: f.hp,
             level: f.attack_level,
             chips: f.chips.into(),
-            pending: None,
+            pending: vec![],
         });
+        for side in &mut sides {
+            side.player.lon = lon;
+        }
         sides[1].player.right = true;
         sides[1].player.cell = Cell::new(4, 1).unwrap();
         Ok(Self {
             arena: Arena::default(),
             sides,
             weapons,
+            cubes: vec![],
             outcome: None,
         })
     }
 
-    fn compatible(weapons: &[Option<Weapon>], ids: &[u8]) -> bool {
-        ids.iter()
-            .all(|&id| id >= 2 && weapons.get(usize::from(id)).is_some_and(Option::is_some))
+    fn compatible(weapons: &[Option<Weapon>], ids: &[u16]) -> bool {
+        ids.iter().all(|&id| {
+            (2..=262).contains(&id) && weapons.get(usize::from(id)).is_some_and(Option::is_some)
+        })
     }
 
-    pub fn supports(&self, id: u8) -> bool {
+    pub fn supports(&self, id: u16) -> bool {
         Self::compatible(&self.weapons, &[id])
     }
 
     /// Replace both queues together at a Custom Screen boundary.
-    pub fn load_chips(&mut self, queues: [Vec<u8>; 2]) -> Result<(), &'static str> {
+    pub fn load_chips(&mut self, queues: [Vec<u16>; 2]) -> Result<(), &'static str> {
         if self.outcome.is_some()
             || queues
                 .iter()
                 .any(|ids| ids.len() > 5 || !Self::compatible(&self.weapons, ids))
         {
-            return Err("invalid PoN selection");
+            return Err("invalid selection");
         }
         for (side, chips) in self.sides.iter_mut().zip(queues) {
             if matches!(side.player.queued, Some((Shot::Chip(_), _))) {
@@ -197,6 +281,9 @@ impl Duel {
                 continue;
             };
             hash.update([1, w.action.motion as u8, w.action.delay as u8]);
+            if self.sides[0].player.lon {
+                hash.update([(w.action.motion >> 8) as u8]);
+            }
             hash.update((w.action.duration as u32).to_le_bytes());
             let p = w.line;
             hash.update(p.power.to_le_bytes());
@@ -219,10 +306,63 @@ impl Duel {
         )
     }
 
+    pub fn cubes(&self) -> &[Cube] {
+        &self.cubes
+    }
+    pub fn forms(&self) -> [Trance; 2] {
+        self.sides.each_ref().map(|s| s.player.form)
+    }
+    pub(super) fn shuffle(&mut self, side: usize) {
+        self.sides[side].player.form.shuffles -= 1;
+    }
+    pub(super) fn confirm(&mut self, targets: [u8; 2]) {
+        for (s, e) in self.sides.iter_mut().zip(targets) {
+            s.player.form.confirm(e);
+        }
+    }
+    pub(super) fn transitioning(&mut self) -> bool {
+        if !self.sides.iter().any(|s| s.player.form.frame != 0) {
+            return false;
+        }
+        for side in &mut self.sides {
+            let p = &mut side.player;
+            p.form.advance();
+            let index = if p.form.element == 0 {
+                1
+            } else {
+                262 + usize::from(p.form.element)
+            };
+            p.timing.charged = self.weapons[index].unwrap().action;
+        }
+        true
+    }
+    fn place_cube(&mut self, owner: usize) {
+        let [x, y] = self.sides[owner].player.cell.coordinates();
+        let Some(target) = Cell::new(
+            if owner == 0 {
+                x + 1
+            } else {
+                x.saturating_sub(1)
+            },
+            y,
+        ) else {
+            return;
+        };
+        for s in &self.sides {
+            let p = &s.player;
+            if p.cell == target
+                || matches!(p.state,State::Moving(dir) if self.arena.destination(p.cell,dir,p.right)==Some(target))
+            {
+                return;
+            }
+        }
+        Cube::place(&mut self.cubes, &mut self.arena, owner, target);
+    }
+
     pub fn hp(&self) -> [u16; 2] {
         self.sides.each_ref().map(|s| s.hp)
     }
-    pub fn next_chips(&self) -> [Option<u8>; 2] {
+    pub fn next_chips(&self) -> [Option<u16>; 2] {
         self.sides.each_ref().map(|s| s.chips.front().copied())
     }
     pub fn outcome(&self) -> Option<Outcome> {
@@ -234,6 +374,7 @@ impl Duel {
         if self.outcome.is_some() {
             return None;
         }
+        Cube::tick(&mut self.cubes, &mut self.arena);
         let mut fired = [None; 2];
         for (i, side) in self.sides.iter_mut().enumerate() {
             let cmd = commands[i];
@@ -250,26 +391,51 @@ impl Duel {
                 hit: false,
             };
             fired[i] = side.player.advance(&mut self.arena, input, chip);
-            if matches!(side.player.state, State::Firing(Shot::Chip(_))) && side.player.elapsed == 0
+            if let State::Firing(Shot::Chip(id)) = side.player.state
+                && side.player.elapsed == 0
             {
                 side.chips.pop_front();
+                if side.player.form.element == 2 && matches!(id, 15..=17 | 236) {
+                    let heal = (u32::from(side.max_hp) * 5 / 100) as u16;
+                    side.hp = side.hp.saturating_add(heal).min(side.max_hp);
+                }
             }
-            if let Some(source) = fired[i] {
+        }
+        for (i, &source) in fired.iter().enumerate() {
+            if let Some(source) = source {
+                let side = &mut self.sides[i];
                 let id = match source {
                     Shot::Normal => 0,
                     Shot::Charged => 1,
+                    Shot::Trance(element) => 262 + u16::from(element),
                     Shot::Chip(id) => id,
                 };
                 let mut line = self.weapons[usize::from(id)].unwrap().line;
+                if side.player.lon && id == 120 {
+                    self.place_cube(i);
+                    continue;
+                }
                 if line.range == 0 {
                     side.hp = side.hp.saturating_add(line.power).min(side.max_hp);
                     continue;
                 }
                 if id < 2 {
-                    line.power = line.power.saturating_mul(u16::from(side.level));
+                    line.power = line.power.saturating_mul(
+                        u16::from(side.level) + u16::from(side.player.form.element == 1),
+                    );
                 }
-                debug_assert!(side.pending.is_none());
-                side.pending = Some(Projectile {
+                if let Shot::Trance(element) = source {
+                    let bonus = [0, 20, 10, 20, 20, 20, 2][usize::from(element)];
+                    line.power += u16::from(side.level) * bonus;
+                } else if matches!(source, Shot::Chip(_)) && side.player.lon {
+                    let form = side.player.form.element;
+                    if line.element == form {
+                        line.power += [0, 40, 20, 20, 10, 40, 30][usize::from(form)];
+                    } else if form == 5 && line.element == 0 {
+                        line.power += 10;
+                    }
+                }
+                side.pending.push(Projectile {
                     from: side.player.cell,
                     source,
                     line,
@@ -277,25 +443,41 @@ impl Duel {
             }
         }
 
-        let mut impacts = [None; 2];
+        let mut impacts: [Option<Impact>; 2] = [None; 2];
         for i in 0..2 {
-            if let Some(shot) = self.sides[i].pending.as_mut() {
+            let (left, right) = self.sides.split_at_mut(1);
+            let (side, other) = if i == 0 {
+                (&mut left[0], &right[0])
+            } else {
+                (&mut right[0], &left[0])
+            };
+            let mut hp = other.hp;
+            side.pending.retain_mut(|shot| {
                 if shot.line.flight > 0 {
                     shot.line.flight -= 1;
-                    continue;
+                    return true;
                 }
-                let projectile = *shot;
-                let other = &self.sides[1 - i];
-                impacts[1 - i] = projectile.resolve(&self.arena, &other.player, other.hp);
-                self.sides[i].pending = if projectile.line.window > 1 && impacts[1 - i].is_none() {
-                    let mut retry = projectile;
-                    retry.line.window -= 1;
-                    Some(retry)
-                } else {
-                    None
-                };
-            }
+                let mut hit = shot.resolve(&self.arena, &other.player, hp);
+                if side.player.lon {
+                    shot.strike_cubes(&mut self.cubes, &self.arena, i, &other.player);
+                    if hit.is_none() && matches!(shot.source, Shot::Chip(21..=23)) {
+                        hit = shot.back_wall(&mut self.arena, &other.player, hp);
+                    }
+                }
+                if let Some(mut damage) = hit {
+                    hp -= damage.damage;
+                    if let Some(prev) = impacts[1 - i] {
+                        damage.damage += prev.damage;
+                        damage.flinch |= prev.flinch;
+                    }
+                    damage.flinch &= hp != 0 && other.player.form.element != 4;
+                    impacts[1 - i] = Some(damage);
+                }
+                shot.line.window -= 1;
+                shot.line.window > 0 && (side.player.lon || hit.is_none())
+            });
         }
+        Cube::sweep(&mut self.cubes, &mut self.arena);
         let frames = std::array::from_fn(|i| {
             let side = &mut self.sides[i];
             let impact = impacts[i];
@@ -364,7 +546,7 @@ mod tests {
                 max_hp: 100,
                 level: 1,
                 chips: VecDeque::from([2, 3]),
-                pending: None,
+                pending: vec![],
             }
         });
         let weapons = (0..5)
@@ -395,6 +577,7 @@ mod tests {
             arena: Arena::default(),
             sides,
             weapons,
+            cubes: vec![],
             outcome: None,
         }
     }

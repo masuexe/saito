@@ -1,4 +1,4 @@
-//! PoN action timing for the standard, grounded form.
+//! Shared PoN and LoN player timing and battle inputs.
 //! One step is one battle update. Input, movement, incoming hits and the
 //! animation end marker are processed in that order.
 use crate::{
@@ -8,6 +8,8 @@ use crate::{
 
 mod battle;
 mod data;
+mod legend;
+pub use legend::{Cube, Trance};
 pub mod folder;
 #[cfg(test)]
 mod jar;
@@ -28,7 +30,8 @@ pub enum Direction {
 pub enum Shot {
     Normal,
     Charged,
-    Chip(u8),
+    Chip(u16),
+    Trance(u8),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -136,6 +139,8 @@ const INVULNERABILITY: u8 = 30;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Player {
     timing: Timing,
+    lon: bool,
+    form: Trance,
     cell: Cell,
     state: State,
     elapsed: usize,
@@ -148,6 +153,12 @@ pub struct Player {
 
 impl Player {
     pub fn read(sp: &ScratchPad<'_>, bank: &AnimationBank) -> Result<Self, &'static str> {
+        if sp.game() == crate::Game::Lon {
+            let data = crate::lon::BattleData::read(sp)?;
+            let mut player = Self::new(legend::timing(&data, bank).ok_or("invalid LoN timing")?);
+            player.lon = true;
+            return Ok(player);
+        }
         let timing = data::Tables::read(sp)
             .and_then(|tables| tables.timing(bank))
             .ok_or("invalid PoN player timing or attack directory")?;
@@ -157,6 +168,8 @@ impl Player {
     fn new(timing: Timing) -> Self {
         Self {
             timing,
+            lon: false,
+            form: Trance::default(),
             cell: Cell::new(1, 1).unwrap(),
             state: State::Idle,
             elapsed: 0,
@@ -173,12 +186,19 @@ impl Player {
             self.charge += 1;
         } else if held {
             if matches!(self.state, State::Idle | State::Moving(_)) {
-                self.charge = (self.charge + 1).min(FULL_CHARGE);
+                self.charge = (self.charge + 1).min(self.form.charge_ticks() as i8);
             }
         } else if self.charge > 0 {
             if self.queued.is_none() && matches!(self.state, State::Idle | State::Moving(_)) {
-                self.queued = Some(if self.charge == FULL_CHARGE {
-                    (Shot::Charged, self.timing.charged)
+                self.queued = Some(if self.charge >= self.form.charge_ticks() as i8 {
+                    (
+                        if self.form.element == 0 {
+                            Shot::Charged
+                        } else {
+                            Shot::Trance(self.form.element)
+                        },
+                        self.timing.charged,
+                    )
                 } else {
                     (Shot::Normal, self.timing.normal)
                 });
@@ -191,7 +211,7 @@ impl Player {
         &mut self,
         arena: &mut Arena,
         input: Input,
-        chip: Option<(u8, Attack)>,
+        chip: Option<(u16, Attack)>,
     ) -> Option<Shot> {
         // A fresh direction starts the first check. Even a blocked attempt
         // occupies the pending slot through next update's second check.
@@ -218,7 +238,7 @@ impl Player {
             self.elapsed = 0;
         }
         if let State::Moving(dir) = previous
-            && !arena.land(&mut self.cell, dir, self.right)
+            && (!arena.land(&mut self.cell, dir, self.right) || self.form.element == 2)
         {
             self.state = State::Idle;
         }
@@ -258,7 +278,7 @@ impl Player {
             }
             // Draw advances using the previous update's pause counter.
             State::Hurt => (
-                1,
+                if self.lon { 2 } else { 1 },
                 self.elapsed.saturating_sub(HIT_PAUSE + 1),
                 self.timing.hurt,
             ),

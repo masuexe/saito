@@ -196,3 +196,277 @@ fn imported_lon_battle_tables() {
         }
     }
 }
+
+#[test]
+fn saved_folders_have_independent_indices_and_regular_flags() {
+    use doja_compat::lon::SavedFolder;
+    let mut data = fixture(|_| {});
+    let start = data.len() - Game::Lon.payload_len() + 400;
+    let set = |data: &mut [u8], i: usize, n: u32| {
+        data[start + 4 * i..start + 4 * i + 4].copy_from_slice(&n.to_be_bytes())
+    };
+    for i in 0..60 {
+        set(
+            &mut data,
+            i + 30,
+            2 + 2 * i as u32 + ((3 + 2 * i as u32) << 16),
+        );
+    }
+    set(&mut data, 512, 29);
+    set(&mut data, 514, 2);
+    let read = |data: &[u8], i| SavedFolder::read(&ScratchPad::open(data).unwrap(), i);
+    for i in 0..4 {
+        let folder = read(&data, i).unwrap();
+        assert_eq!(folder.regular, (i == 1).then_some(29));
+        assert_eq!(
+            folder.slots[0],
+            Chip {
+                id: 2 + 10 * i as u8,
+                code: 1
+            }
+        );
+        assert_eq!(
+            folder.slots[29],
+            Chip {
+                id: 11 + 10 * i as u8,
+                code: 3
+            }
+        );
+    }
+    assert!(read(&data, 4).is_none());
+    set(&mut data, 512, 30);
+    assert!(read(&data, 1).is_none());
+    set(&mut data, 30, 65535);
+    assert!(read(&data, 0).is_none());
+    assert!(read(&data, 2).is_some());
+}
+
+use doja_compat::pon::{
+    Command, Direction, Duel, Fighter, Shot, State,
+    session::{Build, Control, Phase, Rules},
+};
+const WAIT: Command = Command {
+    direction: None,
+    buster_held: false,
+    use_chip: false,
+};
+const USE: Command = Command {
+    use_chip: true,
+    ..WAIT
+};
+
+#[test]
+#[ignore = "requires Japanese SAITO_LON_SP"]
+fn lon_duel_movement_weapons_and_obstacles() {
+    let data = std::fs::read(std::env::var_os("SAITO_LON_SP").unwrap()).unwrap();
+    let sp = ScratchPad::open(&data).unwrap();
+    let bank = AnimationBank::read(&sp).unwrap();
+    let duel = |a: Vec<u16>, b: Vec<u16>| {
+        Duel::read(
+            &sp,
+            &bank,
+            [a, b].map(|chips| Fighter {
+                hp: 500,
+                attack_level: 3,
+                chips,
+            }),
+        )
+        .unwrap()
+    };
+    let mut game = duel(vec![2], vec![]);
+    let up = Command {
+        direction: Some(Direction::Up),
+        ..WAIT
+    };
+    let f = game.step([USE, WAIT]).unwrap();
+    assert_eq!(f.frames[0].motion, 7);
+    for tick in 1..=7 {
+        let f = game.step([WAIT; 2]).unwrap();
+        assert_eq!(f.frames[0].fired, (tick == 4).then_some(Shot::Chip(2)));
+        assert_eq!(f.hp[1], if tick == 7 { 460 } else { 500 });
+        if tick == 7 {
+            assert_eq!((f.frames[1].motion, f.frames[1].invulnerable), (2, 30));
+        }
+    }
+    for t in 1..=19 {
+        let f = game.step([WAIT, up]).unwrap().frames[1];
+        assert_eq!(f.state == State::Hurt, t < 17);
+        assert_eq!(f.destination.is_some(), t == 18);
+        assert_eq!(f.cell.coordinates()[1], if t == 19 { 0 } else { 1 });
+    }
+    for n in [37, 38] {
+        let mut g = duel(vec![], vec![]);
+        for _ in 0..n {
+            g.step([
+                Command {
+                    buster_held: true,
+                    ..WAIT
+                },
+                WAIT,
+            ]);
+        }
+        let f = g.step([WAIT; 2]).unwrap().frames[0];
+        assert_eq!(f.motion, 1);
+        assert_eq!(
+            f.fired,
+            Some(if n == 38 { Shot::Charged } else { Shot::Normal })
+        );
+        assert_eq!(
+            g.step([WAIT; 2]).unwrap().hp[1],
+            if n == 38 { 470 } else { 497 }
+        );
+    }
+    let mut g = duel(vec![120], vec![2, 167]);
+    g.step([USE; 2]);
+    assert_eq!(g.cubes()[0].cell.coordinates(), [2, 1]);
+    let f = g
+        .step([
+            Command {
+                direction: Some(Direction::Right),
+                ..WAIT
+            },
+            WAIT,
+        ])
+        .unwrap();
+    assert_eq!(f.frames[0].destination, None);
+    for _ in 2..=7 {
+        g.step([WAIT; 2]);
+    }
+    assert_eq!(g.cubes()[0].hp, 160);
+    for _ in 0..10 {
+        g.step([WAIT, USE]);
+    }
+    assert!(g.cubes().is_empty());
+    assert!(!g.arena.occupied[1][2]);
+    assert_eq!(g.hp(), [500; 2]);
+    let mut g = duel(vec![5], vec![]);
+    g.step([USE, WAIT]);
+    for _ in 0..6 {
+        g.step([WAIT; 2]);
+    }
+    assert_eq!(g.hp(), [500, 470]);
+}
+
+#[test]
+#[ignore = "requires Japanese SAITO_LON_SP"]
+fn lon_trance_sacrifice_commit_expiry_and_restore() {
+    use doja_compat::pon::folder::{Folder, Limits};
+    let data = std::fs::read(std::env::var_os("SAITO_LON_SP").unwrap()).unwrap();
+    let sp = ScratchPad::open(&data).unwrap();
+    let rules = Rules::read(&sp, &AnimationBank::read(&sp).unwrap()).unwrap();
+    let catalog = rules.catalog();
+    let bank = AnimationBank::read(&sp).unwrap();
+    let images = doja_compat::ImageBank::read(&sp).unwrap();
+    let mut surface = doja_compat::animation::Surface::new(&bank, &images).unwrap();
+    let cell = doja_compat::animation::Cell::new(1, 1).unwrap();
+    surface.draw_actor(0, 0, cell, true, Default::default());
+    let normal = surface.pixels().to_vec();
+    assert!(normal.iter().any(|p| p[3] != 0));
+    let starter = catalog.starter().unwrap();
+    let counts = [2..=227, 228..=262].map(|range| range.filter(|&id| rules.supports(id)).count());
+    assert_eq!(counts, [47, 10]);
+    assert!(!rules.supports(263));
+    for element in 1..=6 {
+        let regular = starter
+            .slots()
+            .iter()
+            .position(|c| catalog.lookup(*c).unwrap().element == element)
+            .unwrap();
+        let folder = Folder::new(
+            catalog,
+            *starter.slots(),
+            Some(regular),
+            Limits {
+                memory: 99,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let build = Build {
+            folder,
+            hp: 500,
+            attack_level: 1,
+        };
+        assert_eq!(Build::decode(&rules, &build.encode()), Some(build.clone()));
+        let mut g = rules.start([build.clone(), build], [1, 2]).unwrap();
+        for c in [Control::Trance, Control::Pick(0), Control::Add] {
+            g.step([c, Control::Confirm]);
+        }
+        let sel = &g.selections()[0];
+        assert!(sel.trance());
+        assert_eq!(sel.order(), [0]);
+        assert!(!sel.can_pick(0));
+        assert!(sel.preview(g.programs()).is_empty());
+        assert!(sel.can_pick(1));
+        g.step([Control::Confirm; 2]);
+        assert_eq!(g.phase(), Phase::Battle);
+        assert_eq!(g.duel().next_chips(), [None; 2]);
+        for i in 1..=55 {
+            let f = g.duel().forms()[0];
+            assert_eq!(f.frame, i);
+            assert_eq!(f.element, if i < 44 { 0 } else { element });
+            assert_eq!(g.gauge(), 0);
+            g.step([Control::Wait; 2]);
+        }
+        let form = g.duel().forms()[0];
+        assert_eq!(form.turns, 3);
+        surface.clear([0; 4]);
+        surface.draw_actor(0, 0, cell, true, form);
+        assert_ne!(surface.pixels(), normal);
+        assert!(
+            normal
+                .iter()
+                .zip(surface.pixels())
+                .all(|(a, b)| a[3] == b[3])
+        );
+        for _ in 0..form.charge_ticks() {
+            g.step([
+                Control::Play(Command {
+                    buster_held: true,
+                    ..WAIT
+                }),
+                Control::Wait,
+            ]);
+        }
+        let mut fired = None;
+        for _ in 0..25 {
+            fired = fired.or(g.step([Control::Wait; 2]).unwrap().frames[0].fired);
+        }
+        assert_eq!(fired, Some(Shot::Trance(element)));
+        for t in (0..3).rev() {
+            while g.gauge() < 128 {
+                g.step([Control::Wait; 2]);
+            }
+            g.step([Control::Custom; 2]);
+            assert_eq!(
+                g.selections()[0].hand.slots().len(),
+                if element == 1 { 6 } else { 5 }
+            );
+            if t == 2 && element == 6 {
+                let first = g.selections()[0].hand.slots()[0];
+                let remaining = g.selections()[0].hand.remaining();
+                g.step([Control::Pick(0), Control::Wait]);
+                for count in (0..3).rev() {
+                    assert!(g.selections()[0].can_shuffle());
+                    g.step([Control::Shuffle, Control::Wait]);
+                    assert_eq!(g.duel().forms()[0].shuffles, count);
+                    assert_eq!(g.selections()[0].hand.slots()[0], first);
+                    assert_eq!(g.selections()[0].hand.remaining(), remaining);
+                }
+                let before = g.clone();
+                g.step([Control::Shuffle, Control::Wait]);
+                assert_eq!(g, before);
+                g.step([Control::Undo, Control::Wait]);
+            }
+            g.step([Control::Confirm; 2]);
+            assert_eq!(g.duel().forms()[0].turns, t);
+        }
+        for i in 100..=120 {
+            let f = g.duel().forms()[0];
+            assert_eq!(f.frame, i);
+            assert_eq!(f.element, if i < 114 { element } else { 0 });
+            g.step([Control::Wait; 2]);
+        }
+        assert!(!g.duel().forms()[0].available(element));
+    }
+}

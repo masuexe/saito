@@ -339,3 +339,41 @@ impl BattleData {
             .get(usize::from(self.catalog.tip(tip)?.attack_id))
     }
 }
+
+/// Read-only inspection of a single LoN Save(0) folder. This is separate
+/// from battle loading. Never use player progress to derive network rules.
+#[derive(Debug, PartialEq, Eq)]
+pub struct SavedFolder {
+    pub slots: [Chip; 30],
+    pub regular: Option<usize>,
+}
+
+impl SavedFolder {
+    pub fn read(sp: &ScratchPad<'_>, index: usize) -> Option<Self> {
+        if index >= 4 {
+            return None;
+        }
+        let catalog = Catalog::read(sp).ok()?;
+        let list = sp.entry(21)?.as_chunks::<2>().0;
+        let words = sp.payload[400..400 + 548 * 4].as_chunks::<4>().0;
+        let word = |i: usize| u32::from_be_bytes(words[i]);
+        let mut slots = [Chip { id: 0, code: 0 }; 30];
+        for (i, slot) in slots.iter_mut().enumerate() {
+            let packed = word(30 + index * 15 + i / 2);
+            let pair = (packed >> (16 * (i % 2))) & 65535;
+            let &[id, code] = list.get(pair as usize)?;
+            *slot = Chip { id, code };
+            catalog.lookup(*slot)?;
+        }
+        let regular = if index < 3 && word(514) & (1 << index) != 0 {
+            let slot = word(511 + index) as usize;
+            if slot >= slots.len() {
+                return None;
+            }
+            Some(slot)
+        } else {
+            None
+        };
+        Some(Self { slots, regular })
+    }
+}
