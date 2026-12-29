@@ -1086,6 +1086,17 @@ mod tests {
         }
         let settings = ui.global::<SettingsView>();
         assert!(settings.get_pon_sp_clearable() && settings.get_lon_sp_clearable());
+        // Clearing a manual file reloads the environment bank under the same track key.
+        let key = "exepon/mld-00";
+        app.shell.set_screen_bgm_override(Some(key.into()));
+        let Some(saito_audio::AudioBank::Mfi(bank)) = app.shell.games.extra_sound("exepon") else { panic!() };
+        let manual = Arc::downgrade(bank);
+        app.with_screen(ScreenId::Settings, |screen, shell| screen.activate(shell, "set.pon-sp-clear", 0));
+        app.input(crate::shell::NavInput::Activate("dialog.button".into(), 1));
+        assert!(!settings.get_pon_sp_clearable() && settings.get_pon_sp().contains("SAITO_PON_SP"));
+        assert_eq!(app.shell.sound.custom_menu_music_key(), Some(key));
+        assert!(manual.upgrade().is_none(), "menu music still holds the manual bank");
+        app.shell.set_screen_bgm_override(None);
         app.with_screen(ScreenId::Settings, |screen, shell| screen.activate(shell, "set.music-library", 0));
         let view = ui.global::<MusicView>();
         for (name, key) in [("EXEPoN", "exepon/mld-00"), ("EXELoN", "exelon/mld-00")] {

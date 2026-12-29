@@ -1905,6 +1905,14 @@ impl Settings {
         });
     }
 
+    fn refresh_doja_bgm(shell: &mut Shell, game: Doja) {
+        // A different ScratchPad can supply the same menu track key.
+        if shell.sound.custom_menu_music_key().and_then(crate::music::parse_track_key).is_some_and(|(id, _)| id == game.id()) {
+            shell.sound.set_custom_menu_music(None, None);
+        }
+        shell.sync_menu_bgm();
+    }
+
     fn clear_rom(&mut self, shell: &mut Shell, kind: PendingRomClear) {
         match kind {
             PendingRomClear::Oss => {
@@ -1943,7 +1951,7 @@ impl Settings {
                     shell.leave_removed_pon();
                 }
                 shell.save_settings();
-                shell.sync_menu_bgm();
+                Self::refresh_doja_bgm(shell, game);
                 self.show(shell);
             }
             PendingRomClear::ExeWs => {
@@ -3512,14 +3520,11 @@ impl Screen for Settings {
                 shell.fail(UserError::LoadFailed { game: game.label().into() });
                 return;
             }
-            if shell.sound.custom_menu_music_key().and_then(crate::music::parse_track_key).is_some_and(|(id, _)| id == game.id()) {
-                shell.sound.set_custom_menu_music(None, None);
-            }
             if saito_dialogs::FOLDERS_READ_AGAIN {
                 shell.settings.doja_sp.insert(game.id().into(), paths[0].clone());
                 shell.save_settings();
             }
-            shell.sync_menu_bgm();
+            Self::refresh_doja_bgm(shell, game);
             shell.sound.play(Cue::Pick);
             if shell.screen() == ScreenId::Settings {
                 self.show(shell);
