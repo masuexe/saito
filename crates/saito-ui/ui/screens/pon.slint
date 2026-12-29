@@ -134,6 +134,7 @@ export component PonScreen inherits Page {
     }
     TouchArea {
         x: stage.x; y: stage.y; width: stage.width; height: stage.height;
+        init => { PonView.over-stage = self.has-hover; }
         changed has-hover => { PonView.over-stage = self.has-hover; }
     }
     Rectangle {

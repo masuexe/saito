@@ -1938,6 +1938,9 @@ impl Settings {
             PendingRomClear::Doja(game) => {
                 shell.settings.doja_sp.remove(game.id());
                 shell.games.clear_doja(game);
+                if game == Doja::Pon {
+                    shell.leave_removed_pon();
+                }
                 shell.save_settings();
                 shell.sync_menu_bgm();
                 self.show(shell);

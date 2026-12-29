@@ -443,6 +443,24 @@ impl Shell {
         cfg!(pon) && self.game() == Some("exepon")
     }
 
+    pub fn leave_removed_pon(&mut self) {
+        if !self.pon_section() {
+            return;
+        }
+        if let Some(next) = self.games.first_section(None) {
+            self.select_game(&next);
+        } else {
+            self.game = None;
+            self.settings.game = None;
+            self.announced = None;
+            let ui = self.ui();
+            let view = ui.global::<saito_ui::Shell>();
+            view.set_pon_section(false);
+            view.set_game("".into());
+            view.set_no_games(true);
+        }
+    }
+
     fn standalone(&self) -> bool {
         self.gp_section() || self.pon_section()
     }

@@ -102,10 +102,11 @@ impl Pon {
         let (id, index) = match page {
             Page::Folder => ("pon.row", self.slot % ROWS),
             Page::Catalog | Page::Replays if self.count() > 0 => ("pon.row", 0),
-            Page::Custom => self.first_choice(),
+            Page::Custom => self.first_choice(shell),
             Page::Battle => ("pon.chip", 0),
             Page::Hub => ("pon.start", 0),
-            Page::Playback => ("pon.pause", 0),
+            Page::Playback if self.playback.is_some() => ("pon.pause", 0),
+            Page::Playback => ("pon.back", 0),
             _ => ("back", 0),
         };
         shell.nav.focus(id, index as i32);
@@ -357,14 +358,20 @@ impl Pon {
         self.sync(shell);
     }
 
-    fn first_choice(&self) -> (&'static str, usize) {
+    fn first_choice(&self, shell: &Shell) -> (&'static str, usize) {
         if let Some(game) = self.game() {
             let sel = &game.selections()[self.player];
             if let Some(i) = (0..sel.hand.slots().len()).find(|&i| sel.can_pick(i)) {
                 return ("pon.row", i);
             }
         }
-        ("pon.confirm", 0)
+        let ui = shell.ui();
+        let view = ui.global::<PonView>();
+        if !view.get_can_confirm() && view.get_can_undo() {
+            ("pon.undo", 0)
+        } else {
+            ("pon.confirm", 0)
+        }
     }
 
     fn gba(&mut self, shell: &mut Shell, bit: u16, repeat: bool) -> bool {
@@ -404,15 +411,16 @@ impl Pon {
         true
     }
 
-    fn command(&mut self) -> Control {
-        if let Some(c) = self.pending.pop_front() {
-            return c;
-        }
+    // A stalled room has not consumed an input. Keep taps, but sample the
+    // current held state again when the simulation can advance.
+    fn command(&self) -> Control {
         if self.page != Page::Battle {
-            return Control::Wait;
+            return self.pending.front().copied().unwrap_or(Control::Wait);
         }
-        let edges = std::mem::take(&mut self.edges);
-        if edges & (keys::L | keys::R) != 0 {
+        let edges = self.edges;
+        if edges & (keys::L | keys::R) != 0
+            && self.game().is_some_and(|game| game.gauge() == GAUGE_MAX)
+        {
             return Control::Custom;
         }
         let direction = [
@@ -491,6 +499,7 @@ impl Pon {
                         .map_err(|_| NetError::BadBuild)?,
                 );
                 self.due = None;
+                shell.stay_awake = true;
                 self.enter(shell, Page::Playback);
             }
         } else if let Some(room) = &mut self.room {
@@ -560,15 +569,12 @@ impl Pon {
         if let Some(room) = &mut self.room {
             match room.tick(control, now) {
                 Err(e) => return self.disconnected(shell, e),
-                Ok(false) => {
-                    if control != Control::Wait {
-                        self.pending.push_front(control);
-                    }
-                    return;
-                }
+                Ok(false) => return,
                 Ok(true) => self.record_confirmed(),
             }
         }
+        self.edges = 0;
+        self.pending.pop_front();
         if let Some(game) = self.practice.as_mut() {
             let other = practice_input(game, self.tick);
             let pair = [control, other];
@@ -604,7 +610,7 @@ impl Pon {
                                     && sel.order().is_empty())
                         })
                     {
-                        let (id, index) = self.first_choice();
+                        let (id, index) = self.first_choice(shell);
                         shell.nav.focus(id, index as i32);
                     }
                 }
@@ -684,6 +690,7 @@ impl Screen for Pon {
         shell.lock_game(false);
         shell.stay_awake = false;
         *self = Self::default();
+        shell.ui().global::<PonView>().set_over_stage(false);
         shell.ui().global::<PonView>().set_scene(Default::default());
     }
 
@@ -897,7 +904,7 @@ impl Screen for Pon {
     fn claim(&mut self, shell: &mut Shell, action: Action) -> bool {
         match self.page {
             Page::Battle => action != Action::Back,
-            Page::Playback => {
+            Page::Playback if self.playback.is_some() => {
                 let id = match action {
                     Action::Left => "pon.rewind",
                     Action::Right => "pon.skip",
@@ -1015,6 +1022,42 @@ impl Screen for Pon {
         }
         self.due = Some(if due <= now { now + FRAME } else { due });
     }
+}
+
+#[test]
+fn stalled_input_keeps_taps_and_resamples_holds() {
+    let mut pon = Pon {
+        page: Page::Custom,
+        pending: [Control::Pick(2)].into(),
+        ..Default::default()
+    };
+    assert_eq!(pon.command(), Control::Pick(2));
+    assert_eq!(pon.command(), Control::Pick(2));
+    pon.pending.clear();
+    use crate::pon_net::tests::{starter_build, synthetic_rules};
+    let rules = synthetic_rules("JP", 50, 0);
+    let build = starter_build(&rules, 500, 1);
+    let mut game = rules.start([build.clone(), build], [10, 20]).unwrap();
+    game.step([Control::Confirm; 2]);
+    pon.practice = Some(game);
+    pon.page = Page::Battle;
+    pon.held = keys::B;
+    pon.edges = keys::L | keys::A;
+    let mut cmd = Command {
+        buster_held: true,
+        use_chip: true,
+        direction: None,
+    };
+    assert_eq!(pon.command(), Control::Play(cmd));
+    pon.held = 0;
+    pon.edges |= keys::UP;
+    cmd.buster_held = false;
+    cmd.direction = Some(Direction::Up);
+    assert_eq!(pon.command(), Control::Play(cmd));
+    for _ in 0..GAUGE_MAX {
+        pon.practice.as_mut().unwrap().step([Control::Wait; 2]);
+    }
+    assert_eq!(pon.command(), Control::Custom);
 }
 
 #[cfg(all(test, target_os = "linux"))]
@@ -1167,5 +1210,25 @@ fn pon_window_workflow() {
     assert!(v.get_paused());
     press(&mut app, "pon.skip", 0);
     assert!(v.get_stamp().starts_with("81 / "));
+    // Releasing the active ScratchPad must not strand the menu on PoN
+    // or discard a previously saved build.
+    let mut spectator = Pon {
+        page: Page::Playback,
+        ..Default::default()
+    };
+    assert!(!spectator.claim(&mut app.shell, Action::Confirm));
+    let saved = app.shell.settings.pon_build.clone();
+    v.set_over_stage(true);
+    app.go_now(ScreenId::Settings);
+    assert!(!v.get_over_stage());
+    app.with_screen(ScreenId::Settings, |screen, shell| {
+        screen.activate(shell, "set.pon-sp-clear", 0);
+        assert!(shell.close_dialog().is_some());
+        screen.answered(shell, "rom.clear", 1);
+    });
+    assert!(!app.shell.pon_section());
+    assert!(!ui.global::<saito_ui::Shell>().get_pon_section());
+    assert_eq!(app.shell.settings.pon_build, saved);
+    assert!(path.exists());
     ui.hide().unwrap();
 }
