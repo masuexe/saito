@@ -403,13 +403,19 @@ component PadKey inherits Rectangle {
     in property <int> button;
     in property <bool> round;
     in property <bool> over;
+    in property <bool> active: true;
     in property <length> font-size: 16px;
     in property <length> glyph: 14px;
     property <length> ax: self.absolute-position.x;
     property <length> ay: self.absolute-position.y;
     property <bool> held: Shell.pad-held.length > root.button && Shell.pad-held[root.button];
+    visible: root.active;
     function place() {
-        Shell.pad-key(root.button, root.ax, root.ay, self.width, self.height);
+        if root.active {
+            Shell.pad-key(root.button, root.ax, root.ay, self.width, self.height);
+        } else {
+            Shell.pad-key(root.button, 0px, 0px, 0px, 0px);
+        }
     }
     Rectangle {
         background: root.held ? Theme.line : Theme.raised;
@@ -441,6 +447,7 @@ component PadKey inherits Rectangle {
     }
 
     touch := TouchArea {
+        enabled: root.active;
         pointer-event(e) => {
             if e.kind == PointerEventKind.down {
                 Shell.touch(root.button, true);
@@ -451,6 +458,9 @@ component PadKey inherits Rectangle {
     }
 
     init => {
+        place();
+    }
+    changed active => {
         place();
     }
     changed ax => {
@@ -539,6 +549,8 @@ component Pips inherits Rectangle {
 component SwitchUnit inherits Rectangle {
     in property <Hint> hint;
     in property <PartyMember> member;
+    in property <int> button: -1;
+    in property <bool> interactive: false;
     width: (key.width > 0 ? key.width + 6px : 0px) + 48px + 6px + hp.width;
     key := HintView {
         x: 0;
@@ -568,6 +580,21 @@ component SwitchUnit inherits Rectangle {
         font-weight: 700;
         vertical-alignment: center;
     }
+
+    if root.interactive && root.button >= 0: TouchArea {
+        x: -11px;
+        y: -5px;
+        width: parent.width + 22px;
+        height: 34px;
+        mouse-cursor: MouseCursor.pointer;
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down {
+                Shell.touch(root.button, true);
+            } else if e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel {
+                Shell.touch(root.button, false);
+            }
+        }
+    }
 }
 
 // The party beside the battle, on a desktop (a phone's is its pad's: `TouchPad`), and over a replay's picture: one row
@@ -578,6 +605,7 @@ component SwitchUnit inherits Rectangle {
 // shows it. Where it goes is its user's.
 export component PartyStrip inherits Rectangle {
     in property <PartyHud> party;
+    in property <bool> interactive: false;
     // (Each cell's padding at either side: a line between two cells is in the middle of the room between them.)
     property <length> pad: 11px;
     width: (left.visible ? left.width + 2 * root.pad : 0px) + (right.visible ? right.width + 2 * root.pad : 0px) + pips.width + 2 * root.pad;
@@ -595,6 +623,8 @@ export component PartyStrip inherits Rectangle {
         visible: root.party.left >= 0;
         hint: root.party.left-key;
         member: root.party.members[root.party.left];
+        button: 14;
+        interactive: root.interactive;
     }
 
     Rectangle {
@@ -611,6 +641,8 @@ export component PartyStrip inherits Rectangle {
         visible: root.party.right >= 0;
         hint: root.party.right-key;
         member: root.party.members[root.party.right];
+        button: 15;
+        interactive: root.interactive;
     }
 
     Rectangle {
@@ -633,17 +665,24 @@ export component PartyStrip inherits Rectangle {
 component SwitchKey inherits Rectangle {
     in property <int> button;
     in property <int> at;
+    in property <bool> over;
+    in property <bool> active: true;
+    property <length> inset: root.over ? 4px : 6px;
+    visible: root.active;
     PadKey {
         button: root.button;
+        over: root.over;
+        active: root.active;
     }
 
     MemberCell {
-        x: 6px;
-        y: 6px;
-        width: parent.width - 12px;
-        height: parent.height - 12px;
-        there: root.at >= 0;
+        x: root.inset;
+        y: root.inset;
+        width: parent.width - 2 * root.inset;
+        height: parent.height - 2 * root.inset;
+        there: root.active && root.at >= 0;
         member: Shell.party.members[root.at];
+        opacity: root.over ? 0.85 : 1;
     }
 }
 
@@ -1028,6 +1067,39 @@ component TouchOverlay inherits Rectangle {
         round: true;
     }
 
+    // Party battle navi switches (bits 14 & 15, mirroring portrait TouchPad): placed in the top band flanking the
+    // custom gauge (clear of L, R, Inputs toggle, Modern and B+←), kept reachable while the custom screen is open
+    // (`pad-gives-way`), and explicitly unregistered via `active` when party HUD hides (S-408).
+    if !Shell.extra-buttons: SwitchKey {
+        x: max(31 * root.u, root.width / 2 - 52 * root.u);
+        y: root.margin;
+        width: 25 * root.u;
+        height: 10.5 * root.u;
+        button: 14;
+        at: Shell.party.left;
+        over: true;
+        active: Shell.party.shown && Shell.party.left >= 0;
+    }
+
+    if Shell.party.shown && !Shell.extra-buttons: Pips {
+        x: (root.width - self.width) / 2;
+        y: 11.5 * root.u;
+        made: Shell.party.switches;
+        limit: Shell.party.limit;
+        opacity: 0.85;
+    }
+
+    if !Shell.extra-buttons: SwitchKey {
+        x: min(root.width - 31 * root.u - 25 * root.u, root.width / 2 + 27 * root.u);
+        y: root.margin;
+        width: 25 * root.u;
+        height: 10.5 * root.u;
+        button: 15;
+        at: Shell.party.right;
+        over: true;
+        active: Shell.party.shown && Shell.party.right >= 0;
+    }
+
     // Keep A/B in their usual corners, with X and Y in the other two.
     if Shell.extra-buttons: PadKey {
         width: root.face;
@@ -1248,6 +1320,7 @@ export component BattleScreen inherits Rectangle {
         y: root.height - root.picture-bottom >= self.height + 16px || Shell.picture-height <= 0 ? root.height - self.height - 16px : root.picture-bottom - root.foot + max(0px, (root.foot - self.height) / 2);
         visible: Shell.party.shown && !Theme.phone && !(root.overlay && Shell.landscape-pad);
         party: Shell.party;
+        interactive: root.overlay-no-pad;
     }
 
     // EXE5DS Crisis Shout HUD button: visible only when local navi is in Danger and can shout.
@@ -1258,7 +1331,7 @@ export component BattleScreen inherits Rectangle {
         width: shout-row.preferred-width + 2 * self.pad-x;
         height: Theme.handheld ? 40px : 36px;
         x: Theme.phone ? (parent.width - self.width) / 2 : root.overlay ? (parent.width - self.width) / 2 : max(16px, Shell.picture-x + 16px);
-        y: Theme.phone ? max(8px, root.picture-height - self.height - 8px) : root.overlay ? 10px : parent.height - self.height - 16px;
+        y: Theme.phone ? max(8px, root.picture-height - self.height - 8px) : root.overlay ? (Shell.landscape-pad && Shell.party.shown ? 16 * root.overlay-u : 10px) : parent.height - self.height - 16px;
         Rectangle {
             background: shout-touch.pressed ? Theme.bad : Theme.shade;
             border-width: 2px;
