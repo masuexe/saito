@@ -286,6 +286,10 @@ pub struct CatalogEntry {
 /// Resolve any track (including non-looping short jingles) from an optional audio-only bank (`exe1`/`exe2`/`exegp`/`exen1b`).
 fn resolve_extra_preview(games: &Games, game: &str, song: &str) -> Option<(saito_audio::Theme, bool)> {
     let bank = games.extra_sound(game)?;
+    if let saito_audio::AudioBank::Mfi(mfi) = bank {
+        let id = song.strip_prefix("mld-")?.parse::<u16>().ok()?;
+        return mfi.has_song(id).then(|| (saito_audio::Theme { bank: bank.clone(), song: id }, true));
+    }
     let entry = saito_extract::gba_bgm_track(game, song)?;
     let native_looping = bank.is_looping(entry.song_id)?;
     let is_battle = saito_extract::gba_bgm_is_battle_theme(game, entry.key);
@@ -344,6 +348,20 @@ pub fn catalog(games: &Games) -> Vec<CatalogEntry> {
             });
         }
     }
+    for game in [saito_audio::mfi::Game::Pon, saito_audio::mfi::Game::Lon] {
+        let Some(saito_audio::AudioBank::Mfi(bank)) = games.extra_sound(game.id()) else { continue };
+        for id in bank.song_ids() {
+            let song = format!("mld-{id:02}");
+            out.push(CatalogEntry {
+                key: track_key(game.id(), &song),
+                game: game.id().into(),
+                song,
+                is_ds: false,
+                looping: true,
+                is_battle_theme: false,
+            });
+        }
+    }
     out.sort_by_key(|entry| crate::games::media_order(&entry.game));
     out
 }
@@ -363,6 +381,8 @@ pub fn game_badge(game: &str, is_ds: bool) -> String {
         saito_extract::EXEN1B_GAME => return "EXEN1B".to_string(),
         saito_extract::EXETM_GAME => return "EXETM".to_string(),
         saito_extract::EXEWS_GAME => return "EXEWS".to_string(),
+        "exepon" => return "EXEPoN".into(),
+        "exelon" => return "EXELoN".into(),
         _ => {}
     }
     Shell::game_name(game)
@@ -370,6 +390,9 @@ pub fn game_badge(game: &str, is_ds: bool) -> String {
 
 /// Localized track title alone (without the game prefix), for the music library list.
 pub fn track_title(game: &str, song: &str) -> String {
+    if matches!(game, "exepon" | "exelon") && let Some(slot) = song.strip_prefix("mld-") {
+        return format!("BGM {slot}");
+    }
     let lang = NAMES_LANG.with(|l| l.borrow().clone());
     if let Some(title) = titles::track_title(game, song, &lang) {
         return title.to_string();
@@ -1957,6 +1980,34 @@ mod tests {
             }
             assert!(seen_games.contains("exegp") && seen_games.contains("exen1b"), "expected both exegp and exen1b in {bg_name}, got {seen_games:?}");
         }
+    }
+
+    #[test]
+    #[ignore = "requires local SAITO_PON_SP and SAITO_LON_SP files"]
+    fn doja_music_library() {
+        use saito_audio::mfi::Game::{Pon, Lon};
+        let mut games = Games::read_of(vec![]);
+        let path = |key| std::path::PathBuf::from(std::env::var_os(key).unwrap());
+        let pon = path("SAITO_PON_SP");
+        let lon = path("SAITO_LON_SP");
+        let original = std::fs::read(&pon).unwrap();
+        games.load_doja(Pon, &pon).unwrap();
+        games.load_doja(Lon, &lon).unwrap();
+        let revision = games.music_revision;
+        assert!(games.load_doja(Pon, &lon).is_err());
+        assert_eq!(revision, games.music_revision);
+        let entries = catalog(&games);
+        assert_eq!(entries.len(), 20);
+        for entry in &entries {
+            assert!(matches!(resolve_preview(&games, &entry.key), Some((_, true))));
+            assert!(resolve_menu_bgm(&games, &entry.key).is_some());
+        }
+        assert!(resolve_preview(&games, "exepon/mld-05").is_none());
+        let keys = vec!["exelon/mld-05".into(), "exepon/mld-10".into()];
+        assert_eq!(available_favorites(&games, &keys).len(), 2);
+        games.clear_doja(Pon);
+        assert_eq!(available_favorites(&games, &keys), vec![("exelon".into(), "mld-05".into())]);
+        assert_eq!(std::fs::read(pon).unwrap(), original);
     }
 
     #[test]

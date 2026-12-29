@@ -6,7 +6,7 @@ use crate::builds::search::{Query, SearchOptions};
 pub const GROUP_COUNT: usize = 9;
 
 /// Total number of searchable row slots in `SettingsPage` (`0..ROW_COUNT`).
-pub const ROW_COUNT: usize = 76;
+pub const ROW_COUNT: usize = 78;
 
 /// Runtime visibility flags matching the conditional `if ...:` blocks in `settings.slint`.
 #[derive(Clone, Copy, Debug, Default)]
@@ -174,6 +174,8 @@ const ROWS: [RowMeta; ROW_COUNT] = [
     RowMeta { group: 0, nav: "set.preload-games", top_room: 40.0, cond: Cond::Always, en: "Preload games background prewarm startup instant switch mainline all", keywords: "后台预热世代 预加载 预热 启动 加载 卡顿 切换 世代 正作 全部 プリロード 事前読み込み 切り替え 사전 로드 미리 불러오기" },
     RowMeta { group: 7, nav: "set.exews-rom", top_room: 72.0, cond: Cond::Always, en: "EXEWS Rockman EXE WS WonderSwan Color WSC ROM SAITO_EXEWS_ROM music BGM", keywords: "游戏资源 音乐 曲库 镜像 音楽 배경 음악 ワンダースワン" },
     RowMeta { group: 5, nav: "set.show-back-special", top_room: 72.0, cond: Cond::Always, en: "Show B+← button hide battle shortcut B+Left", keywords: "显示 B左 B+左 B← 隐藏 一键 按键提示 按钮 ボタンを表示 버튼 표시" },
+    RowMeta { group: 7, nav: "set.pon-sp", top_room: 72.0, cond: Cond::Always, en: "EXEPoN Phantom of Network DoJa ScratchPad SP MFi music BGM", keywords: "游戏资源 音乐 曲库 音楽 배경 음악" },
+    RowMeta { group: 7, nav: "set.lon-sp", top_room: 72.0, cond: Cond::Always, en: "EXELoN Legend of Network DoJa ScratchPad SP MFi music BGM", keywords: "游戏资源 音乐 曲库 音楽 배경 음악" },
 ];
 
 /// Evaluated visibility & counts for the current settings search query.
@@ -314,7 +316,7 @@ mod tests {
     #[test]
     fn hides_platform_unavailable_rows_from_search() {
         let desktop = desktop_avail();
-        for (query, slot) in [("EXE4.5", 65), ("EXEGP", 66), ("BR4J", 65), ("A89J", 66), ("A89E", 66), ("BNBCC", 66), ("EXEN1B", 71), ("WSC", 71), ("EXETM", 72), ("Transmission", 72), ("RVZ", 72), ("EXEWS", 74), ("WSC", 74)] {
+        for (query, slot) in [("EXE4.5", 65), ("EXEGP", 66), ("BR4J", 65), ("A89J", 66), ("A89E", 66), ("BNBCC", 66), ("EXEN1B", 71), ("WSC", 71), ("EXETM", 72), ("Transmission", 72), ("RVZ", 72), ("EXEWS", 74), ("WSC", 74), ("Phantom", 76), ("Legend of Network", 77)] {
             let result = evaluate(query, &desktop);
             assert!(result.row_visible[slot], "{query}");
         }

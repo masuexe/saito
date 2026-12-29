@@ -18,6 +18,7 @@ use crate::screens::{Screen, ScreenId};
 use crate::settings::{COLOR_SLOT_COUNT, DEFAULT_SIGNAL_SERVER, Exe3HudStylePref, FavoriteBgmMode, OpponentHpPositionPref, OpponentNameDisplayPref, PreloadGamesPref, ScreenOrientation, UI_SURFACE_SHIFT_MAX, UI_SURFACE_SHIFT_MIN, UiSurfaceTone, clean_name, clean_signaling_server, clean_signaling_server_draft};
 use crate::shell::Shell;
 use crate::sound::Cue;
+use saito_audio::mfi::Game as Doja;
 use saito_frontend::game::Enhancements;
 use saito_gamepad::Button;
 use saito_ui::{ColorSlotItem, ModernPresetRow, PadBinding, PadButton, SettingsView, UiGenColorItem};
@@ -125,7 +126,7 @@ fn group_of(id: &str) -> Option<i32> {
         "set.music" | "set.music-mute" | "set.effects" | "set.effects-mute" | "set.music-library" | "set.favorite-bgm" | "set.menu-bgm" | "set.exe4-cut-in-sfx" | "set.exe45-navi-bgm" | "set.exe5ds-music" | "set.exe5ds-voices" | "set.oss-voices" | "set.mic-shout" | "set.mic-sensitivity" | "set.mic-test" | "set.quick-shout-tier" => 4,
         "set.key" | "set.button" | "set.reset" | "set.keyboard-only" | "set.show-back-special" | "set.oss-shield-shortcut" | "set.input-display" | "set.modern-mode" | "set.modern-preset" | "set.landscape-pad" | "set.touch-layout" => 5,
         "set.delay" | "set.server" | "set.auto-upload" => 6,
-        "set.collection" | "set.exe45-rom" | "set.exe45-rom-clear" | "set.exegp-rom" | "set.exegp-rom-clear" | "set.exen1b-rom" | "set.exen1b-rom-clear" | "set.exetm-rom" | "set.exetm-rom-clear" | "set.exews-rom" | "set.exews-rom-clear" | "set.oss-rom" | "set.oss-rom-clear" | "set.hd-chip-art-import" | "set.exe5ds-rom" | "set.exe5ds-rom-clear" | "set.nearby" | "set.nearby.send" | "set.folder" | "set.folder-move" | "set.install-folder" | "set.install-move" | "set.abd-format" | "set.abd-export" => 7,
+        "set.collection" | "set.exe45-rom" | "set.exe45-rom-clear" | "set.exegp-rom" | "set.exegp-rom-clear" | "set.exen1b-rom" | "set.exen1b-rom-clear" | "set.exetm-rom" | "set.exetm-rom-clear" | "set.exews-rom" | "set.exews-rom-clear" | "set.pon-sp" | "set.pon-sp-clear" | "set.lon-sp" | "set.lon-sp-clear" | "set.oss-rom" | "set.oss-rom-clear" | "set.hd-chip-art-import" | "set.exe5ds-rom" | "set.exe5ds-rom-clear" | "set.nearby" | "set.nearby.send" | "set.folder" | "set.folder-move" | "set.install-folder" | "set.install-move" | "set.abd-format" | "set.abd-export" => 7,
         "set.about" => 8,
         _ => return None,
     })
@@ -1105,6 +1106,29 @@ pub(crate) fn show_extra_gba(shell: &Shell) {
     };
     view.set_exews_rom(exews_status);
     view.set_exews_rom_clearable(exews_saved.is_some());
+    for game in [Doja::Pon, Doja::Lon] {
+        let path = shell.settings.doja_sp.get(game.id());
+        let loaded = shell.games.extra_sound(game.id()).is_some();
+        let status = match path {
+            Some(path) => {
+                let state = if loaded { view.get_asset_loaded() } else { view.get_asset_failed() };
+                format!("{state} · {}", asset_name(path)).into()
+            }
+            None if loaded => view.get_asset_loaded(),
+            None => Default::default(),
+        };
+        let clearable = path.is_some() || loaded;
+        match game {
+            Doja::Pon => {
+                view.set_pon_sp(status);
+                view.set_pon_sp_clearable(clearable);
+            }
+            Doja::Lon => {
+                view.set_lon_sp(status);
+                view.set_lon_sp_clearable(clearable);
+            }
+        }
+    }
 }
 
 pub(crate) fn remember_extra_gba(shell: &mut Shell, title: ExtraGba, path: std::path::PathBuf) {
@@ -1558,6 +1582,7 @@ enum PendingRomClear {
     ExeTm,
     ExeWs,
     Exe5Ds,
+    Doja(Doja),
 }
 
 impl PendingRomClear {
@@ -1569,6 +1594,7 @@ impl PendingRomClear {
             Self::ExeN1B => "EXEN1B (.wsc)",
             Self::ExeTm => EXETM.label,
             Self::ExeWs => EXEWS.label,
+            Self::Doja(game) => game.label(),
             Self::Exe5Ds => "EXE5DS (.nds)",
         }
     }
@@ -1849,6 +1875,7 @@ impl Settings {
             PendingRomClear::ExeN1B => shell.settings.exen1b_rom.is_some(),
             PendingRomClear::ExeTm => shell.settings.exetm_rom.is_some(),
             PendingRomClear::ExeWs => shell.settings.exews_rom.is_some(),
+            PendingRomClear::Doja(game) => shell.settings.doja_sp.contains_key(game.id()) || shell.games.extra_sound(game.id()).is_some(),
             PendingRomClear::Exe5Ds => shell.settings.exe5ds_rom.is_some(),
         };
         if !configured {
@@ -1907,6 +1934,13 @@ impl Settings {
                     shell.sync_menu_bgm();
                     self.show(shell);
                 }
+            }
+            PendingRomClear::Doja(game) => {
+                shell.settings.doja_sp.remove(game.id());
+                shell.games.clear_doja(game);
+                shell.save_settings();
+                shell.sync_menu_bgm();
+                self.show(shell);
             }
             PendingRomClear::ExeWs => {
                 if shell.settings.exews_rom.take().is_some() {
@@ -2671,6 +2705,10 @@ impl Screen for Settings {
             "set.exen1b-rom" => shell.choose_files(EXEN1B.label, &["wsc"], "exen1b-rom"),
             "set.exetm-rom" => shell.choose_files(EXETM.label, &["rvz", "iso", "gcm", "zip", "gcnbgm"], "exetm-rom"),
             "set.exews-rom" => shell.choose_files(EXEWS.label, &["wsc"], "exews-rom"),
+            "set.pon-sp" => shell.choose_files("EXEPoN (.sp)", &["sp"], "pon-sp"),
+            "set.lon-sp" => shell.choose_files("EXELoN (.sp)", &["sp"], "lon-sp"),
+            "set.pon-sp-clear" => self.ask_clear_rom(shell, PendingRomClear::Doja(Doja::Pon)),
+            "set.lon-sp-clear" => self.ask_clear_rom(shell, PendingRomClear::Doja(Doja::Lon)),
             "set.exe45-rom-clear" => self.ask_clear_rom(shell, PendingRomClear::Exe45),
             "set.exegp-rom-clear" => self.ask_clear_rom(shell, PendingRomClear::ExeGp),
             "set.exen1b-rom-clear" => self.ask_clear_rom(shell, PendingRomClear::ExeN1B),
@@ -3455,6 +3493,32 @@ impl Screen for Settings {
                     crate::errors::log("selecting a WSC image", &why);
                     shell.fail(UserError::LoadFailed { game: EXEN1B.label.into() });
                 }
+            }
+            return;
+        }
+        if matches!(purpose, "pon-sp" | "lon-sp") {
+            let game = if purpose == "pon-sp" { Doja::Pon } else { Doja::Lon };
+            let result = match paths {
+                [path] => shell.games.load_doja(game, path),
+                [] => return,
+                _ => Err("choose one ScratchPad (.sp)".into()),
+            };
+            if let Err(why) = result {
+                crate::errors::log("selecting DoJa music", &why);
+                shell.fail(UserError::LoadFailed { game: game.label().into() });
+                return;
+            }
+            if shell.sound.custom_menu_music_key().and_then(crate::music::parse_track_key).is_some_and(|(id, _)| id == game.id()) {
+                shell.sound.set_custom_menu_music(None, None);
+            }
+            if saito_dialogs::FOLDERS_READ_AGAIN {
+                shell.settings.doja_sp.insert(game.id().into(), paths[0].clone());
+                shell.save_settings();
+            }
+            shell.sync_menu_bgm();
+            shell.sound.play(Cue::Pick);
+            if shell.screen() == ScreenId::Settings {
+                self.show(shell);
             }
             return;
         }

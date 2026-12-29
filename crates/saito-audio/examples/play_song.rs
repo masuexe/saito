@@ -75,6 +75,7 @@ fn main() {
                 Some(s) => eprintln!("{id:#05x}: {} tracks, looping {}", s.track_count, s.looping),
                 None => eprintln!("{id:#05x}: no such song"),
             },
+            saito_audio::AudioBank::Mfi(b) => eprintln!("{id:#05x}: MFi BGM available: {}", b.has_song(id)),
             saito_audio::AudioBank::Gcn(b) => match b.track_info(gcn::SongId(id)) {
                 Some(t) => eprintln!("{id:#05x}: {:?}, vol {}, looping {}", t.kind, t.volume, t.looping),
                 None => eprintln!("{id:#05x}: no such song"),

@@ -6,6 +6,8 @@ license.workspace = true
 description = "Plays the battle engine's sound cues through the M4A sound driver"
 
 [dependencies]
+flate2 = "1"
+crc32fast = "1"
 m4a.workspace = true
 sdat.workspace = true
 wsc.workspace = true

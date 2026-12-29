@@ -215,6 +215,8 @@ pub(crate) fn media_order(game: &str) -> usize {
         EXEN1B.game,
         EXETM.game,
         EXEWS.game,
+        "exepon",
+        "exelon",
     ];
     GAMES.iter().position(|&id| id == game).unwrap_or(GAMES.len())
 }
@@ -1415,6 +1417,22 @@ impl Games {
     /// Optional audio-only sound bank (e.g. `"exe1"`, `"exe2"`, `"exegp"`, `"exen1b"`), if present.
     pub fn extra_sound(&self, id: &str) -> Option<&saito_audio::AudioBank> {
         self.extra_sound.get(id)
+    }
+
+    pub(crate) fn load_doja(&mut self, game: saito_audio::mfi::Game, path: &Path) -> Result<(), String> {
+        let meta = saito_files::metadata(path).map_err(|e| e.to_string())?;
+        if !meta.is_file() || meta.len() > 512_064 {
+            return Err("unexpected ScratchPad file".into());
+        }
+        let bytes = saito_files::read(path).map_err(|e| e.to_string())?;
+        let bank = saito_audio::mfi::SoundBank::read(game, &bytes)?;
+        self.set_extra_sound(vec![(game.id().into(), saito_audio::AudioBank::Mfi(Arc::new(bank)))]);
+        Ok(())
+    }
+
+    pub(crate) fn clear_doja(&mut self, game: saito_audio::mfi::Game) {
+        self.extra_sound.remove(game.id());
+        self.music_revision += 1;
     }
 
     /// Record audio-only sound banks extracted on a background thread.
@@ -3031,7 +3049,7 @@ mod tests {
 
     #[test]
     fn media_order_follows_series_order() {
-        let order = ["exe1", "exe2", "exe3", "exe4", "exe45", "exe5", "exe6", "oss", "exegp", "exen1b", "exetm", "exews", "unknown"];
+        let order = ["exe1", "exe2", "exe3", "exe4", "exe45", "exe5", "exe6", "oss", "exegp", "exen1b", "exetm", "exews", "exepon", "exelon", "unknown"];
         for (index, id) in order.into_iter().enumerate() {
             assert_eq!(media_order(id), index, "{id}");
         }

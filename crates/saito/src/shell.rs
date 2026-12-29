@@ -1814,7 +1814,7 @@ impl Shell {
             if !paths.is_empty() {
                 let _ = slint::invoke_from_event_loop(move || {
                     crate::with_app(|app| app.chosen(purpose, &paths));
-                    if !saito_dialogs::FOLDERS_READ_AGAIN && matches!(purpose, "exe45-rom" | "exegp-rom" | "exen1b-rom" | "exews-rom") {
+                    if !saito_dialogs::FOLDERS_READ_AGAIN && matches!(purpose, "exe45-rom" | "exegp-rom" | "exen1b-rom" | "exews-rom" | "pon-sp" | "lon-sp") {
                         let root = saito_files::folders::temporary().unwrap_or_else(|| "/".into()).join("picked");
                         discard_extra_gba_picks(&root, &paths);
                     }
@@ -2063,7 +2063,14 @@ impl App {
         if crate::contents::oss_enabled() || crate::contents::exe1_enabled() {
             sources.extend(settings.oss_rom.iter().cloned());
         }
-        let games = Games::find(&sources, &settings.extra_gba_roms, settings.exen1b_rom.as_deref(), settings.exews_rom.as_deref(), settings.exetm_rom.as_deref(), !still);
+        let mut games = Games::find(&sources, &settings.extra_gba_roms, settings.exen1b_rom.as_deref(), settings.exews_rom.as_deref(), settings.exetm_rom.as_deref(), !still);
+        for game in [saito_audio::mfi::Game::Pon, saito_audio::mfi::Game::Lon] {
+            if let Some(path) = settings.doja_sp.get(game.id())
+                && let Err(why) = games.load_doja(game, path)
+            {
+                crate::errors::log("reading DoJa music", &why);
+            }
+        }
         let custom_themes_allowed = if still { false } else { crate::geo::initial_allowed() };
         let initial_theme = if custom_themes_allowed { settings.ui_theme.as_str() } else { crate::themes::DEFAULT_THEME };
         let initial_backdrop = if still { None } else { games.backdrop_source() };

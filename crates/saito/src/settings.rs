@@ -839,6 +839,9 @@ pub struct Settings {
     /// Optional WonderSwan Color Rockman EXE WS (`.wsc`) image for music playback.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub exews_rom: Option<std::path::PathBuf>,
+    /// Desktop ScratchPads are read in place. Never store temporary picker paths.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub doja_sp: BTreeMap<String, std::path::PathBuf>,
     /// Optional GameCube Rockman EXE Transmission (`.rvz`/`.iso`/`.gcm`/`.zip`/`.gcnbgm`) image for music playback.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub exetm_rom: Option<std::path::PathBuf>,
@@ -1010,6 +1013,7 @@ impl Default for Settings {
             extra_gba_roms: BTreeMap::new(),
             exen1b_rom: None,
             exews_rom: None,
+            doja_sp: BTreeMap::new(),
             exetm_rom: None,
             exetm_rom_managed: false,
             saves_folder: None,

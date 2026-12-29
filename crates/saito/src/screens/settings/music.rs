@@ -48,10 +48,11 @@ enum Filter {
     ExeN1B,
     ExeTm,
     ExeWs,
+    Doja(saito_audio::mfi::Game),
 }
 
 impl Filter {
-    const ALL: [Filter; 16] = [
+    const ALL: [Filter; 18] = [
         Filter::All,
         Filter::Favorites,
         Filter::DrawPool,
@@ -68,6 +69,8 @@ impl Filter {
         Filter::ExeN1B,
         Filter::ExeTm,
         Filter::ExeWs,
+        Filter::Doja(saito_audio::mfi::Game::Pon),
+        Filter::Doja(saito_audio::mfi::Game::Lon),
     ];
 
     fn matches(self, entry: &CatalogEntry, shell: &Shell) -> bool {
@@ -85,6 +88,7 @@ impl Filter {
             Filter::ExeN1B => entry.game == saito_extract::EXEN1B_GAME,
             Filter::ExeTm => entry.game == saito_extract::EXETM_GAME,
             Filter::ExeWs => entry.game == saito_extract::EXEWS_GAME,
+            Filter::Doja(game) => entry.game == game.id(),
             Filter::Exe4 => entry.game == "exe4" && !entry.is_ds,
             Filter::Exe5 => entry.game == "exe5" && !entry.is_ds,
             Filter::Exe5Ds => entry.game == "exe5" && entry.is_ds,
@@ -197,7 +201,7 @@ impl MusicLibrary {
         let lang = shell.i18n.code;
         self.filters = Filter::ALL.into_iter().filter(|&f| match f {
             Filter::Oss => shell.games.get(oss_compat::ROOT).is_some(),
-            Filter::Exe45 | Filter::ExeGp | Filter::ExeN1B | Filter::ExeTm | Filter::ExeWs => count_for(f) > 0,
+            Filter::Exe45 | Filter::ExeGp | Filter::ExeN1B | Filter::ExeTm | Filter::ExeWs | Filter::Doja(_) => count_for(f) > 0,
             _ => true,
         }).collect();
         let tabs: Vec<Tab> = self.filters.iter()
@@ -216,6 +220,7 @@ impl MusicLibrary {
                     Filter::ExeN1B => crate::lang::format_parens(&music::game_badge(saito_extract::EXEN1B_GAME, false), &n_str, lang),
                     Filter::ExeTm => crate::lang::format_parens(&music::game_badge(saito_extract::EXETM_GAME, false), &n_str, lang),
                     Filter::ExeWs => crate::lang::format_parens(&music::game_badge(saito_extract::EXEWS_GAME, false), &n_str, lang),
+                    Filter::Doja(game) => crate::lang::format_parens(game.label(), &n_str, lang),
                     Filter::Exe4 => crate::lang::format_parens(&music::game_badge("exe4", false), &n_str, lang),
                     Filter::Exe5 => crate::lang::format_parens(&music::game_badge("exe5", false), &n_str, lang),
                     Filter::Exe5Ds => crate::lang::format_parens(&music::game_badge("exe5", true), &n_str, lang),
@@ -956,6 +961,35 @@ impl MusicLibrary {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore = "requires a display and both DoJa ScratchPad fixtures"]
+    fn doja_settings_preview() {
+        use slint::Model;
+        crate::select_backend(true).unwrap();
+        crate::lang::register_fonts();
+        let ui = saito_ui::AppWindow::new().unwrap();
+        let mut app = crate::shell::App::new(&ui, true);
+        app.go_now(ScreenId::Settings);
+        for (purpose, var) in [("pon-sp", "SAITO_PON_SP"), ("lon-sp", "SAITO_LON_SP")] {
+            let path = std::path::PathBuf::from(std::env::var_os(var).unwrap());
+            app.with_screen(ScreenId::Settings, |screen, shell| screen.chosen(shell, purpose, &[path]));
+        }
+        let settings = ui.global::<SettingsView>();
+        assert!(settings.get_pon_sp_clearable() && settings.get_lon_sp_clearable());
+        app.with_screen(ScreenId::Settings, |screen, shell| screen.activate(shell, "set.music-library", 0));
+        let view = ui.global::<MusicView>();
+        for (name, key) in [("EXEPoN", "exepon/mld-00"), ("EXELoN", "exelon/mld-00")] {
+            let index = view.get_tabs().iter().position(|tab| tab.text.starts_with(name)).unwrap();
+            app.with_screen(ScreenId::Settings, |screen, shell| screen.activate(shell, "music.tab", index as i32));
+            assert_eq!(view.get_rows().row_count(), 10);
+            app.with_screen(ScreenId::Settings, |screen, shell| screen.activate(shell, "music.list", 0));
+            assert_eq!(app.shell.sound.preview_key(), Some(key));
+            app.with_screen(ScreenId::Settings, |screen, shell| screen.activate(shell, "music.star", 0));
+            assert!(app.shell.settings.is_favorite_music(key));
+        }
+    }
 
     #[test]
     fn extra_gba_refresh_keeps_the_selected_track_when_albums_change() {

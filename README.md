@@ -22,7 +22,8 @@
 
 ### Mainline 1v1 Battles
 - **Playable** — `EXE1` (GBA) · `EXE2` *(in testing)* · `EXE3` *(ongoing ROM accuracy polish)* · `EXE4` · `EXE4.5` · `EXE5` · `EXE6` · `EXEOSS` (DS)
-- **Planned order** — `EXEGP` → `EXEPoN` *(Phantom of Network)* → `EXELoN` *(Legend of Network)*
+- **Playable in native Canary builds** — [`EXEGP`](docs/exegp-editor-integration.md)
+- **[DoJa development plan](docs/pon-lon.md)** — shared groundwork for both games, then `EXEPoN` *(Phantom of Network)* → `EXELoN` *(Legend of Network)*
 
 ### Multiplayer Arena / Party Modes
 1. **EXEOSS — Rockman Star Colosseum (夺星小游戏, 2–6 players):** planned after EXEOSS 1v1, reusing EXEOSS NDS ROM extraction to build the shared 2D top-down multiplayer arena & item-sync framework.
@@ -35,7 +36,9 @@
 2. Download a build from [masuexe/saito Releases](https://github.com/masuexe/saito/releases), or build from source below.
 3. On the startup screen or under **Settings → Game assets**, select your `exe` folder, EXE4.5 `.gba` file or EXEOSS `.nds` file. You can keep multiple sources configured.
 
-EXE4.5 adds 39 tracks and 7 backgrounds. You can also select an original Japanese Battle Chip GP (`A89J`) or US Battle Chip Challenge (`A89E`) image for 16 tracks and 3 backgrounds. Desktop Canary builds also offer the [GP deck editor and battle preview](docs/exegp-editor-integration.md). GP is still outside the playable match list. Its title track is preview-only.
+EXE4.5 adds 39 tracks and 7 backgrounds. You can also select an original Japanese Battle Chip GP (`A89J`) or US Battle Chip Challenge (`A89E`) image for 16 tracks and 3 backgrounds. Its title track is preview-only. Native Canary builds also offer [GP deck editing, practice, local and online battles, replays and live spectating](docs/exegp-editor-integration.md).
+
+For [EXEPoN and EXELoN music](docs/pon-lon.md), select each game’s `.sp` ScratchPad in **Settings → Game assets**. Each adds ten looping tracks to the Music Library. Desktop builds remember the path. Temporary file pickers require reselecting the file after restart.
 
 In **Practice**, choose a background and let the music follow it, or pick one of the three battle themes from each game. To use another looping track in Practice, star it in the **Music Library**. Each imported game has its own tab there.
 

@@ -5954,6 +5954,8 @@ name = "saito-audio"
 version = "0.1.0"
 dependencies = [
  "cpal",
+ "crc32fast",
+ "flate2",
  "gcn",
  "m4a",
  "saito-battle",
