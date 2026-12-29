@@ -125,7 +125,7 @@ impl Duel {
                 .action(i as u8, bank)
                 .ok_or("invalid attack timing")?;
             // The next action cannot spawn before the pending line resolves.
-            if usize::from(line.flight) > action.duration - action.delay || line.power == 0 {
+            if !action.permits_contact(usize::from(line.flight), timing.hurt) || line.power == 0 {
                 return Err("invalid PoN shot duration or power");
             }
             if i >= 2 {

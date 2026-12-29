@@ -168,3 +168,43 @@ fn impact_cancels_pending_windup_but_cannot_retract_an_emitted_shot() {
         }
     }
 }
+
+#[test]
+fn contact_must_finish_before_normal_or_interrupted_recovery() {
+    let action = Attack {
+        duration: 30,
+        delay: 0,
+        motion: 2,
+    };
+    assert!(action.permits_contact(17, 1));
+    assert!(!action.permits_contact(18, 1));
+    assert!(!action.permits_contact(25, 1));
+    assert!(
+        !Attack {
+            delay: 29,
+            ..action
+        }
+        .permits_contact(2, 1)
+    );
+}
+
+#[test]
+fn flinch_preserves_a_move_queued_release_in_both_pon_builds() {
+    let (mut p, mut a) = setup();
+    p.step(&mut a, HOLD);
+    let f = p.step(
+        &mut a,
+        Input {
+            direction: Some(Right),
+            ..HIT
+        },
+    );
+    assert!(f.hit && f.fired.is_none());
+    for _ in 1..=17 {
+        assert_eq!(p.step(&mut a, WAIT).fired, None);
+    }
+    let f = p.step(&mut a, WAIT);
+    assert_eq!(f.cell.coordinates(), [1, 1]);
+    assert_eq!(f.fired, Some(Shot::Normal));
+    assert_eq!(p.step(&mut a, WAIT).fired, None);
+}

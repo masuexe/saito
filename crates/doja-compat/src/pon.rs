@@ -114,6 +114,14 @@ struct Timing {
     charged: Attack,
 }
 
+impl Attack {
+    /// A flinch can cut a long firing motion short without cancelling
+    /// its projectile. The slot must be free when either recovery ends.
+    fn permits_contact(self, last: usize, hurt: usize) -> bool {
+        last <= (self.duration - self.delay).min(HIT_PAUSE + 1 + hurt)
+    }
+}
+
 // At charge level one the counter must exceed 42 - 5 * level.
 const FULL_CHARGE: i8 = 38;
 const HIT_PAUSE: usize = 15;
