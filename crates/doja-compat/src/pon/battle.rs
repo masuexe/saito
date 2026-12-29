@@ -211,6 +211,14 @@ impl Duel {
         }
     }
 
+    /// Current held charge and the release threshold for the HUD.
+    pub fn charges(&self) -> ([u8; 2], u8) {
+        (
+            self.sides.each_ref().map(|s| s.player.charge.max(0) as u8),
+            super::FULL_CHARGE as u8,
+        )
+    }
+
     pub fn hp(&self) -> [u16; 2] {
         self.sides.each_ref().map(|s| s.hp)
     }

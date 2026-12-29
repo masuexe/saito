@@ -842,6 +842,9 @@ pub struct Settings {
     /// Desktop ScratchPads are read in place. Never store temporary picker paths.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub doja_sp: BTreeMap<String, std::path::PathBuf>,
+    /// Encoded folder and battle settings. Never contains source data.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pon_build: Vec<u8>,
     /// Optional GameCube Rockman EXE Transmission (`.rvz`/`.iso`/`.gcm`/`.zip`/`.gcnbgm`) image for music playback.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub exetm_rom: Option<std::path::PathBuf>,
@@ -1014,6 +1017,7 @@ impl Default for Settings {
             exen1b_rom: None,
             exews_rom: None,
             doja_sp: BTreeMap::new(),
+            pon_build: Vec::new(),
             exetm_rom: None,
             exetm_rom_managed: false,
             saves_folder: None,

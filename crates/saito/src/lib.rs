@@ -30,6 +30,8 @@ mod gp;
 mod gp_net;
 #[cfg(pon)]
 mod pon_net;
+#[cfg(pon)]
+mod doja_controls;
 mod gp_replay;
 mod gp_runtime;
 mod geo;

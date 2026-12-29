@@ -1,10 +1,29 @@
 # EXEPoN 与 EXELoN 接入计划
 
-两作共同立项，按 PoN、LoN 的顺序进入 Canary。以下是开发计划，尚未开放游戏入口。
+两作共同立项，按 PoN、LoN 的顺序进入 Canary。PoN 对战入口仅在原生 Canary 或编译时设置了 `SAITO_ENABLE_PON=1` 的开发版中可见。LoN 当前可试听。
 
 1. 用两作验证资源识别、ScratchPad 目录读取和 MFi 播放。首个验收目标是两作都能从玩家提供的文件中识别音频资源并在本地试听。
 2. 先打通 PoN 构筑、练习和双人对战，再验收回滚、录像与观战。
 3. 接入 LoN，单独验证存档、芯片、障碍物和 Trance。两作各自维护字段映射和战斗回归样例。
+
+## 在 Saito 玩 PoN
+
+1. 打开「设置 → 游戏资源」，选择 EXEPoN 的 `.sp` 文件。返回主菜单，在外传分组选择 EXEPoN。练习和联机都使用本机文件，无需导入原作存档。
+2. 进入「游玩 → 编辑文件夹」。先选槽位，再选要替换的芯片和代码。用翻页按钮浏览，星号表示首抽的常驻芯片。可以调整 HP 和攻击等级。按「保存」写入 Saito 的设置，返回则放弃未保存的构筑更改。
+3. 选择「练习」与使用同一构筑的 CPU 对战。选牌沿用 GBA 键位。方向键移动光标，A 选中，B 撤销，Start 跳到 OK，再按 A 确认。可以组合相同编号或相同代码的芯片，星号代码可通配，一次最多五张。OK 确认，ADD 消耗所选芯片来增加下轮手牌上限，最多十张。未选择芯片也可以按 OK。
+4. 对战采用 Saito 的方向键和按键绑定。A 使用芯片，按住 B 蓄力，松开射击。CUSTOM 满后任一方按 L 或 R，双方回到选牌阶段。更新间隔为 62 毫秒。左右方向使用固定场地坐标。
+5. 联机时一方创建房间，另一方输入房间码后选择「加入」。房主固定为 1P，客机为 2P。观众输入同一个码并选择「观战」。房间不登上公共列表，遵循 Saito 的关闭观战设置和观战延迟。观众可中途加入。
+6. 正常结算后，练习和联机的录像保存在现有录像目录，扩展名为 `.saitoponreplay`。选择 EXEPoN 的「录像」可暂停或前后跳转。未结束的对局不写入录像。单个文件最多记录 120,000 次更新，超限会提示保存失败。
+
+键盘默认用 Z、X 对应 A、B，用 A、S 对应 L、R，Enter 对应 Start。键盘和手柄改键沿用 Saito 的 GBA 设置。若将鼠标左键或右键绑定到战斗动作，需在战斗画面内按下，面板仍可正常点击。Esc 退出对局。LoN 接入战斗时复用这套映射。
+
+### 兼容范围
+
+这是 Saito 的双人对战规则。当前使用普通形态、标准场地、30 张芯片、5 张 Mega 和 1 张 Giga 的基础限额。HP 上限为 1,000，攻击等级 1–5。首版编辑器开放常驻容量到 99 MB。默认文件夹由 Saito 配置。导入失败或新资源不兼容时不会改写已有构筑。重新选择可用资源即可再试。
+
+[目录](../crates/doja-compat/src/pon/folder.rs)可读 179 种芯片、507 个编号与代码组合。[选牌](../crates/doja-compat/src/pon/session.rs)按原始表查找 34 条程序进阶配方。编辑器只列出已有命中或回复判定的 35 种芯片和 9 种进阶效果，包括加农炮系列、部分直线射击、剑和回复。遇到尚未支持的进阶时可撤销重选。特殊场地效果、召唤、时间停止、全芯片行为、剧情和原版存档导入均不在当前支持范围。详见[文件夹与判定记录](https://github.com/masuexe/rockmanexe-reverse/blob/main/docs/mobile/notes/pon-folders.md)。
+
+[回滚](../crates/saito/src/pon_net.rs)使用 Saito 的 RTC、输入传输和 getgud。握手比对战斗规则指纹，双方先提交构筑及随机数的摘要，再交换内容生成洗牌种子。握手不包含本机文件、芯片名称、图像或音乐。预测只延续按住射击的状态。胜负须经双方确认，录像和观战只接收按 1P、2P 排列的已确认输入。回放需要兼容的本机规则。日版、英文版样本可互通。
 
 ## 试听两作的音乐
 
@@ -42,7 +61,7 @@ cargo run --locked -p doja-compat --example doja-images -- "$SAITO_LON_SP"
 
 [动画模块](../crates/doja-compat/src/animation.rs)从第 0 项读取帧表，按游戏分别读取动作数据。PoN 处理等待和区间重复，LoN 按顺序叠加最多四层，最短的一层结束时动作结束。`AnimationBank::pose` 使用从 0 开始的更新次数。空白帧仍占一次更新，非循环动作到期后由调用方选择下一个动作。
 
-`Surface` 可以在 240 × 240 的 RGBA 缓冲区上绘制 6 列 3 行的静态场地和指定动作。当前使用图片原始调色板，场地底色由调用方提供。暂时跳过 LoN 的 1 × 1 占位图，尚未接入形态替换、动态换色、背景与 HUD。像素测试使用自制图，实际战斗画面待实机对照。详见[帧表与坐标记录](https://github.com/masuexe/rockmanexe-reverse/blob/main/docs/mobile/notes/sprite-tables.md)。
+`Surface` 可以在 240 × 240 的 RGBA 缓冲区上绘制 6 列 3 行的静态场地和指定动作。当前使用图片原始调色板，场地底色由调用方提供。暂时跳过 LoN 的 1 × 1 占位图。PoN 由 Saito 绘制 HUD，尚未接入形态替换和动态换色。像素测试使用自制图，实际战斗画面待实机对照。详见[帧表与坐标记录](https://github.com/masuexe/rockmanexe-reverse/blob/main/docs/mobile/notes/sprite-tables.md)。
 
 ## PoN 单人动作检查
 
@@ -64,7 +83,7 @@ cargo run --locked -p doja-compat --example pon-trace -- "$SAITO_PON_SP" 'RB . .
 
 [双人模拟](../crates/doja-compat/src/pon/battle.rs)接收每次更新的两份输入，记录开火、命中、HP 和胜负。普通炮和蓄力炮在开火后一次更新命中，伤害分别为攻击等级的 1 倍和 10 倍，均无硬直。加农炮系列从使用当次算第 0 次，第 4 次开火，第 7 次命中，基础伤害为 40、80、120。伤害和时序从本机资源读取。详见[原版对照](https://github.com/masuexe/rockmanexe-reverse/blob/main/docs/mobile/notes/pon-shot-contacts.md)。
 
-Saito 的双人规则先移动双方，再按发射时的行和命中时的目标格判定。直线射击能越过洞，遇到阻挡物会停止。双方在同一次结算中 HP 都归零时保留双方伤害，按 [EXE5 双机实测](https://github.com/masuexe/rockmanexe-reverse/blob/main/docs/exe5/rom-map.md#L1140)和 [EXE6 存活检查顺序](https://github.com/masuexe/rockmanexe-reverse/blob/main/docs/exe6/engine/battle-flow.md#L548-L557)先判槽位 0 淘汰，槽位 1 获胜。槽位按对战顺序固定，与本机视角无关。默认不启用英文版的普通炮百倍伤害选项。当前接口接收预选的加农炮系列队列，尚未开放练习和联机入口。
+Saito 的双人规则先移动双方，再按发射时的行和命中时的目标格判定。直线射击能越过洞，遇到阻挡物会停止。双方在同一次结算中 HP 都归零时保留双方伤害，按 [EXE5 双机实测](https://github.com/masuexe/rockmanexe-reverse/blob/main/docs/exe5/rom-map.md#L1140)和 [EXE6 存活检查顺序](https://github.com/masuexe/rockmanexe-reverse/blob/main/docs/exe6/engine/battle-flow.md#L548-L557)先判槽位 0 淘汰，槽位 1 获胜。槽位按对战顺序固定，与本机视角无关。默认不启用英文版的普通炮百倍伤害选项。
 
 ## 音乐与机型差异
 
@@ -90,6 +109,16 @@ cargo test --locked -p saito-audio --lib mfi::tests::scratchpads -- --ignored
 cargo test --locked -p saito --lib doja_music_library -- --ignored
 # Linux 图形会话中，使用临时数据目录验证导入、分页、试听和收藏
 SAITO_DATA="$(mktemp -d)" cargo test --locked -p saito --lib doja_settings_preview -- --ignored
+```
+
+原生开发版可额外设置 `SAITO_PON_ALT_SP` 指向另一语言的样本。下面的回环测试使用进程内信令服务、两个本地 RTC 端点和中途加入的观众，核对双倒结算及录像。窗口测试需在 Linux 图形会话中单独执行。
+
+```sh
+export SAITO_ENABLE_PON=1
+cargo test --locked -p saito --lib pon_net -- --include-ignored
+cargo test --locked -p saito --lib pon_recording -- --ignored
+cargo test --locked -p saito --lib pon_invite_watch -- --ignored
+SAITO_DATA="$(mktemp -d)" cargo test --locked -p saito --lib pon_window_workflow -- --ignored
 ```
 
 ## 后续对照

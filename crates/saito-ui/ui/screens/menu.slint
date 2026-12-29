@@ -5,6 +5,7 @@
 
 import { Theme, I18n } from "../theme.slint";
 import { Shell, Page, PadButton, Picture } from "../shell.slint";
+import { PonStage } from "pon.slint";
 import { MenuItem } from "../widgets.slint";
 import { Arrive, Tween } from "../motion.slint";
 
@@ -183,7 +184,13 @@ export component MenuScreen inherits Page {
         width: root.reel-width;
         height: root.reel-height;
     }
-    if !Shell.gp-section || MenuView.playing: Arrive {
+    if Shell.pon-section: PonStage {
+        x: root.body-width - root.reel-width;
+        y: root.reel-top;
+        width: root.reel-width;
+        height: root.reel-height;
+    }
+    if (!Shell.pon-section && !Shell.gp-section) || MenuView.playing: Arrive {
         order: 2;
         from-x: 24px;
         Rectangle {

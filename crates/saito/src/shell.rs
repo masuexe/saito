@@ -439,6 +439,14 @@ impl Shell {
         }
     }
 
+    pub fn pon_section(&self) -> bool {
+        cfg!(pon) && self.game() == Some("exepon")
+    }
+
+    fn standalone(&self) -> bool {
+        self.gp_section() || self.pon_section()
+    }
+
     pub fn gp_section(&self) -> bool {
         cfg!(gp_editor) && self.game() == Some(EXEGP.game)
     }
@@ -492,6 +500,7 @@ impl Shell {
         names.entry(saito_extract::EXEN1B_GAME.to_string()).or_insert_with(|| "EXEN1B".to_string());
         names.entry(saito_extract::EXETM_GAME.to_string()).or_insert_with(|| "EXETM".to_string());
         names.entry(saito_extract::EXEWS_GAME.to_string()).or_insert_with(|| "EXEWS".to_string());
+        names.insert("exepon".into(), "EXEPoN".into());
         GAME_NAMES.with(|n| *n.borrow_mut() = names);
         crate::music::name_themes(ids.iter().copied(), lang);
         crate::backgrounds::name_backgrounds(ids.iter().copied(), lang);
@@ -533,12 +542,12 @@ impl Shell {
 
     /// Whether `id` is immediately usable without triggering disk extraction or runtime initialization.
     fn is_section_ready(&self, id: &str) -> bool {
-        (cfg!(gp_editor) && id == EXEGP.game) || self.games.ready(id).is_some()
+        (cfg!(gp_editor) && id == EXEGP.game) || (cfg!(pon) && id == "exepon") || self.games.ready(id).is_some()
     }
 
     /// Whether `id` is actively downloading, extracting, or queued for background runtime prewarm.
     fn is_section_warming(&self, id: &str) -> bool {
-        if cfg!(gp_editor) && id == EXEGP.game {
+        if (cfg!(gp_editor) && id == EXEGP.game) || (cfg!(pon) && id == "exepon") {
             return false;
         }
         if self.games.is_loading_runtime(id) {
@@ -594,7 +603,7 @@ impl Shell {
             return;
         }
         let Some(id) = self.game.clone() else { return };
-        if !self.gp_section() {
+        if !self.standalone() {
             self.games.prefer(&id);
             self.load(&id);
             self.preload_menu_bgm_game();
@@ -605,7 +614,8 @@ impl Shell {
         let ui = self.ui();
         let view = ui.global::<saito_ui::Shell>();
         view.set_gp_section(self.gp_section());
-        if !self.gp_section() && start_load {
+        view.set_pon_section(self.pon_section());
+        if !self.standalone() && start_load {
             self.games.prefer(id);
             self.load(id);
             self.preload_menu_bgm_game();
@@ -2232,7 +2242,7 @@ impl App {
                 self.shell.show_section(&id, 0, true);
                 // The menu can be constructed before the Slint navigation callbacks are wired.
                 // Start under the loading screen even for a section with no runtime to load.
-                if self.shell.gp_section() {
+                if self.shell.standalone() {
                     shell.set_loading(true);
                 }
             }
@@ -3489,7 +3499,7 @@ impl App {
             || (ticks.is_some() && !self.shell.battle.as_ref().is_some_and(|b| silent(b.music)));
         let in_music_library = self.shell.screen == ScreenId::Settings
             && self.shell.ui().global::<saito_ui::SettingsView>().get_music_library();
-        let has_menu_audio = if self.shell.gp_section() {
+        let has_menu_audio = if self.shell.standalone() {
             self.shell.sound.custom_menu_music_key().is_some()
         } else {
             self.shell.ready().is_some()
@@ -3831,13 +3841,13 @@ impl App {
             }
             return;
         };
-        // EXEGP is a menu section without a playable pack or battle runtime.
-        if self.shell.gp_section() {
+        // Standalone games load their own resources when opened.
+        if self.shell.standalone() {
             if !update_held {
                 shell.set_downloading(false);
                 shell.set_loading(false);
                 shell.set_loading_progress(1.0);
-                if self.shell.announced.as_deref() != Some(EXEGP.game) {
+                if self.shell.announced.as_deref() != Some(id.as_str()) {
                     self.shell.announced = Some(id);
                     shell.set_startup_tip_index(-1);
                     self.shell.sync_menu_bgm();

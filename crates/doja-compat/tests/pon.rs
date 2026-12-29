@@ -292,3 +292,44 @@ fn sword_reach_program_and_recovery() {
         assert_eq!(duel.hp()[1], (550 - damage).min(500));
     }
 }
+
+#[test]
+#[ignore = "requires SAITO_PON_SP, optionally SAITO_PON_ALT_SP of the other language"]
+fn portable_build_and_rules() {
+    use doja_compat::pon::session::{Build, Rules};
+    let load = |file| {
+        let bytes = std::fs::read(file).unwrap();
+        let sp = ScratchPad::open(&bytes).unwrap();
+        Rules::read(&sp, &AnimationBank::read(&sp).unwrap()).unwrap()
+    };
+    let rules = load(std::env::var_os("SAITO_PON_SP").unwrap());
+    let supported: Vec<_> = (2..=208).filter(|&id| rules.supports(id)).collect();
+    assert_eq!(supported.iter().filter(|&&id| id <= 180).count(), 35);
+    assert_eq!(supported.iter().filter(|&&id| id > 180).count(), 9);
+    let local = Build {
+        folder: rules.catalog().starter().unwrap(),
+        hp: 500,
+        attack_level: 3,
+    };
+    let bytes = local.encode();
+    assert_eq!(Build::decode(&rules, &bytes), Some(local.clone()));
+    assert!(Build::decode(&rules, &bytes[..63]).is_none());
+    for (i, v) in [(1, 0xff), (2, 6), (3, 30), (4, 0), (5, 0)] {
+        let mut bad = bytes;
+        bad[i] = v;
+        assert_eq!(Build::decode(&rules, &bad), None);
+    }
+    if let Some(path) = std::env::var_os("SAITO_PON_ALT_SP") {
+        let other = load(path);
+        assert_ne!(
+            rules.catalog().entries()[0].name,
+            other.catalog().entries()[0].name
+        );
+        assert_eq!(rules.fingerprint(), other.fingerprint());
+        let builds = [local, Build::decode(&other, &bytes).unwrap()];
+        assert_eq!(
+            rules.start(builds.clone(), [1, 2]),
+            other.start(builds, [1, 2])
+        );
+    }
+}

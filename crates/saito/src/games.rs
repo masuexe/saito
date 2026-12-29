@@ -679,6 +679,9 @@ pub struct Games {
     /// Content of a game other than the one it plays (a replay's, made on another revision), loaded to play: each
     /// by its content directory, the last few asked for ([`Games::want_other`]).
     others: Vec<Entry>,
+    /// Local ScratchPad shared by the menu preview and PoN battles.
+    #[cfg(pon)]
+    pub(crate) pon: Option<Arc<[u8]>>,
     /// Optional audio-only sound banks extracted for non-playable titles
     /// (GBA `exe1`/`exe2`/`exe45`/`exegp`, WSC `exen1b`/`exews`, or GameCube `exetm`), used by the Music Library (`S-135`).
     extra_sound: HashMap<String, saito_audio::AudioBank>,
@@ -1426,11 +1429,19 @@ impl Games {
         }
         let bytes = saito_files::read(path).map_err(|e| e.to_string())?;
         let bank = saito_audio::mfi::SoundBank::read(game, &bytes)?;
+        #[cfg(pon)]
+        if game == doja_compat::Game::Pon {
+            self.pon = Some(bytes.into());
+        }
         self.set_extra_sound(vec![(game.id().into(), saito_audio::AudioBank::Mfi(Arc::new(bank)))]);
         Ok(())
     }
 
     pub(crate) fn clear_doja(&mut self, game: saito_audio::mfi::Game) {
+        #[cfg(pon)]
+        if game == doja_compat::Game::Pon {
+            self.pon = None;
+        }
         self.extra_sound.remove(game.id());
         self.music_revision += 1;
     }
@@ -1752,11 +1763,14 @@ impl Games {
             .map(str::to_string)
     }
 
-    /// Only the main menu includes the GP editor. Other screens require a playable game.
+    /// Standalone battle modes have their own screen outside the pack runtime.
     pub fn sections(&self, main_menu: bool) -> Vec<String> {
         let mut sections = self.playable();
         if cfg!(gp_editor) && main_menu {
             sections.push(EXEGP.game.to_owned());
+        }
+        if cfg!(pon) && main_menu && self.extra_sound("exepon").is_some() {
+            sections.push("exepon".into());
         }
         sections
     }
@@ -1782,6 +1796,11 @@ impl Games {
 
     pub fn first_section(&self, remembered: Option<&str>) -> Option<String> {
         let playable = self.first_choice(remembered);
+        if cfg!(pon) && self.extra_sound("exepon").is_some()
+            && (remembered == Some("exepon") || (playable.is_none() && !self.reading_catalog() && (!cfg!(gp_editor) || self.extra_gba_file(EXEGP).is_none())))
+        {
+            return Some("exepon".into());
+        }
         // An empty list is provisional while the initial catalog is in flight.
         if cfg!(gp_editor)
             && (remembered == Some(EXEGP.game) || (playable.is_none() && !self.reading_catalog() && self.extra_gba_file(EXEGP).is_some()))
@@ -1843,6 +1862,8 @@ impl Games {
             catalog_asked: false,
             catalog_failed: false,
             others: Vec::new(),
+            #[cfg(pon)]
+            pon: None,
             extra_sound: HashMap::new(),
             extra_sound_source: None,
             extra_sound_pending: 0,

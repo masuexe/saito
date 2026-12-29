@@ -1,0 +1,56 @@
+msgid "Buster"
+msgstr "バスター"
+
+msgid "Check the EXEPoN .sp file in Game resources."
+msgstr "ゲーム素材で EXEPoN の .sp ファイルを確認してください。"
+
+msgid "Could not save replay"
+msgstr "リプレイの保存に失敗しました"
+
+msgid "Create room"
+msgstr "ルーム作成"
+
+msgid "Edit Folder"
+msgstr "フォルダ編集"
+
+msgid "Folder limit reached"
+msgstr "フォルダの制限を超えています"
+
+msgid "Incompatible PoN battle data"
+msgstr "PoN の対戦データに互換性がありません"
+
+msgid "Invalid or incompatible recording"
+msgstr "無効または互換性のないリプレイです"
+
+msgid "No recordings yet"
+msgstr "リプレイがありません"
+
+msgid "Regular chip"
+msgstr "レギュラーチップ"
+
+msgid "Replace chip"
+msgstr "チップ入れ替え"
+
+msgid "Replay saved"
+msgstr "リプレイを保存しました"
+
+msgid "Room disconnected"
+msgstr "ルームとの接続が切れました"
+
+msgid "Saved folder unavailable. Using a starter folder."
+msgstr "保存済みフォルダが使えないため初期フォルダを使用します。"
+
+msgid "Select chips"
+msgstr "チップ選択"
+
+msgid "This advance is unavailable"
+msgstr "このプログラムアドバンスは未対応です"
+
+msgid "Use chip"
+msgstr "チップ使用"
+
+msgid "Waiting for the other player"
+msgstr "相手の決定を待っています"
+
+msgid "Winner"
+msgstr "勝者"

@@ -1,0 +1,56 @@
+msgid "Buster"
+msgstr "버스터"
+
+msgid "Check the EXEPoN .sp file in Game resources."
+msgstr "게임 리소스에서 EXEPoN .sp 파일을 확인하세요."
+
+msgid "Could not save replay"
+msgstr "리플레이를 저장하지 못했습니다"
+
+msgid "Create room"
+msgstr "방 만들기"
+
+msgid "Edit Folder"
+msgstr "폴더 편집"
+
+msgid "Folder limit reached"
+msgstr "폴더 제한을 초과했습니다"
+
+msgid "Incompatible PoN battle data"
+msgstr "PoN 대전 데이터가 호환되지 않습니다"
+
+msgid "Invalid or incompatible recording"
+msgstr "유효하지 않거나 호환되지 않는 리플레이입니다"
+
+msgid "No recordings yet"
+msgstr "아직 리플레이가 없습니다"
+
+msgid "Regular chip"
+msgstr "레귤러 칩"
+
+msgid "Replace chip"
+msgstr "칩 교체"
+
+msgid "Replay saved"
+msgstr "리플레이를 저장했습니다"
+
+msgid "Room disconnected"
+msgstr "방 연결이 끊어졌습니다"
+
+msgid "Saved folder unavailable. Using a starter folder."
+msgstr "저장된 폴더를 사용할 수 없어 기본 폴더를 사용합니다."
+
+msgid "Select chips"
+msgstr "칩 선택"
+
+msgid "This advance is unavailable"
+msgstr "이 프로그램 어드밴스는 지원되지 않습니다"
+
+msgid "Use chip"
+msgstr "칩 사용"
+
+msgid "Waiting for the other player"
+msgstr "상대의 결정을 기다리는 중"
+
+msgid "Winner"
+msgstr "승자"

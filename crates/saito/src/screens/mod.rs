@@ -13,6 +13,7 @@ use web_time::Instant;
 
 pub mod builds;
 pub mod gp;
+pub mod pon;
 pub mod menu;
 pub mod play;
 pub mod replays;
@@ -29,10 +30,11 @@ pub enum ScreenId {
     Replays,
     Settings,
     Gp,
+    Pon,
 }
 
 impl ScreenId {
-    pub const ALL: [ScreenId; 7] = [
+    pub const ALL: [ScreenId; 8] = [
         ScreenId::Menu,
         ScreenId::Play,
         ScreenId::Practice,
@@ -40,6 +42,7 @@ impl ScreenId {
         ScreenId::Replays,
         ScreenId::Settings,
         ScreenId::Gp,
+        ScreenId::Pon,
     ];
 
     /// The UI's name for it.
@@ -52,6 +55,7 @@ impl ScreenId {
             ScreenId::Replays => saito_ui::Screen::Replays,
             ScreenId::Settings => saito_ui::Screen::Settings,
             ScreenId::Gp => saito_ui::Screen::Gp,
+            ScreenId::Pon => saito_ui::Screen::Pon,
         }
     }
 
@@ -65,6 +69,7 @@ impl ScreenId {
             ScreenId::Replays => "replays",
             ScreenId::Settings => "settings",
             ScreenId::Gp => "gp",
+            ScreenId::Pon => "pon",
         }
     }
 }
@@ -95,6 +100,7 @@ pub fn all() -> Vec<Box<dyn Screen>> {
         Box::new(replays::Replays::default()),
         Box::new(settings::Settings::default()),
         Box::new(gp::Gp::default()),
+        Box::new(pon::Pon::default()),
     ]
 }
 

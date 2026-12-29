@@ -19,6 +19,7 @@ export enum Screen {
     replays,
     settings,
     gp,
+    pon,
 }
 
 // What a battle on screen is, which says whose menu Start opens.
@@ -276,6 +277,7 @@ export global Shell {
     in property <bool> canary;
     in property <bool> gp-editor;
     in property <bool> gp-section;
+    in property <bool> pon-section;
     in property <bool> gp-opening;
     out property <string> gp-label: @tr("GP Deck Editor");
     // Non-blocking in-app update banner shown outside battles when a background check finds a newer build.

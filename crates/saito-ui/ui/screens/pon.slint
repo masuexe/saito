@@ -1,0 +1,281 @@
+// The local ScratchPad supplies only the field and actors. All surrounding
+// controls and the HUD use Saito's theme, focus and input bindings.
+import { Theme } from "../theme.slint";
+import { Page, Shell } from "../shell.slint";
+import { Button, ButtonKind, Field } from "../widgets.slint";
+
+export enum PonPage { hub, folder, catalog, replays, room, custom, battle, result, playback }
+
+export global PonView {
+    in property <PonPage> page;
+    in property <image> scene;
+    in property <string> subtitle;
+    in property <string> note;
+    in property <string> stamp;
+    in property <string> code;
+    in property <string> key-a;
+    in property <string> key-b;
+    in property <string> key-custom;
+    in property <bool> can-add;
+    in property <bool> can-confirm;
+    in property <bool> can-undo;
+    in-out property <bool> firing;
+    in-out property <bool> over-stage;
+    in property <string> left;
+    in property <string> right;
+    in property <string> chip;
+    in property <float> gauge;
+    in property <[string]> rows;
+    in property <[bool]> enabled;
+    in property <int> selected: -1;
+    in property <string> pager;
+    in property <bool> watching;
+    in property <bool> rematch;
+    in property <bool> requested;
+    in property <bool> offered;
+    in-out property <bool> tapped;
+    in property <float> charge;
+    in property <bool> paused;
+    in property <bool> loaded;
+    out property <string> invalid: @tr("Check the EXEPoN .sp file in Game resources.");
+    out property <string> illegal: @tr("Folder limit reached");
+    out property <string> bad-replay: @tr("Invalid or incompatible recording");
+    out property <string> empty: @tr("No recordings yet");
+    out property <string> saved: @tr("Replay saved");
+    out property <string> write-error: @tr("Could not save replay");
+    out property <string> ready: @tr("Waiting for the other player");
+    out property <string> waiting: @tr("Connecting…");
+    out property <string> disconnected: @tr("Room disconnected");
+    out property <string> bad-rules: @tr("Incompatible PoN battle data");
+    out property <string> unsupported: @tr("This advance is unavailable");
+    out property <string> win: @tr("Winner");
+    out property <string> training: @tr("Practice");
+    out property <string> folder-title: @tr("Edit Folder");
+    out property <string> deck-title: @tr("Replace chip");
+    out property <string> custom-title: @tr("Select chips");
+    out property <string> replay-title: @tr("Replays");
+    out property <string> watch-title: @tr("Spectate");
+    out property <string> reset: @tr("Saved folder unavailable. Using a starter folder.");
+}
+
+component Readout inherits Text {
+    font-family: Theme.display;
+    font-weight: Theme.display-bold;
+    font-size: Theme.handheld ? 15px : 19px;
+    color: Theme.text;
+    vertical-alignment: center;
+    overflow: elide;
+}
+
+export component PonStage inherits Rectangle {
+    clip: true;
+    background: @linear-gradient(155deg, #132e49 0%, #195169 56%, #081930 100%);
+    border-width: 1px;
+    border-color: Theme.line;
+    border-radius: 8px;
+    for i in 13: Rectangle {
+        y: (i + 1) * root.height / 14;
+        height: 1px;
+        background: #ffffff0d;
+    }
+    Image {
+        source: PonView.scene;
+        width: min(root.width, root.height * 1.36);
+        height: self.width;
+        x: (root.width - self.width) / 2;
+        y: (root.height - self.height) / 2;
+        image-rendering: pixelated;
+    }
+    if PonView.left != "": Rectangle {
+        x: 0; y: 0; width: root.width;
+        height: min(48px, root.height * 0.19);
+        background: #051125cf;
+        for label[i] in [PonView.left, PonView.right]: Readout {
+            x: i == 0 ? 12px : parent.width * 0.55;
+            width: parent.width * 0.45 - 12px;
+            height: parent.height;
+            color: i == 0 ? #90f4ff : #ffbe93;
+            horizontal-alignment: i == 0 ? left : right;
+            text: label;
+        }
+        Rectangle {
+            x: 0; y: parent.height - 4px;
+            width: parent.width * PonView.gauge;
+            height: 4px;
+            background: PonView.gauge >= 1 ? #ffcd41 : #61eaff;
+        }
+    }
+    if PonView.chip != "": Readout {
+        x: 12px;
+        y: root.height - self.height;
+        width: root.width - 24px;
+        height: min(40px, root.height * 0.16);
+        text: PonView.chip;
+        color: white;
+    }
+}
+
+export component PonScreen inherits Page {
+    private property <PonPage> mode: PonView.page;
+    private property <bool> stack: self.body-width < 610px && self.body-height > self.body-width;
+    private property <bool> list: self.mode == PonPage.folder || self.mode == PonPage.catalog || self.mode == PonPage.replays;
+    private property <bool> custom: self.mode == PonPage.custom;
+    private property <length> pane: self.stack ? self.body-width : min(self.body-width * 0.43, 460px);
+    private property <length> board: self.stack ? min(self.body-height * 0.39, self.body-width * 0.72) : min(self.body-height - 48px, (self.body-width - self.pane - 20px) * 0.85);
+    title: PonView.subtitle;
+    game: root.width >= 600px;
+    status: PonView.stamp;
+    back: @tr("Back");
+    stage := PonStage {
+        x: 0px;
+        y: root.stack ? 0px : (root.body-height - self.height) / 2;
+        width: root.stack ? root.body-width : root.body-width - root.pane - 20px;
+        height: root.board;
+    }
+    TouchArea {
+        x: stage.x; y: stage.y; width: stage.width; height: stage.height;
+        changed has-hover => { PonView.over-stage = self.has-hover; }
+    }
+    Rectangle {
+        x: root.body-width - root.pane;
+        y: root.stack ? root.board + 8px : (root.body-height - self.height) / 2;
+        width: root.pane;
+        height: root.stack ? root.body-height - root.board - 8px : min(root.body-height, 500px);
+        property <length> unit: min(50px, (self.height - alert.height) / 8);
+        alert := Readout {
+            x: 0; y: 0;
+            width: parent.width;
+            height: min(parent.height * 0.16, 54px);
+            color: Theme.secondary-text;
+            text: PonView.note;
+            wrap: word-wrap;
+        }
+        controls := Rectangle {
+            x: 0;
+            y: alert.height;
+            height: parent.height - self.y;
+            width: parent.width;
+            property <length> step-h: parent.unit;
+            property <length> half: (self.width - 5px) / 2;
+            property <length> third: (self.width - 10px) / 3;
+            property <length> h: self.step-h - 4px;
+            if root.mode == PonPage.hub && PonView.loaded: Rectangle {
+                for name[i] in [PonView.training, PonView.folder-title, @tr("Create room")]: Button {
+                    x: 0; y: i * controls.step-h;
+                    width: parent.width; height: controls.h;
+                    nav: ["pon.start", "pon.folder", "pon.host"][i];
+                    text: name;
+                    kind: i == 0 ? ButtonKind.main : ButtonKind.normal;
+                }
+                Field {
+                    x: 0; y: 3.4 * controls.step-h;
+                    width: parent.width; height: controls.h;
+                    nav: "pon.code"; text: PonView.code; placeholder: @tr("Room code"); code: true;
+                }
+                for name[i] in [@tr("Join"), PonView.watch-title]: Button {
+                    x: i * (controls.half + 5px); y: 4.4 * controls.step-h;
+                    width: controls.half; height: controls.h;
+                    nav: i == 0 ? "pon.join" : "pon.watch"; text: name; enabled: PonView.code != "";
+                }
+                Button {
+                    x: 0; y: 5.8 * controls.step-h;
+                    width: parent.width; height: controls.h;
+                    nav: "pon.replays"; text: PonView.replay-title;
+                }
+            }
+            if root.list || root.custom: Rectangle {
+                for label[i] in PonView.rows: Button {
+                    width: root.custom ? controls.half : parent.width;
+                    x: root.custom ? mod(i, 2) * (self.width + 5px) : 0px;
+                    y: (root.custom ? floor(i / 2) : i) * controls.step-h;
+                    height: controls.h;
+                    nav: "pon.row"; nav-index: i; text: label; tight: true;
+                    kind: PonView.selected == i ? ButtonKind.main : ButtonKind.normal;
+                    enabled: PonView.enabled[i];
+                }
+                if root.list && PonView.pager != "": Rectangle {
+                    x: 0; y: controls.step-h * 5;
+                    width: parent.width; height: controls.h;
+                    Button { x: 0; width: controls.third; height: parent.height; nav: "pon.prev"; text: "‹"; }
+                    Readout { text: PonView.pager; horizontal-alignment: center; }
+                    Button { x: parent.width - self.width; width: controls.third; height: parent.height; nav: "pon.next"; text: "›"; }
+                }
+                if root.mode == PonPage.folder: Rectangle {
+                    for name[i] in [PonView.left, PonView.right, @tr("Regular chip"), @tr("Save")]: Button {
+                        x: mod(i, 2) * (controls.half + 5px);
+                        y: (6 + floor(i / 2)) * controls.step-h;
+                        width: controls.half; height: controls.h;
+                        nav: ["pon.hp", "pon.attack", "pon.reg", "pon.save"][i];
+                        text: name; tight: true;
+                        kind: i == 3 ? ButtonKind.main : ButtonKind.normal;
+                    }
+                }
+                if root.custom: Rectangle {
+                    for name[i] in [PonView.key-b + "   " + @tr("Undo"), "ADD", PonView.key-a + "   OK"]: Button {
+                        x: i == 1 ? controls.half + 5px : 0px;
+                        y: (i == 2 ? 6.5 : 5.5) * controls.step-h;
+                        width: i == 2 ? parent.width : controls.half; height: controls.h;
+                        nav: ["pon.undo", "pon.add", "pon.confirm"][i];
+                        text: name; kind: i == 2 ? ButtonKind.main : ButtonKind.normal;
+                        enabled: [PonView.can-undo, PonView.can-add, PonView.can-confirm][i];
+                    }
+                }
+            }
+            if root.mode == PonPage.battle: Rectangle {
+                for name[i] in ["↑", "←", "↓", "→"]: Button {
+                    x: (i == 0 ? 1 : i - 1) * (controls.third + 5px);
+                    y: (i == 0 ? 0.6 : 1.6) * controls.step-h;
+                    width: controls.third; height: controls.h;
+                    nav: ["pon.up", "pon.left", "pon.down", "pon.right"][i]; text: name;
+                }
+                Button {
+                    x: 0; y: 3 * controls.step-h; width: parent.width; height: controls.h;
+                    nav: "pon.chip"; text: PonView.key-a + "   " + @tr("Use chip"); kind: main;
+                    enabled: PonView.chip != "";
+                }
+                Button {
+                    x: 0; y: 4 * controls.step-h; width: parent.width; height: controls.h;
+                    nav: "pon.fire"; text: PonView.key-b + "   " + @tr("Buster");
+                }
+                Rectangle {
+                    x: 0; y: 4 * controls.step-h + controls.h - 4px;
+                    width: (parent.width - 10px) * PonView.charge; height: 4px;
+                    background: PonView.charge >= 1 ? #ffcd41 : #61eaff;
+                }
+                TouchArea {
+                    x: 0; y: 4 * controls.step-h; width: parent.width; height: controls.h;
+                    changed pressed => {
+                        PonView.firing = self.pressed;
+                        if self.pressed { PonView.tapped = true; }
+                    }
+                }
+                Button {
+                    x: 0; y: 5 * controls.step-h; width: parent.width; height: controls.h;
+                    nav: "pon.custom"; text: PonView.key-custom + "    CUSTOM"; enabled: PonView.gauge >= 1;
+                }
+            }
+            if root.mode == PonPage.playback && !PonView.watching: Rectangle {
+                Button {
+                    x: 0; y: controls.step-h; width: parent.width; height: controls.h;
+                    nav: "pon.pause"; text: PonView.paused ? @tr("Play") : @tr("Pause"); kind: main;
+                }
+                for label[i] in ["− 5 s", "+ 5 s"]: Button {
+                    x: i * (controls.half + 5px); y: 2 * controls.step-h;
+                    width: controls.half; height: controls.h;
+                    nav: i == 0 ? "pon.rewind" : "pon.skip"; text: label;
+                }
+            }
+            if root.mode == PonPage.result && PonView.rematch: Button {
+                x: 0; y: controls.step-h * 2; height: controls.h;
+                nav: "pon.rematch"; text: PonView.requested ? PonView.ready : @tr("Rematch");
+                enabled: !PonView.requested;
+                kind: PonView.offered ? ButtonKind.main : ButtonKind.normal;
+                width: parent.width;
+            }
+            if root.mode == PonPage.room || root.mode == PonPage.result || root.mode == PonPage.playback: Button {
+                x: 0; y: controls.step-h * 4; height: controls.h;
+                nav: "pon.back"; text: @tr("Back"); width: parent.width;
+            }
+        }
+    }
+}

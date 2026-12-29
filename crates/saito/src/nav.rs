@@ -591,6 +591,12 @@ impl Nav {
         self.focus.as_ref()
     }
 
+    /// Also honor a jump requested before the new controls have been laid out.
+    #[cfg(pon)]
+    pub fn requested_focus(&self) -> Option<&Key> {
+        self.wanted.as_ref().or(self.focus.as_ref())
+    }
+
     /// The prefix the keys are held to: the scope open over the screen, else none.
     fn scope(&self) -> &str {
         self.scopes.last().map_or("", |s| s.prefix.as_str())

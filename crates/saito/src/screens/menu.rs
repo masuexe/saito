@@ -102,6 +102,12 @@ impl Screen for Menu {
             self.hold = (sweep > 0).then(|| Instant::now() + std::time::Duration::from_millis(sweep as u64) + HOLD_PAST_SWEEP);
         }
         self.shown_game = shell.game().map(str::to_string);
+        #[cfg(pon)]
+        if shell.pon_section() {
+            shell.ui().global::<MenuView>().set_playing(false);
+            super::pon::preview(shell);
+            return;
+        }
         #[cfg(gp_editor)]
         if shell.gp_section() {
             if let Some(gp_reel) = &mut self.gp_reel {
@@ -143,6 +149,10 @@ impl Screen for Menu {
         match id {
             #[cfg(gp_editor)]
             "play" if shell.gp_section() => shell.gp_activate(),
+            "play" | "replays" if shell.pon_section() => {
+                shell.tell(ScreenId::Pon, id, 0);
+                shell.go(ScreenId::Pon);
+            }
             "play" => shell.go(ScreenId::Play),
             #[cfg(gp_editor)]
             "replays" if shell.gp_section() => shell.gp_activate_screen(ScreenId::Replays),

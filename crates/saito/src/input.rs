@@ -416,7 +416,7 @@ impl Bindings {
         self.keys.iter().position(|k| *k == KeyBind::Mouse(button)).map(|i| BUTTONS[i].0)
     }
 
-    fn of_pad(&self, button: Button) -> u16 {
+    pub(crate) fn of_pad(&self, button: Button) -> u16 {
         self.pad.iter().position(|b| *b == button).map_or(0, |i| BUTTONS[i].0)
     }
 

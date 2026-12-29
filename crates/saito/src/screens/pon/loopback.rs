@@ -1,0 +1,166 @@
+//! Two real RTC links, a late spectator and a file replay in one process.
+use super::{
+    replay::{Playback, Tape},
+    resources::Resources,
+};
+use crate::pon_net::{
+    Room, TICK,
+    spectate::{Broadcast, Watch},
+};
+use doja_compat::pon::{
+    Command, Outcome,
+    session::{Control, Phase, Session},
+};
+use saito_rtc::{Config, Link};
+use saito_signaling::{spectate::Visibility, testing::Server};
+use web_time::{Duration, Instant};
+
+#[test]
+#[ignore = "requires SAITO_PON_SP and local loopback networking"]
+fn pon_invite_watch_and_record() {
+    let load = |var| {
+        let bytes = std::fs::read(
+            std::env::var_os(var)
+                .or_else(|| std::env::var_os("SAITO_PON_SP"))
+                .unwrap(),
+        )
+        .unwrap();
+        Resources::read(&bytes, &[]).unwrap().0
+    };
+    let mut a = load("SAITO_PON_SP");
+    let mut b = load("SAITO_PON_ALT_SP");
+    a.build.hp = 6;
+    b.build.hp = 6;
+    let server = Server::start();
+    let url = server.url();
+    let config = Config {
+        loopback: true,
+        ..Default::default()
+    };
+    let mut host = Room::new(
+        Link::create_room(&url, config.clone()),
+        a.rules.clone(),
+        a.build,
+        false,
+    )
+    .unwrap();
+    let start = Instant::now();
+    let code = loop {
+        host.poll(Instant::now()).unwrap();
+        if let Some(code) = host.code() {
+            break code.to_string();
+        }
+        assert!(start.elapsed() < Duration::from_secs(10));
+        std::thread::sleep(Duration::from_millis(5));
+    };
+    host.broadcast = Some(Broadcast::new(&url, &code, "1P", Visibility::CodeOnly, 0));
+    let guest = Room::new(
+        Link::join_room(&url, &code, config).unwrap(),
+        b.rules.clone(),
+        b.build,
+        true,
+    )
+    .unwrap();
+    let mut peers = [host, guest];
+    let mut frames = [0usize; 2];
+    let mut due = Instant::now();
+    let mut seen: [Vec<[Control; 2]>; 2] = Default::default();
+    let mut watch: Option<Watch> = None;
+    let mut game: Option<Session> = None;
+    loop {
+        let now = Instant::now();
+        assert!(
+            now - start < Duration::from_secs(20),
+            "peers {frames:?}, spectator {:?}",
+            game.as_ref().map(Session::phase)
+        );
+        for i in 0..2 {
+            let room = &mut peers[i];
+            room.poll(now).unwrap();
+            if now >= due && room.game().is_some() && !room.done() {
+                // One input pair every 62 ms. Both busters must delete on
+                // the same tick regardless of peer startup skew.
+                let key = match frames[i] {
+                    0 => Control::Confirm,
+                    3 | 18 => Control::Play(Command {
+                        buster_held: true,
+                        ..Default::default()
+                    }),
+                    _ => Control::Wait,
+                };
+                if room.tick(key, now).unwrap() {
+                    frames[i] += 1;
+                }
+            }
+            seen[i].extend(room.drain_confirmed());
+        }
+        if seen[0].len() >= 8 && watch.is_none() {
+            watch = Some(Watch::connect(&url, &code).unwrap());
+        }
+        if let Some(w) = &mut watch {
+            if let Some(setup) = w.poll(&b.rules, now).unwrap() {
+                game = Some(b.rules.start(setup.builds, setup.seeds).unwrap());
+            }
+            if now >= due
+                && let Some(g) = &mut game
+            {
+                w.tick(g);
+            }
+            if w.finished() && peers.iter().all(Room::done) {
+                break;
+            }
+        }
+        if now >= due {
+            due += TICK;
+        }
+        std::thread::sleep(Duration::from_millis(4));
+    }
+    let settled = game.unwrap();
+    assert_eq!(settled.phase(), Phase::Finished(Outcome::Right));
+    assert_eq!(settled.duel().hp(), [0, 0]);
+    assert_eq!(seen[0], seen[1]);
+    for room in &peers {
+        assert_eq!(room.settled_game(), Some(&settled));
+    }
+    let setup = peers[0].setup().unwrap();
+    let mut tape = Tape::new(&a.rules, &setup.builds, setup.seeds);
+    for pair in &seen[0] {
+        tape.push(*pair);
+    }
+    let dir = tempfile::tempdir().unwrap();
+    tape.save(dir.path()).unwrap();
+    let mut replay = Playback::read(&b.rules, &super::replay::list(dir.path())[0]).unwrap();
+    replay.seek(seen[0].len());
+    assert_eq!(replay.game, settled);
+
+    // Both players must explicitly request the next round. The spectator
+    // stays connected and receives the same new setup as both peers.
+    let old_seeds = setup.seeds;
+    let mut next = [None, None, None];
+    peers[1].rematch();
+    let deadline = Instant::now() + Duration::from_secs(6);
+    while next.iter().any(Option::is_none) {
+        let now = Instant::now();
+        assert!(now < deadline, "rematch not received by all participants");
+        for i in 0..2 {
+            if let Some(setup) = peers[i].poll(now).unwrap() {
+                next[i] = Some(setup);
+            }
+        }
+        if peers[0].rematch_status() == (false, true) {
+            peers[0].rematch();
+        }
+        if let Some(setup) = watch.as_mut().unwrap().poll(&b.rules, now).unwrap() {
+            next[2] = Some(setup);
+        }
+        std::thread::sleep(Duration::from_millis(4));
+    }
+    assert_eq!(next[0], next[1]);
+    assert_eq!(next[0], next[2]);
+    assert_ne!(next[0].as_ref().unwrap().seeds, old_seeds);
+    assert!(
+        peers
+            .iter()
+            .all(|r| r.game().unwrap().phase() == Phase::Custom)
+    );
+}
