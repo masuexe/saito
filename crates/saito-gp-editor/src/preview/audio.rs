@@ -11,7 +11,8 @@ pub const BGM_FINAL_BATTLE: u16 = 14;
 pub const BGM_VICTORY: u16 = 15;
 
 /// Verified Battle Chip GP M4A battle SFX IDs (`A89J` / `A89E`).
-pub const SFX_SLOT_CUTIN: u16 = 108;
+pub const SFX_SLOT_MISS: u16 = 108;
+pub const SFX_SLOT_CUTIN: u16 = 110;
 pub const SFX_SLOT_IN: u16 = 114;
 pub const SFX_FIELD: u16 = 130;
 pub const SFX_GUARD: u16 = 132;
@@ -26,6 +27,7 @@ const REQUIRED_SONGS: &[u16] = &[
     BGM_FINAL_BATTLE,
     BGM_VICTORY,
     SFX_SLOT_CUTIN,
+    SFX_SLOT_MISS,
     SFX_SLOT_IN,
     SFX_FIELD,
     SFX_GUARD,
@@ -88,6 +90,7 @@ pub fn action_sfx(action: Action, ko: bool) -> Option<u16> {
             outcome: SlotOutcome::Insert,
             ..
         } => Some(SFX_SLOT_CUTIN),
+        Action::SlotIn { outcome: SlotOutcome::Short, .. } => Some(SFX_SLOT_MISS),
         Action::Program(_, impact)
         | Action::SlotAttack { impact, .. }
         | Action::Defense { impact, .. } => match impact {

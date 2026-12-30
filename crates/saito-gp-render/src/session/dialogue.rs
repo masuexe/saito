@@ -158,13 +158,15 @@ impl GpSession {
         let t = self.phase_tick;
         match self.phase {
             RunPhase::PlayingStep => match self.current_event?.action {
-                Action::SlotIn { outcome, .. } => {
-                    let start = if outcome == SlotOutcome::Insert {
-                        SLOT_IN_CUTIN_TICKS
+                Action::SlotIn { .. } => {
+                    let slot = self.slot_in()?;
+                    if t < slot.cue_tick() {
+                        page(t, 24, slot.cue_tick() - 13)
+                    } else if t >= slot.report() {
+                        page(t, slot.report() + OPEN_CARD, self.step_duration - CARD_CLOSE_TICKS)
                     } else {
-                        0
-                    };
-                    page(t, start + DIALOG_SLIDE_TICKS, self.step_duration)
+                        None
+                    }
                 }
                 Action::Field if !self.report_beats.is_empty() => {
                     page(t, self.contact_tick, self.report_start_tick)

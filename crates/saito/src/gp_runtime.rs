@@ -116,6 +116,7 @@ fn prepare_sound_bank(rom: &[u8]) -> Option<(Arc<m4a::SoundBank>, usize)> {
         saito_gp_render::BGM_RIVAL_BATTLE,
         saito_gp_render::BGM_FINAL_BATTLE,
         saito_gp_render::BGM_VICTORY,
+        saito_gp_render::SFX_SLOT_MISS,
         saito_gp_render::SFX_SLOT_CUTIN,
         saito_gp_render::SFX_DECK_TICK,
         saito_gp_render::SFX_HP_TICK,

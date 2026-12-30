@@ -48,6 +48,7 @@ pub enum Portrait {
     None,
     /// Full 30-column dialogue box with Mr. Prog 40x48 portrait on the left (`x = 8..48`).
     MrProg,
+    Operator { side: Side, index: usize },
     /// State 13 uses the full window and leaves the portrait area blank.
     Narration,
     /// Authentic GBA mirrored layout:
@@ -331,6 +332,8 @@ pub struct RenderScene {
     pub deck_selection: Option<DeckSelectionView>,
     /// Optional full-height Operator Slot-In Cut-In portrait & flash overlay.
     pub cut_in: Option<CutInOverlay>,
+    /// Entry flash also runs for operators without a large portrait.
+    pub slot_flash_alpha: u8,
     pub native_text: bool,
     pub prog_speaking: bool,
     pub portrait: Portrait,
@@ -824,6 +827,13 @@ pub fn render_scene(
         draw_background(assets, scene.bg_id, scene.tick, scene.shake_x, scene.shake_y, frame);
     }
 
+    if let Some(cut) = scene.cut_in {
+        let flash = cut.background_flash();
+        if flash != 0 {
+            frame.fill_rect(0, 0, WIDTH as i32, 152, [255, 255, 255, flash]);
+        }
+    }
+
     // 2. Layer 1: Dynamic 240x32 battle stage floor (`y = 68..100`, fields 0..6, edge-extended on shake).
     let stage = usize::from(scene.stage.min(6));
     draw_stage_floor(&assets.floors[stage].rgba, scene.shake_x, scene.shake_y, frame);
@@ -946,44 +956,8 @@ pub fn render_scene(
 
     // 8. Layer 7: Bottom GBA Slot-In Gauge / Native Slot-In Entry Bar (`y = 152..160`).
     draw_gauge_bar(assets, scene, frame);
-}
-
-/// Crisp 6x6 GBA yellow pulsing indicator orb shown beside `[R]/[L]` on row 19.
-fn draw_slot_orb(frame: &mut Frame, dst_x: i32, dst_y: i32, bright: bool) {
-    const MASK: [&str; 6] = [
-        ".RRRR.",
-        "RHYYYR",
-        "RYYYYR",
-        "RYYYYR",
-        "RYYYOR",
-        ".RRRR.",
-    ];
-    let (hi, mid, rim, shade) = if bright {
-        (
-            [255, 255, 224, 255],
-            [255, 240, 64, 255],
-            [216, 128, 16, 255],
-            [248, 184, 32, 255],
-        )
-    } else {
-        (
-            [255, 232, 128, 255],
-            [240, 176, 32, 255],
-            [168, 72, 16, 255],
-            [208, 112, 24, 255],
-        )
-    };
-    for (ry, row) in MASK.iter().enumerate() {
-        for (rx, ch) in row.bytes().enumerate() {
-            let col = match ch {
-                b'H' => hi,
-                b'Y' => mid,
-                b'O' => shade,
-                b'R' => rim,
-                _ => continue,
-            };
-            frame.put_pixel(dst_x + 1 + rx as i32, dst_y + 1 + ry as i32, col);
-        }
+    if scene.slot_flash_alpha != 0 {
+        frame.fill_rect(0, 0, WIDTH as i32, HEIGHT as i32, [255, 255, 255, scene.slot_flash_alpha]);
     }
 }
 
@@ -2794,61 +2768,39 @@ fn draw_program_deck(
     }
 }
 
-fn draw_cut_in(assets: &GpAssets, cut_in: CutInOverlay, frame: &mut Frame) {
-    let dur = cut_in.duration.max(24);
-    if cut_in.elapsed >= dur {
-        return;
+impl CutInOverlay {
+    // A89J 0x0801CD10 uses signed 8.8 coordinates. Rounding toward
+    // negative infinity makes the right-side portrait arrive sooner.
+    pub(crate) fn arrival(side: Side) -> u32 {
+        if side == Side::Left { 36 } else { 33 }
     }
-    let art = assets.operator_cut_in(cut_in.operator_idx);
-    let is_left = cut_in.side == Side::Left;
-    // Verified GBA OAM coordinates: Left x=56, Right x=120.
-    let target_x = if is_left { 56i32 } else { 120i32 };
-    let off_x = if is_left { -64i32 } else { 244i32 };
 
-    let x = if cut_in.elapsed < 10 {
-        let u = (10 - cut_in.elapsed) as i32;
-        target_x + ((off_x - target_x) * u * u * u) / (10 * 10 * 10)
-    } else if cut_in.elapsed >= dur - 8 {
-        let u = (cut_in.elapsed - (dur - 8)).min(8) as i32;
-        target_x + ((off_x - target_x) * u * u) / (8 * 8)
-    } else {
-        target_x
-    };
-
-    // Crisp vertical white cut-in panel (`64x152`) with 1px dark outline behind the 64x160 operator portrait.
-    // Authentic ROM horizontal speedlines (`0x322B94`) already animate cleanly across BG2 behind this panel.
-    frame.fill_rect(x - 1, 0, 1, 152, [24, 28, 40, 255]);
-    frame.fill_rect(x, 0, 64, 152, [248, 250, 255, 255]);
-    frame.fill_rect(x + 64, 0, 1, 152, [24, 28, 40, 255]);
-
-    // Blit full-height `64x160` ROM operator artwork clipped cleanly above row 19 (`y < 152`).
-    for py in 0..152usize {
-        for px in 0..art.width {
-            let si = (py * art.width + px) * 4;
-            let a = art.rgba[si + 3];
-            if a == 0 {
-                continue;
-            }
-            let fx = x + px as i32;
-            if (0..WIDTH as i32).contains(&fx) {
-                frame.put_pixel(fx, py as i32, [art.rgba[si], art.rgba[si + 1], art.rgba[si + 2], a]);
-            }
+    pub(crate) fn x(self) -> i32 {
+        let left = self.side == Side::Left;
+        let (mut x, target, origin) = if left { (-32 << 8, 88 << 8, 32) } else { (272 << 8, 152 << 8, 31) };
+        let arrival = Self::arrival(self.side);
+        for _ in 0..=self.elapsed.min(arrival) {
+            let step = (target - x) >> 2;
+            x += if step == 0 { 1 } else { step };
         }
+        // 0x0801CD6A: accelerate through the opposite edge after the hold.
+        let moving = self.elapsed.saturating_sub(arrival + 31);
+        let distance: i32 = (1..=moving).map(|t| (2 * t + 1).min(16) as i32).sum();
+        (x >> 8) - origin + if left { distance } else { -distance }
     }
 
-    // Brief GBA white entrance/exit flash (`sheet_cutin_chaud.png` row 4 col 3 & row 5 col 4).
-    let flash_alpha = if cut_in.elapsed < 8 {
-        ((8 - cut_in.elapsed) * 26).min(208) as u8
-    } else if cut_in.elapsed >= dur - 8 {
-        let rem = dur - cut_in.elapsed;
-        let peak = if rem > 4 { 8 - rem } else { rem };
-        (peak * 42).min(176) as u8
-    } else {
-        0
-    };
-    if flash_alpha > 0 {
-        frame.fill_rect(0, 0, WIDTH as i32, 152, [255, 255, 255, flash_alpha]);
+    fn background_flash(self) -> u8 {
+        let Some(t) = self.elapsed.checked_sub(Self::arrival(self.side)) else { return 0 };
+        let level = (1 + 3 * t.min(10)).saturating_sub(3 * t.saturating_sub(10));
+        (level * 255 / 31) as u8
     }
+}
+
+fn draw_cut_in(assets: &GpAssets, cut_in: CutInOverlay, frame: &mut Frame) {
+    if cut_in.elapsed >= cut_in.duration { return; }
+    let art = assets.operator_cut_in(cut_in.operator_idx);
+    let x = cut_in.x();
+    frame.blit_rgba(&art.rgba, art.width, 152, x, 0, cut_in.side == Side::Right, false, false);
 }
 
 fn draw_top_hud(assets: &GpAssets, scene: &RenderScene, frame: &mut Frame) {
@@ -3029,7 +2981,7 @@ fn draw_dialog_box(
 
     let (box_x, box_cols): (i32, i32) = match scene.portrait {
         Portrait::None => return,
-        Portrait::MrProg | Portrait::Narration => (0, 30),
+        Portrait::MrProg | Portrait::Narration | Portrait::Operator { .. } => (0, 30),
         Portrait::Card {
             side: Side::Left, ..
         } => (64, 22),
@@ -3042,7 +2994,7 @@ fn draw_dialog_box(
 
     let d = &assets.dialog;
     let pal = &d.box_pal;
-    let left = if matches!(scene.portrait, Portrait::MrProg | Portrait::Narration) {
+    let left = if matches!(scene.portrait, Portrait::MrProg | Portrait::Narration | Portrait::Operator { .. }) {
         [
             &d.tl,
             &d.left,
@@ -3085,6 +3037,16 @@ fn draw_dialog_box(
     for col in 1..(box_cols - 2) {
         frame.draw_tile(&d.bot, pal, box_x + col * 8, 144 + dy, false, false);
     }
+    // The prompt overlaps the lower corner of the right operator portrait.
+    if let Portrait::Operator { side, index } = scene.portrait {
+        let right = side == Side::Right;
+        let (tiles, face_pal) = &assets.dialog.operator_faces[index];
+        for (i, tile) in tiles.iter().enumerate() {
+            let x = 8 + (i % 5) as i32 * 8;
+            let y = 96 + dy + (i / 5) as i32 * 8;
+            frame.draw_tile(tile, face_pal, if right { 232 - x } else { x }, y, right, false);
+        }
+    }
     if scene.show_prompt_arrow {
         // A89J samples a running counter at 0x02003670 across page changes.
         let arrow = match ((scene.tick + crate::session::PROMPT_OFFSET) / 8) % 4 {
@@ -3106,7 +3068,8 @@ fn draw_dialog_box(
     let text_h = (144 - text_y.min(144)).min(48);
 
     let (text_x, text_w) = match scene.portrait {
-        Portrait::MrProg | Portrait::Narration => (64, 168),
+        Portrait::Operator { side: Side::Right, .. } => (8, 168),
+        Portrait::Operator { .. } | Portrait::MrProg | Portrait::Narration => (64, 168),
         _ => (box_x + 8, 160),
     };
     if scene.native_text
@@ -3133,7 +3096,7 @@ fn draw_dialog_box(
     }
 
     match scene.portrait {
-        Portrait::None | Portrait::Narration => {}
+        Portrait::None | Portrait::Narration | Portrait::Operator { .. } => {}
         Portrait::MrProg => {
             // Left 40x48 Mr. Prog portrait (`x = 8..48, y = 96..144 + dy`).
             let prog = &assets.dialog.prog_tiles;
@@ -3241,14 +3204,13 @@ fn draw_gauge_bar(assets: &GpAssets, scene: &RenderScene, frame: &mut Frame) {
         } else {
             &g.badge_l
         };
-        let start_col = if g.entry_text.len() <= 6 { 2 } else { 1 };
-        draw_slot_orb(frame, start_col * 8, y, (scene.tick / 6).is_multiple_of(2));
-        frame.draw_tile(badge, &g.pal_red, (start_col + 1) * 8, y, false, false);
+        let start_col = 1;
+        frame.draw_tile(badge, &g.pal_red, start_col * 8, y, false, false);
         for (idx, tile) in g.entry_text.iter().enumerate() {
             frame.draw_tile(
                 tile,
                 &g.pal_red,
-                (start_col + 2 + idx as i32) * 8,
+                (start_col + 1 + idx as i32) * 8,
                 y,
                 false,
                 false,
@@ -3300,14 +3262,13 @@ fn draw_gauge_bar(assets: &GpAssets, scene: &RenderScene, frame: &mut Frame) {
         } else {
             &g.badge_l
         };
-        let start_col = if g.entry_text.len() <= 6 { 19 } else { 18 };
-        draw_slot_orb(frame, start_col * 8, y, (scene.tick / 6).is_multiple_of(2));
-        frame.draw_tile(badge, &g.pal_red, (start_col + 1) * 8, y, false, false);
+        let start_col = 28 - g.entry_text.len() as i32;
+        frame.draw_tile(badge, &g.pal_red, start_col * 8, y, false, false);
         for (idx, tile) in g.entry_text.iter().enumerate() {
             frame.draw_tile(
                 tile,
                 &g.pal_red,
-                (start_col + 2 + idx as i32) * 8,
+                (start_col + 1 + idx as i32) * 8,
                 y,
                 false,
                 false,

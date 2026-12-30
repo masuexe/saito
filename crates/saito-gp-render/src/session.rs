@@ -15,6 +15,8 @@ use saito_gp_battle::{
 };
 
 mod dialogue;
+mod slot_in;
+use slot_in::SlotIn;
 
 pub const BGM_NAVI_BATTLE: u16 = 12;
 pub const BGM_RIVAL_BATTLE: u16 = 13;
@@ -23,7 +25,8 @@ pub const BGM_VICTORY: u16 = 15;
 
 pub const SFX_GUARD: u16 = 106;
 pub const SFX_DAMAGE: u16 = 107;
-pub const SFX_SLOT_CUTIN: u16 = 108;
+pub const SFX_SLOT_MISS: u16 = 108;
+pub const SFX_SLOT_CUTIN: u16 = 110;
 pub const SFX_SLOT_IN: u16 = 114;
 pub const SFX_DECK_TICK: u16 = 114;
 pub const SFX_RECOVER: u16 = 115;
@@ -100,8 +103,6 @@ const CARD_TAIL: u32 = 1 + dialogue::AUTO_PROMPT_TICKS as u32 + CARD_CLOSE_TICKS
 const SELECTION_STEP_TICKS: u32 = TURN_PAGE_START + CALLOUT_TICKS;
 const OPENING_TICKS: u32 = FIRST_SELECTION + SELECTION_STEP_TICKS;
 const STEP_TICKS: u32 = 90;
-const SLOT_IN_CUTIN_TICKS: u32 = 56;
-const SLOT_IN_STEP_TICKS: u32 = SLOT_IN_CUTIN_TICKS + 55;
 const QUICK_STEP_TICKS: u32 = 64;
 const DIALOG_SLIDE_TICKS: u32 = 8;
 const CARD_SETTLE_TICKS: u32 = 6;
@@ -284,13 +285,13 @@ pub struct GpSession {
     replay_cursor: usize,
     /// Queued real-time manual Slot-In press requests per side (`Left`, `Right`).
     queued_press: [Option<Socket>; 2],
-    /// Confirmed Slot-In entries whose `SlotAttack` has not yet completed (keeps row 19 lit across paired Slot-Ins).
+    /// Confirmed Slot-In entries whose `SlotAttack` has not yet begun (keeps row 19 lit across paired Slot-Ins).
     pending_slot_attack: [Option<Socket>; 2],
     /// Authentic GBA Slot-In speedline BG2 takeover (`A89J` `0x0801CC88` / `0x0801CD3C`):
     /// `Left` Slot-In -> `Blue` (`0x3D`), `Right` Slot-In -> `Orange` (`0x3E`); persists for the
     /// remainder of the turn and resets to normal stage BG on `Restore`/`Selection` (`0x0803420E`).
     slot_in_speedlines: Option<SpeedlineBg>,
-    /// Previous turn speedline state before the current `SlotIn` Cut-In flash peaks (`phase_tick < 6`).
+    /// Background before the incoming Slot-In changes the speedlines.
     prev_speedlines: Option<SpeedlineBg>,
     step_duration: u32,
     contact_tick: u32,
@@ -531,10 +532,7 @@ impl GpSession {
             RunPhase::PlayingStep => {
                 self.phase_tick = match self.current_event.map(|e| e.action) {
                     Some(Action::Selection) => 48,
-                    Some(Action::SlotIn {
-                        outcome: SlotOutcome::Insert,
-                        ..
-                    }) => 24,
+                    Some(Action::SlotIn { .. }) => self.slot_in().unwrap().seek_tick(),
                     _ => {
                         let hits = self.current_event.map_or(1, event_hit_count);
                         let last_strike =
@@ -692,14 +690,12 @@ impl GpSession {
                         Action::Selection if self.phase_tick < DECK_SELECT_TICKS => {
                             emit_deck_select_sfx(self.phase_tick, &mut self.cues);
                         }
-                        Action::SlotIn {
-                            outcome: SlotOutcome::Insert,
-                            ..
-                        } => {
+                        Action::SlotIn { .. } => {
+                            let slot = self.slot_in().unwrap();
                             if self.phase_tick == 1 {
+                                self.cues.push(AudioCue::Sfx(if slot.success { SFX_DECK_CONFIRM } else { SFX_SLOT_MISS }));
+                            } else if slot.success && self.phase_tick == slot.cue_tick() {
                                 self.cues.push(AudioCue::Sfx(SFX_SLOT_CUTIN));
-                            } else if self.phase_tick == SLOT_IN_CUTIN_TICKS {
-                                self.cues.push(AudioCue::Sfx(SFX_DECK_CONFIRM));
                             }
                         }
                         _ => {}
@@ -810,11 +806,6 @@ impl GpSession {
                     }
                 }
                 if self.phase_tick >= self.step_duration {
-                    if let Some(Action::SlotAttack { side, .. }) =
-                        self.current_event.map(|e| e.action)
-                    {
-                        self.pending_slot_attack[side as usize] = None;
-                    }
                     self.advance_next_step();
                 }
             }
@@ -899,10 +890,10 @@ impl GpSession {
                 Some(Action::Field) => self
                     .current_event
                     .is_some_and(|ev| ev.before.health != ev.after.health),
-                Some(Action::SlotIn {
-                    outcome: SlotOutcome::Insert,
-                    ..
-                }) => self.phase_tick >= SLOT_IN_CUTIN_TICKS,
+                Some(Action::SlotIn { .. }) => {
+                    let slot = self.slot_in().unwrap();
+                    self.phase_tick < slot.cue_tick() || self.phase_tick >= slot.report()
+                }
                 _ => true,
             },
             RunPhase::Finished(Stop::Decided(_)) => self.phase_tick >= 70,
@@ -957,6 +948,7 @@ impl GpSession {
                     if self.battle.can_press_side(inp.side, inp.socket)
                         && let Ok(ev) = self.battle.press_side(inp.side, inp.socket)
                     {
+                        self.cues.push(AudioCue::Sfx(SFX_SLOT_IN));
                         self.step_index = self.step_index.saturating_add(1);
                         self.start_event(ev);
                         return;
@@ -974,6 +966,7 @@ impl GpSession {
                     } else if self.battle.can_press_side(side, slot) {
                         self.queued_press[side as usize] = None;
                         if let Ok(ev) = self.battle.press_side(side, slot) {
+                            self.cues.push(AudioCue::Sfx(SFX_SLOT_IN));
                             self.recorded_inputs.push(ReplayInput {
                                 step: cur_step,
                                 side,
@@ -1029,7 +1022,7 @@ impl GpSession {
             self.step_duration = 3;
             self.report_start_tick = 3;
         } else if self.report_beats.is_empty() {
-            self.step_duration = (step_duration_for(ev.action) + extra_multi).max(rom_impact_end);
+            self.step_duration = (step_duration_for(ev.action, navis) + extra_multi).max(rom_impact_end);
             self.report_start_tick = self.step_duration;
         } else {
             let attack_end = (self.contact_tick + extra_multi + 30).max(rom_impact_end);
@@ -1058,6 +1051,9 @@ impl GpSession {
                 } else {
                     SpeedlineBg::Orange
                 });
+            }
+            Action::SlotAttack { side, .. } => {
+                self.pending_slot_attack[side as usize] = None;
             }
             Action::Selection | Action::Restore => {
                 self.pending_slot_attack = [None; 2];
@@ -1695,28 +1691,24 @@ impl GpSession {
             self.queued_press[0].or(self.pending_slot_attack[0]),
             self.queued_press[1].or(self.pending_slot_attack[1]),
         ];
-        if self.phase == RunPhase::PlayingStep {
-            match action {
-                Some(Action::SlotIn {
-                    side,
-                    slot,
-                    outcome: SlotOutcome::Insert,
-                })
-                | Some(Action::SlotAttack { side, slot, .. }) => {
-                    slot_in_entry[side as usize] = Some(slot);
-                }
-                _ => {}
-            }
+        if self.phase == RunPhase::PlayingStep
+            && let Some(Action::SlotIn { side, slot, .. }) = action
+        {
+            slot_in_entry[side as usize] = Some(slot);
         }
 
         let deck_selection = self.active_deck_selection(&shown);
-        let cut_in = self.active_cut_in(ids);
+        let cut_in = self.slot_in().and_then(|slot| slot.cut_in(self.phase_tick));
         let prog_page = self.prog_page();
         let actor_tick = self.actor_page.map(|p| p.tick);
         let (portrait, message) = self.current_dialog();
         let banner = self.active_banner();
 
-        let dialog_slide_y = if let Some(page) = prog_page {
+        let dialog_slide_y = if let Some(slot) = self.slot_in()
+            && self.phase_tick < slot.report()
+        {
+            slot.slide(self.phase_tick)
+        } else if let Some(page) = prog_page {
             page.slide_y()
         } else if let Some(t) = actor_tick.filter(|_| self.dialog_open_ticks <= DIALOG_SLIDE_TICKS)
         {
@@ -1772,6 +1764,7 @@ impl GpSession {
             slot_in_flash,
             deck_selection,
             cut_in,
+            slot_flash_alpha: self.slot_in().map_or(0, |slot| slot.flash_alpha(self.phase_tick)),
             native_text: self.lang == Lang::Native,
             prog_speaking: portrait == Portrait::MrProg && self.prog_speaking(),
             portrait,
@@ -1852,36 +1845,9 @@ impl GpSession {
         })
     }
 
-    fn active_cut_in(&self, navi_ids: [u8; 2]) -> Option<CutInOverlay> {
-        if self.phase != RunPhase::PlayingStep {
-            return None;
-        }
-        match self.current_event.map(|e| e.action) {
-            Some(Action::SlotIn {
-                side,
-                outcome: SlotOutcome::Insert,
-                ..
-            }) if self.phase_tick < SLOT_IN_CUTIN_TICKS => Some(CutInOverlay {
-                side,
-                operator_idx: operator_for_navi(navi_ids[side as usize], side),
-                elapsed: self.phase_tick,
-                duration: SLOT_IN_CUTIN_TICKS,
-            }),
-            _ => None,
-        }
-    }
-
     fn active_speedlines(&self) -> Option<SpeedlineBg> {
-        if self.phase == RunPhase::PlayingStep
-            && !self.settled_seek
-            && self.phase_tick < 6
-            && matches!(
-                self.current_event.map(|e| e.action),
-                Some(Action::SlotIn {
-                    outcome: SlotOutcome::Insert,
-                    ..
-                })
-            )
+        if let Some(slot) = self.slot_in()
+            && slot.success && self.phase_tick < slot.speedline_tick()
         {
             return self.prev_speedlines;
         }
@@ -4499,41 +4465,24 @@ impl GpSession {
                     msg,
                 )
             }
-            Action::SlotIn {
-                side,
-                slot,
-                outcome,
-            } => {
-                // Keep bottom dialogue box hidden during the full-height Operator Cut-In (`sheet_cutin_chaud.png`).
-                if outcome == SlotOutcome::Insert && self.phase_tick < SLOT_IN_CUTIN_TICKS {
+            Action::SlotIn { side, slot, .. } => {
+                let timeline = self.slot_in().unwrap();
+                if self.phase_tick < timeline.cue_tick() {
+                    return self.operator_line(timeline);
+                }
+                if !timeline.success || self.phase_tick < timeline.report() {
                     return (Portrait::None, String::new());
                 }
-                if outcome == SlotOutcome::Insert {
-                    let index = if slot == Socket::R {
-                        exegp_compat::R
-                    } else {
-                        exegp_compat::L
-                    };
-                    let chip = self.decks[side as usize].slots()[index];
-                    let c = self.colored_name(side, chip);
-                    let n = self.navi_name(side);
-                    let text = match (self.lang, self.region) {
-                        (Lang::ZhHans, _) => format!("{c}芯片\n插入了{n}的\n程序卡组！"),
-                        (Lang::Native, Region::Japan) => {
-                            format!("{n}のデッキに\n{c}チップが\n組みこまれた!")
-                        }
-                        (Lang::Native, Region::Us) => {
-                            format!("{c} chip\ninserted into\n{n}'s deck!")
-                        }
-                    };
-                    return (card_portrait(side, index, chip, CardFx::Normal), text);
-                }
+                let index = if slot == Socket::R { exegp_compat::R } else { exegp_compat::L };
+                let chip = self.decks[side as usize].slots()[index];
+                let c = self.colored_name(side, chip);
+                let n = self.navi_name(side);
                 let text = match (self.lang, self.region) {
-                    (Lang::ZhHans, _) => format!("{} {slot:?}槽插入失败！", self.side_label(side)),
-                    (Lang::Native, Region::Japan) => "スロットインしっぱい".into(),
-                    (Lang::Native, Region::Us) => "Slot in failure!".into(),
+                    (Lang::ZhHans, _) => format!("{c}芯片\n插入了{n}的\n程序卡组！"),
+                    (Lang::Native, Region::Japan) => format!("{n}のデッキに\n{c}チップが\n組みこまれた!"),
+                    (Lang::Native, Region::Us) => format!("{c} chip\nplaced in\n{n}'s box!!"),
                 };
-                (Portrait::MrProg, text)
+                (card_portrait(side, index, chip, CardFx::Normal), text)
             }
             Action::Field if ev.before.health != ev.after.health => {
                 self.field_line(ev.before.stage)
@@ -4945,27 +4894,11 @@ fn defense_deploy_side(action: Action) -> Option<Side> {
     }
 }
 
-fn operator_for_navi(navi_id: u8, side: Side) -> usize {
-    match navi_id {
-        200 => 0,       // Lan (MegaMan)
-        201 => 1,       // Mayl (Roll)
-        202 => 2,       // Dex (GutsMan)
-        203 => 3,       // Chaud (ProtoMan)
-        204 => 4,       // Kai (TurboMan)
-        205 => 5,       // Mary (Ring)
-        206 | 207 => 6, // Bass
-        _ => if side == Side::Left { 0 } else { 3 },
-    }
-}
-
-fn step_duration_for(action: Action) -> u32 {
+fn step_duration_for(action: Action, navis: [u8; 2]) -> u32 {
     match action {
         Action::Selection => SELECTION_STEP_TICKS,
-        Action::SlotIn {
-            outcome: SlotOutcome::Insert,
-            ..
-        } => SLOT_IN_STEP_TICKS,
-        Action::SlotIn { .. } | Action::Field => QUICK_STEP_TICKS,
+        Action::SlotIn { .. } => SlotIn::new(action, navis).unwrap().duration(),
+        Action::Field => QUICK_STEP_TICKS,
         Action::Restore | Action::Decision(_) => 3,
         _ => STEP_TICKS,
     }
@@ -5532,7 +5465,7 @@ fn action_sfx(action: Action, ko: bool) -> Option<u16> {
         return Some(SFX_KO);
     }
     match action {
-        // SlotIn Cut-In cues (`SFX_SLOT_CUTIN` at tick 1, `SFX_DECK_CONFIRM` after cut-in)
+        // Slot-In decision and portrait cues
         // are emitted directly by the cut-in timeline in `tick()` without double-firing.
         Action::SlotIn { .. } => None,
         Action::Program(_, impact)

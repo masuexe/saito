@@ -137,6 +137,8 @@ pub struct DialogAssets {
     pub name_shadow: Rgba,
     /// 40x48 Mr. Prog portrait (28 base tiles plus expression patches).
     pub prog_tiles: Vec<Tile4>,
+    /// Operator IDs 50..56 and a generic opponent.
+    pub operator_faces: [(Vec<Tile4>, Palette16); 8],
     pub prog_pal: Palette16,
 }
 
@@ -228,6 +230,19 @@ impl DialogAssets {
             red_shadow: red_pal[2],
             name_ink: name_pal[3],
             name_shadow: name_pal[2],
+            operator_faces: {
+                // A89J BG map at 0x06002302, tiles 0xED..0x10A, palette 6.
+                // A89E uses the same 30-tile face blocks in a relocated bank.
+                let (tiles, palettes) = match region {
+                    Region::Japan => (0x39b3a4, 0x769b4),
+                    Region::Us => (0x38adc4, 0x775c4),
+                };
+                [0, 0x5e0, 0xbc0, 0x1320, 0x1840, 0x1ea0, 0x24c0, 0xcb00]
+                    .into_iter().enumerate().map(|(i, offset)| {
+                        let face = if i == 7 { 36 } else { i };
+                        Some((read_tiles(rom, tiles + offset, 30)?, decode_palette(rom, palettes + face * 0x14c)?))
+                    }).collect::<Option<Vec<_>>>()?.try_into().ok()?
+            },
             prog_tiles: read_tiles(rom, prog_tiles_off, 40)?,
             prog_pal: decode_palette(rom, prog_pal_off)?,
         })
@@ -235,7 +250,7 @@ impl DialogAssets {
 }
 
 /// Bottom Slot-In gauge bar (`row 19`, `y = 152..160`), including native ROM
-/// `[R]/[L] スロットインエントリー!!` (`A89J`) / `SLOT IN!` (`A89E`) tiles and orb.
+/// `[R]/[L] スロットインエントリー!!` (`A89J`) / `SLOT IN!` (`A89E`) tiles.
 #[derive(Clone)]
 pub struct GaugeAssets {
     pub empty_bar: Tile4,
