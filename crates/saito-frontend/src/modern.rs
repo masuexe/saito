@@ -391,8 +391,8 @@ impl AssistState {
         let over = battle.is_battle_over();
         let paused = battle.paused;
 
-        let exe3_modern = next.modern_preset.is_some_and(|p| p.game == "exe3");
-        let deltaray = if exe3_modern && in_fight && !over {
+        let matching_modern = next.modern_preset.is_some_and(|p| p.game == battle.content.game());
+        let deltaray = if matching_modern && in_fight && !over {
             battle.exe3_deltaray_state(side)
         } else {
             None

@@ -1371,11 +1371,11 @@ impl Battle {
         }
     }
 
-    /// Snapshot of an active EXE3 `giga/deltaray-controller` owned by `side` during its
+    /// Snapshot of an active `giga/deltaray-controller` owned by `side` during its
     /// `EFFECT` (`action == 0x14`) attack stages (`0..=3`), used by Modern Mode's mash-A
-    /// assist. Returns `None` outside EXE3 or when no such controller is active.
+    /// assist. Returns `None` when no matching controller is active.
     pub fn exe3_deltaray_state(&self, side: u8) -> Option<Exe3DeltaRayState> {
-        if !self.is_dimmed() || self.content.game() != "exe3" {
+        if !self.is_dimmed() {
             return None;
         }
         let side = side & 1;
