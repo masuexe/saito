@@ -2707,15 +2707,39 @@ fn bass_rapid_fires_eight_pairs_and_replays_mid_volley() {
 }
 
 #[test]
-fn escape_warp_retires_both_windman_layers() {
+fn windman_escape_retires_smoke_without_spawning_a_warp() {
     let mut b = operator_battle("windman");
     let mut input = [PlayerTick::buttons(0); 2];
     input[0].escape = true;
     b.tick(&input, TickEvents::default());
-    let mut layers = None;
+    let mut smoke = None;
     for _ in 0..155 {
         step(&mut b, 0, 0);
-        if let Some(warp) = b.objects.in_order().find(|&r| matches!(b.objects.get(r).vars, saito_battle::kinds::Vars::NaviWarp(_))) {
+        if let Some(ef) = b.escape_forfeit {
+            if ef.phase >= 3 {
+                assert!(!b.objects.is_allocated(smoke.expect("escape should show smoke")));
+                return;
+            }
+            if let Some(fx) = ef.visual.filter(|&r| b.objects.is_allocated(r)) {
+                assert!(saito_battle::kinds::effect::look(&b, fx).is_some());
+                smoke = Some(fx);
+            }
+        }
+    }
+    panic!("escape did not reach the draw banner");
+}
+
+#[test]
+fn warp_retires_both_windman_layers() {
+    use saito_battle::kinds::navi_warp::{self, Warp};
+
+    let mut b = operator_battle("windman");
+    let navi = b.player(0).unwrap();
+    let warp = navi_warp::spawn(&mut b, navi, Warp::Out).unwrap();
+    let mut layers = None;
+    for _ in 0..16 {
+        step(&mut b, 0, 0);
+        if b.objects.is_allocated(warp) {
             let image = b.objects.get(warp);
             if let (Some(one), Some(two)) = (image.related[1], image.second_overlay) {
                 layers = Some((one, two));
