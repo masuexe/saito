@@ -712,6 +712,15 @@ fn hud_layout(v: &Value, path: &str) -> R<HudLayout> {
         f.set("chatbox_text", &mut l.chatbox_text, place)?;
         f.set("chatbox_arrows", &mut l.chatbox_arrows, |v, p| array(v, p, place))?;
         f.opt("pa_countdown_y", &mut l.pa_countdown_y, int)?;
+        f.set("banner_style", &mut l.banner_style, |v, p| match string(v, p)?.as_str() {
+            "wide-12" => Ok(saito_assets::BannerStyle::Exe1),
+            "chunky-12" => Ok(saito_assets::BannerStyle::Oss),
+            "narrow-13" => Ok(saito_assets::BannerStyle::Exe2),
+            "heavy-14" => Ok(saito_assets::BannerStyle::Exe3),
+            "sleek-14" => Ok(saito_assets::BannerStyle::Exe4),
+            "sleek-12" => Ok(saito_assets::BannerStyle::Exe5),
+            other => Err(format!("{p}: unknown banner_style {other:?}")),
+        })?;
         f.opt("telop", &mut l.telop, |v, p| {
             record(v, p, |f, t: &mut TelopLook| {
                 f.set("places", &mut t.places, |v, p| array(v, p, place))?;

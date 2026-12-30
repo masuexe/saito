@@ -384,6 +384,7 @@ function hud.hud(set: Set, names: AssetNames): Hud
         navi_hp_dy = -50,
         timer_uses_banner_digits = true,
         font_outlined = true,
+        banner_style = "narrow-13",
         chatbox_text = CHATBOX_TEXT,
         chatbox_arrows = { CHATBOX_ARROW_AT, CHATBOX_ARROW_AT },
         telop = telop(rom),

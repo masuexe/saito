@@ -97,16 +97,43 @@ pub fn lettering_font() -> &'static std::sync::Arc<VectorFont> {
     lettering_font_of(Cut::Japanese)
 }
 
-/// Saito Banner Letters: the battle banners' letters (`A` to `Z` and `!`,
-/// traced from the Battle Network ROM banner glyph table).
+/// Saito Banner Letters: per-generation battle banner letters (`A` to `Z` and `!`),
+/// traced from each Battle Network generation's ROM banner glyph table.
+pub const BANNER_LETTERS_EXE1_FONT: &[u8] = include_bytes!("../fonts/saito-banner-letters/SaitoBannerExe1-Regular.otf");
+pub const BANNER_LETTERS_OSS_FONT: &[u8] = include_bytes!("../fonts/saito-banner-letters/SaitoBannerOss-Regular.otf");
+pub const BANNER_LETTERS_EXE2_FONT: &[u8] = include_bytes!("../fonts/saito-banner-letters/SaitoBannerExe2-Regular.otf");
+pub const BANNER_LETTERS_EXE3_FONT: &[u8] = include_bytes!("../fonts/saito-banner-letters/SaitoBannerExe3-Regular.otf");
+pub const BANNER_LETTERS_EXE4_FONT: &[u8] = include_bytes!("../fonts/saito-banner-letters/SaitoBannerExe4-Regular.otf");
 pub const BANNER_LETTERS_FONT: &[u8] = include_bytes!("../fonts/saito-banner-letters/SaitoBannerLetters-Regular.otf");
 
-/// The battle banners' lettering font, parsed once.
-pub fn banner_letters_font() -> &'static std::sync::Arc<VectorFont> {
-    static FONT: std::sync::LazyLock<std::sync::Arc<VectorFont>> = std::sync::LazyLock::new(|| {
-        std::sync::Arc::new(VectorFont::from_bytes(BANNER_LETTERS_FONT, "Saito Banner Letters (bundled)").expect("the bundled banner letters font parses"))
+/// The battle banners' lettering font for `style`, parsed once.
+pub fn banner_letters_font_of(style: saito_assets::BannerStyle) -> &'static std::sync::Arc<VectorFont> {
+    use saito_assets::BannerStyle;
+    static FONTS: std::sync::LazyLock<[std::sync::Arc<VectorFont>; 6]> = std::sync::LazyLock::new(|| {
+        [
+            (BANNER_LETTERS_EXE1_FONT, "Saito Banner EXE1 (bundled)"),
+            (BANNER_LETTERS_OSS_FONT, "Saito Banner OSS (bundled)"),
+            (BANNER_LETTERS_EXE2_FONT, "Saito Banner EXE2 (bundled)"),
+            (BANNER_LETTERS_EXE3_FONT, "Saito Banner EXE3 (bundled)"),
+            (BANNER_LETTERS_EXE4_FONT, "Saito Banner EXE4 (bundled)"),
+            (BANNER_LETTERS_FONT, "Saito Banner Letters (bundled)"),
+        ]
+        .map(|(data, name)| std::sync::Arc::new(VectorFont::from_bytes(data, name).expect("the bundled banner letters font parses")))
     });
-    &FONT
+    let idx = match style {
+        BannerStyle::Exe1 => 0,
+        BannerStyle::Oss => 1,
+        BannerStyle::Exe2 => 2,
+        BannerStyle::Exe3 => 3,
+        BannerStyle::Exe4 => 4,
+        BannerStyle::Exe5 => 5,
+    };
+    &FONTS[idx]
+}
+
+/// The default (EXE5/EXE6) battle banners' lettering font, parsed once.
+pub fn banner_letters_font() -> &'static std::sync::Arc<VectorFont> {
+    banner_letters_font_of(saito_assets::BannerStyle::Exe5)
 }
 
 /// The narrowest width a font with a width axis condenses a name to
@@ -225,19 +252,19 @@ pub enum LetteringFont {
     /// The numbers' font (`numbers::font`: Bungee), whose capitals the HUD's
     /// small labels are drawn in (the window's labels, CUSTOM).
     Numbers,
-    /// The battle banners' font (`banner_letters_font`: Saito Banner Letters),
-    /// traced from the game's own ROM banner letters (`A` to `Z`, `!`).
-    Banner,
+    /// The battle banners' font (`banner_letters_font_of`: Saito Banner Letters),
+    /// traced from each generation's ROM banner letters (`A` to `Z`, `!`).
+    Banner(saito_assets::BannerStyle),
 }
 
 /// Which of the text renderer's fonts draws a glyph: the text font, the
-/// lettering font, the numbers' font or the banner letters' font.
+/// lettering font, the numbers' font or a generation's banner letters font.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum FontId {
     Text,
     Lettering,
     Numbers,
-    Banner,
+    Banner(saito_assets::BannerStyle),
 }
 
 impl LetteringFont {
@@ -246,7 +273,7 @@ impl LetteringFont {
             LetteringFont::Display => FontId::Lettering,
             LetteringFont::Text => FontId::Text,
             LetteringFont::Numbers => FontId::Numbers,
-            LetteringFont::Banner => FontId::Banner,
+            LetteringFont::Banner(style) => FontId::Banner(style),
         }
     }
 }
@@ -266,10 +293,28 @@ impl Lettering {
         Lettering { top, cap, weight: Lettering::BOLD, spacing: 0, width: Lettering::NARROW, font: LetteringFont::Display }
     }
 
-    /// ROM-traced battle banner letters at their own width (`Saito Banner Letters`
-    /// is already drawn at the game's tall, narrow 6x12 proportions).
+    /// ROM-traced battle banner letters for `style` at their natural proportions.
+    pub fn banner_in(style: saito_assets::BannerStyle, top: u8, cap: u8) -> Lettering {
+        Lettering { top, cap, weight: Lettering::BOLD, spacing: 0, width: 100, font: LetteringFont::Banner(style) }
+    }
+
+    /// Default (EXE5/EXE6) ROM-traced battle banner letters.
     pub fn banner(top: u8, cap: u8) -> Lettering {
-        Lettering { top, cap, weight: Lettering::BOLD, spacing: 0, width: 100, font: LetteringFont::Banner }
+        Lettering::banner_in(saito_assets::BannerStyle::Exe5, top, cap)
+    }
+
+    /// Constructor function for `style`'s ROM-traced banner lettering, for
+    /// [`crate::lettering::role`] and [`crate::lettering::Look::of`].
+    pub fn banner_fn(style: saito_assets::BannerStyle) -> fn(u8, u8) -> Lettering {
+        use saito_assets::BannerStyle;
+        match style {
+            BannerStyle::Exe1 => |t, c| Lettering::banner_in(BannerStyle::Exe1, t, c),
+            BannerStyle::Oss => |t, c| Lettering::banner_in(BannerStyle::Oss, t, c),
+            BannerStyle::Exe2 => |t, c| Lettering::banner_in(BannerStyle::Exe2, t, c),
+            BannerStyle::Exe3 => |t, c| Lettering::banner_in(BannerStyle::Exe3, t, c),
+            BannerStyle::Exe4 => |t, c| Lettering::banner_in(BannerStyle::Exe4, t, c),
+            BannerStyle::Exe5 => |t, c| Lettering::banner_in(BannerStyle::Exe5, t, c),
+        }
     }
 
     /// Bold at the font's own width: the small labels whose letters are as
@@ -671,11 +716,10 @@ impl Shorten {
 /// layouts and glyph fields it made.
 pub struct TextRenderer {
     font: std::sync::Arc<VectorFont>,
-    /// The game-style lettering's ([`Role::Lettering`]), the numbers'
-    /// (the labels' lettering in it) and the battle banners' letters.
+    /// The game-style lettering's ([`Role::Lettering`]), and the numbers'
+    /// (the labels' lettering in it).
     lettering: std::sync::Arc<VectorFont>,
     numbers: std::sync::Arc<VectorFont>,
-    banner: std::sync::Arc<VectorFont>,
     scaler: ScaleContext,
     shaper: ShapeContext,
     layouts: HashMap<(String, Role, i32, Option<u32>), Layout>,
@@ -729,7 +773,6 @@ impl TextRenderer {
             font: font.clone(),
             lettering: lettering_font_of(font.cut()).clone(),
             numbers: crate::numbers::font().clone(),
-            banner: banner_letters_font().clone(),
             scaler: ScaleContext::new(),
             shaper: ShapeContext::new(),
             layouts: HashMap::new(),
@@ -762,7 +805,7 @@ impl TextRenderer {
             FontId::Text => &self.font,
             FontId::Lettering => &self.lettering,
             FontId::Numbers => &self.numbers,
-            FontId::Banner => &self.banner,
+            FontId::Banner(style) => banner_letters_font_of(style),
         }
     }
 
@@ -834,7 +877,7 @@ impl TextRenderer {
                 FontId::Text => &self.font,
                 FontId::Lettering => &self.lettering,
                 FontId::Numbers => &self.numbers,
-                FontId::Banner => &self.banner,
+                FontId::Banner(style) => banner_letters_font_of(style),
             };
             let font = vf.font();
             let mut settings: Vec<Setting<f32>> = Vec::new();
@@ -921,7 +964,7 @@ impl TextRenderer {
             FontId::Text => &self.font,
             FontId::Lettering => &self.lettering,
             FontId::Numbers => &self.numbers,
-            FontId::Banner => &self.banner,
+            FontId::Banner(style) => banner_letters_font_of(style),
         };
         let weight = vf.weight.map(|a| st.weight.clamp(a.min, a.max));
         let key = (st.font, weight.map_or(0, |w| (w * 16.0).round() as i32));
@@ -957,7 +1000,7 @@ impl TextRenderer {
             FontId::Text => &self.font,
             FontId::Lettering => &self.lettering,
             FontId::Numbers => &self.numbers,
-            FontId::Banner => &self.banner,
+            FontId::Banner(style) => banner_letters_font_of(style),
         };
         let font = vf.font();
         let cmap = font.charmap();
@@ -1012,7 +1055,7 @@ impl TextRenderer {
             FontId::Text => &self.font,
             FontId::Lettering => &self.lettering,
             FontId::Numbers => &self.numbers,
-            FontId::Banner => &self.banner,
+            FontId::Banner(style) => banner_letters_font_of(style),
         };
         let font = vf.font();
         let cmap = font.charmap();
@@ -1079,13 +1122,23 @@ impl TextRenderer {
                     let (start, end) = (chars[i].0, chars.get(j).map_or(text.len(), |c| c.0));
                     let (size, rise) = if kana { (kana_size, kana_rise) } else { (size, 0.0) };
                     let s = settings(weight);
+                    let exe1_alt = lettering == FontId::Banner(saito_assets::BannerStyle::Exe1) && text == "BATTLE START!";
+                    let alt_e = exe1_alt.then(|| font.charmap().map('\u{E020}')).filter(|&id| id != 0);
+                    let alt_l = exe1_alt.then(|| font.charmap().map('\u{E021}')).filter(|&id| id != 0);
                     let mut b = self.shaper.builder(font).size(size).variations(s.iter().copied()).build();
                     b.add_str(&text[start..end]);
                     b.shape_with(|c| {
                         let at = start + c.source.start as usize;
                         let unit = chars.partition_point(|&(k, _)| k <= at).saturating_sub(1);
+                        // EXE1's BATTLE START! uses bottom-left chamfered E/L (U+E020/U+E021), while
+                        // ENEMY DELETED / ROCKMAN DELETED / MAX MODE keep the default square-bottom E/L.
+                        let alt_id = match chars.get(unit).map(|&(_, ch)| ch) {
+                            Some('E') => alt_e,
+                            Some('L') => alt_l,
+                            _ => None,
+                        };
                         for g in c.glyphs {
-                            out.glyphs.push(Placed { id: g.id, x: pen + g.x, y: rise + g.y, size, width, weight, stretch: 1.0, unit, font: lettering, cjk: kana });
+                            out.glyphs.push(Placed { id: alt_id.unwrap_or(g.id), x: pen + g.x, y: rise + g.y, size, width, weight, stretch: 1.0, unit, font: lettering, cjk: kana });
                             pen += g.advance;
                         }
                     });
@@ -1120,7 +1173,7 @@ impl TextRenderer {
                 FontId::Text => &self.font,
                 FontId::Lettering => &self.lettering,
                 FontId::Numbers => &self.numbers,
-                FontId::Banner => &self.banner,
+                FontId::Banner(style) => banner_letters_font_of(style),
             };
             let font = vf.font();
             let mut settings: Vec<Setting<f32>> = Vec::new();
@@ -2556,17 +2609,37 @@ mod tests {
 
     #[test]
     fn banner_letters_font_covers_rom_alphabet_and_matches_cell_metrics() {
-        let font = banner_letters_font();
-        assert!(font.covers("ABCDEFGHIJKLMNOPQRSTUVWXYZ !"));
-        assert!(!font.covers("Program Advance"), "lowercase must fall back to display font");
-        assert!(!font.covers("プログラムアドバンス"), "kana must fall back to display font");
-        assert!(!font.covers("程序强化"), "hanzi must fall back to display font");
+        use saito_assets::BannerStyle;
+        for style in [BannerStyle::Exe1, BannerStyle::Oss, BannerStyle::Exe2, BannerStyle::Exe3, BannerStyle::Exe4, BannerStyle::Exe5] {
+            let font = banner_letters_font_of(style);
+            assert!(font.covers("ABCDEFGHIJKLMNOPQRSTUVWXYZ !"), "{style:?}");
+            assert!(!font.covers("Program Advance"), "{style:?}: lowercase must fall back to display font");
+            assert!(!font.covers("プログラムアドバンス"), "{style:?}: kana must fall back to display font");
+            assert!(!font.covers("程序强化"), "{style:?}: hanzi must fall back to display font");
+        }
+        let exe1_font = banner_letters_font_of(BannerStyle::Exe1);
+        assert!(exe1_font.covers("\u{E020}\u{E021}"), "EXE1 chamfered E/L alternates");
+        let exe1_cm = exe1_font.font().charmap();
+        let (sq_e, sq_l) = (exe1_cm.map('E'), exe1_cm.map('L'));
+        let (alt_e, alt_l) = (exe1_cm.map('\u{E020}'), exe1_cm.map('\u{E021}'));
+        assert_ne!(sq_e, alt_e);
+        assert_ne!(sq_l, alt_l);
 
         let mut r = renderer();
-        let role = Role::Lettering(Lettering::banner(2, 12));
-        for (text, expected) in [("TURN", 32.0), ("START!", 46.0), ("BATTLE START!", 102.0), ("ENEMY DELETED", 104.0)] {
-            let w = r.fitted_width(text, role, 240);
-            assert!((w - expected).abs() < 0.01, "{text}: fitted width {w} != {expected}");
+        let exe1_role = Role::Lettering(Lettering::banner_in(BannerStyle::Exe1, 2, 12));
+        let bs = r.layout("BATTLE START!", exe1_role, 240);
+        assert_eq!(bs.glyphs[4].id, alt_l, "EXE1 BATTLE START! must shape L with chamfered alt");
+        assert_eq!(bs.glyphs[5].id, alt_e, "EXE1 BATTLE START! must shape E with chamfered alt");
+        let ed = r.layout("ENEMY DELETED", exe1_role, 240);
+        assert_eq!(ed.glyphs[0].id, sq_e, "EXE1 ENEMY DELETED must shape E with square default");
+        assert_eq!(ed.glyphs[8].id, sq_l, "EXE1 ENEMY DELETED must shape L with square default");
+
+        for (style, cap) in [(BannerStyle::Exe2, 13), (BannerStyle::Exe3, 14), (BannerStyle::Exe4, 14), (BannerStyle::Exe5, 12)] {
+            let role = Role::Lettering(Lettering::banner_in(style, 2, cap));
+            for (text, expected) in [("TURN", 32.0), ("START!", 46.0), ("BATTLE START!", 102.0), ("ENEMY DELETED", 104.0)] {
+                let w = r.fitted_width(text, role, 240);
+                assert!((w - expected).abs() < 0.01, "{style:?} {text}: fitted width {w} != {expected}");
+            }
         }
     }
 }

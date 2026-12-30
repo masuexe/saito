@@ -385,6 +385,7 @@ function hud.hud(set: Set, names: AssetNames, chip_versions: { [number]: string 
         -- (A6BE `0x0800FCE2`, MegaMan entry `0x08019618+2` / A6BJ `0x0801957C+2` = 0x32 = 50).
         navi_hp_dy = -50,
         timer_uses_banner_digits = true,
+        banner_style = "heavy-14",
         chatbox_text = CHATBOX_TEXT,
         chatbox_arrows = { CHATBOX_ARROW_AT, CHATBOX_ARROW_AT },
         telop = telop(rom),

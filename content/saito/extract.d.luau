@@ -187,6 +187,7 @@ export type HudLayout = {
     chatbox_text: { number }?,
     chatbox_arrows: { { number } }?,
     pa_countdown_y: number?,
+    banner_style: string?,
     telop: TelopLook?,
 }
 

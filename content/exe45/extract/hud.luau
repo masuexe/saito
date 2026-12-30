@@ -501,6 +501,7 @@ function hud.hud(rom: Rom, names: AssetNames): Hud
             hud_priority = HUD_PRIORITY,
             message = MESSAGE_AT,
             judge_from_hold = true,
+            banner_style = "sleek-14",
             chatbox_text = CHATBOX_TEXT_JA,
             chatbox_arrows = { CHATBOX_ARROW_AT, CHATBOX_ARROW_AT },
             telop = telop(rom),

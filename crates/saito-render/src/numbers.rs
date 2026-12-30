@@ -75,14 +75,41 @@ pub fn digits_font() -> &'static std::sync::Arc<crate::vfont::VectorFont> {
     &FONT_PARSED
 }
 
-/// Saito Banner Digits: the numbered banners' font (the game's banner
-/// digits, another drawing).
+/// Saito Banner Digits: the numbered banners' fonts, traced per Battle Network
+/// generation (EXE2, EXE3, EXE4/4.5, and EXE5/6).
 pub const BANNER_DIGITS_FONT: &[u8] = include_bytes!("../fonts/saito-banner-digits/SaitoBannerDigits-Regular.otf");
+pub const BANNER_DIGITS_EXE2_FONT: &[u8] = include_bytes!("../fonts/saito-banner-digits/SaitoBannerDigitsExe2-Regular.otf");
+pub const BANNER_DIGITS_EXE3_FONT: &[u8] = include_bytes!("../fonts/saito-banner-digits/SaitoBannerDigitsExe3-Regular.otf");
+pub const BANNER_DIGITS_EXE4_FONT: &[u8] = include_bytes!("../fonts/saito-banner-digits/SaitoBannerDigitsExe4-Regular.otf");
 
-/// The banners' numbers' font, parsed once.
+/// The EXE5/EXE6 banners' numbers' font, parsed once.
 pub fn banner_digits_font() -> &'static std::sync::Arc<crate::vfont::VectorFont> {
     static FONT_PARSED: std::sync::LazyLock<std::sync::Arc<crate::vfont::VectorFont>> = std::sync::LazyLock::new(|| {
         std::sync::Arc::new(crate::vfont::VectorFont::digits_from_bytes(BANNER_DIGITS_FONT, "Saito Banner Digits (bundled)").expect("the bundled banner numbers font parses"))
+    });
+    &FONT_PARSED
+}
+
+/// The EXE2 banners' numbers' font, parsed once.
+pub fn banner_digits_exe2_font() -> &'static std::sync::Arc<crate::vfont::VectorFont> {
+    static FONT_PARSED: std::sync::LazyLock<std::sync::Arc<crate::vfont::VectorFont>> = std::sync::LazyLock::new(|| {
+        std::sync::Arc::new(crate::vfont::VectorFont::digits_from_bytes(BANNER_DIGITS_EXE2_FONT, "Saito Banner Digits EXE2 (bundled)").expect("the bundled EXE2 banner numbers font parses"))
+    });
+    &FONT_PARSED
+}
+
+/// The EXE3 banners' numbers' font, parsed once.
+pub fn banner_digits_exe3_font() -> &'static std::sync::Arc<crate::vfont::VectorFont> {
+    static FONT_PARSED: std::sync::LazyLock<std::sync::Arc<crate::vfont::VectorFont>> = std::sync::LazyLock::new(|| {
+        std::sync::Arc::new(crate::vfont::VectorFont::digits_from_bytes(BANNER_DIGITS_EXE3_FONT, "Saito Banner Digits EXE3 (bundled)").expect("the bundled EXE3 banner numbers font parses"))
+    });
+    &FONT_PARSED
+}
+
+/// The EXE4/EXE4.5 banners' numbers' font, parsed once.
+pub fn banner_digits_exe4_font() -> &'static std::sync::Arc<crate::vfont::VectorFont> {
+    static FONT_PARSED: std::sync::LazyLock<std::sync::Arc<crate::vfont::VectorFont>> = std::sync::LazyLock::new(|| {
+        std::sync::Arc::new(crate::vfont::VectorFont::digits_from_bytes(BANNER_DIGITS_EXE4_FONT, "Saito Banner Digits EXE4 (bundled)").expect("the bundled EXE4 banner numbers font parses"))
     });
     &FONT_PARSED
 }
@@ -129,16 +156,33 @@ pub fn thin_slot_codes_font() -> &'static std::sync::Arc<crate::vfont::VectorFon
 pub enum Face {
     Digits,
     BannerDigits,
+    BannerDigitsExe2,
+    BannerDigitsExe3,
+    BannerDigitsExe4,
     ChipCodes,
     SlotCodes,
     ThinSlotCodes,
 }
 
 impl Face {
+    /// The banner digits font matching `style`'s ROM generation.
+    pub fn banner_digits(style: saito_assets::BannerStyle) -> Face {
+        use saito_assets::BannerStyle;
+        match style {
+            BannerStyle::Exe2 => Face::BannerDigitsExe2,
+            BannerStyle::Exe3 => Face::BannerDigitsExe3,
+            BannerStyle::Exe4 => Face::BannerDigitsExe4,
+            BannerStyle::Exe1 | BannerStyle::Oss | BannerStyle::Exe5 => Face::BannerDigits,
+        }
+    }
+
     pub fn font(self) -> &'static std::sync::Arc<crate::vfont::VectorFont> {
         match self {
             Face::Digits => digits_font(),
             Face::BannerDigits => banner_digits_font(),
+            Face::BannerDigitsExe2 => banner_digits_exe2_font(),
+            Face::BannerDigitsExe3 => banner_digits_exe3_font(),
+            Face::BannerDigitsExe4 => banner_digits_exe4_font(),
             Face::ChipCodes => chip_codes_font(),
             Face::SlotCodes => slot_codes_font(),
             Face::ThinSlotCodes => thin_slot_codes_font(),
@@ -148,7 +192,7 @@ impl Face {
     /// The characters its metrics are read off (its digits, or its codes).
     fn chars(self) -> &'static str {
         match self {
-            Face::Digits | Face::BannerDigits => "0123456789",
+            Face::Digits | Face::BannerDigits | Face::BannerDigitsExe2 | Face::BannerDigitsExe3 | Face::BannerDigitsExe4 => "0123456789",
             Face::ChipCodes | Face::SlotCodes | Face::ThinSlotCodes => CODES,
         }
     }
@@ -180,12 +224,18 @@ impl Face {
     pub fn game(self) -> GameMetrics {
         static DIGITS: std::sync::LazyLock<GameMetrics> = std::sync::LazyLock::new(|| GameMetrics::of(Face::Digits));
         static BANNER: std::sync::LazyLock<GameMetrics> = std::sync::LazyLock::new(|| GameMetrics::of(Face::BannerDigits));
+        static BANNER_EXE2: std::sync::LazyLock<GameMetrics> = std::sync::LazyLock::new(|| GameMetrics::of(Face::BannerDigitsExe2));
+        static BANNER_EXE3: std::sync::LazyLock<GameMetrics> = std::sync::LazyLock::new(|| GameMetrics::of(Face::BannerDigitsExe3));
+        static BANNER_EXE4: std::sync::LazyLock<GameMetrics> = std::sync::LazyLock::new(|| GameMetrics::of(Face::BannerDigitsExe4));
         static CHIP: std::sync::LazyLock<GameMetrics> = std::sync::LazyLock::new(|| GameMetrics::of(Face::ChipCodes));
         static SLOT: std::sync::LazyLock<GameMetrics> = std::sync::LazyLock::new(|| GameMetrics::of(Face::SlotCodes));
         static THIN_SLOT: std::sync::LazyLock<GameMetrics> = std::sync::LazyLock::new(|| GameMetrics::of(Face::ThinSlotCodes));
         match self {
             Face::Digits => *DIGITS,
             Face::BannerDigits => *BANNER,
+            Face::BannerDigitsExe2 => *BANNER_EXE2,
+            Face::BannerDigitsExe3 => *BANNER_EXE3,
+            Face::BannerDigitsExe4 => *BANNER_EXE4,
             Face::ChipCodes => *CHIP,
             Face::SlotCodes => *SLOT,
             Face::ThinSlotCodes => *THIN_SLOT,
@@ -457,7 +507,7 @@ mod tests {
     /// cell's left.
     #[test]
     fn digits_are_a_cell_apart() {
-        for face in [Face::Digits, Face::BannerDigits] {
+        for face in [Face::Digits, Face::BannerDigits, Face::BannerDigitsExe2, Face::BannerDigitsExe3, Face::BannerDigitsExe4] {
             let shaped = shaped(face, "0123456789", None);
             let m = face.game();
             let cells: Vec<f32> = shaped.iter().map(|g| g.3 * m.across).collect();
@@ -539,5 +589,8 @@ mod tests {
         assert!(digits_font().covers("0123456789+?"));
         assert!(digits_font().covers(times()));
         assert!(banner_digits_font().covers("0123456789"));
+        assert!(banner_digits_exe2_font().covers("0123456789"));
+        assert!(banner_digits_exe3_font().covers("0123456789"));
+        assert!(banner_digits_exe4_font().covers("0123456789"));
     }
 }

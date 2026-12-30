@@ -2961,7 +2961,7 @@ fn draw_timer_digits<'a>(hud: &'a Hud, version: &str, seconds: usize, list: &mut
         .then(|| crate::lookups::letters(hud.letters.banner_digits.as_ref(), || "the banners' digits".into(), problems))
         .flatten()
         .and_then(|d| {
-            let set = crate::numbers::NumberSet::of(d, &pal).in_font(crate::numbers::Face::BannerDigits);
+            let set = crate::numbers::NumberSet::of(d, &pal).in_font(crate::numbers::Face::banner_digits(hud.layout.banner_style));
             let faces = crate::numbers::picture_span(&set, first_x, count);
             crate::numbers::laid(text, &[(digits.clone(), &set)], y, crate::numbers::Anchor::Left(faces.0)).map(|l| l.0)
         })
@@ -3123,13 +3123,14 @@ fn lettered_banner(
             if ![before, after, &digits].iter().all(|w| w.is_empty() || text.lettering_in(w, LetteringFont::Display, what, problems)) {
                 return None;
             }
-            let style = if [before, after].iter().all(|w| w.is_empty() || text.takes_lettering_in(w, LetteringFont::Banner)) {
-                Lettering::banner
+            let banner_style = hud.layout.banner_style;
+            let style = if [before, after].iter().all(|w| w.is_empty() || text.takes_lettering_in(w, LetteringFont::Banner(banner_style))) {
+                Lettering::banner_fn(banner_style)
             } else {
                 Lettering::display
             };
             let set = crate::lookups::letters(hud.letters.banner_digits.as_ref(), || "the banners' digits".into(), problems)?;
-            let set = crate::numbers::NumberSet::of(set, pal).in_font(crate::numbers::Face::BannerDigits);
+            let set = crate::numbers::NumberSet::of(set, pal).in_font(crate::numbers::Face::banner_digits(banner_style));
             // (Where the original's are, the gaps the original's: the number's
             // faces on the picture's digits' (its tens at `nx`, a single
             // digit's ones a half cell on, `banner_parts`), each side's words
@@ -3152,7 +3153,12 @@ fn lettered_banner(
             if !text.lettering_in(&words, LetteringFont::Display, what, problems) {
                 return None;
             }
-            let style = if text.takes_lettering_in(&words, LetteringFont::Banner) { Lettering::banner } else { Lettering::display };
+            let banner_style = hud.layout.banner_style;
+            let style = if text.takes_lettering_in(&words, LetteringFont::Banner(banner_style)) {
+                Lettering::banner_fn(banner_style)
+            } else {
+                Lettering::display
+            };
             items.extend(words_in(&words, Some(letters.span), style));
         }
     }

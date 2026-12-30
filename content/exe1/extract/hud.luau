@@ -373,6 +373,7 @@ function hud.hud(set: Set, names: AssetNames): Hud
         waiting = { 148, 64 },
         navi_hp_dy = -50,
         font_outlined = true,
+        banner_style = "wide-12",
         chatbox_text = { 0x33, 0x6C },
         chatbox_arrows = { { 0xE0, 0x90 }, { 0xE0, 0x90 } },
         telop = {

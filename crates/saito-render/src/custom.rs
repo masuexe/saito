@@ -4039,8 +4039,9 @@ pub(crate) fn draw<'a>(
         upright.push(crate::seat::Block::whole(Rect::new(layer_x(15, place.scroll), 4 * 8, 7 * 8, 16)));
         let palette = w.palettes[w.layout.turn_limit_palette as usize & 15];
         let found = a.letters.turn_limit.as_ref();
-        let style = if text.strings.lettering(&b.content, "turn-limit").is_some_and(|w| text.takes_lettering_in(w, LetteringFont::Banner)) {
-            Lettering::banner
+        let banner_style = v.hud.layout.banner_style;
+        let style = if text.strings.lettering(&b.content, "turn-limit").is_some_and(|w| text.takes_lettering_in(w, LetteringFont::Banner(banner_style))) {
+            Lettering::banner_fn(banner_style)
         } else {
             Lettering::display
         };

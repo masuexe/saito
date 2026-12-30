@@ -715,6 +715,28 @@ pub struct HudLayout {
     /// Vertical screen Y for timed/queued PA countdowns (`AREE 0x08018094` = 24,
     /// `B6XJ OV0 0x0206AD48` = 32); none uses the layout's default (24 classic / 32 modern).
     pub pa_countdown_y: Option<u8>,
+    /// Which Battle Network generation's banner lettering and banner digits
+    /// this game's ROM uses (defaults to EXE5/EXE6).
+    pub banner_style: BannerStyle,
+}
+
+/// Which Battle Network generation's banner lettering and banner digits a game's
+/// ROM uses (`HudLayout::banner_style`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum BannerStyle {
+    /// EXE1 (wide classic bold sans-serif).
+    Exe1,
+    /// Operate Shooting Star (ultra-bold chunky square Star Force style).
+    Oss,
+    /// EXE2 (13px narrow classic-skeleton letters + sweeping/slashed digits).
+    Exe2,
+    /// EXE3 (14px narrow cyber-bevel letters + slashed-0/walled-7 digits with 3px bars).
+    Exe3,
+    /// EXE4 / EXE4.5 (14px narrow cyber-bevel letters + slashed-0/walled-7 digits with 2px bars).
+    Exe4,
+    /// EXE5 / EXE6 (12px narrow cyber-bevel letters + unslashed-0/wall-less-7 digits).
+    #[default]
+    Exe5,
 }
 
 impl Default for HudLayout {
@@ -733,6 +755,7 @@ impl Default for HudLayout {
             chatbox_arrows: [(0xE2, 0x8D), (0xCA, 0x8D)],
             telop: None,
             pa_countdown_y: None,
+            banner_style: BannerStyle::Exe5,
         }
     }
 }
