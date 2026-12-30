@@ -54,4 +54,6 @@ counter.action = common.action_at {
     keeps_move = false,
 }
 
+counter.puff = PUFF
+
 return counter

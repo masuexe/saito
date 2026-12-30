@@ -291,6 +291,8 @@ definition_roles! {
         /// EXE1 Turn-16 MAX MODE power-up burst (`AREE 0x08006200`: `Fx00[0x2C]`,
         /// `00-bc` anim 0, 12 steps). Optional: left unfilled by EXE2–EXE6.
         MaxMode = "max_mode",
+        /// Replace the forfeit warp with AntiDmg’s smoke in EXE4–6.
+        EscapePuff = "escape_puff",
     }
 }
 
@@ -299,7 +301,7 @@ impl EffectRole {
     /// used by EXE3, `max_mode` is only used by EXE1, and `encased` is unused
     /// where obstacles cannot be encased).
     pub fn optional(self) -> bool {
-        matches!(self, EffectRole::TimingGuard | EffectRole::Encased | EffectRole::MaxMode)
+        matches!(self, EffectRole::TimingGuard | EffectRole::Encased | EffectRole::MaxMode | EffectRole::EscapePuff)
     }
 }
 

@@ -714,15 +714,15 @@ pub struct EscapeForfeit {
     /// Sequence phase:
     /// - `0`: start dim + show Escape telop
     /// - `1`: wait for telop to finish
-    /// - `2`: warp out escaping navi + pause while vanished
+    /// - `2`: vanish escaping navi + pause while vanished
     /// - `3`: undim + show original Draw banner, wait until done then fade out
     pub phase: u8,
     /// Phase tick counter / countdown.
     pub timer: u16,
-    /// Spawned `NaviWarp` object for the escaping navi (updated directly so
+    /// Smoke or warp object for the escaping navi (updated directly so
     /// unrelated dimming controllers, intro objects, or paused party-switch
     /// actions cannot interfere or re-show the vanished navi).
-    pub warp: Option<ObjectRef>,
+    pub visual: Option<ObjectRef>,
 }
 
 /// Practice-only infinite-HP & combo-damage counter state for one side.
@@ -1778,7 +1778,7 @@ impl Battle {
         self.gauge.enabled = false;
         self.stop_emotion_windows();
         self.fade = Fade::default();
-        self.escape_forfeit = Some(EscapeForfeit { side: side & 1, phase: 0, timer: 0, warp: None });
+        self.escape_forfeit = Some(EscapeForfeit { side: side & 1, phase: 0, timer: 0, visual: None });
     }
 
     /// Play the best available escape/vanish sound effect for the current game pack.
@@ -1835,7 +1835,7 @@ impl Battle {
     }
 
     /// Step the disconnect/forfeit escape sequence:
-    /// dim + Escape telop -> warp out escaping navi -> undim + original Draw banner -> fade out.
+    /// dim + Escape telop -> vanish escaping navi -> undim + original Draw banner -> fade out.
     fn tick_escape_forfeit(&mut self) {
         let Some(mut ef) = self.escape_forfeit else { return };
         match ef.phase {
@@ -1869,9 +1869,19 @@ impl Battle {
                 ef.timer = ef.timer.saturating_add(1);
                 if !crate::dimming::shows(self, ef.side) || ef.timer >= 90 {
                     if let Some(navi) = self.player(ef.side) {
-                        if let Some(warp) = crate::kinds::navi_warp::spawn(self, navi, crate::kinds::navi_warp::Warp::Out) {
+                        if let Some(puff) = self.roles().try_effect(crate::content::EffectRole::EscapePuff) {
+                            // Match AntiDmg's counter and show the first frame with its sound.
+                            let mut pos = self.objects.get(navi).pos;
+                            pos.z = pos.z.wrapping_add(16 << 16);
+                            crate::dimming::hide_user(self, navi);
+                            self.hide_escaped_navi_attachments(navi);
+                            ef.visual = crate::kinds::effect::spawn(self, pos, puff, 0, 0, 0);
+                            if let Some(smoke) = ef.visual {
+                                crate::kinds::update(self, smoke);
+                            }
+                        } else if let Some(warp) = crate::kinds::navi_warp::spawn(self, navi, crate::kinds::navi_warp::Warp::Out) {
                             self.objects.get_mut(warp).flags |= crate::object::flags::RUN_WHILE_DIMMED;
-                            ef.warp = Some(warp);
+                            ef.visual = Some(warp);
                         } else {
                             crate::dimming::hide_user(self, navi);
                             self.hide_escaped_navi_attachments(navi);
@@ -1883,8 +1893,13 @@ impl Battle {
                 }
             }
             2 => {
-                if let Some(warp) = ef.warp {
-                    if self.objects.is_allocated(warp) {
+                if let Some(visual) = ef.visual {
+                    if !self.objects.is_allocated(visual) {
+                        ef.visual = None;
+                    } else if crate::kinds::effect::look(self, visual).is_some() {
+                        crate::kinds::update(self, visual);
+                    } else {
+                        let warp = visual;
                         // The warp can add its layers on entry or detach them
                         // on departure. Detached layers still need a destroy tick.
                         let image = self.objects.get(warp);
@@ -1905,8 +1920,6 @@ impl Battle {
                                 }
                             }
                         }
-                    } else {
-                        ef.warp = None;
                     }
                 }
                 self.banner.tick();

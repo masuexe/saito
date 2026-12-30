@@ -107,6 +107,7 @@ local roles: RolesSpec = {
         thrown_obstacle = sparks.plain,
     },
     effects = {
+        escape_puff = effects.bubbles,
         -- A navi deleted, HP recovered, the flash where a side cut in: EXE5's effects 3, 6 and 0x1E are EXE6's
         -- (0x080DFC94, EXE6's `byte_80E0398`: the same rows).
         deletion = effects.deletion,

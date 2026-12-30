@@ -132,6 +132,8 @@ fn all_eight_games_play_escape_forfeit_with_draw_banner_and_end_bo3_set() {
         let mut saw_escaped_navi_hidden = false;
         let mut reappeared_after_vanish = false;
         let mut saw_draw_banner = false;
+        let uses_smoke = matches!(name, "exe4" | "exe45" | "exe5" | "exe6");
+        let mut smoke_frames = 0;
 
         for _ in 0..1200 {
             if !session.step(PlayerTick::default()) {
@@ -146,6 +148,32 @@ fn all_eight_games_play_escape_forfeit_with_draw_banner_and_end_bo3_set() {
             if session.battle.escaped_side() == Some(1)
                 && let Some(navi) = session.battle.player(1)
             {
+                let b = &session.battle;
+                if let Some(ef) = b.escape_forfeit
+                    && ef.phase == 2
+                    && let Some(fx) = ef.visual.filter(|&r| b.objects.is_allocated(r))
+                {
+                    if let Some(look) = saito_battle::kinds::effect::look(b, fx) {
+                        use saito_content_api::AssetKind;
+                        let puff = content.effect(look);
+                        assert_eq!(Some(puff.sprite.0), content.assets.handle(AssetKind::Sprite, "small-puff"), "{name}");
+                        assert_eq!(puff.anim, 1);
+                        let mut pos = b.objects.get(navi).pos;
+                        pos.z += 16 << 16;
+                        assert_eq!(b.objects.get(fx).pos, pos);
+                        if b.visible_to(fx, 0) {
+                            assert!(b.visible_to(fx, 1));
+                            assert!(!b.visible_to(navi, 0) && !b.visible_to(navi, 1));
+                            if smoke_frames == 0 {
+                                let sound = content.assets.handle(AssetKind::Sound, "trap-vanish").unwrap();
+                                assert!(b.sound_cues_for(0).iter().any(|cue| matches!(cue, saito_battle::SoundCue::Effect(id) if id.0 == sound)));
+                            }
+                            smoke_frames += 1;
+                        }
+                    } else {
+                        assert!(!uses_smoke, "{name}: unexpected warp");
+                    }
+                }
                 let visible = session.battle.objects.get(navi).flags & flags::VISIBLE != 0;
                 if !visible {
                     saw_escaped_navi_hidden = true;
@@ -158,6 +186,7 @@ fn all_eight_games_play_escape_forfeit_with_draw_banner_and_end_bo3_set() {
             }
         }
 
+        assert_eq!(smoke_frames, if uses_smoke { 16 } else { 0 }, "{name}: smoke duration");
         assert!(saw_escape_telop_p1_view, "{name}: P1 should see remote Escape telop");
         assert!(saw_escape_telop_p2_view, "{name}: P2 should see own Escape telop");
         assert!(saw_escaped_navi_hidden, "{name}: escaping navi should vanish");

@@ -106,6 +106,7 @@ local roles: RolesSpec = {
         counter_paralysis = statuses.paralyze_150,
     },
     effects = {
+        escape_puff = effects.bubbles,
         -- A navi deleted (its two explosions), a cross merged into MegaMan,
         -- a navi arriving mid-battle or back from a Cross special, a form
         -- put on or taken off.

@@ -138,6 +138,7 @@ local roles: RolesSpec = {
         obstacle_throw = asset.sound("justice-one"),
     },
     effects = {
+        escape_puff = anti_damage.puff,
         -- HP recovered (the heal, 0x0800ABCA: effect row 7, 0x080E16B4).
         recovery = new.effect { sprite = heal_sprite, anim = 0, palette = 0, steps = 16 },
         -- The flash where a side cut in (0x08008BB6, from the cut-in, 0x08010CB0: effect row 0x22, 14-07's animation
