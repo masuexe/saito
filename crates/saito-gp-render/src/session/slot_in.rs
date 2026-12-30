@@ -3,6 +3,32 @@
 //! Times below are phase ticks, paused by the normal dialogue readout.
 use super::*;
 
+/// ROM `0x0800B792..0x0800B7AE` BG2 swap frame: 11 frames fade out old BG2
+/// (`lvl = 29, 26, ..., 2, 0`), then swap on frame +11.
+pub(super) const BG_FADE_SWAP_TICK: u32 = 11;
+
+/// ROM `0x0800B95C` total active BG2 fade frames (`0..=10` fade out, `11..=20` fade in, `21` settled).
+pub(super) const BG_FADE_FRAMES: u32 = 21;
+
+/// Exact ROM `0x0800B95C` BG2 palette fade level (`lvl` steps by `±3` per frame across `0..=32`).
+pub(super) fn bg_fade_at(tone: BgFadeTone, elapsed: u32) -> Option<BgFade> {
+    if elapsed >= BG_FADE_FRAMES {
+        return None;
+    }
+    let lvl = if elapsed < BG_FADE_SWAP_TICK {
+        32u32.saturating_sub(3 * (elapsed + 1))
+    } else {
+        3 * (elapsed - BG_FADE_SWAP_TICK + 1)
+    };
+    let alpha = match tone {
+        // 0x0800BA4E: `inv = 31 - min(lvl, 31)`, `ch + ((31 - ch) * inv) >> 5`
+        BgFadeTone::White => ((31 - lvl.min(31)) * 255 / 31) as u8,
+        // 0x0800B9F6: `(ch * min(lvl, 31)) >> 5`
+        BgFadeTone::Black => ((32 - lvl.min(32)) * 255 / 32) as u8,
+    };
+    (alpha != 0).then_some(BgFade { tone, alpha })
+}
+
 #[derive(Clone, Copy)]
 pub(super) struct SlotIn {
     pub side: Side,
@@ -90,13 +116,15 @@ impl SlotIn {
         (29u32.saturating_sub(elapsed) * 255 / 31) as u8
     }
 
-    pub fn speedline_tick(self) -> u32 {
+    /// Tick at which `gScreenSetup(0x3D/0x3E, 0xFF)` begins the BG2 white fade
+    /// (`A89J 0x0801CD4A` at portrait arrival; `0x0801CC96` immediately for non-portrait operators).
+    pub fn bg_fade_start_tick(self) -> u32 {
         self.cue_tick()
             + 1
             + if self.operator.is_none() {
                 0
             } else {
-                CutInOverlay::arrival(self.side) + 10
+                CutInOverlay::arrival(self.side)
             }
     }
 
@@ -316,7 +344,24 @@ mod tests {
                         seen.push(t);
                     }
                     if success && id == 200 {
-                        assert_eq!(scene.speedlines.is_some(), t >= 96);
+                        assert_eq!(scene.speedlines.is_some(), t >= 97);
+                        assert_eq!(
+                            scene.bg_fade.map(|f| f.tone),
+                            (86..107).contains(&t).then_some(BgFadeTone::White)
+                        );
+                        if t == 96 {
+                            assert_eq!(scene.bg_fade.unwrap().alpha, 255);
+                        }
+                    }
+                    if success && id == 231 {
+                        assert_eq!(scene.speedlines.is_some(), t >= 60);
+                        assert_eq!(
+                            scene.bg_fade.map(|f| f.tone),
+                            (49..70).contains(&t).then_some(BgFadeTone::White)
+                        );
+                        if t == 59 {
+                            assert_eq!(scene.bg_fade.unwrap().alpha, 255);
+                        }
                     }
                     for cue in b.take_cues() {
                         if let AudioCue::Sfx(sfx) = cue {
@@ -350,6 +395,139 @@ mod tests {
                     assert_eq!(seen, (50..duration - 32).collect::<Vec<_>>());
                 }
             }
+        }
+    }
+
+    #[test]
+    fn speedline_scanline_hofs_matches_rom_dma0_capture_and_directions() {
+        // Live mGBA 0.10.2 DMA0 BG2HOFS captures from A89J (frame counter = 97) for
+        // 0x3D Blue (0x0800C3B0) and 0x3E Orange (0x0800C460).
+        const EXPECTED_BLUE: [u8; 36] = [
+            26, 161, 10, 77, 77, 77, 77, 77, 18, 212, 146, 76, 76, 76, 76, 76, 182, 13, 79, 121,
+            121, 121, 121, 121, 168, 201, 118, 35, 35, 35, 35, 35, 202, 61, 141, 177,
+        ];
+        const EXPECTED_ORANGE: [u8; 36] = [
+            229, 94, 245, 178, 178, 178, 178, 178, 237, 43, 109, 179, 179, 179, 179, 179, 73, 242,
+            176, 134, 134, 134, 134, 134, 87, 54, 137, 220, 220, 220, 220, 220, 133, 38, 239, 234,
+        ];
+
+        let blue = crate::render::speedline_scanline_hofs::<152>(SpeedlineBg::Blue, 97);
+        let orange = crate::render::speedline_scanline_hofs::<152>(SpeedlineBg::Orange, 97);
+        assert_eq!(&blue[..36], &EXPECTED_BLUE);
+        assert_eq!(&orange[..36], &EXPECTED_ORANGE);
+
+        // Verify opposite scroll directions between consecutive frames:
+        // Blue BG2HOFS decreases (scrolls left-to-right), Orange increases (scrolls right-to-left).
+        let blue_next = crate::render::speedline_scanline_hofs::<32>(SpeedlineBg::Blue, 98);
+        let orange_next = crate::render::speedline_scanline_hofs::<32>(SpeedlineBg::Orange, 98);
+        for y in 0..32 {
+            let db = blue_next[y].wrapping_sub(blue[y]) as i8;
+            let do_ = orange_next[y].wrapping_sub(orange[y]) as i8;
+            assert!(db < 0, "Blue scanline {y} must decrease HOFS (scroll right), got {db}");
+            assert!(do_ > 0, "Orange scanline {y} must increase HOFS (scroll left), got {do_}");
+            assert_eq!(db, -do_, "Blue and Orange must have equal magnitude opposite velocity");
+        }
+    }
+
+    #[test]
+    fn bg_fade_matches_rom_11_plus_11_white_and_black_ramps() {
+        for tone in [BgFadeTone::White, BgFadeTone::Black] {
+            let f0 = bg_fade_at(tone, 0).unwrap();
+            let f10 = bg_fade_at(tone, 10).unwrap();
+            let f11 = bg_fade_at(tone, 11).unwrap();
+            let f20 = bg_fade_at(tone, 20).unwrap();
+            assert_eq!(f0.tone, tone);
+            assert!(f0.alpha > 0 && f0.alpha < 32);
+            assert_eq!(f10.alpha, 255);
+            assert!(f11.alpha < 255 && f11.alpha > 200);
+            assert!(f20.alpha > 0 && f20.alpha < 24);
+            assert_eq!(bg_fade_at(tone, 21), None);
+        }
+    }
+
+    #[test]
+    #[ignore = "local GP ROM"]
+    fn repeated_same_side_slot_in_skips_fade_and_restore_fades_black() {
+        let Some(path) = std::env::var_os("SAITO_EXEGP_ROM") else {
+            return;
+        };
+        let rom = std::fs::read(path).unwrap();
+        let mut assets = GpAssets::read(&rom).unwrap();
+        let catalog = Catalog::read(&rom).unwrap();
+        let deck = Deck::default()
+            .replacing(&catalog, 0, 200)
+            .unwrap()
+            .replacing(&catalog, exegp_compat::R, 4)
+            .unwrap()
+            .replacing(&catalog, exegp_compat::L, 9)
+            .unwrap();
+        let mut b = GpSession::new(catalog, [deck, deck], 0xe2ea, 0, 0, true, Lang::Native).unwrap();
+        let state = b.battle.state();
+
+        // First Left Slot-In: Blue active, white fade runs.
+        b.start_event(Event {
+            before: state,
+            after: state,
+            action: Action::SlotIn {
+                side: Side::Left,
+                slot: Socket::R,
+                outcome: SlotOutcome::Insert,
+            },
+            draws: 1,
+        });
+        b.phase_tick = 96;
+        assert_eq!(b.scene(&mut assets).bg_fade, Some(BgFade { tone: BgFadeTone::White, alpha: 255 }));
+
+        // Second Left Slot-In in the same turn (Blue -> Blue): 0x0800BCA2 skips redundant fade.
+        b.start_event(Event {
+            before: state,
+            after: state,
+            action: Action::SlotIn {
+                side: Side::Left,
+                slot: Socket::L,
+                outcome: SlotOutcome::Insert,
+            },
+            draws: 1,
+        });
+        for t in 0..115 {
+            b.phase_tick = t;
+            let sc = b.scene(&mut assets);
+            assert_eq!(sc.speedlines, Some(SpeedlineBg::Blue));
+            assert_eq!(sc.bg_fade, None);
+        }
+
+        // Turn-end Restore (3 ticks) -> Selection: 11+11 frame black fade carries across events.
+        b.start_event(Event {
+            before: state,
+            after: state,
+            action: Action::Restore,
+            draws: 0,
+        });
+        for step in 0..=21 {
+            let sc = b.scene(&mut assets);
+            if step < 11 {
+                assert_eq!(sc.speedlines, Some(SpeedlineBg::Blue), "step {step}");
+                assert_eq!(sc.bg_fade.map(|f| f.tone), Some(BgFadeTone::Black));
+                if step == 10 {
+                    assert_eq!(sc.bg_fade.unwrap().alpha, 255);
+                }
+            } else if step < 21 {
+                assert_eq!(sc.speedlines, None, "step {step}");
+                assert_eq!(sc.bg_fade.map(|f| f.tone), Some(BgFadeTone::Black));
+            } else {
+                assert_eq!(sc.speedlines, None);
+                assert_eq!(sc.bg_fade, None);
+            }
+            if step == 2 {
+                // Simulate Restore advancing into Selection after 3 ticks.
+                b.start_event(Event {
+                    before: state,
+                    after: state,
+                    action: Action::Selection,
+                    draws: 0,
+                });
+            }
+            b.tick();
         }
     }
 }

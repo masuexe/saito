@@ -3,9 +3,10 @@
 
 use crate::assets::{BannerKind, GpAssets, RomVfxTables};
 use crate::render::{
-    card_hp_ticks, BannerOverlay, CardFx, CutInOverlay, DamagePopup, DeckSelectionView, DefenseVisual,
-    FighterView, HpTone, PipState, PopupKind, Portrait, RenderScene, RomDefenseSlot,
-    RomDefenseState, RomVfxEffect, SpeedlineBg, StageVfx, StageVfxKind, SummonKind,
+    card_hp_ticks, BannerOverlay, BgFade, BgFadeTone, CardFx, CutInOverlay, DamagePopup,
+    DeckSelectionView, DefenseVisual, FighterView, HpTone, PipState, PopupKind, Portrait,
+    RenderScene, RomDefenseSlot, RomDefenseState, RomVfxEffect, SpeedlineBg, StageVfx,
+    StageVfxKind, SummonKind,
 };
 use exegp_compat::battle::effects;
 use exegp_compat::{Catalog, Deck, Region};
@@ -293,6 +294,9 @@ pub struct GpSession {
     slot_in_speedlines: Option<SpeedlineBg>,
     /// Background before the incoming Slot-In changes the speedlines.
     prev_speedlines: Option<SpeedlineBg>,
+    /// Turn-end BG2 black-fade transition (`A89J 0x0803420E -> 0x0800E9A0 -> 0x0800BC90(bg, 0x00)`):
+    /// holds `(outgoing_speedlines, elapsed)` across `Action::Restore` into `Action::Selection`.
+    bg_restore_fade: Option<(SpeedlineBg, u32)>,
     step_duration: u32,
     contact_tick: u32,
     /// Frame at which post-hit card-by-card damage/drain/delete report beats begin.
@@ -405,6 +409,7 @@ impl GpSession {
             pending_slot_attack: [None; 2],
             slot_in_speedlines: None,
             prev_speedlines: None,
+            bg_restore_fade: None,
             step_duration: OPENING_TICKS,
             contact_tick: 24,
             report_start_tick: OPENING_TICKS,
@@ -493,6 +498,7 @@ impl GpSession {
         self.pending_slot_attack = [None; 2];
         self.slot_in_speedlines = None;
         self.prev_speedlines = None;
+        self.bg_restore_fade = None;
         self.step_duration = OPENING_TICKS;
         self.contact_tick = 24;
         self.report_start_tick = OPENING_TICKS;
@@ -527,6 +533,8 @@ impl GpSession {
             // Clear transient SFX cues produced while fast-forwarding through earlier steps.
             self.cues.clear();
         }
+        // Clear any turn-end BG2 restore fade triggered during fast-forward so seeks land settled.
+        self.bg_restore_fade = None;
         // Keep the sought event visually settled just after contact so stills & scrubs read clearly.
         match self.phase {
             RunPhase::PlayingStep => {
@@ -657,6 +665,12 @@ impl GpSession {
         }
 
         self.tick += 1;
+        if let Some((_, ref mut elapsed)) = self.bg_restore_fade {
+            *elapsed += 1;
+            if *elapsed >= slot_in::BG_FADE_FRAMES {
+                self.bg_restore_fade = None;
+            }
+        }
         if self.shake_remaining > 0 {
             self.shake_remaining -= 1;
         }
@@ -1044,6 +1058,7 @@ impl GpSession {
                 outcome: SlotOutcome::Insert,
             } => {
                 self.pending_slot_attack[side as usize] = Some(slot);
+                self.bg_restore_fade = None;
                 // Verified ROM rule (`A89J` `0x0801CC88` / `0x0801CD3C`):
                 // Left (P1) Slot-In -> 0x3D Blue speedlines; Right (P2) Slot-In -> 0x3E Orange speedlines.
                 self.slot_in_speedlines = Some(if side == Side::Left {
@@ -1057,7 +1072,9 @@ impl GpSession {
             }
             Action::Selection | Action::Restore => {
                 self.pending_slot_attack = [None; 2];
-                self.slot_in_speedlines = None;
+                if let Some(prev) = self.slot_in_speedlines.take() {
+                    self.bg_restore_fade = Some((prev, 0));
+                }
             }
             _ => {}
         }
@@ -1668,7 +1685,7 @@ impl GpSession {
             }
         });
 
-        let speedlines = self.active_speedlines();
+        let (speedlines, bg_fade) = self.active_bg_state();
         let (rom_vfx, suppress_legacy_vfx) = if announcing {
             (Vec::new(), true)
         } else {
@@ -1752,6 +1769,7 @@ impl GpSession {
             tick: self.tick,
             bg_id: self.bg_id,
             speedlines,
+            bg_fade,
             stage: shown.stage,
             turn: shown.turn as u8,
             shake_x,
@@ -1845,13 +1863,35 @@ impl GpSession {
         })
     }
 
-    fn active_speedlines(&self) -> Option<SpeedlineBg> {
+    fn active_bg_state(&self) -> (Option<SpeedlineBg>, Option<BgFade>) {
         if let Some(slot) = self.slot_in()
-            && slot.success && self.phase_tick < slot.speedline_tick()
+            && slot.success
+            && self.prev_speedlines != self.slot_in_speedlines
         {
-            return self.prev_speedlines;
+            let start = slot.bg_fade_start_tick();
+            if self.phase_tick < start {
+                return (self.prev_speedlines, None);
+            }
+            let elapsed = self.phase_tick - start;
+            let speed = if elapsed < slot_in::BG_FADE_SWAP_TICK {
+                self.prev_speedlines
+            } else {
+                self.slot_in_speedlines
+            };
+            let fade = (!self.settled_seek)
+                .then(|| slot_in::bg_fade_at(BgFadeTone::White, elapsed))
+                .flatten();
+            return (speed, fade);
         }
-        self.slot_in_speedlines
+        if let Some((prev, elapsed)) = self.bg_restore_fade {
+            let speed = if elapsed < slot_in::BG_FADE_SWAP_TICK {
+                Some(prev)
+            } else {
+                None
+            };
+            return (speed, slot_in::bg_fade_at(BgFadeTone::Black, elapsed));
+        }
+        (self.slot_in_speedlines, None)
     }
 
     fn active_rom_vfx(

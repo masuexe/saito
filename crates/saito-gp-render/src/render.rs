@@ -129,10 +129,26 @@ pub struct DamagePopup {
 /// Full-screen horizontal speedline BG2 takeover (`0x322B94` blue / `0x322BA8` orange).
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum SpeedlineBg {
-    /// Vivid cobalt-cyan horizontal speedlines (Slot-In, Navi specials, high-power strikes).
+    /// Vivid cobalt-cyan horizontal speedlines (`0x3D`, Left/P1 Slot-In, scrolls left-to-right).
     Blue,
-    /// Blazing orange-gold horizontal speedlines (Meteors, heavy Fire strikes, KO impact).
+    /// Blazing orange-gold horizontal speedlines (`0x3E`, Right/P2 Slot-In, scrolls right-to-left).
     Orange,
+}
+
+/// Target color of a GBA BG2 palette fade transition (`A89J 0x0800BC90` / `0x0800B95C`).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum BgFadeTone {
+    /// Fade through white (`0x0800BC90(bg, 0xFF)` on Slot-In speedline takeover).
+    White,
+    /// Fade through black (`0x0800BC90(bg, 0x00)` on turn-end normal BG2 restore).
+    Black,
+}
+
+/// BG2-only palette fade overlay (`y = 0..152`, behind stage floor, Navis, HUD and portraits).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct BgFade {
+    pub tone: BgFadeTone,
+    pub alpha: u8,
 }
 
 /// Persistent field-side summon or obstacle standing in front of the deploying Navi.
@@ -313,6 +329,8 @@ pub struct RenderScene {
     pub bg_id: u8,
     /// Optional authentic ROM horizontal speedline BG2 takeover (`Blue` or `Orange`).
     pub speedlines: Option<SpeedlineBg>,
+    /// Optional BG2-only palette fade (`A89J 0x0800B95C`): white on Slot-In switch, black on turn-end restore.
+    pub bg_fade: Option<BgFade>,
     pub stage: u8,
     pub turn: u8,
     /// Arena impact screen-shake offset in GBA pixels (applied to BG2, stage floor, and Navis; HUD stays steady).
@@ -827,11 +845,14 @@ pub fn render_scene(
         draw_background(assets, scene.bg_id, scene.tick, scene.shake_x, scene.shake_y, frame);
     }
 
-    if let Some(cut) = scene.cut_in {
-        let flash = cut.background_flash();
-        if flash != 0 {
-            frame.fill_rect(0, 0, WIDTH as i32, 152, [255, 255, 255, flash]);
-        }
+    if let Some(fade) = scene.bg_fade
+        && fade.alpha != 0
+    {
+        let rgb = match fade.tone {
+            BgFadeTone::White => 255,
+            BgFadeTone::Black => 0,
+        };
+        frame.fill_rect(0, 0, WIDTH as i32, 152, [rgb, rgb, rgb, fade.alpha]);
     }
 
     // 2. Layer 1: Dynamic 240x32 battle stage floor (`y = 68..100`, fields 0..6, edge-extended on shake).
@@ -1036,29 +1057,50 @@ fn draw_damage_popup(
     }
 }
 
+/// Compute all `N` scanlines of GBA HBlank `BG2HOFS` for Slot-In speedlines.
+///
+/// Exact match to `A89J 0x0800C3B0` (`0x3D` Blue, Left/P1) and `0x0800C460` (`0x3E` Orange, Right/P2),
+/// byte-identical in `A89E` (`0x0800C600` / `0x0800C6B0`). `BG2VOFS` is always `0`.
+pub(crate) fn speedline_scanline_hofs<const N: usize>(kind: SpeedlineBg, frame_counter: u16) -> [u8; N] {
+    let is_orange = kind == SpeedlineBg::Orange;
+    let base = frame_counter.wrapping_shl(2);
+    let mut r3 = base;
+    let mut out = [0u8; N];
+    for (y, slot) in out.iter_mut().enumerate() {
+        if (y & 0x1F) == 0 {
+            let shift = if is_orange { 2 } else { 1 };
+            r3 = base.wrapping_add((y as u16).wrapping_shl(shift));
+        }
+        let delta = match (y & 0x1C) >> 2 {
+            0 => r3 >> 2,
+            2 => r3 >> 4,
+            4 => r3 >> 3,
+            6 => (r3 >> 2).wrapping_add(r3 >> 3),
+            _ => 0,
+        };
+        r3 = r3.wrapping_add(delta);
+        // Blue (0x3D, Left/P1): `(255 - r3) & 0xFF` decreases each frame -> scrolls left-to-right.
+        // Orange (0x3E, Right/P2): `r3 & 0xFF` increases each frame -> scrolls right-to-left.
+        *slot = if is_orange {
+            (r3 & 0xFF) as u8
+        } else {
+            (255u16.wrapping_sub(r3) & 0xFF) as u8
+        };
+    }
+    out
+}
+
 fn draw_speedlines(assets: &GpAssets, kind: SpeedlineBg, tick: u64, frame: &mut Frame) {
     let strip = match kind {
         SpeedlineBg::Blue => &assets.vfx.speed_blue,
         SpeedlineBg::Orange => &assets.vfx.speed_orange,
     };
-    // Smooth HDMA-style horizontal band offsets replicate GBA's continuous horizontal speedlines.
-    const BAND_OFFSETS: [usize; 19] = [
-        0, 32, 96, 160, 128, 48, 192, 80, 16, 144, 208, 112, 64, 176, 224, 40, 120, 184, 88,
-    ];
-    let scroll_even = (tick.wrapping_mul(16) & 255) as usize;
-    let scroll_odd = (tick.wrapping_mul(20) & 255) as usize;
+    let hofs = speedline_scanline_hofs::<152>(kind, tick as u16);
     let sw = strip.width; // 256
-    for y in 0..152usize {
-        let band = y / 8;
-        let sy = y & 7;
-        let speed_boost = if (band & 1) == 0 {
-            scroll_even
-        } else {
-            scroll_odd
-        };
-        let ox = BAND_OFFSETS[band % BAND_OFFSETS.len()].wrapping_add(speed_boost) & 255;
-        let row_src = sy * sw;
+    for (y, &ox) in hofs.iter().enumerate() {
+        let row_src = (y & 7) * sw;
         let row_dst = y * WIDTH;
+        let ox = usize::from(ox);
         for x in 0..WIDTH {
             let sx = (x + ox) & 255;
             let si = (row_src + sx) * 4;
@@ -2787,12 +2829,6 @@ impl CutInOverlay {
         let moving = self.elapsed.saturating_sub(arrival + 31);
         let distance: i32 = (1..=moving).map(|t| (2 * t + 1).min(16) as i32).sum();
         (x >> 8) - origin + if left { distance } else { -distance }
-    }
-
-    fn background_flash(self) -> u8 {
-        let Some(t) = self.elapsed.checked_sub(Self::arrival(self.side)) else { return 0 };
-        let level = (1 + 3 * t.min(10)).saturating_sub(3 * t.saturating_sub(10));
-        (level * 255 / 31) as u8
     }
 }
 

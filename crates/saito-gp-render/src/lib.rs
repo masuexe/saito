@@ -14,8 +14,8 @@ pub use assets::{
     RomSprite, RomVfxTables, SpeedlineStrip, VfxSheet,
 };
 pub use render::{
-    BannerOverlay, CardFx, CutInOverlay, DamagePopup, DeckSelectionView, DefenseVisual,
-    FighterView, Frame, HEIGHT, HpTone, PipState, PopupKind, Portrait, RenderScene,
+    BannerOverlay, BgFade, BgFadeTone, CardFx, CutInOverlay, DamagePopup, DeckSelectionView,
+    DefenseVisual, FighterView, Frame, HEIGHT, HpTone, PipState, PopupKind, Portrait, RenderScene,
     RomDefenseSlot, RomDefenseState, RomVfxEffect, SpeedlineBg, StageVfx, StageVfxKind,
     SummonKind, WIDTH, render_scene,
 };
