@@ -1170,18 +1170,18 @@ long_name = "双人英雄"
 description = "两位英雄合力攻击敌方全体。"
 
 [chips.clockman]
-name = "时钟人"
-long_name = "时钟人"
+name = "钟表人"
+long_name = "钟表人"
 description = "用时针横扫敌方区域。"
 
 [chips.clockman2]
-name = "时钟人V2"
-long_name = "时钟人V2"
+name = "钟表人V2"
+long_name = "钟表人V2"
 description = "用时针横扫敌方区域。"
 
 [chips.clockman3]
-name = "时钟人V3"
-long_name = "时钟人V3"
+name = "钟表人V3"
+long_name = "钟表人V3"
 description = "用时针横扫敌方区域。"
 
 [chips.ssrockman]
