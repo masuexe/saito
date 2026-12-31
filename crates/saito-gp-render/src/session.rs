@@ -327,7 +327,7 @@ pub struct GpSession {
     last_defense: [Option<u8>; 2],
     /// True right after `seek_to_step` so stills & scrubs render settled without mid-slide/typewriter.
     settled_seek: bool,
-    bgm_started: bool,
+    bgm: Option<u16>,
     cues: Vec<AudioCue>,
 }
 
@@ -428,7 +428,7 @@ impl GpSession {
             guard_fly_ticks: [None; 2],
             last_defense: initial_defense,
             settled_seek: false,
-            bgm_started: false,
+            bgm: None,
             cues: Vec::new(),
         })
     }
@@ -516,7 +516,7 @@ impl GpSession {
         self.guard_fly_ticks = [None; 2];
         self.last_defense = self.battle.state().active_defense;
         self.settled_seek = false;
-        self.bgm_started = false;
+        self.bgm = None;
         self.cues.clear();
 
         if target_step == 0 {
@@ -533,6 +533,8 @@ impl GpSession {
             // Clear transient SFX cues produced while fast-forwarding through earlier steps.
             self.cues.clear();
         }
+        // The first tick after seeking must still start music.
+        self.bgm = None;
         // Clear any turn-end BG2 restore fade triggered during fast-forward so seeks land settled.
         self.bg_restore_fade = None;
         // Keep the sought event visually settled just after contact so stills & scrubs read clearly.
@@ -651,17 +653,34 @@ impl GpSession {
         std::mem::take(&mut self.cues)
     }
 
+    /// Present a netplay snapshot. Catch-up can skip the frame that started
+    /// the current track. Keep only this frame's effects and restore the music.
+    pub fn present_from(&mut self, frame: &Self) {
+        let previous = self.bgm;
+        self.clone_from(frame);
+        if let Some(track) = self.bgm
+            && previous != self.bgm
+            && !self.cues.contains(&AudioCue::Bgm(track))
+        {
+            self.cues.insert(0, AudioCue::Bgm(track));
+        }
+    }
+
+    fn play_bgm(&mut self, track: u16) {
+        self.bgm = Some(track);
+        self.cues.push(AudioCue::Bgm(track));
+    }
+
     /// Advance the battle simulation & visual timeline by one 60Hz GBA frame.
     pub fn tick(&mut self) {
-        if !self.bgm_started {
+        if self.bgm.is_none() {
             let opp = self.battle.decks()[1].slots()[0];
             let bgm = if matches!(opp, 206 | 207) {
                 BGM_FINAL_BATTLE
             } else {
                 BGM_NAVI_BATTLE
             };
-            self.cues.push(AudioCue::Bgm(bgm));
-            self.bgm_started = true;
+            self.play_bgm(bgm);
         }
 
         self.tick += 1;
@@ -1011,7 +1030,7 @@ impl GpSession {
                 self.queued_press = [None; 2];
                 self.pending_slot_attack = [None; 2];
                 self.settled_seek = false;
-                self.cues.push(AudioCue::Bgm(BGM_VICTORY));
+                self.play_bgm(BGM_VICTORY);
             }
         }
     }

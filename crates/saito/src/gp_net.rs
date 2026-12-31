@@ -381,7 +381,7 @@ impl Match {
         let input = std::mem::take(&mut self.pending);
         self.stream.push(&input, self.sim.local_tick_advantage());
         let frame = self.sim.advance(input).unwrap().frame;
-        display.clone_from(frame.state);
+        display.present_from(frame.state);
         let settled = self.sim.settled_state();
         if self.result.is_none() && settled.outro_done() {
             self.result = Some(verdict(settled)?);
@@ -662,6 +662,44 @@ mod tests {
     pub(super) fn catalog() -> Catalog {
         let path = std::env::var_os("SAITO_EXEGP_ROM").unwrap();
         Catalog::read(&std::fs::read(path).unwrap()).unwrap()
+    }
+
+    #[test]
+    #[ignore = "needs SAITO_EXEGP_ROM"]
+    fn online_battle_plays_music_with_effects_muted() {
+        use crate::gp_runtime::{GpBattleAudio, GpRuntime, starter_deck};
+        let rt = GpRuntime::load(std::env::var_os("SAITO_EXEGP_ROM").unwrap().into()).unwrap();
+        let (bank, count) = rt.sound_bank.expect("battle sound bank");
+        let deck = starter_deck(&rt.catalog);
+        let initial = GpSession::new(rt.catalog, [deck; 2], 42, 0, 0, true, Lang::Native).unwrap();
+        for delay in [0, 5] {
+            let mut display = initial.clone();
+            let mut peer = Match::new(initial.clone(), false);
+            let mut audio = GpBattleAudio::new(bank.clone(), count, (1.0, 0.0));
+            let mut samples = Vec::new();
+            let mut starts = 0;
+            for tick in 0..60 {
+                // A delayed first packet makes the display skip the first simulated frame.
+                if tick >= delay {
+                    peer.sim.add_remote_input(0, 0, 0);
+                }
+                if !peer.tick(&mut display).unwrap() {
+                    continue;
+                }
+                let cues = display.take_cues();
+                starts += cues
+                    .iter()
+                    .filter(|c| matches!(c, saito_gp_render::AudioCue::Bgm(_)))
+                    .count();
+                audio.push_cues(&cues);
+                audio.tick(&mut samples);
+            }
+            assert_eq!(starts, 1, "delay={delay}");
+            assert!(
+                samples.iter().flatten().any(|s| s.abs() > 0.01),
+                "delay={delay}"
+            );
+        }
     }
 
     #[test]
