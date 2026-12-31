@@ -28,7 +28,7 @@ mod inner {
     use saito_ui::PlayView;
     use crate::gp_runtime::{
         DECK_NAME_MAX, GpBattleAudio, GpRuntime, PRESET_OPPONENTS, SavedDeck,
-        blit_frame_to_surface, clean_deck_name, create_new_deck_in, decks_dir, delete_deck,
+        blit_gp_frame, clean_deck_name, create_new_deck_in, decks_dir, delete_deck,
         load_or_init_decks_in, preset_opponent_deck, rename_existing_deck, save_existing_deck,
         starter_deck, unique_deck_name,
     };
@@ -42,7 +42,7 @@ mod inner {
     use pinyin::ToPinyin;
     use saito_battle::input::keys;
     use saito_gp_battle::{DecisionReason, Side, Socket, Stop};
-    use saito_gp_render::{Frame, GpSession, Lang, render_scene};
+    use saito_gp_render::{CardOverlay, Frame, GpSession, Lang, card_overlay, render_scene};
     use saito_ui::{ButtonKind, GpCatalogRow, GpDeckRow, GpPart, GpSlotItem, GpView};
     use slint::{ComponentHandle, ModelRc, VecModel};
     use std::path::PathBuf;
@@ -57,6 +57,9 @@ mod inner {
     struct LiveBattle {
         session: GpSession,
         frame: Frame,
+        card_overlay: Option<CardOverlay>,
+        last_hd: bool,
+        last_hd_rev: u64,
         surface: Surface,
         audio: Option<GpBattleAudio>,
         samples: Vec<[f32; 2]>,
@@ -140,6 +143,7 @@ mod inner {
         fit_only: bool,
         catalog_ids: Vec<u8>,
         inspected_id: u8,
+        last_hd_rev: u64,
         // Live battle state
         battle: Option<LiveBattle>,
         battle_round_seq: u32,
@@ -323,6 +327,7 @@ mod inner {
             view.set_online(self.room.is_some() || self.watch.is_some());
             view.set_watching(self.watch.is_some());
             let fuzzy = shell.settings.search_fuzzy_multilang;
+            let hd = shell.settings.hd_chip_art;
             view.set_search_open(self.search_open);
             view.set_deck_search(self.deck_search.as_str().into());
             view.set_total_decks(self.decks.len() as i32);
@@ -330,6 +335,7 @@ mod inner {
             let Some(rt) = shell.gp_runtime_mut() else {
                 return;
             };
+            self.last_hd_rev = rt.poll_hd_art();
             let rows: Vec<GpDeckRow> = self
                 .decks
                 .iter()
@@ -361,7 +367,7 @@ mod inner {
                     .catalog
                     .get(navi_id)
                     .map_or_else(|| format!("#{navi_id}"), |c| Self::chip_label(c, zh));
-                let navi_art = rt.card_image(navi_id);
+                let (navi_art, navi_art_hd) = rt.card_image(navi_id, hd);
                 let used = saved.deck.used(&rt.catalog);
                 let max = saved.deck.capacity(&rt.catalog);
                 let r_name = rt
@@ -377,6 +383,7 @@ mod inner {
                 view.set_deck_name(saved.name.into());
                 view.set_deck_navi_name(navi_name.into());
                 view.set_deck_navi_art(navi_art);
+                view.set_deck_navi_art_hd(navi_art_hd);
                 view.set_deck_mb_summary(format!("{used} / {max} MB").into());
                 view.set_deck_slot_summary(format!("R: {r_name}   ·   L: {l_name}").into());
                 view.set_slots(ModelRc::new(VecModel::from(slot_items)));
@@ -384,6 +391,7 @@ mod inner {
                 view.set_deck_name("".into());
                 view.set_deck_navi_name("".into());
                 view.set_deck_navi_art(slint::Image::default());
+                view.set_deck_navi_art_hd(false);
                 view.set_deck_mb_summary("".into());
                 view.set_deck_slot_summary("".into());
                 view.set_slots(ModelRc::new(VecModel::from(Vec::new())));
@@ -437,13 +445,16 @@ mod inner {
         fn sync_inspector(&mut self, shell: &mut Shell, chip_id: u8) {
             self.inspected_id = chip_id;
             let zh = Self::is_zh(shell);
+            let hd = shell.settings.hd_chip_art;
             let ui = shell.ui();
             let view = ui.global::<GpView>();
             let Some(rt) = shell.gp_runtime_mut() else {
                 return;
             };
+            self.last_hd_rev = rt.poll_hd_art();
             let Some(chip) = rt.catalog.get(chip_id) else {
                 view.set_inspect_art(slint::Image::default());
+                view.set_inspect_art_hd(false);
                 view.set_inspect_name("".into());
                 view.set_inspect_original("".into());
                 view.set_inspect_stats("".into());
@@ -475,8 +486,9 @@ mod inner {
                     }
                 })
                 .unwrap_or_default();
-            let art = rt.card_image(chip_id);
+            let (art, art_hd) = rt.card_image(chip_id, hd);
             view.set_inspect_art(art);
+            view.set_inspect_art_hd(art_hd);
             view.set_inspect_name(name.into());
             view.set_inspect_original(orig.into());
             view.set_inspect_stats(stats.into());
@@ -880,13 +892,19 @@ mod inner {
             let mut frame = Frame::new();
             let scene = session.scene(&mut rt.assets);
             render_scene(&mut rt.assets, &mut rt.font, &scene, &mut frame);
+            let overlay = card_overlay(&scene);
             let catalog = rt.catalog.clone();
+            let hd_rev = rt.poll_hd_art();
+            let hd = shell.settings.hd_chip_art;
 
             shell.nav.close("gp.menu.");
             shell.nav.close("gp.res.");
             self.battle = Some(LiveBattle {
                 session,
                 frame,
+                card_overlay: overlay,
+                last_hd: hd,
+                last_hd_rev: hd_rev,
                 surface: Surface::new(),
                 audio,
                 samples: Vec::new(),
@@ -1131,8 +1149,15 @@ mod inner {
         }
 
         fn show(&mut self, shell: &mut Shell) {
+            shell.gp_sync_hd_art();
+            let hd = shell.settings.hd_chip_art;
             let catalog = match shell.gp_runtime_mut() {
-                Some(rt) => rt.catalog.clone(),
+                Some(rt) => {
+                    if !hd {
+                        rt.clear_hd_cache();
+                    }
+                    rt.catalog.clone()
+                }
                 None => {
                     shell.go(ScreenId::Menu);
                     return;
@@ -1153,7 +1178,8 @@ mod inner {
                     self.sync_editor(shell);
                 }
                 GpPart::Battle => {
-                    if self.battle.is_some() {
+                    if let Some(b) = &mut self.battle {
+                        b.surface.stale = true;
                         shell.set_gp_in_battle(true);
                         shell.lock_game(true);
                         self.sync_battle_ui(shell);
@@ -2058,6 +2084,17 @@ mod inner {
             if self.directory.poll(now) { self.sync_browser(shell); }
             self.poll_watch(shell, now);
             self.poll_room(shell, now);
+            if shown
+                && let Some(rev) = shell.gp_runtime_mut().map(GpRuntime::poll_hd_art)
+                && rev != self.last_hd_rev
+            {
+                self.last_hd_rev = rev;
+                match self.part {
+                    GpPart::Hub | GpPart::Setup => self.sync_hub(shell),
+                    GpPart::Editor => self.sync_inspector(shell, self.inspected_id),
+                    _ => {}
+                }
+            }
             if (!shown && self.room.is_none() && self.watch.is_none()) || self.part != GpPart::Battle {
                 return;
             }
@@ -2164,17 +2201,34 @@ mod inner {
             let ready_changed = cur_ready != b.last_ready;
             b.last_ready = cur_ready;
 
+            let hd = shell.settings.hd_chip_art;
+            let hd_rev = shell.gp_runtime_mut().map_or(b.last_hd_rev, |rt| {
+                if !hd && b.last_hd {
+                    rt.clear_hd_cache();
+                }
+                rt.poll_hd_art()
+            });
+            if b.last_hd != hd || b.last_hd_rev != hd_rev {
+                b.last_hd = hd;
+                b.last_hd_rev = hd_rev;
+                b.surface.stale = true;
+            }
             if (stepped || b.surface.stale)
                 && let Some(rt) = shell.gp_runtime_mut()
             {
                 let scene = b.session.scene(&mut rt.assets);
                 render_scene(&mut rt.assets, &mut rt.font, &scene, &mut b.frame);
+                b.card_overlay = card_overlay(&scene);
                 b.surface.stale = true;
             }
 
+            let hd_card = hd
+                .then_some(b.card_overlay)
+                .flatten()
+                .and_then(|ov| shell.gp_runtime_mut()?.hd_card_pixels(ov.chip_id).map(|img| (ov, img)));
             let frame = &b.frame;
             shell.show_surface(&mut b.surface, false, |_, out, w, h| {
-                blit_frame_to_surface(frame, out, w, h);
+                blit_gp_frame(frame, hd_card.as_ref().map(|(ov, img)| (*ov, img.as_ref())), out, w, h);
             });
 
             if ready_changed || auto_before != b.session.auto_confirm() {

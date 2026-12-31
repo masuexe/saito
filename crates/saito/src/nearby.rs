@@ -427,6 +427,8 @@ fn keep_received(shell: &mut Shell) {
             let playable = shell.games.found(RomSource::Copies(crate::games::copies()));
             if gained_art {
                 shell.games.reload_all();
+                #[cfg(gp_editor)]
+                shell.gp_reload_hd_art();
             }
             (playable, gained_art)
         }

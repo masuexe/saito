@@ -2632,6 +2632,8 @@ impl App {
             self.shell.settings.add_legacy_collection(folder);
             self.shell.save_settings();
         }
+        #[cfg(gp_editor)]
+        self.shell.gp_reload_hd_art();
         self.shell.looks.reset_backdrop_retry();
         if !self.shell.still {
             let source = self.shell.games.backdrop_source();

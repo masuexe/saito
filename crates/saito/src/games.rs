@@ -1333,13 +1333,19 @@ impl Games {
         self.source.as_ref()
     }
 
-    /// Whether Legacy Collection Vol. 1's `vol1.dat` (full or compacted) is available for HD chip art.
-    pub fn has_vol1_dat(&self) -> bool {
+    /// Locate Legacy Collection Vol. 1's `vol1.dat` (full install or compacted stowed copy), if present.
+    pub fn vol1_dat(&self) -> Option<PathBuf> {
+        if let Some(path) = self.source.as_ref().and_then(RomSource::vol1_dat) {
+            return Some(path);
+        }
         let dir = copies();
         let candidate = dir.join(saito_extract::hd_art::VOL1_FILE);
-        self.source.as_ref().and_then(RomSource::vol1_dat).is_some()
-            || saito_files::is_file(&candidate)
-            || saito_files::stowed(&dir).contains(&candidate)
+        (saito_files::is_file(&candidate) || saito_files::stowed(&dir).contains(&candidate)).then_some(candidate)
+    }
+
+    /// Whether Legacy Collection Vol. 1's `vol1.dat` (full or compacted) is available for HD chip art.
+    pub fn has_vol1_dat(&self) -> bool {
+        self.vol1_dat().is_some()
     }
 
     /// Whether Legacy Collection Vol. 2's `vol2.dat` (full or compacted) is available for HD chip art.
@@ -1382,7 +1388,7 @@ impl Games {
         let needs_vol1 = self.list.iter().any(|e| {
             !matches!(e.state, State::NoRoms | State::Failed | State::NoContent { .. })
                 && saito_extract::hd_art::vol_file_for_game(&e.id) == Some(saito_extract::hd_art::VOL1_FILE)
-        });
+        }) || (cfg!(gp_editor) && self.extra_gba_file(EXEGP).is_some());
         let needs_vol2 = self.list.iter().any(|e| {
             !matches!(e.state, State::NoRoms | State::Failed | State::NoContent { .. })
                 && saito_extract::hd_art::vol_file_for_game(&e.id) == Some(saito_extract::hd_art::VOL2_FILE)
@@ -1395,10 +1401,14 @@ impl Games {
     /// Only the settings file picker recompacts an already present volume
     /// and reloads the game. Dropping a collection merges missing archives.
     pub fn has_all_hd_art(&self) -> bool {
-        self.has_hd_archives() && !self.list.iter().any(|e| match &e.state {
-            State::Ready(ready) => saito_extract::hd_art::missing_gallery_art(&e.id, ready.loaded.graphics.bundle.custom.hd_chip_art.as_ref()),
-            _ => false,
-        })
+        let gp_gallery_ok = !(cfg!(gp_editor) && self.extra_gba_file(EXEGP).is_some())
+            || self.vol1_dat().is_some_and(|p| saito_extract::hd_art::vol1_has_gp_gallery(&p));
+        self.has_hd_archives()
+            && gp_gallery_ok
+            && !self.list.iter().any(|e| match &e.state {
+                State::Ready(ready) => saito_extract::hd_art::missing_gallery_art(&e.id, ready.loaded.graphics.bundle.custom.hd_chip_art.as_ref()),
+                _ => false,
+            })
     }
 
     /// Mark every currently loaded game for reload (e.g. after importing `vol2.dat` for HD chip art).

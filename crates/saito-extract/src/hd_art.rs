@@ -357,6 +357,7 @@ pub fn vol_file_for_game(game: &str) -> Option<&'static str> {
 }
 
 const EXE1_BASE_HASH: u32 = 0xdf7e_f9a9;
+const EXE2_BASE_HASH: u32 = 0xe6f3_c56c;
 const EXE3_BASE_HASH: u32 = 0xf188_d12f;
 const EXE4_BASE_HASH: u32 = 0x95e9_bce6;
 const EXE5_BASE_HASH: u32 = 0x8292_a8a5;
@@ -375,7 +376,7 @@ struct ArtTable {
 fn art_table(game: &str) -> Option<ArtTable> {
     let (volume, base, gallery): (_, _, &[GalleryCard]) = match game {
         "exe1" | "oss" => (VOL1_FILE, EXE1_BASE_HASH, EXE1_GALLERY),
-        "exe2" => (VOL1_FILE, 0xe6f3_c56c, &[]),
+        "exe2" => (VOL1_FILE, EXE2_BASE_HASH, &[]),
         "exe3" => (VOL1_FILE, EXE3_BASE_HASH, EXE3_GALLERY),
         "exe4" | "exe45" => (VOL2_FILE, EXE4_BASE_HASH, EXE4_GALLERY),
         "exe5" => (VOL2_FILE, EXE5_BASE_HASH, EXE5_GALLERY),
@@ -723,6 +724,144 @@ pub fn index_from_vol2(vol2_dat: &Path, game: &str, chips: &BTreeMap<u16, String
     index_from_vol_dat(vol2_dat, game, chips)
 }
 
+/// On-demand index into Legacy Collection Vol. 1's `vol1.dat` for Battle Chip GP (`EXEGP`)
+/// card artwork (`1..=190` battle chips and `200..=248` Navis).
+///
+/// All 190 battle chips and 30 Navi chips map directly to `512×551` PNG entries (cropped to
+/// `512×432` at decode time); `#206` (BassGS) uses the Vol. 1 gallery plate (`"bassgs"`).
+/// GP-exclusive Navi illustrations (`#200` MegaMan + styles, `#204` TurboMan, `#205` Ring,
+/// and `#239..=248` NormalNavis) are omitted so callers fall back cleanly to ROM pixel art.
+#[derive(Clone, Debug)]
+pub struct GpHdArtIndex {
+    pub archive: std::path::PathBuf,
+    pub entries: BTreeMap<u8, (u64, u32)>,
+    pub gallery: BTreeMap<u8, (&'static str, u64, u32)>,
+}
+
+#[derive(Clone, Copy)]
+enum Vol1Source {
+    Exe1,
+    Exe2,
+    Exe3,
+}
+
+impl Vol1Source {
+    const fn base_hash(self) -> u32 {
+        match self {
+            Self::Exe1 => EXE1_BASE_HASH,
+            Self::Exe2 => EXE2_BASE_HASH,
+            Self::Exe3 => EXE3_BASE_HASH,
+        }
+    }
+}
+
+/// Verified `(gp_chip_id, source_game, source_rom_chip_id)` table covering all 190 battle chips
+/// (`1..=190`; 189 pixel-identical to Vol. 1 ROMs + `#114` Guard matching 3577/3584 pixels)
+/// and 30 pixel-identical Navi chips (`201..=233`, excluding `#204`/`#205`/`#206`).
+const EXEGP_VOL1_ENTRIES: &[(u8, Vol1Source, u16)] = {
+    use Vol1Source::{Exe1, Exe2, Exe3};
+    &[
+        (1, Exe3, 0x001), (2, Exe2, 0x002), (3, Exe3, 0x003), (4, Exe3, 0x00a),
+        (5, Exe2, 0x005), (6, Exe2, 0x006), (7, Exe3, 0x00d), (8, Exe3, 0x00e),
+        (9, Exe3, 0x00f), (10, Exe2, 0x00a), (11, Exe2, 0x00b), (12, Exe3, 0x011),
+        (13, Exe3, 0x012), (14, Exe2, 0x00e), (15, Exe2, 0x00f), (16, Exe3, 0x014),
+        (17, Exe2, 0x011), (18, Exe2, 0x012), (19, Exe2, 0x013), (20, Exe2, 0x014),
+        (21, Exe2, 0x015), (22, Exe2, 0x016), (23, Exe3, 0x01e), (24, Exe3, 0x01f),
+        (25, Exe3, 0x020), (26, Exe3, 0x021), (27, Exe3, 0x022), (28, Exe3, 0x023),
+        (29, Exe2, 0x01d), (30, Exe2, 0x01e), (31, Exe2, 0x01f), (32, Exe2, 0x020),
+        (33, Exe2, 0x023), (34, Exe2, 0x024), (35, Exe2, 0x025), (36, Exe3, 0x025),
+        (37, Exe2, 0x021), (38, Exe3, 0x026), (39, Exe3, 0x02b), (40, Exe2, 0x027),
+        (41, Exe2, 0x028), (42, Exe2, 0x029), (43, Exe2, 0x02a), (44, Exe2, 0x02b),
+        (45, Exe2, 0x02c), (46, Exe2, 0x02d), (47, Exe2, 0x02e), (48, Exe3, 0x035),
+        (49, Exe2, 0x033), (50, Exe2, 0x034), (51, Exe2, 0x035), (52, Exe2, 0x036),
+        (53, Exe2, 0x037), (54, Exe2, 0x038), (55, Exe2, 0x039), (56, Exe2, 0x03a),
+        (57, Exe2, 0x03b), (58, Exe3, 0x075), (59, Exe3, 0x041), (60, Exe2, 0x03e),
+        (61, Exe2, 0x03f), (62, Exe3, 0x036), (63, Exe3, 0x042), (64, Exe3, 0x043),
+        (65, Exe3, 0x044), (66, Exe2, 0x047), (67, Exe2, 0x048), (68, Exe2, 0x049),
+        (69, Exe3, 0x048), (70, Exe3, 0x049), (71, Exe3, 0x04a), (72, Exe2, 0x04d),
+        (73, Exe2, 0x04e), (74, Exe2, 0x04f), (75, Exe3, 0x045), (76, Exe3, 0x046),
+        (77, Exe3, 0x047), (78, Exe3, 0x068), (79, Exe3, 0x069), (80, Exe3, 0x06a),
+        (81, Exe3, 0x040), (82, Exe3, 0x0d0), (83, Exe2, 0x096), (84, Exe2, 0x076),
+        (85, Exe2, 0x077), (86, Exe2, 0x078), (87, Exe3, 0x06c), (88, Exe3, 0x06d),
+        (89, Exe2, 0x06d), (90, Exe2, 0x06e), (91, Exe2, 0x050), (92, Exe2, 0x051),
+        (93, Exe2, 0x052), (94, Exe2, 0x053), (95, Exe2, 0x058), (96, Exe2, 0x059),
+        (97, Exe2, 0x05a), (98, Exe2, 0x05b), (99, Exe2, 0x05c), (100, Exe2, 0x05d),
+        (101, Exe3, 0x064), (102, Exe2, 0x05f), (103, Exe2, 0x060), (104, Exe2, 0x061),
+        (105, Exe2, 0x062), (106, Exe2, 0x063), (107, Exe2, 0x064), (108, Exe2, 0x065),
+        (109, Exe2, 0x066), (110, Exe3, 0x06b), (111, Exe2, 0x068), (112, Exe3, 0x0d1),
+        (113, Exe3, 0x0d2), (114, Exe3, 0x076), (115, Exe2, 0x088), (116, Exe2, 0x089),
+        (117, Exe2, 0x07a), (118, Exe2, 0x07b), (119, Exe2, 0x07c), (120, Exe2, 0x07d),
+        (121, Exe2, 0x07e), (122, Exe2, 0x07f), (123, Exe2, 0x080), (124, Exe2, 0x081),
+        (125, Exe3, 0x0a8), (126, Exe2, 0x08d), (127, Exe2, 0x08e), (128, Exe2, 0x08f),
+        (129, Exe3, 0x08d), (130, Exe3, 0x08e), (131, Exe3, 0x0cb), (132, Exe3, 0x08f),
+        (133, Exe3, 0x090), (134, Exe3, 0x0cc), (135, Exe2, 0x099), (136, Exe2, 0x09a),
+        (137, Exe2, 0x09b), (138, Exe2, 0x09c), (139, Exe2, 0x09d), (140, Exe2, 0x09e),
+        (141, Exe3, 0x0a5), (142, Exe2, 0x0a0), (143, Exe2, 0x0a1), (144, Exe2, 0x0a2),
+        (145, Exe2, 0x070), (146, Exe2, 0x0a3), (147, Exe2, 0x0a4), (148, Exe2, 0x0a5),
+        (149, Exe2, 0x0a6), (150, Exe2, 0x0a7), (151, Exe2, 0x0a8), (152, Exe3, 0x0c9),
+        (153, Exe2, 0x0aa), (154, Exe2, 0x0ab), (155, Exe3, 0x0d6), (156, Exe2, 0x0b5),
+        (157, Exe2, 0x0b6), (158, Exe2, 0x0b7), (159, Exe3, 0x0bf), (160, Exe3, 0x0c0),
+        (161, Exe2, 0x097), (162, Exe3, 0x0c1), (163, Exe3, 0x0c3), (164, Exe2, 0x02f),
+        (165, Exe3, 0x0cd), (166, Exe2, 0x0bd), (167, Exe2, 0x0be), (168, Exe2, 0x0bf),
+        (169, Exe2, 0x0c0), (170, Exe3, 0x0c8), (171, Exe2, 0x031), (172, Exe2, 0x0fb),
+        (173, Exe2, 0x0fc), (174, Exe2, 0x0fd), (175, Exe3, 0x0da), (176, Exe2, 0x0ff),
+        (177, Exe2, 0x100), (178, Exe2, 0x101), (179, Exe3, 0x0cf), (180, Exe3, 0x0d4),
+        (181, Exe2, 0x104), (182, Exe3, 0x081), (183, Exe3, 0x082), (184, Exe3, 0x0b3),
+        (185, Exe2, 0x0b1), (186, Exe3, 0x0b5), (187, Exe3, 0x0b7), (188, Exe3, 0x08c),
+        (189, Exe3, 0x078), (190, Exe3, 0x09f), (201, Exe2, 0x0c2), (202, Exe2, 0x0c5),
+        (203, Exe2, 0x0c8), (207, Exe2, 0x0f8), (208, Exe1, 0x0b7), (209, Exe1, 0x0ad),
+        (210, Exe1, 0x0c4), (211, Exe1, 0x0a9), (212, Exe1, 0x0ba), (213, Exe1, 0x0b0),
+        (214, Exe2, 0x0cb), (215, Exe2, 0x0ce), (216, Exe2, 0x0e6), (217, Exe2, 0x0ec),
+        (218, Exe1, 0x0c1), (219, Exe2, 0x0d4), (220, Exe2, 0x0d7), (221, Exe2, 0x0da),
+        (222, Exe2, 0x0dd), (223, Exe2, 0x0e9), (224, Exe2, 0x0e3), (225, Exe2, 0x0e0),
+        (226, Exe1, 0x0bb), (227, Exe1, 0x09e), (228, Exe3, 0x0e8), (229, Exe3, 0x0ed),
+        (230, Exe3, 0x0fc), (231, Exe3, 0x101), (232, Exe3, 0x10b), (233, Exe3, 0x115),
+    ]
+};
+
+/// Whether `vol1_dat` contains the Vol. 1 gallery plate needed for EXEGP's `#206` BassGS HD card.
+/// Reads only the archive's entry table so Settings can keep reimport available for older compact archives.
+pub fn vol1_has_gp_gallery(vol1_dat: &Path) -> bool {
+    let Some(card) = EXE3_GALLERY.iter().find(|c| c.art_key == "bassgs") else {
+        return false;
+    };
+    let Ok(file) = saito_files::File::open(vol1_dat) else {
+        return false;
+    };
+    let Ok(table) = read_table(file) else {
+        return false;
+    };
+    table.get(&card.hash).is_some_and(|&(_, sz)| sz > 0)
+}
+
+/// Build an on-demand [`GpHdArtIndex`] from a Legacy Collection `vol1.dat` archive (full or
+/// compacted). Returns `None` if `vol1_dat` cannot be read or contains no matching Vol. 1 entries.
+pub fn index_exegp_from_vol1(vol1_dat: &Path) -> Option<GpHdArtIndex> {
+    let _ = saito_files::fetch(std::slice::from_ref(&vol1_dat.to_path_buf()));
+    let file = saito_files::File::open(vol1_dat).ok()?;
+    let table = read_table(file).ok()?;
+    let mut entries = BTreeMap::new();
+    for &(gp_id, source, rom_id) in EXEGP_VOL1_ENTRIES {
+        if let Some(&(off, sz)) = table.get(&chip_hash_from_base(source.base_hash(), rom_id))
+            && sz > 0
+        {
+            entries.insert(gp_id, (off, sz));
+        }
+    }
+    let mut gallery = BTreeMap::new();
+    // GP #206 (BassGS) matches EXE3 #312 (`bassgs`) in Vol. 1's gallery plates.
+    if let Some(card) = EXE3_GALLERY.iter().find(|c| c.art_key == "bassgs")
+        && let Some(&(off, sz)) = table.get(&card.hash)
+        && sz > 0
+    {
+        gallery.insert(206, (card.art_key, off, sz));
+    }
+    if entries.is_empty() && gallery.is_empty() {
+        return None;
+    }
+    Some(GpHdArtIndex { archive: vol1_dat.to_path_buf(), entries, gallery })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -792,6 +931,62 @@ mod tests {
         assert!(index_from_vol_dat(&path, "exe1", &chips).unwrap().elements.is_empty());
         // Even when framed icons are present, standalone Vol. 2 cards don't use them.
         assert!(index_from_vol_dat(&path, "exe45", &chips).unwrap().elements.is_empty());
+    }
+
+    #[test]
+    fn exegp_vol1_table_covers_all_battle_chips_and_indexes_direct_plus_bassgs() {
+        let mut seen = HashSet::new();
+        for &(gp_id, _, _) in EXEGP_VOL1_ENTRIES {
+            assert!(seen.insert(gp_id), "duplicate GP chip ID {gp_id} in EXEGP_VOL1_ENTRIES");
+        }
+        assert_eq!(EXEGP_VOL1_ENTRIES.len(), 220);
+        for id in 1u8..=190 {
+            assert!(seen.contains(&id), "battle chip #{id} missing from EXEGP_VOL1_ENTRIES");
+        }
+        // GP-exclusive Navis (MegaMan + styles, TurboMan, Ring, NormalNavis) must fall back to ROM art.
+        for excl in [200u8, 204, 205, 206, 234, 235, 236, 237, 238, 239, 248] {
+            assert!(!seen.contains(&excl), "GP Navi #{excl} should not be in direct Vol. 1 table");
+        }
+
+        // Build a synthetic vol1.dat containing Cannon (GP #1 -> EXE3 #1), Guard (GP #114 -> EXE3 0x76),
+        // IceMan (GP #208 -> EXE1 0xb7), Roll (GP #201 -> EXE2 0xc2), and BassGS gallery (GP #206).
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(VOL1_FILE);
+        let bassgs_hash = EXE3_GALLERY.iter().find(|c| c.art_key == "bassgs").unwrap().hash;
+        let records = [
+            (chip_hash("exe3", 0x001).unwrap(), 100u32, 400u32),
+            (chip_hash("exe3", 0x076).unwrap(), 600, 450),
+            (chip_hash("exe2", 0x0c2).unwrap(), 1100, 500),
+            (chip_hash("exe1", 0x0b7).unwrap(), 1700, 550),
+            (bassgs_hash, 2300, 900),
+        ];
+        let mut buf = Vec::new();
+        buf.extend_from_slice(&(records.len() as u32).to_le_bytes());
+        for (h, off, sz) in records {
+            buf.extend_from_slice(&h.to_le_bytes());
+            buf.extend_from_slice(&off.to_le_bytes());
+            buf.extend_from_slice(&sz.to_le_bytes());
+        }
+        std::fs::write(&path, buf).unwrap();
+
+        let idx = index_exegp_from_vol1(&path).expect("should index EXEGP chips from vol1.dat");
+        assert_eq!(idx.entries.get(&1), Some(&(100, 400)));
+        assert_eq!(idx.entries.get(&114), Some(&(600, 450)));
+        assert_eq!(idx.entries.get(&201), Some(&(1100, 500)));
+        assert_eq!(idx.entries.get(&208), Some(&(1700, 550)));
+        assert_eq!(idx.gallery.get(&206), Some(&("bassgs", 2300, 900)));
+        assert!(!idx.entries.contains_key(&200));
+        assert!(vol1_has_gp_gallery(&path));
+
+        // Older compacted vol1.dat without the BassGS gallery plate reports missing gallery art.
+        let old_path = dir.path().join("vol1_old.dat");
+        let mut old_buf = Vec::new();
+        old_buf.extend_from_slice(&1u32.to_le_bytes());
+        old_buf.extend_from_slice(&chip_hash("exe3", 0x001).unwrap().to_le_bytes());
+        old_buf.extend_from_slice(&100u32.to_le_bytes());
+        old_buf.extend_from_slice(&400u32.to_le_bytes());
+        std::fs::write(&old_path, old_buf).unwrap();
+        assert!(!vol1_has_gp_gallery(&old_path));
     }
 
     #[test]

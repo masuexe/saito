@@ -41,6 +41,37 @@ pub enum CardFx {
     Static,
 }
 
+/// Geometry and effect metadata for a visible `64x56` Chip/Navi card in the bottom dialogue box,
+/// allowing high-resolution hosts to composite Legacy Collection HD card art over the upscaled frame.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct CardOverlay {
+    pub chip_id: u8,
+    /// Left edge in GBA `240x160` coordinates (`0` for Left, `176` for Right).
+    pub x: i32,
+    /// Top edge in GBA `240x160` coordinates (`88 + dy`, clipped below `y = 152`).
+    pub y: i32,
+    pub fx: CardFx,
+    /// Full-screen white flash alpha (`0..=255`) drawn over the frame after the dialogue box.
+    pub flash_alpha: u8,
+}
+
+/// Return high-resolution card overlay metadata if `scene` currently renders an unobscured
+/// Chip/Navi card illustration (excluding CRT static, active Program Deck boards, and Slot-In cut-ins).
+pub fn card_overlay(scene: &RenderScene) -> Option<CardOverlay> {
+    if scene.deck_selection.is_some() || scene.cut_in.is_some() || scene.dialog_slide_y >= 64 {
+        return None;
+    }
+    let Portrait::Card { side, chip_id, fx, .. } = scene.portrait else {
+        return None;
+    };
+    if fx == CardFx::Static {
+        return None;
+    }
+    let x = if side == Side::Left { 0 } else { 176 };
+    let y = 88 + scene.dialog_slide_y.clamp(0, 64);
+    Some(CardOverlay { chip_id, x, y, fx, flash_alpha: scene.slot_flash_alpha })
+}
+
 /// Portrait or 1:1 `64x56` Chip/Navi card + 24-tick HP bar shown in the bottom box.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Portrait {

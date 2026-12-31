@@ -14,10 +14,10 @@ pub use assets::{
     RomSprite, RomVfxTables, SpeedlineStrip, VfxSheet,
 };
 pub use render::{
-    BannerOverlay, BgFade, BgFadeTone, CardFx, CutInOverlay, DamagePopup, DeckSelectionView,
-    DefenseVisual, FighterView, Frame, HEIGHT, HpTone, PipState, PopupKind, Portrait, RenderScene,
-    RomDefenseSlot, RomDefenseState, RomVfxEffect, SpeedlineBg, StageVfx, StageVfxKind,
-    SummonKind, WIDTH, render_scene,
+    BannerOverlay, BgFade, BgFadeTone, CardFx, CardOverlay, CutInOverlay, DamagePopup,
+    DeckSelectionView, DefenseVisual, FighterView, Frame, HEIGHT, HpTone, PipState, PopupKind,
+    Portrait, RenderScene, RomDefenseSlot, RomDefenseState, RomVfxEffect, SpeedlineBg, StageVfx,
+    StageVfxKind, SummonKind, WIDTH, card_overlay, render_scene,
 };
 pub use session::{
     AudioCue, BGM_FINAL_BATTLE, BGM_NAVI_BATTLE, BGM_RIVAL_BATTLE, BGM_VICTORY, GpSession, Lang,
@@ -43,6 +43,96 @@ mod tests {
     fn rejects_invalid_or_truncated_rom() {
         assert!(GpAssets::read(&[]).is_none());
         assert!(GpAssets::read(&vec![0xff; 0x800000]).is_none());
+    }
+
+    #[test]
+    fn card_overlay_mirrors_dialog_card_visibility() {
+        let fighter = FighterView {
+            navi_id: 200,
+            hp: 500,
+            max_hp: 500,
+            hp_tone: HpTone::White,
+            pips: [PipState::Ready; 3],
+            active_pip: None,
+            pose_token: 0,
+            offset_x: 0,
+            visible: true,
+            hit_flash: false,
+            defense_chip: None,
+            defense_visual: None,
+            rom_defense: None,
+            guard_fly_in: None,
+            paralyzed: false,
+            popups: Vec::new(),
+        };
+        let mut scene = RenderScene {
+            tick: 0,
+            bg_id: 0,
+            speedlines: None,
+            bg_fade: None,
+            stage: 0,
+            turn: 1,
+            shake_x: 0,
+            shake_y: 0,
+            fighters: [fighter.clone(), fighter],
+            vfx: Vec::new(),
+            rom_vfx: Vec::new(),
+            gauges: [0, 0],
+            slot_in_entry: [None, None],
+            slot_in_flash: None,
+            deck_selection: None,
+            cut_in: None,
+            slot_flash_alpha: 0,
+            native_text: false,
+            prog_speaking: false,
+            portrait: Portrait::None,
+            message: String::new(),
+            dialog_slide_y: 0,
+            text_reveal: None,
+            show_prompt_arrow: false,
+            banner: None,
+            auto_confirm: false,
+            in_action: false,
+        };
+        assert_eq!(card_overlay(&scene), None);
+
+        scene.portrait = Portrait::Card { side: Side::Left, chip_id: 1, hp: 100, max_hp: 100, fx: CardFx::Normal };
+        scene.dialog_slide_y = 12;
+        scene.slot_flash_alpha = 64;
+        assert_eq!(
+            card_overlay(&scene),
+            Some(CardOverlay { chip_id: 1, x: 0, y: 100, fx: CardFx::Normal, flash_alpha: 64 }),
+        );
+
+        scene.portrait = Portrait::Card { side: Side::Right, chip_id: 206, hp: 500, max_hp: 500, fx: CardFx::RedFlash };
+        scene.dialog_slide_y = 0;
+        assert_eq!(
+            card_overlay(&scene),
+            Some(CardOverlay { chip_id: 206, x: 176, y: 88, fx: CardFx::RedFlash, flash_alpha: 64 }),
+        );
+
+        // Static noise, hidden slide, cut-in, and deck selection hide the HD card overlay.
+        scene.portrait = Portrait::Card { side: Side::Left, chip_id: 1, hp: 0, max_hp: 100, fx: CardFx::Static };
+        assert_eq!(card_overlay(&scene), None);
+
+        scene.portrait = Portrait::Card { side: Side::Left, chip_id: 1, hp: 100, max_hp: 100, fx: CardFx::Normal };
+        scene.dialog_slide_y = 64;
+        assert_eq!(card_overlay(&scene), None);
+
+        scene.dialog_slide_y = 0;
+        scene.cut_in = Some(CutInOverlay { side: Side::Left, operator_idx: 0, elapsed: 0, duration: 24 });
+        assert_eq!(card_overlay(&scene), None);
+
+        scene.cut_in = None;
+        scene.deck_selection = Some(DeckSelectionView {
+            slide_x: 0,
+            slots: [[0; 12]; 2],
+            spent: [[false; 12]; 2],
+            paths: [[0; 3]; 2],
+            lit_steps: 0,
+            active_step: None,
+        });
+        assert_eq!(card_overlay(&scene), None);
     }
 
     #[test]

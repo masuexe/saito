@@ -87,6 +87,22 @@ impl Shell {
         self.gp.runtime.as_mut()
     }
 
+    /// Sync the cached GP runtime's optional `vol1.dat` HD card art index when the archive path changes.
+    pub fn gp_sync_hd_art(&mut self) {
+        let vol1 = self.games.vol1_dat();
+        if let Some(rt) = self.gp_runtime_mut() {
+            rt.sync_hd_art(vol1.as_deref());
+        }
+    }
+
+    /// Force-reload the cached GP runtime's `vol1.dat` HD card art index (e.g. after in-place re-import).
+    pub fn gp_reload_hd_art(&mut self) {
+        let vol1 = self.games.vol1_dat();
+        if let Some(rt) = self.gp_runtime_mut() {
+            rt.reload_hd_art(vol1.as_deref());
+        }
+    }
+
     pub fn gp_loading(&self) -> bool {
         self.gp.loading
     }
@@ -198,6 +214,7 @@ impl Shell {
                         crate::screens::settings::remember_extra_gba(shell, EXEGP, rom_path);
                     }
                     shell.gp.runtime = Some(runtime);
+                    shell.gp_sync_hd_art();
                     shell.sync_menu_bgm();
                     if let Some(t) = target
                         && at_entry(shell)

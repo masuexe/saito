@@ -59,11 +59,17 @@ pub const HD_CHIP_ART_CROP_HEIGHT: u32 = 432;
 /// Vol. 2's 512×551 chip PNG bottom bar.
 pub const HD_ELEMENT_ICON_RECT: (u32, u32, u32, u32) = (138, 438, 108, 108);
 
-/// Decode a single Legacy Collection Vol. 2 chip artwork PNG from `archive` at `(offset, size)`,
+/// Decode a single Legacy Collection chip artwork PNG from `archive` at `(offset, size)`,
 /// cropping off the bottom element/attack bar to keep the 512×432 artwork as RGBA8.
 pub fn decode_hd_chip_art(archive: &std::path::Path, offset: u64, size: u32) -> Option<Image> {
     let raw = read_vol2_entry(archive, offset, size)?;
     decode_hd_chip_art_bytes(&raw)
+}
+
+/// Decode and crop a Legacy Collection gallery plate (e.g. `"bassgs"` in `vol1.dat`) into a
+/// `512×432` RGBA8 chip illustration.
+pub fn decode_hd_gallery_art(archive: &std::path::Path, offset: u64, size: u32, key: &str) -> Option<Image> {
+    gallery::render(archive, offset, size, key)
 }
 
 /// Decode a single Legacy Collection Vol. 2 HD element icon (108×108 RGBA8 with transparent

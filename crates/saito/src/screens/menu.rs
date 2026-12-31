@@ -44,6 +44,9 @@ struct PreparingReel {
 struct GpDemoReel {
     session: saito_gp_render::GpSession,
     frame: saito_gp_render::Frame,
+    card_overlay: Option<saito_gp_render::CardOverlay>,
+    last_hd: bool,
+    last_hd_rev: u64,
     surface: crate::stage::Surface,
     last: Option<Instant>,
     accum: f64,
@@ -114,6 +117,7 @@ impl Screen for Menu {
         }
         #[cfg(gp_editor)]
         if shell.gp_section() {
+            shell.gp_sync_hd_art();
             if let Some(gp_reel) = &mut self.gp_reel {
                 gp_reel.session.set_lang(crate::gp_runtime::GpRuntime::render_lang(shell.i18n.code));
                 gp_reel.surface.stale = true;
@@ -329,9 +333,13 @@ impl Menu {
                     session.take_cues();
                 }
                 self.gp_round = self.gp_round.wrapping_add(1);
+                let hd_rev = shell.gp_runtime_mut().map_or(0, crate::gp_runtime::GpRuntime::poll_hd_art);
                 self.gp_reel = Some(GpDemoReel {
                     session,
                     frame: saito_gp_render::Frame::new(),
+                    card_overlay: None,
+                    last_hd: shell.settings.hd_chip_art,
+                    last_hd_rev: hd_rev,
                     surface: crate::stage::Surface::new(),
                     last: Some(now),
                     accum: 0.0,
@@ -377,16 +385,33 @@ impl Menu {
             }
         }
 
+        let hd = shell.settings.hd_chip_art;
+        let hd_rev = shell.gp_runtime_mut().map_or(reel.last_hd_rev, |rt| {
+            if !hd && reel.last_hd {
+                rt.clear_hd_cache();
+            }
+            rt.poll_hd_art()
+        });
+        if reel.last_hd != hd || reel.last_hd_rev != hd_rev {
+            reel.last_hd = hd;
+            reel.last_hd_rev = hd_rev;
+            reel.surface.stale = true;
+        }
         if (stepped || reel.surface.stale)
             && let Some(rt) = shell.gp_runtime_mut()
         {
             let scene = reel.session.scene(&mut rt.assets);
             saito_gp_render::render_scene(&mut rt.assets, &mut rt.font, &scene, &mut reel.frame);
+            reel.card_overlay = saito_gp_render::card_overlay(&scene);
             reel.surface.stale = true;
         }
+        let hd_card = hd
+            .then_some(reel.card_overlay)
+            .flatten()
+            .and_then(|ov| shell.gp_runtime_mut()?.hd_card_pixels(ov.chip_id).map(|img| (ov, img)));
         let frame = &reel.frame;
         shell.show_surface(&mut reel.surface, false, |_, out, w, h| {
-            crate::gp_runtime::blit_frame_to_surface(frame, out, w, h);
+            crate::gp_runtime::blit_gp_frame(frame, hd_card.as_ref().map(|(ov, img)| (*ov, img.as_ref())), out, w, h);
         });
     }
 

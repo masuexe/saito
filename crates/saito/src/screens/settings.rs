@@ -3944,6 +3944,8 @@ impl Screen for Settings {
                 self.importing_hd_art = None;
                 crate::errors::log("importing HD art archives", &format_args!("imported {count} HD art entries"));
                 shell.games.reload_all();
+                #[cfg(gp_editor)]
+                shell.gp_reload_hd_art();
                 shell.looks.reset_backdrop_retry();
                 if !shell.still {
                     let source = shell.games.backdrop_source();

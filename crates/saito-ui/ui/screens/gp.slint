@@ -70,6 +70,7 @@ export global GpView {
     in property <string> deck-name;
     in property <string> deck-navi-name;
     in property <image> deck-navi-art;
+    in property <bool> deck-navi-art-hd;
     in property <string> deck-mb-summary;
     in property <string> deck-slot-summary;
     in property <[GpSlotItem]> slots;
@@ -94,6 +95,7 @@ export global GpView {
     in property <string> sort-label;
     in property <[GpCatalogRow]> catalog;
     in property <image> inspect-art;
+    in property <bool> inspect-art-hd;
     in property <string> inspect-name;
     in property <string> inspect-original;
     in property <string> inspect-stats;
@@ -361,7 +363,7 @@ component DeckSummary inherits Rectangle {
         width: 64px;
         height: 56px;
         source: GpView.deck-navi-art;
-        image-rendering: pixelated;
+        image-rendering: GpView.deck-navi-art-hd ? smooth : pixelated;
     }
     Heading {
         x: root.text-x;
@@ -597,7 +599,7 @@ component CatalogPane inherits Rectangle {
                 width: 64px;
                 height: 56px;
                 source: GpView.inspect-art;
-                image-rendering: pixelated;
+                image-rendering: GpView.inspect-art-hd ? smooth : pixelated;
             }
         }
 
@@ -1182,7 +1184,7 @@ export component GpScreen inherits Rectangle {
                         width: 64px;
                         height: 56px;
                         source: GpView.inspect-art;
-                        image-rendering: pixelated;
+                        image-rendering: GpView.inspect-art-hd ? smooth : pixelated;
                     }
                     if !GpView.active-slot-filled: Text {
                         width: 100%;

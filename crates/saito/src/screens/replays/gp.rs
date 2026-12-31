@@ -5,7 +5,7 @@
 
 use super::{HUD_IDLE, SEARCH_LENGTH, VIEWER, clock, played};
 use crate::gp_replay::{GpReplayFile, delete_replay, list_replays_in};
-use crate::gp_runtime::{GpBattleAudio, GpRuntime, blit_frame_to_surface};
+use crate::gp_runtime::{GpBattleAudio, GpRuntime, blit_gp_frame};
 use crate::input::{Action, KeyPress};
 use crate::nav::Key;
 use crate::screens::ScreenId;
@@ -14,7 +14,7 @@ use crate::sound::Cue;
 use crate::stage::Surface;
 use i_slint_backend_winit::winit::keyboard::KeyCode;
 use saito_gp_battle::{DecisionReason, Side, Stop};
-use saito_gp_render::{Frame, GpSession, Lang, ReplaySummary, render_scene, summarize_replay};
+use saito_gp_render::{CardOverlay, Frame, GpSession, Lang, ReplaySummary, card_overlay, render_scene, summarize_replay};
 use saito_ui::{ButtonKind, PickMark, ReplayRow, ReplaysView};
 use slint::{ComponentHandle, ModelRc, VecModel};
 use std::path::PathBuf;
@@ -73,6 +73,9 @@ struct GpViewer {
     summary: ReplaySummary,
     session: GpSession,
     frame: Frame,
+    card_overlay: Option<CardOverlay>,
+    last_hd: bool,
+    last_hd_rev: u64,
     surface: Surface,
     audio: Option<GpBattleAudio>,
     samples: Vec<[f32; 2]>,
@@ -95,6 +98,9 @@ pub struct GpReplays {
     pending_delete: Option<PathBuf>,
     still_path: Option<PathBuf>,
     still_frame: Option<Frame>,
+    still_overlay: Option<CardOverlay>,
+    still_hd: bool,
+    still_hd_rev: u64,
     still_surface: Surface,
     sheet: bool,
     watching: Option<GpViewer>,
@@ -110,12 +116,14 @@ impl GpReplays {
     }
 
     pub fn show(&mut self, shell: &mut Shell) {
+        shell.gp_sync_hd_art();
         if shell.gp_runtime_mut().is_none() {
             shell.go(ScreenId::Menu);
             return;
         }
         shell.lock_game(true);
-        if self.watching.is_some() {
+        if let Some(v) = &mut self.watching {
+            v.surface.stale = true;
             shell.nav.enter(VIEWER, "seek");
             shell.nav.bare();
             shell.set_gp_in_battle(true);
@@ -123,6 +131,7 @@ impl GpReplays {
             self.sync_viewer_ui(shell);
             return;
         }
+        self.still_surface.stale = true;
 
         shell.set_gp_in_battle(false);
         shell.set_watching_replay(false);
@@ -375,8 +384,12 @@ impl GpReplays {
         let mut frame = Frame::new();
         let scene = sess.scene(&mut rt.assets);
         render_scene(&mut rt.assets, &mut rt.font, &scene, &mut frame);
+        let hd_rev = rt.poll_hd_art();
         self.still_path = Some(path);
         self.still_frame = Some(frame);
+        self.still_overlay = card_overlay(&scene);
+        self.still_hd = shell.settings.hd_chip_art;
+        self.still_hd_rev = hd_rev;
         self.still_surface.stale = true;
     }
 
@@ -421,6 +434,8 @@ impl GpReplays {
         let mut frame = Frame::new();
         let scene = session.scene(&mut rt.assets);
         render_scene(&mut rt.assets, &mut rt.font, &scene, &mut frame);
+        let overlay = card_overlay(&scene);
+        let hd_rev = rt.poll_hd_art();
 
         let now = Instant::now();
         self.watching = Some(GpViewer {
@@ -428,6 +443,9 @@ impl GpReplays {
             summary: sum,
             session,
             frame,
+            card_overlay: overlay,
+            last_hd: shell.settings.hd_chip_art,
+            last_hd_rev: hd_rev,
             surface: Surface::new(),
             audio,
             samples: Vec::new(),
@@ -968,17 +986,34 @@ impl GpReplays {
             let step_changed = cur_step != v.last_step || v.session.outro_done();
             v.last_step = cur_step;
 
+            let hd = shell.settings.hd_chip_art;
+            let hd_rev = shell.gp_runtime_mut().map_or(v.last_hd_rev, |rt| {
+                if !hd && v.last_hd {
+                    rt.clear_hd_cache();
+                }
+                rt.poll_hd_art()
+            });
+            if v.last_hd != hd || v.last_hd_rev != hd_rev {
+                v.last_hd = hd;
+                v.last_hd_rev = hd_rev;
+                v.surface.stale = true;
+            }
             if (stepped || v.surface.stale)
                 && let Some(rt) = shell.gp_runtime_mut()
             {
                 let scene = v.session.scene(&mut rt.assets);
                 render_scene(&mut rt.assets, &mut rt.font, &scene, &mut v.frame);
+                v.card_overlay = card_overlay(&scene);
                 v.surface.stale = true;
             }
 
+            let hd_card = hd
+                .then_some(v.card_overlay)
+                .flatten()
+                .and_then(|ov| shell.gp_runtime_mut()?.hd_card_pixels(ov.chip_id).map(|img| (ov, img)));
             let frame = &v.frame;
             shell.show_surface(&mut v.surface, false, |_, out, w, h| {
-                blit_frame_to_surface(frame, out, w, h);
+                blit_gp_frame(frame, hd_card.as_ref().map(|(ov, img)| (*ov, img.as_ref())), out, w, h);
             });
 
             let recent = last_input.is_some_and(|t| now.saturating_duration_since(t) < HUD_IDLE)
@@ -994,10 +1029,27 @@ impl GpReplays {
 
         // List view: render the selected GP replay's mid-battle 240×160 still into the preview box.
         if (!shell.scale.phone || self.sheet)
-            && let Some(frame) = &self.still_frame
+            && self.still_frame.is_some()
         {
+            let hd = shell.settings.hd_chip_art;
+            let hd_rev = shell.gp_runtime_mut().map_or(self.still_hd_rev, |rt| {
+                if !hd && self.still_hd {
+                    rt.clear_hd_cache();
+                }
+                rt.poll_hd_art()
+            });
+            if self.still_hd != hd || self.still_hd_rev != hd_rev {
+                self.still_hd = hd;
+                self.still_hd_rev = hd_rev;
+                self.still_surface.stale = true;
+            }
+            let hd_card = hd
+                .then_some(self.still_overlay)
+                .flatten()
+                .and_then(|ov| shell.gp_runtime_mut()?.hd_card_pixels(ov.chip_id).map(|img| (ov, img)));
+            let frame = self.still_frame.as_ref().expect("checked above");
             shell.show_surface(&mut self.still_surface, false, |_, out, w, h| {
-                blit_frame_to_surface(frame, out, w, h);
+                blit_gp_frame(frame, hd_card.as_ref().map(|(ov, img)| (*ov, img.as_ref())), out, w, h);
             });
         }
     }
