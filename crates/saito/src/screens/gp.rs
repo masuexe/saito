@@ -979,7 +979,7 @@ mod inner {
             let view = ui.global::<GpView>();
             view.set_part(GpPart::Battle);
             view.set_paused(b.paused);
-            view.set_auto_confirm(b.session.auto_confirm() && !b.session.route_waiting());
+            view.set_auto_confirm(b.session.auto_confirm() && (b.menu || !b.session.route_waiting()));
             view.set_route_open(b.session.route_open());
             view.set_battle_menu(b.menu);
             view.set_result_shown(b.result_shown && self.watch.is_none());
@@ -1604,7 +1604,19 @@ mod inner {
                 "gp.act.p2l" => {
                     self.press_slot(shell, Side::Right, Socket::L);
                 }
-                "gp.act.auto" => self.step(shell, "gp.menu.auto", 0, 1),
+                "gp.act.auto" => {
+                    if let Some(b) = &mut self.battle
+                        && !b.paused && !b.menu && !b.result_shown && self.watch.is_none()
+                    {
+                        if let Some(room) = &mut self.room {
+                            room.toggle_auto();
+                        } else if !b.session.local_route_button(false) {
+                            b.session.set_auto_confirm(!b.session.auto_confirm());
+                        }
+                        b.surface.stale = true;
+                        self.sync_battle_ui(shell);
+                    }
+                }
                 "gp.act.confirm" => {
                     if let Some(b) = &mut self.battle
                         && !b.paused && !b.menu && !b.result_shown
@@ -1714,8 +1726,10 @@ mod inner {
                 "gp.menu.auto" => {
                     if let Some(b) = &mut self.battle && !b.result_shown {
                         if let Some(room) = &mut self.room {
+                            // During route selection the wire bit means B, which answers the prompt.
+                            if b.session.route_open() { return; }
                             room.toggle_auto();
-                        } else if !b.session.local_route_button(false) {
+                        } else {
                             b.session.set_auto_confirm(!b.session.auto_confirm());
                         }
                         b.surface.stale = true;

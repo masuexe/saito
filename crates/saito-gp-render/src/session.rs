@@ -1001,8 +1001,11 @@ impl GpSession {
             // Discard any request whose socket became permanently unavailable (e.g. Jealousy / Short).
             for side in [Side::Left, Side::Right] {
                 if let Some(slot) = self.queued_press[side as usize] {
-                    if !self.battle.socket_available(side, slot) {
+                    if !self.battle.socket_available(side, slot)
+                        || (self.route.live && !self.battle.can_press_side(side, slot))
+                    {
                         self.queued_press[side as usize] = None;
+                        self.entry_started[side as usize] = None;
                     } else if self.battle.can_press_side(side, slot) {
                         self.queued_press[side as usize] = None;
                         if let Ok(ev) = self.battle.press_side(side, slot) {

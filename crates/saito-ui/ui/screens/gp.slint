@@ -1578,7 +1578,7 @@ export component GpScreen inherits Rectangle {
                         value-width: Theme.phone ? 104px : 170px;
                     }
 
-                    OptionRow {
+                    if !GpView.online || !GpView.route-open: OptionRow {
                         nav: "gp.menu.auto";
                         label: I18n.upper(@tr("Auto-confirm"));
                         value: GpView.auto-confirm ? @tr("On") : @tr("Off");

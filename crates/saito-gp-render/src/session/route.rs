@@ -11,7 +11,7 @@ enum Choice {
 
 #[derive(Clone, Default)]
 pub(super) struct RouteInput {
-    live: bool,
+    pub(super) live: bool,
     online: bool,
     choices: [Choice; 2],
 }
@@ -158,15 +158,20 @@ impl GpSession {
     pub fn can_queue_slot(&self, side: Side, slot: Socket) -> bool {
         self.slot_window_open()
             && self.queued_press[side as usize].is_none()
-            && (!self.route.live || self.shown_state().gauges.is_some_and(|g| g[side as usize] >= 5))
-            && self.battle.socket_available(side, slot)
+            && if self.route.live {
+                // The presentation can still show the pre-hit gauge after SlowGauge or Slot-In.
+                self.battle.can_press_side(side, slot)
+                    && self.shown_state().gauges.is_some_and(|g| g[side as usize] >= 5)
+            } else {
+                self.battle.socket_available(side, slot)
+            }
     }
 
     pub fn slot_window_open(&self) -> bool {
         let selecting = self.route.live
             && ((self.phase == RunPhase::Opening && self.phase_tick < FIRST_SELECTION)
                 || self.selection_tick().is_some_and(|t| t < TURN_BANNER_START));
-        !selecting && !(self.pvp && self.slot_in().is_some())
+        !selecting && !((self.pvp || self.route.live) && self.slot_in().is_some())
     }
 }
 
@@ -192,6 +197,9 @@ mod tests {
         game.enable_route_input(true);
         let mut changed = None;
         for _ in 0..100_000 {
+            if matches!(game.current_event.map(|e| e.action), Some(Action::Field | Action::Restore | Action::Decision(_))) {
+                assert!(!game.press(Side::Left, Socket::R));
+            }
             if game.route_waiting() {
                 let before = game.battle().state();
                 if changed.is_none() && before.gauges.unwrap().iter().all(|&g| g >= 50) {
@@ -206,6 +214,15 @@ mod tests {
                     banner.tick();
                     assert!(!banner.request_path(Side::Left));
                     assert!(banner.slot_window_open());
+                    assert!(banner.press(Side::Left, Socket::R));
+                    for _ in 0..500 {
+                        banner.tick();
+                        if banner.slot_in().is_some() {
+                            break;
+                        }
+                    }
+                    assert!(banner.slot_in().is_some());
+                    assert!(!banner.press(Side::Left, Socket::L));
                     assert!(solo.request_path(Side::Left));
                     solo.tick();
                     assert!(solo.route_waiting());
