@@ -170,6 +170,16 @@ impl Battle {
                 return Err(Stop::SelectionLimit);
             }
         };
+        self.last_damage = match action {
+            Action::Program(..)
+            | Action::SlotAttack { .. }
+            | Action::Navi { .. }
+            | Action::Defense { .. }
+            | Action::Field => self.turn.last_navi_damage(),
+            Action::SlotIn { .. } | Action::Restore | Action::Selection | Action::Decision(_) => {
+                [0; 2]
+            }
+        };
         Ok(Event {
             action,
             draws,

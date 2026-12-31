@@ -32,6 +32,8 @@ pub struct Health {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct State {
     pub health: Health,
+    /// Full resolved Navi damage from the most recent action, before HP clamping.
+    pub last_damage: [u16; 2],
     pub stage: u8,
     /// Slot-In gauges in left/right order on supported neutral previews.
     pub gauges: Option<[u8; 2]>,
@@ -102,6 +104,7 @@ pub struct Battle {
     verified_turns: u32,
     gauges: Option<[u8; 2]>,
     spent: [[bool; 12]; 2],
+    last_damage: [u16; 2],
 }
 
 impl Battle {
@@ -113,6 +116,7 @@ impl Battle {
             gauges: None,
             verified_turns: continuity::verified_turns(catalog, decks, seed, stage),
             spent: [[false; 12]; 2],
+            last_damage: [0; 2],
             turn: Turn::for_stage(catalog, decks, seed, stage)?,
         })
     }
@@ -152,6 +156,7 @@ impl Battle {
                 navis: self.turn.hp(),
                 programs,
             },
+            last_damage: self.last_damage,
             stage: self.turn.stage().expect("deck battles always have a stage"),
             word: self.turn.word(),
         }
@@ -185,6 +190,7 @@ impl Battle {
         let before = self.state();
         self.turn = p.next;
         self.spent[action.side as usize][action.slot] = true;
+        self.last_damage = self.turn.last_navi_damage();
         Ok(ProgramEvent {
             action,
             impact: p.impact,
@@ -220,9 +226,335 @@ impl Battle {
             }
         }
         self.turn = branch.field_phase(observed.navis)?;
+        self.last_damage = self.turn.last_navi_damage();
         Ok(FieldEvent {
             observed_after_navis: observed,
             after: self.state(),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn test_catalog(chips: &[(usize, u16, u16, u16, u16, u8, u8)]) -> Catalog {
+        let mut rom = vec![0; 0x800000];
+        rom[0xac..0xb0].copy_from_slice(b"A89J");
+        for id in 0..249 {
+            let addr = 0x2a6248 + 4 * id;
+            rom[addr..addr + 4].copy_from_slice(&0x08140000u32.to_le_bytes());
+        }
+        rom[0x140000..0x140004].copy_from_slice(&[11, 0, 1, 0x80]);
+        for &(id, hp, sp, ap, effect, accuracy, defense) in chips {
+            let base = 0x2a1ae0 + id * 16;
+            for (i, value) in [hp, sp, ap, 10, effect].into_iter().enumerate() {
+                let offset = base + 2 * i;
+                rom[offset..offset + 2].copy_from_slice(&value.to_le_bytes());
+            }
+            rom[base + 12] = accuracy;
+            rom[base + 13] = defense;
+        }
+        Catalog::read(&rom).unwrap()
+    }
+
+    fn build_deck(catalog: &Catalog, entries: &[(usize, u8)]) -> Deck {
+        entries.iter().fold(Deck::default(), |d, &(slot, id)| {
+            d.replacing(catalog, slot, id).unwrap()
+        })
+    }
+
+    fn fill_programs(navi: u8, chip: u8) -> Vec<(usize, u8)> {
+        let mut entries = vec![(0, navi)];
+        for slot in 1..10 {
+            entries.push((slot, chip));
+        }
+        entries
+    }
+
+    fn advance_until<F>(battle: &mut Battle, mut pred: F) -> Event
+    where
+        F: FnMut(&Event) -> bool,
+    {
+        for _ in 0..32 {
+            let ev = battle.advance().unwrap();
+            if pred(&ev) {
+                return ev;
+            }
+        }
+        panic!("expected matching event");
+    }
+
+    #[test]
+    fn overkill_program_and_multihit_preserve_hp_floor_and_full_damage() {
+        let cat = test_catalog(&[
+            (200, 500, 30, 50, 0x10, 100, 0),
+            (239, 20, 50, 30, 0, 100, 0),
+            (1, 60, 150, 250, 0, 100, 0),
+            (52, 120, 160, 50, 0x0a, 100, 0),
+        ]);
+
+        // Single-hit program overkill: 250 vs 20 HP.
+        let mut single = Battle::preview_pvp(
+            &cat,
+            [
+                build_deck(&cat, &fill_programs(200, 1)),
+                build_deck(&cat, &[(0, 239)]),
+            ],
+            0xe2ea,
+            0,
+        )
+        .unwrap();
+        let ev = single.advance().unwrap();
+        assert!(matches!(ev.action, Action::Program(_, Impact::NaviOnly)));
+        assert_eq!(ev.before.health.navis, [500, 20]);
+        assert_eq!(ev.after.health.navis, [500, 0]);
+        assert_eq!(ev.after.last_damage, [0, 250]);
+        assert_eq!(single.state().last_damage, [0, 250]);
+
+        // Multi-hit program overkill: 3 x 50 = 150 vs 20 HP.
+        let mut multi = Battle::preview_pvp(
+            &cat,
+            [
+                build_deck(&cat, &fill_programs(200, 52)),
+                build_deck(&cat, &[(0, 239)]),
+            ],
+            0xe2ea,
+            0,
+        )
+        .unwrap();
+        let ev = multi.advance().unwrap();
+        assert!(matches!(ev.action, Action::Program(_, Impact::Multi(3))));
+        assert_eq!(ev.after.health.navis, [500, 0]);
+        assert_eq!(ev.after.last_damage, [0, 150]);
+    }
+
+    #[test]
+    fn overkill_navi_and_socket_attacks_report_full_damage() {
+        let cat = test_catalog(&[
+            (200, 500, 80, 250, 0x10, 100, 0),
+            (239, 20, 30, 30, 0, 100, 0),
+            (1, 60, 150, 250, 0, 100, 0),
+            (130, 40, 100, 0, 0xd8, 100, 0), // FastGauge (+50)
+        ]);
+
+        // Direct Navi overkill: 250 vs 20 HP.
+        let mut navi = Battle::preview_pvp(
+            &cat,
+            [build_deck(&cat, &[(0, 200)]), build_deck(&cat, &[(0, 239)])],
+            0xe2ea,
+            0,
+        )
+        .unwrap();
+        let ev = navi.advance().unwrap();
+        assert!(matches!(
+            ev.action,
+            Action::Navi {
+                side: Side::Left,
+                outcome: NaviOutcome::Hit
+            }
+        ));
+        assert_eq!(ev.after.health.navis, [500, 0]);
+        assert_eq!(ev.after.last_damage, [0, 250]);
+
+        // Socket overkill: charge gauge with FastGauge, insert R (250 AP) against 20 HP.
+        let mut left = fill_programs(200, 130);
+        left.push((exegp_compat::R, 1));
+        let mut socket = Battle::preview_pvp(
+            &cat,
+            [build_deck(&cat, &left), build_deck(&cat, &[(0, 239)])],
+            0x0001,
+            0,
+        )
+        .unwrap();
+        // Advance FastGauge actions until gauge is 100 so Slot-In always succeeds.
+        for _ in 0..2 {
+            let ev = socket.advance().unwrap();
+            assert_eq!(ev.after.last_damage, [0, 0]);
+        }
+        assert!(socket.state().gauges.unwrap()[0] >= 100);
+        let slot_in = socket.press(Socket::R).unwrap();
+        assert!(matches!(
+            slot_in.action,
+            Action::SlotIn {
+                side: Side::Left,
+                slot: Socket::R,
+                outcome: SlotOutcome::Insert
+            }
+        ));
+        assert_eq!(slot_in.after.last_damage, [0, 0]);
+        let ev = socket.advance().unwrap();
+        assert!(matches!(
+            ev.action,
+            Action::SlotAttack {
+                side: Side::Left,
+                slot: Socket::R,
+                chip: 1,
+                ..
+            }
+        ));
+        assert_eq!(ev.after.health.navis, [500, 0]);
+        assert_eq!(ev.after.last_damage, [0, 250]);
+    }
+
+    #[test]
+    fn defenses_undershirt_break_counter_and_slot6_capture_post_defense_pre_cap_damage() {
+        let cat = test_catalog(&[
+            (200, 500, 30, 50, 0x10, 100, 0),
+            (239, 20, 50, 30, 0, 100, 0),
+            (240, 10, 50, 30, 0, 100, 0),
+            (1, 60, 150, 250, 0, 100, 0),
+            (85, 100, 150, 250, 0x805, 100, 0), // Break attack
+            (128, 120, 200, 0, 0x270, 100, 0),  // RockCube (shattered by Break)
+            (145, 120, 200, 0, 0x283, 100, 0),  // Barrier
+            (129, 200, 200, 0, 0x282, 100, 0),  // StoneBody
+            (126, 120, 200, 0, 0xd3, 100, 0),   // Undershirt
+            (160, 300, 200, 250, 0x3a0, 100, 0), // Counter (survives 250 hit)
+            (95, 120, 200, 250, 0x226, 100, 0), // TimeBomb (slot 6)
+        ]);
+
+        // Barrier absorbs: zero Navi damage.
+        let mut barrier = Battle::preview_pvp(
+            &cat,
+            [
+                build_deck(&cat, &fill_programs(200, 1)),
+                build_deck(&cat, &fill_programs(239, 145)),
+            ],
+            0xe2ea,
+            0,
+        )
+        .unwrap();
+        let _set = barrier.advance().unwrap();
+        let blocked = barrier.advance().unwrap();
+        assert!(matches!(blocked.action, Action::Program(_, Impact::Absorbed)));
+        assert_eq!(blocked.after.health.navis, [500, 20]);
+        assert_eq!(blocked.after.last_damage, [0, 0]);
+
+        // Break shatters RockCube and deals full post-defense overkill damage.
+        let mut brk = Battle::preview_pvp(
+            &cat,
+            [
+                build_deck(&cat, &fill_programs(200, 85)),
+                build_deck(&cat, &fill_programs(239, 128)),
+            ],
+            0xe2ea,
+            0,
+        )
+        .unwrap();
+        let _set = brk.advance().unwrap();
+        let hit = brk.advance().unwrap();
+        assert_eq!(hit.after.health.navis, [500, 0]);
+        assert_eq!(hit.after.last_damage, [0, 250]);
+
+        // StoneBody absorbs onto defense chip: zero Navi damage.
+        let mut stone = Battle::preview_pvp(
+            &cat,
+            [
+                build_deck(&cat, &fill_programs(200, 1)),
+                build_deck(&cat, &fill_programs(239, 129)),
+            ],
+            0xe2ea,
+            0,
+        )
+        .unwrap();
+        let _set = stone.advance().unwrap();
+        let hit = stone.advance().unwrap();
+        assert!(matches!(
+            hit.action,
+            Action::Program(_, Impact::DefenseHit { .. })
+        ));
+        assert_eq!(hit.after.health.navis, [500, 20]);
+        assert_eq!(hit.after.last_damage, [0, 0]);
+
+        // Undershirt from 20 HP -> 10 HP still reports 250 resolved damage.
+        let mut shirt20 = Battle::preview_pvp(
+            &cat,
+            [
+                build_deck(&cat, &fill_programs(200, 1)),
+                build_deck(&cat, &fill_programs(239, 126)),
+            ],
+            0xe2ea,
+            0,
+        )
+        .unwrap();
+        let _set = shirt20.advance().unwrap();
+        let hit = shirt20.advance().unwrap();
+        assert_eq!(hit.after.health.navis, [500, 10]);
+        assert_eq!(hit.after.last_damage, [0, 250]);
+
+        // Undershirt already at 10 HP -> stays 10 HP, still reports 250 resolved damage.
+        let mut shirt10 = Battle::preview_pvp(
+            &cat,
+            [
+                build_deck(&cat, &fill_programs(200, 1)),
+                build_deck(&cat, &fill_programs(240, 126)),
+            ],
+            0xe2ea,
+            0,
+        )
+        .unwrap();
+        let _set = shirt10.advance().unwrap();
+        let hit = shirt10.advance().unwrap();
+        assert_eq!(hit.after.health.navis, [500, 10]);
+        assert_eq!(hit.after.last_damage, [0, 250]);
+
+        // Counter lethal overkill: attacker (20 HP) takes 250 counter damage.
+        let mut counter = Battle::preview_pvp(
+            &cat,
+            [
+                build_deck(&cat, &fill_programs(239, 1)),
+                build_deck(&cat, &fill_programs(200, 160)),
+            ],
+            0xe2ea,
+            0,
+        )
+        .unwrap();
+        let _set = counter.advance().unwrap();
+        let hit = counter.advance().unwrap();
+        assert!(matches!(hit.action, Action::Program(_, Impact::Countered)));
+        assert_eq!(hit.after.health.navis, [0, 500]);
+        assert_eq!(hit.after.last_damage, [250, 0]);
+
+        // Slot-6 TimeBomb overkill: defender (20 HP) takes 250 damage.
+        let cat_bomb = test_catalog(&[
+            (200, 500, 30, 0, 0x10, 100, 0),
+            (239, 20, 50, 0, 0, 100, 0),
+            (95, 120, 200, 250, 0x226, 100, 0),
+        ]);
+        let mut bomb = Battle::preview_pvp(
+            &cat_bomb,
+            [
+                build_deck(&cat_bomb, &fill_programs(200, 95)),
+                build_deck(&cat_bomb, &[(0, 239)]),
+            ],
+            0xe2ea,
+            0,
+        )
+        .unwrap();
+        let hit = advance_until(&mut bomb, |ev| matches!(ev.action, Action::Defense { .. }));
+        assert_eq!(hit.after.health.navis, [500, 0]);
+        assert_eq!(hit.after.last_damage, [0, 250]);
+
+        // Non-damaging Restore/Selection clear last_damage.
+        let cat_survive = test_catalog(&[
+            (200, 500, 30, 50, 0x10, 100, 0),
+            (239, 500, 50, 30, 0, 100, 0),
+            (1, 60, 150, 100, 0, 100, 0),
+        ]);
+        let mut clear_check = Battle::preview_pvp(
+            &cat_survive,
+            [
+                build_deck(&cat_survive, &[(0, 200), (3, 1)]),
+                build_deck(&cat_survive, &[(0, 239)]),
+            ],
+            0xe2ea,
+            0,
+        )
+        .unwrap();
+        let ev = advance_until(&mut clear_check, |e| matches!(e.action, Action::Restore));
+        assert_eq!(ev.after.last_damage, [0, 0]);
+        let ev = clear_check.advance().unwrap();
+        assert_eq!(ev.action, Action::Selection);
+        assert_eq!(ev.after.last_damage, [0, 0]);
     }
 }

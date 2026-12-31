@@ -46,6 +46,7 @@ impl Turn {
         self.defense = [DefenseSlot::None; 2];
         self.slot6_done = [false; 2];
         self.socket_broken = [[false; 2]; 2];
+        self.last_navi_damage = [0; 2];
     }
 
     pub fn active_defense_slot(&self, side: Side) -> Option<usize> {
@@ -109,6 +110,7 @@ impl Turn {
             self.barriers[i] = Barrier::None;
             self.slot6_done[i] = false;
         }
+        self.last_navi_damage = [0; 2];
         Ok(())
     }
 
@@ -272,6 +274,7 @@ impl Turn {
         if target_slot == 0 {
             let cur = self.hp()[def_i];
             let next_hp = cur.saturating_sub(total);
+            self.last_navi_damage[def_i] = self.last_navi_damage[def_i].saturating_add(total);
             self.battle.set_hp(def_side, next_hp);
             self.charge_prism(atk_side, applied);
             if next_hp == 0 {
@@ -693,6 +696,7 @@ impl Turn {
         }
 
         let mut next = self.clone();
+        next.last_navi_damage = [0; 2];
         let i = side as usize;
         let foe = side.other();
         let foe_i = foe as usize;

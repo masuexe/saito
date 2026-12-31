@@ -1545,8 +1545,8 @@ impl GpSession {
 
             let mut popups = Vec::new();
             if !pending && self.phase == RunPhase::PlayingStep {
-                if delta < 0 {
-                    let total_dmg = (-delta) as u16;
+                let total_dmg = self.current_event.map_or(0, |e| event_navi_damage(e, side));
+                if let Some(total_dmg) = navi_popup_damage(delta, total_dmg) {
                     // Non-overlapping staggered slots (>= 11px vertical or >= 28px horizontal separation).
                     const STAGGER_XY: [(i32, i32); 8] = [
                         (0, 2),
@@ -4997,10 +4997,25 @@ fn event_hit_count(ev: Event) -> u32 {
     }
 }
 
+fn navi_popup_damage(delta: i32, resolved_dmg: u16) -> Option<u16> {
+    (delta < 0 || (delta == 0 && resolved_dmg > 0)).then_some(resolved_dmg)
+}
+
+fn event_navi_damage(ev: Event, side: Side) -> u16 {
+    let i = side as usize;
+    let cap = ev.before.health.navis[i].saturating_sub(ev.after.health.navis[i]);
+    match ev.action {
+        Action::Program(..)
+        | Action::SlotAttack { .. }
+        | Action::Navi { .. }
+        | Action::Defense { .. } => ev.after.last_damage[i].max(cap),
+        Action::Field => cap,
+        Action::SlotIn { .. } | Action::Restore | Action::Selection | Action::Decision(_) => 0,
+    }
+}
+
 fn event_max_damage(ev: Event) -> u16 {
-    let dl = ev.before.health.navis[0].saturating_sub(ev.after.health.navis[0]);
-    let dr = ev.before.health.navis[1].saturating_sub(ev.after.health.navis[1]);
-    dl.max(dr)
+    event_navi_damage(ev, Side::Left).max(event_navi_damage(ev, Side::Right))
 }
 
 fn split_hit_damage(total: u16, hits: u32, idx: u32) -> u16 {
@@ -7085,6 +7100,127 @@ mod tests {
     use super::*;
     use saito_gp_battle::Attempt;
     use std::{env, fs};
+
+    fn synthetic_state(navis: [u16; 2], last_damage: [u16; 2]) -> saito_gp_battle::State {
+        saito_gp_battle::State {
+            health: saito_gp_battle::Health {
+                navis,
+                programs: [[0; 3]; 2],
+            },
+            last_damage,
+            stage: 0,
+            gauges: Some([0; 2]),
+            barriers: [false; 2],
+            active_defense: [None; 2],
+            paralyzed: [false; 2],
+            player_socket_hp: [0; 2],
+            opponent_socket_hp: [0; 2],
+            destroyed: [[false; 12]; 2],
+            turn: 1,
+            paths: [[1, 3, 6]; 2],
+            spent: [[false; 12]; 2],
+            word: Some(0),
+        }
+    }
+
+    #[test]
+    fn event_damage_and_popup_amounts_preserve_overkill_and_ignore_stale_non_damage() {
+        let atk = Attempt {
+            pair: 1,
+            side: Side::Left,
+            slot: 1,
+            chip: 1,
+            tied: false,
+        };
+        let make = |action, before_hp, after_hp, last_damage| Event {
+            action,
+            draws: 0,
+            before: synthetic_state(before_hp, [0, 0]),
+            after: synthetic_state(after_hp, last_damage),
+        };
+
+        // Single-hit lethal overkill: 250 vs 20 HP left.
+        for action in [
+            Action::Program(atk, Impact::NaviOnly),
+            Action::SlotAttack {
+                side: Side::Left,
+                slot: Socket::R,
+                chip: 1,
+                impact: Impact::NaviOnly,
+            },
+            Action::Navi {
+                side: Side::Left,
+                outcome: NaviOutcome::Hit,
+            },
+            Action::Defense {
+                side: Side::Left,
+                slot: 6,
+                chip: 95,
+                impact: Impact::NaviOnly,
+            },
+        ] {
+            let ev = make(action, [500, 20], [500, 0], [0, 250]);
+            assert_eq!(event_navi_damage(ev, Side::Left), 0);
+            assert_eq!(event_navi_damage(ev, Side::Right), 250);
+            assert_eq!(event_max_damage(ev), 250);
+            assert_eq!(navi_popup_damage(-20, event_navi_damage(ev, Side::Right)), Some(250));
+        }
+
+        // Multi-hit lethal overkill: 3 x 50 = 150 vs 20 HP left.
+        let multi = make(
+            Action::Program(atk, Impact::Multi(3)),
+            [500, 20],
+            [500, 0],
+            [0, 150],
+        );
+        assert_eq!(event_max_damage(multi), 150);
+        assert_eq!(event_hit_count(multi), 3);
+        let hits: Vec<u16> = (0..3).map(|k| split_hit_damage(150, 3, k)).collect();
+        assert_eq!(hits, vec![50, 50, 50]);
+
+        // Undershirt staying at 10 HP still shows resolved damage 250.
+        let shirt = make(
+            Action::Program(atk, Impact::NaviOnly),
+            [500, 10],
+            [500, 10],
+            [0, 250],
+        );
+        assert_eq!(event_navi_damage(shirt, Side::Right), 250);
+        assert_eq!(navi_popup_damage(0, event_navi_damage(shirt, Side::Right)), Some(250));
+        // Heal and zero-damage cases keep their existing behavior.
+        assert_eq!(navi_popup_damage(30, 0), None);
+        assert_eq!(navi_popup_damage(0, 0), None);
+
+        // Counter lethal overkill attributes damage to the original attacker.
+        let counter = make(
+            Action::Program(atk, Impact::Countered),
+            [20, 500],
+            [0, 500],
+            [250, 0],
+        );
+        assert_eq!(event_navi_damage(counter, Side::Left), 250);
+        assert_eq!(event_navi_damage(counter, Side::Right), 0);
+        assert_eq!(event_max_damage(counter), 250);
+
+        // Field uses HP delta, ignoring any stale last_damage value.
+        let field = make(Action::Field, [30, 500], [10, 500], [250, 0]);
+        assert_eq!(event_navi_damage(field, Side::Left), 20);
+        assert_eq!(event_max_damage(field), 20);
+
+        // Non-damaging events never leak stale last_damage.
+        for action in [
+            Action::SlotIn {
+                side: Side::Left,
+                slot: Socket::R,
+                outcome: SlotOutcome::Insert,
+            },
+            Action::Restore,
+            Action::Selection,
+        ] {
+            let ev = make(action, [500, 20], [500, 20], [250, 250]);
+            assert_eq!(event_max_damage(ev), 0);
+        }
+    }
 
     #[test]
     #[ignore = "local GP ROM"]

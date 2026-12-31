@@ -175,6 +175,7 @@ pub struct Turn {
     acc: [[u8; 12]; 2],
     aux: [[u16; 12]; 2],
     evasion: [u8; 2],
+    last_navi_damage: [u16; 2],
 }
 
 // The low-HP branch takes the low byte of HP - 10 as the damage.
@@ -229,6 +230,7 @@ impl Turn {
             acc: [[0; 12]; 2],
             aux: [[0; 12]; 2],
             evasion: [0; 2],
+            last_navi_damage: [0; 2],
         };
         turn.init_engine_state();
         Ok(turn)
@@ -372,6 +374,11 @@ impl Turn {
         self.battle.hp()
     }
 
+    /// Full resolved Navi damage from the most recent action, before HP clamping.
+    pub fn last_navi_damage(&self) -> [u16; 2] {
+        self.last_navi_damage
+    }
+
     fn record(&self, side: Side, index: usize) -> Record {
         let i = side as usize;
         if self.closed[i][index] {
@@ -454,6 +461,7 @@ impl Turn {
             return Err(TurnError::Unexpected(status));
         };
         let mut next = self.clone();
+        next.last_navi_damage = [0; 2];
         next.battle.observe(0, hp).map_err(TurnError::Battle)?;
         let mut result = hp;
         for side in [Side::Left, Side::Right] {
@@ -478,6 +486,7 @@ impl Turn {
                 }
                 _ => hp[i],
             };
+            next.last_navi_damage[i] = hp[i].saturating_sub(result[i]);
         }
         next.battle.observe(0, result).map_err(TurnError::Battle)?;
         next.barriers = [Barrier::None; 2];
@@ -512,6 +521,7 @@ impl Turn {
             draw(&mut word);
         }
         let mut next = self.clone();
+        next.last_navi_damage = [0; 2];
         next.live = Some(word);
         let card = self.battle.catalog.get(id).unwrap();
         if side == Side::Right && i32::from(word % 99 + 1) > self.limit(side, card.accuracy) {
@@ -524,6 +534,7 @@ impl Turn {
         if next.hp().contains(&0) {
             return Err(TurnError::Battle(Error::KnockedOut(foe)));
         }
+        next.last_navi_damage[foe as usize] = self.hp()[foe as usize] - next.hp()[foe as usize];
         if side == Side::Left
             && let Some(slot) = self.last_living(foe)
         {
@@ -581,6 +592,7 @@ impl Turn {
             return Err(TurnError::Unexpected(self.status()));
         };
         let mut next = self.clone();
+        next.last_navi_damage = [0; 2];
         next.restore_turn_records()?;
         next.battle
             .apply(0, Input::NextTurn)
@@ -700,6 +712,7 @@ impl Turn {
             draw(&mut word);
         }
         let mut next = self.clone();
+        next.last_navi_damage = [0; 2];
         let foe = side.other();
         // Variable Sword chooses damage and accuracy together, after initiative
         // and the ordinary action draw, even when the accuracy roll will miss.
@@ -811,9 +824,12 @@ impl Turn {
                         .set_hp(side, self.hp()[side as usize].saturating_add(ap).min(max));
                 } else {
                     // Commit KO only after resolving the same hit on the defender's path.
+                    next.last_navi_damage[foe as usize] = loss;
                     next.battle
                         .set_hp(foe, self.hp()[foe as usize].saturating_sub(loss));
                 }
+            } else {
+                next.last_navi_damage[foe as usize] = loss;
             }
             impact
         };
@@ -1014,4 +1030,55 @@ fn muramasa_rounds_missing_hp_down_except_at_full_health() {
     assert_eq!(muramasa_damage(550, 550), 10);
     assert_eq!(muramasa_damage(550, 500), 50);
     assert_eq!(muramasa_damage(550, 1), 540);
+}
+
+#[test]
+fn mirror_try_predict_records_full_overkill_damage() {
+    let mut rom = vec![0; 0x800000];
+    rom[0xac..0xb0].copy_from_slice(b"A89J");
+    for id in 0..249 {
+        let addr = 0x2a6248 + 4 * id;
+        rom[addr..addr + 4].copy_from_slice(&0x08140000u32.to_le_bytes());
+    }
+    rom[0x140000..0x140004].copy_from_slice(&[11, 0, 1, 0x80]);
+    for (id, hp, sp, ap, effect, accuracy, defense) in [
+        (200, 500, 30, 50, 0x10u16, 97u8, 89u8),
+        (239, 20, 50, 30, 0, 70, 75),
+        (1, 60, 150, 60, 0, 85, 0),
+        (52, 120, 160, 20, 0x0a, 89, 0),
+    ] {
+        let base = 0x2a1ae0 + id * 16;
+        for (i, value) in [hp, sp, ap, 10, effect].into_iter().enumerate() {
+            let offset = base + 2 * i;
+            rom[offset..offset + 2].copy_from_slice(&value.to_le_bytes());
+        }
+        rom[base + 12] = accuracy;
+        rom[base + 13] = defense;
+    }
+    let catalog = Catalog::read(&rom).unwrap();
+    let deck = |navi, chip| {
+        let mut d = Deck::default().replacing(&catalog, 0, navi).unwrap();
+        for slot in 1..10 {
+            d = d.replacing(&catalog, slot, chip).unwrap();
+        }
+        d
+    };
+
+    // Single-hit overkill: 60 damage vs 20 HP left.
+    let mut single = Turn::stage_preview_pvp(&catalog, [deck(200, 1), deck(239, 0)], 0xe2ea, 0)
+        .unwrap()
+        .unwrap();
+    single.live = Some(0);
+    let pred = single.try_predict().unwrap();
+    assert_eq!(pred.next.hp(), [500, 0]);
+    assert_eq!(pred.next.last_navi_damage(), [0, 60]);
+
+    // Multi-hit overkill: 3 x 20 = 60 damage vs 20 HP left.
+    let mut multi = Turn::stage_preview_pvp(&catalog, [deck(200, 52), deck(239, 0)], 0xe2ea, 0)
+        .unwrap()
+        .unwrap();
+    multi.live = Some(0);
+    let pred = multi.try_predict().unwrap();
+    assert_eq!(pred.next.hp(), [500, 0]);
+    assert_eq!(pred.next.last_navi_damage(), [0, 60]);
 }

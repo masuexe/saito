@@ -458,6 +458,7 @@ impl Turn {
             SlotOutcome::Insert
         };
         let mut next = self.clone();
+        next.last_navi_damage = [0; 2];
         next.registered_on[side as usize][slot as usize - R] = Some(self.number());
         next.live = Some(word);
         Ok(SlotEntry {
@@ -586,6 +587,7 @@ impl Turn {
         };
         self.live = Some(word);
         self.settlement = Settlement::Decided;
+        self.last_navi_damage = [0; 2];
         Ok(Decision {
             winner: if left_wins { Side::Left } else { Side::Right },
             reason,

@@ -45,6 +45,7 @@ impl Battle {
             verified_turns: 0,
             spent: [[false; 12]; 2],
             gauges: Some([0; 2]),
+            last_damage: [0; 2],
         }
     }
 
@@ -93,6 +94,7 @@ impl Battle {
         let gauges = self.gauges.as_mut().unwrap();
         let entry = self.turn.player_entry_side(side, gauges[i], slot)?;
         self.turn = entry.next;
+        self.last_damage = [0; 2];
         gauges[i] = 0;
         let mut pending = match self.phase {
             Phase::ManualReady(p) => p,
@@ -378,6 +380,16 @@ impl Battle {
             self.phase = Phase::InputWindow;
         }
         self.gauges = Some(gauges);
+        self.last_damage = match action {
+            Action::Program(..)
+            | Action::SlotAttack { .. }
+            | Action::Navi { .. }
+            | Action::Defense { .. }
+            | Action::Field => self.turn.last_navi_damage(),
+            Action::SlotIn { .. } | Action::Restore | Action::Selection | Action::Decision(_) => {
+                [0; 2]
+            }
+        };
         Ok(Event {
             action,
             draws,
