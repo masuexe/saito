@@ -335,6 +335,7 @@ pub struct FighterView {
     pub pose_token: u8,
     /// Horizontal recoil/lunge offset in GBA pixels.
     pub offset_x: i32,
+    pub offset_y: i32,
     /// Whether the Navi sprite is visible on the arena (`false` after KO logout dissolve).
     pub visible: bool,
     /// White hit-flash overlay (true during brief impact blink).
@@ -375,6 +376,7 @@ pub struct RenderScene {
     pub gauges: [u8; 2],
     /// Native row-19 `[R]/[L] スロットインエントリー!!` / `SLOT IN!` strip per side when queued or firing.
     pub slot_in_entry: [Option<Socket>; 2],
+    pub entry_offset: [usize; 2],
     /// Optional flashing banner on row 19 when a side triggers Slot-In (`Some((side, is_r))`).
     pub slot_in_flash: Option<(Side, bool)>,
     /// Optional dual `PROGRAM DECK` route-selection mini-boards (`y = 72..152`).
@@ -899,7 +901,7 @@ pub fn render_scene(
         let i = side as usize;
         let f = &scene.fighters[i];
         let anchor_x = if side == Side::Left { 60 } else { 180 } + f.offset_x + scene.shake_x;
-        let anchor_y = 80 + scene.shake_y;
+        let anchor_y = 80 + f.offset_y + scene.shake_y;
         let hflip = side == Side::Right;
 
         // Draw Navi OBJ sprite unclipped directly onto the 240x160 arena (with Invis ghosting / StoneBody tint).
@@ -2650,10 +2652,12 @@ fn draw_deck_route_wire(
 }
 
 /// Draw the authentic GBA dark-olive `X` cross inside an empty or destroyed Program Deck socket.
-fn draw_deck_x_slot(frame: &mut Frame, sx: i32, sy: i32, clip_min: i32, clip_max: i32) {
-    let bg: Rgba = [116, 114, 48, 255];
-    let border: Rgba = [24, 24, 20, 255];
-    let cross: Rgba = [20, 20, 16, 255];
+fn draw_deck_x_slot(frame: &mut Frame, sx: i32, sy: i32, clip_min: i32, clip_max: i32, selected: bool) {
+    let (border, rim, bg, cross) = if selected {
+        ([181, 173, 173, 255], [90, 107, 107, 255], [239, 222, 132, 255], [82, 74, 82, 255])
+    } else {
+        ([74, 66, 66, 255], [0, 0, 0, 255], [132, 115, 24, 255], [0, 0, 0, 255])
+    };
     for y in 0..16i32 {
         let fy = sy + y;
         if !(0..152).contains(&fy) {
@@ -2666,12 +2670,10 @@ fn draw_deck_x_slot(frame: &mut Frame, sx: i32, sy: i32, clip_min: i32, clip_max
             }
             let col = if x == 0 || x == 15 || y == 0 || y == 15 {
                 border
+            } else if x == 1 || x == 14 || y == 1 || y == 14 {
+                rim
             } else if (x - y).abs() <= 1 || (x + y - 15).abs() <= 1 {
-                if (2..=13).contains(&x) && (2..=13).contains(&y) {
-                    cross
-                } else {
-                    bg
-                }
+                cross
             } else {
                 bg
             };
@@ -2793,7 +2795,7 @@ fn draw_program_deck(
             let is_selected = (slot == 0 && navi_lit) || route_pos.is_some_and(|p| p < deck.lit_steps);
 
             if chip_id == 0 || (slot != 0 && is_spent) {
-                draw_deck_x_slot(frame, sx, sy, clip_min, clip_max);
+                draw_deck_x_slot(frame, sx, sy, clip_min, clip_max, is_selected);
                 continue;
             }
 
@@ -3265,25 +3267,7 @@ fn draw_gauge_bar(assets: &GpAssets, scene: &RenderScene, frame: &mut Frame) {
     frame.draw_tile(&g.outer_cap, arrow_pal, 29 * 8, y, true, false);
 
     // Left half (`cols 1..13`): native `[R]/[L] スロットインエントリー!!` / `SLOT IN!` strip or gauge bar.
-    if let Some(sock) = scene.slot_in_entry[0] {
-        let badge = if sock == Socket::R {
-            &g.badge_r
-        } else {
-            &g.badge_l
-        };
-        let start_col = 1;
-        frame.draw_tile(badge, &g.pal_red, start_col * 8, y, false, false);
-        for (idx, tile) in g.entry_text.iter().enumerate() {
-            frame.draw_tile(
-                tile,
-                &g.pal_red,
-                (start_col + 1 + idx as i32) * 8,
-                y,
-                false,
-                false,
-            );
-        }
-    } else {
+    {
         // Left bar (`cols 1..9`, 8 tiles = 64 px; 100% fills 64px cleanly).
         let left_px = (usize::from(scene.gauges[0].min(100)) * 64) / 100;
         for col in 0..8usize {
@@ -3313,7 +3297,8 @@ fn draw_gauge_bar(assets: &GpAssets, scene: &RenderScene, frame: &mut Frame) {
     }
 
     // Center animated `>>>>` arrows (cols 13..17).
-    let arrows = if (scene.tick / 30).is_multiple_of(2) {
+    let cadence = if scene.auto_confirm { 4 } else { 8 };
+    let arrows = if (scene.tick / cadence).is_multiple_of(2) {
         &g.arrows_a
     } else {
         &g.arrows_b
@@ -3323,25 +3308,7 @@ fn draw_gauge_bar(assets: &GpAssets, scene: &RenderScene, frame: &mut Frame) {
     }
 
     // Right half (`cols 17..29`): native `[R]/[L] スロットインエントリー!!` / `SLOT IN!` strip or gauge bar.
-    if let Some(sock) = scene.slot_in_entry[1] {
-        let badge = if sock == Socket::R {
-            &g.badge_r
-        } else {
-            &g.badge_l
-        };
-        let start_col = 28 - g.entry_text.len() as i32;
-        frame.draw_tile(badge, &g.pal_red, start_col * 8, y, false, false);
-        for (idx, tile) in g.entry_text.iter().enumerate() {
-            frame.draw_tile(
-                tile,
-                &g.pal_red,
-                (start_col + 1 + idx as i32) * 8,
-                y,
-                false,
-                false,
-            );
-        }
-    } else {
+    {
         // Right percentage (`cols 17..21`: [hundred], tens, ones, `%[`).
         let rg = scene.gauges[1].min(100);
         if rg >= 100 {
@@ -3374,6 +3341,45 @@ fn draw_gauge_bar(assets: &GpAssets, scene: &RenderScene, frame: &mut Frame) {
                 true,
                 false,
             );
+        }
+    }
+    for i in 0..2 {
+        if scene.deck_selection.is_some() && scene.gauges[i] >= 50 {
+            let start = if i == 0 { 1 } else { 17 };
+            frame.fill_rect(start * 8, y, 96, 8, [0, 0, 0, 255]);
+            for (j, tile) in std::iter::once(&g.badge_l)
+                .chain(g.chip_ok_text.iter())
+                .chain(std::iter::once(&g.badge_r))
+                .enumerate()
+            {
+                frame.draw_tile(tile, &g.pal_yellow, (start + 1 + j as i32) * 8, y, false, false);
+            }
+            continue;
+        }
+        let Some(sock) = scene.slot_in_entry[i] else { continue };
+        let shift = scene.entry_offset[i].min(12);
+        let start = if i == 0 { 1 } else { 17 };
+        let x = start * 8;
+        let width = (12 - shift) * 8;
+        // Slide out the bar and slide in the socket badge and text on the same scanlines.
+        for row in 152..160 {
+            let begin = (row * WIDTH + x) * 4;
+            let line = &mut frame.rgba[begin..begin + 96 * 4];
+            if i == 0 {
+                line.copy_within(width * 4.., 0);
+            } else {
+                line.copy_within(..shift * 32, width * 4);
+            }
+        }
+        let left = if i == 0 { x + shift * 8 } else { x };
+        frame.fill_rect(left as i32, y, width as i32, 8, [0, 0, 0, 255]);
+        let badge = if sock == Socket::R { &g.badge_r } else { &g.badge_l };
+        let pos = if i == 0 { (start + shift) as i32 } else { 28 - g.entry_text.len() as i32 - shift as i32 };
+        for (j, tile) in std::iter::once(badge).chain(g.entry_text.iter()).enumerate() {
+            let col = pos + j as i32;
+            if (start as i32..start as i32 + 12).contains(&col) {
+                frame.draw_tile(tile, &g.pal_red, col * 8, y, false, false);
+            }
         }
     }
 }

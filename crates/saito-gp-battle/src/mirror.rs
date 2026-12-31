@@ -58,6 +58,19 @@ impl Battle {
         self.turn.socket_available(side, slot)
     }
 
+    /// Called at the route display boundary, before the first program runs.
+    pub fn redraw_path(&mut self, side: Side) -> bool {
+        if side == Side::Right && !self.is_pvp() {
+            return false;
+        }
+        let Some(gauges) = &mut self.gauges else { return false };
+        if gauges[side as usize] < 50 || !self.turn.redraw_path(side) {
+            return false;
+        }
+        gauges[side as usize] = 0;
+        true
+    }
+
     pub fn can_press(&self, slot: Socket) -> bool {
         self.can_press_side(Side::Left, slot)
     }

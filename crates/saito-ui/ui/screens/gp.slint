@@ -104,6 +104,7 @@ export global GpView {
     // ---- Live 240x160 Battle ----
     in property <bool> paused;
     in property <bool> auto-confirm;
+    in property <bool> route-open;
     in property <bool> battle-menu;
     in property <bool> result-shown;
     in property <string> result-title;
@@ -1340,8 +1341,8 @@ export component GpScreen inherits Rectangle {
                 // P1 Slot-In clickable & key-bound status buttons
                 Button {
                     width: min(self.natural-width, slot-cap);
-                    text: (Theme.phone-app ? "R " : "[R] ") + GpView.p1-r-label;
-                    nav: "gp.act.p1r";
+                    text: (GpView.route-open ? "" : (Theme.phone-app ? "R " : "[R] ")) + GpView.p1-r-label;
+                    nav: GpView.route-open ? "gp.route.p1r" : "gp.act.p1r";
                     kind: GpView.p1-r-ready ? ButtonKind.main : ButtonKind.normal;
                     compact: true;
                     tight: Theme.sideways;
@@ -1350,8 +1351,8 @@ export component GpScreen inherits Rectangle {
 
                 Button {
                     width: min(self.natural-width, slot-cap);
-                    text: (Theme.phone-app ? "L " : "[L] ") + GpView.p1-l-label;
-                    nav: "gp.act.p1l";
+                    text: (GpView.route-open ? "" : (Theme.phone-app ? "L " : "[L] ")) + GpView.p1-l-label;
+                    nav: GpView.route-open ? "gp.route.p1l" : "gp.act.p1l";
                     kind: GpView.p1-l-ready ? ButtonKind.main : ButtonKind.normal;
                     compact: true;
                     tight: Theme.sideways;
@@ -1360,8 +1361,8 @@ export component GpScreen inherits Rectangle {
 
                 if GpView.pvp: Button {
                     width: min(self.natural-width, slot-cap);
-                    text: (Theme.phone-app ? "P2 R " : "P2 [U] ") + GpView.p2-r-label;
-                    nav: "gp.act.p2r";
+                    text: (GpView.route-open ? "P2 " : (Theme.phone-app ? "P2 R " : "P2 [U] ")) + GpView.p2-r-label;
+                    nav: GpView.route-open ? "gp.route.p2r" : "gp.act.p2r";
                     kind: GpView.p2-r-ready ? ButtonKind.main : ButtonKind.normal;
                     compact: true;
                     tight: Theme.sideways;
@@ -1370,8 +1371,8 @@ export component GpScreen inherits Rectangle {
 
                 if GpView.pvp: Button {
                     width: min(self.natural-width, slot-cap);
-                    text: (Theme.phone-app ? "P2 L " : "P2 [I] ") + GpView.p2-l-label;
-                    nav: "gp.act.p2l";
+                    text: (GpView.route-open ? "P2 " : (Theme.phone-app ? "P2 L " : "P2 [I] ")) + GpView.p2-l-label;
+                    nav: GpView.route-open ? "gp.route.p2l" : "gp.act.p2l";
                     kind: GpView.p2-l-ready ? ButtonKind.main : ButtonKind.normal;
                     compact: true;
                     tight: Theme.sideways;
@@ -1449,8 +1450,8 @@ export component GpScreen inherits Rectangle {
 
                     Button {
                         width: half-w;
-                        text: "R · " + GpView.p1-r-label;
-                        nav: "gp.act.p1r";
+                        text: (GpView.route-open ? "" : "R · ") + GpView.p1-r-label;
+                        nav: GpView.route-open ? "gp.route.p1r" : "gp.act.p1r";
                         kind: GpView.p1-r-ready ? ButtonKind.main : ButtonKind.normal;
                         tight: true;
                         enabled: GpView.p1-r-ready && !GpView.battle-menu && !GpView.result-shown;
@@ -1458,8 +1459,8 @@ export component GpScreen inherits Rectangle {
 
                     Button {
                         width: half-w;
-                        text: "L · " + GpView.p1-l-label;
-                        nav: "gp.act.p1l";
+                        text: (GpView.route-open ? "" : "L · ") + GpView.p1-l-label;
+                        nav: GpView.route-open ? "gp.route.p1l" : "gp.act.p1l";
                         kind: GpView.p1-l-ready ? ButtonKind.main : ButtonKind.normal;
                         tight: true;
                         enabled: GpView.p1-l-ready && !GpView.battle-menu && !GpView.result-shown;
@@ -1473,8 +1474,8 @@ export component GpScreen inherits Rectangle {
 
                     Button {
                         width: half-w;
-                        text: "P2 R · " + GpView.p2-r-label;
-                        nav: "gp.act.p2r";
+                        text: (GpView.route-open ? "P2 " : "P2 R · ") + GpView.p2-r-label;
+                        nav: GpView.route-open ? "gp.route.p2r" : "gp.act.p2r";
                         kind: GpView.p2-r-ready ? ButtonKind.main : ButtonKind.normal;
                         tight: true;
                         enabled: GpView.p2-r-ready && !GpView.battle-menu && !GpView.result-shown;
@@ -1482,8 +1483,8 @@ export component GpScreen inherits Rectangle {
 
                     Button {
                         width: half-w;
-                        text: "P2 L · " + GpView.p2-l-label;
-                        nav: "gp.act.p2l";
+                        text: (GpView.route-open ? "P2 " : "P2 L · ") + GpView.p2-l-label;
+                        nav: GpView.route-open ? "gp.route.p2l" : "gp.act.p2l";
                         kind: GpView.p2-l-ready ? ButtonKind.main : ButtonKind.normal;
                         tight: true;
                         enabled: GpView.p2-l-ready && !GpView.battle-menu && !GpView.result-shown;

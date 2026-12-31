@@ -188,7 +188,7 @@ impl GpSession {
         }
     }
 
-    fn route_prompt(&self) -> bool {
+    pub(super) fn route_prompt(&self) -> bool {
         self.selection_tick() == Some(DECK_CLOSE_TICK - 1)
     }
 
@@ -200,7 +200,8 @@ impl GpSession {
     }
 
     pub fn waiting_for_confirm(&self) -> bool {
-        !self.auto_confirm && !self.dismiss_page && (self.route_prompt() || self.prompt_visible())
+        !self.dismiss_page && ((!self.auto_confirm && (self.route_prompt() || self.prompt_visible()))
+            || (self.route_prompt() && self.hold_route()))
     }
 
     pub(super) fn hold_page(&self) -> bool {
@@ -208,7 +209,7 @@ impl GpSession {
             return false;
         }
         if self.route_prompt() {
-            return !self.auto_confirm;
+            return !self.auto_confirm || self.hold_route();
         }
         self.page().is_some_and(|page| {
             page.tick + 1 == page.end

@@ -624,6 +624,26 @@ impl Turn {
         Ok((next, draws, queued))
     }
 
+    /// A89J 0x08028F68, Action Plan redraw. The second candidate is
+    /// disfavored only when it is empty and the first still has HP.
+    pub fn redraw_path(&mut self, side: Side) -> bool {
+        let Some(mut word) = self.live else { return false };
+        let mut previous = 0;
+        for row in 1..=3 {
+            let lo = previous + row;
+            let bits = draw(&mut word) & 3;
+            let offset = if self.chip_hp(side, lo).unwrap_or(0) != 0 && self.chip_hp(side, lo + 1) == Some(0) {
+                usize::from(bits == 0)
+            } else {
+                usize::from(bits >> 1)
+            };
+            previous = lo + offset;
+            self.paths[side as usize][row - 1] = previous;
+        }
+        self.live = Some(word);
+        true
+    }
+
     /// Current slot HP, including spent or destroyed records.
     pub fn chip_hp(&self, side: Side, slot: usize) -> Option<u16> {
         self.battle.slots(side)?.get(slot).map(|s| s.hp)

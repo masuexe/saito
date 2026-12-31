@@ -16,6 +16,7 @@ use saito_gp_battle::{
 };
 
 mod dialogue;
+mod route;
 mod slot_in;
 use slot_in::SlotIn;
 
@@ -232,7 +233,7 @@ enum RunPhase {
     Finished(Stop),
 }
 
-/// A single deterministic Slot-In input recorded at a logical event step boundary.
+/// A deterministic Slot-In or route change recorded at a logical event step boundary.
 ///
 /// Recording inputs by logical `step` (instead of animation frame ticks) ensures saved GP
 /// replays remain 100% deterministic even as battle animations evolve.
@@ -240,7 +241,8 @@ enum RunPhase {
 pub struct ReplayInput {
     pub step: u32,
     pub side: Side,
-    pub socket: Socket,
+    /// None records a confirmed Action Plan redraw on this selection step.
+    pub socket: Option<Socket>,
 }
 
 /// Fast headless summary of a deterministic GP replay (total logical steps, turn boundaries, outcome).
@@ -269,6 +271,7 @@ pub struct GpSession {
     phase: RunPhase,
     phase_tick: u32,
     auto_confirm: bool,
+    route: route::RouteInput,
     dismiss_page: bool,
     readout: dialogue::Readout,
     /// Card dialogue runs ahead of the combat animation, including its sound cues.
@@ -288,6 +291,8 @@ pub struct GpSession {
     queued_press: [Option<Socket>; 2],
     /// Confirmed Slot-In entries whose `SlotAttack` has not yet begun (keeps row 19 lit across paired Slot-Ins).
     pending_slot_attack: [Option<Socket>; 2],
+    entry_started: [Option<u64>; 2],
+    entry_leaving: [Option<(Socket, u64)>; 2],
     /// Authentic GBA Slot-In speedline BG2 takeover (`A89J` `0x0801CC88` / `0x0801CD3C`):
     /// `Left` Slot-In -> `Blue` (`0x3D`), `Right` Slot-In -> `Orange` (`0x3E`); persists for the
     /// remainder of the turn and resets to normal stage BG on `Restore`/`Selection` (`0x0803420E`).
@@ -394,6 +399,7 @@ impl GpSession {
             phase: RunPhase::Opening,
             phase_tick: 0,
             auto_confirm: true,
+            route: route::RouteInput::default(),
             dismiss_page: false,
             readout: dialogue::Readout::default(),
             actor_page: None,
@@ -407,6 +413,8 @@ impl GpSession {
             replay_cursor: 0,
             queued_press: [None; 2],
             pending_slot_attack: [None; 2],
+            entry_started: [None; 2],
+            entry_leaving: [None; 2],
             slot_in_speedlines: None,
             prev_speedlines: None,
             bg_restore_fade: None,
@@ -494,7 +502,10 @@ impl GpSession {
         self.current_event = None;
         self.step_index = 0;
         self.replay_cursor = 0;
+        self.route.reset();
         self.queued_press = [None; 2];
+        self.entry_started = [None; 2];
+        self.entry_leaving = [None; 2];
         self.pending_slot_attack = [None; 2];
         self.slot_in_speedlines = None;
         self.prev_speedlines = None;
@@ -629,7 +640,7 @@ impl GpSession {
     /// Rejects empty, destroyed, or already-registered sockets so an invalid
     /// press can never deadlock the player's input queue.
     pub fn press(&mut self, side: Side, slot: Socket) -> bool {
-        if self.replay_script.is_some() {
+        if !self.can_queue_slot(side, slot) || self.replay_script.is_some() {
             return false;
         }
         if matches!(self.phase, RunPhase::Finished(_)) {
@@ -638,13 +649,8 @@ impl GpSession {
         if side == Side::Right && !self.pvp {
             return false;
         }
-        if !self.battle.socket_available(side, slot) {
-            return false;
-        }
-        if self.queued_press[side as usize].is_some() {
-            return false;
-        }
         self.queued_press[side as usize] = Some(slot);
+        self.entry_started[side as usize] = Some(self.tick);
         true
     }
 
@@ -938,7 +944,7 @@ impl GpSession {
         let state = self.battle.state();
         let before = self.current_event.map(|e| e.before).unwrap_or(state);
         let pending = self.phase == RunPhase::PlayingStep && self.phase_tick < self.contact_tick;
-        if pending { before } else { state }
+        if pending && self.selection_tick().is_none() { before } else { state }
     }
 
     /// Progressive per-strike target HP so multi-hit attacks roll the HP counter across every hit.
@@ -978,8 +984,9 @@ impl GpSession {
                 }
                 if inp.step == cur_step {
                     self.replay_cursor += 1;
-                    if self.battle.can_press_side(inp.side, inp.socket)
-                        && let Ok(ev) = self.battle.press_side(inp.side, inp.socket)
+                    if let Some(slot) = inp.socket
+                        && self.battle.can_press_side(inp.side, slot)
+                        && let Ok(ev) = self.battle.press_side(inp.side, slot)
                     {
                         self.cues.push(AudioCue::Sfx(SFX_SLOT_IN));
                         self.step_index = self.step_index.saturating_add(1);
@@ -1003,7 +1010,7 @@ impl GpSession {
                             self.recorded_inputs.push(ReplayInput {
                                 step: cur_step,
                                 side,
-                                socket: slot,
+                                socket: Some(slot),
                             });
                             self.step_index = self.step_index.saturating_add(1);
                             self.start_event(ev);
@@ -1058,7 +1065,9 @@ impl GpSession {
             self.step_duration = (step_duration_for(ev.action, navis) + extra_multi).max(rom_impact_end);
             self.report_start_tick = self.step_duration;
         } else {
-            let attack_end = (self.contact_tick + extra_multi + 30).max(rom_impact_end);
+            // A89J lethal Cannon: final hit at +350, white silhouette until removal at +416.
+            let recovery = if ev.after.health.navis.contains(&0) { 66 } else { 30 };
+            let attack_end = (self.contact_tick + extra_multi + recovery).max(rom_impact_end);
             let report_total: u32 = self.report_beats.iter().map(|b| b.duration()).sum();
             self.report_start_tick = attack_end;
             self.step_duration = attack_end + report_total;
@@ -1070,6 +1079,13 @@ impl GpSession {
         self.emitted_hits = 0;
         self.settled_seek = false;
         self.prev_speedlines = self.slot_in_speedlines;
+        if let Action::SlotIn { side, .. } = ev.action {
+            self.entry_started[side as usize].get_or_insert(self.tick);
+        }
+        if let Some(Action::SlotIn { side, slot, outcome: SlotOutcome::Short }) = self.current_event.map(|e| e.action) {
+            self.entry_leaving[side as usize] = Some((slot, self.tick));
+            self.entry_started[side as usize] = None;
+        }
         match ev.action {
             Action::SlotIn {
                 side,
@@ -1086,7 +1102,9 @@ impl GpSession {
                     SpeedlineBg::Orange
                 });
             }
-            Action::SlotAttack { side, .. } => {
+            Action::SlotAttack { side, slot, .. } => {
+                self.entry_leaving[side as usize] = Some((slot, self.tick));
+                self.entry_started[side as usize] = None;
                 self.pending_slot_attack[side as usize] = None;
             }
             Action::Selection | Action::Restore => {
@@ -1111,6 +1129,10 @@ impl GpSession {
             };
             dialogue::Page::card(0, first)
         });
+        if ev.action == Action::Selection {
+            self.route.reset();
+            self.replay_redraws();
+        }
         // A89J scene 12 (dialogue) precedes scene 6 (0x0800E270), which dispatches
         // both actors together. The Navi's own attack keeps its card in place.
         self.announcement_ticks = match ev.action {
@@ -1434,6 +1456,11 @@ impl GpSession {
 
     /// Build the exact `RenderScene` snapshot for the current 60Hz frame.
     pub fn scene(&self, assets: &mut GpAssets) -> RenderScene {
+        self.scene_for(assets, None)
+    }
+
+    /// Keep a peer's private confirmation prompt off the other player's route board.
+    pub fn scene_for(&self, assets: &mut GpAssets, seat: Option<Side>) -> RenderScene {
         let pending = self.phase == RunPhase::PlayingStep && self.phase_tick < self.contact_tick;
         let shown = self.shown_state();
 
@@ -1520,13 +1547,18 @@ impl GpSession {
                 self.current_event.map_or(1, event_hit_count),
             );
 
+            let dodge = if !announcing && self.phase == RunPhase::PlayingStep && is_miss_on(action, side) {
+                dodge_offset(self.phase_tick as i32 - self.contact_tick as i32, side)
+            } else {
+                (0, 0)
+            };
+            let lethal = active_step && delta < 0 && target_hp == 0;
             let (ko_visible, ko_flash) = match self.phase {
-                RunPhase::Finished(Stop::KnockedOut(loser)) if loser == side => {
-                    if self.settled_seek || self.phase_tick >= 16 {
-                        (false, false)
-                    } else {
-                        ((self.phase_tick / 2).is_multiple_of(2), true)
-                    }
+                RunPhase::Finished(Stop::KnockedOut(loser)) if loser == side => (false, false),
+                _ if lethal => {
+                    let last = self.contact_tick + (event_hit_count(self.current_event.unwrap()) - 1) * MULTI_HIT_STRIDE;
+                    let age = self.phase_tick.saturating_sub(last);
+                    (age < 66, self.phase_tick >= last && (age < 10 || age >= 24))
                 }
                 _ => (true, false),
             };
@@ -1579,36 +1611,6 @@ impl GpSession {
                                 offset_y: oy,
                             });
                         }
-                    }
-                } else if delta > 0 {
-                    let elapsed = self.phase_tick.saturating_sub(self.contact_tick);
-                    if elapsed < 42 {
-                        popups.push(DamagePopup {
-                            kind: PopupKind::Heal(delta as u16),
-                            elapsed,
-                            offset_x: 0,
-                            offset_y: 0,
-                        });
-                    }
-                } else if is_miss_on(action, side) {
-                    let elapsed = self.phase_tick.saturating_sub(self.contact_tick);
-                    if elapsed < 42 {
-                        popups.push(DamagePopup {
-                            kind: PopupKind::Badge("MISS"),
-                            elapsed,
-                            offset_x: 0,
-                            offset_y: 0,
-                        });
-                    }
-                } else if !life_aura && is_guard_on(action, side) {
-                    let elapsed = self.phase_tick.saturating_sub(self.contact_tick);
-                    if elapsed < 42 {
-                        popups.push(DamagePopup {
-                            kind: PopupKind::Badge("GUARD"),
-                            elapsed,
-                            offset_x: 0,
-                            offset_y: 0,
-                        });
                     }
                 }
             }
@@ -1692,7 +1694,8 @@ impl GpSession {
                 pips,
                 active_pip,
                 pose_token,
-                offset_x,
+                offset_x: offset_x + dodge.0,
+                offset_y: dodge.1,
                 visible,
                 hit_flash,
                 defense_chip,
@@ -1733,11 +1736,39 @@ impl GpSession {
             slot_in_entry[side as usize] = Some(slot);
         }
 
-        let deck_selection = self.active_deck_selection(&shown);
+        // Bottom-row tile offsets sampled on A89J. Each strip moves away from the center.
+        let entry_offset = std::array::from_fn(|i| {
+            if slot_in_entry[i].is_some() {
+                let age = self.tick.saturating_sub(self.entry_started[i].unwrap_or(0));
+                return [12, 12, 9, 7, 6, 5, 4, 3, 2, 1].get(age as usize).copied().unwrap_or(0);
+            }
+            if let Some((socket, start)) = self.entry_leaving[i]
+                && let Some(&offset) = [3, 6, 8, 9, 10, 11].get(self.tick.saturating_sub(start) as usize)
+            {
+                slot_in_entry[i] = Some(socket);
+                return offset;
+            }
+            12
+        });
+
+        let asking = self.route_waiting() && match seat {
+            Some(side) => self.route_asking(side),
+            None => self.route_asking(Side::Left) || self.route_asking(Side::Right),
+        };
+        let deck_selection = if asking { None } else { self.active_deck_selection(&shown) };
         let cut_in = self.slot_in().and_then(|slot| slot.cut_in(self.phase_tick));
         let prog_page = self.prog_page();
         let actor_tick = self.actor_page.map(|p| p.tick);
-        let (portrait, message) = self.current_dialog();
+        let (portrait, message) = if asking {
+            let prompt = match (self.lang, self.region) {
+                (Lang::ZhHans, _) => "消耗全部计量槽，重选路线？\nA 确定    B 取消",
+                (_, Region::Japan) => "アクションプラン チェンジしますか？\nA はい    B いいえ",
+                _ => "Change plan? Use full gauge.\nA Yes    B No",
+            };
+            (Portrait::MrProg, prompt.to_owned())
+        } else {
+            self.current_dialog()
+        };
         let banner = self.active_banner();
 
         let dialog_slide_y = if let Some(slot) = self.slot_in()
@@ -1798,6 +1829,7 @@ impl GpSession {
             rom_vfx,
             gauges: self.displayed_gauges,
             slot_in_entry,
+            entry_offset,
             slot_in_flash,
             deck_selection,
             cut_in,
@@ -1807,10 +1839,10 @@ impl GpSession {
             portrait,
             show_prompt_arrow: self.prompt_visible() && !message.is_empty(),
             message,
-            dialog_slide_y,
-            text_reveal,
+            dialog_slide_y: if asking { 0 } else { dialog_slide_y },
+            text_reveal: if asking { None } else { text_reveal },
             banner,
-            auto_confirm: self.auto_confirm,
+            auto_confirm: self.auto_confirm && !(self.pvp && self.route_open()),
             in_action,
         }
     }
@@ -3821,24 +3853,9 @@ impl GpSession {
         if self.active_report_beat().is_some() {
             return out;
         }
-        match self.phase {
-            RunPhase::Finished(Stop::KnockedOut(loser)) => {
-                if !self.settled_seek && self.phase_tick < 30 {
-                    out.push(StageVfx {
-                        kind: StageVfxKind::KoExplosion,
-                        attacker: other_side(loser),
-                        target: loser,
-                        elapsed: self.phase_tick,
-                        contact: 0,
-                        hits: 1,
-                        element: 0,
-                        connected: true,
-                    });
-                }
-                return out;
-            }
-            RunPhase::PlayingStep => {}
-            _ => return out,
+        // The KO already played at contact. Do not spawn a second explosion after the report.
+        if self.phase != RunPhase::PlayingStep {
+            return out;
         }
 
         let Some(ev) = self.current_event else {
@@ -4870,6 +4887,7 @@ pub fn summarize_replay(
     };
     let mut step = 0u32;
     let mut cursor = 0usize;
+    let mut selection = false;
     let mut turn_starts = vec![0u32];
     let mut last_turn = battle.state().turn;
     let mut stop = None;
@@ -4884,10 +4902,17 @@ pub fn summarize_replay(
             }
             if inp.step == step {
                 cursor += 1;
-                if battle.can_press_side(inp.side, inp.socket)
-                    && battle.press_side(inp.side, inp.socket).is_ok()
+                let Some(slot) = inp.socket else {
+                    if selection {
+                        battle.redraw_path(inp.side);
+                    }
+                    continue;
+                };
+                if battle.can_press_side(inp.side, slot)
+                    && battle.press_side(inp.side, slot).is_ok()
                 {
                     step += 1;
+                    selection = false;
                     fired = true;
                 }
             }
@@ -4895,7 +4920,10 @@ pub fn summarize_replay(
         }
         if !fired {
             match battle.advance() {
-                Ok(_) => step += 1,
+                Ok(event) => {
+                    selection = event.action == Action::Selection;
+                    step += 1;
+                }
                 Err(s) => {
                     step += 1;
                     stop = Some(s);
@@ -5571,6 +5599,16 @@ fn action_sfx(action: Action, ko: bool) -> Option<u16> {
         Action::Field => Some(SFX_IMPACT_ELEM),
         _ => None,
     }
+}
+
+/// Cannon dodge relative to the contact frame. Both feet move with the sprite.
+fn dodge_offset(dt: i32, side: Side) -> (i32, i32) {
+    let y = match dt {
+        -12..=-11 | 15..=16 => -4,
+        -10..=14 => -5,
+        _ => return (0, 0),
+    };
+    (if side == Side::Left { -20 } else { 20 }, y)
 }
 
 fn is_miss_on(action: Option<Action>, defender: Side) -> bool {

@@ -50,6 +50,7 @@ impl From<SavedSide> for Side {
 pub enum SavedSocket {
     R,
     L,
+    Redraw,
 }
 
 impl From<Socket> for SavedSocket {
@@ -57,15 +58,6 @@ impl From<Socket> for SavedSocket {
         match s {
             Socket::R => Self::R,
             Socket::L => Self::L,
-        }
-    }
-}
-
-impl From<SavedSocket> for Socket {
-    fn from(s: SavedSocket) -> Self {
-        match s {
-            SavedSocket::R => Self::R,
-            SavedSocket::L => Self::L,
         }
     }
 }
@@ -82,7 +74,7 @@ impl From<ReplayInput> for SavedReplayInput {
         Self {
             step: i.step,
             side: i.side.into(),
-            socket: i.socket.into(),
+            socket: i.socket.map_or(SavedSocket::Redraw, SavedSocket::from),
         }
     }
 }
@@ -92,7 +84,11 @@ impl From<SavedReplayInput> for ReplayInput {
         Self {
             step: i.step,
             side: i.side.into(),
-            socket: i.socket.into(),
+            socket: match i.socket {
+                SavedSocket::R => Some(Socket::R),
+                SavedSocket::L => Some(Socket::L),
+                SavedSocket::Redraw => None,
+            },
         }
     }
 }
@@ -256,11 +252,10 @@ mod tests {
     fn save_list_collision_and_corrupt_files_behave_cleanly() {
         let tmp = tempfile::tempdir().unwrap();
         let decks = [Deck::default(), Deck::default()];
-        let inputs = [ReplayInput {
-            step: 3,
-            side: Side::Left,
-            socket: Socket::R,
-        }];
+        let inputs = [
+            ReplayInput { step: 3, side: Side::Left, socket: Some(Socket::R) },
+            ReplayInput { step: 12, side: Side::Left, socket: None },
+        ];
         let r1 = GpReplayFile::new(
             1_700_000_000,
             ["MegaMan".into(), "ColoredMan".into()],
@@ -275,6 +270,7 @@ mod tests {
         // Same-second collision creates a distinct second file without overwriting p1.
         let p2 = save_replay_in(tmp.path(), &r1).unwrap();
         assert_ne!(p1, p2);
+        assert_eq!(read_replay(&p1).unwrap().replay_inputs(), inputs);
         assert_eq!(read_replay(&p1).unwrap(), r1);
         assert_eq!(read_replay(&p2).unwrap(), r1);
 

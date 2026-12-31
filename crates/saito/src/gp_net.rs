@@ -18,7 +18,7 @@ use std::convert::Infallible;
 use web_time::{Duration, Instant};
 
 // Bump for any change to simulation, input semantics, or the wire layout.
-const MAGIC: &[u8; 4] = b"GP\0\x03";
+const MAGIC: &[u8; 4] = b"GP\0\x04";
 const SETUP: u8 = 0;
 const PLAY: u8 = 1;
 const LEAVE: u8 = 2;
@@ -93,6 +93,21 @@ impl World for GpWorld {
 fn step_game(g: &mut GpSession, pair: [u32; 2]) {
     g.take_cues();
     if g.outro_done() {
+        return;
+    }
+    if g.route_open() {
+        // Do not let one player's A/B dismiss the other player's question.
+        for (side, input) in [Side::Left, Side::Right].into_iter().zip(pair) {
+            if g.route_ready(side) {
+                continue;
+            }
+            if input & SLOT == SLOT {
+                g.request_path(side);
+            } else if input & (AUTO | CONFIRM) != 0 {
+                g.answer_route(side, input & AUTO == 0);
+            }
+        }
+        g.tick();
         return;
     }
     let shared = pair[0] | pair[1];
@@ -242,7 +257,7 @@ fn verdict(game: &GpSession) -> Result<Hash, NetError> {
     }
     for press in game.recorded_inputs() {
         hash.update(press.step.to_le_bytes());
-        hash.update([press.side as u8, press.socket as u8]);
+        hash.update([press.side as u8, press.socket.map_or(0, |s| s as u8)]);
     }
     Ok(hash.finalize().into())
 }
@@ -337,7 +352,6 @@ impl Match {
                 return Err(NetError::Invalid);
             };
             if input > 15
-                || input & SLOT == SLOT
                 || self.sim.remote_queue_length(0) >= HORIZON as usize
             {
                 return Err(NetError::Invalid);
@@ -451,6 +465,12 @@ impl Room {
             return false;
         }
         game.pending |= if socket == Socket::R { 1 } else { 2 };
+        true
+    }
+
+    pub fn request_path(&mut self) -> bool {
+        let Some(game) = self.game.as_mut() else { return false };
+        game.pending |= SLOT;
         true
     }
 
@@ -763,7 +783,8 @@ mod tests {
         let left = crate::gp_runtime::starter_deck(&cat);
         let right = left.replacing(&cat, 1, 2).unwrap();
         let decks = [left, right];
-        let initial = GpSession::new(cat.clone(), decks, 0xe2ea, 0, 0, true, Lang::Native).unwrap();
+        let mut initial = GpSession::new(cat.clone(), decks, 0xe2ea, 0, 0, true, Lang::Native).unwrap();
+        initial.enable_route_input(true);
         let mut peers = [
             Match::new(initial.clone(), false),
             Match::new(initial.clone(), true),
@@ -776,14 +797,13 @@ mod tests {
             broadcast: None,
             guest: false,
         };
-        // Same-frame R on both seats. Enter manual text mode, confirm and
-        // return to automatic. All of these arrive too late for prediction.
+        // Keep confirming routes on both seats, including lost and late inputs.
+        // Exercise simultaneous slot requests after the opening and redraw on later turns.
         let input = |tick: u32, seat: usize| match (tick, seat) {
-            (15, _) => 1,
-            (90, 0) => AUTO,
-            (95..=225, 1) if tick % 5 == 0 => CONFIRM,
-            (230, 1) => AUTO,
-            (500, 1) | (750, 0) => 2,
+            (t, _) if t >= 500 && t % 211 == 0 => 1,
+            (t, _) if t >= 750 && t % 251 == 0 => 2,
+            (t, _) if t % 29 == 0 => SLOT,
+            (t, _) if t % 7 == 0 => CONFIRM,
             _ => 0,
         };
         let mut config = NetworkConfig::lossy(4, 6, 100, 400, 100);

@@ -1,6 +1,6 @@
 //! GP uses the existing room relay. Its payload is a GP setup followed by
 //! one byte per confirmed frame (P1 in the low nibble, P2 in the high one).
-use super::{MAGIC, NetError, SLOT, Setup, standard, step_game};
+use super::{MAGIC, NetError, Setup, standard, step_game};
 use exegp_compat::Catalog;
 use saito_gp_render::{AudioCue, GpSession, Lang};
 use saito_signaling::spectate::{
@@ -163,11 +163,6 @@ impl Stream {
         let bytes = base64_decode(data).map_err(|_| NetError::Invalid)?;
         if bytes.len() != count as usize
             || self.frames.len() + bytes.len() > 60 * 60 * 60
-            || bytes.iter().any(|&b| {
-                [b & 15, b >> 4]
-                    .iter()
-                    .any(|&v| u32::from(v) & SLOT == SLOT)
-            })
         {
             return Err(NetError::Invalid);
         }
@@ -383,13 +378,14 @@ mod tests {
         assert_eq!(stream.frames.pop_front(), Some(1));
         stream.append(1, 3, &base64_encode(&[0x80, 4, 2])).unwrap();
         assert_eq!(stream.frames, [0x80, 4, 2]);
-        for (from, count, bytes) in [(5, 1, 0), (4, 2, 0), (4, 1, 3), (4, 1, 0x30)] {
+        for (from, count, bytes) in [(5, 1, 0), (4, 2, 0)] {
             assert_eq!(
                 stream.append(from, count, &base64_encode(&[bytes])),
                 Err(NetError::Invalid)
             );
         }
         assert_eq!(stream.received, 4);
+        stream.append(4, 2, &base64_encode(&[3, 0x30])).unwrap();
     }
 
     #[test]

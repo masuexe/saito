@@ -564,6 +564,8 @@ pub fn menu_action(code: KeyCode, shift: bool, bindings: &Bindings) -> Option<Ac
 #[derive(Default)]
 pub struct Keys {
     pub held: u16,
+    /// Unbound GP keyboard shortcuts R/L and U/I, tracked through key release.
+    pub gp_shoulders: u8,
     /// Battle buttons currently held via bound mouse buttons (kept separate from `held` so opening the custom
     /// screen can cleanly release mouse-bound battle inputs without disturbing held keyboard keys).
     pub mouse_held: u16,
@@ -586,6 +588,18 @@ impl Keys {
 
     /// [`Keys::event`], of a key's parts.
     pub fn key(&mut self, bindings: &Bindings, code: KeyCode, pressed: bool, repeat: bool, at: Instant) -> Option<u16> {
+        let shoulder = match code {
+            KeyCode::KeyR => 1,
+            KeyCode::KeyL => 2,
+            KeyCode::KeyU => 4,
+            KeyCode::KeyI => 8,
+            _ => 0,
+        };
+        if pressed {
+            self.gp_shoulders |= shoulder;
+        } else {
+            self.gp_shoulders &= !shoulder;
+        }
         if code == KeyCode::Tab {
             self.tab = pressed;
         }
@@ -625,6 +639,7 @@ impl Keys {
     /// Every key let go (the window lost the keyboard, the bindings changed).
     pub fn release(&mut self) {
         self.held = 0;
+        self.gp_shoulders = 0;
         self.mouse_held = 0;
         self.tab = false;
         self.moving.stop();

@@ -878,6 +878,7 @@ mod inner {
                 return;
             };
             session.set_rom_vfx(rt.assets.rom_vfx.clone());
+            session.enable_route_input(self.room.is_some() || self.watch.is_some());
             if let Some(room) = &mut self.room {
                 room.start(session.clone());
             }
@@ -978,7 +979,8 @@ mod inner {
             let view = ui.global::<GpView>();
             view.set_part(GpPart::Battle);
             view.set_paused(b.paused);
-            view.set_auto_confirm(b.session.auto_confirm());
+            view.set_auto_confirm(b.session.auto_confirm() && !b.session.route_waiting());
+            view.set_route_open(b.session.route_open());
             view.set_battle_menu(b.menu);
             view.set_result_shown(b.result_shown && self.watch.is_none());
             view.set_online(self.room.is_some() || self.watch.is_some());
@@ -1011,12 +1013,43 @@ mod inner {
             view.set_p2_r_label(chip_name(1, R).into());
             view.set_p2_l_label(chip_name(1, L).into());
 
-            let bat = b.session.battle();
+            if b.session.route_open() {
+                let labels = |side: Side| {
+                    let asking = b.session.route_asking(side);
+                    let ready = b.session.route_ready(side);
+                    let redraw = b.session.can_request_path(side);
+                    let waiting = b.session.route_waiting() && !ready;
+                    let (r, l) = if ready {
+                        if zh { ("已确认", "等待对方") } else { ("Ready", "Waiting") }
+                    } else if asking {
+                        if zh { ("A 确定重选", "B 取消") } else { ("A Redraw", "B Cancel") }
+                    } else if side == Side::Right && self.room.is_none() {
+                        if zh { ("U+I 重选 ≥50%", "A 确认") } else { ("U+I Redraw ≥50%", "A Confirm") }
+                    } else if zh {
+                        ("L+R 重选 ≥50%", "A 确认")
+                    } else {
+                        ("L+R Redraw ≥50%", "A Confirm")
+                    };
+                    (r, l, redraw || (asking && waiting), waiting)
+                };
+                let (r, l, first, second) = labels(if guest { Side::Right } else { Side::Left });
+                view.set_p1_r_label(r.into());
+                view.set_p1_l_label(l.into());
+                view.set_p1_r_ready(first);
+                view.set_p1_l_ready(second);
+                let (r, l, first, second) = labels(Side::Right);
+                view.set_p2_r_label(r.into());
+                view.set_p2_l_label(l.into());
+                view.set_p2_r_ready(first);
+                view.set_p2_l_ready(second);
+                return;
+            }
+            let session = &b.session;
             let ready = [
-                bat.can_press_side(Side::Left, Socket::R),
-                bat.can_press_side(Side::Left, Socket::L),
-                b.pvp && bat.can_press_side(Side::Right, Socket::R),
-                b.pvp && bat.can_press_side(Side::Right, Socket::L),
+                session.can_queue_slot(Side::Left, Socket::R),
+                session.can_queue_slot(Side::Left, Socket::L),
+                b.pvp && session.can_queue_slot(Side::Right, Socket::R),
+                b.pvp && session.can_queue_slot(Side::Right, Socket::L),
             ];
             view.set_p1_r_ready(ready[seat * 2]);
             view.set_p1_l_ready(ready[seat * 2 + 1]);
@@ -1082,6 +1115,23 @@ mod inner {
             }
         }
 
+        fn route_control(&mut self, side: Side, first: bool) {
+            let Some(b) = &mut self.battle else { return };
+            if b.paused || b.menu || b.result_shown || self.watch.is_some() || !b.session.route_open() {
+                return;
+            }
+            let side = if self.room.as_ref().is_some_and(Room::guest) { Side::Right } else { side };
+            let asking = b.session.route_asking(side);
+            if first && !asking {
+                if !b.session.can_request_path(side) { return; }
+                if let Some(room) = &mut self.room { room.request_path(); } else { b.session.request_path(side); }
+            } else if let Some(room) = &mut self.room {
+                if asking && !first { room.toggle_auto(); } else { room.confirm(); }
+            } else {
+                b.session.answer_route(side, first);
+            }
+        }
+
         fn press_slot(&mut self, shell: &mut Shell, side: Side, socket: Socket) -> bool {
             let Some(b) = &mut self.battle else { return false };
             if b.paused || b.menu || b.result_shown {
@@ -1091,9 +1141,27 @@ mod inner {
                 return false;
             }
             if self.watch.is_some() { return false; }
+            if b.session.route_open() {
+                let held = shell.keys.held | shell.pad.held(&shell.bindings);
+                let chord = if side == Side::Left {
+                    shell.keys.gp_shoulders & 3 == 3 || held & (keys::L | keys::R) == (keys::L | keys::R)
+                } else {
+                    shell.keys.gp_shoulders & 12 == 12
+                };
+                if chord {
+                    let seat = if self.room.as_ref().is_some_and(Room::guest) { Side::Right } else { side };
+                    if b.session.can_request_path(seat) {
+                        self.route_control(side, true);
+                        self.sync_battle_ui(shell);
+                        return true;
+                    }
+                }
+                return false;
+            }
+            if !b.session.slot_window_open() { return false; }
             let pressed = if let Some(room) = &mut self.room {
                 let local = if room.guest() { Side::Right } else { Side::Left };
-                side == Side::Left && b.session.battle().socket_available(local, socket) && room.press(socket)
+                side == Side::Left && b.session.can_queue_slot(local, socket) && room.press(socket)
             } else {
                 b.session.press(side, socket)
             };
@@ -1520,6 +1588,10 @@ mod inner {
                 }
 
                 // ---- Live Battle controls & overlays ----
+                "gp.route.p1r" | "gp.route.p1l" | "gp.route.p2r" | "gp.route.p2l" => {
+                    self.route_control(if id.contains("p2") { Side::Right } else { Side::Left }, id.ends_with('r'));
+                    self.sync_battle_ui(shell);
+                }
                 "gp.act.p1r" => {
                     self.press_slot(shell, Side::Left, Socket::R);
                 }
@@ -1537,7 +1609,13 @@ mod inner {
                     if let Some(b) = &mut self.battle
                         && !b.paused && !b.menu && !b.result_shown
                     {
-                        if let Some(room) = &mut self.room { room.confirm(); } else { b.session.confirm(); }
+                        if let Some(room) = &mut self.room {
+                            room.confirm();
+                        } else if b.session.local_route_button(true) {
+                            self.sync_battle_ui(shell);
+                        } else {
+                            b.session.confirm();
+                        }
                     }
                 }
                 "gp.act.speed" if self.room.is_none() => {
@@ -1637,7 +1715,7 @@ mod inner {
                     if let Some(b) = &mut self.battle && !b.result_shown {
                         if let Some(room) = &mut self.room {
                             room.toggle_auto();
-                        } else {
+                        } else if !b.session.local_route_button(false) {
                             b.session.set_auto_confirm(!b.session.auto_confirm());
                         }
                         b.surface.stale = true;
@@ -1923,11 +2001,11 @@ mod inner {
                     self.activate(shell, "gp.act.confirm", 0);
                     true
                 }
-                saito_gamepad::Button::RightShoulder => {
+                _ if button == shell.bindings.pad_button(keys::R) => {
                     self.press_slot(shell, Side::Left, Socket::R);
                     true
                 }
-                saito_gamepad::Button::LeftShoulder => {
+                _ if button == shell.bindings.pad_button(keys::L) => {
                     self.press_slot(shell, Side::Left, Socket::L);
                     true
                 }
@@ -2107,6 +2185,9 @@ mod inner {
             let online = self.room.is_some() || self.watch.is_some();
             let running = !b.paused && (!b.menu || online) && !b.result_shown;
             let auto_before = b.session.auto_confirm();
+            let route_state = |s: &GpSession| (s.route_open(), s.route_waiting(), s.slot_window_open(),
+                [Side::Left, Side::Right].map(|side| (s.route_asking(side), s.route_ready(side), s.can_request_path(side))));
+            let route_before = route_state(&b.session);
             let mut stepped = false;
             let mut audio_ticks = 0u32;
             let mut newly_finished: Option<Stop> = None;
@@ -2190,12 +2271,12 @@ mod inner {
             }
 
             let cur_ready = {
-                let bat = b.session.battle();
+                let session = &b.session;
                 [
-                    bat.can_press_side(Side::Left, Socket::R),
-                    bat.can_press_side(Side::Left, Socket::L),
-                    b.pvp && bat.can_press_side(Side::Right, Socket::R),
-                    b.pvp && bat.can_press_side(Side::Right, Socket::L),
+                    session.can_queue_slot(Side::Left, Socket::R),
+                    session.can_queue_slot(Side::Left, Socket::L),
+                    b.pvp && session.can_queue_slot(Side::Right, Socket::R),
+                    b.pvp && session.can_queue_slot(Side::Right, Socket::L),
                 ]
             };
             let ready_changed = cur_ready != b.last_ready;
@@ -2216,7 +2297,8 @@ mod inner {
             if (stepped || b.surface.stale)
                 && let Some(rt) = shell.gp_runtime_mut()
             {
-                let scene = b.session.scene(&mut rt.assets);
+                let seat = self.room.as_ref().map(|room| if room.guest() { Side::Right } else { Side::Left });
+                let scene = b.session.scene_for(&mut rt.assets, seat);
                 render_scene(&mut rt.assets, &mut rt.font, &scene, &mut b.frame);
                 b.card_overlay = card_overlay(&scene);
                 b.surface.stale = true;
@@ -2231,7 +2313,7 @@ mod inner {
                 blit_gp_frame(frame, hd_card.as_ref().map(|(ov, img)| (*ov, img.as_ref())), out, w, h);
             });
 
-            if ready_changed || auto_before != b.session.auto_confirm() {
+            if ready_changed || auto_before != b.session.auto_confirm() || route_before != route_state(&b.session) {
                 self.sync_battle_ui(shell);
             }
             if let Some(stop) = newly_finished {
