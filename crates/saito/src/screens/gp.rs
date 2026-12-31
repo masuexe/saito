@@ -32,13 +32,14 @@ mod inner {
         load_or_init_decks_in, preset_opponent_deck, rename_existing_deck, save_existing_deck,
         starter_deck, unique_deck_name,
     };
-    use crate::input::{KeyBind, button_index};
+    use crate::input::{Bindings, bind_cap, pad_cap};
     use crate::nav::Key;
     use crate::shell::{Dialog, button};
     use crate::sound::Cue;
     use crate::stage::Surface;
     use exegp_compat::{Catalog, Chip, Deck, Error, L, NAVIS, R};
-    use i_slint_backend_winit::winit::keyboard::KeyCode;
+    use i_slint_backend_winit::winit::{event::MouseButton, keyboard::KeyCode};
+    use saito_gamepad::Button as PadButton;
     use pinyin::ToPinyin;
     use saito_battle::input::keys;
     use saito_gp_battle::{DecisionReason, Side, Socket, Stop};
@@ -53,6 +54,71 @@ mod inner {
     const SLOT_TAGS: [&str; 12] = [
         "NAVI", "01", "02", "03", "04", "05", "06", "07", "08", "09", "R", "L",
     ];
+
+    #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+    enum Control {
+        Confirm,
+        Auto,
+        Slot(Side, Socket),
+        Menu,
+        Pause,
+        Speed,
+        Language,
+    }
+
+    impl Control {
+        fn gba(bit: u16) -> Option<Self> {
+            match bit {
+                keys::A => Some(Self::Confirm),
+                keys::B => Some(Self::Auto),
+                keys::R => Some(Self::Slot(Side::Left, Socket::R)),
+                keys::L => Some(Self::Slot(Side::Left, Socket::L)),
+                keys::START => Some(Self::Menu),
+                _ => None,
+            }
+        }
+
+        fn keyboard(bindings: &Bindings, code: KeyCode, local_p2: bool) -> Option<Self> {
+            if let Some(bit) = bindings.of_key(code) {
+                // F doubles as the default B+Left shortcut in games that support it.
+                if !(code == KeyCode::KeyF && bit == crate::input::BACK_SPECIAL) {
+                    return Self::gba(bit);
+                }
+            }
+            match code {
+                KeyCode::KeyU if local_p2 => Some(Self::Slot(Side::Right, Socket::R)),
+                KeyCode::KeyI if local_p2 => Some(Self::Slot(Side::Right, Socket::L)),
+                KeyCode::Space => Some(Self::Pause),
+                KeyCode::Tab | KeyCode::KeyF => Some(Self::Speed),
+                KeyCode::KeyT => Some(Self::Language),
+                KeyCode::Escape => Some(Self::Menu),
+                _ => None,
+            }
+        }
+
+        fn pad(bindings: &Bindings, button: PadButton) -> Option<Self> {
+            if button == PadButton::Guide {
+                Some(Self::Menu)
+            } else {
+                Self::gba(bindings.of_pad(button))
+            }
+        }
+    }
+
+    fn control_cap(bindings: &Bindings, bit: u16, pad: bool, zh: bool) -> &'static str {
+        if !pad {
+            return bind_cap(bindings.key(bit));
+        }
+        // Face buttons have no text cap in the settings UI. Use physical positions
+        // here so Xbox and Nintendo button lettering cannot disagree.
+        match bindings.pad_button(bit) {
+            PadButton::East => if zh { "右面键" } else { "East" },
+            PadButton::West => if zh { "左面键" } else { "West" },
+            PadButton::North => if zh { "上面键" } else { "North" },
+            PadButton::South => if zh { "下面键" } else { "South" },
+            button => pad_cap(button),
+        }
+    }
 
     struct LiveBattle {
         session: GpSession,
@@ -80,6 +146,8 @@ mod inner {
         names: [String; 2],
         replay_saved: bool,
         last_ready: [bool; 4],
+        pad_hints: bool,
+        phone_hints: bool,
     }
 
     #[derive(Default)]
@@ -926,6 +994,8 @@ mod inner {
                 names,
                 replay_saved: false,
                 last_ready: [false; 4],
+                pad_hints: shell.nav.pad(),
+                phone_hints: shell.scale.phone,
             });
             self.part = GpPart::Battle;
             shell.set_gp_in_battle(true);
@@ -1008,10 +1078,21 @@ mod inner {
                         .map_or_else(|| format!("#{id}"), |c| Self::chip_label(c, zh))
                 }
             };
-            view.set_p1_r_label(chip_name(seat, R).into());
-            view.set_p1_l_label(chip_name(seat, L).into());
-            view.set_p2_r_label(chip_name(1, R).into());
-            view.set_p2_l_label(chip_name(1, L).into());
+            let touch = shell.scale.phone || ui.global::<saito_ui::Theme>().get_phone_app();
+            let cap = |bit| control_cap(&shell.bindings, bit, shell.nav.pad(), zh);
+            let p2_r = shell.bindings.of_key(KeyCode::KeyU).is_none().then_some("U");
+            let p2_l = shell.bindings.of_key(KeyCode::KeyI).is_none().then_some("I");
+            let slot_label = |side, slot, key: Option<&str>| {
+                let name = chip_name(side, slot);
+                match key {
+                    Some(key) if !touch => format!("[{key}] {name}"),
+                    _ => name,
+                }
+            };
+            view.set_p1_r_label(slot_label(seat, R, Some(cap(keys::R))).into());
+            view.set_p1_l_label(slot_label(seat, L, Some(cap(keys::L))).into());
+            view.set_p2_r_label(slot_label(1, R, p2_r).into());
+            view.set_p2_l_label(slot_label(1, L, p2_l).into());
 
             if b.session.route_open() {
                 let labels = |side: Side| {
@@ -1019,16 +1100,21 @@ mod inner {
                     let ready = b.session.route_ready(side);
                     let redraw = b.session.can_request_path(side);
                     let waiting = b.session.route_waiting() && !ready;
+                    let (a, b) = if touch { ("A", "B") } else { (cap(keys::A), cap(keys::B)) };
                     let (r, l) = if ready {
-                        if zh { ("已确认", "等待对方") } else { ("Ready", "Waiting") }
+                        if zh { ("已确认".to_owned(), "等待对方".to_owned()) } else { ("Ready".to_owned(), "Waiting".to_owned()) }
                     } else if asking {
-                        if zh { ("A 确定重选", "B 取消") } else { ("A Redraw", "B Cancel") }
-                    } else if side == Side::Right && self.room.is_none() {
-                        if zh { ("U+I 重选 ≥50%", "A 确认") } else { ("U+I Redraw ≥50%", "A Confirm") }
-                    } else if zh {
-                        ("L+R 重选 ≥50%", "A 确认")
+                        if zh { (format!("{a} 确定重选"), format!("{b} 取消")) } else { (format!("{a} Redraw"), format!("{b} Cancel")) }
                     } else {
-                        ("L+R Redraw ≥50%", "A Confirm")
+                        let chord = if touch {
+                            String::new()
+                        } else if side == Side::Right && self.room.is_none() {
+                            if p2_r.is_some() && p2_l.is_some() { "U+I ".to_owned() } else { String::new() }
+                        } else {
+                            format!("{}+{} ", cap(keys::L), cap(keys::R))
+                        };
+                        if zh { (format!("{chord}重选 ≥50%"), format!("{a} 确认")) }
+                        else { (format!("{chord}Redraw ≥50%"), format!("{a} Confirm")) }
                     };
                     (r, l, redraw || (asking && waiting), waiting)
                 };
@@ -1115,6 +1201,23 @@ mod inner {
             }
         }
 
+        fn controls_active(&self) -> bool {
+            self.part == GpPart::Battle && !self.directory.is_open() && self.watch.is_none()
+                && self.battle.as_ref().is_some_and(|b| !b.menu && !b.result_shown)
+        }
+
+        fn control(&mut self, shell: &mut Shell, control: Control) {
+            match control {
+                Control::Confirm => self.activate(shell, "gp.act.confirm", 0),
+                Control::Auto => self.activate(shell, "gp.act.auto", 0),
+                Control::Slot(side, socket) => { self.press_slot(shell, side, socket); }
+                Control::Menu => self.activate(shell, "gp.act.menu", 0),
+                Control::Pause => self.activate(shell, "gp.act.pause", 0),
+                Control::Speed => self.activate(shell, "gp.act.speed", 0),
+                Control::Language => self.step(shell, "gp.menu.lang", 0, 1),
+            }
+        }
+
         fn route_control(&mut self, side: Side, first: bool) {
             let Some(b) = &mut self.battle else { return };
             if b.paused || b.menu || b.result_shown || self.watch.is_some() || !b.session.route_open() {
@@ -1142,13 +1245,12 @@ mod inner {
             }
             if self.watch.is_some() { return false; }
             if b.session.route_open() {
-                let held = shell.keys.held | shell.pad.held(&shell.bindings);
-                let chord = if side == Side::Left {
-                    shell.keys.gp_shoulders & 3 == 3 || held & (keys::L | keys::R) == (keys::L | keys::R)
+                let held = if side == Side::Left {
+                    shell.keys.held | shell.keys.mouse_held | shell.pad.held(&shell.bindings)
                 } else {
-                    shell.keys.gp_shoulders & 12 == 12
+                    shell.keys.gp_p2_held
                 };
-                if chord {
+                if held & (keys::L | keys::R) == (keys::L | keys::R) {
                     let seat = if self.room.as_ref().is_some_and(Room::guest) { Side::Right } else { side };
                     if b.session.can_request_path(seat) {
                         self.route_control(side, true);
@@ -1941,94 +2043,43 @@ mod inner {
                 self.activate(shell, "gp.hub.search.open", 0);
                 return true;
             }
-            if self.part != GpPart::Battle {
+            if !self.controls_active() {
                 return false;
             }
-            let Some(b) = &self.battle else { return false };
-            if b.menu || b.result_shown {
-                return false;
+            let p2 = self.room.is_none() && self.battle.as_ref().is_some_and(|b| b.pvp);
+            let Some(control) = Control::keyboard(&shell.bindings, key.code, p2) else {
+                // A binding with no GP action must not fall through to menu navigation.
+                return shell.bindings.of_key(key.code).is_some() || matches!(key.code, KeyCode::Enter | KeyCode::NumpadEnter);
+            };
+            if !key.repeat {
+                self.control(shell, control);
             }
-            let r_bound = shell.bindings.keys[button_index(keys::R)];
-            let l_bound = shell.bindings.keys[button_index(keys::L)];
-            let start_bound = shell.bindings.keys[button_index(keys::START)];
-            let code = key.code;
-
-            if let Some(bit @ (keys::A | keys::B)) = shell.bindings.of_key(code) {
-                if !key.repeat {
-                    self.activate(shell, if bit == keys::B { "gp.act.auto" } else { "gp.act.confirm" }, 0);
-                }
-                return true;
-            }
-            if self.room.is_some() && key.repeat {
-                return true;
-            }
-            if code == KeyCode::KeyR || r_bound == KeyBind::Key(code) {
-                self.press_slot(shell, Side::Left, Socket::R);
-                return true;
-            }
-            if code == KeyCode::KeyL || l_bound == KeyBind::Key(code) {
-                self.press_slot(shell, Side::Left, Socket::L);
-                return true;
-            }
-            if self.room.is_none() && b.pvp && code == KeyCode::KeyU {
-                self.press_slot(shell, Side::Right, Socket::R);
-                return true;
-            }
-            if self.room.is_none() && b.pvp && code == KeyCode::KeyI {
-                self.press_slot(shell, Side::Right, Socket::L);
-                return true;
-            }
-            if code == KeyCode::Space {
-                self.activate(shell, "gp.act.pause", 0);
-                return true;
-            }
-            if code == KeyCode::Tab || code == KeyCode::KeyF {
-                self.activate(shell, "gp.act.speed", 0);
-                return true;
-            }
-            if code == KeyCode::KeyT {
-                self.step(shell, "gp.menu.lang", 0, 1);
-                return true;
-            }
-            if code == KeyCode::Escape || start_bound == KeyBind::Key(code) {
-                self.activate(shell, "gp.act.menu", 0);
-                return true;
-            }
-            false
+            true
         }
 
-        fn button(&mut self, shell: &mut Shell, button: saito_gamepad::Button) -> bool {
-            if self.directory.is_open() || self.watch.is_some() { return false; }
-            if self.part != GpPart::Battle {
+        fn button(&mut self, shell: &mut Shell, button: PadButton) -> bool {
+            if !self.controls_active() {
                 return false;
             }
-            let Some(b) = &self.battle else { return false };
-            if b.menu || b.result_shown {
+            if let Some(control) = Control::pad(&shell.bindings, button) {
+                self.control(shell, control);
+                return true;
+            }
+            shell.bindings.of_pad(button) != 0
+        }
+
+        fn mouse(&mut self, shell: &mut Shell, button: MouseButton) -> bool {
+            if !self.controls_active() || !shell.in_battle_picture() {
                 return false;
             }
-            match button {
-                _ if button == shell.bindings.pad_button(keys::B) => {
-                    self.activate(shell, "gp.act.auto", 0);
-                    true
-                }
-                _ if button == shell.bindings.pad_button(keys::A) => {
-                    self.activate(shell, "gp.act.confirm", 0);
-                    true
-                }
-                _ if button == shell.bindings.pad_button(keys::R) => {
-                    self.press_slot(shell, Side::Left, Socket::R);
-                    true
-                }
-                _ if button == shell.bindings.pad_button(keys::L) => {
-                    self.press_slot(shell, Side::Left, Socket::L);
-                    true
-                }
-                saito_gamepad::Button::Start | saito_gamepad::Button::Guide => {
-                    self.activate(shell, "gp.act.menu", 0);
-                    true
-                }
-                _ => false,
+            let Some(control) = shell.bindings.of_mouse(button).and_then(Control::gba) else {
+                return false;
+            };
+            if shell.keys.mouse(&shell.bindings, button, true, Instant::now()).is_some() {
+                shell.nav.show_cursor(false, false);
+                self.control(shell, control);
             }
+            true
         }
 
         fn back(&mut self, shell: &mut Shell) -> bool {
@@ -2293,8 +2344,10 @@ mod inner {
                     b.pvp && session.can_queue_slot(Side::Right, Socket::L),
                 ]
             };
-            let ready_changed = cur_ready != b.last_ready;
+            let ready_changed = cur_ready != b.last_ready || b.pad_hints != shell.nav.pad() || b.phone_hints != shell.scale.phone;
+            b.phone_hints = shell.scale.phone;
             b.last_ready = cur_ready;
+            b.pad_hints = shell.nav.pad();
 
             let hd = shell.settings.hd_chip_art;
             let hd_rev = shell.gp_runtime_mut().map_or(b.last_hd_rev, |rt| {
@@ -2342,6 +2395,67 @@ mod inner {
     #[cfg(test)]
     mod tests {
         use super::*;
+
+        use crate::input::{Keys, button_index};
+
+        #[test]
+        fn gp_key_bindings_override_shortcuts_and_unbound_aliases() {
+            let mut bindings = Bindings::default();
+            let key = Control::keyboard;
+            assert_eq!(key(&bindings, KeyCode::KeyR, false), None);
+            assert_eq!(key(&bindings, KeyCode::KeyL, false), None);
+            assert_eq!(key(&bindings, KeyCode::KeyA, false), Some(Control::Slot(Side::Left, Socket::L)));
+            assert_eq!(key(&bindings, KeyCode::KeyS, false), Some(Control::Slot(Side::Left, Socket::R)));
+            assert_eq!(key(&bindings, KeyCode::KeyU, true), Some(Control::Slot(Side::Right, Socket::R)));
+            assert_eq!(key(&bindings, KeyCode::KeyU, false), None);
+            assert_eq!(key(&bindings, KeyCode::KeyF, false), Some(Control::Speed));
+            for (bit, code, expected) in [
+                (keys::START, KeyCode::Space, Control::Menu),
+                (keys::A, KeyCode::KeyT, Control::Confirm),
+                (keys::B, KeyCode::KeyF, Control::Auto),
+                (keys::R, KeyCode::KeyU, Control::Slot(Side::Left, Socket::R)),
+                (keys::L, KeyCode::KeyI, Control::Slot(Side::Left, Socket::L)),
+            ] {
+                bindings.bind_key(button_index(bit), code);
+                assert_eq!(key(&bindings, code, true), Some(expected));
+            }
+            assert_eq!(key(&bindings, KeyCode::Enter, true), None);
+            assert_eq!(control_cap(&bindings, keys::R, false, false), "U");
+            assert_eq!(key(&bindings, KeyCode::Escape, false), Some(Control::Menu));
+        }
+
+        #[test]
+        fn gp_mixed_mouse_chord_and_local_second_player_are_independent() {
+            let mut bindings = Bindings::default();
+            bindings.bind_key(button_index(keys::L), MouseButton::Back);
+            bindings.bind_key(button_index(keys::R), KeyCode::KeyU);
+            let now = Instant::now();
+            let mut held = Keys::default();
+            held.key(&bindings, KeyCode::KeyU, true, false, now);
+            held.key(&bindings, KeyCode::KeyI, true, false, now);
+            assert_eq!(held.gp_p2_held, keys::L);
+            assert_eq!(held.mouse(&bindings, MouseButton::Back, true, now).and_then(Control::gba),
+                Some(Control::Slot(Side::Left, Socket::L)));
+            assert_eq!(control_cap(&bindings, keys::L, false, false), "M4");
+            assert_eq!(held.held | held.mouse_held, keys::L | keys::R);
+            held.mouse(&bindings, MouseButton::Back, false, now);
+            assert_eq!(held.held | held.mouse_held, keys::R);
+            held.release();
+            assert_eq!(held.gp_p2_held | held.held | held.mouse_held, 0);
+        }
+
+        #[test]
+        fn gp_pad_start_and_shoulders_follow_swaps() {
+            let mut bindings = Bindings::default();
+            bindings.bind_pad(button_index(keys::START), PadButton::LeftShoulder);
+            bindings.bind_pad(button_index(keys::R), PadButton::RightTrigger);
+            assert_eq!(Control::pad(&bindings, PadButton::LeftShoulder), Some(Control::Menu));
+            assert_eq!(Control::pad(&bindings, PadButton::Start), Some(Control::Slot(Side::Left, Socket::L)));
+            assert_eq!(Control::pad(&bindings, PadButton::RightTrigger), Some(Control::Slot(Side::Left, Socket::R)));
+            assert_eq!(Control::pad(&bindings, PadButton::Guide), Some(Control::Menu));
+            assert_eq!(control_cap(&bindings, keys::R, true, false), "R2");
+            assert!(!control_cap(&bindings, keys::A, true, true).is_empty());
+        }
 
         #[test]
         fn search_maps_ranked_rows_to_the_original_decks() {

@@ -352,8 +352,8 @@ pub struct Shell {
     pub nearby: crate::nearby::Nearby,
     /// The player's latest cursor position in logical window units (none when off the window).
     cursor_pos: Option<(f32, f32)>,
-    /// Mouse button whose press was consumed for key/mouse rebinding and whose release must also be swallowed.
-    swallow_mouse_up: Option<MouseButton>,
+    /// Releases of captured presses must not reach Slint, including overlapping L+R clicks.
+    swallow_mouse_up: Vec<MouseButton>,
     /// True while spectating an online match in `Play`.
     spectating: bool,
     /// True while watching a replay in `Replays`.
@@ -1364,7 +1364,7 @@ impl Shell {
     }
 
     /// Whether the latest mouse cursor position lies inside the displayed battle picture (in logical units).
-    fn in_battle_picture(&self) -> bool {
+    pub(crate) fn in_battle_picture(&self) -> bool {
         let Some((cx, cy)) = self.cursor_pos else { return false };
         let ui = self.ui();
         let s = ui.global::<saito_ui::Shell>();
@@ -2191,7 +2191,7 @@ impl App {
             keep_nothing: still,
             nearby: Default::default(),
             cursor_pos: None,
-            swallow_mouse_up: None,
+            swallow_mouse_up: Vec::new(),
             spectating: false,
             watching_replay: false,
             battle_orientation_override: None,
@@ -3137,8 +3137,8 @@ impl App {
         let now = Instant::now();
         if state == ElementState::Released {
             self.shell.keys.mouse(&self.shell.bindings, button, false, now);
-            if self.shell.swallow_mouse_up == Some(button) {
-                self.shell.swallow_mouse_up = None;
+            if let Some(i) = self.shell.swallow_mouse_up.iter().position(|&b| b == button) {
+                self.shell.swallow_mouse_up.swap_remove(i);
                 return true;
             }
             return false;
@@ -3168,7 +3168,9 @@ impl App {
             let taken = self.call(hearer, |s, shell| s.mouse(shell, button)).unwrap_or(false);
             self.settle();
             if taken {
-                self.shell.swallow_mouse_up = Some(button);
+                if !self.shell.swallow_mouse_up.contains(&button) {
+                    self.shell.swallow_mouse_up.push(button);
+                }
                 return true;
             }
         }
@@ -3179,7 +3181,7 @@ impl App {
     pub fn unfocused(&mut self) {
         self.shell.keys.release();
         self.shell.cursor_pos = None;
-        self.shell.swallow_mouse_up = None;
+        self.shell.swallow_mouse_up.clear();
         self.shell.touch.clear();
         self.shell.menu_swipe.clear();
         self.shell.suppress_menu_click = false;
@@ -3382,6 +3384,17 @@ impl App {
             || self.shell.ui_color_dialog.is_some();
         let debouncing = self.shell.game_switch_debouncing();
         if self.shell.chord {
+            // Ctrl and Alt can themselves be GBA buttons, including either half of GP's L+R.
+            if !over && !debouncing && self.shell.gp_in_battle && self.hearer() == ScreenId::Gp
+                && self.shell.bindings.of_key(code).is_some()
+            {
+                let taken = self.call(ScreenId::Gp, |s, shell| s.key(shell, &press)).unwrap_or(false);
+                self.settle();
+                if taken {
+                    self.shell.nav.used_keys(false);
+                    return true;
+                }
+            }
             if press.primary && !over && !debouncing {
                 let hearer = self.hearer();
                 let taken = self.call(hearer, |s, shell| s.shortcut(shell, &press)).unwrap_or(false);

@@ -1341,7 +1341,7 @@ export component GpScreen inherits Rectangle {
                 // P1 Slot-In clickable & key-bound status buttons
                 Button {
                     width: min(self.natural-width, slot-cap);
-                    text: (GpView.route-open ? "" : (Theme.phone-app ? "R " : "[R] ")) + GpView.p1-r-label;
+                    text: (!GpView.route-open && Theme.phone-app ? "R " : "") + GpView.p1-r-label;
                     nav: GpView.route-open ? "gp.route.p1r" : "gp.act.p1r";
                     kind: GpView.p1-r-ready ? ButtonKind.main : ButtonKind.normal;
                     compact: true;
@@ -1351,7 +1351,7 @@ export component GpScreen inherits Rectangle {
 
                 Button {
                     width: min(self.natural-width, slot-cap);
-                    text: (GpView.route-open ? "" : (Theme.phone-app ? "L " : "[L] ")) + GpView.p1-l-label;
+                    text: (!GpView.route-open && Theme.phone-app ? "L " : "") + GpView.p1-l-label;
                     nav: GpView.route-open ? "gp.route.p1l" : "gp.act.p1l";
                     kind: GpView.p1-l-ready ? ButtonKind.main : ButtonKind.normal;
                     compact: true;
@@ -1361,7 +1361,7 @@ export component GpScreen inherits Rectangle {
 
                 if GpView.pvp: Button {
                     width: min(self.natural-width, slot-cap);
-                    text: (GpView.route-open ? "P2 " : (Theme.phone-app ? "P2 R " : "P2 [U] ")) + GpView.p2-r-label;
+                    text: (!GpView.route-open && Theme.phone-app ? "P2 R " : "P2 ") + GpView.p2-r-label;
                     nav: GpView.route-open ? "gp.route.p2r" : "gp.act.p2r";
                     kind: GpView.p2-r-ready ? ButtonKind.main : ButtonKind.normal;
                     compact: true;
@@ -1371,7 +1371,7 @@ export component GpScreen inherits Rectangle {
 
                 if GpView.pvp: Button {
                     width: min(self.natural-width, slot-cap);
-                    text: (GpView.route-open ? "P2 " : (Theme.phone-app ? "P2 L " : "P2 [I] ")) + GpView.p2-l-label;
+                    text: (!GpView.route-open && Theme.phone-app ? "P2 L " : "P2 ") + GpView.p2-l-label;
                     nav: GpView.route-open ? "gp.route.p2l" : "gp.act.p2l";
                     kind: GpView.p2-l-ready ? ButtonKind.main : ButtonKind.normal;
                     compact: true;

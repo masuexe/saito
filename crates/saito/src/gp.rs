@@ -293,6 +293,85 @@ mod tests {
         }
     }
 
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore = "requires display, SAITO_EXEGP_ROM and empty disposable SAITO_DATA"]
+    fn live_control_bindings_in_window() {
+        use crate::input::button_index;
+        use i_slint_backend_winit::winit::{event::{ElementState, MouseButton}, keyboard::KeyCode};
+        use saito_battle::input::keys;
+        use saito_gamepad::Button;
+        use saito_ui::{GpPart, GpView};
+
+        let dir = PathBuf::from(std::env::var_os("SAITO_DATA").unwrap());
+        assert!(dir.read_dir().unwrap().next().is_none());
+        crate::select_backend(true).unwrap();
+        crate::lang::register_fonts();
+        let ui = saito_ui::AppWindow::new().unwrap();
+        let mut app = crate::shell::App::new(&ui, true);
+        app.shell.select_game(EXEGP.game);
+        let path = app.shell.games.extra_gba_file(EXEGP).unwrap();
+        app.shell.gp.runtime = Some(load(path, false).unwrap().0);
+        app.shell.bindings.bind_key(button_index(keys::B), KeyCode::KeyT);
+        app.shell.bindings.bind_key(button_index(keys::START), KeyCode::Space);
+        app.shell.bindings.bind_key(button_index(keys::R), MouseButton::Right);
+        app.shell.bindings.bind_key(button_index(keys::L), MouseButton::Left);
+        app.shell.bindings.bind_pad(button_index(keys::START), Button::RightTrigger);
+        app.go_now(ScreenId::Gp);
+        let activate = |app: &mut crate::shell::App, id| {
+            app.with_screen(ScreenId::Gp, |screen, s| screen.activate(s, id, 0));
+        };
+        activate(&mut app, "gp.hub.practice");
+        let view = ui.global::<GpView>();
+        assert_eq!(view.get_part(), GpPart::Battle);
+        assert!(view.get_p1_r_label().starts_with("[M2]"));
+        assert!(view.get_p1_l_label().starts_with("[M1]"));
+        let picture = ui.global::<saito_ui::Shell>();
+        picture.set_loading(false);
+        ui.window().set_size(slint::LogicalSize::new(1120., 720.));
+        ui.show().unwrap();
+        // Finish the screen transition, then let Slint create and lay out the battle Picture.
+        app.resized();
+        let now = web_time::Instant::now() + std::time::Duration::from_secs(1);
+        app.frame(now);
+        slint::Timer::single_shot(std::time::Duration::from_millis(100), || slint::quit_event_loop().unwrap());
+        slint::run_event_loop_until_quit().unwrap();
+        assert_eq!(picture.get_screen(), saito_ui::Screen::Gp);
+        assert!(picture.get_picture_room_width() > 0. && picture.get_picture_room_height() > 0.);
+        assert!(!app.shell.leaving());
+        assert_eq!(view.get_part(), GpPart::Battle);
+        app.frame(now + std::time::Duration::from_millis(17));
+        assert!(picture.get_picture_width() > 0. && picture.get_picture_height() > 0.);
+
+        let auto = view.get_auto_confirm();
+        assert!(app.key_of(KeyCode::KeyT, true, None, false));
+        app.key_of(KeyCode::KeyT, true, None, true);
+        app.key_of(KeyCode::KeyT, false, None, false);
+        assert_eq!(view.get_auto_confirm(), !auto);
+        assert!(app.key_of(KeyCode::Space, true, None, false));
+        app.key_of(KeyCode::Space, false, None, false);
+        assert!(view.get_battle_menu() && !view.get_paused());
+        activate(&mut app, "gp.menu.resume");
+        app.with_screen(ScreenId::Gp, |screen, s| assert!(screen.button(s, Button::RightTrigger)));
+        assert!(view.get_battle_menu());
+        activate(&mut app, "gp.menu.resume");
+
+        app.shell.still = false;
+        app.cursor_moved(None);
+        assert!(!app.mouse_input(MouseButton::Left, ElementState::Pressed));
+        app.cursor_moved(Some((
+            picture.get_safe_left() + picture.get_picture_room_x() + picture.get_picture_x() + 10.,
+            picture.get_safe_top() + picture.get_picture_room_y() + picture.get_picture_y() + 10.,
+        )));
+        assert!(app.mouse_input(MouseButton::Left, ElementState::Pressed));
+        assert!(app.mouse_input(MouseButton::Right, ElementState::Pressed));
+        assert_eq!(app.shell.keys.mouse_held, keys::L | keys::R);
+        assert!(app.mouse_input(MouseButton::Left, ElementState::Released));
+        assert!(app.mouse_input(MouseButton::Right, ElementState::Released));
+        assert_eq!(app.shell.keys.mouse_held, 0);
+        ui.hide().unwrap();
+    }
+
     #[test]
     #[ignore = "requires SAITO_EXEGP_ROM"]
     fn picked_and_configured_images_load_without_a_playable_game() {
