@@ -675,6 +675,12 @@ impl WatchSession {
         self.pending_header.is_some() && !self.pending_ticks.is_empty()
     }
 
+    // Lobby updates can already describe a different game. Don't switch
+    // packs or overwrite the loading error for an outstanding set.
+    fn can_preload_room(&self, game: &str) -> bool {
+        self.viewer.is_none() && self.pending_header.is_none() && !game.is_empty()
+    }
+
     fn tail(&self) -> Tail {
         let buffered = self.viewer.as_ref().is_some_and(|v| v.lag_ticks() > 0 && v.result().is_none());
         if self.set_ended_remote && (buffered || self.loading_with_ticks()) {
@@ -707,7 +713,7 @@ impl WatchSession {
             match self.events.poll(tail, || self.watcher.poll(now)) {
                 Ok(None) => break,
                 Ok(Some(WatcherEvent::Snapshot { room, set })) => {
-                    if self.viewer.is_none() && !room.meta.game.is_empty() {
+                    if self.can_preload_room(&room.meta.game) {
                         self.ensure_game(shell, &room.meta.game);
                     }
                     self.room = Some(room);
@@ -720,7 +726,7 @@ impl WatchSession {
                     }
                 }
                 Ok(Some(WatcherEvent::RoomUpdate(room))) => {
-                    if self.viewer.is_none() && !room.meta.game.is_empty() {
+                    if self.can_preload_room(&room.meta.game) {
                         self.ensure_game(shell, &room.meta.game);
                     }
                     self.room = Some(room);
@@ -1351,12 +1357,14 @@ mod tests {
         assert_eq!(session.pending_ticks.len(), 40);
         assert_eq!(session.next_tick, 40);
         assert!(session.pending_header.is_some());
+        assert!(!session.can_preload_room("exe5"));
         assert!(!session.tail().holds(&WatcherEvent::Closed("disabled".into())));
 
         session.pending_header = None;
         session.end_remote_set();
         assert!(!session.tail().holds(&next));
         assert!(session.pending_ticks.is_empty());
+        assert!(session.can_preload_room("exe5"));
     }
 
     /// Verifies that raw spectate stream chunks (including mid-match R2+ joiners whose

@@ -65,12 +65,6 @@ impl WatchEvents {
         tail: Tail,
         mut read: impl FnMut() -> Result<Option<WatcherEvent>, saito_signaling::Error>,
     ) -> Result<Option<WatcherEvent>, saito_signaling::Error> {
-        if let Some(event) = self.pending.front()
-            && !tail.holds(event)
-        {
-            self.payload_bytes -= payload_bytes(event);
-            return Ok(self.pending.pop_front());
-        }
         while let Some(event) = read()? {
             if let WatcherEvent::Closed(reason) = &event
                 && reason == "disabled"
@@ -92,6 +86,14 @@ impl WatchEvents {
             }
             self.payload_bytes += size;
             self.pending.push_back(event);
+        }
+        // Check the wire even on the frame the tail drains. Starting a
+        // queued rematch would otherwise discard the prior replay buffer.
+        if let Some(event) = self.pending.front()
+            && !tail.holds(event)
+        {
+            self.payload_bytes -= payload_bytes(event);
+            return Ok(self.pending.pop_front());
         }
         Ok(None)
     }
@@ -146,6 +148,24 @@ mod tests {
         assert_eq!(poll(Tail::Empty), Some(Closed("host-left".into())));
         assert_eq!(poll(Tail::Empty), None);
         assert_eq!(queue.payload_bytes, 0);
+    }
+
+    #[test]
+    fn last_frame_checks_for_history_and_disable_before_releasing_rematch() {
+        let mut queue = WatchEvents::default();
+        let mut wire = [start(2)].into_iter();
+        assert_eq!(queue.poll(Tail::Ended, || Ok(wire.next())).unwrap(), None);
+        let history = SetHistory {
+            set_id: 1,
+            header_b64: String::new(),
+            chunks: vec![],
+        };
+        let disabled = Closed("disabled".into());
+        let mut wire = [history.clone(), disabled.clone()].into_iter();
+        let mut poll = || queue.poll(Tail::Empty, || Ok(wire.next())).unwrap();
+        assert_eq!(poll(), Some(history));
+        assert_eq!(poll(), Some(disabled));
+        assert_eq!(poll(), None);
     }
 
     #[test]
