@@ -116,6 +116,15 @@ const DIALOG_SLIDE_TICKS: u32 = 8;
 const CARD_SETTLE_TICKS: u32 = 6;
 const BANNER_OUTRO_TICKS: u32 = 76;
 const GUARD_FLY_TICKS: u32 = 36;
+// A89J Barrier: impact 58 at frame 2984, badge at 3020, cursor at 3090.
+// Obj12 (0x0801D9B8) closes for 14 frames, then holds pose 22 while
+// flashing the Navi for eight frames and playing the recovery sound once.
+const GUARD_MARK_START: u32 = 4;
+const GUARD_BADGE_START: u32 = GUARD_MARK_START + 36;
+const GUARD_CURSOR_START: u32 = GUARD_MARK_START + 106;
+const GUARD_LOCK: u32 = GUARD_CURSOR_START + 14;
+const GUARD_CURSOR_END: u32 = GUARD_LOCK + 33;
+const SFX_GUARD_LOCK: u16 = 126;
 const AURA_LOOP_TICKS: u32 = 9;
 const AURA_DISMISS_TICKS: u32 = 19;
 const CANNON_IMPACT_TICKS: u32 = 14;
@@ -570,6 +579,7 @@ impl GpSession {
                 self.phase_tick = match self.current_event.map(|e| e.action) {
                     Some(Action::Selection) => 48,
                     Some(Action::SlotIn { .. }) => self.slot_in().unwrap().seek_tick(),
+                    Some(action) if defense_deploy_side(action).is_some() => GUARD_CURSOR_END - 1,
                     _ => {
                         let hits = self.current_event.map_or(1, event_hit_count);
                         let last_strike =
@@ -783,6 +793,10 @@ impl GpSession {
                         if !self.rom_impact_owns_launch_sfx(ev, navis) {
                             self.cues.push(AudioCue::Sfx(sfx));
                         }
+                    }
+
+                    if self.phase_tick == GUARD_LOCK && self.guard_cursor().is_some() {
+                        self.cues.push(AudioCue::Sfx(SFX_GUARD_LOCK));
                     }
 
                     // Staggered multi-hit strikes (each strike fires its own hit SFX + screen shake!).
@@ -1084,6 +1098,9 @@ impl GpSession {
         self.contact_tick = base_contact.max(min_contact);
         self.report_beats = self.build_report_beats(ev);
         let mut rom_impact_end = self.rom_impact_end_tick(ev, navis);
+        if defense_deploy_side(ev.action).is_some() {
+            rom_impact_end = rom_impact_end.max(GUARD_CURSOR_END);
+        }
         if aura {
             rom_impact_end = rom_impact_end.max(self.aura_dismiss_tick() + AURA_DISMISS_TICKS);
         }
@@ -1488,6 +1505,15 @@ impl GpSession {
         beats
     }
 
+    fn guard_cursor(&self) -> Option<Side> {
+        if self.phase != RunPhase::PlayingStep || self.settled_seek
+            || !(GUARD_CURSOR_START..GUARD_CURSOR_END).contains(&self.phase_tick)
+        {
+            return None;
+        }
+        defense_deploy_side(self.current_event?.action)
+    }
+
     /// Build the exact `RenderScene` snapshot for the current 60Hz frame.
     pub fn scene(&self, assets: &mut GpAssets) -> RenderScene {
         self.scene_for(assets, None)
@@ -1508,6 +1534,7 @@ impl GpSession {
         let hits = self.current_event.map_or(1, event_hit_count);
         let last_hit = self.contact_tick + (hits - 1) * MULTI_HIT_STRIDE;
         let ko_age = self.phase_tick.checked_sub(last_hit);
+        let guard_cursor = self.guard_cursor();
         let mut deletion = [None, None];
         let fighters = [Side::Left, Side::Right].map(|side| {
             let i = side as usize;
@@ -1625,7 +1652,8 @@ impl GpSession {
             } else {
                 false
             };
-            let hit_flash = ko_flash || strike_hit_flash;
+            let guard_flash = guard_cursor == Some(side) && (GUARD_LOCK..GUARD_LOCK + 8).contains(&self.phase_tick);
+            let hit_flash = ko_flash || strike_hit_flash || guard_flash;
 
             let mut popups = Vec::new();
             if !pending && self.phase == RunPhase::PlayingStep {
@@ -1787,6 +1815,23 @@ impl GpSession {
         } else {
             self.active_rom_vfx(ids, Some(&assets.rom_vfx))
         };
+        if let Some(side) = guard_cursor {
+            let locked = self.phase_tick >= GUARD_LOCK;
+            rom_vfx.push(RomVfxEffect::Sprite {
+                cat: 5,
+                sub: 1,
+                pal: 0,
+                script: if locked { 12 } else { 10 },
+                side,
+                // The original cursor is unflipped. Compensate for the mirrored
+                // blitter's inclusive origin so the right box spans x=164..195.
+                x_fp: if side == Side::Left { -60 } else { -59 } << 8,
+                y_fp: -18 << 8,
+                elapsed: self.phase_tick - if locked { GUARD_LOCK } else { GUARD_CURSOR_START },
+                behind_navi: false,
+                hold_last: false,
+            });
+        }
         rom_vfx.extend(deletion.into_iter().flatten());
         let vfx = if suppress_legacy_vfx {
             Vec::new()
@@ -2112,10 +2157,10 @@ impl GpSession {
         );
 
         // Deploying a barrier/trap/summon (`Impact::DefenseSet | Impact::Barrier`) always plays the
-        // ROM deployment sparkle (`Act6 sub=7` -> `impact 58`) so counters like Guardian/AntiFire/Slasher
+        // ROM exclamation mark (`Act6 sub=7` -> `impact 58`) so counters like Guardian/AntiFire/Slasher
         // never fire their counterattack storm during setup.
         if matches!(eff_impact, Some(Impact::DefenseSet | Impact::Barrier)) {
-            let start_t = 4u32;
+            let start_t = GUARD_MARK_START;
             if self.phase_tick >= start_t {
                 out.push(RomVfxEffect::Impact {
                     impact_id: 58,
@@ -3687,7 +3732,7 @@ impl GpSession {
             Some(Impact::Absorbed | Impact::DefenseHit { .. })
         );
         if matches!(eff_impact, Some(Impact::DefenseSet | Impact::Barrier)) {
-            return Some(single(58, 4, false, false, true));
+            return Some(single(58, GUARD_MARK_START, false, false, true));
         }
         let (atk_act, atk_sub) = rom_chip_anim(&self.catalog, eff_chip);
         match atk_act {
@@ -5583,11 +5628,7 @@ fn contact_frame(catalog: &Catalog, action: Action, navis: [u8; 2]) -> u32 {
         u32::from(CANNON_WINDUP[slot]) + CANNON_LEAD
     };
     match action {
-        Action::Program(_, Impact::DefenseSet | Impact::Barrier)
-        | Action::SlotAttack {
-            impact: Impact::DefenseSet | Impact::Barrier,
-            ..
-        } => 18,
+        _ if defense_deploy_side(action).is_some() => GUARD_BADGE_START,
         Action::Program(a, _) => match rom_chip_anim(catalog, a.chip).0 {
             1 => cannon_contact(a.side),
             2 | 10 | 12 => 18,
@@ -7410,6 +7451,75 @@ mod tests {
                 assert!(message.contains("\n60"), "{message}");
             }
         }
+    }
+
+    #[test]
+    #[ignore = "local GP ROM"]
+    fn guard_cursor_closes_and_flashes_only_the_deploying_navi() {
+        let rom = fs::read(env::var_os("SAITO_EXEGP_ROM").unwrap()).unwrap();
+        let catalog = Catalog::read(&rom).unwrap();
+        let mut assets = GpAssets::read(&rom).unwrap();
+        let mut font = crate::PixelFont::new();
+        let mut frame = crate::Frame::new();
+        let decks = [145, 135].map(|chip| {
+            [(0, 200), (1, chip), (3, chip), (6, chip)]
+                .into_iter()
+                .fold(Deck::default(), |d, (s, id)| d.replacing(&catalog, s, id).unwrap())
+        });
+        let mut session = GpSession::replay(catalog, decks, 0x3f52, 0, 0, false, Lang::Native, vec![])
+            .unwrap()
+            .with_rom_vfx(assets.rom_vfx.clone());
+        let mut seen = [false; 2];
+        for _ in 0..3000 {
+            session.tick();
+            let cues = session.take_cues();
+            let Some(side) = session.current_event.and_then(|e| defense_deploy_side(e.action)) else {
+                continue;
+            };
+            let t = session.phase_tick;
+            let scene = session.scene(&mut assets);
+            let i = side as usize;
+            let cursor = scene.rom_vfx.iter().find_map(|fx| match *fx {
+                RomVfxEffect::Sprite { cat: 5, sub: 1, side, script, elapsed, .. } => Some((side, script, elapsed)),
+                _ => None,
+            });
+            let expected = match t {
+                110..=123 => Some((side, 10, t - 110)),
+                124..=156 => Some((side, 12, t - 124)),
+                _ => None,
+            };
+            assert_eq!(cursor, expected);
+            assert_eq!(scene.fighters[i].hit_flash, (124..132).contains(&t));
+            assert!(!scene.fighters[1 - i].hit_flash);
+            assert_eq!(cues.iter().filter(|c| **c == AudioCue::Sfx(126)).count(), usize::from(t == 124));
+            if t == 132 {
+                assert!(scene.fighters[i].guard_fly_in.is_none());
+                crate::render_scene(&mut assets, &mut font, &scene, &mut frame);
+                let locked = frame.rgba.clone();
+                let mut without = scene;
+                without.rom_vfx.clear();
+                crate::render_scene(&mut assets, &mut font, &without, &mut frame);
+                let xs: Vec<_> = locked.chunks_exact(4).zip(frame.rgba.chunks_exact(4))
+                    .enumerate().filter(|(_, (a, b))| a != b)
+                    .map(|(pos, _)| pos % crate::WIDTH).collect();
+                let center = [60, 180][i];
+                assert_eq!(xs.iter().min(), Some(&(center - 16)));
+                assert_eq!(xs.iter().max(), Some(&(center + 15)));
+            }
+            if t == 157 {
+                seen[i] = true;
+                if seen == [true; 2] {
+                    let step = session.step_index();
+                    session.seek_to_step(step).unwrap();
+                    assert_eq!(session.guard_cursor(), None);
+                    session.tick();
+                    assert!(!session.take_cues().contains(&AudioCue::Sfx(126)));
+                    assert!(session.step_index() > step);
+                    return;
+                }
+            }
+        }
+        panic!("missing Guard deployment: {seen:?}");
     }
 
     #[test]

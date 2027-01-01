@@ -821,9 +821,6 @@ mod tests {
             }
             saw_speedlines |= sc.speedlines.is_some();
             for fx in &sc.vfx {
-                if matches!(fx.kind, StageVfxKind::LockOnReticle) {
-                    saw_reticle = true;
-                }
                 if matches!(
                     fx.kind,
                     StageVfxKind::Meteors
@@ -837,7 +834,7 @@ mod tests {
                 }
             }
             for fx in &sc.rom_vfx {
-                if matches!(fx, RomVfxEffect::Impact { impact_id: 58, .. }) {
+                if matches!(fx, RomVfxEffect::Sprite { cat: 5, sub: 1, script: 10, .. }) {
                     saw_reticle = true;
                 }
                 if matches!(fx, RomVfxEffect::Impact { .. } | RomVfxEffect::Sprite { .. }) {

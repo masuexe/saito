@@ -18,7 +18,7 @@ use std::convert::Infallible;
 use web_time::{Duration, Instant};
 
 // Bump for any change to simulation, input semantics, or the wire layout.
-const MAGIC: &[u8; 4] = b"GP\0\x05";
+const MAGIC: &[u8; 4] = b"GP\0\x06";
 const SETUP: u8 = 0;
 const PLAY: u8 = 1;
 const LEAVE: u8 = 2;
