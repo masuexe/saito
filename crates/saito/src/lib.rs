@@ -80,9 +80,9 @@ use std::time::Duration;
 use web_time::Instant;
 
 thread_local! {
-    /// The app's state, on the window's thread (work done on other threads comes back to it through the event
-    /// loop: [`with_app`]).
-    static APP: std::cell::OnceCell<Rc<RefCell<App>>> = const { std::cell::OnceCell::new() };
+    /// The window owns the app through its callbacks. A strong reference here would defer dropping
+    /// audio and backdrop workers until TLS teardown, when Windows has already stopped other threads.
+    static APP: std::cell::OnceCell<std::rc::Weak<RefCell<App>>> = const { std::cell::OnceCell::new() };
     /// What the UI said while the app was busy (a callback that came in the middle of one of the app's own
     /// calls): taken up at the next frame.
     static WAITING: RefCell<Vec<NavInput>> = const { RefCell::new(Vec::new()) };
@@ -91,7 +91,7 @@ thread_local! {
 /// Run `f` on the app's state, on the window's thread (from a closure given to
 /// `slint::invoke_from_event_loop`).
 pub(crate) fn with_app(f: impl FnOnce(&mut App)) {
-    if let Some(app) = APP.with(|a| a.get().cloned()) {
+    if let Some(app) = APP.with(|a| a.get().and_then(std::rc::Weak::upgrade)) {
         f(&mut app.borrow_mut());
     }
 }
@@ -148,7 +148,7 @@ pub fn run() -> Result<(), slint::PlatformError> {
     ui.global::<saito_ui::Theme>().set_web(true);
     ui.global::<saito_ui::Theme>().set_phone_app(cfg!(any(target_os = "ios", target_os = "android")));
     let app = Rc::new(RefCell::new(App::new(&ui, tour.is_some())));
-    APP.with(|a| a.set(app.clone())).unwrap_or_else(|_| unreachable!("the app starts once"));
+    APP.with(|a| a.set(Rc::downgrade(&app))).unwrap_or_else(|_| unreachable!("the app starts once"));
     wire(&ui, &app);
     #[cfg(gp_editor)]
     ui.window().on_close_requested({
@@ -280,9 +280,12 @@ pub fn run() -> Result<(), slint::PlatformError> {
             }
             // (After Slint has taken the new size: the layout's scale is set from it.)
             WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {
-                let state = state.clone();
+                // A pending timer can outlive the window.
+                let state = Rc::downgrade(&state);
                 slint::Timer::single_shot(Duration::ZERO, move || {
-                    if let Ok(mut app) = state.try_borrow_mut() {
+                    if let Some(state) = state.upgrade()
+                        && let Ok(mut app) = state.try_borrow_mut()
+                    {
                         app.resized();
                     }
                 });
@@ -303,9 +306,11 @@ pub fn run() -> Result<(), slint::PlatformError> {
             #[cfg(target_os = "android")]
             WindowEvent::Focused(true) => {
                 lifecycle::came_back();
-                let state = state.clone();
+                let state = Rc::downgrade(&state);
                 slint::Timer::single_shot(Duration::ZERO, move || {
-                    if let Ok(mut app) = state.try_borrow_mut() {
+                    if let Some(state) = state.upgrade()
+                        && let Ok(mut app) = state.try_borrow_mut()
+                    {
                         app.resized();
                     }
                 });
@@ -320,9 +325,9 @@ pub fn run() -> Result<(), slint::PlatformError> {
             }
             // (A file dropped on the window is the screen's: a save, for a build of it.)
             WindowEvent::DroppedFile(path) => {
-                let (path, state) = (path.clone(), state.clone());
+                let path = path.clone();
                 // (After this event: the screen may open one of the system's windows.)
-                slint::Timer::single_shot(Duration::ZERO, move || state.borrow_mut().dropped(&path));
+                slint::Timer::single_shot(Duration::ZERO, move || with_app(|app| app.dropped(&path)));
                 EventResult::Propagate
             }
             _ => EventResult::Propagate,
@@ -356,8 +361,7 @@ pub fn run() -> Result<(), slint::PlatformError> {
     ui.run()?;
     #[cfg(target_os = "android")]
     activity::run(&ui)?;
-    // APP lives in thread-local storage. Close GP rooms and their relay
-    // while the event loop's thread-local dependencies are still available.
+    // Close GP rooms and their relay while the window is still available.
     #[cfg(gp_editor)]
     if app.borrow().shell.screen() == screens::ScreenId::Gp {
         app.borrow_mut().with_screen(screens::ScreenId::Gp, |gp, shell| gp.hide(shell));
