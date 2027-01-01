@@ -2,7 +2,8 @@
 param([Parameter(Mandatory)][string]$Executable, [ValidateRange(0, 60000)][int]$DelayMs = 2000)
 $ErrorActionPreference = 'Stop'
 $source = Get-Item -LiteralPath $Executable
-$root = Join-Path ([IO.Path]::GetTempPath()) ("saito-close-" + [Guid]::NewGuid().ToString("N"))
+$runDir = "saito-close-" + [Guid]::NewGuid().ToString("N")
+$root = Join-Path ([IO.Path]::GetTempPath()) $runDir
 $null = New-Item -ItemType Directory -Path $root
 try {
     # Run outside any installed updater layout. Canary also looks for Stable under APPDATA.
@@ -40,7 +41,9 @@ try {
         $events = Get-WinEvent -LogName Application -MaxEvents 300
         foreach ($event in $events) {
             if ($event.TimeCreated -lt $start) { break }
-            if ($event.Id -eq 1000 -and $event.ProviderName -eq 'Application Error' -and $event.Properties[10].Value -eq $exe) {
+            # TEMP can contain short names while Windows logs the expanded path.
+            if ($event.Id -eq 1000 -and $event.ProviderName -eq 'Application Error' -and
+                $event.Properties.Count -gt 10 -and $event.Properties[10].Value -like "*\$runDir\saito.exe") {
                 throw 'Windows recorded an application fault'
             }
         }
