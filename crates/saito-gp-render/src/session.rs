@@ -102,6 +102,12 @@ const SWAP_CARD: u32 = 14;
 const SWAP_SIDE: u32 = 21;
 const CARD_CLOSE_TICKS: u32 = 7;
 const CARD_TAIL: u32 = 1 + dialogue::AUTO_PROMPT_TICKS as u32 + CARD_CLOSE_TICKS;
+// A89J, relative to the end of the launch card. The normal sword warp would be
+// tick 1. On holes the failure cue follows one tick later, then the mark at +4.
+const HOLE_SFX_TICK: u32 = 2;
+const HOLE_MARK_START: u32 = HOLE_SFX_TICK + 2;
+const HOLE_MARK_END: u32 = HOLE_MARK_START + 30;
+const HOLE_REPLY_START: u32 = HOLE_MARK_END + 1;
 const SELECTION_STEP_TICKS: u32 = TURN_PAGE_START + CALLOUT_TICKS;
 const OPENING_TICKS: u32 = FIRST_SELECTION + SELECTION_STEP_TICKS;
 const STEP_TICKS: u32 = 90;
@@ -723,7 +729,14 @@ impl GpSession {
             RunPhase::PlayingStep => {
                 self.card_tick += 1;
                 self.phase_tick += 1;
-                if let Some(ev) = self.current_event {
+                if let Some(ev) = self.current_event
+                    && hole_blocked_actor(ev.action).is_some()
+                {
+                    // The field check fails before either attack or defense dispatch.
+                    if self.phase_tick == HOLE_SFX_TICK {
+                        self.cues.push(AudioCue::Sfx(SFX_SLOT_MISS));
+                    }
+                } else if let Some(ev) = self.current_event {
                     // Authentic ROM SFX during PROGRAM DECK route selection & Slot-In Cut-In.
                     match ev.action {
                         Action::Selection if self.phase_tick < DECK_SELECT_TICKS => {
@@ -1045,7 +1058,14 @@ impl GpSession {
         }
     }
 
-    fn start_event(&mut self, ev: Event) {
+    fn plan_step_timing(&mut self, ev: Event) {
+        if hole_blocked_actor(ev.action).is_some() {
+            self.report_beats.clear();
+            self.contact_tick = HOLE_MARK_START;
+            self.report_start_tick = HOLE_REPLY_START;
+            self.step_duration = HOLE_REPLY_START + SAME_CARD + CARD_TAIL;
+            return;
+        }
         let hits = event_hit_count(ev);
         let extra_multi = hits.saturating_sub(1) * MULTI_HIT_STRIDE;
         let navis = self.battle.decks().map(|d| d.slots()[0]);
@@ -1075,6 +1095,10 @@ impl GpSession {
             self.report_start_tick = attack_end;
             self.step_duration = attack_end + report_total;
         }
+    }
+
+    fn start_event(&mut self, ev: Event) {
+        self.plan_step_timing(ev);
         self.warp_sfx_fired = false;
         self.launch_sfx_fired = false;
         self.contact_sfx_fired = false;
@@ -1469,6 +1493,9 @@ impl GpSession {
 
         let announcing = self.announcing();
         let action = self.current_event.map(|e| e.action);
+        let blocked = action
+            .filter(|_| self.phase == RunPhase::PlayingStep)
+            .and_then(hole_blocked_actor);
         let ids = self.battle.decks().map(|d| d.slots()[0]);
 
         let fighters = [Side::Left, Side::Right].map(|side| {
@@ -1539,7 +1566,7 @@ impl GpSession {
                 assets,
                 ids[i],
                 side,
-                if announcing || life_aura { None } else { action },
+                if announcing || life_aura || blocked.is_some() { None } else { action },
                 self.phase,
                 self.phase_tick,
                 self.contact_tick,
@@ -1713,6 +1740,24 @@ impl GpSession {
         let (speedlines, bg_fade) = self.active_bg_state();
         let (rom_vfx, suppress_legacy_vfx) = if announcing {
             (Vec::new(), true)
+        } else if let Some(side) = blocked {
+            let mark = (HOLE_MARK_START..HOLE_MARK_END).contains(&self.phase_tick).then(|| {
+                // The ROM pose origin (+16, -48) puts the 32px OBJ at (76,22)
+                // or (133,22) after mirroring. Script 0 ends after eight ticks.
+                RomVfxEffect::Sprite {
+                    cat: 2,
+                    sub: 26,
+                    pal: 0,
+                    script: 0,
+                    side,
+                    x_fp: -60 << 8,
+                    y_fp: -10 << 8,
+                    elapsed: self.phase_tick - HOLE_MARK_START,
+                    behind_navi: false,
+                    hold_last: true,
+                }
+            });
+            (mark.into_iter().collect(), true)
         } else {
             self.active_rom_vfx(ids, Some(&assets.rom_vfx))
         };
@@ -2051,7 +2096,7 @@ impl GpSession {
             || (is_counter && event_max_damage(ev) == 0);
         let guarded = matches!(
             eff_impact,
-            Some(Impact::Absorbed | Impact::Blocked | Impact::DefenseHit { .. })
+            Some(Impact::Absorbed | Impact::DefenseHit { .. })
         );
 
         // Deploying a barrier/trap/summon (`Impact::DefenseSet | Impact::Barrier`) always plays the
@@ -3419,7 +3464,7 @@ impl GpSession {
         };
         let guarded = matches!(
             impact,
-            Some(Impact::Absorbed | Impact::Blocked | Impact::DefenseHit { .. })
+            Some(Impact::Absorbed | Impact::DefenseHit { .. })
         );
         let (atk_act, atk_sub) = rom_chip_anim(&self.catalog, eff_chip);
         match atk_act {
@@ -3627,7 +3672,7 @@ impl GpSession {
             || (is_counter && ev_dmg == 0);
         let guarded = matches!(
             eff_impact,
-            Some(Impact::Absorbed | Impact::Blocked | Impact::DefenseHit { .. })
+            Some(Impact::Absorbed | Impact::DefenseHit { .. })
         );
         if matches!(eff_impact, Some(Impact::DefenseSet | Impact::Barrier)) {
             return Some(single(58, 4, false, false, true));
@@ -4106,7 +4151,7 @@ impl GpSession {
 
         if matches!(
             impact,
-            Some(Impact::Absorbed | Impact::Blocked | Impact::DefenseHit { .. })
+            Some(Impact::Absorbed | Impact::DefenseHit { .. })
         ) {
             out.push(StageVfx {
                 kind: StageVfxKind::GuardFlash,
@@ -4830,7 +4875,7 @@ impl GpSession {
     fn impact_text(&self, impact: Impact, dmg: i32) -> String {
         match (self.lang, impact) {
             (Lang::ZhHans, Impact::Miss) => "攻击未命中！".into(),
-            (Lang::ZhHans, Impact::Blocked) => "被空洞阻挡了！".into(),
+            (_, Impact::Blocked) => String::new(), // Separate same-card failure page.
             (Lang::ZhHans, Impact::Barrier) => "展开防护罩！".into(),
             (Lang::ZhHans, Impact::DefenseSet) => "部署防御/陷阱！".into(),
             (Lang::ZhHans, Impact::Absorbed) => "被防御挡下了！".into(),
@@ -4964,6 +5009,14 @@ fn outro_duration(stop: Stop) -> u32 {
         Stop::KnockedOut(_) => 106 + BANNER_OUTRO_TICKS + 2,
         Stop::Decided(d) => result_tick(d.reason) + BANNER_OUTRO_TICKS + 2,
         _ => 60,
+    }
+}
+
+fn hole_blocked_actor(action: Action) -> Option<Side> {
+    match action {
+        Action::Program(a, Impact::Blocked) => Some(a.side),
+        Action::SlotAttack { side, impact: Impact::Blocked, .. } => Some(side),
+        _ => None,
     }
 }
 
@@ -5576,7 +5629,7 @@ fn action_sfx(action: Action, ko: bool) -> Option<u16> {
         Action::Program(_, impact)
         | Action::SlotAttack { impact, .. }
         | Action::Defense { impact, .. } => match impact {
-            Impact::Barrier | Impact::DefenseSet | Impact::Absorbed | Impact::Blocked => {
+            Impact::Barrier | Impact::DefenseSet | Impact::Absorbed => {
                 Some(SFX_BARRIER)
             }
             Impact::Recover | Impact::Buff { .. } | Impact::Gauge { .. } => Some(SFX_HEAL_BUFF),
@@ -5586,6 +5639,7 @@ fn action_sfx(action: Action, ko: bool) -> Option<u16> {
                 Some(SFX_HEAVY_HIT)
             }
             Impact::Miss
+            | Impact::Blocked
             | Impact::FieldFailed
             | Impact::BuffFailed
             | Impact::Paralyzed
@@ -5705,12 +5759,12 @@ fn reacting_defense(ev: &Event, side: Side, deck: &Deck) -> Option<u8> {
 
 fn is_guard_on(action: Option<Action>, defender: Side) -> bool {
     match action {
-        Some(Action::Program(a, Impact::Absorbed | Impact::Blocked)) => {
+        Some(Action::Program(a, Impact::Absorbed)) => {
             other_side(a.side) == defender
         }
         Some(Action::SlotAttack {
             side,
-            impact: Impact::Absorbed | Impact::Blocked,
+            impact: Impact::Absorbed,
             ..
         }) => other_side(side) == defender,
         Some(Action::Navi {
@@ -7260,6 +7314,125 @@ mod tests {
         ] {
             let ev = make(action, [500, 20], [500, 20], [250, 250]);
             assert_eq!(event_max_damage(ev), 0);
+        }
+    }
+
+    #[test]
+    #[ignore = "local GP ROM"]
+    fn holes_cancel_the_sword_before_warp_and_show_the_attackers_mark() {
+        let jp = env::var_os("SAITO_EXEGP_ROM").unwrap();
+        for path in std::iter::once(jp).chain(env::var_os("SAITO_EXEGP_US_ROM")) {
+            let rom = fs::read(path).unwrap();
+            let catalog = Catalog::read(&rom).unwrap();
+            let mut assets = GpAssets::read(&rom).unwrap();
+            let mut font = crate::PixelFont::new();
+            let mut frame = crate::Frame::new();
+            let deck = [(0, 200), (1, 177), (exegp_compat::R, 23)]
+                .into_iter()
+                .fold(Deck::default(), |d, (s, id)| d.replacing(&catalog, s, id).unwrap());
+            for side in [Side::Left, Side::Right] {
+                let mut session =
+                    GpSession::new(catalog.clone(), [deck; 2], 0xe2ea, 5, 0, true, Lang::Native).unwrap();
+                let action = if side == Side::Left {
+                    session.set_rom_vfx(assets.rom_vfx.clone());
+                    let a = Attempt { side, slot: 1, chip: 177, pair: 1, tied: false };
+                    Action::Program(a, Impact::Blocked)
+                } else {
+                    Action::SlotAttack { side, slot: Socket::R, chip: 23, impact: Impact::Blocked }
+                };
+                let mut before = session.battle().state();
+                before.active_defense[other_side(side) as usize] = Some(145);
+                session.start_event(Event { action, before, after: before, draws: 1 });
+                let mut sounds = Vec::new();
+                let mut frames = 0;
+                let mut reply = false;
+                for _ in 0..200 {
+                    session.tick();
+                    if session.current_event.map(|e| e.action) != Some(action) {
+                        break;
+                    }
+                    let t = session.phase_tick;
+                    let scene = session.scene(&mut assets);
+                    for cue in session.take_cues() {
+                        if let AudioCue::Sfx(id) = cue {
+                            sounds.push((t, id));
+                        }
+                    }
+                    for f in &scene.fighters {
+                        assert!(f.visible && f.offset_x == 0 && f.rom_defense.is_none());
+                        assert_eq!(f.pose_token, assets.navi(f.navi_id).unwrap().idle_token(scene.tick));
+                    }
+                    assert!(scene.vfx.is_empty());
+                    if (4..34).contains(&t) {
+                        frames += 1;
+                        assert!(matches!(scene.rom_vfx.as_slice(),
+                            [RomVfxEffect::Sprite { cat: 2, sub: 26, side: s, elapsed, .. }]
+                            if *s == side && *elapsed == t - 4));
+                        // Verify final pixels, including the mirrored origin and the held small pose.
+                        crate::render_scene(&mut assets, &mut font, &scene, &mut frame);
+                        let x = if side == Side::Left { 76 } else { 133 };
+                        let purple = (22..54)
+                            .flat_map(|y| (x..x + 32).map(move |x| (y * crate::WIDTH + x) * 4))
+                            .filter(|&i| frame.rgba[i..i + 3] == [206, 132, 239])
+                            .count();
+                        assert_eq!(purple, if matches!(t, 4 | 5 | 8 | 9) { 475 } else { 280 });
+                    } else {
+                        assert!(scene.rom_vfx.is_empty());
+                    }
+                    if t == 40 {
+                        let keyword =
+                            if session.region == Region::Japan { "あなパネル" } else { "holes" };
+                        assert!(scene.message.contains(keyword));
+                        reply = true;
+                    }
+                }
+                assert_eq!(sounds, [(2, 108)]);
+                assert_eq!(frames, 30);
+                assert!(reply);
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "local GP ROM"]
+    fn sword_replay_respects_active_air_shoes_and_seek_skips_past_cues() {
+        let rom = fs::read(env::var_os("SAITO_EXEGP_ROM").unwrap()).unwrap();
+        let catalog = Catalog::read(&rom).unwrap();
+        let mut assets = GpAssets::read(&rom).unwrap();
+        for (field, first, blocked) in [(5, 0, true), (5, 125, false), (0, 0, false)] {
+            let left = [(0, 206), (1, first), (3, 177)]
+                .into_iter()
+                .fold(Deck::default(), |d, (s, id)| d.replacing(&catalog, s, id).unwrap());
+            let mut s = GpSession::replay(
+                catalog.clone(),
+                [left, Deck::default()],
+                0xe2ea,
+                field,
+                0,
+                true,
+                Lang::ZhHans,
+                vec![],
+            )
+            .unwrap()
+            .with_rom_vfx(assets.rom_vfx.clone());
+            let step = if first == 125 { 2 } else { 1 };
+            s.seek_to_step(step).unwrap();
+            let ev = s.current_event.unwrap();
+            assert!(matches!(ev.action, Action::Program(a, _) if a.chip == 177), "{ev:?}");
+            assert_eq!(matches!(ev.action, Action::Program(_, Impact::Blocked)), blocked);
+            let scene = s.scene(&mut assets);
+            if blocked {
+                assert_eq!(ev.before.health.navis, ev.after.health.navis);
+                assert!(matches!(scene.rom_vfx.as_slice(), [RomVfxEffect::Sprite { sub: 26, .. }]));
+                for _ in 0..40 {
+                    s.tick();
+                    assert!(!s.take_cues().iter().any(|c| matches!(c, AudioCue::Sfx(_))));
+                }
+                assert!(s.scene(&mut assets).message.contains("空洞"));
+            } else {
+                assert_eq!(scene.fighters[0].offset_x, 54);
+                assert!(ev.after.health.navis[1] < ev.before.health.navis[1]);
+            }
         }
     }
 

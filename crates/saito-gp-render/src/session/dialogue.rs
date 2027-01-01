@@ -158,6 +158,9 @@ impl GpSession {
         let t = self.phase_tick;
         match self.phase {
             RunPhase::PlayingStep => match self.current_event?.action {
+                action if hole_blocked_actor(action).is_some() => {
+                    Some(Page::card(t.checked_sub(HOLE_REPLY_START)?, SAME_CARD))
+                }
                 Action::SlotIn { .. } => {
                     let slot = self.slot_in()?;
                     if t < slot.cue_tick() {
@@ -390,6 +393,15 @@ impl GpSession {
         let c = self.colored_name(side, chip);
         if impact == Impact::Paralyzed {
             return self.stunned_line(side);
+        }
+        if impact == Impact::Blocked && self.phase_tick >= HOLE_REPLY_START {
+            return match (self.lang, self.region) {
+                (Lang::ZhHans, _) => format!("{c}被空洞阻挡，\n无法接近对手！"),
+                (Lang::Native, Region::Japan) => {
+                    format!("しかし{c}は\nあなパネルに はばまれて\nあいてに ちかづくことができない!")
+                }
+                (Lang::Native, Region::Us) => format!("{c} can't\nreach the enemy\nacross the holes!"),
+            };
         }
         let message = self
             .catalog
