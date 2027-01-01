@@ -1,14 +1,11 @@
 //! GP uses the existing room relay. Its payload is a GP setup followed by
 //! one byte per confirmed frame (P1 in the low nibble, P2 in the high one).
 use super::{MAGIC, NetError, Setup, standard, step_game};
+use crate::spectate::fixed::{self, Format, WatchError};
 use exegp_compat::Catalog;
 use saito_gp_render::{AudioCue, GpSession, Lang};
-use saito_signaling::spectate::{
-    HostEvent, RoomMeta, RoomStage, RoomSummary, SpectateHost, SpectateWatcher, Visibility,
-    WatcherEvent, base64_decode,
-};
-use std::collections::VecDeque;
-use web_time::{Duration, Instant};
+use saito_signaling::spectate::{HostEvent, RoomMeta, RoomStage, SpectateHost, Visibility};
+use web_time::Instant;
 
 pub const GAME: &str = "exegp";
 
@@ -23,7 +20,7 @@ fn header(region: &str, setup: Setup) -> Vec<u8> {
 }
 
 fn decode(catalog: &Catalog, bytes: &[u8]) -> Result<Setup, NetError> {
-    if bytes.len() != 34
+    if bytes.len() != Catalog::HEADER_BYTES
         || &bytes[..4] != MAGIC
         || &bytes[4..8] != catalog.region().code().as_bytes()
     {
@@ -143,50 +140,43 @@ impl Broadcast {
     }
 }
 
-#[derive(Default)]
-struct Stream {
-    set: u32,
-    received: u32,
-    frames: VecDeque<u8>,
-    finished: bool,
+type Stream = fixed::Stream<Catalog>;
+pub(crate) type Watch = fixed::Watch<Catalog>;
+
+impl From<WatchError> for NetError {
+    fn from(error: WatchError) -> Self {
+        match error {
+            WatchError::Signal(e) => Self::Signal(e),
+            WatchError::Closed(disabled) => Self::WatchClosed(disabled),
+            WatchError::Invalid => Self::Invalid,
+            WatchError::Incompatible => Self::Incompatible,
+        }
+    }
+}
+
+impl Format for Catalog {
+    type Frame = u8;
+    type Setup = Setup;
+    type Error = NetError;
+
+    const HEADER_BYTES: usize = 34;
+    const FRAME_BYTES: usize = 1;
+    const MAX_BUFFERED: usize = 60 * 60 * 60;
+
+    fn game_id(&self) -> &str {
+        GAME
+    }
+
+    fn header(&self, bytes: &[u8]) -> Result<Setup, NetError> {
+        decode(self, bytes)
+    }
+
+    fn frame(bytes: &[u8]) -> Option<Self::Frame> {
+        Some(bytes[0])
+    }
 }
 
 impl Stream {
-    fn append(&mut self, from: u32, count: u32, data: &str) -> Result<(), NetError> {
-        if count == 0 || count > 4096 || data.len() > 5464 || from > self.received {
-            return Err(NetError::Invalid);
-        }
-        let end = from.checked_add(count).ok_or(NetError::Invalid)?;
-        if end <= self.received {
-            return Ok(());
-        }
-        let bytes = base64_decode(data).map_err(|_| NetError::Invalid)?;
-        if bytes.len() != count as usize
-            || self.frames.len() + bytes.len() > 60 * 60 * 60
-        {
-            return Err(NetError::Invalid);
-        }
-        self.frames
-            .extend(&bytes[(self.received - from) as usize..]);
-        self.received = end;
-        Ok(())
-    }
-
-    // A close or rematch can arrive in the same batch as the delayed final
-    // inputs. Never wait for more input, and honor privacy changes immediately.
-    fn must_drain(&self, event: &WatcherEvent) -> bool {
-        !self.finished
-            && !self.frames.is_empty()
-            && match event {
-                WatcherEvent::Closed(reason) => {
-                    matches!(reason.as_str(), "host-left" | "host-disconnected")
-                }
-                WatcherEvent::SetStart { set_id, .. } => *set_id != self.set,
-                WatcherEvent::Snapshot { set: Some(s), .. } => s.set_id != self.set,
-                _ => false,
-            }
-    }
-
     fn tick(&mut self, game: &mut GpSession, lang: Lang) -> Option<Vec<AudioCue>> {
         if self.finished || self.frames.is_empty() {
             return None;
@@ -217,110 +207,7 @@ impl Stream {
     }
 }
 
-pub struct Watch {
-    socket: SpectateWatcher,
-    stream: Stream,
-    deferred: Option<Box<WatcherEvent>>,
-    pub room: Option<RoomSummary>,
-}
-
 impl Watch {
-    pub fn connect(server: &str, code: &str) -> Result<Self, NetError> {
-        let peer = format!("watch-{:016x}", saito_rtc::random_u64());
-        let socket = SpectateWatcher::connect(server, code, &peer, Duration::from_secs(30))
-            .map_err(NetError::Signal)?;
-        Ok(Self {
-            socket,
-            stream: Stream::default(),
-            deferred: None,
-            room: None,
-        })
-    }
-
-    fn begin(
-        &mut self,
-        catalog: &Catalog,
-        set: u32,
-        data: &str,
-    ) -> Result<Option<Setup>, NetError> {
-        if set == 0 || data.len() > 48 {
-            return Err(NetError::Incompatible);
-        }
-        let setup = decode(
-            catalog,
-            &base64_decode(data).map_err(|_| NetError::Invalid)?,
-        )?;
-        if set == self.stream.set {
-            return Ok(None);
-        }
-        self.stream = Stream {
-            set,
-            ..Default::default()
-        };
-        Ok(Some(setup))
-    }
-
-    fn update(&mut self, room: RoomSummary) -> Result<(), NetError> {
-        if room.meta.game != GAME {
-            return Err(NetError::Incompatible);
-        }
-        self.room = Some(room);
-        Ok(())
-    }
-
-    pub fn poll(&mut self, catalog: &Catalog, now: Instant) -> Result<Option<Setup>, NetError> {
-        let mut setup = None;
-        loop {
-            let event = match self.deferred.take() {
-                Some(event) => *event,
-                None => match self.socket.poll(now).map_err(NetError::Signal)? {
-                    Some(event) => event,
-                    None => break,
-                },
-            };
-            if self.stream.must_drain(&event) {
-                self.deferred = Some(Box::new(event));
-                break;
-            }
-            match event {
-                WatcherEvent::Snapshot { room, set } => {
-                    self.update(room)?;
-                    if let Some(s) = set {
-                        setup = self.begin(catalog, s.set_id, &s.header_b64)?.or(setup);
-                        for c in s.chunks {
-                            self.stream.append(c.from_tick, c.count, &c.data_b64)?;
-                        }
-                    }
-                }
-                WatcherEvent::RoomUpdate(room) => self.update(room)?,
-                WatcherEvent::Spectators(count) => {
-                    if let Some(r) = &mut self.room {
-                        r.spectators = count;
-                    }
-                }
-                WatcherEvent::SetStart { set_id, header_b64 } => {
-                    setup = self.begin(catalog, set_id, &header_b64)?.or(setup)
-                }
-                WatcherEvent::Ticks {
-                    set_id,
-                    from_tick,
-                    count,
-                    data_b64,
-                } if set_id == self.stream.set && set_id != 0 => {
-                    self.stream.append(from_tick, count, &data_b64)?;
-                }
-                WatcherEvent::Closed(reason) => {
-                    return Err(NetError::WatchClosed(reason == "disabled"));
-                }
-                _ => {}
-            }
-        }
-        self.socket.set_resume_cursor(
-            (self.stream.set != 0).then_some((self.stream.set, self.stream.received)),
-        );
-        Ok(setup)
-    }
-
     pub fn tick(&mut self, game: &mut GpSession, lang: Lang) -> Option<Vec<AudioCue>> {
         self.stream.tick(game, lang)
     }
@@ -329,7 +216,101 @@ impl Watch {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use saito_signaling::spectate::base64_encode;
+    use saito_signaling::spectate::{SpectateDirectory, WatcherEvent, base64_encode};
+
+    #[test]
+    #[ignore = "needs SAITO_EXEGP_ROM"]
+    fn relay_resume_rematch_and_disable_with_unplayed_ticks() {
+        use web_time::Duration;
+
+        fn wait(mut ready: impl FnMut(Instant) -> bool) {
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while !ready(Instant::now()) {
+                assert!(Instant::now() < deadline, "timed out waiting for GP relay");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        }
+
+        let cat = super::super::tests::catalog();
+        let deck = crate::gp_runtime::starter_deck(&cat);
+        let game =
+            |seed| GpSession::new(cat.clone(), [deck; 2], seed, 0, 0, true, Lang::Native).unwrap();
+        let mut first = game(7);
+        let server = saito_signaling::testing::Server::start();
+        let url = server.url();
+        let mut dir = SpectateDirectory::connect(&url);
+        let mut host = Broadcast::new(
+            &url,
+            "ABC234",
+            "P1",
+            cat.region().code(),
+            Visibility::Public,
+            0,
+        );
+        assert!(host.start(&cat, &first));
+        host.flush(&mut vec![1; 6], false);
+        wait(|now| {
+            host.poll(now);
+            dir.poll(now)
+                .unwrap()
+                .is_some_and(|rooms| rooms.iter().any(|r| r.meta.stage == RoomStage::Playing))
+        });
+        let mut watch = Watch::connect(&url, "ABC234").unwrap();
+        let mut seeds = Vec::new();
+        wait(|now| {
+            if let Some(setup) = watch.poll(&cat, now).unwrap() {
+                seeds.push(setup.seed);
+            }
+            watch.stream.received == 6
+        });
+        assert_eq!(seeds, [7]);
+        // Leaving a GP screen drops its watcher. The host and the other
+        // viewer must stay in the same set and keep receiving updates.
+        let mut other = Watch::connect(&url, "ABC234").unwrap();
+        wait(|now| {
+            other.poll(&cat, now).unwrap();
+            host.poll(now);
+            host.count == 2 && other.stream.received == 6
+        });
+        drop(other);
+        wait(|now| {
+            host.poll(now);
+            host.count == 1
+        });
+        assert_eq!(watch.poll(&cat, Instant::now()).unwrap(), None);
+        watch.tick(&mut first, Lang::Native).unwrap();
+        watch.force_reconnect(Instant::now());
+        host.flush(&mut vec![2; 6], false);
+        wait(|now| {
+            assert_eq!(watch.poll(&cat, now).unwrap(), None);
+            watch.stream.received == 12
+        });
+        assert_eq!(watch.stream.frames, [1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2]);
+
+        host.flush(&mut Vec::new(), true);
+        assert!(host.start(&cat, &game(8)));
+        host.flush(&mut vec![3; 6], false);
+        for _ in 0..11 {
+            assert_eq!(watch.poll(&cat, Instant::now()).unwrap(), None);
+            watch.tick(&mut first, Lang::Native).unwrap();
+        }
+        wait(|now| {
+            if let Some(setup) = watch.poll(&cat, now).unwrap() {
+                seeds.push(setup.seed);
+            }
+            watch.stream.received == 6
+        });
+        assert_eq!(seeds, [7, 8]);
+        assert_eq!(watch.stream.frames, [3; 6]);
+        host.flush(&mut Vec::new(), true);
+        assert!(host.start(&cat, &game(9)));
+        host.configure(Visibility::Off, 0);
+        wait(|now| match watch.poll(&cat, now) {
+            Ok(None) => false,
+            Err(NetError::WatchClosed(true)) => true,
+            other => panic!("unexpected watch result {other:?}"),
+        });
+    }
 
     #[test]
     fn delayed_tail_precedes_rematch_and_close_but_not_disable() {
@@ -343,12 +324,16 @@ mod tests {
             header_b64: String::new(),
         };
         let close = WatcherEvent::Closed("host-left".into());
-        assert!(stream.must_drain(&next));
-        assert!(stream.must_drain(&close));
-        assert!(!stream.must_drain(&WatcherEvent::Closed("disabled".into())));
+        assert!(stream.tail().holds(&next));
+        assert!(stream.tail().holds(&close));
+        assert!(
+            !stream
+                .tail()
+                .holds(&WatcherEvent::Closed("disabled".into()))
+        );
         stream.frames.pop_front();
-        assert!(!stream.must_drain(&close));
-        assert!(!stream.must_drain(&next));
+        assert!(!stream.tail().holds(&close));
+        assert!(!stream.tail().holds(&next));
     }
 
     #[test]

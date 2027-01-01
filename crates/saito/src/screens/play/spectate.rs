@@ -32,6 +32,7 @@ use web_time::Instant;
 
 use crate::shell::Shell;
 use crate::stage::Surface;
+use crate::spectate::{Tail, WatchEvents};
 
 /// How often the host flushes pending ticks to the relay (even if fewer than
 /// `BATCH_TICKS` accumulated).
@@ -411,22 +412,10 @@ impl SpectateReplayBuffer {
     }
 }
 
-/// The next set or a normal close can follow set_end in the same network
-/// batch. Give the local jitter buffer time to finish the last actions first.
-/// Privacy changes and history replies still take effect immediately.
-fn replaces_finished_set(event: &WatcherEvent) -> bool {
-    match event {
-        WatcherEvent::SetStart { .. } | WatcherEvent::Snapshot { set: Some(_), .. } => true,
-        WatcherEvent::Closed(reason) => matches!(reason.as_str(), "host-left" | "host-disconnected"),
-        _ => false,
-    }
-}
-
 /// Active spectator session watching a room across lobby and multiple sets.
 pub struct WatchSession {
     watcher: SpectateWatcher,
-    // Only one transition is held. Later frames remain in wire order.
-    deferred: Option<Box<WatcherEvent>>,
+    events: WatchEvents,
     code: String,
     room: Option<RoomSummary>,
     active_set_id: Option<u32>,
@@ -472,7 +461,7 @@ impl WatchSession {
         let normalized = saito_signaling::normalize_code(code).unwrap_or_else(|| code.to_uppercase());
         Ok(WatchSession {
             watcher,
-            deferred: None,
+            events: WatchEvents::default(),
             code: normalized,
             room: None,
             active_set_id: None,
@@ -638,7 +627,7 @@ impl WatchSession {
         self.flush_saved_replay();
         self.watcher.set_resume_cursor(None);
         self.watcher.close();
-        self.deferred = None;
+        self.events = WatchEvents::default();
         self.viewer = None;
         self.game = None;
         self.active_set_id = None;
@@ -680,22 +669,43 @@ impl WatchSession {
         true
     }
 
+    // The first batch can contain an entire short set while the game
+    // pack is still loading. Keep its decoded input until a viewer opens.
+    fn loading_with_ticks(&self) -> bool {
+        self.pending_header.is_some() && !self.pending_ticks.is_empty()
+    }
+
+    fn tail(&self) -> Tail {
+        let buffered = self.viewer.as_ref().is_some_and(|v| v.lag_ticks() > 0 && v.result().is_none());
+        if self.set_ended_remote && (buffered || self.loading_with_ticks()) {
+            Tail::Ended
+        } else {
+            Tail::Empty
+        }
+    }
+
+    fn end_remote_set(&mut self) {
+        self.flush_saved_replay();
+        self.set_ended_remote = true;
+        if let Some(viewer) = &mut self.viewer {
+            viewer.mark_live_ended();
+        } else if !self.loading_with_ticks() {
+            self.pending_header = None;
+            self.pending_ticks.clear();
+            self.active_set_id = None;
+            self.next_tick = 0;
+            self.watcher.set_resume_cursor(None);
+            self.set_ended_remote = false;
+            self.set_end_since = None;
+            self.gap_resync = None;
+        }
+    }
+
     pub fn poll(&mut self, shell: &mut Shell, now: Instant) -> WatchUpdate {
         while self.pending_close.is_none() {
-            let draining = self.set_ended_remote && self.viewer.as_ref().is_some_and(|v| v.lag_ticks() > 0 && v.result().is_none());
-            if draining && self.deferred.is_some() {
-                break;
-            }
-            let event = match self.deferred.take() {
-                Some(event) => Ok(Some(*event)),
-                None => self.watcher.poll(now),
-            };
-            match event {
+            let tail = self.tail();
+            match self.events.poll(tail, || self.watcher.poll(now)) {
                 Ok(None) => break,
-                Ok(Some(event)) if draining && replaces_finished_set(&event) => {
-                    self.deferred = Some(Box::new(event));
-                    break;
-                }
                 Ok(Some(WatcherEvent::Snapshot { room, set })) => {
                     if self.viewer.is_none() && !room.meta.game.is_empty() {
                         self.ensure_game(shell, &room.meta.game);
@@ -706,20 +716,7 @@ impl WatchSession {
                             self.begin_set_snapshot(shell, snap, now);
                         }
                     } else if self.active_set_id.is_some() {
-                        self.flush_saved_replay();
-                        if let Some(viewer) = &mut self.viewer {
-                            self.set_ended_remote = true;
-                            viewer.mark_live_ended();
-                        } else {
-                            self.pending_header = None;
-                            self.pending_ticks.clear();
-                            self.active_set_id = None;
-                            self.next_tick = 0;
-                            self.watcher.set_resume_cursor(None);
-                            self.set_ended_remote = false;
-                            self.set_end_since = None;
-                            self.gap_resync = None;
-                        }
+                        self.end_remote_set();
                     }
                 }
                 Ok(Some(WatcherEvent::RoomUpdate(room))) => {
@@ -764,20 +761,7 @@ impl WatchSession {
                         if matches!(reason.as_str(), "host-disconnected" | "host-left") {
                             self.synthesize_host_escape();
                         }
-                        self.flush_saved_replay();
-                        if let Some(viewer) = &mut self.viewer {
-                            self.set_ended_remote = true;
-                            viewer.mark_live_ended();
-                        } else {
-                            self.pending_header = None;
-                            self.pending_ticks.clear();
-                            self.active_set_id = None;
-                            self.next_tick = 0;
-                            self.watcher.set_resume_cursor(None);
-                            self.set_ended_remote = false;
-                            self.set_end_since = None;
-                            self.gap_resync = None;
-                        }
+                        self.end_remote_set();
                     }
                 }
                 Ok(Some(WatcherEvent::Closed(reason))) => {
@@ -807,8 +791,11 @@ impl WatchSession {
         if self.viewer.is_none()
             && let Some((set_id, header, start_round)) = self.pending_header.take()
         {
-            if !self.try_open_viewer(shell, set_id, header, start_round) {
-                // Still loading or failed (pending_header restored if still loading).
+            if !self.try_open_viewer(shell, set_id, header, start_round)
+                && self.pending_header.is_none() && self.set_ended_remote
+            {
+                // Loading failed permanently. Let the next set through.
+                self.end_remote_set();
             }
         }
 
@@ -1298,17 +1285,13 @@ mod tests {
 
     #[test]
     fn only_normal_transitions_wait_for_the_last_buffered_ticks() {
-        assert!(replaces_finished_set(&WatcherEvent::SetStart { set_id: 2, header_b64: String::new() }));
-        assert!(replaces_finished_set(&WatcherEvent::Closed("host-left".into())));
-        assert!(!replaces_finished_set(&WatcherEvent::Closed("disabled".into())));
-        assert!(!replaces_finished_set(&WatcherEvent::SetHistory { set_id: 1, header_b64: String::new(), chunks: vec![] }));
+        assert!(Tail::Ended.holds(&WatcherEvent::SetStart { set_id: 2, header_b64: String::new() }));
+        assert!(Tail::Ended.holds(&WatcherEvent::Closed("host-left".into())));
+        assert!(!Tail::Ended.holds(&WatcherEvent::Closed("disabled".into())));
+        assert!(!Tail::Ended.holds(&WatcherEvent::SetHistory { set_id: 1, header_b64: String::new(), chunks: vec![] }));
     }
 
-    /// Verifies that raw spectate stream chunks (including mid-match R2+ joiners whose
-    /// tick-0 prefix is backfilled via `SetHistory`) assemble into a valid `.bin` replay
-    /// readable and playable by `saito_frontend::replay`.
-    #[test]
-    fn spectate_replay_buffer_assembles_and_merges_mid_match_history() {
+    fn recorded_set() -> (Vec<u8>, Vec<TickChunk>) {
         let content = saito_match::testing::exe6_content();
         let m = saito_match::pick::live(&content, "exe6", 123, None).unwrap();
         let set = saito_match::Set::of(&content, &m, 123);
@@ -1349,10 +1332,43 @@ mod tests {
             next_tick += count;
         }
         let header_raw = state.lock().unwrap().header.take().unwrap();
+        (header_raw, all_chunks)
+    }
+
+    #[test]
+    fn set_end_while_loading_keeps_decoded_input_until_the_viewer_can_open() {
+        let server = saito_signaling::testing::Server::start();
+        let mut session = WatchSession::connect(&server.url(), "ABC234", "viewer").unwrap();
+        let (raw, chunks) = recorded_set();
+        session.active_set_id = Some(1);
+        session.pending_header = Some((1, Header::read(&raw).unwrap(), None));
+        for c in &chunks {
+            session.ingest_chunk(c.from_tick, c.count, &c.data_b64, false, Instant::now());
+        }
+        session.end_remote_set();
+        let next = WatcherEvent::SetStart { set_id: 2, header_b64: String::new() };
+        assert!(session.tail().holds(&next));
+        assert_eq!(session.pending_ticks.len(), 40);
+        assert_eq!(session.next_tick, 40);
+        assert!(session.pending_header.is_some());
+        assert!(!session.tail().holds(&WatcherEvent::Closed("disabled".into())));
+
+        session.pending_header = None;
+        session.end_remote_set();
+        assert!(!session.tail().holds(&next));
+        assert!(session.pending_ticks.is_empty());
+    }
+
+    /// Verifies that raw spectate stream chunks (including mid-match R2+ joiners whose
+    /// tick-0 prefix is backfilled via `SetHistory`) assemble into a valid `.bin` replay
+    /// readable and playable by `saito_frontend::replay`.
+    #[test]
+    fn spectate_replay_buffer_assembles_and_merges_mid_match_history() {
+        let (header_raw, all_chunks) = recorded_set();
         let header_b64 = base64_encode(&header_raw);
 
         // Simulate a mid-match spectator who joined at chunk 2 (tick 20) and later receives `SetHistory`.
-        let mut buf = SpectateReplayBuffer::new(1, "exe6".into(), info.when, header_raw.clone(), false);
+        let mut buf = SpectateReplayBuffer::new(1, "exe6".into(), 1_700_000_000, header_raw.clone(), false);
         for c in &all_chunks[2..] {
             buf.push_chunk(c.from_tick, c.count, base64_decode(&c.data_b64).unwrap());
         }

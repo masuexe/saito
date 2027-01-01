@@ -7,31 +7,21 @@
 //! catch up smoothly in bounded batches when joining mid-match.
 
 use super::{MAGIC, NetError, Setup};
+use crate::spectate::fixed::{self, Format, WatchError};
 use doja_compat::pon::{
     session::{Build, Control, Phase, Rules, Session as PonSession},
     wire,
 };
-use saito_signaling::spectate::{
-    HostEvent, RoomMeta, RoomStage, RoomSummary, SpectateHost, SpectateWatcher, Visibility,
-    WatcherEvent, base64_decode,
-};
-use std::collections::VecDeque;
-use web_time::{Duration, Instant};
+use saito_signaling::spectate::{HostEvent, RoomMeta, RoomStage, SpectateHost, Visibility};
+use web_time::Instant;
 
 /// Binary header size: 4-byte magic + 1-byte wire version + 32-byte rules
 /// fingerprint + two 8-byte seeds + two 64-byte builds.
 const HEADER_LEN: usize = 4 + 1 + 32 + 8 + 8 + wire::BUILD_LEN * 2;
-/// Base64 length of [`HEADER_LEN`] bytes (`ceil(181 / 3) * 4 = 244`).
-const MAX_HEADER_B64: usize = HEADER_LEN.div_ceil(3) * 4;
-
 /// Two canonical control bytes per confirmed tick (`[slot0_host, slot1_guest]`).
 const BYTES_PER_TICK: usize = 2;
 /// Confirmed ticks batched per relay upload (~124 ms at 62 ms/tick).
 const BATCH_TICKS: usize = 2;
-/// Maximum ticks accepted in a single spectator chunk (~2 minutes at 62 ms/tick).
-const MAX_CHUNK_TICKS: u32 = 2048;
-/// Base64 length of [`MAX_CHUNK_TICKS`] ticks (`ceil(4096 / 3) * 4 = 5464`).
-const MAX_CHUNK_B64: usize = ((MAX_CHUNK_TICKS as usize) * BYTES_PER_TICK).div_ceil(3) * 4;
 /// Maximum buffered ticks retained on a watcher (~62 minutes at 62 ms/tick).
 const MAX_BUFFERED_TICKS: usize = 60_000;
 
@@ -189,63 +179,46 @@ impl Broadcast {
     }
 }
 
-#[derive(Default)]
-struct Stream {
-    set: u32,
-    received: u32,
-    frames: VecDeque<[Control; 2]>,
-    finished: bool,
+type Stream = fixed::Stream<Rules>;
+pub(crate) type Watch = fixed::Watch<Rules>;
+
+impl From<WatchError> for NetError {
+    fn from(error: WatchError) -> Self {
+        match error {
+            WatchError::Signal(e) => Self::Signal(e),
+            WatchError::Closed(disabled) => Self::WatchClosed(disabled),
+            WatchError::Invalid => Self::Invalid,
+            WatchError::Incompatible => Self::Incompatible,
+        }
+    }
+}
+
+impl Format for Rules {
+    type Frame = [Control; 2];
+    type Setup = Setup;
+    type Error = NetError;
+
+    const HEADER_BYTES: usize = HEADER_LEN;
+    const FRAME_BYTES: usize = BYTES_PER_TICK;
+    const MAX_BUFFERED: usize = MAX_BUFFERED_TICKS;
+
+    fn game_id(&self) -> &str {
+        self.game().id()
+    }
+
+    fn header(&self, bytes: &[u8]) -> Result<Setup, NetError> {
+        decode_header(self, bytes)
+    }
+
+    fn frame(bytes: &[u8]) -> Option<Self::Frame> {
+        Some([
+            Control::decode(u32::from(bytes[0]))?,
+            Control::decode(u32::from(bytes[1]))?,
+        ])
+    }
 }
 
 impl Stream {
-    fn append(&mut self, from: u32, count: u32, data: &str) -> Result<(), NetError> {
-        if count == 0
-            || count > MAX_CHUNK_TICKS
-            || data.len() > MAX_CHUNK_B64
-            || from > self.received
-        {
-            return Err(NetError::Invalid);
-        }
-        let end = from.checked_add(count).ok_or(NetError::Invalid)?;
-        let bytes = base64_decode(data).map_err(|_| NetError::Invalid)?;
-        if bytes.len() != (count as usize) * BYTES_PER_TICK {
-            return Err(NetError::Invalid);
-        }
-        let mut decoded = Vec::with_capacity(count as usize);
-        for pair in bytes.chunks_exact(BYTES_PER_TICK) {
-            let c0 = Control::decode(u32::from(pair[0])).ok_or(NetError::Invalid)?;
-            let c1 = Control::decode(u32::from(pair[1])).ok_or(NetError::Invalid)?;
-            decoded.push([c0, c1]);
-        }
-        if end <= self.received {
-            return Ok(());
-        }
-        let skip = (self.received - from) as usize;
-        let fresh = &decoded[skip..];
-        if self.frames.len().saturating_add(fresh.len()) > MAX_BUFFERED_TICKS {
-            return Err(NetError::Invalid);
-        }
-        self.frames.extend(fresh.iter().copied());
-        self.received = end;
-        Ok(())
-    }
-
-    // A close or rematch can arrive in the same batch as the delayed final
-    // inputs. Finish playing buffered ticks first, except when the host
-    // disables spectating (which must take effect immediately).
-    fn must_drain(&self, event: &WatcherEvent) -> bool {
-        !self.finished
-            && !self.frames.is_empty()
-            && match event {
-                WatcherEvent::Closed(reason) => {
-                    matches!(reason.as_str(), "host-left" | "host-disconnected")
-                }
-                WatcherEvent::SetStart { set_id, .. } => *set_id != self.set,
-                WatcherEvent::Snapshot { set: Some(s), .. } => s.set_id != self.set,
-                _ => false,
-            }
-    }
-
     fn tick(&mut self, game: &mut PonSession) -> bool {
         if self.finished || self.frames.is_empty() {
             return false;
@@ -275,34 +248,7 @@ impl Stream {
     }
 }
 
-/// Spectator-side client watching a live PoN room.
-pub(crate) struct Watch {
-    socket: SpectateWatcher,
-    stream: Stream,
-    deferred: Option<Box<WatcherEvent>>,
-    /// Latest room summary reported by the relay.
-    pub(crate) room: Option<RoomSummary>,
-}
-
 impl Watch {
-    /// Connect to `server` as a spectator for room `code`.
-    pub(crate) fn connect(server: &str, code: &str) -> Result<Self, NetError> {
-        let peer = format!("watch-{:016x}", saito_rtc::random_u64());
-        let socket = SpectateWatcher::connect(server, code, &peer, Duration::from_secs(30))
-            .map_err(NetError::Signal)?;
-        Ok(Self {
-            socket,
-            stream: Stream::default(),
-            deferred: None,
-            room: None,
-        })
-    }
-
-    /// Gracefully close the spectator connection.
-    pub(crate) fn close(&mut self) {
-        self.socket.close();
-    }
-
     /// Number of confirmed ticks currently buffered ahead of playback.
     pub(crate) fn buffered(&self) -> usize {
         self.stream.frames.len()
@@ -311,90 +257,6 @@ impl Watch {
     /// Whether playback of the current set reached [`Phase::Finished`].
     pub(crate) fn finished(&self) -> bool {
         self.stream.finished
-    }
-
-    fn begin(&mut self, rules: &Rules, set: u32, data: &str) -> Result<Option<Setup>, NetError> {
-        if set == 0 || data.len() > MAX_HEADER_B64 {
-            return Err(NetError::Incompatible);
-        }
-        let bytes = base64_decode(data).map_err(|_| NetError::Invalid)?;
-        let setup = decode_header(rules, &bytes)?;
-        if set == self.stream.set {
-            return Ok(None);
-        }
-        self.stream = Stream {
-            set,
-            ..Default::default()
-        };
-        Ok(Some(setup))
-    }
-
-    fn update(&mut self, room: RoomSummary, rules: &Rules) -> Result<(), NetError> {
-        if room.meta.game != rules.game().id() {
-            return Err(NetError::Incompatible);
-        }
-        self.room = Some(room);
-        Ok(())
-    }
-
-    /// Poll the spectator socket. Returns `Ok(Some(setup))` when a new match
-    /// starts (including late-join snapshots), at which point the caller should
-    /// construct a fresh [`PonSession`] via `rules.start(setup.builds, setup.seeds)`
-    /// and drive it with [`Watch::tick`] every [`super::TICK`] (62 ms).
-    pub(crate) fn poll(&mut self, rules: &Rules, now: Instant) -> Result<Option<Setup>, NetError> {
-        let mut setup = None;
-        loop {
-            let event = match self.deferred.take() {
-                Some(event) => *event,
-                None => match self.socket.poll(now).map_err(NetError::Signal)? {
-                    Some(event) => event,
-                    None => break,
-                },
-            };
-            if self.stream.must_drain(&event) {
-                self.deferred = Some(Box::new(event));
-                break;
-            }
-            match event {
-                WatcherEvent::Snapshot { room, set } => {
-                    self.update(room, rules)?;
-                    if let Some(s) = set {
-                        if s.checkpoint.is_some() {
-                            return Err(NetError::Incompatible);
-                        }
-                        setup = self.begin(rules, s.set_id, &s.header_b64)?.or(setup);
-                        for c in s.chunks {
-                            self.stream.append(c.from_tick, c.count, &c.data_b64)?;
-                        }
-                    }
-                }
-                WatcherEvent::RoomUpdate(room) => self.update(room, rules)?,
-                WatcherEvent::Spectators(count) => {
-                    if let Some(r) = &mut self.room {
-                        r.spectators = count;
-                    }
-                }
-                WatcherEvent::SetStart { set_id, header_b64 } => {
-                    setup = self.begin(rules, set_id, &header_b64)?.or(setup);
-                }
-                WatcherEvent::Ticks {
-                    set_id,
-                    from_tick,
-                    count,
-                    data_b64,
-                } if set_id == self.stream.set && set_id != 0 => {
-                    self.stream.append(from_tick, count, &data_b64)?;
-                }
-                WatcherEvent::Closed(reason) => {
-                    return Err(NetError::WatchClosed(reason == "disabled"));
-                }
-                _ => {}
-            }
-        }
-        self.socket.set_resume_cursor(
-            (self.stream.set != 0).then_some((self.stream.set, self.stream.received)),
-        );
-        Ok(setup)
     }
 
     #[cfg(test)]
@@ -442,7 +304,10 @@ mod tests {
     use super::*;
     use crate::pon_net::tests as parent_tests;
     use doja_compat::pon::{Command, Direction};
-    use saito_signaling::spectate::base64_encode;
+    use saito_signaling::spectate::{WatcherEvent, base64_encode};
+    use std::collections::VecDeque;
+
+    const MAX_CHUNK_TICKS: u32 = 4096 / BYTES_PER_TICK as u32;
 
     fn pack(pairs: &[[Control; 2]]) -> String {
         let mut bytes = Vec::with_capacity(pairs.len() * BYTES_PER_TICK);
@@ -507,13 +372,13 @@ mod tests {
         let close = WatcherEvent::Closed("host-left".into());
         let drop_close = WatcherEvent::Closed("host-disconnected".into());
         let disable = WatcherEvent::Closed("disabled".into());
-        assert!(stream.must_drain(&next));
-        assert!(stream.must_drain(&close));
-        assert!(stream.must_drain(&drop_close));
-        assert!(!stream.must_drain(&disable));
+        assert!(stream.tail().holds(&next));
+        assert!(stream.tail().holds(&close));
+        assert!(stream.tail().holds(&drop_close));
+        assert!(!stream.tail().holds(&disable));
         stream.frames.pop_front();
-        assert!(!stream.must_drain(&close));
-        assert!(!stream.must_drain(&next));
+        assert!(!stream.tail().holds(&close));
+        assert!(!stream.tail().holds(&next));
     }
 
     #[test]
@@ -562,6 +427,12 @@ mod tests {
             stream.append(4, 1, &base64_encode(&[0, 37])),
             Err(NetError::Invalid)
         );
+        // A bad second pair must not leave the first pair queued.
+        assert_eq!(
+            stream.append(4, 2, &base64_encode(&[0, 0, 0, 37])),
+            Err(NetError::Invalid)
+        );
+        assert_eq!(stream.frames, [p1, p2, p3]);
         // Invalid base64 rejected.
         assert_eq!(stream.append(4, 1, "%%%"), Err(NetError::Invalid));
         assert_eq!(stream.received, 4);

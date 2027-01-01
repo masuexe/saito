@@ -60,6 +60,7 @@ mod screens;
 mod settings;
 mod shell;
 mod sound;
+mod spectate;
 mod stage;
 mod storage;
 mod themes;
