@@ -690,7 +690,9 @@ component SwitchKey inherits Rectangle {
 // beside it (`Shell.battle-note`: its owner's words). In a party battle, under MENU: the switches' two buttons, each
 // with the member it names, and between them the navi changes left (EXE5 DS's bottom screen's party panel, as its touch
 // screen offers it).
-component TouchPad inherits Rectangle {
+export component TouchPad inherits Rectangle {
+    in property <string> menu-nav: "pad.menu";
+    in property <string> note: Shell.battle-note;
     in property <bool> inputs-toggle-shown: false;
     in property <length> right-reserve: 0px;
     out property <length> controls-right: Shell.can-rotate ? rotate.x + rotate.width : menu.width;
@@ -700,7 +702,7 @@ component TouchPad inherits Rectangle {
         y: 0;
         tight: true;
         width: max(56px, self.text-width + 20px);
-        nav: "pad.menu";
+        nav: root.menu-nav;
         text: I18n.upper(@tr("Menu"));
     }
 
@@ -728,7 +730,7 @@ component TouchPad inherits Rectangle {
         width: max(0px, parent.width - self.x - root.right-reserve);
         height: menu.height;
         visible: self.width >= 48px;
-        text: Shell.battle-note;
+        text: root.note;
         color: Theme.muted;
         font-family: Theme.body;
         font-size: 12px;
@@ -955,7 +957,7 @@ component LandscapeAction inherits Rectangle {
 // keeps the window's height, and the GBA's buttons are over its left and right edges, see-through: L and R at the
 // top corners, the directions and A and B at the sides, SELECT, MENU and START along the foot. Sized by the window's
 // height (`u`, a hundredth of it: about 4 points on a phone), as the layout's units are the desktop's here.
-component TouchOverlay inherits Rectangle {
+export component TouchOverlay inherits Rectangle {
     property <length> u: self.height / 100;
     property <length> margin: 3 * root.u;
     // A direction's key, and the square the four make.

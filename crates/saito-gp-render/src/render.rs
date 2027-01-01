@@ -149,6 +149,8 @@ pub enum PopupKind {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct DamagePopup {
     pub kind: PopupKind,
+    /// Final damage digits stay at the Navi's feet through the deletion effect.
+    pub lethal: bool,
     /// Elapsed 60Hz frames since this popup spawned (`0..42`).
     pub elapsed: u32,
     /// Horizontal stagger offset (for multi-hit bursts).
@@ -1034,21 +1036,27 @@ fn draw_damage_popup(
             };
             let text = amount.to_string();
             let count = text.len() as i32;
-            let pitch = 7i32;
+            let pitch = if popup.lethal { 5 } else { 7 };
             let total_w = (count - 1) * pitch + 8;
-            let start_x = anchor_x + popup.offset_x - total_w / 2;
+            let start_x = anchor_x + popup.offset_x - if popup.lethal { 3 + count * 5 / 2 } else { total_w / 2 };
             // Authentic GBA vertical anchor right over the Navi's torso/feet (`y = 66`),
             // with per-digit 2-frame staggered parabolic hop (`sheet_big_hit.png` row 6).
-            let base_y = 66 + popup.offset_y;
+            let base_y = if popup.lethal { 73 } else { 66 + popup.offset_y };
 
             for (idx, ch) in text.bytes().enumerate() {
                 let d = usize::from(ch.saturating_sub(b'0')).min(9);
                 let stagger = (idx as u32) * 2;
-                if popup.elapsed < stagger {
+                if !popup.lethal && popup.elapsed < stagger {
                     continue;
                 }
-                let dt = popup.elapsed - stagger;
-                let hop = if dt < 14 {
+                let dt = popup.elapsed.saturating_sub(stagger);
+                let hop = if popup.lethal {
+                    // A89J: both digits start visible and the first rises 20 pixels.
+                    const RISE: [i32; 22] = [
+                        0, 0, 4, 7, 10, 13, 15, 17, 18, 19, 20, 20, 20, 19, 18, 17, 15, 13, 11, 8, 5, 2,
+                    ];
+                    -RISE.get(dt as usize).copied().unwrap_or(0)
+                } else if dt < 14 {
                     // Parabolic arc peaking at -10px at dt=6, landing cleanly at 0.
                     let x = dt as i32 - 6;
                     -(10 - (x * x * 10) / 36).max(0)

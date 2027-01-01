@@ -122,12 +122,15 @@ pub(super) fn acting_navi(action: Action) -> Option<Side> {
 }
 
 impl GpSession {
-    /// Each new battle starts in automatic mode. B changes presentation only.
+    /// B changes presentation only.
     pub fn auto_confirm(&self) -> bool {
         self.auto_confirm
     }
 
     pub fn set_auto_confirm(&mut self, enabled: bool) {
+        if enabled != self.auto_confirm && self.route_prompt() && !self.hold_route() {
+            self.dismiss_page = enabled;
+        }
         self.auto_confirm = enabled;
     }
 
@@ -179,10 +182,10 @@ impl GpSession {
             RunPhase::Finished(Stop::Decided(d)) if t < result_tick(d.reason) => {
                 page(t.checked_sub(70)? % JUDGE_PAGE_TICKS, 11, JUDGE_PAGE_TICKS)
             }
+            RunPhase::Finished(Stop::KnockedOut(_)) => Some(Page::card(t, SAME_CARD)),
             RunPhase::Finished(stop) => {
                 let first = match stop {
                     Stop::Decided(d) => result_tick(d.reason) + 14,
-                    Stop::KnockedOut(_) => 12,
                     _ => DIALOG_SLIDE_TICKS,
                 };
                 page(t, first, outro_duration(stop))
@@ -192,14 +195,21 @@ impl GpSession {
     }
 
     pub(super) fn route_prompt(&self) -> bool {
-        self.selection_tick() == Some(DECK_CLOSE_TICK - 1)
+        self.selection_tick().is_some_and(|t| (DECK_READY_TICK..DECK_CLOSE_TICK).contains(&t))
     }
 
-    // Let the final banner play through even if the player taps A repeatedly.
-    fn final_banner_playing(&self) -> bool {
+    // Field narration shares the deletion clock. A may reveal its text early,
+    // but must not jump over the burst and vanish cue or the final banner.
+    fn unskippable_animation(&self) -> bool {
+        if self.phase == RunPhase::PlayingStep
+            && self.current_event.is_some_and(|ev| ev.action == Action::Field && ev.after.health.navis.contains(&0))
+        {
+            return self.phase_tick < self.contact_tick + KO_VANISH;
+        }
         matches!(self.phase, RunPhase::Finished(stop)
             if self.phase_tick + 1 < outro_duration(stop)
-            && !matches!(stop, Stop::Decided(d) if self.phase_tick < result_tick(d.reason)))
+            && !matches!(stop, Stop::Decided(d) if self.phase_tick < result_tick(d.reason))
+            && !matches!(stop, Stop::KnockedOut(_) if self.phase_tick < KO_LOGOUT_START))
     }
 
     pub fn waiting_for_confirm(&self) -> bool {
@@ -237,7 +247,7 @@ impl GpSession {
             self.readout.skip = true;
             return;
         }
-        if self.final_banner_playing() {
+        if self.unskippable_animation() {
             return;
         }
         let remaining = page.end - 1 - page.tick;
@@ -314,7 +324,7 @@ impl GpSession {
 
     pub(super) fn prompt_visible(&self) -> bool {
         self.readout.prompt_ticks > 0
-            && !self.final_banner_playing()
+            && !self.unskippable_animation()
             && (!self.auto_confirm || self.readout.prompt_ticks <= AUTO_PROMPT_TICKS)
     }
 

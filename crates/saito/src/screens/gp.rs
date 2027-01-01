@@ -120,6 +120,10 @@ mod inner {
         }
     }
 
+    fn route_chord(held: u16) -> bool {
+        held & (keys::L | keys::R) == (keys::L | keys::R)
+    }
+
     struct LiveBattle {
         session: GpSession,
         frame: Frame,
@@ -1054,6 +1058,9 @@ mod inner {
             view.set_battle_menu(b.menu);
             view.set_result_shown(b.result_shown && self.watch.is_none());
             view.set_online(self.room.is_some() || self.watch.is_some());
+            if !view.get_online() {
+                view.set_net_status(Default::default());
+            }
             view.set_watching(self.watch.is_some());
             view.set_pvp(b.pvp && self.room.is_none() && self.watch.is_none());
             let guest = self.room.as_ref().is_some_and(Room::guest);
@@ -1246,11 +1253,11 @@ mod inner {
             if self.watch.is_some() { return false; }
             if b.session.route_open() {
                 let held = if side == Side::Left {
-                    shell.keys.held | shell.keys.mouse_held | shell.pad.held(&shell.bindings)
+                    shell.keys.held | shell.keys.mouse_held | shell.pad.held(&shell.bindings) | shell.touch.held()
                 } else {
                     shell.keys.gp_p2_held
                 };
-                if held & (keys::L | keys::R) == (keys::L | keys::R) {
+                if route_chord(held) {
                     let seat = if self.room.as_ref().is_some_and(Room::guest) { Side::Right } else { side };
                     if b.session.can_request_path(seat) {
                         self.route_control(side, true);
@@ -1693,6 +1700,11 @@ mod inner {
                 "gp.route.p1r" | "gp.route.p1l" | "gp.route.p2r" | "gp.route.p2l" => {
                     self.route_control(if id.contains("p2") { Side::Right } else { Side::Left }, id.ends_with('r'));
                     self.sync_battle_ui(shell);
+                }
+                "gp.touch" if self.controls_active() => {
+                    if let Some(control) = Control::gba(index as u16) {
+                        self.control(shell, control);
+                    }
                 }
                 "gp.act.p1r" => {
                     self.press_slot(shell, Side::Left, Socket::R);
@@ -2335,6 +2347,24 @@ mod inner {
                 shell.play_samples(&mut b.samples, audio_ticks);
             }
 
+            // The cartridge polls held shoulders on the first deck frame too.
+            // A pair held across the transition has no new key-down to dispatch.
+            if shown && running && !b.menu && self.watch.is_none()
+                && !route_before.0 && b.session.route_open()
+            {
+                let held = shell.keys.held | shell.keys.mouse_held | shell.pad.held(&shell.bindings) | shell.touch.held();
+                if let Some(room) = &mut self.room {
+                    let seat = if room.guest() { Side::Right } else { Side::Left };
+                    if route_chord(held) && b.session.can_request_path(seat) {
+                        room.request_path();
+                    }
+                } else if route_chord(held) {
+                    b.session.request_path(Side::Left);
+                } else if b.pvp && route_chord(shell.keys.gp_p2_held) {
+                    b.session.request_path(Side::Right);
+                }
+            }
+
             let cur_ready = {
                 let session = &b.session;
                 [
@@ -2397,6 +2427,26 @@ mod inner {
         use super::*;
 
         use crate::input::{Keys, button_index};
+
+        #[test]
+        fn gp_touch_pad_uses_two_held_shoulders_and_one_press_per_edge() {
+            use crate::{input::TouchPad, nav::Rect};
+            let mut pad = TouchPad::default();
+            for (bit, x) in [(9, 16.), (8, 242.)] {
+                pad.place(bit, Rect { x, y: 450., w: 132., h: 56. });
+            }
+            assert!(pad.down(1, 60., 475.));
+            assert_eq!(Control::gba(pad.held()), Some(Control::Slot(Side::Left, Socket::L)));
+            assert!(!route_chord(pad.held()));
+            let before = pad.held();
+            assert!(pad.down(2, 300., 475.));
+            assert_eq!(Control::gba(pad.held() & !before), Some(Control::Slot(Side::Left, Socket::R)));
+            assert!(route_chord(pad.held()));
+            pad.up(1);
+            assert!(!route_chord(pad.held()));
+            pad.forget();
+            assert_eq!(pad.held(), 0);
+        }
 
         #[test]
         fn gp_key_bindings_override_shortcuts_and_unbound_aliases() {

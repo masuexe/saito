@@ -13,12 +13,14 @@ enum Choice {
 pub(super) struct RouteInput {
     pub(super) live: bool,
     online: bool,
+    half_tick: bool,
     choices: [Choice; 2],
 }
 
 impl RouteInput {
     pub(super) fn reset(&mut self) {
         self.choices = [Choice::Open; 2];
+        self.half_tick = false;
     }
 }
 
@@ -27,6 +29,41 @@ impl GpSession {
     pub fn enable_route_input(&mut self, online: bool) {
         self.route.live = true;
         self.route.online = online;
+        // A89J starts with green arrows. Autonomous playback must never wait for input.
+        if !self.pvp && !online {
+            self.auto_confirm = false;
+        }
+    }
+
+    fn fast_deck(&self) -> bool {
+        self.auto_confirm && !(self.route.live && self.pvp)
+    }
+
+    pub(super) fn deck_progress(&self, tick: u32) -> u32 {
+        tick * 2 + u32::from(self.route.half_tick)
+    }
+
+    // One manual frame or two per automatic frame. Keep the fractional tick when
+    // B changes speed mid-draw. Only the deck clock pauses at the final chip.
+    pub(super) fn advance_deck(&mut self) {
+        let tick = self.selection_tick().unwrap();
+        let progress = self.deck_progress(tick);
+        let next = if self.dismiss_page {
+            // From the A pulse to the banner, 17 manual or 10 automatic frames.
+            TURN_BANNER_START * 2 - if self.fast_deck() { 20 } else { 17 }
+        } else if self.fast_deck() {
+            progress + 2 + u32::from(progress == 0)
+        } else {
+            progress + 1
+        };
+        self.route.half_tick = !next.is_multiple_of(2) && next / 2 < TURN_BANNER_START;
+        self.phase_tick += next / 2 - tick;
+        if [19, 42, 65, 88].into_iter().any(|at| progress < at && next >= at) {
+            self.cues.push(AudioCue::Sfx(SFX_DECK_TICK));
+        }
+        if tick < DECK_CLOSE_TICK && next / 2 >= DECK_CLOSE_TICK {
+            self.cues.push(AudioCue::Sfx(SFX_DECK_CONFIRM));
+        }
     }
 
     pub fn route_open(&self) -> bool {
@@ -119,7 +156,7 @@ impl GpSession {
         self.route.reset();
         if changed {
             self.displayed_gauges = self.battle.state().gauges.unwrap_or_default();
-            self.phase_tick = 0;
+            self.phase_tick = if self.phase == RunPhase::Opening { FIRST_SELECTION } else { 0 };
             self.cues.push(AudioCue::Sfx(SFX_DECK_CONFIRM));
         } else {
             self.dismiss_page = true;
@@ -182,6 +219,49 @@ mod tests {
 
     #[test]
     #[ignore = "local GP ROM"]
+    fn live_solo_draws_at_manual_speed_and_waits_for_a() {
+        let rom = fs::read(env::var_os("SAITO_EXEGP_ROM").unwrap()).unwrap();
+        let catalog = Catalog::read(&rom).unwrap();
+        let mut game = GpSession::new(
+            catalog, [Deck::default(); 2], 0x3f52, 0, 0, false, Lang::Native,
+        ).unwrap();
+        game.enable_route_input(false);
+        assert!(!game.auto_confirm());
+        game.phase_tick = FIRST_SELECTION;
+        let mut auto = game.clone();
+        auto.set_auto_confirm(true);
+        let ticks = |s: &mut GpSession, frames| {
+            let mut sounds = Vec::new();
+            for frame in 1..=frames {
+                s.tick();
+                if s.take_cues().contains(&AudioCue::Sfx(SFX_DECK_TICK)) {
+                    sounds.push(frame);
+                }
+            }
+            sounds
+        };
+        assert_eq!(ticks(&mut auto, 83), [9, 21, 32, 44]);
+        assert_eq!(auto.active_banner().unwrap().kind, BannerKind::TurnStart);
+        assert_eq!(ticks(&mut game, 87), [19, 42, 65]);
+        assert!(!game.route_waiting());
+        assert_eq!(ticks(&mut game, 600), [1]);
+        assert!(game.route_waiting());
+        // The battle menu pauses ticks while the player changes this option.
+        game.set_auto_confirm(true);
+        game.set_auto_confirm(false);
+        game.tick();
+        assert!(game.route_waiting());
+        assert!(!game.slot_window_open());
+        assert!(game.local_route_button(true));
+        ticks(&mut game, 17);
+        assert!(game.active_banner().is_none());
+        game.tick();
+        assert_eq!(game.active_banner().unwrap().kind, BannerKind::TurnStart);
+        assert!(game.slot_window_open());
+    }
+
+    #[test]
+    #[ignore = "local GP ROM"]
     fn paired_redraw_replays_in_seat_order_and_preserves_cancelled_gauge() {
         let rom = fs::read(env::var_os("SAITO_EXEGP_ROM").unwrap()).unwrap();
         let catalog = Catalog::read(&rom).unwrap();
@@ -206,7 +286,8 @@ mod tests {
                     let mut solo = game.clone();
                     solo.pvp = false;
                     solo.enable_route_input(false);
-                    for _ in DECK_CLOSE_TICK..TURN_BANNER_START {
+                    solo.auto_confirm = true; // Exercise the solo automatic slide-out window.
+                    for _ in DECK_READY_TICK + 1..TURN_BANNER_START {
                         solo.tick();
                         assert!(!solo.slot_window_open());
                     }

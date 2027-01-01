@@ -7,7 +7,7 @@ import { Shell, Page, PadButton, Hint, Picture } from "../shell.slint";
 import { Cut, Heading, Label, Note, Value, Mono, Pill, Button, ButtonKind, Field, Stepper, MenuItem, OptionRow, RowBack, RowTouch, ListView, PanelBack, Rule, ArrowDown, ScrollPage, Tab, TabBar } from "../widgets.slint";
 import { BuildPage, BuildListHeader, BuildActions, PlayPrimary } from "play-common.slint";
 import { PlayView, RoomBrowser, WaitCard } from "play.slint";
-import { MenuOverlay } from "battle.slint";
+import { MenuOverlay, TouchPad, TouchOverlay } from "battle.slint";
 import { Arrive } from "../motion.slint";
 
 export enum GpPart {
@@ -102,6 +102,9 @@ export global GpView {
     in property <string> inspect-effect;
 
     // ---- Live 240x160 Battle ----
+    // Local two-player battles keep both players' distinct Slot-In controls.
+    out property <bool> touch-pad: part == GpPart.battle && !watching && !pvp
+        && (Theme.phone || (Theme.phone-app && Shell.landscape-pad));
     in property <bool> paused;
     in property <bool> auto-confirm;
     in property <bool> route-open;
@@ -1260,7 +1263,8 @@ export component GpScreen inherits Rectangle {
         height: 100%;
         background: #08090e;
 
-        property <length> bar-h: GpView.watching ? 46px : Theme.phone ? (GpView.pvp ? 158px : 110px) : (Theme.handheld ? 44px : 38px);
+        property <length> bar-h: GpView.touch-pad ? (Theme.phone ? max(0px, self.height - self.width * 2 / 3) : 0px)
+            : GpView.watching ? 46px : Theme.phone ? 158px : (Theme.handheld ? 44px : 38px);
 
         // Main GBA 240x160 Picture room (centered above the bottom Slot-In control bar/deck)
         Picture {
@@ -1314,8 +1318,27 @@ export component GpScreen inherits Rectangle {
                 text: I18n.upper(@tr("Leave"));
             }
         }
+        if GpView.touch-pad && Theme.phone: TouchPad {
+            x: Theme.margin;
+            y: parent.height - bar-h + 16px;
+            width: parent.width - 2 * Theme.margin;
+            height: max(0px, parent.height - self.y - Theme.margin);
+            menu-nav: "gp.act.menu";
+            note: GpView.route-open ? "L+R ≥50%   A / B" : GpView.net-status;
+        }
+        if GpView.touch-pad && !Theme.phone: TouchOverlay {
+            width: parent.width;
+            height: parent.height;
+        }
+        if GpView.touch-pad && !Theme.phone && Shell.can-rotate: Button {
+            x: (parent.width - self.width) / 2;
+            y: parent.height - self.height - 6px;
+            compact: true;
+            nav: "pad.rotate";
+            text: I18n.upper(@tr("Portrait"));
+        }
         // ---- Desktop & Landscape Phone: Single-row bottom control strip ----
-        if !GpView.watching && !Theme.phone: Rectangle {
+        if !GpView.watching && !GpView.touch-pad && !Theme.phone: Rectangle {
             x: 0;
             y: parent.height - bar-h;
             width: parent.width;
@@ -1422,7 +1445,7 @@ export component GpScreen inherits Rectangle {
         }
 
         // ---- Portrait Phone: Touch-friendly stacked Slot-In & utility deck ----
-        if !GpView.watching && Theme.phone: Rectangle {
+        if !GpView.watching && Theme.phone && GpView.pvp: Rectangle {
             x: 0;
             y: parent.height - bar-h;
             width: parent.width;

@@ -81,8 +81,8 @@ pub enum AudioCue {
 
 const OPENING_BANNER_TICKS: u32 = 66;
 const DECK_SELECT_TICKS: u32 = 82;
-const DECK_CONFIRM_TICK: u32 = 58;
-const DECK_CLOSE_TICK: u32 = DECK_SELECT_TICKS - 10;
+const DECK_READY_TICK: u32 = 44;
+const DECK_CLOSE_TICK: u32 = DECK_SELECT_TICKS - 9;
 // The deck closes into state 0 for one frame before state 5 starts.
 const TURN_BANNER_START: u32 = DECK_SELECT_TICKS + 1;
 const TURN_BANNER_TICKS: u32 = 66;
@@ -121,6 +121,16 @@ const AURA_DISMISS_TICKS: u32 = 19;
 const CANNON_IMPACT_TICKS: u32 = 14;
 const MULTI_HIT_STRIDE: u32 = 7;
 const SHAKE_TICKS: u32 = 10;
+// A89J lethal Cannon, in frames from the last hit. The damage digits precede
+// the looping deletion effect by one frame. Removal follows sound 127 by two.
+const KO_DIGITS: u32 = 23;
+const KO_BURST: u32 = 24;
+const KO_BURST_END: u32 = 60;
+const KO_VANISH: u32 = 65;
+const KO_LOGOUT_START: u32 = SAME_CARD + CARD_TAIL;
+const KO_LOGOUT_TICKS: u32 = 119;
+const KO_RESULT_START: u32 = KO_LOGOUT_START + KO_LOGOUT_TICKS;
+const SFX_VANISH: u16 = 127;
 
 // Authentic GBA post-hit card-by-card damage & 24-tick Chip HP bar drain timings (`00:20..00:25`, `00:48..00:53`).
 // After the card changes sides, one HP segment disappears every three
@@ -709,12 +719,13 @@ impl GpSession {
             // Keep the HUD, idle sprites and audio clock running while the
             // current page waits, without repeating the page's sound cues.
             _ if self.hold_page() => {}
+            _ if self.selection_tick().is_some_and(|t| t < TURN_BANNER_START) => {
+                self.advance_deck();
+            }
             RunPhase::Opening => {
                 self.phase_tick += 1;
-                if (FIRST_SELECTION..FIRST_SELECTION + DECK_SELECT_TICKS).contains(&self.phase_tick)
-                {
-                    let local_t = self.phase_tick - FIRST_SELECTION;
-                    emit_deck_select_sfx(local_t, &mut self.cues);
+                if self.phase_tick == FIRST_SELECTION {
+                    self.cues.push(AudioCue::Sfx(SFX_DECK_CONFIRM));
                 }
                 if self.phase_tick >= self.step_duration {
                     self.advance_next_step();
@@ -739,9 +750,6 @@ impl GpSession {
                 } else if let Some(ev) = self.current_event {
                     // Authentic ROM SFX during PROGRAM DECK route selection & Slot-In Cut-In.
                     match ev.action {
-                        Action::Selection if self.phase_tick < DECK_SELECT_TICKS => {
-                            emit_deck_select_sfx(self.phase_tick, &mut self.cues);
-                        }
                         Action::SlotIn { .. } => {
                             let slot = self.slot_in().unwrap();
                             if self.phase_tick == 1 {
@@ -796,9 +804,7 @@ impl GpSession {
                         }
                         if total_dmg > 0 {
                             let per_hit = split_hit_damage(total_dmg, hits, self.emitted_hits - 1);
-                            if ko && is_last {
-                                self.cues.push(AudioCue::Sfx(SFX_KO));
-                            } else if !rom_impact_drives_sfx {
+                            if !rom_impact_drives_sfx {
                                 let sfx = if per_hit >= 100 || (hits > 1 && is_last) {
                                     SFX_HEAVY_HIT
                                 } else {
@@ -816,11 +822,18 @@ impl GpSession {
                         }
                     }
 
+                    if ko && self.phase_tick == self.contact_tick + (hits - 1) * MULTI_HIT_STRIDE + KO_VANISH - 2 {
+                        self.cues.push(AudioCue::Sfx(SFX_VANISH));
+                    }
+
                     // Authentic GBA M4A SFX for post-hit 24-tick HP drain (`118` every 3 frames,
                     // A89J `0x0800F8E4`) and 0-HP CRT static card transition (`167`, `0x0800F96E`).
                     if let Some((beat, local)) = self.active_report_beat() {
                         match beat {
-                            ReportBeat::NaviDamage { .. } => {
+                            ReportBeat::NaviDamage { after_hp, .. } => {
+                                if after_hp == 0 && local + 4 == beat.duration() {
+                                    self.cues.push(AudioCue::Sfx(SFX_CARD_STATIC));
+                                }
                                 let text_start = beat.text_start(local);
                                 if local >= NAVI_DRAIN_START
                                     && local < text_start
@@ -861,14 +874,8 @@ impl GpSession {
                     self.advance_next_step();
                 }
             }
-            RunPhase::Finished(stop) => {
+            RunPhase::Finished(_) => {
                 self.phase_tick = self.phase_tick.saturating_add(1);
-                if matches!(stop, Stop::KnockedOut(_))
-                    && !self.settled_seek
-                    && self.phase_tick == 16
-                {
-                    self.cues.push(AudioCue::Sfx(SFX_CARD_STATIC));
-                }
             }
         }
         self.dismiss_page = false;
@@ -1088,8 +1095,7 @@ impl GpSession {
             self.step_duration = (step_duration_for(ev.action, navis) + extra_multi).max(rom_impact_end);
             self.report_start_tick = self.step_duration;
         } else {
-            // A89J lethal Cannon: final hit at +350, white silhouette until removal at +416.
-            let recovery = if ev.after.health.navis.contains(&0) { 66 } else { 30 };
+            let recovery = if ev.after.health.navis.contains(&0) { KO_VANISH + 3 } else { 30 };
             let attack_end = (self.contact_tick + extra_multi + recovery).max(rom_impact_end);
             let report_total: u32 = self.report_beats.iter().map(|b| b.duration()).sum();
             self.report_start_tick = attack_end;
@@ -1159,6 +1165,7 @@ impl GpSession {
         if ev.action == Action::Selection {
             self.route.reset();
             self.replay_redraws();
+            self.cues.push(AudioCue::Sfx(SFX_DECK_CONFIRM));
         }
         // A89J scene 12 (dialogue) precedes scene 6 (0x0800E270), which dispatches
         // both actors together. The Navi's own attack keeps its card in place.
@@ -1498,6 +1505,10 @@ impl GpSession {
             .and_then(hole_blocked_actor);
         let ids = self.battle.decks().map(|d| d.slots()[0]);
 
+        let hits = self.current_event.map_or(1, event_hit_count);
+        let last_hit = self.contact_tick + (hits - 1) * MULTI_HIT_STRIDE;
+        let ko_age = self.phase_tick.checked_sub(last_hit);
+        let mut deletion = [None, None];
         let fighters = [Side::Left, Side::Right].map(|side| {
             let i = side as usize;
             let deck = self.battle.decks()[i].slots();
@@ -1560,6 +1571,8 @@ impl GpSession {
 
             let reaction = self.current_event.as_ref().and_then(|ev| reacting_defense(ev, side, &self.decks[i]));
             let life_aura = matches!(reaction, Some(152..=154));
+            let lethal = active_step && delta < 0 && self.current_event.is_some_and(|e| e.after.health.navis[i] == 0);
+            let age = ko_age.filter(|_| lethal);
             // LifeAura itself shows the block. The defender stays idle behind it.
             let (pose_token, offset_x, pose_hidden) = compute_pose(
                 &self.catalog,
@@ -1574,7 +1587,8 @@ impl GpSession {
                 self.tick,
                 shown.paralyzed[i],
                 active_step && delta < 0,
-                self.current_event.map_or(1, event_hit_count),
+                hits,
+                age,
             );
 
             let dodge = if !announcing && self.phase == RunPhase::PlayingStep && is_miss_on(action, side) {
@@ -1582,19 +1596,27 @@ impl GpSession {
             } else {
                 (0, 0)
             };
-            let lethal = active_step && delta < 0 && target_hp == 0;
-            let (ko_visible, ko_flash) = match self.phase {
-                RunPhase::Finished(Stop::KnockedOut(loser)) if loser == side => (false, false),
-                _ if lethal => {
-                    let last = self.contact_tick + (event_hit_count(self.current_event.unwrap()) - 1) * MULTI_HIT_STRIDE;
-                    let age = self.phase_tick.saturating_sub(last);
-                    (age < 66, self.phase_tick >= last && (age < 10 || age >= 24))
-                }
-                _ => (true, false),
-            };
+            let logged_out = matches!(self.phase, RunPhase::Finished(Stop::KnockedOut(loser)) if loser == side);
+            let ko_visible = !logged_out && age.is_none_or(|t| t < KO_VANISH);
             let visible = ko_visible && !pose_hidden;
+            let ko_flash = age.is_some_and(|t| t < 10 || (KO_BURST..KO_VANISH).contains(&t));
+            if let Some(t) = age.filter(|t| (KO_BURST..KO_BURST_END).contains(t)) {
+                // Palette 4, anchored at the defeated Navi's feet. Script 0
+                // loops after 22 frames and is cut short on its second pass.
+                deletion[i] = Some(RomVfxEffect::Sprite {
+                    cat: 3,
+                    sub: 6,
+                    pal: 0,
+                    script: 0,
+                    side,
+                    x_fp: -60 << 8,
+                    y_fp: 0,
+                    elapsed: t - KO_BURST,
+                    behind_navi: false,
+                    hold_last: false,
+                });
+            }
 
-            let hits = self.current_event.map_or(1, event_hit_count);
             let strike_hit_flash = if active_step && delta < 0 {
                 let elapsed = self.phase_tick.saturating_sub(self.contact_tick);
                 let strike_idx = (elapsed / MULTI_HIT_STRIDE).min(hits.saturating_sub(1));
@@ -1622,20 +1644,24 @@ impl GpSession {
                     ];
                     let lifetime = if hits > 1 { 30 } else { 42 };
                     for k in 0..hits {
-                        let start = self.contact_tick + k * MULTI_HIT_STRIDE;
+                        let final_ko = lethal && k + 1 == hits;
+                        let delay = if final_ko { KO_DIGITS } else { 0 };
+                        let start = self.contact_tick + k * MULTI_HIT_STRIDE + delay;
                         if self.phase_tick < start {
                             break;
                         }
                         let elapsed = self.phase_tick - start;
-                        if elapsed < lifetime {
+                        let duration = if final_ko { KO_BURST_END - KO_DIGITS } else { lifetime };
+                        if elapsed < duration {
                             let amt = split_hit_damage(total_dmg, hits, k);
-                            let (ox, oy) = if hits > 1 {
+                            let (ox, oy) = if hits > 1 && !final_ko {
                                 STAGGER_XY[(k as usize) % STAGGER_XY.len()]
                             } else {
                                 (0, 0)
                             };
                             popups.push(DamagePopup {
                                 kind: PopupKind::Damage(amt),
+                                lethal: final_ko,
                                 elapsed,
                                 offset_x: ox,
                                 offset_y: oy,
@@ -1738,7 +1764,7 @@ impl GpSession {
         });
 
         let (speedlines, bg_fade) = self.active_bg_state();
-        let (rom_vfx, suppress_legacy_vfx) = if announcing {
+        let (mut rom_vfx, suppress_legacy_vfx) = if announcing {
             (Vec::new(), true)
         } else if let Some(side) = blocked {
             let mark = (HOLE_MARK_START..HOLE_MARK_END).contains(&self.phase_tick).then(|| {
@@ -1761,6 +1787,7 @@ impl GpSession {
         } else {
             self.active_rom_vfx(ids, Some(&assets.rom_vfx))
         };
+        rom_vfx.extend(deletion.into_iter().flatten());
         let vfx = if suppress_legacy_vfx {
             Vec::new()
         } else {
@@ -1919,27 +1946,12 @@ impl GpSession {
         if local_t >= DECK_SELECT_TICKS {
             return None;
         }
-        // Horizontal slide-in (0..10), 3-step route highlight (10..72), slide-out (72..82).
-        let slide_x = if local_t < 10 {
-            let u = (10 - local_t) as i32;
-            (120 * u * u) / (10 * 10)
-        } else if local_t >= DECK_CLOSE_TICK {
-            let u = (local_t - DECK_CLOSE_TICK).min(10) as i32;
-            (120 * u * u) / (10 * 10)
-        } else {
-            0
-        };
-        let (lit_steps, active_step) = if local_t < 14 {
-            (0, None)
-        } else if local_t < 28 {
-            (1, Some(0))
-        } else if local_t < 42 {
-            (2, Some(1))
-        } else if local_t < DECK_CONFIRM_TICK {
-            (3, Some(2))
-        } else {
-            (3, None)
-        };
+        let progress = self.deck_progress(local_t);
+        let travel = 19_u32.saturating_sub(progress).max(progress.saturating_sub(DECK_CLOSE_TICK * 2));
+        let slide_x = (120 * travel * travel / (19 * 19)) as i32;
+        // The first tick lights the Navi, followed by one route chip on each tick.
+        let lit_steps = [42, 65, 88].into_iter().filter(|&at| progress >= at).count();
+        let active_step = (19..88).contains(&progress).then_some(lit_steps);
         let decks = self.battle.decks();
         let slots = [*decks[0].slots(), *decks[1].slots()];
         let mut spent = shown.spent;
@@ -4186,20 +4198,20 @@ impl GpSession {
                 })
             }
             RunPhase::Finished(Stop::KnockedOut(loser)) => {
-                if (18..18 + BANNER_OUTRO_TICKS).contains(&self.phase_tick) {
+                if (KO_LOGOUT_START..KO_RESULT_START).contains(&self.phase_tick) {
                     Some(BannerOverlay {
                         kind: BannerKind::NetNaviLogout,
-                        elapsed: self.phase_tick - 18,
-                        duration: BANNER_OUTRO_TICKS,
+                        elapsed: self.phase_tick - KO_LOGOUT_START,
+                        duration: KO_LOGOUT_TICKS,
                     })
-                } else if (106..106 + BANNER_OUTRO_TICKS).contains(&self.phase_tick) {
+                } else if (KO_RESULT_START..KO_RESULT_START + BANNER_OUTRO_TICKS).contains(&self.phase_tick) {
                     Some(BannerOverlay {
                         kind: if loser == Side::Right {
                             BannerKind::Win
                         } else {
                             BannerKind::Lose
                         },
-                        elapsed: self.phase_tick - 106,
+                        elapsed: self.phase_tick - KO_RESULT_START,
                         duration: BANNER_OUTRO_TICKS,
                     })
                 } else {
@@ -4302,11 +4314,7 @@ impl GpSession {
                     let loser_id = ids[loser as usize];
                     let loser_max_hp = self.catalog.get(loser_id).map_or(500, |c| c.hp);
                     let lname = self.colored_name(loser, loser_id);
-                    let fx = if !self.settled_seek && self.phase_tick < 16 {
-                        CardFx::RedFlash
-                    } else {
-                        CardFx::Static
-                    };
+                    let fx = CardFx::Static;
                     let text = match (self.lang, self.region) {
                         (Lang::ZhHans, _) => {
                             format!("\x03致命一击！！\x02\n{lname} 登出对战场地！")
@@ -4645,7 +4653,9 @@ impl GpSession {
                     let lit = card_hp_ticks(before_hp, max_hp).saturating_sub(lost);
                     (lit as u16, 24)
                 };
-                let fx = if local < NAVI_DRAIN_START {
+                let fx = if after_hp == 0 && local + 4 >= beat.duration() {
+                    CardFx::Static
+                } else if local < NAVI_DRAIN_START {
                     CardFx::Dim(80 + (local * 44).min(175) as u8)
                 } else if local < text_start {
                     if ((local - NAVI_DRAIN_START) / 4).is_multiple_of(2) {
@@ -4656,7 +4666,8 @@ impl GpSession {
                 } else {
                     CardFx::Normal
                 };
-                let dmg = before_hp.saturating_sub(after_hp);
+                let dmg = self.current_event.map_or(0, |ev| event_navi_damage(ev, side))
+                    .max(before_hp.saturating_sub(after_hp));
                 let msg = if local < text_start {
                     String::new()
                 } else {
@@ -5006,7 +5017,7 @@ fn result_tick(reason: DecisionReason) -> u32 {
 
 fn outro_duration(stop: Stop) -> u32 {
     match stop {
-        Stop::KnockedOut(_) => 106 + BANNER_OUTRO_TICKS + 2,
+        Stop::KnockedOut(_) => KO_RESULT_START + BANNER_OUTRO_TICKS + 2,
         Stop::Decided(d) => result_tick(d.reason) + BANNER_OUTRO_TICKS + 2,
         _ => 60,
     }
@@ -5044,14 +5055,6 @@ fn step_duration_for(action: Action, navis: [u8; 2]) -> u32 {
         Action::Field => QUICK_STEP_TICKS,
         Action::Restore | Action::Decision(_) => 3,
         _ => STEP_TICKS,
-    }
-}
-
-fn emit_deck_select_sfx(local_t: u32, cues: &mut Vec<AudioCue>) {
-    if matches!(local_t, 14 | 28 | 42) {
-        cues.push(AudioCue::Sfx(SFX_DECK_TICK));
-    } else if local_t == DECK_CONFIRM_TICK {
-        cues.push(AudioCue::Sfx(SFX_DECK_CONFIRM));
     }
 }
 
@@ -5800,6 +5803,7 @@ fn compute_pose(
     paralyzed: bool,
     took_damage: bool,
     hit_count: u32,
+    ko_age: Option<u32>,
 ) -> (u8, i32, bool) {
     let Some(sprite) = assets.navi(navi_id) else {
         return (0, 0, false);
@@ -5832,6 +5836,13 @@ fn compute_pose(
             0,
             false,
         );
+    }
+
+    // The deletion sequence reuses the stunned poses, holding the last one
+    // until a single white idle frame immediately before removal.
+    if let Some(age) = ko_age.filter(|&age| age >= KO_DIGITS) {
+        let pose = if age < KO_VANISH - 1 { sample_script(7, age - KO_DIGITS) } else { idle_tok };
+        return (pose, 0, false);
     }
 
     // Hurt recoil on defender after contact (re-triggers on every strike of a multi-hit burst!),
@@ -7314,6 +7325,90 @@ mod tests {
         ] {
             let ev = make(action, [500, 20], [500, 20], [250, 250]);
             assert_eq!(event_max_damage(ev), 0);
+        }
+    }
+
+    #[test]
+    #[ignore = "local GP ROM"]
+    fn manual_field_confirmation_preserves_both_deletion_effects() {
+        let rom = fs::read(env::var_os("SAITO_EXEGP_ROM").unwrap()).unwrap();
+        let catalog = Catalog::read(&rom).unwrap();
+        let mut assets = GpAssets::read(&rom).unwrap();
+        let mut game = GpSession::new(catalog, [Deck::default(); 2], 0x3f52, 6, 0, false, Lang::ZhHans)
+            .unwrap().with_rom_vfx(assets.rom_vfx.clone());
+        game.enable_route_input(false);
+        let mut before = game.battle().state();
+        before.health.navis = [10; 2];
+        let mut after = before;
+        after.health.navis = [0; 2];
+        game.start_event(Event { before, after, action: Action::Field, draws: 0 });
+        game.phase_tick = game.contact_tick - 1;
+        let mut bursts = [0; 2];
+        let mut sounds = Vec::new();
+        for age in 0..=KO_VANISH {
+            game.tick();
+            for fx in game.scene(&mut assets).rom_vfx {
+                if let RomVfxEffect::Sprite { cat: 3, sub: 6, side, .. } = fx {
+                    bursts[side as usize] += 1;
+                }
+            }
+            if game.take_cues().contains(&AudioCue::Sfx(SFX_VANISH)) {
+                sounds.push(age);
+            }
+            game.confirm();
+        }
+        assert_eq!(sounds, [63]);
+        assert_eq!(bursts, [36, 36]);
+        game.tick();
+        assert!(matches!(game.active_report_beat(), Some((ReportBeat::NaviDamage { .. }, 0))));
+    }
+
+    #[test]
+    #[ignore = "local GP ROM"]
+    fn lethal_cannon_repeats_the_deletion_effect_before_the_hp_report() {
+        let jp = env::var_os("SAITO_EXEGP_ROM").unwrap();
+        for path in std::iter::once(jp).chain(env::var_os("SAITO_EXEGP_US_ROM")) {
+            let rom = fs::read(path).unwrap();
+            let catalog = Catalog::read(&rom).unwrap();
+            let mut assets = GpAssets::read(&rom).unwrap();
+            let sprite = assets.vfx_sprite(3, 6).unwrap();
+            assert_eq!(sprite.script_duration(0), 22);
+            assert_eq!(sprite.sample_script(0, 22), Some(0));
+            let deck = Deck::default().replacing(&catalog, 1, 1).unwrap();
+            for side in [Side::Left, Side::Right] {
+                let i = other_side(side) as usize;
+                let mut session = GpSession::new(catalog.clone(), [deck; 2], 0x3f52, 0, 0, false, Lang::Native)
+                    .unwrap().with_rom_vfx(assets.rom_vfx.clone());
+                let mut before = session.battle().state();
+                before.health.navis[i] = 10;
+                let mut after = before;
+                after.health.navis[i] = 0;
+                after.last_damage[i] = 60;
+                let cannon = Attempt { side, slot: 1, chip: 1, pair: 1, tied: false };
+                let action = Action::Program(cannon, Impact::NaviOnly);
+                session.start_event(Event { before, after, action, draws: 1 });
+                session.actor_page = None;
+                session.card_tick = session.announcement_ticks;
+                session.phase_tick = session.contact_tick - 1;
+                for age in 0..=68 {
+                    session.tick();
+                    let scene = session.scene(&mut assets);
+                    let loser = &scene.fighters[i];
+                    assert_eq!(loser.visible, age < 65);
+                    assert_eq!(loser.hit_flash, age < 10 || (24..65).contains(&age));
+                    assert_eq!(!loser.popups.is_empty(), (23..60).contains(&age));
+                    let burst = scene.rom_vfx.iter().find_map(|fx| match *fx {
+                        RomVfxEffect::Sprite { cat: 3, sub: 6, side, elapsed, .. } => Some((side, elapsed)),
+                        _ => None,
+                    });
+                    assert_eq!(burst, (24..60).contains(&age).then(|| (other_side(side), age - 24)));
+                    assert_eq!(session.take_cues().contains(&AudioCue::Sfx(127)), age == 63);
+                }
+                let (beat, local) = session.active_report_beat().unwrap();
+                assert!(matches!((beat, local), (ReportBeat::NaviDamage { .. }, 0)));
+                let (_, message) = session.format_report_beat(beat, beat.text_start(0), [200; 2], &after);
+                assert!(message.contains("\n60"), "{message}");
+            }
         }
     }
 

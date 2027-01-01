@@ -1274,6 +1274,8 @@ impl Shell {
 
     pub fn set_gp_in_battle(&mut self, active: bool) {
         if self.gp_in_battle != active {
+            self.touch.forget();
+            self.show_pad();
             self.gp_in_battle = active;
             self.apply_orientation();
         }
@@ -2935,8 +2937,12 @@ impl App {
             // (The mouse on the on-screen pad: one pointer, through the UI. Fingers come by `touched`.)
             // (A button's bit: the GBA's ten, and the party battle's switches, 14 and 15.)
             NavInput::Touch(bit, down) => {
+                let before = self.shell.touch.held();
                 self.shell.touch.press(down.then_some(bit.clamp(0, 15) as u8));
                 self.shell.show_pad();
+                if self.gp_pad_active() {
+                    self.gp_pad_press(before);
+                }
             }
             NavInput::PadKey(bit, rect) => self.shell.touch.place(bit.clamp(0, 15) as u8, rect),
             NavInput::Picture { kind, button, x, y } => self.shell.picture_pointer(kind, button, x, y),
@@ -3204,6 +3210,23 @@ impl App {
         }
     }
 
+    fn gp_pad_active(&self) -> bool {
+        if !self.shell.gp_in_battle || self.shell.dialog.is_some() || self.hearer() != ScreenId::Gp {
+            return false;
+        }
+        let ui = self.shell.ui();
+        let gp = ui.global::<saito_ui::GpView>();
+        gp.get_touch_pad() && !gp.get_battle_menu() && !gp.get_result_shown()
+    }
+
+    fn gp_pad_press(&mut self, before: u16) {
+        let pressed = self.shell.touch.held() & !before;
+        if pressed != 0 {
+            self.call(ScreenId::Gp, |s, shell| s.activate(shell, "gp.touch", i32::from(pressed)));
+            self.settle();
+        }
+    }
+
     /// A finger on the window (`main`'s winit hook, before Slint; `x` and `y` in the display's pixels): the
     /// on-screen pad's, if it came down on one of its buttons while the battle has them. True if it was the
     /// pad's (Slint doesn't get it); false and it goes on to Slint, as a pointer.
@@ -3211,7 +3234,8 @@ impl App {
         // (The pad is on screen upright, and over the picture on a phone held sideways while enabled.)
         let pad = self.shell.scale.phone
             || (self.shell.ui().global::<Theme>().get_phone_app() && self.shell.settings.landscape_touch_pad);
-        if !(pad && self.shell.battle_has_keys()) {
+        let gp_pad = self.gp_pad_active();
+        if !gp_pad && !(pad && self.shell.battle_has_keys()) {
             self.shell.touch.clear();
             self.shell.show_pad();
             self.menu_touch(finger, phase, x, y);
@@ -3277,6 +3301,9 @@ impl App {
             crate::haptics::tap();
         }
         self.shell.show_pad();
+        if gp_pad {
+            self.gp_pad_press(before);
+        }
         taken
     }
 
