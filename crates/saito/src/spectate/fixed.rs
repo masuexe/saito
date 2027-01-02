@@ -124,6 +124,11 @@ impl<F: Format> Watch<F> {
         })
     }
 
+    #[cfg(gp_editor)]
+    pub(crate) fn is_reconnecting(&self) -> bool {
+        self.socket.is_reconnecting()
+    }
+
     #[cfg(all(test, gp_editor))]
     pub(crate) fn force_reconnect(&mut self, now: Instant) {
         self.socket.force_reconnect(now);

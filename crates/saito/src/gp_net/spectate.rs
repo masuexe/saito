@@ -87,7 +87,7 @@ impl Broadcast {
         });
     }
 
-    pub(super) fn start(&mut self, catalog: &Catalog, game: &GpSession) -> bool {
+    pub(crate) fn start(&mut self, catalog: &Catalog, game: &GpSession) -> bool {
         if self.meta.visibility == Visibility::Off {
             return false;
         }
@@ -126,7 +126,30 @@ impl Broadcast {
         }
     }
 
-    pub(super) fn poll(&mut self, now: Instant) {
+    #[cfg(all(test, target_os = "linux"))]
+    pub(crate) fn finish_test_match(&mut self, game: &mut GpSession) {
+        let mut bytes = Vec::new();
+        for i in 0..60000 {
+            let input = match i {
+                t if t % 29 == 0 => super::SLOT,
+                t if t % 211 == 0 => 1,
+                t if t % 7 == 0 => super::CONFIRM,
+                _ => 0,
+            };
+            step_game(game, [input, input]);
+            bytes.push(input as u8 * 17);
+            if game.outro_done() {
+                break;
+            }
+        }
+        assert!(game.outro_done());
+        let mut chunks = bytes.chunks(1024).peekable();
+        while let Some(chunk) = chunks.next() {
+            self.flush(&mut chunk.to_vec(), chunks.peek().is_none());
+        }
+    }
+
+    pub(crate) fn poll(&mut self, now: Instant) {
         while let Some(event) = self.socket.poll(now) {
             match event {
                 HostEvent::Connected { spectators } | HostEvent::Spectators(spectators) => {
@@ -177,12 +200,16 @@ impl Format for Catalog {
 }
 
 impl Stream {
+    pub(crate) fn catching_up(&self) -> bool {
+        !self.finished && self.frames.len() > 90
+    }
+
     fn tick(&mut self, game: &mut GpSession, lang: Lang) -> Option<Vec<AudioCue>> {
         if self.finished || self.frames.is_empty() {
             return None;
         }
         game.set_lang(Lang::Native);
-        let steps = if self.frames.len() > 90 { 30 } else { 1 };
+        let steps = if self.catching_up() { 30 } else { 1 };
         let mut music = None;
         let mut cues = Vec::new();
         for b in self.frames.drain(..steps) {
@@ -280,11 +307,13 @@ mod tests {
         assert_eq!(watch.poll(&cat, Instant::now()).unwrap(), None);
         watch.tick(&mut first, Lang::Native).unwrap();
         watch.force_reconnect(Instant::now());
+        assert!(watch.is_reconnecting());
         host.flush(&mut vec![2; 6], false);
         wait(|now| {
             assert_eq!(watch.poll(&cat, now).unwrap(), None);
             watch.stream.received == 12
         });
+        assert!(!watch.is_reconnecting());
         assert_eq!(watch.stream.frames, [1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2]);
 
         host.flush(&mut Vec::new(), true);

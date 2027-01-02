@@ -46,8 +46,6 @@ const CATCHUP_TICKS_PER_FRAME: u32 = 30;
 const CATCHUP_START_EXTRA: u32 = 150;
 /// Supported anti-ghosting delay presets (seconds).
 pub const DELAY_PRESETS: [u16; 4] = [0, 5, 10, 15];
-/// How long live playback must remain in buffer-starved pause before showing "Buffering…".
-const BUFFERING_SHOW_DELAY: Duration = Duration::from_millis(600);
 /// Minimum cooldown between gap-triggered watcher reconnects for the same missing tick.
 const GAP_RECONNECT_COOLDOWN: Duration = Duration::from_secs(3);
 /// Maximum gap-triggered reconnect attempts for the same missing tick before giving up on that tick.
@@ -509,15 +507,7 @@ impl WatchSession {
     /// Live playback indicator for the spectator HUD:
     /// `0` = live/delay, `1` = catching up, `2` = buffering, `3` = reconnecting.
     pub fn live_state(&self, now: Instant) -> i32 {
-        if self.watcher.is_reconnecting() {
-            3
-        } else if self.catching_up {
-            1
-        } else if self.buffering_since.is_some_and(|since| now.saturating_duration_since(since) >= BUFFERING_SHOW_DELAY) {
-            2
-        } else {
-            0
-        }
+        crate::spectate::live_state(self.watcher.is_reconnecting(), self.catching_up, self.buffering_since, now)
     }
 
     pub fn view(&self) -> u8 {

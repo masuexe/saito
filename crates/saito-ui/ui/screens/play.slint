@@ -343,6 +343,8 @@ export global PlayView {
     in property <bool> watch-in-battle;
     // Live playback indicator: 0 = live/delay, 1 = catching up, 2 = buffering, 3 = reconnecting.
     in property <int> watch-live-state;
+    out property <string> watch-live-label: PlayView.watch-live-state == 3 ? @tr("Reconnecting…") : PlayView.watch-live-state == 1 ? @tr("Catching up…") : PlayView.watch-live-state == 2 ? @tr("Buffering…") : PlayView.watch-delay > 0 ? @tr("DELAY {}s", PlayView.watch-delay) : @tr("LIVE");
+    out property <color> watch-live-color: PlayView.watch-live-state == 3 ? Theme.bad : PlayView.watch-live-state > 0 ? Theme.cursor : Theme.good;
     // 0 = P1, 1 = P2, 2 = Both consoles.
     in property <int> watch-view;
     in property <string> watch-problem;
@@ -2473,8 +2475,8 @@ export component PlayScreen inherits BuildPage {
                     y: Theme.phone ? 4px : 0px;
                     width: Theme.phone ? 76px : 104px;
                     height: Theme.phone ? 36px : parent.height;
-                    text: PlayView.watch-live-state == 3 ? @tr("Reconnecting…") : PlayView.watch-live-state == 1 ? @tr("Catching up…") : PlayView.watch-live-state == 2 ? @tr("Buffering…") : PlayView.watch-delay > 0 ? @tr("DELAY {}s", PlayView.watch-delay) : @tr("LIVE");
-                    color: PlayView.watch-live-state == 3 ? Theme.bad : PlayView.watch-live-state > 0 ? Theme.cursor : Theme.good;
+                    text: PlayView.watch-live-label;
+                    color: PlayView.watch-live-color;
                 }
 
                 Note {

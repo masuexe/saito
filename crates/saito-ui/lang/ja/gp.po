@@ -77,3 +77,9 @@ msgstr "チップライブラリ"
 
 msgid "Operator"
 msgstr "オペレーター"
+
+msgid "Save last match"
+msgstr "前の試合を保存"
+
+msgid "Retry save"
+msgstr "保存を再試行"

@@ -249,6 +249,37 @@ mod tests {
     use super::*;
 
     #[test]
+    #[ignore = "needs SAITO_EXEGP_ROM"]
+    fn original_v1_slot_only_recording_still_plays() {
+        // Keep this independent of today's serializer. The original v1 writer
+        // (8f526a559) only knew R and L, before route redraws were recorded.
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("original.saitogpreplay");
+        let data = r#"{
+            "format":"top.exessrhub.saito.gp-replay.v1","schema":1,"when":1700000000,
+            "names":["P1","P2"],"pvp":true,"seed":7,"stage":0,"bg_id":0,
+            "decks":[
+                {"slots":[200,1,0,4,0,0,23,31,0,0,4,9],"bonus_mb":160,"slot_in_mb":80},
+                {"slots":[200,1,0,4,0,0,23,31,0,0,4,9],"bonus_mb":160,"slot_in_mb":80}
+            ],
+            "inputs":[{"step":3,"side":"left","socket":"R"},{"step":12,"side":"right","socket":"L"}]
+        }"#;
+        std::fs::write(&path, data).unwrap();
+        let replay = read_replay(&path).unwrap();
+        let rom = std::env::var_os("SAITO_EXEGP_ROM").unwrap();
+        let catalog = exegp_compat::Catalog::read(&std::fs::read(rom).unwrap()).unwrap();
+        let inputs = replay.replay_inputs();
+        assert_eq!(inputs[0].socket, Some(Socket::R));
+        assert_eq!(inputs[1].socket, Some(Socket::L));
+        let summary = saito_gp_render::summarize_replay(
+            &catalog, replay.decks, replay.seed, replay.stage, replay.pvp, &inputs,
+        )
+        .unwrap();
+        assert!(summary.stop.is_some());
+        assert_eq!(std::fs::read_to_string(path).unwrap(), data);
+    }
+
+    #[test]
     fn save_list_collision_and_corrupt_files_behave_cleanly() {
         let tmp = tempfile::tempdir().unwrap();
         let decks = [Deck::default(), Deck::default()];

@@ -294,15 +294,7 @@ mod tests {
     }
 
     #[cfg(target_os = "linux")]
-    #[test]
-    #[ignore = "requires display, SAITO_EXEGP_ROM and empty disposable SAITO_DATA"]
-    fn live_control_bindings_in_window() {
-        use crate::input::button_index;
-        use i_slint_backend_winit::winit::{event::{ElementState, MouseButton}, keyboard::KeyCode};
-        use saito_battle::input::keys;
-        use saito_gamepad::Button;
-        use saito_ui::{GpPart, GpView};
-
+    fn test_window() -> (saito_ui::AppWindow, crate::shell::App) {
         let dir = PathBuf::from(std::env::var_os("SAITO_DATA").unwrap());
         assert!(dir.read_dir().unwrap().next().is_none());
         crate::select_backend(true).unwrap();
@@ -312,6 +304,230 @@ mod tests {
         app.shell.select_game(EXEGP.game);
         let path = app.shell.games.extra_gba_file(EXEGP).unwrap();
         app.shell.gp.runtime = Some(load(path, false).unwrap().0);
+        (ui, app)
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore = "requires display, SAITO_EXEGP_ROM and empty disposable SAITO_DATA"]
+    fn watch_controls_in_window() {
+        use crate::gp_net::spectate::Broadcast;
+        use crate::nav::{Key, Rect, Registry};
+        use crate::screens::RoomAction;
+        use saito_gp_render::{GpSession, Lang};
+        use saito_signaling::spectate::{SpectateDirectory, Visibility};
+        use saito_ui::{GpPart, GpView, PlayView};
+        use web_time::{Duration, Instant};
+
+        let (ui, mut app) = test_window();
+        let dir = crate::paths::replays();
+        let profile = PathBuf::from(std::env::var_os("SAITO_DATA").unwrap());
+        assert_eq!(dir, profile.join("replays"));
+        let cat = app.shell.gp_runtime_mut().unwrap().catalog.clone();
+        let deck = crate::gp_runtime::starter_deck(&cat);
+        let server = saito_signaling::testing::Server::start();
+        let url = server.url();
+        app.shell.settings.signaling_server = url.clone();
+        assert!(std::env::var_os("SAITO_SIGNAL").is_none());
+        assert_eq!(crate::settings::clean_signaling_server(&url), url);
+        let mut host = Broadcast::new(
+            &url,
+            "ABC234",
+            "P1",
+            cat.region().code(),
+            Visibility::Public,
+            0,
+        );
+        let mut room_list = SpectateDirectory::connect(&url);
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            let now = Instant::now();
+            host.poll(now);
+            if room_list
+                .poll(now)
+                .unwrap()
+                .is_some_and(|list| !list.is_empty())
+            {
+                break;
+            }
+            assert!(now < deadline, "GP room not listed");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+
+        let nav = ui.global::<saito_ui::Nav>();
+        let registry = app.shell.nav.registry();
+        nav.on_register(move |id, index, kind| Registry::register(&registry, &id, index, kind));
+        let registry = app.shell.nav.registry();
+        nav.on_place(move |id, index, x, y, w, h, enabled| {
+            registry.borrow_mut().place(&id, index, Rect { x, y, w, h }, enabled);
+        });
+        let registry = app.shell.nav.registry();
+        let check_bar = || {
+            let rect = |id| registry.borrow().rect(&Key::new(id, 0)).unwrap();
+            let save = rect("gp.watch.save");
+            let settings = rect("gp.watch.settings");
+            let leave = rect("gp.watch.leave");
+            assert!(save.x >= 0. && save.right() <= settings.x && settings.right() <= leave.x);
+            assert!([save, settings, leave].iter().all(|r| r.w > 0. && r.h > 0.));
+            let picture = ui.global::<saito_ui::Shell>();
+            assert!(picture.get_picture_width() > 0.);
+            assert!(picture.get_picture_width() <= picture.get_picture_room_width() + 1.);
+            assert!(picture.get_picture_height() <= picture.get_picture_room_height() + 1.);
+        };
+        app.go_now(ScreenId::Gp);
+        ui.global::<saito_ui::Shell>().set_loading(false);
+        let time = std::cell::Cell::new(Instant::now());
+        let advance = |app: &mut crate::shell::App, ms| {
+            time.set(time.get() + Duration::from_millis(ms));
+            app.frame(time.get());
+        };
+        let render = |app: &mut crate::shell::App, width, height| {
+            ui.window().set_size(slint::LogicalSize::new(width, height));
+            // Deliver a frame after Slint lays out the new picture room.
+            for ms in [40, 40, 130] {
+                slint::Timer::single_shot(Duration::from_millis(ms), || {
+                    slint::quit_event_loop().unwrap()
+                });
+                slint::run_event_loop_until_quit().unwrap();
+                app.resized();
+                advance(app, 17);
+            }
+        };
+        ui.show().unwrap();
+        render(&mut app, 1120., 720.);
+        app.with_screen(ScreenId::Gp, |screen, shell| {
+            screen.enter_listed_room(shell, "ABC234".into(), RoomAction::Watch, String::new());
+        });
+        let view = ui.global::<GpView>();
+        let play = ui.global::<PlayView>();
+        let press = |app: &mut crate::shell::App, id| {
+            app.with_screen(ScreenId::Gp, |screen, shell| screen.activate(shell, id, 0));
+        };
+        let until =
+            |app: &mut crate::shell::App, host: &mut Broadcast, ready: &dyn Fn() -> bool| {
+                for _ in 0..500 {
+                    host.poll(Instant::now());
+                    advance(app, 50);
+                    if ready() {
+                        return;
+                    }
+                    std::thread::sleep(Duration::from_millis(4));
+                }
+                panic!(
+                    "watch stalled: {:?}, {}",
+                    view.get_part(),
+                    view.get_net_status()
+                );
+            };
+        until(&mut app, &mut host, &|| {
+            view.get_watching() && play.get_spectators() == 1
+        });
+        assert_eq!(view.get_part(), GpPart::Room);
+        render(&mut app, 1120., 720.);
+        let mut game = GpSession::new(cat.clone(), [deck; 2], 7, 0, 0, true, Lang::Native).unwrap();
+        game.enable_route_input(true);
+        assert!(host.start(&cat, &game));
+        until(&mut app, &mut host, &|| view.get_part() == GpPart::Battle);
+        assert_eq!(play.get_watch_live_state(), 0);
+        until(&mut app, &mut host, &|| play.get_watch_live_state() == 2);
+        assert!(!view.get_watch_has_replay());
+        press(&mut app, "gp.watch.save");
+        press(&mut app, "gp.watch.settings");
+        assert!(view.get_battle_menu());
+        let lang = view.get_lang_label();
+        let auto = view.get_auto_confirm();
+        app.with_screen(ScreenId::Gp, |screen, shell| {
+            for id in [
+                "gp.menu.lang",
+                "gp.menu.bg",
+                "gp.menu.speed",
+                "gp.menu.auto",
+            ] {
+                screen.step(shell, id, 0, 1);
+            }
+        });
+        assert_ne!(lang, view.get_lang_label());
+        let bg = view.get_battle_bg_label();
+        assert_eq!(auto, view.get_auto_confirm());
+        assert!(!view.get_speed_fast());
+        render(&mut app, 390., 844.);
+        // Drive the same complete, confirmed inputs on both sides. The menu
+        // must neither pause the spectator clock nor inject player commands.
+        host.finish_test_match(&mut game);
+        until(&mut app, &mut host, &|| play.get_watch_live_state() == 1);
+        assert!(!view.get_watch_has_replay());
+        until(&mut app, &mut host, &|| view.get_watch_finished());
+        assert!(view.get_watch_show_result());
+        play.set_watch_live_state(3);
+        assert!(!view.get_watch_show_result() && view.get_watch_has_replay());
+        play.set_watch_live_state(0);
+        assert!(view.get_battle_menu());
+        app.with_screen(ScreenId::Gp, |screen, shell| assert!(screen.back(shell)));
+        assert!(!view.get_battle_menu() && view.get_watching());
+        let files = || crate::gp_replay::list_replays_in(&dir);
+        assert!(files().is_empty());
+        assert!(view.get_watch_has_replay());
+        render(&mut app, 390., 844.);
+        check_bar();
+        render(&mut app, 1120., 720.);
+        check_bar();
+        assert!(host.start(&cat, &game));
+        until(&mut app, &mut host, &|| !view.get_watch_finished());
+        assert!(view.get_watch_has_replay());
+        assert_ne!(lang, view.get_lang_label());
+        assert_eq!(bg, view.get_battle_bg_label());
+        render(&mut app, 390., 844.);
+        check_bar();
+        // A failed save must keep the same completed recording available for retry.
+        std::fs::File::create_new(&dir).unwrap();
+        press(&mut app, "gp.watch.save");
+        assert!(view.get_watch_save_failed() && !view.get_watch_saved());
+        std::fs::remove_file(&dir).unwrap();
+        press(&mut app, "gp.watch.save");
+        press(&mut app, "gp.watch.save");
+        assert!(view.get_watch_saved() && !view.get_watch_save_failed());
+        let saved = files();
+        assert_eq!(saved.len(), 1);
+        let replay = saved[0].data.as_ref().unwrap();
+        assert_eq!(replay.seed, 7);
+        assert!(!game.recorded_inputs().is_empty());
+        assert_eq!(replay.replay_inputs(), game.recorded_inputs());
+        let summary = saito_gp_render::summarize_replay(
+            &cat,
+            replay.decks,
+            replay.seed,
+            replay.stage,
+            replay.pvp,
+            &replay.replay_inputs(),
+        )
+        .unwrap();
+        assert_eq!(summary.stop, game.finished());
+        // Set 2 never finished locally. Set 3 must not offer set 1.
+        assert!(host.start(&cat, &game));
+        until(&mut app, &mut host, &|| !view.get_watch_has_replay());
+        assert!(view.get_watching() && !view.get_watch_saved());
+        play.set_watch_delay(10);
+        play.set_watch_live_state(3);
+        press(&mut app, "gp.watch.leave");
+        assert_eq!(play.get_spectators(), 0);
+        assert_eq!(play.get_watch_delay(), 0);
+        assert_eq!(play.get_watch_live_state(), 0);
+        assert_eq!(view.get_part(), GpPart::Hub);
+        assert!(!view.get_watching() && !view.get_watch_has_replay());
+        ui.hide().unwrap();
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore = "requires display, SAITO_EXEGP_ROM and empty disposable SAITO_DATA"]
+    fn live_control_bindings_in_window() {
+        use crate::input::button_index;
+        use i_slint_backend_winit::winit::{event::{ElementState, MouseButton}, keyboard::KeyCode};
+        use saito_battle::input::keys;
+        use saito_gamepad::Button;
+        use saito_ui::{GpPart, GpView};
+
+        let (ui, mut app) = test_window();
         app.shell.bindings.bind_key(button_index(keys::B), KeyCode::KeyT);
         app.shell.bindings.bind_key(button_index(keys::START), KeyCode::Space);
         app.shell.bindings.bind_key(button_index(keys::R), MouseButton::Right);

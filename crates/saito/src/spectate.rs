@@ -1,6 +1,27 @@
 //! Viewer-side ordering shared by replay-based Play and fixed-width GP/DoJa streams.
 use saito_signaling::spectate::WatcherEvent;
 use std::collections::VecDeque;
+use web_time::{Duration, Instant};
+
+/// PlayView's live indicator. Brief gaps between relay batches are normal.
+pub(crate) fn live_state(
+    reconnecting: bool,
+    catching_up: bool,
+    empty_since: Option<Instant>,
+    now: Instant,
+) -> i32 {
+    if reconnecting {
+        3
+    } else if catching_up {
+        1
+    } else if empty_since
+        .is_some_and(|t| now.saturating_duration_since(t) >= Duration::from_millis(600))
+    {
+        2
+    } else {
+        0
+    }
+}
 
 #[cfg(any(gp_editor, pon))]
 pub(crate) mod fixed;
@@ -103,6 +124,20 @@ impl WatchEvents {
 mod tests {
     use super::*;
     use WatcherEvent::*;
+
+    #[test]
+    fn status_ignores_short_batch_gaps_and_prioritizes_reconnect() {
+        let start = Instant::now();
+        let now = start + Duration::from_millis(600);
+        assert_eq!(
+            live_state(false, false, Some(start), now - Duration::from_millis(1)),
+            0
+        );
+        assert_eq!(live_state(false, false, Some(start), now), 2);
+        assert_eq!(live_state(false, true, None, now), 1);
+        assert_eq!(live_state(true, true, None, now), 3);
+        assert_eq!(live_state(false, false, None, now), 0);
+    }
 
     fn start(id: u32) -> WatcherEvent {
         SetStart {

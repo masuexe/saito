@@ -166,6 +166,21 @@ mod inner {
         phone_hints: bool,
     }
 
+    impl LiveBattle {
+        fn replay(&self) -> crate::gp_replay::GpReplayFile {
+            crate::gp_replay::GpReplayFile::new(
+                crate::gp_replay::now_unix_secs(),
+                self.names.clone(),
+                self.pvp,
+                self.session.seed(),
+                self.stage,
+                self.bg_id,
+                self.decks,
+                self.session.recorded_inputs(),
+            )
+        }
+    }
+
     #[derive(Default)]
     struct UndoStack {
         past: Vec<(Deck, usize)>,
@@ -236,6 +251,10 @@ mod inner {
         room_filter_current: bool,
         watch_return_game: Option<String>,
         watch: Option<Watch>,
+        empty_since: Option<Instant>,
+        // A rematch may arrive on the very next poll. Keep one complete, local
+        // recording for the immediately following match in the same room.
+        last_watched: Option<crate::gp_replay::GpReplayFile>,
     }
 
     impl Gp {
@@ -819,6 +838,7 @@ mod inner {
             view.set_watching(self.watch.is_some());
             if let Some(watch) = &self.watch {
                 view.set_room_code(code_shown(&self.room_code).into());
+                play.set_watch_live_state(crate::spectate::live_state(watch.is_reconnecting(), false, None, Instant::now()));
                 play.set_watch_delay(watch.room.as_ref().map_or(0, |r| r.meta.delay_secs as i32));
                 play.set_spectators(watch.room.as_ref().map_or(0, |r| r.spectators as i32));
                 view.set_net_status(match &watch.room {
@@ -838,22 +858,63 @@ mod inner {
         fn poll_watch(&mut self, shell: &mut Shell, now: Instant) {
             let Some(watch) = &mut self.watch else { return };
             let Some(rt) = shell.gp_runtime_mut() else { return };
+            let previous_set = watch.stream.set;
             match watch.poll(&rt.catalog, now) {
                 Err(why) => self.network_error(shell, why),
                 Ok(Some(setup)) => {
-                    self.begin_battle(shell, setup, 0, true, ["P1".into(), "P2".into()]);
-                    let ui = shell.ui();
-                    ui.global::<GpView>().set_net_status(ui.global::<PlayView>().get_watch_stage_playing());
-                    shell.nav.focus("gp.watch.leave", 0);
+                    self.empty_since = None;
+                    let names = std::array::from_fn(|i| watch.room.as_ref()
+                        .map(|r| &r.meta.names[i]).filter(|name| !name.is_empty()).cloned()
+                        .unwrap_or_else(|| format!("P{}", i + 1)));
+                    // A delayed tail can be cut short or the relay can skip a set.
+                    // Never offer an older recording as the previous match.
+                    if watch.stream.set != previous_set.wrapping_add(1).max(1)
+                        || !self.battle.as_ref().is_some_and(|b| b.result_shown)
+                    {
+                        self.clear_watched(shell);
+                    }
+                    self.begin_battle(shell, setup, 0, true, names);
+                    if self.watch.is_some() {
+                        shell.nav.focus("gp.watch.settings", 0);
+                    }
                 }
                 Ok(None) if self.part == GpPart::Room => self.sync_room(shell),
-                Ok(None) => {
-                    if let Some(r) = &watch.room {
-                        let ui = shell.ui();
-                        let play = ui.global::<PlayView>();
-                        play.set_spectators(r.spectators as i32);
-                        play.set_watch_delay(r.meta.delay_secs as i32);
-                    }
+                Ok(None) => {}
+            }
+            let Some(watch) = &self.watch else { return };
+            if self.part != GpPart::Battle { return; }
+            let ui = shell.ui();
+            let play = ui.global::<PlayView>();
+            if let Some(r) = &watch.room {
+                play.set_spectators(r.spectators as i32);
+                play.set_watch_delay(r.meta.delay_secs as i32);
+            }
+            if watch.stream.frames.is_empty() && !watch.stream.finished {
+                self.empty_since.get_or_insert(now);
+            } else {
+                self.empty_since = None;
+            }
+            play.set_watch_live_state(crate::spectate::live_state(
+                watch.is_reconnecting(), watch.stream.catching_up(), self.empty_since, now,
+            ));
+        }
+
+        fn save_watched(&mut self, shell: &mut Shell) {
+            let Some(replay) = &self.last_watched else { return };
+            let ui = shell.ui();
+            let view = ui.global::<GpView>();
+            if view.get_watch_saved() { return; }
+            match crate::gp_replay::save_replay(replay) {
+                Ok(_) => {
+                    view.set_watch_save_failed(false);
+                    view.set_watch_saved(true);
+                    shell.nav.focus("gp.watch.settings", 0);
+                    shell.sound.play(Cue::Pick);
+                }
+                Err(why) => {
+                    crate::errors::log("saving watched GP replay", &why);
+                    view.set_watch_save_failed(true);
+                    shell.sound.play(Cue::Refused);
                 }
             }
         }
@@ -936,8 +997,10 @@ mod inner {
 
         fn begin_battle(&mut self, shell: &mut Shell, setup: Setup, stage: u8, pvp: bool, names: [String; 2]) {
             let Setup { decks, seed } = setup;
-            let lang = GpRuntime::render_lang(shell.i18n.code);
-            let bg_id = self.bg_id;
+            // Keep spectator display choices for this room only, including rematches.
+            let (lang, bg_id) = self.battle.as_ref().filter(|_| self.watch.is_some())
+                .map(|b| (b.lang, b.bg_id))
+                .unwrap_or_else(|| (GpRuntime::render_lang(shell.i18n.code), self.bg_id));
             let audio_levels = shell.sound.battle_levels();
             let Some(rt) = shell.gp_runtime_mut() else { return };
             let Ok(mut session) = GpSession::new(
@@ -1014,8 +1077,29 @@ mod inner {
             self.sync_battle_ui(shell);
         }
 
+        fn clear_watched(&mut self, shell: &Shell) {
+            self.last_watched = None;
+            let ui = shell.ui();
+            let view = ui.global::<GpView>();
+            view.set_watch_has_replay(false);
+            view.set_watch_saved(false);
+            view.set_watch_save_failed(false);
+            view.set_watch_finished(false);
+        }
+
         fn disconnect(&mut self, shell: &mut Shell) {
-            if self.watch.take().is_some() { shell.set_spectating(false); }
+            let ui = shell.ui();
+            let play = ui.global::<PlayView>();
+            if self.watch.is_some() || self.room.is_some() {
+                play.set_spectators(0);
+            }
+            if self.watch.take().is_some() {
+                self.empty_since = None;
+                self.clear_watched(shell);
+                play.set_watch_delay(0);
+                play.set_watch_live_state(0);
+                shell.set_spectating(false);
+            }
             self.room = None;
             shell.stay_awake = false;
         }
@@ -1067,6 +1151,7 @@ mod inner {
             view.set_route_open(b.session.route_open());
             view.set_battle_menu(b.menu);
             view.set_result_shown(b.result_shown && self.watch.is_none());
+            view.set_watch_finished(b.result_shown && self.watch.is_some());
             view.set_online(self.room.is_some() || self.watch.is_some());
             if !view.get_online() {
                 view.set_net_status(Default::default());
@@ -1407,8 +1492,12 @@ mod inner {
 
         fn activate(&mut self, shell: &mut Shell, id: &str, index: i32) {
             if self.watch.is_some() {
-                if id == "gp.watch.leave" { self.back(shell); }
-                return;
+                match id {
+                    "gp.watch.leave" => { self.back(shell); return; }
+                    "gp.watch.save" => { self.save_watched(shell); return; }
+                    "gp.watch.settings" | "gp.menu.resume" => {}
+                    _ => return,
+                }
             }
             if self.directory.is_open() {
                 match id {
@@ -1772,13 +1861,13 @@ mod inner {
                 "gp.act.rotate" => {
                     shell.toggle_battle_orientation();
                 }
-                "gp.act.menu" => {
+                "gp.act.menu" | "gp.watch.settings" => {
                     let open = if let Some(b) = &mut self.battle {
-                        if b.result_shown {
+                        if b.result_shown && self.watch.is_none() {
                             return;
                         }
                         b.menu = !b.menu;
-                        if self.room.is_none() {
+                        if self.room.is_none() && self.watch.is_none() {
                             b.last = Some(Instant::now());
                         }
                         b.menu
@@ -1795,7 +1884,7 @@ mod inner {
                 "gp.menu.resume" => {
                     if let Some(b) = &mut self.battle {
                         b.menu = false;
-                        if self.room.is_none() {
+                        if self.room.is_none() && self.watch.is_none() {
                             b.last = Some(Instant::now());
                         }
                     }
@@ -1831,6 +1920,10 @@ mod inner {
         }
 
         fn step(&mut self, shell: &mut Shell, id: &str, _index: i32, by: i32) {
+            if self.watch.is_some() && !(matches!(id, "gp.menu.lang" | "gp.menu.bg")
+                && self.battle.as_ref().is_some_and(|b| b.menu)) {
+                return;
+            }
             match id {
                 "gp.setup.opp" => {
                     let n = self.total_opponents().max(1) as i32;
@@ -1886,7 +1979,7 @@ mod inner {
                 "gp.menu.bg" => {
                     if let Some(b) = &mut self.battle {
                         b.bg_id = (i32::from(b.bg_id) + by).rem_euclid(57) as u8;
-                        self.bg_id = b.bg_id;
+                        if self.watch.is_none() { self.bg_id = b.bg_id; }
                         b.session.set_bg_id(b.bg_id);
                         b.surface.stale = true;
                     }
@@ -2124,6 +2217,10 @@ mod inner {
         }
 
         fn back(&mut self, shell: &mut Shell) -> bool {
+            if self.watch.is_some() && self.battle.as_ref().is_some_and(|b| b.menu) {
+                self.activate(shell, "gp.menu.resume", 0);
+                return true;
+            }
             if self.directory.is_open() || self.watch.is_some() {
                 self.leave_battle(shell, GpPart::Hub);
                 shell.nav.focus("gp.hub.join", 0);
@@ -2328,21 +2425,21 @@ mod inner {
                     if self.watch.is_some() && b.session.outro_done() && !b.result_shown {
                         b.result_shown = true;
                         newly_finished = b.session.finished();
+                        if newly_finished.is_some() {
+                            self.last_watched = Some(b.replay());
+                            let ui = shell.ui();
+                            let view = ui.global::<GpView>();
+                            view.set_watch_finished(true);
+                            view.set_watch_has_replay(true);
+                            view.set_watch_save_failed(false);
+                            view.set_watch_saved(false);
+                        }
                     }
                     if self.watch.is_none() && self.room.as_ref().is_none_or(Room::done)
                         && let Some(stop) = b.session.finished() {
                         if !b.replay_saved {
                             b.replay_saved = true;
-                            let replay = crate::gp_replay::GpReplayFile::new(
-                                crate::gp_replay::now_unix_secs(),
-                                b.names.clone(),
-                                b.pvp,
-                                b.session.seed(),
-                                b.stage,
-                                b.bg_id,
-                                b.decks,
-                                b.session.recorded_inputs(),
-                            );
+                            let replay = b.replay();
                             if let Err(why) = crate::gp_replay::save_replay(&replay) {
                                 crate::errors::log("saving GP replay", &why);
                             }

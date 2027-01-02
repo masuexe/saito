@@ -54,6 +54,11 @@ export global GpView {
     in property <GpPart> part;
     in property <bool> online;
     in property <bool> watching;
+    in property <bool> watch-finished;
+    out property <bool> watch-show-result: watch-finished && PlayView.watch-live-state != 3;
+    in property <bool> watch-saved;
+    in property <bool> watch-save-failed;
+    in property <bool> watch-has-replay;
     in property <string> room-code;
     in property <string> net-status;
 
@@ -640,6 +645,64 @@ component GpAction inherits Button {
     tight: Theme.handheld;
 }
 
+component GpWatchBar inherits Rectangle {
+    background: Theme.panel;
+    property <bool> stack: self.width < 660px;
+    property <bool> saving-last: GpView.watch-has-replay && !GpView.watch-finished;
+    property <bool> show-save: GpView.watch-has-replay && (!self.saving-last || !GpView.watch-saved);
+    property <length> inset: root.stack ? 6px : 12px;
+    property <length> row-space: self.width - 2 * self.inset - (self.show-save ? 12px : 6px);
+    property <length> action-width: self.row-space * (self.show-save ? 0.29 : 0.5);
+    Rectangle {
+        x: root.inset; y: 0;
+        width: (root.stack ? root.width : actions.x) - 2 * root.inset;
+        height: root.stack ? 34px : root.height;
+        state := Mono {
+            x: 0;
+            width: min(parent.width, self.preferred-width);
+            height: parent.height;
+            text: GpView.watch-show-result ? GpView.net-status : PlayView.watch-live-label;
+            color: GpView.watch-show-result ? Theme.cursor : PlayView.watch-live-color;
+        }
+        Note {
+            x: min(parent.width, state.preferred-width + 12px);
+            width: parent.width - self.x;
+            height: parent.height;
+            text: GpView.room-code + "  ·  " + @tr("{} watching", PlayView.spectators)
+                + (PlayView.watch-delay > 0 && (GpView.watch-finished || PlayView.watch-live-state != 0) ? "  ·  " + @tr("Delay: {}s", PlayView.watch-delay) : "");
+            vertical-alignment: center; horizontal-alignment: right; overflow: elide;
+        }
+    }
+    actions := HorizontalLayout {
+        x: parent.width - self.width - root.inset;
+        y: parent.height - self.height - 6px;
+        width: root.stack ? root.width - 2 * root.inset : self.preferred-width;
+        height: root.stack ? 38px : 34px;
+        spacing: 6px;
+        if root.show-save: Button {
+            nav: "gp.watch.save";
+            width: root.stack ? root.row-space - 2 * root.action-width : self.natural-width;
+            kind: GpView.watch-saved ? ButtonKind.ghost : ButtonKind.main;
+            compact: true; tight: root.stack;
+            enabled: !GpView.watch-saved;
+            text: GpView.watch-save-failed ? @tr("Retry save") : GpView.watch-saved ? @tr("Saved")
+                : root.saving-last ? @tr("Save last match") : @tr("Save replay");
+        }
+        Button {
+            nav: "gp.watch.settings";
+            width: root.stack ? root.action-width : self.natural-width;
+            compact: true; tight: root.stack;
+            text: @tr("Settings");
+        }
+        Button {
+            nav: "gp.watch.leave";
+            width: root.stack ? root.action-width : self.natural-width;
+            kind: ButtonKind.ghost; compact: true; tight: root.stack;
+            text: @tr("Leave");
+        }
+    }
+}
+
 export component GpScreen inherits Rectangle {
     width: 100%;
     height: 100%;
@@ -891,7 +954,8 @@ export component GpScreen inherits Rectangle {
                 padding: 16px; spacing: 8px;
                 alignment: center;
                 Heading { text: "EXEGP  ·  " + GpView.room-code; horizontal-alignment: center; }
-                Note { text: GpView.net-status; horizontal-alignment: center; }
+                Note { text: PlayView.watch-live-state == 3 ? PlayView.watch-live-label : GpView.net-status; horizontal-alignment: center; }
+                if PlayView.watch-delay > 0: Note { text: @tr("Delay: {}s", PlayView.watch-delay); horizontal-alignment: center; }
                 HorizontalLayout {
                     alignment: center;
                     Button { nav: "gp.watch.leave"; text: I18n.upper(@tr("Leave")); }
@@ -1276,7 +1340,7 @@ export component GpScreen inherits Rectangle {
         property <bool> rails: !Theme.handheld && !GpView.watching && !GpView.touch-pad
             && self.width >= self.height * 1.5 + 300px;
         property <length> bar-h: GpView.touch-pad ? (Theme.phone ? max(0px, self.height - self.width * 2 / 3) : 0px)
-            : GpView.watching ? 46px : Theme.phone ? 158px : rails ? 0px : 46px;
+            : GpView.watching ? (self.width < 660px ? 78px : 46px) : Theme.phone ? 158px : rails ? 0px : 46px;
         BattlePicture {
             width: parent.width;
             height: max(160px, parent.height - bar-h);
@@ -1305,25 +1369,9 @@ export component GpScreen inherits Rectangle {
             }
         }
 
-        if GpView.watching: Rectangle {
+        if GpView.watching: GpWatchBar {
             y: parent.height - bar-h;
             height: bar-h;
-            background: Theme.panel;
-            Note {
-                x: 12px; width: leave.x - 20px; height: parent.height;
-                text: @tr("Spectate") + "  ·  " + GpView.net-status
-                    + (Theme.phone ? "" : "  ·  " + GpView.room-code + "  ·  " + @tr("{} watching", PlayView.spectators))
-                    + (PlayView.watch-delay > 0 ? "  ·  " + @tr("Delay: {}s", PlayView.watch-delay) : "");
-                vertical-alignment: center;
-                overflow: elide;
-            }
-            leave := Button {
-                x: parent.width - self.width - 10px;
-                y: 6px; height: 34px;
-                compact: true;
-                nav: "gp.watch.leave";
-                text: I18n.upper(@tr("Leave"));
-            }
         }
         if GpView.touch-pad && Theme.phone: TouchPad {
             x: Theme.margin;
@@ -1400,14 +1448,15 @@ export component GpScreen inherits Rectangle {
             }
         }
 
-        // In-Battle Pause Overlay (Esc / Start) — scrollable so all items remain reachable in mobile landscape
+        // Only local play pauses. Keep controls reachable in mobile landscape.
         if GpView.battle-menu && !GpView.result-shown: pause-overlay := LiveBattleMenu {
-            live: GpView.online;
-            summary: GpView.battle-bg-label;
+            live: GpView.online && !GpView.watching;
+            title: GpView.watching ? @tr("Settings") : I18n.upper(@tr("Battle Menu"));
+            summary: GpView.watching ? (GpView.watch-show-result ? GpView.net-status : PlayView.watch-live-label) : GpView.battle-bg-label;
             hints: [
                 { key: "↑↓", pad: PadButton.move, text: @tr("Select") },
                 { key: Shell.key-a, pad: Shell.pad-a, text: @tr("Open") },
-                { key: Shell.key-b, pad: Shell.pad-b, text: @tr("Resume") },
+                { key: Shell.key-b, pad: Shell.pad-b, text: GpView.watching ? @tr("Close") : @tr("Resume") },
             ];
 
             menu-scroll := ScrollPage {
@@ -1421,7 +1470,7 @@ export component GpScreen inherits Rectangle {
                     spacing: Theme.sideways ? 6px : 8px;
 
                     MenuItem {
-                        text: I18n.upper(@tr("Resume"));
+                        text: I18n.upper(GpView.watching ? @tr("Close") : @tr("Resume"));
                         nav: "gp.menu.resume";
                     }
 
@@ -1437,7 +1486,7 @@ export component GpScreen inherits Rectangle {
                         value-width: Theme.phone ? 104px : 170px;
                     }
 
-                    if !GpView.online || !GpView.route-open: OptionRow {
+                    if !GpView.watching && (!GpView.online || !GpView.route-open): OptionRow {
                         nav: "gp.menu.auto";
                         label: I18n.upper(@tr("Auto-confirm"));
                         value: GpView.auto-confirm ? @tr("On") : @tr("Off");
@@ -1463,7 +1512,7 @@ export component GpScreen inherits Rectangle {
                         nav: "gp.menu.edit";
                     }
 
-                    MenuItem {
+                    if !GpView.watching: MenuItem {
                         text: I18n.upper(@tr("Back to Decks"));
                         nav: "gp.menu.hub";
                     }

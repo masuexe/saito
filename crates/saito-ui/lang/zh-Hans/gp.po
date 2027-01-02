@@ -77,3 +77,9 @@ msgstr "芯片库"
 
 msgid "Operator"
 msgstr "操作者"
+
+msgid "Save last match"
+msgstr "保存上局"
+
+msgid "Retry save"
+msgstr "重试保存"
