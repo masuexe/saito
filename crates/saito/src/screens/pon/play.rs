@@ -1550,6 +1550,12 @@ fn pon_window_workflow() {
     press(&mut app, "lib.merge-codes", 0);
     assert_eq!(folder.get_rows().row_count(), resources.catalog.len());
     assert!(folder.get_rows().row_count() > merged);
+    assert!(
+        folder
+            .get_rows()
+            .iter()
+            .all(|row| row.codes.row_count() == 0)
+    );
     press(&mut app, "lib.merge-codes", 0);
     assert_eq!(folder.get_rows().row_count(), merged);
     assert_eq!(folder.get_detail().art.size().width, 16);
@@ -1571,6 +1577,10 @@ fn pon_window_workflow() {
     });
     press(&mut app, "lib.rows", i as i32);
     assert_eq!(folder.get_slots().row_data(0).unwrap().code, selected);
+    app.with_screen(ScreenId::Pon, |p, s| p.choose(s, "remove", 1, 0));
+    assert_eq!(folder.get_counts().chips, 29);
+    press(&mut app, "pon.undo-edit", 0);
+    assert_eq!(folder.get_counts().chips, 30);
     press(&mut app, "lib.remove", 0);
     assert_eq!(folder.get_counts().chips, 29);
     press(&mut app, "pon.tab", 0);

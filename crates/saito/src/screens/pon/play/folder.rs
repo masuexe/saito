@@ -289,15 +289,19 @@ impl Pon {
                     attack: info.power.to_string().into(),
                     megabytes: format!("{} MB", info.memory).into(),
                     code: code(c),
-                    codes: model(
-                        row.iter()
-                            .map(|&chip| CodePill {
-                                text: code(chip),
-                                star: chip.code == 100,
-                                subordinate: false,
-                            })
-                            .collect(),
-                    ),
+                    codes: if !shell.settings.folder_merge_codes {
+                        Default::default()
+                    } else {
+                        model(
+                            row.iter()
+                                .map(|&chip| CodePill {
+                                    text: code(chip),
+                                    star: chip.code == 100,
+                                    subordinate: false,
+                                })
+                                .collect(),
+                        )
+                    },
                     active_code: active as i32,
                     ..Default::default()
                 }
@@ -654,6 +658,7 @@ impl Pon {
                 self.library.controls.sort = n;
                 self.refresh_catalog(shell);
             }
+            "remove" if self.editor.tab == 1 && i < SLOTS => self.remove_chip(shell, i),
             "folder.sort" => self.sort_slots(shell, n),
             "code-select" => {
                 if let Some(&chip) = self.library.rows.get(i).and_then(|row| row.get(n)) {

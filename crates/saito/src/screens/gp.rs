@@ -698,7 +698,9 @@ mod inner {
             self.catalog_ids = ids;
             view.set_catalog(ModelRc::new(VecModel::from(rows)));
 
-            let inspect = if cur_id != 0 && self.catalog_ids.contains(&cur_id) {
+            let inspect = if (shell.scale.phone && self.editor_tab == 0)
+                || (cur_id != 0 && self.catalog_ids.contains(&cur_id))
+            {
                 cur_id
             } else {
                 self.catalog_ids.first().copied().unwrap_or(0)
