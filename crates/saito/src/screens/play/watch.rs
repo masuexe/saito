@@ -15,7 +15,7 @@ use crate::screens::ScreenId;
 use crate::games::EXEGP;
 use crate::shell::Shell;
 use crate::sound::Cue;
-use saito_signaling::spectate::{RoomMeta, RoomStage, RoomSummary, Visibility};
+use saito_signaling::spectate::{RoomCard, RoomMeta, RoomStage, RoomSummary, Visibility};
 use saito_ui::{PlayView, RoomEntry};
 use slint::{ComponentHandle, ModelRc, VecModel};
 use web_time::Instant;
@@ -128,14 +128,16 @@ impl Play {
             Stage::Loading { .. } => RoomStage::Loading,
             _ => RoomStage::Lobby,
         };
-        let score = if matches!(self.stage, Stage::Match { .. })
-            && let Some(b) = shell.battle.as_ref()
+        let mut score = [0, 0];
+        if stage == RoomStage::Playing
+            && let Some(b) = shell.battle.as_ref().and_then(|b| b.stage.player.settled_battle())
         {
-            let r = &b.stage.player.battle().round;
-            [r.wins, r.losses]
-        } else {
-            [0, 0]
-        };
+            host.update_card(b);
+            // Old relays publish metadata immediately, even in delayed rooms.
+            if host.delay_secs() == 0 {
+                score = [b.round.wins, b.round.losses];
+            }
+        }
         let p1 = shell.settings.name.clone();
         let p2 = if self.live.their_present { self.live.their_name.clone() } else { String::new() };
         let ui = shell.ui();
@@ -312,7 +314,7 @@ impl Play {
         self.show(shell);
     }
 
-    pub(super) fn show_room_browser(&self, shell: &Shell) {
+    pub(super) fn show_room_browser(&self, shell: &mut Shell) {
         let ui = shell.ui();
         let view = ui.global::<PlayView>();
         let open = self.spectate_dir.is_open();
@@ -337,8 +339,8 @@ impl Play {
             Default::default()
         });
         view.set_room_quiet(self.room_error.is_empty() && meeting);
-        let current = shell.game();
-        view.set_room_entries(room_entries(self.spectate_dir.rooms(), current, self.room_filter_current));
+        let current = shell.game().map(str::to_owned);
+        view.set_room_entries(room_entries(shell, &self.spectate_dir, current.as_deref(), self.room_filter_current));
     }
 
     pub(super) fn start_watching(&mut self, shell: &mut Shell, raw_code: &str, known_game: Option<&str>) {
@@ -566,12 +568,113 @@ impl Play {
     }
 }
 
-pub(crate) fn room_entries(rooms: &[RoomSummary], current: Option<&str>, only_current: bool) -> ModelRc<RoomEntry> {
-    let entries: Vec<RoomEntry> = visible_rooms(rooms, current, only_current)
+fn room_faces(shell: &mut Shell, _dir: &super::spectate::DirectoryClient, room: &RoomSummary, card: RoomCard) -> Option<[slint::Image; 2]> {
+    #[cfg(any(pon, gp_editor))]
+    let game = room.meta.game.as_str();
+    #[cfg(pon)]
+    if matches!(game, "exepon" | "exelon") {
+        let bytes = shell.games.doja.get(game)?;
+        let poses = _dir.poses[usize::from(game == "exelon")].get_or_init(|| crate::screens::pon::room_portraits(bytes).unwrap_or_default());
+        return Some(poses.clone());
+    }
+    let keys = card.faces?;
+    #[cfg(gp_editor)]
+    if game == EXEGP.game {
+        let hd = shell.settings.hd_chip_art;
+        let rt = shell.gp_runtime_mut()?;
+        return Some(keys.map(|key| {
+            u8::try_from(key.navi).ok().filter(|id| exegp_compat::NAVIS.contains(id))
+                .map(|id| rt.card_image(id, hd).0).unwrap_or_default()
+        }));
+    }
+    exe_faces(&shell.games, room, keys)
+}
+
+pub(super) fn exe_faces(games: &crate::games::Games, room: &RoomSummary, keys: [saito_signaling::spectate::RoomFace; 2]) -> Option<[slint::Image; 2]> {
+    use saito_content_api::{FormHandle, NaviHandle};
+    use saito_match::build::Face;
+    let game = room.meta.game.as_str();
+    let ready = games.read(game)?;
+    let content = ready.content();
+    if room.meta.content_hash != format!("{:016x}", content.hash().0) {
+        return None;
+    }
+    let kit = crate::builds::kit_of(game, &ready)?;
+    let mut faces = keys.map(|key| {
+        // Never pass unchecked peer indices to Content's trusted handle lookups.
+        if key.navi as usize >= content.defs.navis.len() {
+            return Default::default();
+        }
+        let navi = NaviHandle(key.navi);
+        let face = if game == "exe45" || !content.navi(navi).changes_form() || key.form as usize >= content.defs.forms.len() {
+            Face::Navi(navi)
+        } else {
+            let id = FormHandle(key.form);
+            let form = content.form(id);
+            if form.mugshot.is_none() {
+                Face::Sprite(form.sprite, form.idle_anim, key.palette)
+            } else {
+                let emotion = content.rules().emotion.name(saito_battle::content::Emotion(key.emotion));
+                Face::Form(id, emotion.into(), key.variant)
+            }
+        };
+        kit.pictures.shown(&face)
+    });
+    // Mirror the right-hand copy after ordering. The build overview shares the original image.
+    if matches!(game, "exe1" | "exe2" | "exe3" | "exe4" | "exe5" | "exe6" | "oss")
+        && let Some(mut pixels) = faces[1].to_rgba8()
+        && pixels.width() > 0
+    {
+        let width = pixels.width() as usize;
+        for row in pixels.make_mut_slice().chunks_exact_mut(width) {
+            row.reverse();
+        }
+        faces[1] = slint::Image::from_rgba8(pixels);
+    }
+    Some(faces)
+}
+
+// All browsers in this app session agree on the same local ordering for a room.
+fn swap_for_display(code: &str) -> bool {
+    use std::{hash::{BuildHasher, RandomState}, sync::LazyLock};
+    static ORDER: LazyLock<RandomState> = LazyLock::new(RandomState::new);
+    ORDER.hash_one(code) & 1 != 0
+}
+
+// Keep wire order intact for joining, playback and recordings. GP and DoJa
+// send a synthetic "P2" when the guest's name is unavailable.
+fn display_pair(room: &RoomSummary, swap: bool) -> ([&str; 2], Option<RoomCard>) {
+    let mut names = room.meta.names.each_ref().map(|name| match name.trim() {
+        "" | "P1" | "P2" => "—",
+        name => name,
+    });
+    let mut card = room.card.filter(|_| room.meta.stage == RoomStage::Playing);
+    if swap && !room_is_joinable(room) {
+        names.reverse();
+        if let Some(c) = &mut card {
+            c.hp.reverse();
+            if let Some(score) = &mut c.score {
+                score.reverse();
+            }
+            if let Some(faces) = &mut c.faces {
+                faces.reverse();
+            }
+        }
+    }
+    (names, card)
+}
+
+pub(crate) fn room_entries(shell: &mut Shell, dir: &super::spectate::DirectoryClient, current: Option<&str>, only_current: bool) -> ModelRc<RoomEntry> {
+    let mut live_count = 0;
+    let entries: Vec<RoomEntry> = visible_rooms(dir.rooms(), current, only_current)
         .into_iter()
         .map(|r| {
-            let p1 = if r.meta.names[0].is_empty() { "P1" } else { r.meta.names[0].as_str() };
-            let p2 = if r.meta.names[1].is_empty() { "?" } else { r.meta.names[1].as_str() };
+            let ([left, right], card) = if crate::canary::IS_CANARY {
+                display_pair(r, swap_for_display(&r.code))
+            } else {
+                let [a, b] = r.meta.names.each_ref().map(String::as_str);
+                ([if a.is_empty() { "P1" } else { a }, if b.is_empty() { "?" } else { b }], None)
+            };
             let joinable = room_is_joinable(r);
             let stage = match r.meta.stage {
                 RoomStage::Lobby if joinable => 0,
@@ -579,12 +682,24 @@ pub(crate) fn room_entries(rooms: &[RoomSummary], current: Option<&str>, only_cu
                 RoomStage::Loading => 2,
                 RoomStage::Playing => 3,
             };
+            let [left_face, right_face] = card.and_then(|c| room_faces(shell, dir, r, c)).unwrap_or_default();
+            let live_before = live_count;
+            live_count += i32::from(card.is_some());
             RoomEntry {
+                live: card.is_some(),
+                live_before,
+                opponent: right.into(),
+                left_face,
+                right_face,
+                left_hp: card.map_or(0, |c| c.hp[0].into()),
+                right_hp: card.map_or(0, |c| c.hp[1].into()),
+                round: card.and_then(|c| c.round).and_then(|n| n.try_into().ok()).unwrap_or(0),
+                score: card.and_then(|c| c.score).map(|[a, b]| format!("{a} – {b}").into()).unwrap_or_default(),
                 code: code_shown(&r.code).into(),
                 game: Shell::game_name(&r.meta.game).into(),
                 same_game: current.is_some_and(|g| g == r.meta.game),
-                host: p1.into(),
-                players: format!("{p1} vs {p2}").into(),
+                host: left.into(),
+                players: format!("{left} vs {right}").into(),
                 rules: r.meta.rules.as_str().into(),
                 stage,
                 joinable,
@@ -648,4 +763,46 @@ fn should_return_from_watch(shell: &mut Shell, prev: &str) -> bool {
         return true;
     }
     matches!(prev, "exepon" | "exelon") && shell.pon_available(prev)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use saito_signaling::spectate::RoomFace;
+
+    #[test]
+    fn spectate_directory_keeps_each_players_details_together() {
+        let mut room = RoomSummary::default();
+        room.meta.stage = RoomStage::Playing;
+        room.meta.names = ["Alpha".into(), "Beta".into()];
+        let card = RoomCard {
+            hp: [900, 420],
+            round: Some(3),
+            score: Some([1, 0]),
+            faces: Some([2, 7].map(|navi| RoomFace { navi, ..Default::default() })),
+        };
+        room.card = Some(card);
+
+        let (names, shown) = display_pair(&room, true);
+        let shown = shown.unwrap();
+        assert_eq!(names, ["Beta", "Alpha"]);
+        assert_eq!(shown.hp, [420, 900]);
+        assert_eq!(shown.score, Some([0, 1]));
+        assert_eq!(shown.faces.unwrap().map(|face| face.navi), [7, 2]);
+        assert_eq!(shown.round, Some(3));
+        assert_eq!(display_pair(&room, false), (["Alpha", "Beta"], Some(card)));
+    }
+
+    #[test]
+    fn spectate_directory_hides_seat_labels_and_keeps_the_waiting_host_visible() {
+        let mut room = RoomSummary::default();
+        room.meta.stage = RoomStage::Lobby;
+        room.meta.names[0] = "Alpha".into();
+        assert_eq!(display_pair(&room, true), (["Alpha", "—"], None));
+        room.meta.stage = RoomStage::Playing;
+        room.meta.names[1] = "P2".into();
+        assert_eq!(display_pair(&room, true), (["—", "Alpha"], None));
+        room.meta.names[0] = " P1 ".into();
+        assert_eq!(display_pair(&room, false), (["—", "—"], None));
+    }
 }

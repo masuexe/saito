@@ -307,6 +307,126 @@ mod tests {
         (ui, app)
     }
 
+    #[cfg(all(target_os = "linux", pon))]
+    #[test]
+    #[ignore = "requires display, GP and DoJa assets, and empty disposable SAITO_DATA"]
+    fn room_cards_in_window() {
+        use crate::nav::{Key, Rect, Registry};
+        use saito_signaling::spectate::{RoomCard, RoomFace, RoomMeta, RoomStage, SpectateHost, Visibility};
+        use slint::Model;
+        use web_time::{Duration, Instant};
+
+        assert!(std::env::var_os("SAITO_SIGNAL").is_none());
+        let (ui, mut app) = test_window();
+        let server = saito_signaling::testing::Server::start();
+        let url = server.url();
+        app.shell.settings.signaling_server = url.clone();
+        let nav = ui.global::<saito_ui::Nav>();
+        let registry = app.shell.nav.registry();
+        nav.on_register(move |id, index, kind| Registry::register(&registry, &id, index, kind));
+        let registry = app.shell.nav.registry();
+        nav.on_place(move |id, index, x, y, w, h, enabled| {
+            registry.borrow_mut().place(&id, index, Rect { x, y, w, h }, enabled);
+        });
+        app.go_now(ScreenId::Gp);
+        ui.global::<saito_ui::Shell>().set_loading(false);
+        ui.window().set_size(slint::LogicalSize::new(1120., 720.));
+        ui.show().unwrap();
+        let mut time = Instant::now() + Duration::from_secs(1);
+        app.frame(time);
+        app.with_screen(ScreenId::Gp, |s, shell| s.activate(shell, "gp.hub.join", 0));
+        let view = ui.global::<saito_ui::PlayView>();
+        assert!(view.get_room_browser());
+        let mut hosts = Vec::new();
+        for (code, game) in [("ABC234", "exegp"), ("BCD234", "exe6"), ("CDE234", "exelon"), ("DEF234", "exepon")] {
+            let mut host = SpectateHost::connect(&url, code, "host");
+            host.update_meta(RoomMeta {
+                visibility: Visibility::Public,
+                game: game.into(),
+                engine: saito_frontend::replay::ENGINE.into(),
+                stage: RoomStage::Playing,
+                rules: "Standard".into(),
+                delay_secs: u16::from(game == "exe6"),
+                names: if game == "exe6" { ["LongPlayerName01".into(), "LongPlayerName02".into()] } else { ["MegaMan".into(), "ProtoMan".into()] },
+                ..Default::default()
+            });
+            host.start_set(1, b"header");
+            let mut card = RoomCard { hp: [1000, 375], ..Default::default() };
+            if game == "exegp" {
+                card.round = Some(12);
+                card.faces = Some([200, 201].map(|navi| RoomFace { navi, ..Default::default() }));
+            } else if game == "exe6" {
+                card.score = Some([1, 0]);
+                card.round = Some(2);
+            }
+            host.send_ticks_with_card(1, 0, 1, &[0], Some(card));
+            hosts.push(host);
+        }
+        let deadline = Instant::now() + Duration::from_secs(8);
+        loop {
+            let now = Instant::now();
+            assert!(now < deadline);
+            for host in &mut hosts {
+                host.poll(now);
+            }
+            time += Duration::from_millis(16);
+            app.frame(time);
+            let entries = view.get_room_entries();
+            if entries.row_count() == 4 && entries.iter().all(|r| r.live) {
+                for (i, r) in entries.iter().enumerate() {
+                    let (first, second) = if i == 1 { ("LongPlayerName01", "LongPlayerName02") } else { ("MegaMan", "ProtoMan") };
+                    let swapped = r.host == second;
+                    assert_eq!((r.host.as_str(), r.opponent.as_str()), if swapped { (second, first) } else { (first, second) });
+                    assert_eq!((r.left_hp, r.right_hp), if swapped { (375, 1000) } else { (1000, 375) });
+                    if i == 1 {
+                        assert_eq!(r.score, if swapped { "0 – 1" } else { "1 – 0" });
+                    }
+                    assert_eq!(r.live_before, i as i32);
+                    if i == 0 {
+                        let home = ui.global::<saito_ui::GpView>().get_deck_navi_art();
+                        let mega = if swapped { &r.right_face } else { &r.left_face };
+                        assert_eq!(mega.to_rgba8().unwrap().as_bytes(), home.to_rgba8().unwrap().as_bytes());
+                    }
+                    assert_eq!(r.left_face.size().width > 0, i != 1);
+                    assert_eq!(r.right_face.size().width > 0, i != 1);
+                    if i == 2 || i == 3 {
+                        // LoN and PoN stand facing each other, as in battle.
+                        let left = r.left_face.to_rgba8().unwrap();
+                        let right = r.right_face.to_rgba8().unwrap();
+                        assert_ne!(left.as_bytes(), right.as_bytes());
+                        for (a, b) in left.as_slice().chunks_exact(80).zip(right.as_slice().chunks_exact(80)) {
+                            assert!(a.iter().eq(b.iter().rev()));
+                        }
+                    }
+                }
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        for (w, h) in [(1120., 720.), (390., 844.)] {
+            ui.window().set_size(slint::LogicalSize::new(w, h));
+            for ms in [50, 50, 320] {
+                slint::Timer::single_shot(Duration::from_millis(ms), || slint::quit_event_loop().unwrap());
+                slint::run_event_loop_until_quit().unwrap();
+                app.resized();
+                time += Duration::from_millis(50);
+                app.frame(time);
+            }
+            let registry = app.shell.nav.registry();
+            let rect = |i| registry.borrow().rect(&Key::new("rooms.list.watch", i)).unwrap();
+            assert!(rect(0).x > 0. && rect(0).right() < w && rect(0).w > 60.);
+            assert!(rect(0).y + rect(0).h < rect(1).y);
+            assert!(!view.get_room_entries().row_data(0).unwrap().joinable);
+        }
+        let left = view.get_room_entries().row_data(0).unwrap().host;
+        app.with_screen(ScreenId::Gp, |s, shell| s.activate(shell, "rooms.refresh", 0));
+        assert_eq!(view.get_room_entries().row_data(0).unwrap().host, left);
+        app.with_screen(ScreenId::Gp, |s, shell| s.activate(shell, "rooms.filter", 0));
+        assert_eq!(view.get_room_entries().row_count(), 1);
+        assert_eq!(view.get_room_entries().row_data(0).unwrap().host, left);
+        ui.hide().unwrap();
+    }
+
     #[cfg(target_os = "linux")]
     #[test]
     #[ignore = "requires display, SAITO_EXEGP_ROM and empty disposable SAITO_DATA"]

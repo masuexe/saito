@@ -1,4 +1,47 @@
+interface RoomFace {
+	navi: number;
+	form: number;
+	emotion: number;
+	variant: number;
+	palette: number;
+}
+
+export interface RoomCard {
+	hp: [number, number];
+	round?: number;
+	score?: [number, number];
+	faces?: [RoomFace, RoomFace];
+}
+
+function uint(value: unknown, max: number): value is number {
+	return typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= max;
+}
+
+function face(raw: unknown): RoomFace | undefined {
+	if (!raw || typeof raw !== "object") return;
+	const { navi, form, emotion, variant, palette } = raw as Record<string, unknown>;
+	if (uint(navi, 65535) && uint(form, 65535) && uint(emotion, 255) && uint(variant, 255) && uint(palette, 255)) {
+		return { navi, form, emotion, variant, palette };
+	}
+}
+
+// Rebuild the bounded wire shape. Bad optional data must never drop gameplay inputs.
+function sanitizeCard(raw: unknown): RoomCard | undefined {
+	if (!raw || typeof raw !== "object") return;
+	const { hp, score, round, faces } = raw as Record<string, unknown>;
+	if (!Array.isArray(hp) || hp.length !== 2 || !hp.every(n => uint(n, 65535))) return;
+	const card: RoomCard = { hp: [hp[0], hp[1]] };
+	if (uint(round, 0xffffffff) && round > 0) card.round = round;
+	if (Array.isArray(score) && score.length === 2 && score.every(n => uint(n, 255))) card.score = [score[0], score[1]];
+	if (Array.isArray(faces) && faces.length === 2) {
+		const a = face(faces[0]), b = face(faces[1]);
+		if (a && b) card.faces = [a, b];
+	}
+	return card;
+}
+
 interface SpectateChunk {
+	card?: RoomCard;
 	from_tick: number;
 	count: number;
 	data_b64: string;
@@ -28,6 +71,8 @@ interface DelayedCheckpoint {
 }
 
 interface SpectateSet {
+	participants: string;
+	visibleCard?: RoomCard;
 	bytes: number;
 	delayMs: number;
 	setId: number;
@@ -55,6 +100,7 @@ interface SpectateSet {
 const MAX_HEADER_B64_BYTES = 128 * 1024;
 const MAX_CHUNK_B64_BYTES = 32 * 1024;
 const MAX_CHUNKS_PER_SET = 20_000;
+const CARD_BYTES = 512;
 const GBA_TICK_MS = 1000 / 59.7275;
 
 /**
@@ -111,6 +157,12 @@ function release(set: SpectateSet, now: number, send: (payload: string) => void)
 		}
 		if (now < chunk.releaseAt) return;
 		chunk.released = true;
+		if (chunk.card) {
+			// The previous visible card is no longer retained by this timeline.
+			if (set.visibleCard) set.bytes -= CARD_BYTES;
+			set.visibleCard = chunk.card;
+			chunk.card = undefined;
+		}
 		set.nextUnreleasedChunkIdx++;
 		send(
 			JSON.stringify({
@@ -188,12 +240,31 @@ type Send = (payload: string) => void;
 
 export class Timeline {
 	private pending: SpectateSet[] = [];
+	private cardChanged = false;
 	private last?: SpectateSet;
 	private expires = 0;
 	private bytes = 0;
 
 	// The publisher can be ahead of the audience by several short sets.
 	get current() { return this.pending.at(-1); }
+
+	// An immediate lobby config change must not unmask a delayed match's score.
+	get delayed() { return this.pending.some(set => set.delayMs > 0); }
+
+	get audienceDelayMs() { return this.pending[0]?.delayMs; }
+
+	takeCardChange() {
+		const changed = this.cardChanged;
+		this.cardChanged = false;
+		return changed;
+	}
+
+	// Only the audience's set can be listed. A queued rematch can already
+	// have a different state, and completed history must not leak into it.
+	card(participants: string) {
+		const head = this.pending[0];
+		return head?.participants === participants ? head.visibleCard : undefined;
+	}
 
 	private reserve(bytes: number) {
 		if (this.bytes + bytes > ROOM_BYTES || retained + bytes > TOTAL_BYTES) this.expire();
@@ -215,9 +286,10 @@ export class Timeline {
 		this.bytes = 0;
 		this.last = undefined;
 		this.pending = [];
+		this.cardChanged = false;
 	}
 
-	start(setId: number, headerB64: string, delayMs: number, now: number, send: Send) {
+	start(setId: number, headerB64: string, delayMs: number, now: number, send: Send, participants = "") {
 		if (!Number.isSafeInteger(setId) || setId <= 0 || setId > 0xffffffff ||
 			!headerB64 || headerB64.length > MAX_HEADER_B64_BYTES) return true;
 		if (this.current?.setId === setId) return true;
@@ -226,7 +298,7 @@ export class Timeline {
 		if (this.pending.length >= 64 || !this.reserve(bytes)) return false;
 		const releaseAt = now + delayMs;
 		this.pending.push({
-			setId, headerB64, delayMs, bytes, releaseAt, released: false,
+			setId, headerB64, delayMs, bytes, releaseAt, participants, released: false,
 			pacedAnchorMs: releaseAt, lastChunkReleaseAt: releaseAt, nextExpectedTick: 0,
 			lastResyncAt: 0, checkpoints: [], nextUnreleasedCpIdx: 0, chunks: [],
 			nextUnreleasedChunkIdx: 0, ended: false, endReason: "", endReleased: false,
@@ -245,14 +317,15 @@ export class Timeline {
 		return true;
 	}
 
-	append(from_tick: number, count: number, data_b64: string, now: number, send: Send) {
+	append(from_tick: number, count: number, data_b64: string, now: number, send: Send, rawCard?: unknown) {
 		const set = this.current!;
-		const bytes = data_b64.length * 2 + 160;
+		const card = sanitizeCard(rawCard);
+		const bytes = data_b64.length * 2 + 160 + (card ? CARD_BYTES : 0);
 		if (data_b64.length > MAX_CHUNK_B64_BYTES || set.chunks.length >= MAX_CHUNKS_PER_SET || !this.reserve(bytes)) return false;
 		set.bytes += bytes;
 		set.nextExpectedTick = from_tick + count;
 		const releaseAt = schedulePacedRelease(set, set.nextExpectedTick, now, set.delayMs);
-		set.chunks.push({ from_tick, count, data_b64, releaseAt, released: false });
+		set.chunks.push({ from_tick, count, data_b64, releaseAt, released: false, card });
 		this.flush(now, send);
 		return true;
 	}
@@ -271,7 +344,13 @@ export class Timeline {
 		if (now >= this.expires) this.expire();
 		while (this.pending.length) {
 			const head = this.pending[0];
+			const before = head.bytes;
+			const previous = head.visibleCard;
 			release(head, now, send);
+			// A refresh may have seen a short-lived card between broadcasts.
+			if (previous !== head.visibleCard || (head.endReleased && head.visibleCard)) this.cardChanged = true;
+			this.bytes -= before - head.bytes;
+			retained -= before - head.bytes;
 			if (!head.endReleased) break;
 			this.expire();
 			this.last = this.pending.shift();

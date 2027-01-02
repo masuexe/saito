@@ -20,23 +20,38 @@ pub(super) struct Resources {
     badges: std::collections::HashMap<u8, Image>,
 }
 
+pub(crate) fn room_portraits(bytes: &[u8]) -> Option<[Image; 2]> {
+    let pad = ScratchPad::open(bytes).ok()?;
+    let animations = AnimationBank::read(&pad).ok()?;
+    let images = ImageBank::read(&pad).ok()?;
+    // As in scene(), the native pose faces left, so only P1 needs mirroring.
+    Some([
+        standing_pose(&animations, &images, true)?,
+        standing_pose(&animations, &images, false)?,
+    ])
+}
+
+fn standing_pose(animations: &AnimationBank, images: &ImageBank, mirrored: bool) -> Option<Image> {
+    let mut surface = Surface::new(animations, images)?;
+    // Use the same local standing pose as the battle, with a transparent background.
+    surface.draw_actor(0, 0, Cell::new(2, 1)?, mirrored, Default::default());
+    let mut portrait = SharedPixelBuffer::<Rgba8Pixel>::new(80, 80);
+    for (row, src) in portrait
+        .make_mut_bytes()
+        .chunks_exact_mut(80 * 4)
+        .zip(surface.pixels().chunks_exact(240).skip(84))
+    {
+        row.copy_from_slice(src[60..140].as_flattened());
+    }
+    Some(Image::from_rgba8(portrait))
+}
+
 impl Resources {
     pub fn read(bytes: &[u8], saved: &[u8]) -> Option<(Self, bool)> {
         let pad = ScratchPad::open(bytes).ok()?;
         let animations = AnimationBank::read(&pad).ok()?;
         let images = ImageBank::read(&pad).ok()?;
-        let mut surface = Surface::new(&animations, &images)?;
-        // Use the same local standing pose as the battle, with a transparent background.
-        surface.draw_actor(0, 0, Cell::new(2, 1)?, true, Default::default());
-        let mut portrait = SharedPixelBuffer::<Rgba8Pixel>::new(80, 80);
-        for (row, src) in portrait
-            .make_mut_bytes()
-            .chunks_exact_mut(80 * 4)
-            .zip(surface.pixels().chunks_exact(240).skip(84))
-        {
-            row.copy_from_slice(src[60..140].as_flattened());
-        }
-        let portrait = Image::from_rgba8(portrait);
+        let portrait = standing_pose(&animations, &images, true)?;
         let programs = pad.navicust_programs().unwrap_or_default();
         let rules = Arc::new(Rules::read(&pad, &animations).ok()?);
         let badges = rules

@@ -120,6 +120,7 @@ pub struct HostPublisher {
     pending_checkpoints: VecDeque<RoundCheckpoint>,
     last_flush: Instant,
     last_meta: Option<RoomMeta>,
+    card: Option<saito_signaling::spectate::RoomCard>,
 }
 
 impl HostPublisher {
@@ -135,6 +136,7 @@ impl HostPublisher {
             pending_checkpoints: VecDeque::new(),
             last_flush: Instant::now(),
             last_meta: None,
+            card: None,
         }
     }
 
@@ -170,6 +172,7 @@ impl HostPublisher {
         }
         self.set_id = self.set_id.wrapping_add(1).max(1);
         self.sent_ticks = 0;
+        self.card = None;
         self.pending_checkpoints.clear();
         let state = Arc::new(Mutex::new(SinkState::default()));
         let sink = SpectateSink { state: state.clone() };
@@ -184,6 +187,33 @@ impl HostPublisher {
                 None
             }
         }
+    }
+
+    pub fn update_card(&mut self, b: &saito_battle::Battle) {
+        use saito_battle::kinds::player;
+        use saito_signaling::spectate::{RoomCard, RoomFace};
+        if self.active_sink.is_none() || !crate::canary::IS_CANARY {
+            return;
+        }
+        let (Some(left), Some(right)) = (b.player(0), b.player(1)) else { return };
+        let actors = [left, right];
+        // Keep the starting form, even when the battle later changes form.
+        let faces = self.card.and_then(|c| c.faces).unwrap_or_else(|| [0u8, 1].map(|side| {
+            let stats = &b.stats[side as usize];
+            RoomFace {
+                navi: stats.navi.0,
+                form: stats.form.0,
+                emotion: player::emotion(b, side).0,
+                variant: player::face_variant(b, side),
+                palette: b.objects.sprite(actors[side as usize]).look.palette,
+            }
+        }));
+        self.card = Some(RoomCard {
+            hp: actors.map(|actor| b.objects.get(actor).hp),
+            faces: Some(faces),
+            round: Some(b.round.round.max(1).into()),
+            score: Some([b.round.wins, b.round.losses]),
+        });
     }
 
     /// Queue a round >= 2 transition checkpoint so late-joining spectators start at the new round.
@@ -252,7 +282,9 @@ impl HostPublisher {
             let from = self.sent_ticks;
             self.sent_ticks += count;
             self.last_flush = Instant::now();
-            self.host.send_ticks(self.set_id, from, count, &bytes);
+            // Only the last batch drained can carry this frame's settled state.
+            let card = if s.completed.is_empty() && s.pending_ticks == 0 { self.card } else { None };
+            self.host.send_ticks_with_card(self.set_id, from, count, &bytes, card);
             while self.pending_checkpoints.front().is_some_and(|cp| cp.from_tick <= self.sent_ticks) {
                 let cp = self.pending_checkpoints.pop_front().expect("checked front");
                 self.host.send_checkpoint(self.set_id, cp);
@@ -265,7 +297,7 @@ impl HostPublisher {
             let from = self.sent_ticks;
             self.sent_ticks += count;
             self.last_flush = Instant::now();
-            self.host.send_ticks(self.set_id, from, count, &bytes);
+            self.host.send_ticks_with_card(self.set_id, from, count, &bytes, self.card);
         }
         while self.pending_checkpoints.front().is_some_and(|cp| cp.from_tick <= self.sent_ticks) {
             let cp = self.pending_checkpoints.pop_front().expect("checked front");
@@ -1170,6 +1202,8 @@ impl WatchSession {
 pub struct DirectoryClient {
     dir: Option<SpectateDirectory>,
     rooms: Vec<RoomSummary>,
+    #[cfg(pon)]
+    pub(super) poses: [std::cell::OnceCell<[slint::Image; 2]>; 2],
     loading: bool,
 }
 
@@ -1178,6 +1212,10 @@ impl DirectoryClient {
         self.dir = Some(SpectateDirectory::connect(server));
         // Keep stale rooms out of the list and code lookup until the new snapshot arrives.
         self.rooms.clear();
+        #[cfg(pon)]
+        for pose in &mut self.poses {
+            pose.take();
+        }
         self.loading = true;
     }
 
@@ -1285,6 +1323,64 @@ mod tests {
         assert!(Tail::Ended.holds(&WatcherEvent::Closed("host-left".into())));
         assert!(!Tail::Ended.holds(&WatcherEvent::Closed("disabled".into())));
         assert!(!Tail::Ended.holds(&WatcherEvent::SetHistory { set_id: 1, header_b64: String::new(), chunks: vec![] }));
+    }
+
+    #[test]
+    #[ignore = "requires EXE6 in SAITO_ROMS"]
+    fn room_faces_match_the_build_overview() {
+        check_room_faces("exe6");
+    }
+
+    #[test]
+    #[ignore = "requires OSS in SAITO_ROMS"]
+    fn oss_room_faces_match_the_build_overview() {
+        check_room_faces("oss");
+    }
+
+    fn check_room_faces(id: &str) {
+        if !crate::canary::IS_CANARY {
+            return;
+        }
+        use saito_frontend::game;
+        let loaded = game::load(id, &game::Options { sound: false, ..Default::default() }).unwrap();
+        let games = crate::games::Games::read_of(vec![(id, loaded)]);
+        let ready = games.read(id).unwrap();
+        let content = ready.content();
+        let m = saito_match::pick::live(content, id, 123, None).unwrap();
+        let mut battle = saito_match::Set::of(content, &m, 123).start();
+        battle.tick(&Default::default(), Default::default());
+        let server = saito_signaling::testing::Server::start();
+        let mut host = HostPublisher::start(&server.url(), "ABC234", "host", Visibility::Public, 0);
+        host.active_sink = Some(Default::default());
+        host.update_card(&battle);
+        let card = host.card.unwrap();
+        assert_eq!(card.hp, [0, 1].map(|i| battle.objects.get(battle.player(i).unwrap()).hp));
+        assert_eq!((card.score, card.round), (Some([0, 0]), Some(1)));
+        let mut room = RoomSummary::default();
+        room.meta.game = id.into();
+        room.meta.content_hash = format!("{:016x}", content.hash().0);
+        let mut keys = card.faces.unwrap();
+        let faces = super::super::watch::exe_faces(&games, &room, keys).unwrap();
+        let kit = crate::builds::kit_of(id, &ready).unwrap();
+        for (index, (side, image)) in m.sides.iter().zip(faces).enumerate() {
+            let checked = saito_match::build::Checked::of(content, id, side);
+            let expected = kit.pictures.shown(&kit.pictures.build_face(side.navi(content), &checked));
+            let actual = image.to_rgba8().unwrap();
+            let home = expected.to_rgba8().unwrap();
+            assert_eq!((actual.width(), actual.height()), (home.width(), home.height()));
+            if index == 0 {
+                assert_eq!(actual.as_bytes(), home.as_bytes());
+            } else {
+                let width = home.width() as usize;
+                for (a, b) in actual.as_slice().chunks_exact(width).zip(home.as_slice().chunks_exact(width)) {
+                    assert!(a.iter().eq(b.iter().rev()), "the right portrait should face left");
+                }
+            }
+        }
+        keys[0].navi = u16::MAX;
+        assert_eq!(super::super::watch::exe_faces(&games, &room, keys).unwrap()[0].size().width, 0);
+        room.meta.content_hash.clear();
+        assert!(super::super::watch::exe_faces(&games, &room, keys).is_none());
     }
 
     fn recorded_set() -> (Vec<u8>, Vec<TickChunk>) {

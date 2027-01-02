@@ -132,6 +132,10 @@ pub trait Driver {
     fn run_frame(&mut self, _input: PlayerTick, _shown: &mut Battle) -> Option<Result<Ran, Stop>> {
         None
     }
+    /// The confirmed battle at the recording frontier. Never substitute the predicted display.
+    fn settled_battle(&self) -> Option<&Battle> {
+        None
+    }
     /// How the connection to the other player is doing, of a driver that
     /// has one (netplay's): figures for a host to show as it likes.
     fn net_status(&self) -> Option<NetStatus> {

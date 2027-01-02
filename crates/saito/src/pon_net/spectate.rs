@@ -142,7 +142,13 @@ impl Broadcast {
         true
     }
 
-    pub(crate) fn flush(&mut self, pairs: &mut Vec<[Control; 2]>, settled_end: bool, done: bool) {
+    pub(crate) fn flush(
+        &mut self,
+        pairs: &mut Vec<[Control; 2]>,
+        settled_end: bool,
+        done: bool,
+        hp: [u16; 2],
+    ) {
         if self.meta.visibility == Visibility::Off || self.meta.stage != RoomStage::Playing {
             pairs.clear();
             return;
@@ -154,7 +160,12 @@ impl Broadcast {
                 bytes.push(p0.encode() as u8);
                 bytes.push(p1.encode() as u8);
             }
-            self.socket.send_ticks(self.set, self.sent, count, &bytes);
+            let card = saito_signaling::spectate::RoomCard {
+                hp,
+                ..Default::default()
+            };
+            self.socket
+                .send_ticks_with_card(self.set, self.sent, count, &bytes, Some(card));
             self.sent += count;
             pairs.clear();
         }

@@ -5054,6 +5054,7 @@ mod tests {
 
     fn summary(code: &str, game: &str, p1: &str, p2: &str, stage: RoomStage, spectators: u32) -> RoomSummary {
         RoomSummary {
+            card: None,
             code: code.into(),
             meta: RoomMeta {
                 visibility: Visibility::Public,

@@ -1483,6 +1483,11 @@ impl Player {
 
     // ---- What a host may show ------------------------------------------------
 
+    /// State corresponding to settled inputs for a spectator broadcast.
+    pub fn settled_battle(&self) -> Option<&Battle> {
+        self.session.driver.settled_battle()
+    }
+
     /// How the connection to the other player is doing, in a netplay match
     /// (its ping, jitter and quality, the loss, the input delay and the
     /// rollbacks; and while it is down, for how long and how long is left);

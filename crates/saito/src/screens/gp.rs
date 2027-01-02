@@ -734,7 +734,7 @@ mod inner {
             Ok(())
         }
 
-        fn sync_browser(&self, shell: &Shell) {
+        fn sync_browser(&self, shell: &mut Shell) {
             let ui = shell.ui();
             let view = ui.global::<PlayView>();
             view.set_room_browser(true);
@@ -743,7 +743,7 @@ mod inner {
             view.set_room_code(code_shown(&self.room_code).into());
             view.set_room_quiet(self.room.is_some());
             view.set_room_error(if self.room.is_some() { view.get_connecting() } else { self.status_note.as_str().into() });
-            view.set_room_entries(room_entries(self.directory.rooms(), Some(GAME), self.room_filter_current));
+            view.set_room_entries(room_entries(shell, &self.directory, Some(GAME), self.room_filter_current));
         }
 
         fn close_browser(&mut self, shell: &mut Shell) {

@@ -43,6 +43,15 @@ export struct RoomEntry {
     same-game: bool,
     host: string,
     players: string,
+    opponent: string,
+    live: bool,
+    live-before: int,
+    left-face: image,
+    right-face: image,
+    left-hp: int,
+    right-hp: int,
+    score: string,
+    round: int,
     rules: string,
     // 0 = waiting for opponent (1/2, joinable), 1 = full lobby (2/2), 2 = loading, 3 = playing
     stage: int,
@@ -3609,9 +3618,43 @@ export component WatchBar inherits Rectangle {
 // What opens over Play: a build's name, a direct connection's dialog, the code's boxes, and the lobby's list of
 // builds to change to. It covers the whole window, over the screen and under the shell's own dialogs; empty, it
 // takes no clicks.
+component RoomFighter inherits Rectangle {
+    in property <image> face;
+    in property <string> name;
+    in property <int> hp;
+    in property <bool> second;
+    property <length> slot: min(52px, self.width * 0.38);
+    property <length> inset: self.face.width > 0 ? self.slot + 5px : 0px;
+    property <length> tx: self.second ? 0px : self.inset;
+
+    if root.face.width > 0: Image {
+        x: root.second ? parent.width - self.width - 2px : 2px;
+        y: 2px; width: root.slot - 4px; height: 32px;
+        source: root.face;
+        image-fit: contain;
+        image-rendering: root.face.width >= 128 ? smooth : pixelated;
+    }
+    Value {
+        x: root.tx; y: 0px; width: parent.width - root.inset; height: 19px;
+        horizontal-alignment: root.second ? right : left;
+        text: root.name; font-size: 13px;
+    }
+    Label {
+        x: root.tx; y: 19px; width: parent.width - root.inset; height: 17px;
+        horizontal-alignment: root.second ? right : left;
+        text: "\{@tr("HP")} \{root.hp}";
+        color: root.hp == 0 ? Theme.bad : Theme.good;
+        font-size: 11px;
+    }
+}
+
 export component RoomBrowser inherits Rectangle {
     // Unified room list browser (enter a code to join/watch, or browse/join/watch public rooms).
     rooms := DialogFrame {
+        property <length> extra: 24px;
+        property <int> live-count: PlayView.room-entries.length == 0 ? 0 :
+            PlayView.room-entries[PlayView.room-entries.length - 1].live-before +
+            (PlayView.room-entries[PlayView.room-entries.length - 1].live ? 1 : 0);
         property <length> row-height: Theme.phone ? 94px : 60px;
         property <length> row-pitch: self.row-height + 6px;
         property <length> list-y: Theme.sideways ? 118px : Theme.phone ? 210px : 138px;
@@ -3724,12 +3767,13 @@ export component RoomBrowser inherits Rectangle {
                 width: parent.width;
                 height: parent.height;
                 nav: "rooms.list.";
-                content-height: max(0px, PlayView.room-entries.length * rooms.row-pitch - 6px);
+                content-height: max(0px, PlayView.room-entries.length * rooms.row-pitch + rooms.live-count * rooms.extra - 6px);
                 for entry[i] in PlayView.room-entries: Rectangle {
                     x: 0;
-                    y: i * rooms.row-pitch;
+                    y: i * rooms.row-pitch + entry.live-before * rooms.extra;
                     width: rooms-scroll.view-width;
-                    height: rooms.row-height;
+                    property <length> extra: entry.live ? rooms.extra : 0px;
+                    height: rooms.row-height + self.extra;
                     property <length> actions-w: Theme.phone ? 12px : (entry.joinable ? row-join.width + row-watch.width + 26px : row-watch.width + 18px);
                     property <string> stage-text: entry.stage == 0 ? @tr("Waiting") : entry.stage == 2 ? @tr("Loading") : entry.stage == 3 ? @tr("Playing") : @tr("Lobby");
 
@@ -3748,7 +3792,34 @@ export component RoomBrowser inherits Rectangle {
                         background: entry.joinable ? Theme.good : entry.stage == 3 ? Theme.cursor : Theme.dim;
                     }
 
+                    if entry.live: Rectangle {
+                        x: 12px; y: 8px;
+                        width: parent.width - self.x - parent.actions-w;
+                        height: 36px;
+                        property <length> middle: min(84px, self.width * 0.23);
+                        RoomFighter {
+                            x: 0px; width: (parent.width - parent.middle) / 2;
+                            face: entry.left-face; name: entry.host; hp: entry.left-hp;
+                        }
+                        Value {
+                            width: parent.middle; height: 20px;
+                            y: entry.round > 0 ? 0px : 8px;
+                            text: entry.score == "" ? "VS" : entry.score;
+                            font-size: 15px; horizontal-alignment: center; color: Theme.cursor;
+                        }
+                        if entry.round > 0: Label {
+                            y: 20px; height: 16px; width: parent.middle;
+                            text: @tr("Round {}", entry.round);
+                            font-size: 10px; horizontal-alignment: center; color: Theme.muted;
+                        }
+                        RoomFighter {
+                            x: parent.width - self.width; width: (parent.width - parent.middle) / 2;
+                            second: true; face: entry.right-face; name: entry.opponent; hp: entry.right-hp;
+                        }
+                    }
+
                     Value {
+                        visible: !entry.live;
                         x: 12px;
                         y: 6px;
                         width: max(0px, parent.width - self.x - parent.actions-w - stage-lbl.width - 8px);
@@ -3758,6 +3829,7 @@ export component RoomBrowser inherits Rectangle {
                     }
 
                     stage-lbl := Label {
+                        visible: !entry.live;
                         x: parent.width - parent.actions-w - self.width - (Theme.phone ? 0px : 8px);
                         y: 6px;
                         width: min(88px, self.preferred-width);
@@ -3770,7 +3842,7 @@ export component RoomBrowser inherits Rectangle {
 
                     Note {
                         x: 12px;
-                        y: 29px;
+                        y: 29px + parent.extra;
                         width: max(0px, parent.width - self.x - parent.actions-w - spec-lbl.width - 8px);
                         height: 18px;
                         text: entry.rules != "" ? "\{entry.game} · \{entry.code} · \{entry.rules}" : "\{entry.game} · \{entry.code}";
@@ -3782,12 +3854,13 @@ export component RoomBrowser inherits Rectangle {
 
                     spec-lbl := Note {
                         x: parent.width - parent.actions-w - self.width - (Theme.phone ? 0px : 8px);
-                        y: 29px;
-                        width: min(96px, self.preferred-width);
+                        y: 29px + parent.extra;
+                        width: min(entry.live ? 150px : 96px, self.preferred-width);
                         height: 18px;
                         horizontal-alignment: right;
-                        text: entry.delay > 0 ? @tr("{} · {}s", entry.spectators, entry.delay) : @tr("{} watching", entry.spectators);
-                        color: Theme.dim;
+                        text: entry.live && entry.delay > 0 ? @tr("DELAY {}s", entry.delay) + " · " + @tr("{} watching", entry.spectators)
+                            : entry.delay > 0 ? @tr("{} · {}s", entry.spectators, entry.delay) : @tr("{} watching", entry.spectators);
+                        color: entry.live ? Theme.muted : Theme.dim;
                         font-size: 11px;
                         wrap: no-wrap;
                         overflow: elide;
@@ -3795,7 +3868,7 @@ export component RoomBrowser inherits Rectangle {
 
                     row-join := Button {
                         x: Theme.phone ? 12px : parent.width - row-watch.width - self.width - 18px;
-                        y: Theme.phone ? 52px : 14px;
+                        y: Theme.phone ? 52px + parent.extra : (parent.height - self.height) / 2;
                         width: Theme.phone ? (parent.width - 32px) / 2 : max(80px, self.natural-width);
                         height: Theme.phone ? 34px : 32px;
                         compact: true;
@@ -3809,7 +3882,7 @@ export component RoomBrowser inherits Rectangle {
 
                     row-watch := Button {
                         x: Theme.phone ? (entry.joinable ? row-join.x + row-join.width + 8px : 12px) : parent.width - self.width - 10px;
-                        y: Theme.phone ? 52px : 14px;
+                        y: Theme.phone ? 52px + parent.extra : (parent.height - self.height) / 2;
                         width: Theme.phone ? (entry.joinable ? (parent.width - 32px) / 2 : parent.width - 24px) : max(80px, self.natural-width);
                         height: Theme.phone ? 34px : 32px;
                         compact: true;

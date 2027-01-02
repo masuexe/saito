@@ -3,6 +3,7 @@ import type { Duplex } from "node:stream";
 import { WebSocket, type RawData } from "ws";
 import { accept, clientIp, CODE, refuseUpgrade, tell } from "./transport.js";
 import type { NameModerator } from "./moderation.js";
+import { cleanDisplayText } from "./text-policy.ts";
 import { Timeline, type RoundCheckpoint, type WatcherResumeCursor } from "./timeline.js";
 
 type Visibility = "off" | "code-only" | "public";
@@ -27,6 +28,7 @@ interface SpectateRoom {
 	hostGraceTimer?: NodeJS.Timeout;
 	meta: RoomMeta;
 	metaVersion: number;
+	participants: string;
 	watchers: Map<string, WebSocket>;
 	timeline: Timeline;
 }
@@ -84,7 +86,7 @@ function sanitizeMeta(moderator: NameModerator, raw: unknown): RoomMeta {
 	if (m.stage === "lobby" || m.stage === "loading" || m.stage === "playing") {
 		base.stage = m.stage;
 	}
-	if (Array.isArray(m.score) && m.score.length === 2) {
+	if (base.delay_secs === 0 && Array.isArray(m.score) && m.score.length === 2) {
 		base.score = [
 			typeof m.score[0] === "number" ? Math.max(0, Math.min(99, Math.floor(m.score[0]))) : 0,
 			typeof m.score[1] === "number" ? Math.max(0, Math.min(99, Math.floor(m.score[1]))) : 0,
@@ -105,14 +107,18 @@ export function publicRoomsList() {
 	const stageRank: Record<RoomStage, number> = { playing: 0, loading: 1, lobby: 2 };
 	return Array.from(spectateRooms.values())
 		.filter((r) => r.meta.visibility === "public")
-		.sort((a, b) => {
-			const sd = stageRank[a.meta.stage] - stageRank[b.meta.stage];
-			if (sd !== 0) return sd;
-			const wd = b.watchers.size - a.watchers.size;
-			if (wd !== 0) return wd;
-			return a.code.localeCompare(b.code);
+		.map(room => {
+			const card = room.timeline.card(room.participants);
+			const summary = roomSummary(room);
+			if (!card) return summary;
+			const delay_secs = (room.timeline.audienceDelayMs ?? 0) / 1000;
+			return { ...summary, stage: "playing" as const, delay_secs, card };
 		})
-		.map(roomSummary);
+		.sort((a, b) =>
+			stageRank[a.stage] - stageRank[b.stage] ||
+			b.spectators - a.spectators ||
+			a.code.localeCompare(b.code)
+		);
 }
 
 function broadcastPublicList(): void {
@@ -178,6 +184,17 @@ function closeSpectateRoom(room: SpectateRoom, reason: string): void {
 	}
 }
 
+// Coalesce card changes across all rooms. Metadata and visibility changes
+// still broadcast immediately, and refresh always reads the released head.
+setInterval(() => {
+	if (!listSubscribers.size) return;
+	let changed = false;
+	for (const room of spectateRooms.values()) {
+		if (room.timeline.takeCardChange() && room.meta.visibility === "public") changed = true;
+	}
+	if (changed) broadcastPublicList();
+}, 500).unref();
+
 // Periodically release delayed spectator frames
 setInterval(() => {
 	const now = Date.now();
@@ -241,6 +258,7 @@ export function handleSpectateHostUpgrade(
 				hostPeer: peer,
 				meta: defaultMeta(),
 				metaVersion: 0,
+				participants: "",
 				watchers: new Map(),
 				timeline: new Timeline(),
 			};
@@ -313,6 +331,11 @@ export function handleSpectateHostUpgrade(
 				const rawRules = rawMeta && typeof rawMeta.rules === "string" ? rawMeta.rules : "";
 				const version = ++targetRoom.metaVersion;
 				targetRoom.meta = sanitizeMeta(moderator, msg.meta);
+				if (timeline.delayed) targetRoom.meta.score = [0, 0];
+				const { game, engine, content_hash } = targetRoom.meta;
+				// Moderation can change the public label mid-set or give both players the same fallback.
+				// Keep the stable comparison key private. Only moderated names go into roomSummary.
+				targetRoom.participants = JSON.stringify([game, engine, content_hash, rawNames.map(name => cleanDisplayText(name))]);
 				if (targetRoom.meta.visibility === "off") {
 					targetRoom.timeline.clear();
 					targetRoom.meta = { ...defaultMeta(), visibility: "off" };
@@ -359,7 +382,7 @@ export function handleSpectateHostUpgrade(
 			} else if (msg.type === "set_start") {
 				const setId = typeof msg.set_id === "number" ? Math.floor(msg.set_id) : 0;
 				const headerB64 = typeof msg.header_b64 === "string" ? msg.header_b64 : "";
-				if (!timeline.start(setId, headerB64, targetRoom.meta.delay_secs * 1000, now, send)) full();
+				if (!timeline.start(setId, headerB64, targetRoom.meta.delay_secs * 1000, now, send, targetRoom.participants)) full();
 			} else if (msg.type === "round_checkpoint") {
 				const set = targetRoom.timeline.current;
 				const setId = typeof msg.set_id === "number" ? Math.floor(msg.set_id) : -1;
@@ -422,7 +445,7 @@ export function handleSpectateHostUpgrade(
 					}
 					return;
 				}
-				if (!timeline.append(fromTick, count, dataB64, now, send)) full();
+				if (!timeline.append(fromTick, count, dataB64, now, send, msg.card)) full();
 			} else if (msg.type === "set_end") {
 				const set = targetRoom.timeline.current;
 				const setId = typeof msg.set_id === "number" ? Math.floor(msg.set_id) : -1;

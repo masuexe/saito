@@ -28,7 +28,7 @@ use tungstenite::{Message, WebSocket};
 
 use crate::protocol::{ALPHABET, CODE_LENGTH, FromServer, IceServer, PING, PONG, RECONNECT_ROOM_KEPT, Refusal, Role, ToServer, VERSION, valid_code, valid_reconnect_code};
 use crate::spectate::{
-    HostToServer, RoomMeta, RoomStage, RoomSummary, RoundCheckpoint, ServerToHost, ServerToList, ServerToWatcher, SetSnapshot, TickChunk, Visibility,
+    HostToServer, RoomCard, RoomMeta, RoomStage, RoomSummary, RoundCheckpoint, ServerToHost, ServerToList, ServerToWatcher, SetSnapshot, TickChunk, Visibility,
 };
 
 /// What the clients say to each other: the server reads none of it.
@@ -78,6 +78,7 @@ struct Rooms {
 }
 
 struct DelayedChunk {
+    card: Option<RoomCard>,
     from_tick: u32,
     count: u32,
     data_b64: String,
@@ -92,6 +93,7 @@ struct DelayedCheckpoint {
 }
 
 struct SpectateSet {
+    card: Option<RoomCard>,
     set_id: u32,
     header_b64: String,
     release_at: Instant,
@@ -116,7 +118,18 @@ struct SpectateRoom {
 
 impl SpectateRoom {
     fn summary(&self) -> RoomSummary {
-        RoomSummary { code: self.code.clone(), meta: self.meta.clone(), spectators: self.watchers.len() as u32 }
+        RoomSummary { code: self.code.clone(), meta: self.meta.clone(), spectators: self.watchers.len() as u32, card: None }
+    }
+
+    fn listing(&self) -> RoomSummary {
+        let mut summary = self.summary();
+        if let Some(set) = &self.current_set {
+            summary.card = set.card;
+            if summary.card.is_some() {
+                summary.meta.stage = RoomStage::Playing;
+            }
+        }
+        summary
     }
 
     fn broadcast_watchers(&self, msg: &ServerToWatcher) {
@@ -150,6 +163,7 @@ impl SpectateRoom {
                     break;
                 }
                 chunk.released = true;
+                set.card = chunk.card.or(set.card);
                 to_send.push(ServerToWatcher::Ticks {
                     set_id: set.set_id,
                     from_tick: chunk.from_tick,
@@ -160,6 +174,7 @@ impl SpectateRoom {
         }
         if set.ended && !set.end_released && set.end_release_at.is_none_or(|at| now >= at) {
             set.end_released = true;
+            set.card = None;
             to_send.push(ServerToWatcher::SetEnd { set_id: set.set_id, reason: set.end_reason.clone() });
         }
         for msg in &to_send {
@@ -230,7 +245,7 @@ impl Rooms {
             RoomStage::Loading => 1,
             RoomStage::Lobby => 2,
         };
-        let mut out: Vec<RoomSummary> = self.spectate.values().filter(|r| r.meta.visibility == Visibility::Public).map(SpectateRoom::summary).collect();
+        let mut out: Vec<RoomSummary> = self.spectate.values().filter(|r| r.meta.visibility == Visibility::Public).map(SpectateRoom::listing).collect();
         out.sort_by(|a, b| rank(a.meta.stage).cmp(&rank(b.meta.stage)).then(b.spectators.cmp(&a.spectators)).then(a.code.cmp(&b.code)));
         out
     }
@@ -349,8 +364,14 @@ impl Server {
                 std::thread::sleep(Duration::from_millis(50));
                 let Ok(mut all) = r_flush.lock() else { break };
                 let now = Instant::now();
+                let mut changed = false;
                 for room in all.spectate.values_mut() {
+                    let before = room.current_set.as_ref().and_then(|s| s.card);
                     room.flush(now);
+                    changed |= room.meta.visibility == Visibility::Public && before != room.current_set.as_ref().and_then(|s| s.card);
+                }
+                if changed {
+                    all.broadcast_public_list();
                 }
             }
         });
@@ -792,6 +813,9 @@ fn serve_spectate_host(ws: &mut WebSocket<TcpStream>, rooms: &Mutex<Rooms>, code
                     let Some(room) = all.spectate.get_mut(code) else { break };
                     let prev_pub = room.meta.visibility == Visibility::Public;
                     room.meta = meta;
+                    if room.meta.delay_secs > 0 {
+                        room.meta.score = [0, 0];
+                    }
                     if room.meta.visibility == Visibility::Off {
                         room.current_set = None;
                         if !room.watchers.is_empty() {
@@ -825,6 +849,7 @@ fn serve_spectate_host(ws: &mut WebSocket<TcpStream>, rooms: &Mutex<Rooms>, code
                     }
                     let released = delay.is_zero();
                     room.current_set = Some(SpectateSet {
+                        card: None,
                         set_id,
                         header_b64: header_b64.clone(),
                         release_at: now + delay,
@@ -839,6 +864,9 @@ fn serve_spectate_host(ws: &mut WebSocket<TcpStream>, rooms: &Mutex<Rooms>, code
                     });
                     if released {
                         room.broadcast_watchers(&ServerToWatcher::SetStart { set_id, header_b64 });
+                    }
+                    if room.meta.visibility == Visibility::Public {
+                        all.broadcast_public_list();
                     }
                 }
                 Ok(HostToServer::RoundCheckpoint { set_id, checkpoint }) => {
@@ -856,7 +884,7 @@ fn serve_spectate_host(ws: &mut WebSocket<TcpStream>, rooms: &Mutex<Rooms>, code
                     let released = delay.is_zero() && set.released;
                     set.checkpoints.push(DelayedCheckpoint { checkpoint, release_at: now + delay, released });
                 }
-                Ok(HostToServer::Ticks { set_id, from_tick, count, data_b64 }) => {
+                Ok(HostToServer::Ticks { set_id, from_tick, count, data_b64, card }) => {
                     let mut all = rooms.lock().unwrap();
                     let Some(room) = all.spectate.get_mut(code) else { break };
                     let delay = Duration::from_secs(room.meta.delay_secs as u64);
@@ -877,9 +905,13 @@ fn serve_spectate_host(ws: &mut WebSocket<TcpStream>, rooms: &Mutex<Rooms>, code
                     }
                     set.next_expected_tick = from_tick.saturating_add(count);
                     let released = delay.is_zero() && set.released;
-                    set.chunks.push(DelayedChunk { from_tick, count, data_b64: data_b64.clone(), release_at: now + delay, released });
+                    set.chunks.push(DelayedChunk { card, from_tick, count, data_b64: data_b64.clone(), release_at: now + delay, released });
                     if released {
+                        set.card = card.or(set.card);
                         room.broadcast_watchers(&ServerToWatcher::Ticks { set_id, from_tick, count, data_b64 });
+                        if card.is_some() && room.meta.visibility == Visibility::Public {
+                            all.broadcast_public_list();
+                        }
                     }
                 }
                 Ok(HostToServer::SetEnd { set_id, reason }) => {
@@ -896,6 +928,9 @@ fn serve_spectate_host(ws: &mut WebSocket<TcpStream>, rooms: &Mutex<Rooms>, code
                         set.end_release_at = Some(now + delay);
                     }
                     room.flush(now);
+                    if room.meta.visibility == Visibility::Public {
+                        all.broadcast_public_list();
+                    }
                 }
                 Ok(HostToServer::Close) => {
                     closed_explicitly = true;

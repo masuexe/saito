@@ -4,7 +4,9 @@ use super::{MAGIC, NetError, Setup, standard, step_game};
 use crate::spectate::fixed::{self, Format, WatchError};
 use exegp_compat::Catalog;
 use saito_gp_render::{AudioCue, GpSession, Lang};
-use saito_signaling::spectate::{HostEvent, RoomMeta, RoomStage, SpectateHost, Visibility};
+use saito_signaling::spectate::{
+    HostEvent, RoomCard, RoomFace, RoomMeta, RoomStage, SpectateHost, Visibility,
+};
 use web_time::Instant;
 
 pub const GAME: &str = "exegp";
@@ -109,13 +111,27 @@ impl Broadcast {
         true
     }
 
-    pub(super) fn flush(&mut self, bytes: &mut Vec<u8>, done: bool) {
+    pub(super) fn card(game: &GpSession) -> RoomCard {
+        let state = game.battle().state();
+        RoomCard {
+            hp: state.health.navis,
+            round: Some(state.turn.max(1)),
+            faces: Some(game.decks().map(|deck| RoomFace {
+                navi: deck.slots()[0].into(),
+                ..Default::default()
+            })),
+            score: None,
+        }
+    }
+
+    pub(super) fn flush(&mut self, bytes: &mut Vec<u8>, done: bool, card: RoomCard) {
         if self.meta.stage != RoomStage::Playing {
             return;
         }
         if bytes.len() >= 6 || done && !bytes.is_empty() {
             let count = bytes.len() as u32;
-            self.socket.send_ticks(self.set, self.sent, count, bytes);
+            self.socket
+                .send_ticks_with_card(self.set, self.sent, count, bytes, Some(card));
             self.sent += count;
             bytes.clear();
         }
@@ -138,15 +154,14 @@ impl Broadcast {
             };
             step_game(game, [input, input]);
             bytes.push(input as u8 * 17);
+            if bytes.len() == 1024 || game.outro_done() {
+                self.flush(&mut bytes, game.outro_done(), Self::card(game));
+            }
             if game.outro_done() {
                 break;
             }
         }
         assert!(game.outro_done());
-        let mut chunks = bytes.chunks(1024).peekable();
-        while let Some(chunk) = chunks.next() {
-            self.flush(&mut chunk.to_vec(), chunks.peek().is_none());
-        }
     }
 
     pub(crate) fn poll(&mut self, now: Instant) {
@@ -272,12 +287,14 @@ mod tests {
             0,
         );
         assert!(host.start(&cat, &first));
-        host.flush(&mut vec![1; 6], false);
+        host.flush(&mut vec![1; 6], false, Broadcast::card(&first));
         wait(|now| {
             host.poll(now);
-            dir.poll(now)
-                .unwrap()
-                .is_some_and(|rooms| rooms.iter().any(|r| r.meta.stage == RoomStage::Playing))
+            dir.poll(now).unwrap().is_some_and(|rooms| {
+                rooms.iter().any(|r| {
+                    r.meta.stage == RoomStage::Playing && r.card == Some(Broadcast::card(&first))
+                })
+            })
         });
         let mut watch = Watch::connect(&url, "ABC234").unwrap();
         let mut seeds = Vec::new();
@@ -305,7 +322,7 @@ mod tests {
         watch.tick(&mut first, Lang::Native).unwrap();
         watch.force_reconnect(Instant::now());
         assert!(watch.is_reconnecting());
-        host.flush(&mut vec![2; 6], false);
+        host.flush(&mut vec![2; 6], false, Broadcast::card(&first));
         wait(|now| {
             assert_eq!(watch.poll(&cat, now).unwrap(), None);
             watch.stream.received == 12
@@ -313,9 +330,9 @@ mod tests {
         assert!(!watch.is_reconnecting());
         assert_eq!(watch.stream.frames, [1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2]);
 
-        host.flush(&mut Vec::new(), true);
+        host.flush(&mut Vec::new(), true, Broadcast::card(&first));
         assert!(host.start(&cat, &game(8)));
-        host.flush(&mut vec![3; 6], false);
+        host.flush(&mut vec![3; 6], false, Broadcast::card(&game(8)));
         for _ in 0..11 {
             assert_eq!(watch.poll(&cat, Instant::now()).unwrap(), None);
             watch.tick(&mut first, Lang::Native).unwrap();
@@ -328,7 +345,7 @@ mod tests {
         });
         assert_eq!(seeds, [7, 8]);
         assert_eq!(watch.stream.frames, [3; 6]);
-        host.flush(&mut Vec::new(), true);
+        host.flush(&mut Vec::new(), true, Broadcast::card(&first));
         assert!(host.start(&cat, &game(9)));
         host.configure(Visibility::Off, 0);
         wait(|now| match watch.poll(&cat, now) {

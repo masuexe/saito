@@ -82,6 +82,28 @@ pub struct RoomMeta {
     pub score: [u8; 2],
 }
 
+/// Local art keys only. No URLs, player builds or image bytes.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RoomFace {
+    pub navi: u16,
+    pub form: u16,
+    pub emotion: u8,
+    pub variant: u8,
+    pub palette: u8,
+}
+
+/// A sparse update at the end of one confirmed input batch.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RoomCard {
+    pub hp: [u16; 2],
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub faces: Option<[RoomFace; 2]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub round: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub score: Option<[u8; 2]>,
+}
+
 /// Public or watcher-facing summary of a spectatable room.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RoomSummary {
@@ -90,6 +112,8 @@ pub struct RoomSummary {
     pub meta: RoomMeta,
     #[serde(default)]
     pub spectators: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub card: Option<RoomCard>,
 }
 
 /// One batch of `saito-replay` tick records encoded as base64.
@@ -154,6 +178,8 @@ pub enum HostToServer {
         from_tick: u32,
         count: u32,
         data_b64: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        card: Option<RoomCard>,
     },
     SetEnd {
         set_id: u32,
@@ -298,7 +324,8 @@ pub enum HostEvent {
 struct ActiveSetJournal {
     set_id: u32,
     header_b64: String,
-    chunks: Vec<TickChunk>,
+    chunks: Vec<(TickChunk, Option<RoomCard>)>,
+    last_card: Option<RoomCard>,
     checkpoints: Vec<RoundCheckpoint>,
     ended: Option<String>,
     /// Tracks what was sent on an open socket for older servers that don't report `set_id`/`next_tick`.
@@ -331,7 +358,7 @@ fn replay_journal(socket: &mut Socket, journal: &mut ActiveSetJournal, send_head
         );
         cp_idx += 1;
     }
-    for chunk in &journal.chunks {
+    for (chunk, card) in &journal.chunks {
         if chunk.from_tick < from_tick {
             continue;
         }
@@ -341,6 +368,7 @@ fn replay_journal(socket: &mut Socket, journal: &mut ActiveSetJournal, send_head
                 from_tick: chunk.from_tick,
                 count: chunk.count,
                 data_b64: chunk.data_b64.clone(),
+                card: *card,
             })
             .expect("JSON"),
         );
@@ -463,6 +491,7 @@ impl SpectateHost {
             set_id,
             header_b64: header_b64.clone(),
             chunks: Vec::new(),
+            last_card: None,
             checkpoints: Vec::new(),
             ended: None,
             sent_start: false,
@@ -498,21 +527,29 @@ impl SpectateHost {
     }
 
     pub fn send_ticks(&mut self, set_id: u32, from_tick: u32, count: u32, tick_bytes: &[u8]) {
+        self.send_ticks_with_card(set_id, from_tick, count, tick_bytes, None);
+    }
+
+    pub fn send_ticks_with_card(&mut self, set_id: u32, from_tick: u32, count: u32, tick_bytes: &[u8], card: Option<RoomCard>) {
         if self.stopped {
             return;
         }
         if let Some(j) = &mut self.journal
             && j.set_id == set_id
         {
+            let card = card.filter(|c| Some(*c) != j.last_card);
+            if card.is_some() {
+                j.last_card = card;
+            }
             let data_b64 = base64_encode(tick_bytes);
             if j.chunks.len() < MAX_JOURNAL_CHUNKS {
-                j.chunks.push(TickChunk { from_tick, count, data_b64: data_b64.clone() });
+                j.chunks.push((TickChunk { from_tick, count, data_b64: data_b64.clone() }, card));
             }
             if self.open
                 && self.welcomed
                 && let Some(s) = &mut self.socket
             {
-                s.send(serde_json::to_string(&HostToServer::Ticks { set_id, from_tick, count, data_b64 }).expect("JSON"));
+                s.send(serde_json::to_string(&HostToServer::Ticks { set_id, from_tick, count, data_b64, card }).expect("JSON"));
                 j.sent_ticks = j.sent_ticks.max(from_tick.saturating_add(count));
             }
         }
@@ -1321,6 +1358,32 @@ mod tests {
         }
 
         #[test]
+        fn directory_card_only_follows_released_inputs() {
+            let server = Server::start();
+            let mut dir = SpectateDirectory::connect(&server.url());
+            let mut host = SpectateHost::connect(&server.url(), "ABC234", "host");
+            wait_for(|| host.poll(Instant::now()));
+            host.update_meta(RoomMeta {
+                visibility: Visibility::Public, delay_secs: 1, stage: RoomStage::Playing,
+                score: [1, 0], ..Default::default()
+            });
+            let card = RoomCard { hp: [500, 0], score: Some([1, 0]), ..Default::default() };
+            host.start_set(1, b"HEADER");
+            let start = Instant::now();
+            host.send_ticks_with_card(1, 0, 5, b"TICKS", Some(card));
+            let shown = wait_for(|| {
+                let rooms = dir.poll(Instant::now()).unwrap()?;
+                let room = rooms.first()?;
+                assert_eq!(room.meta.score, [0, 0]);
+                room.card
+            });
+            assert!(start.elapsed() >= Duration::from_millis(900));
+            assert_eq!(shown, card);
+            host.update_meta(RoomMeta { visibility: Visibility::Off, ..Default::default() });
+            wait_for(|| dir.poll(Instant::now()).unwrap()?.is_empty().then_some(()));
+        }
+
+        #[test]
         fn server_enforces_delay_visibility_off_and_limit() {
             let server = Server::start();
             server.set_max_spectators(1);
@@ -1549,11 +1612,11 @@ mod tests {
             // Record chunk [10..20) in the host journal as if it were lost on the wire,
             // then send chunk [20..30) -> server must reject the gap, request Resync(10),
             // and never forward [20..30) before [10..20).
-            host.journal.as_mut().expect("journal").chunks.push(TickChunk {
+            host.journal.as_mut().expect("journal").chunks.push((TickChunk {
                 from_tick: 10,
                 count: 10,
                 data_b64: base64_encode(b"C10"),
-            });
+            }, None));
             host.send_ticks(1, 20, 10, b"C20");
 
             let mut received = Vec::new();
@@ -1582,7 +1645,8 @@ mod tests {
                 ..RoomMeta::default()
             });
             host.start_set(1, b"HDR_RECOVER");
-            host.send_ticks(1, 0, 10, b"C0");
+            let card = RoomCard { hp: [400, 250], ..Default::default() };
+            host.send_ticks_with_card(1, 0, 10, b"C0", Some(card));
             std::thread::sleep(Duration::from_millis(40));
 
             let mut w1 = SpectateWatcher::connect(&server.url(), "RST456", "w1", Duration::from_secs(3)).unwrap();
@@ -1602,6 +1666,8 @@ mod tests {
             );
             std::thread::sleep(Duration::from_millis(50));
 
+            let mut dir = SpectateDirectory::connect(&server.url());
+            assert_eq!(wait_for(|| dir.poll(Instant::now()).unwrap()?.first()?.card), card);
             let mut w2 = SpectateWatcher::connect(&server.url(), "RST456", "w2", Duration::from_secs(3)).unwrap();
             let snap2 = wait_for(|| w2.poll(Instant::now()).unwrap());
             match snap2 {

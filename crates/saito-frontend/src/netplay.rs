@@ -907,6 +907,13 @@ impl<C: Channel> Driver for NetPlayer<C> {
         self.peer.session().local_frontier().saturating_sub(self.shown_tick)
     }
 
+    fn settled_battle(&self) -> Option<&Battle> {
+        Some(match &self.forfeit_tail {
+            Some(tail) => &tail.battle,
+            None => self.peer.session().settled_state().battle(),
+        })
+    }
+
     fn net_status(&self) -> Option<NetStatus> {
         let s = self.peer.stats();
         let l = self.peer.link_stats();

@@ -31,7 +31,7 @@ impl Pon {
         shell.nav.open("rooms.", Key::new("rooms.code", 0));
         self.sync_browser(shell);
     }
-    pub(super) fn sync_browser(&self, shell: &Shell) {
+    pub(super) fn sync_browser(&self, shell: &mut Shell) {
         let ui = shell.ui();
         let v = ui.global::<PlayView>();
         let b = &self.browser;
@@ -41,7 +41,13 @@ impl Pon {
         v.set_room_code(code_shown(&self.code).into());
         v.set_room_quiet(false);
         v.set_room_error(self.message.clone());
-        v.set_room_entries(room_entries(b.directory.rooms(), shell.game(), b.current));
+        let current = shell.game().map(str::to_owned);
+        v.set_room_entries(room_entries(
+            shell,
+            &b.directory,
+            current.as_deref(),
+            b.current,
+        ));
     }
     pub(super) fn close_browser(&mut self, shell: &mut Shell) {
         if self.browser.directory.is_open() {

@@ -21,6 +21,8 @@ mod replay;
 
 #[cfg(pon)]
 mod resources;
+#[cfg(pon)]
+pub(crate) use resources::room_portraits;
 
 #[cfg(all(test, pon))]
 mod loopback;

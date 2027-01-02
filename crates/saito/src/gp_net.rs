@@ -517,8 +517,9 @@ impl Room {
         let advanced = game.tick(display)?;
         if let Some(host) = &mut self.broadcast {
             let done = game.done();
+            let card = spectate::Broadcast::card(game.sim.settled_state());
             if let Some(pending) = &mut game.sim.world_mut().broadcast {
-                host.flush(pending, done);
+                host.flush(pending, done, card);
             }
         }
         if advanced {
@@ -622,9 +623,11 @@ impl Room {
         if let Some(game) = &mut self.game
             && game.done()
             && let Some(host) = &mut self.broadcast
-            && let Some(bytes) = &mut game.sim.world_mut().broadcast
         {
-            host.flush(bytes, true);
+            let card = spectate::Broadcast::card(game.sim.settled_state());
+            if let Some(bytes) = &mut game.sim.world_mut().broadcast {
+                host.flush(bytes, true, card);
+            }
         }
         if self.rematch_status() == (true, true) {
             self.next_round()?;

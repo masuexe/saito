@@ -669,7 +669,12 @@ impl RoomCore {
             let settled_end = game.result.is_some();
             let done = game.done();
             if let Some(pending) = &mut game.broadcast {
-                host.flush(pending, settled_end, done);
+                host.flush(
+                    pending,
+                    settled_end,
+                    done,
+                    game.sim.settled_state().session.duel().hp(),
+                );
             }
         }
 
@@ -741,7 +746,12 @@ impl RoomCore {
             let settled_end = game.result.is_some();
             let done = game.done();
             if let Some(pending) = &mut game.broadcast {
-                host.flush(pending, settled_end, done);
+                host.flush(
+                    pending,
+                    settled_end,
+                    done,
+                    game.sim.settled_state().session.duel().hp(),
+                );
             }
         }
         let packet = if advanced {

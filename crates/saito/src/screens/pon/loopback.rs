@@ -119,11 +119,7 @@ fn run(first: &str, second: &str) {
         );
         std::thread::sleep(Duration::from_millis(5));
     }
-    directory.close();
-    host.broadcast
-        .as_mut()
-        .unwrap()
-        .configure(Visibility::CodeOnly, 0);
+    let mut saw_card = false;
     let guest = Room::new(
         Link::join_room(&url, &code, config).unwrap(),
         b.rules.clone(),
@@ -168,6 +164,20 @@ fn run(first: &str, second: &str) {
             }
             seen[i].extend(room.drain_confirmed());
         }
+        if !saw_card {
+            directory.poll(now);
+            if let Some(card) = directory.rooms().first().and_then(|r| r.card) {
+                assert_eq!(card.hp, [6, 6]);
+                assert!(card.score.is_none() && card.round.is_none());
+                saw_card = true;
+                directory.close();
+                peers[0]
+                    .broadcast
+                    .as_mut()
+                    .unwrap()
+                    .configure(Visibility::CodeOnly, 0);
+            }
+        }
         if seen[0].len() >= 8 && watch.is_none() {
             watch = Some(Watch::connect(&url, &code).unwrap());
         }
@@ -198,6 +208,7 @@ fn run(first: &str, second: &str) {
         std::thread::sleep(Duration::from_millis(4));
     }
     let settled = game.unwrap();
+    assert!(saw_card);
     assert!(interrupted);
     assert_eq!(settled.phase(), Phase::Finished(Outcome::Right));
     assert_eq!(settled.duel().hp(), [0, 0]);

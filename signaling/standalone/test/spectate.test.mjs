@@ -94,3 +94,75 @@ test("host departure unlists a room while delayed viewers receive the final set 
 	await viewer.next("closed");
 	assert.deepEqual(viewer.queue.filter(m => m.set_id === 1).map(m => m.type), ["set_start", "ticks", "set_end"]);
 });
+
+test("moderated display names cannot transfer a released card to a different player", async t => {
+	const { connect, base } = await start(t);
+	const host = connect("/spectate/host/ABC234?v=1&peer=h");
+	await host.next("welcome");
+	const configure = (guest, stage) => host.send({
+		type: "config", meta: { visibility: "public", names: ["Lan", guest], stage, delay_secs: 1 },
+	});
+	configure("nettai", "playing");
+	await host.sync();
+	const viewer = connect("/spectate/watch/ABC234?v=1&peer=w");
+	await viewer.next("snapshot");
+	host.send(begin(1));
+	const card = { hp: [500, 123] };
+	host.send({ ...tick(1), card });
+	await viewer.next("ticks");
+	const listed = async guest => {
+		configure(guest, "lobby");
+		await host.sync();
+		const [room] = (await (await fetch(base + "/spectate/rooms")).json()).rooms;
+		assert.deepEqual(room.names, ["Lan", "Player"]);
+		return room;
+	};
+	const same = await listed(" nettai ");
+	assert.equal(same.stage, "playing");
+	assert.deepEqual(same.card, card);
+	assert.equal((await listed("weenie")).card, undefined);
+});
+
+test("legacy score cannot bypass the delay, cards only reach the directory after ticks", async t => {
+	const { connect, base } = await start(t);
+	const listing = async () => (await (await fetch(base + "/spectate/rooms")).json()).rooms;
+	const host = connect("/spectate/host/ABC234?v=1&peer=h");
+	await host.next("welcome");
+	const meta = { visibility: "public", stage: "playing", names: ["A", "B"], delay_secs: 1, score: [2, 1] };
+	host.send({ type: "config", meta });
+	await host.sync();
+	const directory = connect("/spectate/list?v=1");
+	const initial = (await directory.next("rooms")).rooms[0];
+	assert.deepEqual(initial.score, [0, 0]);
+	assert.equal(initial.card, undefined);
+	const face = { navi: 1, form: 2, emotion: 3, variant: 0, palette: 0 };
+	const card = { hp: [500, 123], round: 2, score: [1, 0], faces: [face, face] };
+	host.send(begin(1));
+	host.send({ ...tick(1), card: { ...card, extra: "ignored", faces: [{ ...face, extra: 42 }, face] } });
+	host.send({ ...tick(1, 1), card: { hp: [-1, 1] } });
+	await host.sync();
+	assert.equal((await listing())[0].card, undefined);
+	let released;
+	do {
+		released = (await directory.next("rooms")).rooms[0].card;
+	} while (!released);
+	assert.deepEqual(released, card);
+	const viewer = connect("/spectate/watch/ABC234?v=1&peer=w");
+	const snap = await viewer.next("snapshot");
+	assert.equal(snap.room.card, undefined);
+	const chunks = [...snap.set.chunks];
+	if (chunks.length === 1) chunks.push(await viewer.next("ticks"));
+	assert.equal(chunks.length, 2);
+	assert.ok(chunks.every(chunk => !("card" in chunk)));
+	host.send({ type: "config", meta: { ...meta, delay_secs: 0 } });
+	await host.sync();
+	const delayed = (await listing())[0];
+	assert.deepEqual(delayed.score, [0, 0]);
+	assert.equal(delayed.delay_secs, 1);
+	host.send({ type: "config", meta: { ...meta, names: ["A", "C"] } });
+	await host.sync();
+	assert.equal((await listing())[0].card, undefined);
+	host.send(config("off"));
+	await host.sync();
+	assert.deepEqual(await listing(), []);
+});

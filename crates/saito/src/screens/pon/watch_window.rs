@@ -180,7 +180,7 @@ fn run(game: Game) {
         }
     }
     assert!(matches!(reference.phase(), Phase::Finished(_)));
-    host.flush(&mut inputs.clone(), true, true);
+    host.flush(&mut inputs.clone(), true, true, reference.duel().hp());
     until(&mut app, &mut host, &|| play.get_watch_live_state() == 1);
     assert!(!view.get_watch_has_replay());
     until(&mut app, &mut host, &|| view.get_watch_finished());
