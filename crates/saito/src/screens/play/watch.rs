@@ -600,13 +600,14 @@ pub(super) fn exe_faces(games: &crate::games::Games, room: &RoomSummary, keys: [
         return None;
     }
     let kit = crate::builds::kit_of(game, &ready)?;
+    let dialogue_portraits = game == exe45_compat::ROOT;
     let mut faces = keys.map(|key| {
         // Never pass unchecked peer indices to Content's trusted handle lookups.
         if key.navi as usize >= content.defs.navis.len() {
             return Default::default();
         }
         let navi = NaviHandle(key.navi);
-        let face = if game == "exe45" || !content.navi(navi).changes_form() || key.form as usize >= content.defs.forms.len() {
+        let face = if dialogue_portraits || !content.navi(navi).changes_form() || key.form as usize >= content.defs.forms.len() {
             Face::Navi(navi)
         } else {
             let id = FormHandle(key.form);
@@ -621,7 +622,7 @@ pub(super) fn exe_faces(games: &crate::games::Games, room: &RoomSummary, keys: [
         kit.pictures.shown(&face)
     });
     // Mirror the right-hand copy after ordering. The build overview shares the original image.
-    if matches!(game, "exe1" | "exe2" | "exe3" | "exe4" | "exe5" | "exe6" | "oss")
+    if !dialogue_portraits
         && let Some(mut pixels) = faces[1].to_rgba8()
         && pixels.width() > 0
     {
