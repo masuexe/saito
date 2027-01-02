@@ -25,6 +25,9 @@ mod resources;
 #[cfg(all(test, pon))]
 mod loopback;
 
+#[cfg(all(test, pon, target_os = "linux"))]
+mod watch_window;
+
 #[cfg(pon)]
 pub(super) struct Preview {
     assets: resources::Resources,

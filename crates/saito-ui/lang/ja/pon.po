@@ -96,3 +96,6 @@ msgstr "スキル枠"
 
 msgid "Drag between panes or double-click"
 msgstr "左右にドラッグかダブルクリックで着脱"
+
+msgid "Next chip"
+msgstr "次のチップ"

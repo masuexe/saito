@@ -3539,6 +3539,73 @@ component NameDialog inherits DialogFrame {
     }
 }
 
+// Live fixed-frame streams share controls. Local replay transport stays separate.
+export component WatchBar inherits Rectangle {
+    in property <string> nav-prefix;
+    in property <string> room-code;
+    in property <string> result;
+    in property <bool> finished;
+    in property <bool> saved;
+    in property <bool> save-failed;
+    in property <bool> has-replay;
+    property <bool> show-result: root.finished && PlayView.watch-live-state != 3;
+    background: Theme.panel;
+    property <bool> stack: self.width < 660px;
+    property <bool> saving-last: root.has-replay && !root.finished;
+    property <bool> show-save: root.has-replay && (!self.saving-last || !root.saved);
+    property <length> inset: root.stack ? 6px : 12px;
+    property <length> row-space: self.width - 2 * self.inset - (self.show-save ? 12px : 6px);
+    property <length> action-width: self.row-space * (self.show-save ? 0.29 : 0.5);
+    Rectangle {
+        x: root.inset; y: 0;
+        width: (root.stack ? root.width : actions.x) - 2 * root.inset;
+        height: root.stack ? 34px : root.height;
+        state := Mono {
+            x: 0;
+            width: min(parent.width, self.preferred-width);
+            height: parent.height;
+            text: root.show-result ? root.result : PlayView.watch-live-label;
+            color: root.show-result ? Theme.cursor : PlayView.watch-live-color;
+        }
+        Note {
+            x: min(parent.width, state.preferred-width + 12px);
+            width: parent.width - self.x;
+            height: parent.height;
+            text: root.room-code + "  ·  " + @tr("{} watching", PlayView.spectators)
+                + (PlayView.watch-delay > 0 && (root.finished || PlayView.watch-live-state != 0) ? "  ·  " + @tr("Delay: {}s", PlayView.watch-delay) : "");
+            vertical-alignment: center; horizontal-alignment: right; overflow: elide;
+        }
+    }
+    actions := HorizontalLayout {
+        x: parent.width - self.width - root.inset;
+        y: parent.height - self.height - 6px;
+        width: root.stack ? root.width - 2 * root.inset : self.preferred-width;
+        height: root.stack ? 38px : 34px;
+        spacing: 6px;
+        if root.show-save: Button {
+            nav: root.nav-prefix + "save";
+            width: root.stack ? root.row-space - 2 * root.action-width : self.natural-width;
+            kind: root.saved ? ButtonKind.ghost : ButtonKind.main;
+            compact: true; tight: root.stack;
+            enabled: !root.saved;
+            text: root.save-failed ? @tr("Retry save") : root.saved ? @tr("Saved")
+                : root.saving-last ? @tr("Save last match") : @tr("Save replay");
+        }
+        Button {
+            nav: root.nav-prefix + "settings";
+            width: root.stack ? root.action-width : self.natural-width;
+            compact: true; tight: root.stack;
+            text: @tr("Settings");
+        }
+        Button {
+            nav: root.nav-prefix + "leave";
+            width: root.stack ? root.action-width : self.natural-width;
+            kind: ButtonKind.ghost; compact: true; tight: root.stack;
+            text: @tr("Leave");
+        }
+    }
+}
+
 // What opens over Play: a build's name, a direct connection's dialog, the code's boxes, and the lobby's list of
 // builds to change to. It covers the whole window, over the screen and under the shell's own dialogs; empty, it
 // takes no clicks.

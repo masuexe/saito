@@ -49,6 +49,7 @@ pub struct Pon {
     trying_draft: bool,
     room: Option<Room>,
     watch: Option<Watch>,
+    spectator: Spectator,
     viewed: Option<Session>,
     tape: Option<Tape>,
     player: usize,
@@ -58,6 +59,24 @@ pub struct Pon {
     tick: usize,
     due: Option<Instant>,
     message: SharedString,
+}
+
+#[derive(Default)]
+struct Spectator {
+    last: Watched,
+    hide_hp: bool,
+    chip_side: i32,
+}
+
+#[derive(Default)]
+enum Watched {
+    #[default]
+    Empty,
+    Complete {
+        tape: Tape,
+        failed: bool,
+    },
+    Saved,
 }
 
 const FORM_NAMES: [&str; 7] = [
@@ -128,7 +147,7 @@ impl Pon {
             Page::Room => ("pon.back", 0),
             Page::Result => ("pon.back", 0),
             Page::Playback if self.playback.is_some() => ("pon.pause", 0),
-            Page::Playback => ("pon.back", 0),
+            Page::Playback => ("pon.watch.settings", 0),
             _ => ("back", 0),
         };
         shell.nav.focus(id, index as i32);
@@ -152,6 +171,15 @@ impl Pon {
         view.set_gauge(0.);
         view.set_chip("".into());
         view.set_watching(self.watch.is_some());
+        view.set_watch_finished(self.watch.as_ref().is_some_and(Watch::finished));
+        view.set_watch_has_replay(!matches!(self.spectator.last, Watched::Empty));
+        view.set_watch_saved(matches!(self.spectator.last, Watched::Saved));
+        view.set_watch_save_failed(matches!(
+            self.spectator.last,
+            Watched::Complete { failed: true, .. }
+        ));
+        view.set_watch_hide_hp(self.spectator.hide_hp);
+        view.set_watch_chip_side(self.spectator.chip_side);
         view.set_rematch(self.room.is_some() || self.practice.is_some());
         if let Some(r) = &self.room {
             let (local, remote) = r.rematch_status();
@@ -166,6 +194,7 @@ impl Pon {
         }
         view.set_subtitle(match self.page {
             Page::Folder => view.get_folder_title(),
+            Page::Playback if self.watch.is_some() => view.get_watch_title(),
             Page::Replays | Page::Playback => view.get_replay_title(),
             Page::Custom => view.get_custom_title(),
             Page::Battle if self.practice.is_some() => view.get_training(),
@@ -225,7 +254,12 @@ impl Pon {
             let (charges, _) = g.duel().charges();
             let full = forms[p].charge_ticks();
             view.set_charge(f32::from(charges[p]) / f32::from(full));
-            if let Some(id) = g.duel().next_chips()[p] {
+            if self.watch.is_some() {
+                let side = self.spectator.chip_side as usize;
+                if let Some(Some(id)) = g.duel().next_chips().get(side) {
+                    view.set_chip(format!("{}P   {}", side + 1, a.name(*id)).into());
+                }
+            } else if let Some(id) = g.duel().next_chips()[p] {
                 view.set_chip(a.name(id).into());
             }
             if self.page == Page::Custom {
@@ -318,9 +352,6 @@ impl Pon {
         }
         if let Some(room) = &self.room {
             view.set_stamp(room.info().into());
-        }
-        if let Some(watch) = &self.watch {
-            view.set_stamp(format!("{}   +{}", view.get_watch_title(), watch.buffered()).into());
         }
         if let Some(pb) = &self.playback {
             view.set_paused(pb.paused);
@@ -560,6 +591,10 @@ impl Pon {
         let ui = shell.ui();
         let v = ui.global::<PonView>();
         self.message = match why {
+            NetError::WatchClosed(true) => ui.global::<saito_ui::PlayView>().get_watch_disabled(),
+            NetError::WatchClosed(false) => {
+                ui.global::<saito_ui::PlayView>().get_watch_room_closed()
+            }
             NetError::Incompatible | NetError::BadBuild => v.get_bad_rules(),
             _ => v.get_disconnected(),
         };
@@ -567,6 +602,37 @@ impl Pon {
             shell.return_from_watch(game, Some(self.message.to_string()));
         }
         self.sync(shell);
+    }
+
+    fn save_watched(&mut self, shell: &mut Shell) {
+        use crate::sound::Cue;
+        let Watched::Complete { tape, failed } = &mut self.spectator.last else {
+            return;
+        };
+        // Keep the unsealed tape for a retry if writing the copy fails.
+        if tape.clone().save(&crate::paths::replays()).is_ok() {
+            self.spectator.last = Watched::Saved;
+            shell.nav.focus("pon.watch.settings", 0);
+            shell.sound.play(Cue::Pick);
+        } else {
+            *failed = true;
+            shell.sound.play(Cue::Refused);
+        }
+        self.sync(shell);
+    }
+
+    fn close_watch(&mut self, shell: &mut Shell) {
+        let ui = shell.ui();
+        let play = ui.global::<saito_ui::PlayView>();
+        if self.room.is_some() || self.watch.is_some() {
+            play.set_spectators(0);
+        }
+        if let Some(mut watch) = self.watch.take() {
+            watch.close();
+            self.spectator = Spectator::default();
+            play.set_watch_delay(0);
+            play.set_watch_live_state(0);
+        }
     }
 
     fn record_confirmed(&mut self) {
@@ -584,7 +650,19 @@ impl Pon {
             return Ok(());
         };
         if let Some(watch) = &mut self.watch {
-            if let Some(setup) = watch.poll(&a.rules, now)? {
+            let previous = watch.stream.set;
+            let complete = watch.finished();
+            let setup = watch.poll(&a.rules, now)?;
+            let ui = shell.ui();
+            let play = ui.global::<saito_ui::PlayView>();
+            play.set_watch_live_state(watch.live_state(now));
+            play.set_watch_delay(watch.room.as_ref().map_or(0, |r| r.meta.delay_secs.into()));
+            play.set_spectators(watch.room.as_ref().map_or(0, |r| r.spectators as i32));
+            if let Some(setup) = setup {
+                if !complete || watch.stream.set != previous.wrapping_add(1).max(1) {
+                    self.spectator.last = Watched::Empty;
+                }
+                self.tape = Some(Tape::new(&a.rules, &setup.builds, setup.seeds));
                 self.viewed = Some(
                     a.rules
                         .start(setup.builds, setup.seeds)
@@ -643,12 +721,20 @@ impl Pon {
             return;
         }
         if let (Some(watch), Some(game)) = (&mut self.watch, &mut self.viewed) {
-            if watch.tick(game) {
+            if let Some(tape) = &mut self.tape
+                && watch.tick(game, |pair| tape.push(pair))
+            {
+                // Stay on the live page for rematches. Player results auto-save.
                 if watch.finished() {
-                    self.finish(shell);
-                } else {
-                    self.sync(shell);
+                    self.spectator.last =
+                        self.tape
+                            .take()
+                            .map_or(Watched::Empty, |tape| Watched::Complete {
+                                tape,
+                                failed: false,
+                            });
                 }
+                self.sync(shell);
             }
             return;
         }
@@ -832,9 +918,7 @@ impl Screen for Pon {
         if self.menu {
             self.toggle_menu(shell);
         }
-        if let Some(w) = &mut self.watch {
-            w.close();
-        }
+        self.close_watch(shell);
         if let Some(b) = self.room.as_mut().and_then(|r| r.broadcast.as_mut()) {
             b.close();
         }
@@ -889,10 +973,8 @@ impl Screen for Pon {
         {
             bc.close();
         }
+        self.close_watch(shell);
         self.room = None;
-        if let Some(mut w) = self.watch.take() {
-            w.close();
-        }
         self.viewed = None;
         self.practice = None;
         self.playback = None;
@@ -909,6 +991,20 @@ impl Screen for Pon {
     fn activate(&mut self, shell: &mut Shell, id: &str, index: i32) {
         if self.browser.directory.is_open() {
             return self.browser_action(shell, id, index);
+        }
+        if self.watch.is_some() {
+            match id {
+                "pon.back" | "pon.watch.leave" => {
+                    self.back(shell);
+                }
+                "pon.menu.resume" if self.menu => self.toggle_menu(shell),
+                "pon.watch.settings" if !self.menu && self.page == Page::Playback => {
+                    self.toggle_menu(shell)
+                }
+                "pon.watch.save" if !self.menu => self.save_watched(shell),
+                _ => {}
+            }
+            return;
         }
         if self.menu {
             match id {
@@ -1121,6 +1217,17 @@ impl Screen for Pon {
     }
 
     fn step(&mut self, shell: &mut Shell, id: &str, _: i32, by: i32) {
+        if self.watch.is_some() && self.menu {
+            match id {
+                "pon.menu.hp" => self.spectator.hide_hp = !self.spectator.hide_hp,
+                "pon.menu.chip" => {
+                    self.spectator.chip_side = (self.spectator.chip_side + by).rem_euclid(3)
+                }
+                _ => return,
+            }
+            self.sync(shell);
+            return;
+        }
         if self.page == Page::Folder && id == "lib.sort" {
             self.library
                 .controls
@@ -1130,6 +1237,9 @@ impl Screen for Pon {
     }
 
     fn choose(&mut self, shell: &mut Shell, id: &str, index: i32, choice: i32) {
+        if self.watch.is_some() {
+            return;
+        }
         if self.page == Page::Folder {
             return self.folder_choose(shell, id, index, choice);
         }
@@ -1280,7 +1390,7 @@ impl Screen for Pon {
     }
 
     fn frame(&mut self, shell: &mut Shell, now: Instant, shown: bool) {
-        if !shown {
+        if !shown && self.watch.is_none() {
             return;
         }
         if self.browser.directory.is_open() {
@@ -1321,8 +1431,6 @@ impl Screen for Pon {
                         self.room = None;
                     }
                 }
-            } else if self.watch.is_some() && self.poll(shell, now).is_err() {
-                self.watch = None;
             }
             return;
         }

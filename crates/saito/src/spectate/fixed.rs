@@ -20,6 +20,7 @@ pub(crate) trait Format {
     const HEADER_BYTES: usize;
     const FRAME_BYTES: usize;
     const MAX_BUFFERED: usize;
+    const CATCHUP_THRESHOLD: usize;
 
     fn game_id(&self) -> &str;
     fn header(&self, bytes: &[u8]) -> Result<Self::Setup, Self::Error>;
@@ -45,6 +46,10 @@ impl<F: Format> Default for Stream<F> {
 }
 
 impl<F: Format> Stream<F> {
+    pub(crate) fn catching_up(&self) -> bool {
+        !self.finished && self.frames.len() > F::CATCHUP_THRESHOLD
+    }
+
     pub(crate) fn tail(&self) -> Tail {
         if self.finished || self.frames.is_empty() {
             Tail::Empty
@@ -107,6 +112,7 @@ impl<F: Format> Stream<F> {
 pub(crate) struct Watch<F: Format> {
     socket: SpectateWatcher,
     events: WatchEvents,
+    empty_since: Option<Instant>,
     pub stream: Stream<F>,
     pub room: Option<RoomSummary>,
 }
@@ -119,17 +125,26 @@ impl<F: Format> Watch<F> {
         Ok(Self {
             socket,
             events: WatchEvents::default(),
+            empty_since: None,
             stream: Stream::default(),
             room: None,
         })
     }
 
-    #[cfg(gp_editor)]
+    pub(crate) fn live_state(&self, now: Instant) -> i32 {
+        super::live_state(
+            self.is_reconnecting(),
+            self.stream.catching_up(),
+            self.empty_since,
+            now,
+        )
+    }
+
     pub(crate) fn is_reconnecting(&self) -> bool {
         self.socket.is_reconnecting()
     }
 
-    #[cfg(all(test, gp_editor))]
+    #[cfg(test)]
     pub(crate) fn force_reconnect(&mut self, now: Instant) {
         self.socket.force_reconnect(now);
     }
@@ -194,6 +209,14 @@ impl<F: Format> Watch<F> {
                 }
                 _ => {}
             }
+        }
+        if setup.is_some() {
+            self.empty_since = None;
+        }
+        if self.stream.set != 0 && self.stream.frames.is_empty() && !self.stream.finished {
+            self.empty_since.get_or_insert(now);
+        } else {
+            self.empty_since = None;
         }
         self.socket.set_resume_cursor(
             (self.stream.set != 0).then_some((self.stream.set, self.stream.received)),

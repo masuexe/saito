@@ -136,6 +136,8 @@ fn run(first: &str, second: &str) {
     let mut due = Instant::now();
     let mut seen: [Vec<[Control; 2]>; 2] = Default::default();
     let mut watch: Option<Watch> = None;
+    let mut watched = Vec::new();
+    let mut interrupted = false;
     let mut game: Option<Session> = None;
     loop {
         let now = Instant::now();
@@ -176,9 +178,17 @@ fn run(first: &str, second: &str) {
             if now >= due
                 && let Some(g) = &mut game
             {
-                w.tick(g);
+                w.tick(g, |pair| watched.push(pair));
+                // Resume with buffered input still present. The relay cursor must
+                // neither duplicate these ticks on the tape nor skip later ones.
+                if !interrupted && !watched.is_empty() {
+                    assert!(!w.stream.frames.is_empty());
+                    w.force_reconnect(now);
+                    assert_eq!(w.live_state(now), 3);
+                    interrupted = true;
+                }
             }
-            if w.finished() && peers.iter().all(Room::done) {
+            if w.finished() && !w.is_reconnecting() && peers.iter().all(Room::done) {
                 break;
             }
         }
@@ -188,6 +198,7 @@ fn run(first: &str, second: &str) {
         std::thread::sleep(Duration::from_millis(4));
     }
     let settled = game.unwrap();
+    assert!(interrupted);
     assert_eq!(settled.phase(), Phase::Finished(Outcome::Right));
     assert_eq!(settled.duel().hp(), [0, 0]);
     assert_eq!(
@@ -201,12 +212,13 @@ fn run(first: &str, second: &str) {
         assert_eq!(settled.duel().forms().map(|f| f.element), [2, 2]);
     }
     assert_eq!(seen[0], seen[1]);
+    assert_eq!(watched, seen[0]);
     for room in &peers {
         assert_eq!(room.settled_game(), Some(&settled));
     }
     let setup = peers[0].setup().unwrap();
     let mut tape = Tape::new(&a.rules, &setup.builds, setup.seeds);
-    for pair in &seen[0] {
+    for pair in &watched {
         tape.push(*pair);
     }
     let dir = tempfile::tempdir().unwrap();

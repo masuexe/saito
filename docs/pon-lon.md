@@ -29,7 +29,9 @@ SAITO_ENABLE_PON=1 cargo run --locked -p saito --bin saito
 5. 对战时按 A 使用芯片，按住 B 蓄力，松开射击。CUSTOM 满后任一方按 L 或 R，双方回到选牌阶段。正常更新间隔为 62 毫秒。左右方向使用固定场地坐标。战斗中按 Start 或 Esc 打开对战菜单。练习会暂停，可重新开始。联机继续推进，菜单打开期间不发送操作。
 6. 选择「创建房间」后可以复制房间码，切换公开、仅凭房间码、关闭观战，或设置观战延迟。沿用 Saito 记住的可见性，未设置时默认为公开。公开房间显示作品和房主昵称。房主为 1P，客机为 2P。
 7. 打开「房间列表」，可以筛选当前作品、加入空位或中途观战。选择其他作品的公开房间会检查本机资源并切换作品，退出跨作品观战时返回原作品。未公开的房间请先切到对应作品，再输入房间码。
-8. 正常结算后，练习和联机的录像保存在现有录像目录，扩展名分别为 `.saitoponreplay`、`.saitolonreplay`。在「录像」页可按文件名搜索、预览、播放或删除录像。回放可暂停或前后跳转。主菜单优先展示近期兼容录像。未结束的对局不写入录像。单个文件最多记录 120,000 次更新，超限会提示保存失败。
+8. 观战底栏显示直播或防窥延迟、追帧、缓冲和重连状态。「设置」可以隐藏 HP 和 CUSTOM 计量条，选择显示 1P 或 2P 的下一张芯片，也可关闭芯片提示。设置只对自己生效，同一房间再战时保留。打开设置不暂停比赛，观众不能操作比赛、调速或跳转。
+9. 观众看完结算后可点「保存录像」。双方立即再战时，点「保存上局」可保存紧邻的上一局。没播完就切局时没有这个入口。保存失败可以重试，离开房间或房主禁用观战时清除未保存的录像。
+10. 练习和联机玩家正常结算后会自动保存录像。PoN 和 LoN 的录像扩展名分别为 `.saitoponreplay`、`.saitolonreplay`。在「录像」页可按文件名搜索、预览、播放或删除录像。回放可暂停或前后跳转。主菜单优先展示近期兼容录像。未结束的对局不写入录像。单个文件最多记录 120,000 次更新，超限会提示保存失败。
 
 键盘默认用 Z、X 对应 A、B，用 A、S 对应 L、R，Enter 对应 Start。键盘和手柄改键沿用 Saito 的 GBA 设置。若将鼠标左键或右键绑定到战斗动作，需在战斗画面内按下，面板仍可正常点击。
 
@@ -198,6 +200,8 @@ cargo test --locked -p saito --lib pon_recording -- --ignored
 cargo test --locked -p saito --lib pon_invite_watch -- --ignored
 cargo test --locked -p saito --lib lon_recording -- --ignored
 cargo test --locked -p saito --lib lon_invite_watch -- --ignored
+env -u SAITO_SIGNAL -u SAITO_REPLAYS SAITO_DATA="$(mktemp -d)" cargo test --locked -p saito --lib pon_watch_in_window -- --ignored
+env -u SAITO_SIGNAL -u SAITO_REPLAYS SAITO_DATA="$(mktemp -d)" cargo test --locked -p saito --lib lon_watch_in_window -- --ignored
 env -u SAITO_SIGNAL SAITO_DATA="$(mktemp -d)" cargo test --locked -p saito --lib lon_window_workflow -- --ignored
 SAITO_DATA="$(mktemp -d)" cargo test --locked -p saito --lib pon_window_workflow -- --ignored
 ```

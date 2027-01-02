@@ -185,6 +185,7 @@ impl Format for Catalog {
     const HEADER_BYTES: usize = 34;
     const FRAME_BYTES: usize = 1;
     const MAX_BUFFERED: usize = 60 * 60 * 60;
+    const CATCHUP_THRESHOLD: usize = 90;
 
     fn game_id(&self) -> &str {
         GAME
@@ -200,10 +201,6 @@ impl Format for Catalog {
 }
 
 impl Stream {
-    pub(crate) fn catching_up(&self) -> bool {
-        !self.finished && self.frames.len() > 90
-    }
-
     fn tick(&mut self, game: &mut GpSession, lang: Lang) -> Option<Vec<AudioCue>> {
         if self.finished || self.frames.is_empty() {
             return None;

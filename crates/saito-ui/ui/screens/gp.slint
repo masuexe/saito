@@ -7,7 +7,7 @@ import { Nav, NavKind, Focusable } from "../nav.slint";
 import { Shell, Page, PadButton, Hint } from "../shell.slint";
 import { Cut, Heading, Label, Note, Value, Mono, Pill, Button, ButtonKind, Field, Stepper, MenuItem, OptionRow, RowBack, RowTouch, ListView, PanelBack, Rule, ArrowDown, ScrollPage, Tab, TabBar } from "../widgets.slint";
 import { BuildPage, BuildListHeader, BuildActions, PlayPrimary } from "play-common.slint";
-import { PlayView, RoomBrowser, WaitCard } from "play.slint";
+import { PlayView, RoomBrowser, WaitCard, WatchBar } from "play.slint";
 import { MenuOverlay, TouchPad, TouchOverlay, LiveBattleMenu, BattlePicture } from "battle.slint";
 import { Arrive } from "../motion.slint";
 
@@ -643,64 +643,6 @@ component GpAction inherits Button {
     enabled: ready && !GpView.battle-menu && !GpView.result-shown;
     compact: !Theme.phone;
     tight: Theme.handheld;
-}
-
-component GpWatchBar inherits Rectangle {
-    background: Theme.panel;
-    property <bool> stack: self.width < 660px;
-    property <bool> saving-last: GpView.watch-has-replay && !GpView.watch-finished;
-    property <bool> show-save: GpView.watch-has-replay && (!self.saving-last || !GpView.watch-saved);
-    property <length> inset: root.stack ? 6px : 12px;
-    property <length> row-space: self.width - 2 * self.inset - (self.show-save ? 12px : 6px);
-    property <length> action-width: self.row-space * (self.show-save ? 0.29 : 0.5);
-    Rectangle {
-        x: root.inset; y: 0;
-        width: (root.stack ? root.width : actions.x) - 2 * root.inset;
-        height: root.stack ? 34px : root.height;
-        state := Mono {
-            x: 0;
-            width: min(parent.width, self.preferred-width);
-            height: parent.height;
-            text: GpView.watch-show-result ? GpView.net-status : PlayView.watch-live-label;
-            color: GpView.watch-show-result ? Theme.cursor : PlayView.watch-live-color;
-        }
-        Note {
-            x: min(parent.width, state.preferred-width + 12px);
-            width: parent.width - self.x;
-            height: parent.height;
-            text: GpView.room-code + "  ·  " + @tr("{} watching", PlayView.spectators)
-                + (PlayView.watch-delay > 0 && (GpView.watch-finished || PlayView.watch-live-state != 0) ? "  ·  " + @tr("Delay: {}s", PlayView.watch-delay) : "");
-            vertical-alignment: center; horizontal-alignment: right; overflow: elide;
-        }
-    }
-    actions := HorizontalLayout {
-        x: parent.width - self.width - root.inset;
-        y: parent.height - self.height - 6px;
-        width: root.stack ? root.width - 2 * root.inset : self.preferred-width;
-        height: root.stack ? 38px : 34px;
-        spacing: 6px;
-        if root.show-save: Button {
-            nav: "gp.watch.save";
-            width: root.stack ? root.row-space - 2 * root.action-width : self.natural-width;
-            kind: GpView.watch-saved ? ButtonKind.ghost : ButtonKind.main;
-            compact: true; tight: root.stack;
-            enabled: !GpView.watch-saved;
-            text: GpView.watch-save-failed ? @tr("Retry save") : GpView.watch-saved ? @tr("Saved")
-                : root.saving-last ? @tr("Save last match") : @tr("Save replay");
-        }
-        Button {
-            nav: "gp.watch.settings";
-            width: root.stack ? root.action-width : self.natural-width;
-            compact: true; tight: root.stack;
-            text: @tr("Settings");
-        }
-        Button {
-            nav: "gp.watch.leave";
-            width: root.stack ? root.action-width : self.natural-width;
-            kind: ButtonKind.ghost; compact: true; tight: root.stack;
-            text: @tr("Leave");
-        }
-    }
 }
 
 export component GpScreen inherits Rectangle {
@@ -1369,7 +1311,14 @@ export component GpScreen inherits Rectangle {
             }
         }
 
-        if GpView.watching: GpWatchBar {
+        if GpView.watching: WatchBar {
+            nav-prefix: "gp.watch.";
+            room-code: GpView.room-code;
+            result: GpView.net-status;
+            finished: GpView.watch-finished;
+            saved: GpView.watch-saved;
+            save-failed: GpView.watch-save-failed;
+            has-replay: GpView.watch-has-replay;
             y: parent.height - bar-h;
             height: bar-h;
         }

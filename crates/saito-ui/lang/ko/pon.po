@@ -96,3 +96,6 @@ msgstr "스킬 슬롯"
 
 msgid "Drag between panes or double-click"
 msgstr "좌우로 드래그하거나 더블 클릭하여 장착·해제"
+
+msgid "Next chip"
+msgstr "다음 칩"

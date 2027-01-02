@@ -96,3 +96,6 @@ msgstr "技能槽"
 
 msgid "Drag between panes or double-click"
 msgstr "左右拖动或双击装卸"
+
+msgid "Next chip"
+msgstr "下一张芯片"

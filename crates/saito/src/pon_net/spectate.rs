@@ -128,7 +128,7 @@ impl Broadcast {
         self.socket.close();
     }
 
-    pub(super) fn start(&mut self, rules: &Rules, setup: &Setup) -> bool {
+    pub(crate) fn start(&mut self, rules: &Rules, setup: &Setup) -> bool {
         if self.meta.visibility == Visibility::Off {
             return false;
         }
@@ -142,7 +142,7 @@ impl Broadcast {
         true
     }
 
-    pub(super) fn flush(&mut self, pairs: &mut Vec<[Control; 2]>, settled_end: bool, done: bool) {
+    pub(crate) fn flush(&mut self, pairs: &mut Vec<[Control; 2]>, settled_end: bool, done: bool) {
         if self.meta.visibility == Visibility::Off || self.meta.stage != RoomStage::Playing {
             pairs.clear();
             return;
@@ -165,7 +165,7 @@ impl Broadcast {
         }
     }
 
-    pub(super) fn poll(&mut self, now: Instant) {
+    pub(crate) fn poll(&mut self, now: Instant) {
         while let Some(event) = self.socket.poll(now) {
             match event {
                 HostEvent::Connected { spectators } | HostEvent::Spectators(spectators) => {
@@ -201,6 +201,7 @@ impl Format for Rules {
     const HEADER_BYTES: usize = HEADER_LEN;
     const FRAME_BYTES: usize = BYTES_PER_TICK;
     const MAX_BUFFERED: usize = MAX_BUFFERED_TICKS;
+    const CATCHUP_THRESHOLD: usize = CATCHUP_THRESHOLD;
 
     fn game_id(&self) -> &str {
         self.game().id()
@@ -219,7 +220,7 @@ impl Format for Rules {
 }
 
 impl Stream {
-    fn tick(&mut self, game: &mut PonSession) -> bool {
+    fn tick(&mut self, game: &mut PonSession, mut record: impl FnMut([Control; 2])) -> bool {
         if self.finished || self.frames.is_empty() {
             return false;
         }
@@ -228,7 +229,7 @@ impl Stream {
             self.frames.clear();
             return false;
         }
-        let steps = if self.frames.len() > CATCHUP_THRESHOLD {
+        let steps = if self.catching_up() {
             self.frames.len().min(CATCHUP_STEPS)
         } else {
             1
@@ -238,6 +239,7 @@ impl Stream {
                 break;
             };
             game.step(pair);
+            record(pair);
             if matches!(game.phase(), Phase::Finished(_)) {
                 self.finished = true;
                 self.frames.clear();
@@ -249,11 +251,6 @@ impl Stream {
 }
 
 impl Watch {
-    /// Number of confirmed ticks currently buffered ahead of playback.
-    pub(crate) fn buffered(&self) -> usize {
-        self.stream.frames.len()
-    }
-
     /// Whether playback of the current set reached [`Phase::Finished`].
     pub(crate) fn finished(&self) -> bool {
         self.stream.finished
@@ -288,14 +285,15 @@ impl Watch {
             )?;
             offset += chunk.len() as u32;
         }
-        while stream.tick(&mut session) {}
+        while stream.tick(&mut session, |_| {}) {}
         Ok(session)
     }
 
     /// Advance `game` by one tick (or a bounded catch-up batch when behind).
+    /// Record each consumed pair, including every tick of a catch-up batch.
     /// Returns `true` if at least one confirmed tick was stepped.
-    pub(crate) fn tick(&mut self, game: &mut PonSession) -> bool {
-        self.stream.tick(game)
+    pub(crate) fn tick(&mut self, game: &mut PonSession, record: impl FnMut([Control; 2])) -> bool {
+        self.stream.tick(game, record)
     }
 }
 
@@ -483,11 +481,15 @@ mod tests {
             .append(0, recorded.len() as u32, &pack(&recorded))
             .unwrap();
         let before = stream.frames.len();
-        assert!(stream.tick(&mut watcher));
+        let mut consumed = Vec::new();
+        assert!(stream.catching_up());
+        assert!(stream.tick(&mut watcher, |pair| consumed.push(pair)));
         assert_eq!(before - stream.frames.len(), CATCHUP_STEPS);
         assert!(!stream.finished);
 
-        while stream.tick(&mut watcher) {}
+        while stream.tick(&mut watcher, |pair| consumed.push(pair)) {}
+        assert_eq!(consumed, recorded);
+        assert!(!stream.catching_up());
         assert!(stream.finished);
         assert!(stream.frames.is_empty());
         assert_eq!(watcher, reference);

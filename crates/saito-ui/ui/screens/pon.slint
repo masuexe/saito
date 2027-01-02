@@ -7,7 +7,7 @@ import { Nav, NavKind, Focusable, Drag } from "../nav.slint";
 import { Shell, Page, PadButton, Hint, Picture } from "../shell.slint";
 import { Cut, Heading, Label, Note, Value, Mono, Pill, Button, ButtonKind, Field, Stepper, MenuItem, OptionRow, RowBack, RowTouch, ListView, PanelBack, Rule, ArrowDown, ScrollPage, Tab, TabBar } from "../widgets.slint";
 import { BuildPage, BuildListHeader, BuildActions, PlayPrimary } from "play-common.slint";
-import { PlayView, RoomBrowser, WaitCard } from "play.slint";
+import { PlayView, RoomBrowser, WaitCard, WatchBar } from "play.slint";
 import { MenuOverlay, LiveBattleMenu } from "battle.slint";
 import { Arrive } from "../motion.slint";
 
@@ -82,6 +82,12 @@ export global PonView {
     in property <[bool]> enabled;
     in property <int> selected: -1;
     in property <bool> watching;
+    in property <bool> watch-finished;
+    in property <bool> watch-saved;
+    in property <bool> watch-save-failed;
+    in property <bool> watch-has-replay;
+    in property <bool> watch-hide-hp;
+    in property <int> watch-chip-side;
     in property <bool> rematch;
     in property <bool> requested;
     in property <bool> offered;
@@ -138,7 +144,7 @@ export component PonStage inherits Rectangle {
         y: (root.height - self.height) / 2;
         image-rendering: pixelated;
     }
-    if PonView.left != "": Rectangle {
+    if PonView.left != "" && (!PonView.watching || !PonView.watch-hide-hp): Rectangle {
         x: 0; y: 0; width: root.width;
         height: min(48px, root.height * 0.19);
         background: #051125cf;
@@ -929,7 +935,8 @@ export component PonScreen inherits Rectangle {
                 padding: 16px; spacing: 8px;
                 alignment: center;
                 Heading { text: (PonView.lon ? "EXELoN  ·  " : "EXEPoN  ·  ") + PonView.code; horizontal-alignment: center; }
-                Note { text: PonView.note; horizontal-alignment: center; }
+                Note { text: PonView.watching && PlayView.watch-live-state == 3 ? PlayView.watch-live-label : PonView.note; horizontal-alignment: center; }
+                if PonView.watching && PlayView.watch-delay > 0: Note { text: @tr("Delay: {}s", PlayView.watch-delay); horizontal-alignment: center; }
                 HorizontalLayout {
                     alignment: center;
                     Button { nav: "pon.back"; text: I18n.upper(@tr("Leave")); }
@@ -968,7 +975,8 @@ export component PonScreen inherits Rectangle {
     if PonView.page == PonPage.custom: ChipSelect { }
     if PonView.page == PonPage.battle || PonView.page == PonPage.result || PonView.page == PonPage.playback: Rectangle {
         private property <bool> live: PonView.page == PonPage.battle;
-        private property <length> foot: self.live && Theme.phone ? 98px : 52px;
+        private property <length> foot: PonView.watching ? (self.width < 660px ? 78px : 46px)
+            : self.live && Theme.phone ? 98px : 52px;
         PonStage { x: 0; y: 0; width: parent.width; height: parent.height - parent.foot; }
         TouchArea {
             y: 0; height: parent.height - parent.foot;
@@ -1006,12 +1014,23 @@ export component PonScreen inherits Rectangle {
                 Button { width: (parent.width - 8px) / 3; nav: "pon.custom"; text: PonView.key-custom + "   CUSTOM"; enabled: PonView.gauge >= 1; tight: true; }
             }
         }
-        if PonView.page == PonPage.playback: HorizontalLayout {
+        if PonView.watching: WatchBar {
+            nav-prefix: "pon.watch.";
+            room-code: PonView.code;
+            result: PonView.note;
+            finished: PonView.watch-finished;
+            saved: PonView.watch-saved;
+            save-failed: PonView.watch-save-failed;
+            has-replay: PonView.watch-has-replay;
+            y: parent.height - parent.foot;
+            height: parent.foot;
+        }
+        if PonView.page == PonPage.playback && !PonView.watching: HorizontalLayout {
             alignment: center;
             y: parent.height - 48px; height: 42px; spacing: 6px;
-            if !PonView.watching: Button { nav: "pon.rewind"; text: "− 5 s"; tight: true; }
-            if !PonView.watching: Button { nav: "pon.pause"; text: PonView.paused ? @tr("Play") : @tr("Pause"); kind: main; tight: true; }
-            if !PonView.watching: Button { nav: "pon.skip"; text: "+ 5 s"; tight: true; }
+            Button { nav: "pon.rewind"; text: "− 5 s"; tight: true; }
+            Button { nav: "pon.pause"; text: PonView.paused ? @tr("Play") : @tr("Pause"); kind: main; tight: true; }
+            Button { nav: "pon.skip"; text: "+ 5 s"; tight: true; }
             Note { text: PonView.stamp; horizontal-alignment: center; }
             Button { nav: "pon.back"; text: @tr("Back"); tight: true; }
         }
@@ -1028,7 +1047,34 @@ export component PonScreen inherits Rectangle {
             }
         }
     }
-    if PonView.battle-menu: pause := LiveBattleMenu {
+    if PonView.battle-menu && PonView.watching: settings := LiveBattleMenu {
+        title: @tr("Settings");
+        summary: PonView.watch-finished && PlayView.watch-live-state != 3 ? PonView.note : PlayView.watch-live-label;
+        ScrollPage {
+            width: settings.inner-width;
+            height: settings.inner-height;
+            nav: "pon.menu.";
+            content-height: options.preferred-height;
+            options := VerticalLayout {
+                width: parent.view-width;
+                spacing: 8px;
+                MenuItem { nav: "pon.menu.resume"; text: I18n.upper(@tr("Close")); }
+                OptionRow {
+                    nav: "pon.menu.hp";
+                    label: "HP / CUSTOM";
+                    value: PonView.watch-hide-hp ? @tr("Off") : @tr("On");
+                    value-width: Theme.phone ? 104px : 150px;
+                }
+                OptionRow {
+                    nav: "pon.menu.chip";
+                    label: @tr("Next chip");
+                    value: PonView.watch-chip-side == 2 ? @tr("Off") : PonView.watch-chip-side == 1 ? "2P" : "1P";
+                    value-width: Theme.phone ? 104px : 150px;
+                }
+            }
+        }
+    }
+    if PonView.battle-menu && !PonView.watching: pause := LiveBattleMenu {
         live: !PonView.practice;
         summary: PonView.subtitle;
         VerticalLayout {

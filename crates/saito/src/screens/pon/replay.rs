@@ -24,6 +24,7 @@ const HEADER: usize = PREFIX + 2 * (8 + BUILD_LEN);
 const MAX_TICKS: usize = 120_000;
 const SUM: usize = 32;
 
+#[derive(Clone)]
 pub(super) struct Tape(Vec<u8>, Game);
 
 impl Tape {

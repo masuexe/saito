@@ -251,7 +251,6 @@ mod inner {
         room_filter_current: bool,
         watch_return_game: Option<String>,
         watch: Option<Watch>,
-        empty_since: Option<Instant>,
         // A rematch may arrive on the very next poll. Keep one complete, local
         // recording for the immediately following match in the same room.
         last_watched: Option<crate::gp_replay::GpReplayFile>,
@@ -838,7 +837,7 @@ mod inner {
             view.set_watching(self.watch.is_some());
             if let Some(watch) = &self.watch {
                 view.set_room_code(code_shown(&self.room_code).into());
-                play.set_watch_live_state(crate::spectate::live_state(watch.is_reconnecting(), false, None, Instant::now()));
+                play.set_watch_live_state(watch.live_state(Instant::now()));
                 play.set_watch_delay(watch.room.as_ref().map_or(0, |r| r.meta.delay_secs as i32));
                 play.set_spectators(watch.room.as_ref().map_or(0, |r| r.spectators as i32));
                 view.set_net_status(match &watch.room {
@@ -862,7 +861,6 @@ mod inner {
             match watch.poll(&rt.catalog, now) {
                 Err(why) => self.network_error(shell, why),
                 Ok(Some(setup)) => {
-                    self.empty_since = None;
                     let names = std::array::from_fn(|i| watch.room.as_ref()
                         .map(|r| &r.meta.names[i]).filter(|name| !name.is_empty()).cloned()
                         .unwrap_or_else(|| format!("P{}", i + 1)));
@@ -889,14 +887,7 @@ mod inner {
                 play.set_spectators(r.spectators as i32);
                 play.set_watch_delay(r.meta.delay_secs as i32);
             }
-            if watch.stream.frames.is_empty() && !watch.stream.finished {
-                self.empty_since.get_or_insert(now);
-            } else {
-                self.empty_since = None;
-            }
-            play.set_watch_live_state(crate::spectate::live_state(
-                watch.is_reconnecting(), watch.stream.catching_up(), self.empty_since, now,
-            ));
+            play.set_watch_live_state(watch.live_state(now));
         }
 
         fn save_watched(&mut self, shell: &mut Shell) {
@@ -1094,7 +1085,6 @@ mod inner {
                 play.set_spectators(0);
             }
             if self.watch.take().is_some() {
-                self.empty_since = None;
                 self.clear_watched(shell);
                 play.set_watch_delay(0);
                 play.set_watch_live_state(0);
