@@ -3,7 +3,8 @@
 use super::*;
 use crate::{screens::builds::editor, sound::Cue};
 use doja_compat::pon::{
-    folder::{Chip, Class, Folder, Info, Limits, SLOTS},
+    folder::{Chip, Class, Folder, Info, SLOTS},
+    navicust::{CAPACITY, Loadout},
     session::Build,
 };
 use saito_ui::{
@@ -16,6 +17,7 @@ struct Draft {
     regular: Option<usize>,
     hp: u16,
     attack: u8,
+    navicust: Loadout,
 }
 
 #[derive(Default)]
@@ -23,6 +25,7 @@ pub(super) struct Editor {
     pub(super) tab: i32,
     pub(super) slot: usize,
     pub(super) program: usize,
+    allocation: Option<usize>,
     draft: Draft,
     undo: Vec<(Draft, usize)>,
     redo: Vec<(Draft, usize)>,
@@ -75,6 +78,18 @@ fn cell(a: &Resources, c: Chip, regular: bool) -> ChipCell {
 }
 
 impl Editor {
+    fn selected_copy(&self) -> Option<usize> {
+        let gear = self.draft.navicust;
+        self.allocation
+            .filter(|&i| gear.programs().nth(i) == Some(self.program))
+            .or_else(|| {
+                gear.programs()
+                    .enumerate()
+                    .filter_map(|(i, p)| (p == self.program).then_some(i))
+                    .last()
+            })
+    }
+
     pub(super) fn new(b: &Build) -> Self {
         Self {
             draft: Draft {
@@ -82,6 +97,7 @@ impl Editor {
                 regular: b.folder.regular(),
                 hp: b.hp,
                 attack: b.attack_level,
+                navicust: b.navicust,
             },
             ..Default::default()
         }
@@ -91,12 +107,18 @@ impl Editor {
         for (slot, draft) in slots.iter_mut().zip(self.draft.slots) {
             *slot = draft?;
         }
-        let folder =
-            Folder::new(a.rules.catalog(), slots, self.draft.regular, Limits::BATTLE).ok()?;
+        let folder = Folder::new(
+            a.rules.catalog(),
+            slots,
+            self.draft.regular,
+            a.rules.navicust.effects(self.draft.navicust)?.limits,
+        )
+        .ok()?;
         let build = Build {
             folder,
             hp: self.draft.hp,
             attack_level: self.draft.attack,
+            navicust: self.draft.navicust,
         };
         a.rules.valid(&build).then_some(build)
     }
@@ -203,7 +225,56 @@ impl Pon {
                 .and_then(|i| d.slots[i])
                 .map_or_else(|| "—".into(), |c| a.chip(c).into()),
         );
+        let effects = a
+            .rules
+            .navicust
+            .effects(d.navicust)
+            .expect("valid draft programs");
+        let limits = effects.limits;
         pon.set_program(ed.program as i32);
+        pon.set_allocation(ed.selected_copy().map_or(-1, |n| n as i32));
+        if ed.tab == 2 {
+            let mut cells = vec![-1; CAPACITY];
+            let mut allocations = vec![-1; CAPACITY];
+            let mut offset = 0;
+            for (index, id) in d.navicust.programs().enumerate() {
+                let end = offset + a.rules.navicust.cost(id).unwrap() as usize;
+                cells[offset..end].fill(id as i32);
+                allocations[offset..end].fill(index as i32);
+                offset = end;
+            }
+            pon.set_cells(model(cells));
+            pon.set_allocations(model(allocations));
+            pon.set_skill_stats(
+                format!(
+                    "HP {}  ATK {}  CHG {}  C {}  M {}  G {}",
+                    effects.hp(d.hp),
+                    effects.attack(d.attack),
+                    effects.charge,
+                    effects.hand,
+                    limits.mega,
+                    limits.giga
+                )
+                .into(),
+            );
+        }
+        pon.set_used(effects.used.into());
+        pon.set_capacity(CAPACITY as i32);
+        pon.set_installed(model(
+            (0..a.programs.len())
+                .map(|i| d.navicust.count(i) as i32)
+                .collect(),
+        ));
+        pon.set_navi_stats(
+            format!(
+                "HP {}   ATK {}   CHG {}   CUSTOM {}",
+                effects.hp(d.hp),
+                effects.attack(d.attack),
+                effects.charge,
+                effects.hand
+            )
+            .into(),
+        );
         pon.set_undo_edit(!ed.undo.is_empty());
         pon.set_redo_edit(!ed.redo.is_empty());
         pon.set_left(format!("HP  {}", d.hp).into());
@@ -235,9 +306,9 @@ impl Pon {
         let mut counts = FolderCounts {
             size: SLOTS as i32,
             regulars: true,
-            regular_limit: Limits::BATTLE.memory.into(),
-            mega_limit: Limits::BATTLE.mega.into(),
-            giga_limit: Limits::BATTLE.giga.into(),
+            regular_limit: limits.memory.into(),
+            mega_limit: limits.mega.into(),
+            giga_limit: limits.giga.into(),
             ..Default::default()
         };
         let mut held = [0; 256];
@@ -271,8 +342,7 @@ impl Pon {
                 let mut slots = d.slots;
                 slots[ed.slot] = Some(c);
                 let refused =
-                    Folder::validate_draft(a.rules.catalog(), &slots, d.regular, Limits::BATTLE)
-                        .is_err();
+                    Folder::validate_draft(a.rules.catalog(), &slots, d.regular, limits).is_err();
                 let n = held[c.id as usize];
                 LibraryRow {
                     icon: a.chip_badge(c),
@@ -375,7 +445,10 @@ impl Pon {
 
     fn change(&mut self, shell: &mut Shell, next: Draft, slot: usize) -> bool {
         let a = self.assets.as_ref().unwrap();
-        if Folder::validate_draft(a.rules.catalog(), &next.slots, next.regular, Limits::BATTLE)
+        let Some(effects) = a.rules.navicust.effects(next.navicust) else {
+            return false;
+        };
+        if Folder::validate_draft(a.rules.catalog(), &next.slots, next.regular, effects.limits)
             .is_err()
         {
             shell.sound.play(Cue::Refused);
@@ -443,6 +516,7 @@ impl Pon {
         };
         to.push((e.draft, e.slot));
         e.draft = draft;
+        e.allocation = None;
         e.slot = slot;
         e.expanded_slot = None;
         self.message = Default::default();
@@ -513,6 +587,26 @@ impl Pon {
             }
             "pon.try" => self.start(shell),
             "pon.program" => self.folder_focus(shell, id, i),
+            "pon.equip" | "pon.unequip" if self.editor.tab == 2 => {
+                let program = self.editor.program;
+                let Some(a) = self.assets.as_ref().filter(|a| program < a.programs.len()) else {
+                    return;
+                };
+                let next = if id == "pon.equip" {
+                    a.rules.navicust.equip(d.navicust, program)
+                } else {
+                    self.editor
+                        .selected_copy()
+                        .and_then(|n| d.navicust.remove_at(n))
+                };
+                if let Some(next) = next {
+                    self.editor.allocation = None;
+                    d.navicust = next;
+                    self.change(shell, d, slot);
+                } else {
+                    shell.sound.play(Cue::Refused);
+                }
+            }
             "pon.save" => self.save_folder(shell),
             "pon.hp" => {
                 d.hp = (d.hp % 1000 + 100).min(1000);
@@ -650,10 +744,74 @@ impl Pon {
         shell.nav.focus("slot", to as i32);
     }
 
+    fn drag_program(&mut self, shell: &mut Shell, drop: bool, index: i32, at: i32) {
+        let ui = shell.ui();
+        let drag = ui.global::<saito_ui::Drag>();
+        let source = drag.get_list();
+        let target = match source.as_str() {
+            "pon.program" => "pon.rack",
+            "pon.cell" => "pon.inventory",
+            _ => return,
+        };
+        let (x, y) = editor::pointer_at(at);
+        let over = shell
+            .nav
+            .registry()
+            .borrow()
+            .rect(&crate::nav::Key::new(target, 0))
+            .is_some_and(|r| x >= r.x && x < r.right() && y >= r.y && y < r.bottom());
+        if !drop {
+            drag.set_to(if over { 0 } else { -1 });
+        } else if over {
+            // Dropping into the rack always adds a copy, even when one is already installed.
+            self.folder_choose(shell, &source, index, 2);
+        }
+    }
+
     pub(super) fn folder_choose(&mut self, shell: &mut Shell, id: &str, index: i32, choice: i32) {
         let i = index as usize;
         let n = choice as usize;
         match id {
+            "pon.cell" | "pon.program" if self.editor.tab == 2 && n <= 2 => {
+                let ui = shell.ui();
+                let view = ui.global::<PonView>();
+                let (program, allocation) = if id == "pon.cell" {
+                    let Some(copy) = view
+                        .get_allocations()
+                        .row_data(i)
+                        .and_then(|v| usize::try_from(v).ok())
+                    else {
+                        return;
+                    };
+                    let Some(skill) = self.editor.draft.navicust.programs().nth(copy) else {
+                        return;
+                    };
+                    (skill, Some(copy))
+                } else {
+                    (i, None)
+                };
+                if !self
+                    .assets
+                    .as_ref()
+                    .is_some_and(|a| program < a.programs.len())
+                {
+                    return;
+                }
+                self.editor.program = program;
+                self.editor.allocation = allocation;
+                view.set_program(program as i32);
+                view.set_allocation(self.editor.selected_copy().map_or(-1, |v| v as i32));
+                if choice != 0 {
+                    let action = if id == "pon.cell"
+                        || (choice == 1 && self.editor.draft.navicust.count(program) > 0)
+                    {
+                        "pon.unequip"
+                    } else {
+                        "pon.equip"
+                    };
+                    self.folder_activate(shell, action, 0);
+                }
+            }
             "lib.sort" if n < shell.ui().global::<FolderView>().get_sorts().row_count() => {
                 self.library.controls.sort = n;
                 self.refresh_catalog(shell);
@@ -668,7 +826,10 @@ impl Pon {
                 }
             }
             "code-hover" => self.describe(shell, "lib.rows", i, Some(n)),
-            "drag-over" | "drag-drop" if index >= 0 => {
+            "drag-over" | "drag-drop" if self.editor.tab == 2 && index >= 0 => {
+                self.drag_program(shell, id == "drag-drop", index, choice)
+            }
+            "drag-over" | "drag-drop" if self.editor.tab == 1 && index >= 0 => {
                 self.drag_chip(shell, id == "drag-drop", i, choice)
             }
             _ => {}
@@ -678,7 +839,11 @@ impl Pon {
     pub(super) fn folder_focus(&mut self, shell: &Shell, id: &str, i: usize) {
         if id == "pon.program" && self.assets.as_ref().is_some_and(|a| i < a.programs.len()) {
             self.editor.program = i;
-            shell.ui().global::<PonView>().set_program(i as i32);
+            self.editor.allocation = None;
+            let ui = shell.ui();
+            let view = ui.global::<PonView>();
+            view.set_program(i as i32);
+            view.set_allocation(self.editor.selected_copy().map_or(-1, |n| n as i32));
         }
         if self.editor.tab != 1 {
             return;

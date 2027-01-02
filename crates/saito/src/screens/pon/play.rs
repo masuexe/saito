@@ -267,7 +267,7 @@ impl Pon {
                 view.set_can_add(if lon {
                     sel.can_shuffle()
                 } else {
-                    view.get_can_undo() && sel.hand.slots().len() < 10
+                    sel.can_add()
                 });
                 view.set_shuffles(forms[p].shuffles.into());
                 if sel.ready() {
@@ -1455,7 +1455,7 @@ fn pon_window_workflow() {
     assert!(app.shell.games.sections(true).iter().any(|s| s == "exepon"));
     app.shell.select_game("exepon");
     let resources = super::load(&app.shell).unwrap().0;
-    let legacy = resources.build.encode().to_vec();
+    let legacy = resources.build.stored();
     app.shell.settings.pon_build = legacy.clone();
     app.with_screen(ScreenId::Menu, |m, s| m.activate(s, "play", 0));
     let v = ui.global::<PonView>();
@@ -1494,6 +1494,114 @@ fn pon_window_workflow() {
     press(&mut app, "pon.tab", 2);
     render();
     assert_eq!(v.get_editor_tab(), 2);
+    // Exercise actual Slint pointer releases. A single click only selects,
+    // and a second click toggles one copy through the normal edit path.
+    let state = Rc::new(std::cell::RefCell::new(app));
+    let events = state.clone();
+    nav.on_choose(move |id, row, choice| {
+        events
+            .borrow_mut()
+            .input(NavInput::Choose(id.into(), row, choice))
+    });
+    let rect = |id, index| {
+        state
+            .borrow()
+            .shell
+            .nav
+            .registry()
+            .borrow()
+            .rect(&crate::nav::Key::new(id, index))
+            .unwrap()
+    };
+    let row_center = |row| {
+        let r = rect("pon.program", row);
+        assert!(r.h > 0.);
+        slint::LogicalPosition::new(r.x + r.w / 2., r.y + r.h / 2.)
+    };
+    let gesture = |position, end| {
+        use slint::platform::{PointerEventButton, WindowEvent};
+        let button = PointerEventButton::Left;
+        ui.window()
+            .dispatch_event(WindowEvent::PointerMoved { position });
+        ui.window()
+            .dispatch_event(WindowEvent::PointerPressed { position, button });
+        if position != end {
+            ui.window()
+                .dispatch_event(WindowEvent::PointerMoved { position: end });
+            assert!(ui.global::<saito_ui::Drag>().get_on());
+        }
+        ui.window().dispatch_event(WindowEvent::PointerReleased {
+            position: end,
+            button,
+        });
+        assert!(!ui.global::<saito_ui::Drag>().get_on());
+    };
+    let click_program = |row| gesture(row_center(row), row_center(row));
+    click_program(1);
+    assert_eq!(v.get_program(), 1);
+    assert_eq!(v.get_used(), 0);
+    click_program(1);
+    assert_eq!(v.get_used(), 5);
+    click_program(0);
+    assert_eq!(v.get_used(), 5);
+    click_program(0);
+    assert_eq!(v.get_used(), 8);
+    let rack = rect("pon.rack", 0);
+    let slot = slint::LogicalPosition::new(rack.x + rack.w / 2., rack.y + rack.h * 0.36);
+    gesture(row_center(0), row_center(1));
+    assert_eq!(v.get_used(), 8);
+    gesture(row_center(0), slot);
+    assert_eq!(v.get_used(), 11);
+    gesture(row_center(1), slot);
+    assert_eq!(v.get_used(), 11);
+    render();
+    click_program(0);
+    click_program(0);
+    assert_eq!(v.get_used(), 8);
+    assert_eq!(v.get_installed().row_data(0), Some(1));
+    gesture(slot, row_center(0));
+    assert_eq!(v.get_used(), 3);
+    // The first button click after a drop must not be swallowed as part of the drag.
+    let events = state.clone();
+    nav.on_activate(move |id, row| {
+        events
+            .borrow_mut()
+            .input(NavInput::Activate(id.into(), row))
+    });
+    let undo = rect("pon.undo-edit", 0);
+    let position = slint::LogicalPosition::new(undo.x + undo.w / 2., undo.y + undo.h / 2.);
+    gesture(position, position);
+    assert_eq!(v.get_used(), 8);
+    nav.on_activate(|_, _| {});
+    nav.on_choose(|_, _, _| {});
+    let mut app = Rc::into_inner(state).unwrap().into_inner();
+    app.input(NavInput::Choose("pon.cell".into(), 2, 0));
+    assert_eq!(v.get_program(), 1);
+    app.input(NavInput::Choose("pon.cell".into(), 2, 1));
+    assert_eq!(v.get_used(), 3);
+    assert_eq!(v.get_cells().row_data(0), Some(0));
+    assert_eq!(v.get_cells().row_data(3), Some(-1));
+    for _ in 0..5 {
+        press(&mut app, "pon.undo-edit", 0);
+    }
+    assert_eq!(v.get_used(), 0);
+    press(&mut app, "pon.program", 28);
+    press(&mut app, "pon.equip", 0);
+    render();
+    assert_eq!(v.get_used(), 7);
+    assert!(v.get_navi_stats().contains("1100"));
+    press(&mut app, "pon.equip", 0);
+    assert_eq!(v.get_used(), 7);
+    press(&mut app, "pon.unequip", 0);
+    assert_eq!(v.get_used(), 0);
+    press(&mut app, "pon.undo-edit", 0);
+    assert_eq!(v.get_used(), 7);
+    press(&mut app, "pon.tab", 0);
+    press(&mut app, "pon.try", 0);
+    assert!(v.get_left().contains("1100"));
+    press(&mut app, "pon.back", 0);
+    press(&mut app, "pon.undo-edit", 0);
+    assert_eq!(v.get_used(), 0);
     press(&mut app, "pon.undo-edit", 0);
     assert_eq!(v.get_left(), "HP  500");
     press(&mut app, "pon.tab", 0);
@@ -1990,6 +2098,10 @@ fn lon_window_workflow() {
     press(&mut app, "pon.tab", 2);
     press(&mut app, "pon.program", 24);
     assert_eq!(v.get_program(), 24);
+    app.input(crate::shell::NavInput::Choose("pon.program".into(), 24, 1));
+    assert_eq!(v.get_used(), 2);
+    app.input(crate::shell::NavInput::Choose("pon.program".into(), 11, 1));
+    assert_eq!(v.get_used(), 2);
     app.with_screen(ScreenId::Pon, |p, s| assert!(p.action(s, Action::Previous)));
     assert_eq!(v.get_editor_tab(), 1);
     assert_eq!(folder.get_slots().row_count(), 30);
@@ -2004,6 +2116,10 @@ fn lon_window_workflow() {
     press(&mut app, "pon.save", 0);
     assert_eq!(app.shell.settings.lon_build[3] as usize, regular);
     assert!(app.shell.settings.pon_build.is_empty());
+    assert_eq!(
+        super::load(&app.shell).unwrap().0.build.navicust.count(24),
+        1
+    );
     assert_eq!(
         super::load(&app.shell).unwrap().0.build.folder.regular(),
         Some(regular)
@@ -2042,6 +2158,7 @@ fn lon_window_workflow() {
     let mut playback = Playback::read(&a.rules, &files[0]).unwrap();
     playback.seek(50);
     assert_eq!(playback.game.duel().forms()[0].element, 1);
+    assert_eq!(playback.game.duel().forms()[0].turns, 4);
     playback.seek(0);
     assert_eq!(playback.game.duel().forms()[0].element, 0);
     app.go_now(ScreenId::Menu);

@@ -205,6 +205,7 @@ fn custom_screen_through_battle_and_refill() {
     let catalog = Catalog::read(&sp).unwrap();
     let folder = catalog.starter().unwrap();
     let build = Build {
+        navicust: Default::default(),
         folder,
         hp: 500,
         attack_level: 1,
@@ -307,6 +308,7 @@ fn portable_build_and_rules() {
     assert_eq!(supported.iter().filter(|&&id| id <= 180).count(), 35);
     assert_eq!(supported.iter().filter(|&&id| id > 180).count(), 9);
     let local = Build {
+        navicust: Default::default(),
         folder: rules.catalog().starter().unwrap(),
         hp: 500,
         attack_level: 3,

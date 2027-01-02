@@ -781,6 +781,24 @@ component HeldCellView inherits Rectangle {
         visible: root.at.right;
         background: root.edge;
     }
+
+    // Held coordinates are relative to the grab point, including after a turn.
+    // Leave the piece outline and the plus pattern visible around the marker.
+    if root.at.x == 0 && root.at.y == 0: Rectangle {
+        width: parent.width * 0.78;
+        height: self.width;
+        border-width: 2px;
+        border-color: Theme.piece-edge;
+        border-radius: 4px;
+        Rectangle {
+            width: parent.width - 4px;
+            height: self.width;
+            border-width: 2px;
+            border-color: Theme.piece-held;
+            border-radius: 2px;
+            background: Theme.piece-held.with-alpha(0.20);
+        }
+    }
 }
 
 // The shadow of the piece in hand: each of its cells (and the gaps between them) black, casting its shadow, all of

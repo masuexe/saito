@@ -323,7 +323,8 @@ mod tests {
         let rules = parent_tests::synthetic_rules("JP", 50, 0x11);
         let alt_names = parent_tests::synthetic_rules("EN", 50, 0x22);
         let diff_rules = parent_tests::synthetic_rules("JP", 80, 0x11);
-        let build = parent_tests::starter_build(&rules, 500, 1);
+        let mut build = parent_tests::starter_build(&rules, 500, 1);
+        build.navicust = rules.navicust.equip(build.navicust, 0).unwrap();
         let setup = Setup {
             builds: [build.clone(), build],
             seeds: [0x1122_3344_5566_7788, 0x99aa_bbcc_ddee_ff00],

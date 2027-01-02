@@ -2,7 +2,7 @@
 //! Custom Screen input. Nothing about the renderer or handset is persisted.
 use doja_compat::pon::{
     session::{Build, Control, Phase, Rules, Session},
-    wire::{BUILD_LEN, VERSION},
+    wire::{BUILD_LEN, LEGACY_BUILD_LEN, LEGACY_VERSION, VERSION},
 };
 use sha2::{Digest, Sha256};
 use std::{
@@ -19,7 +19,8 @@ fn format_for(game: Game) -> (&'static str, &'static str, &'static [u8; 9]) {
     }
 }
 
-const HEADER: usize = 9 + 1 + 32 + 2 * (8 + BUILD_LEN);
+const PREFIX: usize = 9 + 1 + 32;
+const HEADER: usize = PREFIX + 2 * (8 + BUILD_LEN);
 const MAX_TICKS: usize = 120_000;
 const SUM: usize = 32;
 
@@ -105,7 +106,14 @@ impl Playback {
     }
 
     fn decode(rules: &Rules, bytes: &[u8]) -> Option<Self> {
-        if !(HEADER + SUM + 2..=HEADER + SUM + 2 * MAX_TICKS).contains(&bytes.len()) {
+        let version = *bytes.get(9)?;
+        let (width, fingerprint) = match version {
+            VERSION => (BUILD_LEN, rules.fingerprint()),
+            LEGACY_VERSION => (LEGACY_BUILD_LEN, rules.legacy_fingerprint()),
+            _ => return None,
+        };
+        let header = PREFIX + 2 * (8 + width);
+        if !(header + SUM + 2..=header + SUM + 2 * MAX_TICKS).contains(&bytes.len()) {
             return None;
         }
         let (data, sum) = bytes.split_at(bytes.len() - SUM);
@@ -114,12 +122,9 @@ impl Playback {
         }
         let rest = data
             .strip_prefix(format_for(rules.game()).2)?
-            .strip_prefix(&[VERSION])?
-            .strip_prefix(&rules.fingerprint()[..])?;
-        let mut fields = rest[..2 * (8 + BUILD_LEN)]
-            .as_chunks::<{ 8 + BUILD_LEN }>()
-            .0
-            .iter();
+            .strip_prefix(&[version])?
+            .strip_prefix(&fingerprint[..])?;
+        let mut fields = rest[..2 * (8 + width)].chunks_exact(8 + width);
         let mut read = || {
             let pair = fields.next()?;
             Some((
@@ -130,7 +135,7 @@ impl Playback {
         let (first, a) = read()?;
         let (second, b) = read()?;
         let game = rules.start([a, b], [first, second]).ok()?;
-        let (inputs, tail) = data[HEADER..].as_chunks::<2>();
+        let (inputs, tail) = data[header..].as_chunks::<2>();
         if !tail.is_empty() {
             return None;
         }
@@ -197,12 +202,28 @@ mod tests {
         let sp = ScratchPad::open(&bytes).unwrap();
         let rules = Rules::read(&sp, &AnimationBank::read(&sp).unwrap()).unwrap();
         let a = Build {
+            navicust: Default::default(),
             folder: rules.catalog().starter().unwrap(),
             hp: 500,
             attack_level: 2,
         };
-        let builds = [a.clone(), a];
-        let seeds = [18, 90];
+        let seeds: [u64; 2] = [18, 90];
+        let mut old = format_for(rules.game()).2.to_vec();
+        old.push(LEGACY_VERSION);
+        old.extend(rules.legacy_fingerprint());
+        for seed in seeds {
+            old.extend(seed.to_le_bytes());
+            old.extend(a.stored());
+        }
+        old.extend([12, 12]);
+        old.extend(Sha256::digest(&old));
+        let mut legacy = Playback::decode(&rules, &old).unwrap();
+        legacy.advance();
+        assert_eq!(legacy.game.phase(), Phase::Battle);
+        assert_eq!(legacy.game.duel().hp(), [500, 500]);
+        let mut equipped = a.clone();
+        equipped.navicust = rules.navicust.equip(a.navicust, 0).unwrap();
+        let builds = [equipped, a];
         let mut tape = Tape::new(&rules, &builds, seeds);
         let mut live = rules.start(builds, seeds).unwrap();
         for tick in 0..600 {

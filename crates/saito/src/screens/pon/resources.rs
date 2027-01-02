@@ -59,6 +59,7 @@ impl Resources {
         let decoded = Build::decode(&rules, saved);
         let reset = !saved.is_empty() && decoded.is_none();
         let build = decoded.unwrap_or(Build {
+            navicust: Default::default(),
             folder: rules.catalog().starter().ok()?,
             hp: 500,
             attack_level: 3,
@@ -80,6 +81,7 @@ impl Resources {
 
     pub fn starter(&self) -> Build {
         Build {
+            navicust: Default::default(),
             folder: self.rules.catalog().starter().expect("validated starter"),
             hp: 500,
             attack_level: 3,

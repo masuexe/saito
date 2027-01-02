@@ -3,7 +3,7 @@
 import { ChipMark } from "../build.slint";
 import { FolderTab, FolderView, FolderOverlay } from "builds/folder.slint";
 import { Theme, I18n } from "../theme.slint";
-import { Nav, NavKind, Focusable } from "../nav.slint";
+import { Nav, NavKind, Focusable, Drag } from "../nav.slint";
 import { Shell, Page, PadButton, Hint, Picture } from "../shell.slint";
 import { Cut, Heading, Label, Note, Value, Mono, Pill, Button, ButtonKind, Field, Stepper, MenuItem, OptionRow, RowBack, RowTouch, ListView, PanelBack, Rule, ArrowDown, ScrollPage, Tab, TabBar } from "../widgets.slint";
 import { BuildPage, BuildListHeader, BuildActions, PlayPrimary } from "play-common.slint";
@@ -27,6 +27,16 @@ export global PonView {
     in property <image> portrait;
     in property <string> regular-name;
     in property <[string]> programs;
+    in property <[int]> costs;
+    in property <[int]> installed;
+    in property <[string]> symbols;
+    in property <[int]> cells;
+    in property <[int]> allocations;
+    in property <int> allocation;
+    in property <string> skill-stats;
+    in property <int> used;
+    in property <int> capacity;
+    in property <string> navi-stats;
     in property <[string]> descriptions;
     in property <int> program;
     in property <bool> undo-edit;
@@ -207,19 +217,23 @@ component DojaOverview inherits Rectangle {
         PanelBack {
             x: 0; y: 0; width: root.pane-w; height: root.card-h;
             Image {
-                x: 8px; y: 10px; width: min(parent.width * 0.4, parent.height - 20px); height: parent.height - 20px;
+                x: 8px; y: 10px; width: min(parent.width * 0.4, parent.height - 43px); height: parent.height - 43px;
                 source: PonView.portrait; image-fit: contain; image-rendering: pixelated;
             }
             VerticalLayout {
                 x: parent.width * 0.44; width: parent.width * 0.56 - 14px;
-                y: 8px; height: parent.height - 16px; spacing: 5px;
+                y: 8px; height: parent.height - 39px; spacing: 5px;
                 Readout { text: @tr("MegaMan"); }
                 HorizontalLayout {
                     spacing: 5px;
                     Button { nav: "pon.hp"; text: PonView.left; compact: true; tight: true; horizontal-stretch: 1; }
                     Button { nav: "pon.attack"; text: PonView.right; compact: true; tight: true; horizontal-stretch: 1; }
                 }
-                Mono { text: PonView.lon ? "EXELoN" : "EXEPoN"; color: Theme.secondary; }
+            }
+            Mono {
+                x: 4px; width: parent.width - 8px; y: parent.height - 29px; height: 24px;
+                text: PonView.navi-stats; color: Theme.secondary; horizontal-alignment: center;
+                font-size: parent.width < 332px ? 11px : 13px;
             }
         }
         PanelBack {
@@ -261,37 +275,236 @@ component DojaOverview inherits Rectangle {
     }
 }
 
-component DojaPrograms inherits Rectangle {
-    Note {
-        x: 4px; y: 0; width: parent.width - 8px; height: 44px;
-        text: PonView.programs.length == 0 ? @tr("No program data available.") : @tr("Preview only. Programs cannot be equipped yet.");
-        color: Theme.secondary;
-    }
-    PanelBack {
-        x: 0; y: 48px; width: parent.width; height: max(0px, parent.height - self.y);
-        ListView {
-            x: 6px; y: 6px; width: parent.width - 12px; height: parent.height - 12px;
-            nav: "pon.program"; count: PonView.programs.length;
-            row-height: root.width < 490px ? 96px : 66px;
-            for program[i] in PonView.programs: Rectangle {
-                y: parent.row-y(i); width: parent.row-width; height: parent.row-height;
-                RowBack { chosen: PonView.program == i; hover: hit.has-hover; }
-                Mono { x: 10px; y: 0; width: 32px; height: 29px; text: i + 1; color: Theme.secondary; }
-                Readout { x: 48px; y: 0; width: parent.width - 56px; height: 29px; text: program; }
-                Note { x: 48px; y: 28px; width: parent.width - 56px; height: parent.height - 32px; text: PonView.descriptions[i]; }
-                hit := RowTouch { nav: "pon.program"; nav-index: i; }
-            }
-        }
+component SkillTile inherits Rectangle {
+    in property <int> program;
+    in property <bool> marked;
+    in property <bool> anchor;
+    in property <bool> preview;
+    property <color> tone: program < 5 ? Theme.mega : program < (PonView.lon ? 11 : 10) ? Theme.good :
+        program >= (PonView.lon ? 25 : 23) ? Theme.bug : Theme.warn;
+    border-width: marked || preview ? 2px : 1px;
+    border-radius: 3px;
+    border-color: anchor ? Theme.text : marked || preview ? Theme.cursor : program < 0 ? Theme.slot-border : tone.with-alpha(0.6);
+    background: anchor ? Theme.action : preview ? Theme.tint : program < 0 ? Theme.slot-bg : Theme.inset.mix(tone, 0.8);
+    if root.program >= 0: Mono {
+        width: parent.width; height: parent.height;
+        text: PonView.symbols[root.program]; color: root.anchor ? Theme.action-ink : root.marked ? Theme.text : root.tone;
+        horizontal-alignment: center; font-size: min(20px, parent.width * 0.42);
     }
 }
 
+component SkillTouch inherits TouchArea {
+    in property <string> source;
+    in property <int> index;
+    callback select();
+    callback toggle();
+    private property <bool> dragged;
+    property <bool> carrying: Drag.on && Drag.list == root.source && Drag.from == root.index;
+    mouse-cursor: self.carrying ? MouseCursor.grabbing : MouseCursor.pointer;
+    changed carrying => { if self.carrying { self.dragged = true; } }
+    pointer-event(e) => {
+        if e.kind == PointerEventKind.down { self.dragged = false; }
+        if self.carrying { self.dragged = true; }
+        Drag.pointer(root.source, root.index, e, self.absolute-position, self.mouse-x, self.mouse-y, false);
+    }
+    moved => {
+        if self.pressed { Drag.move(root.source, self.absolute-position, self.mouse-x, self.mouse-y); }
+    }
+    clicked => { if !self.dragged && !self.carrying { root.select(); } }
+    double-clicked => { if !self.dragged && !self.carrying { root.toggle(); } }
+}
+
+component DojaPrograms inherits Rectangle {
+    property <int> cost: PonView.costs[PonView.program];
+    property <int> copies: PonView.installed[PonView.program];
+    property <bool> adding: Drag.on && Drag.list == "pon.program";
+    property <bool> removing: Drag.on && Drag.list == "pon.cell";
+    property <int> dragged: root.adding ? Drag.from : root.removing ? PonView.cells[Drag.from] : -1;
+    property <int> needed: root.dragged >= 0 ? PonView.costs[root.dragged] : 0;
+    property <bool> fits: root.needed > 0 && PonView.used + root.needed <= PonView.capacity;
+    property <bool> landing: Drag.to >= 0;
+    changed dragged => { if root.dragged >= 0 { root.last-target = -1; root.paired = false; } }
+    property <bool> short: root.height < 310px;
+    property <bool> side: root.short && root.width > 530px;
+    property <length> gap: root.width < 500px ? 6px : 12px;
+    property <length> bar: root.short ? 32px : 40px;
+    property <length> detail-h: root.short ? 60px : 92px;
+    property <length> stage-w: root.side ? root.width * 0.62 : root.width;
+    property <length> stage-h: root.side ? root.height : max(0px, root.height - root.detail-h - root.bar - 12px);
+    property <length> rack-w: min(280px, root.stage-w * 0.32);
+    property <length> tile: max(0px, min((root.rack-w - 18px) / 3, (root.stage-h - 68px) / 4));
+    // A platform double-click can straddle two neighboring rows. Only accept
+    // the second release when both clicks landed on the same target.
+    private property <int> last-target: -1;
+    private property <bool> paired;
+    function tap(grid: bool, i: int) {
+        let key = grid ? i + 100 : i;
+        root.paired = root.last-target == key;
+        root.last-target = key;
+        Nav.choose(grid ? "pon.cell" : "pon.program", i, 0);
+    }
+    function toggle(grid: bool, i: int) {
+        if root.paired {
+            root.last-target = -1;
+            Nav.choose(grid ? "pon.cell" : "pon.program", i, 1);
+        }
+    }
+    if PonView.programs.length == 0: Note {
+        x: 4px; y: 0; width: parent.width - 8px; height: 44px;
+        text: @tr("No program data available.");
+    }
+    if PonView.programs.length > 0: Rectangle {
+        x: 0; y: 0; width: root.stage-w; height: root.stage-h;
+
+        clip: true;
+        rack := Rectangle {
+            x: 0; y: (parent.height - self.height) / 2;
+            width: root.rack-w; height: min(parent.height, 4 * root.tile + 62px);
+            PanelBack {
+                cut: 8px; accent: false;
+                line: root.adding ? (!root.fits ? Theme.bad : root.landing ? Theme.cursor : Theme.glow) : Theme.line;
+                fill: root.adding && root.landing ? Theme.raised : Theme.panel;
+            }
+            // Register the entire drop surface without introducing another keyboard stop.
+            Focusable { nav: "pon.rack"; enabled: false; }
+            Mono {
+                x: 1px; y: 1px; width: parent.width - 2px; height: 20px;
+                text: @tr("Skill slots"); color: Theme.muted; font-size: parent.width < 100px ? 11px : 14px;
+                horizontal-alignment: center;
+            }
+            for i in PonView.capacity: SkillTile {
+                x: (rack.width - 3 * root.tile - 8px) / 2 + mod(i, 3) * (root.tile + 4px);
+                y: 23px + floor(i / 3) * (root.tile + 4px);
+                width: root.tile; height: root.tile;
+                program: PonView.cells[i];
+                marked: self.program >= 0 && PonView.allocations[i] == (root.removing ? PonView.allocations[Drag.from] : PonView.allocation);
+                anchor: root.removing && Drag.from == i;
+                preview: root.adding && root.fits && i >= PonView.used && i < PonView.used + root.needed;
+                SkillTouch {
+                    enabled: parent.program >= 0;
+                    source: "pon.cell"; index: i;
+                    select => { root.tap(true, i); }
+                    toggle => { root.toggle(true, i); }
+                }
+            }
+            Mono {
+                x: 1px; y: parent.height - 25px; width: parent.width - 2px; height: 24px;
+                color: root.adding && !root.fits ? Theme.bad : Theme.cursor; font-size: parent.width < 108px ? 12px : 15px;
+                horizontal-alignment: center;
+                text: PonView.used + (root.adding && root.needed > 0 ? "+" + root.needed : "") + "/" + PonView.capacity;
+            }
+        }
+        inventory := Rectangle {
+            x: rack.x + rack.width + root.gap; y: 0;
+            width: parent.width - self.x; height: parent.height;
+            background: root.removing && root.landing ? Theme.raised : Theme.panel;
+            border-color: root.removing ? (root.landing ? Theme.cursor : Theme.glow) : Theme.line;
+            border-width: root.removing ? 2px : 1px;
+            Focusable { nav: "pon.inventory"; enabled: false; }
+            Rectangle {
+                y: 0px; x: 0px; width: parent.width; height: 25px; background: Theme.bar;
+                Mono { x: 6px; width: parent.width * 0.6; height: parent.height; color: Theme.muted; text: root.removing ? @tr("Remove one") : @tr("Skill list"); }
+                Mono { x: parent.width * 0.6; width: parent.width * 0.4 - 6px; height: parent.height; color: Theme.muted; horizontal-alignment: right; text: @tr("Equipped copies"); }
+            }
+            ListView {
+                x: 2px; y: 25px; width: parent.width - 4px; height: max(0px, parent.height - 27px);
+                nav: "pon.program"; count: PonView.programs.length; mouse-pan: Theme.handheld;
+                row-height: root.short ? 32px : Theme.handheld ? 43px : 39px;
+                gap: 0px;
+                for program[i] in PonView.programs: Rectangle {
+                    y: parent.row-y(i); width: parent.row-width; height: parent.row-height;
+                    property <bool> narrow: self.width < 240px;
+                    RowBack {
+                        chosen: (root.adding ? Drag.from : PonView.program) == i;
+                        hover: hit.has-hover && !Drag.on;
+                    }
+                    icon := SkillTile {
+                        x: 7px; y: (parent.height - self.height) / 2;
+                        width: parent.narrow ? 21px : 27px; height: self.width; program: i;
+                    }
+                    cost := Mono {
+                        x: icon.x + icon.width + 4px; width: parent.narrow ? 20px : 29px; height: parent.height;
+                        text: PonView.costs[i] > 0 ? "×" + PonView.costs[i] : "—";
+                        color: Theme.muted; font-size: parent.narrow ? 13px : 16px;
+                    }
+                    Readout {
+                        x: cost.x + cost.width; width: parent.width - self.x - 23px; height: parent.height;
+                        color: Theme.text; text: program; font-size: parent.narrow ? 13px : 16px;
+                    }
+                    Mono {
+                        x: parent.width - 23px; width: 20px; height: parent.height;
+                        horizontal-alignment: right; color: PonView.installed[i] > 0 ? Theme.good : Theme.dim;
+                        text: PonView.installed[i] > 0 ? PonView.installed[i] : "·";
+                    }
+                    hit := SkillTouch {
+                        source: "pon.program"; index: i;
+                        select => { Nav.point("pon.program", i); root.tap(false, i); }
+                        toggle => { root.toggle(false, i); }
+                    }
+                }
+            }
+        }
+    }
+    if PonView.programs.length > 0: Rectangle {
+        x: root.side ? root.stage-w + root.gap : 0px;
+        y: root.side ? 0px : root.stage-h + 6px;
+        width: root.width - self.x; height: root.height - self.y;
+        Rectangle {
+            x: 0; y: 0; width: parent.width; height: parent.height - root.bar - 6px;
+            PanelBack { quiet: true; accent: false; cut: 8px; }
+            property <length> inset: root.short || self.width < 355px ? 8px : 80px;
+            property <bool> split-stats: self.width < 620px && self.height >= 82px;
+            if self.inset > 8px: Image {
+                x: 5px; y: 4px; width: 70px; height: parent.height - 8px;
+                source: PonView.portrait; image-fit: contain; image-rendering: pixelated;
+            }
+            Mono {
+                x: parent.inset; y: 0; width: parent.width - self.x - 6px; height: 23px;
+                color: Theme.cursor;
+                text: PonView.programs[PonView.program] + "   " + (root.cost > 0 ? "×" + root.cost : @tr("View only"))
+                    + (parent.split-stats ? "" : "    " + PonView.skill-stats);
+            }
+            if self.split-stats: Mono {
+                x: parent.inset; y: 22px; width: parent.width - self.x - 6px; height: 18px;
+                color: Theme.cursor; font-size: self.width < 270px ? 10px : 12px;
+                text: PonView.skill-stats;
+            }
+            Text {
+                x: parent.inset; y: parent.split-stats ? 41px : 22px; width: parent.width - self.x - 6px; height: parent.height - self.y - 3px;
+                wrap: word-wrap; overflow: elide; color: Theme.muted; font-size: root.short ? 12px : 14px;
+                text: PonView.descriptions[PonView.program];
+            }
+        }
+        Rectangle {
+            x: 0; y: parent.height - root.bar; width: parent.width; height: root.bar;
+            Button {
+                x: 0; y: 0; width: (parent.width - 6px) / 2; height: parent.height;
+                nav: "pon.unequip"; text: @tr("Remove one"); compact: true; tight: true;
+                enabled: root.copies > 0;
+            }
+            Button {
+                x: parent.width - self.width; y: 0; width: (parent.width - 6px) / 2; height: parent.height;
+                nav: "pon.equip"; text: root.copies > 0 ? @tr("Equip another") : @tr("Equip");
+                compact: true; tight: true; kind: ButtonKind.main;
+                enabled: root.cost > 0 && PonView.used + root.cost <= PonView.capacity;
+            }
+        }
+    }
+    if root.dragged >= 0: SkillTile {
+        x: Drag.x - root.absolute-position.x - self.width / 2;
+        y: Drag.y - root.absolute-position.y - self.height - 6px;
+        width: 38px; height: self.width;
+        program: root.dragged; marked: true;
+        border-color: root.adding && !root.fits ? Theme.bad : Theme.cursor;
+    }
+}
 component DojaEditor inherits Page {
     title: PonView.draft;
     title-nav: "pon.name";
-    game: !Theme.phone;
+    game: !Theme.phone && !root.narrow;
     back: @tr("Play");
-    status: PonView.note != "" ? PonView.note : PonView.editor-tab == 1 ? FolderView.status : "";
-    hints: PonView.editor-tab == 1 ? [
+    status: PonView.note != "" ? PonView.note : PonView.editor-tab == 1 ? FolderView.status : PonView.editor-tab == 2 ? @tr("Drag between panes or double-click") : "";
+    hints: root.narrow && PonView.editor-tab == 2 ? [] : PonView.editor-tab == 1 ? [
         { key: "↑↓←→", pad: PadButton.move, text: @tr("Move") },
         { key: Shell.key-a, pad: Shell.pad-a, text: @tr("Pick") },
         { key: "Del", pad: Shell.pad-delete, text: @tr("Remove") },

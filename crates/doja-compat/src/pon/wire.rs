@@ -2,12 +2,15 @@
 //! No ScratchPad contents or localized names are included.
 use super::{
     Command, Direction,
-    folder::{Chip, Folder, Limits},
+    folder::{Chip, Folder},
+    navicust::{CAPACITY, Loadout},
     session::{Build, Control, Rules},
 };
 
-pub const BUILD_LEN: usize = 64;
-pub const VERSION: u8 = 1;
+pub const LEGACY_BUILD_LEN: usize = 64;
+pub const LEGACY_VERSION: u8 = 1;
+pub const BUILD_LEN: usize = LEGACY_BUILD_LEN + CAPACITY;
+pub const VERSION: u8 = 2;
 
 impl Control {
     pub fn encode(self) -> u32 {
@@ -76,12 +79,23 @@ impl Control {
 }
 
 impl Build {
+    /// Keep unequipped profiles readable by earlier Canary builds.
+    pub fn stored(&self) -> Vec<u8> {
+        let bytes = self.encode();
+        if self.navicust == Loadout::default() {
+            bytes[..LEGACY_BUILD_LEN].to_vec()
+        } else {
+            bytes.to_vec()
+        }
+    }
+
     pub fn encode(&self) -> [u8; BUILD_LEN] {
         let mut data = [0; BUILD_LEN];
         data[..2].copy_from_slice(&self.hp.to_le_bytes());
         data[2] = self.attack_level;
         data[3] = self.folder.regular().map_or(255, |v| v as u8);
-        for (pair, c) in data[4..]
+        data[LEGACY_BUILD_LEN..].copy_from_slice(&self.navicust.0);
+        for (pair, c) in data[4..LEGACY_BUILD_LEN]
             .as_chunks_mut::<2>()
             .0
             .iter_mut()
@@ -93,19 +107,23 @@ impl Build {
     }
 
     pub fn decode(rules: &Rules, data: &[u8]) -> Option<Self> {
-        if data.len() != BUILD_LEN {
-            return None;
-        }
+        let navicust = match data.len() {
+            LEGACY_BUILD_LEN => Loadout::default(),
+            BUILD_LEN => Loadout(data[LEGACY_BUILD_LEN..].try_into().ok()?),
+            _ => return None,
+        };
+        let limits = rules.navicust.effects(navicust)?.limits;
         let slots = std::array::from_fn(|i| Chip {
             id: data[4 + 2 * i],
             code: data[5 + 2 * i],
         });
         let regular = (data[3] != 255).then_some(usize::from(data[3]));
-        let folder = Folder::new(rules.catalog(), slots, regular, Limits::BATTLE).ok()?;
+        let folder = Folder::new(rules.catalog(), slots, regular, limits).ok()?;
         let build = Self {
             hp: u16::from_le_bytes([data[0], data[1]]),
             attack_level: data[2],
             folder,
+            navicust,
         };
         rules.valid(&build).then_some(build)
     }

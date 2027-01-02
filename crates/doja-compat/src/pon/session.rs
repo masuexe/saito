@@ -13,6 +13,7 @@ pub const GAUGE_MAX: u8 = 128;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Build {
     pub folder: Folder,
+    pub navicust: super::navicust::Loadout,
     pub hp: u16,
     pub attack_level: u8,
 }
@@ -44,6 +45,7 @@ pub struct Selection {
     order: Vec<usize>,
     ready: Option<Vec<u16>>,
     trance: bool,
+    redraw: bool,
     target: u8,
     form: super::Trance,
     elements: Option<Arc<[u8]>>,
@@ -81,6 +83,15 @@ impl Selection {
         } else {
             &self.order
         }
+    }
+    pub fn can_add(&self) -> bool {
+        !self.ready()
+            && self.elements.is_none()
+            && if self.order.is_empty() {
+                self.redraw
+            } else {
+                self.hand.slots().len() < 10
+            }
     }
     pub fn can_shuffle(&self) -> bool {
         !self.ready()
@@ -126,6 +137,10 @@ impl Selection {
                 duel.shuffle(side);
                 self.form.shuffles -= 1;
             }
+            Control::Add if self.can_add() && self.order.is_empty() => {
+                self.hand.shuffle(&[]);
+                self.redraw = false;
+            }
             Control::Add if self.elements.is_none() && self.hand.add(&self.order).is_some() => {
                 self.order.clear();
                 self.ready = Some(Vec::new());
@@ -166,6 +181,8 @@ pub struct Rules {
     catalog: Catalog,
     base: Duel,
     programs: Arc<Programs>,
+    pub navicust: super::navicust::Programs,
+    legacy_fingerprint: [u8; 32],
     fingerprint: [u8; 32],
 }
 
@@ -206,7 +223,7 @@ impl Rules {
         if game == Game::Lon {
             hash.update(b"LoN-v1");
         }
-        hash.update([super::wire::VERSION]);
+        hash.update([super::wire::LEGACY_VERSION]);
         hash.update(sp.entry(20).ok_or("missing PA table")?);
         for info in catalog.entries() {
             if game == Game::Lon {
@@ -217,17 +234,28 @@ impl Rules {
             hash.update(&info.codes);
         }
         base.hash_rules(&mut hash);
+        let legacy_fingerprint = hash.clone().finalize().into();
+        let data = sp.entry(18).ok_or("missing program table")?;
+        let navicust =
+            super::navicust::Programs::read(game, data).ok_or("invalid program table")?;
+        hash.update([super::wire::VERSION]);
+        hash.update(data);
         Ok(Self {
             game,
             elements,
             catalog,
             base,
             programs,
+            legacy_fingerprint,
+            navicust,
             fingerprint: hash.finalize().into(),
         })
     }
     pub fn game(&self) -> Game {
         self.game
+    }
+    pub fn legacy_fingerprint(&self) -> [u8; 32] {
+        self.legacy_fingerprint
     }
     pub fn fingerprint(&self) -> [u8; 32] {
         self.fingerprint
@@ -239,11 +267,14 @@ impl Rules {
         self.base.supports(id)
     }
     pub fn valid(&self, build: &Build) -> bool {
+        let Some(effects) = self.navicust.effects(build.navicust) else {
+            return false;
+        };
         if Folder::new(
             self.catalog(),
             *build.folder.slots(),
             build.folder.regular(),
-            super::folder::Limits::BATTLE,
+            effects.limits,
         )
         .is_err()
         {
@@ -262,14 +293,23 @@ impl Rules {
             return Err("invalid or unsupported build");
         }
         let mut duel = self.base.clone();
-        duel.configure(&builds);
+        let effects = builds
+            .each_ref()
+            .map(|b| self.navicust.effects(b.navicust).unwrap());
+        duel.configure(&builds, effects);
         let selections = std::array::from_fn(|i| Selection {
-            hand: builds[i].folder.hand(seeds[i]),
+            hand: {
+                let mut hand = builds[i].folder.hand(seeds[i]);
+                hand.resize(effects[i].hand.into());
+                hand.refill();
+                hand
+            },
+            redraw: effects[i].redraw,
             order: Vec::new(),
             ready: None,
             trance: false,
             target: 0,
-            form: Default::default(),
+            form: duel.forms()[i],
             elements: self.elements.clone(),
         });
         Ok(Session {
@@ -323,6 +363,9 @@ impl Session {
                     sel.apply(control, &self.programs, &mut self.duel, side);
                 }
                 if self.selections.iter().all(Selection::ready) {
+                    for sel in &mut self.selections {
+                        sel.redraw = false;
+                    }
                     let chips = self
                         .selections
                         .each_mut()

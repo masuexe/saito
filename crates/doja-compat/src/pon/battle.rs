@@ -132,7 +132,7 @@ impl Projectile {
         };
         Some(Impact {
             source: self.source,
-            damage: damage.min(hp),
+            damage,
             flinch: self.line.flinch && damage < hp,
             deleted: damage >= hp,
         })
@@ -262,11 +262,26 @@ impl Duel {
         Ok(())
     }
 
-    pub(super) fn configure(&mut self, builds: &[super::session::Build; 2]) {
-        for (side, build) in self.sides.iter_mut().zip(builds) {
-            side.hp = build.hp;
-            side.max_hp = build.hp;
-            side.level = build.attack_level;
+    pub(super) fn configure(
+        &mut self,
+        builds: &[super::session::Build; 2],
+        effects: [super::navicust::Effects; 2],
+    ) {
+        for ((side, build), e) in self.sides.iter_mut().zip(builds).zip(effects) {
+            side.hp = e.hp(build.hp);
+            side.max_hp = side.hp;
+            side.level = e.attack(build.attack_level);
+            let p = &mut side.player;
+            p.gear = super::Gear {
+                air: e.air,
+                float: e.float,
+                armor: e.armor,
+                shirt: e.shirt,
+                barrier: if e.barrier { 10 } else { 0 },
+            };
+            p.form.arm_bonus = e.arm;
+            p.form.custom_bonus = e.hand - 5;
+            p.form.charge_bonus = e.charge - 1;
         }
     }
 
@@ -351,7 +366,7 @@ impl Duel {
         for s in &self.sides {
             let p = &s.player;
             if p.cell == target
-                || matches!(p.state,State::Moving(dir) if self.arena.destination(p.cell,dir,p.right)==Some(target))
+                || matches!(p.state,State::Moving(dir) if self.arena.destination(p.cell,dir,p.right,p.gear.air)==Some(target))
             {
                 return;
             }
@@ -447,11 +462,12 @@ impl Duel {
         for i in 0..2 {
             let (left, right) = self.sides.split_at_mut(1);
             let (side, other) = if i == 0 {
-                (&mut left[0], &right[0])
+                (&mut left[0], &mut right[0])
             } else {
-                (&mut right[0], &left[0])
+                (&mut right[0], &mut left[0])
             };
             let mut hp = other.hp;
+            let mut barrier = other.player.gear.barrier;
             side.pending.retain_mut(|shot| {
                 if shot.line.flight > 0 {
                     shot.line.flight -= 1;
@@ -465,7 +481,20 @@ impl Duel {
                     }
                 }
                 if let Some(mut damage) = hit {
+                    // Barrier absorbs the whole strike. Resolve each hit before
+                    // combining impacts so a second hit can finish UnderShirt.
+                    if barrier > 0 {
+                        barrier = barrier.saturating_sub(damage.damage.min(255) as u8);
+                        damage.damage = 0;
+                        damage.flinch = false;
+                    } else if other.player.gear.shirt && hp > 1 && damage.damage >= hp {
+                        damage.damage = hp - 1;
+                        damage.flinch = shot.line.flinch;
+                    } else {
+                        damage.damage = damage.damage.min(hp);
+                    }
                     hp -= damage.damage;
+                    damage.deleted = hp == 0;
                     if let Some(prev) = impacts[1 - i] {
                         damage.damage += prev.damage;
                         damage.flinch |= prev.flinch;
@@ -476,6 +505,7 @@ impl Duel {
                 shot.line.window -= 1;
                 shot.line.window > 0 && (side.player.lon || hit.is_none())
             });
+            other.player.gear.barrier = barrier;
         }
         Cube::sweep(&mut self.cubes, &mut self.arena);
         let frames = std::array::from_fn(|i| {
@@ -667,5 +697,64 @@ mod tests {
         d.sides[0].player.cell = Cell::new(1, 2).unwrap();
         let result = d.step([WAIT; 2]).unwrap();
         assert_eq!(result.hp, [100, 99]);
+    }
+    #[test]
+    fn protection_is_per_strike_and_armor_preserves_the_action() {
+        let mut d = duel();
+        d.sides[1].player.gear.barrier = 10;
+        d.sides[1].player.gear.shirt = true;
+        let fire = |d: &mut Duel, power| {
+            let mut line = d.weapons[2].unwrap().line;
+            line.flight = 0;
+            line.power = power;
+            d.sides[0].pending.push(Projectile {
+                from: Cell::new(1, 1).unwrap(),
+                source: Shot::Chip(2),
+                line,
+            });
+        };
+        fire(&mut d, 3);
+        assert_eq!(d.step([WAIT; 2]).unwrap().hp, [100, 100]);
+        assert_eq!(d.sides[1].player.gear.barrier, 7);
+        fire(&mut d, 120);
+        fire(&mut d, 120);
+        let f = d.step([WAIT; 2]).unwrap();
+        assert_eq!(f.hp, [100, 1]);
+        assert!(!f.impacts[1].unwrap().deleted);
+        d.sides[1].player.invulnerable = 0;
+        fire(&mut d, 10);
+        assert_eq!(d.step([WAIT; 2]).unwrap().outcome, Some(Outcome::Left));
+        let mut d = duel();
+        d.sides[1].player.gear.armor = true;
+        fire(&mut d, 40);
+        let f = d.step([WAIT, CHIP]).unwrap();
+        assert_eq!(f.hp, [100, 60]);
+        assert!(matches!(f.frames[1].state, State::Firing(_)));
+        assert_eq!(f.frames[1].invulnerable, 30);
+    }
+
+    #[test]
+    fn shoes_respect_ownership_and_blockers() {
+        use crate::animation::Panel;
+        let mut d = duel();
+        let arena = &mut d.arena;
+        let gear = super::super::Gear {
+            air: true,
+            float: true,
+            ..Default::default()
+        };
+        let mut cell = Cell::new(1, 1).unwrap();
+        arena.field.0[1][1] = Panel::new(false, 2).unwrap();
+        arena.field.0[1][2] = Panel::new(false, 0).unwrap();
+        arena.occupied[1][2] = true;
+        assert!(arena.destination(cell, Right, false, true).is_none());
+        arena.occupied[1][2] = false;
+        assert!(arena.destination(cell, Right, false, false).is_none());
+        arena.land(&mut cell, Right, false, gear);
+        assert_eq!(cell, Cell::new(2, 1).unwrap());
+        assert_eq!(arena.field.0[1][1].terrain(), Some(2));
+        assert!(arena.destination(cell, Right, false, true).is_none());
+        arena.field.0[1][1] = Panel::new(false, 5).unwrap();
+        assert!(!arena.land(&mut cell, Left, false, gear));
     }
 }

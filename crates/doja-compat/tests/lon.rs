@@ -383,6 +383,7 @@ fn lon_trance_sacrifice_commit_expiry_and_restore() {
         )
         .unwrap();
         let build = Build {
+            navicust: Default::default(),
             folder,
             hp: 500,
             attack_level: 1,

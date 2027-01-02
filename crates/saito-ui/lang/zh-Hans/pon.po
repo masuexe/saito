@@ -70,11 +70,29 @@ msgstr "固定靶"
 msgid "MegaMan"
 msgstr "洛克人"
 
-msgid "Preview only. Programs cannot be equipped yet."
-msgstr "仅供浏览，暂不支持装备程序。"
+msgid "View only"
+msgstr "仅查看"
 
 msgid "No program data available."
 msgstr "暂无程序数据。"
 
 msgid "Regular chip slot"
 msgstr "常驻"
+
+msgid "Skill list"
+msgstr "技能列表"
+
+msgid "Remove one"
+msgstr "移除一份"
+
+msgid "Equip another"
+msgstr "再装一份"
+
+msgid "Equipped copies"
+msgstr "已装"
+
+msgid "Skill slots"
+msgstr "技能槽"
+
+msgid "Drag between panes or double-click"
+msgstr "左右拖动或双击装卸"

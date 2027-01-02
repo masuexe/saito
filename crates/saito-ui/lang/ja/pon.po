@@ -70,11 +70,29 @@ msgstr "棒立ち"
 msgid "MegaMan"
 msgstr "ロックマン"
 
-msgid "Preview only. Programs cannot be equipped yet."
-msgstr "閲覧のみ。プログラムはまだ装備できません。"
+msgid "View only"
+msgstr "閲覧のみ"
 
 msgid "No program data available."
 msgstr "プログラムのデータがありません。"
 
 msgid "Regular chip slot"
 msgstr "レギュラー"
+
+msgid "Skill list"
+msgstr "スキルリスト"
+
+msgid "Remove one"
+msgstr "1つ外す"
+
+msgid "Equip another"
+msgstr "もう1つ装備"
+
+msgid "Equipped copies"
+msgstr "装備数"
+
+msgid "Skill slots"
+msgstr "スキル枠"
+
+msgid "Drag between panes or double-click"
+msgstr "左右にドラッグかダブルクリックで着脱"

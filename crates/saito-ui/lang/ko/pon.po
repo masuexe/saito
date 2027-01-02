@@ -70,11 +70,29 @@ msgstr "고정 표적"
 msgid "MegaMan"
 msgstr "록맨"
 
-msgid "Preview only. Programs cannot be equipped yet."
-msgstr "열람 전용입니다. 아직 프로그램을 장착할 수 없습니다."
+msgid "View only"
+msgstr "보기 전용"
 
 msgid "No program data available."
 msgstr "프로그램 데이터가 없습니다."
 
 msgid "Regular chip slot"
 msgstr "레귤러"
+
+msgid "Skill list"
+msgstr "스킬 목록"
+
+msgid "Remove one"
+msgstr "하나 제거"
+
+msgid "Equip another"
+msgstr "하나 더 장착"
+
+msgid "Equipped copies"
+msgstr "장착 수"
+
+msgid "Skill slots"
+msgstr "스킬 슬롯"
+
+msgid "Drag between panes or double-click"
+msgstr "좌우로 드래그하거나 더블 클릭하여 장착·해제"

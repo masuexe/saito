@@ -1120,6 +1120,7 @@ pub(crate) mod tests {
 
         let mut entries: Vec<Vec<u8>> = vec![Vec::new(); 37];
         entries[0] = entry0;
+        entries[18] = [0, 1, 0, 2].repeat(29);
         entries[20] = entry20;
         entries[21] = entry21;
         entries[22] = entry22;
@@ -1157,6 +1158,7 @@ pub(crate) mod tests {
         }
         let folder = Folder::new(rules.catalog(), slots, Some(0), Limits::default()).unwrap();
         Build {
+            navicust: Default::default(),
             folder,
             hp,
             attack_level,
@@ -1175,6 +1177,7 @@ pub(crate) mod tests {
         }
         let folder = Folder::new(rules.catalog(), slots, Some(2), Limits::default()).unwrap();
         Build {
+            navicust: Default::default(),
             folder,
             hp,
             attack_level,
@@ -1214,7 +1217,8 @@ pub(crate) mod tests {
     #[test]
     fn handshake_binds_seat_validates_builds_and_handles_reordering() {
         let rules = synthetic_rules("JP", 50, 0x00);
-        let host_build = starter_build(&rules, 500, 1);
+        let mut host_build = starter_build(&rules, 500, 1);
+        host_build.navicust = rules.navicust.equip(host_build.navicust, 0).unwrap();
         let guest_build = alt_build(&rules, 600, 3);
 
         // Invalid local build rejected immediately.
@@ -1307,7 +1311,7 @@ pub(crate) mod tests {
             Err(NetError::Incompatible)
         );
         assert_eq!(
-            core.receive(b"PON\x01\x02\0\0\0\0\0", t0),
+            core.receive(b"PON\x01\x01\0\0\0\0\0", t0),
             Err(NetError::Incompatible)
         );
         assert_eq!(core.receive(b"PON", t0), Err(NetError::Incompatible));
@@ -1761,6 +1765,7 @@ pub(crate) mod tests {
             .unwrap();
         }
         let build = Build {
+            navicust: Default::default(),
             folder,
             hp: 40,
             attack_level: 1,

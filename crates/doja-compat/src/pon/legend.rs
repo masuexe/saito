@@ -78,6 +78,9 @@ pub struct Trance {
     pub target: u8,
     used: u8,
     pub shuffles: u8,
+    pub(super) arm_bonus: u8,
+    pub(super) custom_bonus: u8,
+    pub(super) charge_bonus: u8,
 }
 
 impl Trance {
@@ -109,14 +112,19 @@ impl Trance {
         if matches!(self.frame, 44 | 114) {
             self.element = self.target;
             self.shuffles = if self.element == 6 { 3 } else { 0 };
-            self.turns = if self.element == 0 { 0 } else { 3 };
+            self.turns = if self.element == 0 {
+                0
+            } else {
+                3 + self.arm_bonus
+            };
         }
     }
     pub fn charge_ticks(self) -> u8 {
-        super::FULL_CHARGE as u8 + [0, 5, 0, 5, 20, 10, 10][usize::from(self.element)]
+        super::FULL_CHARGE as u8 - 5 * self.charge_bonus
+            + [0, 5, 0, 5, 20, 10, 10][usize::from(self.element)]
     }
     pub(super) fn hand_size(self) -> usize {
-        5 + usize::from(self.element == 1)
+        (5 + usize::from(self.custom_bonus) + usize::from(self.element == 1)).min(8)
     }
 }
 

@@ -3,7 +3,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
-<title>Saito · Goal 3 操作验收 · PoN / LoN</title>
+<title>Saito · Goal 4 个人化装置验收 · PoN / LoN</title>
 <style>
 :root{color-scheme:dark;--cyan:#56edff;--amber:#ffda79;--dim:#a5bcd7;--line:#335371;--ink:#091528;--pane:#101f36;--cut:polygon(0 0,calc(100% - 10px) 0,100% 10px,100% 100%,10px 100%,0 calc(100% - 10px))}
 *{box-sizing:border-box}
@@ -121,9 +121,6 @@ body.gp{background:repeating-linear-gradient(135deg,transparent 0 89px,#fa6c6a14
 .figure button{font:700 17px monospace;text-align:left;color:var(--cyan)}
 .buildstat{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 .buildstat>div{display:grid;gap:8px}
-.programrow{display:grid;grid-template-columns:36px minmax(100px,22%) minmax(0,1fr);align-items:center;gap:10px;min-height:46px;border-bottom:1px solid var(--line);padding:8px 0}
-.doja .programs.panel{gap:5px}
-.programrow p{color:#c2d8ee}
 .draft-list{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:repeat(10,1fr);grid-auto-flow:column;gap:2px 12px}
 .draft-list button{padding:3px 10px;display:flex;align-items:center;text-align:left;gap:10px;min-height:32px;border:1px solid transparent;background:#142740;font-size:14px}
 .draft-list button:nth-child(even){background:#0d1d34}
@@ -138,16 +135,133 @@ body.gp{background:repeating-linear-gradient(135deg,transparent 0 89px,#fa6c6a14
 .buildtabs{width:100%;gap:0}
 .buildtabs button{flex:auto;font-size:14px;padding:4px}
 .buildbar{gap:7px;justify-content:end}
-.programrow{grid-template-columns:25px 1fr;gap:4px}
-.programrow p{grid-column:2;font-size:14px}
+}
+/* Keep the grid and the description on screen while browsing the skill list. */
+.skill-mode{height:100vh;height:100dvh;min-height:0;display:flex;flex-direction:column;overflow:hidden}
+.skill-mode header{min-height:50px;padding-block:6px;flex-wrap:nowrap}
+.skill-mode footer{display:none}
+.skill-mode main{width:100%;max-width:1000px;flex:1;min-height:0;padding-block:10px}
+.skill-mode .doja{height:100%;display:grid;grid-template-rows:auto auto minmax(0,1fr)}
+.skill-mode .top{margin-bottom:5px}
+.skill-mode h1{font-size:20px}
+.skill-mode .buildbar{margin-bottom:8px;padding-bottom:5px}
+.skill-mode .buildtabs button{min-height:34px;padding-block:4px}
+.skill{display:grid;grid-template-rows:minmax(0,1fr) auto;min-height:0;max-height:780px;gap:10px}
+.unit{min-height:0;display:grid;grid-template-rows:auto minmax(0,1fr)}
+.skill-head{display:flex;align-items:center;gap:10px;padding:5px 2px 9px;color:var(--dim);font-size:14px}
+.skill-head b{font-size:15px;color:var(--cyan)}
+.skill-head span{margin-left:auto;font-weight:650}
+.workbench{min-height:0;display:grid;grid-template-columns:32% minmax(0,1fr);gap:clamp(7px,1.8vw,20px);user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.rack,.inventory,.readbox{background:linear-gradient(145deg,#162e4b,#0c192ed9);border:1px solid var(--line);border-radius:6px;min-height:0;min-width:0;position:relative}
+.rack{align-self:center;justify-self:center;width:100%;height:100%;max-height:405px;display:grid;grid-template-rows:auto minmax(0,1fr) auto}
+.rack h3,.skill-label{color:var(--dim);display:flex;align-items:center;justify-content:center;gap:8px;border-bottom:1px solid var(--line);padding:6px}
+.rack h3{font-size:15px}
+.rack .slotcount{text-align:center;color:var(--dim);padding:4px 0;font-weight:650}
+.slotcount b{color:var(--cyan);font:700 17px monospace}
+.boardpad{display:grid;place-items:center;padding:8px;min-height:0;container-type:size}
+.memory{display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(4,1fr);gap:5px;width:100%;height:100%}
+@supports(width:1cqh){.memory{width:min(100cqw,75cqh);height:min(133.33cqw,100cqh)}}
+.memory button,.memfree{display:grid;place-items:center;background:var(--ink);border:1px solid var(--line);min-height:0;padding:0;border-radius:4px;min-width:0}
+.memory button{container-type:size;border:0;touch-action:none}
+.memory button.on,.memfree.preview{outline:2px solid var(--cyan);outline-offset:-2px;background:#21456a}
+.sig{font:750 15px/1 monospace;display:inline-grid;place-items:center;background:var(--ink);background:color-mix(in srgb,var(--tone) 16%,var(--ink));color:var(--tone);border:1px solid var(--tone);border-color:color-mix(in srgb,var(--tone) 60%,var(--ink));border-radius:4px;letter-spacing:-.5px;width:34px;height:34px;flex:none}
+.memory .sig{height:100%;width:100%;font-size:clamp(10px,40cqmin,24px)}
+.memory .on .sig{color:white;border-color:transparent}
+.inventory{display:grid;grid-template-rows:auto minmax(0,1fr)}
+.skill-label{font-weight:650;padding:5px 11px;justify-content:space-between;gap:6px}
+.skill-label select{font-size:14px;font-weight:650;padding:1px 6px;min-height:29px}
+.skill-label small{color:inherit;font-size:12px;margin-left:auto;margin-right:14px}
+.proglist{overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;scrollbar-color:#406486 #11223a;scrollbar-width:thin;min-height:0}
+.proglist button{display:flex;align-items:center;text-align:left;width:100%;padding:3px 12px;border:0;border-radius:0;border-bottom:1px solid #ffffff12;gap:10px;min-height:clamp(42px,6.4dvh,54px);font-size:17px;background:transparent;white-space:nowrap;touch-action:pan-y}
+.proglist button:hover:enabled{background:#56edff10}
+.proglist button.on,.proglist button.source{background:linear-gradient(90deg,#214d6d,#172d49);box-shadow:inset 4px 0 var(--cyan)}
+.proglist button:focus-visible{outline-offset:-2px}
+.proglist .cost{color:var(--dim);font:bold 16px monospace;width:2.1em}
+.proglist small{font-size:14px}
+.proglist em{font-size:14px;color:#86e6bd}
+.skill-base{display:grid;gap:5px}
+.readbox{display:flex;align-items:center;gap:12px;padding:10px 15px;min-height:98px}
+.readbox svg{width:76px;flex:none}
+.readbox h3{display:flex;align-items:center;gap:8px;flex-wrap:wrap;color:var(--cyan)}
+.readbox p{margin-top:4px}
+.workbench .target{border-color:var(--cyan)}
+.workbench .landing{box-shadow:inset 0 0 0 2px var(--cyan);background:#193957}
+.workbench .blocked{border-color:#ff9272}
+.memory button.source .sig{background:var(--cyan);color:var(--ink)}
+.skill-ghost{position:fixed;z-index:5;pointer-events:none;transform:translate(-50%,calc(-100% - 9px));box-shadow:0 4px 15px #0008}
+.skill-ghost .sig{height:38px;width:38px}
+.skill-stats{display:flex;align-items:center;justify-content:space-between;gap:4px;flex-wrap:wrap;padding:5px 10px;font-size:13px;color:#c9ddf7;background:#10233c}
+.skill-stats b{color:white}.skill-stats em{color:#8ff8bd}.skill-stats span{white-space:nowrap}
+.skill-base #notice{font-size:14px;margin:0;min-height:21px}
+.skill-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.skill-actions button{padding:5px}
+#review select{width:100%}
+@media(max-width:730px){
+.skill-mode header{padding:5px 8px;gap:6px;min-height:44px}
+.skill-mode header .tag,.skill-mode header .grow{display:none}
+.skill-mode .brand{font-size:16px;padding-left:5px;letter-spacing:1px;border-width:4px}
+.skill-mode nav{order:0;flex:1;gap:1px}
+.skill-mode nav button,.skill-mode header button{font-size:12px;padding:4px;min-height:32px}
+.skill-mode main{padding:6px 8px 8px}
+.skill-mode .doja{grid-template-rows:auto auto minmax(0,1fr)}
+.skill-mode .buildbar{display:contents}
+.skill-mode .top{grid-area:1/1;gap:5px}
+.skill-mode h1{font-size:14px}
+.skill-mode .actions{grid-area:1/1;justify-self:end;align-self:start;gap:3px}
+.skill-mode .doja .actions button,.skill-mode .doja .top button{font-size:12px;padding:3px 6px;min-height:32px}
+.skill-mode .buildtabs{grid-row:2;margin-bottom:5px}
+.skill-mode .buildtabs button{min-height:32px;font-size:13px}
+.skill{gap:5px}.skill-head{padding:4px 7px;gap:6px;font-size:12px}
+.skill-head b{font-size:13px}.skill-head span{font-size:13px}
+.workbench{gap:7px;grid-template-columns:33% minmax(0,1fr)}
+.rack{max-height:min(56vw,310px)}
+.rack h3{font-size:12px;letter-spacing:0;padding:3px 0}.rack .slotcount{font-size:13px}
+.boardpad{padding:5px}.memory{gap:4px}
+.memory button,.memfree{padding:0;border-width:1px}
+.skill-label{gap:3px;padding:2px 4px;font-size:14px}
+.skill-label small{font-size:10px}.skill-label select{font-size:12px;padding:1px 3px}
+.proglist button{padding:4px 5px 4px 8px;gap:5px;font-size:14px;min-height:43px}
+.proglist .cost{font-size:14px;width:1.6em}.proglist small,.proglist em{font-size:12px}
+.sig{width:26px;height:26px;font-size:12px;border-width:1px}
+.skill-base{gap:4px}.readbox{padding:6px 8px;gap:7px;min-height:97px;font-size:13px}
+.readbox h3{gap:6px;font-size:15px}.readbox p{line-height:1.33}.readbox p{margin-top:3px}.readbox svg{width:46px}
+.skill-stats{font-size:12px;padding:4px 6px;gap:4px}
+.skill-base #notice{font-size:12px;min-height:18px}
+.skill-actions{gap:4px}.skill-actions button{padding:3px 1px;font-size:13px;min-height:40px}
+}
+@media(max-width:370px){
+.skill-mode h1,.skill-label small{display:none}
+.proglist button{font-size:13px;gap:3px}.sig{width:21px;height:21px;font-size:10px}
+.proglist .cost{font-size:12px}.proglist em,.proglist small{font-size:11px}
+.readbox svg{width:36px}.skill-actions button{font-size:12px}
+}
+@media(max-height:620px){
+.readbox{min-height:90px;padding:5px 7px;font-size:12px}.readbox svg{width:38px}
+.skill-mode header{min-height:40px;padding-block:3px}
+.skill-mode main{padding-block:4px}.skill-head{padding-block:2px}
+.skill-stats{font-size:11px;padding-block:3px}
+}
+@media(max-height:500px) and (min-width:540px){
+.skill-mode header{min-height:34px;padding:2px 8px}
+.skill-mode .top,.skill-mode .doja .top{display:none}
+.skill-mode .buildbar{display:flex;gap:4px;margin:0;padding:0}
+.skill-mode .buildtabs{width:auto;flex:1;margin:0}
+.skill-mode .doja{grid-template-rows:auto minmax(0,1fr)}
+.skill{grid-template-columns:1.35fr 1fr;grid-template-rows:minmax(0,1fr);gap:6px}
+.skill-head{font-size:11px;gap:5px;padding:2px 4px}.skill-head b,.skill-head span{font-size:12px}
+.skill-base{align-self:center;gap:4px}.skill-base #notice{font-size:12px}
+.skill-actions{grid-template-columns:1fr 1fr;gap:3px}.skill-actions button{min-height:32px;font-size:12px}
+.readbox{min-height:78px}.readbox svg{display:none}.readbox h3{font-size:14px}
 }
 </style>
 <body>
-<header><span class="brand">SAITO</span><span class="tag">GOAL 3 · v4</span><div class="grow"></div><nav id="games"></nav><button data-act="report">验收清单</button></header>
+<header><span class="brand">SAITO</span><span class="tag">GOAL 4 · v7</span><div class="grow"></div><nav id="games"></nav><button data-act="report">验收清单</button></header>
 <main id="app"></main>
-<footer><span class="tag">OFFLINE</span><span class="grow">交互样稿 · 仅演示操作流程，卡组、战场与计时均为模拟。无网络、无存档读写，刷新即复原。</span><button data-act="reset">重置演示</button></footer>
+<footer><span class="tag">OFFLINE</span><span class="grow">v7 交互样稿 · 仅演示操作流程，卡组、战场与计时均为模拟。不联网，不读写游戏存档，刷新即复原。</span><button data-act="reset">重置演示</button></footer>
 <dialog id="review"><div class="stack"><div class="row"><h2 class="grow">验收清单</h2><button data-act="close">关闭</button></div>
-<p class="small">先试操作，再勾选符合预期的项目。反馈由你复制后发到群里。</p>
+<p class="small">可从列表拖到左边装入，拖回列表移除。手机请先长按。单击看说明，双击未装技能装入一份，双击已装技能移除一份。重复安装用「再装一份」。离线样稿只演示操作与数值，刷新即复原。</p>
+<label for="preference">手机上滑动技能列表时，能一直看到槽位用量吗？</label>
+<select id="preference"><option>还没试</option><option>能一直看到</option><option>部分被挡住</option><option>仍需上下滚动</option></select>
 <div id="checks"></div>
 <textarea id="comment" placeholder="哪个画面或按键让你觉得不对劲？你原本希望发生什么？"></textarea>
 <button class="main" data-act="copy">复制反馈</button><textarea id="result" hidden readonly aria-label="验收反馈"></textarea><div id="copymsg" role="status"></div>
@@ -185,9 +299,9 @@ function drawDeck(edit=false){
  const c=cards[n],pos=positions[i];return '<button style="grid-area:'+(1+pos[1])+'/'+(1+pos[0])+'" data-act="slot'+i+'" class="slot '+(i>=10?'socket ':'')+(edit&&i===slot?'on':'')+'"><small>'+label(i)+' <span style="color:'+c[4]+'">'+(i?c[2]+'M':'◆')+'</span></small>'+c[0]+'</button>'}).join('')+'</div>'
 }
 function hub(){
- app.innerHTML=intro('对战')+'<div class="desk"><div class="stack"><h3>我的构筑</h3>'+[0,1].map(i=>btn('deck'+i,icon(cards[game?i+2:i])+'<span><b>'+(game?['机动方案','防御方案'][i]:['雷光路线','棱镜防御'][i])+'</b><small>'+(game?'30 枚芯片':cards[i][0]+' · 12 槽')+'</small></span>','deck '+(chosen===i?'on':''))).join('')+
- '<div class="help"><b>试一遍</b><p>'+(game?'点「编辑构筑」查看领航员和个人化装置。到文件夹换卡、设置常驻，再回到领航员页试练习。':'编辑芯片路线组，点击操作者或 NAVI 槽更换人选。进入练习，在菜单选「编辑卡组」试试撤销。')+'</p></div><div class="help">'+(game?'草稿可直接练习。保存后在本页生效，刷新即复原。':'模拟联机仅用于检查菜单打开时计时是否继续。')+'</div></div>'+
- '<section class="panel stack"><div class="row"><h2 class="grow">'+title()+'</h2><strong>'+subtitle()+'</strong></div>'+drawDeck()+'<div class="tools">'+btn('edit','编辑构筑','main')+btn('practice','练习')+(game?'':btn('local','本地双人')+btn('online','模拟联机'))+'</div></section></div>'
+ app.innerHTML=intro('对战')+'<div class="desk"><div class="stack"><h3>我的构筑</h3>'+[0,1].map(i=>btn('deck'+i,icon(cards[game?i+2:i])+'<span><b>'+(game?['机动方案','防御方案'][i]:['雷光路线','棱镜防御'][i])+'</b><small>'+(game?summary(entries[game][i]):cards[i][0]+' · 12 槽')+'</small></span>','deck '+(chosen===i?'on':''))).join('')+
+ '<div class="help"><b>试一遍</b><p>'+(game?'点「个人化装置」试装程序。点击槽位可查看已装程序，滑动右侧技能列表时，左侧始终显示已用格数。':'编辑芯片路线组，点击操作者或 NAVI 槽更换人选。进入练习，在菜单选「编辑卡组」试试撤销。')+'</p></div><div class="help">'+(game?'草稿可直接练习。保存后在本页生效，刷新即复原。':'模拟联机仅用于检查菜单打开时计时是否继续。')+'</div></div>'+
+ '<section class="panel stack"><div class="row"><h2 class="grow">'+title()+'</h2><strong>'+subtitle()+'</strong></div>'+drawDeck()+'<div class="tools">'+(game?btn('cust','个人化装置','main'):'')+btn('edit','编辑构筑',game?'':'main')+btn('practice','练习')+(game?'':btn('local','本地双人')+btn('online','模拟联机'))+'</div></section></div>'
 }
 function refusal(id){
  if(game)return '';
@@ -216,23 +330,29 @@ function pills(){
  (game?'':pill('fit','只看可装入',fit))+(fit||filters.size?btn('resetFilters','重置'):'')
 }
 // PoN and LoN review fixtures are held only in this tab.
-const letters=['','','*AC','BF','CFH','DE','AJ','KL','*IX','RZ','T','HN','WY','LM'];
+const letters=['','','*AC','BF','CFH','DE','AJ','KL','*IX','RZ','T','HN','WY','LM','A','B','C','D','E'];
+const gpEnd=cards.length;
+for(const [name,rank,code] of [['疾风','M','A'],['闪击','M','B'],['极光','G','C'],['极焰','G','D'],['极冰','G','E']]){
+ cards.push([name,'无',60,'用于验证文件夹的容量限制。','#bcafff']);
+ stats.push([rank,code,150,0,0])
+}
 const entries=games.map((_,g)=>[0,1].map(n=>{
  const pool=[2,4,5,6,8,9,12,13,2,4,5,6,8,9,12,13,2,4,5,6,8,9,12,13,2,4,5,3,7,11];
  const slots=pool.map((_,j)=>{let id=pool[(j+g+n*3)%30];return {id,code:letters[id][j%letters[id].length]}});
- return {slots,hp:500,atk:3,regular:null}
+ return {slots,hp:500,atk:3,regular:null,gear:n?['body','barrier']:['custom','atk','hp100']}
 }));
 const copyDraft=d=>JSON.parse(JSON.stringify(d));
 let draft,merge=true,activeCodes={},tab=0,trying=false;
 function startDoja(){
- tab=0;draft=copyDraft(entries[game][chosen]);q='';filters.clear();undo=[];redo=[];activeCodes={};info=''
+ allocation=-1;selected=chosen?'body':'custom';group='全部';listScroll=0;tab=0;draft=copyDraft(entries[game][chosen]);q='';filters.clear();undo=[];redo=[];activeCodes={};info=''
 }
 const codesFor=i=>Array.from(letters[i]);
 const currentCode=i=>activeCodes[i]||(draft.slots[slot]?.id===i?draft.slots[slot].code:letters[i][0]);
 function dojaRefusal(i,target=slot){
  const count=draft.slots.filter((c,j)=>j!==target&&c?.id===i).length;
  if(count>=(category(i)==='S'?4:1))return '同名芯片已达上限';
- if(category(i)==='M'&&draft.slots.filter((c,j)=>j!==target&&c&&category(c.id)==='M').length>=5)return 'M 芯片最多 5 枚';
+ const type=category(i),e=effects(draft),limit=type==='M'?e.mega:e.giga;
+ if(type!=='S'&&draft.slots.filter((c,j)=>j!==target&&c&&category(c.id)===type).length>=limit)return type+' 芯片最多 '+limit+' 枚';
  return ''
 }
 function dojaDetail(i,code){
@@ -252,7 +372,7 @@ function dojaRows(){
  rows.sort((a,b)=>(value(a)<value(b)?-1:value(a)>value(b)?1:0)*(descending?-1:1)||a.i-b.i);
  $('catalog').innerHTML=rows.map(({i,codes})=>{
  const c=cards[i],blocked=dojaRefusal(i),chosenCode=codes.includes(currentCode(i))?currentCode(i):codes[0],n=draft.slots.filter(x=>x?.id===i).length;
- return '<button draggable="true" data-id="'+i+'" data-active="'+chosenCode+'" data-act="pick'+i+'" class="'+(blocked?'blocked ':'')+(draft.slots[slot]?.id===i&&draft.slots[slot]?.code===chosenCode?'on':'')+'">'+icon(c)+'<b class="grow '+(category(i)==='M'?'mega':'')+'">'+c[0]+'</b><small>'+(blocked?'已满':n?'×'+n:'')+'</small><small>'+c[2]+' MB　'+stats[i][2]+'</small><span class="codes">'+codes.map(k=>'<span data-code="'+k+'" class="'+(k===chosenCode?'current':'')+'">'+k+'</span>').join('')+'</span></button>'
+ return '<button draggable="true" data-id="'+i+'" data-active="'+chosenCode+'" data-act="pick'+i+'" class="'+(blocked?'blocked ':'')+(draft.slots[slot]?.id===i&&draft.slots[slot]?.code===chosenCode?'on':'')+'">'+icon(c)+'<b class="grow '+(category(i)==='M'?'mega':'')+'">'+(category(i)==='S'?'':category(i)+' · ')+c[0]+'</b><small>'+(blocked?'已满':n?'×'+n:'')+'</small><small>'+c[2]+' MB　'+stats[i][2]+'</small><span class="codes">'+codes.map(k=>'<span data-code="'+k+'" class="'+(k===chosenCode?'current':'')+'">'+k+'</span>').join('')+'</span></button>'
  }).join('')||'<p style="padding:16px">没有匹配的芯片</p>';
  $('notice').textContent=info
 }
@@ -269,20 +389,152 @@ function naviPage(){
  const portrait='<svg viewBox="0 0 104 96" role="img" aria-label="示意领航员"><g transform="translate(-26 -64) scale(1.5)">'+marker(52,game===1?'#56edff':'#bcafff',0)+'</g></svg>';
  const block=(name,n,limit)=>'<div><div class="row"><b class="grow">'+name+'</b><strong>'+n+' / '+limit+'</strong></div>'+meter(n/limit*100)+'</div>';
  app.innerHTML=editorHeader()+'<div class="overview"><section class="panel"><div class="row"><h2 class="grow">洛克人</h2><span class="tag">EXE'+games[game]+'</span></div>'+
- '<div class="figure">'+portrait+'<div class="stack">'+btn('hp','HP　'+draft.hp)+btn('atk','ATK　'+draft.atk)+'</div></div><small>点击 HP 或 ATK 调整数值，练习可直接使用草稿。</small></section>'+
- '<section class="panel"><div class="row"><h2 class="grow">文件夹</h2><strong>'+filled.length+' / 30</strong></div><div class="buildstat">'+block('MEGA',m,5)+block('GIGA',0,1)+'</div>'+
+ '<div class="figure">'+portrait+'<div class="stack">'+btn('hp','HP　'+draft.hp)+btn('atk','ATK　'+draft.atk)+'</div></div><small>点击 HP 或 ATK 调整基础值。实战数值含程序加成。</small><small>'+summary(draft)+'</small></section>'+
+ '<section class="panel"><div class="row"><h2 class="grow">文件夹</h2><strong>'+filled.length+' / 30</strong></div><div class="buildstat">'+block('MEGA',m,effects(draft).mega)+block('GIGA',classCount(draft,'G'),effects(draft).giga)+'</div>'+
  '<div class="row"><span class="grow">常驻芯片</span><strong>'+(regular?cards[regular.id][0]+'　'+regular.code:'未设置')+'</strong></div>'+
  btn('openFolder','编辑文件夹')+'</section></div>'+
  '<div class="tools">'+btn('tryDraft','练习','main',filled.length!==30)+'</div><div id="notice" role="status">'+(filled.length===30?'':'请先装满 30 个槽位')+'</div><div class="draft-list">'+preview+'</div></div>'
 }
+// Local review fixtures. IDs below are independent of the two games' resource indices.
+const programs=[
+ ['custom','手牌 +1',3,'扩容','开局多显示 1 张候选芯片。'],
+ ['custom2','手牌 +2',5,'扩容','开局多显示 2 张候选芯片。'],
+ ['mega','Mega +1',3,'扩容','文件夹可多装 1 张 Mega 芯片。'],
+ ['mega2','Mega +2',5,'扩容','文件夹可多装 2 张 Mega 芯片。'],
+ ['giga','Giga +1',5,'扩容','文件夹可多装 1 张 Giga 芯片。'],
+ ['atk','攻击 +1',2,'射击','普通炮攻击等级提高 1 级，最高 5 级。'],
+ ['chg','蓄力 +1',1,'射击','蓄力等级提高 1 级，最高 5 级。'],
+ ['atkMax','攻击 MAX',6,'射击','攻击等级直接升至 5 级。'],
+ ['chgMax','蓄力 MAX',4,'射击','蓄力等级直接升至 5 级。'],
+ ['pack','射击组合',5,'射击','攻击、蓄力各提高 3 级，最多生效一次。'],
+ ...[50,100,200,300,400,500].map((hp,i)=>['hp'+hp,'HP +'+hp,i+2,'防护','最大 HP 增加 '+hp+'，在彩斗徽章减半后结算。']),
+ ['armor','超级装甲',3,'防护','受到攻击时保持行动。'],
+ ['barrier','初始屏障',2,'防护','开局获得耐久 10 的屏障，挡下击破屏障的整次攻击。'],
+ ['air','空中鞋',4,'防护','可以经过己方空洞，仍受障碍物阻挡。'],
+ ['float','漂浮鞋',2,'防护','不会踩碎裂地板，也不会在冰面滑行。',2],
+ ['shirt','紧身衣',1,'防护','HP 高于 1 时，受到致命一击会剩下 1 HP。'],
+ ['body','身体组合',6,'防护','获得超级装甲、空中鞋和紧身衣。LoN 额外获得漂浮鞋。'],
+ ['badge','彩斗徽章',9,'特殊','基础 HP 减半，手牌和 Mega 各 +1，附带屏障和身体组合。LoN 变身 +1 轮。'],
+ ['redraw','第二次机会',3,'特殊','PoN 首轮未选牌时可按 ADD 重抽一次。',1],
+ ['arm','变身时间 +1',2,'特殊','LoN 变身多持续 1 轮，最多 5 轮。',2],
+ ['element','属性徽章',0,'特殊','PoN 的属性配比和属性蓄力炮尚未接入，当前保持无属性。',1],
+ ['heal','战后恢复',0,'特殊','LoN 的战后恢复不参与单局对战。',2],
+ ['sneak','潜行',0,'特殊','剧情探索程序，不参与对战。']
+].map(([id,name,cost,group,desc,only])=>({id,name,cost,group,desc,only}));
+const program=id=>programs.find(p=>p.id===id);
+const tones={'扩容':'#63defb','射击':'#ffc069','防护':'#86e6bd','特殊':'#b9a5ff'};
+const tint=id=>'style="--tone:'+tones[program(id).group]+'"';
+const copies=(d,id)=>d.gear.filter(k=>k===id).length;
+const classCount=(d,type)=>d.slots.filter(c=>c&&stats[c.id][0]===type).length;
+function effects(d){
+ const n=k=>copies(d,k),has=k=>+d.gear.includes(k),badge=has('badge');
+ const level=(start,id)=>has(id+'Max')?5:Math.min(5,start+n(id)+3*has('pack'));
+ const hp=d.gear.reduce((v,k)=>v+(k.startsWith('hp')?Number(k.slice(2)):0),badge?Math.floor(d.hp/2):d.hp);
+ return {hp,atk:level(d.atk,'atk'),charge:level(1,'chg'),
+  used:d.gear.reduce((v,id)=>v+program(id).cost,0),
+  hand:Math.min(game===1?10:8,5+n('custom')+2*n('custom2')+badge),
+  mega:5+n('mega')+2*n('mega2')+badge,giga:1+n('giga'),
+  turns:Math.min(5,3+n('arm')+badge),redraw:has('redraw')}
+}
+function summary(d){
+ const e=effects(d);
+ return 'HP '+e.hp+'　ATK '+e.atk+'　蓄力 '+e.charge+'　手牌 '+e.hand+'　'+(game===2?'变身 '+e.turns+' 轮':e.redraw?'首轮可重抽':'无属性')
+}
+function capacityError(d){
+ const e=effects(d);
+ for(const [type,name,limit] of [['M','Mega',e.mega],['G','Giga',e.giga]]){
+  const count=classCount(d,type);
+  if(count>limit)return '卸下后 '+name+' 限 '+limit+' 张。请先在文件夹换掉 '+(count-limit)+' 张。'
+ }
+ return ''
+}
+const workspaces={};
+let selected='custom',group='全部',listScroll=0,allocation=-1;
+const symbols={
+ custom:'C1',custom2:'C2',mega:'M1',mega2:'M2',giga:'G1',atk:'A1',chg:'B1',atkMax:'A★',chgMax:'B★',pack:'AB',
+ armor:'SA',barrier:'◇',air:'↑',float:'≈',shirt:'U',body:'BP',badge:'S',redraw:'↻',arm:'T1',element:'E',heal:'+',sneak:'…'
+};
+function badge(id){
+ const p=program(id),glyph=symbols[id]||id.slice(2);
+ return '<span class="sig" aria-hidden="true" '+tint(id)+'>'+glyph+'</span>'
+}
+function gearView(d){
+ let cells='';
+ d.gear.forEach((id,index)=>{
+  const p=program(id);
+  for(let i=0;i<p.cost;i++){
+   cells+='<button data-act="cell-'+index+'-'+i+'" aria-label="'+p.name+'，第 '+(index+1)+' 份程序，第 '+(i+1)+' 格" title="'+p.name+'" class="'+(allocation===index?'on':'')+'">'+badge(id)+'</button>'
+  }
+ });
+ return '<div class="boardpad"><div class="memory">'+cells+'<span class="memfree"></span>'.repeat(12-effects(d).used)+'</div></div>'
+}
+function metrics(d,e){
+ const stats=[['HP',d.hp,e.hp],['攻击',d.atk,e.atk],['蓄力',1,e.charge],['手牌',5,e.hand],['M',5,e.mega],['G',1,e.giga]];
+ return '<div class="skill-stats">'+stats.map(([name,base,val])=>'<span>'+name+' '+(base===val?'<b>'+val+'</b>':base+'→'+(val>base?'<em>'+val+'</em>':'<strong>'+val+'</strong>'))+'</span>').join('')+'</div>'
+}
+function libraryPrograms(){
+ return programs.filter(p=>(!p.only||p.only===game)&&(group==='全部'||group===p.group||group==='已装'&&draft.gear.includes(p.id)))
+}
 function programPage(){
- const samples=[['自定义 1','选牌时增加一张候选芯片。'],['百万文件夹 1','增加一张 MEGA 芯片的装备上限。'],['超级装甲','受到攻击时保持行动。'],['空中鞋','可以在空洞上移动。'],
- ...(game===2?[['漂浮鞋','移动时不受地板效果影响。'],['变身时间 +1','延长变身持续时间。']]:[]),['攻击 +1','提升射击攻击等级。'],['HP +100','增加 100 点最大 HP。']];
- app.innerHTML=editorHeader()+'<section class="programs panel"><div class="row"><h2 class="grow">个人化装置</h2><span class="tag">'+games[game]+' · 只读</span></div>'+
- '<p class="help">仅展示部分示例程序，暂不支持装备，练习数值保持不变。</p>'+
- samples.map(([name,text],i)=>'<div class="programrow"><span class="tag">'+String(i+1).padStart(2,'0')+'</span><b>'+name+'</b><p>'+text+'</p></div>').join('')+'</section><div id="notice" role="status"></div></div>'
+ const d=draft,e=effects(d),p=program(selected),count=copies(d,p.id),left=12-e.used;
+ const list=libraryPrograms(),blocked=p.cost>left;
+ if(d.gear[allocation]!==selected)allocation=d.gear.lastIndexOf(selected);
+ const special=game===2?'变身 '+e.turns+' 轮':'无属性'+(e.redraw?' · 可重抽':'');
+ const status=info||(!p.cost?'仅供查看，不能装备。':blocked?'还差 '+(p.cost-left)+' 格，请先移除其他程序。':'双击装卸，或长按后左右拖动。');
+ const rows=list.map(row=>{
+  const n=copies(d,row.id);
+  return '<button data-act="select-'+row.id+'" aria-pressed="'+(row.id===selected)+'" class="'+(row.id===selected?'on':'')+'">'+badge(row.id)+'<span class="cost">'+(row.cost?'×'+row.cost:'—')+'</span><span class="grow">'+row.name+'</span>'+(n?'<em>'+n+'</em>':'<small>'+(row.cost?'·':'只读')+'</small>')+'</button>'
+ }).join('');
+ const face='<svg viewBox="0 0 104 96" aria-hidden="true"><g transform="translate(-26 -64) scale(1.5)">'+marker(52,game===1?'#9075e2':'#16baa5',0)+'</g></svg>';
+ app.innerHTML=editorHeader()+'<div class="skill '+(game===2?'lon':'pon')+'">'+
+ '<section class="unit"><div class="skill-head"><b>技能配置</b>'+games[game]+'<span>'+special+'</span></div>'+
+ '<div class="workbench"><section class="rack"><h3>技能槽</h3>'+gearView(d)+
+ '<div class="slotcount">槽位 <b>'+e.used+'/12</b></div></section>'+
+ '<section class="inventory"><div class="skill-label">技能列表<select id="skillFilter" aria-label="筛选技能">'+
+ ['全部','扩容','射击','防护','特殊','已装'].map(g=>'<option '+(group===g?'selected':'')+'>'+g+'</option>').join('')+'</select><small>× 占格</small><span>已装</span></div>'+
+ '<div class="proglist" id="proglist">'+(rows||'<p class="help">尚未装备，请切回「全部」。</p>')+'</div></section></div></section>'+
+ '<section class="skill-base"><div class="readbox">'+face+'<div class="grow"><h3>'+p.name+'<small>'+(p.cost?'每份 '+p.cost+' 格　已装 '+count+' 份':'仅查看')+'</small></h3><p>'+p.desc+
+ (p.id.startsWith('custom')?' '+games[game]+' 最多 '+(game===1?10:8)+' 张。':'')+'</p></div></div>'+metrics(d,e)+
+ '<div id="notice" role="status">'+status+'</div><div class="skill-actions">'+btn('unequip','移除一份','',!count)+btn('equip',count?'再装一份':'装备','main',!p.cost||blocked)+'</div></section></div></div>';
+ $('proglist').scrollTop=listScroll;
+ $('skillFilter').onchange=event=>gearAct('filter-'+event.target.value)
+}
+function gearAct(k){
+ listScroll=$('proglist').scrollTop;
+ info='';
+ let focus=k;
+ if(k.startsWith('filter-')){
+  group=k.slice(7);listScroll=0;focus='';
+  const rows=libraryPrograms();if(rows.length&&!rows.some(p=>p.id===selected))selected=rows[0].id
+ }else if(k.startsWith('cell-')){
+  allocation=Number(k.split('-')[1]);selected=draft.gear[allocation];
+  if(!libraryPrograms().some(p=>p.id===selected))group='全部'
+ }else if(k.startsWith('select-')){
+  selected=k.slice(7);allocation=draft.gear.lastIndexOf(selected)
+ }else if(k==='equip'){
+  const p=program(selected);if(!p.cost||effects(draft).used+p.cost>12)return;
+  modify(()=>draft.gear.push(selected));allocation=draft.gear.length-1;
+  info='已装 '+p.name+' ×'+copies(draft,selected)+(effects(draft).used+p.cost>12?'，余量不足再装一份。':'')
+ }else if(k==='unequip'){
+  if(draft.gear[allocation]!==selected)return;
+  const next=copyDraft(draft);next.gear.splice(allocation,1);
+  info=capacityError(next);
+  if(!info){
+   modify(()=>draft=next);info='已移除一份 '+program(selected).name;
+   if(group==='已装'&&!draft.gear.includes(selected))group='全部'
+  }
+ }else return;
+ render();
+ const list=$('proglist'),row=list.querySelector('.on');
+ if(row&&(k.startsWith('cell-')||k.startsWith('filter-'))){
+  const entry=row.getBoundingClientRect(),area=list.getBoundingClientRect();
+  if(entry.top<area.top||entry.bottom>area.bottom)list.scrollTop+=entry.top-area.top-(area.height-entry.height)/2
+ }
+ const button=focus?app.querySelector('[data-act="'+focus+'"]'):$('skillFilter');
+ if(button&&!button.disabled)button.focus({preventScroll:true});
 }
 function switchTab(i){
+ if($('proglist')&&tab===2&&i!==2)listScroll=$('proglist').scrollTop;
  tab=i;lib=false;info='';render();window.scrollTo(0,0);if(i===1)focusSlot();else document.querySelector('[data-act=tab'+i+']').focus({preventScroll:true})
 }
 function dojaEditor(){
@@ -292,7 +544,7 @@ function dojaEditor(){
  const slots=draft.slots.map((c,j)=>'<button draggable="'+!!c+'" class="'+(slot===j?'on':'')+'" data-act="slot'+j+'"><small>'+label(j)+'</small>'+(c?icon(cards[c.id])+'<span class="grow '+(category(c.id)==='M'?'mega':'')+'">'+(draft.regular===j?'★ ':'')+cards[c.id][0]+'</span><small>'+cards[c.id][2]+' MB</small><strong>'+c.code+'</strong>':'空槽')+'</button>').join('');
  app.innerHTML=editorHeader()+'<div class="detail" id="detail"></div>'+
  '<div class="cols"><section class="panel '+(lib?'mob-hide':'')+'"><div class="actions"><h3 class="grow">文件夹</h3>'+btn('sortFolder','排序')+btn('remove','移除')+btn('clearDeck','清空')+'</div>'+
- '<div class="row"><strong>'+count+' / 30</strong><small>M　'+mega+' / 5</small><small>常驻　'+(draft.regular==null?'—':label(draft.regular))+'</small></div><div class="slotlist" id="slots">'+slots+'</div></section>'+
+ '<div class="row"><strong>'+count+' / 30</strong><small>M　'+mega+' / '+effects(draft).mega+'　G　'+classCount(draft,'G')+' / '+effects(draft).giga+'</small><small>常驻　'+(draft.regular==null?'—':label(draft.regular))+'</small></div><div class="slotlist" id="slots">'+slots+'</div></section>'+
  '<section class="panel library '+(!lib?'mob-hide':'')+'"><div class="actions phone-actions"><b class="grow">槽位 '+label(slot)+'</b>'+btn('remove','移除')+btn('cancel','返回槽位')+'</div>'+
  '<div class="library-head"><input type="search" id="search" placeholder="搜索芯片或代码" aria-label="搜索芯片"><select id="order" aria-label="排序方式">'+sortNames().map((name,i)=>'<option value="'+i+'">'+name+'</option>').join('')+'</select>'+btn('direction',descending?'↓':'↑')+'</div>'+
  '<div class="actions"><div class="pills grow" id="pills"></div>'+btn('merge',merge?'✓ 合并编码':'合并编码',merge?'on':'')+'</div><div class="catalog" id="catalog"></div></section></div>'+
@@ -306,7 +558,7 @@ function modify(change){
  const before=copyDraft(draft);change();if(JSON.stringify(before)!==JSON.stringify(draft)){undo.push([slot,before]);redo=[]}
 }
 function dojaAct(k){
- const cur=draft.slots[slot];info='';
+ const cur=draft.slots[slot];info='';if($('proglist'))listScroll=$('proglist').scrollTop;
  if(k.startsWith('pick')){
  const i=+k.slice(4),why=dojaRefusal(i);if(why){$('notice').textContent=why;return}
  const code=currentCode(i);modify(()=>draft.slots[slot]={id:i,code});info='已装入 '+cards[i][0]+' '+code;lib=false
@@ -319,6 +571,7 @@ function dojaAct(k){
  else if(k==='sortFolder')modify(()=>{const reg=draft.slots[draft.regular];draft.slots.sort((a,b)=>(a?.id??999)-(b?.id??999));draft.regular=reg?draft.slots.indexOf(reg):null});
  else if(k==='undo'||k==='redo'){const [a,b]=k==='undo'?[undo,redo]:[redo,undo];if(!a.length)return;b.push([slot,copyDraft(draft)]);[slot,draft]=a.pop();lib=false}
  else if(k==='save'){
+ if(capacityError(draft)){$('notice').textContent=capacityError(draft);return}
  if(draft.slots.includes(null)){$('notice').textContent='请先装满 30 个槽位';return}
  entries[game][chosen]=copyDraft(draft);sets[game][chosen]=draft.slots.map(c=>c.id);goHub();return
  }
@@ -358,7 +611,7 @@ function refreshList(){info='';candidate=null;listing();$('catalog').scrollTop=0
 function listing(){
  if(game){dojaRows();return}
  const term=q.trim().toLowerCase();
- let rows=cards.map((_,i)=>i).filter(i=>((!game&&!slot)===(i<2))&&(!filters.size||filters.has(category(i)))&&
+ let rows=cards.slice(0,gpEnd).map((_,i)=>i).filter(i=>((!game&&!slot)===(i<2))&&(!filters.size||filters.has(category(i)))&&
  (cards[i][0].includes(term)||game&&(stats[i][1].toLowerCase()===term||String(i)===term))&&(!fit||!refusal(i)));
  rows.sort((a,b)=>{
  const x=sortValue(a),y=sortValue(b),order=x<y?-1:x>y?1:0;
@@ -404,14 +657,14 @@ function battleView(){
  const title=live()?'模拟联机':mode==='local'?'本地双人':trying?'草稿练习':'单人练习';
  app.innerHTML='<div class="top"><h1 class="grow">'+title+'</h1><span id="state" class="tag"></span><span class="time" id="clock"></span>'+btn('menu','菜单 · START')+'</div>'+
  '<div id="play"><div class="rail" id="left"></div><div class="arena">'+field()+
- '<div class="hud"><div>P1　'+(game?(trying?draft.hp:entries[game][chosen].hp):600)+meter(100)+'</div><div style="text-align:right">600　P2'+meter(100)+'</div></div><div class="command" id="cmd"></div></div><div class="rail" id="right"></div>'+
+ '<div class="hud"><div>P1　'+(game?(effects(trying?draft:entries[game][chosen]).hp):600)+meter(100)+'</div><div style="text-align:right">600　P2'+meter(100)+'</div></div><div class="command" id="cmd"></div></div><div class="rail" id="right"></div>'+
  (menu?'<section role="dialog" aria-label="对战菜单" class="panel stack menu"><h2>对战菜单</h2><strong>'+(live()?'LIVE · 对战继续':'已暂停')+'</strong>'+btn('resume','继续','main')+
  (speedAllowed()?btn('speed','倍速　'+speed+'×'):'')+
  (!live()?btn('restart','再来一局')+(game?'':btn('return','编辑卡组')):'')+
  btn('leave',trying?'返回编辑':live()?'离开模拟联机':'回到构筑主页')+'</section>':'')+'</div>'+
  '<div class="row" style="margin:14px 0"><strong id="gauge"></strong><div class="meter"><i id="charge"></i></div><span class="small">本地计时演示</span></div>'+
  '<p class="help">'+(live()?'打开菜单后继续看右上角计时。这里没有暂停或倍速入口。':'按 START（Enter / Esc）或点菜单。菜单打开时计时暂停。')+
- (game?' 试按 Z 发动芯片，X 射击。':' 选择路线时按 Z 确认，计量达到 50% 可同时按 A + S 重选。进入插入阶段后按 A 或 S。')+'</p>';
+ (game?' 试按 Z 发动芯片，X 射击。<br>构筑预览　'+summary(trying?draft:entries[game][chosen])+'<br>仅演示指令和数值，不模拟程序的战斗判定。':' 选择路线时按 Z 确认，计量达到 50% 可同时按 A + S 重选。进入插入阶段后按 A 或 S。')+'</p>';
  controls();paint()
 }
 function controls(){
@@ -464,6 +717,7 @@ function frame(now){
  requestAnimationFrame(frame)
 }
 function render(){
+ document.body.classList.toggle('skill-mode',!!game&&screen==='editor'&&tab===2);
  document.body.classList.toggle("gp",game===0);
  $('games').innerHTML=games.map((g,i)=>btn('game'+i,g,i===game?'on':'',screen==='battle')).join('');
  if(screen==='hub')hub();else if(screen==='editor')edit();else battleView()
@@ -483,32 +737,45 @@ function openSlot(i,library){
  else focusSlot()
 }
 
-const items=['领航员、文件夹、个人化装置三个页签容易找到','从草稿练习后可以回到编辑页，数值与撤销记录保留','GP 可以从路线组更换操作者','PoN / LoN 的文件夹和芯片库操作符合正作习惯','同一芯片可改选代码，常驻、移除、撤销和保存符合预期','芯片库可同时选择多个条件，重置后仍保留搜索和排序','切换排序方式和升降序时，结果顺序符合预期','从芯片库返回时，仍选中刚才的槽位','GP 练习后返回编辑，撤销能恢复换卡前的状态','GP 路线确认与插入时机容易辨认','GP 练习开菜单暂停，模拟联机开菜单计时继续','PoN / LoN 操作与 GP 衔接自然'];
+const items=['左右拖动能装卸一份，列表上下滑动正常','左侧 12 格能看清每份技能的占用','右侧滑到底再装卸，列表不会跳回开头','双击左侧槽位能移除对应的整份技能','双击右侧技能能装入或移除一份，单击只选中','HP、攻击、蓄力和手牌的变化容易看懂','卸下扩容程序时，能看懂超限原因和修改方法','PoN 的重抽和 LoN 的变身延长容易区分','从草稿练习返回时装备还在，保存后可重新打开'];
 $('checks').innerHTML=items.map((text,i)=>'<label class="row" style="flex-wrap:nowrap"><input type="checkbox" style="accent-color:#54e6fa;width:18px;flex-shrink:0" value="'+i+'"><span>'+text+'</span></label>').join('');
 async function dispatch(k){
- if(k==='report'){$('review').showModal();return}
+ if(k==='report'){$('result').hidden=true;$('copymsg').textContent='';$('review').showModal();return}
  if(k==='close'){$('review').close();return}
  if(k==='copy'){
- const txt='Saito Goal 3 · v4 构筑验收\n'+Array.from($('checks').querySelectorAll('input'),(b,i)=>(b.checked?'[通过] ':'[未确认] ')+items[i]).join('\n')+'\n建议 '+$('comment').value;
+ const txt='Saito Goal 4 · v7 个人化装置验收\n槽位用量　'+$('preference').value+'\n'+Array.from($('checks').querySelectorAll('input'),(b,i)=>(b.checked?'[通过] ':'[未确认] ')+items[i]).join('\n')+'\n建议 '+$('comment').value;
  $('result').value=txt;
  try{await navigator.clipboard.writeText(txt);$('copymsg').textContent='已复制，请自行粘贴到群里。'}catch{$('result').hidden=false;$('result').select();$('copymsg').textContent='请手动复制上面的文字。'}return
  }
  if(k==='reset'){location.reload();return}
  if(k==='back'||k==='menu'||k==='resume'){back();return}
- if(k==='leave'){if(trying){trying=false;screen='editor';menu=false;switchTab(0)}else goHub();return}
+ if(k==='leave'){if(trying){trying=false;screen='editor';menu=false;switchTab(tab)}else goHub();return}
  if(k==='speed'&&speedAllowed()){speed=3-speed;battleView();return}
  if(k==='restart'&&!live()){battle(mode);return}
  if(k==='return'&&!live()){menu=false;openSlot(slot,false);return}
- if(k.startsWith('game')){game=+k.slice(4);chosen=0;slot=game?0:1;undo=[];redo=[];q='';fit=false;filters.clear();sort=0;descending=false;goHub();return}
+ if(k.startsWith('game')){
+  const next=+k.slice(4);
+  if(next===game)return;
+  if(game&&screen==='editor')workspaces[game]={chosen,slot,draft,undo,redo,tab,selected,allocation,group,listScroll:$('proglist')?.scrollTop||0};
+  game=next;chosen=0;slot=game?0:1;undo=[];redo=[];q='';fit=false;filters.clear();sort=0;descending=false;info='';lib=false;
+  if(!game){goHub();return}
+  if(workspaces[game]){
+   ({chosen,slot,draft,undo,redo,tab,selected,allocation,group,listScroll}=workspaces[game]);
+   delete workspaces[game];activeCodes={};screen='editor';switchTab(tab)
+  }else{startDoja();screen='editor';switchTab(2)}
+  return
+ }
  if(k.startsWith('deck')){if(chosen!==+k.slice(4)){chosen=+k.slice(4);undo=[];redo=[];slot=1;q='';filters.clear();fit=false}render();return}
  if(game&&screen==='editor'&&(k.startsWith('pick')||['hp','atk','reg','remove','clearDeck','sortFolder','merge','undo','redo','save'].includes(k))){dojaAct(k);return}
  if(!game&&k==='operator'){openSlot(0,true);return}
+ if(k==='cust'){openSlot(slot,false);switchTab(2);return}
  if(k==='edit'){openSlot(slot,false);return}
  if(game&&screen==='editor'){
  if(k.startsWith('tab')){switchTab(+k.slice(3));return}
  if(k.startsWith('preview')){slot=+k.slice(7);switchTab(1);return}
  if(k==='openFolder'){switchTab(1);return}
- if(k==='tryDraft'&&!draft.slots.includes(null)){trying=true;battle('practice');return}
+ if(k==='tryDraft'&&!draft.slots.includes(null)){if($('proglist'))listScroll=$('proglist').scrollTop;trying=true;battle('practice');return}
+ if(tab===2){gearAct(k);return}
  }
  if(k.startsWith('slot')){openSlot(+k.slice(4),true);return}
  if(k==='cancel'){lib=false;render();focusSlot();return}
@@ -525,7 +792,113 @@ async function dispatch(k){
  if(['online','practice','local'].includes(k)){battle(k);return}
  if(screen==='battle')hit(k)
 }
-document.addEventListener('click',e=>{const b=e.target.closest('button[data-act]');if(b){if(game&&b.dataset.id)activeCodes[b.dataset.id]=e.target.dataset.code||b.dataset.active;dispatch(b.dataset.act)}});
+// The first selection rebuilds the list, so browser dblclick targets
+// are not stable. Pair completed pointer clicks by their logical target.
+let lastSkillTap=null,skillDrag=null;
+function clearSkillDrag(){
+ const d=skillDrag;
+ if(!d)return;
+ skillDrag=null;
+ clearTimeout(d.timer);
+ if(!d.ghost)return;
+ d.ghost.remove();
+ d.button.classList.remove('source');
+ d.highlighted.forEach(node=>node.classList.remove('on'));
+ d.previous.forEach(node=>node.classList.add('on'));
+ d.target.classList.remove('target','landing','blocked');
+ document.querySelectorAll('.memfree.preview').forEach(c=>c.classList.remove('preview'));
+ if($('notice'))$('notice').textContent=d.notice
+}
+function overPane(d,e){
+ const b=d.target.getBoundingClientRect();
+ return e.clientX>=b.left&&e.clientX<b.right&&e.clientY>=b.top&&e.clientY<b.bottom
+}
+function liftSkill(d){
+ if(skillDrag!==d)return;
+ if(!d.button.isConnected)return clearSkillDrag();
+ lastSkillTap=null;
+ d.button.setPointerCapture(d.pointer);
+ d.ghost=document.createElement('div');
+ d.ghost.className='skill-ghost';
+ d.ghost.innerHTML=badge(d.id);
+ document.body.appendChild(d.ghost);
+ d.previous=Array.from(document.querySelectorAll('.workbench button.on'));
+ d.highlighted=d.add?[d.button]:document.querySelectorAll('.memory button[data-act^="cell-'+d.index+'-"]');
+ d.previous.forEach(node=>node.classList.remove('on'));
+ d.highlighted.forEach(node=>node.classList.add('on'));
+ d.button.classList.add('source');
+ d.target.classList.add(d.blocked?'blocked':'target');
+ d.notice=$('notice').textContent;
+ $('notice').textContent=d.blocked||(d.add?'拖到技能槽装入一份':'拖回技能列表移除这一份');
+ if(d.add&&!d.blocked)Array.from(document.querySelectorAll('.memfree')).slice(0,program(d.id).cost).forEach(c=>c.classList.add('preview'));
+ moveSkill(d,d.start)
+}
+function moveSkill(d,e){
+ d.ghost.style.left=e.clientX+'px';d.ghost.style.top=e.clientY+'px';
+ d.target.classList.toggle('landing',!d.blocked&&overPane(d,e))
+}
+document.addEventListener('pointerdown',e=>{
+ clearSkillDrag();
+ const button=e.target.closest('.memory button,.proglist button');
+ if(!button||e.button!==0||!e.isPrimary)return;
+ const key=button.dataset.act,add=key.startsWith('select-'),index=Number(key.split('-')[1]);
+ const id=add?key.slice(7):draft.gear[index],p=program(id);
+ const blocked=add?(!p.cost?'仅供查看，不能装备。':effects(draft).used+p.cost>12?'槽位不足，请先移除其他程序。':''):
+  capacityError({...draft,gear:draft.gear.filter((_,i)=>i!==index)});
+ const d=skillDrag={button,add,index,id,blocked,pointer:e.pointerId,start:e,target:document.querySelector(add?'.rack':'.inventory')};
+ if(e.pointerType==='touch')d.timer=setTimeout(()=>liftSkill(d),220)
+});
+document.addEventListener('pointermove',e=>{
+ const d=skillDrag;if(!d||e.pointerId!==d.pointer)return;
+ if(!d.ghost){
+  if(Math.hypot(e.clientX-d.start.clientX,e.clientY-d.start.clientY)<7)return;
+  if(e.pointerType==='touch')return clearSkillDrag();
+  liftSkill(d)
+ }
+ if(d.ghost)moveSkill(d,e)
+});
+document.addEventListener('touchmove',e=>{if(skillDrag?.ghost&&e.cancelable)e.preventDefault()},{passive:false});
+document.addEventListener('pointerup',e=>{
+ const d=skillDrag;if(!d||d.pointer!==e.pointerId)return;
+ const drop=d.ghost&&d.button.isConnected&&overPane(d,e);
+ clearSkillDrag();
+ if(!d.ghost)return;
+ // Suppress the synthesized click, including a release over the original button.
+ const suppress=ev=>{ev.stopImmediatePropagation();ev.preventDefault()};
+ document.addEventListener('click',suppress,{capture:true,once:true});
+ setTimeout(()=>document.removeEventListener('click',suppress,true),0);
+ if(!drop)return;
+ if(d.blocked){$('notice').textContent=d.blocked;return}
+ selected=d.id;
+ allocation=d.add?draft.gear.lastIndexOf(selected):d.index;
+ if(!libraryPrograms().some(p=>p.id===selected))group='全部';
+ gearAct(d.add?'equip':'unequip')
+});
+document.addEventListener('pointercancel',clearSkillDrag);
+document.addEventListener('contextmenu',e=>{if(skillDrag)e.preventDefault()});
+window.addEventListener('blur',clearSkillDrag);
+document.addEventListener('keydown',clearSkillDrag);
+document.addEventListener('pointercancel',()=>lastSkillTap=null);
+document.addEventListener('keydown',()=>lastSkillTap=null);
+document.addEventListener('click',e=>{
+ const b=e.target.closest('button[data-act]'),prev=lastSkillTap;
+ lastSkillTap=null;
+ if(!b)return;
+ const key=b.dataset.act;
+ if(game&&b.dataset.id)activeCodes[b.dataset.id]=e.target.dataset.code||b.dataset.active;
+ if(e.detail>0&&screen==='editor'&&game&&tab===2&&/^(select|cell)-/.test(key)){
+  const list=$('proglist');
+  if(prev&&prev.key===key&&prev.scroll===list.scrollTop&&e.timeStamp-prev.time<380&&
+     Math.hypot(e.clientX-prev.x,e.clientY-prev.y)<18){
+   gearAct(copies(draft,selected)?'unequip':'equip');
+   return
+  }
+  dispatch(key);
+  lastSkillTap={key,time:e.timeStamp,x:e.clientX,y:e.clientY,scroll:$('proglist').scrollTop};
+  return
+ }
+ dispatch(key)
+});
 for(const ev of ['pointerover','focusin'])document.addEventListener(ev,e=>{
  const el=e.target.closest('#catalog button');
  if(game&&screen==='editor'){
@@ -560,6 +933,17 @@ window.addEventListener('keydown',e=>{
  if(['INPUT','SELECT','TEXTAREA'].includes(e.target.tagName))return;
  if(game&&screen==='editor'){
  if(k==='pageup'||k==='pagedown'){e.preventDefault();switchTab((tab+(k==='pageup'?2:1))%3);return}
+ if(tab===2){
+  if(['arrowdown','arrowup'].includes(k)){
+   const rows=libraryPrograms(),at=rows.findIndex(p=>p.id===selected);
+   if(!rows.length)return;
+   e.preventDefault();gearAct('select-'+rows[(at+(k==='arrowdown'?1:-1)+rows.length)%rows.length].id);
+   $('proglist').querySelector('.on')?.scrollIntoView({block:'nearest'})
+  }else if(k==='delete'||k==='+'||k==='='||k==='-'||(k==='enter'&&e.target.closest('#proglist'))){
+   e.preventDefault();gearAct(k==='delete'||k==='-'?'unequip':'equip')
+  }
+  return
+ }
  if(tab!==1)return;
  const b=e.target.closest('#catalog button');
  if(['r','delete','x'].includes(k)){e.preventDefault();dojaAct(({r:'reg',delete:'remove',x:'clearDeck'})[k]);return}
@@ -591,5 +975,5 @@ window.addEventListener('keydown',e=>{
  e.preventDefault();buttons[(buttons.indexOf(node)+delta+buttons.length)%buttons.length].focus()
  }
 });
-render();requestAnimationFrame(frame)
+startDoja();screen='editor';tab=2;render();requestAnimationFrame(frame)
 </script></body></html>

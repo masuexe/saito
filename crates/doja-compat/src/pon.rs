@@ -13,6 +13,7 @@ pub use legend::{Cube, Trance};
 pub mod folder;
 #[cfg(test)]
 mod jar;
+pub mod navicust;
 pub mod programs;
 pub mod session;
 pub mod wire;
@@ -75,7 +76,13 @@ pub struct Arena {
 }
 
 impl Arena {
-    fn destination(&self, cell: Cell, direction: Direction, right: bool) -> Option<Cell> {
+    fn destination(
+        &self,
+        cell: Cell,
+        direction: Direction,
+        right: bool,
+        air: bool,
+    ) -> Option<Cell> {
         let [x, y] = cell.coordinates();
         let (x, y) = match direction {
             Direction::Left => (x.checked_sub(1)?, y),
@@ -86,25 +93,28 @@ impl Arena {
         let target = Cell::new(x, y)?;
         let panel = self.field.0[y as usize][x as usize];
         (panel.right() == right
-            && matches!(panel.terrain(), Some(1..))
+            && (matches!(panel.terrain(), Some(1..)) || air && panel.terrain() == Some(0))
             && !self.occupied[y as usize][x as usize])
             .then_some(target)
     }
 
-    fn land(&mut self, cell: &mut Cell, direction: Direction, right: bool) -> bool {
-        let Some(target) = self.destination(*cell, direction, right) else {
+    fn land(&mut self, cell: &mut Cell, direction: Direction, right: bool, gear: Gear) -> bool {
+        let Some(target) = self.destination(*cell, direction, right, gear.air) else {
             return false;
         };
         let [x, y] = cell.coordinates();
         let old = &mut self.field.0[y as usize][x as usize];
-        if old.terrain() == Some(2) {
+        if !gear.float && old.terrain() == Some(2) {
             *old = Panel::new(old.right(), 0).unwrap();
         }
         *cell = target;
         let [x, y] = target.coordinates();
         // Ice re-arms the same direction without another key press.
-        self.field.0[y as usize][x as usize].terrain() == Some(5)
-            && self.destination(target, direction, right).is_some()
+        !gear.float
+            && self.field.0[y as usize][x as usize].terrain() == Some(5)
+            && self
+                .destination(target, direction, right, gear.air)
+                .is_some()
     }
 }
 
@@ -136,8 +146,18 @@ const FULL_CHARGE: i8 = 38;
 const HIT_PAUSE: usize = 15;
 const INVULNERABILITY: u8 = 30;
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Gear {
+    air: bool,
+    float: bool,
+    shirt: bool,
+    armor: bool,
+    barrier: u8,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Player {
+    gear: Gear,
     timing: Timing,
     lon: bool,
     form: Trance,
@@ -168,6 +188,7 @@ impl Player {
     fn new(timing: Timing) -> Self {
         Self {
             timing,
+            gear: Gear::default(),
             lon: false,
             form: Trance::default(),
             cell: Cell::new(1, 1).unwrap(),
@@ -238,7 +259,7 @@ impl Player {
             self.elapsed = 0;
         }
         if let State::Moving(dir) = previous
-            && (!arena.land(&mut self.cell, dir, self.right) || self.form.element == 2)
+            && (!arena.land(&mut self.cell, dir, self.right, self.gear) || self.form.element == 2)
         {
             self.state = State::Idle;
         }
@@ -259,8 +280,10 @@ impl Player {
     fn finish(&mut self, arena: &Arena, fired: Option<Shot>, flinch: bool) -> Frame {
         let hit = flinch && self.invulnerable == 0;
         if hit {
-            self.state = State::Hurt;
             self.invulnerable = INVULNERABILITY;
+        }
+        if hit && !self.gear.armor {
+            self.state = State::Hurt;
             self.elapsed = 0;
             // An active charging effect begins on the fifth held update.
             if self.charge >= 5 {
@@ -298,7 +321,7 @@ impl Player {
             self.elapsed %= self.timing.idle;
         }
         let destination = match self.state {
-            State::Moving(dir) => arena.destination(self.cell, dir, self.right),
+            State::Moving(dir) => arena.destination(self.cell, dir, self.right, self.gear.air),
             _ => None,
         };
         Frame {

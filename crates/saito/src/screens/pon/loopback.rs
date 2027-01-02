@@ -56,6 +56,9 @@ fn run(first: &str, second: &str) {
             .unwrap();
         }
     }
+    // Only the host has Custom +1. The late spectator and the replay must
+    // recover both players' hand sizes from the transmitted builds.
+    a.build.navicust = a.rules.navicust.equip(a.build.navicust, 0).unwrap();
     a.build.hp = 6;
     b.build.hp = 6;
     let server = Server::start();
@@ -187,6 +190,13 @@ fn run(first: &str, second: &str) {
     let settled = game.unwrap();
     assert_eq!(settled.phase(), Phase::Finished(Outcome::Right));
     assert_eq!(settled.duel().hp(), [0, 0]);
+    assert_eq!(
+        settled
+            .selections()
+            .each_ref()
+            .map(|s| s.hand.slots().len()),
+        [6, 5]
+    );
     if lon {
         assert_eq!(settled.duel().forms().map(|f| f.element), [2, 2]);
     }

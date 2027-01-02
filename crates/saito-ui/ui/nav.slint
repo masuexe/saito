@@ -147,6 +147,11 @@ export global Drag {
     // on a row that holds something of the build (`removable`; the press brought the focus to it) removes that, as Del
     // does (`Nav.choose("remove", ...)`).
     public function pointer(list: string, row: int, e: PointerEvent, origin: Point, mx: length, my: length, removable: bool) {
+        // A release outside the source may produce no click. Never suppress the
+        // next press, even if it lands on an ordinary button (e.g. Undo).
+        if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+            root.suppress-click = false;
+        }
         if removable && e.kind == PointerEventKind.down && e.button == PointerEventButton.right {
             Nav.choose("remove", row, 0);
         }
@@ -158,7 +163,6 @@ export global Drag {
             root.into = list;
             root.from = row;
             root.on = false;
-            root.suppress-click = false;
             root.to = -1;
             root.swap = false;
             root.removing = false;

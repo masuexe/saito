@@ -31,7 +31,7 @@ impl Library {
         if self.data.folders.is_empty() {
             let old = super::super::saved(shell, game);
             let build = if old.is_empty() {
-                a.build.encode().to_vec()
+                a.build.stored()
             } else {
                 old.to_vec()
             };
@@ -159,12 +159,15 @@ impl Library {
     pub fn summary(&self, a: &Resources, idx: usize) -> String {
         let item = &self.data.folders[idx];
         match Build::decode(&a.rules, &item.build) {
-            Some(build) => format!(
-                "HP {}    ATK {}    ·    {} / 30",
-                build.hp,
-                build.attack_level,
-                build.folder.slots().len()
-            ),
+            Some(build) => {
+                let e = a.rules.navicust.effects(build.navicust).unwrap();
+                format!(
+                    "HP {}    ATK {}    ·    {} / 30",
+                    e.hp(build.hp),
+                    e.attack(build.attack_level),
+                    build.folder.slots().len()
+                )
+            }
             None => "—".into(),
         }
     }
@@ -209,10 +212,12 @@ impl Library {
         v.set_search_open(self.search_open);
         v.set_query(self.query.clone().into());
         v.set_build_name(self.current().name.clone().into());
+        let e = a.rules.navicust.effects(a.build.navicust).unwrap();
         v.set_build_stats(
             format!(
                 "HP {}     ATK {}     ·     30 / 30",
-                a.build.hp, a.build.attack_level
+                e.hp(a.build.hp),
+                e.attack(a.build.attack_level)
             )
             .into(),
         );
@@ -274,6 +279,25 @@ impl Pon {
         let ui = shell.ui();
         let view = ui.global::<PonView>();
         view.set_portrait(a.portrait.clone());
+        view.set_costs(model(
+            (0..a.programs.len())
+                .map(|i| i32::from(a.rules.navicust.cost(i).unwrap_or(0)))
+                .collect(),
+        ));
+        // Labels follow each title's program table, independent of the language of the imported names.
+        let symbols: &[&str] = match a.rules.game() {
+            doja_compat::Game::Pon => &[
+                "C1", "C2", "M1", "M2", "G1", "SA", "◇", "↑", "U", "BP", "01", "02", "03", "04",
+                "05", "↻", "A1", "B1", "A★", "B★", "AB", "E", "S", "50", "100", "200", "300",
+                "400", "500",
+            ],
+            doja_compat::Game::Lon => &[
+                "C1", "C2", "M1", "M2", "G1", "SA", "◇", "↑", "≈", "U", "BP", "+", "01", "02",
+                "03", "04", "05", "06", "S", "A1", "B1", "A★", "B★", "AB", "T1", "50", "100",
+                "200", "300", "400", "500",
+            ],
+        };
+        view.set_symbols(model(symbols.iter().map(|&s| s.into()).collect()));
         view.set_programs(model(
             a.programs
                 .iter()
@@ -311,7 +335,7 @@ impl Pon {
         a.build = build;
         let item = DojaFolder {
             name: name.into(),
-            build: a.build.encode().to_vec(),
+            build: a.build.stored(),
         };
         if lib.creating {
             lib.data.chosen = lib.data.folders.len();
