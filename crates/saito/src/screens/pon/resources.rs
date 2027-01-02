@@ -13,8 +13,11 @@ pub(super) struct Resources {
     pub rules: Arc<Rules>,
     pub catalog: Vec<Chip>,
     pub build: Build,
+    pub portrait: Image,
+    pub programs: Vec<(String, String)>,
     animations: AnimationBank,
     images: ImageBank,
+    badges: std::collections::HashMap<u8, Image>,
 }
 
 impl Resources {
@@ -22,8 +25,26 @@ impl Resources {
         let pad = ScratchPad::open(bytes).ok()?;
         let animations = AnimationBank::read(&pad).ok()?;
         let images = ImageBank::read(&pad).ok()?;
-        Surface::new(&animations, &images)?;
+        let mut surface = Surface::new(&animations, &images)?;
+        // Use the same local standing pose as the battle, with a transparent background.
+        surface.draw_actor(0, 0, Cell::new(2, 1)?, true, Default::default());
+        let mut portrait = SharedPixelBuffer::<Rgba8Pixel>::new(80, 80);
+        for (row, src) in portrait
+            .make_mut_bytes()
+            .chunks_exact_mut(80 * 4)
+            .zip(surface.pixels().chunks_exact(240).skip(84))
+        {
+            row.copy_from_slice(src[60..140].as_flattened());
+        }
+        let portrait = Image::from_rgba8(portrait);
+        let programs = pad.navicust_programs().unwrap_or_default();
         let rules = Arc::new(Rules::read(&pad, &animations).ok()?);
+        let badges = rules
+            .catalog()
+            .entries()
+            .iter()
+            .map(|info| (info.id, chip_badge(info)))
+            .collect();
         let catalog = rules
             .catalog()
             .entries()
@@ -49,6 +70,9 @@ impl Resources {
                 build,
                 animations,
                 images,
+                badges,
+                programs,
+                portrait,
             },
             reset,
         ))
@@ -60,6 +84,10 @@ impl Resources {
             hp: 500,
             attack_level: 3,
         }
+    }
+
+    pub fn chip_badge(&self, chip: Chip) -> Image {
+        self.badges[&chip.id].clone()
     }
 
     pub fn chip(&self, c: Chip) -> String {
@@ -145,4 +173,45 @@ impl Resources {
         }
         Image::from_rgba8(pixels)
     }
+}
+
+// The two games have different graphics banks. Use the catalog number as a
+// stable visual identifier until each has a verified mapping to the chip art.
+fn chip_badge(info: &doja_compat::pon::folder::Info) -> Image {
+    use doja_compat::pon::folder::Class;
+    const DIGITS: [[u8; 5]; 10] = [
+        [7, 5, 5, 5, 7],
+        [2, 6, 2, 2, 7],
+        [7, 1, 7, 4, 7],
+        [7, 1, 7, 1, 7],
+        [5, 5, 7, 1, 1],
+        [7, 4, 7, 1, 7],
+        [7, 4, 7, 5, 7],
+        [7, 1, 2, 2, 2],
+        [7, 5, 7, 5, 7],
+        [7, 5, 7, 1, 7],
+    ];
+    let frame = match info.class() {
+        Class::Standard => [89, 205, 229, 255],
+        Class::Mega => [232, 139, 255, 255],
+        Class::Giga => [255, 197, 68, 255],
+    };
+    let mut image = SharedPixelBuffer::<Rgba8Pixel>::new(16, 16);
+    let digits = [info.id / 100, info.id / 10 % 10, info.id % 10];
+    for (i, pixel) in image.make_mut_bytes().chunks_exact_mut(4).enumerate() {
+        let (x, y) = (i % 16, i / 16);
+        let color = match (x, y) {
+            (0 | 15, 3..=12) | (1..=14, 2 | 12..=13) => frame,
+            (2..=12, 5..=9)
+                if (x - 2) % 4 < 3
+                    && DIGITS[digits[(x - 2) / 4] as usize][y - 5] & (4 >> ((x - 2) % 4)) != 0 =>
+            {
+                [255; 4]
+            }
+            (1..=14, 3..=11) => [9, 37, 65, 255],
+            _ => [0; 4],
+        };
+        pixel.copy_from_slice(&color);
+    }
+    Image::from_rgba8(image)
 }

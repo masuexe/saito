@@ -1,15 +1,17 @@
 // The local ScratchPad supplies only the field and actors. All surrounding
 // controls and the HUD use Saito's theme, focus and input bindings.
+import { ChipMark } from "../build.slint";
+import { FolderTab, FolderView, FolderOverlay } from "builds/folder.slint";
 import { Theme, I18n } from "../theme.slint";
 import { Nav, NavKind, Focusable } from "../nav.slint";
 import { Shell, Page, PadButton, Hint, Picture } from "../shell.slint";
 import { Cut, Heading, Label, Note, Value, Mono, Pill, Button, ButtonKind, Field, Stepper, MenuItem, OptionRow, RowBack, RowTouch, ListView, PanelBack, Rule, ArrowDown, ScrollPage, Tab, TabBar } from "../widgets.slint";
 import { BuildPage, BuildListHeader, BuildActions, PlayPrimary } from "play-common.slint";
 import { PlayView, RoomBrowser, WaitCard } from "play.slint";
-import { MenuOverlay } from "battle.slint";
+import { MenuOverlay, LiveBattleMenu } from "battle.slint";
 import { Arrive } from "../motion.slint";
 
-export enum PonPage { hub, folder, catalog, replays, room, custom, battle, result, playback, setup }
+export enum PonPage { hub, folder, replays, room, custom, battle, result, playback, setup }
 
 export global PonView {
     in property <PonPage> page;
@@ -21,11 +23,17 @@ export global PonView {
     in property <string> query;
     in property <string> build-name;
     in property <string> draft;
-    in property <string> chip-query;
+    in property <int> editor-tab;
+    in property <image> portrait;
+    in property <string> regular-name;
+    in property <[string]> programs;
+    in property <[string]> descriptions;
+    in property <int> program;
+    in property <bool> undo-edit;
+    in property <bool> redo-edit;
     in property <string> build-stats;
     in property <[string]> deck;
     in property <int> regular;
-    in property <int> slot;
     in property <bool> battle-menu;
     in property <bool> guest;
     in property <bool> dummy;
@@ -63,7 +71,6 @@ export global PonView {
     in property <[string]> rows;
     in property <[bool]> enabled;
     in property <int> selected: -1;
-    in property <string> pager;
     in property <bool> watching;
     in property <bool> rematch;
     in property <bool> requested;
@@ -169,13 +176,12 @@ component DeckSummary inherits Rectangle {
 }
 
 component FolderGrid inherits Rectangle {
-    in property <bool> interactive;
     for chip[i] in PonView.deck: Rectangle {
         x: floor(i / 15) * (root.width + 8px) / 2;
         y: mod(i, 15) * root.height / 15;
         width: (root.width - 8px) / 2;
         height: root.height / 15 - 1px;
-        background: i == PonView.slot && root.interactive ? Theme.line : mod(i, 2) == 0 ? #7ddaff0d : transparent;
+        background: mod(i, 2) == 0 ? #7ddaff0d : transparent;
         Text {
             x: 6px; width: parent.width - 8px;
             text: (i == PonView.regular ? "★ " : (i < 9 ? "0" : "") + (i + 1) + "  ") + chip;
@@ -185,17 +191,154 @@ component FolderGrid inherits Rectangle {
             overflow: elide;
             vertical-alignment: center;
         }
-        if root.interactive: RowTouch { nav: "pon.slot"; nav-index: i; }
     }
 }
 
+component DojaOverview inherits Rectangle {
+    property <bool> compact: root.width < 580px;
+    property <length> card-h: root.compact ? 128px : 178px;
+    property <length> pane-w: root.compact ? body.view-width : (body.view-width - 16px) / 2;
+    property <int> columns: root.compact ? 2 : 3;
+    property <length> pitch: Theme.handheld ? 38px : 25px;
+    property <length> below: root.compact ? 2 * root.card-h + 28px : root.card-h + 16px;
+    body := ScrollPage {
+        nav: "pon.overview.";
+        content-height: root.below + 58px + root.pitch * (30 / root.columns);
+        PanelBack {
+            x: 0; y: 0; width: root.pane-w; height: root.card-h;
+            Image {
+                x: 8px; y: 10px; width: min(parent.width * 0.4, parent.height - 20px); height: parent.height - 20px;
+                source: PonView.portrait; image-fit: contain; image-rendering: pixelated;
+            }
+            VerticalLayout {
+                x: parent.width * 0.44; width: parent.width * 0.56 - 14px;
+                y: 8px; height: parent.height - 16px; spacing: 5px;
+                Readout { text: @tr("MegaMan"); }
+                HorizontalLayout {
+                    spacing: 5px;
+                    Button { nav: "pon.hp"; text: PonView.left; compact: true; tight: true; horizontal-stretch: 1; }
+                    Button { nav: "pon.attack"; text: PonView.right; compact: true; tight: true; horizontal-stretch: 1; }
+                }
+                Mono { text: PonView.lon ? "EXELoN" : "EXEPoN"; color: Theme.secondary; }
+            }
+        }
+        PanelBack {
+            x: root.compact ? 0px : root.pane-w + 16px; y: root.compact ? root.card-h + 12px : 0px;
+            width: root.pane-w; height: root.card-h;
+            VerticalLayout {
+                x: 14px; y: 10px; width: parent.width - 28px; height: parent.height - 20px; spacing: 4px;
+                HorizontalLayout {
+                    Readout { text: @tr("Folder"); }
+                    Mono { text: FolderView.counts.chips + " / " + FolderView.counts.size; horizontal-alignment: right; color: FolderView.counts.chips == FolderView.counts.size ? Theme.secondary : Theme.bad; }
+                }
+                Mono { text: "MEGA   " + FolderView.counts.mega + " / " + FolderView.counts.mega-limit + "       GIGA   " + FolderView.counts.giga + " / " + FolderView.counts.giga-limit; }
+                Note { text: @tr("Regular chip slot") + "   " + PonView.regular-name; }
+                Button { nav: "pon.open-folder"; text: PonView.folder-title; compact: true; tight: true; }
+            }
+        }
+        for chip[i] in FolderView.slots: Rectangle {
+            property <int> rows: 30 / root.columns;
+            x: floor(i / self.rows) * (body.view-width + 12px) / root.columns;
+            y: root.below + 54px + mod(i, self.rows) * root.pitch;
+            width: (body.view-width + 12px) / root.columns - 12px; height: root.pitch - 1px;
+            background: mod(i, 2) == 0 ? #7ddaff0d : transparent;
+            RowBack { chosen: i == FolderView.slot; hover: slot-hit.has-hover; }
+            Mono { x: 5px; width: 22px; height: parent.height; text: chip.mark == ChipMark.regular ? "★" : (i < 9 ? "0" : "") + (i + 1); color: chip.mark == ChipMark.regular ? Theme.secondary : Theme.muted; }
+            if chip.there: Image { x: 27px; y: (parent.height - 16px) / 2; width: 16px; height: 16px; source: chip.icon; image-rendering: pixelated; }
+            Text {
+                x: 48px; width: max(0px, parent.width - 72px); height: parent.height;
+                text: chip.there ? chip.name : "—"; color: Theme.text; font-size: 13px; font-family: Theme.body;
+                overflow: elide; vertical-alignment: center;
+            }
+            Mono { x: parent.width - 18px; width: 16px; height: parent.height; text: chip.code; color: Theme.secondary; }
+            slot-hit := RowTouch { nav: "pon.overview.slot"; nav-index: i; }
+        }
+        Button {
+            x: 0; y: root.below; width: body.view-width; height: 42px;
+            nav: "pon.try"; kind: ButtonKind.main; text: PonView.training;
+            enabled: FolderView.counts.chips == FolderView.counts.size;
+        }
+    }
+}
+
+component DojaPrograms inherits Rectangle {
+    Note {
+        x: 4px; y: 0; width: parent.width - 8px; height: 44px;
+        text: PonView.programs.length == 0 ? @tr("No program data available.") : @tr("Preview only. Programs cannot be equipped yet.");
+        color: Theme.secondary;
+    }
+    PanelBack {
+        x: 0; y: 48px; width: parent.width; height: max(0px, parent.height - self.y);
+        ListView {
+            x: 6px; y: 6px; width: parent.width - 12px; height: parent.height - 12px;
+            nav: "pon.program"; count: PonView.programs.length;
+            row-height: root.width < 490px ? 96px : 66px;
+            for program[i] in PonView.programs: Rectangle {
+                y: parent.row-y(i); width: parent.row-width; height: parent.row-height;
+                RowBack { chosen: PonView.program == i; hover: hit.has-hover; }
+                Mono { x: 10px; y: 0; width: 32px; height: 29px; text: i + 1; color: Theme.secondary; }
+                Readout { x: 48px; y: 0; width: parent.width - 56px; height: 29px; text: program; }
+                Note { x: 48px; y: 28px; width: parent.width - 56px; height: parent.height - 32px; text: PonView.descriptions[i]; }
+                hit := RowTouch { nav: "pon.program"; nav-index: i; }
+            }
+        }
+    }
+}
+
+component DojaEditor inherits Page {
+    title: PonView.draft;
+    title-nav: "pon.name";
+    game: !Theme.phone;
+    back: @tr("Play");
+    status: PonView.note != "" ? PonView.note : PonView.editor-tab == 1 ? FolderView.status : "";
+    hints: PonView.editor-tab == 1 ? [
+        { key: "↑↓←→", pad: PadButton.move, text: @tr("Move") },
+        { key: Shell.key-a, pad: Shell.pad-a, text: @tr("Pick") },
+        { key: "Del", pad: Shell.pad-delete, text: @tr("Remove") },
+        { key: "R", pad: PadButton.north, text: @tr("Regular chip slot") },
+        { key: "X", pad: PadButton.none, text: @tr("Clear") },
+        { key: Shell.key-b, pad: Shell.pad-b, text: @tr("Back") },
+    ] : [
+        { key: "↑↓←→", pad: PadButton.move, text: @tr("Move") },
+        { key: Shell.key-a, pad: Shell.pad-a, text: @tr("Pick") },
+        { key: Shell.key-b, pad: Shell.pad-b, text: @tr("Back") },
+    ];
+    property <bool> narrow: root.body-width < 670px;
+    property <length> top: root.narrow ? 91px : 52px;
+    TabBar {
+        x: 0; y: 0; width: root.narrow ? root.body-width : root.body-width - 336px;
+        nav: "pon.tab"; chosen: PonView.editor-tab;
+        tabs: [
+            { text: I18n.upper(@tr("Navi")), enabled: true, flagged: false },
+            { text: I18n.upper(@tr("Folder")), enabled: true, flagged: FolderView.counts.chips != FolderView.counts.size },
+            { text: I18n.upper(@tr("NaviCust")), enabled: true, flagged: false },
+        ];
+    }
+    HorizontalLayout {
+        x: root.body-width - self.width; y: root.narrow ? 44px : 0px;
+        width: root.narrow ? root.body-width : 330px; height: 36px; spacing: 4px; alignment: end;
+        if PonView.editor-tab == 1: Button { nav: "pon.reg"; text: @tr("Regular chip slot"); compact: true; tight: true; horizontal-stretch: 1; }
+        Button { nav: "pon.undo-edit"; text: @tr("Undo"); enabled: PonView.undo-edit; compact: true; tight: true; horizontal-stretch: 1; }
+        Button { nav: "pon.redo-edit"; text: @tr("Redo"); enabled: PonView.redo-edit; compact: true; tight: true; horizontal-stretch: 1; }
+        Button { nav: "pon.save"; text: @tr("Save"); kind: ButtonKind.main; compact: true; tight: true; horizontal-stretch: 1; }
+    }
+    if PonView.editor-tab == 0: DojaOverview {
+        x: 0; y: root.top; width: root.body-width; height: root.body-height - self.y;
+    }
+    if PonView.editor-tab == 1: FolderTab {
+        x: 0; y: root.top; width: root.body-width; height: root.body-height - self.y;
+        allow-copy: false;
+    }
+    if PonView.editor-tab == 2: DojaPrograms {
+        x: 0; y: root.top; width: root.body-width; height: root.body-height - self.y;
+    }
+}
+
+// Battle Custom Screen. Folder edits use the shared build editor above.
 component ChipSelect inherits Page {
-    private property <PonPage> mode: PonView.page;
     private property <bool> stack: self.body-width < 610px && self.body-height > self.body-width;
-    private property <bool> list: self.mode == PonPage.folder || self.mode == PonPage.catalog;
-    private property <bool> custom: self.mode == PonPage.custom;
     private property <length> pane: self.stack ? self.body-width : min(self.body-width * 0.43, 460px);
-    private property <length> board: self.stack && self.list ? 38px : self.stack ? min(self.body-height * 0.39, self.body-width * 0.72) : min(self.body-height - 48px, (self.body-width - self.pane - 20px) * 0.85);
+    private property <length> board: self.stack ? min(self.body-height * 0.39, self.body-width * 0.72) : min(self.body-height - 48px, (self.body-width - self.pane - 20px) * 0.85);
     title: PonView.subtitle;
     game: root.width >= 600px;
     status: PonView.stamp;
@@ -204,35 +347,19 @@ component ChipSelect inherits Page {
         x: 0px;
         y: root.stack ? 0px : (root.body-height - self.height) / 2;
         width: root.stack ? root.body-width : root.body-width - root.pane - 20px;
-        height: root.custom || root.stack ? root.board : root.body-height;
-        if root.custom: PonStage { }
-        if root.list: PanelBack {
-            if !root.stack: FolderGrid {
-                x: 12px; y: 12px; width: parent.width - 24px; height: parent.height - 24px;
-                interactive: root.mode == PonPage.folder;
-            }
-            if root.stack: Readout { x: 12px; width: parent.width - 24px; text: PonView.build-stats; }
-        }
+        height: root.board;
+        PonStage { }
     }
     Rectangle {
         x: root.body-width - root.pane;
         y: root.stack ? root.board + 8px : (root.body-height - self.height) / 2;
         width: root.pane;
         height: root.stack ? root.body-height - root.board - 8px : min(root.body-height, 500px);
-        property <length> unit: min(50px, (self.height - alert.y - alert.height) / 8);
-        // Navigation registers a field's ID when the field is created.
-        if root.mode == PonPage.folder: Field {
-            x: 0; y: 0; width: parent.width; height: 36px;
-            nav: "pon.name"; text: PonView.draft; placeholder: @tr("Build name");
-        }
-        if root.mode == PonPage.catalog: Field {
-            x: 0; y: 0; width: parent.width; height: 36px;
-            nav: "pon.filter"; text: PonView.chip-query; placeholder: @tr("Search");
-        }
+        property <length> unit: min(50px, (self.height - alert.height) / 8);
         alert := Readout {
-            x: 0; y: root.list ? 36px : 0px;
+            x: 0; y: 0;
             width: parent.width;
-            height: root.list ? 32px : min(parent.height * 0.16, 54px);
+            height: min(parent.height * 0.16, 54px);
             color: Theme.secondary-text;
             text: PonView.note;
             wrap: word-wrap;
@@ -244,54 +371,32 @@ component ChipSelect inherits Page {
             width: parent.width;
             property <length> step-h: parent.unit;
             property <length> half: (self.width - 5px) / 2;
-            property <length> third: (self.width - 10px) / 3;
             property <length> h: self.step-h - 4px;
-            if root.list || root.custom: Rectangle {
-                for label[i] in PonView.rows: Button {
-                    width: root.custom ? controls.half : parent.width;
-                    x: root.custom ? mod(i, 2) * (self.width + 5px) : 0px;
-                    y: (root.custom ? floor(i / 2) : i) * controls.step-h;
-                    height: controls.h;
-                    nav: "pon.row"; nav-index: i; text: label; tight: true;
-                    kind: PonView.selected == i ? ButtonKind.main : ButtonKind.normal;
-                    enabled: PonView.enabled[i];
-                }
-                if root.list && PonView.pager != "": Rectangle {
-                    x: 0; y: controls.step-h * 5;
-                    width: parent.width; height: controls.h;
-                    Button { x: 0; width: controls.third; height: parent.height; nav: "pon.prev"; text: "‹"; }
-                    Readout { text: PonView.pager; horizontal-alignment: center; }
-                    Button { x: parent.width - self.width; width: controls.third; height: parent.height; nav: "pon.next"; text: "›"; }
-                }
-                if root.mode == PonPage.folder: Rectangle {
-                    for name[i] in [PonView.left, PonView.right, @tr("Regular chip"), @tr("Save")]: Button {
-                        x: mod(i, 2) * (controls.half + 5px);
-                        y: (6 + floor(i / 2)) * controls.step-h;
-                        width: controls.half; height: controls.h;
-                        nav: ["pon.hp", "pon.attack", "pon.reg", "pon.save"][i];
-                        text: name; tight: true;
-                        kind: i == 3 ? ButtonKind.main : ButtonKind.normal;
-                    }
-                }
-                if root.custom: Rectangle {
-                    if PonView.lon: Button {
-                        x: 0px; y: 6.5 * controls.step-h;
-                        width: controls.half; height: controls.h;
-                        nav: "pon.trance"; text: PonView.key-trance + "   TRANCE";
-                        kind: PonView.trance ? ButtonKind.main : ButtonKind.normal;
-                        enabled: PonView.can-trance;
-                    }
-                    for name[i] in [PonView.key-b + "   " + @tr("Undo"), PonView.lon ? "SHUFFLE  " + PonView.shuffles : "ADD", PonView.key-a + "   OK"]: Button {
-                        x: i == 1 || (i == 2 && PonView.lon) ? controls.half + 5px : 0px;
-                        y: (i == 2 ? 6.5 : 5.5) * controls.step-h;
-                        visible: i != 1 || !PonView.lon || PonView.shuffles > 0;
-                        width: (i == 2 && !PonView.lon) || (i == 0 && PonView.lon && PonView.shuffles == 0) ? parent.width : controls.half;
-                        height: controls.h;
-                        nav: ["pon.undo", "pon.add", "pon.confirm"][i];
-                        text: name; kind: i == 2 ? ButtonKind.main : ButtonKind.normal;
-                        enabled: [PonView.can-undo, PonView.can-add, PonView.can-confirm][i];
-                    }
-                }
+            for label[i] in PonView.rows: Button {
+                width: controls.half;
+                x: mod(i, 2) * (self.width + 5px);
+                y: floor(i / 2) * controls.step-h;
+                height: controls.h;
+                nav: "pon.row"; nav-index: i; text: label; tight: true;
+                kind: PonView.selected == i ? ButtonKind.main : ButtonKind.normal;
+                enabled: PonView.enabled[i];
+            }
+            if PonView.lon: Button {
+                x: 0px; y: 6.5 * controls.step-h;
+                width: controls.half; height: controls.h;
+                nav: "pon.trance"; text: PonView.key-trance + "   TRANCE";
+                kind: PonView.trance ? ButtonKind.main : ButtonKind.normal;
+                enabled: PonView.can-trance;
+            }
+            for name[i] in [PonView.key-b + "   " + @tr("Undo"), PonView.lon ? "SHUFFLE  " + PonView.shuffles : "ADD", PonView.key-a + "   OK"]: Button {
+                x: i == 1 || (i == 2 && PonView.lon) ? controls.half + 5px : 0px;
+                y: (i == 2 ? 6.5 : 5.5) * controls.step-h;
+                visible: i != 1 || !PonView.lon || PonView.shuffles > 0;
+                width: (i == 2 && !PonView.lon) || (i == 0 && PonView.lon && PonView.shuffles == 0) ? parent.width : controls.half;
+                height: controls.h;
+                nav: ["pon.undo", "pon.add", "pon.confirm"][i];
+                text: name; kind: i == 2 ? ButtonKind.main : ButtonKind.normal;
+                enabled: [PonView.can-undo, PonView.can-add, PonView.can-confirm][i];
             }
         }
     }
@@ -427,7 +532,6 @@ export component PonScreen inherits Rectangle {
                     width: parent.width - 40px;
                     height: parent.height - 122px;
 
-                    interactive: false;
                 }
             }
             actions := BuildActions {
@@ -513,7 +617,6 @@ export component PonScreen inherits Rectangle {
                         width: parent.width - 16px;
                         height: parent.height - 16px;
 
-                        interactive: false;
                     }
                 }
             }
@@ -647,7 +750,9 @@ export component PonScreen inherits Rectangle {
             }
         }
     }
-    if PonView.page == PonPage.folder || PonView.page == PonPage.catalog || PonView.page == PonPage.custom: ChipSelect { }
+    if PonView.page == PonPage.folder: DojaEditor { }
+    if PonView.page == PonPage.folder && FolderView.sheet: FolderOverlay { }
+    if PonView.page == PonPage.custom: ChipSelect { }
     if PonView.page == PonPage.battle || PonView.page == PonPage.result || PonView.page == PonPage.playback: Rectangle {
         private property <bool> live: PonView.page == PonPage.battle;
         private property <length> foot: self.live && Theme.phone ? 98px : 52px;
@@ -710,9 +815,9 @@ export component PonScreen inherits Rectangle {
             }
         }
     }
-    if PonView.battle-menu: pause := MenuOverlay {
-        title: I18n.upper(@tr("Battle Menu")); side: true;
-        note: PonView.practice ? PonView.subtitle : PonView.subtitle + "    ·    LIVE";
+    if PonView.battle-menu: pause := LiveBattleMenu {
+        live: !PonView.practice;
+        summary: PonView.subtitle;
         VerticalLayout {
             spacing: 8px; alignment: start;
             Button { width: pause.inner-width; nav: "pon.menu.resume"; text: @tr("Resume"); kind: main; }

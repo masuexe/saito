@@ -1151,18 +1151,31 @@ export component TouchOverlay inherits Rectangle {
 
 // The battle's own part of the window: the picture, the connection's corner, the phone's pad. The menus over it
 // are put in by app.slint, each from its screen's file.
+// A shared presentation for games with a local practice clock and a
+// network match that continues while its menu is open.
+export component LiveBattleMenu inherits MenuOverlay {
+    in property <string> summary;
+    in property <bool> live;
+    side: true;
+    title: I18n.upper(@tr("Battle Menu"));
+    note: root.live ? root.summary + "    ·    LIVE" : root.summary;
+}
+
+export component BattlePicture inherits Picture {
+    x: 0;
+    y: 0;
+    ground: transparent;
+}
+
 export component BattleScreen inherits Rectangle {
     in property <bool> inputs-toggle-shown: false;
     // (On a phone the picture's room is the window's width, at its top, with no gutter: the picture is a whole
     // multiple of the game's, and a gutter's 32 can be the difference between one multiple and the next.)
     property <length> picture-height: Theme.phone ? min(self.height, self.width * 2 / 3) : self.height;
     // (No ground of its own: the backdrop is behind the picture, around it too.)
-    Picture {
-        x: 0;
-        y: 0;
+    BattlePicture {
         width: parent.width;
         height: root.picture-height;
-        ground: transparent;
     }
 
     // The custom screen by pointer, over the picture as the replay viewer's is: the mouse's and a finger's downs,

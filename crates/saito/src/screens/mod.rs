@@ -12,6 +12,8 @@ use crate::shell::Shell;
 use web_time::Instant;
 
 pub mod builds;
+#[cfg(any(gp_editor, pon))]
+mod chip_library;
 pub mod gp;
 pub mod pon;
 pub mod menu;

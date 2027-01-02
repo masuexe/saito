@@ -22,9 +22,6 @@ msgstr "유효하지 않거나 호환되지 않는 리플레이입니다"
 msgid "No recordings yet"
 msgstr "아직 리플레이가 없습니다"
 
-msgid "Regular chip"
-msgstr "레귤러 칩"
-
 msgid "Replace chip"
 msgstr "칩 교체"
 
@@ -69,3 +66,15 @@ msgstr "연습 설정"
 
 msgid "Training dummy"
 msgstr "고정 표적"
+
+msgid "MegaMan"
+msgstr "록맨"
+
+msgid "Preview only. Programs cannot be equipped yet."
+msgstr "열람 전용입니다. 아직 프로그램을 장착할 수 없습니다."
+
+msgid "No program data available."
+msgstr "프로그램 데이터가 없습니다."
+
+msgid "Regular chip slot"
+msgstr "레귤러"

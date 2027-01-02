@@ -1,13 +1,14 @@
 // In-window Battle Chip GP (EXEGP) screen: Deck Hub, 12-socket Program Deck Editor,
 // and full-viewport 240x160 live GBA battle player, all inside Saito's single window.
 
+import { LibraryHead, AlignFilterOption, AlignFilterBar } from "builds/folder.slint";
 import { Theme, I18n } from "../theme.slint";
 import { Nav, NavKind, Focusable } from "../nav.slint";
-import { Shell, Page, PadButton, Hint, Picture } from "../shell.slint";
+import { Shell, Page, PadButton, Hint } from "../shell.slint";
 import { Cut, Heading, Label, Note, Value, Mono, Pill, Button, ButtonKind, Field, Stepper, MenuItem, OptionRow, RowBack, RowTouch, ListView, PanelBack, Rule, ArrowDown, ScrollPage, Tab, TabBar } from "../widgets.slint";
 import { BuildPage, BuildListHeader, BuildActions, PlayPrimary } from "play-common.slint";
 import { PlayView, RoomBrowser, WaitCard } from "play.slint";
-import { MenuOverlay, TouchPad, TouchOverlay } from "battle.slint";
+import { MenuOverlay, TouchPad, TouchOverlay, LiveBattleMenu, BattlePicture } from "battle.slint";
 import { Arrive } from "../motion.slint";
 
 export enum GpPart {
@@ -90,9 +91,12 @@ export global GpView {
     in property <bool> can-redo;
     in property <bool> can-clear-slot;
     in property <string> search;
-    in property <string> elem-label;
-    in property <bool> fit-only;
-    in property <string> sort-label;
+    in property <[AlignFilterOption]> filters;
+    in property <bool> has-filters;
+    in property <int> sort;
+    in property <bool> descending;
+    out property <string> fits-label: @tr("Fits only");
+    out property <[string]> sorts: [@tr("Library order"), @tr("Name"), @tr("MB"), @tr("Element"), "AP", "HP", "SP"];
     in property <[GpCatalogRow]> catalog;
     in property <image> inspect-art;
     in property <bool> inspect-art-hd;
@@ -105,7 +109,6 @@ export global GpView {
     // Local two-player battles keep both players' distinct Slot-In controls.
     out property <bool> touch-pad: part == GpPart.battle && !watching && !pvp
         && (Theme.phone || (Theme.phone-app && Shell.landscape-pad));
-    in property <bool> paused;
     in property <bool> auto-confirm;
     in property <bool> route-open;
     in property <bool> battle-menu;
@@ -396,8 +399,6 @@ component CatalogPane inherits Rectangle {
     property <length> top-off: (root.show-slot-header ? 44px : 0px) + root.status-h;
     property <length> insp-h: Theme.sideways ? 94px : 118px;
     property <length> row-h: Theme.handheld ? 44px : 40px;
-    property <length> fit-w: Theme.handheld ? 82px : 92px;
-    property <length> filter-step-w: max(96px, (root.width - root.fit-w - 12px) / 2);
 
     if root.show-slot-header: PanelBack {
         x: 0;
@@ -444,50 +445,29 @@ component CatalogPane inherits Rectangle {
         overflow: elide;
     }
 
-    Field {
+    LibraryHead {
         x: 0;
         y: root.top-off;
         width: parent.width;
-        nav: "gp.search";
-        text: GpView.search;
+        compact: true;
+        search: GpView.search;
         placeholder: @tr("Search chip or Navi…");
+        sort: GpView.sorts[GpView.sort];
+        descending: GpView.descending;
     }
 
-    HorizontalLayout {
+    AlignFilterBar {
         x: 0;
         y: root.top-off + 46px;
         width: parent.width;
-        height: Theme.phone ? 40px : 36px;
-        spacing: 6px;
-
-        Stepper {
-            width: root.filter-step-w;
-            value-width: max(48px, self.width - 64px);
-            nav: "gp.elem";
-            value: GpView.elem-label;
-        }
-
-        Stepper {
-            width: root.filter-step-w;
-            value-width: max(48px, self.width - 64px);
-            nav: "gp.sort";
-            value: GpView.sort-label;
-        }
-
-        Button {
-            width: root.fit-w;
-            text: GpView.fit-only ? I18n.upper(@tr("Fits ✓")) : I18n.upper(@tr("All MB"));
-            nav: "gp.fit";
-            kind: GpView.fit-only ? ButtonKind.main : ButtonKind.normal;
-            compact: true;
-            tight: true;
-        }
+        options: GpView.filters;
+        has-active: GpView.has-filters;
     }
 
     // Catalog list
     PanelBack {
         x: 0;
-        y: root.top-off + (Theme.phone ? 94px : 90px);
+        y: root.top-off + (Theme.handheld ? 80px : 76px);
         width: parent.width;
         height: max(100px, parent.height - self.y - root.insp-h - 8px);
 
@@ -641,6 +621,23 @@ component CatalogPane inherits Rectangle {
             overflow: elide;
         }
     }
+}
+
+// Route selection and Slot-In share the same physical controls. Keep
+// the active action and its binding visible even for a mouse-only player.
+component GpAction inherits Button {
+    in property <bool> second;
+    in property <bool> left;
+    property <bool> ready: second ? (left ? GpView.p2-l-ready : GpView.p2-r-ready)
+        : (left ? GpView.p1-l-ready : GpView.p1-r-ready);
+    property <string> label: second ? (left ? GpView.p2-l-label : GpView.p2-r-label)
+        : (left ? GpView.p1-l-label : GpView.p1-r-label);
+    text: (second ? "P2  " : "") + (Theme.phone-app && !GpView.route-open ? (left ? "L · " : "R · ") : "") + label;
+    nav: (GpView.route-open ? "gp.route." : "gp.act.") + (second ? "p2" : "p1") + (left ? "l" : "r");
+    kind: ready ? ButtonKind.main : ButtonKind.normal;
+    enabled: ready && !GpView.battle-menu && !GpView.result-shown;
+    compact: !Theme.phone;
+    tight: Theme.handheld;
 }
 
 export component GpScreen inherits Rectangle {
@@ -987,11 +984,24 @@ export component GpScreen inherits Rectangle {
         property <length> right-x: self.left-w + self.gap;
         property <length> right-w: max(200px, self.body-width - self.right-x);
 
+        property <length> route-head: Theme.sideways ? 0px : 40px;
+        if !Theme.phone && !Theme.sideways: Rectangle {
+            x: 0; y: 0; width: editor-page.body-width; height: 36px;
+            Label { x: 0; width: left-w * 0.36; height: parent.height; text: I18n.upper(@tr("Chip routes")); }
+            Button {
+                x: left-w * 0.36; width: left-w * 0.64; height: 32px;
+                nav: "gp.operator";
+                compact: true; tight: true;
+                text: @tr("Operator") + "   " + GpView.slots[0].chip-name;
+            }
+            Label { x: right-x; width: right-w; height: parent.height; text: I18n.upper(@tr("Chip library")) + "    /    " + GpView.active-slot-summary; }
+        }
+
         if !Theme.phone: Rectangle {
             x: 0;
-            y: 0;
+            y: editor-page.route-head;
             width: left-w;
-            height: editor-page.body-height;
+            height: editor-page.body-height - editor-page.route-head;
 
             HorizontalLayout {
                 x: 0;
@@ -1042,7 +1052,7 @@ export component GpScreen inherits Rectangle {
                 }
 
                 Button {
-                    text: I18n.upper(@tr("Battle"));
+                    text: I18n.upper(@tr("Practice"));
                     nav: "gp.battle";
                     kind: ButtonKind.main;
                     compact: true;
@@ -1069,9 +1079,9 @@ export component GpScreen inherits Rectangle {
 
         if !Theme.phone: CatalogPane {
             x: right-x;
-            y: 0;
+            y: editor-page.route-head;
             width: right-w;
-            height: editor-page.body-height;
+            height: editor-page.body-height - editor-page.route-head;
             show-slot-header: false;
         }
 
@@ -1083,8 +1093,8 @@ export component GpScreen inherits Rectangle {
             nav: "gp.tab.edit";
             chosen: GpView.editor-tab;
             tabs: [
-                { text: I18n.upper(@tr("Deck")), enabled: true, flagged: GpView.editor-mb-over },
-                { text: I18n.upper(@tr("Chips")), enabled: true, flagged: false },
+                { text: I18n.upper(@tr("Chip routes")), enabled: true, flagged: GpView.editor-mb-over },
+                { text: I18n.upper(@tr("Chip library")), enabled: true, flagged: false },
             ];
         }
 
@@ -1132,7 +1142,7 @@ export component GpScreen inherits Rectangle {
 
                 Button {
                     width: tb-w;
-                    text: I18n.upper(@tr("Battle"));
+                    text: I18n.upper(@tr("Practice"));
                     nav: "gp.battle";
                     kind: ButtonKind.main;
                     tight: true;
@@ -1240,7 +1250,7 @@ export component GpScreen inherits Rectangle {
                     x: parent.width - 96px;
                     y: 27px;
                     width: 88px;
-                    text: I18n.upper(@tr("Change"));
+                    text: GpView.active-slot == 0 ? @tr("Operator") : I18n.upper(@tr("Change"));
                     nav: "gp.edit.pick";
                     kind: ButtonKind.main;
                     tight: true;
@@ -1261,18 +1271,15 @@ export component GpScreen inherits Rectangle {
     if GpView.part == GpPart.battle: Rectangle {
         width: 100%;
         height: 100%;
-        background: #08090e;
-
+        // Use the picture's side margins on wide displays. Never cover
+        // the playfield or resize it as individual input windows open.
+        property <bool> rails: !Theme.handheld && !GpView.watching && !GpView.touch-pad
+            && self.width >= self.height * 1.5 + 300px;
         property <length> bar-h: GpView.touch-pad ? (Theme.phone ? max(0px, self.height - self.width * 2 / 3) : 0px)
-            : GpView.watching ? 46px : Theme.phone ? 158px : (Theme.handheld ? 44px : 38px);
-
-        // Main GBA 240x160 Picture room (centered above the bottom Slot-In control bar/deck)
-        Picture {
-            x: 0;
-            y: 0;
+            : GpView.watching ? 46px : Theme.phone ? 158px : rails ? 0px : 46px;
+        BattlePicture {
             width: parent.width;
             height: max(160px, parent.height - bar-h);
-            ground: #08090e;
 
             // Use the scaled game image, excluding any letterboxing. In manual
             // mode a tap on the picture confirms the text or selected route.
@@ -1281,7 +1288,7 @@ export component GpScreen inherits Rectangle {
                 y: Shell.picture-y;
                 width: Shell.picture-width;
                 height: Shell.picture-height;
-                if !GpView.auto-confirm && !GpView.paused: TouchArea {
+                if !GpView.auto-confirm: TouchArea {
                     mouse-cursor: pointer;
                     clicked => { Nav.activate("gp.act.confirm", 0); }
                 }
@@ -1337,237 +1344,66 @@ export component GpScreen inherits Rectangle {
             nav: "pad.rotate";
             text: I18n.upper(@tr("Portrait"));
         }
-        // ---- Desktop & Landscape Phone: Single-row bottom control strip ----
-        if !GpView.watching && !GpView.touch-pad && !Theme.phone: Rectangle {
-            x: 0;
-            y: parent.height - bar-h;
-            width: parent.width;
-            height: bar-h;
-            background: Theme.panel;
-            border-width: 1px;
-            border-color: Theme.line;
-
-            property <length> slot-cap: Theme.sideways ? (GpView.pvp ? 82px : 132px) : 220px;
-
-            HorizontalLayout {
-                x: 10px;
+        if !GpView.watching && !GpView.touch-pad && rails: Rectangle {
+            property <length> side-w: min(232px, (self.width - self.height * 1.5) / 2 - 16px);
+            if GpView.online: Note {
+                x: 8px; y: 12px; width: parent.side-w;
+                text: GpView.net-status; horizontal-alignment: center; overflow: elide;
+            }
+            Button {
+                x: parent.width - self.width - 8px; y: 8px;
+                width: parent.side-w; compact: true;
+                text: I18n.upper(@tr("Menu")) + " [Esc]"; nav: "gp.act.menu";
+            }
+            for is-left in [true, false]: VerticalLayout {
+                x: is-left ? 8px : parent.width - self.width - 8px;
                 y: (parent.height - self.height) / 2;
-                width: parent.width - 20px;
-                height: Theme.handheld ? 34px : 30px;
-                spacing: Theme.handheld ? 6px : 8px;
-
-                if GpView.online: Note {
-                    text: GpView.net-status;
-                    color: Theme.muted;
-                    vertical-alignment: center;
-                }
-                // P1 Slot-In clickable & key-bound status buttons
-                Button {
-                    width: min(self.natural-width, slot-cap);
-                    text: (!GpView.route-open && Theme.phone-app ? "R " : "") + GpView.p1-r-label;
-                    nav: GpView.route-open ? "gp.route.p1r" : "gp.act.p1r";
-                    kind: GpView.p1-r-ready ? ButtonKind.main : ButtonKind.normal;
-                    compact: true;
-                    tight: Theme.sideways;
-                    enabled: GpView.p1-r-ready && !GpView.battle-menu && !GpView.result-shown;
-                }
-
-                Button {
-                    width: min(self.natural-width, slot-cap);
-                    text: (!GpView.route-open && Theme.phone-app ? "L " : "") + GpView.p1-l-label;
-                    nav: GpView.route-open ? "gp.route.p1l" : "gp.act.p1l";
-                    kind: GpView.p1-l-ready ? ButtonKind.main : ButtonKind.normal;
-                    compact: true;
-                    tight: Theme.sideways;
-                    enabled: GpView.p1-l-ready && !GpView.battle-menu && !GpView.result-shown;
-                }
-
-                if GpView.pvp: Button {
-                    width: min(self.natural-width, slot-cap);
-                    text: (!GpView.route-open && Theme.phone-app ? "P2 R " : "P2 ") + GpView.p2-r-label;
-                    nav: GpView.route-open ? "gp.route.p2r" : "gp.act.p2r";
-                    kind: GpView.p2-r-ready ? ButtonKind.main : ButtonKind.normal;
-                    compact: true;
-                    tight: Theme.sideways;
-                    enabled: GpView.p2-r-ready && !GpView.battle-menu && !GpView.result-shown;
-                }
-
-                if GpView.pvp: Button {
-                    width: min(self.natural-width, slot-cap);
-                    text: (!GpView.route-open && Theme.phone-app ? "P2 L " : "P2 ") + GpView.p2-l-label;
-                    nav: GpView.route-open ? "gp.route.p2l" : "gp.act.p2l";
-                    kind: GpView.p2-l-ready ? ButtonKind.main : ButtonKind.normal;
-                    compact: true;
-                    tight: Theme.sideways;
-                    enabled: GpView.p2-l-ready && !GpView.battle-menu && !GpView.result-shown;
-                }
-
-                Rectangle {
-                    horizontal-stretch: 1;
-                }
-
-                if !GpView.online: Button {
-                    text: GpView.speed-fast ? "2×" : "1×";
-                    nav: "gp.act.speed";
-                    kind: GpView.speed-fast ? ButtonKind.main : ButtonKind.normal;
-                    compact: true;
-                    tight: Theme.sideways;
-                    enabled: !GpView.battle-menu && !GpView.result-shown;
-                }
-
-                if !GpView.online: Button {
-                    text: GpView.paused ? I18n.upper(@tr("Resume")) : I18n.upper(@tr("Pause"));
-                    nav: "gp.act.pause";
-                    kind: ButtonKind.normal;
-                    compact: true;
-                    tight: Theme.sideways;
-                    enabled: !GpView.battle-menu && !GpView.result-shown;
-                }
-
-                if Shell.can-rotate: Button {
-                    text: I18n.upper(@tr("Rotate"));
-                    nav: "gp.act.rotate";
-                    kind: ButtonKind.normal;
-                    compact: true;
-                    tight: Theme.sideways;
-                    enabled: !GpView.battle-menu && !GpView.result-shown;
-                }
-
-                Button {
-                    text: Theme.phone-app ? I18n.upper(@tr("Menu")) : I18n.upper(@tr("Menu")) + " [Esc]";
-                    nav: "gp.act.menu";
-                    kind: ButtonKind.normal;
-                    compact: true;
-                    tight: Theme.sideways;
-                    enabled: !GpView.battle-menu && !GpView.result-shown;
-                }
+                width: parent.side-w;
+                height: GpView.pvp ? 84px : 38px;
+                spacing: 8px;
+                GpAction { left: is-left; }
+                if GpView.pvp: GpAction { left: is-left; second: true; }
             }
         }
 
-        // ---- Portrait Phone: Touch-friendly stacked Slot-In & utility deck ----
-        if !GpView.watching && Theme.phone && GpView.pvp: Rectangle {
-            x: 0;
-            y: parent.height - bar-h;
-            width: parent.width;
-            height: bar-h;
-            background: Theme.panel;
-            border-width: 1px;
-            border-color: Theme.line;
-
-            property <length> row-w: max(200px, parent.width - 24px);
-            property <length> half-w: (row-w - 8px) / 2;
-            property <int> util-n: Shell.can-rotate ? 4 : 3;
-            property <length> util-w: (row-w - (util-n - 1) * 6px) / util-n;
-
-            VerticalLayout {
-                x: 12px;
-                y: 8px;
-                width: row-w;
-                height: parent.height - 16px;
-                spacing: 8px;
-
-                // Row 1: Big P1 R & L Slot-In buttons
-                HorizontalLayout {
-                    height: 44px;
-                    spacing: 8px;
-
-                    Button {
-                        width: half-w;
-                        text: (GpView.route-open ? "" : "R · ") + GpView.p1-r-label;
-                        nav: GpView.route-open ? "gp.route.p1r" : "gp.act.p1r";
-                        kind: GpView.p1-r-ready ? ButtonKind.main : ButtonKind.normal;
-                        tight: true;
-                        enabled: GpView.p1-r-ready && !GpView.battle-menu && !GpView.result-shown;
-                    }
-
-                    Button {
-                        width: half-w;
-                        text: (GpView.route-open ? "" : "L · ") + GpView.p1-l-label;
-                        nav: GpView.route-open ? "gp.route.p1l" : "gp.act.p1l";
-                        kind: GpView.p1-l-ready ? ButtonKind.main : ButtonKind.normal;
-                        tight: true;
-                        enabled: GpView.p1-l-ready && !GpView.battle-menu && !GpView.result-shown;
-                    }
+        if !GpView.watching && !GpView.touch-pad && !rails: VerticalLayout {
+            x: 8px; width: parent.width - 16px;
+            y: parent.height - bar-h + 5px; height: bar-h - 10px;
+            spacing: 6px;
+            HorizontalLayout {
+                spacing: 6px;
+                if GpView.online: Note {
+                    text: GpView.net-status;
+                    vertical-alignment: center; overflow: elide;
                 }
-
-                // Optional Row 2: Big P2 R & L Slot-In buttons for local PvP
-                if GpView.pvp: HorizontalLayout {
-                    height: 40px;
-                    spacing: 8px;
-
-                    Button {
-                        width: half-w;
-                        text: (GpView.route-open ? "P2 " : "P2 R · ") + GpView.p2-r-label;
-                        nav: GpView.route-open ? "gp.route.p2r" : "gp.act.p2r";
-                        kind: GpView.p2-r-ready ? ButtonKind.main : ButtonKind.normal;
-                        tight: true;
-                        enabled: GpView.p2-r-ready && !GpView.battle-menu && !GpView.result-shown;
-                    }
-
-                    Button {
-                        width: half-w;
-                        text: (GpView.route-open ? "P2 " : "P2 L · ") + GpView.p2-l-label;
-                        nav: GpView.route-open ? "gp.route.p2l" : "gp.act.p2l";
-                        kind: GpView.p2-l-ready ? ButtonKind.main : ButtonKind.normal;
-                        tight: true;
-                        enabled: GpView.p2-l-ready && !GpView.battle-menu && !GpView.result-shown;
-                    }
+                GpAction { left: true; horizontal-stretch: 1; }
+                GpAction { horizontal-stretch: 1; }
+                if GpView.pvp && !Theme.phone: GpAction { left: true; second: true; horizontal-stretch: 1; }
+                if GpView.pvp && !Theme.phone: GpAction { second: true; horizontal-stretch: 1; }
+                if !Theme.phone && Shell.can-rotate: Button {
+                    compact: true; tight: true; text: I18n.upper(@tr("Rotate")); nav: "gp.act.rotate";
                 }
-
-                // Utility Row: Speed, Pause, Rotate (Android), Menu
-                HorizontalLayout {
-                    height: 40px;
-                    spacing: 6px;
-
-                    if GpView.online: Note {
-                        width: 2 * util-w + 6px;
-                        text: GpView.net-status;
-                        vertical-alignment: center;
-                    }
-                    if !GpView.online: Button {
-                        width: util-w;
-                        text: GpView.speed-fast ? "2×" : "1×";
-                        nav: "gp.act.speed";
-                        kind: GpView.speed-fast ? ButtonKind.main : ButtonKind.normal;
-                        tight: true;
-                        enabled: !GpView.battle-menu && !GpView.result-shown;
-                    }
-
-                    if !GpView.online: Button {
-                        width: util-w;
-                        text: GpView.paused ? I18n.upper(@tr("Resume")) : I18n.upper(@tr("Pause"));
-                        nav: "gp.act.pause";
-                        kind: ButtonKind.normal;
-                        tight: true;
-                        enabled: !GpView.battle-menu && !GpView.result-shown;
-                    }
-
-                    if Shell.can-rotate: Button {
-                        width: util-w;
-                        text: I18n.upper(@tr("Rotate"));
-                        nav: "gp.act.rotate";
-                        kind: ButtonKind.normal;
-                        tight: true;
-                        enabled: !GpView.battle-menu && !GpView.result-shown;
-                    }
-
-                    Button {
-                        width: util-w;
-                        text: I18n.upper(@tr("Menu"));
-                        nav: "gp.act.menu";
-                        kind: ButtonKind.normal;
-                        tight: true;
-                        enabled: !GpView.battle-menu && !GpView.result-shown;
-                    }
+                if !Theme.phone: Button {
+                    text: Theme.phone-app ? I18n.upper(@tr("Menu")) : I18n.upper(@tr("Menu")) + " [Esc]";
+                    nav: "gp.act.menu"; compact: true; tight: Theme.sideways;
                 }
+            }
+            if Theme.phone: HorizontalLayout {
+                spacing: 6px;
+                GpAction { left: true; second: true; horizontal-stretch: 1; }
+                GpAction { second: true; horizontal-stretch: 1; }
+            }
+            if Theme.phone: HorizontalLayout {
+                spacing: 6px;
+                if Shell.can-rotate: Button { nav: "gp.act.rotate"; text: I18n.upper(@tr("Rotate")); }
+                Button { nav: "gp.act.menu"; text: I18n.upper(@tr("Menu")); }
             }
         }
 
         // In-Battle Pause Overlay (Esc / Start) — scrollable so all items remain reachable in mobile landscape
-        if GpView.battle-menu && !GpView.result-shown: pause-overlay := MenuOverlay {
-            title: I18n.upper(@tr("Battle Menu"));
-            note: GpView.battle-bg-label;
-            side: true;
+        if GpView.battle-menu && !GpView.result-shown: pause-overlay := LiveBattleMenu {
+            live: GpView.online;
+            summary: GpView.battle-bg-label;
             hints: [
                 { key: "↑↓", pad: PadButton.move, text: @tr("Select") },
                 { key: Shell.key-a, pad: Shell.pad-a, text: @tr("Open") },
@@ -1594,7 +1430,7 @@ export component GpScreen inherits Rectangle {
                         nav: "gp.menu.rematch";
                     }
 
-                    if !GpView.online: OptionRow {
+                    if !GpView.online && !GpView.pvp: OptionRow {
                         nav: "gp.menu.speed";
                         label: I18n.upper(@tr("Speed"));
                         value: GpView.speed-fast ? "2×" : "1×";

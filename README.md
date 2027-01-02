@@ -26,6 +26,9 @@
 - **[DoJa development plan](docs/pon-lon.md)** — shared groundwork for both games, then `EXEPoN` *(Phantom of Network)* → `EXELoN` *(Legend of Network)*
 
 ### Multiplayer Arena / Party Modes
+
+Both planned minigames will run independently of story saves and player builds. Players will be able to join without importing a save or preparing a chip folder.
+
 1. **EXEOSS — Rockman Star Colosseum (夺星小游戏, 2–6 players):** planned after EXEOSS 1v1, reusing EXEOSS NDS ROM extraction to build the shared 2D top-down multiplayer arena & item-sync framework.
 2. **SSR2 — Sky-Hi Colosseum (高空竞技场, 2–8 players):** planned after `EXEOSS Star Colosseum`, reusing the multiplayer arena framework and adding the 1-turn SSR2 3×5 Wave Battle sub-engine.
 

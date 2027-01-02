@@ -176,12 +176,20 @@ pub struct Limits {
     pub memory: u8,
 }
 
+impl Limits {
+    /// Saito battle builds use the full regular-chip memory allowance.
+    pub const BATTLE: Self = Self {
+        mega: 5,
+        giga: 1,
+        memory: 99,
+    };
+}
+
 impl Default for Limits {
     fn default() -> Self {
         Self {
-            mega: 5,
-            giga: 1,
             memory: 4,
+            ..Self::BATTLE
         }
     }
 }
@@ -208,9 +216,22 @@ impl Folder {
         regular: Option<usize>,
         limits: Limits,
     ) -> Result<Self, FolderError> {
+        Self::validate_draft(catalog, &slots.map(Some), regular, limits)?;
+        Ok(Self { slots, regular })
+    }
+
+    /// Apply the same copy, class and regular-chip limits during editing.
+    /// Empty slots are allowed only in a draft. A battle still needs Folder::new.
+    pub fn validate_draft(
+        catalog: &Catalog,
+        slots: &[Option<Chip>; SLOTS],
+        regular: Option<usize>,
+        limits: Limits,
+    ) -> Result<(), FolderError> {
         let mut copies = [0u8; 256];
         let (mut mega, mut giga) = (0, 0);
-        for (i, &chip) in slots.iter().enumerate() {
+        for (i, &slot) in slots.iter().enumerate() {
+            let Some(chip) = slot else { continue };
             let info = catalog.lookup(chip).ok_or(FolderError::Unknown(i))?;
             let count = &mut copies[chip.id as usize];
             *count += 1;
@@ -228,13 +249,17 @@ impl Folder {
             }
         }
         if let Some(i) = regular {
-            let chip = *slots.get(i).ok_or(FolderError::RegularSlot)?;
+            let chip = slots
+                .get(i)
+                .copied()
+                .flatten()
+                .ok_or(FolderError::RegularSlot)?;
             let required = catalog.lookup(chip).ok_or(FolderError::Unknown(i))?.memory;
             if required > limits.memory {
                 return Err(FolderError::Memory { required });
             }
         }
-        Ok(Self { slots, regular })
+        Ok(())
     }
     pub fn slots(&self) -> &[Chip; SLOTS] {
         &self.slots
@@ -404,6 +429,21 @@ mod tests {
             id: i as u8 + 2,
             code: 1,
         })
+    }
+
+    #[test]
+    fn draft_checks_nonempty_slots_and_regular_target() {
+        let c = catalog();
+        let mut slots = [None; SLOTS];
+        let check = |slots: &[Option<Chip>; SLOTS], reg| {
+            Folder::validate_draft(&c, slots, reg, Limits::default())
+        };
+        assert_eq!(check(&slots, None), Ok(()));
+        assert_eq!(check(&slots, Some(0)), Err(FolderError::RegularSlot));
+        for (i, code) in [1, 2, 3, 4, 100].into_iter().enumerate() {
+            slots[2 * i] = Some(Chip { id: 2, code });
+        }
+        assert_eq!(check(&slots, None), Err(FolderError::Copies(8)));
     }
 
     #[test]

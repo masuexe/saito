@@ -1,0 +1,595 @@
+<!doctype html>
+<html lang="zh-Hans">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+<title>Saito · Goal 3 操作验收 · PoN / LoN</title>
+<style>
+:root{color-scheme:dark;--cyan:#56edff;--amber:#ffda79;--dim:#a5bcd7;--line:#335371;--ink:#091528;--pane:#101f36;--cut:polygon(0 0,calc(100% - 10px) 0,100% 10px,100% 100%,10px 100%,0 calc(100% - 10px))}
+*{box-sizing:border-box}
+body{margin:0;min-height:100dvh;background:radial-gradient(ellipse at 66% 0,#17395a 0,transparent 64%),repeating-linear-gradient(120deg,transparent 0 95px,#5cefff08 96px 97px),#081424;color:#eff8ff;font:15px/1.45 system-ui,sans-serif}
+button,input,select,textarea{font:inherit;color:inherit;min-width:0;min-height:40px;border:1px solid var(--line);background:#172d49;padding:7px 13px;border-radius:4px}
+button{cursor:pointer;font-weight:650;touch-action:manipulation;transition:background .12s}
+button:hover:enabled,button.on{background:#21456a;border-color:var(--cyan)}
+button:focus-visible,input:focus,textarea:focus,select:focus{outline:2px solid var(--amber);outline-offset:1px}
+button:disabled{opacity:.48;cursor:default}
+button.main,.hot{background:linear-gradient(#9af8ff,#42d3ec);border-color:#a5fdff;color:#081b2f}
+button.main:hover:enabled,.hot:hover:enabled{background:#c0fbff}
+.small,small{font-size:13px;color:var(--dim)}b{font-weight:750}em{font-style:normal;color:var(--cyan)}strong{color:var(--amber)}
+h1,h2,h3,p{margin:0}h1{font-size:clamp(20px,2.2vw,30px)}h2{font-size:20px}h3{font-size:16px}
+.row,header,footer,nav{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.grow{flex:1;min-width:0}
+header{border-bottom:1px solid var(--line);background:#081424db;min-height:66px;padding:10px max(16px,calc(50% - 600px))}
+.brand{font:bold italic 24px system-ui;letter-spacing:2px;color:white;border-left:6px solid var(--cyan);padding-left:10px;transform:skewX(-9deg)}
+.tag{font:700 12px ui-monospace,monospace;letter-spacing:1.2px;color:var(--cyan)}
+nav{gap:3px}nav button{font-size:14px;padding:6px 11px;min-height:35px;background:transparent;border-color:transparent;color:var(--dim)}nav .on{color:white}
+main,footer{max-width:1232px;margin:0 auto;padding:18px 16px}
+footer{border-top:1px solid var(--line);color:var(--dim);font-size:13px;padding-top:12px}
+.top{display:flex;align-items:center;gap:10px;margin-bottom:16px;flex-wrap:wrap}
+.panel{background:linear-gradient(145deg,#162e4b,#0c192ed9);padding:16px;border:1px solid var(--line);border-radius:6px;min-width:0}
+.cols{display:grid;grid-template-columns:minmax(0,1.22fr) minmax(0,1fr);gap:16px}
+.stack{display:flex;flex-direction:column;gap:12px;min-width:0}
+.desk{display:grid;grid-template-columns:minmax(225px,30%) 1fr;gap:16px}
+.deck{display:flex;align-items:center;text-align:left;gap:12px;padding:16px;width:100%}
+.deck b,.catalog b{display:block}
+.tree{position:relative;display:grid;grid-template:repeat(7,1fr)/repeat(4,minmax(0,1fr));gap:6px 12px;height:clamp(360px,54vh,500px);padding:4px 0}
+.tree svg.lines{position:absolute;width:100%;height:100%;inset:0;pointer-events:none}
+.slot{position:relative;min-height:0;height:100%;font-size:14px;line-height:1.12;padding:3px;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:5px;overflow:hidden;background:#11223b}
+.slot small{font:700 11px monospace;display:flex;justify-content:center;gap:6px}
+.slot.on{background:#21445c;border:2px solid var(--amber);box-shadow:0 0 12px #ffda7929}
+.slot.on small{color:var(--amber)}.slot.socket{border-style:dashed}
+.chip{display:inline-grid;place-items:center;flex-shrink:0;background:linear-gradient(135deg,#36526b,#0a182c);padding:4px;border:1px solid #52789a;border-radius:3px}
+.chip svg{width:32px;height:32px}
+.catalog{max-height:clamp(215px,32vh,365px);overflow:auto;background:#0b192b;scrollbar-color:#406486 #11223a}
+.catalog button{display:flex;align-items:center;width:100%;border-width:0 0 1px;border-radius:0;text-align:left;gap:12px;background:transparent;padding:8px 11px}
+.catalog .on{background:#244467;border-left:4px solid var(--cyan)}
+.catalog button:focus-visible{outline-offset:-2px}
+.detail{background:#0b1a30;padding:13px;min-height:100px;border-left:3px solid var(--cyan)}
+.meter{background:#061428;height:7px;flex:1;min-width:35px;border-radius:4px;overflow:hidden}.meter i{display:block;height:100%;background:var(--cyan)}
+.tools{display:flex;gap:7px;flex-wrap:wrap}.tools button{flex:auto}
+.help{background:#152f48;color:#cbe4fb;padding:12px 15px;border-left:4px solid var(--cyan);font-size:14px}
+.tools button[data-test]{color:var(--amber)}
+#notice{color:var(--amber);min-height:22px}
+#play{display:grid;grid-template-columns:1fr minmax(0,min(74%,max(360px,calc((100dvh - 255px) * 1.5)))) 1fr;gap:12px;align-items:center;position:relative}
+.arena{background:#0b1d30;position:relative;width:100%;aspect-ratio:1.5;overflow:hidden;border:1px solid #426381;isolation:isolate}
+.arena>svg{width:100%;height:100%;display:block}
+.rail{display:flex;flex-direction:column;gap:8px;min-width:0;text-align:center}
+.rail button{padding:9px 4px;line-height:1.35}
+.hud{display:flex;justify-content:space-between;position:absolute;inset:5% 5% auto;font:bold clamp(14px,2.4vw,29px) monospace}
+.hud>div{width:33%;text-shadow:0 1px 4px #001}.hud .meter{margin-top:5px}
+.command{position:absolute;inset:auto 4% 5%;padding:9px 12px;background:#071324ee;border:1px solid #63859f;text-align:center;font-size:clamp(12px,1.45vw,17px)}
+.panel.menu{position:absolute;z-index:3;left:3%;width:min(345px,94%);max-height:96%;overflow:auto;background:#0e2038;box-shadow:0 0 0 100vmax #050c1e66;border-top:3px solid var(--cyan)}
+#play{overflow:hidden}
+.time{font:bold 19px monospace;letter-spacing:1px}
+dialog{background:#0c2037;border:1px solid #416489;border-radius:8px;color:white;width:min(92%,490px);padding:22px}dialog::backdrop{background:#030913bb}
+textarea{resize:vertical;min-height:102px;width:100%;background:#091729}
+#steps{line-height:2;padding-left:20px;margin:0}
+@media(max-width:950px){.desk{grid-template-columns:230px minmax(0,1fr)}.cols{grid-template-columns:1fr 1fr;gap:9px}.panel{padding:11px}.tree{gap:5px}.slot{font-size:12px}.slot small{font-size:10px;gap:3px}.chip svg{width:26px;height:26px}#play{grid-template-columns:1fr 1fr}.arena{grid-column:1/-1;grid-row:1;width:min(100%,max(300px,calc((100dvh - 250px) * 1.5)));min-width:50%;margin:auto}.rail{flex-direction:row;align-items:center}.rail button{flex:1}#play .menu{top:4%}}
+@media(max-width:730px){.desk,.cols{grid-template-columns:1fr}.top{margin-bottom:10px}.top,.row,header{gap:7px}main,footer{padding:12px}.tree{height:340px}.slot small{font-size:10px}.catalog{max-height:280px}.deck{padding:8px 10px}header{padding:9px 12px}header .brand{font-size:19px}nav{order:3;width:100%}nav button{flex:1;padding:4px;min-height:32px}input,textarea,select,button{font-size:14px;padding:7px 9px}.rail{flex-direction:column}.rail button{width:100%}#play{gap:8px}.arena{width:100%}.help{font-size:13px}.small,small{font-size:12px}.command{padding:5px}.top h1{flex:1}.detail{min-height:0}.mob-hide{display:none!important}.panel{padding:10px}.tools{gap:5px}.slot{font-size:13px}.rail small{display:none}.hud .meter{height:4px}}
+body.gp{background:repeating-linear-gradient(135deg,transparent 0 89px,#fa6c6a14 90px 91px),radial-gradient(ellipse at 75% 0,#98242c,transparent 70%),linear-gradient(#72162b,#160d1c)}
+.gp .panel{background:#141f3c;border-color:#5697b1}.gp .slot:not(.on){border-color:#53829d}.gp .slot.socket:not(.on){border:1px solid #fa595c}.gp .slot[data-act="slot0"]:not(.on){background:#602c42;border-color:#fa595c}
+.gp header,.gp footer{background:#120f25d9}
+.library-head{display:grid;grid-template-columns:minmax(0,1fr) minmax(90px,30%) 42px;gap:6px}
+.library-head>*{width:100%;padding:5px 8px}.library-head button{font-size:20px}
+.pills{display:flex;flex-wrap:wrap;align-items:center;gap:5px}.pills button{font-size:13px;padding:4px 10px;min-height:30px;color:#bcd3ed;background:#0b192e;border-color:#365474}
+.pills button.on{color:var(--cyan);background:#173c52;border-color:var(--cyan)}.pills button[data-act="resetFilters"]{margin-left:auto;color:#ffda79}
+@media(max-width:520px){.pills button{min-height:35px;padding:4px 8px}.library-head{grid-template-columns:minmax(0,1fr) 103px 40px;gap:4px}.library-head>*{padding:4px}}
+.preview-row{display:flex;align-items:center;font-size:14px;gap:9px;min-height:28px;text-align:left;padding:2px 8px;background:#142640;border:none}
+.doja .top{margin-bottom:10px}
+.doja .top button,.doja .actions button{min-height:34px;font-size:14px;padding:5px 11px}
+.doja .actions{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.doja .chip{padding:2px;flex:none}.doja .chip svg{width:18px;height:18px}
+.doja .detail{display:flex;align-items:center;gap:15px;min-height:82px;margin:12px 0;padding:10px 16px;background:linear-gradient(105deg,#1c3450,#132238)}
+.doja .detail .chip svg{width:48px;height:48px}
+.doja .detail .chip{padding:8px;background:#112139}
+.doja .detail p{color:var(--dim);font-size:14px}
+.doja .cols{grid-template-columns:minmax(0,43fr) minmax(0,57fr);gap:14px}
+.doja .panel{padding:12px;display:flex;flex-direction:column;gap:8px;height:clamp(365px,calc(100dvh - 360px),690px)}
+.doja .catalog,.slotlist{max-height:none;min-height:0;overflow:auto;flex:1;scrollbar-color:#416889 #0a1931;scrollbar-width:thin}
+.doja .slotlist button,.doja .catalog button{background:transparent;border-color:transparent;min-height:32px;text-align:left;display:flex;align-items:center;width:100%;gap:9px;font-size:14px;padding:4px 7px;border-radius:0;font-weight:600}
+.doja .slotlist button:nth-child(even),.doja .catalog button:nth-child(even){background:#8cc6ea0c}
+.doja .slotlist button:hover,.doja .slotlist button.on,.doja .catalog button:hover,.doja .catalog button.on,.doja .catalog button:focus-visible{background:#214765;border-left:3px solid var(--cyan);outline-offset:-2px}
+.doja .slotlist small{min-width:20px}.doja .slotlist strong{width:32px;text-align:right}
+.doja .slotlist .mega,.doja .catalog .mega{color:#79d8ff}
+.doja .catalog button.blocked{opacity:.53}.doja .catalog small{white-space:nowrap}
+.doja .catalog .codes{display:flex;justify-content:flex-end;gap:4px;min-width:91px}
+.doja .codes span{border:1px solid #52738d;color:var(--amber);font:bold 13px/22px monospace;text-align:center;width:26px;border-radius:3px}
+.doja .codes .current,.doja .codes span:hover{background:var(--cyan);color:#08162b}
+.doja .how{font-size:13px;margin:9px 0 0;color:var(--dim)}
+.doja #notice{margin-top:5px}.doja .tools button{flex:0 1 auto}
+.doja .tools{align-items:center}.doja .tools b{flex:1}
+.doja .phone-actions{display:none}
+@media(max-width:860px){.doja .catalog button{flex-wrap:wrap;gap:5px}.doja .catalog .codes{min-width:auto}.doja .cols{gap:8px}.doja .panel{padding:9px}}
+@media(max-width:730px){
+.doja .cols{grid-template-columns:1fr}
+.doja .detail{min-height:65px;padding:8px;gap:9px}.doja .detail .chip svg{width:30px;height:30px}
+.doja .panel{height:clamp(355px,calc(100dvh - 390px),600px)}
+.doja .slotlist button,.doja .catalog button{min-height:42px}
+.doja .catalog .codes{justify-content:flex-start;flex-basis:100%;padding-left:30px}
+.doja .codes span{width:34px;line-height:28px}.doja .phone-actions{display:flex}
+.doja .top .tag{display:none}.doja .actions button{padding:4px 8px;font-size:13px}
+.doja .catalog small{font-size:12px}.doja .panel.library{height:clamp(425px,calc(100dvh - 300px),680px)}
+}
+
+.buildbar,.buildtabs,.section-title{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+.buildbar{justify-content:space-between;gap:10px;border-bottom:1px solid var(--line);padding-bottom:10px;margin-bottom:14px}
+.buildtabs button{border:0;border-bottom:2px solid transparent;border-radius:0;color:var(--dim);background:transparent}
+.buildtabs button.on{border-color:var(--cyan);color:var(--cyan);background:#163955}
+.overview{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-bottom:14px}
+.doja .overview .panel,.doja .programs.panel{height:auto;padding:clamp(14px,2vw,26px);gap:18px}
+.figure{display:grid;grid-template-columns:38% 1fr;gap:12px;align-items:center}
+.figure svg{width:100%;max-height:152px;border:1px solid var(--line);background:repeating-linear-gradient(0deg,#173453 0 1px,transparent 1px 8px),#0b2038}
+.figure button{font:700 17px monospace;text-align:left;color:var(--cyan)}
+.buildstat{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.buildstat>div{display:grid;gap:8px}
+.programrow{display:grid;grid-template-columns:36px minmax(100px,22%) minmax(0,1fr);align-items:center;gap:10px;min-height:46px;border-bottom:1px solid var(--line);padding:8px 0}
+.doja .programs.panel{gap:5px}
+.programrow p{color:#c2d8ee}
+.draft-list{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:repeat(10,1fr);grid-auto-flow:column;gap:2px 12px}
+.draft-list button{padding:3px 10px;display:flex;align-items:center;text-align:left;gap:10px;min-height:32px;border:1px solid transparent;background:#142740;font-size:14px}
+.draft-list button:nth-child(even){background:#0d1d34}
+.draft-list button.on,.draft-list button:hover{border-color:var(--cyan);background:#194363}
+.doja button[data-act=tryDraft]{width:100%}
+@media(max-width:730px){.draft-list{grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:repeat(15,1fr);gap:2px 6px}.draft-list button{padding:4px;gap:4px;min-height:40px}.draft-list .chip{display:none}}
+.section-title button{min-height:34px;font-size:14px}
+@media(max-width:730px){
+.overview{grid-template-columns:1fr;gap:10px}
+.doja .overview .panel{gap:11px}
+.figure svg{max-height:116px}
+.buildtabs{width:100%;gap:0}
+.buildtabs button{flex:auto;font-size:14px;padding:4px}
+.buildbar{gap:7px;justify-content:end}
+.programrow{grid-template-columns:25px 1fr;gap:4px}
+.programrow p{grid-column:2;font-size:14px}
+}
+</style>
+<body>
+<header><span class="brand">SAITO</span><span class="tag">GOAL 3 · v4</span><div class="grow"></div><nav id="games"></nav><button data-act="report">验收清单</button></header>
+<main id="app"></main>
+<footer><span class="tag">OFFLINE</span><span class="grow">交互样稿 · 仅演示操作流程，卡组、战场与计时均为模拟。无网络、无存档读写，刷新即复原。</span><button data-act="reset">重置演示</button></footer>
+<dialog id="review"><div class="stack"><div class="row"><h2 class="grow">验收清单</h2><button data-act="close">关闭</button></div>
+<p class="small">先试操作，再勾选符合预期的项目。反馈由你复制后发到群里。</p>
+<div id="checks"></div>
+<textarea id="comment" placeholder="哪个画面或按键让你觉得不对劲？你原本希望发生什么？"></textarea>
+<button class="main" data-act="copy">复制反馈</button><textarea id="result" hidden readonly aria-label="验收反馈"></textarea><div id="copymsg" role="status"></div>
+</div></dialog>
+<script>
+'use strict';
+const $=id=>document.getElementById(id),app=$('app'),games=['EXEGP','PoN','LoN'];
+const cards=[
+['脉冲核','核',0,'提供 330 MB 总容量。','#65f1ff'],['棱镜核','核',0,'提供 280 MB 总容量。','#a794ff'],
+['电弧','电',30,'沿当前路径释放电弧。','#ffda79'],['潮汐','水',40,'对前方区域发动水流。','#70ceff'],
+['火花','火',20,'命中后追加一次小范围冲击。','#ff926e'],['护壁','木',20,'降低下一次受到的伤害。','#94efcd'],
+['光束','电',50,'沿直线连续攻击。','#ffda79'],['焰刃','火',60,'近距离斩击。','#ff926e'],
+['冰针','水',10,'快速释放一枚冰针。','#70ceff'],['折射','无',30,'偏转一次远程攻击。','#94efcd'],
+['雷暴','电',90,'高容量芯片，无法装入 GP 的 R/L 插槽。','#ffda79'],['热浪','火',40,'对一列目标发动热浪。','#ff926e'],
+['水盾','水',30,'生成一层水属性防护。','#70ceff'],['力场','木',50,'在前方展开防御力场。','#94efcd']
+];
+const positions=[[0,3],[1,2],[1,4],[2,1],[2,3],[2,5],[3,0],[3,2],[3,4],[3,6],[0,0],[0,6]];
+const marks=['M7 8L16 3 25 8V20L16 29 7 20ZM12 12H20V19H12Z','M18 2L5 18H14L11 30 27 12H18Z','M16 2Q6 15 6 20A10 10 0 0 0 26 20Q26 16 16 2M12 17Q7 24 16 26','M15 2L26 15 23 26 16 30 8 27 5 17 13 21Z','M4 6L16 3 28 6 25 20 16 29 7 20ZM11 12L16 17 22 10','M4 16L16 4 28 16 16 28Z'];
+const icon=c=>'<span class="chip"><svg viewBox="0 0 32 32" aria-hidden="true"><path stroke="'+c[4]+'" stroke-width="2" fill="'+c[4]+'33" fill-rule="evenodd" d="'+marks['核电水火木无'.indexOf(c[1])]+'"/></svg></span>';
+const sets=games.map((_,i)=>[0,1].map(n=>i?Array.from({length:30},(_,j)=>2+(j+n*3+i)%12):(n?[1,2,8,4,5,2,8,4,9,8,2,9]:[0,2,4,5,3,8,4,8,8,2,2,9])));
+let game=1,chosen=0,slot=0,screen='hub',lib=false,q='',filters=new Set(),fit=false,sort=0,descending=false,undo=[],redo=[],candidate=null,info='';
+let mode='',menu=false,time=0,speed=1,route=true,charge=60,action='',expires=0,redraw=false,round=1,queue=false,phase=0;
+const deck=()=>sets[game][chosen],cap=()=>deck()[0]?280:330,used=()=>deck().slice(1,10).reduce((t,k)=>t+cards[k][2],0);
+function label(i){return !game&&i===0?'NAVI':!game&&i>=10?['R','L'][i-10]:String(i+(game?1:0)).padStart(2,'0')}
+const btn=(key,text,cl='',disable=false)=>'<button data-act="'+key+'" class="'+cl+'" '+(disable?'disabled':'')+'>'+text+'</button>';
+const intro=(title,back='')=>'<div class="top">'+(back?btn('back','‹ '+back):'')+'<h1 class="grow">'+title+'</h1><span class="tag">'+games[game]+' / PREVIEW</span></div>';
+const subtitle=()=>game?'30 / 30 芯片':used()+' / '+cap()+' MB';
+const meter=p=>'<div class="meter"><i style="width:'+Math.min(100,p)+'%"></i></div>';
+const title=()=>game?['机动方案','防御方案'][chosen]:['雷光路线','棱镜防御'][chosen];
+function drawDeck(edit=false){
+ if(game)return '<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:repeat(15,1fr);grid-auto-flow:column;gap:2px 7px">'+deck().map((n,i)=>btn('slot'+i,'<small>'+label(i)+'</small><span class="grow">'+(entries[game][chosen].regular===i?'★ ':'')+cards[n][0]+'</span><strong>'+entries[game][chosen].slots[i].code+'</strong>','preview-row')).join('')+'</div>';
+ let lines='';
+ for(const [x,y] of positions.slice(0,10))if(x<3)for(let d of [-1,1])lines+='<path d="M'+(x*2+1)+' '+(y+.5)+'l2 '+d+'" stroke="#487393" stroke-width=".042" fill="none"/>';
+ return '<div class="tree"><svg class="lines" viewBox="0 0 8 7" preserveAspectRatio="none">'+lines+'</svg>'+deck().map((n,i)=>{
+ const c=cards[n],pos=positions[i];return '<button style="grid-area:'+(1+pos[1])+'/'+(1+pos[0])+'" data-act="slot'+i+'" class="slot '+(i>=10?'socket ':'')+(edit&&i===slot?'on':'')+'"><small>'+label(i)+' <span style="color:'+c[4]+'">'+(i?c[2]+'M':'◆')+'</span></small>'+c[0]+'</button>'}).join('')+'</div>'
+}
+function hub(){
+ app.innerHTML=intro('对战')+'<div class="desk"><div class="stack"><h3>我的构筑</h3>'+[0,1].map(i=>btn('deck'+i,icon(cards[game?i+2:i])+'<span><b>'+(game?['机动方案','防御方案'][i]:['雷光路线','棱镜防御'][i])+'</b><small>'+(game?'30 枚芯片':cards[i][0]+' · 12 槽')+'</small></span>','deck '+(chosen===i?'on':''))).join('')+
+ '<div class="help"><b>试一遍</b><p>'+(game?'点「编辑构筑」查看领航员和个人化装置。到文件夹换卡、设置常驻，再回到领航员页试练习。':'编辑芯片路线组，点击操作者或 NAVI 槽更换人选。进入练习，在菜单选「编辑卡组」试试撤销。')+'</p></div><div class="help">'+(game?'草稿可直接练习。保存后在本页生效，刷新即复原。':'模拟联机仅用于检查菜单打开时计时是否继续。')+'</div></div>'+
+ '<section class="panel stack"><div class="row"><h2 class="grow">'+title()+'</h2><strong>'+subtitle()+'</strong></div>'+drawDeck()+'<div class="tools">'+btn('edit','编辑构筑','main')+btn('practice','练习')+(game?'':btn('local','本地双人')+btn('online','模拟联机'))+'</div></section></div>'
+}
+function refusal(id){
+ if(game)return '';
+ if(slot>=10)return cards[id][2]>80?'R/L 插槽上限为 80 MB':'';
+ const max=slot===0?(id?280:330):cap();
+ return used()-cards[deck()[slot]][2]+cards[id][2]>max?'超过总容量 '+max+' MB':''
+}
+const groups=()=>game?['S','M','G'].filter(g=>stats.slice(2).some(s=>s[0]===g)):['无','火','水','木','电'];
+const sortNames=()=>game?['数据库顺序','名称','代码','MB','属性','攻击力']:['数据库顺序','名称','MB','属性','AP','HP','SP'];
+// Example metadata for the offline review.
+const stats=[
+ ['S','A',50,330,40],['S','B',80,280,30],
+ ['S','C',60,50,120],['M','B',80,90,90],['S','F',40,40,180],['S','D',0,120,80],
+ ['S','A',70,80,150],['M','K',130,60,80],['S','I',20,30,200],['S','R',10,100,60],
+ ['M','T',180,120,70],['M','H',90,70,110],['S','W',20,110,70],['S','L',0,150,60]
+];
+const element=i=>i===0?'电':i===1?'木':cards[i][1];
+const category=i=>game?stats[i][0]:element(i);
+function sortValue(i){
+ const c=cards[i],s=stats[i],e=['无','火','水','木','电'].indexOf(element(i));
+ return (game?[i,c[0],s[1],c[2],e,s[2]]:[i,c[0],c[2],e,s[2],s[3],s[4]])[sort]
+}
+function pills(){
+ const pill=(k,label,active)=>'<button data-act="'+k+'" aria-pressed="'+active+'" class="'+(active?'on':'')+'">'+label+'</button>';
+ $('pills').innerHTML=groups().map((g,i)=>pill('group'+i,g,filters.has(g))).join('')+
+ (game?'':pill('fit','只看可装入',fit))+(fit||filters.size?btn('resetFilters','重置'):'')
+}
+// PoN and LoN review fixtures are held only in this tab.
+const letters=['','','*AC','BF','CFH','DE','AJ','KL','*IX','RZ','T','HN','WY','LM'];
+const entries=games.map((_,g)=>[0,1].map(n=>{
+ const pool=[2,4,5,6,8,9,12,13,2,4,5,6,8,9,12,13,2,4,5,6,8,9,12,13,2,4,5,3,7,11];
+ const slots=pool.map((_,j)=>{let id=pool[(j+g+n*3)%30];return {id,code:letters[id][j%letters[id].length]}});
+ return {slots,hp:500,atk:3,regular:null}
+}));
+const copyDraft=d=>JSON.parse(JSON.stringify(d));
+let draft,merge=true,activeCodes={},tab=0,trying=false;
+function startDoja(){
+ tab=0;draft=copyDraft(entries[game][chosen]);q='';filters.clear();undo=[];redo=[];activeCodes={};info=''
+}
+const codesFor=i=>Array.from(letters[i]);
+const currentCode=i=>activeCodes[i]||(draft.slots[slot]?.id===i?draft.slots[slot].code:letters[i][0]);
+function dojaRefusal(i,target=slot){
+ const count=draft.slots.filter((c,j)=>j!==target&&c?.id===i).length;
+ if(count>=(category(i)==='S'?4:1))return '同名芯片已达上限';
+ if(category(i)==='M'&&draft.slots.filter((c,j)=>j!==target&&c&&category(c.id)==='M').length>=5)return 'M 芯片最多 5 枚';
+ return ''
+}
+function dojaDetail(i,code){
+ const el=$('detail');if(!el)return;
+ if(!i){el.textContent='选择芯片查看详情';return}
+ const c=cards[i];el.innerHTML=icon(c)+'<div><h3>'+c[0]+'　<strong>'+code+'</strong>　<small>'+category(i)+' · '+element(i)+'</small></h3><p>'+(i===10?'召唤雷电，攻击前方目标。':c[3])+'</p><small>'+c[2]+' MB　攻击力 '+stats[i][2]+'　代码 '+codesFor(i).join(' / ')+'</small></div>'
+}
+function dojaRows(){
+ const term=q.trim().toLowerCase(),rows=[];
+ for(let i=2;i<cards.length;i++){
+ if(filters.size&&!filters.has(category(i)))continue;
+ const codes=codesFor(i).filter(c=>!term||cards[i][0].includes(term)||String(i)===term||c.toLowerCase()===term);
+ if(!codes.length)continue;
+ if(merge)rows.push({i,codes});else codes.forEach(c=>rows.push({i,codes:[c]}))
+ }
+ const value=r=>sort===2?r.codes[0]:sortValue(r.i);
+ rows.sort((a,b)=>(value(a)<value(b)?-1:value(a)>value(b)?1:0)*(descending?-1:1)||a.i-b.i);
+ $('catalog').innerHTML=rows.map(({i,codes})=>{
+ const c=cards[i],blocked=dojaRefusal(i),chosenCode=codes.includes(currentCode(i))?currentCode(i):codes[0],n=draft.slots.filter(x=>x?.id===i).length;
+ return '<button draggable="true" data-id="'+i+'" data-active="'+chosenCode+'" data-act="pick'+i+'" class="'+(blocked?'blocked ':'')+(draft.slots[slot]?.id===i&&draft.slots[slot]?.code===chosenCode?'on':'')+'">'+icon(c)+'<b class="grow '+(category(i)==='M'?'mega':'')+'">'+c[0]+'</b><small>'+(blocked?'已满':n?'×'+n:'')+'</small><small>'+c[2]+' MB　'+stats[i][2]+'</small><span class="codes">'+codes.map(k=>'<span data-code="'+k+'" class="'+(k===chosenCode?'current':'')+'">'+k+'</span>').join('')+'</span></button>'
+ }).join('')||'<p style="padding:16px">没有匹配的芯片</p>';
+ $('notice').textContent=info
+}
+function editorHeader(){
+ const nav=['领航员',draft.slots.includes(null)?'文件夹 !':'文件夹','个人化装置'].map((name,i)=>btn('tab'+i,name,tab===i?'on':'')).join('');
+ const history=btn('undo','撤销','',!undo.length)+btn('redo','重做','',!redo.length);
+ return '<div class="doja">'+intro('编辑 · '+title(),lib?'槽位':'对战')+
+ '<div class="buildbar"><div class="buildtabs">'+nav+'</div><div class="actions">'+
+ (tab===1?btn('reg','常驻 R',draft.regular===slot?'on':'',!draft.slots[slot]):'')+history+btn('save','保存','main')+'</div></div>'
+}
+function naviPage(){
+ const filled=draft.slots.filter(Boolean),m=filled.filter(c=>category(c.id)==='M').length,regular=draft.slots[draft.regular];
+ const preview=draft.slots.map((c,i)=>btn('preview'+i,'<small>'+label(i)+'</small>'+(c?icon(cards[c.id])+'<span class="grow">'+(draft.regular===i?'★ ':'')+cards[c.id][0]+'</span><strong>'+c.code+'</strong>':'空槽'),i===slot?'on':'')).join('');
+ const portrait='<svg viewBox="0 0 104 96" role="img" aria-label="示意领航员"><g transform="translate(-26 -64) scale(1.5)">'+marker(52,game===1?'#56edff':'#bcafff',0)+'</g></svg>';
+ const block=(name,n,limit)=>'<div><div class="row"><b class="grow">'+name+'</b><strong>'+n+' / '+limit+'</strong></div>'+meter(n/limit*100)+'</div>';
+ app.innerHTML=editorHeader()+'<div class="overview"><section class="panel"><div class="row"><h2 class="grow">洛克人</h2><span class="tag">EXE'+games[game]+'</span></div>'+
+ '<div class="figure">'+portrait+'<div class="stack">'+btn('hp','HP　'+draft.hp)+btn('atk','ATK　'+draft.atk)+'</div></div><small>点击 HP 或 ATK 调整数值，练习可直接使用草稿。</small></section>'+
+ '<section class="panel"><div class="row"><h2 class="grow">文件夹</h2><strong>'+filled.length+' / 30</strong></div><div class="buildstat">'+block('MEGA',m,5)+block('GIGA',0,1)+'</div>'+
+ '<div class="row"><span class="grow">常驻芯片</span><strong>'+(regular?cards[regular.id][0]+'　'+regular.code:'未设置')+'</strong></div>'+
+ btn('openFolder','编辑文件夹')+'</section></div>'+
+ '<div class="tools">'+btn('tryDraft','练习','main',filled.length!==30)+'</div><div id="notice" role="status">'+(filled.length===30?'':'请先装满 30 个槽位')+'</div><div class="draft-list">'+preview+'</div></div>'
+}
+function programPage(){
+ const samples=[['自定义 1','选牌时增加一张候选芯片。'],['百万文件夹 1','增加一张 MEGA 芯片的装备上限。'],['超级装甲','受到攻击时保持行动。'],['空中鞋','可以在空洞上移动。'],
+ ...(game===2?[['漂浮鞋','移动时不受地板效果影响。'],['变身时间 +1','延长变身持续时间。']]:[]),['攻击 +1','提升射击攻击等级。'],['HP +100','增加 100 点最大 HP。']];
+ app.innerHTML=editorHeader()+'<section class="programs panel"><div class="row"><h2 class="grow">个人化装置</h2><span class="tag">'+games[game]+' · 只读</span></div>'+
+ '<p class="help">仅展示部分示例程序，暂不支持装备，练习数值保持不变。</p>'+
+ samples.map(([name,text],i)=>'<div class="programrow"><span class="tag">'+String(i+1).padStart(2,'0')+'</span><b>'+name+'</b><p>'+text+'</p></div>').join('')+'</section><div id="notice" role="status"></div></div>'
+}
+function switchTab(i){
+ tab=i;lib=false;info='';render();window.scrollTo(0,0);if(i===1)focusSlot();else document.querySelector('[data-act=tab'+i+']').focus({preventScroll:true})
+}
+function dojaEditor(){
+ if(tab===0)return naviPage();if(tab===2)return programPage();
+ const count=draft.slots.filter(Boolean).length,mega=draft.slots.filter(c=>c&&category(c.id)==='M').length;
+
+ const slots=draft.slots.map((c,j)=>'<button draggable="'+!!c+'" class="'+(slot===j?'on':'')+'" data-act="slot'+j+'"><small>'+label(j)+'</small>'+(c?icon(cards[c.id])+'<span class="grow '+(category(c.id)==='M'?'mega':'')+'">'+(draft.regular===j?'★ ':'')+cards[c.id][0]+'</span><small>'+cards[c.id][2]+' MB</small><strong>'+c.code+'</strong>':'空槽')+'</button>').join('');
+ app.innerHTML=editorHeader()+'<div class="detail" id="detail"></div>'+
+ '<div class="cols"><section class="panel '+(lib?'mob-hide':'')+'"><div class="actions"><h3 class="grow">文件夹</h3>'+btn('sortFolder','排序')+btn('remove','移除')+btn('clearDeck','清空')+'</div>'+
+ '<div class="row"><strong>'+count+' / 30</strong><small>M　'+mega+' / 5</small><small>常驻　'+(draft.regular==null?'—':label(draft.regular))+'</small></div><div class="slotlist" id="slots">'+slots+'</div></section>'+
+ '<section class="panel library '+(!lib?'mob-hide':'')+'"><div class="actions phone-actions"><b class="grow">槽位 '+label(slot)+'</b>'+btn('remove','移除')+btn('cancel','返回槽位')+'</div>'+
+ '<div class="library-head"><input type="search" id="search" placeholder="搜索芯片或代码" aria-label="搜索芯片"><select id="order" aria-label="排序方式">'+sortNames().map((name,i)=>'<option value="'+i+'">'+name+'</option>').join('')+'</select>'+btn('direction',descending?'↓':'↑')+'</div>'+
+ '<div class="actions"><div class="pills grow" id="pills"></div>'+btn('merge',merge?'✓ 合并编码':'合并编码',merge?'on':'')+'</div><div class="catalog" id="catalog"></div></section></div>'+
+ '<div id="notice" role="status"></div><div class="how">选择槽位后点代码换卡。方向键选择，Enter 装入，R 设常驻，Del 移除。保存仅保留到本次演示结束。</div></div>';
+ $('search').value=q;$('order').value=sort;
+ $('search').oninput=e=>{q=e.target.value;refreshList()};$('order').onchange=e=>{sort=+e.target.value;refreshList()};
+ pills();dojaRows();dojaDetail(draft.slots[slot]?.id,draft.slots[slot]?.code);
+ const target=document.querySelector('[data-act=slot'+slot+']');if(target)$('slots').scrollTop=target.offsetTop-$('slots').offsetTop-100;
+}
+function modify(change){
+ const before=copyDraft(draft);change();if(JSON.stringify(before)!==JSON.stringify(draft)){undo.push([slot,before]);redo=[]}
+}
+function dojaAct(k){
+ const cur=draft.slots[slot];info='';
+ if(k.startsWith('pick')){
+ const i=+k.slice(4),why=dojaRefusal(i);if(why){$('notice').textContent=why;return}
+ const code=currentCode(i);modify(()=>draft.slots[slot]={id:i,code});info='已装入 '+cards[i][0]+' '+code;lib=false
+ }else if(k==='merge'){merge=!merge}
+ else if(k==='hp')modify(()=>draft.hp=draft.hp%1000+100);
+ else if(k==='atk')modify(()=>draft.atk=draft.atk%5+1);
+ else if(k==='reg'&&cur)modify(()=>draft.regular=draft.regular===slot?null:slot);
+ else if(k==='remove'){modify(()=>{draft.slots[slot]=null;if(draft.regular===slot)draft.regular=null});lib=false}
+ else if(k==='clearDeck'){if(!confirm('清空文件夹？可以撤销。'))return;modify(()=>{draft.slots.fill(null);draft.regular=null});lib=false}
+ else if(k==='sortFolder')modify(()=>{const reg=draft.slots[draft.regular];draft.slots.sort((a,b)=>(a?.id??999)-(b?.id??999));draft.regular=reg?draft.slots.indexOf(reg):null});
+ else if(k==='undo'||k==='redo'){const [a,b]=k==='undo'?[undo,redo]:[redo,undo];if(!a.length)return;b.push([slot,copyDraft(draft)]);[slot,draft]=a.pop();lib=false}
+ else if(k==='save'){
+ if(draft.slots.includes(null)){$('notice').textContent='请先装满 30 个槽位';return}
+ entries[game][chosen]=copyDraft(draft);sets[game][chosen]=draft.slots.map(c=>c.id);goHub();return
+ }
+ render();if(!lib)focusSlot()
+}
+let dragging=null;
+app.addEventListener('dragstart',e=>{
+ const b=e.target.closest('button[draggable=true]');if(!game||!b)return;
+ dragging=b.dataset.act;if(b.dataset.id)activeCodes[b.dataset.id]=e.target.dataset.code||b.dataset.active;
+ e.dataTransfer.setData('text/plain',dragging)
+});
+app.addEventListener('dragover',e=>{if(dragging)e.preventDefault()});
+app.addEventListener('dragend',()=>dragging=null);
+app.addEventListener('drop',e=>{
+ if(!dragging||!game||screen!=='editor')return;e.preventDefault();
+ const source=dragging;dragging=null;const target=e.target.closest('#slots button');
+ if(!target){if(source.startsWith('slot')&&e.target.closest('#catalog')){slot=+source.slice(4);dojaAct('remove')}return}
+ slot=+target.dataset.act.slice(4);if(source.startsWith('pick')){dojaAct(source);return}
+ const from=+source.slice(4);modify(()=>{const reg=draft.slots[draft.regular];draft.slots.splice(slot,0,draft.slots.splice(from,1)[0]);draft.regular=reg?draft.slots.indexOf(reg):null});lib=false;render();focusSlot()
+});
+
+for(const g of [1,2])for(const n of [0,1])sets[g][n]=entries[g][n].slots.map(c=>c.id);
+function edit(){
+ if(game){dojaEditor();return}
+ app.innerHTML=intro('编辑 · '+title(),lib?'槽位':'对战')+
+ '<div class="cols"><section class="stack panel '+(lib?'mob-hide':'')+'"><div class="section-title"><h3 class="grow">芯片路线组</h3>'+btn('operator','操作者 · '+cards[deck()[0]][0])+'</div><div class="row"><strong>'+subtitle()+'</strong>'+(!game?meter(100*used()/cap())+'<small>R/L ≤ 80 MB</small>':'')+'</div>'+drawDeck(true)+
+ '<div class="tools">'+btn('undo','撤销','',!undo.length)+btn('redo','重做','',!redo.length)+(game?'':btn('practice','练习','main'))+'</div></section>'+
+ '<section class="panel stack '+(!lib?'mob-hide':'')+'"><div class="row"><h3 class="grow">芯片库</h3><span class="tag">'+label(slot)+' · '+cards[deck()[slot]][0]+'</span>'+btn('cancel','返回槽位')+'</div>'+
+ '<div class="library-head"><input type="search" id="search" placeholder="搜索芯片" aria-label="搜索芯片"><select aria-label="排序方式" id="order">'+sortNames().map((name,i)=>'<option value="'+i+'">'+name+'</option>').join('')+'</select><button data-act="direction" aria-label="切换升降序" title="切换升降序">'+(descending?'↓':'↑')+'</button></div>'+
+ '<div class="pills" id="pills"></div><div class="catalog" id="catalog"></div><div class="detail" id="detail"></div><div id="notice" role="status"></div></section></div>';
+ $('search').value=q;$('order').value=sort;
+ $('search').oninput=e=>{q=e.target.value;refreshList()};
+ $('order').onchange=e=>{sort=+e.target.value;refreshList()};
+ pills();listing()
+}
+function refreshList(){info='';candidate=null;listing();$('catalog').scrollTop=0}
+function listing(){
+ if(game){dojaRows();return}
+ const term=q.trim().toLowerCase();
+ let rows=cards.map((_,i)=>i).filter(i=>((!game&&!slot)===(i<2))&&(!filters.size||filters.has(category(i)))&&
+ (cards[i][0].includes(term)||game&&(stats[i][1].toLowerCase()===term||String(i)===term))&&(!fit||!refusal(i)));
+ rows.sort((a,b)=>{
+ const x=sortValue(a),y=sortValue(b),order=x<y?-1:x>y?1:0;
+ return order*(descending?-1:1)||a-b
+ });
+ $('catalog').innerHTML=rows.map(i=>{
+ const c=cards[i],s=stats[i];
+ const detail=game?s[0]+' · '+s[1]:element(i);
+ const value=game&&sort!==3?'ATK '+s[2]:!game&&sort>=4?sortNames()[sort]+' '+s[sort-2]:c[2]+' MB';
+ return btn('pick'+i,icon(c)+'<b class="grow">'+c[0]+'</b><small>'+(refusal(i)?'超限':deck()[slot]===i?'已装备':detail)+'</small><strong>'+value+'</strong>',deck()[slot]===i?'on':'')
+ }).join('')||'<p style="padding:16px">没有匹配的芯片</p>';
+ describe(rows.includes(candidate)?candidate:rows.includes(deck()[slot])?deck()[slot]:rows[0]);$('notice').textContent=info;
+}
+function describe(i){
+ if(i===undefined){$('detail').textContent='试试清除筛选条件';return}
+ const s=stats[i],c=cards[i];
+ const facts=game?s[0]+' · '+s[1]+'　'+c[2]+' MB　ATK '+s[2]:'HP '+s[3]+'　SP '+s[4]+'　AP '+s[2];
+ $('detail').innerHTML='<h3>'+c[0]+' · '+element(i)+'</h3><small>'+facts+'</small><p>'+c[3]+'</p><strong>'+refusal(i)+'</strong>'
+}
+function change(id){if(refusal(id)){info=refusal(id);$('notice').textContent=info;return}
+ if(id!==deck()[slot]){undo.push([slot,deck()[slot]]);redo=[];deck()[slot]=id}
+ info='已装备 '+cards[id][0];lib=false;candidate=id;render();focusSlot()}
+function restore(a,b){if(!a.length)return;const [n,id]=a.pop();b.push([n,deck()[n]]);slot=n;deck()[n]=id;lib=false;info='已恢复 '+cards[id][0];render();focusSlot()}
+function focusSlot(){document.querySelector('[data-act="slot'+slot+'"]')?.focus({preventScroll:true})}
+
+// All icons and the two abstract signal markers are drawn inline.
+function marker(x,color,mirror){
+ return '<g transform="translate('+x+' 86) scale('+(mirror?-1:1)+' 1)"><ellipse cy="14" rx="18" ry="4" fill="#020a1b99"/><path d="M-18 0L-11 -20 6 -27 21 -11 15 7 -6 11Z" fill="#0a1f39" stroke="'+color+'" stroke-width="2"/><path d="M-13 -1L-7 -15 6 -21 16 -11 9 -1 -3 4Z" fill="'+color+'" /><path d="M-7 -10H15L11 -6H-9Z" fill="#06102b"/><path d="M-19 -8L-30 -18 -23 -5 -27 1 -15 -2" fill="'+color+'"/><rect x="5" y="-10" width="5" height="3" fill="white"/></g>'
+}
+function field(){
+ let grid='';
+ for(let r=0;r<3;r++)for(let c=0;c<6;c++){
+ const x=9+37*c,y=53+20*r;
+ grid+='<path d="M'+x+' '+y+'h35v18h-35z" fill="'+(c<3?'#194d72':'#603c55')+'" stroke="'+(c<3?'#4aa9ce':'#d47a79')+'" stroke-width=".8"/>'
+ }
+ return '<svg viewBox="0 0 240 160" aria-label="示意战场"><defs><pattern id="grid" width="12" height="12" patternUnits="userSpaceOnUse"><path d="M0 12V0H12" fill="none" stroke="#315376" stroke-width=".5"/></pattern></defs><rect width="240" height="160" fill="#122746"/><rect width="240" height="160" fill="url(#grid)"/>'+grid+marker(61,'#7ceafe',0)+marker(175,'#ffb36a',1)+'<path id="trace" fill="none" stroke="#ffde80" stroke-width="2" stroke-linecap="round" stroke-dasharray="4 4"/></svg>'
+}
+function battle(which){
+ window.scrollTo(0,0);screen='battle';mode=which;time=0;speed=1;menu=false;route=!game;charge=60;round=1;redraw=false;action='';phase=0;expires=0;queue=false;render()
+}
+const live=()=>mode==='online',speedAllowed=()=>mode==='practice'&&!game;
+function battleView(){
+ const title=live()?'模拟联机':mode==='local'?'本地双人':trying?'草稿练习':'单人练习';
+ app.innerHTML='<div class="top"><h1 class="grow">'+title+'</h1><span id="state" class="tag"></span><span class="time" id="clock"></span>'+btn('menu','菜单 · START')+'</div>'+
+ '<div id="play"><div class="rail" id="left"></div><div class="arena">'+field()+
+ '<div class="hud"><div>P1　'+(game?(trying?draft.hp:entries[game][chosen].hp):600)+meter(100)+'</div><div style="text-align:right">600　P2'+meter(100)+'</div></div><div class="command" id="cmd"></div></div><div class="rail" id="right"></div>'+
+ (menu?'<section role="dialog" aria-label="对战菜单" class="panel stack menu"><h2>对战菜单</h2><strong>'+(live()?'LIVE · 对战继续':'已暂停')+'</strong>'+btn('resume','继续','main')+
+ (speedAllowed()?btn('speed','倍速　'+speed+'×'):'')+
+ (!live()?btn('restart','再来一局')+(game?'':btn('return','编辑卡组')):'')+
+ btn('leave',trying?'返回编辑':live()?'离开模拟联机':'回到构筑主页')+'</section>':'')+'</div>'+
+ '<div class="row" style="margin:14px 0"><strong id="gauge"></strong><div class="meter"><i id="charge"></i></div><span class="small">本地计时演示</span></div>'+
+ '<p class="help">'+(live()?'打开菜单后继续看右上角计时。这里没有暂停或倍速入口。':'按 START（Enter / Esc）或点菜单。菜单打开时计时暂停。')+
+ (game?' 试按 Z 发动芯片，X 射击。':' 选择路线时按 Z 确认，计量达到 50% 可同时按 A + S 重选。进入插入阶段后按 A 或 S。')+'</p>';
+ controls();paint()
+}
+function controls(){
+ const gp=!game;
+ const button=(act,key,desc)=>btn(act,'<small style="color:inherit">'+key+'</small><br>'+desc,'',menu);
+ $('left').innerHTML=gp?(route?(redraw?button('cancelroll','B · X','取消'):button('confirm','A · Z','确认路线')):button('l','L · A',cards[deck()[11]][0])):button('chip','A · Z','使用芯片');
+ $('right').innerHTML=gp?(route?(redraw?button('roll','A · Z','确定重选'):button('ask','L + R','重选 ≥ 50%')):button('r','R · S',cards[deck()[10]][0])):button('fire','B · X','射击');
+ if(!game&&mode==='local'&&!route){$('left').innerHTML+=button('l2','P2 · I','L 插入');$('right').innerHTML+=button('r2','P2 · U','R 插入')}
+}
+function paint(){
+ if(screen!=='battle')return;
+ $('state').textContent=menu&&!live()?'暂停':live()?'LIVE':speed+'×';
+ $('clock').textContent=String(Math.floor(time/60)).padStart(2,'0')+':'+String(Math.floor(time)%60).padStart(2,'0')+'.'+Math.floor(time*10)%10;
+ $('gauge').textContent='计量 '+Math.floor(charge)+'%';$('charge').style.width=charge+'%';
+ const ready=charge>=5&&!queue;
+ if(!game)for(const b of document.querySelectorAll('.rail button')){
+ const k=b.dataset.act,ok=route?k!=='ask'||charge>=50:ready;
+ b.classList.toggle('hot',ok&&!menu);b.disabled=menu||!ok
+ }
+ $('cmd').textContent=time<expires?action:game?'Z · 使用芯片　/　X · 射击':redraw?'确定消耗全部计量重选？':route?'路线 '+round+'　·　确认或重选':ready?'可插入　·　L / R':'等待插入时机';
+ $('trace').setAttribute('d',route?(round%2?'M82 78H108L130 59H151':'M82 78H108L130 98H151'):'');
+ $('trace').setAttribute('stroke-dashoffset',-Math.floor(time*10))
+}
+function cue(t,delay=1.2){action=t;expires=time+delay}
+function hit(k){
+ if(menu)return;
+ if(game){cue(k==='chip'?'芯片指令已接收':'射击指令已接收');return}
+ if(route){
+ if(k==='ask'&&charge>=50)redraw=true;
+ else if(k==='cancelroll')redraw=false;
+ else if(k==='roll'&&redraw){redraw=false;round++;charge=0;cue('已重选 · 请确认新路线')}
+ else if(k==='confirm'&&!redraw){route=false;phase=time;cue('路线已确认 · L / R 插入')}
+ else cue('当前无法执行此操作');
+ }else if(['l','r','l2','r2'].includes(k)){
+ if(queue||charge<5)cue('当前无法插入');
+ else{charge=Math.max(0,charge-5);queue=true;cue((k.endsWith('2')?'P2 ':'P1 ')+k[0].toUpperCase()+' · 已登记插入')}
+ }
+ controls();paint()
+}
+let last=performance.now();
+function frame(now){
+ let seconds=Math.min((now-last)/1000,.15);last=now;
+ if(screen==='battle'&&(!menu||live())){
+ time+=seconds*speed;
+ if(!route)charge=Math.min(100,charge+seconds*speed*4);
+ if(queue&&time>=expires)queue=false;
+ if(!game&&!route&&time-phase>14){route=true;queue=false;round++;controls()}
+ paint()
+ }
+ requestAnimationFrame(frame)
+}
+function render(){
+ document.body.classList.toggle("gp",game===0);
+ $('games').innerHTML=games.map((g,i)=>btn('game'+i,g,i===game?'on':'',screen==='battle')).join('');
+ if(screen==='hub')hub();else if(screen==='editor')edit();else battleView()
+}
+function goHub(){window.scrollTo(0,0);trying=false;screen='hub';menu=false;lib=false;info='';render()}
+function back(){
+ if(screen==='battle'){menu=!menu;battleView();return}
+ if(screen==='editor'&&lib){lib=false;render();focusSlot();return}
+ goHub()
+}
+function openSlot(i,library){
+ if(game&&screen!=="editor")startDoja();if(game&&library)tab=1;
+ slot=i;screen='editor';lib=library;window.scrollTo(0,0);candidate=deck()[i];info='';
+
+ render();
+ if(lib){const row=document.querySelector('#catalog button.on')||document.querySelector('#catalog button');(row||$('search')).focus()}
+ else focusSlot()
+}
+
+const items=['领航员、文件夹、个人化装置三个页签容易找到','从草稿练习后可以回到编辑页，数值与撤销记录保留','GP 可以从路线组更换操作者','PoN / LoN 的文件夹和芯片库操作符合正作习惯','同一芯片可改选代码，常驻、移除、撤销和保存符合预期','芯片库可同时选择多个条件，重置后仍保留搜索和排序','切换排序方式和升降序时，结果顺序符合预期','从芯片库返回时，仍选中刚才的槽位','GP 练习后返回编辑，撤销能恢复换卡前的状态','GP 路线确认与插入时机容易辨认','GP 练习开菜单暂停，模拟联机开菜单计时继续','PoN / LoN 操作与 GP 衔接自然'];
+$('checks').innerHTML=items.map((text,i)=>'<label class="row" style="flex-wrap:nowrap"><input type="checkbox" style="accent-color:#54e6fa;width:18px;flex-shrink:0" value="'+i+'"><span>'+text+'</span></label>').join('');
+async function dispatch(k){
+ if(k==='report'){$('review').showModal();return}
+ if(k==='close'){$('review').close();return}
+ if(k==='copy'){
+ const txt='Saito Goal 3 · v4 构筑验收\n'+Array.from($('checks').querySelectorAll('input'),(b,i)=>(b.checked?'[通过] ':'[未确认] ')+items[i]).join('\n')+'\n建议 '+$('comment').value;
+ $('result').value=txt;
+ try{await navigator.clipboard.writeText(txt);$('copymsg').textContent='已复制，请自行粘贴到群里。'}catch{$('result').hidden=false;$('result').select();$('copymsg').textContent='请手动复制上面的文字。'}return
+ }
+ if(k==='reset'){location.reload();return}
+ if(k==='back'||k==='menu'||k==='resume'){back();return}
+ if(k==='leave'){if(trying){trying=false;screen='editor';menu=false;switchTab(0)}else goHub();return}
+ if(k==='speed'&&speedAllowed()){speed=3-speed;battleView();return}
+ if(k==='restart'&&!live()){battle(mode);return}
+ if(k==='return'&&!live()){menu=false;openSlot(slot,false);return}
+ if(k.startsWith('game')){game=+k.slice(4);chosen=0;slot=game?0:1;undo=[];redo=[];q='';fit=false;filters.clear();sort=0;descending=false;goHub();return}
+ if(k.startsWith('deck')){if(chosen!==+k.slice(4)){chosen=+k.slice(4);undo=[];redo=[];slot=1;q='';filters.clear();fit=false}render();return}
+ if(game&&screen==='editor'&&(k.startsWith('pick')||['hp','atk','reg','remove','clearDeck','sortFolder','merge','undo','redo','save'].includes(k))){dojaAct(k);return}
+ if(!game&&k==='operator'){openSlot(0,true);return}
+ if(k==='edit'){openSlot(slot,false);return}
+ if(game&&screen==='editor'){
+ if(k.startsWith('tab')){switchTab(+k.slice(3));return}
+ if(k.startsWith('preview')){slot=+k.slice(7);switchTab(1);return}
+ if(k==='openFolder'){switchTab(1);return}
+ if(k==='tryDraft'&&!draft.slots.includes(null)){trying=true;battle('practice');return}
+ }
+ if(k.startsWith('slot')){openSlot(+k.slice(4),true);return}
+ if(k==='cancel'){lib=false;render();focusSlot();return}
+ if(k.startsWith('pick')){change(+k.slice(4));return}
+ if(k==='undo'){restore(undo,redo);return}
+ if(k==='redo'){restore(redo,undo);return}
+ if(k==='direction'){descending=!descending;document.querySelector('[data-act=direction]').textContent=descending?'↓':'↑';refreshList();return}
+ if(k.startsWith('group')||k==='fit'||k==='resetFilters'){
+ if(k==='resetFilters'){filters.clear();fit=false}
+ else if(k==='fit')fit=!fit;
+ else{const g=groups()[+k.slice(5)];if(filters.has(g))filters.delete(g);else filters.add(g)}
+ pills();refreshList();document.querySelector('[data-act="'+(k==='resetFilters'?'group0':k)+'"]').focus({preventScroll:true});return
+ }
+ if(['online','practice','local'].includes(k)){battle(k);return}
+ if(screen==='battle')hit(k)
+}
+document.addEventListener('click',e=>{const b=e.target.closest('button[data-act]');if(b){if(game&&b.dataset.id)activeCodes[b.dataset.id]=e.target.dataset.code||b.dataset.active;dispatch(b.dataset.act)}});
+for(const ev of ['pointerover','focusin'])document.addEventListener(ev,e=>{
+ const el=e.target.closest('#catalog button');
+ if(game&&screen==='editor'){
+   if(el)dojaDetail(+el.dataset.id,e.target.dataset.code||el.dataset.active);
+   const row=e.target.closest('#slots button');
+   if(row){
+     const i=+row.dataset.act.slice(4),c=draft.slots[i];
+     if(ev==='focusin'&&i!==slot){
+       slot=i;lib=false;
+       $('slots').querySelectorAll('button').forEach(b=>b.classList.toggle('on',b===row));
+       const reg=app.querySelector('[data-act=reg]');reg.disabled=!c;reg.classList.toggle('on',draft.regular===i);
+       dojaRows()
+     }
+     dojaDetail(c?.id,c?.code)
+   }
+   return
+ }
+ if(el){candidate=Number(el.dataset.act.slice(4));describe(candidate)}
+});
+const held=new Set();
+window.addEventListener('blur',()=>held.clear());
+window.addEventListener('keyup',e=>held.delete(e.code));
+window.addEventListener('keydown',e=>{
+ if($('review').open||e.repeat||e.isComposing)return;
+ const k=e.key.toLowerCase();held.add(e.code);
+ if(game&&screen==='editor'&&e.ctrlKey&&k==='s'){e.preventDefault();dojaAct('save');return}
+ if(screen==='editor'&&e.ctrlKey&&['f','z','y'].includes(k)){
+ if(k!=='f'&&e.target.tagName==='INPUT')return;
+ e.preventDefault();if(k==='f'){if(game)tab=1;lib=true;render();$('search').focus()}else dispatch(k==='z'&&!e.shiftKey?'undo':'redo');return
+ }
+ if(k==='escape'){e.preventDefault();back();return}
+ if(['INPUT','SELECT','TEXTAREA'].includes(e.target.tagName))return;
+ if(game&&screen==='editor'){
+ if(k==='pageup'||k==='pagedown'){e.preventDefault();switchTab((tab+(k==='pageup'?2:1))%3);return}
+ if(tab!==1)return;
+ const b=e.target.closest('#catalog button');
+ if(['r','delete','x'].includes(k)){e.preventDefault();dojaAct(({r:'reg',delete:'remove',x:'clearDeck'})[k]);return}
+ if(b&&['arrowleft','arrowright'].includes(k)){
+ e.preventDefault();const options=Array.from(b.querySelectorAll('[data-code]')),i=options.findIndex(s=>s.dataset.code===b.dataset.active)+(k==='arrowleft'?-1:1);
+ if(i<0){back();return}if(i>=options.length)return;
+ b.dataset.active=options[i].dataset.code;activeCodes[b.dataset.id]=b.dataset.active;options.forEach((el,n)=>el.classList.toggle('current',n===i));dojaDetail(+b.dataset.id,b.dataset.active);return
+ }
+ }
+ if(screen==='battle'){
+ if(k==='enter'||k===' '){if(menu&&e.target.closest('.menu button'))return;e.preventDefault();back();return}
+ if(menu)return;
+ if(game&&['z','x'].includes(k)){hit(k==='z'?'chip':'fire');return}
+ if(!game&&route){
+ if(held.has('KeyA')&&held.has('KeyS'))hit('ask');
+ else if(k==='z')hit(redraw?'roll':'confirm');else if(k==='x'&&redraw)hit('cancelroll')
+ }else if(!game){
+ const command={a:'l',s:'r',i:'l2',u:'r2'}[k];if(command&&(!command.endsWith('2')||mode==='local'))hit(command)
+ }
+ return
+ }
+ if(k==='x'){back();return}
+ if(k==='z'){document.activeElement?.click();return}
+ if(screen==='editor'&&k.startsWith('arrow')){
+ const node=document.activeElement,family=node.closest('#catalog')?'#catalog button':'.tree .slot,button[data-act^="slot"]';
+ const buttons=Array.from(document.querySelectorAll(family)).filter(b=>b.offsetWidth);
+ if(!buttons.length)return;
+ const delta=k==='arrowleft'||k==='arrowup'?-1:1;
+ e.preventDefault();buttons[(buttons.indexOf(node)+delta+buttons.length)%buttons.length].focus()
+ }
+});
+render();requestAnimationFrame(frame)
+</script></body></html>

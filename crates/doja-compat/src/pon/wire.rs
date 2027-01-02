@@ -101,16 +101,7 @@ impl Build {
             code: data[5 + 2 * i],
         });
         let regular = (data[3] != 255).then_some(usize::from(data[3]));
-        let folder = Folder::new(
-            rules.catalog(),
-            slots,
-            regular,
-            Limits {
-                memory: 99,
-                ..Limits::default()
-            },
-        )
-        .ok()?;
+        let folder = Folder::new(rules.catalog(), slots, regular, Limits::BATTLE).ok()?;
         let build = Self {
             hp: u16::from_le_bytes([data[0], data[1]]),
             attack_level: data[2],

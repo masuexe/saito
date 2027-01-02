@@ -110,6 +110,48 @@ impl<'a> ScratchPad<'a> {
         None
     }
 
+    /// Display-only program names and descriptions, in the game's own order.
+    /// Keep optional text separate from the data required to start a battle.
+    pub fn navicust_programs(&self) -> Option<Vec<(String, String)>> {
+        let count = match self.game {
+            Game::Pon => 29,
+            Game::Lon => 31,
+        };
+        let names = inflate(self.entry(19)?, count * 16)?;
+        let help = self.entry(13)?;
+        // PoN omits the final empty second line.
+        if names.len() != count * 16
+            || help.len() != count * 60 - if self.game == Game::Pon { 30 } else { 0 }
+        {
+            return None;
+        }
+        let decode = |row: &[u8]| {
+            let text = row.split(|&b| b == 0).next()?;
+            encoding_rs::SHIFT_JIS
+                .decode_without_bom_handling_and_without_replacement(text)
+                .filter(|s| !s.chars().any(char::is_control))
+                .map(|s| s.trim().to_owned())
+        };
+        names
+            .chunks_exact(16)
+            .zip(help.chunks(60))
+            .map(|(n, d)| {
+                let name = decode(n)?;
+                let mut description = String::new();
+                for line in d.chunks(30) {
+                    let text = decode(line)?;
+                    if description.ends_with(|c: char| c.is_ascii_alphanumeric())
+                        && text.starts_with(|c: char| c.is_ascii_alphanumeric())
+                    {
+                        description.push(' ');
+                    }
+                    description.push_str(&text);
+                }
+                (!name.is_empty()).then_some((name, description))
+            })
+            .collect()
+    }
+
     fn image_packs(&self) -> Option<[&'a [u8]; 3]> {
         Some([self.entry(1)?, self.entry(2)?, self.entry(3)?])
     }

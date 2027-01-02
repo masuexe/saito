@@ -1211,7 +1211,7 @@ export component LibraryRowLook inherits Rectangle {
 // Quick multi-select class / alignment / dark chip filter bar shown in the Folder library (S-178, S-198).
 // Horizontally scrollable when narrow so all pills stay on one compact row across every locale,
 // with a pinned Reset button on the right whenever any filter pill is active.
-component AlignFilterBar inherits Rectangle {
+export component AlignFilterBar inherits Rectangle {
     in property <[AlignFilterOption]> options;
     in property <bool> has-active;
     property <length> reset-pad-x: Theme.handheld ? 8px : 9px;
@@ -2102,6 +2102,7 @@ component LibraryPane inherits Rectangle {
 }
 
 export component FolderTab inherits Rectangle {
+    in property <bool> allow-copy: true;
     // (The folder's tab starts 4 nearer the tab bar than the others: the strip, the two panes and their gaps
     // are the page's whole height.)
     property <length> top: -4px;
@@ -2345,9 +2346,9 @@ export component FolderTab inherits Rectangle {
     copy-btn := WordButton {
         x: sort-btn.x - self.width;
         y: clear.y;
-        visible: FolderView.abd-count == 0;
-        enabled: FolderView.abd-count == 0;
-        nav: FolderView.abd-count == 0 ? "abd.sync" : "";
+        visible: root.allow-copy && FolderView.abd-count == 0;
+        enabled: root.allow-copy && FolderView.abd-count == 0;
+        nav: root.allow-copy && FolderView.abd-count == 0 ? "abd.sync" : "";
         text: I18n.upper(@tr("Copy"));
     }
 
@@ -2356,7 +2357,7 @@ export component FolderTab inherits Rectangle {
     ProblemNote {
         x: Theme.sideways ? (FolderView.abd-count > 0 ? abd-bar.x + abd-bar.width + 10px : folder-title.x + folder-title.preferred-width + 12px) : 12px;
         y: Theme.sideways ? root.pane-y + 7px : root.phone-abd-y + root.counts-height - 12px - self.height;
-        width: Theme.sideways ? max(0px, (FolderView.abd-count == 0 ? copy-btn.x : sort-btn.x) - 6px - self.x) : parent.width - 24px;
+        width: Theme.sideways ? max(0px, (root.allow-copy && FolderView.abd-count == 0 ? copy-btn.x : sort-btn.x) - 6px - self.x) : parent.width - 24px;
         visible: Theme.handheld;
         text: FolderView.problems;
     }

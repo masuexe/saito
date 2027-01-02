@@ -243,10 +243,7 @@ impl Rules {
             self.catalog(),
             *build.folder.slots(),
             build.folder.regular(),
-            super::folder::Limits {
-                memory: 99,
-                ..Default::default()
-            },
+            super::folder::Limits::BATTLE,
         )
         .is_err()
         {

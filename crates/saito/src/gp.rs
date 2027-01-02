@@ -350,7 +350,7 @@ mod tests {
         assert_eq!(view.get_auto_confirm(), !auto);
         assert!(app.key_of(KeyCode::Space, true, None, false));
         app.key_of(KeyCode::Space, false, None, false);
-        assert!(view.get_battle_menu() && !view.get_paused());
+        assert!(view.get_battle_menu());
         activate(&mut app, "gp.menu.resume");
         app.with_screen(ScreenId::Gp, |screen, s| assert!(screen.button(s, Button::RightTrigger)));
         assert!(view.get_battle_menu());
@@ -369,6 +369,96 @@ mod tests {
         assert!(app.mouse_input(MouseButton::Left, ElementState::Released));
         assert!(app.mouse_input(MouseButton::Right, ElementState::Released));
         assert_eq!(app.shell.keys.mouse_held, 0);
+
+        // Set local 2P, then enter practice through the editor. Neither
+        // the remembered opponent mode nor a rematch should lose the draft.
+        activate(&mut app, "gp.act.menu");
+        activate(&mut app, "gp.menu.hub");
+        activate(&mut app, "gp.hub.local");
+        app.with_screen(ScreenId::Gp, |screen, s| screen.step(s, "gp.setup.mode", 0, 1));
+        activate(&mut app, "gp.setup.start");
+        assert!(view.get_pvp());
+        activate(&mut app, "gp.act.speed");
+        assert!(!view.get_speed_fast());
+        activate(&mut app, "gp.act.menu");
+        app.with_screen(ScreenId::Gp, |screen, s| screen.step(s, "gp.menu.speed", 0, 1));
+        assert!(!view.get_speed_fast());
+        activate(&mut app, "gp.menu.edit");
+
+        use slint::Model;
+        activate(&mut app, "gp.operator");
+        assert_eq!(view.get_active_slot(), 0);
+        assert!(view.get_catalog().row_count() > 1);
+        assert!(view.get_catalog().iter().all(|r| exegp_compat::NAVIS.contains(&(r.id as u8))));
+        let slot = 1;
+        let pick_slot = |app: &mut crate::shell::App| {
+            app.with_screen(ScreenId::Gp, |screen, s| screen.activate(s, "gp.slot", slot));
+        };
+        pick_slot(&mut app);
+        assert_eq!(view.get_editor_tab(), 1);
+        app.with_screen(ScreenId::Gp, |screen, s| assert!(screen.back(s)));
+        assert_eq!(view.get_part(), GpPart::Editor);
+        assert_eq!(view.get_active_slot(), slot);
+        assert_eq!(view.get_editor_tab(), 0);
+        pick_slot(&mut app);
+        let all = view.get_catalog().row_count();
+        assert_eq!(view.get_filters().row_count(), 6);
+        assert_eq!(view.get_sorts().row_count(), 7);
+        let filter = |app: &mut crate::shell::App, i| {
+            app.with_screen(ScreenId::Gp, |screen, s| screen.activate(s, "lib.filter", i));
+        };
+        filter(&mut app, 1);
+        let fire = view.get_catalog().row_count();
+        assert!(fire > 0 && fire < all);
+        filter(&mut app, 2);
+        assert!(view.get_catalog().row_count() > fire);
+        filter(&mut app, 5);
+        assert!(view.get_catalog().iter().all(|c| c.fits));
+        assert!(view.get_has_filters());
+        activate(&mut app, "lib.filter-clear");
+        assert_eq!(view.get_catalog().row_count(), all);
+        assert!(!view.get_has_filters());
+        app.with_screen(ScreenId::Gp, |screen, s| screen.choose(s, "lib.sort", 0, 2));
+        activate(&mut app, "lib.direction");
+        let sizes: Vec<u16> = view.get_catalog().iter().map(|c| c.mb_text.trim_end_matches("MB").parse().unwrap()).collect();
+        assert!(sizes.windows(2).all(|pair| pair[0] >= pair[1]));
+        app.with_screen(ScreenId::Gp, |screen, s| screen.step(s, "lib.sort", 0, -2));
+        activate(&mut app, "lib.direction");
+        assert_eq!(view.get_sort(), 0);
+        assert!(!view.get_descending());
+        let previous = view.get_active_slot_summary();
+        let row = view.get_catalog().iter().position(|c| c.fits && !c.equipped).unwrap();
+        app.with_screen(ScreenId::Gp, |screen, s| screen.activate(s, "gp.catalog", row as i32));
+        assert_ne!(view.get_active_slot_summary(), previous);
+        assert!(view.get_can_undo());
+        assert_eq!(view.get_editor_tab(), 0);
+        activate(&mut app, "gp.battle");
+        assert_eq!(view.get_part(), GpPart::Battle);
+        assert!(!view.get_pvp());
+
+        // Let Slint lay out the wider battle after the scale factor changes.
+        ui.window().set_size(slint::LogicalSize::new(1440., 720.));
+        for ms in [50, 100, 150] {
+            slint::Timer::single_shot(std::time::Duration::from_millis(50), || slint::quit_event_loop().unwrap());
+            slint::run_event_loop_until_quit().unwrap();
+            app.resized();
+            app.frame(now + std::time::Duration::from_millis(ms));
+        }
+        let width = picture.get_picture_room_width();
+        assert!(width > 1.5 * picture.get_picture_room_height() + 300.);
+        assert!((2. * picture.get_picture_x() + picture.get_picture_width() - width).abs() < 2.);
+
+        activate(&mut app, "gp.act.menu");
+        app.with_screen(ScreenId::Gp, |screen, s| screen.step(s, "gp.menu.speed", 0, 1));
+        assert!(view.get_speed_fast());
+        activate(&mut app, "gp.menu.rematch");
+        activate(&mut app, "gp.act.menu");
+        activate(&mut app, "gp.menu.edit");
+        assert_eq!(view.get_active_slot(), slot);
+        assert!(view.get_can_undo());
+        activate(&mut app, "gp.undo");
+        assert_eq!(view.get_active_slot_summary(), previous);
+        assert!(view.get_can_redo());
         ui.hide().unwrap();
     }
 

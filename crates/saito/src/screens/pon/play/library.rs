@@ -1,6 +1,9 @@
 use super::*;
 use crate::settings::{DojaFolder, DojaLibrary};
-use doja_compat::pon::session::Build;
+use doja_compat::pon::{
+    folder::{Chip, Class},
+    session::Build,
+};
 
 #[derive(Default)]
 pub(super) struct Library {
@@ -11,7 +14,9 @@ pub(super) struct Library {
     pub creating: bool,
     pub deleting: Option<usize>,
     pub chips: String,
-    pub filtered: Vec<doja_compat::pon::folder::Chip>,
+    pub controls: crate::screens::chip_library::LibraryControls,
+    classes: Vec<Class>,
+    pub rows: Vec<Vec<Chip>>,
 }
 
 impl Library {
@@ -38,20 +43,32 @@ impl Library {
         if self.data.chosen >= self.data.folders.len() {
             self.data.chosen = 0;
         }
-        self.filtered = a.catalog.clone();
+        self.classes = [Class::Standard, Class::Mega, Class::Giga]
+            .into_iter()
+            .filter(|&class| {
+                a.catalog.iter().any(|c| {
+                    a.rules
+                        .catalog()
+                        .info(c.id)
+                        .is_some_and(|info| info.class() == class)
+                })
+            })
+            .collect();
+        self.controls = Default::default();
+        self.rows.clear();
     }
     pub fn current(&self) -> &DojaFolder {
         &self.data.folders[self.data.chosen]
     }
-    pub fn visible(&self) -> Vec<usize> {
-        let search = self.query.trim().to_lowercase();
-        self.data
-            .folders
-            .iter()
-            .enumerate()
-            .filter(|(_, item)| item.name.to_lowercase().contains(&search))
-            .map(|(i, _)| i)
-            .collect()
+    pub fn visible(&self, shell: &Shell) -> Vec<usize> {
+        crate::builds::search::filter_build_rows(
+            self.data
+                .folders
+                .iter()
+                .map(|item| (item.name.as_str(), "", "", "")),
+            &self.query,
+            shell.settings.search_fuzzy_multilang,
+        )
     }
     fn unique(&self, base: &str) -> String {
         (1..)
@@ -77,17 +94,68 @@ impl Library {
         old.clone_from(&self.current().build);
         shell.save_settings();
     }
-    pub fn filter(&mut self, a: &Resources) {
-        let q = self.chips.trim().to_lowercase();
-        self.filtered = a
+    pub fn filter(&mut self, a: &Resources, shell: &Shell) {
+        use crate::builds::search::{Query, SearchOptions};
+        let q = Query::with_options(
+            &self.chips,
+            SearchOptions {
+                fuzzy_multilang: shell.settings.search_fuzzy_multilang,
+                match_description: shell.settings.search_match_description,
+            },
+        );
+        let info = |c: Chip| a.rules.catalog().info(c.id).expect("validated catalog");
+        let mut filtered: Vec<_> = a
             .catalog
             .iter()
             .copied()
             .filter(|&c| {
-                q.is_empty() || a.chip(c).to_lowercase().contains(&q) || c.id.to_string() == q
+                let class = info(c).class();
+                let group = self
+                    .classes
+                    .iter()
+                    .position(|&item| item == class)
+                    .expect("catalog class");
+                self.controls.matches(group, self.classes.len())
+                    && (q.is_empty()
+                        || q.match_item(&a.chip(c), &[], Some(&super::folder::facts(info(c))), &[])
+                            .is_some()
+                        || c.id.to_string() == self.chips.trim())
             })
             .collect();
+        filtered.sort_by(|&left, &right| {
+            let (a, b) = (info(left), info(right));
+            let order = match self.controls.sort {
+                1 => a.name.cmp(&b.name),
+                2 => (left.code % 100).cmp(&(right.code % 100)),
+                3 => a.memory.cmp(&b.memory),
+                4 => a.element.cmp(&b.element),
+                5 => a.power.cmp(&b.power),
+                _ => left.id.cmp(&right.id),
+            };
+            if self.controls.descending {
+                order.reverse()
+            } else {
+                order
+            }
+        });
+        self.rows.clear();
+        let mut by_id = [None::<usize>; 256];
+        for chip in filtered {
+            let at = &mut by_id[chip.id as usize];
+            if shell.settings.folder_merge_codes
+                && let Some(i) = *at
+            {
+                self.rows[i].push(chip);
+            } else {
+                *at = Some(self.rows.len());
+                self.rows.push(vec![chip]);
+            }
+        }
+        for row in &mut self.rows {
+            row.sort_by_key(|c| c.code % 100);
+        }
     }
+
     pub fn summary(&self, a: &Resources, idx: usize) -> String {
         let item = &self.data.folders[idx];
         match Build::decode(&a.rules, &item.build) {
@@ -100,8 +168,28 @@ impl Library {
             None => "—".into(),
         }
     }
-    pub fn sync(&self, a: &Resources, v: &PonView) {
-        let visible = self.visible();
+    pub fn sync(&self, shell: &Shell, a: &Resources, v: &PonView) {
+        v.set_draft(self.draft.clone().into());
+        if v.get_page() == Page::Folder {
+            let ui = shell.ui();
+            let folder = ui.global::<saito_ui::FolderView>();
+            let labels: Vec<_> = self
+                .classes
+                .iter()
+                .map(|class| match class {
+                    Class::Standard => (folder.invoke_filter_standard(), 0),
+                    Class::Mega => (folder.invoke_filter_mega(), 1),
+                    Class::Giga => (folder.invoke_filter_giga(), 2),
+                })
+                .collect();
+            folder.set_search(self.chips.clone().into());
+            folder.set_align_filters(self.controls.options(&labels));
+            folder.set_has_active_filters(self.controls.active());
+            folder.set_sort(self.controls.sort as i32);
+            folder.set_descending(self.controls.descending);
+            return;
+        }
+        let visible = self.visible(shell);
         v.set_build_names(model(
             visible
                 .iter()
@@ -121,8 +209,6 @@ impl Library {
         v.set_search_open(self.search_open);
         v.set_query(self.query.clone().into());
         v.set_build_name(self.current().name.clone().into());
-        v.set_draft(self.draft.clone().into());
-        v.set_chip_query(self.chips.clone().into());
         v.set_build_stats(
             format!(
                 "HP {}     ATK {}     ·     30 / 30",
@@ -143,6 +229,16 @@ impl Library {
 }
 
 impl Pon {
+    pub(super) fn refresh_catalog(&mut self, shell: &mut Shell) {
+        self.editor.expanded_row = None;
+        self.message = Default::default();
+        if let Some(a) = &self.assets {
+            self.library.filter(a, shell);
+        }
+        self.sync(shell);
+        shell.nav.list_to_top(&shell.ui(), "lib.rows");
+    }
+
     pub(super) fn restore_build(&mut self, shell: &Shell) {
         let Some(a) = &mut self.assets else { return };
         if let Some(build) = Build::decode(&a.rules, &self.library.current().build) {
@@ -174,11 +270,33 @@ impl Pon {
         } else {
             lib.current().name.clone()
         };
-        self.slot = 0;
+        self.editor = super::folder::Editor::new(&a.build);
+        let ui = shell.ui();
+        let view = ui.global::<PonView>();
+        view.set_portrait(a.portrait.clone());
+        view.set_programs(model(
+            a.programs
+                .iter()
+                .map(|(name, _)| name.as_str().into())
+                .collect(),
+        ));
+        view.set_descriptions(model(
+            a.programs
+                .iter()
+                .map(|(_, text)| text.as_str().into())
+                .collect(),
+        ));
+        lib.chips.clear();
+        lib.filter(a, shell);
         self.enter(shell, Page::Folder);
     }
     pub(super) fn save_folder(&mut self, shell: &mut Shell) {
-        let a = self.assets.as_ref().unwrap();
+        let a = self.assets.as_mut().unwrap();
+        let Some(build) = self.editor.build(a) else {
+            self.message = shell.ui().global::<PonView>().get_illegal();
+            self.sync(shell);
+            return;
+        };
         let lib = &mut self.library;
         let name = lib.draft.trim();
         if name.is_empty()
@@ -190,6 +308,7 @@ impl Pon {
             self.sync(shell);
             return;
         }
+        a.build = build;
         let item = DojaFolder {
             name: name.into(),
             build: a.build.encode().to_vec(),

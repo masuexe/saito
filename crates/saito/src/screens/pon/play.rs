@@ -1,3 +1,4 @@
+mod folder;
 mod library;
 mod recordings;
 mod rooms;
@@ -19,23 +20,20 @@ use crate::{
 };
 use doja_compat::pon::{
     Command, Direction, Outcome,
-    folder::{Folder, Limits},
     session::{Control, GAUGE_MAX, Phase, Session},
 };
 use i_slint_backend_winit::winit::keyboard::KeyCode;
 use saito_battle::input::keys;
 use saito_ui::{PonPage as Page, PonView};
-use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
+use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 use std::{collections::VecDeque, path::PathBuf, rc::Rc};
 use web_time::Instant;
-const ROWS: usize = 5;
 
 #[derive(Default)]
 pub struct Pon {
     assets: Option<Resources>,
     page: Page,
-    slot: usize,
-    offset: usize,
+    editor: folder::Editor,
     library: library::Library,
     browser: rooms::Browser,
     recordings: recordings::List,
@@ -48,6 +46,7 @@ pub struct Pon {
     code: String,
     playback: Option<Playback>,
     practice: Option<Session>,
+    trying_draft: bool,
     room: Option<Room>,
     watch: Option<Watch>,
     viewed: Option<Session>,
@@ -84,17 +83,13 @@ impl Pon {
             .or_else(|| self.playback.as_ref().map(|p| &p.game))
     }
 
-    fn count(&self) -> usize {
-        match self.page {
-            Page::Folder => 30,
-            Page::Catalog => self.library.filtered.len(),
-            _ => 0,
-        }
-    }
-
     fn enter(&mut self, shell: &mut Shell, page: Page) {
         if self.menu {
             self.toggle_menu(shell);
+        }
+        if self.page == Page::Folder && page != Page::Folder {
+            self.close_folder_sheet(shell);
+            shell.ui().global::<saito_ui::Drag>().invoke_end();
         }
         self.page = page;
         let ui = shell.ui();
@@ -107,27 +102,22 @@ impl Pon {
         view.set_key_b(key(keys::B).into());
         view.set_key_custom(format!("{} / {}", key(keys::L), key(keys::R)).into());
         self.message = SharedString::default();
-        self.offset = 0;
         self.pending.clear();
         self.edges = 0;
         self.held = doja_controls::held(shell);
-        if page == Page::Folder {
-            self.offset = self.slot / ROWS * ROWS;
-        }
         if page == Page::Replays {
             self.load_recordings(shell);
         }
         shell.set_watching_replay(self.playback.is_some());
         self.sync(shell);
         let (id, index) = match page {
-            Page::Folder => ("pon.row", self.slot % ROWS),
-            Page::Catalog if self.count() > 0 => ("pon.row", 0),
+            Page::Folder => self.editor_focus(),
             Page::Custom => self.first_choice(shell),
             Page::Battle => ("pon.chip", 0),
             Page::Hub if !shell.scale.phone => (
                 "pon.build",
                 self.library
-                    .visible()
+                    .visible(shell)
                     .iter()
                     .position(|&i| i == self.library.data.chosen)
                     .unwrap_or(0),
@@ -156,7 +146,6 @@ impl Pon {
         view.set_note(self.message.clone());
         view.set_stamp("".into());
         view.set_selected(-1);
-        view.set_pager("".into());
         view.set_code(code_shown(&self.code).into());
         view.set_left("".into());
         view.set_right("".into());
@@ -177,7 +166,6 @@ impl Pon {
         }
         view.set_subtitle(match self.page {
             Page::Folder => view.get_folder_title(),
-            Page::Catalog => view.get_deck_title(),
             Page::Replays | Page::Playback => view.get_replay_title(),
             Page::Custom => view.get_custom_title(),
             Page::Battle if self.practice.is_some() => view.get_training(),
@@ -190,10 +178,9 @@ impl Pon {
         };
         if matches!(
             self.page,
-            Page::Hub | Page::Folder | Page::Catalog | Page::Room | Page::Setup
+            Page::Hub | Page::Folder | Page::Room | Page::Setup
         ) {
-            self.library.sync(a, &view);
-            view.set_slot(self.slot as i32);
+            self.library.sync(shell, a, &view);
             view.set_dummy(self.dummy);
             view.set_opponent(
                 self.opponent
@@ -211,57 +198,11 @@ impl Pon {
                     .into(),
             );
         }
-        let count = self.count();
-        if count > 0 {
-            let mut rows = Vec::new();
-            for i in self.offset..(self.offset + ROWS).min(count) {
-                let text = match self.page {
-                    Page::Folder => {
-                        if i == self.slot {
-                            view.set_selected((i - self.offset) as i32);
-                        }
-                        let reg = if a.build.folder.regular() == Some(i) {
-                            "★"
-                        } else {
-                            "  "
-                        };
-                        format!("{:02}  {reg}  {}", i + 1, a.chip(a.build.folder.slots()[i]))
-                    }
-                    Page::Catalog => a.chip(self.library.filtered[i]),
-                    _ => unreachable!(),
-                };
-                rows.push(text.into());
-            }
-            view.set_enabled(model(vec![true; rows.len()]));
-            view.set_rows(model(rows));
-            view.set_pager(format!("{} / {}", self.offset / ROWS + 1, count.div_ceil(ROWS)).into());
-        } else {
-            view.set_rows(ModelRc::default());
-            view.set_enabled(ModelRc::default());
-        }
+        view.set_rows(ModelRc::default());
+        view.set_enabled(ModelRc::default());
         if self.page == Page::Folder {
-            view.set_left(format!("HP  {}", a.build.hp).into());
-            view.set_right(format!("ATK  {}", a.build.attack_level).into());
-            if self.message.is_empty() {
-                view.set_note(
-                    format!(
-                        "#{:02}   {}",
-                        self.slot + 1,
-                        a.chip(a.build.folder.slots()[self.slot])
-                    )
-                    .into(),
-                );
-            }
-        }
-        if self.page == Page::Catalog && self.message.is_empty() {
-            view.set_note(
-                format!(
-                    "#{:02}   {}   →",
-                    self.slot + 1,
-                    a.chip(a.build.folder.slots()[self.slot])
-                )
-                .into(),
-            );
+            self.sync_folder(shell, a, &view);
+            return;
         }
         let game = self.game();
         if game.is_some() {
@@ -404,18 +345,31 @@ impl Pon {
 
     fn start(&mut self, shell: &mut Shell) {
         let Some(a) = &self.assets else { return };
+        let trying_draft = self.page == Page::Folder || self.trying_draft;
+        let build = if trying_draft {
+            let Some(draft) = self.editor.build(a) else {
+                self.message = shell.ui().global::<PonView>().get_illegal();
+                self.sync(shell);
+                return;
+            };
+            draft
+        } else {
+            a.build.clone()
+        };
         let opp = self
             .opponent
             .and_then(|i| self.library.data.folders.get(i))
             .and_then(|b| doja_compat::pon::session::Build::decode(&a.rules, &b.build));
         if self.opponent.is_some() && opp.is_none() {
             self.opponent = None;
-            self.enter(shell, Page::Hub);
+            if !trying_draft {
+                self.enter(shell, Page::Hub);
+            }
             self.message = shell.ui().global::<PonView>().get_reset();
             self.sync(shell);
             return;
         }
-        let builds = [a.build.clone(), opp.unwrap_or_else(|| a.build.clone())];
+        let builds = [build.clone(), opp.unwrap_or(build)];
         let seeds = [
             getrandom::u64().unwrap_or(721),
             getrandom::u64().unwrap_or(722),
@@ -425,6 +379,7 @@ impl Pon {
         };
         self.tape = Some(Tape::new(&a.rules, &builds, seeds));
         shell.set_screen_bgm_override(self.music.get(self.track).map(|m| m.0.clone()));
+        self.trying_draft = trying_draft;
         self.practice = Some(game);
         self.player = 0;
         self.due = None;
@@ -828,6 +783,9 @@ impl Screen for Pon {
         }
     }
     fn answered(&mut self, shell: &mut Shell, tag: &str, choice: usize) {
+        if self.page == Page::Folder && crate::screens::builds::editor::cleared(tag, choice) {
+            return self.clear_folder(shell);
+        }
         match tag {
             "replays" => self.page = Page::Replays,
             "pon.delete" => self.delete_folder(shell, choice),
@@ -865,6 +823,10 @@ impl Screen for Pon {
     }
 
     fn hide(&mut self, shell: &mut Shell) {
+        if self.page == Page::Folder {
+            self.close_folder_sheet(shell);
+            shell.ui().global::<saito_ui::Drag>().invoke_end();
+        }
         self.close_browser(shell);
         self.close_sheet(shell);
         if self.menu {
@@ -906,11 +868,17 @@ impl Screen for Pon {
             }
             return false;
         }
-        let page = match self.page {
-            Page::Catalog => Page::Folder,
-            Page::Playback if self.playback.is_some() => Page::Replays,
-            _ => Page::Hub,
+        if self.page == Page::Folder && self.folder_back(shell) {
+            return true;
+        }
+        let page = if self.playback.is_some() && self.page == Page::Playback {
+            Page::Replays
+        } else if self.trying_draft {
+            Page::Folder
+        } else {
+            Page::Hub
         };
+        self.trying_draft = false;
         if self.page == Page::Folder {
             self.restore_build(shell);
         }
@@ -964,7 +932,9 @@ impl Screen for Pon {
         let ui = shell.ui();
         let view = ui.global::<PonView>();
         self.message = SharedString::default();
-        let count = self.count();
+        if self.page == Page::Folder {
+            return self.folder_activate(shell, id, index);
+        }
         let Some(a) = self.assets.as_mut() else {
             return;
         };
@@ -1004,7 +974,7 @@ impl Screen for Pon {
                 );
             }
             (Page::Hub, "pon.build") => {
-                if let Some(&i) = self.library.visible().get(index as usize) {
+                if let Some(&i) = self.library.visible(shell).get(index as usize) {
                     self.select_build(shell, i);
                 }
                 return;
@@ -1039,73 +1009,6 @@ impl Screen for Pon {
                 return;
             }
             (Page::Hub, "pon.replays") => return self.enter(shell, Page::Replays),
-            (Page::Folder, "pon.save") => return self.save_folder(shell),
-            (Page::Folder, "pon.slot") if (0..30).contains(&index) => {
-                self.offset = index as usize / ROWS * ROWS;
-                return self.activate(shell, "pon.row", index % ROWS as i32);
-            }
-            (Page::Folder, "pon.hp") => a.build.hp = (a.build.hp % 1000 + 100).min(1000),
-            (Page::Folder, "pon.attack") => a.build.attack_level = a.build.attack_level % 5 + 1,
-            (Page::Folder, "pon.reg") => {
-                let regular = (a.build.folder.regular() != Some(self.slot)).then_some(self.slot);
-                if let Ok(folder) = Folder::new(
-                    a.rules.catalog(),
-                    *a.build.folder.slots(),
-                    regular,
-                    Limits {
-                        memory: 99,
-                        ..Default::default()
-                    },
-                ) {
-                    a.build.folder = folder;
-                } else {
-                    self.message = view.get_illegal();
-                }
-            }
-            (_, "pon.prev" | "pon.next") if count > 0 => {
-                let pages = count.div_ceil(ROWS);
-                self.offset = ((self.offset / ROWS + if id == "pon.next" { 1 } else { pages - 1 })
-                    % pages)
-                    * ROWS;
-                if self.page == Page::Folder {
-                    self.slot = self.offset;
-                }
-            }
-            (_, "pon.row")
-                if (0..ROWS as i32).contains(&index) && self.offset + (index as usize) < count =>
-            {
-                let i = self.offset + index as usize;
-                match self.page {
-                    Page::Folder => {
-                        self.slot = i;
-                        self.library.chips.clear();
-                        self.library.filter(a);
-                        let old = a.build.folder.slots()[i];
-                        let position = a.catalog.iter().position(|&c| c == old).unwrap_or(0);
-                        self.enter(shell, Page::Catalog);
-                        self.offset = position / ROWS * ROWS;
-                        shell.nav.focus("pon.row", (position % ROWS) as i32);
-                    }
-                    Page::Catalog => {
-                        let mut slots = *a.build.folder.slots();
-                        slots[self.slot] = self.library.filtered[i];
-                        if let Ok(folder) = Folder::new(
-                            a.rules.catalog(),
-                            slots,
-                            a.build.folder.regular(),
-                            Limits {
-                                memory: 99,
-                                ..Default::default()
-                            },
-                        ) {
-                            a.build.folder = folder;
-                            return self.enter(shell, Page::Folder);
-                        }
-                        self.message = view.get_illegal();
-                    }
-                    _ => {}
-                }
-            }
             (Page::Custom, _) if self.pending.len() < 8 => {
                 let c = match id {
                     "pon.row" if (0..10).contains(&index) => Control::Pick(index as u8),
@@ -1158,13 +1061,28 @@ impl Screen for Pon {
         if self.page == Page::Hub
             && id == "pon.build"
             && !self.browser.directory.is_open()
-            && let Some(&i) = self.library.visible().get(index as usize)
+            && let Some(&i) = self.library.visible(shell).get(index as usize)
         {
             return self.select_build(shell, i);
         }
-        if self.page == Page::Folder && id == "pon.row" && (0..ROWS as i32).contains(&index) {
-            self.slot = self.offset + index as usize;
-            self.sync(shell);
+        if self.page == Page::Folder {
+            self.folder_focus(shell, id, index as usize);
+        }
+    }
+
+    fn hovered(&mut self, shell: &mut Shell, id: &str, index: i32, on: bool) {
+        if self.page == Page::Folder && matches!(id, "slot" | "lib.rows") {
+            self.folder_hover(shell, id, index as usize, on);
+        }
+    }
+
+    fn route(&mut self, shell: &mut Shell, action: Action) -> bool {
+        self.page == Page::Folder && self.editor.tab == 1 && self.folder_route(shell, action)
+    }
+
+    fn submitted(&mut self, shell: &mut Shell, id: &str, _: i32) {
+        if self.page == Page::Folder && id == "lib.search" && !self.library.rows.is_empty() {
+            shell.nav.focus("lib.rows", 0);
         }
     }
 
@@ -1183,12 +1101,9 @@ impl Screen for Pon {
             "pon.name" => {
                 self.library.draft = text.chars().filter(|c| !c.is_control()).take(32).collect()
             }
-            "pon.filter" => {
+            "lib.search" if self.page == Page::Folder => {
                 self.library.chips = clean();
-                self.offset = 0;
-                if let Some(a) = &self.assets {
-                    self.library.filter(a);
-                }
+                return self.refresh_catalog(shell);
             }
             "pon.search" => {
                 self.library.query = clean();
@@ -1205,7 +1120,19 @@ impl Screen for Pon {
         self.sync(shell);
     }
 
-    fn choose(&mut self, shell: &mut Shell, id: &str, _: i32, choice: i32) {
+    fn step(&mut self, shell: &mut Shell, id: &str, _: i32, by: i32) {
+        if self.page == Page::Folder && id == "lib.sort" {
+            self.library
+                .controls
+                .step(by, shell.ui().global::<saito_ui::FolderView>().get_sorts());
+            self.refresh_catalog(shell);
+        }
+    }
+
+    fn choose(&mut self, shell: &mut Shell, id: &str, index: i32, choice: i32) {
+        if self.page == Page::Folder {
+            return self.folder_choose(shell, id, index, choice);
+        }
         let i = choice as usize;
         match id {
             "pon.pick" => return self.select_build(shell, i),
@@ -1223,12 +1150,32 @@ impl Screen for Pon {
             (Page::Hub, KeyCode::KeyF) if !shell.scale.phone => {
                 self.activate(shell, "pon.search.open", 0)
             }
+            (Page::Folder, _) => return self.folder_shortcut(shell, key),
             (Page::Room, KeyCode::KeyC) => self.activate(shell, "wait.copy", 0),
             _ => return false,
         }
         true
     }
     fn action(&mut self, shell: &mut Shell, action: Action) -> bool {
+        if self.page == Page::Folder && matches!(action, Action::Previous | Action::Next) {
+            if shell.ui().global::<saito_ui::FolderView>().get_sheet() {
+                return false;
+            }
+            let by = if action == Action::Previous { -1 } else { 1 };
+            self.editor_tab(shell, (self.editor.tab + by).rem_euclid(3));
+            return true;
+        }
+        if self.page == Page::Folder
+            && self.editor.tab == 1
+            && shell.nav.focused().is_some_and(|k| k.id == "slot")
+        {
+            match action {
+                Action::Alternate => self.folder_activate(shell, "pon.reg", 0),
+                Action::Delete => self.folder_activate(shell, "lib.remove", 0),
+                _ => return false,
+            }
+            return true;
+        }
         if self.browser.directory.is_open() || action != Action::Delete {
             return false;
         }
@@ -1271,6 +1218,28 @@ impl Screen for Pon {
     }
 
     fn key(&mut self, shell: &mut Shell, key: &KeyPress) -> bool {
+        if self.page == Page::Folder && self.editor.tab == 1 && !key.primary {
+            let id = if crate::screens::builds::editor::clear_key(shell, key) {
+                "clear"
+            } else if shell.nav.focused().is_some_and(|k| k.id == "slot") {
+                match key.code {
+                    KeyCode::KeyR => "pon.reg",
+                    KeyCode::KeyS
+                        if crate::input::menu_action(key.code, key.shift, &shell.bindings)
+                            .is_none() =>
+                    {
+                        "folder.sort"
+                    }
+                    _ => return false,
+                }
+            } else {
+                return false;
+            };
+            if !key.repeat {
+                self.folder_activate(shell, id, 0);
+            }
+            return true;
+        }
         shell
             .bindings
             .of_key(key.code)
@@ -1316,6 +1285,12 @@ impl Screen for Pon {
         }
         if self.browser.directory.is_open() {
             self.poll_browser(shell, now);
+            return;
+        }
+        if self.page == Page::Folder {
+            if !shell.scale.phone && shell.ui().global::<saito_ui::FolderView>().get_sheet() {
+                self.close_folder_sheet(shell);
+            }
             return;
         }
         if self.menu && self.practice.is_some() {
@@ -1443,6 +1418,21 @@ fn pon_window_workflow() {
     crate::lang::register_fonts();
     let ui = saito_ui::AppWindow::new().unwrap();
     let mut app = crate::shell::App::new(&ui, true);
+    let nav = ui.global::<saito_ui::Nav>();
+    let r = app.shell.nav.registry();
+    nav.on_place(move |id, index, x, y, w, h, enabled| {
+        r.borrow_mut()
+            .place(&id, index, crate::nav::Rect { x, y, w, h }, enabled)
+    });
+    let r = app.shell.nav.registry();
+    nav.on_page(move |id, x, y, w, h, content, scroll| {
+        r.borrow_mut()
+            .page(&id, crate::nav::Rect { x, y, w, h }, content, scroll)
+    });
+    let r = app.shell.nav.registry();
+    nav.on_list(move |id, rows, pitch, height, scroll, width| {
+        r.borrow_mut().list(&id, rows, pitch, height, scroll, width)
+    });
     let registry = app.shell.nav.registry();
     ui.global::<saito_ui::Nav>()
         .on_register(move |id, index, kind| {
@@ -1464,7 +1454,8 @@ fn pon_window_workflow() {
     assert!(app.shell.games.doja.contains_key("exepon"));
     assert!(app.shell.games.sections(true).iter().any(|s| s == "exepon"));
     app.shell.select_game("exepon");
-    let legacy = super::load(&app.shell).unwrap().0.build.encode().to_vec();
+    let resources = super::load(&app.shell).unwrap().0;
+    let legacy = resources.build.encode().to_vec();
     app.shell.settings.pon_build = legacy.clone();
     app.with_screen(ScreenId::Menu, |m, s| m.activate(s, "play", 0));
     let v = ui.global::<PonView>();
@@ -1485,11 +1476,127 @@ fn pon_window_workflow() {
         saito_ui::Screen::Pon
     );
     press(&mut app, "pon.edit", 0);
-    assert_eq!(v.get_rows().row_count(), 5);
-    press(&mut app, "pon.row", 0);
-    assert_eq!(v.get_page(), Page::Catalog);
-    press(&mut app, "pon.row", 1);
+    let folder = ui.global::<saito_ui::FolderView>();
+    render();
+    assert_eq!(v.get_editor_tab(), 0);
+    assert_eq!(v.get_programs().row_count(), 29);
+    assert!(!v.get_descriptions().row_data(28).unwrap().is_empty());
+    assert!(v.get_portrait().size().width > 0);
+    press(&mut app, "pon.hp", 0);
+    assert_eq!(v.get_left(), "HP  600");
+    press(&mut app, "pon.try", 0);
+    assert_eq!(v.get_page(), Page::Custom);
+    assert!(v.get_left().contains("600"));
+    assert_eq!(app.shell.settings.pon_build, legacy);
+    press(&mut app, "pon.back", 0);
+    assert_eq!(v.get_page(), Page::Folder);
+    assert_eq!(v.get_left(), "HP  600");
+    press(&mut app, "pon.tab", 2);
+    render();
+    assert_eq!(v.get_editor_tab(), 2);
+    press(&mut app, "pon.undo-edit", 0);
+    assert_eq!(v.get_left(), "HP  500");
+    press(&mut app, "pon.tab", 0);
+    render();
+    app.input(NavInput::Activate("pon.overview.slot".into(), 19));
+    render();
+    assert_eq!(v.get_editor_tab(), 1);
+    assert_eq!(folder.get_slot(), 19);
+    assert_eq!(folder.get_slots().row_count(), 30);
+    assert_eq!(folder.get_sorts().row_count(), 6);
+    assert!(folder.get_rows().row_count() > 5);
+    assert_eq!(folder.get_counts().chips, 30);
+    press(&mut app, "slot", 0);
+    let first = folder.get_rows().row_data(0).unwrap().name;
+    press(&mut app, "lib.filter", 1);
+    let expected: std::collections::BTreeSet<_> = resources
+        .catalog
+        .iter()
+        .filter_map(|&c| {
+            let info = resources.rules.catalog().lookup(c).unwrap();
+            (info.class() == doja_compat::pon::folder::Class::Mega).then_some(info.name.clone())
+        })
+        .collect();
+    assert!(!expected.is_empty());
+    assert_eq!(
+        folder
+            .get_rows()
+            .iter()
+            .map(|r| r.name.to_string())
+            .collect::<std::collections::BTreeSet<_>>(),
+        expected
+    );
+    press(&mut app, "lib.filter", 0);
+    assert_eq!(folder.get_rows().row_data(0).unwrap().name, first);
+    assert!(folder.get_has_active_filters());
+    press(&mut app, "lib.filter-clear", 0);
+    assert!(!folder.get_has_active_filters());
+    app.with_screen(ScreenId::Pon, |p, s| p.choose(s, "lib.sort", 0, 5));
+    press(&mut app, "lib.direction", 0);
+    assert!(folder.get_descending());
+    let power: Vec<u16> = folder
+        .get_rows()
+        .iter()
+        .map(|r| r.attack.parse().unwrap())
+        .collect();
+    assert!(power.windows(2).all(|pair| pair[0] >= pair[1]));
+    app.with_screen(ScreenId::Pon, |p, s| p.step(s, "lib.sort", 0, 1));
+    press(&mut app, "lib.direction", 0);
+    assert_eq!(folder.get_sort(), 0);
+    if !folder.get_merge_codes() {
+        press(&mut app, "lib.merge-codes", 0);
+    }
+    let merged = folder.get_rows().row_count();
+    press(&mut app, "lib.merge-codes", 0);
+    assert_eq!(folder.get_rows().row_count(), resources.catalog.len());
+    assert!(folder.get_rows().row_count() > merged);
+    press(&mut app, "lib.merge-codes", 0);
+    assert_eq!(folder.get_rows().row_count(), merged);
+    assert_eq!(folder.get_detail().art.size().width, 16);
+    let i = folder
+        .get_rows()
+        .iter()
+        .position(|r| r.codes.row_count() >= 2 && !r.refused)
+        .unwrap();
+    let selected = folder
+        .get_rows()
+        .row_data(i)
+        .unwrap()
+        .codes
+        .row_data(1)
+        .unwrap()
+        .text;
+    app.with_screen(ScreenId::Pon, |p, s| {
+        p.choose(s, "code-select", i as i32, 1)
+    });
+    press(&mut app, "lib.rows", i as i32);
+    assert_eq!(folder.get_slots().row_data(0).unwrap().code, selected);
+    press(&mut app, "lib.remove", 0);
+    assert_eq!(folder.get_counts().chips, 29);
+    press(&mut app, "pon.tab", 0);
+    press(&mut app, "pon.try", 0);
+    assert_eq!(v.get_page(), Page::Folder);
+    assert!(!v.get_practice());
+    press(&mut app, "pon.tab", 1);
+    press(&mut app, "pon.save", 0);
+    assert_eq!(v.get_page(), Page::Folder);
+    assert_eq!(app.shell.settings.pon_build, legacy);
+    press(&mut app, "pon.undo-edit", 0);
+    assert_eq!(folder.get_counts().chips, 30);
+    press(&mut app, "pon.redo-edit", 0);
+    assert_eq!(folder.get_counts().chips, 29);
+    press(&mut app, "pon.undo-edit", 0);
+    assert_eq!(folder.get_slots().row_data(0).unwrap().code, selected);
+    app.with_screen(ScreenId::Pon, |p, s| {
+        p.answered(s, crate::screens::builds::editor::CLEAR, 1)
+    });
+    assert_eq!(folder.get_counts().chips, 0);
+    press(&mut app, "pon.undo-edit", 0);
+    assert_eq!(folder.get_counts().chips, 30);
+    render();
     press(&mut app, "pon.reg", 0);
+    press(&mut app, "pon.tab", 0);
+    assert_ne!(v.get_regular_name(), "—");
     press(&mut app, "pon.attack", 0);
     press(&mut app, "pon.save", 0);
     assert_eq!(app.shell.settings.pon_build[2..4], [4, 0]);
@@ -1521,17 +1628,25 @@ fn pon_window_workflow() {
     app.input(NavInput::Activate("pon.name".into(), 0));
     assert!(app.shell.nav.editing());
     app.input(NavInput::EditDone("Draft".into()));
-    press(&mut app, "pon.slot", 20);
+    press(&mut app, "pon.open-folder", 0);
     render();
-    app.input(NavInput::Activate("pon.filter".into(), 0));
+    press(&mut app, "slot", 20);
+    render();
+    app.input(NavInput::Activate("lib.search".into(), 0));
     assert!(app.shell.nav.editing());
     app.input(NavInput::Edited("no chip matches this".into()));
-    assert_eq!(v.get_rows().row_count(), 0);
+    assert_eq!(folder.get_rows().row_count(), 0);
     assert_eq!(v.get_draft(), "Draft");
     app.input(NavInput::EditDone(String::new()));
-    assert_eq!(v.get_rows().row_count(), 5);
+    assert!(folder.get_rows().row_count() > 5);
     press(&mut app, "pon.back", 0);
+    assert_eq!(folder.get_slot(), 20);
+    assert_eq!(
+        app.shell.nav.requested_focus().unwrap(),
+        &crate::nav::Key::new("slot", 20)
+    );
     press(&mut app, "pon.back", 0);
+    assert_eq!(v.get_page(), Page::Hub);
     assert_eq!(saved, app.shell.settings.pon_build);
     assert_eq!(app.shell.settings.doja_folders["exepon"].folders.len(), 2);
     press(&mut app, "pon.setup", 0);
@@ -1859,10 +1974,22 @@ fn lon_window_workflow() {
         assert_eq!(v.get_page(), Page::Hub);
     }
     press(&mut app, "pon.edit", 0);
-    for _ in 0..regular / ROWS {
-        press(&mut app, "pon.next", 0);
-    }
-    assert_eq!(regular % ROWS, 0);
+    let folder = ui.global::<saito_ui::FolderView>();
+    assert_eq!(v.get_programs().row_count(), 31);
+    assert!(!v.get_descriptions().row_data(30).unwrap().is_empty());
+    press(&mut app, "pon.tab", 2);
+    press(&mut app, "pon.program", 24);
+    assert_eq!(v.get_program(), 24);
+    app.with_screen(ScreenId::Pon, |p, s| assert!(p.action(s, Action::Previous)));
+    assert_eq!(v.get_editor_tab(), 1);
+    assert_eq!(folder.get_slots().row_count(), 30);
+    press(&mut app, "lib.filter", 1);
+    assert!(folder.get_has_active_filters() && folder.get_rows().row_count() > 0);
+    press(&mut app, "lib.filter-clear", 0);
+    app.with_screen(ScreenId::Pon, |p, s| p.choose(s, "lib.sort", 0, 2));
+    assert_eq!(folder.get_sort(), 2);
+    app.with_screen(ScreenId::Pon, |p, s| p.focused(s, "slot", regular as i32));
+    assert_eq!(folder.get_slot(), regular as i32);
     press(&mut app, "pon.reg", 0);
     press(&mut app, "pon.save", 0);
     assert_eq!(app.shell.settings.lon_build[3] as usize, regular);

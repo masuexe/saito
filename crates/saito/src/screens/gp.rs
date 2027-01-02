@@ -40,12 +40,12 @@ mod inner {
     use exegp_compat::{Catalog, Chip, Deck, Error, L, NAVIS, R};
     use i_slint_backend_winit::winit::{event::MouseButton, keyboard::KeyCode};
     use saito_gamepad::Button as PadButton;
-    use pinyin::ToPinyin;
+    use crate::builds::search::{Query, SearchOptions, clean_search_query};
     use saito_battle::input::keys;
     use saito_gp_battle::{DecisionReason, Side, Socket, Stop};
     use saito_gp_render::{CardOverlay, Frame, GpSession, Lang, card_overlay, render_scene};
     use saito_ui::{ButtonKind, GpCatalogRow, GpDeckRow, GpPart, GpSlotItem, GpView};
-    use slint::{ComponentHandle, ModelRc, VecModel};
+    use slint::{ComponentHandle, Model, ModelRc, VecModel};
     use std::path::PathBuf;
 
     const IMPORT_SAV: &str = "gp.import-sav";
@@ -61,7 +61,6 @@ mod inner {
         Auto,
         Slot(Side, Socket),
         Menu,
-        Pause,
         Speed,
         Language,
     }
@@ -88,7 +87,7 @@ mod inner {
             match code {
                 KeyCode::KeyU if local_p2 => Some(Self::Slot(Side::Right, Socket::R)),
                 KeyCode::KeyI if local_p2 => Some(Self::Slot(Side::Right, Socket::L)),
-                KeyCode::Space => Some(Self::Pause),
+                KeyCode::Space => Some(Self::Menu),
                 KeyCode::Tab | KeyCode::KeyF => Some(Self::Speed),
                 KeyCode::KeyT => Some(Self::Language),
                 KeyCode::Escape => Some(Self::Menu),
@@ -124,6 +123,20 @@ mod inner {
         held & (keys::L | keys::R) == (keys::L | keys::R)
     }
 
+    // Opening a local menu stops the clock. A live peer or spectator must
+    // still consume the normal stream regardless of local UI state.
+    fn battle_rate(online: bool, pvp: bool, menu: bool, fast: bool) -> u32 {
+        if online {
+            60
+        } else if menu {
+            0
+        } else if fast && !pvp {
+            120
+        } else {
+            60
+        }
+    }
+
     struct LiveBattle {
         session: GpSession,
         frame: Frame,
@@ -136,7 +149,6 @@ mod inner {
         last: Option<Instant>,
         accum: f64,
         sim_tick_count: u64,
-        paused: bool,
         menu: bool,
         result_shown: bool,
         end_hold: u32,
@@ -205,14 +217,13 @@ mod inner {
         status_error: bool,
         // Editor state
         active_slot: usize,
+        trying_deck: bool,
         undo: UndoStack,
         undo_path: Option<PathBuf>,
         pending_delete: Option<PathBuf>,
         name_draft: String,
         search: String,
-        elem_filter: usize, // 0=All, 1..=5 elements 0..=4
-        sort_mode: usize,   // 0=ID, 1=MB, 2=AP, 3=HP
-        fit_only: bool,
+        library: crate::screens::chip_library::LibraryControls,
         catalog_ids: Vec<u8>,
         inspected_id: u8,
         last_hd_rev: u64,
@@ -307,25 +318,9 @@ mod inner {
             if zh { zh_names[i] } else { en_names[i] }
         }
 
-        fn filter_elem_label(filter: usize, zh: bool) -> String {
-            if filter == 0 {
-                if zh { "全属性".into() } else { "All Elem".into() }
-            } else {
-                Self::elem_name((filter - 1) as u8, zh).into()
-            }
-        }
-
-        fn sort_label(mode: usize, zh: bool) -> String {
-            match (mode % 4, zh) {
-                (0, true) => "编号排序".into(),
-                (1, true) => "MB 排序".into(),
-                (2, true) => "攻击排序".into(),
-                (3, true) => "HP 排序".into(),
-                (0, false) => "Sort: ID".into(),
-                (1, false) => "Sort: MB".into(),
-                (2, false) => "Sort: AP".into(),
-                _ => "Sort: HP".into(),
-            }
+        fn refresh_catalog(&mut self, shell: &mut Shell) {
+            self.sync_editor(shell);
+            shell.nav.list_to_top(&shell.ui(), "gp.catalog");
         }
 
         fn chip_label(chip: &Chip, zh: bool) -> String {
@@ -487,31 +482,23 @@ mod inner {
             view.set_bg_label(format!("BG {:02}", self.bg_id).into());
         }
 
-        fn matches_query(chip: &Chip, query: &str) -> bool {
-            let q = query.trim().to_lowercase();
-            if q.is_empty() {
-                return true;
+        fn open_catalog(&mut self, shell: &mut Shell) {
+            self.editor_tab = 1;
+            self.sync_editor(shell);
+            if self.catalog_ids.is_empty() {
+                shell.nav.focus("lib.search", 0);
+            } else {
+                let row = self.active_deck().and_then(|d| {
+                    self.catalog_ids.iter().position(|&id| id == d.deck.slots()[self.active_slot])
+                }).unwrap_or(0);
+                shell.nav.focus("gp.catalog", row as i32);
             }
-            if chip.display_name().to_lowercase().contains(&q) || chip.name.to_lowercase().contains(&q) {
-                return true;
-            }
-            // Match plain Chinese pinyin or initials (same UX as Saito's chip search).
-            let mut full_py = String::new();
-            let mut init_py = String::new();
-            for ch in chip.display_name().chars() {
-                if let Some(py) = ch.to_pinyin() {
-                    full_py.push_str(py.plain());
-                    if let Some(first) = py.plain().chars().next() {
-                        init_py.push(first);
-                    }
-                } else {
-                    for lc in ch.to_lowercase() {
-                        full_py.push(lc);
-                        init_py.push(lc);
-                    }
-                }
-            }
-            full_py.contains(&q) || init_py.contains(&q)
+        }
+
+        fn return_to_slot(&mut self, shell: &mut Shell) {
+            self.editor_tab = 0;
+            self.sync_editor(shell);
+            shell.nav.focus("gp.slot", self.active_slot as i32);
         }
 
         fn sync_inspector(&mut self, shell: &mut Shell, chip_id: u8) {
@@ -571,6 +558,10 @@ mod inner {
             let zh = Self::is_zh(shell);
             let ui = shell.ui();
             let view = ui.global::<GpView>();
+            let query = Query::with_options(&self.search, SearchOptions {
+                fuzzy_multilang: shell.settings.search_fuzzy_multilang,
+                match_description: false,
+            });
             view.set_part(GpPart::Editor);
             view.set_editor_tab(self.editor_tab as i32);
 
@@ -607,9 +598,12 @@ mod inner {
             view.set_can_redo(!self.undo.future.is_empty());
             view.set_can_clear_slot(self.active_slot != 0 && deck.slots()[self.active_slot] != 0);
             view.set_search(self.search.clone().into());
-            view.set_elem_label(Self::filter_elem_label(self.elem_filter, zh).into());
-            view.set_sort_label(Self::sort_label(self.sort_mode, zh).into());
-            view.set_fit_only(self.fit_only);
+            view.set_sort(self.library.sort as i32);
+            view.set_descending(self.library.descending);
+            let mut filters: Vec<_> = (0..5).map(|i| (Self::elem_name(i, zh).into(), 0)).collect();
+            filters.push((view.get_fits_label(), 0));
+            view.set_filters(self.library.options(&filters));
+            view.set_has_filters(self.library.active());
             view.set_slots(ModelRc::new(VecModel::from(slot_items)));
 
             let editing_navi = self.active_slot == 0;
@@ -625,16 +619,27 @@ mod inner {
                 .catalog
                 .entries()
                 .filter(|c| NAVIS.contains(&c.id) == editing_navi)
-                .filter(|c| self.elem_filter == 0 || usize::from(c.element) == self.elem_filter - 1)
-                .filter(|c| Self::matches_query(c, &self.search))
+                .filter(|c| self.library.matches(c.element.into(), 5))
+                .filter(|c| {
+                    let (name, other) = if zh { (c.display_name(), c.name.as_str()) } else { (c.name.as_str(), c.display_name()) };
+                    query.match_item(name, &[other], None, &[]).is_some()
+                })
                 .collect();
 
-            match self.sort_mode % 4 {
-                1 => entries.sort_by(|a, b| a.mb.cmp(&b.mb).then_with(|| a.id.cmp(&b.id))),
-                2 => entries.sort_by(|a, b| b.ap.cmp(&a.ap).then_with(|| a.id.cmp(&b.id))),
-                3 => entries.sort_by(|a, b| b.hp.cmp(&a.hp).then_with(|| a.id.cmp(&b.id))),
-                _ => entries.sort_by_key(|c| c.id),
-            }
+            entries.sort_by(|a, b| {
+                let order = match self.library.sort {
+                    1 if zh => a.display_name().cmp(b.display_name()),
+                    1 => a.name.cmp(&b.name),
+                    2 => a.mb.cmp(&b.mb),
+                    3 => a.element.cmp(&b.element),
+                    4 => a.ap.cmp(&b.ap),
+                    5 => a.hp.cmp(&b.hp),
+                    6 => a.sp.cmp(&b.sp),
+                    _ => a.id.cmp(&b.id),
+                };
+                let order = if self.library.descending { order.reverse() } else { order };
+                order.then_with(|| a.id.cmp(&b.id))
+            });
 
             let mut rows = Vec::with_capacity(entries.len());
             let mut ids = Vec::with_capacity(entries.len());
@@ -653,7 +658,7 @@ mod inner {
                 .into_iter()
                 .filter_map(|c| {
                     let fits = deck.replacing(&rt.catalog, self.active_slot, c.id).is_ok();
-                    if self.fit_only && !fits {
+                    if self.library.selected(5) && !fits {
                         return None;
                     }
                     let mb_text = format!("{}MB", c.mb);
@@ -693,7 +698,7 @@ mod inner {
             self.catalog_ids = ids;
             view.set_catalog(ModelRc::new(VecModel::from(rows)));
 
-            let inspect = if cur_id != 0 {
+            let inspect = if cur_id != 0 && self.catalog_ids.contains(&cur_id) {
                 cur_id
             } else {
                 self.catalog_ids.first().copied().unwrap_or(0)
@@ -984,7 +989,6 @@ mod inner {
                 last: Some(Instant::now()),
                 accum: 0.0,
                 sim_tick_count: 0,
-                paused: false,
                 menu: false,
                 result_shown: false,
                 end_hold: 0,
@@ -1020,6 +1024,8 @@ mod inner {
             self.close_browser(shell);
             self.disconnect(shell);
             self.battle = None;
+            let resume_editor = std::mem::take(&mut self.trying_deck)
+                && self.active_deck().is_some_and(|d| self.undo_path.as_ref() == Some(&d.path));
             self.part = dest;
             shell.set_gp_in_battle(false);
             if let Some(previous) = self.watch_return_game.take()
@@ -1032,14 +1038,17 @@ mod inner {
             shell.lock_game(true);
             if dest == GpPart::Editor {
                 self.editor_tab = 0;
-                self.undo.clear();
-                self.undo_path = self.active_deck().map(|d| d.path.clone());
-                self.active_slot = 0;
-                self.name_draft = self.active_deck().map_or_else(String::new, |d| d.name.clone());
+                if !resume_editor {
+                    self.undo.clear();
+                    self.undo_path = self.active_deck().map(|d| d.path.clone());
+                    self.active_slot = 0;
+                    self.search.clear();
+                    self.name_draft = self.active_deck().map_or_else(String::new, |d| d.name.clone());
+                }
                 self.status_note.clear();
                 self.status_error = false;
                 self.sync_editor(shell);
-                shell.nav.focus("gp.slot", 0);
+                shell.nav.focus("gp.slot", self.active_slot as i32);
             } else {
                 self.sync_hub(shell);
                 shell.nav.focus("gp.hub.local", 0);
@@ -1052,7 +1061,6 @@ mod inner {
             let ui = shell.ui();
             let view = ui.global::<GpView>();
             view.set_part(GpPart::Battle);
-            view.set_paused(b.paused);
             view.set_auto_confirm(b.session.auto_confirm() && (b.menu || !b.session.route_waiting()));
             view.set_route_open(b.session.route_open());
             view.set_battle_menu(b.menu);
@@ -1219,7 +1227,6 @@ mod inner {
                 Control::Auto => self.activate(shell, "gp.act.auto", 0),
                 Control::Slot(side, socket) => { self.press_slot(shell, side, socket); }
                 Control::Menu => self.activate(shell, "gp.act.menu", 0),
-                Control::Pause => self.activate(shell, "gp.act.pause", 0),
                 Control::Speed => self.activate(shell, "gp.act.speed", 0),
                 Control::Language => self.step(shell, "gp.menu.lang", 0, 1),
             }
@@ -1227,7 +1234,7 @@ mod inner {
 
         fn route_control(&mut self, side: Side, first: bool) {
             let Some(b) = &mut self.battle else { return };
-            if b.paused || b.menu || b.result_shown || self.watch.is_some() || !b.session.route_open() {
+            if b.menu || b.result_shown || self.watch.is_some() || !b.session.route_open() {
                 return;
             }
             let side = if self.room.as_ref().is_some_and(Room::guest) { Side::Right } else { side };
@@ -1244,7 +1251,7 @@ mod inner {
 
         fn press_slot(&mut self, shell: &mut Shell, side: Side, socket: Socket) -> bool {
             let Some(b) = &mut self.battle else { return false };
-            if b.paused || b.menu || b.result_shown {
+            if b.menu || b.result_shown {
                 return false;
             }
             if side == Side::Right && !b.pvp {
@@ -1264,10 +1271,14 @@ mod inner {
                         self.sync_battle_ui(shell);
                         return true;
                     }
+                    shell.sound.play(Cue::Refused);
                 }
                 return false;
             }
-            if !b.session.slot_window_open() { return false; }
+            if !b.session.slot_window_open() {
+                shell.sound.play(Cue::Refused);
+                return false;
+            }
             let pressed = if let Some(room) = &mut self.room {
                 let local = if room.guest() { Side::Right } else { Side::Left };
                 side == Side::Left && b.session.can_queue_slot(local, socket) && room.press(socket)
@@ -1279,6 +1290,7 @@ mod inner {
                 self.sync_battle_ui(shell);
                 true
             } else {
+                shell.sound.play(Cue::Refused);
                 false
             }
         }
@@ -1376,6 +1388,7 @@ mod inner {
             self.close_browser(shell);
             self.disconnect(shell);
             self.battle = None;
+            self.trying_deck = false;
             self.part = GpPart::Hub;
             self.search_open = false;
             self.deck_search.clear();
@@ -1561,29 +1574,33 @@ mod inner {
                     self.sync_hub(shell);
                     shell.nav.focus("gp.setup.mode", 0);
                 }
-                "gp.setup.start" | "gp.battle" => self.start_battle(shell, self.pvp),
+                "gp.setup.start" => self.start_battle(shell, self.pvp),
+                "gp.battle" if self.part == GpPart::Editor => {
+                    self.start_battle(shell, false);
+                    self.trying_deck = self.part == GpPart::Battle;
+                }
 
                 // ---- Editor ----
-                "gp.tab.edit" => {
-                    self.editor_tab = (index.max(0) as usize).min(1);
-                    self.sync_editor(shell);
+                "gp.operator" if self.part == GpPart::Editor => {
+                    self.active_slot = 0;
+                    self.open_catalog(shell);
                 }
-                "gp.edit.pick" => {
-                    self.editor_tab = 1;
-                    self.sync_editor(shell);
-                }
-                "gp.slot" => {
-                    let idx = (index.max(0) as usize).min(11);
-                    let same = self.active_slot == idx;
-                    self.active_slot = idx;
-                    if shell.scale.phone && same {
-                        self.editor_tab = 1;
+                "gp.tab.edit" if index == 0 => self.return_to_slot(shell),
+                "gp.edit.pick" | "gp.tab.edit" => self.open_catalog(shell),
+                "gp.slot" if (0..12).contains(&index) => {
+                    let previous = self.active_slot;
+                    self.active_slot = index as usize;
+                    if !shell.scale.phone || previous == self.active_slot {
+                        self.open_catalog(shell);
+                    } else {
+                        self.sync_editor(shell);
                     }
-                    self.sync_editor(shell);
                 }
-                "gp.fit" => {
-                    self.fit_only = !self.fit_only;
-                    self.sync_editor(shell);
+                "lib.filter" | "lib.filter-clear" | "lib.direction" | "lib.sort" if self.part == GpPart::Editor => {
+                    let ui = shell.ui();
+                    let view = ui.global::<GpView>();
+                    self.library.activate(shell, id, index, view.get_sorts(), view.get_filters().row_count() as i32);
+                    if id != "lib.sort" { self.refresh_catalog(shell); }
                 }
                 "gp.clear" => {
                     if self.active_slot == 0 {
@@ -1685,7 +1702,12 @@ mod inner {
                                 self.status_note.clear();
                                 self.status_error = false;
                             }
-                            self.sync_editor(shell);
+                            if self.status_error {
+                                self.sync_editor(shell);
+                            } else {
+                                shell.sound.play(Cue::Pick);
+                                self.return_to_slot(shell);
+                            }
                         }
                         Err(err) => {
                             shell.sound.play(Cue::Refused);
@@ -1720,7 +1742,7 @@ mod inner {
                 }
                 "gp.act.auto" => {
                     if let Some(b) = &mut self.battle
-                        && !b.paused && !b.menu && !b.result_shown && self.watch.is_none()
+                        && !b.menu && !b.result_shown
                     {
                         if let Some(room) = &mut self.room {
                             room.toggle_auto();
@@ -1733,7 +1755,7 @@ mod inner {
                 }
                 "gp.act.confirm" => {
                     if let Some(b) = &mut self.battle
-                        && !b.paused && !b.menu && !b.result_shown
+                        && !b.menu && !b.result_shown
                     {
                         if let Some(room) = &mut self.room {
                             room.confirm();
@@ -1744,19 +1766,7 @@ mod inner {
                         }
                     }
                 }
-                "gp.act.speed" if self.room.is_none() => {
-                    if let Some(b) = &mut self.battle {
-                        b.speed_fast = !b.speed_fast;
-                    }
-                    self.sync_battle_ui(shell);
-                }
-                "gp.act.pause" if self.room.is_none() => {
-                    if let Some(b) = &mut self.battle {
-                        b.paused = !b.paused;
-                        b.last = Some(Instant::now());
-                    }
-                    self.sync_battle_ui(shell);
-                }
+                "gp.act.speed" => self.step(shell, "gp.menu.speed", 0, 1),
                 "gp.act.rotate" => {
                     shell.toggle_battle_orientation();
                 }
@@ -1766,7 +1776,9 @@ mod inner {
                             return;
                         }
                         b.menu = !b.menu;
-                        b.last = Some(Instant::now());
+                        if self.room.is_none() {
+                            b.last = Some(Instant::now());
+                        }
                         b.menu
                     } else {
                         false
@@ -1781,8 +1793,9 @@ mod inner {
                 "gp.menu.resume" => {
                     if let Some(b) = &mut self.battle {
                         b.menu = false;
-                        b.paused = false;
-                        b.last = Some(Instant::now());
+                        if self.room.is_none() {
+                            b.last = Some(Instant::now());
+                        }
                     }
                     shell.nav.close("gp.menu.");
                     self.sync_battle_ui(shell);
@@ -1807,6 +1820,11 @@ mod inner {
         fn choose(&mut self, shell: &mut Shell, id: &str, _index: i32, choice: i32) {
             if id == "gp.pick" {
                 self.select_deck(shell, choice as usize);
+            } else if id == "lib.sort" && self.part == GpPart::Editor
+                && (choice as usize) < shell.ui().global::<GpView>().get_sorts().row_count()
+            {
+                self.library.sort = choice as usize;
+                self.refresh_catalog(shell);
             }
         }
 
@@ -1829,13 +1847,9 @@ mod inner {
                     self.bg_id = (i32::from(self.bg_id) + by).rem_euclid(57) as u8;
                     self.sync_setup(shell);
                 }
-                "gp.elem" => {
-                    self.elem_filter = (self.elem_filter as i32 + by).rem_euclid(6) as usize;
-                    self.sync_editor(shell);
-                }
-                "gp.sort" => {
-                    self.sort_mode = (self.sort_mode as i32 + by).rem_euclid(4) as usize;
-                    self.sync_editor(shell);
+                "lib.sort" if self.part == GpPart::Editor => {
+                    self.library.step(by, shell.ui().global::<GpView>().get_sorts());
+                    self.refresh_catalog(shell);
                 }
                 "gp.menu.auto" => {
                     if let Some(b) = &mut self.battle && !b.result_shown {
@@ -1850,8 +1864,8 @@ mod inner {
                     }
                     self.sync_battle_ui(shell);
                 }
-                "gp.menu.speed" if self.room.is_none() => {
-                    if let Some(b) = &mut self.battle {
+                "gp.menu.speed" if self.room.is_none() && self.watch.is_none() => {
+                    if let Some(b) = &mut self.battle && !b.pvp && !b.result_shown {
                         b.speed_fast = !b.speed_fast;
                     }
                     self.sync_battle_ui(shell);
@@ -1891,9 +1905,9 @@ mod inner {
                     self.deck_search = crate::builds::search::clean_search_query(text);
                     self.sync_hub(shell);
                 }
-                "gp.search" => {
-                    self.search = text.chars().take(32).collect();
-                    self.sync_editor(shell);
+                "lib.search" => {
+                    self.search = clean_search_query(text);
+                    self.refresh_catalog(shell);
                 }
                 "gp.name" if !done => {
                     self.name_draft = text.chars().take(DECK_NAME_MAX).collect();
@@ -1935,6 +1949,8 @@ mod inner {
         fn submitted(&mut self, shell: &mut Shell, id: &str, _index: i32) {
             if id == "rooms.code" {
                 self.activate(shell, "rooms.join-code", 0);
+            } else if id == "lib.search" && !self.catalog_ids.is_empty() {
+                shell.nav.focus("gp.catalog", 0);
             } else if id == "gp.hub.search" && !self.visible_decks.is_empty() {
                 shell.nav.focus("gp.deck", self.visible_chosen().unwrap_or(0) as i32);
             }
@@ -1957,6 +1973,13 @@ mod inner {
                     }
                 }
                 "gp.slot" if self.part == GpPart::Editor => {
+                    if !shell.scale.phone && (0..12).contains(&index) {
+                        self.editor_tab = 0;
+                        if self.active_slot != index as usize {
+                            self.active_slot = index as usize;
+                            self.sync_editor(shell);
+                        }
+                    }
                     if let Some(saved) = self.decks.get(self.chosen) {
                         let id = saved.deck.slots()[(index.max(0) as usize).min(11)];
                         if id != 0 && id != self.inspected_id {
@@ -1993,6 +2016,10 @@ mod inner {
                 return false;
             }
             match key.code {
+                KeyCode::KeyF if !key.repeat && (!shell.scale.phone || self.editor_tab == 1) => {
+                    shell.nav.focus_editing(&shell.ui(), "lib.search", 0);
+                    true
+                }
                 KeyCode::KeyZ => {
                     self.activate(shell, "gp.undo", 0);
                     true
@@ -2120,9 +2147,10 @@ mod inner {
                     true
                 }
                 GpPart::Editor => {
-                    if shell.scale.phone && self.editor_tab != 0 {
-                        self.editor_tab = 0;
-                        self.sync_editor(shell);
+                    if self.editor_tab != 0 || shell.nav.focused().is_some_and(|k|
+                        k.id == "gp.catalog" || k.id.starts_with("lib."))
+                    {
+                        self.return_to_slot(shell);
                         return true;
                     }
                     self.part = GpPart::Hub;
@@ -2132,22 +2160,10 @@ mod inner {
                     true
                 }
                 GpPart::Battle => {
-                    if let Some(b) = &mut self.battle {
-                        if b.result_shown {
-                            self.leave_battle(shell, GpPart::Hub);
-                        } else {
-                            b.menu = !b.menu;
-                            b.last = Some(Instant::now());
-                            let open = b.menu;
-                            self.sync_battle_ui(shell);
-                            if open {
-                                shell.nav.open("gp.menu.", Key::new("gp.menu.resume", 0));
-                            } else {
-                                shell.nav.close("gp.menu.");
-                            }
-                        }
+                    if self.battle.as_ref().is_some_and(|b| !b.result_shown) {
+                        self.activate(shell, "gp.act.menu", 0);
                     } else {
-                        self.leave_battle(shell, GpPart::Hub);
+                        self.leave_battle(shell, if self.trying_deck { GpPart::Editor } else { GpPart::Hub });
                     }
                     true
                 }
@@ -2260,7 +2276,8 @@ mod inner {
             }
 
             let online = self.room.is_some() || self.watch.is_some();
-            let running = !b.paused && (!b.menu || online) && !b.result_shown;
+            let rate = battle_rate(online, b.pvp, b.menu, b.speed_fast);
+            let running = !b.result_shown && rate != 0;
             let auto_before = b.session.auto_confirm();
             let route_state = |s: &GpSession| (s.route_open(), s.route_waiting(), s.slot_window_open(),
                 [Side::Left, Side::Right].map(|side| (s.route_asking(side), s.route_ready(side), s.can_request_path(side))));
@@ -2274,9 +2291,9 @@ mod inner {
                     .last
                     .map_or(0.0, |prev| now.saturating_duration_since(prev).as_secs_f64().min(0.1));
                 b.last = Some(now);
-                let rate = if b.speed_fast { 120.0 } else { 60.0 };
-                b.accum += dt * rate;
-                let max_steps = if b.speed_fast { 8 } else { 4 };
+                let fast = rate == 120;
+                b.accum += dt * f64::from(rate);
+                let max_steps = if fast { 8 } else { 4 };
                 let ticks = (b.accum.floor() as u32).min(max_steps);
                 b.accum -= f64::from(ticks);
 
@@ -2301,7 +2318,7 @@ mod inner {
                     if let Some(a) = &mut b.audio {
                         a.push_cues(&cues);
                         // Mix audio strictly at 60Hz (every 2nd sim tick at 2x) regardless of monitor refresh rate.
-                        if !b.speed_fast || b.sim_tick_count.is_multiple_of(2) {
+                        if !fast || b.sim_tick_count.is_multiple_of(2) {
                             a.tick(&mut b.samples);
                             audio_ticks += 1;
                         }
@@ -2427,6 +2444,20 @@ mod inner {
         use super::*;
 
         use crate::input::{Keys, button_index};
+
+        #[test]
+        fn only_local_menus_stop_the_battle_clock() {
+            for pvp in [false, true] {
+                for fast in [false, true] {
+                    assert_eq!(battle_rate(true, pvp, true, fast), 60);
+                    assert_eq!(battle_rate(true, pvp, false, fast), 60);
+                    assert_eq!(battle_rate(false, pvp, true, fast), 0);
+                }
+            }
+            assert_eq!(battle_rate(false, true, false, true), 60);
+            assert_eq!(battle_rate(false, false, false, true), 120);
+            assert_eq!(battle_rate(false, false, false, false), 60);
+        }
 
         #[test]
         fn gp_touch_pad_uses_two_held_shoulders_and_one_press_per_edge() {

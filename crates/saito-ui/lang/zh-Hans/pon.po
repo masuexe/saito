@@ -22,9 +22,6 @@ msgstr "录像无效或版本不兼容"
 msgid "No recordings yet"
 msgstr "暂无录像"
 
-msgid "Regular chip"
-msgstr "设为常驻芯片"
-
 msgid "Replace chip"
 msgstr "更换芯片"
 
@@ -69,3 +66,15 @@ msgstr "练习设置"
 
 msgid "Training dummy"
 msgstr "固定靶"
+
+msgid "MegaMan"
+msgstr "洛克人"
+
+msgid "Preview only. Programs cannot be equipped yet."
+msgstr "仅供浏览，暂不支持装备程序。"
+
+msgid "No program data available."
+msgstr "暂无程序数据。"
+
+msgid "Regular chip slot"
+msgstr "常驻"
